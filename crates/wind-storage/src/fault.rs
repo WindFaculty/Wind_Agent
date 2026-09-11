@@ -21,6 +21,12 @@ pub enum FaultPoint {
     AfterArtifactWrite,
     /// Artifact: after the rename, before metadata commit.
     AfterArtifactRename,
+    /// G03 crash A: model request persisted, before provider dispatch.
+    AfterModelRequest,
+    /// G03 crash B: first visible model token observed, stream still active.
+    AfterFirstModelToken,
+    /// G03 crash C: provider completed, before the final result commit.
+    AfterProviderCompleted,
 }
 
 impl FaultPoint {
@@ -33,6 +39,9 @@ impl FaultPoint {
             FaultPoint::AfterArtifactTemp => "after_artifact_temp",
             FaultPoint::AfterArtifactWrite => "after_artifact_write",
             FaultPoint::AfterArtifactRename => "after_artifact_rename",
+            FaultPoint::AfterModelRequest => "after_model_request",
+            FaultPoint::AfterFirstModelToken => "after_first_model_token",
+            FaultPoint::AfterProviderCompleted => "after_provider_completed",
         }
     }
 }

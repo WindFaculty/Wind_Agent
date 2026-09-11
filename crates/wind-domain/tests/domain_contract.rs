@@ -59,7 +59,9 @@ fn every_code_has_known_category() {
         );
         assert_eq!(ErrorCode::from_str(code.as_str()), Some(code));
     }
-    assert_eq!(ErrorCode::ALL.len(), 27);
+    // G03 §12 extends the taxonomy with provider authentication, connection,
+    // provider-internal and context-overflow codes.
+    assert_eq!(ErrorCode::ALL.len(), 31);
 }
 
 #[test]

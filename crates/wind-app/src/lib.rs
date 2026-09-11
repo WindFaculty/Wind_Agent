@@ -9,22 +9,26 @@
 #![allow(clippy::result_large_err)]
 
 pub mod app;
+pub mod chat_handler;
 pub mod command_handler;
 pub mod doctor;
 pub mod error;
 pub mod id_source;
 pub mod lifecycle;
+pub mod model;
 pub mod recovery;
 pub mod runtime;
 
 pub use app::{App, AppDependencies, AppOptions, LoggingMode};
+pub use chat_handler::ChatCommandHandler;
 pub use command_handler::SessionCommandHandler;
 pub use doctor::{run_doctor, CheckStatus, DoctorOptions, DoctorReport};
 pub use error::AppError;
 pub use id_source::SystemIdSource;
 pub use lifecycle::AppState;
+pub use model::ModelRuntime;
 pub use recovery::{RecoveryCoordinator, RecoverySummary};
-pub use runtime::{Runtime, RuntimeOptions};
+pub use runtime::{CancelTurnOutcome, ChatOutcome, Runtime, RuntimeOptions};
 
 // Durable runtime facade types: clients render these, they never construct
 // storage/services themselves.
@@ -67,15 +71,33 @@ pub use wind_workspace::{local_principal_id, ResolvedWorkspace, WorkspaceError, 
 
 // Facade re-exports: clients use application types, not crate internals.
 pub use wind_config::{
-    load as load_config, validate_logging_file, validate_logging_file_semantically,
-    validate_wind_file, validate_wind_file_semantically, ConfigError, EffectiveConfig, LoadOptions,
-    LogDestination, LogFormat, LogLevel, LoggingLayer, LoggingSettings, WindLayer,
+    load as load_config, load_providers, validate_logging_file, validate_logging_file_semantically,
+    validate_wind_file, validate_wind_file_semantically, AgentSettings, ConfigError,
+    EffectiveConfig, GatewaySettings, LoadOptions, LogDestination, LogFormat, LogLevel,
+    LoggingLayer, LoggingSettings, ProviderConfig, ProviderInstanceSettings, ProviderLoadOptions,
+    WindLayer,
 };
+pub use wind_contracts::model::CancelToken;
 pub use wind_contracts::{Clock, ModelGateway, ToolExecutor, WorkerClient};
 pub use wind_domain::{
     ArtifactId, CorrelationId, ErrorCode, PrincipalId, SessionId, SnapshotId, TurnId, WorkspaceId,
 };
 pub use wind_observability::LoggingGuard;
+pub use wind_secrets::{SecretRef, SecretStore, SecretValue};
+
+// G03 model/agent facade re-exports.
+pub use wind_agent_runtime::{
+    AgentConfig, AgentError, ConsumeOutcome, GatewayConsumer, InterruptReport, TurnInput,
+    TurnOutcome, TurnRunReport,
+};
+pub use wind_context_core::{BuiltContext, ContextError, TruncationStrategy};
+pub use wind_contracts::model::ModelCapability;
+pub use wind_model_catalog::{CostEstimate, ModelRecord, ProviderProtocol, StaticModelCatalog};
+pub use wind_model_gateway::{
+    AttemptRecord, GatewayConfig, GatewayError, GatewayLimits, GatewayMetrics, GatewayOutcome,
+    ModelGatewayService, ProviderInstanceConfig, RetryPolicy,
+};
+pub use wind_storage::{ModelToolCallRow, ModelUsageRow, TurnMessageRow, UsageTotals};
 
 /// Initialize process logging for diagnostics with safe defaults. Repeated
 /// calls are harmless (an already-installed subscriber is left untouched).

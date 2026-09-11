@@ -603,6 +603,33 @@ impl TurnRepository {
         }
         Ok(())
     }
+
+    /// Move a non-terminal turn to a terminal state exactly once. Returns
+    /// `false` when the turn was already terminal (duplicate terminal states
+    /// must be impossible).
+    pub fn finish_state(
+        &self,
+        tx: &WriteTx<'_>,
+        id: &TurnId,
+        state: TurnState,
+        updated_at: Timestamp,
+    ) -> Result<bool> {
+        if !state.is_terminal() {
+            return Err(StorageError::Invariant(
+                "finish_state requires a terminal turn state".to_string(),
+            ));
+        }
+        let changed = tx
+            .connection
+            .execute(
+                "UPDATE turns
+                 SET state = ?2, execution_phase = NULL, revision = revision + 1, updated_at = ?3
+                 WHERE turn_id = ?1 AND state IN ('CREATED','RUNNING')",
+                rusqlite::params![id.as_str(), state.as_str(), updated_at.to_rfc3339_utc()],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed > 0)
+    }
 }
 
 const TURN_SELECT: &str = "SELECT turn_id, session_id, ordinal, state, execution_phase, revision,
@@ -1541,6 +1568,862 @@ impl ArtifactOrphanRepository {
             .map_err(StorageError::from)?;
         Ok(count as u64)
     }
+}
+
+// ---------------------------------------------------------------------------
+// Model gateway (G03-11)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelRequestRow {
+    pub request_id: String,
+    pub session_id: SessionId,
+    pub turn_id: TurnId,
+    pub provider_instance: String,
+    pub provider: String,
+    pub model_id: String,
+    pub provider_model_id: String,
+    pub strategy: String,
+    pub state: String,
+    pub attempt: u32,
+    pub correlation_id: CorrelationId,
+    pub committed: bool,
+    pub committed_at: Option<Timestamp>,
+    pub requested_at: Timestamp,
+    pub dispatched_at: Option<Timestamp>,
+    pub first_token_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
+    pub finish_reason: Option<String>,
+    pub error_kind: Option<String>,
+    pub error_code: Option<String>,
+    pub error_message_safe: Option<String>,
+    pub response_json: Option<String>,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ModelRequestRepository;
+
+impl ModelRequestRepository {
+    pub fn insert(&self, tx: &WriteTx<'_>, row: &ModelRequestRow) -> Result<()> {
+        tx.connection
+            .execute(
+                "INSERT INTO model_requests(request_id, session_id, turn_id, provider_instance,
+                    provider, model_id, provider_model_id, strategy, state, attempt, correlation_id,
+                    committed, committed_at, requested_at, dispatched_at, first_token_at,
+                    finished_at, finish_reason, error_kind, error_code, error_message_safe,
+                    response_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                         ?17, ?18, ?19, ?20, ?21, ?22)",
+                rusqlite::params![
+                    row.request_id,
+                    row.session_id.as_str(),
+                    row.turn_id.as_str(),
+                    row.provider_instance,
+                    row.provider,
+                    row.model_id,
+                    row.provider_model_id,
+                    row.strategy,
+                    row.state,
+                    row.attempt as i64,
+                    row.correlation_id.as_str(),
+                    if row.committed { 1 } else { 0 },
+                    row.committed_at.map(|value| value.to_rfc3339_utc()),
+                    row.requested_at.to_rfc3339_utc(),
+                    row.dispatched_at.map(|value| value.to_rfc3339_utc()),
+                    row.first_token_at.map(|value| value.to_rfc3339_utc()),
+                    row.finished_at.map(|value| value.to_rfc3339_utc()),
+                    row.finish_reason,
+                    row.error_kind,
+                    row.error_code,
+                    row.error_message_safe,
+                    row.response_json,
+                ],
+            )
+            .map_err(StorageError::from)?;
+        Ok(())
+    }
+
+    pub fn get(&self, conn: &ReadConn<'_>, request_id: &str) -> Result<Option<ModelRequestRow>> {
+        conn.connection
+            .query_row(
+                MODEL_REQUEST_SELECT,
+                rusqlite::params![request_id],
+                map_model_request_row,
+            )
+            .optional()
+            .map_err(StorageError::from)?
+            .transpose()
+    }
+
+    pub fn get_tx(&self, tx: &WriteTx<'_>, request_id: &str) -> Result<Option<ModelRequestRow>> {
+        tx.connection
+            .query_row(
+                MODEL_REQUEST_SELECT,
+                rusqlite::params![request_id],
+                map_model_request_row,
+            )
+            .optional()
+            .map_err(StorageError::from)?
+            .transpose()
+    }
+
+    pub fn list_by_turn(&self, conn: &ReadConn<'_>, turn: &TurnId) -> Result<Vec<ModelRequestRow>> {
+        let mut statement = conn
+            .connection
+            .prepare(
+                "SELECT request_id, session_id, turn_id, provider_instance, provider, model_id,
+                        provider_model_id, strategy, state, attempt, correlation_id, committed,
+                        committed_at, requested_at, dispatched_at, first_token_at, finished_at,
+                        finish_reason, error_kind, error_code, error_message_safe, response_json
+                 FROM model_requests WHERE turn_id = ?1 ORDER BY requested_at, request_id",
+            )
+            .map_err(StorageError::from)?;
+        let rows = statement
+            .query_map(rusqlite::params![turn.as_str()], map_model_request_row)
+            .map_err(StorageError::from)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(StorageError::from)??);
+        }
+        Ok(out)
+    }
+
+    /// Requests that are not terminal. Recovery reconciles them; it must never
+    /// assume a provider is still executing after restart.
+    pub fn list_nonterminal(&self, conn: &ReadConn<'_>) -> Result<Vec<ModelRequestRow>> {
+        let mut statement = conn
+            .connection
+            .prepare(
+                "SELECT request_id, session_id, turn_id, provider_instance, provider, model_id,
+                        provider_model_id, strategy, state, attempt, correlation_id, committed,
+                        committed_at, requested_at, dispatched_at, first_token_at, finished_at,
+                        finish_reason, error_kind, error_code, error_message_safe, response_json
+                 FROM model_requests
+                 WHERE state IN ('REQUESTED','DISPATCHED','STREAMING')
+                 ORDER BY requested_at, request_id",
+            )
+            .map_err(StorageError::from)?;
+        let rows = statement
+            .query_map([], map_model_request_row)
+            .map_err(StorageError::from)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(StorageError::from)??);
+        }
+        Ok(out)
+    }
+
+    pub fn list_by_session(
+        &self,
+        conn: &ReadConn<'_>,
+        session: &SessionId,
+    ) -> Result<Vec<ModelRequestRow>> {
+        let mut statement = conn
+            .connection
+            .prepare(
+                "SELECT request_id, session_id, turn_id, provider_instance, provider, model_id,
+                        provider_model_id, strategy, state, attempt, correlation_id, committed,
+                        committed_at, requested_at, dispatched_at, first_token_at, finished_at,
+                        finish_reason, error_kind, error_code, error_message_safe, response_json
+                 FROM model_requests WHERE session_id = ?1 ORDER BY requested_at, request_id",
+            )
+            .map_err(StorageError::from)?;
+        let rows = statement
+            .query_map(rusqlite::params![session.as_str()], map_model_request_row)
+            .map_err(StorageError::from)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(StorageError::from)??);
+        }
+        Ok(out)
+    }
+
+    pub fn mark_dispatched(
+        &self,
+        tx: &WriteTx<'_>,
+        request_id: &str,
+        at: Timestamp,
+    ) -> Result<bool> {
+        self.transition(
+            tx,
+            request_id,
+            "state = 'DISPATCHED', dispatched_at = ?2",
+            &[("?2", at.to_rfc3339_utc())],
+        )
+    }
+
+    pub fn mark_streaming(
+        &self,
+        tx: &WriteTx<'_>,
+        request_id: &str,
+        first_token: bool,
+        at: Timestamp,
+    ) -> Result<bool> {
+        if first_token {
+            self.transition(
+                tx,
+                request_id,
+                "state = 'STREAMING', first_token_at = COALESCE(first_token_at, ?2)",
+                &[("?2", at.to_rfc3339_utc())],
+            )
+        } else {
+            self.transition(
+                tx,
+                request_id,
+                "state = 'STREAMING'",
+                &[("?2", at.to_rfc3339_utc())],
+            )
+        }
+    }
+
+    pub fn mark_committed(
+        &self,
+        tx: &WriteTx<'_>,
+        request_id: &str,
+        at: Timestamp,
+    ) -> Result<bool> {
+        self.transition(
+            tx,
+            request_id,
+            "committed = 1, committed_at = COALESCE(committed_at, ?2)",
+            &[("?2", at.to_rfc3339_utc())],
+        )
+    }
+
+    /// Record the actually-used route (a fallback candidate may have served the
+    /// request even though the primary was persisted first).
+    pub fn update_route(
+        &self,
+        tx: &WriteTx<'_>,
+        request_id: &str,
+        provider_instance: &str,
+        provider: &str,
+        model_id: &str,
+        provider_model_id: &str,
+    ) -> Result<()> {
+        tx.connection
+            .execute(
+                "UPDATE model_requests
+                 SET provider_instance = ?2, provider = ?3, model_id = ?4, provider_model_id = ?5
+                 WHERE request_id = ?1",
+                rusqlite::params![
+                    request_id,
+                    provider_instance,
+                    provider,
+                    model_id,
+                    provider_model_id
+                ],
+            )
+            .map_err(StorageError::from)?;
+        Ok(())
+    }
+
+    pub fn complete(
+        &self,
+        tx: &WriteTx<'_>,
+        request_id: &str,
+        finish_reason: &str,
+        response_json: &str,
+        at: Timestamp,
+    ) -> Result<bool> {
+        self.transition(
+            tx,
+            request_id,
+            "state = 'COMPLETED', finished_at = ?2, finish_reason = ?3, response_json = ?4",
+            &[
+                ("?2", at.to_rfc3339_utc()),
+                ("?3", finish_reason.to_string()),
+                ("?4", response_json.to_string()),
+            ],
+        )
+    }
+
+    pub fn fail(
+        &self,
+        tx: &WriteTx<'_>,
+        request_id: &str,
+        error_kind: &str,
+        error_code: &str,
+        message_safe: &str,
+        at: Timestamp,
+    ) -> Result<bool> {
+        self.transition(
+            tx,
+            request_id,
+            "state = 'FAILED', finished_at = ?2, error_kind = ?3, error_code = ?4,
+             error_message_safe = ?5",
+            &[
+                ("?2", at.to_rfc3339_utc()),
+                ("?3", error_kind.to_string()),
+                ("?4", error_code.to_string()),
+                ("?5", message_safe.to_string()),
+            ],
+        )
+    }
+
+    pub fn cancel(&self, tx: &WriteTx<'_>, request_id: &str, at: Timestamp) -> Result<bool> {
+        self.transition(
+            tx,
+            request_id,
+            "state = 'CANCELLED', finished_at = ?2",
+            &[("?2", at.to_rfc3339_utc())],
+        )
+    }
+
+    pub fn interrupt(&self, tx: &WriteTx<'_>, request_id: &str, at: Timestamp) -> Result<bool> {
+        self.transition(
+            tx,
+            request_id,
+            "state = 'INTERRUPTED', finished_at = ?2",
+            &[("?2", at.to_rfc3339_utc())],
+        )
+    }
+
+    /// Transition a non-terminal request; returns false when it was already
+    /// terminal (duplicate terminal states are impossible).
+    fn transition(
+        &self,
+        tx: &WriteTx<'_>,
+        request_id: &str,
+        assignments: &str,
+        params: &[(&str, String)],
+    ) -> Result<bool> {
+        let mut values: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+        values.push(Box::new(request_id.to_string()));
+        for (_, value) in params {
+            values.push(Box::new(value.clone()));
+        }
+        let refs: Vec<&dyn rusqlite::ToSql> = values.iter().map(|value| value.as_ref()).collect();
+        let sql = format!(
+            "UPDATE model_requests SET {assignments}
+             WHERE request_id = ?1
+               AND state NOT IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED')"
+        );
+        let changed = tx
+            .connection
+            .execute(&sql, refs.as_slice())
+            .map_err(StorageError::from)?;
+        Ok(changed > 0)
+    }
+
+    pub fn count_nonterminal_by_turn(&self, conn: &ReadConn<'_>, turn: &TurnId) -> Result<u64> {
+        let count: i64 = conn
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM model_requests
+                 WHERE turn_id = ?1
+                   AND state NOT IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED')",
+                rusqlite::params![turn.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(StorageError::from)?;
+        Ok(count as u64)
+    }
+}
+
+const MODEL_REQUEST_SELECT: &str =
+    "SELECT request_id, session_id, turn_id, provider_instance, provider, model_id,
+            provider_model_id, strategy, state, attempt, correlation_id, committed,
+            committed_at, requested_at, dispatched_at, first_token_at, finished_at,
+            finish_reason, error_kind, error_code, error_message_safe, response_json
+     FROM model_requests WHERE request_id = ?1";
+
+fn map_model_request_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<ModelRequestRow>> {
+    let request_id: String = row.get(0)?;
+    let session_id: String = row.get(1)?;
+    let turn_id: String = row.get(2)?;
+    let provider_instance: String = row.get(3)?;
+    let provider: String = row.get(4)?;
+    let model_id: String = row.get(5)?;
+    let provider_model_id: String = row.get(6)?;
+    let strategy: String = row.get(7)?;
+    let state: String = row.get(8)?;
+    let attempt: i64 = row.get(9)?;
+    let correlation_id: String = row.get(10)?;
+    let committed: i64 = row.get(11)?;
+    let committed_at: Option<String> = row.get(12)?;
+    let requested_at: String = row.get(13)?;
+    let dispatched_at: Option<String> = row.get(14)?;
+    let first_token_at: Option<String> = row.get(15)?;
+    let finished_at: Option<String> = row.get(16)?;
+    let finish_reason: Option<String> = row.get(17)?;
+    let error_kind: Option<String> = row.get(18)?;
+    let error_code: Option<String> = row.get(19)?;
+    let error_message_safe: Option<String> = row.get(20)?;
+    let response_json: Option<String> = row.get(21)?;
+    Ok((|| {
+        Ok(ModelRequestRow {
+            request_id,
+            session_id: SessionId::new(session_id)
+                .map_err(|e| corrupt("session_id", e.to_string()))?,
+            turn_id: TurnId::new(turn_id).map_err(|e| corrupt("turn_id", e.to_string()))?,
+            provider_instance,
+            provider,
+            model_id,
+            provider_model_id,
+            strategy,
+            state,
+            attempt: attempt as u32,
+            correlation_id: CorrelationId::new(correlation_id)
+                .map_err(|e| corrupt("correlation_id", e.to_string()))?,
+            committed: committed != 0,
+            committed_at: parse_optional_timestamp(committed_at)?,
+            requested_at: parse_timestamp(requested_at)?,
+            dispatched_at: parse_optional_timestamp(dispatched_at)?,
+            first_token_at: parse_optional_timestamp(first_token_at)?,
+            finished_at: parse_optional_timestamp(finished_at)?,
+            finish_reason,
+            error_kind,
+            error_code,
+            error_message_safe,
+            response_json,
+        })
+    })())
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelUsageRow {
+    pub request_id: String,
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub cache_read_tokens: Option<u64>,
+    pub cache_write_tokens: Option<u64>,
+    pub reasoning_tokens: Option<u64>,
+    pub total_tokens: Option<u64>,
+    pub cost_usd: Option<f64>,
+    pub cost_source: Option<String>,
+    pub pricing_source: Option<String>,
+    pub pricing_version: Option<String>,
+    pub recorded_at: Timestamp,
+}
+
+/// Aggregate usage. `None` means every row had UNKNOWN for that field.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UsageTotals {
+    pub requests: u64,
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub reasoning_tokens: Option<u64>,
+    pub cache_read_tokens: Option<u64>,
+    pub cache_write_tokens: Option<u64>,
+    pub total_tokens: Option<u64>,
+    pub cost_usd: Option<f64>,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ModelUsageRepository;
+
+impl ModelUsageRepository {
+    pub fn upsert(&self, tx: &WriteTx<'_>, row: &ModelUsageRow) -> Result<()> {
+        tx.connection
+            .execute(
+                "INSERT INTO model_usage(request_id, input_tokens, output_tokens, cache_read_tokens,
+                    cache_write_tokens, reasoning_tokens, total_tokens, cost_usd, cost_source,
+                    pricing_source, pricing_version, recorded_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                 ON CONFLICT(request_id) DO UPDATE SET
+                   input_tokens = excluded.input_tokens,
+                   output_tokens = excluded.output_tokens,
+                   cache_read_tokens = excluded.cache_read_tokens,
+                   cache_write_tokens = excluded.cache_write_tokens,
+                   reasoning_tokens = excluded.reasoning_tokens,
+                   total_tokens = excluded.total_tokens,
+                   cost_usd = excluded.cost_usd,
+                   cost_source = excluded.cost_source,
+                   pricing_source = excluded.pricing_source,
+                   pricing_version = excluded.pricing_version,
+                   recorded_at = excluded.recorded_at",
+                rusqlite::params![
+                    row.request_id,
+                    row.input_tokens.map(|value| value as i64),
+                    row.output_tokens.map(|value| value as i64),
+                    row.cache_read_tokens.map(|value| value as i64),
+                    row.cache_write_tokens.map(|value| value as i64),
+                    row.reasoning_tokens.map(|value| value as i64),
+                    row.total_tokens.map(|value| value as i64),
+                    row.cost_usd,
+                    row.cost_source,
+                    row.pricing_source,
+                    row.pricing_version,
+                    row.recorded_at.to_rfc3339_utc(),
+                ],
+            )
+            .map_err(StorageError::from)?;
+        Ok(())
+    }
+
+    pub fn get(&self, conn: &ReadConn<'_>, request_id: &str) -> Result<Option<ModelUsageRow>> {
+        conn.connection
+            .query_row(
+                MODEL_USAGE_SELECT,
+                rusqlite::params![request_id],
+                map_model_usage_row,
+            )
+            .optional()
+            .map_err(StorageError::from)?
+            .transpose()
+    }
+
+    pub fn totals(&self, conn: &ReadConn<'_>) -> Result<UsageTotals> {
+        aggregate_usage(conn)
+    }
+
+    pub fn totals_for_session(
+        &self,
+        conn: &ReadConn<'_>,
+        session: &SessionId,
+    ) -> Result<UsageTotals> {
+        let session = session.clone();
+        let mut statement = conn
+            .connection
+            .prepare("SELECT request_id FROM model_requests WHERE session_id = ?1")
+            .map_err(StorageError::from)?;
+        let ids: Vec<String> = statement
+            .query_map(rusqlite::params![session.as_str()], |row| row.get(0))
+            .map_err(StorageError::from)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(StorageError::from)?;
+        let mut totals = UsageTotals::default();
+        for id in ids {
+            if let Some(row) = self.get(conn, &id)? {
+                totals.requests += 1;
+                totals.input_tokens = sum_option(totals.input_tokens, row.input_tokens);
+                totals.output_tokens = sum_option(totals.output_tokens, row.output_tokens);
+                totals.reasoning_tokens = sum_option(totals.reasoning_tokens, row.reasoning_tokens);
+                totals.cache_read_tokens =
+                    sum_option(totals.cache_read_tokens, row.cache_read_tokens);
+                totals.cache_write_tokens =
+                    sum_option(totals.cache_write_tokens, row.cache_write_tokens);
+                totals.total_tokens = sum_option(totals.total_tokens, row.total_tokens);
+                totals.cost_usd = sum_option_f64(totals.cost_usd, row.cost_usd);
+            }
+        }
+        Ok(totals)
+    }
+}
+
+fn aggregate_usage(conn: &ReadConn<'_>) -> Result<UsageTotals> {
+    let mut totals = UsageTotals::default();
+    let mut statement = conn
+        .connection
+        .prepare(
+            "SELECT request_id, input_tokens, output_tokens, cache_read_tokens,
+                    cache_write_tokens, reasoning_tokens, total_tokens, cost_usd,
+                    cost_source, pricing_source, pricing_version, recorded_at
+             FROM model_usage",
+        )
+        .map_err(StorageError::from)?;
+    let rows = statement
+        .query_map([], map_model_usage_row)
+        .map_err(StorageError::from)?;
+    for row in rows {
+        let row = row.map_err(StorageError::from)??;
+        totals.requests += 1;
+        totals.input_tokens = sum_option(totals.input_tokens, row.input_tokens);
+        totals.output_tokens = sum_option(totals.output_tokens, row.output_tokens);
+        totals.reasoning_tokens = sum_option(totals.reasoning_tokens, row.reasoning_tokens);
+        totals.cache_read_tokens = sum_option(totals.cache_read_tokens, row.cache_read_tokens);
+        totals.cache_write_tokens = sum_option(totals.cache_write_tokens, row.cache_write_tokens);
+        totals.total_tokens = sum_option(totals.total_tokens, row.total_tokens);
+        totals.cost_usd = sum_option_f64(totals.cost_usd, row.cost_usd);
+    }
+    Ok(totals)
+}
+
+fn sum_option(base: Option<u64>, value: Option<u64>) -> Option<u64> {
+    match (base, value) {
+        (Some(base), Some(value)) => Some(base.saturating_add(value)),
+        (Some(base), None) => Some(base),
+        (None, Some(value)) => Some(value),
+        (None, None) => None,
+    }
+}
+
+fn sum_option_f64(base: Option<f64>, value: Option<f64>) -> Option<f64> {
+    match (base, value) {
+        (Some(base), Some(value)) => Some(base + value),
+        (Some(base), None) => Some(base),
+        (None, Some(value)) => Some(value),
+        (None, None) => None,
+    }
+}
+
+const MODEL_USAGE_SELECT: &str =
+    "SELECT request_id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+            reasoning_tokens, total_tokens, cost_usd, cost_source, pricing_source,
+            pricing_version, recorded_at
+     FROM model_usage WHERE request_id = ?1";
+
+fn map_model_usage_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<ModelUsageRow>> {
+    let request_id: String = row.get(0)?;
+    let input_tokens: Option<i64> = row.get(1)?;
+    let output_tokens: Option<i64> = row.get(2)?;
+    let cache_read_tokens: Option<i64> = row.get(3)?;
+    let cache_write_tokens: Option<i64> = row.get(4)?;
+    let reasoning_tokens: Option<i64> = row.get(5)?;
+    let total_tokens: Option<i64> = row.get(6)?;
+    let cost_usd: Option<f64> = row.get(7)?;
+    let cost_source: Option<String> = row.get(8)?;
+    let pricing_source: Option<String> = row.get(9)?;
+    let pricing_version: Option<String> = row.get(10)?;
+    let recorded_at: String = row.get(11)?;
+    Ok((|| {
+        Ok(ModelUsageRow {
+            request_id,
+            input_tokens: input_tokens.map(|value| value as u64),
+            output_tokens: output_tokens.map(|value| value as u64),
+            cache_read_tokens: cache_read_tokens.map(|value| value as u64),
+            cache_write_tokens: cache_write_tokens.map(|value| value as u64),
+            reasoning_tokens: reasoning_tokens.map(|value| value as u64),
+            total_tokens: total_tokens.map(|value| value as u64),
+            cost_usd,
+            cost_source,
+            pricing_source,
+            pricing_version,
+            recorded_at: parse_timestamp(recorded_at)?,
+        })
+    })())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnMessageRow {
+    pub message_id: String,
+    pub session_id: SessionId,
+    pub turn_id: TurnId,
+    pub ordinal: u64,
+    pub role: String,
+    pub blocks_json: String,
+    pub partial: bool,
+    pub created_at: Timestamp,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct TurnMessageRepository;
+
+impl TurnMessageRepository {
+    pub fn insert(&self, tx: &WriteTx<'_>, row: &TurnMessageRow) -> Result<()> {
+        tx.connection
+            .execute(
+                "INSERT INTO turn_messages(message_id, session_id, turn_id, ordinal, role,
+                    blocks_json, partial, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                rusqlite::params![
+                    row.message_id,
+                    row.session_id.as_str(),
+                    row.turn_id.as_str(),
+                    row.ordinal as i64,
+                    row.role,
+                    row.blocks_json,
+                    if row.partial { 1 } else { 0 },
+                    row.created_at.to_rfc3339_utc(),
+                ],
+            )
+            .map_err(StorageError::from)?;
+        Ok(())
+    }
+
+    pub fn list_by_turn(&self, conn: &ReadConn<'_>, turn: &TurnId) -> Result<Vec<TurnMessageRow>> {
+        let mut statement = conn
+            .connection
+            .prepare(
+                "SELECT message_id, session_id, turn_id, ordinal, role, blocks_json, partial,
+                        created_at
+                 FROM turn_messages WHERE turn_id = ?1 ORDER BY ordinal",
+            )
+            .map_err(StorageError::from)?;
+        let rows = statement
+            .query_map(rusqlite::params![turn.as_str()], map_turn_message_row)
+            .map_err(StorageError::from)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(StorageError::from)??);
+        }
+        Ok(out)
+    }
+
+    pub fn list_by_session(
+        &self,
+        conn: &ReadConn<'_>,
+        session: &SessionId,
+        limit: u64,
+    ) -> Result<Vec<TurnMessageRow>> {
+        let mut statement = conn
+            .connection
+            .prepare(
+                "SELECT message_id, session_id, turn_id, ordinal, role, blocks_json, partial,
+                        created_at
+                 FROM turn_messages WHERE session_id = ?1
+                 ORDER BY created_at, turn_id, ordinal LIMIT ?2",
+            )
+            .map_err(StorageError::from)?;
+        let rows = statement
+            .query_map(
+                rusqlite::params![session.as_str(), limit as i64],
+                map_turn_message_row,
+            )
+            .map_err(StorageError::from)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(StorageError::from)??);
+        }
+        Ok(out)
+    }
+
+    pub fn max_ordinal(&self, conn: &ReadConn<'_>, turn: &TurnId) -> Result<Option<u64>> {
+        let value: Option<i64> = conn
+            .connection
+            .query_row(
+                "SELECT MAX(ordinal) FROM turn_messages WHERE turn_id = ?1",
+                rusqlite::params![turn.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(StorageError::from)?;
+        Ok(value.map(|value| value as u64))
+    }
+}
+
+fn map_turn_message_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<TurnMessageRow>> {
+    let message_id: String = row.get(0)?;
+    let session_id: String = row.get(1)?;
+    let turn_id: String = row.get(2)?;
+    let ordinal: i64 = row.get(3)?;
+    let role: String = row.get(4)?;
+    let blocks_json: String = row.get(5)?;
+    let partial: i64 = row.get(6)?;
+    let created_at: String = row.get(7)?;
+    Ok((|| {
+        Ok(TurnMessageRow {
+            message_id,
+            session_id: SessionId::new(session_id)
+                .map_err(|e| corrupt("session_id", e.to_string()))?,
+            turn_id: TurnId::new(turn_id).map_err(|e| corrupt("turn_id", e.to_string()))?,
+            ordinal: ordinal as u64,
+            role,
+            blocks_json,
+            partial: partial != 0,
+            created_at: parse_timestamp(created_at)?,
+        })
+    })())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelToolCallRow {
+    pub call_id: String,
+    pub request_id: String,
+    pub turn_id: TurnId,
+    pub provider_call_id: Option<String>,
+    pub tool_name: String,
+    pub arguments_json: String,
+    pub status: String,
+    pub created_at: Timestamp,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ModelToolCallRepository;
+
+impl ModelToolCallRepository {
+    pub fn insert(&self, tx: &WriteTx<'_>, row: &ModelToolCallRow) -> Result<()> {
+        tx.connection
+            .execute(
+                "INSERT INTO model_tool_calls(call_id, request_id, turn_id, provider_call_id,
+                    tool_name, arguments_json, status, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                rusqlite::params![
+                    row.call_id,
+                    row.request_id,
+                    row.turn_id.as_str(),
+                    row.provider_call_id,
+                    row.tool_name,
+                    row.arguments_json,
+                    row.status,
+                    row.created_at.to_rfc3339_utc(),
+                ],
+            )
+            .map_err(StorageError::from)?;
+        Ok(())
+    }
+
+    pub fn list_by_request(
+        &self,
+        conn: &ReadConn<'_>,
+        request_id: &str,
+    ) -> Result<Vec<ModelToolCallRow>> {
+        let mut statement = conn
+            .connection
+            .prepare(
+                "SELECT call_id, request_id, turn_id, provider_call_id, tool_name,
+                        arguments_json, status, created_at
+                 FROM model_tool_calls WHERE request_id = ?1 ORDER BY created_at, call_id",
+            )
+            .map_err(StorageError::from)?;
+        let rows = statement
+            .query_map(rusqlite::params![request_id], map_model_tool_call_row)
+            .map_err(StorageError::from)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(StorageError::from)??);
+        }
+        Ok(out)
+    }
+
+    pub fn list_by_turn(
+        &self,
+        conn: &ReadConn<'_>,
+        turn: &TurnId,
+    ) -> Result<Vec<ModelToolCallRow>> {
+        let mut statement = conn
+            .connection
+            .prepare(
+                "SELECT call_id, request_id, turn_id, provider_call_id, tool_name,
+                        arguments_json, status, created_at
+                 FROM model_tool_calls WHERE turn_id = ?1 ORDER BY created_at, call_id",
+            )
+            .map_err(StorageError::from)?;
+        let rows = statement
+            .query_map(rusqlite::params![turn.as_str()], map_model_tool_call_row)
+            .map_err(StorageError::from)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(StorageError::from)??);
+        }
+        Ok(out)
+    }
+
+    pub fn count_by_session(&self, conn: &ReadConn<'_>, session: &SessionId) -> Result<u64> {
+        let count: i64 = conn
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM model_tool_calls
+                 WHERE turn_id IN (SELECT turn_id FROM turns WHERE session_id = ?1)",
+                rusqlite::params![session.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(StorageError::from)?;
+        Ok(count as u64)
+    }
+}
+
+fn map_model_tool_call_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<ModelToolCallRow>> {
+    let call_id: String = row.get(0)?;
+    let request_id: String = row.get(1)?;
+    let turn_id: String = row.get(2)?;
+    let provider_call_id: Option<String> = row.get(3)?;
+    let tool_name: String = row.get(4)?;
+    let arguments_json: String = row.get(5)?;
+    let status: String = row.get(6)?;
+    let created_at: String = row.get(7)?;
+    Ok((|| {
+        Ok(ModelToolCallRow {
+            call_id,
+            request_id,
+            turn_id: TurnId::new(turn_id).map_err(|e| corrupt("turn_id", e.to_string()))?,
+            provider_call_id,
+            tool_name,
+            arguments_json,
+            status,
+            created_at: parse_timestamp(created_at)?,
+        })
+    })())
 }
 
 // ---------------------------------------------------------------------------

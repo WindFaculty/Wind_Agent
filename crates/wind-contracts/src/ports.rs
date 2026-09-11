@@ -29,6 +29,7 @@ pub enum IdKind {
     Artifact,
     Snapshot,
     Correlation,
+    ToolCall,
 }
 
 impl IdKind {
@@ -47,6 +48,7 @@ impl IdKind {
             IdKind::Artifact => wind_domain::ArtifactId::PREFIX,
             IdKind::Snapshot => wind_domain::SnapshotId::PREFIX,
             IdKind::Correlation => wind_domain::CorrelationId::PREFIX,
+            IdKind::ToolCall => wind_domain::ToolCallId::PREFIX,
         }
     }
 }

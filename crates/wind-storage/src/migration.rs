@@ -28,6 +28,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0002_task_agent_artifact_snapshot",
         sql: include_str!("../../../migrations/sqlite/0002_task_agent_artifact_snapshot.sql"),
     },
+    Migration {
+        version: 3,
+        name: "0003_model_gateway",
+        sql: include_str!("../../../migrations/sqlite/0003_model_gateway.sql"),
+    },
 ];
 
 pub fn latest_version() -> u32 {

@@ -1,0 +1,681 @@
+//! `wind chat`, `wind run`, `wind cancel`, `wind models`, `wind providers`
+//! and `wind usage` (G03-13).
+//!
+//! The CLI is a thin client: it builds commands, streams canonical model
+//! events to the terminal and never touches storage, providers or credentials.
+
+use crate::exit;
+use crate::runtime_support::{
+    exit_for_error, exit_for_receipt, open_runtime, print_json, RuntimeArgs,
+};
+use serde_json::{json, Map, Value};
+use std::io::{BufRead, Write};
+use wind_app::{
+    AppError, CancelToken, CommandKind, CommandReceipt, ConsumeOutcome, GatewayConsumer, Runtime,
+    SessionId, TurnOutcome, TurnRunReport,
+};
+use wind_contracts::model::{ModelStreamEvent, ProviderError};
+use wind_domain::SessionState;
+
+/// Terminal renderer for canonical stream events.
+struct CliConsumer {
+    json: bool,
+    started: bool,
+    saw_delta: bool,
+    reasoning_printed: bool,
+}
+
+impl CliConsumer {
+    fn new(json: bool) -> Self {
+        Self {
+            json,
+            started: false,
+            saw_delta: false,
+            reasoning_printed: false,
+        }
+    }
+}
+
+impl GatewayConsumer for CliConsumer {
+    fn on_event(&mut self, event: &ModelStreamEvent) -> Result<ConsumeOutcome, ProviderError> {
+        use wind_contracts::model::ModelStreamEvent as Event;
+        match event {
+            Event::Started {
+                provider, model_id, ..
+            } => {
+                self.started = true;
+                if self.json {
+                    print_json(true, &serde_json::to_value(event).unwrap_or(Value::Null));
+                } else {
+                    eprintln!("[model] {model_id} via {provider}");
+                }
+            }
+            Event::ReasoningDelta { text } => {
+                if self.json {
+                    print_json(true, &serde_json::to_value(event).unwrap_or(Value::Null));
+                } else if !self.reasoning_printed {
+                    eprintln!("[reasoning] {text}");
+                    self.reasoning_printed = true;
+                }
+            }
+            Event::TextDelta { text } => {
+                if self.json {
+                    print_json(true, &serde_json::to_value(event).unwrap_or(Value::Null));
+                } else {
+                    print!("{text}");
+                    let _ = std::io::stdout().flush();
+                }
+                self.saw_delta = true;
+            }
+            Event::ToolCallCompleted {
+                call_id,
+                tool_name,
+                arguments,
+                status,
+                ..
+            } => {
+                if self.json {
+                    print_json(true, &serde_json::to_value(event).unwrap_or(Value::Null));
+                } else {
+                    if self.saw_delta {
+                        println!();
+                    }
+                    println!(
+                        "[tool-call] {tool_name} ({call_id}, {status:?}) arguments={arguments} — normalized only, NOT executed at G03"
+                    );
+                }
+            }
+            Event::Error { error } => {
+                if self.json {
+                    print_json(true, &serde_json::to_value(event).unwrap_or(Value::Null));
+                } else {
+                    eprintln!("\n[model-error] {error}");
+                }
+            }
+            other @ (Event::Cancelled
+            | Event::UsageUpdate { .. }
+            | Event::Completed { .. }
+            | Event::Committed { .. })
+                if self.json =>
+            {
+                print_json(true, &serde_json::to_value(other).unwrap_or(Value::Null));
+            }
+            _ => {}
+        }
+        Ok(ConsumeOutcome::Continue)
+    }
+}
+
+fn fail(json_output: bool, error: &AppError) -> i32 {
+    if json_output {
+        println!(
+            "{}",
+            serde_json::json!({"status": "error", "error": error.to_string()})
+        );
+    } else {
+        eprintln!("[fail] {error}");
+    }
+    exit_for_error(error)
+}
+
+/// Resolve or create an ACTIVE session for chat/run.
+fn ensure_session(
+    runtime: &Runtime,
+    args: &RuntimeArgs,
+    requested: Option<&str>,
+) -> Result<SessionId, i32> {
+    if let Some(raw) = requested {
+        let session_id = match SessionId::new(raw) {
+            Ok(id) => id,
+            Err(error) => {
+                eprintln!("[fail] invalid session id: {error}");
+                return Err(exit::INVALID);
+            }
+        };
+        let view = match runtime.session_show(&session_id) {
+            Ok(view) => view,
+            Err(error) => return Err(fail(args.json, &error)),
+        };
+        match view.state {
+            SessionState::Active => Ok(session_id),
+            SessionState::Created => {
+                let payload = map([("session_id", json!(session_id.as_str()))]);
+                let envelope = match runtime.build_command(CommandKind::SessionStart, payload, None)
+                {
+                    Ok(envelope) => envelope,
+                    Err(error) => return Err(fail(args.json, &error)),
+                };
+                match runtime.execute(&envelope) {
+                    Ok(receipt) => {
+                        if exit_for_receipt(&receipt) != exit::OK {
+                            print_receipt(args.json, "session.start", &receipt);
+                            return Err(exit_for_receipt(&receipt));
+                        }
+                        Ok(session_id)
+                    }
+                    Err(error) => Err(fail(args.json, &error)),
+                }
+            }
+            other => {
+                eprintln!(
+                    "[fail] session {} is {}; chat requires ACTIVE (resume it first)",
+                    session_id, other
+                );
+                Err(exit::CONFLICT)
+            }
+        }
+    } else {
+        let resolved = match runtime.ensure_workspace(&args.workspace_root) {
+            Ok(resolved) => resolved,
+            Err(error) => return Err(fail(args.json, &error)),
+        };
+        let payload = map([
+            ("workspace_id", json!(resolved.workspace_id.as_str())),
+            ("mode", json!("new")),
+        ]);
+        let envelope = match runtime.build_command(CommandKind::SessionCreate, payload, None) {
+            Ok(envelope) => envelope,
+            Err(error) => return Err(fail(args.json, &error)),
+        };
+        let receipt = match runtime.execute(&envelope) {
+            Ok(receipt) => receipt,
+            Err(error) => return Err(fail(args.json, &error)),
+        };
+        let session_raw = receipt
+            .result
+            .as_ref()
+            .and_then(|value| value.get("session_id"))
+            .and_then(|value| value.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let session_id = match SessionId::new(&session_raw) {
+            Ok(id) => id,
+            Err(error) => {
+                eprintln!("[fail] session.create returned an invalid id: {error}");
+                return Err(exit::INTERNAL);
+            }
+        };
+        let payload = map([("session_id", json!(session_id.as_str()))]);
+        let envelope = match runtime.build_command(CommandKind::SessionStart, payload, None) {
+            Ok(envelope) => envelope,
+            Err(error) => return Err(fail(args.json, &error)),
+        };
+        match runtime.execute(&envelope) {
+            Ok(receipt) => {
+                if exit_for_receipt(&receipt) != exit::OK {
+                    print_receipt(args.json, "session.start", &receipt);
+                    return Err(exit_for_receipt(&receipt));
+                }
+                if !args.json {
+                    eprintln!("[session] {session_id} (ACTIVE)");
+                }
+                Ok(session_id)
+            }
+            Err(error) => Err(fail(args.json, &error)),
+        }
+    }
+}
+
+fn print_receipt(json_output: bool, label: &str, receipt: &CommandReceipt) {
+    if json_output {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(receipt).unwrap_or_else(|_| "{}".to_string())
+        );
+        return;
+    }
+    println!("[{label}] {:?}", receipt.disposition);
+}
+
+fn print_run_footer(report: &TurnRunReport, json_output: bool) {
+    if json_output {
+        let value = run_report_json(report);
+        print_json(true, &value);
+        return;
+    }
+    match &report.outcome {
+        TurnOutcome::Completed {
+            request_id,
+            finish_reason,
+            committed,
+            ..
+        } => {
+            let usage = &report.usage;
+            println!();
+            println!(
+                "[done] turn={} request={} model={} provider={} finish={} committed={}",
+                report.turn_id,
+                request_id,
+                report.model_id,
+                report.provider,
+                finish_reason,
+                committed
+            );
+            println!(
+                "[usage] input={} output={} total={} reasoning={} cost={}",
+                option_display(usage.input_tokens),
+                option_display(usage.output_tokens),
+                option_display(usage.total_tokens),
+                option_display(usage.reasoning_tokens),
+                usage
+                    .cost_usd
+                    .map(|value| format!("{value:.6} USD"))
+                    .unwrap_or_else(|| "UNKNOWN".to_string()),
+            );
+        }
+        TurnOutcome::Cancelled {
+            request_id,
+            committed,
+            ..
+        } => {
+            println!();
+            eprintln!(
+                "[cancelled] turn={} request={request_id} committed={committed}",
+                report.turn_id
+            );
+        }
+        TurnOutcome::Failed {
+            request_id,
+            error_kind,
+            error_code,
+            message_safe,
+            committed,
+            ..
+        } => {
+            println!();
+            eprintln!(
+                "[failed] turn={} request={request_id} kind={error_kind} code={error_code} committed={committed}: {message_safe}",
+                report.turn_id
+            );
+        }
+    }
+}
+
+fn option_display<T: std::fmt::Display>(value: Option<T>) -> String {
+    value
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "UNKNOWN".to_string())
+}
+
+fn run_report_json(report: &TurnRunReport) -> Value {
+    let outcome = match &report.outcome {
+        TurnOutcome::Completed {
+            request_id,
+            message_id,
+            finish_reason,
+            committed,
+        } => json!({
+            "status": "COMPLETED",
+            "request_id": request_id,
+            "message_id": message_id,
+            "finish_reason": finish_reason,
+            "committed": committed,
+        }),
+        TurnOutcome::Cancelled {
+            request_id,
+            partial_text,
+            committed,
+        } => json!({
+            "status": "CANCELLED",
+            "request_id": request_id,
+            "partial_text": partial_text,
+            "committed": committed,
+        }),
+        TurnOutcome::Failed {
+            request_id,
+            error_kind,
+            error_code,
+            message_safe,
+            partial_text,
+            committed,
+        } => json!({
+            "status": "FAILED",
+            "request_id": request_id,
+            "error_kind": error_kind,
+            "error_code": error_code,
+            "message_safe": message_safe,
+            "partial_text": partial_text,
+            "committed": committed,
+        }),
+    };
+    json!({
+        "turn_id": report.turn_id.as_str(),
+        "model_id": report.model_id,
+        "provider": report.provider,
+        "provider_instance": report.instance_id,
+        "outcome": outcome,
+        "usage": report.usage,
+        "attempts": report.attempts,
+        "estimated_input_tokens": report.estimated_input_tokens,
+        "dropped_history": report.dropped_history,
+        "duration_ms": report.duration_ms,
+    })
+}
+
+fn exit_for_turn(report: &TurnRunReport) -> i32 {
+    match report.outcome {
+        TurnOutcome::Completed { .. } => exit::OK,
+        TurnOutcome::Cancelled { .. } => exit::CANCELLED,
+        TurnOutcome::Failed { .. } => exit::INTERNAL,
+    }
+}
+
+/// `wind run "<prompt>"`.
+pub fn run(
+    args: RuntimeArgs,
+    prompt: String,
+    session: Option<String>,
+    idempotency_key: Option<String>,
+    cancel_after_ms: Option<u64>,
+) -> i32 {
+    let runtime = match open_runtime(&args) {
+        Ok(runtime) => runtime,
+        Err(error) => return fail(args.json, &error),
+    };
+    let session_id = match ensure_session(&runtime, &args, session.as_deref()) {
+        Ok(session_id) => session_id,
+        Err(code) => return code,
+    };
+    let cancel = CancelToken::new();
+    if let Some(ms) = cancel_after_ms {
+        let token = cancel.clone();
+        let _ = std::thread::Builder::new()
+            .name("wind-cancel-timer".to_string())
+            .spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                token.cancel();
+            });
+    }
+    let mut consumer = CliConsumer::new(args.json);
+    match runtime.chat(
+        &session_id,
+        &prompt,
+        idempotency_key.as_deref(),
+        &mut consumer,
+        &cancel,
+    ) {
+        Ok(outcome) => {
+            print_run_footer(&outcome.report, args.json);
+            exit_for_turn(&outcome.report)
+        }
+        Err(error) => fail(args.json, &error),
+    }
+}
+
+/// `wind chat` interactive loop.
+pub fn chat(args: RuntimeArgs, session: Option<String>) -> i32 {
+    let runtime = match open_runtime(&args) {
+        Ok(runtime) => runtime,
+        Err(error) => return fail(args.json, &error),
+    };
+    let session_id = match ensure_session(&runtime, &args, session.as_deref()) {
+        Ok(session_id) => session_id,
+        Err(code) => return code,
+    };
+    if !args.json {
+        println!("WindAgent chat — session {session_id}");
+        println!("Commands: /exit, /help. Each line is submitted as a turn.");
+    }
+    let stdin = std::io::stdin();
+    let mut lines = stdin.lock().lines();
+    loop {
+        if !args.json {
+            print!("> ");
+            let _ = std::io::stdout().flush();
+        }
+        let Some(Ok(line)) = lines.next() else {
+            break;
+        };
+        let line = line.trim().to_string();
+        if line.is_empty() {
+            continue;
+        }
+        match line.as_str() {
+            "/exit" | "/quit" => break,
+            "/help" => {
+                println!("Commands: /exit, /help");
+                continue;
+            }
+            _ => {}
+        }
+        let cancel = CancelToken::new();
+        let mut consumer = CliConsumer::new(args.json);
+        match runtime.chat(&session_id, &line, None, &mut consumer, &cancel) {
+            Ok(outcome) => {
+                print_run_footer(&outcome.report, args.json);
+                if matches!(outcome.report.outcome, TurnOutcome::Failed { .. }) {
+                    // Keep the session usable; report and continue.
+                }
+            }
+            Err(error) => {
+                eprintln!("[fail] {error}");
+            }
+        }
+    }
+    if !args.json {
+        println!("[session] {session_id} retained; resume with: wind chat --session {session_id}");
+    }
+    exit::OK
+}
+
+/// `wind cancel <turn>`.
+pub fn cancel(args: RuntimeArgs, turn_id: String, reason: Option<String>) -> i32 {
+    let runtime = match open_runtime(&args) {
+        Ok(runtime) => runtime,
+        Err(error) => return fail(args.json, &error),
+    };
+    let turn_id = match wind_app::TurnId::new(&turn_id) {
+        Ok(id) => id,
+        Err(error) => {
+            eprintln!("[fail] invalid turn id: {error}");
+            return exit::INVALID;
+        }
+    };
+    match runtime.cancel_turn(&turn_id, reason.as_deref()) {
+        Ok(wind_app::CancelTurnOutcome::Requested { .. }) => {
+            if args.json {
+                println!(
+                    "{}",
+                    json!({"status": "cancellation_requested", "turn_id": turn_id.as_str()})
+                );
+            } else {
+                println!("[cancel] in-flight turn {turn_id} was signalled; the runner persists CANCELLED");
+            }
+            exit::OK
+        }
+        Ok(wind_app::CancelTurnOutcome::Durable { receipt }) => {
+            print_receipt(args.json, "turn.cancel", &receipt);
+            exit_for_receipt(&receipt)
+        }
+        Err(error) => fail(args.json, &error),
+    }
+}
+
+/// `wind models`.
+pub fn models(args: RuntimeArgs) -> i32 {
+    let runtime = match open_runtime(&args) {
+        Ok(runtime) => runtime,
+        Err(error) => return fail(args.json, &error),
+    };
+    let catalog = runtime.model_catalog();
+    let selected = runtime.selected_model();
+    let mut models: Vec<Value> = catalog
+        .models()
+        .iter()
+        .map(|model| {
+            let capabilities: Vec<String> = model
+                .capabilities
+                .iter()
+                .map(|(capability, support)| format!("{capability}={support:?}").to_lowercase())
+                .collect();
+            json!({
+                "model_id": model.model_id,
+                "provider": model.provider_id,
+                "provider_model_id": model.provider_model_id,
+                "aliases": model.aliases,
+                "capabilities": capabilities,
+                "context_limit": model.context_limit,
+                "max_output_tokens": model.max_output_tokens,
+                "pricing": model.pricing.as_ref().map(|pricing| json!({
+                    "input_per_million_usd": pricing.input_per_million_usd,
+                    "output_per_million_usd": pricing.output_per_million_usd,
+                    "source": pricing.source,
+                    "observed_at": pricing.observed_at.to_rfc3339_utc(),
+                })),
+                "selected": selected == Some(model.model_id.as_str()),
+            })
+        })
+        .collect();
+    models.sort_by(|a, b| a["model_id"].as_str().cmp(&b["model_id"].as_str()));
+    if args.json {
+        print_json(true, &Value::Array(models));
+    } else {
+        for model in models {
+            let pricing = match model["pricing"].as_object() {
+                Some(pricing) => format!(
+                    "in={} out={} ({})",
+                    pricing
+                        .get("input_per_million_usd")
+                        .and_then(Value::as_f64)
+                        .map(|value| format!("{value:.2}/M"))
+                        .unwrap_or_else(|| "UNKNOWN".to_string()),
+                    pricing
+                        .get("output_per_million_usd")
+                        .and_then(Value::as_f64)
+                        .map(|value| format!("{value:.2}/M"))
+                        .unwrap_or_else(|| "UNKNOWN".to_string()),
+                    pricing
+                        .get("source")
+                        .and_then(Value::as_str)
+                        .unwrap_or("UNKNOWN"),
+                ),
+                None => "pricing=UNKNOWN".to_string(),
+            };
+            println!(
+                "{}{}  {}  context={}  {}",
+                if model["selected"].as_bool() == Some(true) {
+                    "* "
+                } else {
+                    "  "
+                },
+                model["model_id"].as_str().unwrap_or("?"),
+                model["provider"].as_str().unwrap_or("?"),
+                model["context_limit"]
+                    .as_u64()
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| "UNKNOWN".to_string()),
+                pricing
+            );
+        }
+    }
+    exit::OK
+}
+
+/// `wind providers`.
+pub fn providers(args: RuntimeArgs) -> i32 {
+    let runtime = match open_runtime(&args) {
+        Ok(runtime) => runtime,
+        Err(error) => return fail(args.json, &error),
+    };
+    let config = runtime.providers_config();
+    if args.json {
+        print_json(true, &config.to_safe_json());
+        return exit::OK;
+    }
+    if config.instances.is_empty() {
+        println!(
+            "no provider instances configured; create config/providers.toml (see config/providers.toml.example)"
+        );
+        return exit::OK;
+    }
+    println!(
+        "default instance: {}",
+        config
+            .resolved_default_instance()
+            .map(|instance| instance.id.as_str())
+            .unwrap_or("NONE")
+    );
+    for instance in &config.instances {
+        let credential = match runtime.gateway().credential_present(&instance.id) {
+            Some(true) => "resolved",
+            Some(false) => "MISSING",
+            None => "not-required",
+        };
+        println!(
+            "  {}  protocol={}  model={}  endpoint={}  credential_ref={}  credential={}",
+            instance.id,
+            instance.protocol,
+            instance.model,
+            instance
+                .endpoint
+                .clone()
+                .unwrap_or_else(|| "<default>".to_string()),
+            instance
+                .credential_ref
+                .clone()
+                .unwrap_or_else(|| "<none>".to_string()),
+            credential,
+        );
+    }
+    exit::OK
+}
+
+/// `wind usage`.
+pub fn usage(args: RuntimeArgs, session: Option<String>) -> i32 {
+    let runtime = match open_runtime(&args) {
+        Ok(runtime) => runtime,
+        Err(error) => return fail(args.json, &error),
+    };
+    let session_id = match session {
+        Some(raw) => match SessionId::new(&raw) {
+            Ok(id) => Some(id),
+            Err(error) => {
+                eprintln!("[fail] invalid session id: {error}");
+                return exit::INVALID;
+            }
+        },
+        None => None,
+    };
+    match runtime.usage_totals(session_id.as_ref()) {
+        Ok(totals) => {
+            let value = json!({
+                "scope": session_id.as_ref().map(|id| id.as_str().to_string()).unwrap_or_else(|| "all".to_string()),
+                "requests": totals.requests,
+                "input_tokens": totals.input_tokens,
+                "output_tokens": totals.output_tokens,
+                "reasoning_tokens": totals.reasoning_tokens,
+                "cache_read_tokens": totals.cache_read_tokens,
+                "cache_write_tokens": totals.cache_write_tokens,
+                "total_tokens": totals.total_tokens,
+                "cost_usd": totals.cost_usd,
+                "note": "null means UNKNOWN, never zero",
+            });
+            if args.json {
+                print_json(true, &value);
+            } else {
+                println!(
+                    "requests={} input={} output={} reasoning={} total={} cost={}",
+                    totals.requests,
+                    option_display(totals.input_tokens),
+                    option_display(totals.output_tokens),
+                    option_display(totals.reasoning_tokens),
+                    option_display(totals.total_tokens),
+                    totals
+                        .cost_usd
+                        .map(|value| format!("{value:.6} USD"))
+                        .unwrap_or_else(|| "UNKNOWN".to_string()),
+                );
+            }
+            exit::OK
+        }
+        Err(error) => fail(args.json, &error),
+    }
+}
+
+fn map<const N: usize>(entries: [(&str, Value); N]) -> Map<String, Value> {
+    let mut map = Map::new();
+    for (key, value) in entries {
+        map.insert(key.to_string(), value);
+    }
+    map
+}

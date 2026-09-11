@@ -79,6 +79,40 @@ pub enum Command {
         #[command(subcommand)]
         command: BackupCommand,
     },
+    /// Chat with the configured model (G03).
+    Chat {
+        /// Resume an existing session (default: create + start a new one).
+        #[arg(long, value_name = "SESSION_ID")]
+        session: Option<String>,
+    },
+    /// Run one prompt through the model gateway and stream the answer (G03).
+    Run {
+        /// User prompt text.
+        prompt: String,
+        /// Resume an existing session (default: create + start a new one).
+        #[arg(long, value_name = "SESSION_ID")]
+        session: Option<String>,
+        #[arg(long, value_name = "KEY")]
+        idempotency_key: Option<String>,
+        /// Demo/fault-injection: cancel the turn after N milliseconds.
+        #[arg(long, value_name = "MS")]
+        cancel_after_ms: Option<u64>,
+    },
+    /// Cancel a non-terminal turn (G03).
+    Cancel {
+        turn_id: String,
+        #[arg(long, value_name = "TEXT")]
+        reason: Option<String>,
+    },
+    /// List catalog models with capability and pricing metadata (G03).
+    Models,
+    /// List configured provider instances and credential status (G03).
+    Providers,
+    /// Show durable model usage totals (G03).
+    Usage {
+        #[arg(long, value_name = "SESSION_ID")]
+        session: Option<String>,
+    },
     /// Architecture dependency checks (maintainer tooling).
     Deps {
         #[command(subcommand)]
@@ -315,6 +349,59 @@ pub fn run(cli: Cli) -> i32 {
                 profile: cli.profile.clone(),
             };
             commands::backup::run(args, split_backup_command(command))
+        }
+        Command::Chat { session } => {
+            let args = runtime_support::RuntimeArgs {
+                json: cli.json,
+                workspace_root,
+                profile: cli.profile.clone(),
+            };
+            commands::chat::chat(args, session)
+        }
+        Command::Run {
+            prompt,
+            session,
+            idempotency_key,
+            cancel_after_ms,
+        } => {
+            let args = runtime_support::RuntimeArgs {
+                json: cli.json,
+                workspace_root,
+                profile: cli.profile.clone(),
+            };
+            commands::chat::run(args, prompt, session, idempotency_key, cancel_after_ms)
+        }
+        Command::Cancel { turn_id, reason } => {
+            let args = runtime_support::RuntimeArgs {
+                json: cli.json,
+                workspace_root,
+                profile: cli.profile.clone(),
+            };
+            commands::chat::cancel(args, turn_id, reason)
+        }
+        Command::Models => {
+            let args = runtime_support::RuntimeArgs {
+                json: cli.json,
+                workspace_root,
+                profile: cli.profile.clone(),
+            };
+            commands::chat::models(args)
+        }
+        Command::Providers => {
+            let args = runtime_support::RuntimeArgs {
+                json: cli.json,
+                workspace_root,
+                profile: cli.profile.clone(),
+            };
+            commands::chat::providers(args)
+        }
+        Command::Usage { session } => {
+            let args = runtime_support::RuntimeArgs {
+                json: cli.json,
+                workspace_root,
+                profile: cli.profile.clone(),
+            };
+            commands::chat::usage(args, session)
         }
         Command::Deps { command } => match command {
             DepsCommand::Check {

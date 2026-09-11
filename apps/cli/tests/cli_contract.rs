@@ -230,10 +230,13 @@ fn cli_deps_check_fixtures() {
 
 #[test]
 fn cli_unknown_command_fails_with_clap_error() {
-    let output = run(wind().arg("chat"));
+    let output = run(wind().arg("teleport"));
     assert_ne!(output.status.code(), Some(0));
     let combined = format!("{}{}", stdout(&output), stderr(&output));
-    assert!(combined.contains("unrecognized subcommand") || combined.contains("chat"));
+    assert!(
+        combined.contains("unrecognized subcommand") || combined.contains("teleport"),
+        "{combined}"
+    );
 }
 
 #[test]

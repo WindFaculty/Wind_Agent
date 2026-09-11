@@ -53,6 +53,24 @@ enum HelperCommand {
         #[arg(long, value_name = "FILE")]
         signal: Option<PathBuf>,
     },
+    /// G03: run one chat turn, aborting at the configured fault point.
+    Chat {
+        session_id: String,
+        prompt: String,
+        #[arg(long, value_name = "POINT")]
+        fault: String,
+    },
+}
+
+struct HelperSink;
+
+impl wind_app::GatewayConsumer for HelperSink {
+    fn on_event(
+        &mut self,
+        _event: &wind_contracts::model::ModelStreamEvent,
+    ) -> Result<wind_app::ConsumeOutcome, wind_contracts::model::ProviderError> {
+        Ok(wind_app::ConsumeOutcome::Continue)
+    }
 }
 
 fn main() {
@@ -156,6 +174,32 @@ fn main() {
                 std::fs::write(signal, b"locked").expect("helper writes signal");
             }
             std::thread::sleep(std::time::Duration::from_millis(ms));
+        }
+        HelperCommand::Chat {
+            session_id,
+            prompt,
+            fault,
+        } => {
+            let session_id =
+                wind_app::SessionId::new(session_id).expect("helper session id must be canonical");
+            arm_fault(Some(&fault));
+            let cancel = wind_app::CancelToken::new();
+            let mut sink = HelperSink;
+            match runtime.chat(&session_id, &prompt, None, &mut sink, &cancel) {
+                Ok(outcome) => {
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "outcome": format!("{:?}", outcome.report.outcome),
+                            "turn_id": outcome.report.turn_id.as_str(),
+                        })
+                    );
+                }
+                Err(error) => {
+                    eprintln!("helper: chat failed: {error}");
+                    std::process::exit(3);
+                }
+            }
         }
     }
 }

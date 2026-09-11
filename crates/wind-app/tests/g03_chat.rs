@@ -1,0 +1,579 @@
+//! G03 acceptance scenarios at the application level (scripted provider).
+//!
+//! Covers: basic chat + restart history, cancellation, timeout, durable
+//! cancel, tool-call normalization (no execution), secret isolation, usage
+//! persistence and startup reconciliation of interrupted model requests.
+
+#![allow(clippy::result_large_err)]
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+use wind_app::{
+    AgentSettings, CancelToken, CancelTurnOutcome, CommandKind, ConsumeOutcome, GatewayConsumer,
+    GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings, Runtime,
+    RuntimeOptions, SessionId,
+};
+use wind_contracts::model::{ModelStreamEvent, ProviderError};
+use wind_domain::{PrincipalId, TurnState};
+
+#[derive(Default)]
+struct Collect {
+    events: Vec<ModelStreamEvent>,
+    text: String,
+}
+
+impl GatewayConsumer for Collect {
+    fn on_event(&mut self, event: &ModelStreamEvent) -> Result<ConsumeOutcome, ProviderError> {
+        self.events.push(event.clone());
+        if let ModelStreamEvent::TextDelta { text } = event {
+            self.text.push_str(text);
+        }
+        Ok(ConsumeOutcome::Continue)
+    }
+}
+
+fn scripted_config(scenario: &str, model: &str) -> ProviderConfig {
+    ProviderConfig {
+        config_version: 1,
+        default_instance: Some("scripted-main".to_string()),
+        instances: vec![ProviderInstanceSettings {
+            id: "scripted-main".to_string(),
+            provider: "scripted".to_string(),
+            protocol: "scripted".to_string(),
+            endpoint: None,
+            credential_ref: None,
+            model: model.to_string(),
+            scenario: Some(scenario.to_string()),
+            fallback_models: Vec::new(),
+            connect_timeout_ms: None,
+            first_token_timeout_ms: None,
+            idle_timeout_ms: None,
+            overall_timeout_ms: None,
+            max_output_tokens: None,
+        }],
+        gateway: GatewaySettings {
+            max_concurrent_requests: 2,
+            max_request_duration_ms: 1_000,
+            max_input_tokens: Some(100_000),
+            max_output_tokens: Some(16_384),
+            max_estimated_cost_usd: None,
+            retry_max_attempts: 1,
+            retry_base_backoff_ms: 1,
+            retry_max_backoff_ms: 2,
+            fallback_enabled: false,
+            buffer_events: 16,
+            acquire_timeout_ms: 500,
+        },
+        agent: AgentSettings {
+            model: Some(model.to_string()),
+            reserved_output_tokens: 256,
+            safety_reserve_tokens: 64,
+            context_strategy: "reject".to_string(),
+            product_instruction: None,
+            workspace_instruction: None,
+        },
+        loaded_files: Vec::new(),
+    }
+}
+
+fn open(workspace: &Path, providers: ProviderConfig, env: BTreeMap<String, String>) -> Runtime {
+    let mut options = RuntimeOptions::new(workspace);
+    options.logging_mode = LoggingMode::External;
+    options.artifact_grace = Some(std::time::Duration::from_millis(0));
+    options.provider_config = Some(providers);
+    options.env = Some(env);
+    options.principal_id = Some(PrincipalId::new("prn_g03").unwrap());
+    Runtime::open(options).expect("runtime opens")
+}
+
+fn command(
+    runtime: &Runtime,
+    kind: CommandKind,
+    payload: BTreeMap<&str, serde_json::Value>,
+) -> serde_json::Value {
+    let map: serde_json::Map<String, serde_json::Value> = payload
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value))
+        .collect();
+    let envelope = runtime
+        .build_command(kind, map, None)
+        .expect("command builds");
+    let receipt = runtime.execute(&envelope).expect("command executes");
+    assert!(
+        matches!(receipt.disposition, wind_app::ReceiptDisposition::Accepted),
+        "command {kind:?} rejected: {:?}",
+        receipt.error
+    );
+    receipt.result.unwrap_or(serde_json::Value::Null)
+}
+
+fn active_session(runtime: &Runtime, workspace: &Path) -> SessionId {
+    let resolved = runtime.ensure_workspace(workspace).expect("workspace");
+    let mut payload = BTreeMap::new();
+    payload.insert(
+        "workspace_id",
+        serde_json::json!(resolved.workspace_id.as_str()),
+    );
+    payload.insert("mode", serde_json::json!("new"));
+    let created = command(runtime, CommandKind::SessionCreate, payload);
+    let session_id = SessionId::new(created["session_id"].as_str().unwrap()).unwrap();
+    let mut payload = BTreeMap::new();
+    payload.insert("session_id", serde_json::json!(session_id.as_str()));
+    command(runtime, CommandKind::SessionStart, payload);
+    session_id
+}
+
+#[test]
+fn g03_basic_chat_persists_history_usage_and_survives_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = open(
+        dir.path(),
+        scripted_config("text-basic", "scripted/main"),
+        BTreeMap::new(),
+    );
+    let session = active_session(&runtime, dir.path());
+
+    let mut consumer = Collect::default();
+    let cancel = CancelToken::new();
+    let outcome = runtime
+        .chat(&session, "hello", None, &mut consumer, &cancel)
+        .expect("chat runs");
+    assert_eq!(consumer.text, "Hello from WindAgent");
+    assert!(matches!(
+        outcome.report.outcome,
+        wind_app::TurnOutcome::Completed { ref finish_reason, .. } if finish_reason == "stop"
+    ));
+
+    // Durable messages: user + assistant.
+    let messages = runtime.session_messages(&session, 100).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].role, "user");
+    assert_eq!(messages[1].role, "assistant");
+    assert!(messages[1].blocks_json.contains("Hello from WindAgent"));
+
+    // Usage is durable.
+    let totals = runtime.usage_totals(Some(&session)).unwrap();
+    assert_eq!(totals.requests, 1);
+
+    // Events: turn lifecycle + model request lifecycle.
+    let events = runtime.session_history(&session, 0, 1_000).unwrap();
+    let kinds: Vec<String> = events.iter().map(|event| event.kind.to_string()).collect();
+    for expected in [
+        "turn.created",
+        "model.request.started",
+        "model.request.dispatched",
+        "model.response.completed",
+        "turn.completed",
+    ] {
+        assert!(
+            kinds.iter().any(|kind| kind == expected),
+            "missing {expected}"
+        );
+    }
+
+    runtime.shutdown().unwrap();
+
+    // Restart: same history is visible and no request is left in flight.
+    let reopened = open(
+        dir.path(),
+        scripted_config("text-basic", "scripted/main"),
+        BTreeMap::new(),
+    );
+    assert_eq!(reopened.interrupted_requests(), 0);
+    let messages = reopened.session_messages(&session, 100).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert!(messages[1].blocks_json.contains("Hello from WindAgent"));
+    reopened.shutdown().unwrap();
+}
+
+#[test]
+fn g03_cancellation_stops_the_stream_and_leaves_a_usable_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = open(
+        dir.path(),
+        scripted_config("slow", "scripted/main"),
+        BTreeMap::new(),
+    );
+    let session = active_session(&runtime, dir.path());
+
+    let cancel = CancelToken::new();
+    let token = cancel.clone();
+    let timer = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        token.cancel();
+    });
+    let mut consumer = Collect::default();
+    let started = std::time::Instant::now();
+    let outcome = runtime
+        .chat(&session, "slow please", None, &mut consumer, &cancel)
+        .expect("chat returns a report");
+    timer.join().unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert!(matches!(
+        outcome.report.outcome,
+        wind_app::TurnOutcome::Cancelled { .. }
+    ));
+
+    // Turn and request are durably CANCELLED; no assistant message is written.
+    let view = runtime.session_show(&session).unwrap();
+    assert!(view
+        .turns
+        .iter()
+        .any(|turn| turn.state == TurnState::Cancelled));
+    let messages = runtime.session_messages(&session, 100).unwrap();
+    assert_eq!(
+        messages.len(),
+        1,
+        "partial answers are not persisted as full answers"
+    );
+
+    // Runtime still accepts commands after cancellation.
+    let view = runtime.session_show(&session).unwrap();
+    assert_eq!(view.state.as_str(), "ACTIVE");
+    runtime.shutdown().unwrap();
+}
+
+#[test]
+fn g03_timeout_terminates_without_hanging() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut providers = scripted_config("timeout-before-token", "scripted/main");
+    providers.gateway.max_request_duration_ms = 300;
+    let runtime = open(dir.path(), providers, BTreeMap::new());
+    let session = active_session(&runtime, dir.path());
+
+    let mut consumer = Collect::default();
+    let started = std::time::Instant::now();
+    let outcome = runtime
+        .chat(
+            &session,
+            "will time out",
+            None,
+            &mut consumer,
+            &CancelToken::new(),
+        )
+        .expect("chat returns a report");
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    match outcome.report.outcome {
+        wind_app::TurnOutcome::Failed { ref error_kind, .. } => {
+            assert_eq!(error_kind, "TIMEOUT");
+        }
+        other => panic!("expected FAILED/TIMEOUT, got {other:?}"),
+    }
+    let view = runtime.session_show(&session).unwrap();
+    assert!(view
+        .turns
+        .iter()
+        .any(|turn| turn.state == TurnState::Failed));
+    runtime.shutdown().unwrap();
+}
+
+#[test]
+fn g03_budget_rejection_happens_before_dispatch() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut providers = scripted_config("text-basic", "scripted/text-only");
+    // scripted/text-only advertises max_output_tokens = 1024; 2048 is within
+    // the context window but above the model output limit, so the gateway
+    // must reject before dispatch.
+    providers.agent.reserved_output_tokens = 2_048;
+    let runtime = open(dir.path(), providers, BTreeMap::new());
+    let session = active_session(&runtime, dir.path());
+
+    let mut consumer = Collect::default();
+    let outcome = runtime
+        .chat(
+            &session,
+            "over budget",
+            None,
+            &mut consumer,
+            &CancelToken::new(),
+        )
+        .expect("chat returns a report");
+    match outcome.report.outcome {
+        wind_app::TurnOutcome::Failed { ref error_kind, .. } => {
+            assert_eq!(error_kind, "INVALID_REQUEST");
+        }
+        other => panic!("expected pre-dispatch rejection, got {other:?}"),
+    }
+    // No text was ever streamed and no model request reached COMPLETED.
+    assert!(consumer.text.is_empty());
+    let events = runtime.session_history(&session, 0, 1_000).unwrap();
+    assert!(!events
+        .iter()
+        .any(|event| event.kind.as_str() == "model.response.completed"));
+    runtime.shutdown().unwrap();
+}
+
+#[test]
+fn g03_tool_calls_are_normalized_persisted_and_not_executed() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = open(
+        dir.path(),
+        scripted_config("tool-call", "scripted/main"),
+        BTreeMap::new(),
+    );
+    let session = active_session(&runtime, dir.path());
+
+    let mut consumer = Collect::default();
+    let outcome = runtime
+        .chat(
+            &session,
+            "read README",
+            None,
+            &mut consumer,
+            &CancelToken::new(),
+        )
+        .expect("chat runs");
+    let turn_id = outcome.report.turn_id.clone();
+    let calls = runtime.turn_tool_calls(&turn_id).unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].tool_name, "read_file");
+    assert_eq!(calls[0].status, "validated");
+
+    let events = runtime.session_history(&session, 0, 1_000).unwrap();
+    assert!(events
+        .iter()
+        .any(|event| event.kind.as_str() == "tool.call.normalized"));
+    // G03 has no executor: the consumer only sees a normalized event.
+    assert!(consumer
+        .events
+        .iter()
+        .any(|event| matches!(event, ModelStreamEvent::ToolCallCompleted { .. })));
+    runtime.shutdown().unwrap();
+}
+
+#[test]
+fn g03_durable_turn_cancel_command_marks_turn_cancelled() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = open(
+        dir.path(),
+        scripted_config("text-basic", "scripted/main"),
+        BTreeMap::new(),
+    );
+    let session = active_session(&runtime, dir.path());
+
+    // Create a turn without running it.
+    let mut payload = BTreeMap::new();
+    payload.insert("session_id", serde_json::json!(session.as_str()));
+    payload.insert(
+        "input",
+        serde_json::json!({"kind": "text", "text": "never runs"}),
+    );
+    let created = command(&runtime, CommandKind::TurnSubmit, payload);
+    let turn_id = wind_app::TurnId::new(created["turn_id"].as_str().unwrap()).unwrap();
+
+    match runtime.cancel_turn(&turn_id, Some("user_cancel")).unwrap() {
+        CancelTurnOutcome::Durable { receipt } => {
+            assert!(matches!(
+                receipt.disposition,
+                wind_app::ReceiptDisposition::Accepted
+            ));
+        }
+        other => panic!("expected durable cancel, got {other:?}"),
+    }
+    let view = runtime.session_show(&session).unwrap();
+    assert!(view
+        .turns
+        .iter()
+        .any(|turn| turn.turn_id == turn_id && turn.state == TurnState::Cancelled));
+    let events = runtime.session_history(&session, 0, 1_000).unwrap();
+    assert!(events
+        .iter()
+        .any(|event| event.kind.as_str() == "turn.cancelled"));
+    runtime.shutdown().unwrap();
+}
+
+#[test]
+fn g03_secret_isolation_no_plaintext_credential_in_db_or_events() {
+    const FAKE_KEY: &str = "sk-test-secret-123";
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = BTreeMap::new();
+    env.insert("G03_FAKE_KEY".to_string(), FAKE_KEY.to_string());
+    let runtime = open(
+        dir.path(),
+        scripted_config("text-basic", "scripted/main"),
+        env,
+    );
+    let session = active_session(&runtime, dir.path());
+
+    let mut consumer = Collect::default();
+    runtime
+        .chat(&session, "hello", None, &mut consumer, &CancelToken::new())
+        .expect("chat runs");
+
+    // Durable events, messages, requests and the database bytes.
+    let events = runtime.session_history(&session, 0, 1_000).unwrap();
+    for event in &events {
+        let raw = serde_json::to_string(event).unwrap();
+        assert!(
+            !raw.contains(FAKE_KEY),
+            "secret leaked into event {}",
+            event.kind
+        );
+    }
+    for message in runtime.session_messages(&session, 100).unwrap() {
+        assert!(!message.blocks_json.contains(FAKE_KEY));
+    }
+    let db_bytes = std::fs::read(runtime.storage().database_path()).unwrap();
+    let db_text = String::from_utf8_lossy(&db_bytes);
+    assert!(
+        !db_text.contains(FAKE_KEY),
+        "secret leaked into the database"
+    );
+
+    // Config serialization never includes credential values.
+    let config_json = runtime.providers_config().to_safe_json().to_string();
+    assert!(!config_json.contains(FAKE_KEY));
+
+    runtime.shutdown().unwrap();
+}
+
+#[test]
+fn g03_recovery_interrupts_inflight_model_requests() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = open(
+        dir.path(),
+        scripted_config("text-basic", "scripted/main"),
+        BTreeMap::new(),
+    );
+    let session = active_session(&runtime, dir.path());
+    let mut payload = BTreeMap::new();
+    payload.insert("session_id", serde_json::json!(session.as_str()));
+    payload.insert(
+        "input",
+        serde_json::json!({"kind": "text", "text": "crashed mid-request"}),
+    );
+    let created = command(&runtime, CommandKind::TurnSubmit, payload);
+    let turn_id = wind_app::TurnId::new(created["turn_id"].as_str().unwrap()).unwrap();
+
+    // Simulate a request that was dispatched when the process died.
+    let stamp = wind_domain::Timestamp::from_unix_seconds(1_800_000_000).unwrap();
+    runtime
+        .storage()
+        .commit({
+            let turn_id = turn_id.clone();
+            let session = session.clone();
+            move |tx| {
+                wind_storage::ModelRequestRepository.insert(
+                    tx,
+                    &wind_storage::ModelRequestRow {
+                        request_id: "mreq_crash_a".to_string(),
+                        session_id: session,
+                        turn_id,
+                        provider_instance: "scripted-main".to_string(),
+                        provider: "scripted".to_string(),
+                        model_id: "scripted/main".to_string(),
+                        provider_model_id: "scripted/v1".to_string(),
+                        strategy: "DIRECT".to_string(),
+                        state: "DISPATCHED".to_string(),
+                        attempt: 1,
+                        correlation_id: wind_domain::CorrelationId::new("corr_crash").unwrap(),
+                        committed: false,
+                        committed_at: None,
+                        requested_at: stamp,
+                        dispatched_at: Some(stamp),
+                        first_token_at: None,
+                        finished_at: None,
+                        finish_reason: None,
+                        error_kind: None,
+                        error_code: None,
+                        error_message_safe: None,
+                        response_json: None,
+                    },
+                )
+            }
+        })
+        .unwrap();
+    runtime.shutdown().unwrap();
+
+    let reopened = open(
+        dir.path(),
+        scripted_config("text-basic", "scripted/main"),
+        BTreeMap::new(),
+    );
+    assert_eq!(reopened.interrupted_requests(), 1);
+    let events = reopened.session_history(&session, 0, 1_000).unwrap();
+    assert!(events
+        .iter()
+        .any(|event| event.kind.as_str() == "model.request.interrupted"));
+    // No assistant answer is fabricated.
+    let messages = reopened.session_messages(&session, 100).unwrap();
+    assert_eq!(messages.len(), 1);
+    reopened.shutdown().unwrap();
+}
+
+#[test]
+fn g03_gateway_is_the_only_model_path_and_exposes_metrics() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = open(
+        dir.path(),
+        scripted_config("text-basic", "scripted/main"),
+        BTreeMap::new(),
+    );
+    let session = active_session(&runtime, dir.path());
+    let mut consumer = Collect::default();
+    runtime
+        .chat(&session, "hello", None, &mut consumer, &CancelToken::new())
+        .unwrap();
+    let metrics = runtime.gateway_metrics().snapshot();
+    assert_eq!(metrics["model_requests_total"], 1);
+    assert_eq!(metrics["model_requests_completed"], 1);
+    assert_eq!(metrics["active_model_requests"], 0);
+    runtime.shutdown().unwrap();
+}
+
+#[test]
+fn g03_multiple_turns_share_history_in_context() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = open(
+        dir.path(),
+        scripted_config("text-basic", "scripted/main"),
+        BTreeMap::new(),
+    );
+    let session = active_session(&runtime, dir.path());
+    for prompt in ["first", "second", "third"] {
+        let mut consumer = Collect::default();
+        runtime
+            .chat(&session, prompt, None, &mut consumer, &CancelToken::new())
+            .unwrap();
+    }
+    let messages = runtime.session_messages(&session, 100).unwrap();
+    assert_eq!(messages.len(), 6);
+    let view = runtime.session_show(&session).unwrap();
+    assert_eq!(view.turns.len(), 3);
+    assert!(view
+        .turns
+        .iter()
+        .all(|turn| turn.state == TurnState::Completed));
+    runtime.shutdown().unwrap();
+}
+
+#[test]
+fn g03_runtime_is_responsive_while_no_requests_are_active() {
+    // The runtime holds no SQLite transaction during model execution: a
+    // second command/read must succeed while a turn is streaming.
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = Arc::new(open(
+        dir.path(),
+        scripted_config("slow", "scripted/main"),
+        BTreeMap::new(),
+    ));
+    let session = active_session(&runtime, dir.path());
+    let cancel = CancelToken::new();
+    let token = cancel.clone();
+    let runtime_clone = Arc::clone(&runtime);
+    let session_clone = session.clone();
+    let handle = std::thread::spawn(move || {
+        let mut consumer = Collect::default();
+        let _ = runtime_clone.chat(&session_clone, "slow", None, &mut consumer, &cancel);
+    });
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    // Read while streaming.
+    let view = runtime.session_show(&session).unwrap();
+    assert!(view.nonterminal_turns >= 1);
+    let list = runtime.session_list(false).unwrap();
+    assert!(!list.is_empty());
+    token.cancel();
+    handle.join().unwrap();
+    drop(runtime);
+}

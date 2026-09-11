@@ -7,6 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use wind_config::{load, LoadOptions};
+use wind_secrets::SecretStore as _;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CheckStatus {
@@ -219,6 +220,102 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
             None
         }
     };
+
+    // G03: provider/model configuration and credential reference readiness.
+    // Read-only: references are resolved but never printed.
+    {
+        let profile = effective
+            .as_ref()
+            .map(|config| config.profile.clone())
+            .unwrap_or_else(|| wind_config::DEFAULT_PROFILE.to_string());
+        let env = options
+            .env
+            .clone()
+            .unwrap_or_else(|| std::env::vars().collect());
+        let provider_options = wind_config::ProviderLoadOptions {
+            workspace_root: options.workspace_root.clone(),
+            profile,
+            env: env.clone(),
+        };
+        match wind_config::load_providers(&provider_options) {
+            Ok(providers) => {
+                if providers.instances.is_empty() {
+                    checks.insert(
+                        "providers".to_string(),
+                        Check {
+                            status: CheckStatus::Skip,
+                            detail: "no provider instances configured (chat is unavailable)"
+                                .to_string(),
+                        },
+                    );
+                } else {
+                    let default = providers.resolved_default_instance();
+                    checks.insert(
+                        "providers".to_string(),
+                        Check {
+                            status: CheckStatus::Pass,
+                            detail: format!(
+                                "{} instance(s); default={}; model={}",
+                                providers.instances.len(),
+                                default
+                                    .map(|instance| instance.id.as_str())
+                                    .unwrap_or("<none>"),
+                                default
+                                    .map(|instance| instance.model.as_str())
+                                    .unwrap_or("<none>")
+                            ),
+                        },
+                    );
+                    match default.and_then(|instance| instance.credential_ref.as_deref()) {
+                        None => {
+                            checks.insert(
+                                "provider_credential".to_string(),
+                                Check {
+                                    status: CheckStatus::Pass,
+                                    detail: "default instance does not require a credential"
+                                        .to_string(),
+                                },
+                            );
+                        }
+                        Some(reference) => {
+                            let store = wind_secrets::LayeredSecretStore::new(
+                                wind_secrets::OsCredentialStore::with_default_prefix(),
+                                wind_secrets::EnvSecretStore::from_map(env),
+                            );
+                            let status = match wind_secrets::SecretRef::parse(reference) {
+                                Ok(parsed) => match store.resolve(&parsed) {
+                                    Ok(_) => Check {
+                                        status: CheckStatus::Pass,
+                                        detail: format!("credential resolved from {reference}"),
+                                    },
+                                    Err(_) => Check {
+                                        status: CheckStatus::Fail,
+                                        detail: format!(
+                                            "credential reference {reference} did not resolve"
+                                        ),
+                                    },
+                                },
+                                Err(error) => Check {
+                                    status: CheckStatus::Fail,
+                                    detail: format!("invalid credential reference: {error}"),
+                                },
+                            };
+                            checks.insert("provider_credential".to_string(), status);
+                        }
+                    }
+                }
+            }
+            Err(error) => {
+                checks.insert(
+                    "providers".to_string(),
+                    Check {
+                        status: CheckStatus::Fail,
+                        detail: error.to_string(),
+                    },
+                );
+            }
+        }
+    }
 
     match &effective {
         Some(config) => {

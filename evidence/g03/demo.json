@@ -1,0 +1,7 @@
+{
+    "workspace":  "C:\\Users\\Admin\\AppData\\Local\\Temp\\windagent-g03-demo-ff19f94e",
+    "fake_key_in_db":  false,
+    "session_id":  "ses_001a09180e4ac006b38000001",
+    "fake_key_in_events":  false,
+    "note":  "fake key present in process environment only; never written to config/DB/events/logs"
+}

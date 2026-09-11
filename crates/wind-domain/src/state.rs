@@ -117,6 +117,39 @@ string_enum!(
 );
 
 string_enum!(
+    /// Durable model request lifecycle (G03 §48).
+    ModelRequestState {
+        Requested => "REQUESTED",
+        Dispatched => "DISPATCHED",
+        Streaming => "STREAMING",
+        Completed => "COMPLETED",
+        Failed => "FAILED",
+        Cancelled => "CANCELLED",
+        Interrupted => "INTERRUPTED",
+    }
+);
+
+impl ModelRequestState {
+    pub const fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            ModelRequestState::Completed
+                | ModelRequestState::Failed
+                | ModelRequestState::Cancelled
+                | ModelRequestState::Interrupted
+        )
+    }
+}
+
+string_enum!(
+    /// Agent execution strategy. G03 ships `DIRECT` only; later phases add
+    /// PLAN_EXECUTE/REACT/DELEGATE/ADAPTIVE without changing this vocabulary.
+    AgentStrategy {
+        Direct => "DIRECT",
+    }
+);
+
+string_enum!(
     /// Task lifecycle state (lifecycle-contracts §4).
     TaskState {
         Pending => "PENDING",

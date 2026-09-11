@@ -28,6 +28,10 @@ pub enum AppError {
     Session(#[from] SessionError),
     #[error("artifact failure: {0}")]
     Artifact(#[from] ArtifactError),
+    #[error("agent runtime failure: {0}")]
+    Agent(#[from] wind_agent_runtime::AgentError),
+    #[error("model runtime configuration failure: {0}")]
+    Model(String),
     #[error("runtime rejected the request: {0}")]
     Rejected(RuntimeError),
     #[error("internal application error: {0}")]

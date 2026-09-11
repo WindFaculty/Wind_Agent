@@ -1,0 +1,524 @@
+{
+  "$defs": {
+    "canonicalToolCall": {
+      "additionalProperties": false,
+      "properties": {
+        "arguments": {},
+        "call_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "provider_call_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/toolCallStatus"
+        },
+        "tool_name": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "call_id",
+        "tool_name",
+        "arguments",
+        "status"
+      ],
+      "type": "object"
+    },
+    "capabilitySupport": {
+      "description": "UNKNOWN không bao giờ được coi là supported.",
+      "enum": [
+        "SUPPORTED",
+        "UNSUPPORTED",
+        "UNKNOWN"
+      ],
+      "type": "string"
+    },
+    "chatMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "blocks": {
+          "items": {
+            "$ref": "#/$defs/contentBlock"
+          },
+          "type": "array"
+        },
+        "role": {
+          "$ref": "#/$defs/chatRole"
+        }
+      },
+      "required": [
+        "role",
+        "blocks"
+      ],
+      "type": "object"
+    },
+    "chatRole": {
+      "enum": [
+        "system",
+        "user",
+        "assistant",
+        "tool"
+      ],
+      "type": "string"
+    },
+    "commitmentState": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "user_visible_content",
+            "external_action"
+          ],
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "uncommitted",
+            "committed"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "contentBlock": {
+      "properties": {
+        "arguments": {},
+        "provider_call_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "tool_name": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "text",
+            "reasoning",
+            "tool_call"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "finishReason": {
+      "description": "Giá trị lạ được giữ nguyên verbatim, không ép thành stop.",
+      "type": "string"
+    },
+    "generationOptions": {
+      "additionalProperties": false,
+      "properties": {
+        "max_output_tokens": {
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reasoning_effort": {
+          "enum": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "seed": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "stop": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "temperature": {
+          "maximum": 2,
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "top_p": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "modelCapability": {
+      "enum": [
+        "TEXT",
+        "VISION",
+        "TOOLS",
+        "STRUCTURED_OUTPUT",
+        "STREAMING"
+      ],
+      "type": "string"
+    },
+    "modelRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "correlation_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "generation": {
+          "$ref": "#/$defs/generationOptions"
+        },
+        "messages": {
+          "items": {
+            "$ref": "#/$defs/chatMessage"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "model": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "provider_options": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/providerOptions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "request_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "required_capabilities": {
+          "items": {
+            "$ref": "#/$defs/modelCapability"
+          },
+          "type": "array"
+        },
+        "session_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "structured_output": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "timeouts": {
+          "type": "object"
+        },
+        "token_budget": {
+          "type": "object"
+        },
+        "tools": {
+          "type": "array"
+        },
+        "turn_id": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "session_id",
+        "turn_id",
+        "model",
+        "messages",
+        "correlation_id"
+      ],
+      "type": "object"
+    },
+    "modelResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "commitment": {
+          "$ref": "#/$defs/commitmentState"
+        },
+        "finish_reason": {
+          "$ref": "#/$defs/finishReason"
+        },
+        "finished_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "provider": {
+          "$ref": "#/$defs/providerMetadata"
+        },
+        "reasoning": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "structured_output": {},
+        "text": {
+          "type": "string"
+        },
+        "tool_calls": {
+          "items": {
+            "$ref": "#/$defs/canonicalToolCall"
+          },
+          "type": "array"
+        },
+        "usage": {
+          "$ref": "#/$defs/usage"
+        }
+      },
+      "required": [
+        "request_id",
+        "text",
+        "finish_reason",
+        "provider",
+        "commitment",
+        "started_at",
+        "finished_at"
+      ],
+      "type": "object"
+    },
+    "modelStreamEvent": {
+      "properties": {
+        "type": {
+          "enum": [
+            "started",
+            "text_delta",
+            "reasoning_delta",
+            "tool_call_started",
+            "tool_call_arguments_delta",
+            "tool_call_completed",
+            "usage_update",
+            "committed",
+            "completed",
+            "cancelled",
+            "error"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "providerError": {
+      "additionalProperties": false,
+      "properties": {
+        "details_safe": {},
+        "http_status": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/providerErrorKind"
+        },
+        "message_safe": {
+          "maxLength": 512,
+          "type": "string"
+        },
+        "provider_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retry_after_ms": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "message_safe",
+        "retryable"
+      ],
+      "type": "object"
+    },
+    "providerErrorKind": {
+      "enum": [
+        "AUTHENTICATION",
+        "PERMISSION",
+        "RATE_LIMIT",
+        "QUOTA",
+        "INVALID_REQUEST",
+        "CAPABILITY_UNSUPPORTED",
+        "CONTEXT_OVERFLOW",
+        "TIMEOUT",
+        "CONNECTION",
+        "MALFORMED_RESPONSE",
+        "STREAM_INTERRUPTED",
+        "PROVIDER_INTERNAL",
+        "CANCELLED",
+        "UNKNOWN"
+      ],
+      "type": "string"
+    },
+    "providerMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "extra": {
+          "description": "Provider metadata lạ được giữ nguyên.",
+          "type": "object"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "provider_model_id": {
+          "type": "string"
+        },
+        "provider_request_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "raw_finish_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "provider",
+        "model_id",
+        "provider_model_id"
+      ],
+      "type": "object"
+    },
+    "providerOptions": {
+      "additionalProperties": false,
+      "description": "Chỉ field đã biết + validate mới được phép; field lạ bị từ chối trước dispatch (invariant 27).",
+      "properties": {
+        "protocol": {
+          "type": "string"
+        },
+        "values": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "protocol"
+      ],
+      "type": "object"
+    },
+    "toolCallStatus": {
+      "enum": [
+        "arguments_complete",
+        "validated",
+        "invalid"
+      ],
+      "type": "string"
+    },
+    "usage": {
+      "additionalProperties": false,
+      "description": "Field thiếu là UNKNOWN (null), không bao giờ tự suy ra 0.",
+      "properties": {
+        "cache_read_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cache_write_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cost_source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "input_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "output_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reasoning_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "total_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "https://windagent.local/schemas/model-protocol.schema.json",
+  "$ref": "#/$defs/modelRequest",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Contract G03-00, generated by wind-contracts. Nguồn ngữ nghĩa: docs/07-model-gateway.md, docs/adr/ADR-008-stream-commitment-and-budget.md. Provider SDK DTOs không bao giờ vượt qua biên này.",
+  "title": "Canonical Model Protocol v1"
+}

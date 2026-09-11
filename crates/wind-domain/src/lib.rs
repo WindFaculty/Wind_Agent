@@ -20,8 +20,8 @@ pub use ids::{
     TurnId, WorkspaceId, ID_SPECS, MAX_ID_LEN,
 };
 pub use state::{
-    session_transition, AgentState, SessionCommand, SessionMode, SessionState, SessionTransition,
-    TaskState, TurnPhase, TurnState,
+    session_transition, AgentState, AgentStrategy, ModelRequestState, SessionCommand, SessionMode,
+    SessionState, SessionTransition, TaskState, TurnPhase, TurnState,
 };
 pub use value::{
     Capability, IdempotencyKey, ProtocolVersion, ResourceVersion, SchemaVersion, Timestamp,

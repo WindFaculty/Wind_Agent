@@ -98,6 +98,10 @@ pub enum ErrorCode {
     ProviderTimeout,
     ProviderMalformedStream,
     ProviderRateLimited,
+    ProviderAuthentication,
+    ProviderConnection,
+    ProviderInternal,
+    ContextOverflow,
     IpcMessageTooLarge,
     IpcVersionMismatch,
     IpcTimeout,
@@ -111,7 +115,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [ErrorCode; 27] = [
+    pub const ALL: [ErrorCode; 31] = [
         ErrorCode::InvalidCommand,
         ErrorCode::InvalidTransition,
         ErrorCode::TurnAlreadyActive,
@@ -129,6 +133,10 @@ impl ErrorCode {
         ErrorCode::ProviderTimeout,
         ErrorCode::ProviderMalformedStream,
         ErrorCode::ProviderRateLimited,
+        ErrorCode::ProviderAuthentication,
+        ErrorCode::ProviderConnection,
+        ErrorCode::ProviderInternal,
+        ErrorCode::ContextOverflow,
         ErrorCode::IpcMessageTooLarge,
         ErrorCode::IpcVersionMismatch,
         ErrorCode::IpcTimeout,
@@ -160,6 +168,10 @@ impl ErrorCode {
             ErrorCode::ProviderTimeout => "PROVIDER_TIMEOUT",
             ErrorCode::ProviderMalformedStream => "PROVIDER_MALFORMED_STREAM",
             ErrorCode::ProviderRateLimited => "PROVIDER_RATE_LIMITED",
+            ErrorCode::ProviderAuthentication => "PROVIDER_AUTHENTICATION",
+            ErrorCode::ProviderConnection => "PROVIDER_CONNECTION",
+            ErrorCode::ProviderInternal => "PROVIDER_INTERNAL",
+            ErrorCode::ContextOverflow => "CONTEXT_OVERFLOW",
             ErrorCode::IpcMessageTooLarge => "IPC_MESSAGE_TOO_LARGE",
             ErrorCode::IpcVersionMismatch => "IPC_VERSION_MISMATCH",
             ErrorCode::IpcTimeout => "IPC_TIMEOUT",
@@ -194,14 +206,17 @@ impl ErrorCode {
             | ErrorCode::PolicyDenied
             | ErrorCode::ApprovalDenied
             | ErrorCode::ApprovalExpired
-            | ErrorCode::ApprovalMismatch => ErrorCategory::AuthorizationError,
+            | ErrorCode::ApprovalMismatch
+            | ErrorCode::ProviderAuthentication => ErrorCategory::AuthorizationError,
             ErrorCode::SandboxUnavailable | ErrorCode::CapabilityUnsupported => {
                 ErrorCategory::CapabilityUnsupported
             }
             ErrorCode::ProviderTimeout | ErrorCode::IpcTimeout => ErrorCategory::TimeoutError,
-            ErrorCode::ProviderMalformedStream | ErrorCode::ProviderRateLimited => {
-                ErrorCategory::ProviderError
-            }
+            ErrorCode::ProviderMalformedStream
+            | ErrorCode::ProviderRateLimited
+            | ErrorCode::ProviderConnection
+            | ErrorCode::ProviderInternal => ErrorCategory::ProviderError,
+            ErrorCode::ContextOverflow => ErrorCategory::ValidationError,
             ErrorCode::IpcMessageTooLarge
             | ErrorCode::IpcVersionMismatch
             | ErrorCode::ProtocolError => ErrorCategory::ProtocolError,
@@ -225,6 +240,8 @@ impl ErrorCode {
                 | ErrorCode::ProviderTimeout
                 | ErrorCode::ProviderMalformedStream
                 | ErrorCode::ProviderRateLimited
+                | ErrorCode::ProviderConnection
+                | ErrorCode::ProviderInternal
                 | ErrorCode::IpcTimeout
                 | ErrorCode::EffectUnknownRequiresReconcile
                 | ErrorCode::StorageError

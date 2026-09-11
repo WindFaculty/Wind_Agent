@@ -1,0 +1,88 @@
+{
+  "phase": "G03",
+  "title": "Model Gateway và Chat đơn Agent",
+  "date": "2026-09-11",
+  "environment": {
+    "os": "Windows x86_64 (windows reference platform)",
+    "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+    "cargo": "cargo 1.97.1",
+    "offline_dependencies": true
+  },
+  "commit": {
+    "base_g02": "03b8385",
+    "note": "G03 commit is pinned by the follow-up docs commit; evidence and verdict record the exact SHA."
+  },
+  "commands": [
+    "cargo test --workspace --locked --all-features --offline",
+    "cargo clippy --workspace --all-targets --all-features --offline -- -D warnings",
+    "cargo fmt --all -- --check",
+    "cargo run -p wind-cli -- schema check --dir schemas",
+    "cargo run -p wind-cli -- deps check",
+    "cargo test -p wind-cli --test g03_live_smoke -- --ignored --nocapture"
+  ],
+  "tests": {
+    "workspace_all_features": {
+      "suites_failed": 0,
+      "tests_passed": 284,
+      "report": "test-run.txt"
+    },
+    "clippy": "clean (-D warnings)",
+    "fmt": "clean",
+    "schema_check": "6 artifacts match canonical generation",
+    "deps_check": "19 packages checked; no forbidden dependency or cycle"
+  },
+  "provider": {
+    "scripted": {
+      "scenarios": 15,
+      "model": "scripted/main",
+      "note": "deterministic CI oracle; no internet, no credentials, no pricing"
+    },
+    "live_mvp": {
+      "provider": "openrouter",
+      "model": "openai/gpt-4o-mini",
+      "request_budget": "max_output_tokens=32",
+      "result": "PASS: streamed text, committed on first visible token, usage/cost reconciled and asserted durable (input=63, output=5, total=68, cost=0.00001245 USD, source=openrouter-usage); history survives restart (user+assistant messages)",
+      "report": "live-smoke.txt",
+      "missing_key_behavior": "BLOCKED: test panics with an explicit BLOCKED message instead of passing; demonstrated in live-smoke.txt"
+    }
+  },
+  "catalog": {
+    "providers": ["openrouter", "scripted"],
+    "models": [
+      "openrouter/openai/gpt-4o-mini",
+      "openrouter/anthropic/claude-sonnet-5",
+      "openrouter/openai/gpt-5.1",
+      "scripted/main",
+      "scripted/fallback",
+      "scripted/text-only",
+      "scripted/unknown-limits"
+    ],
+    "pricing": "verified snapshot from SP-06; scripted models report UNKNOWN (never 0)"
+  },
+  "secrets": {
+    "fake_key": "sk-test-secret-123",
+    "occurrences_in_db_bytes": 0,
+    "occurrences_in_events": 0,
+    "occurrences_in_providers_view": 0,
+    "occurrences_in_demo_logs": 0,
+    "report": "secret-scan.txt"
+  },
+  "demo": {
+    "session_id": "ses_001a09180e4ac006b38000001",
+    "steps": "doctor, session create/start, run scripted, models, providers, usage, history, restart, cancel-after-ms slow provider",
+    "cancel_exit_code": 12,
+    "report": "demo-run.txt"
+  },
+  "critical_invariants": {
+    "credential_leakage": "NONE",
+    "stream_stitching": "NONE",
+    "capability_bypass": "NONE",
+    "runtime_hang": "NONE",
+    "unbounded_stream_buffer": "NONE",
+    "unbounded_provider_workers": "NONE (concurrency permit is reaped only after a detached provider worker terminates; proven with a non-cooperative adapter)",
+    "arbitrary_option_passthrough": "NONE (per-candidate protocol gate for provider options, primary and fallback)",
+    "duplicate_terminal_state": "NONE (conditional finish_state; duplicate writes are no-ops)",
+    "history_corruption": "NONE"
+  },
+  "final_verdict": "READY_FOR_G04"
+}

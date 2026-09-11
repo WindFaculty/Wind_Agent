@@ -1,0 +1,682 @@
+﻿    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.24s
+     Running unittests src\lib.rs (target\debug\deps\wind_agent_runtime-1bf30eb13c9cd718.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_app-c9101d6c29420ab5.exe)
+
+running 2 tests
+test id_source::tests::generated_ids_are_canonical_and_unique ... ok
+test lifecycle::tests::transition_matrix_is_enforced ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\app_lifecycle.rs (target\debug\deps\app_lifecycle-fcbcc6f346dc1afc.exe)
+
+running 10 tests
+test app_002_config_failure_stops_before_runtime_services ... ok
+test app_005_graceful_shutdown_has_clean_lifecycle ... ok
+test app_001_valid_bootstrap_reaches_ready ... ok
+test bootstrap_logs_share_the_correlation_id ... ok
+test app_004_double_bootstrap_is_deterministic ... ok
+test app_003_dependencies_are_injected_not_constructed_by_clients ... ok
+test doctor_reports_invalid_config_with_location ... ok
+test doctor_reports_read_only_runtime_root_clearly ... ok
+test doctor_valid_environment_passes ... ok
+test doctor_json_output_is_parseable_and_secret_free ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests\dependency_rules.rs (target\debug\deps\dependency_rules-06db82df4e7c01cc.exe)
+
+running 2 tests
+test app_dependencies_are_allowlisted ... ok
+test app_source_has_no_infrastructure_imports ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\durable_runtime.rs (target\debug\deps\durable_runtime-8eb60f9f6521514f.exe)
+
+running 17 tests
+test g02_event_cursor_replay_and_dedup ... ok
+test g02_second_runtime_for_same_root_is_busy ... ok
+test g02_vertical_slice_rejects_unknown_workspace ... ok
+test g02_rejected_commands_do_not_persist_idempotency_records ... ok
+test g02_expected_version_conflict_is_reported ... ok
+test g02_command_idempotency_same_key_different_payload_conflicts ... ok
+test g02_fork_creates_new_id_and_leaves_source_unchanged ... ok
+test g02_complete_requires_no_nonterminal_turn ... ok
+test g02_concurrent_duplicate_commands_create_one_mutation ... ok
+test g02_snapshot_accelerates_and_survives_corruption ... ok
+test g02_artifact_integrity_and_orphan_reconciliation ... ok
+test g02_shutdown_releases_ownership_for_next_runtime ... ok
+test g02_command_idempotency_same_key_same_payload ... ok
+test g02_scenario_01_durable_session_survives_restart ... ok
+test g02_recovery_marks_nonterminal_work_and_preserves_state ... ok
+test g02_session_lifecycle_matrix_and_invalid_transitions ... ok
+test g02_backup_restore_roundtrip ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+     Running tests\g03_chat.rs (target\debug\deps\g03_chat-d943d545b5bec3dc.exe)
+
+running 11 tests
+test g03_tool_calls_are_normalized_persisted_and_not_executed ... ok
+test g03_multiple_turns_share_history_in_context ... ok
+test g03_budget_rejection_happens_before_dispatch ... ok
+test g03_durable_turn_cancel_command_marks_turn_cancelled ... ok
+test g03_gateway_is_the_only_model_path_and_exposes_metrics ... ok
+test g03_secret_isolation_no_plaintext_credential_in_db_or_events ... ok
+test g03_basic_chat_persists_history_usage_and_survives_restart ... ok
+test g03_recovery_interrupts_inflight_model_requests ... ok
+test g03_runtime_is_responsive_while_no_requests_are_active ... ok
+test g03_cancellation_stops_the_stream_and_leaves_a_usable_session ... ok
+test g03_timeout_terminates_without_hanging ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_artifacts-3a73604cc0687c56.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\atomic_write.rs (target\debug\deps\atomic_write-c02d41eadb824c69.exe)
+
+running 5 tests
+test missing_file_for_metadata_is_not_reported_healthy ... ok
+test scanner_protects_an_active_finalize ... ok
+test normal_write_finalizes_with_verified_hash ... ok
+test dead_owner_temp_is_cleaned_and_ledgered ... ok
+test corrupted_content_is_an_integrity_error ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_cli-ee968708eecb592f.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\deps\wind-a36223e81c4cf9fd.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\wind-crash-helper.rs (target\debug\deps\wind_crash_helper-0ec63ac0c353fdf3.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\cli_contract.rs (target\debug\deps\cli_contract-e998257f6f7c6cc7.exe)
+
+running 12 tests
+test workspace_path_helper_roundtrip ... ok
+test cli_001_version_exits_zero ... ok
+test cli_unknown_command_fails_with_clap_error ... ok
+test cli_config_show_effective_is_redacted_json ... ok
+test cli_deps_check_fixtures ... ok
+test cli_config_check_valid_and_invalid_file ... ok
+test cli_schema_check_detects_drift_and_generate_is_reproducible ... ok
+test cli_002_doctor_valid_environment_exits_zero ... ok
+test cli_006_doctor_never_prints_secrets ... ok
+test cli_004_read_only_runtime_root_reports_clearly ... ok
+test cli_003_doctor_invalid_config_reports_field ... ok
+test cli_005_doctor_json_is_parseable ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests\crash_recovery.rs (target\debug\deps\crash_recovery-237d71614f64491a.exe)
+
+running 9 tests
+test b3_crash_after_rename_quarantines_without_losing_bytes ... ok
+test b2_crash_before_rename_leaves_no_finalized_metadata ... ok
+test a4_lifecycle_crash_after_commit_keeps_last_committed_state ... ok
+test b1_crash_after_temp_create_is_reconciled_safely ... ok
+test a3_crash_after_event_rolls_back_both ... ok
+test a4_crash_after_commit_persists_state_and_retry_is_duplicate ... ok
+test a1_crash_before_begin_leaves_no_mutation ... ok
+test a2_crash_after_mutation_rolls_back_state_and_event ... ok
+test second_process_is_busy_while_writer_owns_root ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.14s
+
+     Running tests\dependency_rules.rs (target\debug\deps\dependency_rules-f3d720876324b01c.exe)
+
+running 2 tests
+test cli_dependencies_are_allowlisted ... ok
+test cli_does_not_bypass_the_application_facade ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\g03_cli.rs (target\debug\deps\g03_cli-f127573d36fd59b0.exe)
+
+running 7 tests
+test g03_cli_chat_interactive_streams_and_resumes ... ok
+test g03_cli_cancel_marks_nonterminal_turn_cancelled ... ok
+test g03_cli_run_models_providers_and_usage ... ok
+test g03_cli_run_cancel_after_ms_returns_cancelled_exit_code ... ok
+test g03_crash_b_after_first_model_token ... ok
+test g03_crash_a_after_request_persisted_before_dispatch ... ok
+test g03_crash_c_after_provider_completed_before_commit ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.32s
+
+     Running tests\g03_live_smoke.rs (target\debug\deps\g03_live_smoke-f6705789e7a1eb04.exe)
+
+running 1 test
+test g03_live_openrouter_smoke ... ignored, live provider smoke: requires OPENROUTER_API_KEY and spends a tiny amount of quota
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\session_cli.rs (target\debug\deps\session_cli-664d464892bbe9e4.exe)
+
+running 3 tests
+test doctor_reports_storage_state ... ok
+test cli_artifact_and_backup_roundtrip ... ok
+test cli_lifecycle_history_and_restart ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_command_runtime-b394b47f12a79755.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_config-c5b1dead16b51239.exe)
+
+running 5 tests
+test provider::tests::missing_file_yields_empty_config ... ok
+test provider::tests::plaintext_credential_is_rejected ... ok
+test provider::tests::valid_scripted_config_loads ... ok
+test provider::tests::openrouter_requires_credential_reference ... ok
+test provider::tests::unknown_protocol_is_rejected ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\config_contract.rs (target\debug\deps\config_contract-bb28d64e70776b69.exe)
+
+running 15 tests
+test config_002_missing_optional_config_uses_defaults ... ok
+test config_006_precedence_lowest_to_highest ... ok
+test config_006_environment_is_an_explicit_allowlist ... ok
+test config_007_single_file_validation_rejects_secrets ... ok
+test config_005_unknown_feature_is_rejected ... ok
+test config_003_invalid_field_type_is_rejected ... ok
+test config_004_bad_logging_destination_file_without_path ... ok
+test config_007_secret_keys_are_rejected ... ok
+test config_001_valid_config_loads ... ok
+test config_safe_json_contains_no_raw_secret ... ok
+test config_006_profile_selection_by_override_and_env ... ok
+test config_007_secret_like_values_are_rejected ... ok
+test config_005_unknown_field_is_rejected ... ok
+test config_runtime_root_resolution_and_absolute_paths ... ok
+test config_004_invalid_values_are_rejected_before_startup ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_context_core-9352b81ebc9b2a7e.exe)
+
+running 4 tests
+test tests::b1_within_budget_dispatches ... ok
+test tests::b2_over_budget_rejects_or_drops_deterministically ... ok
+test tests::system_role_cannot_be_produced_from_history ... ok
+test tests::b3_unknown_limit_is_rejected_not_guessed ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_contracts-6e9fbd5f94b9807e.exe)
+
+running 7 tests
+test model::tests::capability_gate_rejects_unknown_and_unsupported ... ok
+test model::tests::cancel_token_observes_cancellation ... ok
+test model::tests::usage_never_invents_zero ... ok
+test model::tests::known_provider_options_are_validated ... ok
+test model::tests::unknown_finish_reason_is_preserved ... ok
+test model::tests::unknown_provider_options_are_rejected ... ok
+test model::tests::request_roundtrip_is_deterministic ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\contracts.rs (target\debug\deps\contracts-840137c101b1a4d7.exe)
+
+running 9 tests
+test contract_errors_never_contain_secret_material ... ok
+test payload_validation_is_strict ... ok
+test contract_002_event_semantic_roundtrip ... ok
+test contract_002_receipt_golden_fixture ... ok
+test contract_001_command_semantic_roundtrip ... ok
+test contract_003_unknown_fields_rejected ... ok
+test contract_006_unsupported_schema_version_rejected ... ok
+test contract_003_missing_required_fields_rejected ... ok
+test event_kind_validation ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\dependency_rules.rs (target\debug\deps\dependency_rules-673e93bf87e5a026.exe)
+
+running 2 tests
+test contracts_dependencies_are_allowlisted ... ok
+test contracts_source_has_no_infrastructure_imports ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\fixtures.rs (target\debug\deps\fixtures-cd1a773c35185250.exe)
+
+running 10 tests
+test fake_clock_timestamp_type_is_domain_timestamp ... ok
+test deterministic_ids_are_stable_and_typed ... ok
+test fake_tool_matrix_and_invocation_recording ... ok
+test fix_002_fixtures_work_without_provider_credentials ... ok
+test fix_001_scripted_provider_is_deterministic ... ok
+test worker_fixture_matrix_is_offline ... ok
+test fixture_files_exist_and_parse ... ok
+test fix_005_fake_clock_never_uses_wall_time ... ok
+test fix_004_fixtures_are_parallel_safe ... ok
+test fix_003_temp_workspaces_are_isolated ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\model_contract.rs (target\debug\deps\model_contract-7eb670d6553a8edb.exe)
+
+running 12 tests
+test capability_tri_state_is_frozen ... ok
+test error_http_mapping_is_canonical ... ok
+test schema_version_mismatch_is_rejected_for_envelopes ... ok
+test canonical_response_serialization ... ok
+test tool_call_fragments_serialize ... ok
+test canonical_request_serialization_is_deterministic ... ok
+test unknown_finish_reason_is_not_coerced ... ok
+test stream_events_roundtrip ... ok
+test provider_error_taxonomy_roundtrips ... ok
+test usage_representation_never_invents_zero ... ok
+test unknown_provider_metadata_is_preserved ... ok
+test protocol_version_is_frozen ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\schema_drift.rs (target\debug\deps\schema_drift-20d5fa376269014c.exe)
+
+running 4 tests
+test error_schema_covers_every_canonical_code ... ok
+test id_schema_contains_canonical_prefixes ... ok
+test committed_schemas_match_generation ... ok
+test generation_is_deterministic ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_domain-cc916eac9608bccd.exe)
+
+running 14 tests
+test error::tests::every_code_has_category_and_retryable ... ok
+test error::tests::unknown_internal_kind_maps_to_internal ... ok
+test ids::tests::accepts_contract_examples ... ok
+test error::tests::serialization_is_deterministic ... ok
+test ids::tests::serde_roundtrip ... ok
+test state::tests::state_strings_roundtrip ... ok
+test ids::tests::rejects_empty_oversized_malformed_and_wrong_prefix ... ok
+test state::tests::valid_session_transitions ... ok
+test value::tests::idempotency_key_validation ... ok
+test ids::tests::id_types_are_distinct_at_compile_time ... ok
+test value::tests::timestamp_roundtrip_and_canonical_z ... ok
+test state::tests::invalid_session_transitions_are_rejected ... ok
+test value::tests::timestamp_advance_is_deterministic ... ok
+test value::tests::schema_version_current_only ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\domain_contract.rs (target\debug\deps\domain_contract-3172fb3de1106755.exe)
+
+running 8 tests
+test every_code_has_known_category ... ok
+test id_types_do_not_interchange_silently ... ok
+test domain_error_variants_map_to_canonical_codes ... ok
+test unknown_schema_version_is_rejected ... ok
+test timestamp_contract_examples_roundtrip ... ok
+test internal_mapping_is_deterministic_and_matches_contract ... ok
+test runtime_error_serialization_is_stable_and_rejects_unknown_fields ... ok
+test parse_validation_rejects_bad_ids ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\infrastructure_independence.rs (target\debug\deps\infrastructure_independence-59b859d6a87d4088.exe)
+
+running 2 tests
+test declared_dependencies_are_infrastructure_free ... ok
+test source_does_not_use_infrastructure_apis ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_event_runtime-e5020f3dd2df8737.exe)
+
+running 3 tests
+test bus::tests::duplicate_delivery_is_possible_and_consumer_dedups ... ok
+test bus::tests::publishes_to_subscribers_without_blocking ... ok
+test bus::tests::slow_subscriber_overflows_into_lag_instead_of_blocking ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\event_sequence.rs (target\debug\deps\event_sequence-171600c92e1ffc6e.exe)
+
+running 6 tests
+test slow_subscriber_lags_instead_of_blocking_publisher ... ok
+test duplicate_delivery_is_tolerated_by_a_cursor_consumer ... ok
+test parallel_appends_never_duplicate_a_sequence ... ok
+test subscriber_failure_cannot_rollback_a_commit ... ok
+test sequence_is_monotonic_without_duplicates ... ok
+test cursor_replay_returns_only_missed_events ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_instruction_runtime-2f81eb58c5e4ef97.exe)
+
+running 3 tests
+test tests::rejects_empty_instructions ... ok
+test tests::enforces_scope_ordering ... ok
+test tests::renders_in_precedence_order ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_model_catalog-2aa97fdc393d6cb7.exe)
+
+running 5 tests
+test catalog::tests::builtin_catalog_is_valid_and_resolves_aliases ... ok
+test pricing::tests::missing_price_is_unknown_not_zero ... ok
+test catalog::tests::capability_gate_blocks_text_only_model ... ok
+test catalog::tests::unknown_price_is_unknown_not_zero ... ok
+test catalog::tests::unknown_context_limit_is_none ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_model_gateway-6cd8af5e4f18e696.exe)
+
+running 6 tests
+test assembler::tests::reasoning_does_not_commit_or_become_content ... ok
+test assembler::tests::response_is_not_fabricated_without_completion ... ok
+test assembler::tests::commitment_happens_on_first_visible_text ... ok
+test assembler::tests::invalid_tool_arguments_are_marked_invalid_not_dropped ... ok
+test assembler::tests::fragmented_tool_arguments_are_validated_on_completion ... ok
+test limits::tests::bounded_concurrency_releases_on_drop ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\gateway_pipeline.rs (target\debug\deps\gateway_pipeline-9bbdf9f546ecf3c5.exe)
+
+running 18 tests
+test gateway_error_details_do_not_contain_credentials ... ok
+test output_budget_is_rejected_before_dispatch ... ok
+test capability_rejection_happens_before_any_provider_call ... ok
+test unknown_provider_option_is_rejected_before_dispatch ... ok
+test tool_calls_are_normalized_and_not_dispatched ... ok
+test finish_reason_unknown_is_preserved_end_to_end ... ok
+test fallback_with_mismatched_provider_options_is_rejected ... ok
+test success_path_commits_once_and_reconciles_usage ... ok
+test partial_usage_is_never_zero_filled ... ok
+test unknown_model_is_rejected_before_dispatch ... ok
+test failure_after_commitment_is_not_stitched_with_a_fallback ... ok
+test fallback_before_commitment_uses_candidate_once ... ok
+test retry_before_commitment_is_bounded_and_can_succeed ... ok
+test bounded_buffers_do_not_lose_events_with_a_slow_consumer ... ok
+test cancellation_aborts_the_provider_stream ... ok
+test concurrency_limit_does_not_spawn_unbounded_requests ... ok
+test timeout_terminates_and_releases_the_worker ... ok
+test non_cooperative_adapter_cannot_exceed_bounded_concurrency ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.86s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_observability-6992aa46f4ef1dfa.exe)
+
+running 3 tests
+test redact::tests::typed_secret_renders_redacted ... ok
+test redact::tests::registered_secret_is_scrubbed_everywhere ... ok
+test redact::tests::json_nested_error_details_are_redacted ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\log_contract.rs (target\debug\deps\log_contract-12f606d114acc455.exe)
+
+running 7 tests
+test log_text_format_is_also_redacted ... ok
+test redact_json_handles_nested_structures ... ok
+test log_004_debug_mode_still_redacts ... ok
+test log_005_wrapped_error_is_redacted ... ok
+test log_003_raw_secret_never_appears_in_logs ... ok
+test log_001_structured_output_is_parseable ... ok
+test log_002_correlation_is_preserved_across_components ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_providers-1aa48c3dff87e874.exe)
+
+running 10 tests
+test openrouter::tests::body_contains_pinned_model_and_streaming_usage ... ok
+test openrouter::tests::unknown_provider_option_is_rejected_in_body_builder ... ok
+test openrouter::tests::usage_maps_reasoning_and_cache ... ok
+test sse::tests::ignores_comments_and_other_fields ... ok
+test openrouter::tests::http_errors_map_to_canonical_kinds ... ok
+test sse::tests::buffers_lines_split_across_reads ... ok
+test sse::tests::finish_flushes_unterminated_line ... ok
+test scripted::tests::text_scenario_streams_deterministic_chunks ... ok
+test openrouter::tests::adapter_without_credential_fails_before_network ... ok
+test scripted::tests::cancellation_interrupts_slow_stream ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests\scripted_matrix.rs (target\debug\deps\scripted_matrix-c1872feb64608399.exe)
+
+running 7 tests
+test duplicate_chunks_are_delivered_as_sent ... ok
+test error_mapping_matrix ... ok
+test text_simple_multiple_chunks_unicode_and_empty ... ok
+test tool_call_fragments_and_usage ... ok
+test every_builtin_scenario_is_available ... ok
+test scenario_steps_are_declarative_and_serializable ... ok
+test cancellation_stops_a_slow_stream ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_secrets-1b046d00115da916.exe)
+
+running 5 tests
+test reference::tests::rejects_invalid_references ... ok
+test reference::tests::parses_schemes_and_bare_names ... ok
+test value::tests::value_renders_redacted_and_registers_for_scrubbing ... ok
+test store::tests::memory_store_roundtrip ... ok
+test store::tests::env_store_resolves_only_env_refs ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_session_runtime-7b8b0751d67fb921.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_storage-ee8bd3f3e3896cf0.exe)
+
+running 18 tests
+test error::tests::busy_and_io_map_to_storage_error ... ok
+test error::tests::not_found_maps_to_not_found_code ... ok
+test migration::tests::tampered_checksum_stops_migration ... ok
+test paths::tests::resolve_rejects_empty_and_file_roots ... ok
+test migration::tests::target_limited_migration_supports_old_fixtures ... ok
+test migration::tests::unknown_applied_version_is_corruption ... ok
+test migration::tests::fresh_database_reaches_head_idempotently ... ok
+test paths::tests::ensure_creates_layout_idempotently ... ok
+test bootstrap::tests::writer_pragmas_are_verified ... ok
+test bootstrap::tests::integrity_check_passes_on_fresh_database ... ok
+test bootstrap::tests::reader_requires_existing_wal_database ... ok
+test ownership::tests::second_acquire_is_busy_until_release ... ok
+test tests::foreign_key_violation_is_blocked ... ok
+test reader::tests::readers_see_only_committed_state ... ok
+test writer::tests::writer_is_single_threaded_and_serializes_commits ... ok
+test writer::tests::commit_persists_and_rollback_does_not ... ok
+test tests::open_bootstraps_and_reopens_without_data_loss ... ok
+test tests::second_writer_is_busy ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests\migrations.rs (target\debug\deps\migrations-e5a78f3280e58eb2.exe)
+
+running 6 tests
+test tampered_checksum_stops_startup ... ok
+test previous_version_fixture_upgrades_and_keeps_history ... ok
+test unknown_migration_state_fails_closed ... ok
+test foreign_key_and_unique_constraints_are_active ... ok
+test fresh_database_reaches_head_with_checksums ... ok
+test migration_rerun_is_a_no_op ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests\sqlite_bootstrap.rs (target\debug\deps\sqlite_bootstrap-07f408de2024f89b.exe)
+
+running 8 tests
+test t07_invalid_root_fails_closed ... ok
+test t03_foreign_key_violations_are_blocked ... ok
+test t01_storage_root_does_not_exist_is_created ... ok
+test t08_durability_profile_is_applied_explicitly ... ok
+test t05_concurrent_writers_serialize_without_deadlock ... ok
+test t04_concurrent_readers_observe_committed_state_only ... ok
+test t02_fresh_bootstrap_and_reopen_keep_state ... ok
+test t06_second_writer_is_busy_then_recovers_after_release ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests\transactions.rs (target\debug\deps\transactions-8a21451fdc307b4e.exe)
+
+running 5 tests
+test read_only_connection_cannot_mutate ... ok
+test rollback_when_event_append_fails ... ok
+test rollback_when_mutation_fails ... ok
+test external_write_lock_surfaces_busy_not_hang ... ok
+test writer_queue_timeout_is_bounded ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_workspace-07d88bc51e12c8e6.exe)
+
+running 2 tests
+test tests::unknown_workspace_id_is_not_found ... ok
+test tests::workspace_registration_is_idempotent_and_principal_scoped ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+   Doc-tests wind_agent_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_app
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_artifacts
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_cli
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_command_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_config
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_context_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_contracts
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_domain
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_event_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_instruction_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_model_catalog
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_model_gateway
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_observability
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_providers
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_secrets
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_session_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_storage
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_workspace
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

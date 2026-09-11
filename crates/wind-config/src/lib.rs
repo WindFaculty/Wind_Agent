@@ -12,6 +12,7 @@
 pub mod error;
 pub mod loader;
 pub mod model;
+pub mod provider;
 pub mod secret;
 
 pub use error::{ConfigError, ConfigErrorKind};
@@ -24,6 +25,10 @@ pub use model::{
     LogLevel, LoggingLayer, LoggingSettings, QueueLayer, RuntimeLayer, StorageLayer,
     StorageSettings, WindLayer, DEFAULT_PROFILE, DEFAULT_SQLITE_BUSY_TIMEOUT_MS, KNOWN_FEATURES,
     SUPPORTED_CONFIG_VERSION,
+};
+pub use provider::{
+    load_providers, AgentSettings, GatewaySettings, ProviderConfig, ProviderInstanceSettings,
+    ProviderLoadOptions, PROVIDERS_CONFIG_VERSION, PROVIDERS_FILE,
 };
 
 /// A minimal logging configuration error type re-export for callers that only

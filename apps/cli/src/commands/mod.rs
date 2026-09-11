@@ -2,6 +2,7 @@
 
 pub mod artifact;
 pub mod backup;
+pub mod chat;
 pub mod config;
 pub mod debug;
 pub mod deps;

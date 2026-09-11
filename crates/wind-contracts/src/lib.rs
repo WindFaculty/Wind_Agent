@@ -9,6 +9,7 @@ pub mod command;
 pub mod dto;
 pub mod error;
 pub mod event;
+pub mod model;
 pub mod ports;
 pub mod receipt;
 pub mod schema;

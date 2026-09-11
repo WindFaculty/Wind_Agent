@@ -11,6 +11,13 @@ members = [
     "crates/wind-command-runtime",
     "crates/wind-session-runtime",
     "crates/wind-artifacts",
+    "crates/wind-secrets",
+    "crates/wind-model-catalog",
+    "crates/wind-providers",
+    "crates/wind-context-core",
+    "crates/wind-instruction-runtime",
+    "crates/wind-model-gateway",
+    "crates/wind-agent-runtime",
     "crates/wind-app",
     "apps/cli",
 ]
@@ -35,8 +42,18 @@ tempfile = "3.17.1"
 rusqlite = { version = "0.31.0", features = ["bundled"] }
 sha2 = "0.10"
 libc = "0.2"
+reqwest = { version = "0.13", default-features = false, features = [
+    "json",
+    "rustls",
+    "stream",
+    "charset",
+    "system-proxy",
+] }
+tokio = { version = "1.53", features = ["rt", "net", "time", "sync", "macros"] }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Credentials",
     "Win32_Storage_FileSystem",
     "Win32_System_Threading",
 ] }
@@ -51,6 +68,13 @@ wind-event-runtime = { path = "crates/wind-event-runtime" }
 wind-command-runtime = { path = "crates/wind-command-runtime" }
 wind-session-runtime = { path = "crates/wind-session-runtime" }
 wind-artifacts = { path = "crates/wind-artifacts" }
+wind-secrets = { path = "crates/wind-secrets" }
+wind-model-catalog = { path = "crates/wind-model-catalog" }
+wind-providers = { path = "crates/wind-providers" }
+wind-context-core = { path = "crates/wind-context-core" }
+wind-instruction-runtime = { path = "crates/wind-instruction-runtime" }
+wind-model-gateway = { path = "crates/wind-model-gateway" }
+wind-agent-runtime = { path = "crates/wind-agent-runtime" }
 wind-app = { path = "crates/wind-app" }
 
 [profile.release]
