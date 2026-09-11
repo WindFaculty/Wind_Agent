@@ -3,8 +3,7 @@
 Trạng thái: **PASS** (284 test, 0 suite fail; 1 ignored là live smoke chạy riêng và đã PASS).
 Ngày: 2026-09-12.
 Environment: Windows x86_64, rustc/cargo 1.97.1, dependencies offline.
-Commit nền: `03b8385` (G02); commit G03 được pin trong `evidence/g03/run.json`
-bởi commit tài liệu kế tiếp.
+Commit nền: `03b8385` (G02); commit G03: `b388d4e`.
 
 Evidence: [`evidence/g03/`](../../../evidence/g03/README.md).
 

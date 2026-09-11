@@ -1,7 +1,6 @@
 # G03 final verdict — Model Gateway và Chat đơn Agent
 
-Ngày: 2026-09-12. Commit nền: `03b8385` (G02). Commit G03 và SHA được pin trong
-[`evidence/g03/run.json`](../../../evidence/g03/run.json) bởi commit tài liệu kế tiếp.
+Ngày: 2026-09-12. Commit nền: `03b8385` (G02). Commit G03: `b388d4e`.
 Evidence: [`evidence/g03/`](../../../evidence/g03/README.md).
 
 ```text
@@ -47,7 +46,7 @@ Blocking issues:
 - none
 
 Evidence:
-- Commit SHA: 03b8385 (G02 base) + commit G03 (pin trong evidence/g03/run.json)
+- Commit SHA: 03b8385 (G02 base) + b388d4e (G03)
 - CI run: local full suite `cargo test --workspace --locked --all-features` → 284 pass / 0 fail / 1 ignored (live smoke)
 - Scripted provider report: evidence/g03/test-run.txt (scripted matrix + gateway pipeline)
 - Live provider smoke: evidence/g03/live-smoke.txt (OpenRouter openai/gpt-4o-mini, key redacted,

@@ -10,7 +10,8 @@
   },
   "commit": {
     "base_g02": "03b8385",
-    "note": "G03 commit is pinned by the follow-up docs commit; evidence and verdict record the exact SHA."
+    "g03_commit": "b388d4e",
+    "note": "Evidence was produced from commit b388d4e (feat(g03)); this docs commit pins the SHA. Working tree matched HEAD at collection time."
   },
   "commands": [
     "cargo test --workspace --locked --all-features --offline",
