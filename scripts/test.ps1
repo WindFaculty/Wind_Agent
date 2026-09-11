@@ -1,0 +1,69 @@
+<#
+.SYNOPSIS
+    Run the full WindAgent test suite (Rust + Python + schema + dependency).
+
+.DESCRIPTION
+    Reports which suites ran and fails on the first broken suite. No provider
+    credentials are required or read (CI-008 / FIX-002).
+
+.PARAMETER SkipPython
+    Skip the Python protocol/contract suites (used when Python is unavailable).
+#>
+[CmdletBinding()]
+param(
+    [switch]$SkipPython,
+    [switch]$SkipDependency
+)
+
+$ErrorActionPreference = "Stop"
+Set-StrictMode -Version Latest
+
+$Root = Split-Path -Parent $PSScriptRoot
+Push-Location $Root
+try {
+    $ran = New-Object System.Collections.Generic.List[string]
+
+    Write-Host "== cargo test --workspace --locked --all-features =="
+    & cargo test --workspace --locked --all-features
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[test][FAIL] Rust unit/contract/component suite failed" -ForegroundColor Red
+        exit 1
+    }
+    $ran.Add("rust") | Out-Null
+
+    if (-not $SkipDependency) {
+        Write-Host "== dependency checks =="
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "check-deps.ps1") -SelfTest
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "[test][FAIL] dependency checks failed" -ForegroundColor Red
+            exit 1
+        }
+        $ran.Add("dependency") | Out-Null
+    }
+
+    Write-Host "== schema drift check =="
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "schema.ps1") -Directory "schemas"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[test][FAIL] schema drift detected" -ForegroundColor Red
+        exit 1
+    }
+    $ran.Add("schema") | Out-Null
+
+    if (-not $SkipPython) {
+        Write-Host "== uv run pytest =="
+        & uv run --locked pytest
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "[test][FAIL] Python contract/protocol suite failed" -ForegroundColor Red
+            exit 1
+        }
+        $ran.Add("python") | Out-Null
+    } else {
+        Write-Host "[test] python suite: NOT APPLICABLE (requested skip; G05 owns production worker tests)"
+    }
+
+    Write-Host "[test] PASS (suites: $($ran -join ', '))"
+    exit 0
+}
+finally {
+    Pop-Location
+}

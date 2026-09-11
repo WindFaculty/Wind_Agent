@@ -1,0 +1,289 @@
+//! Dependency enforcement (G01-09): forbidden edges, forbidden external
+//! crates and cycles, evaluated from `cargo metadata` JSON.
+//!
+//! The same checker is exercised by:
+//! * `scripts/check-deps.ps1` and CI job `ci-dependency`;
+//! * `apps/cli/tests/dependency_rules.rs` (real workspace + violation fixture);
+//! * `tests/architecture/metadata.violation.json` (DEP-002).
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub struct DepsArgs {
+    pub json: bool,
+    pub metadata: Option<PathBuf>,
+    pub manifest_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Violation {
+    pub kind: ViolationKind,
+    pub package: String,
+    pub dependency: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViolationKind {
+    ForbiddenEdge,
+    ForbiddenExternal,
+    Cycle,
+    MissingPolicy,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Report {
+    pub packages_checked: usize,
+    pub violations: Vec<Violation>,
+}
+
+impl Report {
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "status": if self.violations.is_empty() { "ok" } else { "violation" },
+            "packages_checked": self.packages_checked,
+            "violations": self.violations,
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct Metadata {
+    packages: Vec<Package>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Package {
+    name: String,
+    #[serde(default)]
+    dependencies: Vec<Dependency>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Dependency {
+    name: String,
+    #[serde(default)]
+    kind: Option<String>,
+}
+
+struct Policy {
+    name: &'static str,
+    allowed_internal: &'static [&'static str],
+}
+
+/// Dependency direction from `docs/13-dependency-model.md` and
+/// `docs/development/phase-01/g01-foundation-and-ci.md` §3.1.
+const POLICIES: &[Policy] = &[
+    Policy {
+        name: "wind-domain",
+        allowed_internal: &[],
+    },
+    Policy {
+        name: "wind-contracts",
+        allowed_internal: &["wind-domain"],
+    },
+    Policy {
+        name: "wind-config",
+        allowed_internal: &["wind-domain", "wind-contracts"],
+    },
+    Policy {
+        name: "wind-observability",
+        allowed_internal: &["wind-domain"],
+    },
+    Policy {
+        name: "wind-app",
+        allowed_internal: &[
+            "wind-domain",
+            "wind-contracts",
+            "wind-config",
+            "wind-observability",
+        ],
+    },
+    Policy {
+        name: "wind-cli",
+        allowed_internal: &["wind-domain", "wind-contracts", "wind-app"],
+    },
+];
+
+const WORKSPACE_CRATES: &[&str] = &[
+    "wind-domain",
+    "wind-contracts",
+    "wind-config",
+    "wind-observability",
+    "wind-app",
+    "wind-cli",
+];
+
+/// External crates that must never appear in the foundation graph at G01.
+const FORBIDDEN_EXTERNAL: &[&str] = &[
+    "rusqlite", "sqlx", "reqwest", "tokio", "hyper", "axum", "tauri", "ureq",
+];
+
+/// `wind-domain` additionally restricts its whole dependency set.
+const DOMAIN_ALLOWED_EXTERNAL: &[&str] = &["serde", "serde_json", "thiserror", "time"];
+
+/// Evaluate a `cargo metadata` JSON document.
+pub fn check_metadata_json(raw: &str) -> Result<Report, String> {
+    let metadata: Metadata =
+        serde_json::from_str(raw).map_err(|error| format!("invalid metadata JSON: {error}"))?;
+    Ok(check_packages(&metadata.packages))
+}
+
+fn check_packages(packages: &[Package]) -> Report {
+    let mut report = Report::default();
+    let mut present = Vec::new();
+
+    for package in packages {
+        if !WORKSPACE_CRATES.contains(&package.name.as_str()) {
+            continue;
+        }
+        present.push(package.name.clone());
+        report.packages_checked += 1;
+
+        let Some(policy) = POLICIES.iter().find(|policy| policy.name == package.name) else {
+            report.violations.push(Violation {
+                kind: ViolationKind::MissingPolicy,
+                package: package.name.clone(),
+                dependency: String::new(),
+                message: format!(
+                    "{} has no dependency policy; add it before merging",
+                    package.name
+                ),
+            });
+            continue;
+        };
+
+        for dependency in &package.dependencies {
+            let is_dev = dependency.kind.as_deref() == Some("dev");
+            let looks_internal = dependency.name.starts_with("wind-");
+
+            if looks_internal && !policy.allowed_internal.contains(&dependency.name.as_str()) {
+                report.violations.push(Violation {
+                    kind: ViolationKind::ForbiddenEdge,
+                    package: package.name.clone(),
+                    dependency: dependency.name.clone(),
+                    message: format!(
+                        "{} -> {} (forbidden internal edge; allowed: {:?})",
+                        package.name, dependency.name, policy.allowed_internal
+                    ),
+                });
+                continue;
+            }
+
+            if FORBIDDEN_EXTERNAL.contains(&dependency.name.as_str()) {
+                report.violations.push(Violation {
+                    kind: ViolationKind::ForbiddenExternal,
+                    package: package.name.clone(),
+                    dependency: dependency.name.clone(),
+                    message: format!(
+                        "{} -> {} (forbidden external crate in foundation graph)",
+                        package.name, dependency.name
+                    ),
+                });
+                continue;
+            }
+
+            if package.name == "wind-domain"
+                && !is_dev
+                && !DOMAIN_ALLOWED_EXTERNAL.contains(&dependency.name.as_str())
+                && !WORKSPACE_CRATES.contains(&dependency.name.as_str())
+            {
+                report.violations.push(Violation {
+                    kind: ViolationKind::ForbiddenExternal,
+                    package: package.name.clone(),
+                    dependency: dependency.name.clone(),
+                    message: format!(
+                        "wind-domain -> {} (domain must stay infrastructure-free; allowed: {:?})",
+                        dependency.name, DOMAIN_ALLOWED_EXTERNAL
+                    ),
+                });
+            }
+        }
+    }
+
+    report.violations.extend(detect_cycles(packages));
+    report
+}
+
+fn detect_cycles(packages: &[Package]) -> Vec<Violation> {
+    let mut violations = Vec::new();
+    let nodes: Vec<&str> = packages
+        .iter()
+        .map(|package| package.name.as_str())
+        .filter(|name| WORKSPACE_CRATES.contains(name))
+        .collect();
+
+    fn visit(
+        node: &str,
+        packages: &[Package],
+        stack: &mut Vec<String>,
+        visited: &mut Vec<String>,
+        violations: &mut Vec<Violation>,
+    ) {
+        if let Some(position) = stack.iter().position(|entry| entry == node) {
+            let mut cycle = stack[position..].to_vec();
+            cycle.push(node.to_string());
+            violations.push(Violation {
+                kind: ViolationKind::Cycle,
+                package: node.to_string(),
+                dependency: cycle.join(" -> "),
+                message: format!("dependency cycle detected: {}", cycle.join(" -> ")),
+            });
+            return;
+        }
+        if visited.iter().any(|entry| entry == node) {
+            return;
+        }
+        stack.push(node.to_string());
+        if let Some(package) = packages.iter().find(|p| p.name == node) {
+            for dependency in &package.dependencies {
+                if WORKSPACE_CRATES.contains(&dependency.name.as_str()) {
+                    visit(&dependency.name, packages, stack, visited, violations);
+                }
+            }
+        }
+        stack.pop();
+        visited.push(node.to_string());
+    }
+
+    let mut visited = Vec::new();
+    for node in nodes {
+        let mut stack = Vec::new();
+        visit(node, packages, &mut stack, &mut visited, &mut violations);
+    }
+    violations
+}
+
+/// Run the checker against the workspace (or a fixture metadata file).
+pub fn check_from_options(args: &DepsArgs) -> Result<Report, String> {
+    let raw = match &args.metadata {
+        Some(path) => std::fs::read_to_string(path)
+            .map_err(|error| format!("cannot read metadata file {}: {error}", path.display()))?,
+        None => {
+            let directory = args
+                .manifest_dir
+                .clone()
+                .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+            run_cargo_metadata(&directory)?
+        }
+    };
+    check_metadata_json(&raw)
+}
+
+fn run_cargo_metadata(directory: &Path) -> Result<String, String> {
+    let output = Command::new("cargo")
+        .args(["metadata", "--format-version", "1", "--no-deps"])
+        .current_dir(directory)
+        .output()
+        .map_err(|error| format!("cannot run cargo metadata: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo metadata failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    String::from_utf8(output.stdout)
+        .map_err(|error| format!("cargo metadata is not UTF-8: {error}"))
+}

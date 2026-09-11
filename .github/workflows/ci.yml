@@ -1,0 +1,191 @@
+# G01 CI pipeline: foundation must stay clean on every PR.
+#
+# Principles (G01-10):
+#   NO REAL PROVIDER / NO REAL CREDENTIAL / NO PAID API
+#   Windows is the required acceptance platform.
+#
+# Job names are referenced by the G01 test report:
+#   ci-rust-format, ci-rust-clippy, ci-rust-build, ci-rust-test,
+#   ci-contract, ci-schema, ci-dependency, ci-config, ci-redaction, ci-cli,
+#   ci-python-protocol.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  ci-rust-format:
+    name: ci-rust-format
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: cargo fmt
+        run: cargo fmt --all -- --check
+
+  ci-rust-clippy:
+    name: ci-rust-clippy
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+  ci-rust-build:
+    name: ci-rust-build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: cargo build --locked
+        run: cargo build --workspace --locked
+
+  ci-rust-test:
+    name: ci-rust-test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: cargo test --locked --all-features
+        run: cargo test --workspace --locked --all-features
+
+  ci-contract:
+    name: ci-contract
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv (CPython 3.11)
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+          enable-cache: true
+      - name: uv sync --locked
+        run: uv sync --locked
+      - name: Contract tests (schemas/tests)
+        run: uv run --locked pytest schemas/tests -q
+
+  ci-schema:
+    name: ci-schema
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Schema drift check
+        run: cargo run --locked -p wind-cli -- schema check --dir schemas
+
+  ci-dependency:
+    name: ci-dependency
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Dependency direction check
+        run: cargo run --locked -p wind-cli -- deps check
+      - name: Violation fixture must fail the checker (DEP-002)
+        run: |
+          cargo run --locked -p wind-cli -- deps check --metadata tests/architecture/metadata.violation.json
+          if ($LASTEXITCODE -eq 0) {
+            Write-Error "dependency checker accepted a forbidden fixture"
+            exit 1
+          }
+          exit 0
+
+  ci-config:
+    name: ci-config
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Configuration suite
+        run: cargo test --locked -p wind-config
+      - name: CLI config check
+        run: cargo run --locked -p wind-cli -- config check
+
+  ci-redaction:
+    name: ci-redaction
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Observability redaction suite
+        run: cargo test --locked -p wind-observability
+
+  ci-cli:
+    name: ci-cli
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: wind --version
+        run: cargo run --locked -p wind-cli -- --version
+      - name: wind doctor
+        run: cargo run --locked -p wind-cli -- doctor
+      - name: wind doctor --json must be parseable
+        run: |
+          $json = cargo run --locked -p wind-cli -- --json doctor | Out-String
+          $parsed = $json | ConvertFrom-Json
+          if ($parsed.status -ne "ok") {
+            Write-Error "doctor status is not ok: $json"
+            exit 1
+          }
+      - name: CLI contract tests
+        run: cargo test --locked -p wind-cli
+
+  ci-python-protocol:
+    name: ci-python-protocol
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv (CPython 3.11)
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+          enable-cache: true
+      - name: uv sync --locked
+        run: uv sync --locked
+      - name: Protocol fixture tests (no production worker at G01)
+        run: uv run --locked pytest python/tests -q
+
+  ci-offline-secrets:
+    name: ci-offline-secrets
+    runs-on: windows-latest
+    # CI-008: provider credentials must be absent and the foundation must pass.
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Assert no provider credentials are configured
+        run: |
+          foreach ($name in @("OPENAI_API_KEY", "OPENROUTER_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY")) {
+            if (Test-Path "env:$name") {
+              Write-Error "CI must not require provider credentials ($name is set)"
+              exit 1
+            }
+          }
+      - name: Fixture suite without credentials
+        run: cargo test --locked -p wind-contracts --all-features

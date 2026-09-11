@@ -1,0 +1,41 @@
+//! `wind doctor` (CLI-002..006). Read-only diagnostics through the wind-app
+//! facade; never mutates storage or configuration.
+
+use crate::exit;
+use std::path::PathBuf;
+use wind_app::{run_doctor, DoctorOptions};
+
+pub struct DoctorArgs {
+    pub json: bool,
+    pub workspace_root: PathBuf,
+    pub profile: Option<String>,
+}
+
+pub fn run(args: DoctorArgs) -> i32 {
+    let _ = wind_app::init_diagnostics_logging();
+
+    let mut options = DoctorOptions::new(&args.workspace_root, env!("CARGO_PKG_VERSION"));
+    options.profile = args.profile;
+    options.logging_initialized = true;
+
+    let report = run_doctor(&options);
+    let machine = report.to_json();
+
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&machine).unwrap());
+    } else {
+        println!("wind doctor — {}", report.status().as_str().to_uppercase());
+        for (name, check) in &report.checks {
+            println!("  [{:>4}] {name}: {}", check.status.as_str(), check.detail);
+        }
+        if !report.is_ok() {
+            println!("doctor failed; no configuration was mutated");
+        }
+    }
+
+    if report.is_ok() {
+        exit::OK
+    } else {
+        exit::INVALID
+    }
+}

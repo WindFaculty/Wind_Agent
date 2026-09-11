@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "description": "Fake tool executor behaviors cho G04. Mỗi invocation tiêu thụ behavior kế tiếp; invocation được ghi lại để assert.",
+  "behaviors": [
+    { "kind": "success", "summary": "read 812 bytes" },
+    { "kind": "failure", "message": "scripted failure" },
+    { "kind": "timeout" },
+    { "kind": "large_output", "bytes": 65536 },
+    { "kind": "cancel" }
+  ]
+}

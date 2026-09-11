@@ -1,0 +1,6 @@
+# Mẫu cấu hình logging WindAgent (copy thành config/logging.toml khi cần).
+level = "info"
+format = "json"
+destination = "stderr"
+max_file_size_mb = 16
+max_files = 3

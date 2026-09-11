@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "description": "Worker fixture behaviors cho G05: valid response, invalid schema, hang, crash, stale response. G01 chỉ tạo fixture; không spawn Python worker thật.",
+  "behaviors": [
+    { "kind": "valid_response", "result": { "plan": { "steps": [] }, "confidence": 0.7 } },
+    { "kind": "invalid_schema", "result": { "plan": { "steps": "not-an-array" } } },
+    { "kind": "hang" },
+    { "kind": "crash" },
+    { "kind": "stale_response", "result": { "plan": { "steps": [] } } }
+  ]
+}

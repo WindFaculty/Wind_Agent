@@ -1,0 +1,366 @@
+//! `wind doctor` application logic (G01-07 §18.2). Read-only: never creates or
+//! migrates storage, never mutates configuration.
+
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use wind_config::{load, LoadOptions};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckStatus {
+    Pass,
+    Fail,
+    Skip,
+}
+
+impl CheckStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            CheckStatus::Pass => "pass",
+            CheckStatus::Fail => "fail",
+            CheckStatus::Skip => "skip",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Check {
+    pub status: CheckStatus,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DoctorOptions {
+    pub workspace_root: PathBuf,
+    pub profile: Option<String>,
+    pub app_version: String,
+    pub protocol_version: u32,
+    pub logging_initialized: bool,
+    pub env: Option<BTreeMap<String, String>>,
+}
+
+impl DoctorOptions {
+    pub fn new(workspace_root: impl Into<PathBuf>, app_version: impl Into<String>) -> Self {
+        Self {
+            workspace_root: workspace_root.into(),
+            profile: None,
+            app_version: app_version.into(),
+            protocol_version: wind_contracts::PROTOCOL_VERSION,
+            logging_initialized: false,
+            env: None,
+        }
+    }
+
+    fn load_options(&self) -> LoadOptions {
+        match &self.env {
+            Some(env) => LoadOptions {
+                workspace_root: self.workspace_root.clone(),
+                profile_override: self.profile.clone(),
+                cli_wind: Default::default(),
+                cli_logging: Default::default(),
+                env: env.clone(),
+            },
+            None => {
+                let mut options = LoadOptions::from_process(&self.workspace_root);
+                options.profile_override = self.profile.clone();
+                options
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DoctorReport {
+    pub checks: BTreeMap<String, Check>,
+}
+
+impl DoctorReport {
+    pub fn status(&self) -> CheckStatus {
+        if self
+            .checks
+            .values()
+            .any(|check| check.status == CheckStatus::Fail)
+        {
+            CheckStatus::Fail
+        } else {
+            CheckStatus::Pass
+        }
+    }
+
+    pub fn is_ok(&self) -> bool {
+        self.status() == CheckStatus::Pass
+    }
+
+    /// Machine-readable output (`wind doctor --json`, CLI-005). Never contains
+    /// secret material: only statuses, versions and sanitized paths.
+    pub fn to_json(&self) -> serde_json::Value {
+        let mut checks = serde_json::Map::new();
+        let mut details = serde_json::Map::new();
+        for (name, check) in &self.checks {
+            checks.insert(name.clone(), json!(check.status.as_str()));
+            if !check.detail.is_empty() {
+                details.insert(name.clone(), json!(check.detail));
+            }
+        }
+        json!({
+            "status": if self.status() == CheckStatus::Pass { "ok" } else { "error" },
+            "checks": checks,
+            "details": details,
+            "version": {
+                "wind": self.checks.get("version").map(|c| c.detail.clone()).unwrap_or_default(),
+            }
+        })
+    }
+}
+
+/// Run every doctor check without mutating the environment.
+pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
+    let mut checks = BTreeMap::new();
+
+    checks.insert(
+        "version".to_string(),
+        Check {
+            status: CheckStatus::Pass,
+            detail: format!(
+                "wind {} (protocol {}, schema {})",
+                options.app_version,
+                options.protocol_version,
+                wind_contracts::SCHEMA_VERSION
+            ),
+        },
+    );
+
+    checks.insert(
+        "os".to_string(),
+        Check {
+            status: if cfg!(windows) {
+                CheckStatus::Pass
+            } else {
+                CheckStatus::Skip
+            },
+            detail: format!(
+                "{} {} ({})",
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                if cfg!(windows) {
+                    "windows reference platform"
+                } else {
+                    "non-reference platform"
+                }
+            ),
+        },
+    );
+
+    let workspace_ok = options.workspace_root.is_dir();
+    checks.insert(
+        "workspace".to_string(),
+        Check {
+            status: if workspace_ok {
+                CheckStatus::Pass
+            } else {
+                CheckStatus::Fail
+            },
+            detail: format!("workspace root: {}", options.workspace_root.display()),
+        },
+    );
+
+    let effective = match load(&options.load_options()) {
+        Ok(config) => {
+            checks.insert(
+                "config".to_string(),
+                Check {
+                    status: CheckStatus::Pass,
+                    detail: format!(
+                        "{} file(s) loaded; profile={}",
+                        config.loaded_files.len(),
+                        config.profile
+                    ),
+                },
+            );
+            checks.insert(
+                "config_path".to_string(),
+                Check {
+                    status: CheckStatus::Pass,
+                    detail: if config.loaded_files.is_empty() {
+                        "no config files; defaults in effect".to_string()
+                    } else {
+                        config
+                            .loaded_files
+                            .iter()
+                            .map(|p| p.display().to_string())
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    },
+                },
+            );
+            Some(config)
+        }
+        Err(error) => {
+            checks.insert(
+                "config".to_string(),
+                Check {
+                    status: CheckStatus::Fail,
+                    detail: error.to_string(),
+                },
+            );
+            checks.insert(
+                "config_path".to_string(),
+                Check {
+                    status: CheckStatus::Fail,
+                    detail: error
+                        .file
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "<defaults>".to_string()),
+                },
+            );
+            None
+        }
+    };
+
+    match &effective {
+        Some(config) => {
+            let probe = probe_writable(&config.runtime_root);
+            checks.insert(
+                "runtime_root".to_string(),
+                match probe {
+                    Ok(()) => Check {
+                        status: CheckStatus::Pass,
+                        detail: format!("writable: {}", config.runtime_root.display()),
+                    },
+                    Err(reason) => Check {
+                        status: CheckStatus::Fail,
+                        detail: format!("{}: {reason}", config.runtime_root.display()),
+                    },
+                },
+            );
+        }
+        None => {
+            checks.insert(
+                "runtime_root".to_string(),
+                Check {
+                    status: CheckStatus::Skip,
+                    detail: "skipped because configuration is invalid".to_string(),
+                },
+            );
+        }
+    }
+
+    checks.insert("schema".to_string(), check_schema(&options.workspace_root));
+
+    checks.insert(
+        "logging".to_string(),
+        Check {
+            status: if options.logging_initialized {
+                CheckStatus::Pass
+            } else {
+                CheckStatus::Skip
+            },
+            detail: if options.logging_initialized {
+                "logging initialized with redaction enabled".to_string()
+            } else {
+                "logging not initialized in this process".to_string()
+            },
+        },
+    );
+
+    checks.insert(
+        "python_fixture".to_string(),
+        probe_command("python", &["--version"], "optional at G01 (UC-12)"),
+    );
+    checks.insert(
+        "git".to_string(),
+        probe_command("git", &["--version"], "optional at G01"),
+    );
+
+    DoctorReport { checks }
+}
+
+fn check_schema(workspace_root: &Path) -> Check {
+    let schemas_dir = workspace_root.join("schemas");
+    if !schemas_dir.is_dir() {
+        return Check {
+            status: CheckStatus::Skip,
+            detail: "schemas/ directory not present in this workspace".to_string(),
+        };
+    }
+    let mut missing = Vec::new();
+    let mut drift = Vec::new();
+    for generated in wind_contracts::schema::generate_all() {
+        let path = schemas_dir.join(generated.path);
+        match fs::read_to_string(&path) {
+            Ok(committed) => {
+                if committed != generated.content {
+                    drift.push(generated.path.to_string());
+                }
+            }
+            Err(_) => missing.push(generated.path.to_string()),
+        }
+    }
+    if missing.is_empty() && drift.is_empty() {
+        Check {
+            status: CheckStatus::Pass,
+            detail: format!(
+                "{} artifact(s) match canonical generation",
+                wind_contracts::schema::generate_all().len()
+            ),
+        }
+    } else {
+        Check {
+            status: CheckStatus::Fail,
+            detail: format!("missing: {missing:?}; drift: {drift:?}"),
+        }
+    }
+}
+
+fn probe_writable(path: &Path) -> Result<(), String> {
+    if path.exists() {
+        if !path.is_dir() {
+            return Err("runtime root exists but is not a directory".to_string());
+        }
+        let probe = path.join(format!(".wind-doctor-probe-{}", std::process::id()));
+        fs::write(&probe, b"probe").map_err(|err| format!("not writable: {err}"))?;
+        let _ = fs::remove_file(&probe);
+        return Ok(());
+    }
+    let mut ancestor = path.parent();
+    while let Some(candidate) = ancestor {
+        if candidate.as_os_str().is_empty() {
+            break;
+        }
+        if candidate.exists() {
+            let probe = candidate.join(format!(".wind-doctor-probe-{}", std::process::id()));
+            fs::write(&probe, b"probe")
+                .map_err(|err| format!("parent {} is not writable: {err}", candidate.display()))?;
+            let _ = fs::remove_file(&probe);
+            return Ok(());
+        }
+        ancestor = candidate.parent();
+    }
+    Err("no existing ancestor directory to validate".to_string())
+}
+
+fn probe_command(program: &str, args: &[&str], optional_note: &str) -> Check {
+    match Command::new(program).args(args).output() {
+        Ok(output) if output.status.success() => {
+            let version = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            Check {
+                status: CheckStatus::Pass,
+                detail: version,
+            }
+        }
+        Ok(output) => Check {
+            status: CheckStatus::Skip,
+            detail: format!(
+                "{program} present but returned {}; {optional_note}",
+                output.status
+            ),
+        },
+        Err(_) => Check {
+            status: CheckStatus::Skip,
+            detail: format!("{program} not found; {optional_note}"),
+        },
+    }
+}

@@ -1,0 +1,57 @@
+{
+  "packages": [
+    {
+      "name": "wind-domain",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "serde", "kind": null },
+        { "name": "time", "kind": null }
+      ]
+    },
+    {
+      "name": "wind-contracts",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "wind-domain", "kind": null },
+        { "name": "serde_json", "kind": null }
+      ]
+    },
+    {
+      "name": "wind-config",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "wind-domain", "kind": null },
+        { "name": "wind-contracts", "kind": null },
+        { "name": "toml", "kind": null }
+      ]
+    },
+    {
+      "name": "wind-observability",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "wind-domain", "kind": null },
+        { "name": "tracing", "kind": null }
+      ]
+    },
+    {
+      "name": "wind-app",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "wind-domain", "kind": null },
+        { "name": "wind-contracts", "kind": null },
+        { "name": "wind-config", "kind": null },
+        { "name": "wind-observability", "kind": null }
+      ]
+    },
+    {
+      "name": "wind-cli",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "wind-domain", "kind": null },
+        { "name": "wind-contracts", "kind": null },
+        { "name": "wind-app", "kind": null },
+        { "name": "clap", "kind": null }
+      ]
+    }
+  ]
+}

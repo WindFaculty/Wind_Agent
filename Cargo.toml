@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/wind-domain",
+    "crates/wind-contracts",
+    "crates/wind-config",
+    "crates/wind-observability",
+    "crates/wind-app",
+    "apps/cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.97"
+license = "LicenseRef-Proprietary"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.145"
+thiserror = "2.0.17"
+time = { version = "0.3.44", features = ["serde", "parsing", "formatting", "macros"] }
+toml = "0.8.23"
+tracing = "0.1.41"
+tracing-subscriber = { version = "0.3.20", features = ["json", "fmt", "env-filter"] }
+clap = { version = "4.5.51", features = ["derive"] }
+tempfile = "3.17.1"
+
+wind-domain = { path = "crates/wind-domain" }
+wind-contracts = { path = "crates/wind-contracts" }
+wind-config = { path = "crates/wind-config" }
+wind-observability = { path = "crates/wind-observability" }
+wind-app = { path = "crates/wind-app" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

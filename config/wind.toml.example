@@ -1,0 +1,17 @@
+# Mẫu cấu hình WindAgent (copy thành config/wind.toml khi cần).
+# Không chứa API key, token, credential — secret chỉ nằm trong secret store.
+config_version = 1
+
+features = []
+
+[runtime]
+runtime_root = ".wind"
+profile = "local"
+shutdown_deadline_ms = 5000
+
+[queue]
+writer_queue_size = 1024
+enqueue_timeout_ms = 250
+
+[diagnostics]
+telemetry = false

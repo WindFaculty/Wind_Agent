@@ -1,6 +1,6 @@
 # G01 — Nền tảng repository, cấu hình, build và CI
 
-Thuộc giai đoạn 1: G00–G04. Trạng thái: kế hoạch chi tiết, chưa triển khai hoặc nghiệm thu.
+Thuộc giai đoạn 1: G00–G04. Trạng thái: **đã triển khai và nghiệm thu** (2026-09-11) — báo cáo tại [g01/g01-test-report.md](g01/g01-test-report.md) và [g01/g01-final-verdict.md](g01/g01-final-verdict.md). Tài liệu này giữ nguyên như kế hoạch gốc; mọi path implementation thực tế nằm trong các deliverable G01.
 
 Phụ thuộc: cổng [G00](g00-architecture-and-contracts.md). Tiếp theo: [G02](g02-durable-runtime.md). Công sức tham chiếu: 1–2 người-tuần trước dự phòng; ước lượng lại nếu toolchain hoặc schema generator cần nghiên cứu thêm. Owner: Rust/tooling, phối hợp người phụ trách kiểm thử.
 

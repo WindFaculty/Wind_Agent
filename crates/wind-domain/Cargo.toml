@@ -1,0 +1,17 @@
+[package]
+name = "wind-domain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Canonical domain vocabulary for WindAgent: typed IDs, error taxonomy, value objects. No infrastructure dependencies."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+toml.workspace = true
