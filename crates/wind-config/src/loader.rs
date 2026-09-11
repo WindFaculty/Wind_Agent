@@ -10,10 +10,11 @@
 
 use crate::error::ConfigError;
 use crate::model::{
-    normalize_path, DiagnosticsLayer, EffectiveConfig, LoggingLayer, LoggingSettings, QueueLayer,
-    RuntimeLayer, WindLayer, DEFAULT_ENQUEUE_TIMEOUT_MS, DEFAULT_LOG_MAX_FILES,
-    DEFAULT_LOG_MAX_FILE_SIZE_MB, DEFAULT_PROFILE, DEFAULT_SHUTDOWN_DEADLINE_MS,
-    DEFAULT_WRITER_QUEUE_SIZE, KNOWN_FEATURES, MAX_ENQUEUE_TIMEOUT_MS, MAX_SHUTDOWN_DEADLINE_MS,
+    normalize_path, DiagnosticsLayer, Durability, EffectiveConfig, LoggingLayer, LoggingSettings,
+    QueueLayer, RuntimeLayer, StorageLayer, StorageSettings, WindLayer, DEFAULT_ENQUEUE_TIMEOUT_MS,
+    DEFAULT_LOG_MAX_FILES, DEFAULT_LOG_MAX_FILE_SIZE_MB, DEFAULT_PROFILE,
+    DEFAULT_SHUTDOWN_DEADLINE_MS, DEFAULT_SQLITE_BUSY_TIMEOUT_MS, DEFAULT_WRITER_QUEUE_SIZE,
+    KNOWN_FEATURES, MAX_ENQUEUE_TIMEOUT_MS, MAX_SHUTDOWN_DEADLINE_MS, MAX_SQLITE_BUSY_TIMEOUT_MS,
     MAX_WRITER_QUEUE_SIZE, SUPPORTED_CONFIG_VERSION,
 };
 use crate::model::{LogDestination, LogFormat, LogLevel};
@@ -114,6 +115,10 @@ pub fn resolve(
         queue: QueueLayer {
             writer_queue_size: Some(DEFAULT_WRITER_QUEUE_SIZE),
             enqueue_timeout_ms: Some(DEFAULT_ENQUEUE_TIMEOUT_MS),
+        },
+        storage: StorageLayer {
+            durability: Some("normal".to_string()),
+            busy_timeout_ms: Some(DEFAULT_SQLITE_BUSY_TIMEOUT_MS),
         },
         diagnostics: DiagnosticsLayer {
             telemetry: Some(false),
@@ -270,6 +275,24 @@ fn validate(
             .with_actual(enqueue_timeout_ms.to_string()));
     }
 
+    let durability_raw = wind
+        .storage
+        .durability
+        .clone()
+        .unwrap_or_else(|| "normal".to_string());
+    let durability = Durability::parse(&durability_raw)
+        .map_err(|e| relocate(inputs, "storage.durability", e))?;
+
+    let busy_timeout_ms = wind
+        .storage
+        .busy_timeout_ms
+        .unwrap_or(DEFAULT_SQLITE_BUSY_TIMEOUT_MS);
+    if busy_timeout_ms == 0 || busy_timeout_ms > MAX_SQLITE_BUSY_TIMEOUT_MS {
+        return Err(error_for(inputs, "storage.busy_timeout_ms")
+            .with_expected(format!("1..={MAX_SQLITE_BUSY_TIMEOUT_MS}"))
+            .with_actual(busy_timeout_ms.to_string()));
+    }
+
     let mut features = std::collections::BTreeSet::new();
     for feature in wind.features.clone().unwrap_or_default() {
         if !KNOWN_FEATURES.contains(&feature.as_str()) {
@@ -332,6 +355,10 @@ fn validate(
         shutdown_deadline_ms,
         writer_queue_size,
         enqueue_timeout_ms,
+        storage: StorageSettings {
+            durability,
+            busy_timeout_ms,
+        },
         telemetry: wind.diagnostics.telemetry.unwrap_or(false),
         features,
         logging: LoggingSettings {
@@ -433,6 +460,13 @@ fn discover(options: &LoadOptions) -> Result<ConfigInputs, ConfigError> {
     env_wind.queue.enqueue_timeout_ms = options
         .env_get("WIND_ENQUEUE_TIMEOUT_MS")
         .map(|raw| parse_env_u64("WIND_ENQUEUE_TIMEOUT_MS", raw))
+        .transpose()?;
+    env_wind.storage.durability = options
+        .env_get("WIND_STORAGE_DURABILITY")
+        .map(str::to_string);
+    env_wind.storage.busy_timeout_ms = options
+        .env_get("WIND_SQLITE_BUSY_TIMEOUT_MS")
+        .map(|raw| parse_env_u64("WIND_SQLITE_BUSY_TIMEOUT_MS", raw))
         .transpose()?;
     env_wind.diagnostics.telemetry = options.env_bool("WIND_TELEMETRY")?;
     if env_wind != WindLayer::default() {

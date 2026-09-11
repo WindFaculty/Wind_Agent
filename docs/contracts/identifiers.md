@@ -18,6 +18,7 @@ Trạng thái: chốt ở G00-03. Nguồn ngữ nghĩa đầy đủ: [protocol-v
 | `CommandId` | command runtime | `cmd_` | Một command đã gửi |
 | `EventId` | event runtime | `evt_` | Một durable/transient event |
 | `ArtifactId` | artifact store | `art_` | Metadata trỏ file đã finalize |
+| `SnapshotId` | session runtime | `snp_` | Snapshot dẫn xuất; không bao giờ là authority |
 | `OperationId` | tool runtime | `op_` | Operation gắn approval/tool call |
 | `ToolCallId` | tool runtime | `tl_` | Canonical call do Rust tạo |
 | `CorrelationId` | runtime | `corr_` | Giá trị xuyên chuỗi xử lý (không phải entity ID) |

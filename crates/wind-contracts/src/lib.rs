@@ -24,7 +24,7 @@ pub use dto::{
 };
 pub use error::ContractError;
 pub use event::{Durability, EventEnvelope, EventKind};
-pub use ports::{Clock, ModelGateway, SystemClock, ToolExecutor, WorkerClient};
+pub use ports::{Clock, IdKind, IdSource, ModelGateway, SystemClock, ToolExecutor, WorkerClient};
 pub use receipt::{CommandReceipt, EventCursor, ReceiptDisposition};
 
 /// Current contract versions shipped by this crate.

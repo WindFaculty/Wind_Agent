@@ -20,9 +20,10 @@ pub use loader::{
     validate_wind_file_semantically, ConfigInputs, LoadOptions, Sourced,
 };
 pub use model::{
-    normalize_path, DiagnosticsLayer, EffectiveConfig, LogDestination, LogFormat, LogLevel,
-    LoggingLayer, LoggingSettings, QueueLayer, RuntimeLayer, WindLayer, DEFAULT_PROFILE,
-    KNOWN_FEATURES, SUPPORTED_CONFIG_VERSION,
+    normalize_path, DiagnosticsLayer, Durability, EffectiveConfig, LogDestination, LogFormat,
+    LogLevel, LoggingLayer, LoggingSettings, QueueLayer, RuntimeLayer, StorageLayer,
+    StorageSettings, WindLayer, DEFAULT_PROFILE, DEFAULT_SQLITE_BUSY_TIMEOUT_MS, KNOWN_FEATURES,
+    SUPPORTED_CONFIG_VERSION,
 };
 
 /// A minimal logging configuration error type re-export for callers that only

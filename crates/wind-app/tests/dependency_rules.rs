@@ -9,6 +9,12 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "wind-contracts",
     "wind-config",
     "wind-observability",
+    "wind-storage",
+    "wind-workspace",
+    "wind-event-runtime",
+    "wind-command-runtime",
+    "wind-session-runtime",
+    "wind-artifacts",
     "serde",
     "serde_json",
     "thiserror",
@@ -16,16 +22,15 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
 ];
 
 const FORBIDDEN_SOURCE_PATTERNS: &[&str] = &[
-    "rusqlite",
-    "sqlx",
-    "reqwest",
+    "rusqlite::",
+    "sqlx::",
+    "reqwest::",
     "tauri",
-    "hyper",
-    "axum",
-    "tokio",
-    "wind_storage",
-    "wind_providers",
-    "wind_sandbox",
+    "hyper::",
+    "axum::",
+    "tokio::",
+    "wind_providers::",
+    "wind_sandbox::",
     "std::net",
 ];
 

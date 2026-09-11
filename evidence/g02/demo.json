@@ -1,0 +1,160 @@
+{
+    "suite":  "G02 durable runtime demo",
+    "generated_at_utc":  "2026-09-11T16:15:31Z",
+    "overall":  "pass",
+    "workspace":  "C:\\Users\\Admin\\AppData\\Local\\Temp\\wind-g02-demo-626837051bee44c09f14d6a8952cb987",
+    "session_id":  "ses_001a09140a5f7007334000002",
+    "fork_id":  "ses_001a09140b03d009a58000001",
+    "checks":  [
+                   {
+                       "id":  "01",
+                       "description":  "doctor workspace check passes",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "01",
+                       "description":  "doctor storage check passes",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "02",
+                       "description":  "session.create accepted",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "03",
+                       "description":  "session.start accepted",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "04",
+                       "description":  "turn/task/agent fixture persisted",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "05",
+                       "description":  "history has created/started/turn/task/agent events",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "06",
+                       "description":  "session paused",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "07",
+                       "description":  "runtime process killed",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "08",
+                       "description":  "runtime reopened the same storage root",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "09",
+                       "description":  "PAUSED is durable, not reset to RUNNING",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "10",
+                       "description":  "session resumed from persisted state",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "11",
+                       "description":  "retry returned the original receipt",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "11",
+                       "description":  "no second session was created",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "12",
+                       "description":  "fork has a new id and records lineage",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "12",
+                       "description":  "source session unchanged by fork",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "13",
+                       "description":  "artifact finalized with sha256",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "13",
+                       "description":  "artifact metadata resolves to verified bytes",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "14",
+                       "description":  "snapshot created",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "14",
+                       "description":  "snapshot file corrupted on disk",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "15",
+                       "description":  "corrupt snapshot rejected, projection rebuilt from authority",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "15",
+                       "description":  "authoritative session state intact",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "16",
+                       "description":  "session archived (state preserved)",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "16",
+                       "description":  "history preserved through archive",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "16",
+                       "description":  "archive is recorded in history",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "17",
+                       "description":  "backup includes artifact manifest",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "17",
+                       "description":  "backup integrity verified",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "18",
+                       "description":  "restore completed into a separate root",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "19",
+                       "description":  "restored storage lists the session",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "19",
+                       "description":  "restored session state matches the backup",
+                       "passed":  true
+                   },
+                   {
+                       "id":  "20",
+                       "description":  "restored history replays fully",
+                       "passed":  true
+                   }
+               ]
+}

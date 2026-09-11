@@ -1,0 +1,57 @@
+//! Deterministic crash injection points (G02-13).
+//!
+//! Crash tests spawn helper processes with `WIND_FAULT_POINT=<name>`; the
+//! runtime aborts exactly at the named boundary. Injection is inert unless the
+//! environment variable is set, so production paths carry no behaviour change.
+
+/// Named transaction/artifact crash boundaries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FaultPoint {
+    /// Before `BEGIN IMMEDIATE` (A1).
+    BeforeBegin,
+    /// After the authoritative mutation, before the durable event append (A2).
+    AfterMutation,
+    /// After the durable event append, before `COMMIT` (A3).
+    AfterEvent,
+    /// Immediately after `COMMIT`, before the command response (A4).
+    AfterCommit,
+    /// Artifact: after the temp file was created.
+    AfterArtifactTemp,
+    /// Artifact: after bytes were written and flushed, before the rename.
+    AfterArtifactWrite,
+    /// Artifact: after the rename, before metadata commit.
+    AfterArtifactRename,
+}
+
+impl FaultPoint {
+    pub const fn name(self) -> &'static str {
+        match self {
+            FaultPoint::BeforeBegin => "before_begin",
+            FaultPoint::AfterMutation => "after_mutation",
+            FaultPoint::AfterEvent => "after_event",
+            FaultPoint::AfterCommit => "after_commit",
+            FaultPoint::AfterArtifactTemp => "after_artifact_temp",
+            FaultPoint::AfterArtifactWrite => "after_artifact_write",
+            FaultPoint::AfterArtifactRename => "after_artifact_rename",
+        }
+    }
+}
+
+/// The environment variable read by helper processes.
+pub const FAULT_ENV: &str = "WIND_FAULT_POINT";
+
+/// Return the configured fault point, if any.
+pub fn configured_fault_point() -> Option<String> {
+    std::env::var(FAULT_ENV).ok().filter(|v| !v.is_empty())
+}
+
+/// Abort the process when the configured fault point matches.
+///
+/// This is deliberately `abort` (no unwinding, no cleanup) so crash tests
+/// exercise the same recovery path as a killed process.
+pub fn crash_if(point: FaultPoint) {
+    if configured_fault_point().as_deref() == Some(point.name()) {
+        eprintln!("wind fault injection: aborting at {}", point.name());
+        std::process::abort();
+    }
+}

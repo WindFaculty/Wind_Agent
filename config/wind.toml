@@ -15,5 +15,10 @@ shutdown_deadline_ms = 5000
 writer_queue_size = 1024
 enqueue_timeout_ms = 250
 
+# SQLite durability (ADR-004): normal = process-crash safe; full = power-loss.
+[storage]
+durability = "normal"
+busy_timeout_ms = 5000
+
 [diagnostics]
 telemetry = false

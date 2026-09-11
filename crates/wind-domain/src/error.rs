@@ -396,6 +396,12 @@ pub struct RuntimeError {
     pub details_safe: Option<serde_json::Value>,
 }
 
+impl fmt::Display for RuntimeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.code, self.message_safe)
+    }
+}
+
 impl RuntimeError {
     pub fn new(code: ErrorCode, message_safe: impl Into<String>, correlation_id: &str) -> Self {
         let message_safe = message_safe.into();

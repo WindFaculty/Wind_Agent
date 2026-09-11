@@ -187,6 +187,11 @@ define_id!(
     "art_"
 );
 define_id!(
+    /// Derived session snapshot (never an authority).
+    SnapshotId,
+    "snp_"
+);
+define_id!(
     /// Operation bound to approval/tool call.
     OperationId,
     "op_"
@@ -221,6 +226,7 @@ pub const ID_SPECS: &[(&str, &str)] = &[
     ("CommandId", CommandId::PREFIX),
     ("EventId", EventId::PREFIX),
     ("ArtifactId", ArtifactId::PREFIX),
+    ("SnapshotId", SnapshotId::PREFIX),
     ("OperationId", OperationId::PREFIX),
     ("ToolCallId", ToolCallId::PREFIX),
     ("CorrelationId", CorrelationId::PREFIX),

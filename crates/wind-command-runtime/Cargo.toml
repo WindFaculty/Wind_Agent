@@ -1,0 +1,22 @@
+[package]
+name = "wind-command-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Command validation, idempotency semantics and dispatch."
+
+[dependencies]
+wind-domain.workspace = true
+wind-contracts.workspace = true
+wind-storage.workspace = true
+wind-event-runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+wind-contracts = { workspace = true, features = ["fixtures"] }
+tempfile.workspace = true

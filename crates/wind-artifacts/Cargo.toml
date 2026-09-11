@@ -1,0 +1,23 @@
+[package]
+name = "wind-artifacts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Atomic artifact writes, metadata finalization and orphan reconciliation."
+
+[dependencies]
+wind-domain.workspace = true
+wind-contracts.workspace = true
+wind-storage.workspace = true
+wind-event-runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+windows-sys.workspace = true
+
+[dev-dependencies]
+wind-contracts = { workspace = true, features = ["fixtures"] }
+tempfile.workspace = true

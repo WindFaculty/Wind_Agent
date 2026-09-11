@@ -17,6 +17,8 @@ pub const MAX_ENQUEUE_TIMEOUT_MS: u64 = 60_000;
 pub const DEFAULT_LOG_MAX_FILE_SIZE_MB: u32 = 16;
 pub const DEFAULT_LOG_MAX_FILES: u32 = 3;
 pub const DEFAULT_PROFILE: &str = "local";
+pub const DEFAULT_SQLITE_BUSY_TIMEOUT_MS: u64 = 5_000;
+pub const MAX_SQLITE_BUSY_TIMEOUT_MS: u64 = 120_000;
 
 /// Feature flags known to G01. Unknown flags must fail validation; new flags
 /// are added together with the feature owner.
@@ -33,9 +35,22 @@ pub struct WindLayer {
     #[serde(default)]
     pub queue: QueueLayer,
     #[serde(default)]
+    pub storage: StorageLayer,
+    #[serde(default)]
     pub diagnostics: DiagnosticsLayer,
     #[serde(default)]
     pub features: Option<Vec<String>>,
+}
+
+/// SQLite durability knobs (ADR-004). `durability` selects the synchronous
+/// profile explicitly; NORMAL must never be silently treated as power-loss safe.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StorageLayer {
+    #[serde(default)]
+    pub durability: Option<String>,
+    #[serde(default)]
+    pub busy_timeout_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -86,6 +101,12 @@ impl WindLayer {
         if higher.queue.enqueue_timeout_ms.is_some() {
             self.queue.enqueue_timeout_ms = higher.queue.enqueue_timeout_ms;
         }
+        if higher.storage.durability.is_some() {
+            self.storage.durability = higher.storage.durability.clone();
+        }
+        if higher.storage.busy_timeout_ms.is_some() {
+            self.storage.busy_timeout_ms = higher.storage.busy_timeout_ms;
+        }
         if higher.diagnostics.telemetry.is_some() {
             self.diagnostics.telemetry = higher.diagnostics.telemetry;
         }
@@ -133,6 +154,43 @@ impl LoggingLayer {
         if higher.max_files.is_some() {
             self.max_files = higher.max_files;
         }
+    }
+}
+
+/// SQLite synchronous profile decision (ADR-004). Default `normal` is safe for
+/// process crash only; `full` is required for power-loss claims.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Durability {
+    Normal,
+    Full,
+}
+
+impl Durability {
+    pub fn parse(value: &str) -> Result<Self, ConfigError> {
+        match value {
+            "normal" => Ok(Durability::Normal),
+            "full" => Ok(Durability::Full),
+            other => Err(ConfigError::validation(
+                "storage.durability",
+                format!("unknown durability profile {other:?}"),
+            )
+            .with_expected("normal|full")
+            .with_actual(other.to_string())),
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Durability::Normal => "normal",
+            Durability::Full => "full",
+        }
+    }
+}
+
+impl fmt::Display for Durability {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -260,6 +318,13 @@ pub struct LoggingSettings {
     pub max_files: u32,
 }
 
+/// Validated SQLite storage settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageSettings {
+    pub durability: Durability,
+    pub busy_timeout_ms: u64,
+}
+
 /// Immutable, validated configuration used to start the runtime.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectiveConfig {
@@ -269,6 +334,7 @@ pub struct EffectiveConfig {
     pub shutdown_deadline_ms: u64,
     pub writer_queue_size: u32,
     pub enqueue_timeout_ms: u64,
+    pub storage: StorageSettings,
     pub telemetry: bool,
     pub features: BTreeSet<String>,
     pub logging: LoggingSettings,
@@ -289,6 +355,10 @@ impl EffectiveConfig {
             "queue": {
                 "writer_queue_size": self.writer_queue_size,
                 "enqueue_timeout_ms": self.enqueue_timeout_ms,
+            },
+            "storage": {
+                "durability": self.storage.durability.as_str(),
+                "busy_timeout_ms": self.storage.busy_timeout_ms,
             },
             "diagnostics": {
                 "telemetry": self.telemetry,

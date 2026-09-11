@@ -5,13 +5,19 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Composition root and lifecycle for the WindAgent application."
+description = "Composition root, durable runtime bootstrap, recovery and lifecycle."
 
 [dependencies]
 wind-domain.workspace = true
 wind-contracts.workspace = true
 wind-config.workspace = true
 wind-observability.workspace = true
+wind-storage.workspace = true
+wind-workspace.workspace = true
+wind-event-runtime.workspace = true
+wind-command-runtime.workspace = true
+wind-session-runtime.workspace = true
+wind-artifacts.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -19,5 +25,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 wind-contracts = { workspace = true, features = ["fixtures"] }
+wind-domain.workspace = true
+wind-storage.workspace = true
 tempfile.workspace = true
 toml.workspace = true

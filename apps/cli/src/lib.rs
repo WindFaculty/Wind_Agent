@@ -8,6 +8,7 @@
 
 pub mod commands;
 pub mod deps;
+pub mod runtime_support;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -63,10 +64,155 @@ pub enum Command {
         #[command(subcommand)]
         command: SchemaCommand,
     },
+    /// Session lifecycle, history and durable state (G02).
+    Session {
+        #[command(subcommand)]
+        command: SessionCommand,
+    },
+    /// Artifact commands (G02).
+    Artifact {
+        #[command(subcommand)]
+        command: ArtifactCommand,
+    },
+    /// Backup and restore (G02).
+    Backup {
+        #[command(subcommand)]
+        command: BackupCommand,
+    },
     /// Architecture dependency checks (maintainer tooling).
     Deps {
         #[command(subcommand)]
         command: DepsCommand,
+    },
+    /// Durable-runtime maintainer commands (hidden from help).
+    #[command(hide = true)]
+    Debug {
+        #[command(subcommand)]
+        command: DebugCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SessionCommand {
+    /// Create a session in the resolved workspace.
+    Create {
+        /// Session mode: new | existing.
+        #[arg(long, default_value = "new")]
+        mode: String,
+        /// Explicit idempotency key (same key + same payload returns the original result).
+        #[arg(long, value_name = "KEY")]
+        idempotency_key: Option<String>,
+    },
+    /// CREATED -> ACTIVE.
+    Start {
+        session_id: String,
+        #[arg(long, value_name = "KEY")]
+        idempotency_key: Option<String>,
+    },
+    /// ACTIVE -> PAUSED (durable; restart keeps PAUSED).
+    Pause {
+        session_id: String,
+        #[arg(long, value_name = "KEY")]
+        idempotency_key: Option<String>,
+    },
+    /// PAUSED -> ACTIVE.
+    Resume {
+        session_id: String,
+        #[arg(long, value_name = "KEY")]
+        idempotency_key: Option<String>,
+    },
+    /// ACTIVE -> COMPLETED (requires no non-terminal turn).
+    Complete {
+        session_id: String,
+        #[arg(long, value_name = "KEY")]
+        idempotency_key: Option<String>,
+    },
+    /// ACTIVE/PAUSED -> CANCELLED (terminal).
+    Cancel {
+        session_id: String,
+        #[arg(long, value_name = "KEY")]
+        idempotency_key: Option<String>,
+    },
+    /// Fork into a new CREATED session with lineage; source is unchanged.
+    Fork {
+        session_id: String,
+        #[arg(long, value_name = "KEY")]
+        idempotency_key: Option<String>,
+    },
+    /// Stamp archived_at (terminal or paused sessions); history is preserved.
+    Archive {
+        session_id: String,
+        #[arg(long, value_name = "KEY")]
+        idempotency_key: Option<String>,
+    },
+    /// Show authoritative session state and durable work.
+    Show { session_id: String },
+    /// List sessions for the local principal.
+    List {
+        #[arg(long)]
+        all: bool,
+    },
+    /// Replay durable events after a cursor.
+    History {
+        session_id: String,
+        #[arg(long, default_value_t = 0)]
+        after: u64,
+        #[arg(long, default_value_t = 1000)]
+        limit: u64,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ArtifactCommand {
+    /// Finalize a file as a durable artifact.
+    Put {
+        #[arg(long, value_name = "SESSION_ID")]
+        session: String,
+        #[arg(long, value_name = "FILE")]
+        file: PathBuf,
+        #[arg(long, default_value = "file")]
+        kind: String,
+        #[arg(long, value_name = "MIME")]
+        mime: Option<String>,
+        #[arg(long, value_name = "TEXT")]
+        provenance: Option<String>,
+    },
+    /// Verify artifact metadata against the file bytes.
+    Inspect { artifact_id: String },
+    /// Reconcile incomplete artifacts and report the orphan ledger.
+    Scan,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum BackupCommand {
+    /// Create a consistent database + artifact backup.
+    Create,
+    /// Verify a backup; defaults to the latest under .wind/backups.
+    Inspect {
+        #[arg(long, value_name = "DIR")]
+        dir: Option<PathBuf>,
+    },
+    /// Restore into a separate runtime root.
+    Restore {
+        #[arg(long, value_name = "DIR")]
+        dir: PathBuf,
+        /// Target runtime root (the `.wind` directory to create).
+        #[arg(long, value_name = "DIR")]
+        target: PathBuf,
+        #[arg(long)]
+        overwrite: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DebugCommand {
+    /// Create a durable turn/task/agent fixture for an ACTIVE session.
+    SeedTurn { session_id: String },
+    /// Create/load a snapshot and report projection rebuild diagnostics.
+    Project {
+        session_id: String,
+        #[arg(long)]
+        create_snapshot: bool,
     },
 }
 
@@ -146,6 +292,30 @@ pub fn run(cli: Cli) -> i32 {
             SchemaCommand::Generate { out } => commands::schema::run_generate(&out, cli.json),
             SchemaCommand::Check { dir } => commands::schema::run_check(&dir, cli.json),
         },
+        Command::Session { command } => {
+            let args = runtime_support::RuntimeArgs {
+                json: cli.json,
+                workspace_root,
+                profile: cli.profile.clone(),
+            };
+            commands::session::run(args, split_session_command(command))
+        }
+        Command::Artifact { command } => {
+            let args = runtime_support::RuntimeArgs {
+                json: cli.json,
+                workspace_root,
+                profile: cli.profile.clone(),
+            };
+            commands::artifact::run(args, split_artifact_command(command))
+        }
+        Command::Backup { command } => {
+            let args = runtime_support::RuntimeArgs {
+                json: cli.json,
+                workspace_root,
+                profile: cli.profile.clone(),
+            };
+            commands::backup::run(args, split_backup_command(command))
+        }
         Command::Deps { command } => match command {
             DepsCommand::Check {
                 metadata,
@@ -155,6 +325,139 @@ pub fn run(cli: Cli) -> i32 {
                 metadata,
                 manifest_dir,
             }),
+        },
+        Command::Debug { command } => {
+            let args = runtime_support::RuntimeArgs {
+                json: cli.json,
+                workspace_root,
+                profile: cli.profile.clone(),
+            };
+            commands::debug::run(args, split_debug_command(command))
+        }
+    }
+}
+
+fn split_session_command(command: SessionCommand) -> commands::session::SessionCommand {
+    use commands::session::SessionCommand as Inner;
+    match command {
+        SessionCommand::Create {
+            mode,
+            idempotency_key,
+        } => Inner::Create {
+            mode,
+            idempotency_key,
+        },
+        SessionCommand::Start {
+            session_id,
+            idempotency_key,
+        } => Inner::Start {
+            session_id,
+            idempotency_key,
+        },
+        SessionCommand::Pause {
+            session_id,
+            idempotency_key,
+        } => Inner::Pause {
+            session_id,
+            idempotency_key,
+        },
+        SessionCommand::Resume {
+            session_id,
+            idempotency_key,
+        } => Inner::Resume {
+            session_id,
+            idempotency_key,
+        },
+        SessionCommand::Complete {
+            session_id,
+            idempotency_key,
+        } => Inner::Complete {
+            session_id,
+            idempotency_key,
+        },
+        SessionCommand::Cancel {
+            session_id,
+            idempotency_key,
+        } => Inner::Cancel {
+            session_id,
+            idempotency_key,
+        },
+        SessionCommand::Fork {
+            session_id,
+            idempotency_key,
+        } => Inner::Fork {
+            session_id,
+            idempotency_key,
+        },
+        SessionCommand::Archive {
+            session_id,
+            idempotency_key,
+        } => Inner::Archive {
+            session_id,
+            idempotency_key,
+        },
+        SessionCommand::Show { session_id } => Inner::Show { session_id },
+        SessionCommand::List { all } => Inner::List { all },
+        SessionCommand::History {
+            session_id,
+            after,
+            limit,
+        } => Inner::History {
+            session_id,
+            after,
+            limit,
+        },
+    }
+}
+
+fn split_artifact_command(command: ArtifactCommand) -> commands::artifact::ArtifactCommand {
+    use commands::artifact::ArtifactCommand as Inner;
+    match command {
+        ArtifactCommand::Put {
+            session,
+            file,
+            kind,
+            mime,
+            provenance,
+        } => Inner::Put {
+            session_id: session,
+            file,
+            kind,
+            mime,
+            provenance,
+        },
+        ArtifactCommand::Inspect { artifact_id } => Inner::Inspect { artifact_id },
+        ArtifactCommand::Scan => Inner::Scan,
+    }
+}
+
+fn split_backup_command(command: BackupCommand) -> commands::backup::BackupCommand {
+    use commands::backup::BackupCommand as Inner;
+    match command {
+        BackupCommand::Create => Inner::Create,
+        BackupCommand::Inspect { dir } => Inner::Inspect { dir },
+        BackupCommand::Restore {
+            dir,
+            target,
+            overwrite,
+        } => Inner::Restore {
+            dir,
+            target,
+            overwrite,
+        },
+    }
+}
+
+fn split_debug_command(command: DebugCommand) -> commands::debug::DebugCommand {
+    use commands::debug::DebugCommand as Inner;
+    match command {
+        DebugCommand::SeedTurn { session_id } => Inner::SeedTurn { session_id },
+        DebugCommand::Project {
+            session_id,
+            create_snapshot,
+        } => Inner::Project {
+            session_id,
+            create_snapshot,
         },
     }
 }

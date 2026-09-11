@@ -1,0 +1,250 @@
+//! Forward-only migration runner (ADR-012).
+//!
+//! * One migration source: `migrations/sqlite/NNNN_*.sql`, embedded at build
+//!   time so the runtime cannot drift from the repository.
+//! * Released migrations are immutable: an applied checksum mismatch stops
+//!   startup instead of silently repairing history.
+//! * Every migration runs in its own controlled transaction.
+
+use crate::error::StorageError;
+use crate::hash::sha256_hex;
+use rusqlite::Connection;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Migration {
+    pub version: u32,
+    pub name: &'static str,
+    pub sql: &'static str,
+}
+
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "0001_initial",
+        sql: include_str!("../../../migrations/sqlite/0001_initial.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "0002_task_agent_artifact_snapshot",
+        sql: include_str!("../../../migrations/sqlite/0002_task_agent_artifact_snapshot.sql"),
+    },
+];
+
+pub fn latest_version() -> u32 {
+    MIGRATIONS.iter().map(|m| m.version).max().unwrap_or(0)
+}
+
+pub fn migration(version: u32) -> Option<&'static Migration> {
+    MIGRATIONS.iter().find(|m| m.version == version)
+}
+
+pub fn checksum(sql: &str) -> String {
+    sha256_hex(sql.as_bytes())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppliedMigration {
+    pub version: u32,
+    pub name: String,
+    pub checksum: String,
+}
+
+pub const SCHEMA_VERSIONS_TABLE: &str = "schema_versions";
+
+fn ensure_version_table(connection: &Connection) -> Result<(), StorageError> {
+    connection
+        .execute_batch(&format!(
+            "CREATE TABLE IF NOT EXISTS {SCHEMA_VERSIONS_TABLE}(
+               version INTEGER PRIMARY KEY,
+               name TEXT NOT NULL,
+               checksum TEXT NOT NULL,
+               applied_at TEXT NOT NULL
+             );"
+        ))
+        .map_err(StorageError::from)
+}
+
+/// Applied migrations, ordered by version.
+pub fn applied(connection: &Connection) -> Result<Vec<AppliedMigration>, StorageError> {
+    ensure_version_table(connection)?;
+    let mut statement = connection
+        .prepare(&format!(
+            "SELECT version, name, checksum FROM {SCHEMA_VERSIONS_TABLE} ORDER BY version"
+        ))
+        .map_err(StorageError::from)?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok(AppliedMigration {
+                version: row.get(0)?,
+                name: row.get(1)?,
+                checksum: row.get(2)?,
+            })
+        })
+        .map_err(StorageError::from)?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row.map_err(StorageError::from)?);
+    }
+    Ok(out)
+}
+
+pub fn current_version(connection: &Connection) -> Result<u32, StorageError> {
+    Ok(applied(connection)?.last().map(|m| m.version).unwrap_or(0))
+}
+
+fn apply_one(connection: &mut Connection, migration: &Migration) -> Result<(), StorageError> {
+    let tx = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(StorageError::from)?;
+    tx.execute_batch(migration.sql)
+        .map_err(|error| StorageError::Migration {
+            version: migration.version,
+            name: migration.name.to_string(),
+            reason: error.to_string(),
+        })?;
+    tx.execute(
+        &format!(
+            "INSERT INTO {SCHEMA_VERSIONS_TABLE}(version, name, checksum, applied_at)
+             VALUES (?1, ?2, ?3, ?4)"
+        ),
+        rusqlite::params![
+            migration.version,
+            migration.name,
+            checksum(migration.sql),
+            wind_domain::Timestamp::now_utc().to_rfc3339_utc()
+        ],
+    )
+    .map_err(|error| StorageError::Migration {
+        version: migration.version,
+        name: migration.name.to_string(),
+        reason: error.to_string(),
+    })?;
+    tx.commit().map_err(|error| StorageError::Migration {
+        version: migration.version,
+        name: migration.name.to_string(),
+        reason: error.to_string(),
+    })
+}
+
+/// Apply all pending migrations (or up to `target`, used by fixture builders).
+///
+/// Verification rules:
+/// * an applied version missing from the embedded set is corruption;
+/// * an applied checksum differing from the embedded checksum stops startup;
+/// * a recorded version newer than the embedded head stops startup.
+pub fn migrate(
+    connection: &mut Connection,
+    target: Option<u32>,
+) -> Result<Vec<AppliedMigration>, StorageError> {
+    ensure_version_table(connection)?;
+    let applied_rows = applied(connection)?;
+    let head = latest_version();
+
+    for row in &applied_rows {
+        let Some(known) = migration(row.version) else {
+            return Err(StorageError::Corrupt(format!(
+                "schema_versions contains unknown migration {} ({})",
+                row.version, row.name
+            )));
+        };
+        let expected = checksum(known.sql);
+        if expected != row.checksum {
+            return Err(StorageError::MigrationChecksum {
+                version: row.version,
+                expected,
+                found: row.checksum.clone(),
+            });
+        }
+    }
+
+    if let Some(last) = applied_rows.last() {
+        if last.version > head {
+            return Err(StorageError::SchemaTooNew {
+                found: last.version,
+                supported: head,
+            });
+        }
+    }
+
+    let ceiling = target.unwrap_or(head);
+    let mut newly_applied = Vec::new();
+    for migration in MIGRATIONS {
+        if migration.version > ceiling {
+            break;
+        }
+        if applied_rows
+            .iter()
+            .any(|row| row.version == migration.version)
+        {
+            continue;
+        }
+        apply_one(connection, migration)?;
+        newly_applied.push(AppliedMigration {
+            version: migration.version,
+            name: migration.name.to_string(),
+            checksum: checksum(migration.sql),
+        });
+    }
+    Ok(newly_applied)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn memory() -> Connection {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", "ON")
+            .unwrap();
+        connection
+    }
+
+    #[test]
+    fn fresh_database_reaches_head_idempotently() {
+        let mut connection = memory();
+        let applied = migrate(&mut connection, None).unwrap();
+        assert_eq!(applied.len(), MIGRATIONS.len());
+        assert_eq!(current_version(&connection).unwrap(), latest_version());
+        let again = migrate(&mut connection, None).unwrap();
+        assert!(again.is_empty(), "second run must not mutate");
+    }
+
+    #[test]
+    fn target_limited_migration_supports_old_fixtures() {
+        let mut connection = memory();
+        migrate(&mut connection, Some(1)).unwrap();
+        assert_eq!(current_version(&connection).unwrap(), 1);
+        migrate(&mut connection, None).unwrap();
+        assert_eq!(current_version(&connection).unwrap(), latest_version());
+    }
+
+    #[test]
+    fn tampered_checksum_stops_migration() {
+        let mut connection = memory();
+        migrate(&mut connection, Some(1)).unwrap();
+        connection
+            .execute(
+                "UPDATE schema_versions SET checksum = 'tampered' WHERE version = 1",
+                [],
+            )
+            .unwrap();
+        let error = migrate(&mut connection, None).unwrap_err();
+        assert!(matches!(error, StorageError::MigrationChecksum { .. }));
+    }
+
+    #[test]
+    fn unknown_applied_version_is_corruption() {
+        let mut connection = memory();
+        migrate(&mut connection, None).unwrap();
+        connection
+            .execute(
+                "INSERT INTO schema_versions(version, name, checksum, applied_at)
+                 VALUES (99, 'future', 'x', '2026-09-11T00:00:00Z')",
+                [],
+            )
+            .unwrap();
+        let error = migrate(&mut connection, None).unwrap_err();
+        assert!(matches!(error, StorageError::Corrupt(_)));
+    }
+}

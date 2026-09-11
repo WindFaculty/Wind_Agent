@@ -2,8 +2,13 @@
 
 use crate::lifecycle::AppState;
 use thiserror::Error;
+use wind_artifacts::ArtifactError;
 use wind_config::ConfigError;
+use wind_domain::RuntimeError;
 use wind_observability::LoggingError;
+use wind_session_runtime::SessionError;
+use wind_storage::StorageError;
+use wind_workspace::WorkspaceError;
 
 #[derive(Debug, Error)]
 pub enum AppError {
@@ -15,6 +20,22 @@ pub enum AppError {
     InvalidLifecycle { from: AppState, to: AppState },
     #[error("dependency validation failed: {0}")]
     Dependency(String),
+    #[error("storage failure: {0}")]
+    Storage(#[from] StorageError),
+    #[error("workspace failure: {0}")]
+    Workspace(#[from] WorkspaceError),
+    #[error("session failure: {0}")]
+    Session(#[from] SessionError),
+    #[error("artifact failure: {0}")]
+    Artifact(#[from] ArtifactError),
+    #[error("runtime rejected the request: {0}")]
+    Rejected(RuntimeError),
     #[error("internal application error: {0}")]
     Internal(String),
+}
+
+impl From<RuntimeError> for AppError {
+    fn from(error: RuntimeError) -> Self {
+        AppError::Rejected(error)
+    }
 }

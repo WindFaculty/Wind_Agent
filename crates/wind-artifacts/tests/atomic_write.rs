@@ -1,0 +1,211 @@
+//! G02-08 artifact evidence: atomic finalize, hash verification, active
+//! finalize protection and orphan reconciliation.
+
+use std::sync::Arc;
+use std::time::Duration;
+use wind_artifacts::{ArtifactStore, WriteRequest};
+use wind_contracts::fixtures::{DeterministicIds, FakeClock};
+use wind_contracts::{Clock, IdSource};
+use wind_domain::{CorrelationId, SessionId};
+use wind_event_runtime::{EventBus, EventStore};
+use wind_storage::{OwnerInfo, Storage, StorageError, StorageOptions, StoragePaths};
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    storage: Arc<Storage>,
+    store: ArtifactStore,
+    session: SessionId,
+}
+
+fn fixture(grace: Duration) -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = StoragePaths::from_workspace(dir.path(), ".wind").unwrap();
+    let storage = Arc::new(
+        Storage::open(
+            paths,
+            StorageOptions::default(),
+            OwnerInfo::new("artifact-test"),
+        )
+        .unwrap(),
+    );
+    let session = SessionId::new("ses_artifacts").unwrap();
+    storage
+        .commit(|tx| {
+            tx.raw()
+                .execute(
+                    "INSERT INTO principals(principal_id, kind, created_at)
+                     VALUES ('prn_a', 'local_user', '2026-09-11T00:00:00Z')",
+                    [],
+                )
+                .map_err(StorageError::from)?;
+            tx.raw()
+                .execute(
+                    "INSERT INTO workspaces(workspace_id, principal_id, canonical_root, created_at)
+                     VALUES ('wsp_a', 'prn_a', 'C:/a', '2026-09-11T00:00:00Z')",
+                    [],
+                )
+                .map_err(StorageError::from)?;
+            tx.raw()
+                .execute(
+                    "INSERT INTO sessions(session_id, principal_id, workspace_id, state, revision,
+                                          mode, created_at, updated_at)
+                     VALUES ('ses_artifacts', 'prn_a', 'wsp_a', 'ACTIVE', 1, 'new',
+                             '2026-09-11T00:00:00Z', '2026-09-11T00:00:00Z')",
+                    [],
+                )
+                .map_err(StorageError::from)?;
+            Ok(())
+        })
+        .unwrap();
+    let ids = Arc::new(DeterministicIds::new());
+    let clock = Arc::new(FakeClock::at_epoch());
+    let events = EventStore::new(
+        Arc::clone(&storage),
+        Arc::clone(&ids) as Arc<dyn IdSource>,
+        Arc::clone(&clock) as Arc<dyn Clock>,
+    );
+    let store = ArtifactStore::new(
+        Arc::clone(&storage),
+        ids as Arc<dyn IdSource>,
+        clock as Arc<dyn Clock>,
+        events,
+        Arc::new(EventBus::new()),
+        grace,
+    );
+    Fixture {
+        _dir: dir,
+        storage,
+        store,
+        session,
+    }
+}
+
+fn write(fixture: &Fixture, bytes: &[u8]) -> wind_artifacts::ArtifactView {
+    fixture
+        .store
+        .write(WriteRequest {
+            session_id: fixture.session.clone(),
+            turn_id: None,
+            kind: "test".to_string(),
+            mime_type: Some("application/octet-stream".to_string()),
+            provenance: None,
+            correlation_id: CorrelationId::new("corr_artifacts").unwrap(),
+            bytes: bytes.to_vec(),
+        })
+        .unwrap()
+}
+
+#[test]
+fn normal_write_finalizes_with_verified_hash() {
+    let fixture = fixture(Duration::from_secs(300));
+    let bytes = b"artifact contents";
+    let view = write(&fixture, bytes);
+    assert_eq!(view.size, bytes.len() as u64);
+    assert_eq!(view.content_hash, wind_storage::sha256_hex(bytes));
+    assert_eq!(view.status, "FINALIZED");
+
+    let inspection = fixture.store.inspect(&view.artifact_id).unwrap();
+    assert!(inspection.is_healthy());
+    assert!(!fixture
+        .storage
+        .paths()
+        .tmp_dir()
+        .join(format!("{}.tmp.inflight", view.artifact_id.as_str()))
+        .exists());
+}
+
+#[test]
+fn corrupted_content_is_an_integrity_error() {
+    let fixture = fixture(Duration::from_secs(300));
+    let view = write(&fixture, b"original");
+    let path = fixture
+        .storage
+        .paths()
+        .runtime_root()
+        .join(&view.storage_key);
+    std::fs::write(&path, b"tampered!").unwrap();
+
+    let inspection = fixture.store.inspect(&view.artifact_id).unwrap();
+    assert!(!inspection.hash_ok);
+    let scan = fixture.store.scan_orphans().unwrap();
+    assert!(scan.hash_mismatches.contains(&view.storage_key));
+}
+
+#[test]
+fn missing_file_for_metadata_is_not_reported_healthy() {
+    let fixture = fixture(Duration::from_secs(300));
+    let view = write(&fixture, b"gone soon");
+    std::fs::remove_file(
+        fixture
+            .storage
+            .paths()
+            .runtime_root()
+            .join(&view.storage_key),
+    )
+    .unwrap();
+    let inspection = fixture.store.inspect(&view.artifact_id).unwrap();
+    assert!(!inspection.is_healthy());
+    let scan = fixture.store.scan_orphans().unwrap();
+    assert!(scan.metadata_unresolved.contains(&view.storage_key));
+}
+
+#[test]
+fn scanner_protects_an_active_finalize() {
+    let fixture = fixture(Duration::ZERO);
+    // A temp file whose inflight marker belongs to this live process.
+    let artifact_id = "art_live_finalize";
+    let tmp = fixture
+        .storage
+        .paths()
+        .tmp_dir()
+        .join(format!("{artifact_id}.tmp"));
+    std::fs::write(&tmp, b"in progress").unwrap();
+    std::fs::write(
+        fixture
+            .storage
+            .paths()
+            .tmp_dir()
+            .join(format!("{artifact_id}.tmp.inflight")),
+        format!("pid={} started=1", std::process::id()),
+    )
+    .unwrap();
+
+    let scan = fixture.store.scan_orphans().unwrap();
+    assert!(tmp.exists(), "active finalize must not be deleted");
+    assert!(scan
+        .protected
+        .iter()
+        .any(|path| path.ends_with(&format!("{artifact_id}.tmp"))));
+}
+
+#[test]
+fn dead_owner_temp_is_cleaned_and_ledgered() {
+    let fixture = fixture(Duration::ZERO);
+    let tmp = fixture.storage.paths().tmp_dir().join("art_dead.tmp");
+    std::fs::write(&tmp, b"leftover").unwrap();
+    std::fs::write(
+        fixture
+            .storage
+            .paths()
+            .tmp_dir()
+            .join("art_dead.tmp.inflight"),
+        b"pid=999999 started=1",
+    )
+    .unwrap();
+
+    let scan = fixture.store.scan_orphans().unwrap();
+    assert!(scan
+        .temp_removed
+        .iter()
+        .any(|path| path.ends_with("art_dead.tmp")));
+    assert!(!tmp.exists());
+    let ledger = fixture
+        .storage
+        .read(|conn| wind_storage::ArtifactOrphanRepository.list(conn))
+        .unwrap();
+    let row = ledger
+        .iter()
+        .find(|row| row.rel_path.ends_with("art_dead.tmp"))
+        .expect("orphan recorded");
+    assert!(row.resolved_at.is_some());
+}

@@ -77,6 +77,13 @@
       "pattern": "^ses_{1,124}$",
       "type": "string"
     },
+    "SnapshotId": {
+      "description": "Canonical SnapshotId; prefix `snp_` là quy ước opaque, không phải authority.",
+      "maxLength": 128,
+      "minLength": 5,
+      "pattern": "^snp_{1,124}$",
+      "type": "string"
+    },
     "TaskAttemptId": {
       "description": "Canonical TaskAttemptId; prefix `tatt_` là quy ước opaque, không phải authority.",
       "maxLength": 128,

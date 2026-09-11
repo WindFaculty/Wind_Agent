@@ -1,10 +1,11 @@
 //! Deterministic ID source for tests. IDs are consumed sequentially so a test
 //! run is reproducible (no randomness, no wall-clock dependency).
 
+use crate::ports::{IdKind, IdSource};
 use std::sync::atomic::{AtomicU64, Ordering};
 use wind_domain::{
     AgentId, AgentRunId, ArtifactId, CommandId, CorrelationId, EventId, OperationId, PrincipalId,
-    RepositoryId, SessionId, TaskAttemptId, TaskId, ToolCallId, TurnId, WorkspaceId,
+    RepositoryId, SessionId, SnapshotId, TaskAttemptId, TaskId, ToolCallId, TurnId, WorkspaceId,
 };
 
 #[derive(Debug, Default)]
@@ -72,6 +73,10 @@ impl DeterministicIds {
         ArtifactId::new(self.next(ArtifactId::PREFIX)).expect("generated artifact id")
     }
 
+    pub fn snapshot(&self) -> SnapshotId {
+        SnapshotId::new(self.next(SnapshotId::PREFIX)).expect("generated snapshot id")
+    }
+
     pub fn operation(&self) -> OperationId {
         OperationId::new(self.next(OperationId::PREFIX)).expect("generated operation id")
     }
@@ -82,5 +87,11 @@ impl DeterministicIds {
 
     pub fn correlation(&self) -> CorrelationId {
         CorrelationId::new(self.next(CorrelationId::PREFIX)).expect("generated correlation id")
+    }
+}
+
+impl IdSource for DeterministicIds {
+    fn next_id(&self, kind: IdKind) -> String {
+        self.next(kind.prefix())
     }
 }

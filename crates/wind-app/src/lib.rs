@@ -9,14 +9,61 @@
 #![allow(clippy::result_large_err)]
 
 pub mod app;
+pub mod command_handler;
 pub mod doctor;
 pub mod error;
+pub mod id_source;
 pub mod lifecycle;
+pub mod recovery;
+pub mod runtime;
 
 pub use app::{App, AppDependencies, AppOptions, LoggingMode};
+pub use command_handler::SessionCommandHandler;
 pub use doctor::{run_doctor, CheckStatus, DoctorOptions, DoctorReport};
 pub use error::AppError;
+pub use id_source::SystemIdSource;
 pub use lifecycle::AppState;
+pub use recovery::{RecoveryCoordinator, RecoverySummary};
+pub use runtime::{Runtime, RuntimeOptions};
+
+// Durable runtime facade types: clients render these, they never construct
+// storage/services themselves.
+pub use wind_artifacts::{
+    ArtifactInspection, ArtifactStore, ArtifactView, OrphanScanReport, WriteRequest,
+};
+pub use wind_command_runtime::{CommandHandler, CommandRuntime, CommandScope};
+pub use wind_contracts::{
+    CommandEnvelope, CommandKind, CommandReceipt, EventCursor, EventEnvelope, IdKind, IdSource,
+    ReceiptDisposition,
+};
+pub use wind_event_runtime::{EventBus, EventPointer, EventStore};
+pub use wind_session_runtime::{
+    ProjectionReport, SessionMutation, SessionProjection, SessionService, SessionSummary,
+    SessionView, SnapshotLoad, SnapshotReport, SnapshotService, TurnFixture,
+};
+pub use wind_storage::backup::{
+    create_backup, inspect_backup, restore_backup, BackupArtifactEntry, BackupInspection,
+    BackupManifest, BackupReport, RestoreReport,
+};
+
+/// Newest backup directory under a runtime root, if any.
+pub fn latest_backup_dir(runtime_root: &std::path::Path) -> Option<std::path::PathBuf> {
+    let dir = runtime_root.join("backups");
+    let mut entries = Vec::new();
+    for entry in std::fs::read_dir(dir).ok()? {
+        let path = entry.ok()?.path();
+        if path.is_dir() && path.join(wind_storage::backup::MANIFEST_FILE).is_file() {
+            entries.push(path);
+        }
+    }
+    entries.sort();
+    entries.pop()
+}
+pub use wind_storage::{
+    ArtifactOrphanRepository, BootstrapReport, Durability, FaultPoint, Storage, StorageError,
+    StorageOptions, StoragePaths, FAULT_ENV,
+};
+pub use wind_workspace::{local_principal_id, ResolvedWorkspace, WorkspaceError, WorkspaceService};
 
 // Facade re-exports: clients use application types, not crate internals.
 pub use wind_config::{
@@ -25,7 +72,9 @@ pub use wind_config::{
     LogDestination, LogFormat, LogLevel, LoggingLayer, LoggingSettings, WindLayer,
 };
 pub use wind_contracts::{Clock, ModelGateway, ToolExecutor, WorkerClient};
-pub use wind_domain::CorrelationId;
+pub use wind_domain::{
+    ArtifactId, CorrelationId, ErrorCode, PrincipalId, SessionId, SnapshotId, TurnId, WorkspaceId,
+};
 pub use wind_observability::LoggingGuard;
 
 /// Initialize process logging for diagnostics with safe defaults. Repeated

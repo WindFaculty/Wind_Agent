@@ -236,10 +236,21 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
                     },
                 },
             );
+            checks.insert(
+                "storage".to_string(),
+                check_storage(&config.runtime_root, config.storage.busy_timeout_ms),
+            );
         }
         None => {
             checks.insert(
                 "runtime_root".to_string(),
+                Check {
+                    status: CheckStatus::Skip,
+                    detail: "skipped because configuration is invalid".to_string(),
+                },
+            );
+            checks.insert(
+                "storage".to_string(),
                 Check {
                     status: CheckStatus::Skip,
                     detail: "skipped because configuration is invalid".to_string(),
@@ -276,6 +287,47 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
     );
 
     DoctorReport { checks }
+}
+
+/// Read-only storage check: never creates, migrates or locks the database.
+fn check_storage(runtime_root: &Path, busy_timeout_ms: u64) -> Check {
+    match wind_storage::inspect_storage(runtime_root, busy_timeout_ms) {
+        Ok(inspection) => {
+            if !inspection.database_present {
+                return Check {
+                    status: CheckStatus::Pass,
+                    detail: format!(
+                        "not initialized (no authority database at {})",
+                        runtime_root.join("state").join("wind.db").display()
+                    ),
+                };
+            }
+            if inspection.schema_version > inspection.supported_version {
+                return Check {
+                    status: CheckStatus::Fail,
+                    detail: format!(
+                        "schema v{} is newer than supported v{}",
+                        inspection.schema_version, inspection.supported_version
+                    ),
+                };
+            }
+            Check {
+                status: CheckStatus::Pass,
+                detail: format!(
+                    "schema v{} (pending migrations: {}), journal_mode={}, foreign_keys={}, artifacts={}",
+                    inspection.schema_version,
+                    inspection.pending_migrations,
+                    inspection.journal_mode.to_ascii_lowercase(),
+                    inspection.foreign_keys,
+                    inspection.artifact_metadata_rows
+                ),
+            }
+        }
+        Err(error) => Check {
+            status: CheckStatus::Fail,
+            detail: error.to_string(),
+        },
+    }
 }
 
 fn check_schema(workspace_root: &Path) -> Check {

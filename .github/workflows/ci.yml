@@ -156,6 +156,63 @@ jobs:
       - name: CLI contract tests
         run: cargo test --locked -p wind-cli
 
+  # ---------------------------------------------------------------------------
+  # G02 durable runtime pipeline (storage -> runtime -> artifacts -> e2e ->
+  # recovery). Windows is the required acceptance platform for filesystem and
+  # process semantics (G02 §32).
+  # ---------------------------------------------------------------------------
+  ci-g02-storage:
+    name: ci-g02-storage
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Storage bootstrap/migrations/transactions
+        run: cargo test --locked -p wind-storage
+
+  ci-g02-runtime:
+    name: ci-g02-runtime
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Durable runtime integration
+        run: cargo test --locked -p wind-app -p wind-session-runtime -p wind-event-runtime -p wind-command-runtime -p wind-workspace
+
+  ci-g02-artifacts:
+    name: ci-g02-artifacts
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Artifact atomic write/integrity/orphans
+        run: cargo test --locked -p wind-artifacts
+
+  ci-g02-e2e:
+    name: ci-g02-e2e
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: CLI lifecycle/artifact/backup end-to-end
+        run: cargo test --locked -p wind-cli --test session_cli
+      - name: G02 demo script
+        run: pwsh -NoProfile -File scripts/g02-demo.ps1
+
+  ci-g02-recovery:
+    name: ci-g02-recovery
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Crash/concurrency/recovery suite
+        run: cargo test --locked -p wind-cli --test crash_recovery
+
   ci-python-protocol:
     name: ci-python-protocol
     runs-on: windows-latest

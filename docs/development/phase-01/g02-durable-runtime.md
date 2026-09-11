@@ -1,6 +1,6 @@
 # G02 — Storage và runtime có trạng thái bền vững
 
-Thuộc giai đoạn 1: G00–G04. Trạng thái: kế hoạch chi tiết, chưa triển khai hoặc nghiệm thu.
+Thuộc giai đoạn 1: G00–G04. Trạng thái: **đã triển khai và nghiệm thu** — xem [test report](g02/g02-test-report.md), [final verdict](g02/g02-final-verdict.md), [evidence](../../../evidence/g02/README.md).
 
 Phụ thuộc: cổng [G01](g01-foundation-and-ci.md) và ADR lifecycle/storage của [G00](g00-architecture-and-contracts.md). Tiếp theo: [G03](g03-model-gateway-and-chat.md). Công sức tham chiếu: 3–5 người-tuần trước dự phòng. Owner: Rust runtime/storage.
 

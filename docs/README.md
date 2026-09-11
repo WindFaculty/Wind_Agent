@@ -28,8 +28,8 @@ Tài liệu kiến trúc WindAgent, được phân loại từ [doc.md](../doc.m
 | Giai đoạn | Tài liệu | Nội dung | Trạng thái |
 |---|---|---|---|
 | G00 | [Kiến trúc và hợp đồng](development/phase-01/g00-architecture-and-contracts.md) | MVP use cases, ADR, quyền sở hữu, contracts và mẫu kiểm chứng | **Đã thực hiện** — [báo cáo](development/phase-01/g00-delivery-report.md), [test report](development/phase-01/g00/g00-test-report.md), [verdict](development/phase-01/g00/g00-final-verdict.md) |
-| G01 | [Nền tảng và CI](development/phase-01/g01-foundation-and-ci.md) | Workspace, schema, config, logging, CLI, test harness và build | Kế hoạch |
-| G02 | [Durable runtime](development/phase-01/g02-durable-runtime.md) | Storage, session lifecycle, command/event, artifacts và recovery | Kế hoạch |
+| G01 | [Nền tảng và CI](development/phase-01/g01-foundation-and-ci.md) | Workspace, schema, config, logging, CLI, test harness và build | **Đã thực hiện** |
+| G02 | [Durable runtime](development/phase-01/g02-durable-runtime.md) | Storage, session lifecycle, command/event, artifacts và recovery | **Đã thực hiện** — [test report](development/phase-01/g02/g02-test-report.md), [verdict](development/phase-01/g02/g02-final-verdict.md), [evidence](../evidence/g02/README.md) |
 | G03 | [Model gateway và chat](development/phase-01/g03-model-gateway-and-chat.md) | Provider, secrets, context, streaming, budget và direct agent loop | Kế hoạch |
 | G04 | [Tools và coding MVP](development/phase-01/g04-tools-and-coding-mvp.md) | Policy/approval/sandbox, tool execution, reconciliation và acceptance | Kế hoạch |
 | sau G04 | [Benchmark OpenRouter](development/phase-01/post-g04-benchmark-openrouter.md) | Benchmark kỹ thuật so sánh với OpenCode/Codex CLI/Claude Code | Kế hoạch |
@@ -43,6 +43,9 @@ Tài liệu kiến trúc WindAgent, được phân loại từ [doc.md](../doc.m
 | Kiến trúc | [lifecycle-contracts.md](architecture/lifecycle-contracts.md) | Transition table session/turn/task/agent/tool attempt, event catalog |
 | Kiến trúc | [protocol-v1.md](architecture/protocol-v1.md) | DTO, envelope, version, error, idempotency, IPC v1 |
 | Kiến trúc | [invariant-traceability.md](architecture/invariant-traceability.md) | 100 invariants → owner/phase/case/evidence/status |
+| Kiến trúc | [storage.md](architecture/storage.md) | G02: schema/migration/pragma, writer queue, repository, backup |
+| Kiến trúc | [session-runtime.md](architecture/session-runtime.md) | G02: session lifecycle, idempotency, event, snapshot |
+| Kiến trúc | [recovery.md](architecture/recovery.md) | G02: startup recovery, artifact reconciliation, backup/restore |
 | Vận hành | [mvp-acceptance.md](operations/mvp-acceptance.md) | UC-01..UC-12, fixture, máy chuẩn, ngưỡng quality/cost/latency |
 | Vận hành | [g00-delivery-report.md](development/phase-01/g00-delivery-report.md) | Báo cáo G00-01..G00-10, review G01–G04, issue/PR split, bàn giao G01 |
 | Hợp đồng | [docs/contracts/](contracts/) | identifiers, commands, events, errors, idempotency, state-machines, ipc-v1 |

@@ -8,6 +8,7 @@
 
 pub mod error;
 pub mod ids;
+pub mod state;
 pub mod value;
 
 pub use error::{
@@ -15,8 +16,12 @@ pub use error::{
 };
 pub use ids::{
     AgentId, AgentRunId, ArtifactId, CommandId, CorrelationId, EventId, IdError, OperationId,
-    PrincipalId, RepositoryId, RequestId, SessionId, TaskAttemptId, TaskId, ToolCallId, TurnId,
-    WorkspaceId, ID_SPECS, MAX_ID_LEN,
+    PrincipalId, RepositoryId, RequestId, SessionId, SnapshotId, TaskAttemptId, TaskId, ToolCallId,
+    TurnId, WorkspaceId, ID_SPECS, MAX_ID_LEN,
+};
+pub use state::{
+    session_transition, AgentState, SessionCommand, SessionMode, SessionState, SessionTransition,
+    TaskState, TurnPhase, TurnState,
 };
 pub use value::{
     Capability, IdempotencyKey, ProtocolVersion, ResourceVersion, SchemaVersion, Timestamp,

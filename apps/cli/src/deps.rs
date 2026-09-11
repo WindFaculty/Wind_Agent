@@ -71,26 +71,79 @@ struct Dependency {
 struct Policy {
     name: &'static str,
     allowed_internal: &'static [&'static str],
+    /// Hostile infrastructure crates that must not appear in this crate's
+    /// declared dependency set. Storage adapters may explicitly allow the one
+    /// they own (e.g. `wind-storage` owns rusqlite).
+    allowed_external: &'static [&'static str],
 }
 
-/// Dependency direction from `docs/13-dependency-model.md` and
-/// `docs/development/phase-01/g01-foundation-and-ci.md` §3.1.
+/// Dependency direction from `docs/13-dependency-model.md`, G01 §3.1 and
+/// G02 §2 (durable runtime composition).
 const POLICIES: &[Policy] = &[
     Policy {
         name: "wind-domain",
         allowed_internal: &[],
+        allowed_external: &[],
     },
     Policy {
         name: "wind-contracts",
         allowed_internal: &["wind-domain"],
+        allowed_external: &[],
     },
     Policy {
         name: "wind-config",
         allowed_internal: &["wind-domain", "wind-contracts"],
+        allowed_external: &[],
     },
     Policy {
         name: "wind-observability",
         allowed_internal: &["wind-domain"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-storage",
+        allowed_internal: &["wind-domain"],
+        allowed_external: &["rusqlite", "sha2", "windows-sys", "libc"],
+    },
+    Policy {
+        name: "wind-workspace",
+        allowed_internal: &["wind-domain", "wind-contracts", "wind-storage"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-event-runtime",
+        allowed_internal: &["wind-domain", "wind-contracts", "wind-storage"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-command-runtime",
+        allowed_internal: &[
+            "wind-domain",
+            "wind-contracts",
+            "wind-storage",
+            "wind-event-runtime",
+        ],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-session-runtime",
+        allowed_internal: &[
+            "wind-domain",
+            "wind-contracts",
+            "wind-storage",
+            "wind-event-runtime",
+        ],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-artifacts",
+        allowed_internal: &[
+            "wind-domain",
+            "wind-contracts",
+            "wind-storage",
+            "wind-event-runtime",
+        ],
+        allowed_external: &["windows-sys"],
     },
     Policy {
         name: "wind-app",
@@ -99,11 +152,19 @@ const POLICIES: &[Policy] = &[
             "wind-contracts",
             "wind-config",
             "wind-observability",
+            "wind-storage",
+            "wind-workspace",
+            "wind-event-runtime",
+            "wind-command-runtime",
+            "wind-session-runtime",
+            "wind-artifacts",
         ],
+        allowed_external: &[],
     },
     Policy {
         name: "wind-cli",
         allowed_internal: &["wind-domain", "wind-contracts", "wind-app"],
+        allowed_external: &[],
     },
 ];
 
@@ -112,11 +173,18 @@ const WORKSPACE_CRATES: &[&str] = &[
     "wind-contracts",
     "wind-config",
     "wind-observability",
+    "wind-storage",
+    "wind-workspace",
+    "wind-event-runtime",
+    "wind-command-runtime",
+    "wind-session-runtime",
+    "wind-artifacts",
     "wind-app",
     "wind-cli",
 ];
 
-/// External crates that must never appear in the foundation graph at G01.
+/// External crates that must never appear in the foundation graph unless the
+/// owning adapter explicitly allows them.
 const FORBIDDEN_EXTERNAL: &[&str] = &[
     "rusqlite", "sqlx", "reqwest", "tokio", "hyper", "axum", "tauri", "ureq",
 ];
@@ -172,7 +240,9 @@ fn check_packages(packages: &[Package]) -> Report {
                 continue;
             }
 
-            if FORBIDDEN_EXTERNAL.contains(&dependency.name.as_str()) {
+            if FORBIDDEN_EXTERNAL.contains(&dependency.name.as_str())
+                && !policy.allowed_external.contains(&dependency.name.as_str())
+            {
                 report.violations.push(Violation {
                     kind: ViolationKind::ForbiddenExternal,
                     package: package.name.clone(),
