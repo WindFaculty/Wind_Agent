@@ -1,0 +1,10 @@
+{
+  "event_id": "evt_missing_payload",
+  "kind": "turn.completed",
+  "schema_version": 1,
+  "session_id": "ses_01J8Z5C9K2",
+  "sequence": 5,
+  "occurred_at": "2026-09-11T10:00:01Z",
+  "correlation_id": "corr_01J8Z5C9K2",
+  "causation_id": null
+}

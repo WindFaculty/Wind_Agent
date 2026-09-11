@@ -1,0 +1,16 @@
+{
+  "event_id": "evt_01J8Z5C9K3",
+  "kind": "tool.call.completed",
+  "schema_version": 1,
+  "session_id": "ses_01J8Z5C9K2",
+  "sequence": 42,
+  "occurred_at": "2026-09-11T10:00:01Z",
+  "correlation_id": "corr_01J8Z5C9K2",
+  "causation_id": "cmd_01J8Z5C9K2",
+  "durability": "durable",
+  "payload": {
+    "tool_call_id": "tl_01J8Z5C9K4",
+    "attempt_id": "att_01J8Z5C9K5",
+    "effect_status": "COMMITTED"
+  }
+}

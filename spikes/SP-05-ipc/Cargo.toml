@@ -1,0 +1,12 @@
+[package]
+name = "sp05-ipc"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "sp05-ipc"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

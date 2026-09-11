@@ -1,0 +1,7 @@
+{
+  "code": "PROVIDER_TIMEOUT",
+  "message_safe": "provider request timed out before stream commitment",
+  "retryable": true,
+  "correlation_id": "corr_01J8Z5C9K2",
+  "details_safe": { "provider": "openrouter", "attempt": 2 }
+}

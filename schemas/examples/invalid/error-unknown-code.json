@@ -1,0 +1,7 @@
+{
+  "code": "SOMETHING_WENT_WRONG",
+  "message_safe": "unknown failure",
+  "retryable": true,
+  "correlation_id": "corr_01J8Z5C9K2",
+  "details_safe": null
+}

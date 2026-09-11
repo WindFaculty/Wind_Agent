@@ -1,0 +1,47 @@
+{
+  "spike": "G00-CONTRACTS",
+  "timestamp_unix": 1789126023,
+  "python": "3.11.15",
+  "test_framework": "pytest",
+  "cases": [
+    {
+      "id": "T01",
+      "name": "State transition: valid allowed / invalid rejected / terminal immutable",
+      "passed": true,
+      "detail": "session+turn+tool subset khớp lifecycle-contracts"
+    },
+    {
+      "id": "T02",
+      "name": "Idempotency: same key+payload duplicate; different payload conflict; scope tách biệt",
+      "passed": true,
+      "detail": "mutations=2 dispositions=accepted/duplicate/conflict/accepted"
+    },
+    {
+      "id": "T03",
+      "name": "Schema round-trip JSON serialize/deserialize giữ nguyên semantics",
+      "passed": true,
+      "detail": "6 schema examples + command receipt pass"
+    },
+    {
+      "id": "T04",
+      "name": "Version unsupported bị từ chối rõ ràng (command v2, IPC v2)",
+      "passed": true,
+      "detail": "schema_version=2 và protocol_version=2 rejected"
+    },
+    {
+      "id": "T05",
+      "name": "Error mapping deterministic; mọi code có category; unknown -> INTERNAL",
+      "passed": true,
+      "detail": "27 codes, 12 categories, unknown -> INTERNAL"
+    },
+    {
+      "id": "T06",
+      "name": "IPC malformed input: parse/method/oversize/version trả lỗi, host không crash",
+      "passed": true,
+      "detail": "pass 5/5"
+    }
+  ],
+  "passed": 6,
+  "total": 6,
+  "exitstatus": 0
+}

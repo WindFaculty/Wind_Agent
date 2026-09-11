@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://windagent.local/schemas/ipc-v1.schema.json",
+  "title": "IPC v1 message (Rust <-> Python worker)",
+  "description": "Contract G00-03/G00-06. JSON-RPC 2.0, newline-delimited, stdout chỉ protocol (log ra stderr). Giới hạn kích thước message: 1 MiB (xem x-ipc-message-size-limit-bytes). Nguồn ngữ nghĩa: docs/contracts/ipc-v1.md, docs/architecture/protocol-v1.md §14, ADR-009.",
+  "$defs": {
+    "id": {
+      "type": ["string", "integer"],
+      "description": "JSON-RPC id; không dùng null cho request cần response."
+    },
+    "jsonrpc": { "const": "2.0" },
+    "method": {
+      "type": "string",
+      "enum": [
+        "handshake",
+        "create_plan",
+        "replan",
+        "review_result",
+        "classify_task",
+        "choose_strategy",
+        "semantic_verify",
+        "model.request",
+        "cancel",
+        "health",
+        "heartbeat",
+        "shutdown"
+      ]
+    },
+    "errorObject": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "integer" },
+        "message": { "type": "string", "minLength": 1 },
+        "data": {}
+      },
+      "additionalProperties": false
+    },
+    "request": {
+      "type": "object",
+      "required": ["jsonrpc", "id", "method", "params"],
+      "properties": {
+        "jsonrpc": { "$ref": "#/$defs/jsonrpc" },
+        "id": { "$ref": "#/$defs/id" },
+        "method": { "$ref": "#/$defs/method" },
+        "params": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+    "successResponse": {
+      "type": "object",
+      "required": ["jsonrpc", "id", "result"],
+      "properties": {
+        "jsonrpc": { "$ref": "#/$defs/jsonrpc" },
+        "id": { "$ref": "#/$defs/id" },
+        "result": {}
+      },
+      "additionalProperties": false
+    },
+    "errorResponse": {
+      "type": "object",
+      "required": ["jsonrpc", "id", "error"],
+      "properties": {
+        "jsonrpc": { "$ref": "#/$defs/jsonrpc" },
+        "id": { "$ref": "#/$defs/id" },
+        "error": { "$ref": "#/$defs/errorObject" }
+      },
+      "additionalProperties": false
+    },
+    "notification": {
+      "type": "object",
+      "required": ["jsonrpc", "method", "params"],
+      "properties": {
+        "jsonrpc": { "$ref": "#/$defs/jsonrpc" },
+        "method": { "$ref": "#/$defs/method" },
+        "params": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+    "cancelParams": {
+      "type": "object",
+      "required": ["target_request_id"],
+      "properties": {
+        "target_request_id": { "$ref": "#/$defs/id" },
+        "reason": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "handshakeParams": {
+      "type": "object",
+      "required": ["protocol_version"],
+      "properties": {
+        "protocol_version": { "const": 1 }
+      },
+      "additionalProperties": false
+    }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/request" },
+    { "$ref": "#/$defs/successResponse" },
+    { "$ref": "#/$defs/errorResponse" },
+    { "$ref": "#/$defs/notification" }
+  ],
+  "x-ipc-message-size-limit-bytes": 1048576,
+  "x-ipc-error-codes": {
+    "-32700": "Parse error (malformed JSON)",
+    "-32600": "Invalid Request (schema/semantics sai)",
+    "-32601": "Method not found (unknown method)",
+    "-32602": "Invalid params",
+    "-32603": "Internal error",
+    "-32002": "IPC_MESSAGE_TOO_LARGE",
+    "-32003": "IPC_REQUEST_CANCELLED",
+    "-32004": "IPC_PROTOCOL_VERSION_MISMATCH"
+  }
+}

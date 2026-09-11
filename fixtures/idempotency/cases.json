@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "case_id": "IDEM-01",
+      "principal": "dev",
+      "workspace": "repo-mini",
+      "key": "cmd-key-1",
+      "payload_hash_a": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload_hash_b": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "expect": [
+        "send A: accepted, mutation_count=1",
+        "send A again: same receipt, mutation_count=1",
+        "send B: conflict IDEMPOTENCY_PAYLOAD_MISMATCH, mutation_count=1"
+      ]
+    },
+    {
+      "case_id": "IDEM-02",
+      "principal": "dev",
+      "workspace": "repo-mini",
+      "key": "cmd-key-2",
+      "payload_hash_a": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "payload_hash_b": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "other_principal": "other-user",
+      "expect": [
+        "send as dev: accepted",
+        "send as other-user with same key: independent scope, accepted"
+      ]
+    }
+  ]
+}

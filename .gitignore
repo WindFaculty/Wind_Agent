@@ -1,0 +1,19 @@
+# Rust
+/target/
+/spikes/target/
+
+# Runtime data
+.wind/
+*.db
+*.db-wal
+*.db-shm
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# OS
+Thumbs.db
+desktop.ini

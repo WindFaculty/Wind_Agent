@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://windagent.local/schemas/event-envelope.schema.json",
+  "title": "EventEnvelope v1",
+  "description": "Contract G00-03. Nguồn ngữ nghĩa: docs/contracts/events.md, docs/architecture/protocol-v1.md, docs/architecture/lifecycle-contracts.md. Durable event append-only; sequence đơn điệu theo session.",
+  "$defs": {
+    "eventKind": {
+      "type": "string",
+      "description": "Tên event dạng dotted lowercase (ví dụ session.created, tool.call.completed). Catalog: docs/architecture/lifecycle-contracts.md §8.",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+    },
+    "transitionMarker": {
+      "type": "string",
+      "enum": ["durable", "transient"]
+    }
+  },
+  "type": "object",
+  "required": [
+    "event_id",
+    "kind",
+    "schema_version",
+    "session_id",
+    "sequence",
+    "occurred_at",
+    "correlation_id",
+    "causation_id",
+    "payload"
+  ],
+  "properties": {
+    "event_id": { "type": "string", "minLength": 1 },
+    "kind": { "$ref": "#/$defs/eventKind" },
+    "schema_version": { "const": 1 },
+    "session_id": { "type": ["string", "null"] },
+    "sequence": { "type": ["integer", "null"], "minimum": 1 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "correlation_id": { "type": "string", "minLength": 1 },
+    "causation_id": { "type": ["string", "null"] },
+    "durability": { "$ref": "#/$defs/transitionMarker" },
+    "payload": { "type": "object" }
+  },
+  "additionalProperties": false
+}

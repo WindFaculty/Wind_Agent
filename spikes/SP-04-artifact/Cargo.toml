@@ -1,0 +1,19 @@
+[package]
+name = "sp04-artifact"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "sp04-artifact"
+path = "src/main.rs"
+
+[[bin]]
+name = "sp04-crash-writer"
+path = "src/bin/crash_writer.rs"
+
+[dependencies]
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+windows-sys.workspace = true

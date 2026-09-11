@@ -1,0 +1,137 @@
+{
+  "checks": [
+    {
+      "detail": "junction_ok=true lexical_allows=true canonical_rejects=true dotdot_rejects=true target=\\\\?\\C:\\Users\\Admin\\AppData\\Local\\Temp\\windagent-sp01-2732-1789125429\\t1\\outside\\secret.txt",
+      "id": "T1_CANONICAL_PATH",
+      "measurement": {
+        "canonical_rejects": true,
+        "canonical_target": "\\\\?\\C:\\Users\\Admin\\AppData\\Local\\Temp\\windagent-sp01-2732-1789125429\\t1\\outside\\secret.txt",
+        "dotdot_rejects": true,
+        "junction_ok": true,
+        "junction_output": "Junction created for C:\\Users\\Admin\\AppData\\Local\\Temp\\windagent-sp01-2732-1789125429\\t1\\ws\\link <<===>> C:\\Users\\Admin\\AppData\\Local\\Temp\\windagent-sp01-2732-1789125429\\t1\\outside\r\n",
+        "lexical_allows": true
+      },
+      "name": "Junction/.. bị canonicalize và từ chối; kiểm tra lexical đơn thuần bị lọt",
+      "passed": true
+    },
+    {
+      "detail": "deny_applied=true write_denied=true read_allowed=true restored=true",
+      "id": "T2_ACL_DENY",
+      "measurement": {
+        "deny_applied": true,
+        "deny_output": "processed file: C:\\Users\\Admin\\AppData\\Local\\Temp\\windagent-sp01-2732-1789125429\\t2\\denied-dir\r\nSuccessfully processed 1 files; Failed processing 0 files",
+        "read_allowed": {
+          "bytes": 8,
+          "mode": "read",
+          "ok": true,
+          "path": "C:\\Users\\Admin\\AppData\\Local\\Temp\\windagent-sp01-2732-1789125429\\t2\\denied-dir\\existing.txt"
+        },
+        "remove_ok": true,
+        "remove_output": "Successfully processed 2 files; Failed processing 0 files",
+        "write_after_remove": {
+          "bytes": 7,
+          "mode": "write",
+          "ok": true,
+          "path": "C:\\Users\\Admin\\AppData\\Local\\Temp\\windagent-sp01-2732-1789125429\\t2\\denied-dir\\after-remove.txt"
+        },
+        "write_denied": {
+          "error": "permission denied",
+          "mode": "write",
+          "ok": false,
+          "path": "C:\\Users\\Admin\\AppData\\Local\\Temp\\windagent-sp01-2732-1789125429\\t2\\denied-dir\\new.txt",
+          "raw_os_error": 5
+        }
+      },
+      "name": "ACL deny chặn ghi ở mức OS (error 5), đọc vẫn được, gỡ deny phục hồi",
+      "passed": true
+    },
+    {
+      "detail": "grant_inside=true grant_bin=true launch=Ok(0) appcontainer_token=true",
+      "id": "T3_APPCONTAINER_LAUNCH",
+      "measurement": {
+        "grant_bin": true,
+        "grant_bin_output": "Successfully processed 2 files; Failed processing 0 files",
+        "grant_inside": true,
+        "grant_inside_output": "Successfully processed 2 files; Failed processing 0 files",
+        "identify": {
+          "appcontainer": true,
+          "cwd": "C:\\Users\\Admin\\AppData\\Local\\Temp\\windagent-sp01-2732-1789125429\\t3\\bin",
+          "mode": "identify",
+          "ok": true,
+          "pid": 29400
+        },
+        "launch": "Ok(0)",
+        "sid": "S-1-15-2-995466503-2325136308-57549340-112296066-433016449-2499950289-999822159"
+      },
+      "name": "Tạo AppContainer profile và launch lowbox process không cần admin",
+      "passed": true
+    },
+    {
+      "detail": "read_inside=true read_outside=false write_inside=true write_outside=false",
+      "id": "T4_APPCONTAINER_FILESYSTEM",
+      "measurement": {
+        "read_inside": {
+          "bytes": 14,
+          "mode": "read",
+          "ok": true,
+          "path": "C:\\Users\\Admin\\AppData\\Local\\Temp\\windagent-sp01-2732-1789125429\\t3\\inside\\allowed.txt"
+        },
+        "read_outside": {
+          "error": "permission denied",
+          "mode": "read",
+          "ok": false,
+          "path": "C:\\Users\\Admin\\AppData\\Local\\Temp\\windagent-sp01-2732-1789125429\\t3\\outside\\secret.txt",
+          "raw_os_error": 5
+        },
+        "write_inside": {
+          "bytes": 12,
+          "mode": "write",
+          "ok": true,
+          "path": "C:\\Users\\Admin\\AppData\\Local\\Temp\\windagent-sp01-2732-1789125429\\t3\\inside\\new-inside.txt"
+        },
+        "write_outside": {
+          "error": "permission denied",
+          "mode": "write",
+          "ok": false,
+          "path": "C:\\Users\\Admin\\AppData\\Local\\Temp\\windagent-sp01-2732-1789125429\\t3\\outside\\new-outside.txt",
+          "raw_os_error": 5
+        }
+      },
+      "name": "Lowbox fs: trong allowed đọc/ghi được, ngoài bị từ chối",
+      "passed": true
+    },
+    {
+      "detail": "net_ok=false error=String(\"permission denied\")",
+      "id": "T5_APPCONTAINER_NETWORK",
+      "measurement": {
+        "net_result": {
+          "error": "permission denied",
+          "mode": "net",
+          "ok": false,
+          "peer": "1.1.1.1:443",
+          "raw_os_error": 10013
+        }
+      },
+      "name": "Lowbox không có internetClient không kết nối được",
+      "passed": true
+    },
+    {
+      "detail": "net_ok=true error=Null",
+      "id": "T6_NETWORK_BASELINE",
+      "measurement": {
+        "net_result": {
+          "mode": "net",
+          "ok": true,
+          "peer": "1.1.1.1:443"
+        }
+      },
+      "name": "Tiến trình thường kết nối được (đối chứng cho T5)",
+      "passed": true
+    }
+  ],
+  "host": "Windows 11 25H2 10.0.26200, non-admin",
+  "passed": 6,
+  "spike": "SP-01",
+  "timestamp_unix": 1789125429,
+  "total": 6
+}

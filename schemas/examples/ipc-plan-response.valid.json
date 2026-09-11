@@ -1,0 +1,11 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-2",
+  "result": {
+    "protocol_version": 1,
+    "plan": {
+      "steps": [{ "step_id": "s1", "tool": "fs.read", "args": { "path": "src/calc/statistics.py" } }]
+    },
+    "confidence": 0.7
+  }
+}
