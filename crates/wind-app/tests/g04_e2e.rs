@@ -611,3 +611,75 @@ fn informational_turn_without_effects_completes() {
     }
     assert!(consumer.text.contains("Hello"));
 }
+
+/// E2E-09: an approved operation resumes, executes once, and its tool result
+/// is correlated to the assistant tool call by the provider call id (never the
+/// canonical runtime id).
+#[test]
+fn e2e_09_approved_resume_correlates_the_tool_result() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fixture(dir.path());
+    write_policy(dir.path(), "ASK");
+    let runtime = open(dir.path(), "g04-approval-write");
+    let session = active_session(&runtime, dir.path());
+
+    let mut consumer = Collect::default();
+    let cancel = CancelToken::new();
+    let outcome = runtime
+        .coding_task(
+            &session,
+            "Write the approved file",
+            dir.path(),
+            None,
+            None,
+            &mut consumer,
+            &cancel,
+        )
+        .expect("coding task runs");
+    let CodingOutcome::WaitingApproval {
+        operation_id,
+        approval_id,
+    } = &outcome.report.outcome
+    else {
+        panic!(
+            "expected WAITING_APPROVAL, got {:?}",
+            outcome.report.outcome
+        );
+    };
+    runtime
+        .decide_approval(approval_id, true, None)
+        .expect("approval recorded");
+
+    runtime
+        .resume_coding(
+            &session,
+            &outcome.turn_id,
+            operation_id,
+            dir.path(),
+            None,
+            &mut consumer,
+            &cancel,
+        )
+        .expect("approved operation resumes");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("approved.txt")).unwrap(),
+        "approved"
+    );
+    let messages = runtime
+        .session_messages(&session, 100)
+        .expect("messages readable");
+    assert!(
+        messages.iter().any(|message| {
+            message.role == "tool"
+                && message.blocks_json.contains("\"type\":\"tool_result\"")
+                && message
+                    .blocks_json
+                    .contains("\"tool_call_id\":\"call_g04_approve\"")
+        }),
+        "resumed tool result must carry the provider call id: {:?}",
+        messages
+            .iter()
+            .map(|message| (&message.role, &message.blocks_json))
+            .collect::<Vec<_>>()
+    );
+}

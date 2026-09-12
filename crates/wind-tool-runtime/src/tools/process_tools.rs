@@ -72,11 +72,12 @@ impl Tool for Exec {
     }
 
     fn resource_paths(&self, arguments: &Value) -> Vec<String> {
-        arguments
-            .get("cwd")
-            .and_then(Value::as_str)
-            .map(|path| vec![path.to_string()])
-            .unwrap_or_default()
+        match arguments.get("cwd").and_then(Value::as_str) {
+            // `.` and empty mean the workspace root itself (see `execute`);
+            // the resolver rejects them as empty input, so they add no path.
+            None | Some("") | Some(".") => Vec::new(),
+            Some(path) => vec![path.to_string()],
+        }
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {
@@ -322,5 +323,22 @@ impl Tool for ProcessStatus {
                 EffectStatus::NotApplied,
             ))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exec_cwd_dot_is_the_workspace_root_not_a_path() {
+        let exec = Exec;
+        assert!(exec.resource_paths(&json!({})).is_empty());
+        assert!(exec.resource_paths(&json!({"cwd": "."})).is_empty());
+        assert!(exec.resource_paths(&json!({"cwd": ""})).is_empty());
+        assert_eq!(
+            exec.resource_paths(&json!({"cwd": "sub/dir"})),
+            vec!["sub/dir".to_string()]
+        );
     }
 }

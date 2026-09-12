@@ -97,6 +97,9 @@
     "contentBlock": {
       "properties": {
         "arguments": {},
+        "content": {
+          "type": "string"
+        },
         "provider_call_id": {
           "type": [
             "string",
@@ -106,6 +109,10 @@
         "text": {
           "type": "string"
         },
+        "tool_call_id": {
+          "minLength": 1,
+          "type": "string"
+        },
         "tool_name": {
           "type": "string"
         },
@@ -113,7 +120,8 @@
           "enum": [
             "text",
             "reasoning",
-            "tool_call"
+            "tool_call",
+            "tool_result"
           ],
           "type": "string"
         }

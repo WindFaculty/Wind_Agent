@@ -313,11 +313,13 @@ pub fn model_protocol_schema() -> Value {
                 "type": "object",
                 "required": ["type"],
                 "properties": {
-                    "type": { "type": "string", "enum": ["text", "reasoning", "tool_call"] },
+                    "type": { "type": "string", "enum": ["text", "reasoning", "tool_call", "tool_result"] },
                     "text": { "type": "string" },
                     "provider_call_id": { "type": ["string", "null"] },
                     "tool_name": { "type": "string" },
-                    "arguments": {}
+                    "arguments": {},
+                    "tool_call_id": { "type": "string", "minLength": 1 },
+                    "content": { "type": "string" }
                 }
             },
             "chatMessage": {

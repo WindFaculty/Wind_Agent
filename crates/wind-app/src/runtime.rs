@@ -630,8 +630,14 @@ impl Runtime {
         let result = self
             .tooling
             .resume_operation(operation_id, &workspace, cancel)?;
+        let provider_call_id = self
+            .model
+            .agent()
+            .provider_call_id_for(turn_id, result.tool_call_id.as_str())?
+            .unwrap_or_else(|| result.tool_call_id.as_str().to_string());
         self.model.agent().append_tool_result_message(
             turn_id,
+            &provider_call_id,
             json!({
                 "tool_call_id": result.tool_call_id.as_str(),
                 "result": serde_json::to_value(&result).unwrap_or(serde_json::Value::Null),

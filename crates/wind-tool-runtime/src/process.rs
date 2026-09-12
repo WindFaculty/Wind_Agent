@@ -207,6 +207,19 @@ pub fn sanitized_environment(overrides: &BTreeMap<String, String>) -> BTreeMap<S
             || key.eq_ignore_ascii_case("LOCALAPPDATA")
             || key.eq_ignore_ascii_case("APPDATA")
             || key.eq_ignore_ascii_case("WINDIR")
+            // System locations toolchains need to discover their own
+            // components (e.g. rustc finding the MSVC linker through
+            // `ProgramData`/`ProgramFiles`). None of these carry secrets.
+            || key.eq_ignore_ascii_case("PROGRAMDATA")
+            || key.eq_ignore_ascii_case("PROGRAMFILES")
+            || key.eq_ignore_ascii_case("PROGRAMFILES(X86)")
+            || key.eq_ignore_ascii_case("PROGRAMW6432")
+            || key.eq_ignore_ascii_case("COMMONPROGRAMFILES")
+            || key.eq_ignore_ascii_case("COMMONPROGRAMFILES(X86)")
+            || key.eq_ignore_ascii_case("COMMONPROGRAMW6432")
+            || key.eq_ignore_ascii_case("SYSTEMDRIVE")
+            || key.eq_ignore_ascii_case("PROCESSOR_ARCHITECTURE")
+            || key.eq_ignore_ascii_case("PROCESSOR_ARCHITEW6432")
         {
             env.insert(key, value);
         }
@@ -1229,5 +1242,21 @@ mod tests {
         assert_eq!(env.get("WIND_TEST").map(String::as_str), Some("1"));
         assert!(!env.contains_key("OPENAI_API_KEY"));
         assert!(!env.contains_key("ANTHROPIC_API_KEY"));
+    }
+
+    #[test]
+    fn sanitized_environment_keeps_toolchain_discovery_locations() {
+        let env = sanitized_environment(&BTreeMap::new());
+        // `ProgramData` is required for rustc to find the MSVC linker on
+        // Windows; dropping it makes rustc fall back to whatever `link.exe`
+        // happens to be first on PATH (for example Cygwin's GNU link).
+        if let Ok(program_data) = std::env::var("ProgramData") {
+            assert!(
+                env.iter()
+                    .any(|(key, value)| key.eq_ignore_ascii_case("ProgramData")
+                        && *value == program_data),
+                "ProgramData must survive environment sanitization"
+            );
+        }
     }
 }

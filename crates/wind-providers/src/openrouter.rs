@@ -140,13 +140,16 @@ impl OpenRouterAdapter {
 fn map_messages(messages: &[ChatMessage]) -> Vec<Value> {
     messages
         .iter()
-        .map(|message| {
+        .flat_map(|message| {
             let role = match message.role {
                 ChatRole::System => "system",
                 ChatRole::User => "user",
                 ChatRole::Assistant => "assistant",
                 ChatRole::Tool => "tool",
             };
+            if message.role == ChatRole::Tool {
+                return map_tool_message(message, role);
+            }
             let mut text = String::new();
             let mut tool_calls = Vec::new();
             for block in &message.blocks {
@@ -171,6 +174,7 @@ fn map_messages(messages: &[ChatMessage]) -> Vec<Value> {
                             }
                         }));
                     }
+                    ContentBlock::ToolResult { .. } => {}
                 }
             }
             let mut object = Map::new();
@@ -185,9 +189,36 @@ fn map_messages(messages: &[ChatMessage]) -> Vec<Value> {
                 }
                 object.insert("tool_calls".to_string(), Value::Array(tool_calls));
             }
-            Value::Object(object)
+            vec![Value::Object(object)]
         })
         .collect()
+}
+
+/// OpenAI-compatible providers require one `tool` message per tool call with
+/// the matching `tool_call_id`; a text-only tool message (legacy transcript)
+/// is still emitted without it so old data is not silently dropped.
+fn map_tool_message(message: &ChatMessage, role: &str) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut legacy_text = String::new();
+    for block in &message.blocks {
+        match block {
+            ContentBlock::ToolResult {
+                tool_call_id,
+                content,
+            } => out.push(json!({
+                "role": role,
+                "tool_call_id": tool_call_id,
+                "content": content,
+            })),
+            ContentBlock::Text { text } => legacy_text.push_str(text),
+            ContentBlock::Reasoning { .. } => {}
+            ContentBlock::ToolCall { .. } => {}
+        }
+    }
+    if !legacy_text.is_empty() {
+        out.push(json!({"role": role, "content": legacy_text}));
+    }
+    out
 }
 
 impl ProviderAdapter for OpenRouterAdapter {
@@ -647,6 +678,33 @@ mod tests {
             .insert("magic_flag".to_string(), Value::Bool(true));
         request.provider_options = Some(options);
         assert!(OpenRouterAdapter::build_body(&request).is_err());
+    }
+
+    #[test]
+    fn tool_result_messages_carry_the_provider_call_id() {
+        let messages = vec![
+            ChatMessage {
+                role: ChatRole::Assistant,
+                blocks: vec![ContentBlock::ToolCall {
+                    provider_call_id: Some("call_abc".to_string()),
+                    tool_name: "read_file".to_string(),
+                    arguments: json!({"path": "a.txt"}),
+                }],
+            },
+            ChatMessage {
+                role: ChatRole::Tool,
+                blocks: vec![ContentBlock::ToolResult {
+                    tool_call_id: "call_abc".to_string(),
+                    content: "{\"ok\":true}".to_string(),
+                }],
+            },
+        ];
+        let mapped = map_messages(&messages);
+        assert_eq!(mapped.len(), 2);
+        assert_eq!(mapped[0]["tool_calls"][0]["id"], "call_abc");
+        assert_eq!(mapped[1]["role"], "tool");
+        assert_eq!(mapped[1]["tool_call_id"], "call_abc");
+        assert_eq!(mapped[1]["content"], "{\"ok\":true}");
     }
 
     #[test]

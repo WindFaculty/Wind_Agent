@@ -32,6 +32,13 @@ pub enum ContentBlock {
         tool_name: String,
         arguments: Value,
     },
+    /// Result of one tool call, correlated to the assistant tool call by
+    /// `tool_call_id` (the provider id when available; protocol-v1 §8 keeps
+    /// the canonical id out of the provider wire format).
+    ToolResult {
+        tool_call_id: String,
+        content: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

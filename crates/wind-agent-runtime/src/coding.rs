@@ -385,6 +385,10 @@ impl CodingLoop {
                             ));
                         }
                         let call = canonical_call(turn_id, workspace, row)?;
+                        let provider_call_id = row
+                            .provider_call_id
+                            .clone()
+                            .unwrap_or_else(|| format!("call_{}", row.tool_name));
                         match self
                             .dispatch
                             .dispatch_call(&call, session_id, workspace, cancel)
@@ -392,6 +396,7 @@ impl CodingLoop {
                             Ok(ToolDispatchOutcome::Completed(result)) => {
                                 self.runtime.append_tool_result_message(
                                     turn_id,
+                                    &provider_call_id,
                                     json!({
                                         "tool_call_id": row.call_id,
                                         "tool_name": row.tool_name,
@@ -425,6 +430,7 @@ impl CodingLoop {
                                 // task completion.
                                 self.runtime.append_tool_result_message(
                                     turn_id,
+                                    &provider_call_id,
                                     json!({
                                         "tool_call_id": row.call_id,
                                         "tool_name": row.tool_name,

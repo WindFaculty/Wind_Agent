@@ -1,0 +1,33 @@
+# Copy to config/providers.toml in the desired workspace.
+# Supply KIRA_API_KEY in the launching process; never store its value here.
+config_version = 1
+default_instance = "kira-main"
+
+[gateway]
+max_concurrent_requests = 2
+max_request_duration_ms = 120000
+max_input_tokens = 32000
+max_output_tokens = 4096
+retry_max_attempts = 1
+fallback_enabled = false
+buffer_events = 64
+
+[agent]
+model = "kira/glm-5.3-flash"
+reserved_output_tokens = 4096
+safety_reserve_tokens = 256
+context_strategy = "reject"
+
+[[instance]]
+id = "kira-main"
+provider = "kira"
+protocol = "openrouter"
+endpoint = "https://kiraai.vn/api/v1"
+credential_ref = "env://KIRA_API_KEY"
+model = "kira/glm-5.3-flash"
+fallback_models = []
+max_output_tokens = 4096
+connect_timeout_ms = 15000
+first_token_timeout_ms = 30000
+idle_timeout_ms = 60000
+overall_timeout_ms = 120000

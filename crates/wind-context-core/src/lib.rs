@@ -74,6 +74,7 @@ impl HistoryMessage {
                     arguments,
                     ..
                 } => estimate_tokens(tool_name) + estimate_tokens(&arguments.to_string()),
+                ContentBlock::ToolResult { content, .. } => estimate_tokens(content),
             })
             .sum()
     }
@@ -180,6 +181,12 @@ pub fn build_context(request: ContextBuildRequest) -> Result<BuiltContext, Conte
         });
     }
     for message in &request.history[start..] {
+        // A provider may complete with no text, no reasoning and no tool call.
+        // Such a message carries no information and the model request contract
+        // rejects empty blocks, so it is dropped instead of aborting the turn.
+        if message.blocks.is_empty() {
+            continue;
+        }
         messages.push(message.to_message());
     }
     messages.push(ChatMessage {
@@ -285,5 +292,29 @@ mod tests {
             .count();
         assert_eq!(system_count, 1);
         assert_eq!(built.messages[1].role, ChatRole::Assistant);
+    }
+
+    #[test]
+    fn empty_history_messages_are_dropped_before_dispatch() {
+        let history = vec![
+            HistoryMessage {
+                role: ChatRole::Assistant,
+                blocks: Vec::new(),
+            },
+            user_message("real question"),
+        ];
+        let built = build_context(request(history, "hello")).unwrap();
+        assert!(
+            built
+                .messages
+                .iter()
+                .all(|message| !message.blocks.is_empty()),
+            "no request message may carry empty blocks"
+        );
+        assert_eq!(
+            built.messages.len(),
+            3,
+            "system + real history + current input"
+        );
     }
 }

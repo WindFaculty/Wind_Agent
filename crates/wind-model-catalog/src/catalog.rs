@@ -106,6 +106,12 @@ impl StaticModelCatalog {
             display_name: "Scripted (deterministic)".to_string(),
             default_endpoint: None,
         };
+        let kira = ProviderRecord {
+            provider_id: "kira".to_string(),
+            protocol: ProviderProtocol::OpenRouter,
+            display_name: "KiraAI (Chat Completions)".to_string(),
+            default_endpoint: Some("https://kiraai.vn/api/v1".to_string()),
+        };
 
         let observed = Timestamp::parse("2026-09-11T00:00:00Z")
             .expect("catalog observation timestamp is canonical");
@@ -125,6 +131,19 @@ impl StaticModelCatalog {
             .supported(ModelCapability::Tools);
 
         let models = vec![
+            ModelRecord {
+                model_id: "kira/glm-5.3-flash".to_string(),
+                provider_id: "kira".to_string(),
+                provider_model_id: "glm-5.3-flash".to_string(),
+                display_name: "GLM 5.3 Flash (KiraAI)".to_string(),
+                aliases: vec!["glm-5.3-flash".to_string()],
+                capabilities: text_tool_stream.clone(),
+                // KiraAI /api/v1/models, observed 2026-09-12. Provider-reported
+                // limits; do not infer USD pricing from the VND price fields.
+                context_limit: Some(1_000_000),
+                max_output_tokens: Some(131_000),
+                pricing: None,
+            },
             ModelRecord {
                 model_id: "openrouter/openai/gpt-4o-mini".to_string(),
                 provider_id: "openrouter".to_string(),
@@ -223,7 +242,7 @@ impl StaticModelCatalog {
         ];
 
         Self {
-            providers: vec![openrouter, scripted],
+            providers: vec![openrouter, scripted, kira],
             models,
         }
     }

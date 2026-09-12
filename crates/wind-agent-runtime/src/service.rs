@@ -1002,11 +1002,33 @@ impl AgentRuntime {
             .read(move |conn| ModelToolCallRepository.list_by_request(conn, &request))?)
     }
 
+    /// Effective provider call id for a canonical call id in a turn, using the
+    /// same fallback the provider wire format uses when the provider sent no id.
+    pub fn provider_call_id_for(
+        &self,
+        turn_id: &TurnId,
+        call_id: &str,
+    ) -> Result<Option<String>, AgentError> {
+        let turn = turn_id.clone();
+        let rows = self
+            .storage
+            .read(move |conn| ModelToolCallRepository.list_by_turn(conn, &turn))?;
+        Ok(rows
+            .into_iter()
+            .find(|row| row.call_id == call_id)
+            .map(|row| {
+                row.provider_call_id
+                    .unwrap_or_else(|| format!("call_{}", row.tool_name))
+            }))
+    }
+
     /// Append a tool result message to the turn transcript. The model sees it
-    /// on the next iteration; the call id is embedded in the payload.
+    /// on the next iteration; `tool_call_id` is the provider call id of the
+    /// assistant tool call this result answers.
     pub fn append_tool_result_message(
         &self,
         turn_id: &TurnId,
+        tool_call_id: &str,
         payload: serde_json::Value,
     ) -> Result<String, AgentError> {
         let turn = self.load_turn(turn_id)?;
@@ -1016,8 +1038,9 @@ impl AgentRuntime {
             "msg_{}_{ordinal}",
             turn_id.as_str().trim_start_matches(TurnId::PREFIX)
         );
-        let blocks_json = serde_json::to_string(&vec![ContentBlock::Text {
-            text: payload.to_string(),
+        let blocks_json = serde_json::to_string(&vec![ContentBlock::ToolResult {
+            tool_call_id: tool_call_id.to_string(),
+            content: payload.to_string(),
         }])
         .map_err(|error| StorageError::Invariant(error.to_string()))?;
         let message_for_tx = message_id.clone();
