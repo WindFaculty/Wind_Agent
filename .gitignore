@@ -17,3 +17,6 @@ __pycache__/
 # OS
 Thumbs.db
 desktop.ini
+
+# Benchmark artifacts (kept out of git)
+/artifacts/benchmarks/
