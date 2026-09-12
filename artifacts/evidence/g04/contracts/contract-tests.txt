@@ -1,39 +1,39 @@
-cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
 At line:1 char:1
 + cargo test --locked -p wind-contracts --all-features 2>&1
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.22s:String) [], RemoteException
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.10s:String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError
  
      Running unittests src\lib.rs (target\debug\deps\wind_contracts-956c26aa6f8d29b0.exe)
 
 running 12 tests
-test model::tests::cancel_token_observes_cancellation ... ok
 test model::tests::capability_gate_rejects_unknown_and_unsupported ... ok
-test model::tests::known_provider_options_are_validated ... ok
-test model::tests::usage_never_invents_zero ... ok
+test model::tests::cancel_token_observes_cancellation ... ok
+test policy::tests::decision_validation ... ok
 test model::tests::unknown_finish_reason_is_preserved ... ok
 test model::tests::unknown_provider_options_are_rejected ... ok
-test policy::tests::decision_validation ... ok
+test model::tests::known_provider_options_are_validated ... ok
 test tool::tests::arguments_must_be_an_object ... ok
-test tool::tests::verification_pass_requires_required_checks_executed ... ok
-test tool::tests::changed_value_changes_hash ... ok
-test tool::tests::canonical_arguments_hash_is_order_insensitive ... ok
 test model::tests::request_roundtrip_is_deterministic ... ok
+test tool::tests::verification_pass_requires_required_checks_executed ... ok
+test tool::tests::canonical_arguments_hash_is_order_insensitive ... ok
+test model::tests::usage_never_invents_zero ... ok
+test tool::tests::changed_value_changes_hash ... ok
 
 test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running tests\contracts.rs (target\debug\deps\contracts-a13f692b32e73655.exe)
 
 running 9 tests
-test contract_errors_never_contain_secret_material ... ok
 test contract_002_receipt_golden_fixture ... ok
+test contract_errors_never_contain_secret_material ... ok
 test contract_003_unknown_fields_rejected ... ok
-test contract_001_command_semantic_roundtrip ... ok
 test contract_002_event_semantic_roundtrip ... ok
+test contract_001_command_semantic_roundtrip ... ok
+test contract_006_unsupported_schema_version_rejected ... ok
 test contract_003_missing_required_fields_rejected ... ok
 test payload_validation_is_strict ... ok
-test contract_006_unsupported_schema_version_rejected ... ok
 test event_kind_validation ... ok
 
 test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -51,40 +51,40 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 10 tests
 test deterministic_ids_are_stable_and_typed ... ok
 test fake_clock_timestamp_type_is_domain_timestamp ... ok
-test fake_tool_matrix_and_invocation_recording ... ok
 test worker_fixture_matrix_is_offline ... ok
-test fix_002_fixtures_work_without_provider_credentials ... ok
-test fix_001_scripted_provider_is_deterministic ... ok
+test fake_tool_matrix_and_invocation_recording ... ok
 test fixture_files_exist_and_parse ... ok
+test fix_002_fixtures_work_without_provider_credentials ... ok
 test fix_005_fake_clock_never_uses_wall_time ... ok
+test fix_001_scripted_provider_is_deterministic ... ok
 test fix_004_fixtures_are_parallel_safe ... ok
 test fix_003_temp_workspaces_are_isolated ... ok
 
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
 
      Running tests\model_contract.rs (target\debug\deps\model_contract-0dfc732ca2571043.exe)
 
 running 12 tests
-test capability_tri_state_is_frozen ... ok
 test error_http_mapping_is_canonical ... ok
-test usage_representation_never_invents_zero ... ok
-test schema_version_mismatch_is_rejected_for_envelopes ... ok
-test unknown_finish_reason_is_not_coerced ... ok
-test canonical_response_serialization ... ok
-test unknown_provider_metadata_is_preserved ... ok
-test canonical_request_serialization_is_deterministic ... ok
+test capability_tri_state_is_frozen ... ok
 test tool_call_fragments_serialize ... ok
+test schema_version_mismatch_is_rejected_for_envelopes ... ok
+test canonical_response_serialization ... ok
+test usage_representation_never_invents_zero ... ok
+test canonical_request_serialization_is_deterministic ... ok
+test unknown_provider_metadata_is_preserved ... ok
 test stream_events_roundtrip ... ok
-test protocol_version_is_frozen ... ok
 test provider_error_taxonomy_roundtrips ... ok
+test unknown_finish_reason_is_not_coerced ... ok
+test protocol_version_is_frozen ... ok
 
 test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running tests\schema_drift.rs (target\debug\deps\schema_drift-98fed5a5673f44d2.exe)
 
 running 4 tests
-test id_schema_contains_canonical_prefixes ... ok
 test error_schema_covers_every_canonical_code ... ok
+test id_schema_contains_canonical_prefixes ... ok
 test committed_schemas_match_generation ... ok
 test generation_is_deterministic ... ok
 

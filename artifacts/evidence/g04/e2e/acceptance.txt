@@ -18,5 +18,5 @@ test e2e_06_cancel_terminates_a_running_process ... ok
 test e2e_07_crash_after_dispatch_is_reconciled_without_replay ... ok
 test informational_turn_without_effects_completes ... ok
 
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.78s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.90s
 

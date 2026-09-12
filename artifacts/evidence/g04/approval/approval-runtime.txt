@@ -1,8 +1,8 @@
-cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
 At line:1 char:1
 + cargo test --locked -p wind-approval 2>&1
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.13s:String) [], RemoteException
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.10s:String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError
  
      Running unittests src\lib.rs (target\debug\deps\wind_approval-a800137fbdfef918.exe)
@@ -16,12 +16,12 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 6 tests
 test missing_approval_is_not_found ... ok
 test denied_approval_never_passes ... ok
-test tampered_arguments_and_identity_are_rejected ... ok
 test concurrent_decisions_only_one_wins ... ok
 test approved_exact_operation_passes_and_is_one_shot ... ok
 test expired_approval_is_rejected ... ok
+test tampered_arguments_and_identity_are_rejected ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
 
    Doc-tests wind_approval
 

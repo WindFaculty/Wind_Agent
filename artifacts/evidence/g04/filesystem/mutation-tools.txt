@@ -1,28 +1,27 @@
-cargo :    Compiling wind-tool-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\crates\wind-tool-runtime)
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
 At line:1 char:1
 + cargo test --locked -p wind-tool-runtime --test tool_pipeline 2>&1
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (   Compiling wi...d-tool-runtime):String) [], RemoteException
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.11s:String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError
  
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.29s
      Running tests\tool_pipeline.rs (target\debug\deps\tool_pipeline-2ed8c2b1fc0e73e2.exe)
 
 running 14 tests
 test cancelled_token_stops_dispatch ... ok
-test approvals_persist_through_restart ... ok
 test binary_files_are_flagged_and_never_inlined ... ok
+test approvals_persist_through_restart ... ok
 test unknown_tool_is_rejected_before_any_operation ... ok
-test crash_after_dispatch_becomes_outcome_unknown_without_replay ... ok
-test locked_files_fail_closed_without_partial_output ... ok
-test record_is_schema_validated_before_operation_creation ... ok
-test mutation_asks_then_approval_releases_exactly_once ... ok
 test unicode_workspace_filenames_are_readable ... ok
 test tampered_operation_after_approval_does_not_execute ... ok
-test denied_path_never_reaches_the_executor ... ok
+test locked_files_fail_closed_without_partial_output ... ok
 test read_file_runs_through_the_single_pipeline ... ok
-test large_files_spill_behind_an_artifact_reference ... ok
+test record_is_schema_validated_before_operation_creation ... ok
+test denied_path_never_reaches_the_executor ... ok
+test crash_after_dispatch_becomes_outcome_unknown_without_replay ... ok
+test mutation_asks_then_approval_releases_exactly_once ... ok
 test e2e_08_user_edits_win_over_a_stale_patch ... ok
+test large_files_spill_behind_an_artifact_reference ... ok
 
-test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
 
