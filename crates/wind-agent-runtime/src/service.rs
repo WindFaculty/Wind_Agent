@@ -350,6 +350,23 @@ impl AgentRuntime {
         consumer: &mut dyn GatewayConsumer,
         cancel: &CancelToken,
     ) -> Result<TurnRunReport, AgentError> {
+        let schemas = self.config.tool_schemas.clone();
+        self.run_turn_step(turn_id, correlation_id, consumer, cancel, &schemas, false)
+    }
+
+    /// One model request inside a turn. In `coding_step` mode a response that
+    /// contains tool calls leaves the turn non-terminal (WAITING_TOOL) so the
+    /// coding loop can execute them and call the model again.
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_turn_step(
+        &self,
+        turn_id: &TurnId,
+        correlation_id: &CorrelationId,
+        consumer: &mut dyn GatewayConsumer,
+        cancel: &CancelToken,
+        tool_schemas: &[wind_contracts::dto::ToolSchema],
+        coding_step: bool,
+    ) -> Result<TurnRunReport, AgentError> {
         let started = Instant::now();
         let turn = self.load_turn(turn_id)?;
         if turn.state.is_terminal() {
@@ -386,7 +403,33 @@ impl AgentRuntime {
                     correlation.as_str(),
                 ))
             })?;
-        let history = self.history_excluding(&turn.session_id, turn_id)?;
+        let mut history = self.history_excluding(&turn.session_id, turn_id)?;
+        if coding_step {
+            // Within a coding turn the assistant tool-call message and the
+            // tool results produced by earlier iterations are part of the
+            // conversation the model must see.
+            for row in &messages {
+                if row.ordinal == 0 || row.role == "system" {
+                    continue;
+                }
+                let blocks: Vec<ContentBlock> =
+                    serde_json::from_str(&row.blocks_json).map_err(|error| {
+                        StorageError::Corrupt(format!("turn message blocks: {error}"))
+                    })?;
+                let role = match row.role.as_str() {
+                    "user" => ChatRole::User,
+                    "assistant" => ChatRole::Assistant,
+                    "tool" => ChatRole::Tool,
+                    other => {
+                        return Err(StorageError::Corrupt(format!(
+                            "unknown turn message role {other:?}"
+                        ))
+                        .into())
+                    }
+                };
+                history.push(HistoryMessage { role, blocks });
+            }
+        }
         let resolved = self
             .catalog
             .resolve(&self.config.model_id)
@@ -421,7 +464,7 @@ impl AgentRuntime {
 
         let request_id = self.next_request_id();
         let mut capabilities = vec![ModelCapability::Text, ModelCapability::Streaming];
-        if !self.config.tool_schemas.is_empty() {
+        if !tool_schemas.is_empty() {
             capabilities.push(ModelCapability::Tools);
         }
         let model_request = ModelRequest {
@@ -431,7 +474,7 @@ impl AgentRuntime {
             model: self.config.model_id.clone(),
             required_capabilities: capabilities,
             messages: built.messages.clone(),
-            tools: self.config.tool_schemas.clone(),
+            tools: tool_schemas.to_vec(),
             structured_output: None,
             generation: GenerationOptions {
                 max_output_tokens: if self.config.reserved_output_tokens > 0 {
@@ -652,13 +695,44 @@ impl AgentRuntime {
                     let tool_calls = tool_calls.clone();
                     move |tx| {
                         let now = clock.now();
-                        let finished =
-                            TurnRepository.finish_state(tx, &turn_id, TurnState::Completed, now)?;
-                        if !finished {
-                            // Another terminal transition won the race
-                            // (cancellation). Do not emit a second terminal
-                            // event and do not claim COMPLETED.
-                            return Ok(Vec::new());
+                        // A coding step that produced tool calls stays
+                        // non-terminal: the loop executes the calls and asks
+                        // the model again inside the same turn.
+                        let waits_for_tools = coding_step && !tool_calls.is_empty();
+                        if waits_for_tools {
+                            TurnRepository.update_state_phase(
+                                tx,
+                                &turn_id,
+                                TurnState::Running,
+                                Some(TurnPhase::WaitingTool),
+                                now,
+                            )?;
+                        } else if coding_step {
+                            // The coding loop owns completion semantics: a
+                            // final model answer is not evidence. The turn
+                            // stays RUNNING/VERIFYING until deterministic
+                            // verification decides COMPLETED/FAILED (G04-12).
+                            // A concurrent cancellation wins; the terminal
+                            // state is never resurrected.
+                            TurnRepository.update_phase_if_running(
+                                tx,
+                                &turn_id,
+                                TurnPhase::Verifying,
+                                now,
+                            )?;
+                        } else {
+                            let finished = TurnRepository.finish_state(
+                                tx,
+                                &turn_id,
+                                TurnState::Completed,
+                                now,
+                            )?;
+                            if !finished {
+                                // Another terminal transition won the race
+                                // (cancellation). Do not emit a second terminal
+                                // event and do not claim COMPLETED.
+                                return Ok(Vec::new());
+                            }
                         }
                         if committed {
                             ModelRequestRepository.mark_committed(tx, &request_id, now)?;
@@ -756,21 +830,23 @@ impl AgentRuntime {
                                 ]),
                             )?,
                         )?);
-                        pointers.push(append_event!(
-                            events,
-                            tx,
-                            draft_event!(
+                        if !waits_for_tools {
+                            pointers.push(append_event!(
                                 events,
-                                "turn.completed",
-                                &session_id,
-                                &correlation,
-                                payload([
-                                    ("turn_id", json!(turn_id.as_str())),
-                                    ("request_id", json!(request_id.as_str())),
-                                    ("finish_reason", json!(finish_reason)),
-                                ]),
-                            )?,
-                        )?);
+                                tx,
+                                draft_event!(
+                                    events,
+                                    "turn.completed",
+                                    &session_id,
+                                    &correlation,
+                                    payload([
+                                        ("turn_id", json!(turn_id.as_str())),
+                                        ("request_id", json!(request_id.as_str())),
+                                        ("finish_reason", json!(finish_reason)),
+                                    ]),
+                                )?,
+                            )?);
+                        }
                         Ok(pointers)
                     }
                 })?;
@@ -913,6 +989,181 @@ impl AgentRuntime {
                 })
             }
         }
+    }
+
+    /// Canonical tool calls persisted for one model request.
+    pub fn tool_calls_for_request(
+        &self,
+        request_id: &str,
+    ) -> Result<Vec<ModelToolCallRow>, AgentError> {
+        let request = request_id.to_string();
+        Ok(self
+            .storage
+            .read(move |conn| ModelToolCallRepository.list_by_request(conn, &request))?)
+    }
+
+    /// Append a tool result message to the turn transcript. The model sees it
+    /// on the next iteration; the call id is embedded in the payload.
+    pub fn append_tool_result_message(
+        &self,
+        turn_id: &TurnId,
+        payload: serde_json::Value,
+    ) -> Result<String, AgentError> {
+        let turn = self.load_turn(turn_id)?;
+        let session_id = turn.session_id.clone();
+        let ordinal = self.next_message_ordinal(turn_id)?;
+        let message_id = format!(
+            "msg_{}_{ordinal}",
+            turn_id.as_str().trim_start_matches(TurnId::PREFIX)
+        );
+        let blocks_json = serde_json::to_string(&vec![ContentBlock::Text {
+            text: payload.to_string(),
+        }])
+        .map_err(|error| StorageError::Invariant(error.to_string()))?;
+        let message_for_tx = message_id.clone();
+        let session_for_tx = session_id.clone();
+        let turn_for_tx = turn_id.clone();
+        let now = self.clock.now();
+        self.storage.commit(move |tx| {
+            TurnMessageRepository.insert(
+                tx,
+                &TurnMessageRow {
+                    message_id: message_for_tx,
+                    session_id: session_for_tx,
+                    turn_id: turn_for_tx,
+                    ordinal,
+                    role: "tool".to_string(),
+                    blocks_json,
+                    partial: false,
+                    created_at: now,
+                },
+            )
+        })?;
+        Ok(message_id)
+    }
+
+    /// Append a non-user instruction message (repair prompt) to the turn.
+    pub fn append_instruction_message(
+        &self,
+        turn_id: &TurnId,
+        role: &str,
+        text: &str,
+    ) -> Result<String, AgentError> {
+        let turn = self.load_turn(turn_id)?;
+        let session_id = turn.session_id.clone();
+        let ordinal = self.next_message_ordinal(turn_id)?;
+        let message_id = format!(
+            "msg_{}_{ordinal}",
+            turn_id.as_str().trim_start_matches(TurnId::PREFIX)
+        );
+        let blocks_json = serde_json::to_string(&vec![ContentBlock::Text {
+            text: text.to_string(),
+        }])
+        .map_err(|error| StorageError::Invariant(error.to_string()))?;
+        let role = role.to_string();
+        let message_for_tx = message_id.clone();
+        let turn_for_tx = turn_id.clone();
+        let now = self.clock.now();
+        self.storage.commit(move |tx| {
+            TurnMessageRepository.insert(
+                tx,
+                &TurnMessageRow {
+                    message_id: message_for_tx,
+                    session_id,
+                    turn_id: turn_for_tx,
+                    ordinal,
+                    role,
+                    blocks_json,
+                    partial: false,
+                    created_at: now,
+                },
+            )
+        })?;
+        Ok(message_id)
+    }
+
+    /// Move a turn's execution phase without finalizing it.
+    pub fn set_turn_phase(
+        &self,
+        turn_id: &TurnId,
+        phase: TurnPhase,
+        correlation_id: &CorrelationId,
+    ) -> Result<(), AgentError> {
+        let turn = self.load_turn(turn_id)?;
+        let turn_for_tx = turn_id.clone();
+        let now = self.clock.now();
+        let events = self.events.clone();
+        let session = turn.session_id.clone();
+        let correlation = correlation_id.clone();
+        let pointer = self.storage.commit(move |tx| {
+            TurnRepository.update_state_phase(
+                tx,
+                &turn_for_tx,
+                TurnState::Running,
+                Some(phase),
+                now,
+            )?;
+            append_event!(
+                events,
+                tx,
+                draft_event!(
+                    events,
+                    "turn.phase.changed",
+                    &session,
+                    &correlation,
+                    payload([
+                        ("turn_id", json!(turn_for_tx.as_str())),
+                        ("phase", json!(phase.as_str())),
+                    ]),
+                )?,
+            )
+        })?;
+        self.bus.publish(&[pointer]);
+        Ok(())
+    }
+
+    /// Finalize a turn that the coding loop controlled.
+    pub fn finalize_turn(
+        &self,
+        turn_id: &TurnId,
+        state: TurnState,
+        reason: Option<&str>,
+        correlation_id: &CorrelationId,
+    ) -> Result<bool, AgentError> {
+        let turn = self.load_turn(turn_id)?;
+        let session = turn.session_id.clone();
+        let now = self.clock.now();
+        let events = self.events.clone();
+        let correlation = correlation_id.clone();
+        let reason = reason.map(str::to_string);
+        let turn_for_tx = turn_id.clone();
+        let pointer = self.storage.commit(move |tx| {
+            let finished = TurnRepository.finish_state(tx, &turn_for_tx, state, now)?;
+            if !finished {
+                return Ok(None);
+            }
+            let mut event_payload = Map::new();
+            event_payload.insert("turn_id".to_string(), json!(turn_for_tx.as_str()));
+            event_payload.insert("state".to_string(), json!(state.as_str()));
+            if let Some(reason) = &reason {
+                event_payload.insert("reason".to_string(), json!(reason));
+            }
+            let kind = match state {
+                TurnState::Completed => "turn.completed",
+                TurnState::Cancelled => "turn.cancelled",
+                _ => "turn.failed",
+            };
+            let pointer = append_event!(
+                events,
+                tx,
+                draft_event!(events, kind, &session, &correlation, event_payload)?,
+            )?;
+            Ok(Some(pointer))
+        })?;
+        if let Some(pointer) = &pointer {
+            self.bus.publish(std::slice::from_ref(pointer));
+        }
+        Ok(pointer.is_some())
     }
 
     /// Startup reconciliation: non-terminal model requests are interrupted;

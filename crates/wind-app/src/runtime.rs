@@ -94,6 +94,7 @@ pub struct Runtime {
     model: ModelRuntime,
     providers: ProviderConfig,
     interrupted_requests: u64,
+    tooling: crate::tooling::Tooling,
 }
 
 impl Runtime {
@@ -209,6 +210,29 @@ impl Runtime {
         // restart; reconcile them to INTERRUPTED with an honest event.
         let interrupt_report = model.agent().reconcile_interrupted(&correlation_id)?;
 
+        // G04 composition: one tool pipeline + coding loop over the same
+        // storage/event/authority substrate.
+        let tooling = crate::tooling::Tooling::build(
+            &options.workspace_root,
+            Arc::clone(&storage),
+            events.clone(),
+            Arc::clone(&bus),
+            Arc::clone(&ids),
+            Arc::clone(&clock),
+            options.artifact_grace.unwrap_or(Duration::from_secs(300)),
+            Arc::clone(model.agent()),
+        )?;
+        let tool_reconcile = tooling.reconcile()?;
+        if tool_reconcile.unknown_operations > 0 || tool_reconcile.orphaned_processes > 0 {
+            tracing::warn!(
+                component = "wind-app",
+                event = "tools.reconciled",
+                unknown_operations = tool_reconcile.unknown_operations,
+                orphaned_processes = tool_reconcile.orphaned_processes,
+                "tool ledger reconciled after restart"
+            );
+        }
+
         let commands = CommandRuntime::new(Arc::clone(&storage), Arc::clone(&clock));
         let session_handler =
             SessionCommandHandler::new(Arc::clone(&storage), sessions.clone(), workspace.clone());
@@ -245,6 +269,7 @@ impl Runtime {
             model,
             providers,
             interrupted_requests: interrupt_report.interrupted_requests,
+            tooling,
         })
     }
 
@@ -463,6 +488,188 @@ impl Runtime {
         Ok(self.model.agent().tool_calls_for_turn(turn_id)?)
     }
 
+    /// Durable tool-ledger and verification summary used by the recovery
+    /// presentation (`wind session show`). Unknown operations are reported
+    /// honestly; they are never presented as completed.
+    pub fn session_tool_summary(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<ToolLedgerSummary, AppError> {
+        let session = session_id.clone();
+        let operations = self.storage.read(move |conn| {
+            wind_storage::ToolOperationRepository.list_by_session(conn, &session)
+        })?;
+        let mut summary = ToolLedgerSummary::default();
+        for operation in &operations {
+            match operation.state {
+                wind_domain::ToolOperationState::Succeeded => summary.completed_operations += 1,
+                wind_domain::ToolOperationState::Failed => summary.failed_operations += 1,
+                wind_domain::ToolOperationState::Denied => summary.denied_operations += 1,
+                wind_domain::ToolOperationState::OutcomeUnknown => summary.unknown_operations += 1,
+                wind_domain::ToolOperationState::WaitingApproval => summary.waiting_approval += 1,
+                _ => {}
+            }
+        }
+        let operation_ids: std::collections::BTreeSet<&str> = operations
+            .iter()
+            .map(|operation| operation.operation_id.as_str())
+            .collect();
+        summary.pending_approvals = self
+            .tooling
+            .pending_approvals()?
+            .iter()
+            .filter(|request| operation_ids.contains(request.operation_id.as_str()))
+            .count() as u64;
+        let session = session_id.clone();
+        summary.latest_verification_state = self
+            .storage
+            .read(move |conn| {
+                wind_storage::VerificationRunRepository.latest_for_session(conn, &session)
+            })?
+            .map(|row| row.state.as_str().to_string());
+        Ok(summary)
+    }
+
+    // ------------------------------------------------------------------
+    // G04: tooling, coding tasks and approvals
+    // ------------------------------------------------------------------
+
+    pub fn tooling(&self) -> &crate::tooling::Tooling {
+        &self.tooling
+    }
+
+    /// Tool schemas advertised to the model in this runtime profile.
+    pub fn tool_schemas(&self) -> Vec<wind_contracts::dto::ToolSchema> {
+        self.tooling.tool_schemas()
+    }
+
+    /// Resolve the immutable execution scope for a workspace root.
+    pub fn resolve_workspace_context(
+        &self,
+        root: &Path,
+    ) -> Result<wind_workspace::ResolvedWorkspaceContext, AppError> {
+        let resolved = self.ensure_workspace(root)?;
+        let capabilities = self.tooling.config.capabilities.iter().cloned();
+        wind_workspace::authority::resolve_context(
+            &resolved,
+            wind_workspace::WorkspaceContextOptions::default().with_capabilities(capabilities),
+            1,
+        )
+        .map_err(|error| AppError::Internal(error.to_string()))
+    }
+
+    /// Run a coding task: durable turn + coding loop (model → tool → model)
+    /// with deterministic verification.
+    #[allow(clippy::too_many_arguments)]
+    pub fn coding_task(
+        &self,
+        session_id: &SessionId,
+        text: &str,
+        workspace_root: &Path,
+        verify_command: Option<(String, Vec<String>)>,
+        idempotency_key: Option<&str>,
+        consumer: &mut dyn GatewayConsumer,
+        cancel: &CancelToken,
+    ) -> Result<CodingTaskOutcome, AppError> {
+        let workspace = self.resolve_workspace_context(workspace_root)?;
+        let payload = map([
+            ("session_id", json!(session_id.as_str())),
+            ("input", json!({"kind": "text", "text": text})),
+        ]);
+        let envelope = self.build_command(CommandKind::TurnSubmit, payload, idempotency_key)?;
+        let receipt = self.execute(&envelope)?;
+        let turn_raw = receipt
+            .result
+            .as_ref()
+            .and_then(|value| value.get("turn_id"))
+            .and_then(|value| value.as_str())
+            .ok_or_else(|| {
+                AppError::Internal("turn.submit receipt is missing turn_id".to_string())
+            })?;
+        let turn_id =
+            TurnId::new(turn_raw).map_err(|error| AppError::Internal(error.to_string()))?;
+        let plan = verify_command.map(|(executable, args)| {
+            wind_agent_runtime::command_plan(
+                format!("ver_{turn_raw}"),
+                session_id.clone(),
+                turn_id.clone(),
+                (&executable, args.iter().map(String::as_str).collect()),
+            )
+        });
+        let report = self.tooling.coding.run(
+            &turn_id,
+            session_id,
+            &workspace,
+            &self.correlation_id,
+            consumer,
+            cancel,
+            plan.as_ref(),
+        )?;
+        Ok(CodingTaskOutcome {
+            receipt,
+            turn_id,
+            report,
+            workspace,
+        })
+    }
+
+    /// Resume a coding turn that paused for approval: execute the approved
+    /// operation, persist its result and continue the loop.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resume_coding(
+        &self,
+        session_id: &SessionId,
+        turn_id: &TurnId,
+        operation_id: &wind_domain::OperationId,
+        workspace_root: &Path,
+        verify_command: Option<(String, Vec<String>)>,
+        consumer: &mut dyn GatewayConsumer,
+        cancel: &CancelToken,
+    ) -> Result<wind_agent_runtime::CodingReport, AppError> {
+        let workspace = self.resolve_workspace_context(workspace_root)?;
+        let result = self
+            .tooling
+            .resume_operation(operation_id, &workspace, cancel)?;
+        self.model.agent().append_tool_result_message(
+            turn_id,
+            json!({
+                "tool_call_id": result.tool_call_id.as_str(),
+                "result": serde_json::to_value(&result).unwrap_or(serde_json::Value::Null),
+            }),
+        )?;
+        let plan = verify_command.map(|(executable, args)| {
+            wind_agent_runtime::command_plan(
+                format!("ver_{}", turn_id.as_str()),
+                session_id.clone(),
+                turn_id.clone(),
+                (&executable, args.iter().map(String::as_str).collect()),
+            )
+        });
+        Ok(self.tooling.coding.run(
+            turn_id,
+            session_id,
+            &workspace,
+            &self.correlation_id,
+            consumer,
+            cancel,
+            plan.as_ref(),
+        )?)
+    }
+
+    pub fn pending_approvals(&self) -> Result<Vec<wind_approval::ApprovalRequestRow>, AppError> {
+        self.tooling.pending_approvals()
+    }
+
+    pub fn decide_approval(
+        &self,
+        approval_id: &str,
+        approved: bool,
+        reason: Option<&str>,
+    ) -> Result<wind_approval::ApprovalDecisionRow, AppError> {
+        self.tooling
+            .decide_approval(approval_id, &self.principal_id, approved, reason)
+    }
+
     pub fn usage_totals(&self, session_id: Option<&SessionId>) -> Result<UsageTotals, AppError> {
         let session = session_id.cloned();
         Ok(self.storage.read(move |conn| match &session {
@@ -588,11 +795,32 @@ impl std::fmt::Debug for Runtime {
     }
 }
 
+/// Durable tool-ledger summary for recovery presentation.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct ToolLedgerSummary {
+    pub completed_operations: u64,
+    pub failed_operations: u64,
+    pub denied_operations: u64,
+    pub unknown_operations: u64,
+    pub waiting_approval: u64,
+    pub pending_approvals: u64,
+    pub latest_verification_state: Option<String>,
+}
+
 /// Result of one chat turn.
 #[derive(Debug, Clone)]
 pub struct ChatOutcome {
     pub receipt: CommandReceipt,
     pub report: TurnRunReport,
+}
+
+/// Result of one coding task run.
+#[derive(Debug, Clone)]
+pub struct CodingTaskOutcome {
+    pub receipt: CommandReceipt,
+    pub turn_id: TurnId,
+    pub report: wind_agent_runtime::CodingReport,
+    pub workspace: wind_workspace::ResolvedWorkspaceContext,
 }
 
 /// Cancellation outcome: either signalled to an in-process runner (which owns

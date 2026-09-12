@@ -1,0 +1,26 @@
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+At line:1 char:1
++ cargo test --locked -p wind-policy 2>&1
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.12s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running unittests src\lib.rs (target\debug\deps\wind_policy-7a4090d1f92351a1.exe)
+
+running 7 tests
+test engine::tests::sandbox_unavailable_fails_closed ... ok
+test engine::tests::read_only_default_allows_and_mutation_default_asks ... ok
+test engine::tests::decision_is_reproducible ... ok
+test engine::tests::outside_workspace_is_hard_deny ... ok
+test engine::tests::more_specific_ask_beats_broad_allow ... ok
+test engine::tests::explicit_deny_beats_broad_allow ... ok
+test engine::tests::toml_roundtrip_and_validation ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_policy
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -22,3 +22,23 @@ Chạy toàn bộ: `powershell -File scripts/test.ps1` hoặc
 
 Fixture dùng chung: `tests/architecture/metadata.{valid,violation}.json`,
 `tests/acceptance/` là entrypoint acceptance (script + report).
+
+G04 acceptance:
+
+| Suite | Vị trí (target) | Nội dung |
+|---|---|---|
+| Path authority + TOCTOU | `crates/wind-workspace/tests/path_authority.rs`, `src/handle.rs` | traversal/junction/reparse, handle-relative race |
+| Tool pipeline | `crates/wind-tool-runtime/tests/tool_pipeline.rs` | deny/ask/approval, read tools, E2E-08 stale patch |
+| Windows sandbox | `crates/wind-tool-runtime/tests/windows_sandbox.rs` | AppContainer filesystem/network confinement |
+| Verification | `crates/wind-agent-runtime/tests/verification.rs` | deterministic criteria, repair budget |
+| E2E-01..E2E-07 | `crates/wind-app/tests/g04_e2e.rs` | scripted provider + real SQLite/process |
+| G04 CLI | `apps/cli/tests/g04_cli.rs` | task/verify/approvals/recovery ledger |
+
+Evidence: chạy `pwsh -File scripts/g04-evidence.ps1`; kết quả ghi vào
+`artifacts/evidence/g04/` (index: `artifacts/evidence/g04/README.md`).
+
+Benchmark sau G04: chạy `powershell -File tests/acceptance/benchmark_spec_test.ps1`
+để kiểm tra đặc tả OpenRouter còn đủ 30 coding tasks, 18 operational cases,
+JSON mẫu và liên kết tài liệu. Script chỉ kiểm tra đặc tả, không gọi model hoặc
+API có tính phí; chiến dịch thực nghiệm được quy định tại
+`docs/development/phase-01/post-g04-benchmark-openrouter.md`.

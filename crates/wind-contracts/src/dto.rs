@@ -168,6 +168,10 @@ pub struct ToolOutput {
     pub summary: String,
     #[serde(default)]
     pub artifact_refs: Vec<ArtifactId>,
+    /// Bounded normalized tool output (details for the model and for
+    /// deterministic verification). Never carries credentials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

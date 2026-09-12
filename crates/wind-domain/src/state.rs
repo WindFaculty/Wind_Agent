@@ -178,6 +178,86 @@ impl TaskState {
 }
 
 string_enum!(
+    /// Durable tool operation lifecycle (G04 §13). `Dispatching` is persisted
+    /// *before* any side effect; a crash after that point can only resolve to
+    /// `OutcomeUnknown`, never a blind retry.
+    ToolOperationState {
+        Created => "CREATED",
+        Validated => "VALIDATED",
+        Authorized => "AUTHORIZED",
+        WaitingApproval => "WAITING_APPROVAL",
+        Dispatching => "DISPATCHING",
+        Dispatched => "DISPATCHED",
+        Succeeded => "SUCCEEDED",
+        Failed => "FAILED",
+        Denied => "DENIED",
+        Cancelled => "CANCELLED",
+        OutcomeUnknown => "OUTCOME_UNKNOWN",
+    }
+);
+
+impl ToolOperationState {
+    pub const fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            ToolOperationState::Succeeded
+                | ToolOperationState::Failed
+                | ToolOperationState::Denied
+                | ToolOperationState::Cancelled
+        )
+    }
+
+    pub const fn is_nonterminal(self) -> bool {
+        !self.is_terminal()
+    }
+
+    /// A state that may (or may not) have produced an external side effect.
+    pub const fn may_have_side_effect(self) -> bool {
+        matches!(
+            self,
+            ToolOperationState::Dispatching
+                | ToolOperationState::Dispatched
+                | ToolOperationState::OutcomeUnknown
+        )
+    }
+}
+
+string_enum!(
+    /// One dispatch attempt of a tool operation.
+    ToolAttemptState {
+        Prepared => "PREPARED",
+        Dispatching => "DISPATCHING",
+        Running => "RUNNING",
+        Exited => "EXITED",
+        Killed => "KILLED",
+        Failed => "FAILED",
+        OutcomeUnknown => "OUTCOME_UNKNOWN",
+    }
+);
+
+string_enum!(
+    /// Approval request lifecycle (G04 §9).
+    ApprovalState {
+        Pending => "PENDING",
+        Approved => "APPROVED",
+        Denied => "DENIED",
+        Expired => "EXPIRED",
+        Revoked => "REVOKED",
+    }
+);
+
+string_enum!(
+    /// Deterministic verification lifecycle (G04 §15).
+    VerificationState {
+        NotStarted => "NOT_STARTED",
+        Running => "RUNNING",
+        Passed => "PASSED",
+        Failed => "FAILED",
+        Inconclusive => "INCONCLUSIVE",
+    }
+);
+
+string_enum!(
     /// Agent actor state (lifecycle-contracts §5).
     AgentState {
         Created => "CREATED",

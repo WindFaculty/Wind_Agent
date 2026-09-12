@@ -1,0 +1,14 @@
+# G04 tool runtime limits. Consumed by wind-app (`ToolingConfig`).
+# Sandbox profiles: read-only | workspace-write | network-restricted | full-access.
+
+default_sandbox_profile = "workspace-write"
+process_sandbox_profile = "workspace-write"
+
+# Approval grants are bound to one operation and expire.
+approval_ttl_seconds = 1800
+
+# Coding-loop budget (per task, never reset by resume).
+max_model_calls = 12
+max_tool_calls = 20
+max_repair_rounds = 2
+max_wall_ms = 900000

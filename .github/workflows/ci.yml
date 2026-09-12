@@ -213,6 +213,102 @@ jobs:
       - name: Crash/concurrency/recovery suite
         run: cargo test --locked -p wind-cli --test crash_recovery
 
+  # ---------------------------------------------------------------------------
+  # G04 tool execution and coding agent MVP. Windows is the required
+  # acceptance platform; the security job is blocking for the M1 gate.
+  # ---------------------------------------------------------------------------
+  g04-contract:
+    name: g04-contract
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Contracts + tool ledger storage
+        run: |
+          cargo test --locked -p wind-contracts --all-features
+          cargo test --locked -p wind-storage
+
+  g04-storage-integration:
+    name: g04-storage-integration
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Tool operation/attempt/approval/verification persistence
+        run: cargo test --locked -p wind-storage --test tool_ledger
+
+  g04-policy:
+    name: g04-policy
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Policy precedence + approval binding
+        run: |
+          cargo test --locked -p wind-policy
+          cargo test --locked -p wind-approval
+          cargo test --locked -p wind-sandbox
+
+  g04-tool-runtime:
+    name: g04-tool-runtime
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Registry, mutation, process executor and single pipeline
+        run: cargo test --locked -p wind-tool-runtime
+
+  g04-agent-e2e:
+    name: g04-agent-e2e
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Deterministic verification
+        run: cargo test --locked -p wind-agent-runtime
+      - name: E2E-01..E2E-07 (scripted provider, real SQLite/process)
+        run: cargo test --locked -p wind-app --test g04_e2e -- --test-threads=1
+      - name: G04 CLI acceptance
+        run: cargo test --locked -p wind-cli --test g04_cli -- --test-threads=1
+
+  g04-crash-recovery:
+    name: g04-crash-recovery
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: No blind side-effect replay after restart
+        run: |
+          cargo test --locked -p wind-tool-runtime --test tool_pipeline crash_after_dispatch
+          cargo test --locked -p wind-app --test g04_e2e e2e_07
+
+  g04-windows-security:
+    name: g04-windows-security
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Path authority (junction/symlink/traversal/TOCTOU)
+        run: cargo test --locked -p wind-workspace
+      - name: Require an outbound network baseline for the confinement probe
+        run: |
+          $code = (curl.exe -s -o NUL -w "%{http_code}" --max-time 15 http://1.1.1.1/)
+          if (-not $code -or $code -eq "000") {
+            Write-Error "no outbound network baseline; G04-18 network evidence cannot be produced"
+            exit 1
+          }
+      - name: AppContainer filesystem/network confinement
+        run: cargo test --locked -p wind-tool-runtime --test windows_sandbox -- --test-threads=1
+        env:
+          G04_REQUIRE_NETWORK_PROBE: "1"
+
   ci-python-protocol:
     name: ci-python-protocol
     runs-on: windows-latest

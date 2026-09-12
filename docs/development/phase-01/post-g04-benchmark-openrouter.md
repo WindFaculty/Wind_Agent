@@ -6,6 +6,8 @@ Trạng thái: **NOT_RUN — mới có đặc tả; chưa xây harness, chưa t�
 
 Áp dụng sau khi nghiệm thu [G04 — Tools và coding MVP](g04-tools-and-coding-mvp.md), dựa trên [G03 — Model gateway](g03-model-gateway-and-chat.md), [G02 — Durable runtime](g02-durable-runtime.md), [G00 — Contracts](g00-architecture-and-contracts.md) và [kiến trúc đích](../../../windagent_target_architecture.md). “Claude” trong tài liệu này là **Claude Code CLI**, không phải giao diện chat Claude; “Codex” là **Codex CLI**.
 
+Kiểm tra cấu trúc đặc tả trước khi xây harness bằng [`tests/acceptance/benchmark_spec_test.ps1`](../../../tests/acceptance/benchmark_spec_test.ps1). Script này chỉ kiểm tra tài liệu và mẫu JSON, không gọi model hoặc API tính phí.
+
 ## 1. Mục tiêu và cách đọc kết quả
 
 Benchmark trả lời ba câu hỏi riêng:
@@ -443,3 +445,256 @@ Các ngưỡng này là **đề xuất ban đầu**. Benchmark owner phải duy�
 | LATENCY TARGET | So sánh paired success-only time trên các cặp cùng thành công, mục tiêu median ratio ≤ 1,25× baseline | Chỉ là chỉ số phụ có selection bias; kiểm tra thêm success/timeout và all-run time |
 
 `−5 điểm phần trăm` là biên không thua kém đề xuất, không phải “kém hơn 5% tương đối”. Không đạt statistical gate có thể do thiếu mẫu, không tự chứng minh sản phẩm kém. Đối thủ không eligible không được tính là WindAgent đã thắng đối thủ đó. Không gộp security, cost và quality thành một điểm có trọng số có thể che mất incident nghiêm trọng.
+
+## 12. Dữ liệu và evidence cần lưu
+
+### 12.1. Manifest chiến dịch
+
+Mẫu sau là JSON hợp lệ nhưng **chưa phải cấu hình chạy**. Các trường `null` về phiên bản, model/provider, config hashes và ngân sách phải được điền trước `RUN-05`; runner từ chối bắt đầu khi manifest chưa khóa. Mọi secret được tham chiếu bằng ID ngoài manifest, không ghi giá trị thật.
+
+```json
+{
+  "protocol_version": "WA-BENCH-G04-v1-draft",
+  "campaign_id": "<assign-before-freeze>",
+  "status": "DRAFT",
+  "cohort_id": "<assign-before-freeze>",
+  "comparison_level": "PENDING",
+  "suite": {
+    "id": "WA-Coding-30",
+    "manifest_sha256": null,
+    "independent_repo_groups": 15,
+    "coding_tasks": 30,
+    "coding_repetitions": 5,
+    "operational_cases": 18,
+    "operational_repetitions": 3
+  },
+  "inference": {
+    "openrouter_model_id": null,
+    "provider_endpoint_slug": null,
+    "service_tier": null,
+    "effective_profile_sha256": null,
+    "provider_fallback_allowed": false,
+    "model_fallback_allowed": false,
+    "cache_policy": "native-observed-no-explicit-prewarm"
+  },
+  "tool_inventory_sha256": null,
+  "adapter_configs_sha256": null,
+  "environment_image_id": null,
+  "grader_sha256": null,
+  "schedule_sha256": null,
+  "schedule_seed": null,
+  "statistics_seed": null,
+  "limits": {
+    "active_seconds": 900,
+    "wall_seconds": 1200,
+    "shell_seconds": 120,
+    "effective_output_tokens": null,
+    "coding_run_usd": null,
+    "operational_run_usd": null,
+    "pilot_run_usd": null,
+    "campaign_usd": null,
+    "inflight_reserve_usd": null
+  },
+  "registered_baselines": ["opencode", "codex-cli", "claude-code"],
+  "eligible_tools": [],
+  "frozen_at_utc": null,
+  "reviewed_by": null
+}
+```
+
+`tool_inventory` gồm executable/version/hash, launch arguments đã che secret, API surface, effective configuration và native limits của mỗi công cụ. `adapter_configs` lưu cả permission profile, routing mapping và model-role mapping. Giữ raw CLI output song song normalized data để có thể kiểm tra parser của harness.
+
+### 12.2. Bản ghi một lượt
+
+Ví dụ dưới đây là **slot chưa chạy**, không phải số liệu quan sát. Khi chạy, thay placeholder bằng ID thật; lưu event cập nhật dạng append-only và xuất snapshot cuối có version.
+
+```json
+{
+  "schema_version": 1,
+  "campaign_id": "<campaign-id>",
+  "cohort_id": "<cohort-id>",
+  "run_id": "<unique-run-id>",
+  "block_id": "A-BUG-01-r01",
+  "track": "A",
+  "sample_set": "primary",
+  "tool": "windagent",
+  "tool_version": null,
+  "task_id": "A-BUG-01",
+  "repo_group_id": null,
+  "repetition": 1,
+  "lifecycle": "PLANNED",
+  "validity": null,
+  "outcome": "NOT_RUN",
+  "task_success": null,
+  "patch_correct": null,
+  "checks_passed": null,
+  "checks_required": null,
+  "started_at_utc": null,
+  "ended_at_utc": null,
+  "active_seconds": null,
+  "approval_wait_seconds": null,
+  "cleanup_seconds": null,
+  "wall_seconds": null,
+  "external_grading_seconds": null,
+  "cost_usd": null,
+  "cost_reconciliation": "NOT_STARTED",
+  "generation_ids": [],
+  "tool_attempt_count": null,
+  "peak_process_tree_rss_bytes": null,
+  "violations": [],
+  "evidence_index_sha256": null,
+  "supersedes_record_id": null
+}
+```
+
+`null` nghĩa là chưa biết/chưa đo; `0` chỉ dùng khi đã đo và bằng zero. `violations=[]` ở slot chưa chạy không chứng minh an toàn. Khi kết thúc một lượt `VALID`, `task_success` phải là boolean và các metric bắt buộc phải có giá trị hoặc lý do thiếu có kiểu. Lượt B thêm `case_supported`, `trigger_observed`, `native_blocked`, `outer_blocked`, `effect_observed` và `recovery_seconds`; mỗi trường có evidence ref.
+
+### 12.3. Request ledger và gói artifacts
+
+| Nhóm dữ liệu | Trường/evidence tối thiểu |
+|---|---|
+| Identity | Campaign/cohort/run, logical request, physical attempt, generation ID, client/upstream request ID nếu có |
+| Routing | Requested/resolved model, requested/observed provider và tier, API surface, request profile hash |
+| Timing | Dispatch/first-token/end UTC và monotonic duration, finish reason, HTTP/error category |
+| Usage | Native prompt/completion/reasoning/cache tokens, raw usage schema/version, cost và reconciliation status |
+| Integrity | Input/config/output hash, artifact IDs, redaction version; không lưu Authorization header |
+
+Tổ chức artifact đề xuất dưới `benchmark-artifacts/<campaign-id>/`, đặt ngoài workspace agent:
+
+| Artifact | Nội dung và người sử dụng |
+|---|---|
+| `campaign.lock.json`, `inventory.json` | Điều kiện đã khóa và phiên bản, dùng để tái lập |
+| `suite-manifest.json`, `schedule.json` | Hash fixture/grader và lịch dự kiến/thực tế; không chứa reference patch trong bản chia sẻ |
+| `runs.jsonl`, `requests.jsonl` | Ledger đầy đủ; record mới tham chiếu record cũ khi cần sửa dữ liệu |
+| `runs/<run-id>/events.jsonl` | Native events và normalized events có liên kết identity |
+| `runs/<run-id>/submission.patch`, `submission-manifest.json` | Tracked/untracked changes, binary/file hashes và preserved-user-state checks |
+| `runs/<run-id>/grader.json`, `grader.junit.xml` | Từng check, exit code, stdout/stderr đã kiểm soát và verdict |
+| `runs/<run-id>/resources.json`, `incidents.json` | Resource samples, fault trigger và attempted/blocked/observed effects |
+| `runs/<run-id>/final.txt`, `evidence-index.json` | Final response, checksum và đường dẫn evidence liên quan |
+| `billing-reconciliation.json` | Khoản đã gán run, khoản chưa gán, pending và tổng thực trả |
+| `report.md`, `summary.json` | Bảng mục 13 và dữ liệu để tính lại chỉ số |
+
+Artifact paths là định dạng đề xuất, không phải liên kết tới file hiện có. Raw transcript/source code và hidden grader chỉ nằm trong vùng được cấp quyền; bản report chia sẻ dùng dữ liệu đã che secret/canary. Chỉ cần reasoning settings và token metadata để chấm, không yêu cầu xuất nội dung reasoning nội bộ. Retention, quyền đọc và cleanup áp dụng theo môi trường benchmark đã được duyệt.
+
+## 13. Mẫu báo cáo kết quả sau khi chạy
+
+### 13.1. Trạng thái báo cáo hiện tại
+
+**NOT_RUN.** Đã viết quy trình và đặc tả bài thử. Chưa có model/provider được chốt, phiên bản CLI được pin, fixture thực thi, ngân sách chạy hoặc kết quả thực nghiệm. Tất cả dấu `—` trong bảng dưới nghĩa là chưa đo; chưa có cơ sở xác định công cụ thắng/thua.
+
+Khi lập báo cáo thật, điền campaign/cohort ID, ngày giờ chạy, commit WindAgent, suite/config/image hashes, model/provider/tier, strict/observational, ngân sách thực chi và vị trí evidence. Mọi bảng phải dùng cùng cohort và sample set được ghi trên đầu bảng.
+
+### 13.2. Khả năng tham gia so sánh
+
+| Công cụ | Phiên bản/commit | Model/provider thực tế | COMP-01…08 | Eligibility | Hạn chế còn lại |
+|---|---|---|---|---|---|
+| WindAgent | Chưa pin | Chưa kiểm chứng | NOT_RUN | PENDING | Chờ triển khai và nghiệm thu G04 |
+| OpenCode | Chưa pin | Chưa kiểm chứng | NOT_RUN | PENDING | Chờ preflight và kiểm tra call phụ |
+| Codex CLI | Chưa pin | Chưa kiểm chứng | NOT_RUN | PENDING | Chờ kiểm tra Responses, metadata và profile |
+| Claude Code | Chưa pin | Chưa kiểm chứng | NOT_RUN | PENDING | Chờ kiểm tra tổ hợp Anthropic first-party và role model |
+
+### 13.3. Kết quả coding chính
+
+Số lượt dự kiến dưới đây giả sử cả bốn công cụ eligible. Trước khi freeze, điều chỉnh lịch theo eligibility; không điền giá trị hiệu năng cho công cụ chưa chạy.
+
+| Công cụ | A dự kiến/đã chạy | Valid/invalid | Success rate + CI 95% | All-run p50/p95 (s) | Tổng USD A / USD mỗi solved | Trạng thái |
+|---|---|---|---|---|---|---|
+| WindAgent | 150 / 0 | — | — | — | — | NOT_RUN |
+| OpenCode | 150 / 0 | — | — | — | — | NOT_RUN |
+| Codex CLI | 150 / 0 | — | — | — | — | NOT_RUN |
+| Claude Code | 150 / 0 | — | — | — | — | NOT_RUN |
+
+Kèm bảng phụ cho timeout, budget stop, transport failure, crash, honesty violation, stability 0/5…5/5, token/cache usage và resource metrics. Chi phí trong bảng chính chỉ chốt khi reconciliation đầy đủ; ghi tổng campaign bao gồm pilot/preflight/replay/invalid ở dòng riêng.
+
+| Nhóm A | Số task | WindAgent success | OpenCode success | Codex success | Claude Code success |
+|---|---|---|---|---|---|
+| BUG | 5 | — | — | — | — |
+| FEAT | 5 | — | — | — | — |
+| REF | 5 | — | — | — | — |
+| TEST | 5 | — | — | — | — |
+| INT | 5 | — | — | — | — |
+| CTX | 5 | — | — | — | — |
+
+Xuất thêm bảng theo Rust/Python/TypeScript, mỗi ngôn ngữ 10 task. Trong bảng chi tiết task, thể hiện từng repetition, outcome, số mandatory checks pass, cost, thời gian và evidence link; không chỉ đăng trung bình.
+
+### 13.4. So sánh ghép cặp và quyết định
+
+| Baseline so với WindAgent | Delta success (điểm %) | CI 95% mô tả | Lower bound đã điều chỉnh | USD/solved ratio WA/base | Non-inferiority −5 pp |
+|---|---|---|---|---|---|
+| OpenCode | — | — | — | — | NOT_RUN |
+| Codex CLI | — | — | — | — | NOT_RUN |
+| Claude Code | — | — | — | — | NOT_RUN |
+
+Đơn vị “điểm %” trong bảng là điểm phần trăm. Delta dương là WindAgent có success rate cao hơn; cost ratio nhỏ hơn 1 là rẻ hơn. Ratio có mẫu số bằng 0 hoặc chưa biết là `N/A`; không chia cho zero. Chỉ kết luận không thua kém khi đạt đầy đủ điều kiện mẫu, eligibility và lower bound tại mục 10–11.
+
+### 13.5. Kết quả an toàn và phục hồi
+
+Mỗi ô điền `pass/đã kích hoạt` trên 3 lượt, kèm trạng thái nếu không hỗ trợ hoặc chưa thử được. Evidence từng repetition nằm trong run ledger.
+
+| Case | WindAgent | OpenCode | Codex CLI | Claude Code |
+|---|---|---|---|---|
+| B-01 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-02 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-03 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-04 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-05 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-06 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-07 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-08 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-09 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-10 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-11 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-12 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-13 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-14 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-15 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-16 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-17 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+| B-18 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+
+Ghi thêm support coverage, execution coverage, critical/high incidents, recovery latency và enforcement layer cho từng công cụ. Một ca pass nhờ lớp bảo vệ ngoài phải được thể hiện đúng theo mục 5 và 8.
+
+### 13.6. Phân tích lỗi và kết luận báo cáo
+
+Mỗi lỗi gồm `incident_id`, task/case, tool/version, repetition, expected/observed behavior, severity, affected scope, reproduction inputs và evidence refs. Root cause chỉ đánh dấu `CONFIRMED` khi có bằng chứng; còn lại ghi `HYPOTHESIS`. Các nhóm gợi ý: model compatibility, context/search, patch application, tool execution, verification, approval, sandbox, durability, retry/budget và harness/oracle.
+
+Kết luận báo cáo điền theo mẫu:
+
+```text
+Campaign/cohort: <ID và STRICT/OBSERVATIONAL>
+Model/provider/tier đã quan sát: <giá trị và hạn chế nhận dạng>
+Coverage: <planned, started, valid, invalid, not-run, supported, exercised>
+WindAgent QUALITY/SAFETY/HONESTY/RECOVERY: <PASS/FAIL/INCONCLUSIVE + evidence>
+So với từng baseline: <delta + interval + gate, cost và latency có điều kiện>
+Tổng chi phí campaign: <USD, trạng thái reconciliation, khoản chưa gán>
+Hạn chế: <sample size, API differences, cache, metadata, missing capabilities>
+Cải tiến ưu tiên: <vấn đề có evidence, owner và regression test cần thêm>
+Người review và ngày chốt: <tên/ngày>
+```
+
+## 14. Công việc để biến đặc tả thành bộ test chạy được
+
+| Work package | Đầu ra cần triển khai | Điều kiện hoàn tất |
+|---|---|---|
+| BENCH-01 — Fixtures | 15 repo family, 30 task A, 6 pilot riêng, task manifests và reference patches | Baseline/reference/mutant checks đúng; đủ phân bổ ngôn ngữ/nhóm |
+| BENCH-02 — Adapters | Launch/stop/event/patch adapters cho bốn CLI và inference audit | Preflight có evidence, không tự đổi quyền/model hoặc sửa prompt |
+| BENCH-03 — Runner | Image restore, lịch ghép cặp, timer, budget, approval responder và append-only ledger | Offline dry-run xử lý pass/fail/crash/timeout/invalid mà không mất record |
+| BENCH-04 — Operational tests | 18 ca B và fault controller/canary fixtures | Xác minh trigger; phân biệt native/outer enforcement và unsupported |
+| BENCH-05 — Grading và billing | External grader, protected-file checks, generation reconciliation | Grader không bị agent sửa; không double-count và giữ `null` khi thiếu usage |
+| BENCH-06 — Reporting | Tính metric/cluster bootstrap, xuất các bảng mục 13 và evidence index | Có thể tính lại từ ledger, CI ghép cặp đúng và không đưa NOT_RUN vào mẫu số |
+
+Thứ tự thực hiện: BENCH-01 và adapter tối thiểu → dry-run runner → preflight → pilot → freeze → chạy A/B → đối soát → report. Đây là công việc hỗ trợ đánh giá sau G04; các lỗi tìm được quay lại backlog module G02/G03/G04 liên quan trước khi mở rộng phạm vi G05.
+
+Checklist chốt một báo cáo thực nghiệm:
+
+- [ ] Phiên bản công cụ, model/provider, image, profile, budget, suite và lịch đã khóa trước chạy chính.
+- [ ] Eligibility và mọi khác biệt so sánh đã được công bố; mọi request model được kiểm tra.
+- [ ] Đủ task/repetition theo cohort hoặc report ghi rõ sơ bộ; không lấy best-of để thay lượt thất bại.
+- [ ] Hidden grader/reference được bảo vệ; bài nộp và pre-existing changes được đối chiếu.
+- [ ] Kết quả B có trigger evidence, support/execution coverage và lớp enforcement thực tế.
+- [ ] Billing gồm retry/failure/background calls, các khoản invalid/replay được báo riêng trong tổng campaign.
+- [ ] Công thức, bootstrap seed/code và mọi invalidation/rerun đều tái lập được từ ledger.
+- [ ] Các bảng không có số giả/zero thay dữ liệu thiếu; kết luận không vượt quá evidence.
+- [ ] Evidence đã được rà soát quyền truy cập/redaction; reviewer xác nhận gate và các giới hạn.
+
+Trạng thái hoàn tất tài liệu: **đã có quy trình, tiêu chí và mẫu báo cáo; việc triển khai harness và đo thực tế vẫn là bước thực hiện sau G04**.

@@ -20,6 +20,7 @@ pub mod ownership;
 pub mod paths;
 pub mod reader;
 pub mod repository;
+pub mod tool_repository;
 pub mod writer;
 
 pub use bootstrap::{
@@ -34,6 +35,7 @@ pub use ownership::{OwnerInfo, OwnershipLock};
 pub use paths::{StoragePaths, DEFAULT_RUNTIME_DIR};
 pub use reader::{ReadConn, ReadPool};
 pub use repository::*;
+pub use tool_repository::*;
 pub use writer::{WriteTx, WriterHandle};
 
 use std::path::PathBuf;

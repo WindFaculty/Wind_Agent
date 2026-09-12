@@ -17,6 +17,10 @@ members = [
     "crates/wind-context-core",
     "crates/wind-instruction-runtime",
     "crates/wind-model-gateway",
+    "crates/wind-tool-runtime",
+    "crates/wind-policy",
+    "crates/wind-approval",
+    "crates/wind-sandbox",
     "crates/wind-agent-runtime",
     "crates/wind-app",
     "apps/cli",
@@ -53,9 +57,15 @@ tokio = { version = "1.53", features = ["rt", "net", "time", "sync", "macros"] }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Security_Credentials",
+    "Win32_Security_Isolation",
     "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
     "Win32_System_Threading",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
 ] }
 
 wind-domain = { path = "crates/wind-domain" }
@@ -74,6 +84,10 @@ wind-providers = { path = "crates/wind-providers" }
 wind-context-core = { path = "crates/wind-context-core" }
 wind-instruction-runtime = { path = "crates/wind-instruction-runtime" }
 wind-model-gateway = { path = "crates/wind-model-gateway" }
+wind-tool-runtime = { path = "crates/wind-tool-runtime" }
+wind-policy = { path = "crates/wind-policy" }
+wind-approval = { path = "crates/wind-approval" }
+wind-sandbox = { path = "crates/wind-sandbox" }
 wind-agent-runtime = { path = "crates/wind-agent-runtime" }
 wind-app = { path = "crates/wind-app" }
 

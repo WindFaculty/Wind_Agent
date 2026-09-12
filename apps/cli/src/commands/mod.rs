@@ -9,3 +9,4 @@ pub mod deps;
 pub mod doctor;
 pub mod schema;
 pub mod session;
+pub mod tooling;

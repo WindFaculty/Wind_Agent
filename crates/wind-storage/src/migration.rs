@@ -33,6 +33,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0003_model_gateway",
         sql: include_str!("../../../migrations/sqlite/0003_model_gateway.sql"),
     },
+    Migration {
+        version: 4,
+        name: "0004_tool_runtime",
+        sql: include_str!("../../../migrations/sqlite/0004_tool_runtime.sql"),
+    },
 ];
 
 pub fn latest_version() -> u32 {

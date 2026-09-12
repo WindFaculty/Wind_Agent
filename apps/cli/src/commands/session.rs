@@ -161,7 +161,34 @@ pub fn run(args: RuntimeArgs, command: SessionCommand) -> i32 {
             };
             match runtime.session_show(&session_id) {
                 Ok(view) => {
-                    let value = session_view_json(&view);
+                    let ledger = runtime.session_tool_summary(&session_id).ok();
+                    let mut value = session_view_json(&view);
+                    if let Some(ledger) = &ledger {
+                        value["tool_ledger"] = serde_json::to_value(ledger).unwrap_or(Value::Null);
+                    }
+                    if !args.json {
+                        if let Some(ledger) = &ledger {
+                            println!("Tool ledger:");
+                            println!("  completed operations: {}", ledger.completed_operations);
+                            println!("  failed operations:    {}", ledger.failed_operations);
+                            println!("  denied operations:    {}", ledger.denied_operations);
+                            println!("  unknown operations:   {}", ledger.unknown_operations);
+                            println!("  waiting approval:     {}", ledger.waiting_approval);
+                            println!("  pending approvals:    {}", ledger.pending_approvals);
+                            println!(
+                                "  verification:         {}",
+                                ledger
+                                    .latest_verification_state
+                                    .as_deref()
+                                    .unwrap_or("NOT_STARTED")
+                            );
+                            if ledger.unknown_operations > 0 {
+                                println!(
+                                    "  NOTE: unknown operations require reconciliation; they are not completed."
+                                );
+                            }
+                        }
+                    }
                     print_json(args.json, &value);
                     exit::OK
                 }

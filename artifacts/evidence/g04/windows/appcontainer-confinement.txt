@@ -1,0 +1,18 @@
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+At line:1 char:1
++ cargo test --locked -p wind-tool-runtime --test windows_sandbox -- -- ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.10s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\windows_sandbox.rs (target\debug\deps\windows_sandbox-b92e8f54acc41ae5.exe)
+
+running 5 tests
+test appcontainer_confines_writes_to_the_workspace ... ok
+test appcontainer_denies_network_egress ... ok
+test appcontainer_token_has_no_network_capability_sids ... ok
+test read_only_profile_denies_workspace_writes ... ok
+test sandbox_plan_never_falls_back_to_unrestricted ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+

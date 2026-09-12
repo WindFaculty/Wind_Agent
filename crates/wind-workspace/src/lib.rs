@@ -7,9 +7,20 @@
 //! * Storage root resolution is the caller's job and always happens after the
 //!   workspace is resolved — a random `cwd` never becomes authority.
 
+pub mod authority;
 pub mod error;
+pub mod handle;
+pub mod path;
 
+pub use authority::{
+    resolve_context, FilesystemScope, ResolvedWorkspaceContext, WorkspaceContextOptions,
+};
 pub use error::WorkspaceError;
+pub use handle::{read_relative, verify_directories, write_atomic_relative};
+pub use path::{
+    hash_file, path_under, sha256_hex, write_atomic, FileIdentity, PathError, PathResolver,
+    ResolvedPath,
+};
 
 use std::path::Path;
 use std::sync::Arc;

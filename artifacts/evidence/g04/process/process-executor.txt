@@ -1,0 +1,25 @@
+cargo :    Compiling wind-tool-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\crates\wind-tool-runtime)
+At line:1 char:1
++ cargo test --locked -p wind-tool-runtime --lib 2>&1
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...d-tool-runtime):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.06s
+     Running unittests src\lib.rs (target\debug\deps\wind_tool_runtime-ed7dd2449052749d.exe)
+
+running 11 tests
+test schema::tests::accepts_valid_arguments ... ok
+test process::tests::sanitized_environment_drops_secrets ... ok
+test schema::tests::rejects_wrong_types_and_bounds ... ok
+test tools::read::tests::line_slice_starts_at_requested_line ... ok
+test tools::read::tests::glob_patterns ... ok
+test schema::tests::rejects_missing_required_and_additional_fields ... ok
+test process::tests::stdout_is_capped_and_flagged ... ok
+test process::tests::stdin_is_delivered ... ok
+test process::tests::grandchild_tree_is_terminated_on_cancel ... ok
+test process::tests::exit_codes_are_captured ... ok
+test process::tests::timeout_and_cancel_terminate_the_tree ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.26s
+

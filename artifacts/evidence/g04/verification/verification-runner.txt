@@ -1,0 +1,31 @@
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+At line:1 char:1
++ cargo test --locked -p wind-agent-runtime 2>&1
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.17s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running unittests src\lib.rs (target\debug\deps\wind_agent_runtime-db6c02983d9c8098.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\verification.rs (target\debug\deps\verification-f72731f232d34cc6.exe)
+
+running 6 tests
+test verification_result_requires_all_required_checks ... ok
+test unexecuted_or_unknown_checks_are_inconclusive ... ok
+test cancelled_verification_is_inconclusive_not_pass ... ok
+test hash_criteria_compare_real_hashes ... ok
+test passing_command_verifies_and_completes ... ok
+test failing_command_never_completes ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+   Doc-tests wind_agent_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

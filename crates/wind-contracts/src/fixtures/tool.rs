@@ -93,6 +93,7 @@ impl ToolExecutor for FakeToolExecutor {
             output: ToolOutput {
                 summary,
                 artifact_refs: Vec::new(),
+                data: None,
             },
             evidence: vec![ToolEvidence {
                 kind: "fixture".to_string(),

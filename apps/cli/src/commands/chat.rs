@@ -18,7 +18,7 @@ use wind_contracts::model::{ModelStreamEvent, ProviderError};
 use wind_domain::SessionState;
 
 /// Terminal renderer for canonical stream events.
-struct CliConsumer {
+pub(crate) struct CliConsumer {
     json: bool,
     started: bool,
     saw_delta: bool,
@@ -119,7 +119,7 @@ fn fail(json_output: bool, error: &AppError) -> i32 {
 }
 
 /// Resolve or create an ACTIVE session for chat/run.
-fn ensure_session(
+pub(crate) fn ensure_session(
     runtime: &Runtime,
     args: &RuntimeArgs,
     requested: Option<&str>,

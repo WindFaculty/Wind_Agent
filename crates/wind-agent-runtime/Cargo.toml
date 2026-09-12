@@ -20,6 +20,7 @@ wind-instruction-runtime.workspace = true
 wind-model-catalog.workspace = true
 wind-model-gateway.workspace = true
 wind-secrets.workspace = true
+wind-workspace.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

@@ -604,6 +604,28 @@ impl TurnRepository {
         Ok(())
     }
 
+    /// Update the execution phase of a still-RUNNING turn. Returns `false`
+    /// when the turn is no longer RUNNING (for example a concurrent
+    /// cancellation won), so a terminal state is never resurrected.
+    pub fn update_phase_if_running(
+        &self,
+        tx: &WriteTx<'_>,
+        id: &TurnId,
+        phase: TurnPhase,
+        updated_at: Timestamp,
+    ) -> Result<bool> {
+        let changed = tx
+            .connection
+            .execute(
+                "UPDATE turns
+                 SET execution_phase = ?2, revision = revision + 1, updated_at = ?3
+                 WHERE turn_id = ?1 AND state = 'RUNNING'",
+                rusqlite::params![id.as_str(), phase.as_str(), updated_at.to_rfc3339_utc()],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed > 0)
+    }
+
     /// Move a non-terminal turn to a terminal state exactly once. Returns
     /// `false` when the turn was already terminal (duplicate terminal states
     /// must be impossible).

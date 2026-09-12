@@ -18,6 +18,7 @@ pub mod lifecycle;
 pub mod model;
 pub mod recovery;
 pub mod runtime;
+pub mod tooling;
 
 pub use app::{App, AppDependencies, AppOptions, LoggingMode};
 pub use chat_handler::ChatCommandHandler;
@@ -28,7 +29,10 @@ pub use id_source::SystemIdSource;
 pub use lifecycle::AppState;
 pub use model::ModelRuntime;
 pub use recovery::{RecoveryCoordinator, RecoverySummary};
-pub use runtime::{CancelTurnOutcome, ChatOutcome, Runtime, RuntimeOptions};
+pub use runtime::{CancelTurnOutcome, ChatOutcome, CodingTaskOutcome, Runtime, RuntimeOptions};
+pub use tooling::{
+    AgentDefinition, AgentDefinitions, DispatchAdapter, Tooling, ToolingConfig, ToolsConfig,
+};
 
 // Durable runtime facade types: clients render these, they never construct
 // storage/services themselves.
@@ -87,8 +91,9 @@ pub use wind_secrets::{SecretRef, SecretStore, SecretValue};
 
 // G03 model/agent facade re-exports.
 pub use wind_agent_runtime::{
-    AgentConfig, AgentError, ConsumeOutcome, GatewayConsumer, InterruptReport, TurnInput,
-    TurnOutcome, TurnRunReport,
+    command_plan, AgentConfig, AgentError, CodingBudget, CodingLoop, CodingOutcome, CodingReport,
+    ConsumeOutcome, GatewayConsumer, InterruptReport, ToolDispatch, ToolDispatchOutcome, TurnInput,
+    TurnOutcome, TurnRunReport, VerificationRunner,
 };
 pub use wind_context_core::{BuiltContext, ContextError, TruncationStrategy};
 pub use wind_contracts::model::ModelCapability;

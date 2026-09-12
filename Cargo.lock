@@ -2081,12 +2081,14 @@ dependencies = [
  "wind-model-gateway",
  "wind-secrets",
  "wind-storage",
+ "wind-workspace",
 ]
 
 [[package]]
 name = "wind-app"
 version = "0.1.0"
 dependencies = [
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
@@ -2094,6 +2096,7 @@ dependencies = [
  "toml",
  "tracing",
  "wind-agent-runtime",
+ "wind-approval",
  "wind-artifacts",
  "wind-command-runtime",
  "wind-config",
@@ -2105,11 +2108,28 @@ dependencies = [
  "wind-model-catalog",
  "wind-model-gateway",
  "wind-observability",
+ "wind-policy",
  "wind-providers",
+ "wind-sandbox",
  "wind-secrets",
  "wind-session-runtime",
  "wind-storage",
+ "wind-tool-runtime",
  "wind-workspace",
+]
+
+[[package]]
+name = "wind-approval"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tracing",
+ "wind-contracts",
+ "wind-domain",
+ "wind-storage",
 ]
 
 [[package]]
@@ -2185,6 +2205,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
  "toml",
@@ -2267,6 +2288,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "wind-policy"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "toml",
+ "tracing",
+ "wind-contracts",
+ "wind-domain",
+]
+
+[[package]]
 name = "wind-providers"
 version = "0.1.0"
 dependencies = [
@@ -2282,6 +2317,20 @@ dependencies = [
  "wind-model-catalog",
  "wind-observability",
  "wind-secrets",
+]
+
+[[package]]
+name = "wind-sandbox"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "toml",
+ "tracing",
+ "wind-contracts",
+ "wind-domain",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2331,17 +2380,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "wind-tool-runtime"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "toml",
+ "tracing",
+ "wind-approval",
+ "wind-contracts",
+ "wind-domain",
+ "wind-event-runtime",
+ "wind-policy",
+ "wind-sandbox",
+ "wind-storage",
+ "wind-workspace",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "wind-workspace"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
  "tracing",
  "wind-contracts",
  "wind-domain",
  "wind-storage",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

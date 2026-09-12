@@ -10,6 +10,9 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "serde_json",
     "thiserror",
     "tempfile",
+    // G04-01: canonical argument hashing needs a digest without dragging in
+    // storage/executor infrastructure.
+    "sha2",
 ];
 
 const FORBIDDEN_SOURCE_PATTERNS: &[&str] = &[

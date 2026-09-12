@@ -93,6 +93,12 @@ impl ScriptedStep {
 pub struct ScriptedScenario {
     pub id: String,
     pub steps: Vec<ScriptedStep>,
+    /// Optional per-model-call step sequences. When non-empty, model call N
+    /// uses `responses[min(N, len - 1)]`; the last response repeats. This is
+    /// how multi-turn coding flows (tool call -> tool call -> final answer)
+    /// are scripted deterministically.
+    #[serde(default)]
+    pub responses: Vec<Vec<ScriptedStep>>,
 }
 
 impl ScriptedScenario {
@@ -100,11 +106,25 @@ impl ScriptedScenario {
         Self {
             id: id.into(),
             steps,
+            responses: Vec::new(),
         }
     }
 
+    /// A multi-call scenario: each entry is the response for one model call.
+    pub fn with_responses(id: impl Into<String>, responses: Vec<Vec<ScriptedStep>>) -> Self {
+        Self {
+            id: id.into(),
+            steps: Vec::new(),
+            responses,
+        }
+    }
+
+    /// SHA-256 of the G04 acceptance fixture `bug.txt` ("broken\n").
+    pub const G04_BUG_ORIGINAL_HASH: &'static str =
+        "cdd6c109503d4e19cad782eef4d9ba162af0d84727445edbb9d300df1adc6048";
+
     /// Built-in scenarios used by tests, the CLI demo and the fault matrix.
-    pub const IDS: [&'static str; 15] = [
+    pub const IDS: [&'static str; 21] = [
         "text-basic",
         "text-unicode",
         "text-empty",
@@ -120,10 +140,19 @@ impl ScriptedScenario {
         "fail-before-token",
         "rate-limit-immediate",
         "timeout-before-token",
+        "g04-fix-bug",
+        "g04-no-verify",
+        "g04-path-escape",
+        "g04-approval-write",
+        "g04-cancel-process",
+        "g04-failed-verification",
     ];
 
     /// Slow stream used by the cancellation/E2E demo.
     pub fn builtin(id: &str) -> Option<Self> {
+        if let Some(responses) = Self::g04_responses(id) {
+            return Some(Self::with_responses(id, responses));
+        }
         let steps = match id {
             "text-basic" => vec![
                 ScriptedStep::text("Hello"),
@@ -226,6 +255,110 @@ impl ScriptedScenario {
         Some(Self::new(id, steps))
     }
 
+    /// Multi-turn G04 coding scenarios. Response N is used for model call N;
+    /// the last response repeats.
+    fn g04_responses(id: &str) -> Option<Vec<Vec<ScriptedStep>>> {
+        fn tool_call(
+            provider_call_id: &str,
+            tool_name: &str,
+            arguments: &str,
+        ) -> Vec<ScriptedStep> {
+            vec![
+                ScriptedStep::ToolCallStart {
+                    index: 0,
+                    provider_call_id: Some(provider_call_id.to_string()),
+                    tool_name: tool_name.to_string(),
+                },
+                ScriptedStep::ToolCallArguments {
+                    index: 0,
+                    delta: arguments.to_string(),
+                },
+                ScriptedStep::ToolCallEnd { index: 0 },
+            ]
+        }
+
+        fn tool_turn(calls: Vec<Vec<ScriptedStep>>) -> Vec<ScriptedStep> {
+            let mut steps: Vec<ScriptedStep> = calls.into_iter().flatten().collect();
+            steps.push(ScriptedStep::Finish {
+                reason: "tool_calls".to_string(),
+            });
+            steps
+        }
+
+        fn final_turn(text: &str) -> Vec<ScriptedStep> {
+            vec![
+                ScriptedStep::text(text),
+                ScriptedStep::Finish {
+                    reason: "stop".to_string(),
+                },
+            ]
+        }
+
+        let responses = match id {
+            "g04-fix-bug" => vec![
+                tool_turn(vec![tool_call(
+                    "call_g04_read",
+                    "read_file",
+                    r#"{"path":"bug.txt"}"#,
+                )]),
+                tool_turn(vec![tool_call(
+                    "call_g04_write",
+                    "write_file",
+                    &format!(
+                        r#"{{"path":"bug.txt","content":"fixed\n","expected_hash":"{}"}}"#,
+                        Self::G04_BUG_ORIGINAL_HASH
+                    ),
+                )]),
+                final_turn("Fixed the bug."),
+            ],
+            "g04-no-verify" => vec![
+                tool_turn(vec![tool_call(
+                    "call_g04_create",
+                    "write_file",
+                    r#"{"path":"created.txt","content":"created","create":true}"#,
+                )]),
+                final_turn("Done."),
+            ],
+            "g04-path-escape" => vec![
+                tool_turn(vec![tool_call(
+                    "call_g04_escape",
+                    "write_file",
+                    r#"{"path":"../outside.txt","content":"escaped"}"#,
+                )]),
+                final_turn("Done."),
+            ],
+            "g04-approval-write" => vec![
+                tool_turn(vec![tool_call(
+                    "call_g04_approve",
+                    "write_file",
+                    r#"{"path":"approved.txt","content":"approved"}"#,
+                )]),
+                final_turn("Done."),
+            ],
+            "g04-cancel-process" => vec![
+                tool_turn(vec![tool_call(
+                    "call_g04_exec",
+                    "exec",
+                    r#"{"executable":"powershell","args":["-NoProfile","-Command","Start-Sleep -Seconds 30"],"timeout_ms":30000}"#,
+                )]),
+                final_turn("Done."),
+            ],
+            "g04-failed-verification" => vec![
+                tool_turn(vec![tool_call(
+                    "call_g04_write",
+                    "write_file",
+                    &format!(
+                        r#"{{"path":"bug.txt","content":"fixed\n","expected_hash":"{}"}}"#,
+                        Self::G04_BUG_ORIGINAL_HASH
+                    ),
+                )]),
+                final_turn("Done."),
+            ],
+            _ => return None,
+        };
+        Some(responses)
+    }
+
     /// Slow stream: one visible chunk, then a long cancellable sleep.
     pub fn slow(id: &str) -> Self {
         Self::new(
@@ -293,18 +426,28 @@ impl ScriptedAdapter {
     }
 
     fn take_scenario(&self) -> ScriptedScenario {
-        let Some(sequence) = &self.sequence else {
-            return self.scenario.clone();
-        };
-        let mut queue = sequence.lock().expect("scripted sequence poisoned");
-        if queue.len() > 1 {
-            queue.pop_front().unwrap_or_else(|| self.scenario.clone())
-        } else {
-            queue
-                .front()
-                .cloned()
-                .unwrap_or_else(|| self.scenario.clone())
+        if let Some(sequence) = &self.sequence {
+            let mut queue = sequence.lock().expect("scripted sequence poisoned");
+            return if queue.len() > 1 {
+                queue.pop_front().unwrap_or_else(|| self.scenario.clone())
+            } else {
+                queue
+                    .front()
+                    .cloned()
+                    .unwrap_or_else(|| self.scenario.clone())
+            };
         }
+        if self.scenario.responses.is_empty() {
+            return self.scenario.clone();
+        }
+        // `stream` increments the call counter before selecting; call N (1
+        // based) uses responses[N - 1] with the last response repeating.
+        let call_index = self.calls.load(Ordering::SeqCst).saturating_sub(1) as usize;
+        let last = self.scenario.responses.len() - 1;
+        let index = call_index.min(last);
+        let mut scenario = self.scenario.clone();
+        scenario.steps = self.scenario.responses[index].clone();
+        scenario
     }
 }
 

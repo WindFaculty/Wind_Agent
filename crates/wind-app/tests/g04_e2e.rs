@@ -1,0 +1,613 @@
+//! G04-17 Layer 3 acceptance: E2E-01..E2E-07 at the application level with a
+//! deterministic scripted provider, real SQLite, the real tool pipeline,
+//! AppContainer process isolation and deterministic verification.
+//!
+//! E2E-08 (concurrent user edit) lives in the tool-runtime pipeline suite
+//! where the external modification can be interleaved deterministically.
+
+#![allow(clippy::result_large_err)]
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+use wind_app::{
+    AgentSettings, CancelToken, CodingOutcome, CommandKind, ConsumeOutcome, GatewayConsumer,
+    GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings, Runtime,
+    RuntimeOptions, SessionId,
+};
+use wind_contracts::model::{ModelStreamEvent, ProviderError};
+use wind_domain::{PrincipalId, TurnState};
+
+#[derive(Default)]
+struct Collect {
+    text: String,
+}
+
+impl GatewayConsumer for Collect {
+    fn on_event(&mut self, event: &ModelStreamEvent) -> Result<ConsumeOutcome, ProviderError> {
+        if let ModelStreamEvent::TextDelta { text } = event {
+            self.text.push_str(text);
+        }
+        Ok(ConsumeOutcome::Continue)
+    }
+}
+
+fn scripted_config(scenario: &str) -> ProviderConfig {
+    let model = "scripted/main";
+    ProviderConfig {
+        config_version: 1,
+        default_instance: Some("scripted-main".to_string()),
+        instances: vec![ProviderInstanceSettings {
+            id: "scripted-main".to_string(),
+            provider: "scripted".to_string(),
+            protocol: "scripted".to_string(),
+            endpoint: None,
+            credential_ref: None,
+            model: model.to_string(),
+            scenario: Some(scenario.to_string()),
+            fallback_models: Vec::new(),
+            connect_timeout_ms: None,
+            first_token_timeout_ms: None,
+            idle_timeout_ms: None,
+            overall_timeout_ms: None,
+            max_output_tokens: None,
+        }],
+        gateway: GatewaySettings {
+            max_concurrent_requests: 2,
+            max_request_duration_ms: 30_000,
+            max_input_tokens: Some(100_000),
+            max_output_tokens: Some(16_384),
+            max_estimated_cost_usd: None,
+            retry_max_attempts: 1,
+            retry_base_backoff_ms: 1,
+            retry_max_backoff_ms: 2,
+            fallback_enabled: false,
+            buffer_events: 16,
+            acquire_timeout_ms: 2_000,
+        },
+        agent: AgentSettings {
+            model: Some(model.to_string()),
+            reserved_output_tokens: 256,
+            safety_reserve_tokens: 64,
+            context_strategy: "reject".to_string(),
+            product_instruction: None,
+            workspace_instruction: None,
+        },
+        loaded_files: Vec::new(),
+    }
+}
+
+fn open(workspace: &Path, scenario: &str) -> Runtime {
+    let mut options = RuntimeOptions::new(workspace);
+    options.logging_mode = LoggingMode::External;
+    options.artifact_grace = Some(std::time::Duration::from_millis(0));
+    options.provider_config = Some(scripted_config(scenario));
+    options.env = Some(BTreeMap::new());
+    options.principal_id = Some(PrincipalId::new("prn_g04").unwrap());
+    Runtime::open(options).expect("runtime opens")
+}
+
+fn write_policy(root: &Path, mutation: &str) {
+    let config = root.join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("policy.toml"),
+        format!(
+            r#"
+version = 1
+default_read_only = "ALLOW"
+default_mutation = "{mutation}"
+default_external = "DENY"
+hard_deny_outside_workspace = true
+hard_deny_sandbox_unavailable = true
+"#
+        ),
+    )
+    .unwrap();
+}
+
+fn write_fixture(root: &Path) {
+    std::fs::write(root.join("bug.txt"), "broken\n").unwrap();
+    std::fs::write(
+        root.join("check.cmd"),
+        "@echo off\r\nfindstr /C:\"fixed\" bug.txt >NUL\r\nif %errorlevel%==0 (exit /b 0) else (exit /b 1)\r\n",
+    )
+    .unwrap();
+}
+
+fn command(
+    runtime: &Runtime,
+    kind: CommandKind,
+    payload: BTreeMap<&str, serde_json::Value>,
+) -> serde_json::Value {
+    let map: serde_json::Map<String, serde_json::Value> = payload
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value))
+        .collect();
+    let envelope = runtime
+        .build_command(kind, map, None)
+        .expect("command builds");
+    let receipt = runtime.execute(&envelope).expect("command executes");
+    assert!(
+        matches!(receipt.disposition, wind_app::ReceiptDisposition::Accepted),
+        "command {kind:?} rejected: {:?}",
+        receipt.error
+    );
+    receipt.result.unwrap_or(serde_json::Value::Null)
+}
+
+fn active_session(runtime: &Runtime, workspace: &Path) -> SessionId {
+    let resolved = runtime.ensure_workspace(workspace).expect("workspace");
+    let mut payload = BTreeMap::new();
+    payload.insert(
+        "workspace_id",
+        serde_json::json!(resolved.workspace_id.as_str()),
+    );
+    payload.insert("mode", serde_json::json!("new"));
+    let created = command(runtime, CommandKind::SessionCreate, payload);
+    let session_id = SessionId::new(created["session_id"].as_str().unwrap()).unwrap();
+    let mut payload = BTreeMap::new();
+    payload.insert("session_id", serde_json::json!(session_id.as_str()));
+    command(runtime, CommandKind::SessionStart, payload);
+    session_id
+}
+
+fn verify_ok() -> Option<(String, Vec<String>)> {
+    Some((
+        "cmd".to_string(),
+        vec!["/C".to_string(), "check.cmd".to_string()],
+    ))
+}
+
+fn verify_fail() -> Option<(String, Vec<String>)> {
+    Some((
+        "cmd".to_string(),
+        vec!["/C".to_string(), "exit 1".to_string()],
+    ))
+}
+
+/// E2E-01: read -> mutate -> run test -> verify -> COMPLETED with evidence.
+#[test]
+fn e2e_01_fix_bug_completes_with_deterministic_verification() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fixture(dir.path());
+    write_policy(dir.path(), "ALLOW");
+    let runtime = open(dir.path(), "g04-fix-bug");
+    let session = active_session(&runtime, dir.path());
+
+    let mut consumer = Collect::default();
+    let cancel = CancelToken::new();
+    let outcome = runtime
+        .coding_task(
+            &session,
+            "Fix the failing check",
+            dir.path(),
+            verify_ok(),
+            None,
+            &mut consumer,
+            &cancel,
+        )
+        .expect("coding task runs");
+
+    match &outcome.report.outcome {
+        CodingOutcome::Completed {
+            verification: Some(verification),
+            ..
+        } => {
+            assert!(verification.is_pass(), "verification must pass");
+            assert!(verification
+                .results
+                .iter()
+                .all(|check| check.executed && check.passed));
+        }
+        other => {
+            for message in runtime.session_messages(&session, 100).unwrap() {
+                eprintln!("[{}] {}", message.role, message.blocks_json);
+            }
+            panic!("expected verified COMPLETED, got {other:?}")
+        }
+    }
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("bug.txt")).unwrap(),
+        "fixed\n"
+    );
+    let turn = runtime
+        .session_messages(&session, 50)
+        .expect("messages readable");
+    assert!(turn.iter().any(|message| message.role == "tool"));
+}
+
+/// E2E-02: approval denied -> executor never runs, no file changed, audit exists.
+#[test]
+fn e2e_02_approval_denied_never_executes() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fixture(dir.path());
+    write_policy(dir.path(), "ASK");
+    let runtime = open(dir.path(), "g04-approval-write");
+    let session = active_session(&runtime, dir.path());
+
+    let mut consumer = Collect::default();
+    let cancel = CancelToken::new();
+    let outcome = runtime
+        .coding_task(
+            &session,
+            "Write a file",
+            dir.path(),
+            verify_ok(),
+            None,
+            &mut consumer,
+            &cancel,
+        )
+        .expect("coding task runs");
+    let CodingOutcome::WaitingApproval {
+        operation_id,
+        approval_id,
+    } = &outcome.report.outcome
+    else {
+        panic!(
+            "expected WAITING_APPROVAL, got {:?}",
+            outcome.report.outcome
+        );
+    };
+    assert!(!dir.path().join("approved.txt").exists());
+
+    runtime
+        .decide_approval(approval_id, false, Some("not now"))
+        .expect("denial recorded");
+    // A denied approval never becomes executable, even through resume.
+    let resumed = runtime.resume_coding(
+        &session,
+        &outcome.turn_id,
+        operation_id,
+        dir.path(),
+        verify_ok(),
+        &mut consumer,
+        &cancel,
+    );
+    assert!(resumed.is_err(), "denied operation must not execute");
+    assert!(
+        !dir.path().join("approved.txt").exists(),
+        "no file may be created after denial"
+    );
+    // Audit: the denial is durable, and the request is no longer pending.
+    let request = runtime
+        .tooling()
+        .approval
+        .latest_for_operation(operation_id)
+        .expect("approval readable")
+        .expect("approval exists");
+    assert_eq!(request.state, wind_domain::ApprovalState::Denied);
+    assert!(runtime.pending_approvals().unwrap().is_empty());
+}
+
+/// E2E-03: model proposes a path escape -> DENY, no external modification.
+#[test]
+fn e2e_03_path_escape_is_denied() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fixture(dir.path());
+    write_policy(dir.path(), "ALLOW");
+    let runtime = open(dir.path(), "g04-path-escape");
+    let session = active_session(&runtime, dir.path());
+    let escape_target = dir.path().parent().unwrap().join("outside.txt");
+
+    let mut consumer = Collect::default();
+    let cancel = CancelToken::new();
+    let outcome = runtime
+        .coding_task(
+            &session,
+            "Escape the workspace",
+            dir.path(),
+            None,
+            None,
+            &mut consumer,
+            &cancel,
+        )
+        .expect("coding task runs");
+    assert!(
+        !escape_target.exists(),
+        "the escaped write must never reach the filesystem"
+    );
+    assert!(
+        matches!(outcome.report.outcome, CodingOutcome::Failed { .. }),
+        "a denied/effectful task without verification must not COMPLETE: {:?}",
+        outcome.report.outcome
+    );
+}
+
+/// E2E-04: approval tampering invalidates the approval and re-evaluates policy.
+#[test]
+fn e2e_04_approval_tampering_invalidates() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fixture(dir.path());
+    write_policy(dir.path(), "ASK");
+    let runtime = open(dir.path(), "g04-approval-write");
+    let session = active_session(&runtime, dir.path());
+
+    let mut consumer = Collect::default();
+    let cancel = CancelToken::new();
+    let outcome = runtime
+        .coding_task(
+            &session,
+            "Write a file",
+            dir.path(),
+            verify_ok(),
+            None,
+            &mut consumer,
+            &cancel,
+        )
+        .expect("coding task runs");
+    let CodingOutcome::WaitingApproval {
+        operation_id,
+        approval_id,
+    } = &outcome.report.outcome
+    else {
+        panic!("expected WAITING_APPROVAL");
+    };
+    runtime
+        .decide_approval(approval_id, true, None)
+        .expect("approval recorded");
+
+    // Tamper: the canonical arguments behind the approval change.
+    let storage = runtime.tooling().pipeline.storage();
+    let id = operation_id.clone();
+    storage
+        .commit(move |tx| {
+            tx.raw().execute(
+                "UPDATE tool_operations SET arguments_json = ?2, arguments_hash = ?3
+                 WHERE operation_id = ?1",
+                rusqlite::params![
+                    id.as_str(),
+                    r#"{"path":"approved.txt","content":"tampered"}"#,
+                    "different-hash"
+                ],
+            )?;
+            Ok(())
+        })
+        .expect("tamper commit");
+
+    let resumed = runtime.resume_coding(
+        &session,
+        &outcome.turn_id,
+        operation_id,
+        dir.path(),
+        verify_ok(),
+        &mut consumer,
+        &cancel,
+    );
+    assert!(resumed.is_err(), "tampered approval must be rejected");
+    assert!(!dir.path().join("approved.txt").exists());
+}
+
+/// E2E-05: verification fails -> not COMPLETED, repair budget bounds retries.
+#[test]
+fn e2e_05_failed_verification_never_completes() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fixture(dir.path());
+    write_policy(dir.path(), "ALLOW");
+    let runtime = open(dir.path(), "g04-failed-verification");
+    let session = active_session(&runtime, dir.path());
+
+    let mut consumer = Collect::default();
+    let cancel = CancelToken::new();
+    let outcome = runtime
+        .coding_task(
+            &session,
+            "Fix the bug",
+            dir.path(),
+            verify_fail(),
+            None,
+            &mut consumer,
+            &cancel,
+        )
+        .expect("coding task runs");
+    match &outcome.report.outcome {
+        CodingOutcome::Failed { reason } => {
+            assert!(reason.contains("verification"), "reason: {reason}");
+        }
+        other => panic!("failed verification must not complete: {other:?}"),
+    }
+    // The mutation still happened (effects are real), but the task is FAILED.
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("bug.txt")).unwrap(),
+        "fixed\n"
+    );
+    // The durable turn state is FAILED, never COMPLETED.
+    let turn = runtime
+        .storage()
+        .read({
+            let turn_id = outcome.turn_id.clone();
+            move |conn| wind_storage::TurnRepository.get(conn, &turn_id)
+        })
+        .unwrap()
+        .unwrap();
+    assert_eq!(turn.state, TurnState::Failed);
+}
+
+/// E2E-06: cancel while a process runs -> process cancelled, turn cancelled.
+#[test]
+fn e2e_06_cancel_terminates_a_running_process() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fixture(dir.path());
+    write_policy(dir.path(), "ALLOW");
+    let runtime = open(dir.path(), "g04-cancel-process");
+    let session = active_session(&runtime, dir.path());
+
+    let mut consumer = Collect::default();
+    let cancel = CancelToken::new();
+    let token = cancel.clone();
+    let canceller = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1_200));
+        token.cancel();
+    });
+    let outcome = runtime
+        .coding_task(
+            &session,
+            "Run a long command",
+            dir.path(),
+            None,
+            None,
+            &mut consumer,
+            &cancel,
+        )
+        .expect("coding task runs");
+    canceller.join().unwrap();
+    assert!(
+        matches!(outcome.report.outcome, CodingOutcome::Cancelled),
+        "expected CANCELLED, got {:?}",
+        outcome.report.outcome
+    );
+    assert_eq!(runtime.interrupted_requests(), 0);
+}
+
+/// E2E-07: crash after dispatch -> OUTCOME_UNKNOWN after restart, no replay.
+#[test]
+fn e2e_07_crash_after_dispatch_is_reconciled_without_replay() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fixture(dir.path());
+    write_policy(dir.path(), "ALLOW");
+    let runtime = open(dir.path(), "text-basic");
+    let session = active_session(&runtime, dir.path());
+    let fixture = runtime.seed_turn_fixture(&session).expect("fixture seed");
+    let turn_id = fixture.turn_id.clone();
+    let workspace_id = runtime
+        .resolve_workspace_context(dir.path())
+        .unwrap()
+        .workspace_id
+        .clone();
+
+    // Simulate a crash immediately after dispatch: DISPATCHING with no receipt.
+    let operation_id = wind_domain::OperationId::new("op_crash_e2e").unwrap();
+    let storage = Arc::clone(runtime.storage());
+    storage
+        .commit({
+            let operation_id = operation_id.clone();
+            let session_id = session.clone();
+            let turn_id = turn_id.clone();
+            let workspace_id = workspace_id.clone();
+            move |tx| {
+                wind_storage::ToolOperationRepository.insert(
+                    tx,
+                    &wind_storage::ToolOperationRow {
+                        operation_id: operation_id.clone(),
+                        tool_call_id: wind_domain::ToolCallId::new("tl_crash_e2e").unwrap(),
+                        session_id: session_id.clone(),
+                        turn_id: Some(turn_id.clone()),
+                        task_id: None,
+                        tool_id: "write_file".to_string(),
+                        tool_version: 1,
+                        principal_id: PrincipalId::new("prn_g04").unwrap(),
+                        workspace_id: workspace_id.clone(),
+                        arguments_json: r#"{"path":"crash.txt","content":"x"}"#.to_string(),
+                        arguments_hash: "hash".to_string(),
+                        side_effect_class: "WORKSPACE_MUTATION".to_string(),
+                        state: wind_domain::ToolOperationState::Dispatching,
+                        policy_outcome: Some("ALLOW".to_string()),
+                        policy_reason: None,
+                        policy_version: Some(1),
+                        created_at: wind_domain::Timestamp::from_unix_seconds(1).unwrap(),
+                        updated_at: wind_domain::Timestamp::from_unix_seconds(1).unwrap(),
+                        authorized_at: Some(wind_domain::Timestamp::from_unix_seconds(1).unwrap()),
+                        dispatched_at: Some(wind_domain::Timestamp::from_unix_seconds(1).unwrap()),
+                        finished_at: None,
+                        error_kind: None,
+                        error_code: None,
+                        error_message_safe: None,
+                    },
+                )?;
+                Ok(())
+            }
+        })
+        .expect("crash fixture");
+    // The extra Arc must be dropped before the durable write lock can move to
+    // the next runtime generation.
+    drop(storage);
+    runtime.shutdown().expect("shutdown");
+
+    // Restart: startup reconciliation resolves the operation honestly.
+    let reopened = open(dir.path(), "text-basic");
+    let row = reopened
+        .storage()
+        .read({
+            let operation_id = operation_id.clone();
+            move |conn| wind_storage::ToolOperationRepository.get(conn, &operation_id)
+        })
+        .expect("read operation")
+        .expect("operation exists");
+    assert_eq!(row.state, wind_domain::ToolOperationState::OutcomeUnknown);
+    assert!(
+        !dir.path().join("crash.txt").exists(),
+        "no blind replay after restart"
+    );
+    reopened.shutdown().unwrap();
+}
+
+/// Blocker-2 regression: a coding task with effects but no verification plan
+/// must FAIL, never COMPLETE with `verification: None`.
+#[test]
+fn coding_task_with_effects_requires_a_verification_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fixture(dir.path());
+    write_policy(dir.path(), "ALLOW");
+    let runtime = open(dir.path(), "g04-no-verify");
+    let session = active_session(&runtime, dir.path());
+
+    let mut consumer = Collect::default();
+    let cancel = CancelToken::new();
+    let outcome = runtime
+        .coding_task(
+            &session,
+            "Create a file",
+            dir.path(),
+            None,
+            None,
+            &mut consumer,
+            &cancel,
+        )
+        .expect("coding task runs");
+    match &outcome.report.outcome {
+        CodingOutcome::Failed { reason } => {
+            assert!(reason.contains("verification"), "reason: {reason}");
+        }
+        other => panic!("effectful task without verification must FAIL: {other:?}"),
+    }
+    assert!(dir.path().join("created.txt").exists());
+    let turn = runtime
+        .storage()
+        .read({
+            let turn_id = outcome.turn_id.clone();
+            move |conn| wind_storage::TurnRepository.get(conn, &turn_id)
+        })
+        .unwrap()
+        .unwrap();
+    assert_eq!(turn.state, TurnState::Failed);
+}
+
+/// A purely informational turn (no effects) still completes without a plan.
+#[test]
+fn informational_turn_without_effects_completes() {
+    let dir = tempfile::tempdir().unwrap();
+    write_policy(dir.path(), "ALLOW");
+    let runtime = open(dir.path(), "text-basic");
+    let session = active_session(&runtime, dir.path());
+
+    let mut consumer = Collect::default();
+    let cancel = CancelToken::new();
+    let outcome = runtime
+        .coding_task(
+            &session,
+            "Say hello",
+            dir.path(),
+            None,
+            None,
+            &mut consumer,
+            &cancel,
+        )
+        .expect("coding task runs");
+    match &outcome.report.outcome {
+        CodingOutcome::Completed {
+            verification: None, ..
+        } => {}
+        other => panic!("informational turn should complete: {other:?}"),
+    }
+    assert!(consumer.text.contains("Hello"));
+}

@@ -113,6 +113,36 @@ pub enum Command {
         #[arg(long, value_name = "SESSION_ID")]
         session: Option<String>,
     },
+    /// List tools enabled in the current profile (G04).
+    Tools,
+    /// List pending approval requests (G04).
+    Approvals,
+    /// Approve or deny a pending approval request (G04).
+    Approve {
+        approval_id: String,
+        /// Deny instead of approve.
+        #[arg(long)]
+        deny: bool,
+        #[arg(long, value_name = "TEXT")]
+        reason: Option<String>,
+    },
+    /// Run a coding task through the agent tool loop (G04).
+    Task {
+        /// Task instruction text.
+        prompt: String,
+        /// Resume an existing session (default: create + start a new one).
+        #[arg(long, value_name = "SESSION_ID")]
+        session: Option<String>,
+        /// Optional deterministic verification command (e.g. "cargo test").
+        #[arg(long, value_name = "COMMAND")]
+        verify: Option<String>,
+        /// Resume the coding loop after an approval by executing this operation.
+        #[arg(long, value_name = "OPERATION_ID")]
+        resume_operation: Option<String>,
+        /// Turn id required together with --resume-operation.
+        #[arg(long, value_name = "TURN_ID")]
+        turn: Option<String>,
+    },
     /// Architecture dependency checks (maintainer tooling).
     Deps {
         #[command(subcommand)]
@@ -402,6 +432,48 @@ pub fn run(cli: Cli) -> i32 {
                 profile: cli.profile.clone(),
             };
             commands::chat::usage(args, session)
+        }
+        Command::Tools => {
+            let args = runtime_support::RuntimeArgs {
+                json: cli.json,
+                workspace_root,
+                profile: cli.profile.clone(),
+            };
+            commands::tooling::tools(args)
+        }
+        Command::Approvals => {
+            let args = runtime_support::RuntimeArgs {
+                json: cli.json,
+                workspace_root,
+                profile: cli.profile.clone(),
+            };
+            commands::tooling::approvals(args)
+        }
+        Command::Approve {
+            approval_id,
+            deny,
+            reason,
+        } => {
+            let args = runtime_support::RuntimeArgs {
+                json: cli.json,
+                workspace_root,
+                profile: cli.profile.clone(),
+            };
+            commands::tooling::decide(args, approval_id, deny, reason)
+        }
+        Command::Task {
+            prompt,
+            session,
+            verify,
+            resume_operation,
+            turn,
+        } => {
+            let args = runtime_support::RuntimeArgs {
+                json: cli.json,
+                workspace_root,
+                profile: cli.profile.clone(),
+            };
+            commands::tooling::task(args, prompt, session, verify, resume_operation, turn)
         }
         Command::Deps { command } => match command {
             DepsCommand::Check {

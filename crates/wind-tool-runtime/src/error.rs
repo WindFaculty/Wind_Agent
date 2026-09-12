@@ -1,0 +1,115 @@
+//! Tool runtime errors. Every variant maps to a typed `ErrorCode` so the
+//! ledger and the model receive the same vocabulary.
+
+use thiserror::Error;
+use wind_domain::{ErrorCode, RuntimeError};
+
+#[derive(Debug, Error)]
+pub enum ToolError {
+    #[error("unknown tool: {0}")]
+    UnknownTool(String),
+    #[error("invalid arguments: {0}")]
+    InvalidArguments(String),
+    #[error("schema invalid for {tool_id}: {reason}")]
+    SchemaInvalid { tool_id: String, reason: String },
+    #[error(transparent)]
+    Path(#[from] wind_workspace::PathError),
+    #[error("workspace does not grant capability {0}")]
+    CapabilityMissing(String),
+    #[error("policy denied the operation: {0}")]
+    PolicyDenied(String),
+    #[error("approval required: {0}")]
+    ApprovalRequired(String),
+    #[error("approval invalid: {0}")]
+    ApprovalInvalid(String),
+    #[error("sandbox profile unsupported: {0}")]
+    SandboxUnsupported(String),
+    #[error("process spawn failed: {0}")]
+    ProcessSpawn(String),
+    #[error("unknown owned process: {0}")]
+    ProcessNotFound(String),
+    #[error("process is closed: {0}")]
+    ProcessClosed(String),
+    #[error("output exceeds the configured limit")]
+    OutputTooLarge,
+    #[error("precondition changed: {0}")]
+    PreconditionChanged(String),
+    #[error("conflict: {0}")]
+    Conflict(String),
+    #[error("cancelled")]
+    Cancelled,
+    #[error("io error: {0}")]
+    Io(String),
+    #[error("invariant violation: {0}")]
+    Invariant(String),
+    #[error(transparent)]
+    Storage(#[from] wind_storage::StorageError),
+    #[error(transparent)]
+    Approval(#[from] wind_approval::ApprovalError),
+    #[error(transparent)]
+    Contract(#[from] wind_contracts::ContractError),
+    #[error("sandbox error: {0}")]
+    Sandbox(String),
+    #[error("event error: {0}")]
+    Event(String),
+}
+
+impl From<wind_sandbox::SandboxError> for ToolError {
+    fn from(error: wind_sandbox::SandboxError) -> Self {
+        ToolError::Sandbox(error.to_string())
+    }
+}
+
+impl ToolError {
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            ToolError::UnknownTool(_) => ErrorCode::NotFound,
+            ToolError::InvalidArguments(_)
+            | ToolError::SchemaInvalid { .. }
+            | ToolError::Contract(_) => ErrorCode::InvalidCommand,
+            ToolError::Path(_) => ErrorCode::PathOutsideWorkspace,
+            ToolError::CapabilityMissing(_) => ErrorCode::CapabilityUnsupported,
+            ToolError::PolicyDenied(_) => ErrorCode::PolicyDenied,
+            ToolError::ApprovalRequired(_) | ToolError::ApprovalInvalid(_) => {
+                ErrorCode::ApprovalMismatch
+            }
+            ToolError::Approval(error) => match error {
+                wind_approval::ApprovalError::Expired { .. } => ErrorCode::ApprovalExpired,
+                wind_approval::ApprovalError::Denied
+                | wind_approval::ApprovalError::WrongState { .. } => ErrorCode::ApprovalDenied,
+                wind_approval::ApprovalError::Mismatch(_) => ErrorCode::ApprovalMismatch,
+                _ => ErrorCode::ApprovalDenied,
+            },
+            ToolError::SandboxUnsupported(_) | ToolError::Sandbox(_) => {
+                ErrorCode::SandboxUnavailable
+            }
+            ToolError::ProcessSpawn(_)
+            | ToolError::ProcessNotFound(_)
+            | ToolError::ProcessClosed(_) => ErrorCode::Internal,
+            ToolError::OutputTooLarge => ErrorCode::Internal,
+            ToolError::PreconditionChanged(_) | ToolError::Conflict(_) => {
+                ErrorCode::PreconditionMismatch
+            }
+            ToolError::Cancelled => ErrorCode::Cancelled,
+            ToolError::Io(_) => ErrorCode::StorageError,
+            ToolError::Invariant(_) => ErrorCode::Internal,
+            ToolError::Storage(error) => match error {
+                wind_storage::StorageError::NotFound { .. } => ErrorCode::NotFound,
+                _ => ErrorCode::StorageError,
+            },
+            ToolError::Event(_) => ErrorCode::Internal,
+        }
+    }
+
+    pub fn message_safe(&self) -> String {
+        self.to_string()
+    }
+
+    pub fn to_runtime_error(&self, correlation_id: &str) -> RuntimeError {
+        RuntimeError::new(self.code(), self.message_safe(), correlation_id)
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        matches!(self, ToolError::Cancelled)
+    }
+}

@@ -1,5 +1,6 @@
-//! DEP-001: the composition root may compose implementations, but at G01 it
-//! must not grow infrastructure dependencies beyond the foundation layer.
+//! DEP-001: the composition root may compose implementations. G04 adds the
+//! tool pipeline, policy, approval and sandbox composition; the executor,
+//! policy and approval services still only meet here.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,10 +23,16 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "wind-instruction-runtime",
     "wind-model-gateway",
     "wind-agent-runtime",
+    // G04 composition (one execution pipeline).
+    "wind-tool-runtime",
+    "wind-policy",
+    "wind-approval",
+    "wind-sandbox",
     "serde",
     "serde_json",
     "thiserror",
     "tracing",
+    "toml",
 ];
 
 const FORBIDDEN_SOURCE_PATTERNS: &[&str] = &[
@@ -36,7 +43,6 @@ const FORBIDDEN_SOURCE_PATTERNS: &[&str] = &[
     "hyper::",
     "axum::",
     "tokio::",
-    "wind_sandbox::",
     "std::net",
 ];
 

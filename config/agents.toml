@@ -1,0 +1,16 @@
+# G04 agent definitions (content only; the instruction can never grant
+# authority, bypass approval or change the sandbox).
+
+default = "coder"
+
+[general]
+instruction = "Help with the user's request. Inspect before acting, keep changes minimal and report evidence."
+capabilities = ["fs.read", "git.read"]
+
+[coder]
+instruction = "Inspect the repository, understand the failure, apply the minimal patch, run the required checks and report the diff and test evidence. Never claim success without deterministic verification."
+capabilities = ["fs.read", "fs.write", "process.exec", "git.read"]
+
+[tester]
+instruction = "Identify the deterministic verification command, run it through the tool pipeline and report failures with exact output."
+capabilities = ["fs.read", "process.exec", "git.read"]

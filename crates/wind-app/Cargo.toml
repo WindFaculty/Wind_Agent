@@ -25,10 +25,15 @@ wind-context-core.workspace = true
 wind-instruction-runtime.workspace = true
 wind-model-gateway.workspace = true
 wind-agent-runtime.workspace = true
+wind-tool-runtime.workspace = true
+wind-policy.workspace = true
+wind-approval.workspace = true
+wind-sandbox.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 wind-contracts = { workspace = true, features = ["fixtures"] }
@@ -36,3 +41,4 @@ wind-domain.workspace = true
 wind-storage.workspace = true
 tempfile.workspace = true
 toml.workspace = true
+rusqlite.workspace = true
