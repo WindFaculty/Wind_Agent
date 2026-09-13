@@ -145,6 +145,19 @@ impl StaticModelCatalog {
                 pricing: None,
             },
             ModelRecord {
+                model_id: "kira/glm-5.3-free".to_string(),
+                provider_id: "kira".to_string(),
+                provider_model_id: "glm-5.3-free".to_string(),
+                display_name: "GLM 5.3 Free (KiraAI)".to_string(),
+                aliases: vec!["glm-5.3-free".to_string()],
+                capabilities: text_tool_stream.clone(),
+                // KiraAI /api/v1/models, observed 2026-09-13. Free tier; no
+                // verified USD pricing source (VND fields are not converted).
+                context_limit: Some(1_000_000),
+                max_output_tokens: Some(128_000),
+                pricing: None,
+            },
+            ModelRecord {
                 model_id: "openrouter/openai/gpt-4o-mini".to_string(),
                 provider_id: "openrouter".to_string(),
                 provider_model_id: "openai/gpt-4o-mini".to_string(),
