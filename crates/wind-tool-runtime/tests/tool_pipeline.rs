@@ -18,10 +18,10 @@ use wind_event_runtime::{EventBus, EventStore};
 use wind_policy::{PolicyConfig, PolicyEngine};
 use wind_sandbox::{SandboxCapabilities, SandboxConfig, SandboxService};
 use wind_storage::{
-    ApprovalRequestRepository, OwnerInfo, PrincipalRepository, PrincipalRow, SessionRepository,
-    SessionRow, Storage, StorageOptions, StoragePaths, ToolAttemptRepository, ToolAttemptRow,
-    ToolOperationRepository, ToolOperationRow, TurnRepository, TurnRow, WorkspaceRepository,
-    WorkspaceRow,
+    ApprovalRequestRepository, EventRepository, OwnerInfo, PrincipalRepository, PrincipalRow,
+    SessionRepository, SessionRow, Storage, StorageOptions, StoragePaths, ToolAttemptRepository,
+    ToolAttemptRow, ToolOperationRepository, ToolOperationRow, TurnRepository, TurnRow,
+    WorkspaceRepository, WorkspaceRow,
 };
 use wind_tool_runtime::{
     builtin_registry, DispatchOutcome, DispatchRequest, OutputSpill, PipelineConfig,
@@ -37,6 +37,7 @@ struct Fixture {
     workspace: wind_workspace::ResolvedWorkspaceContext,
     ids: Arc<DeterministicIds>,
     metrics: Arc<wind_tool_runtime::PipelineMetrics>,
+    bus: Arc<EventBus>,
 }
 
 /// Records spilled output so tests can prove large results leave the inline
@@ -136,7 +137,7 @@ fn fixture_with_spill(spill: Option<Arc<dyn OutputSpill>>) -> Fixture {
     let pipeline = ToolPipeline::new(
         Arc::clone(&storage),
         events,
-        bus,
+        Arc::clone(&bus),
         Arc::new(builtin_registry().unwrap()),
         policy,
         approval.clone(),
@@ -155,6 +156,7 @@ fn fixture_with_spill(spill: Option<Arc<dyn OutputSpill>>) -> Fixture {
         workspace,
         ids,
         metrics,
+        bus,
     }
 }
 
@@ -810,4 +812,111 @@ fn approvals_persist_through_restart() {
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].approval_id, approval_id);
     assert_eq!(pending[0].state, ApprovalState::Pending);
+}
+
+/// Durable terminal `tool.operation.finished` events for one operation.
+fn terminal_events_for(fixture: &Fixture, operation_id: &OperationId) -> usize {
+    let session = SessionId::new("ses_1").unwrap();
+    let operation = operation_id.as_str().to_string();
+    fixture
+        .storage_ref()
+        .read(move |conn| EventRepository.read_after(conn, &session, 0, 10_000))
+        .unwrap()
+        .into_iter()
+        .filter(|row| row.kind == "tool.operation.finished" && row.payload.contains(&operation))
+        .count()
+}
+
+/// P00.2 (B04): a stale tool transition loses the compare-and-set and publishes
+/// no second terminal event. Simulates the race:
+///
+/// ```text
+/// Thread A: DISPATCHING -> SUCCEEDED   (wins, one terminal event)
+/// Thread B: DISPATCHING -> FAILED      (stale `from`, must lose)
+/// ```
+///
+/// `SUCCEEDED` is the tool ledger's COMPLETED-equivalent terminal state; the
+/// CAS primitive is `ToolOperationRepository::transition`.
+#[test]
+fn stale_tool_transition_does_not_publish_a_second_terminal_event() {
+    let fixture = fixture();
+    let cancel = CancelToken::new();
+    let turn = TurnId::new("trn_1").unwrap();
+
+    // Thread A wins: a real read reaches its terminal state and publishes once.
+    let outcome = fixture
+        .pipeline
+        .dispatch(
+            &request(
+                &fixture,
+                call(&fixture, "read_file", json!({"path": "file.txt"})),
+            ),
+            &cancel,
+        )
+        .unwrap();
+    let DispatchOutcome::Completed(result) = outcome else {
+        panic!("read must complete");
+    };
+    assert_eq!(result.execution_outcome, ExecutionOutcome::Succeeded);
+
+    let operation_id = fixture
+        .storage_ref()
+        .read(move |conn| ToolOperationRepository.list_by_turn(conn, &turn))
+        .unwrap()
+        .into_iter()
+        .next()
+        .expect("the read created exactly one operation")
+        .operation_id;
+    assert_eq!(
+        terminal_events_for(&fixture, &operation_id),
+        1,
+        "the winning transition publishes exactly one terminal event"
+    );
+    let published_before = fixture.bus.published_count();
+
+    // Thread B still holds the pre-A DISPATCHING state and tries to finish the
+    // same operation as FAILED. The compare-and-set must reject it.
+    let changed = fixture
+        .storage_ref()
+        .commit({
+            let operation_id = operation_id.clone();
+            move |tx| {
+                ToolOperationRepository.transition(
+                    tx,
+                    &operation_id,
+                    ToolOperationState::Dispatching,
+                    ToolOperationState::Failed,
+                    Timestamp::from_unix_seconds(1_800_000_100).unwrap(),
+                )
+            }
+        })
+        .unwrap();
+    assert!(
+        !changed,
+        "a stale transition must not change an operation that is already terminal"
+    );
+
+    // Recovery must not resurrect the resolved operation either.
+    let report = fixture.pipeline.reconcile().unwrap();
+    assert_eq!(report.unknown_operations, 0);
+
+    let operation = fixture
+        .storage_ref()
+        .read({
+            let operation_id = operation_id.clone();
+            move |conn| ToolOperationRepository.get(conn, &operation_id)
+        })
+        .unwrap()
+        .unwrap();
+    assert_eq!(operation.state, ToolOperationState::Succeeded);
+    assert_eq!(
+        terminal_events_for(&fixture, &operation_id),
+        1,
+        "a stale transition must not publish a second terminal event"
+    );
+    assert_eq!(
+        fixture.bus.published_count(),
+        published_before,
+        "a stale transition must not publish any event"
+    );
 }

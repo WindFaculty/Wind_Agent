@@ -1,0 +1,102 @@
+# Architecture Debt (baseline P00)
+
+Danh sách nợ kiến trúc đã biết tại baseline. Từ P01 trở đi:
+**existing debt = allowed tạm thời trong allowlist; new debt = forbidden.**
+
+Nguồn: `windagent_architecture_comparison_report.md`, `docs/refactor/baseline.md`.
+
+## 1. File-size debt (6 failure + 3 warning)
+
+Chính sách: `<400` healthy; `400–700` review; `700–1000` warning; `>1000` failure.
+
+### 1.1 Failure (>1000 LOC)
+
+| File | LOC | Xử lý ở phase | Ghi chú |
+|---|---:|---|---|
+| `crates/wind-storage/src/repository.rs` | 2,345 | P10 | god repository; business transition rule trong SQL |
+| `crates/wind-agent-runtime/src/service.rs` | 1,561 | P03 | god service; `AgentRuntime` giữ 10 field |
+| `crates/wind-storage/src/tool_repository.rs` | 1,329 | P10 | tool ledger repository |
+| `crates/wind-tool-runtime/src/pipeline.rs` | 1,247 | P06 | trộn semantics + execution |
+| `crates/wind-tool-runtime/src/process.rs` | 1,188 | P06 | process mechanics |
+| `crates/wind-contracts/src/model.rs` | 1,117 | P05 / P11 | model domain nằm trong contracts |
+
+### 1.2 Warning (700–1000 LOC)
+
+| File | LOC | Xử lý ở phase |
+|---|---:|---|
+| `crates/wind-model-gateway/src/service.rs` | 917 | P05 |
+| `crates/wind-providers/src/openrouter.rs` | 840 | P05 |
+| `crates/wind-app/src/runtime.rs` | 779 | P12 |
+
+Quy tắc P01:
+
+```text
+existing debt   -> temporary PASS (architecture-debt.toml)
+new >1000 file  -> FAIL
+file lớn hơn baseline -> FAIL
+```
+
+## 2. Missing architecture gates (P01 tạo)
+
+Các file chưa tồn tại:
+
+```text
+tests/architecture/dependency_direction.rs
+tests/architecture/forbidden_imports.rs
+tests/architecture/cyclic_dependencies.rs
+tests/architecture/file_size.rs
+tests/architecture/module_boundaries.rs
+tests/architecture/public_surface.rs
+architecture-debt.toml
+docs/architecture/ai-navigation.md
+```
+
+Hiện chỉ có: `wind-cli deps check` (cargo metadata) + fixture
+`tests/architecture/metadata.{valid,violation}.json` + source-pattern test cục bộ
+trong `wind-contracts`, `wind-app`, `apps/cli`.
+
+## 3. Dependency / boundary debt
+
+### 3.1 `wind-cli deps check` đang FAIL — 6 vi phạm (pre-existing)
+
+Đo ngày 2026-09-13 bằng `powershell -File scripts/check-deps.ps1 -SelfTest`:
+
+```text
+wind-agent-runtime -> wind-workspace   (forbidden internal edge)
+wind-app -> wind-approval              (forbidden internal edge)
+wind-app -> wind-policy                (forbidden internal edge)
+wind-app -> wind-sandbox               (forbidden internal edge)
+wind-app -> wind-tool-runtime          (forbidden internal edge)
+wind-app -> rusqlite                   (forbidden external crate in foundation graph)
+```
+
+Đây là debt G04 để lại: dependency đã thêm vào `Cargo.toml` nhưng allowlist `POLICIES`
+(`apps/cli/src/deps.rs`) chưa cập nhật. Checker tính cả dev-dependencies (không lọc `kind`).
+Xử lý: P01 đưa vào dependency allowlist tạm thời; P06/P10/P12 loại bỏ; P13 allowlist = 0.
+
+### 3.2 Hạng mục khác
+
+| Hạng mục | Trạng thái | Xử lý |
+|---|---|---|
+| `rusqlite` trong dev-deps của `wind-tool-runtime`, `wind-app` | debt | P06 / P12 tách về platform/persistence adapter |
+| `windows-sys` trong `wind-tool-runtime` (capability crate) | debt | P06 / P09 đưa về platform/os |
+| Repository sở hữu business transition (`WHERE state IN ('CREATED','RUNNING')`) | debt | P04 chuyển authority về Agent state machine |
+| `wind-contracts` là god contract crate (4,401 LOC: kernel + DTO + event + command + policy + schema) | debt | P02/P11 phân rã về owner |
+| `wind-domain` trộn kernel primitive + business vocabulary | debt | P02 tách `wind-kernel` |
+| `wind-app` expose internal handles (`storage()`, `gateway()`, `model_catalog()`, ...) | debt | P12 chỉ còn facade |
+| Agent truy cập trực tiếp `wind_storage::*` thay vì port | debt | P04 `ports/*` |
+| Chưa có README/ARCHITECTURE cấp module | debt | P03+ tạo cho từng core capability |
+| Compaction/memory implementation | ngoài scope | không tạo dummy implementation (P07/P08 ghi rõ) |
+
+## 4. Điều kiện xoá debt
+
+P13 yêu cầu `architecture debt = 0`, ngoại lệ chính thức:
+
+```text
+generated code
+migration
+fixture
+static schema
+```
+
+Khi đó xoá: file-size allowlist, dependency allowlist, legacy import allowlist.

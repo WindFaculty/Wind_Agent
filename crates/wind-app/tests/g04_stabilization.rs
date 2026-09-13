@@ -512,3 +512,142 @@ fn terminal_turn_cannot_be_resurrected() {
         .unwrap();
     assert_eq!(turn.state, TurnState::Cancelled);
 }
+
+/// P00.3 cancel-vs-completion race: once cancellation wins, a stale completion
+/// must not resurrect either the turn or its model request to COMPLETED.
+///
+/// ```text
+/// model request RUNNING
+///       ┌──── cancel       (wins)
+/// race ─┤
+///       └──── completion   (stale, must lose)
+/// ```
+#[test]
+fn cancelled_request_cannot_complete() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fixture(dir.path());
+    write_policy(dir.path());
+    let runtime = open(dir.path(), "text-basic");
+    let session = active_session(&runtime, dir.path());
+    let fixture = runtime.seed_turn_fixture(&session).expect("fixture seed");
+    let storage = Arc::clone(runtime.storage());
+    let turn_id = fixture.turn_id.clone();
+
+    // Arm A: a RUNNING turn with one in-flight model request.
+    let request_id = "mreq_cancel_race".to_string();
+    storage
+        .commit({
+            let turn_id = turn_id.clone();
+            let session = session.clone();
+            let request_id = request_id.clone();
+            move |tx| {
+                wind_storage::TurnRepository.start_running_if_nonterminal(
+                    tx,
+                    &turn_id,
+                    Some(wind_domain::TurnPhase::WaitingModel),
+                    wind_domain::Timestamp::now_utc(),
+                )?;
+                wind_storage::ModelRequestRepository.insert(
+                    tx,
+                    &wind_storage::ModelRequestRow {
+                        request_id,
+                        session_id: session,
+                        turn_id: turn_id.clone(),
+                        provider_instance: "scripted-main".to_string(),
+                        provider: "scripted".to_string(),
+                        model_id: "scripted/main".to_string(),
+                        provider_model_id: "scripted/main".to_string(),
+                        strategy: "direct".to_string(),
+                        state: "STREAMING".to_string(),
+                        attempt: 1,
+                        correlation_id: wind_domain::CorrelationId::new("corr_cancel_race")
+                            .unwrap(),
+                        committed: false,
+                        committed_at: None,
+                        requested_at: wind_domain::Timestamp::now_utc(),
+                        dispatched_at: Some(wind_domain::Timestamp::now_utc()),
+                        first_token_at: Some(wind_domain::Timestamp::now_utc()),
+                        finished_at: None,
+                        finish_reason: None,
+                        error_kind: None,
+                        error_code: None,
+                        error_message_safe: None,
+                        response_json: None,
+                    },
+                )
+            }
+        })
+        .unwrap();
+
+    // Arm B: cancel wins through the real durable `turn.cancel` path.
+    match runtime.cancel_turn(&turn_id, Some("race_cancel")).unwrap() {
+        wind_app::CancelTurnOutcome::Durable { receipt } => assert!(matches!(
+            receipt.disposition,
+            wind_app::ReceiptDisposition::Accepted
+        )),
+        other => panic!("no in-process runner owns this turn: {other:?}"),
+    }
+
+    let turn = storage
+        .read({
+            let turn_id = turn_id.clone();
+            move |conn| wind_storage::TurnRepository.get(conn, &turn_id)
+        })
+        .unwrap()
+        .unwrap();
+    assert_eq!(turn.state, TurnState::Cancelled);
+    let request = storage
+        .read({
+            let request_id = request_id.clone();
+            move |conn| wind_storage::ModelRequestRepository.get(conn, &request_id)
+        })
+        .unwrap()
+        .unwrap();
+    assert_eq!(request.state, "CANCELLED");
+
+    // A stale completion arrives from the pre-cancel state; both the turn and
+    // the request compare-and-sets must refuse it.
+    let completed_turn = storage
+        .commit({
+            let turn_id = turn_id.clone();
+            move |tx| {
+                wind_storage::TurnRepository.finish_state(
+                    tx,
+                    &turn_id,
+                    TurnState::Completed,
+                    wind_domain::Timestamp::now_utc(),
+                )
+            }
+        })
+        .unwrap();
+    assert!(
+        !completed_turn,
+        "CANCELLED -> COMPLETED must be impossible for a turn"
+    );
+    let completed_request = storage
+        .commit({
+            let request_id = request_id.clone();
+            move |tx| {
+                wind_storage::ModelRequestRepository.complete(
+                    tx,
+                    &request_id,
+                    "stop",
+                    "{}",
+                    wind_domain::Timestamp::now_utc(),
+                )
+            }
+        })
+        .unwrap();
+    assert!(
+        !completed_request,
+        "CANCELLED -> COMPLETED must be impossible for a model request"
+    );
+
+    // No terminal success events may have been published.
+    assert_eq!(turn_events(&runtime, &session, "turn.completed"), 0);
+    assert_eq!(
+        turn_events(&runtime, &session, "model.request.completed"),
+        0
+    );
+    assert!(turn_events(&runtime, &session, "turn.cancelled") >= 1);
+}
