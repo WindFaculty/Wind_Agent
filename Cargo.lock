@@ -2086,11 +2086,10 @@ dependencies = [
  "thiserror",
  "tracing",
  "wind-agent",
- "wind-context-core",
+ "wind-context",
  "wind-contracts",
  "wind-domain",
  "wind-event-runtime",
- "wind-instruction-runtime",
  "wind-model",
  "wind-storage",
 ]
@@ -2111,11 +2110,10 @@ dependencies = [
  "wind-artifacts",
  "wind-command-runtime",
  "wind-config",
- "wind-context-core",
+ "wind-context",
  "wind-contracts",
  "wind-domain",
  "wind-event-runtime",
- "wind-instruction-runtime",
  "wind-model",
  "wind-observability",
  "wind-policy",
@@ -2207,13 +2205,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "wind-context-core"
+name = "wind-context"
 version = "0.1.0"
 dependencies = [
  "thiserror",
  "wind-contracts",
- "wind-domain",
- "wind-instruction-runtime",
+]
+
+[[package]]
+name = "wind-context-core"
+version = "0.1.0"
+dependencies = [
+ "wind-context",
 ]
 
 [[package]]
@@ -2262,9 +2265,7 @@ dependencies = [
 name = "wind-instruction-runtime"
 version = "0.1.0"
 dependencies = [
- "thiserror",
- "wind-contracts",
- "wind-domain",
+ "wind-context",
 ]
 
 [[package]]

@@ -6,6 +6,7 @@ members = [
     "core/model/wind-model",
     "core/tooling/wind-tooling",
     "core/session/wind-session",
+    "core/context/wind-context",
     "platform/wind-platform",
     "crates/wind-domain",
     "crates/wind-contracts",
@@ -80,6 +81,7 @@ wind-agent = { path = "core/agent/wind-agent" }
 wind-model = { path = "core/model/wind-model" }
 wind-tooling = { path = "core/tooling/wind-tooling" }
 wind-session = { path = "core/session/wind-session" }
+wind-context = { path = "core/context/wind-context" }
 wind-platform = { path = "platform/wind-platform" }
 wind-domain = { path = "crates/wind-domain" }
 wind-contracts = { path = "crates/wind-contracts" }

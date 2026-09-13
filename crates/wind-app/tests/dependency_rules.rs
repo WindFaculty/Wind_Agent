@@ -21,8 +21,8 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     // P05: model capability core (catalog + gateway + protocol).
     "wind-model",
     "wind-providers",
-    "wind-context-core",
-    "wind-instruction-runtime",
+    // P08: context capability core (instruction + history + budget).
+    "wind-context",
     "wind-agent-runtime",
     // G04 composition (one execution pipeline).
     "wind-tool-runtime",

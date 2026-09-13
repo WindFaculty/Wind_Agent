@@ -114,6 +114,13 @@ allowlist; policy mới cho `wind-tooling` + `wind-platform`.
 allowlist; policy mới cho `wind-session` (`wind-session-runtime` chỉ còn
 `wind-session`).
 
+**P08 đã xử lý**: context capability gom `wind-context-core` +
+`wind-instruction-runtime` về `core/context/wind-context` (instruction +
+history + budget + builder); hai crate cũ thành re-export bridge. Agent vẫn chỉ
+dùng `ContextPort`; adapter map agent port → engine nằm ở
+`wind-agent-runtime/src/adapters/context.rs`. Policy mới cho `wind-context`
+(chỉ `wind-contracts`).
+
 ### 3.2 Hạng mục khác
 
 | Hạng mục | Trạng thái | Xử lý |
@@ -126,7 +133,7 @@ allowlist; policy mới cho `wind-session` (`wind-session-runtime` chỉ còn
 | `wind-app` expose internal handles (`storage()`, `gateway()`, `model_catalog()`, ...) | debt | P12 chỉ còn facade |
 | Agent truy cập trực tiếp `wind_storage::*` thay vì port | **resolved ở P04** | `wind-agent` chỉ phụ thuộc `ports/*`; adapter nằm ở compat `wind-agent-runtime` |
 | Session recovery logic nằm trong `wind-app` | **resolved ở P07** | `SessionRecovery` về `core/session/wind-session/src/recovery/`; `wind-app` chỉ compose artifact scan + summary |
-| Chưa có README/ARCHITECTURE cấp module | giảm ở P02–P07 | `core/kernel` (P02), `wind-agent-runtime` (P03), `core/agent/wind-agent` (P04), `core/model/wind-model` (P05), `core/tooling/wind-tooling` + `platform/wind-platform` + `wind-tool-runtime` (P06), `core/session/wind-session` (P07); các capability còn lại tạo ở phase tương ứng |
+| Chưa có README/ARCHITECTURE cấp module | giảm ở P02–P08 | `core/kernel` (P02), `wind-agent-runtime` (P03), `core/agent/wind-agent` (P04), `core/model/wind-model` (P05), `core/tooling/wind-tooling` + `platform/wind-platform` + `wind-tool-runtime` (P06), `core/session/wind-session` (P07), `core/context/wind-context` (P08); các capability còn lại tạo ở phase tương ứng |
 | Compaction/memory implementation | ngoài scope | không tạo dummy implementation (P07/P08 ghi rõ) |
 
 ## 4. Điều kiện xoá debt

@@ -98,7 +98,7 @@ pub use wind_agent_runtime::{
     ToolDispatchOutcome, TurnInput, TurnOutcome, TurnRunReport, VerificationRunner,
     WorkspaceContext,
 };
-pub use wind_context_core::{BuiltContext, ContextError, TruncationStrategy};
+pub use wind_context::{BuiltContext, ContextError, TruncationStrategy};
 pub use wind_contracts::model::ModelCapability;
 pub use wind_model::application::{
     AttemptRecord, GatewayConfig, GatewayError, GatewayLimits, GatewayMetrics, GatewayOutcome,

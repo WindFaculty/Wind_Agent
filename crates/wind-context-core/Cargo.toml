@@ -5,13 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+description = "Context core compatibility bridge (P08): re-exports the wind-context capability for pre-P08 callers."
 
 [lib]
 name = "wind_context_core"
 path = "src/lib.rs"
 
 [dependencies]
-wind-domain.workspace = true
-wind-contracts.workspace = true
-wind-instruction-runtime.workspace = true
-thiserror.workspace = true
+wind-context.workspace = true

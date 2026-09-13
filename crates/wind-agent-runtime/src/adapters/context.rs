@@ -2,11 +2,11 @@
 
 use wind_agent::ports::context_port::{BuiltContextView, ContextPort, ContextRequest};
 use wind_agent::ContextStrategy;
-use wind_context_core::{
-    build_context, ContextBuildRequest, ContextLimits, HistoryMessage, TruncationStrategy,
+use wind_context::{
+    build_context, ContextBuildRequest, ContextLimits, HistoryMessage, InstructionScope,
+    InstructionSet, TruncationStrategy,
 };
 use wind_domain::{ErrorCode, RuntimeError};
-use wind_instruction_runtime::{InstructionScope, InstructionSet};
 
 pub struct ContextCorePort;
 

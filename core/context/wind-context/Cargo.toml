@@ -1,0 +1,16 @@
+[package]
+name = "wind-context"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Context capability (Core V2, P08): trusted instruction hierarchy, history rendering, token budget and the canonical prompt builder."
+
+[lib]
+name = "wind_context"
+path = "src/lib.rs"
+
+[dependencies]
+wind-contracts.workspace = true
+thiserror.workspace = true

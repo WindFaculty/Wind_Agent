@@ -18,7 +18,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | **P05** | Build `core/wind-model` | gateway + catalog + model domain, `ProviderPort` | **DONE** | fmt, clippy, workspace test (430/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS, stream invariants 4/4, file-size debt P05 = 0 | `core/model/wind-model/**`; bridges `wind-model-gateway`/`wind-model-catalog`/`wind-contracts::{model,dto}`; `tests/stream_invariants.rs`; ledger §P05 |
 | **P06** | Refactor Tooling | tool semantics vs execution; `pipeline.rs` xoá, `process.rs` tách; `core/tooling` + `platform/process` | **DONE** | fmt, clippy, workspace test (442/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS (29 packages), tool core không `windows-sys`, stale transition race PASS | `core/tooling/wind-tooling/**`; `platform/wind-platform/**`; `crates/wind-tool-runtime/src/pipeline/**`; bridges `wind-contracts::{tool,dto}`, `wind-domain::state` |
 | **P07** | Session Core | session lifecycle + recovery về `core/session` | **DONE** | fmt, clippy, workspace test, 11 arch tests PASS, `check-deps -SelfTest` PASS (30 packages), session recovery rời `wind-app` | `core/session/wind-session/**`; bridge `crates/wind-session-runtime`; `tests/{lifecycle,recovery}.rs` |
-| P08 | Context Core | `wind-context-core` + `wind-instruction-runtime` → `core/context` | PENDING | compat-only; Agent dùng `ContextPort` | — |
+| **P08** | Context Core | `wind-context-core` + `wind-instruction-runtime` → `core/context` | **DONE** | fmt, clippy, workspace test, 11 arch tests PASS, `check-deps -SelfTest` PASS (31 packages), compat-only bridges; Agent chỉ dùng `ContextPort` | `core/context/wind-context/**`; bridges `wind-context-core`/`wind-instruction-runtime`; `tests/context_assembly.rs` |
 | P09 | Security + Workspace | policy/approval/sandbox → `core/security`; workspace authority | PENDING | protected violation = 0; core không windows-sys | — |
 | P10 | Split persistence & platform | DB mechanics → `platform/database`; persistence adapters | PENDING | atomicity + crash recovery + G04 state invariant PASS | — |
 | P11 | Dissolve `wind-contracts` | phân loại symbol về capability owner | PENDING | AI sửa Agent không cần mở `wind-contracts` | — |
@@ -422,3 +422,52 @@ P07 có thể bắt đầu.
 | G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P07 chỉ move/extract (không đổi behavior) nên reference P00 vẫn áp dụng. Chạy khi có credential (đề xuất P08). |
 
 P08 có thể bắt đầu.
+
+## P08 deliverables (đã hoàn thành)
+
+1. **`core/context/wind-context`** (member 31, target layout `core/context/`):
+   - `context_builder.rs` — `build_context`, `ContextBuildRequest`,
+     `BuiltContext`, `ContextError`, `TruncationStrategy` + 5 unit test cũ;
+   - `instruction/{scope,set}.rs` — `InstructionScope`, `InstructionSource`,
+     `InstructionError`, `InstructionSet` (bất biến thứ tự precedence) + 3 unit
+     test cũ;
+   - `history/message.rs` — `HistoryMessage` render/token estimate;
+   - `budget/token_budget.rs` — `estimate_tokens`, `ContextLimits` + 3 unit test
+     mới cho budget math;
+   - `lib.rs` — public API phẳng giữ nguyên như hai crate cũ (re-export tường
+     minh qua module).
+2. **Dependency cleanup** — crate gộp chỉ còn `wind-contracts` + `thiserror`
+   (bỏ `wind-domain` không dùng của `wind-context-core`).
+3. **Compatibility bridge** — `wind-context-core` và `wind-instruction-runtime`
+   chỉ còn re-export tường minh (không logic, không glob).
+4. **Rewire** — `wind-app` và adapter `wind-agent-runtime/src/adapters/context.rs`
+   import `wind-context` trực tiếp; policy cập nhật
+   (`wind-context` mới; hai bridge chỉ còn `wind-context`).
+5. **Context tests** — `core/context/wind-context/tests/context_assembly.rs`
+   (4 test): thứ tự instruction/history/input + system duy nhất; provenance
+   `source_ref`; drop-oldest giữ newest; current input không bao giờ bị drop.
+6. **Exit gate xác nhận** — agent chỉ dùng `ContextPort::build(...)`
+   (`core/agent/wind-agent/src/ports/context_port.rs`), không biết instruction
+   source/budget implementation; `wind-context` không import storage/agent.
+7. **Chưa làm (defer có lý do)** — `ports/` (`memory_reader`,
+   `instruction_source`) và `provenance/` là module first-class thuộc phase
+   memory/retrieval; chưa có dependency thật nên không tạo interface rỗng.
+8. **Docs** — `core/context/wind-context/{README,ARCHITECTURE}.md`;
+   `docs/architecture/ai-navigation.md` cập nhật routing + case 7
+   (primary capability = 1).
+
+## P08 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 457 passed / 0 failed / 1 ignored (450 P07 + 11 unit + 4 integration − 8 unit test cũ đã chuyển) |
+| G3 | 10/10 G04 invariants PASS | PASS (chat/E2E suites chạy qua context adapter, không đổi behavior) |
+| G4 | dependency architecture | PASS (`scripts/check-deps.ps1 -SelfTest`: 31 package, self-test fixture rejected; 11 arch tests PASS) |
+| G5 | `wind-context-core` compatibility-only | PASS (chỉ re-export `wind-context`; 0 logic) |
+| G6 | `wind-instruction-runtime` compatibility-only | PASS (chỉ re-export `wind-context::instruction`; 0 logic) |
+| G7 | Agent không còn tự assemble context details | PASS (`wind-agent` chỉ gửi `ContextRequest` qua `ContextPort`; builder/budget/instruction nằm trong `core/context`) |
+| G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P08 chỉ move/extract (không đổi behavior) nên reference P00 vẫn áp dụng. Chạy khi có credential (đề xuất P09). |
+
+P09 có thể bắt đầu.
