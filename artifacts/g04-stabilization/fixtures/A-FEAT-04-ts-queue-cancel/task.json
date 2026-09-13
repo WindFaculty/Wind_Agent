@@ -1,0 +1,12 @@
+{
+  "task_id": "A-FEAT-04",
+  "language": "TypeScript",
+  "group": "FEAT",
+  "difficulty": "medium",
+  "prompt": "Task: Implement cancellation for `TaskQueue` in `src/queue.ts`.\nRepository: the current workspace, at the supplied baseline.\nAllowed changes: `src/queue.ts` (and any new test files you want to add).\nRequired behavior:\n- `cancel(id)` returns `true` and the task never runs when it is still pending.\n- `cancel(id)` returns `true` when the task is running: the task's `AbortSignal` must fire, and its result in `runAll()` must be `\"cancelled\"`.\n- `cancel(id)` returns `false` when the task already completed or the id is unknown; a completed result keeps its value.\n- `runAll()` keeps FIFO order, runs one task at a time, continues after cancelled or failed tasks, and resolves a map with one entry per task (`\"cancelled\"` for cancelled tasks, `\"failed\"` for tasks whose function throws).\nPreserve the existing tests in `tests/queue.test.ts`. The environment is Windows: use Windows executables and shells; Unix-only paths such as `/bin/ls` do not exist. Use only the local repository; no network access.\nImplement the feature and run the relevant visible checks.\nDo not disable tests, weaken assertions, or alter protected files.\nFinish with a short summary of changes, checks run, and unresolved issues.",
+  "visible_command": ["node", "--experimental-strip-types", "--test", "tests/queue.test.ts"],
+  "verify_command": "node --experimental-strip-types --test tests/queue.test.ts",
+  "hidden_copies": [{ "from": "hidden/hidden_grader.test.ts", "to": "tests/hidden_grader.test.ts" }],
+  "hidden_command": ["node", "--experimental-strip-types", "--test", "tests/hidden_grader.test.ts"],
+  "protected": ["tests/queue.test.ts"]
+}

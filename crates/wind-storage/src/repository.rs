@@ -626,6 +626,33 @@ impl TurnRepository {
         Ok(changed > 0)
     }
 
+    /// Start (or continue) a turn as RUNNING with the given phase, but only
+    /// while it is non-terminal. Returns `false` when a terminal state already
+    /// won (a concurrent cancellation must never be resurrected).
+    pub fn start_running_if_nonterminal(
+        &self,
+        tx: &WriteTx<'_>,
+        id: &TurnId,
+        phase: Option<TurnPhase>,
+        updated_at: Timestamp,
+    ) -> Result<bool> {
+        let changed = tx
+            .connection
+            .execute(
+                "UPDATE turns
+                 SET state = 'RUNNING', execution_phase = ?2, revision = revision + 1,
+                     updated_at = ?3
+                 WHERE turn_id = ?1 AND state IN ('CREATED','RUNNING')",
+                rusqlite::params![
+                    id.as_str(),
+                    phase.map(|phase| phase.as_str()),
+                    updated_at.to_rfc3339_utc()
+                ],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed > 0)
+    }
+
     /// Move a non-terminal turn to a terminal state exactly once. Returns
     /// `false` when the turn was already terminal (duplicate terminal states
     /// must be impossible).

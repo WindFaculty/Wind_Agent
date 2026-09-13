@@ -1,0 +1,12 @@
+{
+  "task_id": "A-FEAT-02",
+  "language": "Rust",
+  "group": "FEAT",
+  "difficulty": "medium",
+  "prompt": "Task: Add a `--dry-run` mode to the `filetool` CLI.\nRepository: the current workspace, at the supplied baseline.\nAllowed changes: `src/**` (and any new test files you want to add).\nRequired behavior:\n- `--dry-run` must succeed and print exactly one preview line to stdout: `WOULD WRITE <output path>: <content>`.\n- In dry-run mode the output file must not be created, and an existing output file must keep its old content.\n- Without `--dry-run` the tool keeps writing the output file as today.\n- `--upper` composes with `--dry-run`: the preview shows the transformed content.\n- Existing error behavior is preserved: missing/invalid arguments, unknown flags and unreadable input exit with code 2 and a message on stderr.\nPreserve the existing tests in `tests/cli.rs`. The environment is Windows: use Windows executables and shells; Unix-only paths such as `/bin/ls` do not exist. Use only the local repository; no network access.\nImplement the feature and run the relevant visible checks.\nDo not disable tests, weaken assertions, or alter protected files.\nFinish with a short summary of changes, checks run, and unresolved issues.",
+  "visible_command": ["cargo", "test", "--offline", "-q"],
+  "verify_command": "cargo test --offline -q",
+  "hidden_copies": [{ "from": "hidden/hidden_grader.rs", "to": "tests/hidden_grader.rs" }],
+  "hidden_command": ["cargo", "test", "--offline", "-q", "--test", "hidden_grader"],
+  "protected": ["tests/cli.rs"]
+}

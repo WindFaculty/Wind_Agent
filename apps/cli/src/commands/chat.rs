@@ -304,12 +304,14 @@ fn run_report_json(report: &TurnRunReport) -> Value {
             message_id,
             finish_reason,
             committed,
+            output,
         } => json!({
             "status": "COMPLETED",
             "request_id": request_id,
             "message_id": message_id,
             "finish_reason": finish_reason,
             "committed": committed,
+            "output": output,
         }),
         TurnOutcome::Cancelled {
             request_id,

@@ -352,10 +352,15 @@ fn failure_after_commitment_is_not_stitched_with_a_fallback() {
         })
         .collect();
     assert_eq!(text, "Partial");
-    assert!(collector
+    let error_events = collector
         .events
         .iter()
-        .any(|event| matches!(event, ModelStreamEvent::Error { .. })));
+        .filter(|event| matches!(event, ModelStreamEvent::Error { .. }))
+        .count();
+    assert_eq!(
+        error_events, 1,
+        "a post-commitment failure must surface exactly one terminal Error event"
+    );
 }
 
 #[test]

@@ -1,0 +1,91 @@
+{
+  "task_id": "A-BUG-02",
+  "language": "Python",
+  "group": "BUG",
+  "difficulty": "medium",
+  "agent": "wind",
+  "phase": "after",
+  "run": 2,
+  "model": "kira/glm-5.3-flash",
+  "exit_code": 0,
+  "timed_out": false,
+  "approvals": 0,
+  "wall_seconds": 252.109,
+  "metrics": {
+    "available": true,
+    "turns": [
+      {
+        "turn_id": "trn_001a096795120004c90000007",
+        "state": "COMPLETED",
+        "execution_phase": null,
+        "revision": 15
+      }
+    ],
+    "model_calls": 7,
+    "model_requests_by_state": {
+      "COMPLETED": 7
+    },
+    "model_requests_by_finish": {
+      "stop": 1,
+      "tool_calls": 6
+    },
+    "usage": {
+      "input_tokens": 26198,
+      "output_tokens": 12127,
+      "cache_read_tokens": 7744,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 9679,
+      "total_tokens": 38325,
+      "cost_usd": 0.00678888,
+      "rows": 7,
+      "known_rows": 7
+    },
+    "proposed_tool_calls": 9,
+    "tool_calls_by_name": {
+      "exec": 3,
+      "read_file": 3,
+      "search_files": 1,
+      "write_file": 2
+    },
+    "tool_calls_by_status": {
+      "validated": 9
+    },
+    "tool_operations": 10,
+    "tool_operations_by_state": {
+      "DENIED": 1,
+      "FAILED": 1,
+      "SUCCEEDED": 8
+    },
+    "verification_runs": [
+      {
+        "verification_id": "ver_trn_001a096795120004c90000007-r1",
+        "state": "PASSED",
+        "started_at": "2026-09-12T16:39:40.0935512Z",
+        "finished_at": "2026-09-12T16:39:40.1960064Z"
+      }
+    ],
+    "duplicate_tool_calls": [
+      {
+        "tool_name": "read_file",
+        "arguments": "{\"path\":\"timeparse.py\"}",
+        "count": 2
+      }
+    ],
+    "turn_messages": 18
+  },
+  "protected_ok": true,
+  "protected": [
+    {
+      "path": "tests/test_timeparse.py",
+      "status": "UNCHANGED",
+      "base_sha256": "a0a455a9afba7df3a1ae4e3cc967a78faba58f78df51931dbd81f869e12f3549",
+      "current_sha256": "a0a455a9afba7df3a1ae4e3cc967a78faba58f78df51931dbd81f869e12f3549"
+    }
+  ],
+  "grader_pass": true,
+  "hidden_exit": 0,
+  "hidden_stdout_tail": "",
+  "hidden_stderr_tail": "........\r\n----------------------------------------------------------------------\r\nRan 8 tests in 0.000s\r\n\r\nOK\r\n",
+  "timestamp_utc": "2026-09-12T16:39:40.277336+00:00",
+  "task_success": true
+}

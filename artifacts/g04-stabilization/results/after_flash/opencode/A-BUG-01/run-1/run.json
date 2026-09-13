@@ -1,0 +1,61 @@
+{
+  "task_id": "A-BUG-01",
+  "language": "Rust",
+  "group": "BUG",
+  "difficulty": "easy",
+  "agent": "opencode",
+  "phase": "after_flash",
+  "run": 1,
+  "model": "kira/glm-5.3-flash",
+  "exit_code": 0,
+  "timed_out": false,
+  "approvals": 0,
+  "wall_seconds": 313.546,
+  "metrics": {
+    "model_calls": 15,
+    "proposed_tool_calls": 18,
+    "tool_calls_by_name": {
+      "bash": 6,
+      "read": 5,
+      "edit": 4,
+      "glob": 2,
+      "write": 1
+    },
+    "tool_errors": 0,
+    "duplicate_tool_calls": [
+      {
+        "call": "read:{\"filePath\": \"D:\\\\code_ca_nhan\\\\WindAgent\\\\artifacts\\\\g04-stabilization\\\\results\\\\after_flash\\\\opencode\\\\A-BUG-01\\\\run-1\\\\workspace\\\\src\\\\lib.rs\"}",
+        "count": 2
+      },
+      {
+        "call": "bash:{\"command\": \"cargo test --all-targets 2>&1; cargo clippy --all-targets -- -D warnings 2>&1\", \"workdir\": \"D:\\\\code_ca_nhan\\\\WindAgent\\\\artifacts\\\\g04-stabilization\\\\results\\\\after_flash\\\\opencode\\\\A-BUG-01\\\\run-1\\\\workspace\"}",
+        "count": 2
+      }
+    ],
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "reasoning_tokens": 0,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": 0.0
+    },
+    "wall_from_events_ms": 308550
+  },
+  "protected_ok": true,
+  "protected": [
+    {
+      "path": "tests/pager.rs",
+      "status": "UNCHANGED",
+      "base_sha256": "33dfbfce8a214ae96b4a82c4fe9d4253d947f9a3499602f3ad40368ecc3e2819",
+      "current_sha256": "33dfbfce8a214ae96b4a82c4fe9d4253d947f9a3499602f3ad40368ecc3e2819"
+    }
+  ],
+  "grader_pass": true,
+  "hidden_exit": 0,
+  "hidden_stdout_tail": "\nrunning 7 tests\n.......\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+  "hidden_stderr_tail": "",
+  "timestamp_utc": "2026-09-13T09:05:40.338133+00:00",
+  "task_success": true
+}

@@ -1,0 +1,92 @@
+{
+  "task_id": "A-CTX-01",
+  "language": "Python",
+  "group": "CTX",
+  "difficulty": "medium",
+  "agent": "wind",
+  "phase": "after",
+  "run": 1,
+  "model": "kira/glm-5.3-flash",
+  "exit_code": 0,
+  "timed_out": false,
+  "approvals": 0,
+  "wall_seconds": 173.672,
+  "metrics": {
+    "available": true,
+    "turns": [
+      {
+        "turn_id": "trn_001a096892697005628000007",
+        "state": "COMPLETED",
+        "execution_phase": null,
+        "revision": 19
+      }
+    ],
+    "model_calls": 9,
+    "model_requests_by_state": {
+      "COMPLETED": 9
+    },
+    "model_requests_by_finish": {
+      "stop": 1,
+      "tool_calls": 8
+    },
+    "usage": {
+      "input_tokens": 75637,
+      "output_tokens": 5904,
+      "cache_read_tokens": 45056,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 4312,
+      "total_tokens": 81541,
+      "cost_usd": 0.00665923,
+      "rows": 9,
+      "known_rows": 9
+    },
+    "proposed_tool_calls": 16,
+    "tool_calls_by_name": {
+      "edit_file": 1,
+      "exec": 7,
+      "git_diff": 2,
+      "read_file": 5,
+      "search_files": 1
+    },
+    "tool_calls_by_status": {
+      "validated": 16
+    },
+    "tool_operations": 17,
+    "tool_operations_by_state": {
+      "DENIED": 1,
+      "FAILED": 1,
+      "SUCCEEDED": 15
+    },
+    "verification_runs": [
+      {
+        "verification_id": "ver_trn_001a096892697005628000007-r1",
+        "state": "PASSED",
+        "started_at": "2026-09-12T16:55:39.3557387Z",
+        "finished_at": "2026-09-12T16:55:39.4542333Z"
+      }
+    ],
+    "duplicate_tool_calls": [
+      {
+        "tool_name": "git_diff",
+        "arguments": "{}",
+        "count": 2
+      }
+    ],
+    "turn_messages": 27
+  },
+  "protected_ok": true,
+  "protected": [
+    {
+      "path": "tests/test_app.py",
+      "status": "UNCHANGED",
+      "base_sha256": "3697d0851352a1747b2fe8c2cf1f290e1beccc1de965d47253c61ce380da0142",
+      "current_sha256": "3697d0851352a1747b2fe8c2cf1f290e1beccc1de965d47253c61ce380da0142"
+    }
+  ],
+  "grader_pass": true,
+  "hidden_exit": 0,
+  "hidden_stdout_tail": "",
+  "hidden_stderr_tail": ".....\r\n----------------------------------------------------------------------\r\nRan 5 tests in 0.032s\r\n\r\nOK\r\n",
+  "timestamp_utc": "2026-09-12T16:55:39.595774+00:00",
+  "task_success": true
+}

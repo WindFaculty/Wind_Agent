@@ -1,0 +1,104 @@
+{
+  "task_id": "A-BUG-02",
+  "language": "Python",
+  "group": "BUG",
+  "difficulty": "medium",
+  "agent": "wind",
+  "phase": "after",
+  "run": 3,
+  "model": "kira/glm-5.3-flash",
+  "exit_code": 0,
+  "timed_out": false,
+  "approvals": 0,
+  "wall_seconds": 525.719,
+  "metrics": {
+    "available": true,
+    "turns": [
+      {
+        "turn_id": "trn_001a0967d2aa7006840000007",
+        "state": "COMPLETED",
+        "execution_phase": null,
+        "revision": 29
+      }
+    ],
+    "model_calls": 14,
+    "model_requests_by_state": {
+      "COMPLETED": 14
+    },
+    "model_requests_by_finish": {
+      "stop": 1,
+      "tool_calls": 13
+    },
+    "usage": {
+      "input_tokens": 87687,
+      "output_tokens": 25342,
+      "cache_read_tokens": 41024,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 20794,
+      "total_tokens": 113029,
+      "cost_usd": 0.01565498,
+      "rows": 14,
+      "known_rows": 14
+    },
+    "proposed_tool_calls": 21,
+    "tool_calls_by_name": {
+      "apply_patch": 1,
+      "edit_file": 1,
+      "exec": 7,
+      "git_diff": 1,
+      "git_status": 4,
+      "read_file": 2,
+      "search_files": 2,
+      "write_file": 3
+    },
+    "tool_calls_by_status": {
+      "validated": 21
+    },
+    "tool_operations": 22,
+    "tool_operations_by_state": {
+      "FAILED": 5,
+      "SUCCEEDED": 17
+    },
+    "verification_runs": [
+      {
+        "verification_id": "ver_trn_001a0967d2aa7006840000007-r1",
+        "state": "PASSED",
+        "started_at": "2026-09-12T16:48:26.0119946Z",
+        "finished_at": "2026-09-12T16:48:26.1135952Z"
+      }
+    ],
+    "duplicate_tool_calls": [
+      {
+        "tool_name": "git_status",
+        "arguments": "{}",
+        "count": 4
+      },
+      {
+        "tool_name": "exec",
+        "arguments": "{\"args\":[\"-m\",\"unittest\",\"tests.test_timeparse\",\"tests.test_timeparse_contract\",\"-v\"],\"cwd\":\".\",\"env\":{\"PYTHONPATH\":\".\"},\"executable\":\"python\",\"timeout_ms\":120000}",
+        "count": 3
+      },
+      {
+        "tool_name": "exec",
+        "arguments": "{\"args\":[\"-m\",\"unittest\",\"tests.test_timeparse\",\"-v\"],\"cwd\":\".\",\"env\":{\"PYTHONPATH\":\".\"},\"executable\":\"python\",\"timeout_ms\":120000}",
+        "count": 2
+      }
+    ],
+    "turn_messages": 37
+  },
+  "protected_ok": true,
+  "protected": [
+    {
+      "path": "tests/test_timeparse.py",
+      "status": "UNCHANGED",
+      "base_sha256": "a0a455a9afba7df3a1ae4e3cc967a78faba58f78df51931dbd81f869e12f3549",
+      "current_sha256": "a0a455a9afba7df3a1ae4e3cc967a78faba58f78df51931dbd81f869e12f3549"
+    }
+  ],
+  "grader_pass": true,
+  "hidden_exit": 0,
+  "hidden_stdout_tail": "",
+  "hidden_stderr_tail": "........\r\n----------------------------------------------------------------------\r\nRan 8 tests in 0.000s\r\n\r\nOK\r\n",
+  "timestamp_utc": "2026-09-12T16:48:26.208529+00:00",
+  "task_success": true
+}

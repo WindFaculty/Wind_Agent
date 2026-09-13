@@ -1,0 +1,99 @@
+{
+  "model": "z-ai/glm-5.3-flash",
+  "cases": {
+    "stream_reasoning": {
+      "status": 200,
+      "path": "D:\\code_ca_nhan\\WindAgent\\artifacts\\g04-stabilization\\probes\\stream_reasoning.sse",
+      "bytes": 42541,
+      "sse_data_events": 111,
+      "top_keys": [
+        "choices",
+        "created",
+        "id",
+        "model",
+        "object",
+        "provider",
+        "service_tier",
+        "usage"
+      ],
+      "choice_keys": [
+        "delta",
+        "finish_reason",
+        "index",
+        "native_finish_reason"
+      ],
+      "delta_keys": [
+        "content",
+        "reasoning",
+        "reasoning_details",
+        "role"
+      ]
+    },
+    "stream_tool": {
+      "status": 200,
+      "path": "D:\\code_ca_nhan\\WindAgent\\artifacts\\g04-stabilization\\probes\\stream_tool.sse",
+      "bytes": 5025,
+      "sse_data_events": 12,
+      "top_keys": [
+        "choices",
+        "created",
+        "id",
+        "model",
+        "object",
+        "provider",
+        "service_tier",
+        "usage"
+      ],
+      "choice_keys": [
+        "delta",
+        "finish_reason",
+        "index",
+        "native_finish_reason"
+      ],
+      "delta_keys": [
+        "content",
+        "reasoning",
+        "reasoning_details",
+        "role",
+        "tool_calls"
+      ]
+    },
+    "nonstream_tool": {
+      "status": 200,
+      "path": "D:\\code_ca_nhan\\WindAgent\\artifacts\\g04-stabilization\\probes\\nonstream_tool.json",
+      "bytes": 1205,
+      "message_keys": [
+        "content",
+        "reasoning",
+        "reasoning_details",
+        "refusal",
+        "role",
+        "tool_calls"
+      ],
+      "usage": {
+        "prompt_tokens": 172,
+        "completion_tokens": 31,
+        "total_tokens": 203,
+        "cost": 2.478e-05,
+        "is_byok": false,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "audio_tokens": 0,
+          "video_tokens": 0
+        },
+        "cost_details": {
+          "upstream_inference_cost": 2.478e-05,
+          "upstream_inference_prompt_cost": 1.548e-05,
+          "upstream_inference_completions_cost": 9.3e-06
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 18,
+          "image_tokens": 0,
+          "audio_tokens": 0
+        }
+      },
+      "finish_reason": "tool_calls"
+    }
+  }
+}

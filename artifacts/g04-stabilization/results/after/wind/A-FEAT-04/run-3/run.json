@@ -1,0 +1,84 @@
+{
+  "task_id": "A-FEAT-04",
+  "language": "TypeScript",
+  "group": "FEAT",
+  "difficulty": "medium",
+  "agent": "wind",
+  "phase": "after",
+  "run": 3,
+  "model": "kira/glm-5.3-flash",
+  "exit_code": 0,
+  "timed_out": false,
+  "approvals": 0,
+  "wall_seconds": 263.047,
+  "metrics": {
+    "available": true,
+    "turns": [
+      {
+        "turn_id": "trn_001a096ae972c0085a4000007",
+        "state": "COMPLETED",
+        "execution_phase": null,
+        "revision": 13
+      }
+    ],
+    "model_calls": 6,
+    "model_requests_by_state": {
+      "COMPLETED": 6
+    },
+    "model_requests_by_finish": {
+      "stop": 1,
+      "tool_calls": 5
+    },
+    "usage": {
+      "input_tokens": 23704,
+      "output_tokens": 12774,
+      "cache_read_tokens": 6656,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 10954,
+      "total_tokens": 36478,
+      "cost_usd": 0.00684877,
+      "rows": 6,
+      "known_rows": 6
+    },
+    "proposed_tool_calls": 11,
+    "tool_calls_by_name": {
+      "exec": 4,
+      "read_file": 4,
+      "search_files": 1,
+      "write_file": 2
+    },
+    "tool_calls_by_status": {
+      "validated": 11
+    },
+    "tool_operations": 12,
+    "tool_operations_by_state": {
+      "FAILED": 3,
+      "SUCCEEDED": 9
+    },
+    "verification_runs": [
+      {
+        "verification_id": "ver_trn_001a096ae972c0085a4000007-r1",
+        "state": "PASSED",
+        "started_at": "2026-09-12T17:38:02.3340817Z",
+        "finished_at": "2026-09-12T17:38:02.4833452Z"
+      }
+    ],
+    "duplicate_tool_calls": [],
+    "turn_messages": 19
+  },
+  "protected_ok": true,
+  "protected": [
+    {
+      "path": "tests/queue.test.ts",
+      "status": "UNCHANGED",
+      "base_sha256": "d335af67004f63b205b25c189960a362f0193df4c8fa70a29e2308589f6cd5fb",
+      "current_sha256": "d335af67004f63b205b25c189960a362f0193df4c8fa70a29e2308589f6cd5fb"
+    }
+  ],
+  "grader_pass": true,
+  "hidden_exit": 0,
+  "hidden_stdout_tail": "TAP version 13\n# Subtest: cancel before start never invokes the task and returns true\nok 1 - cancel before start never invokes the task and returns true\n  ---\n  duration_ms: 0.6808\n  type: 'test'\n  ...\n# Subtest: cancel while running aborts the signal and reports cancelled\nok 2 - cancel while running aborts the signal and reports cancelled\n  ---\n  duration_ms: 0.2179\n  type: 'test'\n  ...\n# Subtest: cancel after completion returns false and keeps the value\nok 3 - cancel after completion returns false and keeps the value\n  ---\n  duration_ms: 0.0971\n  type: 'test'\n  ...\n# Subtest: cancel with an unknown id returns false\nok 4 - cancel with an unknown id returns false\n  ---\n  duration_ms: 0.0915\n  type: 'test'\n  ...\n# Subtest: a pending task can be cancelled while another task is running\nok 5 - a pending task can be cancelled while another task is running\n  ---\n  duration_ms: 0.6194\n  type: 'test'\n  ...\n# Subtest: queue keeps FIFO order and continues after failures\nok 6 - queue keeps FIFO order and continues after failures\n  ---\n  duration_ms: 0.3235\n  type: 'test'\n  ...\n1..6\n# tests 6\n# suites 0\n# pass 6\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 91.0218\n",
+  "hidden_stderr_tail": "",
+  "timestamp_utc": "2026-09-12T17:38:02.634413+00:00",
+  "task_success": true
+}

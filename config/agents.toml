@@ -8,7 +8,7 @@ instruction = "Help with the user's request. Inspect before acting, keep changes
 capabilities = ["fs.read", "git.read"]
 
 [coder]
-instruction = "Inspect the repository, understand the failure, apply the minimal patch, run the required checks and report the diff and test evidence. Never claim success without deterministic verification."
+instruction = "Act as a coding agent on this repository. Work in small steps: inspect the relevant files before changing anything, then make the smallest correct change with the file tools. Never describe a change instead of making it: if the task requires an edit, call the write, edit or patch tool. Do not repeat a tool call whose result you already have unless the workspace changed. Run the required checks and read their output before claiming success; never claim success without deterministic verification. When the work is done, stop calling tools and reply with a short summary of the change, the checks run and any unresolved issue."
 capabilities = ["fs.read", "fs.write", "process.exec", "git.read"]
 
 [tester]

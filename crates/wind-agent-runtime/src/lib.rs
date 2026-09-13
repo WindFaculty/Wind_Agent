@@ -21,7 +21,7 @@ pub use error::AgentError;
 pub use service::{gateway_error_summary, AgentRuntime, NullConsumer};
 pub use types::{
     AgentConfig, InterruptReport, TurnCancellation, TurnCreation, TurnInput, TurnOutcome,
-    TurnRunReport, DEFAULT_PRODUCT_INSTRUCTION, MAX_TURN_INPUT_BYTES,
+    TurnRunReport, DEFAULT_CODING_INSTRUCTION, DEFAULT_PRODUCT_INSTRUCTION, MAX_TURN_INPUT_BYTES,
 };
 pub use verification::{command_plan, VerificationRunner};
 

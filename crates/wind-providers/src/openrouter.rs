@@ -329,6 +329,10 @@ impl ProviderAdapter for OpenRouterAdapter {
             let mut usage = Usage::default();
             let mut provider_request_id: Option<String> = None;
             let mut saw_token = false;
+            // Any delta (text, reasoning or tool-call fragment) proves the
+            // stream is alive. The first-token timeout must not fire while the
+            // model is streaming hidden reasoning.
+            let mut saw_activity = false;
             let mut done = false;
             let mut saw_any = false;
 
@@ -343,7 +347,7 @@ impl ProviderAdapter for OpenRouterAdapter {
                         "overall model request timeout expired",
                     ));
                 }
-                let wait = if saw_token {
+                let wait = if saw_activity {
                     idle_timeout
                 } else {
                     first_token_timeout
@@ -357,7 +361,7 @@ impl ProviderAdapter for OpenRouterAdapter {
 
                 let bytes = match chunk {
                     Err(_) => {
-                        let kind = if saw_token {
+                        let kind = if saw_activity {
                             "idle stream timeout"
                         } else {
                             "first-token timeout"
@@ -379,6 +383,7 @@ impl ProviderAdapter for OpenRouterAdapter {
                                 &mut usage,
                                 &mut provider_request_id,
                                 &mut saw_token,
+                                &mut saw_activity,
                                 sink,
                             )?;
                         }
@@ -401,6 +406,7 @@ impl ProviderAdapter for OpenRouterAdapter {
                         &mut usage,
                         &mut provider_request_id,
                         &mut saw_token,
+                        &mut saw_activity,
                         sink,
                     )?,
                     SseEvent::Done => done = true,
@@ -444,6 +450,7 @@ fn process_payload(
     usage: &mut Usage,
     provider_request_id: &mut Option<String>,
     saw_token: &mut bool,
+    saw_activity: &mut bool,
     sink: &mut dyn StreamSink,
 ) -> Result<(), ProviderError> {
     let value: Value = serde_json::from_str(payload)
@@ -501,6 +508,7 @@ fn process_payload(
     if let Some(content) = delta.get("content").and_then(Value::as_str) {
         if !content.is_empty() {
             *saw_token = true;
+            *saw_activity = true;
             if sink.emit(ModelStreamEvent::TextDelta {
                 text: content.to_string(),
             })? == SinkOutcome::Stop
@@ -509,11 +517,37 @@ fn process_payload(
             }
         }
     }
-    if let Some(reasoning) = delta.get("reasoning").and_then(Value::as_str) {
+    // Reasoning is provider-specific: OpenRouter/OpenAI-compatible endpoints
+    // use `reasoning` (and duplicate it in `reasoning_details`), several
+    // Chinese-compatible endpoints use `reasoning_content`. Prefer the plain
+    // string field and only fall back to the structured shape so reasoning is
+    // never dropped and never double-counted (G04 invariant I16).
+    let reasoning_text = delta
+        .get("reasoning")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| {
+            delta
+                .get("reasoning_content")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .or_else(|| {
+            delta
+                .get("reasoning_details")
+                .and_then(Value::as_array)
+                .map(|details| {
+                    details
+                        .iter()
+                        .filter_map(|item| item.get("text").and_then(Value::as_str))
+                        .collect::<String>()
+                })
+                .filter(|text| !text.is_empty())
+        });
+    if let Some(reasoning) = reasoning_text {
         if !reasoning.is_empty() {
-            sink.emit(ModelStreamEvent::ReasoningDelta {
-                text: reasoning.to_string(),
-            })?;
+            *saw_activity = true;
+            sink.emit(ModelStreamEvent::ReasoningDelta { text: reasoning })?;
         }
     }
     if let Some(tool_calls) = delta.get("tool_calls").and_then(Value::as_array) {
@@ -521,6 +555,7 @@ fn process_payload(
             let index = call.get("index").and_then(Value::as_u64).unwrap_or(0) as u32;
             if let Some(id) = call.get("id").and_then(Value::as_str) {
                 if !id.is_empty() {
+                    *saw_activity = true;
                     sink.emit(ModelStreamEvent::ToolCallStarted {
                         index,
                         provider_call_id: Some(id.to_string()),
@@ -532,6 +567,7 @@ fn process_payload(
                 if let Some(name) = function.get("name").and_then(Value::as_str) {
                     if !name.is_empty() {
                         *saw_token = true;
+                        *saw_activity = true;
                         sink.emit(ModelStreamEvent::ToolCallStarted {
                             index,
                             provider_call_id: None,
@@ -542,6 +578,7 @@ fn process_payload(
                 if let Some(arguments) = function.get("arguments").and_then(Value::as_str) {
                     if !arguments.is_empty() {
                         *saw_token = true;
+                        *saw_activity = true;
                         sink.emit(ModelStreamEvent::ToolCallArgumentsDelta {
                             index,
                             arguments_delta: arguments.to_string(),
@@ -756,5 +793,105 @@ mod tests {
             .stream(&request(), None, &mut NullSink, &CancelToken::new())
             .unwrap_err();
         assert_eq!(error.kind, ProviderErrorKind::Authentication);
+    }
+
+    #[derive(Default)]
+    struct CollectSink {
+        events: Vec<ModelStreamEvent>,
+    }
+
+    impl StreamSink for CollectSink {
+        fn emit(&mut self, event: ModelStreamEvent) -> Result<SinkOutcome, ProviderError> {
+            self.events.push(event);
+            Ok(SinkOutcome::Continue)
+        }
+    }
+
+    fn parse_delta(delta: Value) -> (Vec<ModelStreamEvent>, bool, bool) {
+        let payload = json!({
+            "id": "gen_test",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": null}]
+        })
+        .to_string();
+        let mut sink = CollectSink::default();
+        let mut finish = None;
+        let mut usage = Usage::default();
+        let mut provider_request_id = None;
+        let mut saw_token = false;
+        let mut saw_activity = false;
+        process_payload(
+            &payload,
+            &mut finish,
+            &mut usage,
+            &mut provider_request_id,
+            &mut saw_token,
+            &mut saw_activity,
+            &mut sink,
+        )
+        .expect("payload parses");
+        (sink.events, saw_token, saw_activity)
+    }
+
+    fn reasoning_text(events: &[ModelStreamEvent]) -> String {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                ModelStreamEvent::ReasoningDelta { text } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn reasoning_content_alias_is_forwarded_and_counts_as_activity() {
+        let (events, saw_token, saw_activity) = parse_delta(
+            json!({"role": "assistant", "content": "", "reasoning_content": "thinking..."}),
+        );
+        assert_eq!(reasoning_text(&events), "thinking...");
+        assert!(!saw_token, "hidden reasoning is not user-visible output");
+        assert!(saw_activity, "reasoning proves the stream is alive");
+    }
+
+    #[test]
+    fn reasoning_is_not_duplicated_when_details_repeat_it() {
+        // OpenRouter sends both `reasoning` and `reasoning_details` with the
+        // same text; the canonical stream must carry it exactly once.
+        let (events, _, _) = parse_delta(json!({
+            "role": "assistant",
+            "content": "",
+            "reasoning": "step 1",
+            "reasoning_details": [{"type": "reasoning.text", "text": "step 1"}]
+        }));
+        assert_eq!(reasoning_text(&events), "step 1");
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(event, ModelStreamEvent::ReasoningDelta { .. }))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn reasoning_details_is_the_fallback_shape() {
+        let (events, _, saw_activity) = parse_delta(json!({
+            "role": "assistant",
+            "content": "",
+            "reasoning_details": [
+                {"type": "reasoning.text", "text": "part A"},
+                {"type": "reasoning.text", "text": " + B"}
+            ]
+        }));
+        assert_eq!(reasoning_text(&events), "part A + B");
+        assert!(saw_activity);
+    }
+
+    #[test]
+    fn empty_completion_has_no_events_and_no_activity() {
+        let (events, saw_token, saw_activity) =
+            parse_delta(json!({"role": "assistant", "content": ""}));
+        assert!(events.is_empty());
+        assert!(!saw_token);
+        assert!(!saw_activity);
     }
 }

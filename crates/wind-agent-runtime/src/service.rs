@@ -13,12 +13,12 @@
 
 use crate::error::AgentError;
 use crate::types::{
-    AgentConfig, InterruptReport, TurnCancellation, TurnCreation, TurnInput, TurnOutcome,
-    TurnRunReport, MAX_TURN_INPUT_BYTES,
+    AgentConfig, CompletionOutput, InterruptReport, TurnCancellation, TurnCreation, TurnInput,
+    TurnOutcome, TurnRunReport, MAX_TURN_INPUT_BYTES,
 };
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use wind_context_core::{build_context, ContextBuildRequest, ContextLimits, HistoryMessage};
@@ -514,6 +514,8 @@ impl AgentRuntime {
             .map(|instance| instance.instance_id.clone())
             .unwrap_or_else(|| "unconfigured".to_string());
         let estimated_input_tokens = built.estimated_input_tokens;
+        let started_turn = Arc::new(AtomicBool::new(false));
+        let started_turn_flag = Arc::clone(&started_turn);
         let events = self.storage.commit({
             let request_id = request_id_clone.clone();
             let session_id = session_id_clone.clone();
@@ -527,13 +529,19 @@ impl AgentRuntime {
             let correlation = correlation.clone();
             let strategy = strategy.clone();
             move |tx| {
-                TurnRepository.update_state_phase(
+                // Guarded start: a concurrent cancellation (or any terminal
+                // transition) must win instead of being resurrected to
+                // RUNNING (G04 invariants I08/I09).
+                let started = TurnRepository.start_running_if_nonterminal(
                     tx,
                     &turn_id,
-                    TurnState::Running,
                     Some(TurnPhase::WaitingModel),
                     clock.now(),
                 )?;
+                if !started {
+                    return Ok(Vec::new());
+                }
+                started_turn_flag.store(true, Ordering::SeqCst);
                 ModelRequestRepository.insert(
                     tx,
                     &ModelRequestRow {
@@ -582,19 +590,35 @@ impl AgentRuntime {
                 Ok(vec![pointer])
             }
         })?;
+        if !started_turn.load(Ordering::SeqCst) {
+            return Err(AgentError::TurnNotRunnable {
+                turn_id: turn_id.to_string(),
+                state: "TERMINAL".to_string(),
+            });
+        }
         let mut report_events = events;
         wind_storage::crash_if(wind_storage::FaultPoint::AfterModelRequest);
 
-        // TX2: mark dispatched before transport.
+        // TX2: mark dispatched before transport. A false result means the
+        // request reached a terminal state (for example a durable cancel)
+        // between TX1 and TX2; the provider must not be called.
+        let dispatched_turn;
         {
             let request_id = request_id.clone();
             let session_id = turn.session_id.clone();
             let correlation = correlation.clone();
             let events = self.events.clone();
             let clock = Arc::clone(&self.clock);
+            let dispatched_flag = Arc::new(AtomicBool::new(false));
+            let dispatched_flag_tx = Arc::clone(&dispatched_flag);
             let pointer = self.storage.commit(move |tx| {
-                ModelRequestRepository.mark_dispatched(tx, &request_id, clock.now())?;
-                append_event!(
+                let marked =
+                    ModelRequestRepository.mark_dispatched(tx, &request_id, clock.now())?;
+                if !marked {
+                    return Ok(None);
+                }
+                dispatched_flag_tx.store(true, Ordering::SeqCst);
+                let pointer = append_event!(
                     events,
                     tx,
                     draft_event!(
@@ -604,9 +628,19 @@ impl AgentRuntime {
                         &correlation,
                         payload([("request_id", json!(request_id))]),
                     )?,
-                )
+                )?;
+                Ok(Some(pointer))
             })?;
-            report_events.push(pointer);
+            if let Some(pointer) = pointer {
+                report_events.push(pointer);
+            }
+            dispatched_turn = dispatched_flag.load(Ordering::SeqCst);
+        }
+        if !dispatched_turn {
+            return Err(AgentError::TurnNotRunnable {
+                turn_id: turn_id.to_string(),
+                state: "TERMINAL".to_string(),
+            });
         }
 
         // Execute the gateway outside any transaction.
@@ -644,6 +678,11 @@ impl AgentRuntime {
                 let response = outcome.response;
                 let committed = response.commitment.is_committed();
                 let finish_reason = response.finish_reason.as_str().to_string();
+                let output = completion_output(&response);
+                let direct_unusable = !coding_step && !output.is_usable();
+                let (failure_kind, failure_code, failure_message) =
+                    unusable_completion_error(output, &finish_reason);
+                let failure_message_for_event = failure_message.clone();
                 let usage = response.usage.clone().reconciled();
                 let message_id = format!(
                     "msg_{}_{assigned_ordinal}",
@@ -693,6 +732,7 @@ impl AgentRuntime {
                     let finish_reason = finish_reason.clone();
                     let usage_row = usage_row.clone();
                     let tool_calls = tool_calls.clone();
+                    let failure_message_for_event = failure_message_for_event.clone();
                     move |tx| {
                         let now = clock.now();
                         // A coding step that produced tool calls stays
@@ -700,13 +740,19 @@ impl AgentRuntime {
                         // the model again inside the same turn.
                         let waits_for_tools = coding_step && !tool_calls.is_empty();
                         if waits_for_tools {
-                            TurnRepository.update_state_phase(
+                            // Phase-only update guarded by `state = RUNNING`:
+                            // a concurrent cancellation must win and a terminal
+                            // state must never be resurrected (G04 invariants
+                            // I08/I09).
+                            let still_running = TurnRepository.update_phase_if_running(
                                 tx,
                                 &turn_id,
-                                TurnState::Running,
-                                Some(TurnPhase::WaitingTool),
+                                TurnPhase::WaitingTool,
                                 now,
                             )?;
+                            if !still_running {
+                                return Ok(Vec::new());
+                            }
                         } else if coding_step {
                             // The coding loop owns completion semantics: a
                             // final model answer is not evidence. The turn
@@ -714,12 +760,30 @@ impl AgentRuntime {
                             // verification decides COMPLETED/FAILED (G04-12).
                             // A concurrent cancellation wins; the terminal
                             // state is never resurrected.
-                            TurnRepository.update_phase_if_running(
+                            let still_running = TurnRepository.update_phase_if_running(
                                 tx,
                                 &turn_id,
                                 TurnPhase::Verifying,
                                 now,
                             )?;
+                            if !still_running {
+                                return Ok(Vec::new());
+                            }
+                        } else if direct_unusable {
+                            // I15: an empty / reasoning-only / truncated model
+                            // response is not a successful answer. The request
+                            // completed at the provider, but the turn fails
+                            // with a specific classification instead of being
+                            // silently persisted as COMPLETED.
+                            let finished = TurnRepository.finish_state(
+                                tx,
+                                &turn_id,
+                                TurnState::Failed,
+                                now,
+                            )?;
+                            if !finished {
+                                return Ok(Vec::new());
+                            }
                         } else {
                             let finished = TurnRepository.finish_state(
                                 tx,
@@ -830,36 +894,74 @@ impl AgentRuntime {
                                 ]),
                             )?,
                         )?);
-                        if !waits_for_tools {
-                            pointers.push(append_event!(
-                                events,
-                                tx,
-                                draft_event!(
+                        if !waits_for_tools && !coding_step {
+                            // A durable `turn.completed` is only emitted for a
+                            // direct turn with a usable answer. Coding turns
+                            // emit theirs from the verification finalizer, and
+                            // an unusable direct answer emits `turn.failed`
+                            // instead.
+                            if direct_unusable {
+                                pointers.push(append_event!(
                                     events,
-                                    "turn.completed",
-                                    &session_id,
-                                    &correlation,
-                                    payload([
-                                        ("turn_id", json!(turn_id.as_str())),
-                                        ("request_id", json!(request_id.as_str())),
-                                        ("finish_reason", json!(finish_reason)),
-                                    ]),
-                                )?,
-                            )?);
+                                    tx,
+                                    draft_event!(
+                                        events,
+                                        "turn.failed",
+                                        &session_id,
+                                        &correlation,
+                                        payload([
+                                            ("turn_id", json!(turn_id.as_str())),
+                                            ("request_id", json!(request_id.as_str())),
+                                            ("error_kind", json!(failure_kind)),
+                                            ("error_code", json!(failure_code)),
+                                            ("message", json!(failure_message_for_event)),
+                                        ]),
+                                    )?,
+                                )?);
+                            } else {
+                                pointers.push(append_event!(
+                                    events,
+                                    tx,
+                                    draft_event!(
+                                        events,
+                                        "turn.completed",
+                                        &session_id,
+                                        &correlation,
+                                        payload([
+                                            ("turn_id", json!(turn_id.as_str())),
+                                            ("request_id", json!(request_id.as_str())),
+                                            ("finish_reason", json!(finish_reason)),
+                                        ]),
+                                    )?,
+                                )?);
+                            }
                         }
                         Ok(pointers)
                     }
                 })?;
                 report_events.extend(final_events);
                 self.bus.publish(&report_events);
-                Ok(TurnRunReport {
-                    turn_id: turn_id.clone(),
-                    outcome: TurnOutcome::Completed {
+                let outcome = if direct_unusable {
+                    TurnOutcome::Failed {
+                        request_id: request_id.clone(),
+                        error_kind: failure_kind.to_string(),
+                        error_code: failure_code.to_string(),
+                        message_safe: failure_message.to_string(),
+                        partial_text: partial_text.clone(),
+                        committed,
+                    }
+                } else {
+                    TurnOutcome::Completed {
                         request_id,
                         message_id,
                         finish_reason,
                         committed,
-                    },
+                        output,
+                    }
+                };
+                Ok(TurnRunReport {
+                    turn_id: turn_id.clone(),
+                    outcome,
                     usage,
                     model_id,
                     provider,
@@ -1065,6 +1167,31 @@ impl AgentRuntime {
         Ok(message_id)
     }
 
+    /// Append an instruction message exactly once per turn. Used for trusted,
+    /// runtime-owned instructions (for example the coding instruction) that
+    /// must survive resume without being duplicated.
+    pub fn ensure_instruction_message(
+        &self,
+        turn_id: &TurnId,
+        role: &str,
+        text: &str,
+    ) -> Result<String, AgentError> {
+        for row in self.messages_for_turn(turn_id)? {
+            if row.role != role {
+                continue;
+            }
+            if let Ok(blocks) = serde_json::from_str::<Vec<ContentBlock>>(&row.blocks_json) {
+                let present = blocks.iter().any(|block| {
+                    matches!(block, ContentBlock::Text { text: existing } if existing == text)
+                });
+                if present {
+                    return Ok(row.message_id);
+                }
+            }
+        }
+        self.append_instruction_message(turn_id, role, text)
+    }
+
     /// Append a non-user instruction message (repair prompt) to the turn.
     pub fn append_instruction_message(
         &self,
@@ -1119,14 +1246,14 @@ impl AgentRuntime {
         let session = turn.session_id.clone();
         let correlation = correlation_id.clone();
         let pointer = self.storage.commit(move |tx| {
-            TurnRepository.update_state_phase(
-                tx,
-                &turn_for_tx,
-                TurnState::Running,
-                Some(phase),
-                now,
-            )?;
-            append_event!(
+            let still_running =
+                TurnRepository.update_phase_if_running(tx, &turn_for_tx, phase, now)?;
+            if !still_running {
+                // The turn reached a terminal state concurrently; never
+                // resurrect it to RUNNING.
+                return Ok(None);
+            }
+            let pointer = append_event!(
                 events,
                 tx,
                 draft_event!(
@@ -1139,10 +1266,19 @@ impl AgentRuntime {
                         ("phase", json!(phase.as_str())),
                     ]),
                 )?,
-            )
+            )?;
+            Ok(Some(pointer))
         })?;
-        self.bus.publish(&[pointer]);
-        Ok(())
+        match pointer {
+            Some(pointer) => {
+                self.bus.publish(&[pointer]);
+                Ok(())
+            }
+            None => Err(AgentError::TurnNotRunnable {
+                turn_id: turn_id.to_string(),
+                state: "TERMINAL".to_string(),
+            }),
+        }
     }
 
     /// Finalize a turn that the coding loop controlled.
@@ -1379,6 +1515,62 @@ fn response_blocks_json(response: &ModelResponse) -> Result<String, AgentError> 
     }
     serde_json::to_string(&blocks)
         .map_err(|error| StorageError::Invariant(error.to_string()).into())
+}
+
+/// Classify what a completed response actually carries. `finish_reason` and
+/// the content channels decide together; a provider that says `stop` with no
+/// output is an empty completion, never a final answer.
+pub fn completion_output(response: &ModelResponse) -> CompletionOutput {
+    use wind_contracts::model::FinishReason;
+    if !response.tool_calls.is_empty() {
+        return CompletionOutput::ToolCalls;
+    }
+    let has_text = !response.text.trim().is_empty();
+    let has_reasoning = !response.reasoning.trim().is_empty();
+    if has_text {
+        return CompletionOutput::Text;
+    }
+    match response.finish_reason {
+        FinishReason::Length => CompletionOutput::Truncated,
+        FinishReason::ContentFilter => CompletionOutput::Filtered,
+        _ if has_reasoning => CompletionOutput::ReasoningOnly,
+        _ => CompletionOutput::Empty,
+    }
+}
+
+/// Error classification for a direct turn whose response is not usable.
+fn unusable_completion_error(
+    output: CompletionOutput,
+    finish_reason: &str,
+) -> (&'static str, &'static str, String) {
+    let code = wind_domain::ErrorCode::ProviderMalformedStream.as_str();
+    let (kind, message) = match output {
+        CompletionOutput::Empty => (
+            "empty_completion",
+            "provider completed with an empty response (no text, no reasoning, no tool call)"
+                .to_string(),
+        ),
+        CompletionOutput::ReasoningOnly => (
+            "reasoning_only_completion",
+            "provider completed with reasoning only; hidden reasoning is not a final answer"
+                .to_string(),
+        ),
+        CompletionOutput::Truncated => (
+            "truncated_completion",
+            format!(
+                "provider response was cut off by the output limit (finish_reason={finish_reason})"
+            ),
+        ),
+        CompletionOutput::Filtered => (
+            "content_filtered",
+            "provider blocked the response with a content filter".to_string(),
+        ),
+        CompletionOutput::Text | CompletionOutput::ToolCalls => (
+            "usable_output",
+            "response carried usable output".to_string(),
+        ),
+    };
+    (kind, code, message)
 }
 
 fn first_text_block(message: &TurnMessageRow) -> Option<String> {

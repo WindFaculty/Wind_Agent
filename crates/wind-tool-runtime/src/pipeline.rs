@@ -640,13 +640,21 @@ impl ToolPipeline {
         let turn_id = operation.turn_id.clone();
         let events = self.events.clone();
         let pointer = self.storage.commit(move |tx| {
-            ToolOperationRepository.transition(
+            let changed = ToolOperationRepository.transition(
                 tx,
                 &id,
                 ToolOperationState::Validated,
                 ToolOperationState::Denied,
                 now,
             )?;
+            if !changed {
+                // Another actor changed the operation state; the event must
+                // not claim a denial that did not persist.
+                return Err(wind_storage::StorageError::Invariant(format!(
+                    "tool operation {} was not VALIDATED when denying",
+                    id.as_str()
+                )));
+            }
             append_tool_event(
                 &events,
                 tx,
@@ -823,13 +831,23 @@ impl ToolPipeline {
                 error_message.as_deref(),
                 now,
             )?;
-            ToolOperationRepository.transition(
+            let changed = ToolOperationRepository.transition(
                 tx,
                 &operation_id,
                 ToolOperationState::Dispatching,
                 final_state,
                 now,
             )?;
+            if !changed {
+                // The operation was not DISPATCHING (a concurrent actor or a
+                // recovery pass already resolved it). Do not emit a terminal
+                // event that the durable row does not support.
+                return Err(wind_storage::StorageError::Invariant(format!(
+                    "tool operation {} was not DISPATCHING when finishing as {}",
+                    operation_id.as_str(),
+                    final_state.as_str()
+                )));
+            }
             if let (Some(kind), Some(code), Some(message)) =
                 (&error_kind, &error_code, &error_message)
             {
@@ -998,20 +1016,28 @@ impl ToolPipeline {
             let turn_id = operation.turn_id.clone();
             let events = self.events.clone();
             let pointer = self.storage.commit(move |tx| {
-                ToolOperationRepository.transition(
+                let from_dispatching = ToolOperationRepository.transition(
                     tx,
                     &id,
                     ToolOperationState::Dispatching,
                     ToolOperationState::OutcomeUnknown,
                     now,
                 )?;
-                ToolOperationRepository.transition(
+                let from_dispatched = ToolOperationRepository.transition(
                     tx,
                     &id,
                     ToolOperationState::Dispatched,
                     ToolOperationState::OutcomeUnknown,
                     now,
                 )?;
+                if !from_dispatching && !from_dispatched {
+                    // The operation moved on (or was resolved) between the
+                    // read and the commit; never emit a stale event.
+                    return Err(wind_storage::StorageError::Invariant(format!(
+                        "tool operation {} was not in flight during recovery",
+                        id.as_str()
+                    )));
+                }
                 if let Some(attempt_id) = &attempt_id {
                     ToolAttemptRepository.finish(
                         tx,

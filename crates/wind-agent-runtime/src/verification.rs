@@ -195,10 +195,20 @@ impl VerificationRunner {
                     Expectation::ExitZero => {
                         let exit = data.get("exit_code").and_then(Value::as_i64);
                         let state = data.get("state").and_then(Value::as_str).unwrap_or("");
-                        (
-                            exit == Some(0) && state == "EXITED",
-                            format!("exit_code={exit:?} state={state:?}"),
-                        )
+                        let passed = exit == Some(0) && state == "EXITED";
+                        let command = command_display(criterion);
+                        let mut detail = if passed {
+                            format!("command {command} exited 0")
+                        } else {
+                            format!("command {command} exited {exit:?} state={state:?}")
+                        };
+                        if !passed {
+                            // The repair prompt must carry actionable evidence:
+                            // the failing command plus the relevant output.
+                            append_output(&mut detail, "stdout", &data, 4_000);
+                            append_output(&mut detail, "stderr", &data, 2_000);
+                        }
+                        (passed, detail)
                     }
                     Expectation::FileExists => (
                         result.execution_outcome
@@ -368,6 +378,58 @@ fn invalid(criterion: &VerificationCriterion, detail: &str) -> VerificationCheck
         evidence: Vec::new(),
         artifact_refs: Vec::new(),
     }
+}
+
+/// Human-readable command for the repair prompt (executable + args).
+fn command_display(criterion: &VerificationCriterion) -> String {
+    let executable = criterion
+        .params
+        .get("executable")
+        .and_then(Value::as_str)
+        .unwrap_or("<missing executable>");
+    let args = criterion
+        .params
+        .get("args")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .unwrap_or_default();
+    if args.is_empty() {
+        executable.to_string()
+    } else {
+        format!("{executable} {args}")
+    }
+}
+
+/// Append a bounded tail of a command output field. The tail is preferred
+/// because failing assertions and summaries are usually emitted last; the
+/// note says how much was cut so the model knows evidence is incomplete.
+fn append_output(detail: &mut String, field: &str, data: &Value, limit: usize) {
+    let Some(raw) = data.get(field).and_then(Value::as_str) else {
+        return;
+    };
+    if raw.trim().is_empty() {
+        return;
+    }
+    let tail: String = if raw.chars().count() > limit {
+        let skip = raw.chars().count() - limit;
+        raw.chars().skip(skip).collect()
+    } else {
+        raw.to_string()
+    };
+    detail.push('\n');
+    detail.push_str(field);
+    detail.push_str(" (tail");
+    if tail.len() < raw.len() {
+        detail.push_str(", truncated");
+    }
+    detail.push_str("):\n");
+    detail.push_str(tail.trim_end());
 }
 
 enum Expectation {

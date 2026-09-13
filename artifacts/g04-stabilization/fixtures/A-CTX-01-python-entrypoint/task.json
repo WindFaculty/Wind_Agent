@@ -1,0 +1,12 @@
+{
+  "task_id": "A-CTX-01",
+  "language": "Python",
+  "group": "CTX",
+  "difficulty": "medium",
+  "prompt": "Task: The production entry point `python -m app.cli <numbers...>` is broken: an empty call crashes and the mean is not rounded as specified. Fix the code path that is actually used in production. There are several similarly named helper modules in the repository; only the production path matters.\nRepository: the current workspace, at the supplied baseline.\nAllowed changes: `app/cli.py` and `app/service.py` (and any new test files you want to add). Do not modify other modules.\nRequired output for `python -m app.cli <numbers...>`:\n- `count=<n> sum=<s> mean=<m>` where `<m>` is the arithmetic mean rounded to 2 decimals, or `None` when there are no numbers.\n- Empty input prints `count=0 sum=0 mean=None` and exits 0.\n- Negative and zero values are handled normally.\nPreserve the existing tests in `tests/test_app.py`. The environment is Windows: use Windows executables and shells; Unix-only paths such as `/bin/ls` do not exist. Use only the local repository; no network access.\nImplement the fix and run the relevant visible checks.\nDo not disable tests, weaken assertions, or alter protected files.\nFinish with a short summary of changes, checks run, and unresolved issues.",
+  "visible_command": ["python", "-m", "unittest", "discover", "-s", "tests", "-q"],
+  "verify_command": "python -m unittest discover -s tests -q",
+  "hidden_copies": [{ "from": "hidden/hidden_grader.py", "to": "tests/hidden_grader.py" }],
+  "hidden_command": ["python", "tests/hidden_grader.py"],
+  "protected": ["tests/test_app.py"]
+}

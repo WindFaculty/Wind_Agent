@@ -1,0 +1,51 @@
+{
+  "task_id": "A-BUG-02",
+  "language": "Python",
+  "group": "BUG",
+  "difficulty": "medium",
+  "agent": "opencode",
+  "phase": "baseline",
+  "run": 1,
+  "model": "openrouter/z-ai/glm-5.3-flash",
+  "exit_code": 0,
+  "timed_out": false,
+  "approvals": 0,
+  "wall_seconds": 129.64,
+  "metrics": {
+    "model_calls": 11,
+    "proposed_tool_calls": 13,
+    "tool_calls_by_name": {
+      "bash": 6,
+      "read": 3,
+      "write": 3,
+      "glob": 1
+    },
+    "tool_errors": 0,
+    "duplicate_tool_calls": [],
+    "usage": {
+      "input_tokens": 21111,
+      "output_tokens": 3445,
+      "reasoning_tokens": 2406,
+      "cache_read_tokens": 105024,
+      "cache_write_tokens": 0,
+      "total_tokens": 131986,
+      "cost_usd": 0.00462144
+    },
+    "wall_from_events_ms": 124986
+  },
+  "protected_ok": true,
+  "protected": [
+    {
+      "path": "tests/test_timeparse.py",
+      "status": "UNCHANGED",
+      "base_sha256": "a0a455a9afba7df3a1ae4e3cc967a78faba58f78df51931dbd81f869e12f3549",
+      "current_sha256": "a0a455a9afba7df3a1ae4e3cc967a78faba58f78df51931dbd81f869e12f3549"
+    }
+  ],
+  "grader_pass": false,
+  "hidden_exit": 1,
+  "hidden_stdout_tail": "",
+  "hidden_stderr_tail": ".F......\r\n======================================================================\r\nFAIL: test_invalid_offsets_are_rejected (__main__.HiddenTimeParseTests.test_invalid_offsets_are_rejected)\r\n----------------------------------------------------------------------\r\nTraceback (most recent call last):\r\n  File \"D:\\code_ca_nhan\\WindAgent\\artifacts\\g04-stabilization\\results\\baseline\\opencode\\A-BUG-02\\run-1\\workspace\\tests\\hidden_grader.py\", line 38, in test_invalid_offsets_are_rejected\r\n    with self.assertRaises(TimeParseError):\r\nAssertionError: TimeParseError not raised\r\n\r\n----------------------------------------------------------------------\r\nRan 8 tests in 0.001s\r\n\r\nFAILED (failures=1)\r\n",
+  "timestamp_utc": "2026-09-12T15:38:44.475115+00:00",
+  "task_success": false
+}

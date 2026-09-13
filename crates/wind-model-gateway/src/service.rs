@@ -354,10 +354,9 @@ impl ModelGatewayService {
                         });
                         if failure.committed {
                             // After commitment: never retry or stitch another
-                            // provider stream; terminate clearly.
-                            let _ = consumer.on_event(&ModelStreamEvent::Error {
-                                error: failure.error.clone(),
-                            });
+                            // provider stream; terminate clearly. The terminal
+                            // Error event was already surfaced once by
+                            // `run_attempt`; do not duplicate it here.
                             return Err(GatewayError {
                                 error: failure.error,
                                 committed: true,
@@ -389,13 +388,21 @@ impl ModelGatewayService {
             }
         }
 
+        let error = last_error.unwrap_or_else(|| {
+            ProviderError::new(
+                ProviderErrorKind::Unknown,
+                "all provider candidates were rejected before dispatch",
+            )
+        });
+        // Surface the final uncommitted failure exactly once (retries and
+        // fallbacks are exhausted here). A cancellation is not an Error event.
+        if error.kind != ProviderErrorKind::Cancelled && !cancel.is_cancelled() {
+            let _ = consumer.on_event(&ModelStreamEvent::Error {
+                error: error.clone(),
+            });
+        }
         Err(GatewayError {
-            error: last_error.unwrap_or_else(|| {
-                ProviderError::new(
-                    ProviderErrorKind::Unknown,
-                    "all provider candidates were rejected before dispatch",
-                )
-            }),
+            error,
             committed: false,
             commitment_reason: None,
             attempts,
@@ -642,6 +649,10 @@ impl ModelGatewayService {
         let mut timeout_hit = false;
         let mut terminal_error: Option<ProviderError> = None;
         let mut first_token_recorded = false;
+        // True once the consumer already received a canonical Error event for
+        // this attempt (the adapter can emit one itself); a terminal failure
+        // must not be surfaced twice.
+        let mut consumer_saw_error = false;
 
         loop {
             if cancel.is_cancelled() {
@@ -692,6 +703,7 @@ impl ModelGatewayService {
                     }
                     if let Some(error) = assembler.saw_error() {
                         terminal_error = Some(error.clone());
+                        consumer_saw_error = true;
                         break;
                     }
                 }
@@ -777,9 +789,11 @@ impl ModelGatewayService {
                 elapsed_ms,
             }),
             Some(error) => {
-                if !consumer_stopped {
-                    // Surface a canonical Error event for the consumer before
-                    // the attempt ends (post-commitment termination).
+                if !consumer_stopped && committed && !consumer_saw_error {
+                    // After commitment the stream cannot be retried or
+                    // stitched, so the consumer learns about the terminal
+                    // failure exactly once here. Uncommitted failures are
+                    // either retried or surfaced once by `stream_inner`.
                     let _ = consumer.on_event(&ModelStreamEvent::Error {
                         error: error.clone(),
                     });

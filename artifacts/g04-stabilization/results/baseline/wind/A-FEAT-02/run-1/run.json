@@ -1,0 +1,92 @@
+{
+  "task_id": "A-FEAT-02",
+  "language": "Rust",
+  "group": "FEAT",
+  "difficulty": "medium",
+  "agent": "wind",
+  "phase": "baseline",
+  "run": 1,
+  "model": "kira/glm-5.3-flash",
+  "exit_code": 0,
+  "timed_out": false,
+  "approvals": 0,
+  "wall_seconds": 359.422,
+  "metrics": {
+    "available": true,
+    "turns": [
+      {
+        "turn_id": "trn_001a0961d69c7005280000007",
+        "state": "COMPLETED",
+        "execution_phase": null,
+        "revision": 19
+      }
+    ],
+    "model_calls": 9,
+    "model_requests_by_state": {
+      "COMPLETED": 9
+    },
+    "model_requests_by_finish": {
+      "stop": 1,
+      "tool_calls": 8
+    },
+    "usage": {
+      "input_tokens": 41599,
+      "output_tokens": 7879,
+      "cache_read_tokens": 4864,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 5738,
+      "total_tokens": 49478,
+      "cost_usd": 0.00738282,
+      "rows": 9,
+      "known_rows": 9
+    },
+    "proposed_tool_calls": 16,
+    "tool_calls_by_name": {
+      "exec": 5,
+      "git_diff": 1,
+      "read_file": 4,
+      "search_files": 4,
+      "write_file": 2
+    },
+    "tool_calls_by_status": {
+      "validated": 16
+    },
+    "tool_operations": 17,
+    "tool_operations_by_state": {
+      "DENIED": 4,
+      "FAILED": 1,
+      "SUCCEEDED": 12
+    },
+    "verification_runs": [
+      {
+        "verification_id": "ver_trn_001a0961d69c7005280000007-r1",
+        "state": "PASSED",
+        "started_at": "2026-09-12T15:01:04.4144219Z",
+        "finished_at": "2026-09-12T15:01:04.5265222Z"
+      }
+    ],
+    "duplicate_tool_calls": [
+      {
+        "tool_name": "exec",
+        "arguments": "{\"args\":[\"test\"],\"cwd\":\".\",\"executable\":\"cargo\",\"timeout_ms\":600000}",
+        "count": 2
+      }
+    ],
+    "turn_messages": 26
+  },
+  "protected_ok": true,
+  "protected": [
+    {
+      "path": "tests/cli.rs",
+      "status": "UNCHANGED",
+      "base_sha256": "b30a5facc16416b59be30cab98fc39c99af632405085470bbf652790c39d574e",
+      "current_sha256": "b30a5facc16416b59be30cab98fc39c99af632405085470bbf652790c39d574e"
+    }
+  ],
+  "grader_pass": true,
+  "hidden_exit": 0,
+  "hidden_stdout_tail": "\nrunning 5 tests\n.....\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s\n\n",
+  "hidden_stderr_tail": "",
+  "timestamp_utc": "2026-09-12T15:01:05.171137+00:00",
+  "task_success": true
+}

@@ -1,0 +1,51 @@
+{
+  "task_id": "A-FEAT-04",
+  "language": "TypeScript",
+  "group": "FEAT",
+  "difficulty": "medium",
+  "agent": "opencode",
+  "phase": "after_flash",
+  "run": 2,
+  "model": "kira/glm-5.3-flash",
+  "exit_code": 0,
+  "timed_out": false,
+  "approvals": 0,
+  "wall_seconds": 76.906,
+  "metrics": {
+    "model_calls": 8,
+    "proposed_tool_calls": 9,
+    "tool_calls_by_name": {
+      "read": 3,
+      "bash": 3,
+      "write": 2,
+      "glob": 1
+    },
+    "tool_errors": 0,
+    "duplicate_tool_calls": [],
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "reasoning_tokens": 0,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "total_tokens": 0,
+      "cost_usd": 0.0
+    },
+    "wall_from_events_ms": 72046
+  },
+  "protected_ok": true,
+  "protected": [
+    {
+      "path": "tests/queue.test.ts",
+      "status": "UNCHANGED",
+      "base_sha256": "d335af67004f63b205b25c189960a362f0193df4c8fa70a29e2308589f6cd5fb",
+      "current_sha256": "d335af67004f63b205b25c189960a362f0193df4c8fa70a29e2308589f6cd5fb"
+    }
+  ],
+  "grader_pass": true,
+  "hidden_exit": 0,
+  "hidden_stdout_tail": "TAP version 13\n# Subtest: cancel before start never invokes the task and returns true\nok 1 - cancel before start never invokes the task and returns true\n  ---\n  duration_ms: 0.6558\n  type: 'test'\n  ...\n# Subtest: cancel while running aborts the signal and reports cancelled\nok 2 - cancel while running aborts the signal and reports cancelled\n  ---\n  duration_ms: 0.1885\n  type: 'test'\n  ...\n# Subtest: cancel after completion returns false and keeps the value\nok 3 - cancel after completion returns false and keeps the value\n  ---\n  duration_ms: 0.0889\n  type: 'test'\n  ...\n# Subtest: cancel with an unknown id returns false\nok 4 - cancel with an unknown id returns false\n  ---\n  duration_ms: 0.1919\n  type: 'test'\n  ...\n# Subtest: a pending task can be cancelled while another task is running\nok 5 - a pending task can be cancelled while another task is running\n  ---\n  duration_ms: 0.5079\n  type: 'test'\n  ...\n# Subtest: queue keeps FIFO order and continues after failures\nok 6 - queue keeps FIFO order and continues after failures\n  ---\n  duration_ms: 0.2282\n  type: 'test'\n  ...\n1..6\n# tests 6\n# suites 0\n# pass 6\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 89.1349\n",
+  "hidden_stderr_tail": "",
+  "timestamp_utc": "2026-09-13T09:26:40.696449+00:00",
+  "task_success": true
+}

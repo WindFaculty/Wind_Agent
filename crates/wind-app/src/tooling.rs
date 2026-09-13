@@ -152,6 +152,18 @@ impl ToolingConfig {
         }
         budget
     }
+
+    /// Trusted coding instruction: `config/agents.toml` `[coder].instruction`
+    /// when present, otherwise the built-in coding default. This is the
+    /// TaskTurn instruction channel; file/tool content can never replace it.
+    pub fn coding_instruction(&self) -> String {
+        self.agents
+            .coder
+            .as_ref()
+            .map(|definition| definition.instruction.trim().to_string())
+            .filter(|instruction| !instruction.is_empty())
+            .unwrap_or_else(|| wind_agent_runtime::DEFAULT_CODING_INSTRUCTION.to_string())
+    }
 }
 
 fn read_optional<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> Result<T, AppError> {
@@ -327,6 +339,7 @@ impl Tooling {
         runtime: Arc<wind_agent_runtime::AgentRuntime>,
     ) -> Result<Self, AppError> {
         let config = ToolingConfig::load(workspace_root)?;
+        let coding_instruction = config.coding_instruction();
         let policy = Arc::new(PolicyEngine::new(config.policy.clone()).map_err(|error| {
             AppError::Internal(format!("policy configuration rejected: {error}"))
         })?);
@@ -368,12 +381,15 @@ impl Tooling {
             Arc::clone(&clock),
             dispatch.clone(),
         ));
-        let coding = Arc::new(CodingLoop::new(
-            runtime,
-            dispatch.clone(),
-            Some(Arc::clone(&verifier)),
-            config.coding_budget(),
-        ));
+        let coding = Arc::new(
+            CodingLoop::new(
+                runtime,
+                dispatch.clone(),
+                Some(Arc::clone(&verifier)),
+                config.coding_budget(),
+            )
+            .with_instruction(Some(coding_instruction)),
+        );
         Ok(Self {
             config,
             pipeline,

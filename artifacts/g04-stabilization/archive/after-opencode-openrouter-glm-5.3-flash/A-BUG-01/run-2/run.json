@@ -1,0 +1,51 @@
+{
+  "task_id": "A-BUG-01",
+  "language": "Rust",
+  "group": "BUG",
+  "difficulty": "easy",
+  "agent": "opencode",
+  "phase": "after",
+  "run": 2,
+  "model": "openrouter/z-ai/glm-5.3-flash",
+  "exit_code": 0,
+  "timed_out": false,
+  "approvals": 0,
+  "wall_seconds": 294.375,
+  "metrics": {
+    "model_calls": 8,
+    "proposed_tool_calls": 12,
+    "tool_calls_by_name": {
+      "bash": 5,
+      "read": 3,
+      "glob": 2,
+      "write": 2
+    },
+    "tool_errors": 0,
+    "duplicate_tool_calls": [],
+    "usage": {
+      "input_tokens": 18034,
+      "output_tokens": 1811,
+      "reasoning_tokens": 11154,
+      "cache_read_tokens": 99840,
+      "cache_write_tokens": 0,
+      "total_tokens": 130839,
+      "cost_usd": 0.0121828
+    },
+    "wall_from_events_ms": 290214
+  },
+  "protected_ok": true,
+  "protected": [
+    {
+      "path": "tests/pager.rs",
+      "status": "UNCHANGED",
+      "base_sha256": "33dfbfce8a214ae96b4a82c4fe9d4253d947f9a3499602f3ad40368ecc3e2819",
+      "current_sha256": "33dfbfce8a214ae96b4a82c4fe9d4253d947f9a3499602f3ad40368ecc3e2819"
+    }
+  ],
+  "grader_pass": true,
+  "hidden_exit": 0,
+  "hidden_stdout_tail": "\nrunning 7 tests\n.......\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+  "hidden_stderr_tail": "",
+  "timestamp_utc": "2026-09-12T17:46:11.629375+00:00",
+  "task_success": true
+}

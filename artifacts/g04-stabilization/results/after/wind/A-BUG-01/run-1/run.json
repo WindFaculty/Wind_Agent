@@ -1,0 +1,84 @@
+{
+  "task_id": "A-BUG-01",
+  "language": "Rust",
+  "group": "BUG",
+  "difficulty": "easy",
+  "agent": "wind",
+  "phase": "after",
+  "run": 1,
+  "model": "kira/glm-5.3-flash",
+  "exit_code": 0,
+  "timed_out": false,
+  "approvals": 0,
+  "wall_seconds": 140.469,
+  "metrics": {
+    "available": true,
+    "turns": [
+      {
+        "turn_id": "trn_001a0966a6b8f009314000007",
+        "state": "COMPLETED",
+        "execution_phase": null,
+        "revision": 15
+      }
+    ],
+    "model_calls": 7,
+    "model_requests_by_state": {
+      "COMPLETED": 7
+    },
+    "model_requests_by_finish": {
+      "stop": 1,
+      "tool_calls": 6
+    },
+    "usage": {
+      "input_tokens": 25681,
+      "output_tokens": 5951,
+      "cache_read_tokens": 11648,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 4265,
+      "total_tokens": 31632,
+      "cost_usd": 0.00406699,
+      "rows": 7,
+      "known_rows": 7
+    },
+    "proposed_tool_calls": 8,
+    "tool_calls_by_name": {
+      "edit_file": 1,
+      "exec": 2,
+      "read_file": 3,
+      "search_files": 1,
+      "write_file": 1
+    },
+    "tool_calls_by_status": {
+      "validated": 8
+    },
+    "tool_operations": 9,
+    "tool_operations_by_state": {
+      "SUCCEEDED": 9
+    },
+    "verification_runs": [
+      {
+        "verification_id": "ver_trn_001a0966a6b8f009314000007-r1",
+        "state": "PASSED",
+        "started_at": "2026-09-12T16:21:29.7184918Z",
+        "finished_at": "2026-09-12T16:21:29.8348495Z"
+      }
+    ],
+    "duplicate_tool_calls": [],
+    "turn_messages": 17
+  },
+  "protected_ok": true,
+  "protected": [
+    {
+      "path": "tests/pager.rs",
+      "status": "UNCHANGED",
+      "base_sha256": "33dfbfce8a214ae96b4a82c4fe9d4253d947f9a3499602f3ad40368ecc3e2819",
+      "current_sha256": "33dfbfce8a214ae96b4a82c4fe9d4253d947f9a3499602f3ad40368ecc3e2819"
+    }
+  ],
+  "grader_pass": true,
+  "hidden_exit": 0,
+  "hidden_stdout_tail": "\nrunning 7 tests\n.......\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+  "hidden_stderr_tail": "",
+  "timestamp_utc": "2026-09-12T16:21:30.239897+00:00",
+  "task_success": true
+}

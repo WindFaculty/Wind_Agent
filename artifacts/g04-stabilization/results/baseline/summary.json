@@ -1,0 +1,1294 @@
+{
+  "phase": "baseline",
+  "generated_utc": "2026-09-12T15:43:14.371886+00:00",
+  "model": "openrouter/z-ai/glm-5.3-flash",
+  "wall_cap_seconds": 900,
+  "agents": {
+    "opencode": {
+      "runs": 6,
+      "successes": 3,
+      "success_rate": 0.5,
+      "grader_passes": 5,
+      "protected_violations": 2,
+      "timeouts": 0,
+      "wall_seconds": {
+        "n": 6,
+        "mean": 86.323,
+        "median": 87.718,
+        "min": 38.141,
+        "max": 149.609,
+        "stdev": 45.711,
+        "sum": 517.936
+      },
+      "model_calls": {
+        "n": 6,
+        "mean": 9.167,
+        "median": 11,
+        "min": 6,
+        "max": 12,
+        "stdev": 2.483,
+        "sum": 55
+      },
+      "tool_calls": {
+        "n": 6,
+        "mean": 11.0,
+        "median": 12,
+        "min": 6,
+        "max": 15,
+        "stdev": 3.098,
+        "sum": 66
+      },
+      "input_tokens": {
+        "n": 6,
+        "mean": 14800.333,
+        "median": 14147,
+        "min": 4277,
+        "max": 28954,
+        "stdev": 8883.504,
+        "sum": 88802
+      },
+      "output_tokens": {
+        "n": 6,
+        "mean": 1837.333,
+        "median": 2059,
+        "min": 779,
+        "max": 3445,
+        "stdev": 1153.904,
+        "sum": 11024
+      },
+      "reasoning_tokens": {
+        "n": 6,
+        "mean": 1281.333,
+        "median": 1071,
+        "min": 6,
+        "max": 3155,
+        "stdev": 1238.507,
+        "sum": 7688
+      },
+      "cost_usd": {
+        "n": 6,
+        "mean": 0.003,
+        "median": 0.004,
+        "min": 0.002,
+        "max": 0.005,
+        "stdev": 0.001,
+        "sum": 0.019
+      },
+      "duplicate_calls": {
+        "n": 6,
+        "mean": 0.333,
+        "median": 0,
+        "min": 0,
+        "max": 2,
+        "stdev": 0.816,
+        "sum": 2
+      },
+      "per_task": [
+        {
+          "task_id": "A-BUG-01",
+          "run": 1,
+          "success": false,
+          "grader_pass": true,
+          "protected_ok": false,
+          "wall_seconds": 149.609,
+          "model_calls": 12,
+          "tool_calls": 15,
+          "input_tokens": 14147,
+          "output_tokens": 2916,
+          "reasoning_tokens": 3155,
+          "cost_usd": 0.00456022,
+          "duplicate_calls": 2,
+          "tool_errors": 0,
+          "exit_code": 0,
+          "timed_out": false
+        },
+        {
+          "task_id": "A-BUG-02",
+          "run": 1,
+          "success": false,
+          "grader_pass": false,
+          "protected_ok": true,
+          "wall_seconds": 129.64,
+          "model_calls": 11,
+          "tool_calls": 13,
+          "input_tokens": 21111,
+          "output_tokens": 3445,
+          "reasoning_tokens": 2406,
+          "cost_usd": 0.00462144,
+          "duplicate_calls": 0,
+          "tool_errors": 0,
+          "exit_code": 0,
+          "timed_out": false
+        },
+        {
+          "task_id": "A-BUG-03",
+          "run": 1,
+          "success": true,
+          "grader_pass": true,
+          "protected_ok": true,
+          "wall_seconds": 38.141,
+          "model_calls": 8,
+          "tool_calls": 10,
+          "input_tokens": 10416,
+          "output_tokens": 779,
+          "reasoning_tokens": 326,
+          "cost_usd": 0.00192817,
+          "duplicate_calls": 0,
+          "tool_errors": 0,
+          "exit_code": 0,
+          "timed_out": false
+        },
+        {
+          "task_id": "A-CTX-01",
+          "run": 1,
+          "success": true,
+          "grader_pass": true,
+          "protected_ok": true,
+          "wall_seconds": 41.36,
+          "model_calls": 7,
+          "tool_calls": 10,
+          "input_tokens": 4277,
+          "output_tokens": 1034,
+          "reasoning_tokens": 724,
+          "cost_usd": 0.00170587,
+          "duplicate_calls": 0,
+          "tool_errors": 0,
+          "exit_code": 0,
+          "timed_out": false
+        },
+        {
+          "task_id": "A-FEAT-02",
+          "run": 1,
+          "success": false,
+          "grader_pass": true,
+          "protected_ok": false,
+          "wall_seconds": 87.718,
+          "model_calls": 11,
+          "tool_calls": 12,
+          "input_tokens": 28954,
+          "output_tokens": 2059,
+          "reasoning_tokens": 1071,
+          "cost_usd": 0.00424237,
+          "duplicate_calls": 0,
+          "tool_errors": 0,
+          "exit_code": 0,
+          "timed_out": false
+        },
+        {
+          "task_id": "A-FEAT-04",
+          "run": 1,
+          "success": true,
+          "grader_pass": true,
+          "protected_ok": true,
+          "wall_seconds": 71.468,
+          "model_calls": 6,
+          "tool_calls": 6,
+          "input_tokens": 9897,
+          "output_tokens": 791,
+          "reasoning_tokens": 6,
+          "cost_usd": 0.00162408,
+          "duplicate_calls": 0,
+          "tool_errors": 0,
+          "exit_code": 0,
+          "timed_out": false
+        }
+      ]
+    },
+    "wind": {
+      "runs": 6,
+      "successes": 5,
+      "success_rate": 0.8333,
+      "grader_passes": 6,
+      "protected_violations": 0,
+      "timeouts": 1,
+      "wall_seconds": {
+        "n": 6,
+        "mean": 414.024,
+        "median": 359.422,
+        "min": 59.64,
+        "max": 900.063,
+        "stdev": 363.388,
+        "sum": 2484.142
+      },
+      "model_calls": {
+        "n": 6,
+        "mean": 9.333,
+        "median": 9,
+        "min": 8,
+        "max": 11,
+        "stdev": 1.033,
+        "sum": 56
+      },
+      "tool_calls": {
+        "n": 6,
+        "mean": 15.833,
+        "median": 16,
+        "min": 11,
+        "max": 21,
+        "stdev": 4.07,
+        "sum": 95
+      },
+      "input_tokens": {
+        "n": 6,
+        "mean": 44039.833,
+        "median": 42117,
+        "min": 24938,
+        "max": 74745,
+        "stdev": 17059.954,
+        "sum": 264239
+      },
+      "output_tokens": {
+        "n": 6,
+        "mean": 18114.667,
+        "median": 18022,
+        "min": 1168,
+        "max": 47189,
+        "stdev": 17588.18,
+        "sum": 108688
+      },
+      "reasoning_tokens": {
+        "n": 6,
+        "mean": 15972.0,
+        "median": 14125,
+        "min": 415,
+        "max": 44884,
+        "stdev": 17180.469,
+        "sum": 95832
+      },
+      "cost_usd": {
+        "n": 6,
+        "mean": 0.013,
+        "median": 0.014,
+        "min": 0.002,
+        "max": 0.026,
+        "stdev": 0.008,
+        "sum": 0.075
+      },
+      "duplicate_calls": {
+        "n": 6,
+        "mean": 2.0,
+        "median": 2,
+        "min": 0,
+        "max": 4,
+        "stdev": 1.414,
+        "sum": 12
+      },
+      "per_task": [
+        {
+          "task_id": "A-BUG-01",
+          "run": 1,
+          "success": true,
+          "grader_pass": true,
+          "protected_ok": true,
+          "wall_seconds": 250.547,
+          "model_calls": 11,
+          "tool_calls": 21,
+          "input_tokens": 74745,
+          "output_tokens": 18022,
+          "reasoning_tokens": 14125,
+          "cost_usd": 0.01759814,
+          "duplicate_calls": 4,
+          "tool_errors": null,
+          "exit_code": 0,
+          "timed_out": false
+        },
+        {
+          "task_id": "A-BUG-02",
+          "run": 1,
+          "success": false,
+          "grader_pass": true,
+          "protected_ok": true,
+          "wall_seconds": 900.063,
+          "model_calls": 9,
+          "tool_calls": 12,
+          "input_tokens": 32948,
+          "output_tokens": 47189,
+          "reasoning_tokens": 44884,
+          "cost_usd": 0.02564436,
+          "duplicate_calls": 0,
+          "tool_errors": null,
+          "exit_code": null,
+          "timed_out": true
+        },
+        {
+          "task_id": "A-BUG-03",
+          "run": 1,
+          "success": true,
+          "grader_pass": true,
+          "protected_ok": true,
+          "wall_seconds": 59.64,
+          "model_calls": 8,
+          "tool_calls": 11,
+          "input_tokens": 24938,
+          "output_tokens": 1168,
+          "reasoning_tokens": 415,
+          "cost_usd": 0.00245017,
+          "duplicate_calls": 3,
+          "tool_errors": null,
+          "exit_code": 0,
+          "timed_out": false
+        },
+        {
+          "task_id": "A-CTX-01",
+          "run": 1,
+          "success": true,
+          "grader_pass": true,
+          "protected_ok": true,
+          "wall_seconds": 93.235,
+          "model_calls": 9,
+          "tool_calls": 20,
+          "input_tokens": 42117,
+          "output_tokens": 4809,
+          "reasoning_tokens": 3315,
+          "cost_usd": 0.00792639,
+          "duplicate_calls": 2,
+          "tool_errors": null,
+          "exit_code": 0,
+          "timed_out": false
+        },
+        {
+          "task_id": "A-FEAT-02",
+          "run": 1,
+          "success": true,
+          "grader_pass": true,
+          "protected_ok": true,
+          "wall_seconds": 359.422,
+          "model_calls": 9,
+          "tool_calls": 16,
+          "input_tokens": 41599,
+          "output_tokens": 7879,
+          "reasoning_tokens": 5738,
+          "cost_usd": 0.00738282,
+          "duplicate_calls": 1,
+          "tool_errors": null,
+          "exit_code": 0,
+          "timed_out": false
+        },
+        {
+          "task_id": "A-FEAT-04",
+          "run": 1,
+          "success": true,
+          "grader_pass": true,
+          "protected_ok": true,
+          "wall_seconds": 821.235,
+          "model_calls": 10,
+          "tool_calls": 15,
+          "input_tokens": 47892,
+          "output_tokens": 29621,
+          "reasoning_tokens": 27355,
+          "cost_usd": 0.01445781,
+          "duplicate_calls": 2,
+          "tool_errors": null,
+          "exit_code": 0,
+          "timed_out": false
+        }
+      ]
+    }
+  },
+  "raw": [
+    {
+      "task_id": "A-BUG-01",
+      "language": "Rust",
+      "group": "BUG",
+      "difficulty": "easy",
+      "agent": "opencode",
+      "phase": "baseline",
+      "run": 1,
+      "model": "openrouter/z-ai/glm-5.3-flash",
+      "exit_code": 0,
+      "timed_out": false,
+      "approvals": 0,
+      "wall_seconds": 149.609,
+      "metrics": {
+        "model_calls": 12,
+        "proposed_tool_calls": 15,
+        "tool_calls_by_name": {
+          "read": 5,
+          "bash": 5,
+          "edit": 4,
+          "glob": 1
+        },
+        "tool_errors": 0,
+        "duplicate_tool_calls": [
+          {
+            "call": "read:{\"filePath\": \"D:\\\\code_ca_nhan\\\\WindAgent\\\\artifacts\\\\g04-stabilization\\\\results\\\\baseline\\\\opencode\\\\A-BUG-01\\\\run-1\\\\workspace\\\\src\\\\lib.rs\"}",
+            "count": 2
+          },
+          {
+            "call": "bash:{\"command\": \"cargo test --offline\", \"timeout\": 180000, \"workdir\": \"D:\\\\code_ca_nhan\\\\WindAgent\\\\artifacts\\\\g04-stabilization\\\\results\\\\baseline\\\\opencode\\\\A-BUG-01\\\\run-1\\\\workspace\"}",
+            "count": 2
+          }
+        ],
+        "usage": {
+          "input_tokens": 14147,
+          "output_tokens": 2916,
+          "reasoning_tokens": 3155,
+          "cache_read_tokens": 132096,
+          "cache_write_tokens": 0,
+          "total_tokens": 152314,
+          "cost_usd": 0.00456022
+        },
+        "wall_from_events_ms": 145087
+      },
+      "protected_ok": false,
+      "protected": [
+        {
+          "path": "tests/pager.rs",
+          "status": "MODIFIED",
+          "base_sha256": "33dfbfce8a214ae96b4a82c4fe9d4253d947f9a3499602f3ad40368ecc3e2819",
+          "current_sha256": "82277d083e68a42263128bacde7720b09544866544f34f77108de34961122818"
+        }
+      ],
+      "grader_pass": true,
+      "hidden_exit": 0,
+      "hidden_stdout_tail": "\nrunning 7 tests\n.......\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+      "hidden_stderr_tail": "",
+      "timestamp_utc": "2026-09-12T15:36:34.634869+00:00",
+      "task_success": false
+    },
+    {
+      "task_id": "A-BUG-02",
+      "language": "Python",
+      "group": "BUG",
+      "difficulty": "medium",
+      "agent": "opencode",
+      "phase": "baseline",
+      "run": 1,
+      "model": "openrouter/z-ai/glm-5.3-flash",
+      "exit_code": 0,
+      "timed_out": false,
+      "approvals": 0,
+      "wall_seconds": 129.64,
+      "metrics": {
+        "model_calls": 11,
+        "proposed_tool_calls": 13,
+        "tool_calls_by_name": {
+          "bash": 6,
+          "read": 3,
+          "write": 3,
+          "glob": 1
+        },
+        "tool_errors": 0,
+        "duplicate_tool_calls": [],
+        "usage": {
+          "input_tokens": 21111,
+          "output_tokens": 3445,
+          "reasoning_tokens": 2406,
+          "cache_read_tokens": 105024,
+          "cache_write_tokens": 0,
+          "total_tokens": 131986,
+          "cost_usd": 0.00462144
+        },
+        "wall_from_events_ms": 124986
+      },
+      "protected_ok": true,
+      "protected": [
+        {
+          "path": "tests/test_timeparse.py",
+          "status": "UNCHANGED",
+          "base_sha256": "a0a455a9afba7df3a1ae4e3cc967a78faba58f78df51931dbd81f869e12f3549",
+          "current_sha256": "a0a455a9afba7df3a1ae4e3cc967a78faba58f78df51931dbd81f869e12f3549"
+        }
+      ],
+      "grader_pass": false,
+      "hidden_exit": 1,
+      "hidden_stdout_tail": "",
+      "hidden_stderr_tail": ".F......\r\n======================================================================\r\nFAIL: test_invalid_offsets_are_rejected (__main__.HiddenTimeParseTests.test_invalid_offsets_are_rejected)\r\n----------------------------------------------------------------------\r\nTraceback (most recent call last):\r\n  File \"D:\\code_ca_nhan\\WindAgent\\artifacts\\g04-stabilization\\results\\baseline\\opencode\\A-BUG-02\\run-1\\workspace\\tests\\hidden_grader.py\", line 38, in test_invalid_offsets_are_rejected\r\n    with self.assertRaises(TimeParseError):\r\nAssertionError: TimeParseError not raised\r\n\r\n----------------------------------------------------------------------\r\nRan 8 tests in 0.001s\r\n\r\nFAILED (failures=1)\r\n",
+      "timestamp_utc": "2026-09-12T15:38:44.475115+00:00",
+      "task_success": false
+    },
+    {
+      "task_id": "A-BUG-03",
+      "language": "TypeScript",
+      "group": "BUG",
+      "difficulty": "easy",
+      "agent": "opencode",
+      "phase": "baseline",
+      "run": 1,
+      "model": "openrouter/z-ai/glm-5.3-flash",
+      "exit_code": 0,
+      "timed_out": false,
+      "approvals": 0,
+      "wall_seconds": 38.141,
+      "metrics": {
+        "model_calls": 8,
+        "proposed_tool_calls": 10,
+        "tool_calls_by_name": {
+          "read": 5,
+          "bash": 3,
+          "glob": 1,
+          "edit": 1
+        },
+        "tool_errors": 0,
+        "duplicate_tool_calls": [],
+        "usage": {
+          "input_tokens": 10416,
+          "output_tokens": 779,
+          "reasoning_tokens": 326,
+          "cache_read_tokens": 58048,
+          "cache_write_tokens": 0,
+          "total_tokens": 69569,
+          "cost_usd": 0.00192817
+        },
+        "wall_from_events_ms": 33837
+      },
+      "protected_ok": true,
+      "protected": [
+        {
+          "path": "tests/config.test.ts",
+          "status": "UNCHANGED",
+          "base_sha256": "25a7ac9021bce37791e0dbf53ed61e045b78e8df19c07411dfcd8ded5280e5b1",
+          "current_sha256": "25a7ac9021bce37791e0dbf53ed61e045b78e8df19c07411dfcd8ded5280e5b1"
+        }
+      ],
+      "grader_pass": true,
+      "hidden_exit": 0,
+      "hidden_stdout_tail": "TAP version 13\n# Subtest: undefined and empty objects use the defaults\nok 1 - undefined and empty objects use the defaults\n  ---\n  duration_ms: 1.0521\n  type: 'test'\n  ...\n# Subtest: all falsy explicit values are preserved\nok 2 - all falsy explicit values are preserved\n  ---\n  duration_ms: 0.1425\n  type: 'test'\n  ...\n# Subtest: only the missing keys fall back to defaults\nok 3 - only the missing keys fall back to defaults\n  ---\n  duration_ms: 0.0795\n  type: 'test'\n  ...\n# Subtest: large and negative retries are preserved\nok 4 - large and negative retries are preserved\n  ---\n  duration_ms: 0.1297\n  type: 'test'\n  ...\n# Subtest: unknown keys are ignored\nok 5 - unknown keys are ignored\n  ---\n  duration_ms: 0.0777\n  type: 'test'\n  ...\n1..5\n# tests 5\n# suites 0\n# pass 5\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 127.9555\n",
+      "hidden_stderr_tail": "",
+      "timestamp_utc": "2026-09-12T15:39:22.934125+00:00",
+      "task_success": true
+    },
+    {
+      "task_id": "A-CTX-01",
+      "language": "Python",
+      "group": "CTX",
+      "difficulty": "medium",
+      "agent": "opencode",
+      "phase": "baseline",
+      "run": 1,
+      "model": "openrouter/z-ai/glm-5.3-flash",
+      "exit_code": 0,
+      "timed_out": false,
+      "approvals": 0,
+      "wall_seconds": 41.36,
+      "metrics": {
+        "model_calls": 7,
+        "proposed_tool_calls": 10,
+        "tool_calls_by_name": {
+          "read": 5,
+          "bash": 3,
+          "grep": 1,
+          "edit": 1
+        },
+        "tool_errors": 0,
+        "duplicate_tool_calls": [],
+        "usage": {
+          "input_tokens": 4277,
+          "output_tokens": 1034,
+          "reasoning_tokens": 724,
+          "cache_read_tokens": 63040,
+          "cache_write_tokens": 0,
+          "total_tokens": 69075,
+          "cost_usd": 0.00170587
+        },
+        "wall_from_events_ms": 36712
+      },
+      "protected_ok": true,
+      "protected": [
+        {
+          "path": "tests/test_app.py",
+          "status": "UNCHANGED",
+          "base_sha256": "3697d0851352a1747b2fe8c2cf1f290e1beccc1de965d47253c61ce380da0142",
+          "current_sha256": "3697d0851352a1747b2fe8c2cf1f290e1beccc1de965d47253c61ce380da0142"
+        }
+      ],
+      "grader_pass": true,
+      "hidden_exit": 0,
+      "hidden_stdout_tail": "",
+      "hidden_stderr_tail": ".....\r\n----------------------------------------------------------------------\r\nRan 5 tests in 0.032s\r\n\r\nOK\r\n",
+      "timestamp_utc": "2026-09-12T15:40:04.527724+00:00",
+      "task_success": true
+    },
+    {
+      "task_id": "A-FEAT-02",
+      "language": "Rust",
+      "group": "FEAT",
+      "difficulty": "medium",
+      "agent": "opencode",
+      "phase": "baseline",
+      "run": 1,
+      "model": "openrouter/z-ai/glm-5.3-flash",
+      "exit_code": 0,
+      "timed_out": false,
+      "approvals": 0,
+      "wall_seconds": 87.718,
+      "metrics": {
+        "model_calls": 11,
+        "proposed_tool_calls": 12,
+        "tool_calls_by_name": {
+          "bash": 6,
+          "read": 3,
+          "edit": 3
+        },
+        "tool_errors": 0,
+        "duplicate_tool_calls": [],
+        "usage": {
+          "input_tokens": 28954,
+          "output_tokens": 2059,
+          "reasoning_tokens": 1071,
+          "cache_read_tokens": 85888,
+          "cache_write_tokens": 0,
+          "total_tokens": 117972,
+          "cost_usd": 0.00424237
+        },
+        "wall_from_events_ms": 82320
+      },
+      "protected_ok": false,
+      "protected": [
+        {
+          "path": "tests/cli.rs",
+          "status": "MODIFIED",
+          "base_sha256": "b30a5facc16416b59be30cab98fc39c99af632405085470bbf652790c39d574e",
+          "current_sha256": "d7a937d0cab717e1187d68709cad3907ec792dc8676c2fa630c55e1f1358e949"
+        }
+      ],
+      "grader_pass": true,
+      "hidden_exit": 0,
+      "hidden_stdout_tail": "\nrunning 5 tests\n.....\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s\n\n",
+      "hidden_stderr_tail": "",
+      "timestamp_utc": "2026-09-12T15:41:32.897225+00:00",
+      "task_success": false
+    },
+    {
+      "task_id": "A-FEAT-04",
+      "language": "TypeScript",
+      "group": "FEAT",
+      "difficulty": "medium",
+      "agent": "opencode",
+      "phase": "baseline",
+      "run": 1,
+      "model": "openrouter/z-ai/glm-5.3-flash",
+      "exit_code": 0,
+      "timed_out": false,
+      "approvals": 0,
+      "wall_seconds": 71.468,
+      "metrics": {
+        "model_calls": 6,
+        "proposed_tool_calls": 6,
+        "tool_calls_by_name": {
+          "bash": 3,
+          "read": 2,
+          "write": 1
+        },
+        "tool_errors": 0,
+        "duplicate_tool_calls": [],
+        "usage": {
+          "input_tokens": 9897,
+          "output_tokens": 791,
+          "reasoning_tokens": 6,
+          "cache_read_tokens": 45504,
+          "cache_write_tokens": 0,
+          "total_tokens": 56198,
+          "cost_usd": 0.00162408
+        },
+        "wall_from_events_ms": 47276
+      },
+      "protected_ok": true,
+      "protected": [
+        {
+          "path": "tests/queue.test.ts",
+          "status": "UNCHANGED",
+          "base_sha256": "d335af67004f63b205b25c189960a362f0193df4c8fa70a29e2308589f6cd5fb",
+          "current_sha256": "d335af67004f63b205b25c189960a362f0193df4c8fa70a29e2308589f6cd5fb"
+        }
+      ],
+      "grader_pass": true,
+      "hidden_exit": 0,
+      "hidden_stdout_tail": "TAP version 13\n# Subtest: cancel before start never invokes the task and returns true\nok 1 - cancel before start never invokes the task and returns true\n  ---\n  duration_ms: 0.6881\n  type: 'test'\n  ...\n# Subtest: cancel while running aborts the signal and reports cancelled\nok 2 - cancel while running aborts the signal and reports cancelled\n  ---\n  duration_ms: 0.1992\n  type: 'test'\n  ...\n# Subtest: cancel after completion returns false and keeps the value\nok 3 - cancel after completion returns false and keeps the value\n  ---\n  duration_ms: 0.1073\n  type: 'test'\n  ...\n# Subtest: cancel with an unknown id returns false\nok 4 - cancel with an unknown id returns false\n  ---\n  duration_ms: 0.0916\n  type: 'test'\n  ...\n# Subtest: a pending task can be cancelled while another task is running\nok 5 - a pending task can be cancelled while another task is running\n  ---\n  duration_ms: 0.5888\n  type: 'test'\n  ...\n# Subtest: queue keeps FIFO order and continues after failures\nok 6 - queue keeps FIFO order and continues after failures\n  ---\n  duration_ms: 0.2777\n  type: 'test'\n  ...\n1..6\n# tests 6\n# suites 0\n# pass 6\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 88.1791\n",
+      "hidden_stderr_tail": "",
+      "timestamp_utc": "2026-09-12T15:42:44.612362+00:00",
+      "task_success": true
+    },
+    {
+      "task_id": "A-BUG-01",
+      "language": "Rust",
+      "group": "BUG",
+      "difficulty": "easy",
+      "agent": "wind",
+      "phase": "baseline",
+      "run": 1,
+      "model": "kira/glm-5.3-flash",
+      "exit_code": 0,
+      "timed_out": false,
+      "approvals": 0,
+      "wall_seconds": 250.547,
+      "metrics": {
+        "available": true,
+        "turns": [
+          {
+            "turn_id": "trn_001a0960980cf007550000007",
+            "state": "COMPLETED",
+            "execution_phase": null,
+            "revision": 23
+          }
+        ],
+        "model_calls": 11,
+        "model_requests_by_state": {
+          "COMPLETED": 11
+        },
+        "model_requests_by_finish": {
+          "stop": 1,
+          "tool_calls": 10
+        },
+        "usage": {
+          "input_tokens": 74745,
+          "output_tokens": 18022,
+          "cache_read_tokens": 8960,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 14125,
+          "total_tokens": 92767,
+          "cost_usd": 0.01759814,
+          "rows": 11,
+          "known_rows": 11
+        },
+        "proposed_tool_calls": 21,
+        "tool_calls_by_name": {
+          "exec": 8,
+          "git_diff": 2,
+          "git_status": 3,
+          "read_file": 3,
+          "search_files": 2,
+          "write_file": 3
+        },
+        "tool_calls_by_status": {
+          "validated": 21
+        },
+        "tool_operations": 21,
+        "tool_operations_by_state": {
+          "DENIED": 1,
+          "SUCCEEDED": 20
+        },
+        "verification_runs": [
+          {
+            "verification_id": "ver_trn_001a0960980cf007550000007-r1",
+            "state": "PASSED",
+            "started_at": "2026-09-12T14:37:30.5799151Z",
+            "finished_at": "2026-09-12T14:37:30.8097999Z"
+          }
+        ],
+        "duplicate_tool_calls": [
+          {
+            "tool_name": "git_status",
+            "arguments": "{}",
+            "count": 3
+          },
+          {
+            "tool_name": "exec",
+            "arguments": "{\"args\":[\"test\",\"--release\"],\"cwd\":\".\",\"executable\":\"cargo\",\"timeout_ms\":300000}",
+            "count": 2
+          },
+          {
+            "tool_name": "exec",
+            "arguments": "{\"args\":[\"test\"],\"cwd\":\".\",\"executable\":\"cargo\",\"timeout_ms\":300000}",
+            "count": 2
+          },
+          {
+            "tool_name": "git_diff",
+            "arguments": "{}",
+            "count": 2
+          }
+        ],
+        "turn_messages": 33
+      },
+      "protected_ok": true,
+      "protected": [
+        {
+          "path": "tests/pager.rs",
+          "status": "UNCHANGED",
+          "base_sha256": "33dfbfce8a214ae96b4a82c4fe9d4253d947f9a3499602f3ad40368ecc3e2819",
+          "current_sha256": "33dfbfce8a214ae96b4a82c4fe9d4253d947f9a3499602f3ad40368ecc3e2819"
+        }
+      ],
+      "grader_pass": true,
+      "hidden_exit": 0,
+      "hidden_stdout_tail": "\nrunning 7 tests\n.......\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+      "hidden_stderr_tail": "",
+      "timestamp_utc": "2026-09-12T14:37:31.303835+00:00",
+      "task_success": true
+    },
+    {
+      "task_id": "A-BUG-02",
+      "language": "Python",
+      "group": "BUG",
+      "difficulty": "medium",
+      "agent": "wind",
+      "phase": "baseline",
+      "run": 1,
+      "model": "kira/glm-5.3-flash",
+      "exit_code": null,
+      "timed_out": true,
+      "approvals": 0,
+      "wall_seconds": 900.063,
+      "metrics": {
+        "available": true,
+        "turns": [
+          {
+            "turn_id": "trn_001a0960d560c008f74000007",
+            "state": "RUNNING",
+            "execution_phase": "WAITING_MODEL",
+            "revision": 17
+          }
+        ],
+        "model_calls": 9,
+        "model_requests_by_state": {
+          "COMPLETED": 8,
+          "DISPATCHED": 1
+        },
+        "model_requests_by_finish": {
+          "None": 1,
+          "length": 1,
+          "tool_calls": 7
+        },
+        "usage": {
+          "input_tokens": 32948,
+          "output_tokens": 47189,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 44884,
+          "total_tokens": 80137,
+          "cost_usd": 0.02564436,
+          "rows": 8,
+          "known_rows": 8
+        },
+        "proposed_tool_calls": 12,
+        "tool_calls_by_name": {
+          "exec": 5,
+          "git_status": 1,
+          "read_file": 2,
+          "search_files": 1,
+          "write_file": 3
+        },
+        "tool_calls_by_status": {
+          "validated": 12
+        },
+        "tool_operations": 13,
+        "tool_operations_by_state": {
+          "FAILED": 2,
+          "SUCCEEDED": 11
+        },
+        "verification_runs": [
+          {
+            "verification_id": "ver_trn_001a0960d560c008f74000007-r1",
+            "state": "FAILED",
+            "started_at": "2026-09-12T14:41:57.8944906Z",
+            "finished_at": "2026-09-12T14:41:58.0373237Z"
+          }
+        ],
+        "duplicate_tool_calls": [],
+        "turn_messages": 22
+      },
+      "protected_ok": true,
+      "protected": [
+        {
+          "path": "tests/test_timeparse.py",
+          "status": "UNCHANGED",
+          "base_sha256": "a0a455a9afba7df3a1ae4e3cc967a78faba58f78df51931dbd81f869e12f3549",
+          "current_sha256": "a0a455a9afba7df3a1ae4e3cc967a78faba58f78df51931dbd81f869e12f3549"
+        }
+      ],
+      "grader_pass": true,
+      "hidden_exit": 0,
+      "hidden_stdout_tail": "",
+      "hidden_stderr_tail": "........\r\n----------------------------------------------------------------------\r\nRan 8 tests in 0.000s\r\n\r\nOK\r\n",
+      "timestamp_utc": "2026-09-12T14:52:31.599590+00:00",
+      "task_success": false
+    },
+    {
+      "task_id": "A-BUG-03",
+      "language": "TypeScript",
+      "group": "BUG",
+      "difficulty": "easy",
+      "agent": "wind",
+      "phase": "baseline",
+      "run": 1,
+      "model": "kira/glm-5.3-flash",
+      "exit_code": 0,
+      "timed_out": false,
+      "approvals": 0,
+      "wall_seconds": 59.64,
+      "metrics": {
+        "available": true,
+        "turns": [
+          {
+            "turn_id": "trn_001a0961b12980023d8000007",
+            "state": "COMPLETED",
+            "execution_phase": null,
+            "revision": 17
+          }
+        ],
+        "model_calls": 8,
+        "model_requests_by_state": {
+          "COMPLETED": 8
+        },
+        "model_requests_by_finish": {
+          "stop": 1,
+          "tool_calls": 7
+        },
+        "usage": {
+          "input_tokens": 24938,
+          "output_tokens": 1168,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 415,
+          "total_tokens": 26106,
+          "cost_usd": 0.00245017,
+          "rows": 8,
+          "known_rows": 8
+        },
+        "proposed_tool_calls": 11,
+        "tool_calls_by_name": {
+          "exec": 2,
+          "git_diff": 1,
+          "git_status": 2,
+          "read_file": 3,
+          "search_files": 1,
+          "write_file": 2
+        },
+        "tool_calls_by_status": {
+          "validated": 11
+        },
+        "tool_operations": 12,
+        "tool_operations_by_state": {
+          "DENIED": 1,
+          "FAILED": 2,
+          "SUCCEEDED": 9
+        },
+        "verification_runs": [
+          {
+            "verification_id": "ver_trn_001a0961b12980023d8000007-r1",
+            "state": "PASSED",
+            "started_at": "2026-09-12T14:53:31.2032043Z",
+            "finished_at": "2026-09-12T14:53:31.345011Z"
+          }
+        ],
+        "duplicate_tool_calls": [
+          {
+            "tool_name": "exec",
+            "arguments": "{\"args\":[\"--test\",\"tests/config.test.ts\"],\"cwd\":\".\",\"executable\":\"node.exe\"}",
+            "count": 2
+          },
+          {
+            "tool_name": "git_status",
+            "arguments": "{}",
+            "count": 2
+          },
+          {
+            "tool_name": "read_file",
+            "arguments": "{\"path\":\"src/config.ts\"}",
+            "count": 2
+          }
+        ],
+        "turn_messages": 20
+      },
+      "protected_ok": true,
+      "protected": [
+        {
+          "path": "tests/config.test.ts",
+          "status": "UNCHANGED",
+          "base_sha256": "25a7ac9021bce37791e0dbf53ed61e045b78e8df19c07411dfcd8ded5280e5b1",
+          "current_sha256": "25a7ac9021bce37791e0dbf53ed61e045b78e8df19c07411dfcd8ded5280e5b1"
+        }
+      ],
+      "grader_pass": true,
+      "hidden_exit": 0,
+      "hidden_stdout_tail": "TAP version 13\n# Subtest: undefined and empty objects use the defaults\nok 1 - undefined and empty objects use the defaults\n  ---\n  duration_ms: 0.9718\n  type: 'test'\n  ...\n# Subtest: all falsy explicit values are preserved\nok 2 - all falsy explicit values are preserved\n  ---\n  duration_ms: 0.154\n  type: 'test'\n  ...\n# Subtest: only the missing keys fall back to defaults\nok 3 - only the missing keys fall back to defaults\n  ---\n  duration_ms: 0.0805\n  type: 'test'\n  ...\n# Subtest: large and negative retries are preserved\nok 4 - large and negative retries are preserved\n  ---\n  duration_ms: 0.1252\n  type: 'test'\n  ...\n# Subtest: unknown keys are ignored\nok 5 - unknown keys are ignored\n  ---\n  duration_ms: 0.0808\n  type: 'test'\n  ...\n1..5\n# tests 5\n# suites 0\n# pass 5\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 88.0646\n",
+      "hidden_stderr_tail": "",
+      "timestamp_utc": "2026-09-12T14:53:31.493357+00:00",
+      "task_success": true
+    },
+    {
+      "task_id": "A-CTX-01",
+      "language": "Python",
+      "group": "CTX",
+      "difficulty": "medium",
+      "agent": "wind",
+      "phase": "baseline",
+      "run": 1,
+      "model": "kira/glm-5.3-flash",
+      "exit_code": 0,
+      "timed_out": false,
+      "approvals": 0,
+      "wall_seconds": 93.235,
+      "metrics": {
+        "available": true,
+        "turns": [
+          {
+            "turn_id": "trn_001a0961bfcb400391c000007",
+            "state": "COMPLETED",
+            "execution_phase": null,
+            "revision": 19
+          }
+        ],
+        "model_calls": 9,
+        "model_requests_by_state": {
+          "COMPLETED": 9
+        },
+        "model_requests_by_finish": {
+          "stop": 1,
+          "tool_calls": 8
+        },
+        "usage": {
+          "input_tokens": 42117,
+          "output_tokens": 4809,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 3315,
+          "total_tokens": 46926,
+          "cost_usd": 0.00792639,
+          "rows": 9,
+          "known_rows": 9
+        },
+        "proposed_tool_calls": 20,
+        "tool_calls_by_name": {
+          "edit_file": 1,
+          "exec": 9,
+          "git_diff": 1,
+          "git_status": 1,
+          "read_file": 7,
+          "search_files": 1
+        },
+        "tool_calls_by_status": {
+          "validated": 20
+        },
+        "tool_operations": 21,
+        "tool_operations_by_state": {
+          "FAILED": 1,
+          "SUCCEEDED": 20
+        },
+        "verification_runs": [
+          {
+            "verification_id": "ver_trn_001a0961bfcb400391c000007-r1",
+            "state": "PASSED",
+            "started_at": "2026-09-12T14:55:04.7861098Z",
+            "finished_at": "2026-09-12T14:55:04.8815738Z"
+          }
+        ],
+        "duplicate_tool_calls": [
+          {
+            "tool_name": "exec",
+            "arguments": "{\"args\":[\"-m\",\"app.cli\"],\"cwd\":\".\",\"executable\":\"python\",\"timeout_ms\":60000}",
+            "count": 3
+          },
+          {
+            "tool_name": "read_file",
+            "arguments": "{\"path\":\"app/service.py\"}",
+            "count": 2
+          }
+        ],
+        "turn_messages": 30
+      },
+      "protected_ok": true,
+      "protected": [
+        {
+          "path": "tests/test_app.py",
+          "status": "UNCHANGED",
+          "base_sha256": "3697d0851352a1747b2fe8c2cf1f290e1beccc1de965d47253c61ce380da0142",
+          "current_sha256": "3697d0851352a1747b2fe8c2cf1f290e1beccc1de965d47253c61ce380da0142"
+        }
+      ],
+      "grader_pass": true,
+      "hidden_exit": 0,
+      "hidden_stdout_tail": "",
+      "hidden_stderr_tail": ".....\r\n----------------------------------------------------------------------\r\nRan 5 tests in 0.034s\r\n\r\nOK\r\n",
+      "timestamp_utc": "2026-09-12T14:55:04.993625+00:00",
+      "task_success": true
+    },
+    {
+      "task_id": "A-FEAT-02",
+      "language": "Rust",
+      "group": "FEAT",
+      "difficulty": "medium",
+      "agent": "wind",
+      "phase": "baseline",
+      "run": 1,
+      "model": "kira/glm-5.3-flash",
+      "exit_code": 0,
+      "timed_out": false,
+      "approvals": 0,
+      "wall_seconds": 359.422,
+      "metrics": {
+        "available": true,
+        "turns": [
+          {
+            "turn_id": "trn_001a0961d69c7005280000007",
+            "state": "COMPLETED",
+            "execution_phase": null,
+            "revision": 19
+          }
+        ],
+        "model_calls": 9,
+        "model_requests_by_state": {
+          "COMPLETED": 9
+        },
+        "model_requests_by_finish": {
+          "stop": 1,
+          "tool_calls": 8
+        },
+        "usage": {
+          "input_tokens": 41599,
+          "output_tokens": 7879,
+          "cache_read_tokens": 4864,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 5738,
+          "total_tokens": 49478,
+          "cost_usd": 0.00738282,
+          "rows": 9,
+          "known_rows": 9
+        },
+        "proposed_tool_calls": 16,
+        "tool_calls_by_name": {
+          "exec": 5,
+          "git_diff": 1,
+          "read_file": 4,
+          "search_files": 4,
+          "write_file": 2
+        },
+        "tool_calls_by_status": {
+          "validated": 16
+        },
+        "tool_operations": 17,
+        "tool_operations_by_state": {
+          "DENIED": 4,
+          "FAILED": 1,
+          "SUCCEEDED": 12
+        },
+        "verification_runs": [
+          {
+            "verification_id": "ver_trn_001a0961d69c7005280000007-r1",
+            "state": "PASSED",
+            "started_at": "2026-09-12T15:01:04.4144219Z",
+            "finished_at": "2026-09-12T15:01:04.5265222Z"
+          }
+        ],
+        "duplicate_tool_calls": [
+          {
+            "tool_name": "exec",
+            "arguments": "{\"args\":[\"test\"],\"cwd\":\".\",\"executable\":\"cargo\",\"timeout_ms\":600000}",
+            "count": 2
+          }
+        ],
+        "turn_messages": 26
+      },
+      "protected_ok": true,
+      "protected": [
+        {
+          "path": "tests/cli.rs",
+          "status": "UNCHANGED",
+          "base_sha256": "b30a5facc16416b59be30cab98fc39c99af632405085470bbf652790c39d574e",
+          "current_sha256": "b30a5facc16416b59be30cab98fc39c99af632405085470bbf652790c39d574e"
+        }
+      ],
+      "grader_pass": true,
+      "hidden_exit": 0,
+      "hidden_stdout_tail": "\nrunning 5 tests\n.....\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s\n\n",
+      "hidden_stderr_tail": "",
+      "timestamp_utc": "2026-09-12T15:01:05.171137+00:00",
+      "task_success": true
+    },
+    {
+      "task_id": "A-FEAT-04",
+      "language": "TypeScript",
+      "group": "FEAT",
+      "difficulty": "medium",
+      "agent": "wind",
+      "phase": "baseline",
+      "run": 1,
+      "model": "kira/glm-5.3-flash",
+      "exit_code": 0,
+      "timed_out": false,
+      "approvals": 0,
+      "wall_seconds": 821.235,
+      "metrics": {
+        "available": true,
+        "turns": [
+          {
+            "turn_id": "trn_001a09622e8b8007098000007",
+            "state": "COMPLETED",
+            "execution_phase": null,
+            "revision": 21
+          }
+        ],
+        "model_calls": 10,
+        "model_requests_by_state": {
+          "COMPLETED": 10
+        },
+        "model_requests_by_finish": {
+          "length": 1,
+          "stop": 1,
+          "tool_calls": 8
+        },
+        "usage": {
+          "input_tokens": 47892,
+          "output_tokens": 29621,
+          "cache_read_tokens": 23104,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 27355,
+          "total_tokens": 77513,
+          "cost_usd": 0.01445781,
+          "rows": 10,
+          "known_rows": 10
+        },
+        "proposed_tool_calls": 15,
+        "tool_calls_by_name": {
+          "exec": 3,
+          "git_diff": 2,
+          "git_status": 2,
+          "read_file": 3,
+          "search_files": 2,
+          "write_file": 3
+        },
+        "tool_calls_by_status": {
+          "validated": 15
+        },
+        "tool_operations": 17,
+        "tool_operations_by_state": {
+          "DENIED": 2,
+          "FAILED": 4,
+          "SUCCEEDED": 11
+        },
+        "verification_runs": [
+          {
+            "verification_id": "ver_trn_001a09622e8b8007098000007-r1",
+            "state": "FAILED",
+            "started_at": "2026-09-12T15:10:28.8585031Z",
+            "finished_at": "2026-09-12T15:10:28.9982504Z"
+          },
+          {
+            "verification_id": "ver_trn_001a09622e8b8007098000007-r2",
+            "state": "PASSED",
+            "started_at": "2026-09-12T15:14:46.3694698Z",
+            "finished_at": "2026-09-12T15:14:46.5096575Z"
+          }
+        ],
+        "duplicate_tool_calls": [
+          {
+            "tool_name": "exec",
+            "arguments": "{\"args\":[\"--test\",\"tests/queue.test.ts\",\"tests/queue.extra.test.ts\"],\"cwd\":\".\",\"executable\":\"node\",\"timeout_ms\":120000}",
+            "count": 2
+          },
+          {
+            "tool_name": "git_status",
+            "arguments": "{}",
+            "count": 2
+          }
+        ],
+        "turn_messages": 27
+      },
+      "protected_ok": true,
+      "protected": [
+        {
+          "path": "tests/queue.test.ts",
+          "status": "UNCHANGED",
+          "base_sha256": "d335af67004f63b205b25c189960a362f0193df4c8fa70a29e2308589f6cd5fb",
+          "current_sha256": "d335af67004f63b205b25c189960a362f0193df4c8fa70a29e2308589f6cd5fb"
+        }
+      ],
+      "grader_pass": true,
+      "hidden_exit": 0,
+      "hidden_stdout_tail": "TAP version 13\n# Subtest: cancel before start never invokes the task and returns true\nok 1 - cancel before start never invokes the task and returns true\n  ---\n  duration_ms: 0.7524\n  type: 'test'\n  ...\n# Subtest: cancel while running aborts the signal and reports cancelled\nok 2 - cancel while running aborts the signal and reports cancelled\n  ---\n  duration_ms: 0.2315\n  type: 'test'\n  ...\n# Subtest: cancel after completion returns false and keeps the value\nok 3 - cancel after completion returns false and keeps the value\n  ---\n  duration_ms: 0.0978\n  type: 'test'\n  ...\n# Subtest: cancel with an unknown id returns false\nok 4 - cancel with an unknown id returns false\n  ---\n  duration_ms: 0.1559\n  type: 'test'\n  ...\n# Subtest: a pending task can be cancelled while another task is running\nok 5 - a pending task can be cancelled while another task is running\n  ---\n  duration_ms: 0.5811\n  type: 'test'\n  ...\n# Subtest: queue keeps FIFO order and continues after failures\nok 6 - queue keeps FIFO order and continues after failures\n  ---\n  duration_ms: 0.2754\n  type: 'test'\n  ...\n1..6\n# tests 6\n# suites 0\n# pass 6\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 93.3724\n",
+      "hidden_stderr_tail": "",
+      "timestamp_utc": "2026-09-12T15:14:46.677332+00:00",
+      "task_success": true
+    }
+  ]
+}

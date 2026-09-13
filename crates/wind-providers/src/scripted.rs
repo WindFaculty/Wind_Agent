@@ -124,7 +124,7 @@ impl ScriptedScenario {
         "cdd6c109503d4e19cad782eef4d9ba162af0d84727445edbb9d300df1adc6048";
 
     /// Built-in scenarios used by tests, the CLI demo and the fault matrix.
-    pub const IDS: [&'static str; 21] = [
+    pub const IDS: [&'static str; 25] = [
         "text-basic",
         "text-unicode",
         "text-empty",
@@ -146,6 +146,10 @@ impl ScriptedScenario {
         "g04-approval-write",
         "g04-cancel-process",
         "g04-failed-verification",
+        "g04-empty-completion",
+        "g04-empty-then-fix",
+        "g04-length-then-fix",
+        "g04-invalid-args",
     ];
 
     /// Slow stream used by the cancellation/E2E demo.
@@ -353,6 +357,64 @@ impl ScriptedScenario {
                     ),
                 )]),
                 final_turn("Done."),
+            ],
+            // A provider that reports a clean stop with no content at all.
+            // The last response repeats, so a runtime that treats it as a
+            // final answer would "complete" without any output.
+            "g04-empty-completion" => vec![vec![ScriptedStep::Finish {
+                reason: "stop".to_string(),
+            }]],
+            // One empty completion, then a valid fix. Proves the empty round
+            // is recoverable within the same turn.
+            "g04-empty-then-fix" => vec![
+                vec![ScriptedStep::Finish {
+                    reason: "stop".to_string(),
+                }],
+                tool_turn(vec![tool_call(
+                    "call_g04_read",
+                    "read_file",
+                    r#"{"path":"bug.txt"}"#,
+                )]),
+                tool_turn(vec![tool_call(
+                    "call_g04_write",
+                    "write_file",
+                    &format!(
+                        r#"{{"path":"bug.txt","content":"fixed\n","expected_hash":"{}"}}"#,
+                        Self::G04_BUG_ORIGINAL_HASH
+                    ),
+                )]),
+                final_turn("Fixed the bug."),
+            ],
+            // One truncated response (finish_reason=length, no usable output),
+            // then a valid fix.
+            "g04-length-then-fix" => vec![
+                vec![ScriptedStep::Finish {
+                    reason: "length".to_string(),
+                }],
+                tool_turn(vec![tool_call(
+                    "call_g04_read",
+                    "read_file",
+                    r#"{"path":"bug.txt"}"#,
+                )]),
+                tool_turn(vec![tool_call(
+                    "call_g04_write",
+                    "write_file",
+                    &format!(
+                        r#"{{"path":"bug.txt","content":"fixed\n","expected_hash":"{}"}}"#,
+                        Self::G04_BUG_ORIGINAL_HASH
+                    ),
+                )]),
+                final_turn("Fixed the bug."),
+            ],
+            // A tool call whose arguments are not valid JSON. The normalizer
+            // marks it invalid; the runtime must not dispatch it.
+            "g04-invalid-args" => vec![
+                tool_turn(vec![tool_call(
+                    "call_g04_invalid",
+                    "edit_file",
+                    r#"{"path":"bug.txt","#,
+                )]),
+                final_turn("Could not edit; reporting instead."),
             ],
             _ => return None,
         };

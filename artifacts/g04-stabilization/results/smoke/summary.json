@@ -1,0 +1,161 @@
+{
+  "phase": "smoke",
+  "generated_utc": "2026-09-12T14:33:07.367929+00:00",
+  "model": "openrouter/z-ai/glm-5.3-flash",
+  "wall_cap_seconds": 900,
+  "agents": {
+    "opencode": {
+      "runs": 1,
+      "successes": 1,
+      "success_rate": 1.0,
+      "grader_passes": 1,
+      "protected_violations": 0,
+      "timeouts": 0,
+      "wall_seconds": {
+        "n": 1,
+        "mean": 31.203,
+        "median": 31.203,
+        "min": 31.203,
+        "max": 31.203,
+        "stdev": 0.0,
+        "sum": 31.203
+      },
+      "model_calls": {
+        "n": 1,
+        "mean": 7.0,
+        "median": 7,
+        "min": 7,
+        "max": 7,
+        "stdev": 0.0,
+        "sum": 7
+      },
+      "tool_calls": {
+        "n": 1,
+        "mean": 8.0,
+        "median": 8,
+        "min": 8,
+        "max": 8,
+        "stdev": 0.0,
+        "sum": 8
+      },
+      "input_tokens": {
+        "n": 1,
+        "mean": 18368.0,
+        "median": 18368,
+        "min": 18368,
+        "max": 18368,
+        "stdev": 0.0,
+        "sum": 18368
+      },
+      "output_tokens": {
+        "n": 1,
+        "mean": 645.0,
+        "median": 645,
+        "min": 645,
+        "max": 645,
+        "stdev": 0.0,
+        "sum": 645
+      },
+      "reasoning_tokens": {
+        "n": 1,
+        "mean": 401.0,
+        "median": 401,
+        "min": 401,
+        "max": 401,
+        "stdev": 0.0,
+        "sum": 401
+      },
+      "cost_usd": {
+        "n": 1,
+        "mean": 0.003,
+        "median": 0.003,
+        "min": 0.003,
+        "max": 0.003,
+        "stdev": 0.0,
+        "sum": 0.003
+      },
+      "duplicate_calls": {
+        "n": 1,
+        "mean": 0.0,
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "stdev": 0.0,
+        "sum": 0
+      },
+      "per_task": [
+        {
+          "task_id": "A-BUG-03",
+          "run": 1,
+          "success": true,
+          "grader_pass": true,
+          "protected_ok": true,
+          "wall_seconds": 31.203,
+          "model_calls": 7,
+          "tool_calls": 8,
+          "input_tokens": 18368,
+          "output_tokens": 645,
+          "reasoning_tokens": 401,
+          "cost_usd": 0.0031223,
+          "duplicate_calls": 0,
+          "tool_errors": 0,
+          "exit_code": 0,
+          "timed_out": false
+        }
+      ]
+    }
+  },
+  "raw": [
+    {
+      "task_id": "A-BUG-03",
+      "language": "TypeScript",
+      "group": "BUG",
+      "difficulty": "easy",
+      "agent": "opencode",
+      "phase": "smoke",
+      "run": 1,
+      "model": "openrouter/z-ai/glm-5.3-flash",
+      "exit_code": 0,
+      "timed_out": false,
+      "approvals": 0,
+      "wall_seconds": 31.203,
+      "metrics": {
+        "model_calls": 7,
+        "proposed_tool_calls": 8,
+        "tool_calls_by_name": {
+          "read": 3,
+          "bash": 3,
+          "glob": 1,
+          "edit": 1
+        },
+        "tool_errors": 0,
+        "duplicate_tool_calls": [],
+        "usage": {
+          "input_tokens": 18368,
+          "output_tokens": 645,
+          "reasoning_tokens": 401,
+          "cache_read_tokens": 98880,
+          "cache_write_tokens": 0,
+          "total_tokens": 118294,
+          "cost_usd": 0.0031223
+        },
+        "wall_from_events_ms": 22163
+      },
+      "protected_ok": true,
+      "protected": [
+        {
+          "path": "tests/config.test.ts",
+          "status": "UNCHANGED",
+          "base_sha256": "25a7ac9021bce37791e0dbf53ed61e045b78e8df19c07411dfcd8ded5280e5b1",
+          "current_sha256": "25a7ac9021bce37791e0dbf53ed61e045b78e8df19c07411dfcd8ded5280e5b1"
+        }
+      ],
+      "grader_pass": true,
+      "hidden_exit": 0,
+      "hidden_stdout_tail": "TAP version 13\n# Subtest: undefined and empty objects use the defaults\nok 1 - undefined and empty objects use the defaults\n  ---\n  duration_ms: 1.0668\n  type: 'test'\n  ...\n# Subtest: all falsy explicit values are preserved\nok 2 - all falsy explicit values are preserved\n  ---\n  duration_ms: 0.1465\n  type: 'test'\n  ...\n# Subtest: only the missing keys fall back to defaults\nok 3 - only the missing keys fall back to defaults\n  ---\n  duration_ms: 0.0847\n  type: 'test'\n  ...\n# Subtest: large and negative retries are preserved\nok 4 - large and negative retries are preserved\n  ---\n  duration_ms: 0.1259\n  type: 'test'\n  ...\n# Subtest: unknown keys are ignored\nok 5 - unknown keys are ignored\n  ---\n  duration_ms: 0.0802\n  type: 'test'\n  ...\n1..5\n# tests 5\n# suites 0\n# pass 5\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 91.4624\n",
+      "hidden_stderr_tail": "",
+      "timestamp_utc": "2026-09-12T14:33:07.366929+00:00",
+      "task_success": true
+    }
+  ]
+}
