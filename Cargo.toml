@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "core/kernel/wind-kernel",
     "crates/wind-domain",
     "crates/wind-contracts",
     "crates/wind-config",
@@ -69,6 +70,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Pipes",
 ] }
 
+wind-kernel = { path = "core/kernel/wind-kernel" }
 wind-domain = { path = "crates/wind-domain" }
 wind-contracts = { path = "crates/wind-contracts" }
 wind-config = { path = "crates/wind-config" }

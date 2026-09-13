@@ -48,6 +48,7 @@ Nếu một bug bình thường bắt coding agent đọc 8 crates / 15 files / 
 | Turn state / valid transitions | `core/agent/src/domain/turn_state.rs` |
 | Model interaction (port) | `core/agent/src/ports/model_port.rs` |
 | Tool interaction (port) | `core/agent/src/ports/tool_port.rs` |
+| Primitive runtime vocab (ID / error / time / cancel) | `core/kernel/wind-kernel/src/` |
 | Streaming / gateway timeout | `core/model/src/streaming/` |
 | Provider response parsing | `adapters/providers/<provider>/` |
 | Session lifecycle / recovery | `core/session/src/recovery/` (lifecycle: `lifecycle/`) |
@@ -67,7 +68,7 @@ Baseline (P01) vẫn là layout phẳng G04. Bảng dưới là đường đi t�
 
 | Capability đích | Crate hiện tại (baseline) | Phase chuyển |
 |---|---|---|
-| `core/kernel` | `wind-domain`, primitives trong `wind-contracts` | P02 |
+| `core/kernel` | **`wind-kernel`** tại `core/kernel/wind-kernel` (P02 DONE; compat re-export tại `wind-domain`/`wind-contracts`) | P02 |
 | `core/agent` | `wind-agent-runtime` | P03/P04 |
 | `core/model` | `wind-model-gateway`, `wind-model-catalog`, model domain trong `wind-contracts` | P05 |
 | `core/tooling` | `wind-tool-runtime` | P06 |

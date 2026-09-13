@@ -81,19 +81,55 @@ pub fn repo_relative(path: &Path) -> String {
         .join("/")
 }
 
-/// Owning workspace crate for a production file: `crates/wind-x/...` -> `wind-x`,
-/// `apps/cli/...` -> `wind-cli`.
+/// Owning workspace crate for a production file, resolved from the member
+/// directory declared in the root `Cargo.toml` (`crates/wind-x`, `apps/cli`,
+/// `core/kernel/wind-kernel`, ...).
 pub fn owning_crate(path: &Path) -> String {
-    let relative = repo_relative(path);
-    let components: Vec<&str> = relative.split('/').collect();
-    match components.as_slice() {
-        ["crates", name, ..] => (*name).to_string(),
-        ["apps", name, ..] => match *name {
-            "cli" => "wind-cli".to_string(),
-            other => other.to_string(),
-        },
-        _ => panic!("unexpected production layout for {relative}"),
+    let mut best: Option<(usize, PathBuf)> = None;
+    for member in workspace_members() {
+        if !path.starts_with(&member) {
+            continue;
+        }
+        let depth = member.components().count();
+        if best
+            .as_ref()
+            .is_none_or(|(best_depth, _)| depth > *best_depth)
+        {
+            best = Some((depth, member));
+        }
     }
+    let member = best
+        .unwrap_or_else(|| panic!("{} is not inside a workspace member", path.display()))
+        .1;
+    member_package_name(&member)
+}
+
+fn member_package_name(member: &Path) -> String {
+    let manifest = member.join("Cargo.toml");
+    let text = fs::read_to_string(&manifest)
+        .unwrap_or_else(|error| panic!("read {}: {error}", manifest.display()));
+    let mut in_package = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_package = line == "[package]";
+            continue;
+        }
+        if !in_package {
+            continue;
+        }
+        if let Some(value) = line.strip_prefix("name") {
+            let name = value
+                .trim_start()
+                .trim_start_matches('=')
+                .trim()
+                .trim_matches('"');
+            if !name.is_empty() {
+                return name.to_string();
+            }
+        }
+    }
+    panic!("no [package].name in {}", manifest.display())
 }
 
 /// Strip `//`-style line comments (`//`, `///`, `//!`) so scans never match

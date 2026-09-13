@@ -1,9 +1,14 @@
 //! Canonical domain vocabulary for WindAgent.
 //!
-//! `wind-domain` owns typed identifiers, the error taxonomy and the core value
-//! objects shared across the runtime. It MUST NOT depend on infrastructure:
-//! no SQLite, HTTP, filesystem adapters, provider SDKs, Python or UI crates
-//! (see `docs/adr/ADR-001-authority-and-dependency.md`,
+//! P02: runtime primitives (typed IDs, error taxonomy, `Timestamp`, `Clock`,
+//! `CancelToken`) moved to `core/kernel/wind-kernel` and are re-exported here
+//! as a compatibility bridge. `wind-domain` keeps the domain state machines
+//! and value objects (schema/protocol versions, idempotency, capabilities,
+//! turn/session/task states).
+//!
+//! It MUST NOT depend on infrastructure: no SQLite, HTTP, filesystem adapters,
+//! provider SDKs, Python or UI crates (see
+//! `docs/adr/ADR-001-authority-and-dependency.md`,
 //! `docs/13-dependency-model.md`, invariant 88).
 
 pub mod error;

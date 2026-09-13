@@ -156,13 +156,18 @@ struct Policy {
 /// G02 §2 (durable runtime composition).
 const POLICIES: &[Policy] = &[
     Policy {
-        name: "wind-domain",
+        name: "wind-kernel",
         allowed_internal: &[],
         allowed_external: &[],
     },
     Policy {
+        name: "wind-domain",
+        allowed_internal: &["wind-kernel"],
+        allowed_external: &[],
+    },
+    Policy {
         name: "wind-contracts",
-        allowed_internal: &["wind-domain"],
+        allowed_internal: &["wind-kernel", "wind-domain"],
         allowed_external: &[],
     },
     Policy {

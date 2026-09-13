@@ -12,8 +12,6 @@ use crate::dto::{ChatMessage, ToolSchema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 use wind_domain::{ErrorCode, RuntimeError, SessionId, Timestamp, ToolCallId, TurnId};
 
@@ -1030,21 +1028,14 @@ impl std::fmt::Display for ProviderError {
 }
 
 // ---------------------------------------------------------------------------
-// Cancellation token (used by gateway, providers and agent runtime)
+// Cancellation token (P02: kernel-owned primitive with legacy error mapping)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Default)]
-struct CancelInner {
-    cancelled: AtomicBool,
-    waiters: Mutex<()>,
-    signal: Condvar,
-}
-
-/// Cooperative cancellation. Cloneable and safe to share across the gateway,
-/// the provider transport and a timer/cancel thread.
+/// Compatibility bridge preserving the pre-P02 `ProviderError` return type of
+/// `check()`. The synchronization primitive itself is owned by `wind-kernel`.
 #[derive(Debug, Clone, Default)]
 pub struct CancelToken {
-    inner: Arc<CancelInner>,
+    inner: wind_kernel::CancellationToken,
 }
 
 impl CancelToken {
@@ -1053,41 +1044,19 @@ impl CancelToken {
     }
 
     pub fn cancel(&self) {
-        self.inner.cancelled.store(true, Ordering::SeqCst);
-        let _guard = self.inner.waiters.lock();
-        self.inner.signal.notify_all();
+        self.inner.cancel();
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.inner.cancelled.load(Ordering::SeqCst)
+        self.inner.is_cancelled()
     }
 
-    /// Returns `Err(ProviderError::cancelled())` when cancellation is pending.
     pub fn check(&self) -> Result<(), ProviderError> {
-        if self.is_cancelled() {
-            Err(ProviderError::cancelled())
-        } else {
-            Ok(())
-        }
+        self.inner.check().map_err(|_| ProviderError::cancelled())
     }
 
-    /// Block until cancelled or the timeout expires. Returns `true` when
-    /// cancellation was observed.
     pub fn wait_timeout(&self, timeout: Duration) -> bool {
-        if self.is_cancelled() {
-            return true;
-        }
-        let guard = match self.inner.waiters.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        let (guard, _) = self
-            .inner
-            .signal
-            .wait_timeout(guard, timeout)
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        drop(guard);
-        self.is_cancelled()
+        self.inner.wait_timeout(timeout)
     }
 }
 
@@ -1197,19 +1166,5 @@ mod tests {
         let unknown =
             ModelCapabilitySet::new().with(ModelCapability::Tools, CapabilitySupport::Unknown);
         assert!(unknown.require(&[ModelCapability::Tools]).is_err());
-    }
-
-    #[test]
-    fn cancel_token_observes_cancellation() {
-        let token = CancelToken::new();
-        assert!(token.check().is_ok());
-        token.cancel();
-        assert!(token.is_cancelled());
-        assert_eq!(
-            token.check().unwrap_err().kind,
-            ProviderErrorKind::Cancelled
-        );
-        let clone = token.clone();
-        assert!(clone.wait_timeout(Duration::from_millis(0)));
     }
 }

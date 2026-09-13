@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const ALLOWED_DEPENDENCIES: &[&str] = &[
+    "wind-kernel",
     "wind-domain",
     "serde",
     "serde_json",

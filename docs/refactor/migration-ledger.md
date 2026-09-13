@@ -12,7 +12,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 |---|---|---|---|---|---|
 | **P00** | Freeze runtime behavior | 2 race test + 4 tài liệu baseline | **DONE** | fmt, clippy, workspace test, G04 invariant suite | `tests`: `stale_tool_transition_...`, `cancelled_request_cannot_complete`; `docs/refactor/*` |
 | P01 | Architecture guardrails & AI navigation | `tests/architecture/*`, `architecture-debt.toml`, `docs/architecture/ai-navigation.md` | **DONE** | fmt, clippy, workspace test (405/0/1), 11 arch tests PASS, `check-deps.ps1 -SelfTest` PASS | `architecture-debt.toml`; `crates/wind-architecture-tests`; `tests/architecture/*`; `docs/architecture/ai-navigation.md`; CI job `ci-architecture` |
-| P02 | Extract `wind-kernel` | ids/error/time/cancellation/event primitives | PENDING | kernel compile độc lập, workspace test | — |
+| P02 | Extract `wind-kernel` | ids/error/time/cancellation/event primitives | **DONE** | kernel compile độc lập (10 unit + 3 purity), workspace test (408/0/1), check-deps 25 packages PASS, schema drift PASS | `core/kernel/wind-kernel`; `core/kernel/{README,ARCHITECTURE}.md`; compat shim `wind-domain`/`wind-contracts` |
 | P03 | Decompose agent runtime in-place | `wind-agent-runtime` → capability layout, xoá `service.rs` | PENDING | 390+ regression, 10/10 invariant, no file >700 LOC | — |
 | P04 | Create `core/wind-agent` | ports + `TurnStateMachine::transition`, compat bridge | PENDING | agent không import storage/provider concrete | — |
 | P05 | Build `core/wind-model` | gateway + catalog + model domain, `ProviderPort` | PENDING | không import `wind-providers`; stream invariant PASS | — |
@@ -95,3 +95,44 @@ Nếu P00 không đạt G0–G3: **STOP MIGRATION** (không bắt đầu P01).
 Từ P01 trở đi: **vi phạm kiến trúc mới = FAIL**, debt cũ chỉ pass khi có entry
 kèm `remove_by_phase`; entry stale cũng FAIL để buộc allowlist co lại mỗi phase.
 P02 có thể bắt đầu.
+
+## P02 deliverables (đã hoàn thành)
+
+1. **`core/kernel/wind-kernel`** (member 25, target layout đầu tiên chuyển vào
+   `core/`):
+   - `src/identity.rs` — toàn bộ typed IDs + `IdError` + `ID_SPECS`;
+   - `src/error.rs` — `ErrorCategory`, `ErrorCode`, `DomainError`,
+     `InternalErrorKind`, `RuntimeError`, `Result`;
+   - `src/time.rs` — `Timestamp`, `Clock`, `SystemClock`;
+   - `src/cancellation.rs` — `CancellationToken` (compat name `CancelToken`) và
+     `CancellationReason`;
+   - `src/event.rs` — `EventMetadata` dùng chung ID/correlation/timestamp, không
+     chứa payload hoặc semantics thuộc capability.
+2. **Compatibility bridge** — `wind-domain` (`ids`/`error`/`value`) và
+   `wind-contracts::ports::{Clock, SystemClock}` re-export tường minh từ kernel;
+   `wind-contracts::model::CancelToken` là wrapper giữ nguyên
+   `check() -> Result<(), ProviderError>`. Caller cũ không đổi import/API.
+3. **Kernel purity gate** — `core/kernel/wind-kernel/tests/kernel_purity.rs`:
+   dependency allowlist, public-surface allowlist (thêm item phải review), cấm
+   business concept + infrastructure API.
+4. **Architecture policy** — thêm `wind-kernel` vào `POLICIES`; `wind-domain`
+   chỉ được trỏ tới kernel; `wind-contracts` chỉ kernel + domain. Crate-local
+   dependency tests của `wind-domain`/`wind-contracts` cập nhật theo.
+5. **Docs** — `core/kernel/README.md` (routing table) + `ARCHITECTURE.md`.
+   Public-surface gate kiểm tra hai chiều: không cho item lạ và không cho item
+   bắt buộc biến mất.
+
+## P02 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 410 passed / 0 failed / 1 ignored (405 P01 + 3 purity + 2 primitive contract test; 10 unit test chuyển nguyên từ domain/contracts) |
+| G3 | 10/10 G04 invariants PASS | PASS (không đổi runtime) |
+| G4 | `scripts/check-deps.ps1 -SelfTest` | PASS (25 package; kernel policy mới; debt không đổi) |
+| G5 | kernel compile độc lập | `cargo test -p wind-kernel` PASS (chỉ external serde/serde_json/thiserror/time) |
+| G6 | kernel không chứa business concept | `kernel_purity` 3/3 PASS |
+| G7 | compatibility imports PASS | workspace compile + 408 test PASS, `schema check` 6/6 PASS (schema không đổi) |
+
+P03 có thể bắt đầu.

@@ -4,12 +4,11 @@
 
 use crate::dto::{CanonicalToolCall, ModelRequest, ModelResult, ToolResult};
 use serde_json::Value;
-use wind_domain::{RuntimeError, Timestamp};
+use wind_domain::RuntimeError;
 
-/// Time source. Tests use the deterministic fake clock fixture.
-pub trait Clock: Send + Sync {
-    fn now(&self) -> Timestamp;
-}
+/// Time source (P02: moved to `wind-kernel`; re-exported for compatibility).
+/// Tests use the deterministic fake clock fixture.
+pub use wind_kernel::time::{Clock, SystemClock};
 
 /// Entity kinds that need runtime-allocated IDs (G02). The runtime owns ID
 /// creation; model/client/Python-supplied IDs are never authority (identifier
@@ -76,15 +75,4 @@ pub trait ToolExecutor: Send + Sync {
 /// credentials; Rust validates every response before use.
 pub trait WorkerClient: Send + Sync {
     fn call(&self, method: &str, params: Value) -> Result<Value, RuntimeError>;
-}
-
-/// In-process system clock; deterministic tests should inject `Clock` instead
-/// of relying on it.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now(&self) -> Timestamp {
-        Timestamp::now_utc()
-    }
 }

@@ -2217,6 +2217,7 @@ dependencies = [
  "thiserror",
  "toml",
  "wind-domain",
+ "wind-kernel",
 ]
 
 [[package]]
@@ -2228,6 +2229,7 @@ dependencies = [
  "thiserror",
  "time",
  "toml",
+ "wind-kernel",
 ]
 
 [[package]]
@@ -2251,6 +2253,17 @@ dependencies = [
  "thiserror",
  "wind-contracts",
  "wind-domain",
+]
+
+[[package]]
+name = "wind-kernel"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "toml",
 ]
 
 [[package]]

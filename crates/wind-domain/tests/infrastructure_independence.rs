@@ -7,7 +7,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const ALLOWED_DEPENDENCIES: &[&str] = &["serde", "serde_json", "thiserror", "time"];
+/// `wind-kernel` is the shared, infrastructure-free primitive crate (P02);
+/// it has its own purity test (`core/kernel/wind-kernel/tests/kernel_purity.rs`).
+const ALLOWED_DEPENDENCIES: &[&str] = &["wind-kernel", "serde", "serde_json", "thiserror", "time"];
 
 const FORBIDDEN_SOURCE_PATTERNS: &[&str] = &[
     "std::fs",
