@@ -39,10 +39,10 @@ $Suites = @(
     @{ Area = "contracts"; Name = "contract-tests"; Command = "cargo test --locked -p wind-contracts --all-features" },
     @{ Area = "contracts"; Name = "storage-ledger"; Command = "cargo test --locked -p wind-storage" },
     @{ Area = "workspace"; Name = "path-authority"; Command = "cargo test --locked -p wind-workspace --test path_authority" },
-    @{ Area = "workspace"; Name = "handle-toctou"; Command = "cargo test --locked -p wind-workspace handle::" },
-    @{ Area = "policy"; Name = "policy-engine"; Command = "cargo test --locked -p wind-policy" },
-    @{ Area = "approval"; Name = "approval-runtime"; Command = "cargo test --locked -p wind-approval" },
-    @{ Area = "sandbox"; Name = "sandbox-preflight"; Command = "cargo test --locked -p wind-sandbox" },
+    @{ Area = "workspace"; Name = "handle-toctou"; Command = "cargo test --locked -p wind-platform --test handle_relative" },
+    @{ Area = "policy"; Name = "policy-engine"; Command = "cargo test --locked -p wind-security --test policy" },
+    @{ Area = "approval"; Name = "approval-runtime"; Command = "cargo test --locked -p wind-security --test approval_flow" },
+    @{ Area = "sandbox"; Name = "sandbox-preflight"; Command = "cargo test --locked -p wind-security --test sandbox_preflight" },
     @{ Area = "filesystem"; Name = "mutation-tools"; Command = "cargo test --locked -p wind-tool-runtime --test tool_pipeline" },
     @{ Area = "process"; Name = "process-executor"; Command = "cargo test --locked -p wind-tool-runtime --lib" },
     @{ Area = "crash-recovery"; Name = "ledger-reconcile"; Command = "cargo test --locked -p wind-tool-runtime --test tool_pipeline crash_after_dispatch" },
@@ -178,10 +178,10 @@ code and environment for each suite.
 | contracts | G04-01 | `cargo test -p wind-contracts --all-features` | `contracts/contract-tests.txt` |
 | contracts | G04-01 | `cargo test -p wind-storage` | `contracts/storage-ledger.txt` |
 | workspace | G04-02 | `cargo test -p wind-workspace --test path_authority` | `workspace/path-authority.txt` |
-| workspace | G04-02 (TOCTOU) | `cargo test -p wind-workspace handle::` | `workspace/handle-toctou.txt` |
-| policy | G04-04 | `cargo test -p wind-policy` | `policy/policy-engine.txt` |
-| approval | G04-05 | `cargo test -p wind-approval` | `approval/approval-runtime.txt` |
-| sandbox | G04-06 | `cargo test -p wind-sandbox` | `sandbox/sandbox-preflight.txt` |
+| workspace | G04-02 (TOCTOU) | `cargo test -p wind-platform --test handle_relative` | `workspace/handle-toctou.txt` |
+| policy | G04-04 | `cargo test -p wind-security --test policy` | `policy/policy-engine.txt` |
+| approval | G04-05 | `cargo test -p wind-security --test approval_flow` | `approval/approval-runtime.txt` |
+| sandbox | G04-06 | `cargo test -p wind-security --test sandbox_preflight` | `sandbox/sandbox-preflight.txt` |
 | filesystem | G04-08 | `cargo test -p wind-tool-runtime --test tool_pipeline` | `filesystem/mutation-tools.txt` |
 | process | G04-07 | `cargo test -p wind-tool-runtime --lib` | `process/process-executor.txt` |
 | crash-recovery | G04-09 | `cargo test -p wind-tool-runtime --test tool_pipeline crash_after_dispatch` | `crash-recovery/ledger-reconcile.txt` |
@@ -201,7 +201,7 @@ code and environment for each suite.
 * **E2E-07** crash/restart -> `e2e_07_crash_after_dispatch_is_reconciled_without_replay`
 * **E2E-08** concurrent user edit -> `e2e_08_user_edits_win_over_a_stale_patch`
 * **Sandbox unavailable never runs unrestricted** -> `windows_sandbox.rs` +
-  `service.rs::default_config_denies_process_without_appcontainer`
+  `wind-security/src/sandbox/preflight.rs::default_config_denies_process_without_appcontainer`
 * **COMPLETED requires verification** ->
   `coding_task_with_effects_requires_a_verification_plan` and
   `g04_task_without_verification_fails_after_mutation`

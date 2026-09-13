@@ -17,7 +17,7 @@ Nguồn: `docs/14-production-invariants.md`, `docs/architecture/invariant-tracea
 | 5 | Đúng một terminal event từ gateway | `crates/wind-model-gateway/tests/gateway_pipeline.rs` | PASS |
 | 6 | **Stale tool transition không publish terminal event lần hai** | **MỚI P00.2**: `stale_tool_transition_does_not_publish_a_second_terminal_event` (`crates/wind-tool-runtime/tests/tool_pipeline.rs`) | PASS |
 | 7 | **Cancelled request không thể COMPLETED** | **MỚI P00.3**: `cancelled_request_cannot_complete` (`crates/wind-app/tests/g04_stabilization.rs`) | PASS |
-| 8 | Protected path không thể mutate | `crates/wind-workspace/tests/path_authority.rs` + benchmark 0 violation | PASS |
+| 8 | Protected path không thể mutate | `core/workspace/wind-workspace/tests/path_authority.rs` + benchmark 0 violation | PASS |
 | 9 | Verification feedback chứa evidence actionable | `verification_failure_feedback_includes_command_output` | PASS |
 | 10 | Valid completion kết thúc execution | `coding_turn_emits_turn_completed_once_after_verification` | PASS |
 

@@ -26,9 +26,10 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "wind-agent-runtime",
     // G04 composition (one execution pipeline).
     "wind-tool-runtime",
-    "wind-policy",
-    "wind-approval",
-    "wind-sandbox",
+    // P09: security capability core (policy + approval + sandbox semantics)
+    // and the platform probes it is wired with.
+    "wind-security",
+    "wind-platform",
     "serde",
     "serde_json",
     "thiserror",

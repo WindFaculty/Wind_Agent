@@ -24,24 +24,6 @@ version = 1
 
 [[dependency_debt]]
 package = "wind-app"
-dependency = "wind-approval"
-reason = "G04 composition root wired approval directly; P12 moves wiring to wind-runtime."
-remove_by_phase = "P12"
-
-[[dependency_debt]]
-package = "wind-app"
-dependency = "wind-policy"
-reason = "G04 composition root wired policy directly; P12 moves wiring to wind-runtime."
-remove_by_phase = "P12"
-
-[[dependency_debt]]
-package = "wind-app"
-dependency = "wind-sandbox"
-reason = "G04 composition root wired sandbox directly; P12 moves wiring to wind-runtime."
-remove_by_phase = "P12"
-
-[[dependency_debt]]
-package = "wind-app"
 dependency = "wind-tool-runtime"
 reason = "G04 composition root wired tool executor directly; P12 moves wiring to wind-runtime."
 remove_by_phase = "P12"
@@ -56,31 +38,15 @@ remove_by_phase = "P12"
 # Forbidden import debt (source scan, production code only).
 # Target: kernel/core never import SQLite/reqwest/OS APIs; those live in
 # platform/adapters. At P01 the crates below still embed OS mechanics.
+# P09 resolved wind-workspace, wind-secrets and wind-sandbox (Win32 mechanics
+# moved to `platform/wind-platform`).
 # ---------------------------------------------------------------------------
-
-[[forbidden_import_debt]]
-crate = "wind-workspace"
-pattern = "windows_sys::"
-reason = "handle-relative path resolution uses Win32 handle APIs; P09 moves it to platform/os/windows."
-remove_by_phase = "P09"
 
 [[forbidden_import_debt]]
 crate = "wind-artifacts"
 pattern = "windows_sys::"
 reason = "atomic file finalization uses Win32 replace semantics; P10 moves it to platform/filesystem."
 remove_by_phase = "P10"
-
-[[forbidden_import_debt]]
-crate = "wind-secrets"
-pattern = "windows_sys::"
-reason = "Credential Manager storage is a Windows adapter; P09/P10 moves it to adapters/secrets."
-remove_by_phase = "P09"
-
-[[forbidden_import_debt]]
-crate = "wind-sandbox"
-pattern = "windows_sys::"
-reason = "AppContainer/job-object setup is Win32 mechanics; P09 moves it to platform/os/windows."
-remove_by_phase = "P09"
 
 # ---------------------------------------------------------------------------
 # File-size debt (production .rs files under */src). Counting method: number of
@@ -118,20 +84,9 @@ remove_by_phase = "P10"
 # ---------------------------------------------------------------------------
 # Module boundary debt (forbidden module names + within-crate layering).
 # Target naming (report §5.18/§27): no service.rs / manager.rs / helper.rs /
-# utils.rs / common.rs / misc.rs / types.rs. At P01 these files still exist.
+# utils.rs / common.rs / misc.rs / types.rs. P09 removed the approval and
+# sandbox `service.rs` files (`approval/runtime.rs`, `sandbox/preflight.rs`).
 # ---------------------------------------------------------------------------
-
-[[module_boundary_debt]]
-path = "crates/wind-approval/src/service.rs"
-rule = "forbidden_module_name"
-reason = "P09 moves approval semantics into core/security/approval."
-remove_by_phase = "P09"
-
-[[module_boundary_debt]]
-path = "crates/wind-sandbox/src/service.rs"
-rule = "forbidden_module_name"
-reason = "P09 splits sandbox capability model from Win32 mechanics."
-remove_by_phase = "P09"
 
 # ---------------------------------------------------------------------------
 # Public surface debt (glob re-exports across crates, hostile types in public

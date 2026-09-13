@@ -4,7 +4,7 @@
 //! one-shot consumption and the dispatch marker commit atomically. The service
 //! has no executor reference and no way to run a tool.
 
-use crate::error::ApprovalError;
+use crate::approval::error::ApprovalError;
 use std::sync::Arc;
 use wind_contracts::tool::{ApprovalDecision, ApprovalRequest, ToolOperation};
 use wind_contracts::{Clock, IdKind, IdSource};
@@ -85,7 +85,7 @@ impl ApprovalService {
         let _ = ids;
         let _ = clock;
         tracing::info!(
-            component = "wind-approval",
+            component = "wind-security",
             event = "approval.requested",
             approval_id = %row.approval_id,
             operation_id = %row.operation_id,
@@ -185,7 +185,7 @@ impl ApprovalService {
         match row {
             Ok(decision) => {
                 tracing::info!(
-                    component = "wind-approval",
+                    component = "wind-security",
                     event = "approval.decided",
                     approval_id = %approval_id,
                     approved,

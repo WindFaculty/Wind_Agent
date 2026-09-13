@@ -1,14 +1,19 @@
-//! Approval runtime (G04-09).
+//! P09 compatibility bridge for `wind-approval`.
 //!
-//! An approval grants exactly one operation: the one whose identity and
-//! canonical arguments hash the user saw. There is no "approve shell forever"
-//! scope in the MVP. This crate persists requests/decisions and validates
-//! them; it never executes anything.
+//! The approval runtime moved to `core/security/wind-security`
+//! (`wind_security::approval`). This crate only re-exports the old surface so
+//! existing callers keep compiling; it is removed at P13.
 
-pub mod error;
-pub mod service;
+/// Compatibility module path (`wind_approval::error`).
+pub mod error {
+    pub use wind_security::approval::ApprovalError;
+}
 
-pub use error::ApprovalError;
-pub use service::ApprovalService;
+/// Compatibility module path (`wind_approval::service`).
+pub mod service {
+    pub use wind_security::approval::ApprovalService;
+}
 
-pub use wind_storage::{ApprovalDecisionRow, ApprovalRequestRow};
+pub use wind_security::approval::{
+    ApprovalDecisionRow, ApprovalError, ApprovalRequestRow, ApprovalService,
+};

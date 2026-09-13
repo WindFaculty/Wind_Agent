@@ -27,7 +27,7 @@ G04 acceptance:
 
 | Suite | Vị trí (target) | Nội dung |
 |---|---|---|
-| Path authority + TOCTOU | `crates/wind-workspace/tests/path_authority.rs`, `src/handle.rs` | traversal/junction/reparse, handle-relative race |
+| Path authority + TOCTOU | `core/workspace/wind-workspace/tests/path_authority.rs`, `platform/wind-platform/tests/handle_relative.rs` | traversal/junction/reparse, handle-relative race |
 | Tool pipeline | `crates/wind-tool-runtime/tests/tool_pipeline.rs` | deny/ask/approval, read tools, E2E-08 stale patch |
 | Windows sandbox | `crates/wind-tool-runtime/tests/windows_sandbox.rs` | AppContainer filesystem/network confinement |
 | Verification | `crates/wind-agent-runtime/tests/verification.rs` | deterministic criteria, repair budget |

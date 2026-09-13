@@ -5,7 +5,6 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use serde_json::json;
-use wind_approval::ApprovalService;
 use wind_contracts::dto::{CanonicalToolCall, ExecutionOutcome, ToolCallScope};
 use wind_contracts::fixtures::{DeterministicIds, FakeClock};
 use wind_contracts::model::CancelToken;
@@ -15,8 +14,9 @@ use wind_domain::{
     ToolOperationState, TurnId, TurnState, WorkspaceId,
 };
 use wind_event_runtime::{EventBus, EventStore};
-use wind_policy::{PolicyConfig, PolicyEngine};
-use wind_sandbox::{SandboxCapabilities, SandboxConfig, SandboxService};
+use wind_security::{
+    ApprovalService, PolicyConfig, PolicyEngine, SandboxCapabilities, SandboxConfig, SandboxService,
+};
 use wind_storage::{
     ApprovalRequestRepository, EventRepository, OwnerInfo, PrincipalRepository, PrincipalRow,
     SessionRepository, SessionRow, Storage, StorageOptions, StoragePaths, ToolAttemptRepository,

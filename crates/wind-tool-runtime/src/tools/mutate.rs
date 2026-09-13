@@ -12,7 +12,8 @@ use wind_contracts::dto::EffectStatus;
 use wind_contracts::tool::{
     PolicyClass, SideEffectClass, ToolDefinition, ToolOutputPolicy, ToolTimeoutPolicy,
 };
-use wind_workspace::{read_relative, sha256_hex, write_atomic_relative};
+use wind_platform::filesystem::{read_relative, write_atomic_relative};
+use wind_workspace::sha256_hex;
 
 const MAX_CONTENT_BYTES: u64 = 10 * 1024 * 1024;
 

@@ -27,7 +27,6 @@ use crate::process::ProcessManager;
 use crate::registry::{OutputSpill, ToolRegistry};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use wind_approval::ApprovalService;
 use wind_contracts::dto::{CanonicalToolCall, ToolResult};
 use wind_contracts::model::CancelToken;
 use wind_contracts::policy::{PolicyInput, PolicyOutcome};
@@ -35,8 +34,7 @@ use wind_contracts::tool::{arguments_hash, ToolDefinition, ToolOperation};
 use wind_contracts::{Clock, IdKind, IdSource};
 use wind_domain::{OperationId, SessionId, ToolOperationState};
 use wind_event_runtime::{EventBus, EventStore};
-use wind_policy::PolicyEngine;
-use wind_sandbox::{SandboxProfile, SandboxService};
+use wind_security::{ApprovalService, PolicyEngine, SandboxProfile, SandboxService};
 use wind_storage::Storage;
 use wind_workspace::ResolvedWorkspaceContext;
 

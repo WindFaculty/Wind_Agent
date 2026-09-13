@@ -46,7 +46,7 @@ pub enum ToolError {
     #[error(transparent)]
     Storage(#[from] wind_storage::StorageError),
     #[error(transparent)]
-    Approval(#[from] wind_approval::ApprovalError),
+    Approval(#[from] wind_security::ApprovalError),
     #[error(transparent)]
     Contract(#[from] wind_contracts::ContractError),
     #[error("sandbox error: {0}")]
@@ -55,8 +55,8 @@ pub enum ToolError {
     Event(String),
 }
 
-impl From<wind_sandbox::SandboxError> for ToolError {
-    fn from(error: wind_sandbox::SandboxError) -> Self {
+impl From<wind_security::SandboxError> for ToolError {
+    fn from(error: wind_security::SandboxError) -> Self {
         ToolError::Sandbox(error.to_string())
     }
 }
@@ -85,6 +85,26 @@ impl From<wind_platform::PlatformError> for ToolError {
     }
 }
 
+/// Filesystem mechanics map back to the path vocabulary one-to-one so the
+/// pipeline keeps reporting `PathOutsideWorkspace` for every path failure
+/// (P09 moved the implementation to `wind-platform`).
+impl From<wind_platform::filesystem::FileOperationError> for ToolError {
+    fn from(error: wind_platform::filesystem::FileOperationError) -> Self {
+        use wind_platform::filesystem::FileOperationError as FileOp;
+        use wind_workspace::PathError;
+        ToolError::Path(match error {
+            FileOp::Empty => PathError::Empty,
+            FileOp::AbsoluteOrRooted(value) => PathError::AbsoluteOrRooted(value),
+            FileOp::DevicePath(value) => PathError::DevicePath(value),
+            FileOp::ParentTraversal(value) => PathError::ParentTraversal(value),
+            FileOp::OutsideScope(value) => PathError::OutsideScope(value),
+            FileOp::NotFound(value) => PathError::NotFound(value),
+            FileOp::NotAFile(value) => PathError::NotAFile(value),
+            FileOp::Io(value) => PathError::Io(value),
+        })
+    }
+}
+
 impl From<ToolArgumentError> for ToolError {
     fn from(error: ToolArgumentError) -> Self {
         match error {
@@ -110,10 +130,10 @@ impl ToolError {
                 ErrorCode::ApprovalMismatch
             }
             ToolError::Approval(error) => match error {
-                wind_approval::ApprovalError::Expired { .. } => ErrorCode::ApprovalExpired,
-                wind_approval::ApprovalError::Denied
-                | wind_approval::ApprovalError::WrongState { .. } => ErrorCode::ApprovalDenied,
-                wind_approval::ApprovalError::Mismatch(_) => ErrorCode::ApprovalMismatch,
+                wind_security::ApprovalError::Expired { .. } => ErrorCode::ApprovalExpired,
+                wind_security::ApprovalError::Denied
+                | wind_security::ApprovalError::WrongState { .. } => ErrorCode::ApprovalDenied,
+                wind_security::ApprovalError::Mismatch(_) => ErrorCode::ApprovalMismatch,
                 _ => ErrorCode::ApprovalDenied,
             },
             ToolError::SandboxUnsupported(_) | ToolError::Sandbox(_) => {

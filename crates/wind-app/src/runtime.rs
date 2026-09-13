@@ -662,7 +662,7 @@ impl Runtime {
         )?)
     }
 
-    pub fn pending_approvals(&self) -> Result<Vec<wind_approval::ApprovalRequestRow>, AppError> {
+    pub fn pending_approvals(&self) -> Result<Vec<wind_security::ApprovalRequestRow>, AppError> {
         self.tooling.pending_approvals()
     }
 
@@ -671,7 +671,7 @@ impl Runtime {
         approval_id: &str,
         approved: bool,
         reason: Option<&str>,
-    ) -> Result<wind_approval::ApprovalDecisionRow, AppError> {
+    ) -> Result<wind_security::ApprovalDecisionRow, AppError> {
         self.tooling
             .decide_approval(approval_id, &self.principal_id, approved, reason)
     }

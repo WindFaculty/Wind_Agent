@@ -1,6 +1,6 @@
 //! Sandbox profiles (G04 §10).
 
-use crate::error::SandboxError;
+use crate::sandbox::error::SandboxError;
 use serde::{Deserialize, Serialize};
 
 /// One of the four MVP profiles. `FullAccess` is never a fallback; it exists

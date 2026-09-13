@@ -11,7 +11,6 @@ use wind_agent_runtime::{
     CodingBudget, CodingLoop, ToolDispatch, ToolDispatchOutcome, VerificationRunner,
     WorkspaceContext,
 };
-use wind_approval::ApprovalService;
 use wind_artifacts::{ArtifactStore, WriteRequest};
 use wind_contracts::dto::{CanonicalToolCall, ToolResult, ToolSchema};
 use wind_contracts::model::CancelToken;
@@ -19,8 +18,10 @@ use wind_contracts::tool::ToolOperation;
 use wind_contracts::{Clock, IdSource};
 use wind_domain::{ArtifactId, CorrelationId, ErrorCode, OperationId, RuntimeError, SessionId};
 use wind_event_runtime::{EventBus, EventStore};
-use wind_policy::{PolicyConfig, PolicyEngine};
-use wind_sandbox::{SandboxConfig, SandboxService};
+use wind_platform::os::detect_sandbox_capabilities;
+use wind_security::{
+    ApprovalService, PolicyConfig, PolicyEngine, SandboxCapabilities, SandboxConfig, SandboxService,
+};
 use wind_storage::Storage;
 use wind_tool_runtime::{
     builtin_registry, DispatchOutcome, DispatchRequest, OutputSpill, PipelineConfig,
@@ -119,7 +120,7 @@ impl ToolingConfig {
             .tools
             .default_sandbox_profile
             .as_deref()
-            .and_then(wind_sandbox::SandboxProfile::parse)
+            .and_then(wind_security::SandboxProfile::parse)
         {
             config.default_sandbox_profile = profile;
         }
@@ -127,7 +128,7 @@ impl ToolingConfig {
             .tools
             .process_sandbox_profile
             .as_deref()
-            .and_then(wind_sandbox::SandboxProfile::parse)
+            .and_then(wind_security::SandboxProfile::parse)
         {
             config.process_sandbox_profile = profile;
         }
@@ -356,9 +357,16 @@ impl Tooling {
         let policy = Arc::new(PolicyEngine::new(config.policy.clone()).map_err(|error| {
             AppError::Internal(format!("policy configuration rejected: {error}"))
         })?);
-        let sandbox = SandboxService::detect(config.sandbox.clone()).map_err(|error| {
-            AppError::Internal(format!("sandbox configuration rejected: {error}"))
-        })?;
+        let host = detect_sandbox_capabilities();
+        let sandbox = SandboxService::new(
+            config.sandbox.clone(),
+            SandboxCapabilities::from_host(
+                host.os,
+                host.process_tree_job_object,
+                host.appcontainer,
+            ),
+        )
+        .map_err(|error| AppError::Internal(format!("sandbox configuration rejected: {error}")))?;
         let approval =
             ApprovalService::new(Arc::clone(&storage), Arc::clone(&ids), Arc::clone(&clock));
         let processes = Arc::new(ProcessManager::new(format!("gen-{}", std::process::id())));
@@ -449,7 +457,7 @@ impl Tooling {
     }
 
     /// Pending approval requests.
-    pub fn pending_approvals(&self) -> Result<Vec<wind_approval::ApprovalRequestRow>, AppError> {
+    pub fn pending_approvals(&self) -> Result<Vec<wind_security::ApprovalRequestRow>, AppError> {
         self.approval
             .pending()
             .map_err(|error| AppError::Internal(error.to_string()))
@@ -462,7 +470,7 @@ impl Tooling {
         principal_id: &wind_domain::PrincipalId,
         approved: bool,
         reason: Option<&str>,
-    ) -> Result<wind_approval::ApprovalDecisionRow, AppError> {
+    ) -> Result<wind_security::ApprovalDecisionRow, AppError> {
         self.approval
             .decide(approval_id, principal_id, approved, reason)
             .map_err(|error| AppError::Internal(error.to_string()))

@@ -9,10 +9,14 @@
 | How is the process tree owned/killed? | `os/windows/launcher.rs` (Job Object) |
 | Which environment reaches a child? | `process/env.rs` |
 | Is AppContainer available/enforceable? | `os/windows/sandbox.rs` (fail closed) |
+| Which kernel mechanisms exist on this host? | `os/capabilities.rs` (raw probe only) |
+| How are bytes read/replaced safely? | `filesystem/handle_relative.rs` + `filesystem/atomic.rs` |
+| How are credential blobs read/written? | `os/windows/credentials.rs` (`CredReadW`/`CredWriteW`/`CredDeleteW`) |
 
 The platform is deliberately ignorant of tool, policy, approval and workspace
-semantics. Capability crates translate their intent into a `ProcessSpec`; the
-platform executes it or returns a `PlatformError`.
+semantics. Capability crates translate their intent into a `ProcessSpec` or a
+validated root path; the platform executes it or returns a `PlatformError` /
+`FileOperationError` / `CredentialError`.
 
 ## Invariants
 
@@ -26,14 +30,22 @@ platform executes it or returns a `PlatformError`.
    caller overrides; provider keys are never inherited.
 5. **No capability imports** — dependency policy restricts this crate to
    `wind-kernel` internally and `windows-sys` externally.
+6. **Handle-relative only** — `filesystem` never follows a reparse point and
+   never trusts a pathname after validation; a swapped directory is refused,
+   not followed.
 
 ## Dependency position
 
 ```text
 wind-cli / wind-app ──► wind-tool-runtime ──► wind-platform ──► wind-kernel
-                                  │
-                                  └──► wind-tooling (core semantics)
+                                   │
+                                   └──► wind-tooling (core semantics)
+
+wind-app ──► wind-platform         (composition root injects probes/mechanics)
+crates/wind-secrets ──► wind-platform::os::windows::credentials
+core/workspace/wind-workspace ◄── owns path authority; platform owns bytes
 ```
 
 `wind-platform` never imports `wind-tooling`, `wind-agent`, `wind-model`,
-`wind-storage` or `wind-policy`; the reverse edge is the only direction.
+`wind-storage`, `wind-security` or `wind-workspace`; the reverse edge is the
+only direction.

@@ -137,21 +137,21 @@ impl PolicyConfig {
     }
 
     /// Validate rule identities (unique ids, non-empty, sane priorities).
-    pub fn validate(&self) -> Result<(), crate::error::PolicyError> {
+    pub fn validate(&self) -> Result<(), crate::policy::error::PolicyError> {
         if self.version == 0 {
-            return Err(crate::error::PolicyError::InvalidConfig(
+            return Err(crate::policy::error::PolicyError::InvalidConfig(
                 "policy version must be >= 1".to_string(),
             ));
         }
         let mut seen = std::collections::BTreeSet::new();
         for rule in &self.rules {
             if rule.rule_id.trim().is_empty() {
-                return Err(crate::error::PolicyError::InvalidConfig(
+                return Err(crate::policy::error::PolicyError::InvalidConfig(
                     "rule_id must not be empty".to_string(),
                 ));
             }
             if !seen.insert(rule.rule_id.clone()) {
-                return Err(crate::error::PolicyError::InvalidConfig(format!(
+                return Err(crate::policy::error::PolicyError::InvalidConfig(format!(
                     "duplicate rule_id {}",
                     rule.rule_id
                 )));

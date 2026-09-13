@@ -121,19 +121,36 @@ dùng `ContextPort`; adapter map agent port → engine nằm ở
 `wind-agent-runtime/src/adapters/context.rs`. Policy mới cho `wind-context`
 (chỉ `wind-contracts`).
 
+**P09 đã xử lý**: security capability gom `wind-policy` + `wind-approval` +
+`wind-sandbox` semantics về `core/security/wind-security`
+(`policy/{engine,config}`, `approval/runtime`, `sandbox/{profile,capability,preflight}`);
+ba crate cũ thành re-export bridge. Win32 mechanics rời capability:
+handle-relative file access/atomic replace về `wind-platform/src/filesystem/`,
+sandbox probes về `wind-platform/src/os/capabilities.rs`, Credential Manager
+primitives về `wind-platform/src/os/windows/credentials.rs` (wind-secrets chỉ
+còn adapter naming/scheme). `wind-workspace` chuyển về
+`core/workspace/wind-workspace` (crate name không đổi, Win32 `handle.rs` xoá).
+`dependency_debt` (`wind-app` → approval/policy/sandbox),
+`forbidden_import_debt` (workspace/secrets/sandbox → `windows_sys`) và
+`module_boundary_debt` (approval/sandbox `service.rs`) đã được xoá khỏi
+allowlist; policy mới cho `wind-security`, `wind-secrets` nhận `wind-platform`.
+`ports/` và `risk/` của security chưa tạo: chưa có dependency thật cần đảo
+(approval persistence thuộc P10), risk classification hiện chỉ là
+`PolicyDecision.risky` trong `wind-contracts` (P11 phân loại owner).
+
 ### 3.2 Hạng mục khác
 
 | Hạng mục | Trạng thái | Xử lý |
 |---|---|---|
 | `rusqlite` trong dev-deps của `wind-app` | debt | P12 tách về persistence adapter; (P06 đã xoá dev-dep tương ứng của `wind-tool-runtime`) |
-| `windows-sys` chỉ nằm trong `platform/wind-platform` | **resolved ở P06** | Win32 launcher + AppContainer mechanics chuyển khỏi capability crate |
+| `windows-sys` chỉ nằm trong `platform/wind-platform` | **resolved ở P09** | P06 chuyển launcher/AppContainer; P09 chuyển nốt handle-relative filesystem, sandbox probes và credential primitives về platform |
 | Repository sở hữu business transition (`WHERE state IN ('CREATED','RUNNING')`) | **resolved ở P04** | `TurnStateMachine::transition` quyết định validity; repository chỉ CAS |
 | `wind-contracts` là god contract crate (baseline 4,401 LOC: kernel + DTO + event + command + policy + schema) | debt còn lại | P02 đã tách kernel primitive sang `core/kernel/wind-kernel`; DTO/event/command/policy/schema xử lý tiếp ở P11 |
 | `wind-domain` trộn kernel primitive + business vocabulary | **resolved ở P02** | `wind-kernel` sở hữu identity/error/time/cancellation; `wind-domain` còn value + state + compatibility shim |
 | `wind-app` expose internal handles (`storage()`, `gateway()`, `model_catalog()`, ...) | debt | P12 chỉ còn facade |
 | Agent truy cập trực tiếp `wind_storage::*` thay vì port | **resolved ở P04** | `wind-agent` chỉ phụ thuộc `ports/*`; adapter nằm ở compat `wind-agent-runtime` |
 | Session recovery logic nằm trong `wind-app` | **resolved ở P07** | `SessionRecovery` về `core/session/wind-session/src/recovery/`; `wind-app` chỉ compose artifact scan + summary |
-| Chưa có README/ARCHITECTURE cấp module | giảm ở P02–P08 | `core/kernel` (P02), `wind-agent-runtime` (P03), `core/agent/wind-agent` (P04), `core/model/wind-model` (P05), `core/tooling/wind-tooling` + `platform/wind-platform` + `wind-tool-runtime` (P06), `core/session/wind-session` (P07), `core/context/wind-context` (P08); các capability còn lại tạo ở phase tương ứng |
+| Chưa có README/ARCHITECTURE cấp module | giảm ở P02–P09 | `core/kernel` (P02), `wind-agent-runtime` (P03), `core/agent/wind-agent` (P04), `core/model/wind-model` (P05), `core/tooling/wind-tooling` + `platform/wind-platform` + `wind-tool-runtime` (P06), `core/session/wind-session` (P07), `core/context/wind-context` (P08), `core/security/wind-security` + `core/workspace/wind-workspace` (P09); các capability còn lại tạo ở phase tương ứng |
 | Compaction/memory implementation | ngoài scope | không tạo dummy implementation (P07/P08 ghi rõ) |
 
 ## 4. Điều kiện xoá debt

@@ -2106,7 +2106,6 @@ dependencies = [
  "toml",
  "tracing",
  "wind-agent-runtime",
- "wind-approval",
  "wind-artifacts",
  "wind-command-runtime",
  "wind-config",
@@ -2116,10 +2115,10 @@ dependencies = [
  "wind-event-runtime",
  "wind-model",
  "wind-observability",
- "wind-policy",
+ "wind-platform",
  "wind-providers",
- "wind-sandbox",
  "wind-secrets",
+ "wind-security",
  "wind-session",
  "wind-storage",
  "wind-tool-runtime",
@@ -2130,14 +2129,7 @@ dependencies = [
 name = "wind-approval"
 version = "0.1.0"
 dependencies = [
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "tracing",
- "wind-contracts",
- "wind-domain",
- "wind-storage",
+ "wind-security",
 ]
 
 [[package]]
@@ -2336,14 +2328,7 @@ dependencies = [
 name = "wind-policy"
 version = "0.1.0"
 dependencies = [
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "toml",
- "tracing",
- "wind-contracts",
- "wind-domain",
+ "wind-security",
 ]
 
 [[package]]
@@ -2365,14 +2350,7 @@ dependencies = [
 name = "wind-sandbox"
 version = "0.1.0"
 dependencies = [
- "serde",
- "serde_json",
- "thiserror",
- "toml",
- "tracing",
- "wind-contracts",
- "wind-domain",
- "windows-sys 0.59.0",
+ "wind-security",
 ]
 
 [[package]]
@@ -2387,7 +2365,22 @@ dependencies = [
  "wind-contracts",
  "wind-domain",
  "wind-observability",
- "windows-sys 0.59.0",
+ "wind-platform",
+]
+
+[[package]]
+name = "wind-security"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "toml",
+ "tracing",
+ "wind-contracts",
+ "wind-domain",
+ "wind-storage",
 ]
 
 [[package]]
@@ -2435,13 +2428,11 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
- "wind-approval",
  "wind-contracts",
  "wind-domain",
  "wind-event-runtime",
  "wind-platform",
- "wind-policy",
- "wind-sandbox",
+ "wind-security",
  "wind-storage",
  "wind-tooling",
  "wind-workspace",
@@ -2471,7 +2462,6 @@ dependencies = [
  "wind-contracts",
  "wind-domain",
  "wind-storage",
- "windows-sys 0.59.0",
 ]
 
 [[package]]

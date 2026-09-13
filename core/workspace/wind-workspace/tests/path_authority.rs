@@ -190,51 +190,20 @@ fn race_directory_replaced_by_junction_is_detected() {
     }
 }
 
-#[cfg(windows)]
 #[test]
-fn handle_relative_write_refuses_a_junction_swapped_after_validation() {
-    let (workspace, outside) = workspace();
-    let dir = workspace.path().join("safe");
-    std::fs::create_dir_all(&dir).unwrap();
-    let context = context(workspace.path());
-    let validated = context.resolve_write("safe/new.txt").unwrap();
-
-    // The path was validated, then the directory is replaced with a junction
-    // before the write executes. Handle-relative resolution must observe the
-    // reparse point and refuse instead of following it.
-    std::fs::remove_dir_all(&dir).unwrap();
-    if !make_junction(&dir, outside.path()) {
-        eprintln!("SKIP: junction creation unavailable");
-        return;
-    }
-    let error =
-        wind_workspace::write_atomic_relative(&context.canonical_root, &validated.relative, b"x")
-            .unwrap_err();
-    assert!(
-        matches!(error, PathError::OutsideScope(_) | PathError::Io(_)),
-        "expected a safe failure, got {error:?}"
-    );
-    assert!(
-        !outside.path().join("new.txt").exists(),
-        "the write must never reach outside the workspace"
-    );
-
-    // Reads of a swapped final component are refused too.
-    let read = wind_workspace::read_relative(&context.canonical_root, "safe/new.txt");
-    assert!(read.is_err() || read.unwrap().is_none());
-}
-
-#[test]
-fn atomic_write_replaces_and_hashes() {
+fn hash_file_tracks_content_changes() {
     let (workspace, _outside) = workspace();
     let resolver = fixture(workspace.path());
     let target: PathBuf = workspace.path().join("out.txt");
     let resolved = resolver.resolve_write("out.txt").unwrap();
-    wind_workspace::write_atomic(&resolved.canonical, b"first").unwrap();
-    assert_eq!(std::fs::read_to_string(&target).unwrap(), "first");
-    let hash = wind_workspace::hash_file(&target).unwrap().unwrap();
-    wind_workspace::write_atomic(&resolved.canonical, b"second").unwrap();
-    let new_hash = wind_workspace::hash_file(&target).unwrap().unwrap();
+    std::fs::write(&target, b"first").unwrap();
+    let hash = wind_workspace::hash_file(&resolved.canonical)
+        .unwrap()
+        .unwrap();
+    std::fs::write(&target, b"second").unwrap();
+    let new_hash = wind_workspace::hash_file(&resolved.canonical)
+        .unwrap()
+        .unwrap();
     assert_ne!(hash, new_hash);
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "second");
 }

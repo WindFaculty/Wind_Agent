@@ -1,17 +1,24 @@
-//! Deterministic tool policy engine (G04-08).
+//! P09 compatibility bridge for `wind-policy`.
 //!
-//! The engine decides ALLOW / ASK / DENY *before* any executor sees the
-//! operation. It depends on nothing but contracts and domain vocabulary: it
-//! cannot execute, cannot import the executor and cannot grant authority.
+//! The deterministic policy engine moved to `core/security/wind-security`
+//! (`wind_security::policy`). This crate only re-exports the old surface so
+//! existing callers keep compiling; it is removed at P13.
 
-pub mod config;
-pub mod engine;
-pub mod error;
+/// Compatibility module path (`wind_policy::config`).
+pub mod config {
+    pub use wind_security::policy::{tool_pattern_matches, PolicyConfig, PolicyRule};
+}
 
-pub use config::{PolicyConfig, PolicyRule};
-pub use engine::PolicyEngine;
-pub use error::PolicyError;
+/// Compatibility module path (`wind_policy::engine`).
+pub mod engine {
+    pub use wind_security::policy::PolicyEngine;
+}
 
-pub use wind_contracts::policy::{
-    MatchedRule, PolicyDecision, PolicyInput, PolicyOutcome, POLICY_VERSION,
-};
+/// Compatibility module path (`wind_policy::error`).
+pub mod error {
+    pub use wind_security::policy::PolicyError;
+}
+
+pub use wind_security::policy::{PolicyConfig, PolicyEngine, PolicyError, PolicyRule};
+
+pub use wind_security::{MatchedRule, PolicyDecision, PolicyInput, PolicyOutcome, POLICY_VERSION};

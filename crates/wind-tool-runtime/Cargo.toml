@@ -15,9 +15,7 @@ wind-platform.workspace = true
 wind-storage.workspace = true
 wind-workspace.workspace = true
 wind-event-runtime.workspace = true
-wind-policy.workspace = true
-wind-approval.workspace = true
-wind-sandbox.workspace = true
+wind-security.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 

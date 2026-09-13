@@ -1,11 +1,14 @@
-//! Platform primitives (P06).
+//! Platform primitives (P06, extended in P09).
 //!
 //! The platform owns infrastructure mechanics that capabilities must not embed:
-//! managed process execution (`process`) and OS-specific launchers
-//! (`os/windows`, portable `std::process` elsewhere). It depends only on
-//! `wind-kernel` for primitives and never imports capability business types.
+//! managed process execution (`process`), filesystem mechanics
+//! (`filesystem`), OS-specific launchers (`os/windows`, portable
+//! `std::process` elsewhere) and raw host probes (sandbox capabilities,
+//! credential store). It depends only on `wind-kernel` for primitives and
+//! never imports capability business types.
 
 pub mod error;
+pub mod filesystem;
 pub mod os;
 pub mod process;
 

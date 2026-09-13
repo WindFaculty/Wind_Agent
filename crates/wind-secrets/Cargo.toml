@@ -14,13 +14,11 @@ path = "src/lib.rs"
 wind-domain.workspace = true
 wind-contracts.workspace = true
 wind-observability.workspace = true
+wind-platform.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

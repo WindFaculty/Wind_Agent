@@ -19,7 +19,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | **P06** | Refactor Tooling | tool semantics vs execution; `pipeline.rs` xoá, `process.rs` tách; `core/tooling` + `platform/process` | **DONE** | fmt, clippy, workspace test (442/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS (29 packages), tool core không `windows-sys`, stale transition race PASS | `core/tooling/wind-tooling/**`; `platform/wind-platform/**`; `crates/wind-tool-runtime/src/pipeline/**`; bridges `wind-contracts::{tool,dto}`, `wind-domain::state` |
 | **P07** | Session Core | session lifecycle + recovery về `core/session` | **DONE** | fmt, clippy, workspace test, 11 arch tests PASS, `check-deps -SelfTest` PASS (30 packages), session recovery rời `wind-app` | `core/session/wind-session/**`; bridge `crates/wind-session-runtime`; `tests/{lifecycle,recovery}.rs` |
 | **P08** | Context Core | `wind-context-core` + `wind-instruction-runtime` → `core/context` | **DONE** | fmt, clippy, workspace test, 11 arch tests PASS, `check-deps -SelfTest` PASS (31 packages), compat-only bridges; Agent chỉ dùng `ContextPort` | `core/context/wind-context/**`; bridges `wind-context-core`/`wind-instruction-runtime`; `tests/context_assembly.rs` |
-| P09 | Security + Workspace | policy/approval/sandbox → `core/security`; workspace authority | PENDING | protected violation = 0; core không windows-sys | — |
+| **P09** | Security + Workspace | policy/approval/sandbox → `core/security`; workspace authority → `core/workspace`; Win32 mechanics → `wind-platform` | **DONE** | fmt, clippy, workspace test (459/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS (33 packages), protected violation = 0, security core không `windows-sys` | `core/security/wind-security/**`; `core/workspace/wind-workspace/**`; `platform/wind-platform/src/{filesystem,os}/**`; bridges `wind-policy`/`wind-approval`/`wind-sandbox`; ledger §P09 |
 | P10 | Split persistence & platform | DB mechanics → `platform/database`; persistence adapters | PENDING | atomicity + crash recovery + G04 state invariant PASS | — |
 | P11 | Dissolve `wind-contracts` | phân loại symbol về capability owner | PENDING | AI sửa Agent không cần mở `wind-contracts` | — |
 | P12 | Build `wind-runtime` composition root | thu nhỏ `wind-app`, facade-only public API | PENDING | CLI chỉ dùng `wind-runtime`; không truy cập repository | — |
@@ -471,3 +471,72 @@ P08 có thể bắt đầu.
 | G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P08 chỉ move/extract (không đổi behavior) nên reference P00 vẫn áp dụng. Chạy khi có credential (đề xuất P09). |
 
 P09 có thể bắt đầu.
+
+## P09 deliverables (đã hoàn thành)
+
+1. **`core/security/wind-security`** (member 32, target layout `core/security/`):
+   - `policy/{engine,config,error}.rs` — từ `wind-policy` (precedence, hard
+     constraints, TOML config); `policy/mod.rs` là import surface;
+   - `approval/{runtime,error}.rs` — `ApprovalService` từ `wind-approval`
+     (create/decide/expire/`vet_in_tx` một-lần trong transaction);
+   - `sandbox/{profile,capability,preflight,error}.rs` — profile vocabulary,
+     capability model + `from_host`, fail-closed preflight từ `wind-sandbox`;
+   - `lib.rs` — public API cũ hợp nhất, vẫn re-export contract
+     (`wind_contracts::policy::*`) tới P11.
+2. **Win32 mechanics rời capability**:
+   - handle-relative read/write/verify + atomic replace: `wind-workspace/src/handle.rs`
+     → `platform/wind-platform/src/filesystem/{handle_relative,atomic,error}.rs`
+     (`split_relative` giữ nguyên luật component);
+   - sandbox capability probe: `wind-sandbox/src/capability.rs` →
+     `platform/wind-platform/src/os/capabilities.rs`
+     (`detect_sandbox_capabilities` trả facts thô; `SandboxCapabilities::from_host`
+     giữ semantics `network/filesystem_isolation = appcontainer`);
+   - Credential Manager: `wind-secrets/src/os_store.rs` (Win32) →
+     `platform/wind-platform/src/os/windows/credentials.rs`; `wind-secrets` chỉ
+     còn adapter naming/scheme/error-mapping, bỏ `windows-sys`.
+3. **`wind-workspace` → `core/workspace/wind-workspace`** (crate name giữ
+   nguyên nên caller `use wind_workspace::...` không đổi): `handle.rs` và
+   `path::write_atomic` xoá (về platform); authority/protected paths/path
+   resolver giữ nguyên. Pipeline gọi `wind_platform::filesystem::*` và map
+   `FileOperationError` 1-1 về `ToolError::Path(PathError)` (ErrorCode không đổi).
+4. **Compatibility bridges** — `wind-policy`/`wind-approval`/`wind-sandbox`
+   chỉ còn re-export tường minh (kèm module path cũ `config`/`engine`/`error`,
+   `service`, `capability`/`profile`). `detect()` không còn trên bridge:
+   composition root inject probe từ `wind-platform`.
+5. **Rewire** — `wind-tool-runtime` và `wind-app` import `wind-security`
+   trực tiếp; `wind-app` nhận thêm `wind-platform` cho probe;
+   `wind-app/tests/dependency_rules.rs` cập nhật allowlist.
+6. **Tests chuyển và bổ sung** — `tests/policy.rs` (7), `tests/sandbox_preflight.rs`
+   (7, thêm `capability_model_mirrors_appcontainer_isolation`),
+   `tests/approval_flow.rs` (6), `platform/wind-platform/tests/handle_relative.rs`
+   (4: component validation, round trip, atomic replace, junction TOCTOU race).
+7. **Debt allowlist co lại** — xoá 3 `dependency_debt` (`wind-app` →
+   approval/policy/sandbox), 3 `forbidden_import_debt` (workspace/secrets/sandbox
+   → `windows_sys::`) và 2 `module_boundary_debt` (approval/sandbox
+   `service.rs`); stale-entry check PASS. Policy mới `wind-security`
+   (domain/contracts/storage); `wind-secrets` nhận `wind-platform`; bridge
+   policies chỉ còn `wind-security`.
+8. **Docs** — `core/security/wind-security/{README,ARCHITECTURE}.md`;
+   `core/workspace/wind-workspace/{README,ARCHITECTURE}.md`;
+   `platform/wind-platform/{README,ARCHITECTURE}.md` bổ sung filesystem/probe/
+   credential; `docs/architecture/ai-navigation.md` cập nhật routing + case 6.
+9. **Chưa làm (defer có lý do)** — `core/security/{risk,ports}` không tạo:
+   risk hiện chỉ là `PolicyDecision.risky` (P11 phân loại owner); approval
+   persistence inversion (ports) thuộc P10 khi có dependency thật cần đảo;
+   P11 chịu trách nhiệm chuyển policy/approval contracts khỏi `wind-contracts`.
+
+## P09 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 459 passed / 0 failed / 1 ignored (457 P08 + test chuyển/bổ sung) |
+| G3 | 10/10 G04 invariants PASS | PASS (g04_stabilization + tool pipeline + CLI crash suites; không đổi behavior) |
+| G4 | dependency architecture | PASS (`scripts/check-deps.ps1 -SelfTest`: 32 package, 2 debt P12 còn lại, self-test fixture rejected; 11 arch tests PASS) |
+| G5 | security core không `windows-sys` | PASS (cả 3 `forbidden_import_debt` Win32 của P09 đã xoá; probe/mechanics ở `wind-platform`) |
+| G6 | protected violation = 0 | PASS (`protected_paths_are_denied_for_write` + pipeline `denied_path_never_reaches_the_executor`; handle TOCTOU race PASS trên `wind-platform`) |
+| G7 | workspace core không filesystem-specific implementation | PASS (`handle.rs` + `path::write_atomic` xoá; `wind-workspace` không còn `windows-sys`; bytes do `wind_platform::filesystem` làm) |
+| G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P09 chỉ move/extract/invert (không đổi behavior) nên reference P00 vẫn áp dụng. Chạy khi có credential (đề xuất P10). |
+
+P10 có thể bắt đầu.

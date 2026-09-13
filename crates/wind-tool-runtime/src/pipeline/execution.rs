@@ -11,7 +11,7 @@ use wind_contracts::model::CancelToken;
 use wind_contracts::policy::PolicyDecision;
 use wind_contracts::tool::{SideEffectClass, ToolOperation};
 use wind_domain::{ErrorCode, OperationId, RuntimeError, ToolOperationState};
-use wind_sandbox::SandboxPlan;
+use wind_security::SandboxPlan;
 use wind_storage::{
     ToolAttemptRepository, ToolAttemptRow, ToolOperationRepository, ToolResultRepository,
     ToolResultRow,

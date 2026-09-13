@@ -1,4 +1,6 @@
-//! Win32 process boundaries: launcher mechanics and AppContainer sandbox.
+//! Win32 boundaries: launcher mechanics, AppContainer sandbox and credential
+//! store primitives.
 
+pub mod credentials;
 pub mod launcher;
 pub mod sandbox;

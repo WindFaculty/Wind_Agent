@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Principal/workspace identity registry and storage-root authority."
+description = "Workspace capability (Core V2, P09): principal registry, canonical root authority, protected paths and path resolution."
 
 [dependencies]
 wind-domain.workspace = true
@@ -16,9 +16,6 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 sha2.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true
 
 [dev-dependencies]
 wind-contracts = { workspace = true, features = ["fixtures"] }

@@ -260,11 +260,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install pinned toolchain
         run: rustup show
-      - name: Policy precedence + approval binding
+      - name: Policy precedence + approval binding + sandbox preflight
         run: |
-          cargo test --locked -p wind-policy
-          cargo test --locked -p wind-approval
-          cargo test --locked -p wind-sandbox
+          cargo test --locked -p wind-security
+          cargo test --locked -p wind-policy -p wind-approval -p wind-sandbox
 
   g04-tool-runtime:
     name: g04-tool-runtime
@@ -311,6 +310,8 @@ jobs:
         run: rustup show
       - name: Path authority (junction/symlink/traversal/TOCTOU)
         run: cargo test --locked -p wind-workspace
+      - name: Handle-relative filesystem mechanics (TOCTOU)
+        run: cargo test --locked -p wind-platform --test handle_relative
       - name: Require an outbound network baseline for the confinement probe
         run: |
           $code = (curl.exe -s -o NUL -w "%{http_code}" --max-time 15 http://1.1.1.1/)

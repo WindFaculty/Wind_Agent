@@ -40,7 +40,7 @@ pub struct ToolRunContext<'a> {
     pub spill: Option<&'a dyn OutputSpill>,
     /// The enforceable sandbox plan produced by preflight. Tools must apply
     /// the OS mechanisms (or fail closed); they may never ignore it.
-    pub sandbox: &'a wind_sandbox::SandboxPlan,
+    pub sandbox: &'a wind_security::SandboxPlan,
 }
 
 impl ToolRunContext<'_> {

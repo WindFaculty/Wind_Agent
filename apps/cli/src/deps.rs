@@ -181,6 +181,11 @@ const POLICIES: &[Policy] = &[
         allowed_external: &[],
     },
     Policy {
+        name: "wind-security",
+        allowed_internal: &["wind-domain", "wind-contracts", "wind-storage"],
+        allowed_external: &[],
+    },
+    Policy {
         name: "wind-platform",
         allowed_internal: &["wind-kernel"],
         allowed_external: &["windows-sys"],
@@ -247,8 +252,13 @@ const POLICIES: &[Policy] = &[
     },
     Policy {
         name: "wind-secrets",
-        allowed_internal: &["wind-domain", "wind-contracts", "wind-observability"],
-        allowed_external: &["windows-sys"],
+        allowed_internal: &[
+            "wind-domain",
+            "wind-contracts",
+            "wind-observability",
+            "wind-platform",
+        ],
+        allowed_external: &[],
     },
     Policy {
         name: "wind-model-catalog",
@@ -305,18 +315,18 @@ const POLICIES: &[Policy] = &[
     },
     Policy {
         name: "wind-policy",
-        allowed_internal: &["wind-domain", "wind-contracts"],
+        allowed_internal: &["wind-security"],
         allowed_external: &[],
     },
     Policy {
         name: "wind-approval",
-        allowed_internal: &["wind-domain", "wind-contracts", "wind-storage"],
+        allowed_internal: &["wind-security"],
         allowed_external: &[],
     },
     Policy {
         name: "wind-sandbox",
-        allowed_internal: &["wind-domain", "wind-contracts"],
-        allowed_external: &["windows-sys"],
+        allowed_internal: &["wind-security"],
+        allowed_external: &[],
     },
     Policy {
         name: "wind-tool-runtime",
@@ -328,9 +338,7 @@ const POLICIES: &[Policy] = &[
             "wind-storage",
             "wind-workspace",
             "wind-event-runtime",
-            "wind-policy",
-            "wind-approval",
-            "wind-sandbox",
+            "wind-security",
         ],
         allowed_external: &[],
     },
@@ -352,6 +360,8 @@ const POLICIES: &[Policy] = &[
             "wind-providers",
             "wind-context",
             "wind-agent-runtime",
+            "wind-security",
+            "wind-platform",
         ],
         allowed_external: &[],
     },

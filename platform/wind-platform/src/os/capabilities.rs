@@ -1,32 +1,31 @@
-//! OS capability detection. Capabilities are only advertised when the kernel
-//! mechanisms that enforce them are actually available on this machine.
+//! Host sandbox capability probes (P09).
+//!
+//! Raw OS facts only: whether the kernel mechanisms exist on this machine.
+//! The security capability decides which profiles those facts can enforce;
+//! this module never models a policy.
 
 use serde::{Deserialize, Serialize};
 
-/// What this host can actually enforce.
+/// What the host kernel can enforce, before any capability semantics.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SandboxCapabilities {
+pub struct HostSandboxCapabilities {
     pub os: String,
     /// Job objects: owned process trees can be terminated as a unit.
     pub process_tree_job_object: bool,
-    /// AppContainer: filesystem/network isolation for spawned processes.
+    /// AppContainer: OS isolation for spawned processes.
     pub appcontainer: bool,
-    /// Network egress can be denied to sandboxed processes.
-    pub network_isolation: bool,
-    /// Filesystem writes can be confined by the OS (not only by path checks).
-    pub filesystem_isolation: bool,
 }
 
-impl SandboxCapabilities {
-    pub fn detect() -> Self {
-        imp::detect()
-    }
+/// Probe the host. Never fails: an unavailable mechanism is reported `false`
+/// so the caller can fail closed.
+pub fn detect_sandbox_capabilities() -> HostSandboxCapabilities {
+    imp::detect()
 }
 
 #[cfg(windows)]
 mod imp {
-    use super::SandboxCapabilities;
+    use super::HostSandboxCapabilities;
     use std::sync::atomic::{AtomicU64, Ordering};
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::Security::FreeSid;
@@ -35,7 +34,7 @@ mod imp {
     };
     use windows_sys::Win32::System::JobObjects::{CreateJobObjectW, TerminateJobObject};
 
-    pub fn detect() -> SandboxCapabilities {
+    pub fn detect() -> HostSandboxCapabilities {
         let process_tree_job_object = unsafe {
             let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if job.is_null() {
@@ -47,14 +46,10 @@ mod imp {
             }
         };
         let appcontainer = probe_appcontainer();
-        SandboxCapabilities {
+        HostSandboxCapabilities {
             os: format!("windows:{}", std::env::consts::ARCH),
             process_tree_job_object,
             appcontainer,
-            // AppContainer without the `internetClient` capability cannot
-            // reach the network, so availability mirrors appcontainer.
-            network_isolation: appcontainer,
-            filesystem_isolation: appcontainer,
         }
     }
 
@@ -90,15 +85,13 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    use super::SandboxCapabilities;
+    use super::HostSandboxCapabilities;
 
-    pub fn detect() -> SandboxCapabilities {
-        SandboxCapabilities {
+    pub fn detect() -> HostSandboxCapabilities {
+        HostSandboxCapabilities {
             os: format!("{}:{}", std::env::consts::OS, std::env::consts::ARCH),
             process_tree_job_object: false,
             appcontainer: false,
-            network_isolation: false,
-            filesystem_isolation: false,
         }
     }
 }
@@ -109,14 +102,10 @@ mod tests {
 
     #[test]
     fn probe_is_consistent_with_platform() {
-        let capabilities = SandboxCapabilities::detect();
+        let capabilities = detect_sandbox_capabilities();
         // Job objects are a core Windows facility; a false result means the
-        // sandbox backend must fail closed, not that the test should pass.
+        // caller must fail closed, not that the test should pass.
         assert!(capabilities.process_tree_job_object);
         assert!(!capabilities.os.is_empty());
-        if capabilities.appcontainer {
-            assert!(capabilities.filesystem_isolation);
-            assert!(capabilities.network_isolation);
-        }
     }
 }

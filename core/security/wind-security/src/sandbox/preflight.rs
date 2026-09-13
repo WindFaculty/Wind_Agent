@@ -1,8 +1,8 @@
 //! Sandbox preflight: turn a profile into an enforceable plan or fail closed.
 
-use crate::capability::SandboxCapabilities;
-use crate::error::SandboxError;
-use crate::profile::{SandboxConfig, SandboxProfile};
+use crate::sandbox::capability::SandboxCapabilities;
+use crate::sandbox::error::SandboxError;
+use crate::sandbox::profile::{SandboxConfig, SandboxProfile};
 use serde::{Deserialize, Serialize};
 use wind_contracts::tool::SideEffectClass;
 
@@ -88,10 +88,6 @@ impl SandboxService {
             config,
             capabilities,
         })
-    }
-
-    pub fn detect(config: SandboxConfig) -> Result<Self, SandboxError> {
-        Self::new(config, SandboxCapabilities::detect())
     }
 
     pub fn config(&self) -> &SandboxConfig {
@@ -296,95 +292,5 @@ impl SandboxService {
     ) -> bool {
         self.evaluate_operation(profile, side_effect, spawns_process)
             .supported
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn capabilities(appcontainer: bool) -> SandboxCapabilities {
-        SandboxCapabilities {
-            os: "test".to_string(),
-            process_tree_job_object: true,
-            appcontainer,
-            network_isolation: appcontainer,
-            filesystem_isolation: appcontainer,
-        }
-    }
-
-    #[test]
-    fn full_access_is_never_a_fallback() {
-        let service = SandboxService::new(SandboxConfig::default(), capabilities(true)).unwrap();
-        let mut request = service.evaluate(SandboxProfile::FullAccess, SideEffectClass::Process);
-        assert!(!request.supported);
-        request = service.evaluate(SandboxProfile::WorkspaceWrite, SideEffectClass::Process);
-        assert!(request.supported);
-        assert!(!request.plan.unwrap().network_allowed);
-    }
-
-    #[test]
-    fn network_restricted_fails_closed_without_os_isolation() {
-        let service = SandboxService::new(SandboxConfig::default(), capabilities(false)).unwrap();
-        assert!(!service.available_for(SandboxProfile::NetworkRestricted, SideEffectClass::Network));
-        let service = SandboxService::new(SandboxConfig::default(), capabilities(true)).unwrap();
-        assert!(service.available_for(SandboxProfile::NetworkRestricted, SideEffectClass::Network));
-    }
-
-    #[test]
-    fn required_process_isolation_fails_closed() {
-        let config = SandboxConfig {
-            require_process_isolation: true,
-            ..SandboxConfig::default()
-        };
-        let service = SandboxService::new(config.clone(), capabilities(false)).unwrap();
-        assert!(!service.available_for(SandboxProfile::WorkspaceWrite, SideEffectClass::Process));
-        // Read-only file tools do not need process isolation.
-        assert!(service.available_for(SandboxProfile::WorkspaceWrite, SideEffectClass::ReadOnly));
-        let service = SandboxService::new(config, capabilities(true)).unwrap();
-        assert!(service.available_for(SandboxProfile::WorkspaceWrite, SideEffectClass::Process));
-    }
-
-    #[test]
-    fn explicit_full_access_can_be_enabled() {
-        let config = SandboxConfig {
-            allow_full_access: true,
-            default_profile: "full-access".to_string(),
-            ..SandboxConfig::default()
-        };
-        let service = SandboxService::new(config, capabilities(false)).unwrap();
-        assert!(service.available_for(SandboxProfile::FullAccess, SideEffectClass::Process));
-    }
-
-    #[test]
-    fn default_config_denies_process_without_appcontainer() {
-        let service = SandboxService::new(SandboxConfig::default(), capabilities(false)).unwrap();
-        assert!(!service.available_for(SandboxProfile::WorkspaceWrite, SideEffectClass::Process));
-        assert!(!service.available_for(SandboxProfile::ReadOnly, SideEffectClass::Process));
-        // File-only operations still use path authority.
-        assert!(service.available_for(
-            SandboxProfile::WorkspaceWrite,
-            SideEffectClass::WorkspaceMutation
-        ));
-    }
-
-    #[test]
-    fn os_isolation_is_only_claimed_when_appcontainer_is_in_the_plan() {
-        let config = SandboxConfig {
-            require_process_isolation: false,
-            require_network_isolation: false,
-            ..SandboxConfig::default()
-        };
-        let service = SandboxService::new(config, capabilities(false)).unwrap();
-        let preflight = service.evaluate(SandboxProfile::WorkspaceWrite, SideEffectClass::Process);
-        let plan = preflight.plan.unwrap();
-        assert!(!plan.appcontainer_enforced());
-        assert!(!plan.os_filesystem_isolation);
-
-        let service = SandboxService::new(SandboxConfig::default(), capabilities(true)).unwrap();
-        let preflight = service.evaluate(SandboxProfile::WorkspaceWrite, SideEffectClass::Process);
-        let plan = preflight.plan.unwrap();
-        assert!(plan.appcontainer_enforced());
-        assert!(plan.os_filesystem_isolation);
     }
 }

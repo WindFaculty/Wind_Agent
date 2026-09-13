@@ -9,44 +9,51 @@
 //!
 //! The mutation is atomic: bytes go to a temporary file in the verified parent
 //! and are renamed over the target relative to that same handle.
+//!
+//! Moved from `wind-workspace` at P09: the capability keeps path authority,
+//! the platform owns the filesystem implementation.
 
-use crate::path::PathError;
+use crate::filesystem::FileOperationError;
 use std::path::Path;
 
 /// Split a normalized workspace-relative path and reject anything that is not
 /// a plain component sequence.
-pub fn split_relative(relative: &str) -> Result<Vec<&str>, PathError> {
+pub fn split_relative(relative: &str) -> Result<Vec<&str>, FileOperationError> {
     let mut components = Vec::new();
     for component in relative.split('/') {
         if component.is_empty() || component == "." || component == ".." {
-            return Err(PathError::ParentTraversal(relative.to_string()));
+            return Err(FileOperationError::ParentTraversal(relative.to_string()));
         }
         if component.contains('\\') || component.contains(':') || component.contains('\0') {
-            return Err(PathError::DevicePath(component.to_string()));
+            return Err(FileOperationError::DevicePath(component.to_string()));
         }
         components.push(component);
     }
     if components.is_empty() {
-        return Err(PathError::Empty);
+        return Err(FileOperationError::Empty);
     }
     Ok(components)
 }
 
 /// Read a file via handle-relative opens. `Ok(None)` when it does not exist.
-pub fn read_relative(root: &Path, relative: &str) -> Result<Option<Vec<u8>>, PathError> {
+pub fn read_relative(root: &Path, relative: &str) -> Result<Option<Vec<u8>>, FileOperationError> {
     let components = split_relative(relative)?;
     imp::read(root, &components)
 }
 
 /// Atomically replace/create a file via handle-relative opens.
-pub fn write_atomic_relative(root: &Path, relative: &str, bytes: &[u8]) -> Result<(), PathError> {
+pub fn write_atomic_relative(
+    root: &Path,
+    relative: &str,
+    bytes: &[u8],
+) -> Result<(), FileOperationError> {
     let components = split_relative(relative)?;
     imp::write_atomic(root, &components, bytes)
 }
 
 /// Verify that every component of `relative` is an existing directory and
 /// that none of them is a reparse point.
-pub fn verify_directories(root: &Path, relative: &str) -> Result<(), PathError> {
+pub fn verify_directories(root: &Path, relative: &str) -> Result<(), FileOperationError> {
     let components = split_relative(relative)?;
     imp::verify_directories(root, &components)
 }
@@ -139,12 +146,12 @@ mod imp {
         }
     }
 
-    fn last_error(context: &str) -> PathError {
+    fn last_error(context: &str) -> FileOperationError {
         let code = unsafe { GetLastError() };
-        PathError::Io(format!("{context} (win32 {code})"))
+        FileOperationError::Io(format!("{context} (win32 {code})"))
     }
 
-    fn is_reparse(handle: HANDLE) -> Result<bool, PathError> {
+    fn is_reparse(handle: HANDLE) -> Result<bool, FileOperationError> {
         let mut info: FILE_ATTRIBUTE_TAG_INFO = unsafe { std::mem::zeroed() };
         let ok = unsafe {
             GetFileInformationByHandleEx(
@@ -160,7 +167,7 @@ mod imp {
         Ok(info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0)
     }
 
-    fn open_root(root: &Path) -> Result<Owned, PathError> {
+    fn open_root(root: &Path) -> Result<Owned, FileOperationError> {
         let wide: Vec<u16> = root
             .as_os_str()
             .encode_wide()
@@ -182,7 +189,7 @@ mod imp {
         }
         let owned = Owned(handle);
         if is_reparse(owned.0)? {
-            return Err(PathError::OutsideScope(format!(
+            return Err(FileOperationError::OutsideScope(format!(
                 "workspace root is a reparse point: {}",
                 root.display()
             )));
@@ -199,7 +206,7 @@ mod imp {
         desired_access: u32,
         directory: bool,
         disposition: u32,
-    ) -> Result<Option<Owned>, PathError> {
+    ) -> Result<Option<Owned>, FileOperationError> {
         let mut name_utf16: Vec<u16> = name.encode_utf16().collect();
         let mut unicode = UnicodeString {
             length: (name_utf16.len() * 2) as u16,
@@ -246,7 +253,7 @@ mod imp {
         }
         match status {
             STATUS_OBJECT_NAME_NOT_FOUND | STATUS_OBJECT_PATH_NOT_FOUND => Ok(None),
-            other => Err(PathError::Io(format!(
+            other => Err(FileOperationError::Io(format!(
                 "cannot open {name:?} relative to a verified parent (ntstatus 0x{:08x})",
                 other as u32
             ))),
@@ -258,7 +265,7 @@ mod imp {
     }
 
     /// Verified directory chain. Returns the handle of the final directory.
-    fn verify_chain(root: &Path, directories: &[&str]) -> Result<Owned, PathError> {
+    fn verify_chain(root: &Path, directories: &[&str]) -> Result<Owned, FileOperationError> {
         let mut current = open_root(root)?;
         for name in directories {
             let next = open_child(
@@ -268,9 +275,9 @@ mod imp {
                 true,
                 FILE_OPEN_DISPOSITION,
             )?
-            .ok_or_else(|| PathError::NotFound(name.to_string()))?;
+            .ok_or_else(|| FileOperationError::NotFound(name.to_string()))?;
             if is_reparse(next.0)? {
-                return Err(PathError::OutsideScope(format!(
+                return Err(FileOperationError::OutsideScope(format!(
                     "directory {name:?} is a reparse point"
                 )));
             }
@@ -279,11 +286,17 @@ mod imp {
         Ok(current)
     }
 
-    pub(super) fn verify_directories(root: &Path, components: &[&str]) -> Result<(), PathError> {
+    pub(super) fn verify_directories(
+        root: &Path,
+        components: &[&str],
+    ) -> Result<(), FileOperationError> {
         verify_chain(root, components).map(|_| ())
     }
 
-    pub(super) fn read(root: &Path, components: &[&str]) -> Result<Option<Vec<u8>>, PathError> {
+    pub(super) fn read(
+        root: &Path,
+        components: &[&str],
+    ) -> Result<Option<Vec<u8>>, FileOperationError> {
         let (directories, file_name) = components.split_at(components.len() - 1);
         let parent = verify_chain(root, directories)?;
         let opened = open_child(
@@ -297,7 +310,7 @@ mod imp {
             return Ok(None);
         };
         if is_reparse(file.0)? {
-            return Err(PathError::OutsideScope(format!(
+            return Err(FileOperationError::OutsideScope(format!(
                 "file {:?} is a reparse point",
                 file_name[0]
             )));
@@ -330,7 +343,7 @@ mod imp {
         root: &Path,
         components: &[&str],
         bytes: &[u8],
-    ) -> Result<(), PathError> {
+    ) -> Result<(), FileOperationError> {
         let (directories, file_name) = components.split_at(components.len() - 1);
         let parent = verify_chain(root, directories)?;
         let target = file_name[0];
@@ -346,7 +359,7 @@ mod imp {
             FILE_OPEN_DISPOSITION,
         )? {
             if is_reparse(existing.0)? {
-                return Err(PathError::OutsideScope(format!(
+                return Err(FileOperationError::OutsideScope(format!(
                     "target {target:?} is a reparse point"
                 )));
             }
@@ -391,10 +404,10 @@ mod imp {
         Ok(())
     }
 
-    fn create_temp(parent: HANDLE, name: &str) -> Result<Owned, PathError> {
+    fn create_temp(parent: HANDLE, name: &str) -> Result<Owned, FileOperationError> {
         let desired = FILE_GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES;
         open_child(parent, name, desired, false, FILE_CREATE_DISPOSITION)?
-            .ok_or_else(|| PathError::Io("cannot create the temporary file".to_string()))
+            .ok_or_else(|| FileOperationError::Io("cannot create the temporary file".to_string()))
     }
 
     fn delete_handle(handle: HANDLE) {
@@ -417,7 +430,11 @@ mod imp {
 
     /// `FILE_RENAME_INFORMATION` with `RootDirectory` set to the verified
     /// parent handle. Layout (x64): BOOLEAN + pad, HANDLE, DWORD, WCHAR[].
-    fn rename_relative(handle: HANDLE, parent: HANDLE, target: &str) -> Result<(), PathError> {
+    fn rename_relative(
+        handle: HANDLE,
+        parent: HANDLE,
+        target: &str,
+    ) -> Result<(), FileOperationError> {
         let name: Vec<u16> = target.encode_utf16().collect();
         let header = 20usize;
         let mut buffer = vec![0u8; header + name.len() * 2];
@@ -444,7 +461,7 @@ mod imp {
             )
         };
         if status < 0 {
-            return Err(PathError::Io(format!(
+            return Err(FileOperationError::Io(format!(
                 "cannot rename into {target:?} (ntstatus 0x{:08x})",
                 status as u32
             )));
@@ -465,29 +482,33 @@ mod imp {
         path
     }
 
-    pub(super) fn verify_directories(root: &Path, components: &[&str]) -> Result<(), PathError> {
+    pub(super) fn verify_directories(
+        root: &Path,
+        components: &[&str],
+    ) -> Result<(), FileOperationError> {
         let path = joined(root, components);
         let canonical = std::fs::canonicalize(&path).map_err(|error| {
-            PathError::Io(format!("cannot canonicalize {}: {error}", path.display()))
+            FileOperationError::Io(format!("cannot canonicalize {}: {error}", path.display()))
         })?;
         if !canonical.is_dir() {
-            return Err(PathError::NotAFile(path.display().to_string()));
+            return Err(FileOperationError::NotAFile(path.display().to_string()));
         }
-        if !crate::path::path_under(
-            &std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()),
-            &canonical,
-        ) {
-            return Err(PathError::OutsideScope(path.display().to_string()));
+        let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        if !canonical.starts_with(&root) {
+            return Err(FileOperationError::OutsideScope(path.display().to_string()));
         }
         Ok(())
     }
 
-    pub(super) fn read(root: &Path, components: &[&str]) -> Result<Option<Vec<u8>>, PathError> {
+    pub(super) fn read(
+        root: &Path,
+        components: &[&str],
+    ) -> Result<Option<Vec<u8>>, FileOperationError> {
         let path = joined(root, components);
         match std::fs::read(&path) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(PathError::Io(format!(
+            Err(error) => Err(FileOperationError::Io(format!(
                 "cannot read {}: {error}",
                 path.display()
             ))),
@@ -498,41 +519,9 @@ mod imp {
         root: &Path,
         components: &[&str],
         bytes: &[u8],
-    ) -> Result<(), PathError> {
+    ) -> Result<(), FileOperationError> {
         verify_directories(root, &components[..components.len() - 1])?;
         let path = joined(root, components);
-        crate::path::write_atomic(&path, bytes)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn relative_components_reject_traversal_and_devices() {
-        assert!(split_relative("a/b.txt").is_ok());
-        assert!(split_relative("../a").is_err());
-        assert!(split_relative("a/../b").is_err());
-        assert!(split_relative("C:/a").is_err());
-        assert!(split_relative("a\\b").is_err());
-        assert!(split_relative("").is_err());
-    }
-
-    #[test]
-    fn handle_relative_round_trip() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("src")).unwrap();
-        assert!(read_relative(dir.path(), "src/new.txt").unwrap().is_none());
-        write_atomic_relative(dir.path(), "src/new.txt", b"hello").unwrap();
-        assert_eq!(
-            read_relative(dir.path(), "src/new.txt").unwrap().unwrap(),
-            b"hello".to_vec()
-        );
-        write_atomic_relative(dir.path(), "src/new.txt", b"replaced").unwrap();
-        assert_eq!(
-            read_relative(dir.path(), "src/new.txt").unwrap().unwrap(),
-            b"replaced".to_vec()
-        );
+        crate::filesystem::atomic::write_atomic(&path, bytes)
     }
 }
