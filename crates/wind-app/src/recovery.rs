@@ -1,9 +1,13 @@
-//! Recovery coordinator (G02-10).
+//! Recovery coordinator (G02-10, P07).
 //!
 //! Startup order (G02 §17): ownership → open/migrate → integrity → artifact
 //! scan → load authoritative state → validate snapshots → rebuild projections
 //! → open runtime READY. Recovery never replays a tool, calls a model or runs a
 //! shell; it classifies durable state only.
+//!
+//! Session recovery (authoritative session state, snapshot validation,
+//! projection rebuild, `RECOVERY_HOLD`) is owned by `wind-session`; this
+//! coordinator composes it with artifact recovery and reports one summary.
 
 use crate::error::AppError;
 use std::sync::Arc;
@@ -11,8 +15,9 @@ use std::time::Instant;
 use wind_artifacts::ArtifactStore;
 use wind_contracts::Clock;
 use wind_domain::CorrelationId;
-use wind_session_runtime::{SessionError, SessionService, SnapshotLoad, SnapshotService};
-use wind_storage::{SessionRepository, Storage, StorageError, TurnRepository};
+use wind_session::recovery::SessionRecovery;
+use wind_session::{SessionService, SnapshotService};
+use wind_storage::Storage;
 
 /// Structured recovery outcome surfaced to CLI/evidence.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -91,44 +96,18 @@ impl RecoveryCoordinator {
             );
         }
 
-        // 2. Load authoritative non-terminal state.
-        let nonterminal = storage.read(|conn| SessionRepository.list_nonterminal(conn))?;
-        summary.sessions_scanned = nonterminal.len() as u64;
-
-        for session in &nonterminal {
-            // 3. Validate the derived snapshot and rebuild the projection.
-            match snapshots.load_latest(&session.session_id)? {
-                SnapshotLoad::Valid { .. } => summary.snapshots_valid += 1,
-                SnapshotLoad::Rejected { .. } => summary.snapshots_rejected += 1,
-                SnapshotLoad::Missing => summary.snapshots_missing += 1,
-            }
-            let projection = snapshots.projection(&session.session_id)?;
-            summary.projections_rebuilt += 1;
-            summary.events_replayed += projection.events_replayed;
-
-            // 4. Mark unsafe in-flight phases; never reset task/budget state.
-            let has_nonterminal_turn = {
-                let session_id = session.session_id.clone();
-                storage
-                    .read(move |conn| TurnRepository.list_by_session(conn, &session_id))?
-                    .iter()
-                    .any(|turn| turn.state.is_nonterminal())
-            };
-            if has_nonterminal_turn {
-                let session_id = session.session_id.clone();
-                let correlation = correlation_id.clone();
-                let sessions = sessions.clone();
-                let pointer = storage.commit(move |tx| {
-                    sessions
-                        .mark_recovery_hold(tx, &session_id, &correlation)
-                        .map_err(session_to_storage)
-                })?;
-                if pointer.is_some() {
-                    summary.sessions_with_hold += 1;
-                    summary.recovery_events += 1;
-                }
-            }
-        }
+        // 2. Session state recovery (owns snapshot validation, projection
+        // rebuild and RECOVERY_HOLD marking).
+        let sessions_report =
+            SessionRecovery::recover(storage, sessions, snapshots, correlation_id)?;
+        summary.sessions_scanned = sessions_report.sessions_scanned;
+        summary.sessions_with_hold = sessions_report.sessions_with_hold;
+        summary.recovery_events = sessions_report.recovery_events;
+        summary.snapshots_valid = sessions_report.snapshots_valid;
+        summary.snapshots_rejected = sessions_report.snapshots_rejected;
+        summary.snapshots_missing = sessions_report.snapshots_missing;
+        summary.projections_rebuilt = sessions_report.projections_rebuilt;
+        summary.events_replayed = sessions_report.events_replayed;
 
         summary.duration_ms = started.elapsed().as_millis() as u64;
         let _ = clock.now();
@@ -144,17 +123,5 @@ impl RecoveryCoordinator {
             "recovery completed"
         );
         Ok(summary)
-    }
-}
-
-/// Map a session service failure into a storage-layer rollback marker so the
-/// writer transaction can abort and surface the original error.
-pub(crate) fn session_to_storage(error: SessionError) -> StorageError {
-    match error {
-        SessionError::Storage(storage) => storage,
-        SessionError::Domain(domain) => {
-            StorageError::CommandRejected(domain.to_runtime("corr_recovery"))
-        }
-        SessionError::Event(event) => StorageError::Invariant(event.to_string()),
     }
 }

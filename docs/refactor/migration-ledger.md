@@ -17,7 +17,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | P04 | Create `core/wind-agent` | ports + `TurnStateMachine::transition`, compat bridge | **DONE** | `cargo tree -p wind-agent` chỉ domain/contracts; 5 state-machine test; workspace test (422/0/1); 11 arch tests PASS | `core/agent/wind-agent/**`; `crates/wind-agent-runtime/{src/adapters,src/compat.rs}`; `tests/turn_state_machine.rs` |
 | **P05** | Build `core/wind-model` | gateway + catalog + model domain, `ProviderPort` | **DONE** | fmt, clippy, workspace test (430/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS, stream invariants 4/4, file-size debt P05 = 0 | `core/model/wind-model/**`; bridges `wind-model-gateway`/`wind-model-catalog`/`wind-contracts::{model,dto}`; `tests/stream_invariants.rs`; ledger §P05 |
 | **P06** | Refactor Tooling | tool semantics vs execution; `pipeline.rs` xoá, `process.rs` tách; `core/tooling` + `platform/process` | **DONE** | fmt, clippy, workspace test (442/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS (29 packages), tool core không `windows-sys`, stale transition race PASS | `core/tooling/wind-tooling/**`; `platform/wind-platform/**`; `crates/wind-tool-runtime/src/pipeline/**`; bridges `wind-contracts::{tool,dto}`, `wind-domain::state` |
-| P07 | Session Core | session lifecycle + recovery về `core/session` | PENDING | recovery rời `wind-app`; session tests PASS | — |
+| **P07** | Session Core | session lifecycle + recovery về `core/session` | **DONE** | fmt, clippy, workspace test, 11 arch tests PASS, `check-deps -SelfTest` PASS (30 packages), session recovery rời `wind-app` | `core/session/wind-session/**`; bridge `crates/wind-session-runtime`; `tests/{lifecycle,recovery}.rs` |
 | P08 | Context Core | `wind-context-core` + `wind-instruction-runtime` → `core/context` | PENDING | compat-only; Agent dùng `ContextPort` | — |
 | P09 | Security + Workspace | policy/approval/sandbox → `core/security`; workspace authority | PENDING | protected violation = 0; core không windows-sys | — |
 | P10 | Split persistence & platform | DB mechanics → `platform/database`; persistence adapters | PENDING | atomicity + crash recovery + G04 state invariant PASS | — |
@@ -365,3 +365,60 @@ P06 có thể bắt đầu.
 | G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P06 chỉ move/extract (không đổi behavior) nên reference P00 vẫn áp dụng. Chạy khi có credential (đề xuất P07). |
 
 P07 có thể bắt đầu.
+
+## P07 deliverables (đã hoàn thành)
+
+1. **`core/session/wind-session`** (member 30, target layout `core/session/`):
+   - `domain/{mod,view}.rs` — `SessionMutation`/`SessionSummary`/`SessionView`/
+     `TurnFixture` và single import surface cho vocabulary session
+     (`SessionState`, `SessionMode`, `SessionCommand`, `SessionTransition`,
+     `session_transition` vẫn khai báo ở `wind-domain`; P11 phân loại owner);
+   - `lifecycle/{mod,create,command,fork,fixture,hold,query}.rs` — `SessionService`
+     tách theo thao tác; `service.rs` (556 LOC) bị xoá hoàn toàn;
+   - `history/{projection,snapshot}.rs` — `SessionProjection`, `SnapshotPayload`,
+     `SNAPSHOT_VERSION`, `SnapshotService` (validate/checksum/rebuild);
+   - `recovery/coordinator.rs` — `SessionRecovery` + `SessionRecoveryReport`
+     (authoritative scan → snapshot validate → projection rebuild →
+     `RECOVERY_HOLD`), logic session recovery rời `wind-app`;
+   - `error.rs` — `SessionError` + `into_storage_error()` (map rollback marker
+     cho `storage.commit`, thay `wind-app::recovery::session_to_storage`).
+2. **`wind-app` chỉ còn composition**: `RecoveryCoordinator::run` giữ nguyên
+   signature/summary; artifact scan ở `wind-app`, session recovery delegate
+   sang `wind-session`; `runtime.rs`/`command_handler.rs`/`error.rs`/`lib.rs`
+   chuyển import sang `wind-session` (bỏ `wind-session-runtime`).
+3. **Compatibility bridge** — `crates/wind-session-runtime` chỉ còn
+   re-export tường minh (không logic, không glob), giữ cả module path cũ
+   `service`/`snapshot`/`history`/`error`.
+4. **Debt allowlist co lại** — xoá `module_boundary_debt`
+   (`crates/wind-session-runtime/src/service.rs`); stale-entry check PASS.
+5. **Policies** — thêm `wind-session` (domain/contracts/storage/event-runtime);
+   `wind-session-runtime` chỉ `wind-session`; `wind-app` thay
+   `wind-session-runtime` bằng `wind-session`; CI job `ci-g02-runtime` thêm
+   `-p wind-session`.
+6. **Session tests** — `core/session/wind-session/tests/lifecycle.rs` (6 test:
+   full lifecycle + event kinds, invalid transition không persist, fork không
+   mutate source, complete bị chặn khi còn turn non-terminal, history unknown
+   NOT_FOUND) và `tests/recovery.rs` (2 test: `RECOVERY_HOLD` idempotent không
+   reset state, snapshot hợp lệ tăng tốc + corruption rebuild từ authority).
+7. **AI navigation** — `core/session/wind-session/{README,ARCHITECTURE}.md`
+   (routing table + authority/invariant); `docs/architecture/ai-navigation.md`
+   cập nhật target + case 5 (primary capability = 1).
+8. **Chưa làm (defer có lý do)** — `ports/` cho persistence inversion thuộc P10
+   (chưa có dependency cần đảo, không tạo interface rỗng); semantic
+   compaction/advanced memory ngoài scope P07.
+
+## P07 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 450 passed / 0 failed / 1 ignored (442 P06 + 8 session test) |
+| G3 | 10/10 G04 invariants PASS | PASS (g04_stabilization + tool pipeline + CLI crash suites, không đổi behavior) |
+| G4 | dependency architecture | PASS (`scripts/check-deps.ps1 -SelfTest`: 30 package, self-test fixture rejected; 11 arch tests PASS) |
+| G5 | session recovery không còn ở `wind-app` | PASS (`wind-app/src/recovery.rs` chỉ compose artifact scan + `SessionRecovery`; logic ở `core/session/wind-session/src/recovery/`) |
+| G6 | agent chỉ truy cập session qua `SessionReader` | PASS (`wind-agent` không import `wind-session`; adapter `wind-agent-runtime/src/adapters/sessions.rs` implement port) |
+| G7 | session tests PASS | PASS (`cargo test -p wind-session`: 6 lifecycle + 2 recovery; `cargo test -p wind-app`: G02 durable runtime PASS) |
+| G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P07 chỉ move/extract (không đổi behavior) nên reference P00 vẫn áp dụng. Chạy khi có credential (đề xuất P08). |
+
+P08 có thể bắt đầu.

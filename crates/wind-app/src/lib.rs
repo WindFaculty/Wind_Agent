@@ -47,7 +47,7 @@ pub use wind_contracts::{
     ReceiptDisposition,
 };
 pub use wind_event_runtime::{EventBus, EventPointer, EventStore};
-pub use wind_session_runtime::{
+pub use wind_session::{
     ProjectionReport, SessionMutation, SessionProjection, SessionService, SessionSummary,
     SessionView, SnapshotLoad, SnapshotReport, SnapshotService, TurnFixture,
 };

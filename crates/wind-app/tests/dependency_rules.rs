@@ -14,7 +14,8 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "wind-workspace",
     "wind-event-runtime",
     "wind-command-runtime",
-    "wind-session-runtime",
+    // P07: session capability core (lifecycle + recovery + history).
+    "wind-session",
     "wind-artifacts",
     "wind-secrets",
     // P05: model capability core (catalog + gateway + protocol).

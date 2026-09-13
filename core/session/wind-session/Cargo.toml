@@ -1,0 +1,24 @@
+[package]
+name = "wind-session"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Session capability (Core V2, P07): lifecycle orchestration, startup recovery, history read models and derived snapshots."
+
+[dependencies]
+wind-domain.workspace = true
+wind-contracts.workspace = true
+wind-storage.workspace = true
+wind-event-runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+wind-contracts = { workspace = true, features = ["fixtures"] }
+wind-domain.workspace = true
+wind-storage.workspace = true
+tempfile.workspace = true

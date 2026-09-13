@@ -54,7 +54,7 @@ Nếu một bug bình thường bắt coding agent đọc 8 crates / 15 files / 
 | Gateway routing / retry / timeout | `core/model/wind-model/src/{routing,application}/` |
 | Provider credential resolution | `core/model/wind-model/src/ports/credential_port.rs` (impl: composition root) |
 | Provider response parsing | `crates/wind-providers/src/openrouter_parse.rs` → `adapters/providers/<provider>/` từ P13 |
-| Session lifecycle / recovery | `core/session/src/recovery/` (lifecycle: `lifecycle/`) |
+| Session lifecycle / recovery | `core/session/wind-session/src/recovery/` (lifecycle: `lifecycle/`, history/snapshot: `history/`) |
 | Context assembly / history / instruction | `core/context/` |
 | Allow / ask / deny, risk, approval | `core/security/` |
 | Workspace authority / protected paths | `core/workspace/` |
@@ -77,7 +77,7 @@ Baseline (P01) vẫn là layout phẳng G04. Bảng dưới là đường đi t�
 | `core/agent` | **`wind-agent`** tại `core/agent/wind-agent` (P04 DONE: ports + `TurnStateMachine`); compat adapter/API tại `crates/wind-agent-runtime` | P04 |
 | `core/model` | **`wind-model`** tại `core/model/wind-model` (P05 DONE: domain + catalog + routing + streaming + application + ports); compat re-export tường minh tại `wind-model-gateway`, `wind-model-catalog`, `wind-contracts::{model,dto}` | P05 |
 | `core/tooling` | **`wind-tooling`** tại `core/tooling/wind-tooling` (P06 DONE: domain + registry validation + execution semantics + lifecycle); pipeline/adapter và builtin tools tại `crates/wind-tool-runtime`, process mechanics tại `platform/wind-platform` | P06 |
-| `core/session` | `wind-session-runtime` + session logic trong `wind-app` | P07 |
+| `core/session` | **`wind-session`** tại `core/session/wind-session` (P07 DONE: lifecycle + recovery + history + snapshots); compat re-export tường minh tại `wind-session-runtime`; composition/artifact recovery tại `wind-app` | P07 |
 | `core/context` | `wind-context-core`, `wind-instruction-runtime` | P08 |
 | `core/security` | `wind-policy`, `wind-approval`, sandbox semantics trong `wind-sandbox` | P09 |
 | `core/workspace` | `wind-workspace` | P09 |
@@ -97,7 +97,7 @@ Mỗi case khai báo vùng kỳ vọng. P14 đo theo budget ở §1.
 | 2 | Agent gọi lặp cùng một tool | `core/agent/execution/` + `termination/` | `core/agent/wind-agent/src/execution/{execution_loop,tool_step}.rs` (P04) | 1 |
 | 3 | Reasoning stream vẫn chạy nhưng gateway timeout | `core/model/streaming/` | `core/model/wind-model/src/{streaming/assembler.rs,application/attempt.rs}` (P05) | 1 |
 | 4 | Provider parser bug (response sai schema) | `adapters/providers/<provider>/` | `wind-providers/src/openrouter_parse.rs` | 1 |
-| 5 | Session recovery bug sau restart | `core/session/recovery/` | `wind-session-runtime/src/service.rs`, `wind-app/src/recovery.rs`, `wind-storage/src/repository.rs` | 3 |
+| 5 | Session recovery bug sau restart | `core/session/wind-session/src/recovery/` | `core/session/wind-session/src/{recovery,lifecycle,history}/` (P07); `wind-storage` chỉ còn là persistence primitive | 1 |
 | 6 | Tool chạy đúng nhưng protected file bị sửa | `core/security/` + `core/workspace/` + `adapters/tools/filesystem/` | `wind-policy`, `wind-workspace/src/handle.rs`, `crates/wind-tool-runtime/src/pipeline/{execution,ledger}.rs` (P06) | 3 |
 | 7 | Sai context/history đưa vào model | `core/context/` | `core/agent/wind-agent/src/execution/execution_context.rs` + `src/ports/context_port.rs` (P04); adapter `wind-agent-runtime/src/adapters/context.rs` | 2 |
 | 8 | Cancelled request lại chuyển COMPLETED | `core/agent/cancellation/` + `core/agent/domain/turn_state.rs` | `core/agent/wind-agent/src/{cancellation,domain}/` (P04) + `wind-agent-runtime/src/adapters/repository.rs` (CAS) | 2 |

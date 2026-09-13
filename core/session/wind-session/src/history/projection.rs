@@ -1,8 +1,7 @@
 //! Derived projections for a session (G02-07/G02-09).
 //!
-//! The projection is a *read model*: it accelerates restoration but never
-//! replaces the authoritative tables. Applying the same event twice is a no-op,
-//! which makes consumers tolerant of at-least-once delivery.
+//! Applying the same event twice is a no-op, which makes consumers tolerant of
+//! at-least-once delivery.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

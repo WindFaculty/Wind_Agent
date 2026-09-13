@@ -6,7 +6,7 @@ use wind_artifacts::ArtifactError;
 use wind_config::ConfigError;
 use wind_domain::RuntimeError;
 use wind_observability::LoggingError;
-use wind_session_runtime::SessionError;
+use wind_session::SessionError;
 use wind_storage::StorageError;
 use wind_workspace::WorkspaceError;
 

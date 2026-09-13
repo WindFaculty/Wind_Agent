@@ -122,12 +122,6 @@ remove_by_phase = "P10"
 # ---------------------------------------------------------------------------
 
 [[module_boundary_debt]]
-path = "crates/wind-session-runtime/src/service.rs"
-rule = "forbidden_module_name"
-reason = "P07 splits session lifecycle/recovery/history."
-remove_by_phase = "P07"
-
-[[module_boundary_debt]]
 path = "crates/wind-approval/src/service.rs"
 rule = "forbidden_module_name"
 reason = "P09 moves approval semantics into core/security/approval."

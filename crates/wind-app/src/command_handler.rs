@@ -10,7 +10,7 @@ use wind_contracts::{CommandEnvelope, CommandKind, EventCursor};
 use wind_domain::{
     ErrorCode, PrincipalId, RuntimeError, SessionCommand, SessionId, SessionMode, WorkspaceId,
 };
-use wind_session_runtime::{SessionError, SessionMutation, SessionService};
+use wind_session::{SessionError, SessionMutation, SessionService};
 use wind_storage::{SessionRepository, Storage};
 use wind_workspace::WorkspaceService;
 

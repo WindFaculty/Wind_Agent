@@ -107,6 +107,13 @@ với pipeline tách nhỏ. `file_size_debt` (`pipeline.rs`, `process.rs`),
 `dependency_debt` (`wind-tool-runtime` → `rusqlite` dev) đã được xoá khỏi
 allowlist; policy mới cho `wind-tooling` + `wind-platform`.
 
+**P07 đã xử lý**: session capability gom lifecycle/recovery/history/snapshot về
+`core/session/wind-session`; `wind-app` chỉ còn artifact recovery + composition
+(`RecoverySummary` không đổi); `wind-session-runtime` thành re-export bridge.
+`module_boundary_debt` (`wind-session-runtime/src/service.rs`) đã xoá khỏi
+allowlist; policy mới cho `wind-session` (`wind-session-runtime` chỉ còn
+`wind-session`).
+
 ### 3.2 Hạng mục khác
 
 | Hạng mục | Trạng thái | Xử lý |
@@ -118,7 +125,8 @@ allowlist; policy mới cho `wind-tooling` + `wind-platform`.
 | `wind-domain` trộn kernel primitive + business vocabulary | **resolved ở P02** | `wind-kernel` sở hữu identity/error/time/cancellation; `wind-domain` còn value + state + compatibility shim |
 | `wind-app` expose internal handles (`storage()`, `gateway()`, `model_catalog()`, ...) | debt | P12 chỉ còn facade |
 | Agent truy cập trực tiếp `wind_storage::*` thay vì port | **resolved ở P04** | `wind-agent` chỉ phụ thuộc `ports/*`; adapter nằm ở compat `wind-agent-runtime` |
-| Chưa có README/ARCHITECTURE cấp module | giảm ở P02–P06 | `core/kernel` (P02), `wind-agent-runtime` (P03), `core/agent/wind-agent` (P04), `core/model/wind-model` (P05), `core/tooling/wind-tooling` + `platform/wind-platform` + `wind-tool-runtime` (P06); các capability còn lại tạo ở phase tương ứng |
+| Session recovery logic nằm trong `wind-app` | **resolved ở P07** | `SessionRecovery` về `core/session/wind-session/src/recovery/`; `wind-app` chỉ compose artifact scan + summary |
+| Chưa có README/ARCHITECTURE cấp module | giảm ở P02–P07 | `core/kernel` (P02), `wind-agent-runtime` (P03), `core/agent/wind-agent` (P04), `core/model/wind-model` (P05), `core/tooling/wind-tooling` + `platform/wind-platform` + `wind-tool-runtime` (P06), `core/session/wind-session` (P07); các capability còn lại tạo ở phase tương ứng |
 | Compaction/memory implementation | ngoài scope | không tạo dummy implementation (P07/P08 ghi rõ) |
 
 ## 4. Điều kiện xoá debt

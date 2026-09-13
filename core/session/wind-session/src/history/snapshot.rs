@@ -129,7 +129,7 @@ impl SnapshotService {
             .commit(move |tx| SnapshotRepository.insert(tx, &row))?;
 
         tracing::info!(
-            component = "wind-session-runtime",
+            component = "wind-session",
             event = "snapshot.created",
             session_id = %session_id,
             event_sequence = event_cursor,
@@ -160,7 +160,7 @@ impl SnapshotService {
     fn validate(&self, row: &SnapshotRow) -> SnapshotLoad {
         let reject = |reason: String| {
             tracing::warn!(
-                component = "wind-session-runtime",
+                component = "wind-session",
                 event = "snapshot.rejected",
                 session_id = %row.session_id,
                 reason = %reason,

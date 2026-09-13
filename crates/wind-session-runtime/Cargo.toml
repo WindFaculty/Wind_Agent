@@ -5,18 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Session/turn lifecycle orchestration and history read models."
+description = "Session runtime compatibility bridge (P07): re-exports the wind-session capability for pre-P07 callers."
 
 [dependencies]
-wind-domain.workspace = true
-wind-contracts.workspace = true
-wind-storage.workspace = true
-wind-event-runtime.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-tracing.workspace = true
-
-[dev-dependencies]
-wind-contracts = { workspace = true, features = ["fixtures"] }
-tempfile.workspace = true
+wind-session.workspace = true

@@ -29,7 +29,7 @@ use wind_domain::{CommandId, CorrelationId, IdempotencyKey, PrincipalId, Session
 use wind_event_runtime::{EventBus, EventStore};
 use wind_model::application::{GatewayMetrics, ModelGatewayService};
 use wind_model::catalog::StaticModelCatalog;
-use wind_session_runtime::{
+use wind_session::{
     ProjectionReport, SessionService, SessionSummary, SessionView, SnapshotReport, SnapshotService,
     TurnFixture,
 };
@@ -698,7 +698,7 @@ impl Runtime {
         let fixture = self.storage.commit(move |tx| {
             sessions
                 .seed_turn_fixture(tx, &session, &correlation)
-                .map_err(crate::recovery::session_to_storage)
+                .map_err(|error| error.into_storage_error())
         })?;
         self.bus.publish(&fixture.events);
         Ok(fixture)

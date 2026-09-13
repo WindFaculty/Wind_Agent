@@ -2122,7 +2122,7 @@ dependencies = [
  "wind-providers",
  "wind-sandbox",
  "wind-secrets",
- "wind-session-runtime",
+ "wind-session",
  "wind-storage",
  "wind-tool-runtime",
  "wind-workspace",
@@ -2390,7 +2390,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "wind-session-runtime"
+name = "wind-session"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -2402,6 +2402,13 @@ dependencies = [
  "wind-domain",
  "wind-event-runtime",
  "wind-storage",
+]
+
+[[package]]
+name = "wind-session-runtime"
+version = "0.1.0"
+dependencies = [
+ "wind-session",
 ]
 
 [[package]]
