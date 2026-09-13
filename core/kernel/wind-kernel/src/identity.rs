@@ -213,6 +213,56 @@ define_id!(
     "req-"
 );
 
+/// Entity kinds that need runtime-allocated IDs (G02). The runtime owns ID
+/// creation; model/client/Python-supplied IDs are never authority (identifier
+/// rule 2). Moved to the kernel at P05 from `wind-contracts::ports`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IdKind {
+    Principal,
+    Workspace,
+    Session,
+    Turn,
+    Task,
+    TaskAttempt,
+    Agent,
+    AgentRun,
+    Command,
+    Event,
+    Artifact,
+    Snapshot,
+    Correlation,
+    ToolCall,
+    Operation,
+}
+
+impl IdKind {
+    pub const fn prefix(self) -> &'static str {
+        match self {
+            IdKind::Principal => PrincipalId::PREFIX,
+            IdKind::Workspace => WorkspaceId::PREFIX,
+            IdKind::Session => SessionId::PREFIX,
+            IdKind::Turn => TurnId::PREFIX,
+            IdKind::Task => TaskId::PREFIX,
+            IdKind::TaskAttempt => TaskAttemptId::PREFIX,
+            IdKind::Agent => AgentId::PREFIX,
+            IdKind::AgentRun => AgentRunId::PREFIX,
+            IdKind::Command => CommandId::PREFIX,
+            IdKind::Event => EventId::PREFIX,
+            IdKind::Artifact => ArtifactId::PREFIX,
+            IdKind::Snapshot => SnapshotId::PREFIX,
+            IdKind::Correlation => CorrelationId::PREFIX,
+            IdKind::ToolCall => ToolCallId::PREFIX,
+            IdKind::Operation => OperationId::PREFIX,
+        }
+    }
+}
+
+/// ID source port. Production injects a time-ordered generator; tests inject
+/// a deterministic fixture so runs are reproducible.
+pub trait IdSource: Send + Sync {
+    fn next_id(&self, kind: IdKind) -> String;
+}
+
 /// Canonical `(name, prefix)` list consumed by schema generation (`ids.schema.json`).
 pub const ID_SPECS: &[(&str, &str)] = &[
     ("PrincipalId", PrincipalId::PREFIX),

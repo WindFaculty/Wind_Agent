@@ -1,6 +1,7 @@
 //! Gateway metrics (G03 §74). Instrumentation only; no credential or prompt
-//! content is recorded.
+//! content is recorded. Moved from `wind-model-gateway` at P05.
 
+use crate::domain::Usage;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -53,7 +54,7 @@ impl GatewayMetrics {
         self.fallback_count.fetch_add(1, Ordering::Relaxed);
     }
 
-    pub fn observe_usage(&self, usage: &wind_contracts::model::Usage) {
+    pub fn observe_usage(&self, usage: &Usage) {
         if let Some(value) = usage.input_tokens {
             self.input_tokens.fetch_add(value, Ordering::Relaxed);
         }

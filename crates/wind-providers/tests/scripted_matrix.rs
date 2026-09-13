@@ -4,11 +4,11 @@
 //! gateway in `wind-model-gateway/tests`.
 
 use std::collections::BTreeMap;
-use wind_contracts::dto::{ChatMessage, ChatRole};
-use wind_contracts::model::{
-    CancelToken, FinishReason, ModelStreamEvent, ProviderError, ProviderErrorKind, Usage,
+use wind_model::catalog::ProviderProtocol;
+use wind_model::domain::{
+    CancelToken, ChatMessage, ChatRole, FinishReason, ModelStreamEvent, ProviderError,
+    ProviderErrorKind, ProviderInstanceId, Usage,
 };
-use wind_model_catalog::ProviderProtocol;
 use wind_providers::{
     AdapterRequest, ProviderAdapter, ScriptedAdapter, ScriptedScenario, ScriptedStep, SinkOutcome,
     StreamSink,
@@ -29,14 +29,14 @@ impl StreamSink for Collector {
 fn request(scenario: &str) -> AdapterRequest {
     AdapterRequest {
         request_id: format!("mreq_{scenario}"),
-        provider_instance_id: "scripted-main".to_string(),
+        provider_instance_id: ProviderInstanceId::new("scripted-main"),
         endpoint: None,
         protocol: ProviderProtocol::Scripted,
         model_id: "scripted/main".to_string(),
         provider_model_id: "scripted/v1".to_string(),
         messages: vec![ChatMessage {
             role: ChatRole::User,
-            blocks: vec![wind_contracts::dto::ContentBlock::Text {
+            blocks: vec![wind_model::domain::ContentBlock::Text {
                 text: "hello".to_string(),
             }],
         }],

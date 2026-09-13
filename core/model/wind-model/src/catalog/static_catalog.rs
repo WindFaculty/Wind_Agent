@@ -1,14 +1,17 @@
 //! Static catalog: provider identity, model identity and capability/pricing
 //! metadata. Dynamic discovery is a later phase (G08); G03 freezes a small,
-//! explicit catalog.
+//! explicit catalog. Moved from `wind-model-catalog` at P05.
 
-use crate::error::CatalogError;
-use crate::pricing::{CostEstimate, Pricing};
-use wind_contracts::model::{ModelCapability, ModelCapabilitySet};
-use wind_domain::Timestamp;
+use crate::domain::capability::{CapabilitySupport, ModelCapability, ModelCapabilitySet};
+use crate::domain::error::ProviderError;
+use crate::domain::pricing::{CostEstimate, Pricing};
+use wind_kernel::Timestamp;
+
+use super::error::CatalogError;
 
 /// Provider protocol family. Determines the adapter and the set of
-/// schema-validated provider options.
+/// schema-validated provider options. Protocol names are catalog/configuration
+/// data; core logic never matches on a specific provider brand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProviderProtocol {
     OpenRouter,
@@ -228,14 +231,8 @@ impl StaticModelCatalog {
                 capabilities: ModelCapabilitySet::new()
                     .supported(ModelCapability::Text)
                     .supported(ModelCapability::Streaming)
-                    .with(
-                        ModelCapability::Vision,
-                        wind_contracts::model::CapabilitySupport::Unsupported,
-                    )
-                    .with(
-                        ModelCapability::Tools,
-                        wind_contracts::model::CapabilitySupport::Unsupported,
-                    ),
+                    .with(ModelCapability::Vision, CapabilitySupport::Unsupported)
+                    .with(ModelCapability::Tools, CapabilitySupport::Unsupported),
                 context_limit: Some(4_096),
                 max_output_tokens: Some(1_024),
                 pricing: None,
@@ -301,10 +298,10 @@ impl StaticModelCatalog {
         &self,
         model_id_or_alias: &str,
         required: &[ModelCapability],
-    ) -> Result<ResolvedModel, wind_contracts::model::ProviderError> {
+    ) -> Result<ResolvedModel, ProviderError> {
         let resolved = self.resolve(model_id_or_alias).map_err(|error| {
-            wind_contracts::model::ProviderError::new(
-                wind_contracts::model::ProviderErrorKind::CapabilityUnsupported,
+            ProviderError::new(
+                crate::domain::error::ProviderErrorKind::CapabilityUnsupported,
                 error.to_string(),
             )
         })?;
@@ -378,7 +375,6 @@ impl StaticModelCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wind_contracts::model::{CapabilitySupport, ModelCapability};
 
     #[test]
     fn builtin_catalog_is_valid_and_resolves_aliases() {
@@ -410,7 +406,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.kind,
-            wind_contracts::model::ProviderErrorKind::CapabilityUnsupported
+            crate::domain::error::ProviderErrorKind::CapabilityUnsupported
         );
         // Unknown capability (VISION on gpt-4o-mini was never verified) is
         // rejected too.

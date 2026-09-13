@@ -1,9 +1,9 @@
 //! Gateway errors: canonical provider error plus attempt history and whether
-//! the stream had already committed.
+//! the stream had already committed. Moved from `wind-model-gateway` at P05.
 
+use crate::domain::{CommitmentReason, ProviderError, ProviderErrorKind};
 use serde::{Deserialize, Serialize};
-use wind_contracts::model::{CommitmentReason, ProviderError, ProviderErrorKind};
-use wind_domain::{ErrorCode, RuntimeError};
+use wind_kernel::{ErrorCode, RuntimeError};
 
 /// One physical attempt, recorded for persistence and evidence.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

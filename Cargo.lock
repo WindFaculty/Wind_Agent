@@ -2091,8 +2091,7 @@ dependencies = [
  "wind-domain",
  "wind-event-runtime",
  "wind-instruction-runtime",
- "wind-model-catalog",
- "wind-model-gateway",
+ "wind-model",
  "wind-storage",
 ]
 
@@ -2117,8 +2116,7 @@ dependencies = [
  "wind-domain",
  "wind-event-runtime",
  "wind-instruction-runtime",
- "wind-model-catalog",
- "wind-model-gateway",
+ "wind-model",
  "wind-observability",
  "wind-policy",
  "wind-providers",
@@ -2230,6 +2228,7 @@ dependencies = [
  "toml",
  "wind-domain",
  "wind-kernel",
+ "wind-model",
 ]
 
 [[package]]
@@ -2279,31 +2278,32 @@ dependencies = [
 ]
 
 [[package]]
-name = "wind-model-catalog"
+name = "wind-model"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
  "thiserror",
- "wind-contracts",
- "wind-domain",
+ "tracing",
+ "wind-kernel",
+]
+
+[[package]]
+name = "wind-model-catalog"
+version = "0.1.0"
+dependencies = [
+ "wind-model",
 ]
 
 [[package]]
 name = "wind-model-gateway"
 version = "0.1.0"
 dependencies = [
- "serde",
  "serde_json",
- "tempfile",
- "thiserror",
- "tracing",
  "wind-contracts",
  "wind-domain",
- "wind-model-catalog",
- "wind-observability",
+ "wind-model",
  "wind-providers",
- "wind-secrets",
 ]
 
 [[package]]
@@ -2344,11 +2344,8 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
- "wind-contracts",
- "wind-domain",
- "wind-model-catalog",
+ "wind-model",
  "wind-observability",
- "wind-secrets",
 ]
 
 [[package]]

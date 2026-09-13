@@ -27,8 +27,8 @@ use wind_contracts::{
 };
 use wind_domain::{CommandId, CorrelationId, IdempotencyKey, PrincipalId, SessionId, TurnId};
 use wind_event_runtime::{EventBus, EventStore};
-use wind_model_catalog::StaticModelCatalog;
-use wind_model_gateway::{GatewayMetrics, ModelGatewayService};
+use wind_model::application::{GatewayMetrics, ModelGatewayService};
+use wind_model::catalog::StaticModelCatalog;
 use wind_session_runtime::{
     ProjectionReport, SessionService, SessionSummary, SessionView, SnapshotReport, SnapshotService,
     TurnFixture,

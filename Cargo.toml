@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "core/kernel/wind-kernel",
     "core/agent/wind-agent",
+    "core/model/wind-model",
     "crates/wind-domain",
     "crates/wind-contracts",
     "crates/wind-config",
@@ -73,6 +74,7 @@ windows-sys = { version = "0.59", features = [
 
 wind-kernel = { path = "core/kernel/wind-kernel" }
 wind-agent = { path = "core/agent/wind-agent" }
+wind-model = { path = "core/model/wind-model" }
 wind-domain = { path = "crates/wind-domain" }
 wind-contracts = { path = "crates/wind-contracts" }
 wind-config = { path = "crates/wind-config" }

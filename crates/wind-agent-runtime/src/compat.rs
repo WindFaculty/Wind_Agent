@@ -16,8 +16,8 @@ use wind_contracts::model::CancelToken;
 use wind_contracts::{Clock, IdSource};
 use wind_domain::{CorrelationId, RuntimeError, SessionId, TurnId, TurnPhase, TurnState};
 use wind_event_runtime::{EventBus, EventPointer as RuntimeEventPointer, EventStore};
-use wind_model_catalog::StaticModelCatalog;
-use wind_model_gateway::{GatewayError, ModelGatewayService};
+use wind_model::application::{GatewayError, ModelGatewayService};
+use wind_model::catalog::StaticModelCatalog;
 use wind_storage::{ModelToolCallRow, Storage, TurnMessageRow, WriteTx};
 
 /// Turn + user message created inside the caller's transaction (legacy shape:

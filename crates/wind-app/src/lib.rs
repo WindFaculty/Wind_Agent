@@ -100,11 +100,12 @@ pub use wind_agent_runtime::{
 };
 pub use wind_context_core::{BuiltContext, ContextError, TruncationStrategy};
 pub use wind_contracts::model::ModelCapability;
-pub use wind_model_catalog::{CostEstimate, ModelRecord, ProviderProtocol, StaticModelCatalog};
-pub use wind_model_gateway::{
+pub use wind_model::application::{
     AttemptRecord, GatewayConfig, GatewayError, GatewayLimits, GatewayMetrics, GatewayOutcome,
     ModelGatewayService, ProviderInstanceConfig, RetryPolicy,
 };
+pub use wind_model::catalog::{ModelRecord, ProviderProtocol, StaticModelCatalog};
+pub use wind_model::domain::CostEstimate;
 pub use wind_storage::{ModelToolCallRow, ModelUsageRow, TurnMessageRow, UsageTotals};
 
 /// Initialize process logging for diagnostics with safe defaults. Repeated

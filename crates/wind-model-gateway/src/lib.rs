@@ -1,23 +1,12 @@
-//! Model Gateway (G03-05/G03-08/G03-09/G03-10).
+//! Compatibility bridge (P05): the model gateway moved to `wind-model`
+//! (`core/model/wind-model/src/application`).
 //!
-//! The single production path for model requests: validate, resolve, gate
-//! capabilities/budget, reserve concurrency, resolve credentials, dispatch to
-//! a provider adapter, normalize the stream and reconcile usage. Retry and
-//! fallback are bounded and only possible before stream commitment.
+//! Explicit re-exports only; the gateway pipeline, routing, streaming and
+//! attempt execution live in `wind-model`. Removed at P13.
 
-// Gateway errors deliberately carry attempt history (provenance).
-#![allow(clippy::result_large_err)]
-
-pub mod assembler;
-pub mod config;
-pub mod error;
-pub mod limits;
-pub mod metrics;
-pub mod service;
-
-pub use assembler::StreamAssembler;
-pub use config::{GatewayConfig, GatewayLimits, ProviderInstanceConfig, RetryPolicy};
-pub use error::{AttemptRecord, GatewayError};
-pub use limits::{BoundedSemaphore, Permit};
-pub use metrics::GatewayMetrics;
-pub use service::{ConsumeOutcome, GatewayConsumer, GatewayOutcome, ModelGatewayService};
+pub use wind_model::application::{
+    AttemptRecord, BoundedSemaphore, ConsumeOutcome, GatewayConfig, GatewayConsumer, GatewayError,
+    GatewayLimits, GatewayMetrics, GatewayOutcome, ModelGatewayService, Permit,
+    ProviderInstanceConfig, RetryPolicy,
+};
+pub use wind_model::streaming::StreamAssembler;

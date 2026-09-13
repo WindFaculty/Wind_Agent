@@ -1,8 +1,10 @@
-//! Model runtime composition (G03): catalog, provider adapters, secret store,
-//! gateway and the direct-strategy agent runtime.
+//! Model runtime composition (G03): catalog, provider adapters, credential
+//! resolver, gateway and the direct-strategy agent runtime.
 //!
 //! Clients never see provider handles, credentials or the gateway internals;
-//! they use `Runtime` methods.
+//! they use `Runtime` methods. P05: the model capability moved to
+//! `core/model/wind-model`; this module implements its `CredentialResolver`
+//! port over the concrete secret store (the composition-root bridge).
 
 use crate::error::AppError;
 use std::collections::BTreeMap;
@@ -12,13 +14,52 @@ use wind_config::{ConfigError, ProviderConfig};
 use wind_contracts::model::RequestTimeouts;
 use wind_contracts::{Clock, IdSource};
 use wind_event_runtime::{EventBus, EventStore};
-use wind_model_catalog::{ProviderProtocol, StaticModelCatalog};
-use wind_model_gateway::{
+use wind_model::application::{
     GatewayConfig, GatewayLimits, ModelGatewayService, ProviderInstanceConfig, RetryPolicy,
 };
+use wind_model::catalog::{ProviderProtocol, StaticModelCatalog};
+use wind_model::domain::{CredentialError, CredentialMaterial, CredentialReference};
+use wind_model::ports::CredentialResolver;
 use wind_providers::{OpenRouterAdapter, ProviderAdapter, ScriptedAdapter, ScriptedScenario};
 use wind_secrets::{EnvSecretStore, LayeredSecretStore, OsCredentialStore, SecretRef, SecretStore};
 use wind_storage::Storage;
+
+/// Composition-root adapter: resolves `wind-model` credential references over
+/// the concrete layered secret store. The resolved value never leaves the
+/// gateway call as a plain string.
+pub struct SecretStoreCredentialResolver {
+    store: Arc<dyn SecretStore>,
+}
+
+impl SecretStoreCredentialResolver {
+    pub fn new(store: Arc<dyn SecretStore>) -> Self {
+        Self { store }
+    }
+}
+
+fn map_secret_error(error: wind_secrets::SecretError) -> CredentialError {
+    match error {
+        wind_secrets::SecretError::InvalidReference(name) => {
+            CredentialError::InvalidReference(name)
+        }
+        wind_secrets::SecretError::NotFound(name) => CredentialError::NotFound(name),
+        wind_secrets::SecretError::Backend(message) => CredentialError::Backend(message),
+        wind_secrets::SecretError::Unsupported(message) => CredentialError::Unsupported(message),
+    }
+}
+
+impl CredentialResolver for SecretStoreCredentialResolver {
+    fn resolve(
+        &self,
+        reference: &CredentialReference,
+    ) -> Result<CredentialMaterial, CredentialError> {
+        let secret_ref = SecretRef::parse(&reference.as_string()).map_err(map_secret_error)?;
+        self.store
+            .resolve(&secret_ref)
+            .map(|value| CredentialMaterial::new(value.expose()))
+            .map_err(map_secret_error)
+    }
+}
 
 /// Composed model runtime.
 pub struct ModelRuntime {
@@ -51,7 +92,7 @@ impl ModelRuntime {
                 ))
             })?;
             let credential_ref = match &instance.credential_ref {
-                Some(raw) => Some(SecretRef::parse(raw).map_err(|error| {
+                Some(raw) => Some(CredentialReference::parse(raw).map_err(|error| {
                     AppError::Model(format!(
                         "instance {} credential reference: {error}",
                         instance.id
@@ -60,7 +101,7 @@ impl ModelRuntime {
                 None => None,
             };
             instances.push(ProviderInstanceConfig {
-                instance_id: instance.id.clone(),
+                instance_id: wind_model::domain::ProviderInstanceId::new(instance.id.clone()),
                 provider_id: instance.provider.clone(),
                 protocol,
                 endpoint: instance.endpoint.clone(),
@@ -101,6 +142,8 @@ impl ModelRuntime {
             OsCredentialStore::with_default_prefix(),
             EnvSecretStore::from_map(env),
         ));
+        let credentials: Arc<dyn CredentialResolver> =
+            Arc::new(SecretStoreCredentialResolver::new(secrets));
 
         let gateway_config = GatewayConfig {
             instances: instances.clone(),
@@ -128,7 +171,7 @@ impl ModelRuntime {
             Arc::clone(&catalog),
             gateway_config,
             adapters,
-            Arc::clone(&secrets),
+            credentials,
             Arc::clone(&ids),
         ));
 

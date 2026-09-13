@@ -11,10 +11,7 @@ name = "wind_providers"
 path = "src/lib.rs"
 
 [dependencies]
-wind-domain.workspace = true
-wind-contracts.workspace = true
-wind-model-catalog.workspace = true
-wind-secrets.workspace = true
+wind-model.workspace = true
 wind-observability.workspace = true
 serde.workspace = true
 serde_json.workspace = true

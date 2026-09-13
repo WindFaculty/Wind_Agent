@@ -19,16 +19,16 @@ LOC được đếm bằng Rust `str::lines()`, cùng phương pháp với archi
 | `crates/wind-storage/src/tool_repository.rs` | 1,411 | P10 | tool ledger repository |
 | `crates/wind-tool-runtime/src/pipeline.rs` | 1,305 | P06 | trộn semantics + execution |
 | `crates/wind-tool-runtime/src/process.rs` | 1,262 | P06 | process mechanics |
-| `crates/wind-contracts/src/model.rs` | 1,215 | P05 / P11 | model domain nằm trong contracts |
+| `crates/wind-contracts/src/model.rs` | 1,215 | **P05 DONE** | domain chuyển sang `core/model/wind-model/src/domain/`; file còn re-export bridge (P11 xoá) |
 
 ### 1.2 Warning (700–1000 LOC)
 
 | File | LOC | Xử lý ở phase |
 |---|---:|---|
-| `crates/wind-model-gateway/src/service.rs` | 968 | P05 |
-| `crates/wind-providers/src/openrouter.rs` | 897 | P05 |
+| `crates/wind-model-gateway/src/service.rs` | 968 | **P05 DONE** | crate thành re-export bridge; gateway tách vào `core/model/wind-model/src/application/{gateway,attempt}.rs` (gateway 539, attempt 354 LOC) |
+| `crates/wind-providers/src/openrouter.rs` | 897 | **P05 DONE** | tách `openrouter_body.rs` + `openrouter_parse.rs`; adapter còn 272 LOC |
 | `crates/wind-app/src/runtime.rs` | 846 | P12 |
-| `crates/wind-providers/src/scripted.rs` | 731 | P05 |
+| `crates/wind-providers/src/scripted.rs` | 731 | **P05 DONE** | tách `scripted_scenarios.rs`; adapter còn 307 LOC |
 | `crates/wind-config/src/provider.rs` | 723 | P10 |
 | `crates/wind-agent-runtime/src/coding.rs` | 702 | **P03 DONE** | tách thành `execution/execution_loop.rs`, `execution/tool_step.rs`; max còn 512 LOC |
 
@@ -89,6 +89,15 @@ phủ toàn bộ crate `wind-*` (trước P01 bỏ sót `wind-policy`, `wind-app
 
 **P04 đã xử lý**: `wind-agent-runtime -> wind-workspace` được xoá — workspace handle
 do `wind-app::AgentWorkspace` sở hữu, agent chỉ thấy `WorkspaceContext` port.
+
+**P05 đã xử lý**: model capability (`wind-model-gateway` + `wind-model-catalog` +
+`wind-contracts::model`) gom về `core/model/wind-model`; `wind-providers` chỉ còn
+phụ thuộc `wind-model` + `wind-observability`. Credential được đảo qua port
+`ports::CredentialResolver` (composition root implement trên `wind-secrets`), nên
+core không còn phụ thuộc credential store — tránh cycle `wind-contracts ->
+wind-model -> wind-secrets -> wind-contracts`. `IdKind`/`IdSource` chuyển về
+`wind-kernel::identity`; `ChatMessage`/`ToolSchema` về `wind-model::domain`.
+Toàn bộ debt file-size/module-boundary của P05 đã được xoá khỏi allowlist.
 
 ### 3.2 Hạng mục khác
 

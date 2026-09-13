@@ -10,55 +10,9 @@ use wind_domain::RuntimeError;
 /// Tests use the deterministic fake clock fixture.
 pub use wind_kernel::time::{Clock, SystemClock};
 
-/// Entity kinds that need runtime-allocated IDs (G02). The runtime owns ID
-/// creation; model/client/Python-supplied IDs are never authority (identifier
-/// rule 2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum IdKind {
-    Principal,
-    Workspace,
-    Session,
-    Turn,
-    Task,
-    TaskAttempt,
-    Agent,
-    AgentRun,
-    Command,
-    Event,
-    Artifact,
-    Snapshot,
-    Correlation,
-    ToolCall,
-    Operation,
-}
-
-impl IdKind {
-    pub const fn prefix(self) -> &'static str {
-        match self {
-            IdKind::Principal => wind_domain::PrincipalId::PREFIX,
-            IdKind::Workspace => wind_domain::WorkspaceId::PREFIX,
-            IdKind::Session => wind_domain::SessionId::PREFIX,
-            IdKind::Turn => wind_domain::TurnId::PREFIX,
-            IdKind::Task => wind_domain::TaskId::PREFIX,
-            IdKind::TaskAttempt => wind_domain::TaskAttemptId::PREFIX,
-            IdKind::Agent => wind_domain::AgentId::PREFIX,
-            IdKind::AgentRun => wind_domain::AgentRunId::PREFIX,
-            IdKind::Command => wind_domain::CommandId::PREFIX,
-            IdKind::Event => wind_domain::EventId::PREFIX,
-            IdKind::Artifact => wind_domain::ArtifactId::PREFIX,
-            IdKind::Snapshot => wind_domain::SnapshotId::PREFIX,
-            IdKind::Correlation => wind_domain::CorrelationId::PREFIX,
-            IdKind::ToolCall => wind_domain::ToolCallId::PREFIX,
-            IdKind::Operation => wind_domain::OperationId::PREFIX,
-        }
-    }
-}
-
-/// ID source port. Production injects a time-ordered generator; tests inject
-/// the deterministic fixture so runs are reproducible.
-pub trait IdSource: Send + Sync {
-    fn next_id(&self, kind: IdKind) -> String;
-}
+/// Entity kinds and ID allocation are kernel primitives (P05: moved to
+/// `wind-kernel`; re-exported here for compatibility).
+pub use wind_kernel::identity::{IdKind, IdSource};
 
 /// Model gateway port. Provider credentials live behind this boundary and are
 /// never part of a `ModelRequest`.

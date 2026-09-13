@@ -128,34 +128,10 @@ reason = "managed process executor; P06 moves mechanics to platform/process."
 remove_by_phase = "P06"
 
 [[file_size_debt]]
-path = "crates/wind-contracts/src/model.rs"
-baseline_loc = 1215
-reason = "model domain lives in wind-contracts; P05/P11 move it to core/model."
-remove_by_phase = "P05"
-
-[[file_size_debt]]
-path = "crates/wind-model-gateway/src/service.rs"
-baseline_loc = 968
-reason = "gateway service mixes routing/streaming/assembly; P05 splits core/model."
-remove_by_phase = "P05"
-
-[[file_size_debt]]
-path = "crates/wind-providers/src/openrouter.rs"
-baseline_loc = 897
-reason = "OpenRouter adapter mixes transport/parsing/pricing; P05 splits adapter."
-remove_by_phase = "P05"
-
-[[file_size_debt]]
 path = "crates/wind-app/src/runtime.rs"
 baseline_loc = 846
 reason = "composition root exposes internals; P12 shrinks to facade-only."
 remove_by_phase = "P12"
-
-[[file_size_debt]]
-path = "crates/wind-providers/src/scripted.rs"
-baseline_loc = 731
-reason = "scripted provider fixture grows with gateway cases; P05 splits adapter."
-remove_by_phase = "P05"
 
 [[file_size_debt]]
 path = "crates/wind-config/src/provider.rs"
@@ -168,12 +144,6 @@ remove_by_phase = "P10"
 # Target naming (report §5.18/§27): no service.rs / manager.rs / helper.rs /
 # utils.rs / common.rs / misc.rs / types.rs. At P01 these files still exist.
 # ---------------------------------------------------------------------------
-
-[[module_boundary_debt]]
-path = "crates/wind-model-gateway/src/service.rs"
-rule = "forbidden_module_name"
-reason = "P05 splits gateway into streaming/routing/application."
-remove_by_phase = "P05"
 
 [[module_boundary_debt]]
 path = "crates/wind-session-runtime/src/service.rs"

@@ -17,7 +17,11 @@ use wind_contracts::model::{
     ProviderError, ProviderErrorKind, ProviderOptions, RequestTimeouts, TokenBudget, Usage,
 };
 use wind_contracts::IdSource;
-use wind_model_catalog::{ProviderProtocol, StaticModelCatalog};
+use wind_model::catalog::{ProviderProtocol, StaticModelCatalog};
+use wind_model::domain::{
+    CredentialError, CredentialMaterial, CredentialReference, ProviderInstanceId,
+};
+use wind_model::ports::CredentialResolver;
 use wind_model_gateway::{
     ConsumeOutcome, GatewayConfig, GatewayConsumer, GatewayError, GatewayLimits,
     ModelGatewayService, ProviderInstanceConfig, RetryPolicy,
@@ -25,7 +29,19 @@ use wind_model_gateway::{
 use wind_providers::{
     AdapterRequest, ProviderAdapter, ScriptedAdapter, ScriptedScenario, ScriptedStep, StreamSink,
 };
-use wind_secrets::{MemorySecretStore, SecretValue};
+
+/// No configured instance in this suite declares a credential reference; any
+/// resolution attempt is an explicit failure.
+struct NoCredentialResolver;
+
+impl CredentialResolver for NoCredentialResolver {
+    fn resolve(
+        &self,
+        reference: &CredentialReference,
+    ) -> Result<CredentialMaterial, CredentialError> {
+        Err(CredentialError::NotFound(reference.name().to_string()))
+    }
+}
 
 #[derive(Default)]
 struct Collector {
@@ -45,7 +61,7 @@ impl GatewayConsumer for Collector {
 
 fn instance(id: &str, model: &str, fallbacks: Vec<&str>) -> ProviderInstanceConfig {
     ProviderInstanceConfig {
-        instance_id: id.to_string(),
+        instance_id: ProviderInstanceId::new(id),
         provider_id: "scripted".to_string(),
         protocol: ProviderProtocol::Scripted,
         endpoint: None,
@@ -99,7 +115,7 @@ fn gateway(
             buffer_events,
         },
         adapters,
-        Arc::new(MemorySecretStore::new()),
+        Arc::new(NoCredentialResolver),
         Arc::new(DeterministicIds::new()) as Arc<dyn IdSource>,
     )
 }
@@ -579,7 +595,7 @@ impl ProviderAdapter for StubbornAdapter {
     fn stream(
         &self,
         request: &AdapterRequest,
-        _credential: Option<&SecretValue>,
+        _credential: Option<&CredentialMaterial>,
         sink: &mut dyn StreamSink,
         _cancel: &CancelToken,
     ) -> Result<(), ProviderError> {

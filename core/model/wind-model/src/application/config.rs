@@ -1,22 +1,21 @@
 //! Gateway configuration: provider instances (protocol, endpoint, credential
 //! reference) and hard limits. No plaintext credential is accepted here; only
-//! a [`SecretRef`].
+//! a [`CredentialReference`]. Moved from `wind-model-gateway` at P05.
 
+use crate::catalog::ProviderProtocol;
+use crate::domain::{CredentialReference, ProviderInstanceId, RequestTimeouts};
 use std::collections::BTreeMap;
-use wind_contracts::model::RequestTimeouts;
-use wind_model_catalog::ProviderProtocol;
-use wind_secrets::SecretRef;
 
 /// One configured provider instance. Multiple instances of the same provider
 /// may target different accounts/endpoints/credentials.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProviderInstanceConfig {
-    pub instance_id: String,
+    pub instance_id: ProviderInstanceId,
     pub provider_id: String,
     pub protocol: ProviderProtocol,
     pub endpoint: Option<String>,
     /// `secret://name` or `env://VAR`; never plaintext.
-    pub credential_ref: Option<SecretRef>,
+    pub credential_ref: Option<CredentialReference>,
     /// Pinned catalog model id or alias for this instance.
     pub model_id: String,
     /// Ordered fallback candidates (catalog model ids/aliases).
@@ -84,7 +83,7 @@ impl GatewayConfig {
     pub fn instances_by_id(&self) -> BTreeMap<String, ProviderInstanceConfig> {
         self.instances
             .iter()
-            .map(|instance| (instance.instance_id.clone(), instance.clone()))
+            .map(|instance| (instance.instance_id.to_string(), instance.clone()))
             .collect()
     }
 }

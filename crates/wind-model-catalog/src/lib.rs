@@ -1,15 +1,9 @@
-//! Static model catalog (G03-01/G03-03).
+//! Compatibility bridge (P05): the static model catalog moved to
+//! `wind-model` (`core/model/wind-model/src/catalog`).
 //!
-//! Distinguishes `Provider`, `ProviderInstance` (configured by the application
-//! layer), `Model` and `ModelAlias`. Pricing that is not verified stays
-//! `None`/UNKNOWN: a missing price is never treated as `0 USD`.
+//! Explicit re-exports only; no owner logic lives here. Removed at P13.
 
-pub mod catalog;
-pub mod error;
-pub mod pricing;
-
-pub use catalog::{
-    ModelRecord, ProviderProtocol, ProviderRecord, ResolvedModel, StaticModelCatalog,
+pub use wind_model::catalog::{
+    CatalogError, ModelRecord, ProviderProtocol, ProviderRecord, ResolvedModel, StaticModelCatalog,
 };
-pub use error::CatalogError;
-pub use pricing::{CostEstimate, Pricing};
+pub use wind_model::domain::{CostEstimate, Pricing};

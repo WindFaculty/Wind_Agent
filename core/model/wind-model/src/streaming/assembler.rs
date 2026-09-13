@@ -3,17 +3,19 @@
 //! Provider fragments are normalized into a logical response. Commitment is
 //! decided here: the first user-visible content (or an explicit external
 //! action, reserved for G04 tool dispatch) commits the stream; after that the
-//! gateway must never retry or fall back on another provider.
+//! gateway must never retry or fall back on another provider. Moved from
+//! `wind-model-gateway` at P05.
 
+use crate::domain::response::{
+    CanonicalToolCall, CommitmentReason, CommitmentState, FinishReason, ModelResponse,
+    ProviderMetadata, ToolCallStatus, Usage,
+};
+use crate::domain::stream::ModelStreamEvent;
+use crate::domain::{ProviderError, ProviderErrorKind};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use wind_contracts::model::{
-    CanonicalToolCall, CommitmentReason, CommitmentState, FinishReason, ModelResponse,
-    ModelStreamEvent, ProviderError, ProviderErrorKind, ProviderMetadata, ToolCallStatus, Usage,
-};
-use wind_contracts::{IdKind, IdSource};
-use wind_domain::{Timestamp, ToolCallId};
+use wind_kernel::{IdKind, IdSource, Timestamp, ToolCallId};
 
 #[derive(Debug)]
 struct ToolAccumulator {
@@ -359,10 +361,25 @@ fn validate_arguments(raw: &str) -> (ToolCallStatus, Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wind_contracts::fixtures::DeterministicIds;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct FixedIds(AtomicU64);
+
+    impl FixedIds {
+        fn new() -> Self {
+            Self(AtomicU64::new(0))
+        }
+    }
+
+    impl IdSource for FixedIds {
+        fn next_id(&self, kind: IdKind) -> String {
+            let next = self.0.fetch_add(1, Ordering::SeqCst) + 1;
+            format!("{}{next}", kind.prefix())
+        }
+    }
 
     fn assembler() -> StreamAssembler {
-        StreamAssembler::new("mreq_test", Arc::new(DeterministicIds::new()))
+        StreamAssembler::new("mreq_test", Arc::new(FixedIds::new()))
     }
 
     fn started(assembler: &mut StreamAssembler) {

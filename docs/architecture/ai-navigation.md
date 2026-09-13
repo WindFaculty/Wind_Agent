@@ -50,8 +50,10 @@ Nếu một bug bình thường bắt coding agent đọc 8 crates / 15 files / 
 | Tool interaction (port) | `core/agent/wind-agent/src/ports/tool_port.rs` |
 | Persistence/commit port (atomic CAS) | `core/agent/wind-agent/src/ports/turn_repository.rs` |
 | Primitive runtime vocab (ID / error / time / cancel) | `core/kernel/wind-kernel/src/` |
-| Streaming / gateway timeout | `core/model/src/streaming/` |
-| Provider response parsing | `adapters/providers/<provider>/` |
+| Stream assembly / commitment | `core/model/wind-model/src/streaming/` |
+| Gateway routing / retry / timeout | `core/model/wind-model/src/{routing,application}/` |
+| Provider credential resolution | `core/model/wind-model/src/ports/credential_port.rs` (impl: composition root) |
+| Provider response parsing | `crates/wind-providers/src/openrouter_parse.rs` → `adapters/providers/<provider>/` từ P13 |
 | Session lifecycle / recovery | `core/session/src/recovery/` (lifecycle: `lifecycle/`) |
 | Context assembly / history / instruction | `core/context/` |
 | Allow / ask / deny, risk, approval | `core/security/` |
@@ -71,7 +73,7 @@ Baseline (P01) vẫn là layout phẳng G04. Bảng dưới là đường đi t�
 |---|---|---|
 | `core/kernel` | **`wind-kernel`** tại `core/kernel/wind-kernel` (P02 DONE; compat re-export tại `wind-domain`/`wind-contracts`) | P02 |
 | `core/agent` | **`wind-agent`** tại `core/agent/wind-agent` (P04 DONE: ports + `TurnStateMachine`); compat adapter/API tại `crates/wind-agent-runtime` | P04 |
-| `core/model` | `wind-model-gateway`, `wind-model-catalog`, model domain trong `wind-contracts` | P05 |
+| `core/model` | **`wind-model`** tại `core/model/wind-model` (P05 DONE: domain + catalog + routing + streaming + application + ports); compat re-export tường minh tại `wind-model-gateway`, `wind-model-catalog`, `wind-contracts::{model,dto}` | P05 |
 | `core/tooling` | `wind-tool-runtime` | P06 |
 | `core/session` | `wind-session-runtime` + session logic trong `wind-app` | P07 |
 | `core/context` | `wind-context-core`, `wind-instruction-runtime` | P08 |
@@ -79,7 +81,7 @@ Baseline (P01) vẫn là layout phẳng G04. Bảng dưới là đường đi t�
 | `core/workspace` | `wind-workspace` | P09 |
 | `platform/database` | `wind-storage` | P10 |
 | `platform/messaging` | `wind-event-runtime` | P10 |
-| `adapters/providers` | `wind-providers` | P05/P10 |
+| `adapters/providers` | `wind-providers` (P05 DONE: implement `wind_model::ports::ProviderPort`, file đã tách) | P13 |
 | `runtime` | `wind-app` | P12 |
 | `apps/cli` | `apps/cli` | giữ nguyên |
 
@@ -91,8 +93,8 @@ Mỗi case khai báo vùng kỳ vọng. P14 đo theo budget ở §1.
 |---|---|---|---|---|
 | 1 | Agent không terminate sau completion hợp lệ | `core/agent/completion/` + `termination/` | `core/agent/wind-agent/src/{completion,termination}/`, `src/execution/execution_loop.rs` (P04) | 1 |
 | 2 | Agent gọi lặp cùng một tool | `core/agent/execution/` + `termination/` | `core/agent/wind-agent/src/execution/{execution_loop,tool_step}.rs` (P04) | 1 |
-| 3 | Reasoning stream vẫn chạy nhưng gateway timeout | `core/model/streaming/` | `wind-model-gateway/src/{service,assembler}.rs`, `wind-providers/src/openrouter.rs` | 2 |
-| 4 | Provider parser bug (response sai schema) | `adapters/providers/<provider>/` | `wind-providers/src/openrouter.rs` | 1 |
+| 3 | Reasoning stream vẫn chạy nhưng gateway timeout | `core/model/streaming/` | `core/model/wind-model/src/{streaming/assembler.rs,application/attempt.rs}` (P05) | 1 |
+| 4 | Provider parser bug (response sai schema) | `adapters/providers/<provider>/` | `wind-providers/src/openrouter_parse.rs` | 1 |
 | 5 | Session recovery bug sau restart | `core/session/recovery/` | `wind-session-runtime/src/service.rs`, `wind-app/src/recovery.rs`, `wind-storage/src/repository.rs` | 3 |
 | 6 | Tool chạy đúng nhưng protected file bị sửa | `core/security/` + `core/workspace/` + `adapters/tools/filesystem/` | `wind-policy`, `wind-workspace/src/handle.rs`, `wind-tool-runtime/src/pipeline.rs` | 3 |
 | 7 | Sai context/history đưa vào model | `core/context/` | `core/agent/wind-agent/src/execution/execution_context.rs` + `src/ports/context_port.rs` (P04); adapter `wind-agent-runtime/src/adapters/context.rs` | 2 |

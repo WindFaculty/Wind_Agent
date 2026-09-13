@@ -1,7 +1,10 @@
-//! Pricing metadata with provenance. Unknown values stay `None` (G03 §22).
+//! Pricing metadata with provenance (G03 §22, P05).
+//!
+//! Unknown values stay `None`: a missing price is never treated as `0 USD`.
+//! Moved from `wind-model-catalog`.
 
 use serde::{Deserialize, Serialize};
-use wind_domain::Timestamp;
+use wind_kernel::Timestamp;
 
 /// Verified price snapshot for one model. Every field is optional; a missing
 /// component must be reported as UNKNOWN, never inferred as zero.
@@ -23,6 +26,10 @@ pub struct Pricing {
     pub version: Option<String>,
     pub observed_at: Timestamp,
 }
+
+/// Multi-instance-ready pricing vocabulary: monetary metadata is owned by the
+/// model domain, keyed by model id in the catalog.
+pub type ModelPricing = Pricing;
 
 /// Cost estimate outcome: unknown pricing is a first-class result.
 #[derive(Debug, Clone, Copy, PartialEq)]

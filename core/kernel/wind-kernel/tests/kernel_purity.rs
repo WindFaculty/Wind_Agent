@@ -28,6 +28,8 @@ const ALLOWED_PUBLIC_ITEMS: &[&str] = &[
     // identity
     "MAX_ID_LEN",
     "IdError",
+    "IdKind",
+    "IdSource",
     "ID_SPECS",
     // error
     "MAX_MESSAGE_SAFE_LEN",

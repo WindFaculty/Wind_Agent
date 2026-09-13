@@ -15,7 +15,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | P02 | Extract `wind-kernel` | ids/error/time/cancellation/event primitives | **DONE** | kernel compile độc lập (10 unit + 3 purity), workspace test (408/0/1), check-deps 25 packages PASS, schema drift PASS | `core/kernel/wind-kernel`; `core/kernel/{README,ARCHITECTURE}.md`; compat shim `wind-domain`/`wind-contracts` |
 | **P03** | Decompose agent runtime in-place | `wind-agent-runtime` → capability layout, xoá `service.rs`/`types.rs`, tách `coding.rs` | **DONE** | fmt, clippy, workspace test (417/0/1), 11 arch tests PASS; max production file 512 LOC | `crates/wind-agent-runtime/src/{facade,domain,execution,completion,termination,verification,recovery,cancellation,ports}`; `tests/completion.rs`; `README.md`; `ARCHITECTURE.md`; debt entries P03 đã xoá |
 | P04 | Create `core/wind-agent` | ports + `TurnStateMachine::transition`, compat bridge | **DONE** | `cargo tree -p wind-agent` chỉ domain/contracts; 5 state-machine test; workspace test (422/0/1); 11 arch tests PASS | `core/agent/wind-agent/**`; `crates/wind-agent-runtime/{src/adapters,src/compat.rs}`; `tests/turn_state_machine.rs` |
-| P05 | Build `core/wind-model` | gateway + catalog + model domain, `ProviderPort` | PENDING | không import `wind-providers`; stream invariant PASS | — |
+| **P05** | Build `core/wind-model` | gateway + catalog + model domain, `ProviderPort` | **DONE** | fmt, clippy, workspace test (430/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS, stream invariants 4/4, file-size debt P05 = 0 | `core/model/wind-model/**`; bridges `wind-model-gateway`/`wind-model-catalog`/`wind-contracts::{model,dto}`; `tests/stream_invariants.rs`; ledger §P05 |
 | P06 | Refactor Tooling | tool semantics vs execution; `pipeline.rs` xoá, `process.rs` tách | PENDING | tool core không `windows-sys`; stale transition race PASS | — |
 | P07 | Session Core | session lifecycle + recovery về `core/session` | PENDING | recovery rời `wind-app`; session tests PASS | — |
 | P08 | Context Core | `wind-context-core` + `wind-instruction-runtime` → `core/context` | PENDING | compat-only; Agent dùng `ContextPort` | — |
@@ -242,3 +242,63 @@ P04 có thể bắt đầu.
 | G8 | G04 benchmark (major structural phase) | **PASS** — `scripts/kira_agent_benchmark.py` với model `kira/glm-5.3-free`: turn COMPLETED, verification PASSED, 93.2 s, 4 model calls, 2 tool calls (read_file 1, exec 2), 0 denied/failed, usage UNKNOWN (provider không trả usage). Free tier flaky (2 attempt đầu trả empty/504 — agent fail đúng theo I15, không silent-complete); benchmark enablement: thêm catalog entry `kira/glm-5.3-free`. Evidence: `artifacts/benchmarks/kira-wind-agent/{benchmark-output.jsonl,agent-summary.json,p04-run-report.md}`. |
 
 P05 có thể bắt đầu.
+
+## P05 deliverables (đã hoàn thành)
+
+1. **`core/model/wind-model`** (member 27, target layout `core/model/`):
+   - `domain/{capability,message,request,response,stream,error,cancel,provider,credential,pricing}.rs`
+     — canonical model protocol (từ `wind-contracts::model`), message vocabulary
+     (`ChatMessage`/`ContentBlock`/`ToolSchema` từ `wind-contracts::dto`) và
+     multi-instance-ready contract (`ProviderId`, `ModelId`, `ProviderInstanceId`,
+     `ProviderHealth`, `ModelPricing`, `CredentialReference`);
+   - `catalog/{static_catalog,error}.rs` — từ `wind-model-catalog`;
+   - `ports/{provider_port,credential_port}.rs` — `ProviderPort`
+     (`AdapterRequest`/`StreamSink`/`SinkOutcome`) và `CredentialResolver`;
+   - `routing/{instance,options,timeouts,backoff}.rs` — tách từ gateway;
+   - `streaming/assembler.rs` — stream assembler + commitment;
+   - `application/{gateway,attempt,config,error,limits,metrics}.rs` — gateway
+     pipeline tách nhỏ (gateway 539 LOC, attempt 354 LOC).
+2. **Dependency cut** — `cargo tree -p wind-model` chỉ còn `wind-kernel` +
+   serde/serde_json/thiserror/tracing; không `wind-providers`, `wind-secrets`,
+   `reqwest`, `tokio`, `rusqlite`.
+3. **Provider inversion** — `wind-providers` implement
+   `wind_model::ports::ProviderPort` (alias cũ `ProviderAdapter` được giữ);
+   adapter dùng `CredentialMaterial` thay `SecretValue`; `wind-secrets` rời khỏi
+   dependency của model core.
+4. **Credential port** — `CredentialResolver` do composition root implement
+   (`wind-app::SecretStoreCredentialResolver`) trên `LayeredSecretStore`; mapping
+   lỗi giữ nguyên semantics (`NotFound` → AUTHENTICATION, `Backend` →
+   PROVIDER_INTERNAL, ...).
+5. **`IdKind`/`IdSource` về kernel** — `wind-kernel::identity` sở hữu; kernel
+   purity allowlist được review; `wind-contracts::ports` re-export như P02.
+6. **Compatibility bridge** — `wind-model-gateway`, `wind-model-catalog`,
+   `wind-contracts::{model,dto}` chỉ còn re-export tường minh (không glob,
+   không logic); caller cũ không phải sửa import.
+7. **File-size exit** — `wind-model-gateway/src/service.rs` xoá;
+   `wind-contracts/src/model.rs` còn bridge; `openrouter.rs` (897 → 272) tách
+   `openrouter_{body,parse}.rs`; `scripted.rs` (731 → 307) tách
+   `scripted_scenarios.rs`; mọi file production ≤ 700 LOC.
+8. **Debt allowlist co lại** — xoá 4 `file_size_debt` (contracts/model.rs,
+   gateway/service.rs, openrouter.rs, scripted.rs) + 1 `module_boundary_debt`
+   (gateway/service.rs); stale-entry check PASS.
+9. **Stream invariant tests** — `core/model/wind-model/tests/stream_invariants.rs`
+   (4 test): reasoning counts as stream activity, exactly one terminal outcome
+   (success + post-commitment failure), reasoning-only stays uncommitted.
+10. **Docs** — `core/model/wind-model/{README,ARCHITECTURE}.md` (routing table +
+    authority/invariant map).
+
+## P05 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 430 passed / 0 failed / 1 ignored |
+| G3 | 10/10 G04 invariants PASS | PASS (g04_stabilization + tool pipeline + CLI crash suites) |
+| G4 | dependency architecture | PASS (`scripts/check-deps.ps1 -SelfTest`: 27 package, self-test fixture rejected, không vi phạm mới; 11 arch tests PASS) |
+| G5 | `wind-model` không import `wind-providers` | PASS (`cargo tree -p wind-model` chỉ kernel + serde stack) |
+| G6 | stream invariants | PASS (`tests/stream_invariants.rs` 4/4 + `gateway_pipeline` 18/18 + parser unit tests) |
+| G7 | existing OpenRouter behavior unchanged | PASS (`wind-providers` unit + matrix tests; gateway pipeline tests không đổi hành vi; schema drift PASS) |
+| G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P05 chỉ move/extract/invert nên reference P00 vẫn áp dụng. Chạy khi có credential (đề xuất P06). |
+
+P06 có thể bắt đầu.

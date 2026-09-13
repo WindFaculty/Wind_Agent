@@ -17,11 +17,11 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "wind-session-runtime",
     "wind-artifacts",
     "wind-secrets",
-    "wind-model-catalog",
+    // P05: model capability core (catalog + gateway + protocol).
+    "wind-model",
     "wind-providers",
     "wind-context-core",
     "wind-instruction-runtime",
-    "wind-model-gateway",
     "wind-agent-runtime",
     // G04 composition (one execution pipeline).
     "wind-tool-runtime",

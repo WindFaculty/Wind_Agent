@@ -30,8 +30,8 @@ pub use error::{
 };
 pub use event::EventMetadata;
 pub use identity::{
-    AgentId, AgentRunId, ArtifactId, CommandId, CorrelationId, EventId, IdError, OperationId,
-    PrincipalId, RepositoryId, RequestId, SessionId, SnapshotId, TaskAttemptId, TaskId, ToolCallId,
-    TurnId, WorkspaceId, ID_SPECS, MAX_ID_LEN,
+    AgentId, AgentRunId, ArtifactId, CommandId, CorrelationId, EventId, IdError, IdKind, IdSource,
+    OperationId, PrincipalId, RepositoryId, RequestId, SessionId, SnapshotId, TaskAttemptId,
+    TaskId, ToolCallId, TurnId, WorkspaceId, ID_SPECS, MAX_ID_LEN,
 };
 pub use time::{Clock, SystemClock, Timestamp};

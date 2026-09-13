@@ -11,10 +11,10 @@ use wind_agent::ports::model_port::{
 };
 use wind_contracts::model::{CancelToken, ModelRequest, ModelStreamEvent, ProviderError};
 use wind_domain::{ErrorCode, RuntimeError};
-use wind_model_catalog::StaticModelCatalog;
-use wind_model_gateway::{
+use wind_model::application::{
     AttemptRecord, ConsumeOutcome, GatewayConsumer, GatewayError, ModelGatewayService,
 };
+use wind_model::catalog::StaticModelCatalog;
 use wind_storage::{crash_if, FaultPoint};
 
 pub struct GatewayModelPort {
@@ -54,7 +54,7 @@ impl ModelPort for GatewayModelPort {
                     .map(|candidate| candidate.model.model_id == model_id)
                     .unwrap_or(false)
             })
-            .map(|instance| instance.instance_id.clone())
+            .map(|instance| instance.instance_id.to_string())
     }
 
     fn pricing(&self, model_id: &str) -> Option<PricingInfo> {

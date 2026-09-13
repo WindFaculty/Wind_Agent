@@ -1,4 +1,5 @@
 //! Bounded model concurrency (G03 §77). No unbounded provider fan-out.
+//! Moved from `wind-model-gateway` at P05.
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;

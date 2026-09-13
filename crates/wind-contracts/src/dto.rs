@@ -7,46 +7,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use wind_domain::{ArtifactId, Capability, RuntimeError, ToolCallId, TurnId, WorkspaceId};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ChatRole {
-    System,
-    User,
-    Assistant,
-    Tool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ContentBlock {
-    Text {
-        text: String,
-    },
-    Reasoning {
-        text: String,
-    },
-    ToolCall {
-        /// Provider-supplied id, kept only as metadata.
-        #[serde(default)]
-        provider_call_id: Option<String>,
-        tool_name: String,
-        arguments: Value,
-    },
-    /// Result of one tool call, correlated to the assistant tool call by
-    /// `tool_call_id` (the provider id when available; protocol-v1 §8 keeps
-    /// the canonical id out of the provider wire format).
-    ToolResult {
-        tool_call_id: String,
-        content: String,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChatMessage {
-    pub role: ChatRole,
-    pub blocks: Vec<ContentBlock>,
-}
+/// Message vocabulary and tool schemas are owned by the model capability
+/// (P05: moved to `wind-model`; re-exported here for compatibility).
+pub use wind_model::domain::{ChatMessage, ChatRole, ContentBlock, ToolSchema};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -54,14 +17,6 @@ pub struct ModelRef {
     pub id: String,
     #[serde(default)]
     pub capabilities: Vec<Capability>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ToolSchema {
-    pub name: String,
-    pub description: String,
-    pub parameters: Value,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

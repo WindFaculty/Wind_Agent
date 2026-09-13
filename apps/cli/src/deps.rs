@@ -167,7 +167,12 @@ const POLICIES: &[Policy] = &[
     },
     Policy {
         name: "wind-contracts",
-        allowed_internal: &["wind-kernel", "wind-domain"],
+        allowed_internal: &["wind-kernel", "wind-domain", "wind-model"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-model",
+        allowed_internal: &["wind-kernel"],
         allowed_external: &[],
     },
     Policy {
@@ -232,18 +237,12 @@ const POLICIES: &[Policy] = &[
     },
     Policy {
         name: "wind-model-catalog",
-        allowed_internal: &["wind-domain", "wind-contracts"],
+        allowed_internal: &["wind-model"],
         allowed_external: &[],
     },
     Policy {
         name: "wind-providers",
-        allowed_internal: &[
-            "wind-domain",
-            "wind-contracts",
-            "wind-model-catalog",
-            "wind-secrets",
-            "wind-observability",
-        ],
+        allowed_internal: &["wind-model", "wind-observability"],
         allowed_external: &["reqwest", "tokio"],
     },
     Policy {
@@ -259,12 +258,10 @@ const POLICIES: &[Policy] = &[
     Policy {
         name: "wind-model-gateway",
         allowed_internal: &[
-            "wind-domain",
+            "wind-model",
             "wind-contracts",
-            "wind-model-catalog",
+            "wind-domain",
             "wind-providers",
-            "wind-secrets",
-            "wind-observability",
         ],
         allowed_external: &[],
     },
@@ -283,8 +280,7 @@ const POLICIES: &[Policy] = &[
             "wind-event-runtime",
             "wind-context-core",
             "wind-instruction-runtime",
-            "wind-model-catalog",
-            "wind-model-gateway",
+            "wind-model",
         ],
         allowed_external: &[],
     },
@@ -331,11 +327,10 @@ const POLICIES: &[Policy] = &[
             "wind-session-runtime",
             "wind-artifacts",
             "wind-secrets",
-            "wind-model-catalog",
+            "wind-model",
             "wind-providers",
             "wind-context-core",
             "wind-instruction-runtime",
-            "wind-model-gateway",
             "wind-agent-runtime",
         ],
         allowed_external: &[],
