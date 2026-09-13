@@ -22,6 +22,7 @@ members = [
     "crates/wind-approval",
     "crates/wind-sandbox",
     "crates/wind-agent-runtime",
+    "crates/wind-architecture-tests",
     "crates/wind-app",
     "apps/cli",
 ]
@@ -90,6 +91,7 @@ wind-approval = { path = "crates/wind-approval" }
 wind-sandbox = { path = "crates/wind-sandbox" }
 wind-agent-runtime = { path = "crates/wind-agent-runtime" }
 wind-app = { path = "crates/wind-app" }
+wind-cli = { path = "apps/cli" }
 
 [profile.release]
 lto = "thin"

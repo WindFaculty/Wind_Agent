@@ -5,28 +5,32 @@ Danh sách nợ kiến trúc đã biết tại baseline. Từ P01 trở đi:
 
 Nguồn: `windagent_architecture_comparison_report.md`, `docs/refactor/baseline.md`.
 
-## 1. File-size debt (6 failure + 3 warning)
+## 1. File-size debt (6 failure + 6 warning)
 
 Chính sách: `<400` healthy; `400–700` review; `700–1000` warning; `>1000` failure.
+LOC được đếm bằng Rust `str::lines()`, cùng phương pháp với architecture gate.
 
 ### 1.1 Failure (>1000 LOC)
 
 | File | LOC | Xử lý ở phase | Ghi chú |
 |---|---:|---|---|
-| `crates/wind-storage/src/repository.rs` | 2,345 | P10 | god repository; business transition rule trong SQL |
-| `crates/wind-agent-runtime/src/service.rs` | 1,561 | P03 | god service; `AgentRuntime` giữ 10 field |
-| `crates/wind-storage/src/tool_repository.rs` | 1,329 | P10 | tool ledger repository |
-| `crates/wind-tool-runtime/src/pipeline.rs` | 1,247 | P06 | trộn semantics + execution |
-| `crates/wind-tool-runtime/src/process.rs` | 1,188 | P06 | process mechanics |
-| `crates/wind-contracts/src/model.rs` | 1,117 | P05 / P11 | model domain nằm trong contracts |
+| `crates/wind-storage/src/repository.rs` | 2,500 | P10 | god repository; business transition rule trong SQL |
+| `crates/wind-agent-runtime/src/service.rs` | 1,612 | P03 | god service; `AgentRuntime` giữ 10 field |
+| `crates/wind-storage/src/tool_repository.rs` | 1,411 | P10 | tool ledger repository |
+| `crates/wind-tool-runtime/src/pipeline.rs` | 1,305 | P06 | trộn semantics + execution |
+| `crates/wind-tool-runtime/src/process.rs` | 1,262 | P06 | process mechanics |
+| `crates/wind-contracts/src/model.rs` | 1,215 | P05 / P11 | model domain nằm trong contracts |
 
 ### 1.2 Warning (700–1000 LOC)
 
 | File | LOC | Xử lý ở phase |
 |---|---:|---|
-| `crates/wind-model-gateway/src/service.rs` | 917 | P05 |
-| `crates/wind-providers/src/openrouter.rs` | 840 | P05 |
-| `crates/wind-app/src/runtime.rs` | 779 | P12 |
+| `crates/wind-model-gateway/src/service.rs` | 968 | P05 |
+| `crates/wind-providers/src/openrouter.rs` | 897 | P05 |
+| `crates/wind-app/src/runtime.rs` | 846 | P12 |
+| `crates/wind-providers/src/scripted.rs` | 731 | P05 |
+| `crates/wind-config/src/provider.rs` | 723 | P10 |
+| `crates/wind-agent-runtime/src/coding.rs` | 702 | P03 |
 
 Quy tắc P01:
 
@@ -38,7 +42,11 @@ file lớn hơn baseline -> FAIL
 
 ## 2. Missing architecture gates (P01 tạo)
 
-Các file chưa tồn tại:
+> **P01 DONE**: các file dưới đây đã tồn tại (commit P01). `architecture-debt.toml`
+> là allowlist duy nhất; sáu suite chạy qua `cargo test -p wind-architecture-tests`
+> và CI job `ci-architecture`. Xem `docs/refactor/migration-ledger.md` §P01.
+
+Các file chưa tồn tại ở baseline P00:
 
 ```text
 tests/architecture/dependency_direction.rs
@@ -73,6 +81,11 @@ wind-app -> rusqlite                   (forbidden external crate in foundation g
 Đây là debt G04 để lại: dependency đã thêm vào `Cargo.toml` nhưng allowlist `POLICIES`
 (`apps/cli/src/deps.rs`) chưa cập nhật. Checker tính cả dev-dependencies (không lọc `kind`).
 Xử lý: P01 đưa vào dependency allowlist tạm thời; P06/P10/P12 loại bỏ; P13 allowlist = 0.
+
+**P01 đã xử lý**: 6 vi phạm trên + `wind-tool-runtime -> rusqlite` (dev) được allowlist
+trong `architecture-debt.toml` (`dependency_debt`), kèm `remove_by_phase`. Checker giờ
+phủ toàn bộ crate `wind-*` (trước P01 bỏ sót `wind-policy`, `wind-approval`,
+`wind-sandbox`, `wind-tool-runtime`), nên crate mới không còn lọt kiểm tra.
 
 ### 3.2 Hạng mục khác
 

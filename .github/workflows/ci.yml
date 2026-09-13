@@ -101,16 +101,30 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install pinned toolchain
         run: rustup show
-      - name: Dependency direction check
-        run: cargo run --locked -p wind-cli -- deps check
-      - name: Violation fixture must fail the checker (DEP-002)
+      - name: Dependency direction check (existing debt allowlisted in P01)
+        run: cargo run --locked -p wind-cli -- deps check --debt architecture-debt.toml
+      - name: Violation fixture must still fail the checker (DEP-002)
         run: |
-          cargo run --locked -p wind-cli -- deps check --metadata tests/architecture/metadata.violation.json
+          cargo run --locked -p wind-cli -- deps check --debt architecture-debt.toml --metadata tests/architecture/metadata.violation.json
           if ($LASTEXITCODE -eq 0) {
             Write-Error "dependency checker accepted a forbidden fixture"
             exit 1
           }
           exit 0
+
+  # P01 architecture guardrails: dependency direction, forbidden imports,
+  # cycles, file size, module boundaries, public surface. The suites live at
+  # tests/architecture/*.rs and are registered by crates/wind-architecture-tests
+  # so they run here and in `cargo test --workspace`.
+  ci-architecture:
+    name: ci-architecture
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Architecture guardrails (P01)
+        run: cargo test --locked -p wind-architecture-tests
 
   ci-config:
     name: ci-config

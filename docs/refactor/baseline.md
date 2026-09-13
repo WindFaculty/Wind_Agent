@@ -103,28 +103,32 @@ Exit gate P00 yêu cầu con số này tiếp tục bằng 0 xuyên suốt migra
 ## 6. God-file list (file-size debt)
 
 Ngưỡng mục tiêu: `<400` healthy, `400–700` review, `700–1000` warning, `>1000` failure.
-Nguồn: `windagent_architecture_comparison_report.md` §5.19 và Phụ lục A (đo trực tiếp 2026-09-13).
+Phân loại ban đầu lấy từ `windagent_architecture_comparison_report.md` §5.19;
+LOC chuẩn hoá tại P01 được đo trực tiếp bằng `str::lines()`.
 
 ### 6.1 Failure (>1000 LOC) — 6 file
 
 | File | LOC | Phase dự kiến xử lý |
 |---|---:|---|
-| `crates/wind-storage/src/repository.rs` | 2,345 | P10 |
-| `crates/wind-agent-runtime/src/service.rs` | 1,561 | P03 |
-| `crates/wind-storage/src/tool_repository.rs` | 1,329 | P10 |
-| `crates/wind-tool-runtime/src/pipeline.rs` | 1,247 | P06 |
-| `crates/wind-tool-runtime/src/process.rs` | 1,188 | P06 |
-| `crates/wind-contracts/src/model.rs` | 1,117 | P05 / P11 |
+| `crates/wind-storage/src/repository.rs` | 2,500 | P10 |
+| `crates/wind-agent-runtime/src/service.rs` | 1,612 | P03 |
+| `crates/wind-storage/src/tool_repository.rs` | 1,411 | P10 |
+| `crates/wind-tool-runtime/src/pipeline.rs` | 1,305 | P06 |
+| `crates/wind-tool-runtime/src/process.rs` | 1,262 | P06 |
+| `crates/wind-contracts/src/model.rs` | 1,215 | P05 / P11 |
 
-### 6.2 Warning (700–1000 LOC) — 3 file
+### 6.2 Warning (700–1000 LOC) — 6 file
 
 | File | LOC | Phase dự kiến xử lý |
 |---|---:|---|
-| `crates/wind-model-gateway/src/service.rs` | 917 | P05 |
-| `crates/wind-providers/src/openrouter.rs` | 840 | P05 |
-| `crates/wind-app/src/runtime.rs` | 779 | P12 |
+| `crates/wind-model-gateway/src/service.rs` | 968 | P05 |
+| `crates/wind-providers/src/openrouter.rs` | 897 | P05 |
+| `crates/wind-app/src/runtime.rs` | 846 | P12 |
+| `crates/wind-providers/src/scripted.rs` | 731 | P05 |
+| `crates/wind-config/src/provider.rs` | 723 | P10 |
+| `crates/wind-agent-runtime/src/coding.rs` | 702 | P03 |
 
-Tổng: **6 failure + 3 warning**. Đây là debt được phép tồn tại tạm thời trong
+Tổng: **6 failure + 6 warning**. Đây là debt được phép tồn tại tạm thời trong
 `architecture-debt.toml` (tạo ở P01); không được phát sinh debt mới.
 
 ## 7. Dependency violations / architecture debt
@@ -171,8 +175,8 @@ Hệ quả: `scripts/test.ps1` (chạy `check-deps.ps1 -SelfTest`) sẽ FAIL t�
 
 ## 8. Ghi chú phương pháp
 
-- Số LOC dùng làm baseline là số liệu đã công bố trong báo cáo kiến trúc (đo 2026-09-13).
-  Đếm lại thô bằng `Get-Content | .Count` có thể lệch vài dòng do dòng trống/cuối file;
-  khi P01 dựng `file_size.rs` phải dùng một phương pháp đếm duy nhất và ghi vào allowlist.
+- Số LOC dùng làm baseline và allowlist được đếm thống nhất bằng Rust `str::lines()`
+  trên nội dung UTF-8 của từng production `.rs`; `tests/architecture/file_size.rs`
+  là implementation chuẩn duy nhất cho phép đo này.
 - Baseline commit có nhiều file `artifacts/**/workspace` đang modified/untracked của người dùng;
   P00 giữ nguyên các thay đổi đó.

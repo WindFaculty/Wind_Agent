@@ -1,0 +1,114 @@
+# AI Navigation Contract (P01)
+
+Trạng thái: chốt ở P01. Nguồn: `wind_agnet_v2.md` (P01, P14), `windagent_target_architecture.md` §30/§31/§41, `windagent_architecture_comparison_report.md` §5.20/§5.21/§5.25.
+
+Tài liệu này là hợp đồng định vị cho coding agent. Nó trả lời câu hỏi:
+
+```text
+"Sửa lỗi này ở đâu?"
+```
+
+bằng tên capability, không bằng grep toàn repo.
+
+## 1. Navigation budget
+
+Một thay đổi/bug bình thường chỉ PASS nếu:
+
+| Chỉ số | Budget |
+|---|---|
+| Primary capability | `<= 1` |
+| Supporting capability | `<= 2` |
+| Top-level area (`core`, `adapters`, `platform`, `runtime`, `apps`) | `<= 3` |
+| Primary file cần sửa | `<= 6` |
+| Context phải đọc | `<= ~2000 LOC` |
+
+Định nghĩa đo (dùng cho P14 acceptance):
+
+```text
+Primary capability   = capability chứa fix
+Supporting capability = capability phải đọc để hiểu port/event liên quan
+Primary file          = file bị sửa trong diff của fix
+Context               = primary + supporting files agent phải đọc để hiểu invariant
+```
+
+Nếu một bug bình thường bắt coding agent đọc 8 crates / 15 files / 6000 LOC thì migration chưa hoàn thành, dù compile PASS.
+
+## 2. Routing table (target)
+
+`IF YOU NEED TO CHANGE` → mở đúng khu vực:
+
+| IF YOU NEED TO CHANGE | Target area |
+|---|---|
+| Execution loop | `core/agent/src/execution/` |
+| Agent stops too early / too late | `core/agent/src/termination/` |
+| Empty / reasoning-only / truncated completion | `core/agent/src/completion/` |
+| Verification (deterministic criteria) | `core/agent/src/verification/` |
+| Retry / repair | `core/agent/src/recovery/` |
+| Cancellation | `core/agent/src/cancellation/` |
+| Turn state / valid transitions | `core/agent/src/domain/turn_state.rs` |
+| Model interaction (port) | `core/agent/src/ports/model_port.rs` |
+| Tool interaction (port) | `core/agent/src/ports/tool_port.rs` |
+| Streaming / gateway timeout | `core/model/src/streaming/` |
+| Provider response parsing | `adapters/providers/<provider>/` |
+| Session lifecycle / recovery | `core/session/src/recovery/` (lifecycle: `lifecycle/`) |
+| Context assembly / history / instruction | `core/context/` |
+| Allow / ask / deny, risk, approval | `core/security/` |
+| Workspace authority / protected paths | `core/workspace/` |
+| SQLite mechanics / migrations / backup | `platform/database/` |
+| Tool execution mechanics / process / sandbox | `platform/process`, `platform/os/windows` |
+| Composition / wiring | `runtime/wind-runtime/src/composition/` |
+| CLI parse/render | `apps/cli/` (không business logic) |
+
+Mỗi core capability từ P03 trở đi bắt buộc có `README.md` với bảng `IF YOU NEED TO CHANGE` ở đầu và `ARCHITECTURE.md` mô tả authority + invariant.
+
+## 3. Capability map trong giai đoạn migration
+
+Baseline (P01) vẫn là layout phẳng G04. Bảng dưới là đường đi tạm thời để agent định vị trước khi các phase P02–P13 hoàn tất.
+
+| Capability đích | Crate hiện tại (baseline) | Phase chuyển |
+|---|---|---|
+| `core/kernel` | `wind-domain`, primitives trong `wind-contracts` | P02 |
+| `core/agent` | `wind-agent-runtime` | P03/P04 |
+| `core/model` | `wind-model-gateway`, `wind-model-catalog`, model domain trong `wind-contracts` | P05 |
+| `core/tooling` | `wind-tool-runtime` | P06 |
+| `core/session` | `wind-session-runtime` + session logic trong `wind-app` | P07 |
+| `core/context` | `wind-context-core`, `wind-instruction-runtime` | P08 |
+| `core/security` | `wind-policy`, `wind-approval`, sandbox semantics trong `wind-sandbox` | P09 |
+| `core/workspace` | `wind-workspace` | P09 |
+| `platform/database` | `wind-storage` | P10 |
+| `platform/messaging` | `wind-event-runtime` | P10 |
+| `adapters/providers` | `wind-providers` | P05/P10 |
+| `runtime` | `wind-app` | P12 |
+| `apps/cli` | `apps/cli` | giữ nguyên |
+
+## 4. AI navigation acceptance cases (đo ở P14)
+
+Mỗi case khai báo vùng kỳ vọng. P14 đo theo budget ở §1.
+
+| # | Prompt | Expected primary area (target) | Đường đi baseline (hôm nay) | Baseline crates |
+|---|---|---|---|---|
+| 1 | Agent không terminate sau completion hợp lệ | `core/agent/completion/` + `termination/` | `wind-agent-runtime/src/service.rs`, `coding.rs`, `types.rs` | 3–4 |
+| 2 | Agent gọi lặp cùng một tool | `core/agent/execution/` + `termination/` | `wind-agent-runtime/src/coding.rs`, `service.rs` | 1 |
+| 3 | Reasoning stream vẫn chạy nhưng gateway timeout | `core/model/streaming/` | `wind-model-gateway/src/{service,assembler}.rs`, `wind-providers/src/openrouter.rs` | 2 |
+| 4 | Provider parser bug (response sai schema) | `adapters/providers/<provider>/` | `wind-providers/src/openrouter.rs` | 1 |
+| 5 | Session recovery bug sau restart | `core/session/recovery/` | `wind-session-runtime/src/service.rs`, `wind-app/src/recovery.rs`, `wind-storage/src/repository.rs` | 3 |
+| 6 | Tool chạy đúng nhưng protected file bị sửa | `core/security/` + `core/workspace/` + `adapters/tools/filesystem/` | `wind-policy`, `wind-workspace/src/handle.rs`, `wind-tool-runtime/src/pipeline.rs` | 3 |
+| 7 | Sai context/history đưa vào model | `core/context/` | `wind-context-core`, `wind-instruction-runtime`, `wind-agent-runtime`, `wind-storage` | 3–4 |
+| 8 | Cancelled request lại chuyển COMPLETED | `core/agent/cancellation/` + `core/agent/domain/turn_state.rs` | `wind-agent-runtime/src/service.rs`, `wind-contracts/src/model.rs`, `wind-storage/src/repository.rs` | 3 |
+
+Baseline chưa đạt budget cho hầu hết case — đây là lý do migration. P14 là gate nghiệm thu: case 1 phải route được chỉ từ `core/agent/README.md` + `completion/` + `termination/` + `tests/`, không cần đọc model adapter, SQLite implementation hay runtime composition.
+
+## 5. Enforcement
+
+Hợp đồng này được giữ bởi:
+
+```text
+tests/architecture/dependency_direction.rs   (apps -> runtime -> core -> kernel)
+tests/architecture/forbidden_imports.rs      (không SQLite/HTTP/Win32 trong kernel/core)
+tests/architecture/cyclic_dependencies.rs    (không vòng lặp)
+tests/architecture/file_size.rs              (không god-file mới)
+tests/architecture/module_boundaries.rs      (không service.rs/types.rs; layer direction)
+tests/architecture/public_surface.rs         (surface tường minh, không rò infra)
+```
+
+Nợ cũ được freeze trong `architecture-debt.toml` (mỗi entry có `remove_by_phase`); vi phạm mới fail ngay. P13 yêu cầu allowlist = 0.

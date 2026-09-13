@@ -6,6 +6,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use wind_cli::deps::DebtFile;
+
 const ALLOWED_DEPENDENCIES: &[&str] = &[
     "wind-app",
     "wind-contracts",
@@ -13,6 +15,7 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "clap",
     "serde",
     "serde_json",
+    "toml",
 ];
 
 const FORBIDDEN_SOURCE_PATTERNS: &[&str] = &[
@@ -77,4 +80,47 @@ fn cli_does_not_bypass_the_application_facade() {
         violations.is_empty(),
         "CLI facade violations: {violations:#?}"
     );
+}
+
+fn load_debt_fixture(name: &str, contents: &str) -> Result<DebtFile, String> {
+    let path = std::env::temp_dir().join(format!("wind-{name}-{}.toml", std::process::id()));
+    fs::write(&path, contents).expect("write debt fixture");
+    let result = DebtFile::load(&path);
+    fs::remove_file(path).expect("remove debt fixture");
+    result
+}
+
+#[test]
+fn debt_allowlist_requires_reason_and_removal_phase() {
+    let missing_reason = r#"
+version = 1
+[[dependency_debt]]
+package = "wind-app"
+dependency = "wind-storage"
+remove_by_phase = "P12"
+"#;
+    assert!(load_debt_fixture("missing-reason", missing_reason).is_err());
+
+    let missing_phase = r#"
+version = 1
+[[dependency_debt]]
+package = "wind-app"
+dependency = "wind-storage"
+reason = "legacy dependency"
+"#;
+    assert!(load_debt_fixture("missing-phase", missing_phase).is_err());
+}
+
+#[test]
+fn debt_allowlist_rejects_unknown_schema_and_phase() {
+    assert!(load_debt_fixture("version", "version = 2\n").is_err());
+    let invalid_phase = r#"
+version = 1
+[[dependency_debt]]
+package = "wind-app"
+dependency = "wind-storage"
+reason = "legacy dependency"
+remove_by_phase = "later"
+"#;
+    assert!(load_debt_fixture("phase", invalid_phase).is_err());
 }

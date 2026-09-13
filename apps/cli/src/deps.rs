@@ -1,19 +1,33 @@
 //! Dependency enforcement (G01-09): forbidden edges, forbidden external
 //! crates and cycles, evaluated from `cargo metadata` JSON.
 //!
+//! P01 adds the architecture debt allowlist (`architecture-debt.toml`):
+//! existing violations listed there pass temporarily, any other violation
+//! fails. Cycles and missing policies can never be allowlisted.
+//!
 //! The same checker is exercised by:
 //! * `scripts/check-deps.ps1` and CI job `ci-dependency`;
 //! * `apps/cli/tests/dependency_rules.rs` (real workspace + violation fixture);
+//! * `tests/architecture/*.rs` via `crates/wind-architecture-tests`;
 //! * `tests/architecture/metadata.violation.json` (DEP-002).
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod debt;
+pub use debt::{
+    DebtFile, DependencyDebt, FileSizeDebt, ForbiddenImportDebt, ModuleBoundaryDebt,
+    PublicSurfaceDebt,
+};
+
 pub struct DepsArgs {
     pub json: bool,
     pub metadata: Option<PathBuf>,
     pub manifest_dir: Option<PathBuf>,
+    /// Optional `architecture-debt.toml` allowlist. When present, allowlisted
+    /// dependency violations are reported as debt instead of failing.
+    pub debt: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -47,6 +61,67 @@ impl Report {
             "violations": self.violations,
         })
     }
+
+    /// Split raw violations into allowlisted debt and remaining violations.
+    /// Cycles and missing policies are never allowlisted.
+    pub fn partition(self, debt: &DebtFile) -> (Report, Vec<Violation>) {
+        let mut remaining = Vec::new();
+        let mut allowed = Vec::new();
+        for violation in self.violations {
+            if debt.allows(&violation) {
+                allowed.push(violation);
+            } else {
+                remaining.push(violation);
+            }
+        }
+        (
+            Report {
+                packages_checked: self.packages_checked,
+                violations: remaining,
+            },
+            allowed,
+        )
+    }
+}
+
+/// Result of `check`: raw violations split by the debt allowlist.
+#[derive(Debug, Default)]
+pub struct CheckReport {
+    pub packages_checked: usize,
+    pub violations: Vec<Violation>,
+    pub allowed: Vec<Violation>,
+    pub stale_debt: Vec<String>,
+}
+
+impl CheckReport {
+    pub fn ok(&self) -> bool {
+        self.violations.is_empty()
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "status": if self.ok() { "ok" } else { "violation" },
+            "packages_checked": self.packages_checked,
+            "violations": self.violations,
+            "allowed_debt": self.allowed,
+            "stale_debt": self.stale_debt,
+        })
+    }
+}
+
+/// Debt entries that no longer match any raw violation; they must be deleted.
+pub fn stale_dependency_debt<'a>(
+    debt: &'a DebtFile,
+    violations: &[Violation],
+) -> Vec<&'a DependencyDebt> {
+    debt.dependency_debt
+        .iter()
+        .filter(|entry| {
+            !violations.iter().any(|violation| {
+                violation.package == entry.package && violation.dependency == entry.dependency
+            })
+        })
+        .collect()
 }
 
 #[derive(Debug, Deserialize)]
@@ -204,6 +279,35 @@ const POLICIES: &[Policy] = &[
         allowed_external: &[],
     },
     Policy {
+        name: "wind-policy",
+        allowed_internal: &["wind-domain", "wind-contracts"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-approval",
+        allowed_internal: &["wind-domain", "wind-contracts", "wind-storage"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-sandbox",
+        allowed_internal: &["wind-domain", "wind-contracts"],
+        allowed_external: &["windows-sys"],
+    },
+    Policy {
+        name: "wind-tool-runtime",
+        allowed_internal: &[
+            "wind-domain",
+            "wind-contracts",
+            "wind-storage",
+            "wind-workspace",
+            "wind-event-runtime",
+            "wind-policy",
+            "wind-approval",
+            "wind-sandbox",
+        ],
+        allowed_external: &["windows-sys"],
+    },
+    Policy {
         name: "wind-app",
         allowed_internal: &[
             "wind-domain",
@@ -231,29 +335,19 @@ const POLICIES: &[Policy] = &[
         allowed_internal: &["wind-domain", "wind-contracts", "wind-app"],
         allowed_external: &[],
     },
+    Policy {
+        name: "wind-architecture-tests",
+        allowed_internal: &["wind-cli"],
+        allowed_external: &[],
+    },
 ];
 
-const WORKSPACE_CRATES: &[&str] = &[
-    "wind-domain",
-    "wind-contracts",
-    "wind-config",
-    "wind-observability",
-    "wind-storage",
-    "wind-workspace",
-    "wind-event-runtime",
-    "wind-command-runtime",
-    "wind-session-runtime",
-    "wind-artifacts",
-    "wind-secrets",
-    "wind-model-catalog",
-    "wind-providers",
-    "wind-context-core",
-    "wind-instruction-runtime",
-    "wind-model-gateway",
-    "wind-agent-runtime",
-    "wind-app",
-    "wind-cli",
-];
+/// With `cargo metadata --no-deps`, every package is a workspace member.
+/// `wind-*` is the repository-wide naming contract; a member without a policy
+/// is reported as `MissingPolicy` and can never be allowlisted as debt.
+fn is_workspace_crate(name: &str) -> bool {
+    name.starts_with("wind-")
+}
 
 /// External crates that must never appear in the foundation graph unless the
 /// owning adapter explicitly allows them.
@@ -276,7 +370,7 @@ fn check_packages(packages: &[Package]) -> Report {
     let mut present = Vec::new();
 
     for package in packages {
-        if !WORKSPACE_CRATES.contains(&package.name.as_str()) {
+        if !is_workspace_crate(&package.name) {
             continue;
         }
         present.push(package.name.clone());
@@ -330,7 +424,7 @@ fn check_packages(packages: &[Package]) -> Report {
             if package.name == "wind-domain"
                 && !is_dev
                 && !DOMAIN_ALLOWED_EXTERNAL.contains(&dependency.name.as_str())
-                && !WORKSPACE_CRATES.contains(&dependency.name.as_str())
+                && !is_workspace_crate(&dependency.name)
             {
                 report.violations.push(Violation {
                     kind: ViolationKind::ForbiddenExternal,
@@ -354,7 +448,7 @@ fn detect_cycles(packages: &[Package]) -> Vec<Violation> {
     let nodes: Vec<&str> = packages
         .iter()
         .map(|package| package.name.as_str())
-        .filter(|name| WORKSPACE_CRATES.contains(name))
+        .filter(|name| is_workspace_crate(name))
         .collect();
 
     fn visit(
@@ -381,7 +475,7 @@ fn detect_cycles(packages: &[Package]) -> Vec<Violation> {
         stack.push(node.to_string());
         if let Some(package) = packages.iter().find(|p| p.name == node) {
             for dependency in &package.dependencies {
-                if WORKSPACE_CRATES.contains(&dependency.name.as_str()) {
+                if is_workspace_crate(&dependency.name) {
                     visit(&dependency.name, packages, stack, visited, violations);
                 }
             }
@@ -412,6 +506,34 @@ pub fn check_from_options(args: &DepsArgs) -> Result<Report, String> {
         }
     };
     check_metadata_json(&raw)
+}
+
+/// Run the checker and split the result with the optional `architecture-debt.toml`
+/// allowlist (`DepsArgs::debt`). Without a debt file the report passes only when
+/// there are no violations at all.
+pub fn check(args: &DepsArgs) -> Result<CheckReport, String> {
+    let report = check_from_options(args)?;
+    let debt = match &args.debt {
+        Some(path) => DebtFile::load(path)?,
+        None => DebtFile::default(),
+    };
+    // Staleness only makes sense against the real workspace: a metadata fixture
+    // intentionally contains a subset of packages.
+    let stale_debt = if args.metadata.is_some() {
+        Vec::new()
+    } else {
+        stale_dependency_debt(&debt, &report.violations)
+            .into_iter()
+            .map(|entry| format!("{} -> {}", entry.package, entry.dependency))
+            .collect()
+    };
+    let (remaining, allowed) = report.partition(&debt);
+    Ok(CheckReport {
+        packages_checked: remaining.packages_checked,
+        violations: remaining.violations,
+        allowed,
+        stale_debt,
+    })
 }
 
 fn run_cargo_metadata(directory: &Path) -> Result<String, String> {

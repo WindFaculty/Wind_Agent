@@ -1,0 +1,228 @@
+# Architecture debt allowlist (P01 — Architecture Guardrails & AI Navigation Contract).
+#
+# Rule (P01 → P13):
+#   existing debt  -> allowed temporarily (an entry in this file)
+#   new violation  -> forbidden (checker + tests FAIL)
+#   file grows     -> forbidden (baseline_loc is a ceiling)
+#
+# This file is read by:
+#   * `wind deps check --debt architecture-debt.toml` (dependency violations);
+#   * `crates/wind-architecture-tests` (all six tests/architecture suites).
+#
+# Every entry carries `remove_by_phase`; the phase that pays the debt down must
+# delete the entry in the same commit, otherwise the stale check fails.
+# P13 requires this file to be empty (architecture debt = 0), except for the
+# official exceptions: generated code, migration, fixture, static schema.
+
+version = 1
+
+# ---------------------------------------------------------------------------
+# Dependency direction debt (checked from `cargo metadata`).
+# Target direction: apps -> runtime -> core -> kernel;
+# adapters implement core ports; platform never imports core business code.
+# ---------------------------------------------------------------------------
+
+[[dependency_debt]]
+package = "wind-agent-runtime"
+dependency = "wind-workspace"
+reason = "Agent reaches into workspace implementation; P04 replaces it with a workspace/session port."
+remove_by_phase = "P04"
+
+[[dependency_debt]]
+package = "wind-app"
+dependency = "wind-approval"
+reason = "G04 composition root wired approval directly; P12 moves wiring to wind-runtime."
+remove_by_phase = "P12"
+
+[[dependency_debt]]
+package = "wind-app"
+dependency = "wind-policy"
+reason = "G04 composition root wired policy directly; P12 moves wiring to wind-runtime."
+remove_by_phase = "P12"
+
+[[dependency_debt]]
+package = "wind-app"
+dependency = "wind-sandbox"
+reason = "G04 composition root wired sandbox directly; P12 moves wiring to wind-runtime."
+remove_by_phase = "P12"
+
+[[dependency_debt]]
+package = "wind-app"
+dependency = "wind-tool-runtime"
+reason = "G04 composition root wired tool executor directly; P12 moves wiring to wind-runtime."
+remove_by_phase = "P12"
+
+[[dependency_debt]]
+package = "wind-app"
+dependency = "rusqlite"
+reason = "dev-dependency: persistence tests open the database directly; P10/P12 move them behind adapters."
+remove_by_phase = "P12"
+
+[[dependency_debt]]
+package = "wind-tool-runtime"
+dependency = "rusqlite"
+reason = "dev-dependency: tool ledger tests open the database directly; P06/P10 move them behind adapters."
+remove_by_phase = "P06"
+
+# ---------------------------------------------------------------------------
+# Forbidden import debt (source scan, production code only).
+# Target: kernel/core never import SQLite/reqwest/OS APIs; those live in
+# platform/adapters. At P01 the crates below still embed OS mechanics.
+# ---------------------------------------------------------------------------
+
+[[forbidden_import_debt]]
+crate = "wind-workspace"
+pattern = "windows_sys::"
+reason = "handle-relative path resolution uses Win32 handle APIs; P09 moves it to platform/os/windows."
+remove_by_phase = "P09"
+
+[[forbidden_import_debt]]
+crate = "wind-artifacts"
+pattern = "windows_sys::"
+reason = "atomic file finalization uses Win32 replace semantics; P10 moves it to platform/filesystem."
+remove_by_phase = "P10"
+
+[[forbidden_import_debt]]
+crate = "wind-tool-runtime"
+pattern = "windows_sys::"
+reason = "process executor and sandbox mechanics are Win32-specific; P06 moves them to platform/os/windows."
+remove_by_phase = "P06"
+
+[[forbidden_import_debt]]
+crate = "wind-secrets"
+pattern = "windows_sys::"
+reason = "Credential Manager storage is a Windows adapter; P09/P10 moves it to adapters/secrets."
+remove_by_phase = "P09"
+
+[[forbidden_import_debt]]
+crate = "wind-sandbox"
+pattern = "windows_sys::"
+reason = "AppContainer/job-object setup is Win32 mechanics; P09 moves it to platform/os/windows."
+remove_by_phase = "P09"
+
+# ---------------------------------------------------------------------------
+# File-size debt (production .rs files under */src). Counting method: number of
+# lines produced by Rust `str::lines()` (see wind-architecture-tests). Thresholds:
+#   <=400 healthy | 401-700 review | 701-1000 warning | >1000 failure
+# The 12 files below were >700 LOC at P01; baseline_loc is a ceiling, a file may
+# only shrink. When a file drops <=700 (or is deleted) the entry must be removed.
+# ---------------------------------------------------------------------------
+
+[[file_size_debt]]
+path = "crates/wind-storage/src/repository.rs"
+baseline_loc = 2500
+reason = "legacy god repository; business transition rule embedded in SQL."
+remove_by_phase = "P10"
+
+[[file_size_debt]]
+path = "crates/wind-agent-runtime/src/service.rs"
+baseline_loc = 1612
+reason = "god AgentRuntime service holding storage/events/bus/gateway/catalog."
+remove_by_phase = "P03"
+
+[[file_size_debt]]
+path = "crates/wind-storage/src/tool_repository.rs"
+baseline_loc = 1411
+reason = "tool ledger repository; split persistence mechanics at P10."
+remove_by_phase = "P10"
+
+[[file_size_debt]]
+path = "crates/wind-tool-runtime/src/pipeline.rs"
+baseline_loc = 1305
+reason = "tool semantics and execution conflation; P06 splits core/tooling."
+remove_by_phase = "P06"
+
+[[file_size_debt]]
+path = "crates/wind-tool-runtime/src/process.rs"
+baseline_loc = 1262
+reason = "managed process executor; P06 moves mechanics to platform/process."
+remove_by_phase = "P06"
+
+[[file_size_debt]]
+path = "crates/wind-contracts/src/model.rs"
+baseline_loc = 1215
+reason = "model domain lives in wind-contracts; P05/P11 move it to core/model."
+remove_by_phase = "P05"
+
+[[file_size_debt]]
+path = "crates/wind-model-gateway/src/service.rs"
+baseline_loc = 968
+reason = "gateway service mixes routing/streaming/assembly; P05 splits core/model."
+remove_by_phase = "P05"
+
+[[file_size_debt]]
+path = "crates/wind-providers/src/openrouter.rs"
+baseline_loc = 897
+reason = "OpenRouter adapter mixes transport/parsing/pricing; P05 splits adapter."
+remove_by_phase = "P05"
+
+[[file_size_debt]]
+path = "crates/wind-app/src/runtime.rs"
+baseline_loc = 846
+reason = "composition root exposes internals; P12 shrinks to facade-only."
+remove_by_phase = "P12"
+
+[[file_size_debt]]
+path = "crates/wind-providers/src/scripted.rs"
+baseline_loc = 731
+reason = "scripted provider fixture grows with gateway cases; P05 splits adapter."
+remove_by_phase = "P05"
+
+[[file_size_debt]]
+path = "crates/wind-config/src/provider.rs"
+baseline_loc = 723
+reason = "provider configuration parsing; P10 splits configuration platform."
+remove_by_phase = "P10"
+
+[[file_size_debt]]
+path = "crates/wind-agent-runtime/src/coding.rs"
+baseline_loc = 702
+reason = "coding loop mixes completion/termination/execution; P03 splits it."
+remove_by_phase = "P03"
+
+# ---------------------------------------------------------------------------
+# Module boundary debt (forbidden module names + within-crate layering).
+# Target naming (report §5.18/§27): no service.rs / manager.rs / helper.rs /
+# utils.rs / common.rs / misc.rs / types.rs. At P01 these files still exist.
+# ---------------------------------------------------------------------------
+
+[[module_boundary_debt]]
+path = "crates/wind-agent-runtime/src/service.rs"
+rule = "forbidden_module_name"
+reason = "god service; P03 decomposes the runtime into capability folders."
+remove_by_phase = "P03"
+
+[[module_boundary_debt]]
+path = "crates/wind-agent-runtime/src/types.rs"
+rule = "forbidden_module_name"
+reason = "grab-bag types; P03 colocates each type with its owner module."
+remove_by_phase = "P03"
+
+[[module_boundary_debt]]
+path = "crates/wind-model-gateway/src/service.rs"
+rule = "forbidden_module_name"
+reason = "P05 splits gateway into streaming/routing/application."
+remove_by_phase = "P05"
+
+[[module_boundary_debt]]
+path = "crates/wind-session-runtime/src/service.rs"
+rule = "forbidden_module_name"
+reason = "P07 splits session lifecycle/recovery/history."
+remove_by_phase = "P07"
+
+[[module_boundary_debt]]
+path = "crates/wind-approval/src/service.rs"
+rule = "forbidden_module_name"
+reason = "P09 moves approval semantics into core/security/approval."
+remove_by_phase = "P09"
+
+[[module_boundary_debt]]
+path = "crates/wind-sandbox/src/service.rs"
+rule = "forbidden_module_name"
+reason = "P09 splits sandbox capability model from Win32 mechanics."
+remove_by_phase = "P09"
+
+# ---------------------------------------------------------------------------
+# Public surface debt (glob re-exports across crates, hostile types in public
+# API). No entries at P01: the workspace is already clean for these rules.
+# ---------------------------------------------------------------------------

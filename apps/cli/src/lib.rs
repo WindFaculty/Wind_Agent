@@ -318,6 +318,9 @@ pub enum DepsCommand {
         /// Directory where cargo metadata is invoked from (default: cwd).
         #[arg(long, value_name = "DIR")]
         manifest_dir: Option<PathBuf>,
+        /// Architecture debt allowlist (existing violations pass temporarily).
+        #[arg(long, value_name = "FILE")]
+        debt: Option<PathBuf>,
     },
 }
 
@@ -479,10 +482,12 @@ pub fn run(cli: Cli) -> i32 {
             DepsCommand::Check {
                 metadata,
                 manifest_dir,
+                debt,
             } => commands::deps::run(deps::DepsArgs {
                 json: cli.json,
                 metadata,
                 manifest_dir,
+                debt,
             }),
         },
         Command::Debug { command } => {

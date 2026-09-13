@@ -4,8 +4,7 @@ use crate::deps::{self, DepsArgs};
 use crate::exit;
 
 pub fn run(args: DepsArgs) -> i32 {
-    let _ = args;
-    let report = match deps::check_from_options(&args) {
+    let report = match deps::check(&args) {
         Ok(report) => report,
         Err(error) => {
             eprintln!("[fail] dependency check could not run: {error}");
@@ -18,9 +17,9 @@ pub fn run(args: DepsArgs) -> i32 {
             "{}",
             serde_json::to_string_pretty(&report.to_json()).unwrap()
         );
-    } else if report.violations.is_empty() {
+    } else if report.ok() {
         println!(
-            "[pass] {} package(s) checked; no forbidden dependency or cycle",
+            "[pass] {} package(s) checked; no new forbidden dependency or cycle",
             report.packages_checked
         );
     } else {
@@ -33,7 +32,16 @@ pub fn run(args: DepsArgs) -> i32 {
         }
     }
 
-    if report.violations.is_empty() {
+    if !args.json {
+        for violation in &report.allowed {
+            println!("  [debt] {}", violation.message);
+        }
+        for entry in &report.stale_debt {
+            println!("  [debt][stale] {entry} no longer violates; remove the allowlist entry");
+        }
+    }
+
+    if report.ok() {
         exit::OK
     } else {
         exit::INVALID

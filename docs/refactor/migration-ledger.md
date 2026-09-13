@@ -11,7 +11,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | Phase | Mục tiêu | Phạm vi chính | Status | Validation | Evidence |
 |---|---|---|---|---|---|
 | **P00** | Freeze runtime behavior | 2 race test + 4 tài liệu baseline | **DONE** | fmt, clippy, workspace test, G04 invariant suite | `tests`: `stale_tool_transition_...`, `cancelled_request_cannot_complete`; `docs/refactor/*` |
-| P01 | Architecture guardrails & AI navigation | `tests/architecture/*`, `architecture-debt.toml`, `docs/architecture/ai-navigation.md` | PENDING | architecture tests exist, baseline không fail vì debt cũ | — |
+| P01 | Architecture guardrails & AI navigation | `tests/architecture/*`, `architecture-debt.toml`, `docs/architecture/ai-navigation.md` | **DONE** | fmt, clippy, workspace test (405/0/1), 11 arch tests PASS, `check-deps.ps1 -SelfTest` PASS | `architecture-debt.toml`; `crates/wind-architecture-tests`; `tests/architecture/*`; `docs/architecture/ai-navigation.md`; CI job `ci-architecture` |
 | P02 | Extract `wind-kernel` | ids/error/time/cancellation/event primitives | PENDING | kernel compile độc lập, workspace test | — |
 | P03 | Decompose agent runtime in-place | `wind-agent-runtime` → capability layout, xoá `service.rs` | PENDING | 390+ regression, 10/10 invariant, no file >700 LOC | — |
 | P04 | Create `core/wind-agent` | ports + `TurnStateMachine::transition`, compat bridge | PENDING | agent không import storage/provider concrete | — |
@@ -52,3 +52,46 @@ Migration vẫn được phép tiếp tục vì đây là debt G04 đã được
 allowlist; nếu không xử lý ở P01 thì **STOP** trước P02.
 
 Nếu P00 không đạt G0–G3: **STOP MIGRATION** (không bắt đầu P01).
+
+## P01 deliverables (đã hoàn thành)
+
+1. **Debt allowlist** — `architecture-debt.toml`:
+   - `dependency_debt` (7 entry): `wind-agent-runtime -> wind-workspace`,
+     `wind-app -> {approval, policy, sandbox, tool-runtime, rusqlite}`,
+     `wind-tool-runtime -> rusqlite` (dev);
+   - `forbidden_import_debt` (5 entry): `windows_sys::` trong
+     `wind-workspace`, `wind-artifacts`, `wind-tool-runtime`, `wind-secrets`,
+     `wind-sandbox`;
+   - `file_size_debt` (12 entry): 6 file >1000 LOC + 6 file trong vùng 701–1000
+     (đo bằng `str::lines()`; baseline là trần, file chỉ được nhỏ đi);
+   - `module_boundary_debt` (6 entry): `service.rs`/`types.rs` chờ P03/P05/P07/P09.
+2. **Sáu suite kiến trúc** — `tests/architecture/{dependency_direction,forbidden_imports,cyclic_dependencies,file_size,module_boundaries,public_surface}.rs`,
+   đăng ký qua crate dev-only `crates/wind-architecture-tests` (11 test) nên
+   `cargo test --workspace` và CI job `ci-architecture` chạy chúng.
+3. **Checker nâng cấp** — `wind deps check --debt architecture-debt.toml`:
+   existing violation = debt (pass), new violation = fail, cycle/missing policy
+   không bao giờ được allowlist, stale entry bị báo để buộc dọn.
+   Schema version phải là `1`; mọi entry bắt buộc có `reason` không rỗng và
+   `remove_by_phase` hợp lệ trong `P00`–`P15`.
+   Toàn bộ crate `wind-*` (24 member) giờ đều có policy, hết lỗ hổng crate mới
+   không bị kiểm tra.
+4. **AI Navigation Contract** — `docs/architecture/ai-navigation.md`: budget,
+   routing table, capability map baseline → target, 8 acceptance case cho P14.
+5. **CI** — job `ci-architecture` mới; `ci-dependency` và
+   `scripts/check-deps.ps1` dùng debt allowlist; self-test fixture vẫn phải fail.
+
+## P01 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 405 passed / 0 failed / 1 ignored (392 baseline + 11 arch + 2 debt-schema test) |
+| G3 | 10/10 G04 invariants PASS | PASS (không đổi runtime) |
+| G4 | `scripts/check-deps.ps1 -SelfTest` | **PASS** (trước P01: FAIL 6 vi phạm; nay 7 vi phạm pre-existing được allowlist theo phase) |
+| G5 | Architecture test infrastructure | `cargo test -p wind-architecture-tests` PASS (11 test) |
+| G6 | protected-file violation = 0 | giữ nguyên (không đổi code runtime) |
+
+Từ P01 trở đi: **vi phạm kiến trúc mới = FAIL**, debt cũ chỉ pass khi có entry
+kèm `remove_by_phase`; entry stale cũng FAIL để buộc allowlist co lại mỗi phase.
+P02 có thể bắt đầu.
