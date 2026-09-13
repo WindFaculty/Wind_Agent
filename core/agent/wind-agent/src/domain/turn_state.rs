@@ -1,0 +1,121 @@
+//! Turn state authority: the domain decides which transitions are legal; the
+//! repository only guarantees the atomic compare-and-set.
+//!
+//! ```text
+//! TurnStateMachine::transition(snapshot, intent) -> TransitionResult
+//!        │ validates
+//!        ▼
+//! TransitionIntent ──► TurnRepository port ──► atomic persistence CAS
+//! ```
+
+use crate::error::AgentError;
+use wind_domain::{SessionId, TurnId, TurnPhase, TurnState};
+
+/// The fields of a turn row the runtime actually uses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnSnapshot {
+    pub session_id: SessionId,
+    pub state: TurnState,
+    pub execution_phase: Option<TurnPhase>,
+}
+
+impl TurnSnapshot {
+    /// A model step may only start from a non-terminal turn that is not held
+    /// for recovery.
+    pub fn ensure_runnable(&self, turn_id: &TurnId) -> Result<(), AgentError> {
+        if self.state.is_terminal() {
+            return Err(AgentError::TurnNotRunnable {
+                turn_id: turn_id.to_string(),
+                state: self.state.as_str().to_string(),
+            });
+        }
+        if self.execution_phase == Some(TurnPhase::RecoveryHold) {
+            return Err(AgentError::TurnNotRunnable {
+                turn_id: turn_id.to_string(),
+                state: "RECOVERY_HOLD".to_string(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// What the agent decided to do with a turn state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransitionIntent {
+    /// Start (or continue) a non-terminal turn as RUNNING with a phase.
+    /// Refused when the turn is terminal.
+    StartRunning(Option<TurnPhase>),
+    /// Update the execution phase of a RUNNING turn. Refused when the turn is
+    /// not RUNNING (a terminal state is never resurrected).
+    PhaseIfRunning(TurnPhase),
+    /// Move a non-terminal turn to a terminal state. Refused when the turn is
+    /// already terminal.
+    Finish(TurnState),
+}
+
+/// Result of the repository's atomic compare-and-set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransitionResult {
+    pub previous: Option<TurnState>,
+    pub current: Option<TurnState>,
+    pub changed: bool,
+}
+
+impl TransitionResult {
+    pub fn no_change(previous: Option<TurnState>) -> Self {
+        Self {
+            previous,
+            current: previous,
+            changed: false,
+        }
+    }
+}
+
+/// The single transition authority. Callers (including repositories) must not
+/// invent transitions: they ask the state machine what is legal.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct TurnStateMachine;
+
+impl TurnStateMachine {
+    /// Validate an intent against the current snapshot and describe the
+    /// outcome. A refused intent yields `changed = false`; persistence must
+    /// then skip every write.
+    pub fn transition(
+        previous: Option<&TurnSnapshot>,
+        intent: TransitionIntent,
+    ) -> TransitionResult {
+        let previous_state = previous.map(|turn| turn.state);
+        let current = match (previous_state, intent) {
+            (Some(state), TransitionIntent::StartRunning(_)) if !state.is_terminal() => {
+                Some(TurnState::Running)
+            }
+            (Some(TurnState::Running), TransitionIntent::PhaseIfRunning(_)) => {
+                Some(TurnState::Running)
+            }
+            (Some(state), TransitionIntent::Finish(target))
+                if target.is_terminal() && !state.is_terminal() =>
+            {
+                Some(target)
+            }
+            _ => None,
+        };
+        match current {
+            Some(current) => TransitionResult {
+                previous: previous_state,
+                current: Some(current),
+                changed: true,
+            },
+            None => TransitionResult::no_change(previous_state),
+        }
+    }
+}
+
+/// Event kind for a finalized turn state. Every state that is neither
+/// COMPLETED nor CANCELLED is reported as a failure.
+pub(crate) fn terminal_event_kind(state: TurnState) -> &'static str {
+    match state {
+        TurnState::Completed => "turn.completed",
+        TurnState::Cancelled => "turn.cancelled",
+        _ => "turn.failed",
+    }
+}

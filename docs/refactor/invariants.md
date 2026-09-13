@@ -12,7 +12,7 @@ Nguồn: `docs/14-production-invariants.md`, `docs/architecture/invariant-tracea
 |---|---|---|---|
 | 1 | Terminal turn state không thể hồi sinh | `terminal_turn_cannot_be_resurrected` (`crates/wind-app/tests/g04_stabilization.rs`) | PASS |
 | 2 | Reasoning stream tính là stream activity | provider unit tests (`crates/wind-providers/src/openrouter.rs`) | PASS |
-| 3 | Reasoning-only không phải completion | `empty_completion_never_silently_completes`, `crates/wind-agent-runtime/src/types.rs` | PASS |
+| 3 | Reasoning-only không phải completion | `empty_completion_never_silently_completes`, `core/agent/wind-agent/src/completion/classifier.rs` (P04) | PASS |
 | 4 | Output bị cắt (truncated) không phải completion | `truncated_completion_is_not_treated_as_final_answer` | PASS |
 | 5 | Đúng một terminal event từ gateway | `crates/wind-model-gateway/tests/gateway_pipeline.rs` | PASS |
 | 6 | **Stale tool transition không publish terminal event lần hai** | **MỚI P00.2**: `stale_tool_transition_does_not_publish_a_second_terminal_event` (`crates/wind-tool-runtime/tests/tool_pipeline.rs`) | PASS |
@@ -57,6 +57,9 @@ CANCELLED -> COMPLETED  IMPOSSIBLE
 Cơ chế bảo vệ:
 - `TurnRepository::finish_state` chỉ update từ `CREATED`/`RUNNING` → `CANCELLED` thắng thì `COMPLETED` không ghi được.
 - `ModelRequestRepository::transition` chỉ update khi `state NOT IN ('COMPLETED','FAILED','CANCELLED','INTERRUPTED')`.
+- Từ P04, `TurnStateMachine::transition` (`core/agent/wind-agent/src/domain/turn_state.rs`)
+  từ chối intent khi turn đã terminal; repository chỉ CAS và mọi terminal event chỉ
+  được emit khi `TransitionResult.changed == true`.
 
 Test xác nhận: sau khi cancel, `finish_state(Completed)` và `ModelRequestRepository::complete`
 đều trả `false`; trạng thái turn/request vẫn `CANCELLED`; không có event `turn.completed`

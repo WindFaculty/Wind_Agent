@@ -269,8 +269,14 @@ const POLICIES: &[Policy] = &[
         allowed_external: &[],
     },
     Policy {
+        name: "wind-agent",
+        allowed_internal: &["wind-domain", "wind-contracts"],
+        allowed_external: &[],
+    },
+    Policy {
         name: "wind-agent-runtime",
         allowed_internal: &[
+            "wind-agent",
             "wind-domain",
             "wind-contracts",
             "wind-storage",
@@ -279,7 +285,6 @@ const POLICIES: &[Policy] = &[
             "wind-instruction-runtime",
             "wind-model-catalog",
             "wind-model-gateway",
-            "wind-secrets",
         ],
         allowed_external: &[],
     },

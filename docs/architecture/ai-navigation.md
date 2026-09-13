@@ -39,15 +39,16 @@ Nếu một bug bình thường bắt coding agent đọc 8 crates / 15 files / 
 
 | IF YOU NEED TO CHANGE | Target area |
 |---|---|
-| Execution loop | `core/agent/src/execution/` |
-| Agent stops too early / too late | `core/agent/src/termination/` |
-| Empty / reasoning-only / truncated completion | `core/agent/src/completion/` |
-| Verification (deterministic criteria) | `core/agent/src/verification/` |
-| Retry / repair | `core/agent/src/recovery/` |
-| Cancellation | `core/agent/src/cancellation/` |
-| Turn state / valid transitions | `core/agent/src/domain/turn_state.rs` |
-| Model interaction (port) | `core/agent/src/ports/model_port.rs` |
-| Tool interaction (port) | `core/agent/src/ports/tool_port.rs` |
+| Execution loop | `core/agent/wind-agent/src/execution/` |
+| Agent stops too early / too late | `core/agent/wind-agent/src/termination/` |
+| Empty / reasoning-only / truncated completion | `core/agent/wind-agent/src/completion/` |
+| Verification (deterministic criteria) | `core/agent/wind-agent/src/verification/` |
+| Retry / repair | `core/agent/wind-agent/src/recovery/` |
+| Cancellation | `core/agent/wind-agent/src/cancellation/` |
+| Turn state / valid transitions | `core/agent/wind-agent/src/domain/turn_state.rs` |
+| Model interaction (port) | `core/agent/wind-agent/src/ports/model_port.rs` |
+| Tool interaction (port) | `core/agent/wind-agent/src/ports/tool_port.rs` |
+| Persistence/commit port (atomic CAS) | `core/agent/wind-agent/src/ports/turn_repository.rs` |
 | Primitive runtime vocab (ID / error / time / cancel) | `core/kernel/wind-kernel/src/` |
 | Streaming / gateway timeout | `core/model/src/streaming/` |
 | Provider response parsing | `adapters/providers/<provider>/` |
@@ -69,7 +70,7 @@ Baseline (P01) vẫn là layout phẳng G04. Bảng dưới là đường đi t�
 | Capability đích | Crate hiện tại (baseline) | Phase chuyển |
 |---|---|---|
 | `core/kernel` | **`wind-kernel`** tại `core/kernel/wind-kernel` (P02 DONE; compat re-export tại `wind-domain`/`wind-contracts`) | P02 |
-| `core/agent` | `wind-agent-runtime` | P03/P04 |
+| `core/agent` | **`wind-agent`** tại `core/agent/wind-agent` (P04 DONE: ports + `TurnStateMachine`); compat adapter/API tại `crates/wind-agent-runtime` | P04 |
 | `core/model` | `wind-model-gateway`, `wind-model-catalog`, model domain trong `wind-contracts` | P05 |
 | `core/tooling` | `wind-tool-runtime` | P06 |
 | `core/session` | `wind-session-runtime` + session logic trong `wind-app` | P07 |
@@ -88,14 +89,14 @@ Mỗi case khai báo vùng kỳ vọng. P14 đo theo budget ở §1.
 
 | # | Prompt | Expected primary area (target) | Đường đi baseline (hôm nay) | Baseline crates |
 |---|---|---|---|---|
-| 1 | Agent không terminate sau completion hợp lệ | `core/agent/completion/` + `termination/` | `wind-agent-runtime/src/service.rs`, `coding.rs`, `types.rs` | 3–4 |
-| 2 | Agent gọi lặp cùng một tool | `core/agent/execution/` + `termination/` | `wind-agent-runtime/src/coding.rs`, `service.rs` | 1 |
+| 1 | Agent không terminate sau completion hợp lệ | `core/agent/completion/` + `termination/` | `core/agent/wind-agent/src/{completion,termination}/`, `src/execution/execution_loop.rs` (P04) | 1 |
+| 2 | Agent gọi lặp cùng một tool | `core/agent/execution/` + `termination/` | `core/agent/wind-agent/src/execution/{execution_loop,tool_step}.rs` (P04) | 1 |
 | 3 | Reasoning stream vẫn chạy nhưng gateway timeout | `core/model/streaming/` | `wind-model-gateway/src/{service,assembler}.rs`, `wind-providers/src/openrouter.rs` | 2 |
 | 4 | Provider parser bug (response sai schema) | `adapters/providers/<provider>/` | `wind-providers/src/openrouter.rs` | 1 |
 | 5 | Session recovery bug sau restart | `core/session/recovery/` | `wind-session-runtime/src/service.rs`, `wind-app/src/recovery.rs`, `wind-storage/src/repository.rs` | 3 |
 | 6 | Tool chạy đúng nhưng protected file bị sửa | `core/security/` + `core/workspace/` + `adapters/tools/filesystem/` | `wind-policy`, `wind-workspace/src/handle.rs`, `wind-tool-runtime/src/pipeline.rs` | 3 |
-| 7 | Sai context/history đưa vào model | `core/context/` | `wind-context-core`, `wind-instruction-runtime`, `wind-agent-runtime`, `wind-storage` | 3–4 |
-| 8 | Cancelled request lại chuyển COMPLETED | `core/agent/cancellation/` + `core/agent/domain/turn_state.rs` | `wind-agent-runtime/src/service.rs`, `wind-contracts/src/model.rs`, `wind-storage/src/repository.rs` | 3 |
+| 7 | Sai context/history đưa vào model | `core/context/` | `core/agent/wind-agent/src/execution/execution_context.rs` + `src/ports/context_port.rs` (P04); adapter `wind-agent-runtime/src/adapters/context.rs` | 2 |
+| 8 | Cancelled request lại chuyển COMPLETED | `core/agent/cancellation/` + `core/agent/domain/turn_state.rs` | `core/agent/wind-agent/src/{cancellation,domain}/` (P04) + `wind-agent-runtime/src/adapters/repository.rs` (CAS) | 2 |
 
 Baseline chưa đạt budget cho hầu hết case — đây là lý do migration. P14 là gate nghiệm thu: case 1 phải route được chỉ từ `core/agent/README.md` + `completion/` + `termination/` + `tests/`, không cần đọc model adapter, SQLite implementation hay runtime composition.
 

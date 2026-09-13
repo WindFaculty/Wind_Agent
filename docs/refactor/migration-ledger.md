@@ -13,8 +13,8 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | **P00** | Freeze runtime behavior | 2 race test + 4 tài liệu baseline | **DONE** | fmt, clippy, workspace test, G04 invariant suite | `tests`: `stale_tool_transition_...`, `cancelled_request_cannot_complete`; `docs/refactor/*` |
 | P01 | Architecture guardrails & AI navigation | `tests/architecture/*`, `architecture-debt.toml`, `docs/architecture/ai-navigation.md` | **DONE** | fmt, clippy, workspace test (405/0/1), 11 arch tests PASS, `check-deps.ps1 -SelfTest` PASS | `architecture-debt.toml`; `crates/wind-architecture-tests`; `tests/architecture/*`; `docs/architecture/ai-navigation.md`; CI job `ci-architecture` |
 | P02 | Extract `wind-kernel` | ids/error/time/cancellation/event primitives | **DONE** | kernel compile độc lập (10 unit + 3 purity), workspace test (408/0/1), check-deps 25 packages PASS, schema drift PASS | `core/kernel/wind-kernel`; `core/kernel/{README,ARCHITECTURE}.md`; compat shim `wind-domain`/`wind-contracts` |
-| P03 | Decompose agent runtime in-place | `wind-agent-runtime` → capability layout, xoá `service.rs` | PENDING | 390+ regression, 10/10 invariant, no file >700 LOC | — |
-| P04 | Create `core/wind-agent` | ports + `TurnStateMachine::transition`, compat bridge | PENDING | agent không import storage/provider concrete | — |
+| **P03** | Decompose agent runtime in-place | `wind-agent-runtime` → capability layout, xoá `service.rs`/`types.rs`, tách `coding.rs` | **DONE** | fmt, clippy, workspace test (417/0/1), 11 arch tests PASS; max production file 512 LOC | `crates/wind-agent-runtime/src/{facade,domain,execution,completion,termination,verification,recovery,cancellation,ports}`; `tests/completion.rs`; `README.md`; `ARCHITECTURE.md`; debt entries P03 đã xoá |
+| P04 | Create `core/wind-agent` | ports + `TurnStateMachine::transition`, compat bridge | **DONE** | `cargo tree -p wind-agent` chỉ domain/contracts; 5 state-machine test; workspace test (422/0/1); 11 arch tests PASS | `core/agent/wind-agent/**`; `crates/wind-agent-runtime/{src/adapters,src/compat.rs}`; `tests/turn_state_machine.rs` |
 | P05 | Build `core/wind-model` | gateway + catalog + model domain, `ProviderPort` | PENDING | không import `wind-providers`; stream invariant PASS | — |
 | P06 | Refactor Tooling | tool semantics vs execution; `pipeline.rs` xoá, `process.rs` tách | PENDING | tool core không `windows-sys`; stale transition race PASS | — |
 | P07 | Session Core | session lifecycle + recovery về `core/session` | PENDING | recovery rời `wind-app`; session tests PASS | — |
@@ -136,3 +136,109 @@ P02 có thể bắt đầu.
 | G7 | compatibility imports PASS | workspace compile + 408 test PASS, `schema check` 6/6 PASS (schema không đổi) |
 
 P03 có thể bắt đầu.
+
+## P03 deliverables (đã hoàn thành)
+
+1. **Capability layout nội bộ** — `crates/wind-agent-runtime/src/`:
+   - `facade.rs` — `AgentRuntime` handle + turn/transcript operations;
+   - `domain/{agent,turn,turn_state,budget}.rs` — vocabulary thuần;
+   - `execution/{execute_turn,execution_context,model_step,response_commit,failure_commit,tool_step,execution_loop,transition}.rs`;
+   - `completion/{completion_output,classifier,recovery_nudge}.rs`;
+   - `termination/{termination_policy,stop_condition,timeout}.rs`;
+   - `verification/{runner,plan}.rs`;
+   - `recovery/reconciliation.rs`;
+   - `cancellation/{registry,durable}.rs`;
+   - `ports/tool_dispatch.rs`;
+   - `events.rs` — macro event nội bộ dùng chung.
+2. **God file exit**:
+   - `service.rs` (1,612 LOC) và `types.rs` (180 LOC) đã xoá;
+   - `coding.rs` (702 LOC) tách thành `execution/execution_loop.rs`,
+     `execution/tool_step.rs`, `ports/tool_dispatch.rs`, `domain/budget.rs`;
+   - `verification.rs` (440 LOC) tách thành `verification/{runner,plan}.rs`;
+   - file production lớn nhất còn lại: `execution/execution_loop.rs` 512 LOC;
+     mọi file agent < 700 LOC.
+3. **State machine preparation** — `domain/turn_state.rs` (runnability +
+   terminal state) và `execution/transition.rs` (`completion_action`,
+   `failure_terminal_state`); repository CAS vẫn được dùng nguyên trạng.
+4. **Public API không đổi** — mọi re-export ở `lib.rs` giữ nguyên
+   (`AgentRuntime`, `TurnOutcome`, `CodingLoop`, `ToolDispatch`,
+   `VerificationRunner`, ...); `cargo test -p wind-agent-runtime` PASS
+   (6 verification + 7 completion test mới trong `tests/completion.rs` khoá I15).
+5. **Debt allowlist co lại** — xoá 2 `file_size_debt`
+   (`service.rs`, `coding.rs`) + 2 `module_boundary_debt`
+   (`service.rs`, `types.rs`); stale-entry check PASS.
+6. **Docs** — `crates/wind-agent-runtime/README.md` (bảng
+   `IF YOU NEED TO CHANGE`) + `ARCHITECTURE.md` (authority + invariant map).
+7. **Không tạo file rỗng** — `domain/strategy.rs`, `domain/turn_phase.rs`,
+   `completion/reasoning_only.rs`, `completion/truncated.rs`,
+   `termination/loop_detector.rs` không tạo vì baseline không có logic riêng
+   (loop detector thuộc P15).
+
+## P03 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 417 passed / 0 failed / 1 ignored (408 P02 + 2 unit test `wind-kernel::event` từ commit P02 + 7 `tests/completion.rs`) |
+| G3 | 10/10 G04 invariants PASS | PASS (không đổi behavior; g04_stabilization + tool pipeline PASS) |
+| G4 | `scripts/check-deps.ps1 -SelfTest` / dependency_direction | PASS (25 package; `wind-agent-runtime -> wind-workspace` vẫn là debt P04) |
+| G5 | Architecture tests | `cargo test -p wind-architecture-tests` PASS (11 test; module_boundaries layer direction được kích hoạt cho `domain/`/`ports/`) |
+| G6 | File-size exit | `service.rs` deleted; `coding.rs` split; max agent file 512 LOC (< 700) |
+| G7 | Public behavior unchanged | workspace test + `cargo test -p wind-agent-runtime` PASS; re-export surface giữ nguyên |
+| G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live (`OPENROUTER_API_KEY`); P03 chỉ move/extract nên reference P00 vẫn áp dụng. Chạy lại khi có credential (đề xuất P04). |
+
+P04 có thể bắt đầu.
+
+## P04 deliverables (đã hoàn thành)
+
+1. **`core/agent/wind-agent`** (member 26, target layout `core/agent/`):
+   - `domain/{agent,turn,turn_state,budget}.rs` — vocabulary + `TurnStateMachine`
+     (`TransitionIntent`, `TransitionResult { previous, current, changed }`);
+   - `ports/{model_port,context_port,tool_port,turn_repository,session_reader,event_publisher,verifier_port}.rs`;
+   - `execution/{execute_turn,execution_context,model_step,response_commit,failure_commit,tool_step,execution_loop,transition}.rs`;
+   - `completion/`, `termination/`, `verification/`, `recovery/`, `cancellation/`, `facade.rs`, `events.rs`, `error.rs`.
+2. **Ports thay concrete** — `AgentRuntime` giữ `Arc<dyn TurnRepository/SessionReader/EventPublisher/ModelPort/ContextPort>`;
+   `CodingLoop` giữ `Arc<dyn ToolDispatch>` + `Option<Arc<dyn VerifierPort>>`;
+   tool/verifier dùng `&dyn WorkspaceContext` opaque.
+3. **State authority** — `TurnStateMachine::transition` là nơi duy nhất quyết
+   định transition hợp lệ; `TurnRepository` port chỉ CAS
+   (`StartRunning`/`PhaseIfRunning`/`Finish`); mọi terminal event chỉ khi
+   `changed == true`.
+4. **Dependency cut** — `cargo tree -p wind-agent` chỉ còn
+   `wind-domain`, `wind-contracts`, `serde`, `serde_json`, `thiserror`, `tracing`;
+   không `wind-storage`/`wind-model-gateway`/`wind-providers`/`wind-model-catalog`/`rusqlite`/`reqwest`.
+5. **Compatibility bridge** — `crates/wind-agent-runtime` giữ API cũ
+   (`AgentRuntime::new(storage, events, bus, ...)`, `create_turn(&WriteTx, ...)`,
+   `cancel_turn_in_tx`, `CodingLoop`, `VerificationRunner`, `TurnCreation`,
+   `TurnCancellation`) và chứa toàn bộ adapter cụ thể
+   (`adapters/{repository,caller_tx,model,context,events,sessions}.rs`).
+   Crash points `after_mutation`/`after_model_request`/`after_first_model_token`/`after_provider_completed`
+   được giữ nguyên vị trí ở adapter; CLI crash-recovery suite PASS.
+6. **Debt allowlist co lại** — xoá `wind-agent-runtime -> wind-workspace`
+   (workspace handle chuyển về `wind-app::AgentWorkspace`; agent chỉ thấy port).
+   Thêm policy `wind-agent` (chỉ domain/contracts) và cập nhật policy
+   `wind-agent-runtime` (thêm `wind-agent`, bỏ `wind-secrets`).
+7. **Docs** — `core/agent/wind-agent/{README,ARCHITECTURE}.md`;
+   `crates/wind-agent-runtime/{README,ARCHITECTURE}.md` mô tả vai trò bridge.
+8. **Benchmark enablement** — thêm `ModelRecord` `kira/glm-5.3-free`
+   (`provider_model_id = "glm-5.3-free"`) vào catalog để chạy G04 benchmark
+   bằng model free; limits lấy từ `GET /api/v1/models` ngày 2026-09-13
+   (context 1,000,000 / output 128,000), pricing UNKNOWN (không suy diễn USD
+   từ giá VND). Không đổi behavior của model/flash hiện hữu.
+
+## P04 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 422 passed / 0 failed / 1 ignored (417 P03 + 5 `turn_state_machine`) |
+| G3 | 10/10 G04 invariants PASS | PASS (g04_stabilization + tool pipeline + crash CLI suites) |
+| G4 | dependency architecture | PASS (policy `wind-agent`; `check-deps` self-test; 11 arch tests) |
+| G5 | `wind-agent` compile không cần storage/provider concrete | PASS (`cargo tree -p wind-agent` chỉ domain/contracts) |
+| G6 | Agent tests PASS + compat crate PASS | PASS (`cargo test -p wind-agent`, `-p wind-agent-runtime`, `-p wind-app`) |
+| G7 | Public behavior unchanged | PASS (compat API giữ nguyên; workspace 417 test cũ vẫn PASS) |
+| G8 | G04 benchmark (major structural phase) | **PASS** — `scripts/kira_agent_benchmark.py` với model `kira/glm-5.3-free`: turn COMPLETED, verification PASSED, 93.2 s, 4 model calls, 2 tool calls (read_file 1, exec 2), 0 denied/failed, usage UNKNOWN (provider không trả usage). Free tier flaky (2 attempt đầu trả empty/504 — agent fail đúng theo I15, không silent-complete); benchmark enablement: thêm catalog entry `kira/glm-5.3-free`. Evidence: `artifacts/benchmarks/kira-wind-agent/{benchmark-output.jsonl,agent-summary.json,p04-run-report.md}`. |
+
+P05 có thể bắt đầu.

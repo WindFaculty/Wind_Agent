@@ -145,24 +145,12 @@ impl ChatCommandHandler {
 
     fn map_agent_error(error: AgentError, envelope: &CommandEnvelope) -> RuntimeError {
         let correlation = envelope.correlation_id.as_str();
+        let message = error.to_string();
         match error {
             AgentError::Runtime(runtime) => runtime,
-            AgentError::Storage(storage) => storage.to_runtime(correlation),
-            AgentError::Event(event) => {
-                RuntimeError::new(ErrorCode::StorageError, event.to_string(), correlation)
-            }
-            AgentError::Context(context) => {
-                RuntimeError::new(ErrorCode::InvalidCommand, context.to_string(), correlation)
-            }
-            AgentError::Instruction(instruction) => RuntimeError::new(
-                ErrorCode::InvalidCommand,
-                instruction.to_string(),
-                correlation,
-            ),
-            AgentError::Gateway(gateway) => gateway.to_runtime_error(correlation),
             AgentError::Domain(domain) => domain.to_runtime(correlation),
             AgentError::TurnNotRunnable { .. } => {
-                RuntimeError::new(ErrorCode::InvalidTransition, error.to_string(), correlation)
+                RuntimeError::new(ErrorCode::InvalidTransition, message, correlation)
             }
         }
     }

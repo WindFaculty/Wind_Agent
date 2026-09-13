@@ -7,9 +7,8 @@
 use crate::error::AppError;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use wind_agent_runtime::{AgentConfig, AgentRuntime};
+use wind_agent_runtime::{AgentConfig, AgentRuntime, ContextStrategy};
 use wind_config::{ConfigError, ProviderConfig};
-use wind_context_core::TruncationStrategy;
 use wind_contracts::model::RequestTimeouts;
 use wind_contracts::{Clock, IdSource};
 use wind_event_runtime::{EventBus, EventStore};
@@ -144,8 +143,8 @@ impl ModelRuntime {
             })
             .unwrap_or_default();
         let strategy = match providers.agent.context_strategy.as_str() {
-            "drop_oldest_history" => TruncationStrategy::DropOldestHistory,
-            _ => TruncationStrategy::Reject,
+            "drop_oldest_history" => ContextStrategy::DropOldestHistory,
+            _ => ContextStrategy::Reject,
         };
         let agent_config = AgentConfig {
             model_id,

@@ -2064,6 +2064,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "wind-agent"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tracing",
+ "wind-contracts",
+ "wind-domain",
+]
+
+[[package]]
 name = "wind-agent-runtime"
 version = "0.1.0"
 dependencies = [
@@ -2072,6 +2085,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
+ "wind-agent",
  "wind-context-core",
  "wind-contracts",
  "wind-domain",
@@ -2079,9 +2093,7 @@ dependencies = [
  "wind-instruction-runtime",
  "wind-model-catalog",
  "wind-model-gateway",
- "wind-secrets",
  "wind-storage",
- "wind-workspace",
 ]
 
 [[package]]

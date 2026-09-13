@@ -1,0 +1,122 @@
+//! Public turn entry points: one direct turn executes exactly one logical
+//! model request.
+//!
+//! ```text
+//! CREATED/WAITING_MODEL -> RUNNING/WAITING_MODEL -> COMPLETED | FAILED | CANCELLED
+//! ```
+//!
+//! The corpus of the step lives in the sibling modules (`execution_context`,
+//! `model_step`, `response_commit`, `failure_commit`); this file is only the
+//! sequence and the public report types.
+
+use crate::completion::CompletionOutput;
+use crate::error::AgentError;
+use crate::events::EventPointer;
+use crate::facade::AgentRuntime;
+use crate::ports::model_port::{AttemptSummary, ModelStreamConsumer};
+use std::time::Instant;
+use wind_contracts::dto::ToolSchema;
+use wind_contracts::model::{CancelToken, Usage};
+use wind_domain::{CorrelationId, TurnId};
+
+/// Terminal outcome of one direct turn.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TurnOutcome {
+    Completed {
+        request_id: String,
+        message_id: String,
+        finish_reason: String,
+        committed: bool,
+        output: CompletionOutput,
+    },
+    Cancelled {
+        request_id: String,
+        partial_text: String,
+        committed: bool,
+    },
+    Failed {
+        request_id: String,
+        error_kind: String,
+        error_code: String,
+        message_safe: String,
+        partial_text: String,
+        committed: bool,
+    },
+}
+
+/// Full execution report.
+#[derive(Debug, Clone)]
+pub struct TurnRunReport {
+    pub turn_id: TurnId,
+    pub outcome: TurnOutcome,
+    pub usage: Usage,
+    pub model_id: String,
+    pub provider: String,
+    pub instance_id: String,
+    pub attempts: Vec<AttemptSummary>,
+    pub events: Vec<EventPointer>,
+    pub estimated_input_tokens: u64,
+    pub dropped_history: u64,
+    pub duration_ms: u64,
+}
+
+impl AgentRuntime {
+    /// Run one direct turn. The consumer receives canonical stream events.
+    pub fn run_turn(
+        &self,
+        turn_id: &TurnId,
+        correlation_id: &CorrelationId,
+        consumer: &mut dyn ModelStreamConsumer,
+        cancel: &CancelToken,
+    ) -> Result<TurnRunReport, AgentError> {
+        let schemas = self.config.tool_schemas.clone();
+        self.run_turn_step(turn_id, correlation_id, consumer, cancel, &schemas, false)
+    }
+
+    /// One model request inside a turn. In `coding_step` mode a response that
+    /// contains tool calls leaves the turn non-terminal (WAITING_TOOL) so the
+    /// coding loop can execute them and call the model again.
+    pub fn run_turn_step(
+        &self,
+        turn_id: &TurnId,
+        correlation_id: &CorrelationId,
+        consumer: &mut dyn ModelStreamConsumer,
+        cancel: &CancelToken,
+        tool_schemas: &[ToolSchema],
+        coding_step: bool,
+    ) -> Result<TurnRunReport, AgentError> {
+        let started = Instant::now();
+        let context = self.prepare_turn_step(turn_id, coding_step, correlation_id)?;
+        let plan =
+            self.plan_model_step(&context, turn_id, tool_schemas, correlation_id, coding_step)?;
+
+        // TX1: request persisted (REQUESTED) + turn RUNNING/WAITING_MODEL.
+        let mut report_events = self.start_model_step(&plan)?;
+
+        // TX2: mark dispatched before transport. A false result means the
+        // request reached a terminal state (for example a durable cancel)
+        // between TX1 and TX2; the provider must not be called.
+        self.dispatch_model_step(&plan, &mut report_events)?;
+
+        // Execute the model port outside any transaction.
+        let stream = self.stream_model_step(&plan, consumer, cancel);
+        match stream.result {
+            Ok(outcome) => self.commit_successful_response(
+                &plan,
+                &context,
+                outcome,
+                stream.partial_text,
+                report_events,
+                started,
+            ),
+            Err(error) => self.commit_failed_response(
+                &plan,
+                &context,
+                error,
+                stream.partial_text,
+                report_events,
+                started,
+            ),
+        }
+    }
+}

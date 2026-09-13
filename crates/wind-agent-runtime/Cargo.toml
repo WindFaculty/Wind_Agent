@@ -5,12 +5,14 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+description = "Compatibility bridge for the wind-agent capability (P04): concrete storage/model/context/event adapters plus the legacy public API. Scheduled for removal at P13."
 
 [lib]
 name = "wind_agent_runtime"
 path = "src/lib.rs"
 
 [dependencies]
+wind-agent.workspace = true
 wind-domain.workspace = true
 wind-contracts.workspace = true
 wind-storage.workspace = true
@@ -19,8 +21,6 @@ wind-context-core.workspace = true
 wind-instruction-runtime.workspace = true
 wind-model-catalog.workspace = true
 wind-model-gateway.workspace = true
-wind-secrets.workspace = true
-wind-workspace.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

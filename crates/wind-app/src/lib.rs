@@ -8,6 +8,7 @@
 // AppError wraps structured ConfigError provenance; see wind-config note.
 #![allow(clippy::result_large_err)]
 
+pub mod agent_workspace;
 pub mod app;
 pub mod chat_handler;
 pub mod command_handler;
@@ -20,6 +21,7 @@ pub mod recovery;
 pub mod runtime;
 pub mod tooling;
 
+pub use agent_workspace::AgentWorkspace;
 pub use app::{App, AppDependencies, AppOptions, LoggingMode};
 pub use chat_handler::ChatCommandHandler;
 pub use command_handler::SessionCommandHandler;
@@ -92,8 +94,9 @@ pub use wind_secrets::{SecretRef, SecretStore, SecretValue};
 // G03 model/agent facade re-exports.
 pub use wind_agent_runtime::{
     command_plan, AgentConfig, AgentError, CodingBudget, CodingLoop, CodingOutcome, CodingReport,
-    ConsumeOutcome, GatewayConsumer, InterruptReport, ToolDispatch, ToolDispatchOutcome, TurnInput,
-    TurnOutcome, TurnRunReport, VerificationRunner,
+    ConsumeOutcome, ContextStrategy, GatewayConsumer, InterruptReport, ToolDispatch,
+    ToolDispatchOutcome, TurnInput, TurnOutcome, TurnRunReport, VerificationRunner,
+    WorkspaceContext,
 };
 pub use wind_context_core::{BuiltContext, ContextError, TruncationStrategy};
 pub use wind_contracts::model::ModelCapability;

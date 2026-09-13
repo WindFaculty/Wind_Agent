@@ -1,0 +1,69 @@
+//! Wind agent capability (Core V2, P04).
+//!
+//! The crate owns turn execution, the turn state authority, completion and
+//! termination semantics, cancellation registration and deterministic
+//! verification. It depends only on the domain vocabulary, the contracts DTOs
+//! and its own ports; persistence, model transport, context assembly and event
+//! transport are supplied by the composition root through [`ports`].
+//!
+//! Layout (capability folders):
+//!
+//! ```text
+//! facade        AgentRuntime handle + durable turn/transcript operations
+//! domain        pure vocabulary (config, turn inputs, state machine, budget)
+//! execution     context, model step, tool step, coding loop, commits
+//! completion    what a response carried + unusable-output nudges
+//! termination   finalization policy, budget stop conditions, timeout
+//! verification  deterministic verification runner + plans
+//! recovery      startup reconciliation
+//! cancellation  in-process registry + durable cancel path
+//! ports         interfaces implemented by the composition root
+//! ```
+
+// Agent errors carry structured provenance (turn/request context).
+#![allow(clippy::result_large_err)]
+
+pub(crate) mod events;
+
+pub mod cancellation;
+pub mod completion;
+pub mod domain;
+pub mod error;
+pub mod execution;
+pub mod facade;
+pub mod ports;
+pub mod recovery;
+pub mod termination;
+pub mod verification;
+
+pub use domain::agent::{
+    AgentConfig, ContextStrategy, DEFAULT_CODING_INSTRUCTION, DEFAULT_PRODUCT_INSTRUCTION,
+    MAX_TURN_INPUT_BYTES,
+};
+pub use domain::budget::CodingBudget;
+pub use domain::turn::{InterruptReport, TurnCancellation, TurnCreation, TurnInput};
+pub use domain::turn_state::{TransitionIntent, TransitionResult, TurnSnapshot, TurnStateMachine};
+pub use error::AgentError;
+pub use events::{EventPointer, EventSpec};
+pub use execution::execute_turn::{TurnOutcome, TurnRunReport};
+pub use execution::execution_loop::{CodingLoop, CodingOutcome, CodingReport};
+pub use facade::{AgentRuntime, NullConsumer};
+pub use ports::context_port::{
+    BuiltContextView, ContextHistoryMessage, ContextLimitsView, ContextPort, ContextRequest,
+};
+pub use ports::event_publisher::EventPublisher;
+pub use ports::model_port::{
+    AttemptSummary, ConsumeOutcome, ModelError, ModelInstanceInfo, ModelOutcome, ModelPort,
+    ModelStreamConsumer, PricingInfo, ResolvedModelInfo,
+};
+pub use ports::session_reader::{SessionReader, SessionSnapshot};
+pub use ports::tool_port::{ToolDispatch, ToolDispatchOutcome, WorkspaceContext};
+pub use ports::turn_repository::{
+    CommitResult, CompleteResponseRequest, DispatchModelStepRequest, DispatchModelStepResult,
+    FailResponseRequest, FinalizeTurnRequest, FinalizeTurnResult, InterruptRequestRequest,
+    InterruptRequestResult, ModelRequestInfo, ModelToolCall, NewTurn, SetPhaseRequest,
+    SetPhaseResult, StartModelStepRequest, StartModelStepResult, TurnMessage, TurnRepository,
+    TurnTransaction, UsageRecord, VerificationRun,
+};
+pub use ports::verifier_port::VerifierPort;
+pub use verification::{command_plan, VerificationRunner};

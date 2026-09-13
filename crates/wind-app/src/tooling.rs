@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 use wind_agent_runtime::{
     CodingBudget, CodingLoop, ToolDispatch, ToolDispatchOutcome, VerificationRunner,
+    WorkspaceContext,
 };
 use wind_approval::ApprovalService;
 use wind_artifacts::{ArtifactStore, WriteRequest};
@@ -16,7 +17,7 @@ use wind_contracts::dto::{CanonicalToolCall, ToolResult, ToolSchema};
 use wind_contracts::model::CancelToken;
 use wind_contracts::tool::ToolOperation;
 use wind_contracts::{Clock, IdSource};
-use wind_domain::{ArtifactId, CorrelationId, OperationId, RuntimeError, SessionId};
+use wind_domain::{ArtifactId, CorrelationId, ErrorCode, OperationId, RuntimeError, SessionId};
 use wind_event_runtime::{EventBus, EventStore};
 use wind_policy::{PolicyConfig, PolicyEngine};
 use wind_sandbox::{SandboxConfig, SandboxService};
@@ -271,9 +272,11 @@ impl ToolDispatch for DispatchAdapter {
         &self,
         call: &CanonicalToolCall,
         session_id: &SessionId,
-        workspace: &ResolvedWorkspaceContext,
+        workspace: &dyn WorkspaceContext,
         cancel: &CancelToken,
     ) -> Result<ToolDispatchOutcome, RuntimeError> {
+        let workspace = crate::agent_workspace::AgentWorkspace::resolve(workspace)
+            .ok_or_else(workspace_handle_error)?;
         let request = DispatchRequest {
             tool_call: call.clone(),
             session_id: session_id.clone(),
@@ -295,9 +298,11 @@ impl ToolDispatch for DispatchAdapter {
     fn resume_operation(
         &self,
         operation_id: &OperationId,
-        workspace: &ResolvedWorkspaceContext,
+        workspace: &dyn WorkspaceContext,
         cancel: &CancelToken,
     ) -> Result<ToolDispatchOutcome, RuntimeError> {
+        let workspace = crate::agent_workspace::AgentWorkspace::resolve(workspace)
+            .ok_or_else(workspace_handle_error)?;
         match self
             .pipeline
             .resume_after_approval(operation_id, workspace, cancel)
@@ -313,6 +318,14 @@ impl ToolDispatch for DispatchAdapter {
             Err(error) => Err(error.to_runtime_error("corr_tool_dispatch")),
         }
     }
+}
+
+fn workspace_handle_error() -> RuntimeError {
+    RuntimeError::new(
+        ErrorCode::Internal,
+        "agent workspace handle is not a resolved workspace context",
+        "corr_tool_dispatch",
+    )
 }
 
 /// All G04 runtime services.

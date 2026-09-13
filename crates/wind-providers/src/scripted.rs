@@ -544,7 +544,7 @@ impl ProviderAdapter for ScriptedAdapter {
         let mut last_text: Option<String> = None;
 
         for step in &scenario.steps {
-            cancel.check()?;
+            cancel.check().map_err(|_| ProviderError::cancelled())?;
             match step {
                 ScriptedStep::TextDelta { text, delay_ms } => {
                     sleep_cancellable(*delay_ms, cancel)?;
@@ -642,12 +642,12 @@ impl ProviderAdapter for ScriptedAdapter {
 fn sleep_cancellable(delay_ms: u64, cancel: &CancelToken) -> Result<(), ProviderError> {
     let mut remaining = delay_ms;
     while remaining > 0 {
-        cancel.check()?;
+        cancel.check().map_err(|_| ProviderError::cancelled())?;
         let slice = remaining.min(10);
         std::thread::sleep(Duration::from_millis(slice));
         remaining -= slice;
     }
-    cancel.check()
+    cancel.check().map_err(|_| ProviderError::cancelled())
 }
 
 #[cfg(test)]

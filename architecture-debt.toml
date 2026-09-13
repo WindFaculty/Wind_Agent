@@ -23,12 +23,6 @@ version = 1
 # ---------------------------------------------------------------------------
 
 [[dependency_debt]]
-package = "wind-agent-runtime"
-dependency = "wind-workspace"
-reason = "Agent reaches into workspace implementation; P04 replaces it with a workspace/session port."
-remove_by_phase = "P04"
-
-[[dependency_debt]]
 package = "wind-app"
 dependency = "wind-approval"
 reason = "G04 composition root wired approval directly; P12 moves wiring to wind-runtime."
@@ -104,8 +98,9 @@ remove_by_phase = "P09"
 # File-size debt (production .rs files under */src). Counting method: number of
 # lines produced by Rust `str::lines()` (see wind-architecture-tests). Thresholds:
 #   <=400 healthy | 401-700 review | 701-1000 warning | >1000 failure
-# The 12 files below were >700 LOC at P01; baseline_loc is a ceiling, a file may
-# only shrink. When a file drops <=700 (or is deleted) the entry must be removed.
+# The files below were >700 LOC at P01 (P03 removed `service.rs`/`coding.rs`);
+# baseline_loc is a ceiling, a file may only shrink. When a file drops <=700
+# (or is deleted) the entry must be removed.
 # ---------------------------------------------------------------------------
 
 [[file_size_debt]]
@@ -113,12 +108,6 @@ path = "crates/wind-storage/src/repository.rs"
 baseline_loc = 2500
 reason = "legacy god repository; business transition rule embedded in SQL."
 remove_by_phase = "P10"
-
-[[file_size_debt]]
-path = "crates/wind-agent-runtime/src/service.rs"
-baseline_loc = 1612
-reason = "god AgentRuntime service holding storage/events/bus/gateway/catalog."
-remove_by_phase = "P03"
 
 [[file_size_debt]]
 path = "crates/wind-storage/src/tool_repository.rs"
@@ -174,29 +163,11 @@ baseline_loc = 723
 reason = "provider configuration parsing; P10 splits configuration platform."
 remove_by_phase = "P10"
 
-[[file_size_debt]]
-path = "crates/wind-agent-runtime/src/coding.rs"
-baseline_loc = 702
-reason = "coding loop mixes completion/termination/execution; P03 splits it."
-remove_by_phase = "P03"
-
 # ---------------------------------------------------------------------------
 # Module boundary debt (forbidden module names + within-crate layering).
 # Target naming (report §5.18/§27): no service.rs / manager.rs / helper.rs /
 # utils.rs / common.rs / misc.rs / types.rs. At P01 these files still exist.
 # ---------------------------------------------------------------------------
-
-[[module_boundary_debt]]
-path = "crates/wind-agent-runtime/src/service.rs"
-rule = "forbidden_module_name"
-reason = "god service; P03 decomposes the runtime into capability folders."
-remove_by_phase = "P03"
-
-[[module_boundary_debt]]
-path = "crates/wind-agent-runtime/src/types.rs"
-rule = "forbidden_module_name"
-reason = "grab-bag types; P03 colocates each type with its owner module."
-remove_by_phase = "P03"
 
 [[module_boundary_debt]]
 path = "crates/wind-model-gateway/src/service.rs"

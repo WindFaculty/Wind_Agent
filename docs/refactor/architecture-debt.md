@@ -5,7 +5,7 @@ Danh sách nợ kiến trúc đã biết tại baseline. Từ P01 trở đi:
 
 Nguồn: `windagent_architecture_comparison_report.md`, `docs/refactor/baseline.md`.
 
-## 1. File-size debt (6 failure + 6 warning)
+## 1. File-size debt (5 failure + 5 warning)
 
 Chính sách: `<400` healthy; `400–700` review; `700–1000` warning; `>1000` failure.
 LOC được đếm bằng Rust `str::lines()`, cùng phương pháp với architecture gate.
@@ -15,7 +15,7 @@ LOC được đếm bằng Rust `str::lines()`, cùng phương pháp với archi
 | File | LOC | Xử lý ở phase | Ghi chú |
 |---|---:|---|---|
 | `crates/wind-storage/src/repository.rs` | 2,500 | P10 | god repository; business transition rule trong SQL |
-| `crates/wind-agent-runtime/src/service.rs` | 1,612 | P03 | god service; `AgentRuntime` giữ 10 field |
+| `crates/wind-agent-runtime/src/service.rs` | 1,612 | **P03 DONE** | đã xoá; tách thành `facade/domain/execution/completion/termination/recovery/cancellation` |
 | `crates/wind-storage/src/tool_repository.rs` | 1,411 | P10 | tool ledger repository |
 | `crates/wind-tool-runtime/src/pipeline.rs` | 1,305 | P06 | trộn semantics + execution |
 | `crates/wind-tool-runtime/src/process.rs` | 1,262 | P06 | process mechanics |
@@ -30,7 +30,7 @@ LOC được đếm bằng Rust `str::lines()`, cùng phương pháp với archi
 | `crates/wind-app/src/runtime.rs` | 846 | P12 |
 | `crates/wind-providers/src/scripted.rs` | 731 | P05 |
 | `crates/wind-config/src/provider.rs` | 723 | P10 |
-| `crates/wind-agent-runtime/src/coding.rs` | 702 | P03 |
+| `crates/wind-agent-runtime/src/coding.rs` | 702 | **P03 DONE** | tách thành `execution/execution_loop.rs`, `execution/tool_step.rs`; max còn 512 LOC |
 
 Quy tắc P01:
 
@@ -87,18 +87,21 @@ trong `architecture-debt.toml` (`dependency_debt`), kèm `remove_by_phase`. Chec
 phủ toàn bộ crate `wind-*` (trước P01 bỏ sót `wind-policy`, `wind-approval`,
 `wind-sandbox`, `wind-tool-runtime`), nên crate mới không còn lọt kiểm tra.
 
+**P04 đã xử lý**: `wind-agent-runtime -> wind-workspace` được xoá — workspace handle
+do `wind-app::AgentWorkspace` sở hữu, agent chỉ thấy `WorkspaceContext` port.
+
 ### 3.2 Hạng mục khác
 
 | Hạng mục | Trạng thái | Xử lý |
 |---|---|---|
 | `rusqlite` trong dev-deps của `wind-tool-runtime`, `wind-app` | debt | P06 / P12 tách về platform/persistence adapter |
 | `windows-sys` trong `wind-tool-runtime` (capability crate) | debt | P06 / P09 đưa về platform/os |
-| Repository sở hữu business transition (`WHERE state IN ('CREATED','RUNNING')`) | debt | P04 chuyển authority về Agent state machine |
-| `wind-contracts` là god contract crate (4,401 LOC: kernel + DTO + event + command + policy + schema) | debt | P02/P11 phân rã về owner |
-| `wind-domain` trộn kernel primitive + business vocabulary | debt | P02 tách `wind-kernel` |
+| Repository sở hữu business transition (`WHERE state IN ('CREATED','RUNNING')`) | **resolved ở P04** | `TurnStateMachine::transition` quyết định validity; repository chỉ CAS |
+| `wind-contracts` là god contract crate (baseline 4,401 LOC: kernel + DTO + event + command + policy + schema) | debt còn lại | P02 đã tách kernel primitive sang `core/kernel/wind-kernel`; DTO/event/command/policy/schema xử lý tiếp ở P11 |
+| `wind-domain` trộn kernel primitive + business vocabulary | **resolved ở P02** | `wind-kernel` sở hữu identity/error/time/cancellation; `wind-domain` còn value + state + compatibility shim |
 | `wind-app` expose internal handles (`storage()`, `gateway()`, `model_catalog()`, ...) | debt | P12 chỉ còn facade |
-| Agent truy cập trực tiếp `wind_storage::*` thay vì port | debt | P04 `ports/*` |
-| Chưa có README/ARCHITECTURE cấp module | debt | P03+ tạo cho từng core capability |
+| Agent truy cập trực tiếp `wind_storage::*` thay vì port | **resolved ở P04** | `wind-agent` chỉ phụ thuộc `ports/*`; adapter nằm ở compat `wind-agent-runtime` |
+| Chưa có README/ARCHITECTURE cấp module | giảm ở P02/P03/P04 | `core/kernel/{README,ARCHITECTURE}.md` (P02) + `crates/wind-agent-runtime/{README,ARCHITECTURE}.md` (P03) + `core/agent/wind-agent/{README,ARCHITECTURE}.md` (P04); các capability còn lại tạo ở phase tương ứng |
 | Compaction/memory implementation | ngoài scope | không tạo dummy implementation (P07/P08 ghi rõ) |
 
 ## 4. Điều kiện xoá debt

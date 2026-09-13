@@ -599,7 +599,7 @@ impl Runtime {
         let report = self.tooling.coding.run(
             &turn_id,
             session_id,
-            &workspace,
+            &crate::agent_workspace::AgentWorkspace::new(workspace.clone()),
             &self.correlation_id,
             consumer,
             cancel,
@@ -654,7 +654,7 @@ impl Runtime {
         Ok(self.tooling.coding.run(
             turn_id,
             session_id,
-            &workspace,
+            &crate::agent_workspace::AgentWorkspace::new(workspace.clone()),
             &self.correlation_id,
             consumer,
             cancel,

@@ -1,30 +1,50 @@
-//! Agent runtime (G03-07): direct single-agent strategy.
+//! Compatibility bridge for the `wind-agent` capability (P04).
 //!
-//! Owns turn creation, the direct turn state machine, model request
-//! persistence, cancellation registration and startup reconciliation.
-//! G03 does not execute tools: normalized tool calls are persisted and
-//! displayed only.
+//! The agent capability now lives in `core/agent/wind-agent` and depends only
+//! on ports. This crate supplies:
+//!
+//! * the concrete adapters (storage transactions/repositories, model gateway,
+//!   context engine, event bus) the composition root used to provide;
+//! * the legacy public API surface (same type and method names) so existing
+//!   callers keep working until P12/P13 remove this crate.
+//!
+//! The agent capability itself owns turn state authority, completion and
+//! termination semantics; the adapters here only guarantee atomicity and
+//! transport.
 
-// Agent errors carry structured provenance (turn/request context).
-#![allow(clippy::result_large_err)]
+pub mod adapters;
+pub mod compat;
 
-pub mod coding;
-pub mod error;
-pub mod service;
-pub mod types;
-pub mod verification;
-
-pub use coding::{
-    CodingBudget, CodingLoop, CodingOutcome, CodingReport, ToolDispatch, ToolDispatchOutcome,
+pub use adapters::caller_tx::StorageTurnTx;
+pub use adapters::context::ContextCorePort;
+pub use adapters::events::{from_event_pointer, to_event_pointer, EventBusPublisher};
+pub use adapters::model::GatewayModelPort;
+pub use adapters::repository::StorageTurnRepository;
+pub use adapters::sessions::StorageSessionReader;
+pub use compat::{
+    gateway_error_summary, AgentRuntime, CodingLoop, NullConsumer, TurnCancellation, TurnCreation,
+    VerificationRunner,
 };
-pub use error::AgentError;
-pub use service::{gateway_error_summary, AgentRuntime, NullConsumer};
-pub use types::{
-    AgentConfig, InterruptReport, TurnCancellation, TurnCreation, TurnInput, TurnOutcome,
-    TurnRunReport, DEFAULT_CODING_INSTRUCTION, DEFAULT_PRODUCT_INSTRUCTION, MAX_TURN_INPUT_BYTES,
-};
-pub use verification::{command_plan, VerificationRunner};
 
-// Re-export the gateway consumer vocabulary so callers (CLI, tests) do not
-// need to depend on the gateway crate directly.
-pub use wind_model_gateway::{ConsumeOutcome, GatewayConsumer};
+// Capability surface re-exported explicitly (no glob re-exports).
+pub use wind_agent::completion;
+pub use wind_agent::domain;
+pub use wind_agent::execution;
+pub use wind_agent::ports;
+pub use wind_agent::verification;
+pub use wind_agent::ModelStreamConsumer as GatewayConsumer;
+pub use wind_agent::{
+    command_plan, AgentConfig, AgentError, AttemptSummary, BuiltContextView, CodingBudget,
+    CodingOutcome, CodingReport, ConsumeOutcome, ContextHistoryMessage, ContextLimitsView,
+    ContextPort, ContextRequest, ContextStrategy, DispatchModelStepRequest,
+    DispatchModelStepResult, EventPointer, EventPublisher, EventSpec, FailResponseRequest,
+    FinalizeTurnRequest, FinalizeTurnResult, InterruptReport, InterruptRequestRequest,
+    InterruptRequestResult, ModelError, ModelInstanceInfo, ModelOutcome, ModelPort,
+    ModelRequestInfo, ModelStreamConsumer, ModelToolCall, NewTurn, PricingInfo, ResolvedModelInfo,
+    SessionReader, SessionSnapshot, SetPhaseRequest, SetPhaseResult, StartModelStepRequest,
+    StartModelStepResult, ToolDispatch, ToolDispatchOutcome, TransitionIntent, TransitionResult,
+    TurnInput, TurnMessage, TurnOutcome, TurnRepository, TurnRunReport, TurnSnapshot,
+    TurnStateMachine, TurnTransaction, UsageRecord, VerificationRun, VerifierPort,
+    WorkspaceContext, DEFAULT_CODING_INSTRUCTION, DEFAULT_PRODUCT_INSTRUCTION,
+    MAX_TURN_INPUT_BYTES,
+};

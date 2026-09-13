@@ -2,10 +2,11 @@
 //! every required deterministic check executed and passed. Model confidence is
 //! never evidence.
 
+use std::any::Any;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use wind_agent_runtime::{ToolDispatch, ToolDispatchOutcome, VerificationRunner};
+use wind_agent_runtime::{ToolDispatch, ToolDispatchOutcome, VerificationRunner, WorkspaceContext};
 use wind_contracts::dto::{
     CanonicalToolCall, EffectStatus, ExecutionOutcome, ToolOutput, ToolResult,
 };
@@ -24,8 +25,21 @@ use wind_storage::{
     StorageOptions, StoragePaths, TurnRepository, TurnRow, VerificationRunRepository,
     WorkspaceRepository, WorkspaceRow,
 };
-use wind_workspace::authority::{resolve_context, WorkspaceContextOptions};
-use wind_workspace::ResolvedWorkspace;
+
+/// Minimal workspace handle for the port (the fake dispatch ignores it).
+struct TestWorkspace {
+    workspace_id: WorkspaceId,
+}
+
+impl WorkspaceContext for TestWorkspace {
+    fn workspace_id(&self) -> &WorkspaceId {
+        &self.workspace_id
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
 
 /// Scripted dispatch: answers based on the tool and arguments.
 struct FakeDispatch {
@@ -42,7 +56,7 @@ impl ToolDispatch for FakeDispatch {
         &self,
         call: &CanonicalToolCall,
         _session_id: &SessionId,
-        _workspace: &wind_workspace::ResolvedWorkspaceContext,
+        _workspace: &dyn WorkspaceContext,
         _cancel: &CancelToken,
     ) -> Result<ToolDispatchOutcome, wind_domain::RuntimeError> {
         let data = match call.tool_name.as_str() {
@@ -70,7 +84,7 @@ impl ToolDispatch for FakeDispatch {
     fn resume_operation(
         &self,
         _operation_id: &OperationId,
-        _workspace: &wind_workspace::ResolvedWorkspaceContext,
+        _workspace: &dyn WorkspaceContext,
         _cancel: &CancelToken,
     ) -> Result<ToolDispatchOutcome, wind_domain::RuntimeError> {
         Err(wind_domain::RuntimeError::new(
@@ -85,7 +99,7 @@ struct Fixture {
     _dir: tempfile::TempDir,
     storage: Arc<Storage>,
     runner: VerificationRunner,
-    workspace: wind_workspace::ResolvedWorkspaceContext,
+    workspace: TestWorkspace,
 }
 
 fn fixture(exit_code: i64, content_hash: &str) -> Fixture {
@@ -105,14 +119,9 @@ fn fixture(exit_code: i64, content_hash: &str) -> Fixture {
     ));
     let ids: Arc<dyn IdSource> = Arc::new(DeterministicIds::new());
     seed_session(&storage);
-    let canonical = std::fs::canonicalize(dir.path()).unwrap();
-    let resolved = ResolvedWorkspace {
+    let workspace = TestWorkspace {
         workspace_id: WorkspaceId::new("wsp_v").unwrap(),
-        principal_id: PrincipalId::new("prn_v").unwrap(),
-        canonical_root: canonical.display().to_string(),
-        resolved_at: Timestamp::from_unix_seconds(0).unwrap(),
     };
-    let workspace = resolve_context(&resolved, WorkspaceContextOptions::default(), 1).unwrap();
     let dispatch: Arc<dyn ToolDispatch> = Arc::new(FakeDispatch {
         exit_code,
         content_hash: content_hash.to_string(),

@@ -1,0 +1,64 @@
+# wind-agent
+
+Agent capability (Core V2, P04): turn execution, the single turn state
+authority, completion/termination semantics, cancellation registration,
+deterministic verification and startup reconciliation.
+
+The crate depends only on `wind-domain`/`wind-contracts` and its own ports. It
+never imports a database, a provider, a model gateway, the context engine or an
+OS API — the composition root implements `src/ports/`.
+
+## IF YOU NEED TO CHANGE
+
+| IF YOU NEED TO CHANGE | Open |
+|---|---|
+| Execution loop (model -> tool -> model) | `src/execution/execution_loop.rs` |
+| One model request (TX1/TX2 + model port) | `src/execution/model_step.rs` |
+| Turn context / history / instructions | `src/execution/execution_context.rs` |
+| Response commit (COMPLETED/VERIFYING/WAITING_TOOL) | `src/execution/response_commit.rs` |
+| Failed/cancelled stream commit | `src/execution/failure_commit.rs` |
+| Tool batch execution | `src/execution/tool_step.rs` |
+| Valid-transition decisions (`TurnStateMachine`) | `src/domain/turn_state.rs` |
+| Transition intent from a response/failure | `src/execution/transition.rs` |
+| One turn entry point (`run_turn`, `run_turn_step`) | `src/execution/execute_turn.rs` |
+| Empty / reasoning-only / truncated / filtered completion | `src/completion/` |
+| Stops too early / too late (budget + finalize) | `src/termination/termination_policy.rs`, `src/termination/stop_condition.rs` |
+| Wall-clock timeout | `src/termination/timeout.rs` |
+| Verification (deterministic criteria) | `src/verification/runner.rs`, `src/verification/plan.rs` |
+| Cancellation registry (in-process) | `src/cancellation/registry.rs` |
+| Durable `turn.cancel` transaction | `src/cancellation/durable.rs` |
+| Startup recovery / interrupted requests | `src/recovery/reconciliation.rs` |
+| Turn creation inside a caller transaction | `src/facade.rs` |
+| Model interaction (port) | `src/ports/model_port.rs` |
+| Tool interaction (port) | `src/ports/tool_port.rs` |
+| Persistence / atomic commit (port) | `src/ports/turn_repository.rs` |
+| Context assembly (port) | `src/ports/context_port.rs` |
+| Session state read (port) | `src/ports/session_reader.rs` |
+| Event publication (port) | `src/ports/event_publisher.rs` |
+| Verification transport (port) | `src/ports/verifier_port.rs` |
+
+## Ownership
+
+- The agent owns turn execution, completion semantics and the **turn state
+  authority**: `TurnStateMachine::transition` decides what is legal.
+- The repository port only guarantees the atomic compare-and-set; it never
+  invents a transition.
+- The agent never executes a tool itself; everything goes through
+  `ports::ToolDispatch`.
+- The agent never decides a task complete from model text; deterministic
+  verification decides.
+- Model text is untrusted: instructions and completion rules live here.
+
+## Compatibility
+
+`crates/wind-agent-runtime` is the P04 compatibility bridge (concrete adapters
++ legacy API). It disappears at P12/P13. See `ARCHITECTURE.md`.
+
+## Test
+
+```text
+cargo test -p wind-agent                   # state machine + purity
+cargo test -p wind-agent-runtime           # adapters + completion/verification
+cargo test --workspace --all-features      # behavior is exercised from wind-app (G03/G04)
+cargo test -p wind-architecture-tests      # dependency direction, file size, boundaries
+```
