@@ -1,6 +1,6 @@
-//! DEP-001: `wind-contracts` may only depend on the domain, the model
-//! capability it bridges (P05) and protocol tooling; never on storage,
-//! executor or provider implementations.
+//! DEP-001: `wind-contracts` may only depend on the domain, the capability
+//! crates it bridges (P05 model, P06 tooling) and protocol tooling; never on
+//! storage, executor or provider implementations.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,13 +11,12 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     // P05: `wind-contracts::{model,dto}` are compatibility re-exports of
     // `wind-model`; there is no reverse edge.
     "wind-model",
+    // P06: tool domain/call/result DTOs are re-exports of `wind-tooling`.
+    "wind-tooling",
     "serde",
     "serde_json",
     "thiserror",
     "tempfile",
-    // G04-01: canonical argument hashing needs a digest without dragging in
-    // storage/executor infrastructure.
-    "sha2",
 ];
 
 const FORBIDDEN_SOURCE_PATTERNS: &[&str] = &[

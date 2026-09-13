@@ -5,27 +5,22 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Tool registry, managed process executor and the single tool execution pipeline."
+description = "Tool runtime adapter: executable registry, concrete tools and the single tool execution pipeline (P06 bridge to wind-tooling/wind-platform)."
 
 [dependencies]
 wind-domain.workspace = true
 wind-contracts.workspace = true
+wind-tooling.workspace = true
+wind-platform.workspace = true
 wind-storage.workspace = true
 wind-workspace.workspace = true
 wind-event-runtime.workspace = true
 wind-policy.workspace = true
 wind-approval.workspace = true
 wind-sandbox.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tracing.workspace = true
-toml.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-rusqlite.workspace = true
 wind-contracts = { workspace = true, features = ["fixtures"] }

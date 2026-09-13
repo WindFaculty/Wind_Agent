@@ -14,10 +14,10 @@ fixtures = ["dep:tempfile"]
 wind-kernel.workspace = true
 wind-domain.workspace = true
 wind-model.workspace = true
+wind-tooling.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-sha2.workspace = true
 tempfile = { workspace = true, optional = true }
 
 [dev-dependencies]

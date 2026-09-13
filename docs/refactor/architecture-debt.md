@@ -17,8 +17,8 @@ LOC được đếm bằng Rust `str::lines()`, cùng phương pháp với archi
 | `crates/wind-storage/src/repository.rs` | 2,500 | P10 | god repository; business transition rule trong SQL |
 | `crates/wind-agent-runtime/src/service.rs` | 1,612 | **P03 DONE** | đã xoá; tách thành `facade/domain/execution/completion/termination/recovery/cancellation` |
 | `crates/wind-storage/src/tool_repository.rs` | 1,411 | P10 | tool ledger repository |
-| `crates/wind-tool-runtime/src/pipeline.rs` | 1,305 | P06 | trộn semantics + execution |
-| `crates/wind-tool-runtime/src/process.rs` | 1,262 | P06 | process mechanics |
+| `crates/wind-tool-runtime/src/pipeline.rs` | 1,305 | **P06 DONE** | xoá; tách `pipeline/{mod,execution,ledger,reconcile,events}.rs` |
+| `crates/wind-tool-runtime/src/process.rs` | 1,262 | **P06 DONE** | xoá; mechanics về `platform/wind-platform/src/process/` + `src/os/windows/` |
 | `crates/wind-contracts/src/model.rs` | 1,215 | **P05 DONE** | domain chuyển sang `core/model/wind-model/src/domain/`; file còn re-export bridge (P11 xoá) |
 
 ### 1.2 Warning (700–1000 LOC)
@@ -99,18 +99,26 @@ wind-model -> wind-secrets -> wind-contracts`. `IdKind`/`IdSource` chuyển về
 `wind-kernel::identity`; `ChatMessage`/`ToolSchema` về `wind-model::domain`.
 Toàn bộ debt file-size/module-boundary của P05 đã được xoá khỏi allowlist.
 
+**P06 đã xử lý**: tool capability gom semantics về `core/tooling/wind-tooling`
+(domain, validation, states, transition, budget, normalization); process/Win32
+mechanics về `platform/wind-platform`; `wind-tool-runtime` thành adapter/bridge
+với pipeline tách nhỏ. `file_size_debt` (`pipeline.rs`, `process.rs`),
+`forbidden_import_debt` (`wind-tool-runtime` → `windows_sys`) và
+`dependency_debt` (`wind-tool-runtime` → `rusqlite` dev) đã được xoá khỏi
+allowlist; policy mới cho `wind-tooling` + `wind-platform`.
+
 ### 3.2 Hạng mục khác
 
 | Hạng mục | Trạng thái | Xử lý |
 |---|---|---|
-| `rusqlite` trong dev-deps của `wind-tool-runtime`, `wind-app` | debt | P06 / P12 tách về platform/persistence adapter |
-| `windows-sys` trong `wind-tool-runtime` (capability crate) | debt | P06 / P09 đưa về platform/os |
+| `rusqlite` trong dev-deps của `wind-app` | debt | P12 tách về persistence adapter; (P06 đã xoá dev-dep tương ứng của `wind-tool-runtime`) |
+| `windows-sys` chỉ nằm trong `platform/wind-platform` | **resolved ở P06** | Win32 launcher + AppContainer mechanics chuyển khỏi capability crate |
 | Repository sở hữu business transition (`WHERE state IN ('CREATED','RUNNING')`) | **resolved ở P04** | `TurnStateMachine::transition` quyết định validity; repository chỉ CAS |
 | `wind-contracts` là god contract crate (baseline 4,401 LOC: kernel + DTO + event + command + policy + schema) | debt còn lại | P02 đã tách kernel primitive sang `core/kernel/wind-kernel`; DTO/event/command/policy/schema xử lý tiếp ở P11 |
 | `wind-domain` trộn kernel primitive + business vocabulary | **resolved ở P02** | `wind-kernel` sở hữu identity/error/time/cancellation; `wind-domain` còn value + state + compatibility shim |
 | `wind-app` expose internal handles (`storage()`, `gateway()`, `model_catalog()`, ...) | debt | P12 chỉ còn facade |
 | Agent truy cập trực tiếp `wind_storage::*` thay vì port | **resolved ở P04** | `wind-agent` chỉ phụ thuộc `ports/*`; adapter nằm ở compat `wind-agent-runtime` |
-| Chưa có README/ARCHITECTURE cấp module | giảm ở P02/P03/P04 | `core/kernel/{README,ARCHITECTURE}.md` (P02) + `crates/wind-agent-runtime/{README,ARCHITECTURE}.md` (P03) + `core/agent/wind-agent/{README,ARCHITECTURE}.md` (P04); các capability còn lại tạo ở phase tương ứng |
+| Chưa có README/ARCHITECTURE cấp module | giảm ở P02–P06 | `core/kernel` (P02), `wind-agent-runtime` (P03), `core/agent/wind-agent` (P04), `core/model/wind-model` (P05), `core/tooling/wind-tooling` + `platform/wind-platform` + `wind-tool-runtime` (P06); các capability còn lại tạo ở phase tương ứng |
 | Compaction/memory implementation | ngoài scope | không tạo dummy implementation (P07/P08 ghi rõ) |
 
 ## 4. Điều kiện xoá debt

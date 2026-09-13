@@ -5,11 +5,17 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use wind_domain::{ArtifactId, Capability, RuntimeError, ToolCallId, TurnId, WorkspaceId};
+use wind_domain::{Capability, RuntimeError};
 
 /// Message vocabulary and tool schemas are owned by the model capability
 /// (P05: moved to `wind-model`; re-exported here for compatibility).
 pub use wind_model::domain::{ChatMessage, ChatRole, ContentBlock, ToolSchema};
+/// Tool call/result DTOs are owned by the tool capability (P06: moved to
+/// `wind-tooling`; re-exported here for compatibility).
+pub use wind_tooling::domain::{
+    CanonicalToolCall, EffectStatus, ExecutionOutcome, ToolCallScope, ToolEvidence, ToolOutput,
+    ToolResult,
+};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,77 +88,6 @@ pub struct ModelResult {
     pub provider: String,
     #[serde(default)]
     pub stream_committed: bool,
-    #[serde(default)]
-    pub error: Option<RuntimeError>,
-}
-
-/// Scope a canonical tool call belongs to.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ToolCallScope {
-    pub workspace_id: WorkspaceId,
-    pub turn_id: TurnId,
-}
-
-/// Canonical, Rust-created tool call (protocol-v1 §8). `tool_call_id` is never
-/// taken from the provider.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CanonicalToolCall {
-    pub tool_call_id: ToolCallId,
-    pub model_request_id: String,
-    pub model_response_index: u32,
-    pub tool_name: String,
-    pub normalized_arguments: Value,
-    pub scope: ToolCallScope,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ExecutionOutcome {
-    Succeeded,
-    Failed,
-    Timeout,
-    Cancelled,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum EffectStatus {
-    Committed,
-    NotApplied,
-    Unknown,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ToolOutput {
-    pub summary: String,
-    #[serde(default)]
-    pub artifact_refs: Vec<ArtifactId>,
-    /// Bounded normalized tool output (details for the model and for
-    /// deterministic verification). Never carries credentials.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub data: Option<Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ToolEvidence {
-    pub kind: String,
-    pub value: Value,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ToolResult {
-    pub tool_call_id: ToolCallId,
-    pub attempt_id: String,
-    pub execution_outcome: ExecutionOutcome,
-    pub effect_status: EffectStatus,
-    pub output: ToolOutput,
-    #[serde(default)]
-    pub evidence: Vec<ToolEvidence>,
     #[serde(default)]
     pub error: Option<RuntimeError>,
 }

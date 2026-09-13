@@ -436,20 +436,21 @@ fn tampered_operation_after_approval_does_not_execute() {
         )
         .unwrap();
 
-    // Change the operation's canonical arguments behind the approval.
+    // Change the operation's canonical arguments behind the approval. The
+    // statement is a literal because the fixture owns the values; binding no
+    // parameters keeps this adapter test free of a direct SQLite dependency.
     let id = operation_id.clone();
     fixture
         .storage_ref()
         .commit(move |tx| {
-            tx.raw().execute(
-                "UPDATE tool_operations SET arguments_json = ?2, arguments_hash = ?3
-                 WHERE operation_id = ?1",
-                rusqlite::params![
-                    id.as_str(),
-                    r#"{"path":"tamper.txt","content":"changed"}"#,
-                    "different-hash"
-                ],
-            )?;
+            let sql = format!(
+                "UPDATE tool_operations SET arguments_json = '{}', arguments_hash = '{}' \
+                 WHERE operation_id = '{}'",
+                r#"{"path":"tamper.txt","content":"changed"}"#.replace('\'', "''"),
+                "different-hash",
+                id.as_str()
+            );
+            tx.raw().execute(&sql, ())?;
             Ok(())
         })
         .unwrap();

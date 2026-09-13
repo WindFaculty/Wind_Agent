@@ -35,4 +35,11 @@ impl CancelToken {
     pub fn wait_timeout(&self, timeout: Duration) -> bool {
         self.inner.wait_timeout(timeout)
     }
+
+    /// The kernel primitive behind this protocol wrapper. Platform/adapter
+    /// boundaries (P06: managed process execution) take the kernel token, not
+    /// a protocol error mapping.
+    pub fn as_kernel(&self) -> &wind_kernel::CancelToken {
+        &self.inner
+    }
 }

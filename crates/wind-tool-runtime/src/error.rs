@@ -3,6 +3,7 @@
 
 use thiserror::Error;
 use wind_domain::{ErrorCode, RuntimeError};
+use wind_tooling::domain::ToolArgumentError;
 
 #[derive(Debug, Error)]
 pub enum ToolError {
@@ -57,6 +58,41 @@ pub enum ToolError {
 impl From<wind_sandbox::SandboxError> for ToolError {
     fn from(error: wind_sandbox::SandboxError) -> Self {
         ToolError::Sandbox(error.to_string())
+    }
+}
+
+/// Platform mechanics never leak their own error type into the capability
+/// vocabulary; the mapping below preserves the pre-P06 `ToolError` shapes.
+impl From<wind_platform::PlatformError> for ToolError {
+    fn from(error: wind_platform::PlatformError) -> Self {
+        match error {
+            wind_platform::PlatformError::InvalidArguments(message) => {
+                ToolError::InvalidArguments(message)
+            }
+            wind_platform::PlatformError::ProcessSpawn(message) => ToolError::ProcessSpawn(message),
+            wind_platform::PlatformError::ProcessNotFound(message) => {
+                ToolError::ProcessNotFound(message)
+            }
+            wind_platform::PlatformError::ProcessClosed(message) => {
+                ToolError::ProcessClosed(message)
+            }
+            wind_platform::PlatformError::SandboxUnsupported(message) => {
+                ToolError::SandboxUnsupported(message)
+            }
+            wind_platform::PlatformError::Sandbox(message) => ToolError::Sandbox(message),
+            wind_platform::PlatformError::Invariant(message) => ToolError::Invariant(message),
+        }
+    }
+}
+
+impl From<ToolArgumentError> for ToolError {
+    fn from(error: ToolArgumentError) -> Self {
+        match error {
+            ToolArgumentError::NotAnObject => {
+                ToolError::InvalidArguments("tool arguments must be a JSON object".to_string())
+            }
+            ToolArgumentError::Json(error) => ToolError::InvalidArguments(error.to_string()),
+        }
     }
 }
 

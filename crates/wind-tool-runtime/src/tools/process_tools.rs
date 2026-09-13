@@ -148,7 +148,7 @@ impl Tool for Exec {
             output_cap_bytes: Some(TOTAL_CAP),
             sandbox: ctx.process_sandbox(),
         };
-        let outcome = ctx.process.run(&spec, ctx.cancel)?;
+        let outcome = ctx.process.run(&spec, ctx.cancel.as_kernel())?;
 
         let mut output = Map::new();
         output.insert(

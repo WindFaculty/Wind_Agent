@@ -5,15 +5,17 @@
 
 use crate::error::ToolError;
 use crate::process::ProcessManager;
-use crate::schema;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use wind_contracts::dto::{EffectStatus, ToolEvidence, ToolSchema};
+use wind_contracts::dto::ToolSchema;
 use wind_contracts::model::CancelToken;
 use wind_contracts::tool::{ToolDefinition, ToolOperation};
 use wind_domain::ArtifactId;
 use wind_workspace::ResolvedWorkspaceContext;
+
+/// Tool execution product before normalization (ownership: `wind-tooling`).
+pub use wind_tooling::domain::ToolOutcome;
 
 /// Output spill port: content that exceeds the inline limit goes to the
 /// artifact store; tools receive only the artifact id back.
@@ -92,34 +94,6 @@ impl ToolRunContext<'_> {
     }
 }
 
-/// Tool execution product before normalization.
-#[derive(Debug, Clone)]
-pub struct ToolOutcome {
-    pub output: Value,
-    pub summary: String,
-    pub effect_status: EffectStatus,
-    pub evidence: Vec<ToolEvidence>,
-}
-
-impl ToolOutcome {
-    pub fn new(output: Value, summary: impl Into<String>, effect_status: EffectStatus) -> Self {
-        Self {
-            output,
-            summary: summary.into(),
-            effect_status,
-            evidence: Vec::new(),
-        }
-    }
-
-    pub fn with_evidence(mut self, kind: &str, value: Value) -> Self {
-        self.evidence.push(ToolEvidence {
-            kind: kind.to_string(),
-            value,
-        });
-        self
-    }
-}
-
 /// One executable tool.
 pub trait Tool: Send + Sync {
     fn definition(&self) -> &ToolDefinition;
@@ -177,7 +151,11 @@ impl ToolRegistry {
             .values()
             .map(|tool| tool.definition())
             .filter(|definition| allowed(definition))
-            .map(ToolDefinition::model_schema)
+            .map(|definition| ToolSchema {
+                name: definition.tool_id.clone(),
+                description: definition.description.clone(),
+                parameters: definition.input_schema.clone(),
+            })
             .collect();
         schemas.sort_by(|left, right| left.name.cmp(&right.name));
         schemas
@@ -193,25 +171,20 @@ impl ToolRegistry {
             .resolve(tool_id)
             .ok_or_else(|| ToolError::UnknownTool(tool_id.to_string()))?;
         let canonical = canonicalize_arguments(arguments)?;
-        schema::validate(&tool.definition().input_schema, &canonical).map_err(|reason| {
-            ToolError::SchemaInvalid {
+        wind_tooling::registry::validate_arguments(tool.definition(), &canonical).map_err(
+            |reason| ToolError::SchemaInvalid {
                 tool_id: tool_id.to_string(),
                 reason,
-            }
-        })?;
+            },
+        )?;
         Ok((tool, canonical))
     }
 }
 
 /// Arguments must be a JSON object; null is normalized to `{}` once.
+/// Ownership: `wind-tooling`; this wrapper keeps the `ToolError` contract.
 pub fn canonicalize_arguments(arguments: &Value) -> Result<Value, ToolError> {
-    match arguments {
-        Value::Null => Ok(Value::Object(Map::new())),
-        Value::Object(_) => Ok(arguments.clone()),
-        _ => Err(ToolError::InvalidArguments(
-            "tool arguments must be a JSON object".to_string(),
-        )),
-    }
+    wind_tooling::registry::canonicalize_arguments(arguments).map_err(ToolError::from)
 }
 
 /// All builtin tools (read, mutation, process, git-read).

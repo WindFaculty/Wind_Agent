@@ -16,7 +16,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | **P03** | Decompose agent runtime in-place | `wind-agent-runtime` → capability layout, xoá `service.rs`/`types.rs`, tách `coding.rs` | **DONE** | fmt, clippy, workspace test (417/0/1), 11 arch tests PASS; max production file 512 LOC | `crates/wind-agent-runtime/src/{facade,domain,execution,completion,termination,verification,recovery,cancellation,ports}`; `tests/completion.rs`; `README.md`; `ARCHITECTURE.md`; debt entries P03 đã xoá |
 | P04 | Create `core/wind-agent` | ports + `TurnStateMachine::transition`, compat bridge | **DONE** | `cargo tree -p wind-agent` chỉ domain/contracts; 5 state-machine test; workspace test (422/0/1); 11 arch tests PASS | `core/agent/wind-agent/**`; `crates/wind-agent-runtime/{src/adapters,src/compat.rs}`; `tests/turn_state_machine.rs` |
 | **P05** | Build `core/wind-model` | gateway + catalog + model domain, `ProviderPort` | **DONE** | fmt, clippy, workspace test (430/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS, stream invariants 4/4, file-size debt P05 = 0 | `core/model/wind-model/**`; bridges `wind-model-gateway`/`wind-model-catalog`/`wind-contracts::{model,dto}`; `tests/stream_invariants.rs`; ledger §P05 |
-| P06 | Refactor Tooling | tool semantics vs execution; `pipeline.rs` xoá, `process.rs` tách | PENDING | tool core không `windows-sys`; stale transition race PASS | — |
+| **P06** | Refactor Tooling | tool semantics vs execution; `pipeline.rs` xoá, `process.rs` tách; `core/tooling` + `platform/process` | **DONE** | fmt, clippy, workspace test (442/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS (29 packages), tool core không `windows-sys`, stale transition race PASS | `core/tooling/wind-tooling/**`; `platform/wind-platform/**`; `crates/wind-tool-runtime/src/pipeline/**`; bridges `wind-contracts::{tool,dto}`, `wind-domain::state` |
 | P07 | Session Core | session lifecycle + recovery về `core/session` | PENDING | recovery rời `wind-app`; session tests PASS | — |
 | P08 | Context Core | `wind-context-core` + `wind-instruction-runtime` → `core/context` | PENDING | compat-only; Agent dùng `ContextPort` | — |
 | P09 | Security + Workspace | policy/approval/sandbox → `core/security`; workspace authority | PENDING | protected violation = 0; core không windows-sys | — |
@@ -302,3 +302,66 @@ P05 có thể bắt đầu.
 | G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P05 chỉ move/extract/invert nên reference P00 vẫn áp dụng. Chạy khi có credential (đề xuất P06). |
 
 P06 có thể bắt đầu.
+
+## P06 deliverables (đã hoàn thành)
+
+1. **`core/tooling/wind-tooling`** (member 28, target layout `core/tooling/`):
+   - `domain/{tool,tool_call,tool_result}.rs` — `ToolDefinition`, `SideEffectClass`,
+     `PolicyClass`, `ToolTimeoutPolicy`, `ToolOutputPolicy`, `ToolOperation`,
+     canonical arguments + SHA-256; `CanonicalToolCall`/`ToolCallScope`;
+     `ToolResult`/`ToolOutcome`/`ToolEvidence`/`ExecutionOutcome`/`EffectStatus`;
+   - `registry/{schema,validate}.rs` — JSON-schema validator, canonicalize +
+     validate arguments;
+   - `execution/{budget,normalize_result}.rs` — `AttemptBudget`, bounded output,
+     artifact refs, durable tags;
+   - `lifecycle/{tool_state,transition}.rs` — `ToolOperationState`/`ToolAttemptState`
+     (moved from `wind-domain::state`), `TransitionResult { previous, current, changed }`
+     và transition graph (core-owned authority).
+2. **`platform/wind-platform`** (member 29, target layout `platform/`):
+   - `process/{spec,managed,env,sandbox}.rs` — process vocabulary, ownership
+     manager, environment allowlist, sandbox policy data;
+   - `os/windows/{launcher,sandbox}.rs` — Win32 launcher (Job Object, suspended
+     start, pipes, quoting) và AppContainer mechanics;
+   - `os/portable/launcher.rs` — `std::process` fallback (AppContainer fails
+     closed);
+   - `error::PlatformError` — capability-neutral error taxonomy.
+3. **`wind-tool-runtime` trở thành adapter/bridge**:
+   - `pipeline.rs` **xoá**, tách thành `pipeline/{mod,execution,ledger,reconcile,events}.rs`;
+   - `process.rs` và `windows_sandbox.rs` **xoá** (re-export từ `wind-platform`);
+   - `schema.rs` **xoá** (moved to core);
+   - registry dùng core validation; `ToolOutcome` re-export từ core;
+   - `ToolPipeline` giữ nguyên tên + constructor signature, `ToolError` giữ
+     nguyên variants/mã lỗi qua mapping `PlatformError`/`ToolArgumentError`.
+4. **Transition invariant** — mọi terminal event (`tool.operation.denied`,
+   `tool.operation.finished`, `tool.operation.outcome_unknown`) chỉ được append
+   khi `TransitionResult.changed == true`; stale transition trả invariant error
+   thay vì publish event.
+5. **Bridges** — `wind-contracts::{tool,dto}` và `wind-domain::state` re-export
+   tường minh từ `wind-tooling`; caller cũ không đổi import.
+6. **Debt allowlist co lại** — xoá `file_size_debt` (`pipeline.rs`, `process.rs`),
+   `forbidden_import_debt` (`wind-tool-runtime` → `windows_sys::`) và
+   `dependency_debt` (`wind-tool-runtime` → `rusqlite` dev; tamper test dùng
+   SQL literal + `()` nên không cần SQLite dev-dep); stale-entry check PASS.
+7. **Policies** — thêm `wind-tooling` + `wind-platform`; `wind-domain`/
+   `wind-contracts` thêm `wind-tooling`; `wind-tool-runtime` nhận
+   `wind-tooling`/`wind-platform` và bỏ `windows-sys`.
+8. **Chưa làm (defer có lý do)** — physical tools vẫn ở
+   `crates/wind-tool-runtime/src/tools/`; việc chuyển sang `adapters/tools/`
+   thuộc P13 (giống `wind-providers` → `adapters/providers`), không tạo crate
+   chỉ để đạt layout.
+
+## P06 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 442 passed / 0 failed / 1 ignored |
+| G3 | 10/10 G04 invariants PASS | PASS (g04_stabilization + tool pipeline + CLI crash suites) |
+| G4 | dependency architecture | PASS (`scripts/check-deps.ps1 -SelfTest`: 29 package, self-test fixture rejected; 11 arch tests PASS) |
+| G5 | `pipeline.rs` deleted / `process.rs` split | PASS (`pipeline/{mod,execution,ledger,reconcile,events}.rs`; process mechanics tại `wind-platform`) |
+| G6 | tool core không phụ thuộc `windows-sys` | PASS (`wind-tooling` chỉ `wind-kernel`; Win32 nằm trong `wind-platform`) |
+| G7 | stale transition race PASS | PASS (`stale_tool_transition_does_not_publish_a_second_terminal_event`) |
+| G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P06 chỉ move/extract (không đổi behavior) nên reference P00 vẫn áp dụng. Chạy khi có credential (đề xuất P07). |
+
+P07 có thể bắt đầu.

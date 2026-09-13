@@ -2222,13 +2222,13 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
  "thiserror",
  "toml",
  "wind-domain",
  "wind-kernel",
  "wind-model",
+ "wind-tooling",
 ]
 
 [[package]]
@@ -2241,6 +2241,7 @@ dependencies = [
  "time",
  "toml",
  "wind-kernel",
+ "wind-tooling",
 ]
 
 [[package]]
@@ -2317,6 +2318,17 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "wind-domain",
+]
+
+[[package]]
+name = "wind-platform"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tempfile",
+ "thiserror",
+ "wind-kernel",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2412,22 +2424,30 @@ dependencies = [
 name = "wind-tool-runtime"
 version = "0.1.0"
 dependencies = [
- "rusqlite",
- "serde",
  "serde_json",
  "tempfile",
  "thiserror",
- "toml",
- "tracing",
  "wind-approval",
  "wind-contracts",
  "wind-domain",
  "wind-event-runtime",
+ "wind-platform",
  "wind-policy",
  "wind-sandbox",
  "wind-storage",
+ "wind-tooling",
  "wind-workspace",
- "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "wind-tooling"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "wind-kernel",
 ]
 
 [[package]]

@@ -52,12 +52,6 @@ dependency = "rusqlite"
 reason = "dev-dependency: persistence tests open the database directly; P10/P12 move them behind adapters."
 remove_by_phase = "P12"
 
-[[dependency_debt]]
-package = "wind-tool-runtime"
-dependency = "rusqlite"
-reason = "dev-dependency: tool ledger tests open the database directly; P06/P10 move them behind adapters."
-remove_by_phase = "P06"
-
 # ---------------------------------------------------------------------------
 # Forbidden import debt (source scan, production code only).
 # Target: kernel/core never import SQLite/reqwest/OS APIs; those live in
@@ -75,12 +69,6 @@ crate = "wind-artifacts"
 pattern = "windows_sys::"
 reason = "atomic file finalization uses Win32 replace semantics; P10 moves it to platform/filesystem."
 remove_by_phase = "P10"
-
-[[forbidden_import_debt]]
-crate = "wind-tool-runtime"
-pattern = "windows_sys::"
-reason = "process executor and sandbox mechanics are Win32-specific; P06 moves them to platform/os/windows."
-remove_by_phase = "P06"
 
 [[forbidden_import_debt]]
 crate = "wind-secrets"
@@ -114,18 +102,6 @@ path = "crates/wind-storage/src/tool_repository.rs"
 baseline_loc = 1411
 reason = "tool ledger repository; split persistence mechanics at P10."
 remove_by_phase = "P10"
-
-[[file_size_debt]]
-path = "crates/wind-tool-runtime/src/pipeline.rs"
-baseline_loc = 1305
-reason = "tool semantics and execution conflation; P06 splits core/tooling."
-remove_by_phase = "P06"
-
-[[file_size_debt]]
-path = "crates/wind-tool-runtime/src/process.rs"
-baseline_loc = 1262
-reason = "managed process executor; P06 moves mechanics to platform/process."
-remove_by_phase = "P06"
 
 [[file_size_debt]]
 path = "crates/wind-app/src/runtime.rs"

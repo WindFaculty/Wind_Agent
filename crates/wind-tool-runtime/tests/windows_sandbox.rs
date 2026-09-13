@@ -37,7 +37,7 @@ fn run(cwd: &Path, sandbox: ProcessSandbox, script: &str) -> ProcessOutcome {
         sandbox,
     };
     ProcessManager::new("sandbox-acceptance")
-        .run(&spec, &CancelToken::new())
+        .run(&spec, CancelToken::new().as_kernel())
         .expect("process launch must not fail when the sandbox is enforceable")
 }
 
@@ -175,7 +175,8 @@ fn sandbox_plan_never_falls_back_to_unrestricted() {
         output_cap_bytes: Some(4_096),
         sandbox: appcontainer(&missing, true, Vec::new()),
     };
-    let result = ProcessManager::new("sandbox-acceptance").run(&spec, &CancelToken::new());
+    let result =
+        ProcessManager::new("sandbox-acceptance").run(&spec, CancelToken::new().as_kernel());
     assert!(
         result.is_err(),
         "unresolvable sandbox root must abort the launch"

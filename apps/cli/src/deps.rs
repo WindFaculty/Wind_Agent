@@ -162,18 +162,28 @@ const POLICIES: &[Policy] = &[
     },
     Policy {
         name: "wind-domain",
-        allowed_internal: &["wind-kernel"],
+        allowed_internal: &["wind-kernel", "wind-tooling"],
         allowed_external: &[],
     },
     Policy {
         name: "wind-contracts",
-        allowed_internal: &["wind-kernel", "wind-domain", "wind-model"],
+        allowed_internal: &["wind-kernel", "wind-domain", "wind-model", "wind-tooling"],
         allowed_external: &[],
     },
     Policy {
         name: "wind-model",
         allowed_internal: &["wind-kernel"],
         allowed_external: &[],
+    },
+    Policy {
+        name: "wind-tooling",
+        allowed_internal: &["wind-kernel"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-platform",
+        allowed_internal: &["wind-kernel"],
+        allowed_external: &["windows-sys"],
     },
     Policy {
         name: "wind-config",
@@ -304,6 +314,8 @@ const POLICIES: &[Policy] = &[
         allowed_internal: &[
             "wind-domain",
             "wind-contracts",
+            "wind-tooling",
+            "wind-platform",
             "wind-storage",
             "wind-workspace",
             "wind-event-runtime",
@@ -311,7 +323,7 @@ const POLICIES: &[Policy] = &[
             "wind-approval",
             "wind-sandbox",
         ],
-        allowed_external: &["windows-sys"],
+        allowed_external: &[],
     },
     Policy {
         name: "wind-app",

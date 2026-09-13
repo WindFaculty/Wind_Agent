@@ -1,4 +1,5 @@
-//! Minimal, deterministic JSON-schema validation for tool arguments.
+//! Minimal, deterministic JSON-schema validation for tool arguments (P06:
+//! moved from the tool runtime; registry semantics belong to core/tooling).
 //!
 //! Only the keywords used by builtin tool descriptors are supported; anything
 //! unknown is ignored rather than silently accepted, because descriptors are

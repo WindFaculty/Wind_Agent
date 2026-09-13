@@ -9,7 +9,16 @@ use std::path::{Path, PathBuf};
 
 /// `wind-kernel` is the shared, infrastructure-free primitive crate (P02);
 /// it has its own purity test (`core/kernel/wind-kernel/tests/kernel_purity.rs`).
-const ALLOWED_DEPENDENCIES: &[&str] = &["wind-kernel", "serde", "serde_json", "thiserror", "time"];
+/// `wind-tooling` (P06) owns the tool domain/states and depends only on the
+/// kernel, so it stays infrastructure-free as well.
+const ALLOWED_DEPENDENCIES: &[&str] = &[
+    "wind-kernel",
+    "wind-tooling",
+    "serde",
+    "serde_json",
+    "thiserror",
+    "time",
+];
 
 const FORBIDDEN_SOURCE_PATTERNS: &[&str] = &[
     "std::fs",
