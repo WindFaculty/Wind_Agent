@@ -1,19 +1,29 @@
 //! The tool step: execute one batch of validated tool calls produced by a
 //! coding model response. Every call, including a denied or failed one, counts
 //! against the budget.
+//!
+//! P21.2: a workspace mutation first passes the anti-hallucination gate. A
+//! blocked mutation never reaches the tool runtime, is reported to the model
+//! as a structured error and is never silently suppressed.
 
 use crate::domain::budget::CodingBudget;
 use crate::error::AgentError;
 use crate::execution::duplicate_calls::{DuplicatePolicy, DuplicateVerdict, ToolCallFingerprint};
 use crate::execution::working_set_tracker::WorkingSetTracker;
 use crate::facade::AgentRuntime;
+use crate::ports::context_port::ContextAgentState;
+use crate::ports::mutation_gate::{
+    GateRequirement, MutationGatePort, MutationGateRequest, MutationVerdict,
+};
 use crate::ports::tool_port::{ToolDispatch, ToolDispatchOutcome, WorkspaceContext};
 use crate::ports::turn_repository::ModelToolCall;
 use crate::termination::stop_condition;
 use serde_json::{json, Value};
 use wind_kernel::{ErrorCode, OperationId, RuntimeError, SessionId, ToolCallId, TurnId};
 use wind_model::domain::CancelToken;
-use wind_tooling::domain::{CanonicalToolCall, ExecutionOutcome, ToolCallScope, ToolResult};
+use wind_tooling::domain::{
+    CanonicalToolCall, ExecutionOutcome, SideEffectClass, ToolCallScope, ToolResult,
+};
 
 /// Everything a batch needs from the current loop iteration.
 pub(crate) struct ToolBatchRequest<'a> {
@@ -23,6 +33,12 @@ pub(crate) struct ToolBatchRequest<'a> {
     pub(crate) cancel: &'a CancelToken,
     pub(crate) calls: &'a [ModelToolCall],
     pub(crate) budget: &'a CodingBudget,
+    /// P21.2: task text and phase driving the anti-hallucination gate.
+    pub(crate) task: &'a str,
+    pub(crate) phase: ContextAgentState,
+    pub(crate) failure: bool,
+    /// P21.2 gate. `None` keeps the pre-P21 behavior (no gate configured).
+    pub(crate) mutation_gate: Option<&'a dyn MutationGatePort>,
 }
 
 /// Loop counters the batch mutates.
@@ -33,6 +49,12 @@ pub(crate) struct ToolBatchState {
     pub(crate) duplicate_calls: u32,
     /// Effectful calls attempted; gates verification reuse (P15.3).
     pub(crate) effect_revision: u64,
+    /// P21.2: workspace mutations dispatched.
+    pub(crate) mutations: u32,
+    /// P21.2: mutations blocked by the anti-hallucination gate.
+    pub(crate) blocked_mutations: u32,
+    /// P21.2: blocked because the target hash was stale or unknown.
+    pub(crate) stale_evidence_blocks: u32,
 }
 
 /// Why a batch stopped before finishing all calls.
@@ -91,13 +113,61 @@ pub(crate) fn execute_tool_batch(
             continue;
         }
         let arguments: Value = parse_arguments(row)?;
-        let effectful = match dispatch.tool_effect_class(&row.tool_name) {
+        let effect_class = dispatch.tool_effect_class(&row.tool_name);
+        let effectful = match effect_class {
             Some((class, spawns_process)) => class.mutates() || spawns_process,
             // An unregistered tool cannot execute (the pipeline rejects it
             // before any effect), so it is not evidence of a side effect.
             None => false,
         };
+        let mut gate_impact: Vec<String> = Vec::new();
         if effectful {
+            // P21.2: a workspace mutation passes the anti-hallucination gate
+            // before the runtime sees it. The gate needs an identified target
+            // with a known, fresh hash, authoritative L1 evidence and a risk
+            // classification; high-risk targets also need an L2 impact
+            // analysis. A block is data for the model, never a silent
+            // suppression, and it never changes state.
+            if let Some((SideEffectClass::WorkspaceMutation, _)) = effect_class {
+                match evaluate_mutation_gate(request, row, &arguments, tracker)? {
+                    MutationVerdict::Block { reason, missing } => {
+                        state.blocked_mutations += 1;
+                        // A stale-evidence block is one where the target *was*
+                        // identified but its hash/freshness was not known or no
+                        // longer current. A never-identified target is a
+                        // target-gate block, not stale evidence.
+                        if missing.contains(&GateRequirement::FreshHash)
+                            && !missing.contains(&GateRequirement::TargetIdentified)
+                        {
+                            state.stale_evidence_blocks += 1;
+                        }
+                        runtime.append_tool_result_message(
+                            request.turn_id,
+                            &provider_call_id,
+                            json!({
+                                "tool_call_id": row.call_id,
+                                "tool_name": row.tool_name,
+                                "error": {
+                                    "code": "MUTATION_GATE_BLOCKED",
+                                    "message": reason,
+                                    "missing": missing
+                                        .iter()
+                                        .map(|requirement| requirement.as_str())
+                                        .collect::<Vec<_>>(),
+                                    "guidance": "read the target first (the runtime then knows \
+                                                 its content hash) or work inside the analyzed \
+                                                 targets, then retry the mutation",
+                                },
+                            }),
+                        )?;
+                        continue;
+                    }
+                    MutationVerdict::Allow { impact } => {
+                        state.mutations += 1;
+                        gate_impact = impact;
+                    }
+                }
+            }
             state.effects_observed = true;
             state.effect_revision += 1;
             // The read cache is only valid until the next effectful action.
@@ -149,11 +219,13 @@ pub(crate) fn execute_tool_batch(
                     succeeded,
                     captured_hash(&result),
                 );
-                runtime.append_tool_result_message(
-                    request.turn_id,
-                    &provider_call_id,
-                    tool_result_payload(row, &result),
-                )?;
+                let mut payload = tool_result_payload(row, &result);
+                if !gate_impact.is_empty() {
+                    // P21.2: the planner's L2 impact analysis travels with the
+                    // mutation it authorized.
+                    payload["l2_impact"] = json!(gate_impact);
+                }
+                runtime.append_tool_result_message(request.turn_id, &provider_call_id, payload)?;
             }
             Ok(ToolDispatchOutcome::WaitingApproval {
                 operation_id,
@@ -204,6 +276,77 @@ fn parse_arguments(row: &ModelToolCall) -> Result<Value, AgentError> {
         )
         .into()
     })
+}
+
+/// P21.2: adjudicate every mutation path of one call. The call is allowed only
+/// when every path passes; the L2 impact lines of the allowed paths travel with
+/// the mutation.
+fn evaluate_mutation_gate(
+    request: &ToolBatchRequest<'_>,
+    row: &ModelToolCall,
+    arguments: &Value,
+    tracker: &WorkingSetTracker,
+) -> Result<MutationVerdict, AgentError> {
+    let Some(gate) = request.mutation_gate else {
+        return Ok(MutationVerdict::Allow { impact: Vec::new() });
+    };
+    let paths = mutation_paths(arguments);
+    if paths.is_empty() {
+        // The call names no path. A workspace mutation always does; a call
+        // that does not is rejected by the tool schema itself.
+        return Ok(MutationVerdict::Allow { impact: Vec::new() });
+    }
+    let symbol = arguments
+        .get("symbol")
+        .and_then(Value::as_str)
+        .filter(|symbol| !symbol.trim().is_empty())
+        .map(str::to_string);
+    let mut impact = Vec::new();
+    for path in paths {
+        let observed = tracker.observed_file(&path);
+        let gate_request = MutationGateRequest {
+            task: request.task.to_string(),
+            tool_name: row.tool_name.clone(),
+            path,
+            symbol: symbol.clone(),
+            phase: request.phase,
+            failure: request.failure,
+            observed: observed.is_some(),
+            observed_hash: observed.and_then(|(_, hash)| hash),
+        };
+        match gate.gate(&gate_request)? {
+            MutationVerdict::Allow { impact: lines } => impact.extend(lines),
+            MutationVerdict::Block { reason, missing } => {
+                return Ok(MutationVerdict::Block { reason, missing });
+            }
+        }
+    }
+    Ok(MutationVerdict::Allow { impact })
+}
+
+/// The workspace-relative paths a mutation call touches. `write_file` and
+/// `edit_file` carry `path`; `apply_patch` carries `edits[].path`. The first
+/// occurrence order is preserved and duplicates collapse.
+fn mutation_paths(arguments: &Value) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
+    let mut push = |raw: &str| {
+        let normalized = raw.replace('\\', "/");
+        let trimmed = normalized.trim().trim_start_matches("./");
+        if !trimmed.is_empty() && !paths.iter().any(|known| known == trimmed) {
+            paths.push(trimmed.to_string());
+        }
+    };
+    if let Some(path) = arguments.get("path").and_then(Value::as_str) {
+        push(path);
+    }
+    if let Some(edits) = arguments.get("edits").and_then(Value::as_array) {
+        for edit in edits {
+            if let Some(path) = edit.get("path").and_then(Value::as_str) {
+                push(path);
+            }
+        }
+    }
+    paths
 }
 
 fn canonical_call(

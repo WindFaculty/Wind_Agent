@@ -6,6 +6,13 @@
 //! fixed invariants (authority derived from source, mandatory provenance,
 //! working set owned by the turn), builds the P19 Context Pack and renders it
 //! through the canonical builder.
+//!
+//! P21.1: when the code intelligence planner is attached the adapter derives
+//! the retrieval plan, the L3 architecture model and the L1/L2 evidence for
+//! the task targets itself (deterministically, from the index and the working
+//! set). The context engine still receives only curated evidence.
+
+use std::sync::Arc;
 
 use wind_agent::ports::context_port::{
     BuiltContextView, ContextAgentState, ContextAuthority, ContextEvidence, ContextEvidenceKind,
@@ -22,7 +29,21 @@ use wind_context::{
 };
 use wind_kernel::{ErrorCode, RuntimeError};
 
-pub struct ContextCorePort;
+use super::planner::IntelligencePlanner;
+
+/// The context engine port. The planner is optional: without a code index the
+/// pack keeps the pre-P21 shape (task, working set, externally supplied
+/// evidence).
+#[derive(Default)]
+pub struct ContextCorePort {
+    planner: Option<Arc<IntelligencePlanner>>,
+}
+
+impl ContextCorePort {
+    pub fn new(planner: Option<Arc<IntelligencePlanner>>) -> Self {
+        Self { planner }
+    }
+}
 
 impl ContextPort for ContextCorePort {
     fn build(&self, request: ContextRequest) -> Result<BuiltContextView, RuntimeError> {
@@ -60,7 +81,7 @@ impl ContextPort for ContextCorePort {
         let working_set = task
             .as_ref()
             .map(|task| working_set_from_view(&working_set, task));
-        let evidence = map_evidence(evidence)?;
+        let mut evidence = map_evidence(evidence)?;
 
         let limits = ContextLimits {
             context_limit: limits.context_limit,
@@ -68,19 +89,59 @@ impl ContextPort for ContextCorePort {
             safety_reserve_tokens: limits.safety_reserve_tokens,
             max_input_tokens: limits.max_input_tokens,
         };
-        // P19.1: the pack is built from what the runtime already holds; the
-        // planner/index wiring that would add L3 routing and plan targets is
-        // P21. The pack still owns the task, working-set and evidence lines.
+        // P21.1: the planner derives the L3 model, the retrieval plan and the
+        // L1/L2 evidence for the task targets. A failing planner degrades to
+        // the pre-P21 pack rather than failing the model step: the index is an
+        // optimization, never a blocker.
+        let planned = match (self.planner.as_ref(), task.as_ref()) {
+            (Some(planner), Some(scope)) => {
+                let failure = working_set
+                    .as_ref()
+                    .is_some_and(|working_set| !working_set.failed_verifications().is_empty());
+                match planner.context(
+                    scope.description(),
+                    map_phase(agent_state),
+                    failure,
+                    working_set.as_ref(),
+                ) {
+                    Ok(context) => Some(context),
+                    Err(error) => {
+                        tracing::warn!(
+                            component = "wind-adapters",
+                            event = "context.planning_failed",
+                            error = %error,
+                            "context planner unavailable; building the pack without a plan"
+                        );
+                        None
+                    }
+                }
+            }
+            _ => None,
+        };
+        if let Some(planned) = &planned {
+            for unit in planned.evidence.items() {
+                evidence.insert(unit.clone());
+            }
+        }
+
+        // P19.1/P21.1: the pack is built from what the runtime holds. The
+        // planner, when present, adds routing, the retrieval plan, the L3
+        // architecture model and the resolved evidence; without it the pack
+        // still owns the task and working-set lines.
         let pack = task.as_ref().map(|task| {
             let budget = PackBudget::for_available(limits.available_input_tokens().unwrap_or(0));
             build_pack(PackRequest {
                 task: task.description().to_string(),
                 phase: map_phase(agent_state),
-                scope: None,
-                intent: None,
-                risk_high: false,
-                plan: None,
-                architecture: None,
+                scope: planned.as_ref().map(|planned| planned.plan.scope),
+                intent: planned.as_ref().map(|planned| planned.plan.intent),
+                risk_high: planned
+                    .as_ref()
+                    .is_some_and(|planned| planned.plan.risk.requires_l1_verification()),
+                plan: planned.as_ref().map(|planned| &planned.plan),
+                architecture: planned
+                    .as_ref()
+                    .map(|planned| planned.architecture.as_ref()),
                 evidence: &evidence,
                 working_set: working_set.as_ref(),
                 budget,

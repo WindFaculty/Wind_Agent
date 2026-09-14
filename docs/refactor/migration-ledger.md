@@ -1269,3 +1269,73 @@ P20 (Coding Tools + Verification Intelligence) có thể bắt đầu.
 
 P21 (Closed-loop Coding Intelligence) có thể bắt đầu.
 
+## P21 deliverables (đã hoàn thành)
+
+1. **P21.1 context rebuild** — full deterministic rebuild vẫn là truth. Adapter
+   planner `adapters/wind-adapters/src/agent/planner.rs` derive L3 model +
+   `analyze_task` + `build_plan` + L1/L2 evidence resolver, cache theo
+   `(index generation, task)`; `WorkspaceIntelligence::generation()` bump mỗi
+   refresh nên một index rebuild không bao giờ phục vụ planning cũ.
+   `ContextCorePort` đưa `scope/intent/risk/plan/architecture/evidence` vào
+   `build_pack`; loop truyền phase động (`ContextStepState.phase`):
+   `UNDERSTAND → IMPLEMENT → VERIFY → REPAIR` (`execution_loop.rs::next_phase`).
+   ContextDelta vẫn chỉ là optimization (deferred), rebuild toàn phần cho cùng
+   semantic output (test `a_cache_loss_rebuilds_the_same_context`).
+2. **P21.2 anti-hallucination gates** — port mới
+   `wind_agent::ports::mutation_gate` (`MutationGatePort`,
+   `MutationVerdict::{Allow,Block}`, `GateRequirement`). Trước mỗi workspace
+   mutation, `tool_step.rs` hỏi gate: target identified, current hash/freshness
+   known, L1 evidence, risk classification; high-risk/cross-system thêm L2
+   impact analysis (verdict `Allow` mang impact lines, gắn vào tool result).
+   Block trả `MUTATION_GATE_BLOCKED` (structured, counts budget, không đổi
+   state). `IntelligencePlanner` implement gate trên index thật; `config/tools.toml`
+   `mutation_gate = "auto" | "off"`, `RuntimeOptions.mutation_gate` override cho
+   test.
+3. **P21.3 internal acceptance suite** —
+   `adapters/wind-adapters/tests/p21_acceptance.rs`: 24 task / 6 category
+   (local bug, multi-file bug, new feature, refactor, architecture/cross-capability,
+   regression/debug), phủ đủ 12 situation bắt buộc; mỗi task phải route đúng
+   primary capability, có target + authoritative evidence, plan deterministic.
+   Case wrong architecture doc kiểm tra L1 thắng L3 (`reconcile_claim`).
+4. **P21.4 metrics** — `CodingReport` thêm `repairs`, `mutations`,
+   `blocked_mutations`, `stale_evidence_blocks`, `verification_runs`,
+   `verification_cache_hits`, `context_tokens`; CLI `wind task` in JSON/text.
+   Hai hard gate: unsupported architectural claims = 0 (pack chỉ nhận
+   authoritative evidence), mutation based on stale L1 evidence = 0 (gate chặn
+   trước dispatch; `stale_evidence_blocks` đo riêng).
+5. **P21.5 external benchmark** — spec campaign
+   `docs/development/phase-21/p21-external-campaign.md` + validator
+   `tests/acceptance/p21_campaign_spec_test.ps1` (PASS): 2 arm P15 baseline vs
+   P21, Terminal-Bench 2.x 10–20 task + SWE-bench 10–20 task, 17 metrics, 3 hard
+   gate. Trạng thái **NOT_RUN** (cần chạy external, không thực hiện trong repo).
+6. **Tests** — `p21_mutation_gate` (7), `p21_closed_loop` adapter (5),
+   `p21_acceptance` (5), `runtime/wind-runtime/tests/p21_closed_loop.rs` (2),
+   `wind-agent` unit test `next_phase_follows_the_run_state`, scenario
+   `p21-gate-blind-write` (blind mutation bị chặn → read → retry → COMPLETE).
+7. **Docs** — `core/agent/wind-agent/README.md`,
+   `core/context/wind-context/{README,ARCHITECTURE}.md`,
+   `adapters/wind-adapters/README.md`, `config/tools.toml`.
+
+## P21 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 691 passed / 0 failed / 2 ignored (P20: 671 → +20 test P21) |
+| G3 | architecture suite | PASS (file-size, boundaries, public surface, dependency, ai_navigation) |
+| G4 | dependency checker (`check-deps.ps1 -SelfTest`) | PASS (16 packages, không forbidden edge/cycle) |
+| G5 | internal acceptance 24 task / 6 category | PASS (`p21_acceptance`, đủ 12 situation, routing + evidence + deterministic) |
+| G6 | mutation target identified + fresh hash + L1 + risk | PASS (`p21_mutation_gate` 7/7) |
+| G7 | high-risk mutation có L2 impact analysis | PASS (`high_risk_mutations_report_the_l2_impact`) |
+| G8 | mutation based on stale L1 evidence dispatched = 0 | PASS (`stale_l1_evidence_never_dispatches_a_mutation`; runtime `stale_evidence_blocks = 0`) |
+| G9 | unsupported architectural claims = 0 | PASS (pack chỉ nhận authoritative evidence; wrong-doc case → `Conflicted`) |
+| G10 | context rebuild deterministic (cache loss) | PASS (`a_cache_loss_rebuilds_the_same_context`) |
+| G11 | P15/P19/P20 acceptance unchanged | PASS (`p15_optimization` 5/5, `p19_context_pack` 4/4, `p20_verification_auto` 4/4) |
+| G12 | protected-file violations = 0 | giữ nguyên (không đổi authority/policy) |
+| G13 | P21.5 external campaign spec valid | PASS (validator; run status NOT_RUN) |
+
+P16–P21 hoàn tất. Bước cuối còn lại là **chạy external campaign** (P21.5) theo
+spec; không có thay đổi kiến trúc nào thêm.
+
+

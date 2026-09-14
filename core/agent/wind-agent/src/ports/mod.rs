@@ -8,6 +8,7 @@
 pub mod context_port;
 pub mod event_publisher;
 pub mod model_port;
+pub mod mutation_gate;
 pub mod session_reader;
 pub mod tool_port;
 pub mod turn_repository;

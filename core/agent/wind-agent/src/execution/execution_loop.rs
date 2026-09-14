@@ -37,8 +37,9 @@ use crate::execution::tool_step::{
 };
 use crate::execution::working_set_tracker::WorkingSetTracker;
 use crate::facade::AgentRuntime;
-use crate::ports::context_port::ContextStepState;
+use crate::ports::context_port::{ContextAgentState, ContextStepState};
 use crate::ports::model_port::ModelStreamConsumer;
+use crate::ports::mutation_gate::MutationGatePort;
 use crate::ports::tool_port::{ToolDispatch, WorkspaceContext};
 use crate::ports::verification_targets::VerificationTargetPort;
 use crate::ports::verifier_port::VerifierPort;
@@ -84,6 +85,30 @@ pub struct CodingReport {
     /// P15.2: loop detections observed by the detector.
     pub loop_signals: u32,
     pub duration_ms: u64,
+    /// P21.4: repair rounds entered after a failing verification.
+    #[serde(default)]
+    pub repairs: u32,
+    /// P21.4: workspace mutations dispatched.
+    #[serde(default)]
+    pub mutations: u32,
+    /// P21.4: mutations blocked by the anti-hallucination gate. A blocked
+    /// mutation never reached the tool runtime.
+    #[serde(default)]
+    pub blocked_mutations: u32,
+    /// P21.4: blocked because the target hash was stale or unknown. The P21
+    /// quality gate is 0 stale mutations *dispatched*; this counter reports
+    /// the attempts the gate caught.
+    #[serde(default)]
+    pub stale_evidence_blocks: u32,
+    /// P21.4: deterministic verifications executed (cache misses).
+    #[serde(default)]
+    pub verification_runs: u32,
+    /// P21.4: verifications reused from the P15.3 cache.
+    #[serde(default)]
+    pub verification_cache_hits: u32,
+    /// P21.4: estimated context tokens across every model step of the turn.
+    #[serde(default)]
+    pub context_tokens: u64,
 }
 
 /// The coding loop.
@@ -106,6 +131,9 @@ pub struct CodingLoop {
     /// P20.5 policy: `Auto` (default) derives plans, `Ask` derives them but
     /// still goes through policy approval, `Manual` requires an explicit plan.
     verification_mode: VerificationMode,
+    /// P21.2: anti-hallucination gate over the code intelligence index. `None`
+    /// keeps the pre-P21 behavior (no mutation gate configured).
+    mutation_gate: Option<Arc<dyn MutationGatePort>>,
 }
 
 /// Mutable counters and P15 state of one `run`.
@@ -126,6 +154,36 @@ struct RunState {
     effect_revision: u64,
     last_verification: Option<VerificationResult>,
     verification_revision: Option<u64>,
+    /// P21.2/P21.4: workspace mutations dispatched and blocked.
+    mutations: u32,
+    blocked_mutations: u32,
+    stale_evidence_blocks: u32,
+    /// P21.4: deterministic verification runs and cache hits.
+    verification_runs: u32,
+    verification_cache_hits: u32,
+    /// P21.4: estimated input tokens across the model steps of this turn.
+    context_tokens: u64,
+}
+
+/// P21.1/P18.7: the phase of the *next* model step, derived from what the run
+/// has already done. It drives the context level mix:
+///
+/// ```text
+/// no tool call yet     UNDERSTAND  L3 + L2
+/// reading/working      IMPLEMENT   L2 + L1
+/// effects observed     VERIFY      L1 + L2
+/// repairing a failure  REPAIR      L1 + L2 (+ expanded L2)
+/// ```
+fn next_phase(state: &RunState) -> ContextAgentState {
+    if state.repairs > 0 {
+        ContextAgentState::Repair
+    } else if state.effects_observed {
+        ContextAgentState::Verify
+    } else if state.tool_calls_used > 0 {
+        ContextAgentState::Implement
+    } else {
+        ContextAgentState::Understand
+    }
 }
 
 impl CodingLoop {
@@ -145,6 +203,7 @@ impl CodingLoop {
             working_set_store: None,
             verification_targets: None,
             verification_mode: VerificationMode::Auto,
+            mutation_gate: None,
         }
     }
 
@@ -171,6 +230,13 @@ impl CodingLoop {
     /// P20.5: choose the automatic verification policy (default `Auto`).
     pub fn with_verification_mode(mut self, mode: VerificationMode) -> Self {
         self.verification_mode = mode;
+        self
+    }
+
+    /// P21.2: attach the anti-hallucination mutation gate. Without it a
+    /// mutation dispatches with the pre-P21 behavior.
+    pub fn with_mutation_gate(mut self, gate: Arc<dyn MutationGatePort>) -> Self {
+        self.mutation_gate = Some(gate);
         self
     }
 
@@ -203,6 +269,11 @@ impl CodingLoop {
     ) -> Result<CodingReport, AgentError> {
         let started = Instant::now();
         let schemas = self.dispatch.tool_schemas();
+        // P21.2: the anti-hallucination gate plans against the task the turn
+        // was opened with. An unreadable task text disables the gate rather
+        // than failing the turn: the transport errors below report the real
+        // problem.
+        let task_text = self.runtime.turn_task_text(turn_id).unwrap_or_default();
         // The coding instruction is part of the conversation the model sees,
         // but it is runtime-owned: insert it once per turn (a resume must not
         // duplicate it).
@@ -252,10 +323,12 @@ impl CodingLoop {
             }
             // P16.6/P19.4: the tool state reaches the model through the
             // task-scoped working set and its Context Pack; the legacy P15
-            // digest injection is gone.
+            // digest injection is gone. P21.1 makes the phase dynamic so the
+            // level mix follows what the run has already done (P18.7).
             let step_state = ContextStepState {
                 working_set: tracker.working_set(state.effect_revision),
                 evidence: Vec::new(),
+                phase: Some(next_phase(&state)),
             };
 
             let step = self.runtime.run_turn_step_with_context(
@@ -268,6 +341,9 @@ impl CodingLoop {
                 &step_state,
             )?;
             state.model_calls += 1;
+            state.context_tokens = state
+                .context_tokens
+                .saturating_add(step.estimated_input_tokens);
 
             match step.outcome {
                 TurnOutcome::Completed {
@@ -369,6 +445,9 @@ impl CodingLoop {
                         effects_observed: state.effects_observed,
                         duplicate_calls: state.duplicate_calls,
                         effect_revision: state.effect_revision,
+                        mutations: state.mutations,
+                        blocked_mutations: state.blocked_mutations,
+                        stale_evidence_blocks: state.stale_evidence_blocks,
                     };
                     let exit = execute_tool_batch(
                         self.runtime.as_ref(),
@@ -380,6 +459,10 @@ impl CodingLoop {
                             cancel,
                             calls: &calls,
                             budget: &self.budget,
+                            task: &task_text,
+                            phase: next_phase(&state),
+                            failure: state.repairs > 0,
+                            mutation_gate: self.mutation_gate.as_deref(),
                         },
                         &mut batch,
                         &mut duplicates,
@@ -389,6 +472,9 @@ impl CodingLoop {
                     state.effects_observed = batch.effects_observed;
                     state.duplicate_calls = batch.duplicate_calls;
                     state.effect_revision = batch.effect_revision;
+                    state.mutations = batch.mutations;
+                    state.blocked_mutations = batch.blocked_mutations;
+                    state.stale_evidence_blocks = batch.stale_evidence_blocks;
                     // P19.3: persist the working set right after the tool batch
                     // so a restart never loses an observation or a hash.
                     self.persist_working_set(turn_id, &tracker, state.effect_revision)?;
@@ -526,11 +612,17 @@ impl CodingLoop {
                 None
             };
             let run = match cached {
-                Some(result) => Ok(result),
-                None => verifier.run(request, workspace, cancel).inspect(|result| {
-                    state.last_verification = Some(result.clone());
-                    state.verification_revision = Some(state.effect_revision);
-                }),
+                Some(result) => {
+                    state.verification_cache_hits += 1;
+                    Ok(result)
+                }
+                None => {
+                    state.verification_runs += 1;
+                    verifier.run(request, workspace, cancel).inspect(|result| {
+                        state.last_verification = Some(result.clone());
+                        state.verification_revision = Some(state.effect_revision);
+                    })
+                }
             };
             match run {
                 Ok(result) => {
@@ -681,6 +773,13 @@ impl CodingLoop {
             duplicate_calls: state.duplicate_calls,
             loop_signals: state.loop_signals,
             duration_ms: started.elapsed().as_millis() as u64,
+            repairs: state.repairs,
+            mutations: state.mutations,
+            blocked_mutations: state.blocked_mutations,
+            stale_evidence_blocks: state.stale_evidence_blocks,
+            verification_runs: state.verification_runs,
+            verification_cache_hits: state.verification_cache_hits,
+            context_tokens: state.context_tokens,
         }
     }
 }
@@ -695,4 +794,26 @@ pub(crate) fn loop_nudge(signal: &LoopSignal) -> String {
         signal.pattern.as_str(),
         signal.detail
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// P21.1/P18.7: the phase of the next model step follows what the run has
+    /// already done, so the context level mix is dynamic.
+    #[test]
+    fn next_phase_follows_the_run_state() {
+        let mut state = RunState::default();
+        assert_eq!(next_phase(&state), ContextAgentState::Understand);
+
+        state.tool_calls_used = 1;
+        assert_eq!(next_phase(&state), ContextAgentState::Implement);
+
+        state.effects_observed = true;
+        assert_eq!(next_phase(&state), ContextAgentState::Verify);
+
+        state.repairs = 1;
+        assert_eq!(next_phase(&state), ContextAgentState::Repair);
+    }
 }

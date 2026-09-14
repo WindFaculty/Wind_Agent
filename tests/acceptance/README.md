@@ -15,3 +15,13 @@ config → redaction → dependency self-test → `wind --version` → `wind doc
 
 Báo cáo: [g01-test-report.md](../../docs/development/phase-01/g01/g01-test-report.md);
 verdict: [g01-final-verdict.md](../../docs/development/phase-01/g01/g01-final-verdict.md).
+
+## P21 external campaign spec
+
+Spec P21.5 (chưa chạy, `NOT_RUN`):
+[docs/development/phase-21/p21-external-campaign.md](../../docs/development/phase-21/p21-external-campaign.md).
+Validator (không cần network):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/acceptance/p21_campaign_spec_test.ps1
+```

@@ -193,8 +193,12 @@ pub struct ContextStepState {
     /// Working set the tool runtime accumulated so far (task assigned by the
     /// turn, not by the caller).
     pub working_set: ContextWorkingSet,
-    /// Curated evidence resolved by the runtime (empty until P18/P20).
+    /// Externally curated evidence. Empty by default: the P21 context adapter
+    /// resolves index evidence itself from the planner (P21.1).
     pub evidence: Vec<ContextEvidence>,
+    /// P21.1: agent phase of this step. `None` keeps the pre-P21 default
+    /// (`Implement` for a task-ful step, `Understand` otherwise).
+    pub phase: Option<ContextAgentState>,
 }
 
 /// Everything the context port needs for one model step.

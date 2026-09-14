@@ -88,7 +88,7 @@ fn task_scoped_request_with_working_set_and_evidence_builds() {
         ContextEvidenceSource::SourceAst,
         ContextAuthority::L1,
     ));
-    let built = ContextPort::build(&ContextCorePort, request).expect("context builds");
+    let built = ContextPort::build(&ContextCorePort::default(), request).expect("context builds");
     assert_eq!(
         built.messages.first().expect("system").role,
         ChatRole::System
@@ -103,7 +103,7 @@ fn authority_that_does_not_match_its_source_is_rejected() {
         ContextEvidenceSource::ArchitectureInference,
         ContextAuthority::L1,
     ));
-    let error = ContextPort::build(&ContextCorePort, request).unwrap_err();
+    let error = ContextPort::build(&ContextCorePort::default(), request).unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidCommand);
     assert!(
         error.message_safe.contains("does not match"),
@@ -118,7 +118,7 @@ fn malformed_content_hashes_are_rejected() {
     let mut unit = evidence(ContextEvidenceSource::SourceAst, ContextAuthority::L1);
     unit.provenance.content_hash = Some("   ".to_string());
     request.evidence.push(unit);
-    let error = ContextPort::build(&ContextCorePort, request).unwrap_err();
+    let error = ContextPort::build(&ContextCorePort::default(), request).unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidCommand);
 }
 
@@ -134,7 +134,7 @@ fn unknown_provenance_never_blocks_the_build() {
         provenance: ContextProvenance::default(),
         payload: "the agent owns the loop".to_string(),
     });
-    assert!(ContextPort::build(&ContextCorePort, request).is_ok());
+    assert!(ContextPort::build(&ContextCorePort::default(), request).is_ok());
 }
 
 /// P19.1/P19.4: the runtime working set reaches the model only through the
@@ -149,7 +149,7 @@ fn working_set_reaches_the_model_through_the_context_pack() {
         verification_id: "ver_9".to_string(),
         detail: "duplicate acceptance failed".to_string(),
     }];
-    let built = ContextPort::build(&ContextCorePort, request).expect("context builds");
+    let built = ContextPort::build(&ContextCorePort::default(), request).expect("context builds");
     let system = match &built.messages[0].blocks[0] {
         wind_model::domain::ContentBlock::Text { text } => text.clone(),
         other => panic!("system must stay text: {other:?}"),

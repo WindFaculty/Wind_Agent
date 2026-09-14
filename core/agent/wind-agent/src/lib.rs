@@ -72,6 +72,9 @@ pub use ports::model_port::{
     AttemptSummary, ConsumeOutcome, ModelError, ModelInstanceInfo, ModelOutcome, ModelPort,
     ModelStreamConsumer, PricingInfo, ResolvedModelInfo,
 };
+pub use ports::mutation_gate::{
+    GateRequirement, MutationGatePort, MutationGateRequest, MutationVerdict,
+};
 pub use ports::session_reader::{SessionReader, SessionRunState, SessionSnapshot};
 pub use ports::tool_port::{ToolDispatch, ToolDispatchOutcome, WorkspaceContext};
 pub use ports::turn_repository::{

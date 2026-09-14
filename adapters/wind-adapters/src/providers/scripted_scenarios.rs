@@ -113,8 +113,13 @@ impl ScriptedScenario {
     pub const G04_BUG_ORIGINAL_HASH: &'static str =
         "cdd6c109503d4e19cad782eef4d9ba162af0d84727445edbb9d300df1adc6048";
 
+    /// SHA-256 of the P21 gate fixture `shared/src/lib.rs`
+    /// ("pub fn helper() -> i32 { 0 }\n").
+    pub const P21_SHARED_ORIGINAL_HASH: &'static str =
+        "e4b88fd16d5c107df885ddb694f62f26f72154d9748532722c91ab5860284d7f";
+
     /// Built-in scenarios used by tests, the CLI demo and the fault matrix.
-    pub const IDS: [&'static str; 29] = [
+    pub const IDS: [&'static str; 30] = [
         "text-basic",
         "text-unicode",
         "text-empty",
@@ -144,6 +149,7 @@ impl ScriptedScenario {
         "p15-loop-read",
         "p15-loop-recovered",
         "p15-alternating-loop",
+        "p21-gate-blind-write",
     ];
 
     /// Slow stream used by the cancellation/E2E demo.
@@ -351,6 +357,30 @@ impl ScriptedScenario {
                     ),
                 )]),
                 final_turn("Done."),
+            ],
+            // P21.2: a blind write to an indexed target outside the analyzed
+            // plan is blocked by the mutation gate; reading the target
+            // authorizes the same write.
+            "p21-gate-blind-write" => vec![
+                tool_turn(vec![tool_call(
+                    "call_p21_blind",
+                    "write_file",
+                    r#"{"path":"shared/src/lib.rs","content":"pub fn helper() -> i32 { 1 }\n"}"#,
+                )]),
+                tool_turn(vec![tool_call(
+                    "call_p21_read",
+                    "read_file",
+                    r#"{"path":"shared/src/lib.rs"}"#,
+                )]),
+                tool_turn(vec![tool_call(
+                    "call_p21_write",
+                    "write_file",
+                    &format!(
+                        r#"{{"path":"shared/src/lib.rs","content":"pub fn helper() -> i32 {{ 1 }}\n","expected_hash":"{}"}}"#,
+                        Self::P21_SHARED_ORIGINAL_HASH
+                    ),
+                )]),
+                final_turn("Fixed the shared helper."),
             ],
             // A provider that reports a clean stop with no content at all.
             // The last response repeats, so a runtime that treats it as a

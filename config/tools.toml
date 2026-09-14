@@ -17,3 +17,8 @@ max_wall_ms = 900000
 # auto | ask | manual. `auto` derives targeted tests/checkers from the code
 # graph; `manual` requires an explicit verification command.
 verification_mode = "auto"
+
+# P21.2 anti-hallucination mutation gate: auto | off. `auto` enforces the
+# planner gate (target identified, fresh hash, L1 evidence, risk/high-risk L2
+# impact) before a workspace mutation dispatches; `off` disables it.
+mutation_gate = "auto"

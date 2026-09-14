@@ -113,6 +113,8 @@ wind-model (dto: ChatMessage/ChatRole/ContentBlock)
 bridge:    wind-context-core ──re-export──► wind-context (removed P13)
 bridge:    wind-instruction-runtime ──re-export──► wind-context (removed P13)
 adapter:   wind-adapters/src/agent/context.rs ──implements──► agent ContextPort
+adapter:   wind-adapters/src/agent/planner.rs ──implements──► agent MutationGatePort
+           (plans + L1/L2 evidence + L2 impact over the P17 snapshot)
 adapter:   wind-adapters/src/intelligence/architecture.rs ──maps index facts──►
            wind_context::planner::ArchitectureFacts
 ```
@@ -123,10 +125,10 @@ that decides what enters the model.
 
 ## Deferred to later phases
 
-- Symbol/query tools, batch reads, targeted verification execution and the
-  Python language pack (P20).
-- Closed-loop wiring of the planner/index into the pack (plan targets + L3
-  routing), anti-hallucination dispatch gates and the internal/external
-  benchmark (P21).
 - `ports/` for memory retrieval stays out until the memory phase; no dummy
   interfaces are declared.
+
+P20 (symbol/query tools, batch reads, targeted verification, Python language
+pack) and P21 (closed-loop wiring, anti-hallucination gate, internal
+acceptance) are implemented. P21.5 (external benchmark) is specified in
+`docs/development/phase-21/p21-external-campaign.md` and is **NOT_RUN**.

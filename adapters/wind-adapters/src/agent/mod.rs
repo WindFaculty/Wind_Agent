@@ -6,6 +6,7 @@ pub mod caller_tx;
 pub mod context;
 pub mod events;
 pub mod model;
+pub mod planner;
 pub mod repository;
 pub mod sessions;
 pub mod verification_targets;

@@ -116,6 +116,16 @@ impl WorkingSetTracker {
         }
     }
 
+    /// P21.2: the observed state of one file — `(succeeded, captured hash)`.
+    /// `None` means the file was never touched in this task.
+    pub fn observed_file(&self, path: &str) -> Option<(bool, Option<String>)> {
+        let normalized = path.replace('\\', "/");
+        self.files
+            .iter()
+            .find(|entry| entry.path == normalized)
+            .map(|entry| (entry.succeeded, entry.hash.clone()))
+    }
+
     /// Record the outcome of a deterministic verification run.
     pub fn observe_verification(&mut self, passed: bool, verification_id: &str, detail: &str) {
         if !self.enabled {

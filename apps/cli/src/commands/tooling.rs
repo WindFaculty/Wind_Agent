@@ -281,6 +281,13 @@ pub fn task(
                             "duplicate_calls": outcome.report.duplicate_calls,
                             "loop_signals": outcome.report.loop_signals,
                             "duration_ms": outcome.report.duration_ms,
+                            "repairs": outcome.report.repairs,
+                            "mutations": outcome.report.mutations,
+                            "blocked_mutations": outcome.report.blocked_mutations,
+                            "stale_evidence_blocks": outcome.report.stale_evidence_blocks,
+                            "verification_runs": outcome.report.verification_runs,
+                            "verification_cache_hits": outcome.report.verification_cache_hits,
+                            "context_tokens": outcome.report.context_tokens,
                         }),
                     );
                 }
@@ -303,12 +310,26 @@ fn print_report(report: &CodingReport, json: bool) {
                 "loop_signals": report.loop_signals,
                 "duration_ms": report.duration_ms,
                 "outcome": report.outcome,
+                "repairs": report.repairs,
+                "mutations": report.mutations,
+                "blocked_mutations": report.blocked_mutations,
+                "stale_evidence_blocks": report.stale_evidence_blocks,
+                "verification_runs": report.verification_runs,
+                "verification_cache_hits": report.verification_cache_hits,
+                "context_tokens": report.context_tokens,
             }),
         );
     } else {
         println!(
-            "[coding] {} tool calls, {} model calls, {} duplicates, {} ms",
-            report.tool_calls, report.model_calls, report.duplicate_calls, report.duration_ms
+            "[coding] {} tool calls, {} model calls, {} duplicates, {} mutations ({} blocked), \
+             {} repairs, {} ms",
+            report.tool_calls,
+            report.model_calls,
+            report.duplicate_calls,
+            report.mutations,
+            report.blocked_mutations,
+            report.repairs,
+            report.duration_ms
         );
     }
 }

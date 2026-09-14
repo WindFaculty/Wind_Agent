@@ -8,6 +8,7 @@ use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
+use wind_adapters::agent::planner::IntelligencePlanner;
 use wind_adapters::agent::repository::StorageTurnRepository;
 use wind_adapters::agent::verification_targets::IntelligenceVerificationTargets;
 use wind_adapters::agent::working_set::StorageWorkingSetStore;
@@ -79,6 +80,10 @@ pub struct ToolsConfig {
     /// P20.5: `auto` (default), `ask` or `manual`.
     #[serde(default)]
     pub verification_mode: Option<String>,
+    /// P21.2: `auto` (default) enforces the anti-hallucination mutation gate
+    /// when the code index is available; `off` disables it.
+    #[serde(default)]
+    pub mutation_gate: Option<String>,
 }
 
 /// Resolved G04 configuration (files are optional; defaults are safe).
@@ -185,6 +190,18 @@ impl ToolingConfig {
             }),
         }
     }
+
+    /// P21.2 anti-hallucination gate switch (`auto` by default; an unknown
+    /// value is rejected at startup).
+    pub fn mutation_gate_enabled(&self) -> Result<bool, AppError> {
+        match self.tools.mutation_gate.as_deref() {
+            None | Some("auto") => Ok(true),
+            Some("off") => Ok(false),
+            Some(value) => Err(AppError::Internal(format!(
+                "config/tools.toml mutation_gate {value:?} is not auto/off"
+            ))),
+        }
+    }
 }
 
 fn read_optional<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> Result<T, AppError> {
@@ -236,6 +253,9 @@ impl Tooling {
         runtime: Arc<wind_agent::AgentRuntime>,
         verification_mode: Option<VerificationMode>,
         verification_targets: Option<Arc<dyn wind_agent::VerificationTargetPort>>,
+        intelligence: Option<Arc<WorkspaceIntelligence>>,
+        context_planner: Option<Arc<IntelligencePlanner>>,
+        mutation_gate: Option<Arc<dyn wind_agent::MutationGatePort>>,
     ) -> Result<Self, AppError> {
         let config = ToolingConfig::load(workspace_root)?;
         let coding_instruction = config.coding_instruction();
@@ -243,32 +263,10 @@ impl Tooling {
             Some(mode) => mode,
             None => config.verification_mode()?,
         };
-        // P20: the code-intelligence index backs the symbol tools and the
-        // targeted verification planner. A workspace that cannot host an index
-        // is not fatal: the intelligence tools then fail closed.
-        let intelligence = match WorkspaceIntelligence::open(workspace_root) {
-            Ok(intelligence) => {
-                let intelligence = Arc::new(intelligence);
-                if let Err(error) = intelligence.refresh() {
-                    tracing::warn!(
-                        component = "wind-runtime",
-                        event = "intelligence.refresh_failed",
-                        error = %error,
-                        "code intelligence index could not be refreshed at startup"
-                    );
-                }
-                Some(intelligence)
-            }
-            Err(error) => {
-                tracing::warn!(
-                    component = "wind-runtime",
-                    event = "intelligence.open_failed",
-                    error = %error,
-                    "code intelligence index is unavailable; intelligence tools are disabled"
-                );
-                None
-            }
-        };
+        // P20/P21: the code-intelligence index backs the symbol tools, the
+        // targeted verification planner and the mutation gate. It is created
+        // once by the composition root; a workspace that cannot host an index
+        // is not fatal: those features then fail closed or stay off.
         let policy = Arc::new(PolicyEngine::new(config.policy.clone()).map_err(|error| {
             AppError::Internal(format!("policy configuration rejected: {error}"))
         })?);
@@ -360,6 +358,19 @@ impl Tooling {
             };
         if let Some(planner) = planner {
             coding = coding.with_verification_targets(planner);
+        }
+        // P21.2: the anti-hallucination gate is part of the loop contract; the
+        // composition root decides whether an index-backed gate exists. A test
+        // override always wins; `mutation_gate = "off"` disables the gate.
+        let gate = match (mutation_gate, config.mutation_gate_enabled()?) {
+            (Some(gate), _) => Some(gate),
+            (None, true) => {
+                context_planner.map(|planner| planner as Arc<dyn wind_agent::MutationGatePort>)
+            }
+            (None, false) => None,
+        };
+        if let Some(gate) = gate {
+            coding = coding.with_mutation_gate(gate);
         }
         let coding = Arc::new(coding);
         Ok(Self {

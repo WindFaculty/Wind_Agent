@@ -77,7 +77,12 @@ impl AgentRuntime {
             Some(task) => {
                 let mut working_set = step.working_set.clone();
                 working_set.task = Some(task.clone());
-                (working_set, ContextAgentState::Implement)
+                // P21.1: the loop owns the dynamic phase (P18.7); a caller
+                // that does not supply one keeps the pre-P21 behavior.
+                (
+                    working_set,
+                    step.phase.unwrap_or(ContextAgentState::Implement),
+                )
             }
             // A task-less direct turn carries no working set.
             None => (ContextWorkingSet::default(), ContextAgentState::Understand),
@@ -117,6 +122,24 @@ impl AgentRuntime {
             )
             .into()
         })
+    }
+
+    /// P21.2: the task text of a turn (its first user message). The mutation
+    /// gate plans against exactly the task the turn was opened with.
+    pub(crate) fn turn_task_text(&self, turn_id: &TurnId) -> Result<String, AgentError> {
+        let messages = self.repository.turn_messages(turn_id)?;
+        messages
+            .iter()
+            .find(|message| message.role == "user")
+            .and_then(first_text_block)
+            .ok_or_else(|| {
+                RuntimeError::new(
+                    ErrorCode::NotFound,
+                    "turn is missing its user message",
+                    "corr_agent",
+                )
+                .into()
+            })
     }
 
     pub(crate) fn load_session(

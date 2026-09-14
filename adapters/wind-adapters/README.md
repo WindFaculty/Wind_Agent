@@ -40,6 +40,7 @@ boundaries: `Core decides validity, adapter guarantees atomicity`.
 | Tool execution pipeline + concrete tools | `src/tools/` |
 | Intelligence tools (symbols, call graph, tests, grep, batch reads) | `src/tools/concrete/{symbols,query,batch}.rs` |
 | Verification tools + Auto/Ask/Manual planning | `src/tools/concrete/verify*.rs`, `src/agent/verification_targets.rs` |
+| Closed-loop planner: plan + evidence + mutation gate (P21) | `src/agent/planner.rs` |
 | Artifact store (filesystem) | `src/filesystem/` |
 | Secret store adapter | `src/secrets/` |
 | Agent runtime adapters (repository, context, events, model, sessions) | `src/agent/` |
@@ -56,6 +57,9 @@ All callers import `wind_adapters::*` directly.
 
 ```text
 cargo test -p wind-adapters           # persistence + providers + tools + artifacts + messaging
+cargo test -p wind-adapters --test p21_closed_loop    # P21 planner -> pack closed loop
+cargo test -p wind-adapters --test p21_acceptance     # P21 24-task internal acceptance
+cargo test -p wind-adapters --test p21_mutation_gate  # P21 anti-hallucination gate
 cargo test -p wind-platform           # database/bootstrap/transaction mechanics
 cargo test -p wind-architecture-tests # SQLite only under platform/adapters
 ```

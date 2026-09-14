@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use wind_adapters::agent::{
     context::ContextCorePort, events::EventBusPublisher, model::GatewayModelPort,
-    repository::StorageTurnRepository, sessions::StorageSessionReader,
+    planner::IntelligencePlanner, repository::StorageTurnRepository,
+    sessions::StorageSessionReader,
 };
 use wind_adapters::messaging::EventStore;
 use wind_adapters::providers::{
@@ -90,6 +91,7 @@ impl ModelRuntime {
         clock: Arc<dyn Clock>,
         providers: ProviderConfig,
         env: BTreeMap<String, String>,
+        context_planner: Option<Arc<IntelligencePlanner>>,
     ) -> Result<Self, AppError> {
         let catalog = Arc::new(StaticModelCatalog::builtin());
 
@@ -228,7 +230,7 @@ impl ModelRuntime {
                 Arc::clone(&gateway),
                 Arc::clone(&catalog),
             )),
-            Arc::new(ContextCorePort),
+            Arc::new(ContextCorePort::new(context_planner)),
             ids,
             clock,
             agent_config,

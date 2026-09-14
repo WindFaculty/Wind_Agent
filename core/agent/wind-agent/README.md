@@ -29,6 +29,9 @@ crates, so an agent change never opens a bridge crate.
 | Early completion (cached deterministic verification, P15.3) | `src/execution/execution_loop.rs` (`try_complete`) |
 | Working-set tracking: files, hashes, failing verification (P19.4) | `src/execution/working_set_tracker.rs` |
 | Durable working set load/save on resume (P19.3) | `src/execution/execution_loop.rs`, `src/ports/working_set_store.rs` |
+| Dynamic agent phase / context level mix (P21.1) | `src/execution/execution_loop.rs` (`next_phase`) |
+| Anti-hallucination mutation gate before dispatch (P21.2) | `src/ports/mutation_gate.rs`, `src/execution/tool_step.rs` |
+| Closed-loop metrics (P21.4) | `src/execution/execution_loop.rs` (`CodingReport`) |
 | P15 behavior policy (windows, thresholds, toggles) | `src/domain/loop_policy.rs` |
 | Stops too early / too late (budget + finalize) | `src/termination/termination_policy.rs`, `src/termination/stop_condition.rs` |
 | Wall-clock timeout | `src/termination/timeout.rs` |
@@ -44,6 +47,7 @@ crates, so an agent change never opens a bridge crate.
 | Context assembly (port) | `src/ports/context_port.rs` |
 | Context request task/phase/working set/evidence (P16.5/P19.3) | `src/ports/context_port.rs` |
 | Durable working-set contract (port) | `src/ports/working_set_store.rs` |
+| Anti-hallucination gate (port) | `src/ports/mutation_gate.rs` |
 | Session state read (port) | `src/ports/session_reader.rs` |
 | Event publication (port) | `src/ports/event_publisher.rs` |
 | Verification transport (port) | `src/ports/verifier_port.rs` |
@@ -61,6 +65,14 @@ crates, so an agent change never opens a bridge crate.
 - P19: tool state reaches the model only through the Context Pack rendered by
   `wind-context`; the loop no longer appends a tool-economy digest. The
   working set is task-scoped, persisted per turn and revalidated on resume.
+- P21: the loop owns the *dynamic phase* (`UNDERSTAND → IMPLEMENT → VERIFY →
+  REPAIR`) and consults the `MutationGatePort` before dispatching a workspace
+  mutation. A blocked mutation is a structured tool error, never a silent
+  suppression: it does not set `effects_observed`, does not change state and
+  still counts against the tool budget. `CodingReport` carries the P21.4
+  metrics (`repairs`, `mutations`, `blocked_mutations`,
+  `stale_evidence_blocks`, `verification_runs`, `verification_cache_hits`,
+  `context_tokens`).
 - Model text is untrusted: instructions and completion rules live here.
 
 ## Compatibility

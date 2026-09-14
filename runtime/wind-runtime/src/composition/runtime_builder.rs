@@ -25,6 +25,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use wind_adapters::agent::planner::IntelligencePlanner;
+use wind_adapters::intelligence::index::WorkspaceIntelligence;
 use wind_adapters::messaging::CommandRuntime;
 use wind_adapters::messaging::EventStore;
 use wind_adapters::persistence::{SqliteSessionStore, SqliteWorkspaceStore};
@@ -55,6 +57,9 @@ pub struct RuntimeOptions {
     /// P20.4: verification planner override (tests); production uses the
     /// code-intelligence planner.
     pub verification_targets: Option<Arc<dyn wind_agent::VerificationTargetPort>>,
+    /// P21.2: mutation gate override (tests); production uses the
+    /// code-intelligence planner when `mutation_gate = "auto"`.
+    pub mutation_gate: Option<Arc<dyn wind_agent::MutationGatePort>>,
 }
 
 impl RuntimeOptions {
@@ -72,6 +77,7 @@ impl RuntimeOptions {
             provider_config: None,
             verification_mode: None,
             verification_targets: None,
+            mutation_gate: None,
         }
     }
 }
@@ -166,6 +172,52 @@ impl WindRuntime {
                 env: env_map.clone(),
             })?,
         };
+        // P21: one code-intelligence index for the whole composition (tools,
+        // verification planner, context planner and mutation gate). A
+        // workspace that cannot host an index keeps the pre-P21 behavior.
+        let intelligence = match WorkspaceIntelligence::open(&options.workspace_root) {
+            Ok(intelligence) => {
+                let intelligence = Arc::new(intelligence);
+                if let Err(error) = intelligence.refresh() {
+                    tracing::warn!(
+                        component = "wind-runtime",
+                        event = "intelligence.refresh_failed",
+                        error = %error,
+                        "code intelligence index could not be refreshed at startup"
+                    );
+                }
+                Some(intelligence)
+            }
+            Err(error) => {
+                tracing::warn!(
+                    component = "wind-runtime",
+                    event = "intelligence.open_failed",
+                    error = %error,
+                    "code intelligence index is unavailable; intelligence features are disabled"
+                );
+                None
+            }
+        };
+        let planner = match &intelligence {
+            Some(intelligence) => {
+                match IntelligencePlanner::new(
+                    Arc::clone(intelligence),
+                    options.workspace_root.display().to_string(),
+                ) {
+                    Ok(planner) => Some(Arc::new(planner)),
+                    Err(error) => {
+                        tracing::warn!(
+                            component = "wind-runtime",
+                            event = "planner.unavailable",
+                            error = %error,
+                            "context planner is unavailable; context falls back to the P19 pack"
+                        );
+                        None
+                    }
+                }
+            }
+            None => None,
+        };
         let model = ModelRuntime::build(
             Arc::clone(&storage),
             events.clone(),
@@ -174,6 +226,7 @@ impl WindRuntime {
             Arc::clone(&clock),
             providers.clone(),
             env_map,
+            planner.clone(),
         )?;
 
         let recovery = RecoveryCoordinator::run(
@@ -202,6 +255,9 @@ impl WindRuntime {
             Arc::clone(model.agent()),
             options.verification_mode,
             options.verification_targets.clone(),
+            intelligence,
+            planner,
+            options.mutation_gate.clone(),
         )?;
         let tool_reconcile = tooling.reconcile()?;
         if tool_reconcile.unknown_operations > 0 || tool_reconcile.orphaned_processes > 0 {

@@ -12,7 +12,7 @@ use crate::intelligence::workspace::{self, ScannedFile, ScannedKind};
 use crate::intelligence::{FileFacts, IntelligenceError};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use wind_code_intelligence::{
     CodeIndex, CodeIntelligencePort, ConfigRecord, FactOrigin, FileRecord, IndexReport, ParseStatus,
@@ -24,6 +24,10 @@ pub struct WorkspaceIntelligence {
     store: Mutex<IndexStore>,
     index: RwLock<Arc<CodeIndex>>,
     rebuilt_on_open: AtomicBool,
+    /// P21: bumped on every successful refresh. Adapters that derive a
+    /// planning view over the index cache it against this generation, so a
+    /// rebuild never serves stale architecture.
+    generation: AtomicU64,
 }
 
 impl WorkspaceIntelligence {
@@ -40,11 +44,18 @@ impl WorkspaceIntelligence {
             store: Mutex::new(store),
             index: RwLock::new(Arc::new(CodeIndex::new(snapshot))),
             rebuilt_on_open: AtomicBool::new(rebuilt),
+            generation: AtomicU64::new(0),
         })
     }
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// P21: monotonic revision of the index. Every successful refresh bumps
+    /// it; derived planning views are valid only for one generation.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
     }
 
     /// Refresh the index incrementally. Only files whose content hash changed
@@ -93,6 +104,8 @@ impl WorkspaceIntelligence {
             *index = Arc::new(CodeIndex::new(snapshot));
         }
         store.write_metadata(file_count, symbols, edges)?;
+        // P21: invalidate every derived planning view.
+        self.generation.fetch_add(1, Ordering::SeqCst);
 
         Ok(IndexReport {
             scanned: scanned.len(),

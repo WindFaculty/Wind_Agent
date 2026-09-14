@@ -125,7 +125,11 @@ P16 expanded the agent `ContextRequest` (task, agent state, working set,
 evidence) and the builder request accordingly. P18 added `planner/` and the
 adapter mapping. P19 added `pack/`, the durable working-set snapshot and the
 `ToolEconomy` cut-over; the agent loop passes its working set for the pack and
-persists it per turn.
+persists it per turn. P21 added the dynamic agent phase
+(`ContextStepState.phase`) and closed the loop: the adapter planner
+(`adapters/wind-adapters/src/agent/planner.rs`) now feeds the plan, the L3
+model and the resolved L1/L2 evidence into `build_pack`, caches the planning
+view per index generation and implements the agent `MutationGatePort`.
 
 ## Test
 
@@ -136,7 +140,11 @@ cargo test -p wind-context --test context_planner     # P18 planner exit gate
 cargo test -p wind-context --test context_pack        # P19 pack + working-set gate
 cargo test -p wind-adapters --test planner_routing    # P18 P14 8-case routing gate
 cargo test -p wind-adapters --test working_set_store  # P19 durable working set
+cargo test -p wind-adapters --test p21_closed_loop    # P21 planner -> pack closed loop
+cargo test -p wind-adapters --test p21_acceptance     # P21 24-task internal acceptance
+cargo test -p wind-adapters --test p21_mutation_gate  # P21 anti-hallucination gate
 cargo test -p wind-runtime --test p19_context_pack    # P19 runtime restart reload
+cargo test -p wind-runtime --test p21_closed_loop     # P21 gate end to end
 cargo test --workspace --all-features                 # full behavior (G04 invariants, P15 parity)
 cargo test -p wind-architecture-tests                 # dependency direction, file size, boundaries
 ```
