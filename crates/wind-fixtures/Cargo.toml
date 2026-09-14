@@ -9,7 +9,6 @@ description = "Deterministic, offline test doubles (P11): fake clock, determinis
 
 [dependencies]
 wind-kernel.workspace = true
-wind-domain.workspace = true
 wind-model.workspace = true
 wind-tooling.workspace = true
 serde.workspace = true

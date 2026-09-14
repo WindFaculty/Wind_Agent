@@ -42,6 +42,9 @@ pub use domain::agent::{
     MAX_TURN_INPUT_BYTES,
 };
 pub use domain::budget::CodingBudget;
+pub use domain::state::{
+    AgentState, AgentStrategy, TaskState, TurnPhase, TurnState, VerificationState,
+};
 pub use domain::turn::{InterruptReport, TurnCancellation, TurnCreation, TurnInput};
 pub use domain::turn_state::{TransitionIntent, TransitionResult, TurnSnapshot, TurnStateMachine};
 pub use domain::verification::{
@@ -60,7 +63,7 @@ pub use ports::model_port::{
     AttemptSummary, ConsumeOutcome, ModelError, ModelInstanceInfo, ModelOutcome, ModelPort,
     ModelStreamConsumer, PricingInfo, ResolvedModelInfo,
 };
-pub use ports::session_reader::{SessionReader, SessionSnapshot};
+pub use ports::session_reader::{SessionReader, SessionRunState, SessionSnapshot};
 pub use ports::tool_port::{ToolDispatch, ToolDispatchOutcome, WorkspaceContext};
 pub use ports::turn_repository::{
     CommitResult, CompleteResponseRequest, DispatchModelStepRequest, DispatchModelStepResult,

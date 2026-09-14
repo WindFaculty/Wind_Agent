@@ -8,18 +8,21 @@ use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
-use wind_agent_runtime::{CodingBudget, CodingLoop, VerificationRunner};
-use wind_domain::OperationId;
-use wind_event_runtime::{EventBus, EventStore};
+use wind_adapters::agent::repository::StorageTurnRepository;
+use wind_adapters::messaging::EventStore;
+use wind_adapters::persistence::SqliteApprovalStore;
+use wind_adapters::tools::{
+    builtin_registry, DispatchOutcome, OutputSpill, PipelineConfig, ProcessManager, ToolPipeline,
+};
+use wind_agent::{CodingBudget, CodingLoop, VerificationRunner, VerifierPort};
+use wind_kernel::OperationId;
 use wind_kernel::{Clock, IdSource};
 use wind_model::domain::{CancelToken, ToolSchema};
+use wind_platform::database::Storage;
+use wind_platform::messaging::EventBus;
 use wind_platform::os::detect_sandbox_capabilities;
 use wind_security::{
     ApprovalService, PolicyConfig, PolicyEngine, SandboxCapabilities, SandboxConfig, SandboxService,
-};
-use wind_storage::Storage;
-use wind_tool_runtime::{
-    builtin_registry, DispatchOutcome, OutputSpill, PipelineConfig, ProcessManager, ToolPipeline,
 };
 use wind_tooling::domain::ToolResult;
 use wind_workspace::ResolvedWorkspaceContext;
@@ -159,7 +162,7 @@ impl ToolingConfig {
             .as_ref()
             .map(|definition| definition.instruction.trim().to_string())
             .filter(|instruction| !instruction.is_empty())
-            .unwrap_or_else(|| wind_agent_runtime::DEFAULT_CODING_INSTRUCTION.to_string())
+            .unwrap_or_else(|| wind_agent::DEFAULT_CODING_INSTRUCTION.to_string())
     }
 }
 
@@ -209,7 +212,7 @@ impl Tooling {
         ids: Arc<dyn IdSource>,
         clock: Arc<dyn Clock>,
         artifact_grace: std::time::Duration,
-        runtime: Arc<wind_agent_runtime::AgentRuntime>,
+        runtime: Arc<wind_agent::AgentRuntime>,
     ) -> Result<Self, AppError> {
         let config = ToolingConfig::load(workspace_root)?;
         let coding_instruction = config.coding_instruction();
@@ -226,8 +229,12 @@ impl Tooling {
             ),
         )
         .map_err(|error| AppError::Internal(format!("sandbox configuration rejected: {error}")))?;
-        let approval =
-            ApprovalService::new(Arc::clone(&storage), Arc::clone(&ids), Arc::clone(&clock));
+        let approval = ApprovalService::new(
+            Arc::clone(&storage),
+            Arc::clone(&ids),
+            Arc::clone(&clock),
+            Arc::new(SqliteApprovalStore),
+        );
         let processes = Arc::new(ProcessManager::new(format!("gen-{}", std::process::id())));
         let spill: Arc<dyn OutputSpill> = Arc::new(SpillAdapter {
             storage: Arc::clone(&storage),
@@ -237,6 +244,7 @@ impl Tooling {
             bus: Arc::clone(&bus),
             grace: artifact_grace,
         });
+        let repository_events = events.clone();
         let pipeline =
             Arc::new(ToolPipeline::new(
                 Arc::clone(&storage),
@@ -255,17 +263,23 @@ impl Tooling {
                 config.pipeline_config()?,
             ));
         let dispatch = Arc::new(DispatchAdapter::new(Arc::clone(&pipeline)));
-        let verifier = Arc::new(VerificationRunner::new(
+        let repository = Arc::new(StorageTurnRepository::new(
             Arc::clone(&storage),
+            repository_events,
+            Arc::clone(&clock),
+        ));
+        let verifier = Arc::new(VerificationRunner::new(
+            repository,
             Arc::clone(&ids),
             Arc::clone(&clock),
             dispatch.clone(),
         ));
+        let verifier_port: Arc<dyn VerifierPort> = Arc::clone(&verifier) as Arc<dyn VerifierPort>;
         let coding = Arc::new(
             CodingLoop::new(
                 runtime,
                 dispatch.clone(),
-                Some(Arc::clone(&verifier)),
+                Some(verifier_port),
                 config.coding_budget(),
             )
             .with_instruction(Some(coding_instruction)),
@@ -287,7 +301,7 @@ impl Tooling {
     }
 
     /// Crash recovery for the tool ledger.
-    pub fn reconcile(&self) -> Result<wind_tool_runtime::ReconcileReport, AppError> {
+    pub fn reconcile(&self) -> Result<wind_adapters::tools::ReconcileReport, AppError> {
         self.pipeline
             .reconcile()
             .map_err(|error| AppError::Internal(error.to_string()))
@@ -326,7 +340,7 @@ impl Tooling {
     pub fn decide_approval(
         &self,
         approval_id: &str,
-        principal_id: &wind_domain::PrincipalId,
+        principal_id: &wind_kernel::PrincipalId,
         approved: bool,
         reason: Option<&str>,
     ) -> Result<wind_security::ApprovalDecisionRow, AppError> {

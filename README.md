@@ -1,7 +1,9 @@
 # WindAgent
 
-Local-first coding agent runtime. Giai đoạn hiện tại: **G01 — Foundation & CI**
-(đã nghiệm thu, xem [g01-final-verdict.md](docs/development/phase-01/g01/g01-final-verdict.md)).
+Local-first coding agent runtime. Giai đoạn hiện tại: **Core V2 migration — P13
+(Remove Compatibility Crates) đã hoàn tất**; xem
+[docs/refactor/migration-ledger.md](docs/refactor/migration-ledger.md). G01 Foundation
+vẫn là nền đã nghiệm thu ([g01-final-verdict.md](docs/development/phase-01/g01/g01-final-verdict.md)).
 
 ## Quickstart (Windows)
 
@@ -32,17 +34,26 @@ Chi tiết: [docs/operations/development-setup.md](docs/operations/development-s
 ## Cấu trúc
 
 ```text
-crates/wind-domain          IDs, error taxonomy, value objects (no I/O)
-crates/wind-contracts       envelopes, DTOs, ports, schema generation
-crates/wind-config          load -> merge -> validate -> effective
-crates/wind-observability   structured logging, correlation, redaction
-crates/wind-app             composition root + lifecycle
-apps/cli                    `wind` executable (version/doctor/config/schema/deps)
-schemas/                    generated contract artifacts (canonical Rust source)
-config/                     workspace configuration (no secrets)
-scripts/                    bootstrap/build/test/lint/schema/deps
-fixtures/                   deterministic offline test fixtures
-tests/                      architecture + acceptance fixtures/pointers
+core/kernel/wind-kernel      IDs, error taxonomy, time, cancellation (no I/O)
+core/agent/wind-agent        execution loop, completion, termination, verification, ports
+core/model/wind-model        model domain, streaming, routing, gateway, provider port
+core/tooling/wind-tooling    tool semantics, validation, lifecycle, budget
+core/session/wind-session    session lifecycle, recovery, history, snapshots
+core/context/wind-context    instruction, history, budget, context builder
+core/security/wind-security  policy, approval, sandbox preflight
+core/workspace/wind-workspace path authority, protected paths
+platform/wind-platform       SQLite/database, process, filesystem, OS, messaging, config, logging
+adapters/wind-adapters       persistence repos, providers, tools, filesystem, secrets, agent/messaging adapters
+runtime/wind-runtime         composition root + facades (agents/sessions/models/tools/artifacts)
+protocol/wind-protocol       command/event envelopes, version contracts, schema generation
+crates/wind-fixtures         deterministic offline test doubles (dev-only)
+crates/wind-architecture-tests  architecture guardrails (dev-only)
+apps/cli                     `wind` executable (version/doctor/config/schema/deps)
+schemas/                     generated contract artifacts (canonical Rust source)
+config/                      workspace configuration (no secrets)
+scripts/                     bootstrap/build/test/lint/schema/deps
+fixtures/                    deterministic offline test fixtures
+tests/                       architecture + acceptance fixtures/pointers
 ```
 
 ## Tài liệu

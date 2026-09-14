@@ -1,18 +1,19 @@
 //! `session create`: insert a session in `CREATED` plus its durable event.
 
 use super::{payload, SessionService};
+use crate::domain::rows::SessionRow;
 use crate::domain::{SessionMode, SessionMutation, SessionState};
 use crate::error::SessionError;
 use serde_json::json;
-use wind_domain::{CorrelationId, PrincipalId, SessionId, WorkspaceId};
 use wind_kernel::IdKind;
-use wind_storage::{SessionRepository, SessionRow, StorageError};
+use wind_kernel::{CorrelationId, PrincipalId, SessionId, WorkspaceId};
+use wind_platform::database::{crash_if, FaultPoint, StorageError, WriteTx};
 
 impl SessionService {
     /// Insert a session in `CREATED` plus its `session.created` event.
     pub fn create_session(
         &self,
-        tx: &wind_storage::WriteTx<'_>,
+        tx: &WriteTx<'_>,
         principal_id: &PrincipalId,
         workspace_id: &WorkspaceId,
         mode: SessionMode,
@@ -33,22 +34,20 @@ impl SessionService {
             created_at: now,
             updated_at: now,
         };
-        SessionRepository.insert(tx, &row)?;
-        wind_storage::crash_if(wind_storage::FaultPoint::AfterMutation);
+        self.store.insert_session(tx, &row)?;
+        crash_if(FaultPoint::AfterMutation);
         let event = self.events.append(
             tx,
-            self.events
-                .draft(
-                    "session.created",
-                    &session_id,
-                    correlation_id,
-                    payload([
-                        ("workspace_id", json!(workspace_id.as_str())),
-                        ("principal_id", json!(principal_id.as_str())),
-                        ("mode", json!(mode.as_str())),
-                    ]),
-                )
-                .map_err(SessionError::from)?,
+            self.events.draft(
+                "session.created",
+                &session_id,
+                correlation_id,
+                payload([
+                    ("workspace_id", json!(workspace_id.as_str())),
+                    ("principal_id", json!(principal_id.as_str())),
+                    ("mode", json!(mode.as_str())),
+                ]),
+            )?,
         )?;
         Ok(SessionMutation {
             session_id,

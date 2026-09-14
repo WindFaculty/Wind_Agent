@@ -2,8 +2,9 @@
 
 use crate::persistence::rows::*;
 use rusqlite::OptionalExtension;
-use wind_domain::{OperationId, Timestamp, ToolAttemptState};
+use wind_kernel::{OperationId, Timestamp};
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
+use wind_tooling::lifecycle::ToolAttemptState;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolAttemptRow {

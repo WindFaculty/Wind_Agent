@@ -8,70 +8,132 @@
       ]
     },
     {
-      "name": "wind-domain",
-      "version": "0.1.0",
-      "dependencies": [
-        { "name": "wind-kernel", "kind": null },
-        { "name": "serde", "kind": null },
-        { "name": "time", "kind": null }
-      ]
-    },
-    {
       "name": "wind-protocol",
       "version": "0.1.0",
       "dependencies": [
         { "name": "wind-kernel", "kind": null },
-        { "name": "wind-domain", "kind": null },
         { "name": "serde_json", "kind": null }
       ]
     },
     {
-      "name": "wind-contracts",
+      "name": "wind-agent",
       "version": "0.1.0",
       "dependencies": [
         { "name": "wind-kernel", "kind": null },
+        { "name": "wind-model", "kind": null },
+        { "name": "wind-tooling", "kind": null },
+        { "name": "serde", "kind": null }
+      ]
+    },
+    {
+      "name": "wind-model",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "wind-kernel", "kind": null },
+        { "name": "serde_json", "kind": null }
+      ]
+    },
+    {
+      "name": "wind-tooling",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "wind-kernel", "kind": null },
+        { "name": "serde_json", "kind": null }
+      ]
+    },
+    {
+      "name": "wind-context",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "wind-kernel", "kind": null },
+        { "name": "serde", "kind": null }
+      ]
+    },
+    {
+      "name": "wind-session",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "wind-agent", "kind": null },
+        { "name": "wind-kernel", "kind": null },
+        { "name": "wind-platform", "kind": null },
         { "name": "wind-protocol", "kind": null },
         { "name": "serde_json", "kind": null }
       ]
     },
     {
-      "name": "wind-config",
+      "name": "wind-security",
       "version": "0.1.0",
       "dependencies": [
-        { "name": "wind-domain", "kind": null },
+        { "name": "wind-kernel", "kind": null },
+        { "name": "wind-platform", "kind": null },
+        { "name": "wind-protocol", "kind": null },
+        { "name": "wind-tooling", "kind": null },
         { "name": "toml", "kind": null }
       ]
     },
     {
-      "name": "wind-observability",
+      "name": "wind-workspace",
       "version": "0.1.0",
       "dependencies": [
-        { "name": "wind-domain", "kind": null },
-        { "name": "tracing", "kind": null }
+        { "name": "wind-kernel", "kind": null },
+        { "name": "wind-platform", "kind": null },
+        { "name": "serde_json", "kind": null }
+      ]
+    },
+    {
+      "name": "wind-platform",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "wind-kernel", "kind": null },
+        { "name": "rusqlite", "kind": null },
+        { "name": "toml", "kind": null },
+        { "name": "tracing-subscriber", "kind": null }
+      ]
+    },
+    {
+      "name": "wind-adapters",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "wind-agent", "kind": null },
+        { "name": "wind-context", "kind": null },
+        { "name": "wind-kernel", "kind": null },
+        { "name": "wind-model", "kind": null },
+        { "name": "wind-platform", "kind": null },
+        { "name": "wind-protocol", "kind": null },
+        { "name": "wind-security", "kind": null },
+        { "name": "wind-session", "kind": null },
+        { "name": "wind-tooling", "kind": null },
+        { "name": "wind-workspace", "kind": null },
+        { "name": "reqwest", "kind": null },
+        { "name": "rusqlite", "kind": null },
+        { "name": "tokio", "kind": null }
       ]
     },
     {
       "name": "wind-runtime",
       "version": "0.1.0",
       "dependencies": [
-        { "name": "wind-domain", "kind": null },
+        { "name": "wind-adapters", "kind": null },
+        { "name": "wind-agent", "kind": null },
+        { "name": "wind-context", "kind": null },
         { "name": "wind-kernel", "kind": null },
-        { "name": "wind-protocol", "kind": null },
-        { "name": "wind-config", "kind": null },
-        { "name": "wind-observability", "kind": null },
-        { "name": "wind-storage", "kind": null },
-        { "name": "wind-session", "kind": null },
         { "name": "wind-model", "kind": null },
+        { "name": "wind-platform", "kind": null },
+        { "name": "wind-protocol", "kind": null },
+        { "name": "wind-security", "kind": null },
+        { "name": "wind-session", "kind": null },
         { "name": "wind-tooling", "kind": null },
-        { "name": "wind-agent-runtime", "kind": null },
-        { "name": "wind-platform", "kind": null }
+        { "name": "wind-workspace", "kind": null },
+        { "name": "toml", "kind": null }
       ]
     },
     {
-      "name": "wind-app",
+      "name": "wind-fixtures",
       "version": "0.1.0",
       "dependencies": [
-        { "name": "wind-runtime", "kind": null }
+        { "name": "wind-kernel", "kind": null },
+        { "name": "wind-model", "kind": null },
+        { "name": "wind-tooling", "kind": null }
       ]
     },
     {
@@ -80,6 +142,13 @@
       "dependencies": [
         { "name": "wind-runtime", "kind": null },
         { "name": "clap", "kind": null }
+      ]
+    },
+    {
+      "name": "wind-architecture-tests",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "wind-cli", "kind": null }
       ]
     }
   ]

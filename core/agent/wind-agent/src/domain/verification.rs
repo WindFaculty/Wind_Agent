@@ -4,9 +4,9 @@
 //! per-check results and the final state. Model text never marks a task
 //! complete — every required check must have executed and passed.
 
+use crate::domain::state::VerificationState;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use wind_domain::VerificationState;
 use wind_kernel::{ArtifactId, SessionId, TaskId, Timestamp, TurnId};
 use wind_tooling::domain::ToolEvidence;
 

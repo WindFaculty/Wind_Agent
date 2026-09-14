@@ -16,10 +16,10 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
-use wind_config::{load, EffectiveConfig, LoadOptions, LoggingLayer, WindLayer};
-use wind_domain::CorrelationId;
+use wind_kernel::CorrelationId;
 use wind_kernel::{Clock, SystemClock};
-use wind_observability::LoggingGuard;
+use wind_platform::configuration::{load, EffectiveConfig, LoadOptions, LoggingLayer, WindLayer};
+use wind_platform::observability::LoggingGuard;
 
 /// Dependencies wired by the composition root. At G01 only the clock is
 /// mandatory; model/tool/worker services are constructed by the runtime owner.
@@ -102,7 +102,7 @@ impl App {
             .correlation_id
             .clone()
             .unwrap_or_else(generate_correlation_id);
-        let span = wind_observability::correlation_span(correlation_id.as_str());
+        let span = wind_platform::observability::correlation_span(correlation_id.as_str());
         let _guard = span.enter();
 
         let mut state = AppState::Bootstrapping;
@@ -290,10 +290,12 @@ fn generate_correlation_id() -> CorrelationId {
 }
 
 fn init_logging_from_config(
-    settings: &wind_config::LoggingSettings,
-) -> Result<LoggingGuard, wind_observability::LoggingError> {
-    use wind_config::{LogDestination as ConfigDestination, LogFormat as ConfigFormat, LogLevel};
-    use wind_observability::{LogDestination, LogFormat, LoggingInit};
+    settings: &wind_platform::configuration::LoggingSettings,
+) -> Result<LoggingGuard, wind_platform::observability::LoggingError> {
+    use wind_platform::configuration::{
+        LogDestination as ConfigDestination, LogFormat as ConfigFormat, LogLevel,
+    };
+    use wind_platform::observability::{LogDestination, LogFormat, LoggingInit};
 
     let level = match settings.level {
         LogLevel::Trace => tracing::Level::TRACE,
@@ -307,23 +309,23 @@ fn init_logging_from_config(
         ConfigFormat::Text => LogFormat::Text,
     };
     match settings.destination {
-        ConfigDestination::Stdout => wind_observability::init(LoggingInit {
+        ConfigDestination::Stdout => wind_platform::observability::init(LoggingInit {
             level,
             format,
             destination: LogDestination::Stdout,
         }),
-        ConfigDestination::Stderr => wind_observability::init(LoggingInit {
+        ConfigDestination::Stderr => wind_platform::observability::init(LoggingInit {
             level,
             format,
             destination: LogDestination::Stderr,
         }),
         ConfigDestination::File => {
             let path = settings.file_path.clone().ok_or_else(|| {
-                wind_observability::LoggingError::InvalidSettings(
+                wind_platform::observability::LoggingError::InvalidSettings(
                     "destination=file requires logging.file_path".to_string(),
                 )
             })?;
-            wind_observability::init_file(
+            wind_platform::observability::init_file(
                 LoggingInit {
                     level,
                     format,

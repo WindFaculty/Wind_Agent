@@ -8,10 +8,12 @@
 //! credential store). It depends only on `wind-kernel` for primitives and
 //! never imports capability business types.
 
+pub mod configuration;
 pub mod database;
 pub mod error;
 pub mod filesystem;
 pub mod messaging;
+pub mod observability;
 pub mod os;
 pub mod process;
 

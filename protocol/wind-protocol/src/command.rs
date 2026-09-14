@@ -1,9 +1,9 @@
 //! `CommandEnvelope` v1 (protocol-v1 §3) and its typed validation.
 
 use crate::error::ContractError;
+use crate::version::{IdempotencyKey, ResourceVersion, SchemaVersion};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use wind_domain::{IdempotencyKey, ResourceVersion, SchemaVersion};
 use wind_kernel::{
     CommandId, CorrelationId, PrincipalId, SessionId, TaskAttemptId, TaskId, TurnId,
 };
@@ -185,7 +185,7 @@ impl CommandEnvelope {
         if !self.schema_version.is_current() {
             return Err(ContractError::UnsupportedSchemaVersion {
                 found: self.schema_version.get(),
-                supported: wind_domain::CURRENT_SCHEMA_VERSION,
+                supported: crate::version::CURRENT_SCHEMA_VERSION,
             });
         }
         if self.payload.is_empty() {

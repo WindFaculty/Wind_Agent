@@ -17,7 +17,7 @@
 | Usage reconciliation | `src/domain/response.rs` (`Usage::reconciled`) | missing values stay UNKNOWN, never zero |
 | Pricing provenance | `src/domain/pricing.rs`, `src/catalog/static_catalog.rs` | UNKNOWN pricing refuses a configured cost cap |
 | Credential resolution | `ports::CredentialResolver` | implemented by the composition root; material is redacted/zeroized |
-| Provider transport | `ports::ProviderPort` | implemented by adapters (`wind-providers`) |
+| Provider transport | `ports::ProviderPort` | implemented by adapters (`wind-adapters::providers`) |
 
 Pipeline (G03 §25, unchanged by the P05 move):
 
@@ -39,13 +39,13 @@ kernel  <-  domain/  <-  catalog/  <-  ports/  <-  routing/  <-  streaming/  <- 
 
 - Files under `src/domain/` and `src/ports/` must not import outer capability
   modules; enforced by `tests/architecture/module_boundaries.rs`.
-- The crate is forbidden to depend on `wind-providers`, `wind-secrets`,
-  `wind-storage`, `rusqlite`, `reqwest`, `tokio` or OS APIs. Verified by the
-  per-crate policy in `apps/cli/src/deps.rs`.
+- The crate is forbidden to depend on provider implementations, secret stores,
+  `rusqlite`, `reqwest`, `tokio` or OS APIs. Verified by the per-crate policy
+  in `apps/cli/src/deps.rs`.
 - File-size policy: every production file is `<= 700 LOC`.
-- Compatibility bridges re-export explicitly (no glob re-exports):
-  `wind-model-gateway`, `wind-model-catalog`, `wind-contracts::{model,dto}`.
-  They contain no owner logic and disappear at P13.
+- The P05–P13 compatibility bridges (`wind-model-gateway`,
+  `wind-model-catalog`, `wind-contracts`) no longer exist; callers import
+  `wind_model::*` directly.
 - The model protocol JSON schema is generated from `src/schema.rs` (P11) and
   verified against `schemas/model-protocol.schema.json` by
   `tests/model_schema_drift.rs`.
@@ -62,14 +62,14 @@ kernel  <-  domain/  <-  catalog/  <-  ports/  <-  routing/  <-  streaming/  <- 
 | I05: gateway never executes a tool | no tool executor exists in this crate |
 | I13: fragmentation does not change canonical output | `streaming/assembler.rs` (accumulators keyed by index) |
 | I14: missing usage is UNKNOWN, never zero | `domain/response.rs`, tests in `catalog` and `gateway_pipeline` |
-| I16: reasoning not duplicated across field variants | parser tests in `wind-providers` |
+| I16: reasoning not duplicated across field variants | parser tests in `wind-adapters/src/providers` |
 | I19: no credential in logs/artifacts | `domain/credential.rs` (redacted Debug/Display/serde), gateway error tests |
 
 ## Ports (implemented outside this crate)
 
 ```text
-ports::provider_port::{ProviderPort, AdapterRequest, StreamSink}  → wind-providers / adapters/providers
-ports::credential_port::CredentialResolver                        → composition root / adapters/secrets
+ports::provider_port::{ProviderPort, AdapterRequest, StreamSink}  → wind-adapters::providers
+ports::credential_port::CredentialResolver                        → composition root / wind-adapters::secrets
 ```
 
 ## Decomposition note (P05)

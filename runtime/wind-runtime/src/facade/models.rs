@@ -7,10 +7,10 @@
 use crate::bootstrap::error::AppError;
 use crate::composition::core_modules::RuntimeCore;
 use std::sync::Arc;
-use wind_config::ProviderConfig;
-use wind_domain::SessionId;
+use wind_adapters::persistence::{ModelUsageRepository, UsageTotals};
+use wind_kernel::SessionId;
 use wind_model::catalog::StaticModelCatalog;
-use wind_storage::{ModelUsageRepository, UsageTotals};
+use wind_platform::configuration::ProviderConfig;
 
 /// Runtime facade for model catalog and usage data.
 pub struct ModelFacade {
@@ -40,6 +40,11 @@ impl ModelFacade {
     /// Whether the credential reference of an instance resolves right now.
     pub fn credential_present(&self, instance_id: &str) -> Option<bool> {
         self.core.model.gateway().credential_present(instance_id)
+    }
+
+    /// Snapshot of gateway metrics (counts and latencies; no provider handles).
+    pub fn gateway_metrics(&self) -> Arc<wind_model::application::GatewayMetrics> {
+        self.core.model.gateway().metrics()
     }
 
     /// Durable model usage totals, optionally scoped to one session.

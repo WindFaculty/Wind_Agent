@@ -1,7 +1,7 @@
 //! Row decoding helpers for the persistence adapters.
 
 use rusqlite::Connection;
-use wind_domain::{IdError, Timestamp};
+use wind_kernel::{IdError, Timestamp};
 use wind_platform::database::StorageError;
 
 pub(crate) type Result<T> = std::result::Result<T, StorageError>;

@@ -53,21 +53,20 @@ statement executed through a repository; the platform executes it or returns a
 ## Dependency position
 
 ```text
-wind-cli / wind-app ──► wind-tool-runtime ──► wind-platform ──► wind-kernel
-                                   │
-                                   └──► wind-tooling (core semantics)
+apps/cli ──► wind-runtime (facades) ──► core capabilities (ports)
+                                              ▲
+                                              │ implemented by
+adapters/wind-adapters ──► wind-platform ─────┘
+        │                        │
+        └──► wind-kernel         └──► wind-kernel
 
-wind-app ──► wind-platform           (composition root injects probes/mechanics)
-adapters/wind-adapters ──► wind-platform::database
-crates/wind-storage ──► wind-platform::database (P10 bridge)
-crates/wind-event-runtime ──► wind-platform::messaging
-crates/wind-secrets ──► wind-platform::os::windows::credentials
-crates/wind-artifacts ──► wind-platform::os::process_alive
 core/workspace/wind-workspace ◄── owns path authority; platform owns bytes
 ```
 
 `wind-platform` never imports `wind-tooling`, `wind-agent`, `wind-model`,
-`wind-storage`, `wind-adapters`, `wind-security` or `wind-workspace`; the
-reverse edge is the only direction. The `database` module owns the SQLite
-schema as embedded static data (the P13 "migration/static schema" exception)
-but never interprets domain semantics.
+`wind-adapters`, `wind-security` or `wind-workspace`; the reverse edge is the
+only direction. The `database` module owns the SQLite schema as embedded static
+data (the official "migration/static schema" exception) but never interprets
+domain semantics. P13 moved `configuration` and `observability` here and
+removed the last compatibility bridges (`wind-storage`, `wind-event-runtime`,
+`wind-config`, `wind-observability`, `wind-tool-runtime`).

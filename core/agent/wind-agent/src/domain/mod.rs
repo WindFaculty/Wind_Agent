@@ -6,6 +6,7 @@
 
 pub mod agent;
 pub mod budget;
+pub mod state;
 pub mod turn;
 pub mod turn_state;
 pub mod verification;

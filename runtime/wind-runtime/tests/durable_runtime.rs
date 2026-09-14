@@ -7,11 +7,13 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tempfile::TempDir;
-use wind_domain::{ErrorCode, PrincipalId};
+use wind_adapters::persistence::{CommandIdempotencyRepository, EventRepository};
 use wind_fixtures::{DeterministicIds, FakeClock};
+use wind_kernel::{ErrorCode, PrincipalId};
+use wind_platform::database::{ConnectionSettings, ReadPool, StorageError, StoragePaths};
 use wind_runtime::{
-    AppError, Clock, CommandKind, IdSource, LoggingMode, ReceiptDisposition, Runtime,
-    RuntimeOptions, SessionId, SessionProjection, StorageError,
+    AppError, Clock, CommandKind, IdSource, LoggingMode, ReceiptDisposition, RuntimeOptions,
+    SessionId, SessionProjection, WindRuntime,
 };
 
 struct Harness {
@@ -31,11 +33,11 @@ impl Harness {
         }
     }
 
-    fn open(&self) -> Runtime {
+    fn open(&self) -> WindRuntime {
         self.open_with_grace(std::time::Duration::from_secs(300))
     }
 
-    fn open_with_grace(&self, grace: std::time::Duration) -> Runtime {
+    fn open_with_grace(&self, grace: std::time::Duration) -> WindRuntime {
         let mut options = RuntimeOptions::new(self.workspace.path());
         options.env = Some(BTreeMap::new());
         options.principal_id = Some(self.principal.clone());
@@ -43,7 +45,7 @@ impl Harness {
         options.clock = Some(Arc::clone(&self.clock) as Arc<dyn Clock>);
         options.artifact_grace = Some(grace);
         options.logging_mode = LoggingMode::External;
-        Runtime::open(options).expect("runtime opens")
+        WindRuntime::open(options).expect("runtime opens")
     }
 
     fn payload(&self, session_id: &SessionId) -> serde_json::Map<String, serde_json::Value> {
@@ -53,8 +55,11 @@ impl Harness {
         )])
     }
 
-    fn create_session(&self, runtime: &Runtime, key: &str) -> SessionId {
-        let workspace = runtime.ensure_workspace(self.workspace.path()).unwrap();
+    fn create_session(&self, runtime: &WindRuntime, key: &str) -> SessionId {
+        let workspace = runtime
+            .sessions
+            .ensure_workspace(self.workspace.path())
+            .unwrap();
         let payload = serde_json::Map::from_iter([
             (
                 "workspace_id".to_string(),
@@ -78,7 +83,7 @@ impl Harness {
 
     fn command(
         &self,
-        runtime: &Runtime,
+        runtime: &WindRuntime,
         kind: CommandKind,
         session_id: &SessionId,
         key: &str,
@@ -91,7 +96,7 @@ impl Harness {
 
     fn apply(
         &self,
-        runtime: &Runtime,
+        runtime: &WindRuntime,
         kind: CommandKind,
         session_id: &SessionId,
         key: &str,
@@ -100,10 +105,25 @@ impl Harness {
     }
 }
 
-fn session_count(runtime: &Runtime) -> u64 {
-    runtime
-        .storage()
-        .read(|conn| {
+fn read_pool(workspace: &std::path::Path) -> ReadPool {
+    let paths = StoragePaths::from_workspace(workspace, ".wind").unwrap();
+    ReadPool::new(
+        paths.database_path(),
+        ConnectionSettings {
+            durability: wind_platform::database::Durability::Normal,
+            busy_timeout_ms: 5_000,
+        },
+        1,
+    )
+}
+
+fn runtime_paths(workspace: &std::path::Path) -> StoragePaths {
+    StoragePaths::from_workspace(workspace, ".wind").unwrap()
+}
+
+fn session_count(workspace: &std::path::Path) -> u64 {
+    read_pool(workspace)
+        .with_connection(|conn| {
             conn.raw()
                 .query_row("SELECT COUNT(*) FROM sessions", [], |row| {
                     row.get::<_, i64>(0)
@@ -113,11 +133,10 @@ fn session_count(runtime: &Runtime) -> u64 {
         .unwrap() as u64
 }
 
-fn event_count(runtime: &Runtime, session: &SessionId) -> u64 {
+fn event_count(workspace: &std::path::Path, session: &SessionId) -> u64 {
     let session = session.clone();
-    runtime
-        .storage()
-        .read(move |conn| wind_storage::EventRepository.count(conn, &session))
+    read_pool(workspace)
+        .with_connection(move |conn| EventRepository.count(conn, &session))
         .unwrap()
 }
 
@@ -140,20 +159,19 @@ fn g02_scenario_01_durable_session_survives_restart() {
 
     // Restart (fresh process-level runtime) against the same storage root.
     let runtime = harness.open();
-    let view = runtime.session_show(&session_id).unwrap();
+    let view = runtime.sessions.show(&session_id).unwrap();
     assert_eq!(view.state.as_str(), "ACTIVE");
     assert_eq!(view.revision, 1);
 
-    let history = runtime.session_history(&session_id, 0, 100).unwrap();
+    let history = runtime.sessions.history(&session_id, 0, 100).unwrap();
     assert_eq!(history.len(), 2);
     assert_eq!(history[0].kind.as_str(), "session.created");
     assert_eq!(history[0].sequence, Some(1));
     assert_eq!(history[1].kind.as_str(), "session.started");
     assert_eq!(history[1].sequence, Some(2));
 
-    let duplicates = runtime
-        .storage()
-        .read(|conn| wind_storage::EventRepository.count_duplicate_sequences(conn))
+    let duplicates = read_pool(harness.workspace.path())
+        .with_connection(|conn| EventRepository.count_duplicate_sequences(conn))
         .unwrap();
     assert_eq!(duplicates, 0);
 }
@@ -183,7 +201,7 @@ fn g02_vertical_slice_rejects_unknown_workspace() {
         }
         other => panic!("expected NotFound rejection, got {other:?}"),
     }
-    assert_eq!(session_count(&runtime), 0);
+    assert_eq!(session_count(harness.workspace.path()), 0);
 }
 
 #[test]
@@ -225,7 +243,7 @@ fn g02_session_lifecycle_matrix_and_invalid_transitions() {
     runtime.shutdown().unwrap();
     let runtime = harness.open();
     assert_eq!(
-        runtime.session_show(&session_id).unwrap().state.as_str(),
+        runtime.sessions.show(&session_id).unwrap().state.as_str(),
         "PAUSED"
     );
     assert_eq!(
@@ -260,7 +278,7 @@ fn g02_session_lifecycle_matrix_and_invalid_transitions() {
     let archived_again = harness.apply(&runtime, CommandKind::SessionArchive, &session_id, "K-A2");
     assert_eq!(archived_again.disposition, ReceiptDisposition::Conflict);
     // history survives archive
-    let history = runtime.session_history(&session_id, 0, 100).unwrap();
+    let history = runtime.sessions.history(&session_id, 0, 100).unwrap();
     assert!(history
         .iter()
         .any(|event| event.kind.as_str() == "session.archived"));
@@ -274,8 +292,8 @@ fn g02_fork_creates_new_id_and_leaves_source_unchanged() {
     harness.apply(&runtime, CommandKind::SessionStart, &source, "K-S5");
     harness.apply(&runtime, CommandKind::SessionPause, &source, "K-P3");
 
-    let source_before = runtime.session_show(&source).unwrap();
-    let source_events_before = event_count(&runtime, &source);
+    let source_before = runtime.sessions.show(&source).unwrap();
+    let source_events_before = event_count(harness.workspace.path(), &source);
 
     let receipt = harness.apply(&runtime, CommandKind::SessionFork, &source, "K-F1");
     assert_eq!(receipt.disposition, ReceiptDisposition::Accepted);
@@ -288,16 +306,19 @@ fn g02_fork_creates_new_id_and_leaves_source_unchanged() {
     .unwrap();
     assert_ne!(fork_id, source);
 
-    let fork_view = runtime.session_show(&fork_id).unwrap();
+    let fork_view = runtime.sessions.show(&fork_id).unwrap();
     assert_eq!(fork_view.forked_from_session_id, Some(source.clone()));
     assert_eq!(fork_view.state.as_str(), "CREATED");
 
-    let source_after = runtime.session_show(&source).unwrap();
+    let source_after = runtime.sessions.show(&source).unwrap();
     assert_eq!(source_before.revision, source_after.revision);
     assert_eq!(source_before.state, source_after.state);
-    assert_eq!(event_count(&runtime, &source), source_events_before);
+    assert_eq!(
+        event_count(harness.workspace.path(), &source),
+        source_events_before
+    );
 
-    let fork_history = runtime.session_history(&fork_id, 0, 10).unwrap();
+    let fork_history = runtime.sessions.history(&fork_id, 0, 10).unwrap();
     assert_eq!(fork_history.len(), 1);
     assert_eq!(fork_history[0].kind.as_str(), "session.forked");
 }
@@ -308,7 +329,7 @@ fn g02_complete_requires_no_nonterminal_turn() {
     let runtime = harness.open();
     let session_id = harness.create_session(&runtime, "K-CREATE-4");
     harness.apply(&runtime, CommandKind::SessionStart, &session_id, "K-S6");
-    runtime.seed_turn_fixture(&session_id).unwrap();
+    runtime.sessions.seed_turn_fixture(&session_id).unwrap();
 
     let complete = harness.apply(&runtime, CommandKind::SessionComplete, &session_id, "K-CP2");
     assert_eq!(complete.disposition, ReceiptDisposition::Conflict);
@@ -319,7 +340,10 @@ fn g02_complete_requires_no_nonterminal_turn() {
 fn g02_command_idempotency_same_key_same_payload() {
     let harness = Harness::new();
     let runtime = harness.open();
-    let workspace = runtime.ensure_workspace(harness.workspace.path()).unwrap();
+    let workspace = runtime
+        .sessions
+        .ensure_workspace(harness.workspace.path())
+        .unwrap();
     let payload = serde_json::Map::from_iter([
         (
             "workspace_id".to_string(),
@@ -337,7 +361,7 @@ fn g02_command_idempotency_same_key_same_payload() {
     assert_eq!(second.disposition, ReceiptDisposition::Duplicate);
     assert_eq!(first.result, second.result);
     assert_eq!(
-        session_count(&runtime),
+        session_count(harness.workspace.path()),
         1,
         "retry must not create a session"
     );
@@ -349,7 +373,7 @@ fn g02_command_idempotency_same_key_same_payload() {
     )
     .unwrap();
     assert_eq!(
-        event_count(&runtime, &created),
+        event_count(harness.workspace.path(), &created),
         1,
         "retry must not create events"
     );
@@ -359,14 +383,17 @@ fn g02_command_idempotency_same_key_same_payload() {
     let runtime = harness.open();
     let third = runtime.execute(&envelope).unwrap();
     assert_eq!(third.disposition, ReceiptDisposition::Duplicate);
-    assert_eq!(session_count(&runtime), 1);
+    assert_eq!(session_count(harness.workspace.path()), 1);
 }
 
 #[test]
 fn g02_command_idempotency_same_key_different_payload_conflicts() {
     let harness = Harness::new();
     let runtime = harness.open();
-    let workspace = runtime.ensure_workspace(harness.workspace.path()).unwrap();
+    let workspace = runtime
+        .sessions
+        .ensure_workspace(harness.workspace.path())
+        .unwrap();
     let payload_a = serde_json::Map::from_iter([
         (
             "workspace_id".to_string(),
@@ -396,14 +423,21 @@ fn g02_command_idempotency_same_key_different_payload_conflicts() {
         conflict.error.unwrap().code,
         ErrorCode::IdempotencyPayloadMismatch
     );
-    assert_eq!(session_count(&runtime), 1, "conflict must not mutate");
+    assert_eq!(
+        session_count(harness.workspace.path()),
+        1,
+        "conflict must not mutate"
+    );
 }
 
 #[test]
 fn g02_concurrent_duplicate_commands_create_one_mutation() {
     let harness = Harness::new();
     let runtime = Arc::new(harness.open());
-    let workspace = runtime.ensure_workspace(harness.workspace.path()).unwrap();
+    let workspace = runtime
+        .sessions
+        .ensure_workspace(harness.workspace.path())
+        .unwrap();
     let payload = serde_json::Map::from_iter([
         (
             "workspace_id".to_string(),
@@ -431,7 +465,7 @@ fn g02_concurrent_duplicate_commands_create_one_mutation() {
         .filter(|d| **d == ReceiptDisposition::Accepted)
         .count();
     assert_eq!(accepted, 1, "exactly one mutation under concurrency");
-    assert_eq!(session_count(&runtime), 1);
+    assert_eq!(session_count(harness.workspace.path()), 1);
 }
 
 #[test]
@@ -442,15 +476,15 @@ fn g02_event_cursor_replay_and_dedup() {
     harness.apply(&runtime, CommandKind::SessionStart, &session_id, "K-S7");
     harness.apply(&runtime, CommandKind::SessionPause, &session_id, "K-P4");
 
-    let all = runtime.session_history(&session_id, 0, 100).unwrap();
+    let all = runtime.sessions.history(&session_id, 0, 100).unwrap();
     assert_eq!(all.len(), 3);
-    let replayed = runtime.session_history(&session_id, 1, 100).unwrap();
+    let replayed = runtime.sessions.history(&session_id, 1, 100).unwrap();
     assert_eq!(replayed.len(), 2);
     assert_eq!(replayed[0].sequence, Some(2));
 
     // Consumer dedup: applying the same event twice must be a no-op.
     let mut projection =
-        SessionProjection::new(session_id.clone(), wind_domain::SessionState::Created, 0);
+        SessionProjection::new(session_id.clone(), wind_session::SessionState::Created, 0);
     assert!(projection.apply(&all[1]));
     assert!(!projection.apply(&all[1]), "duplicate delivery is a no-op");
     assert_eq!(projection.events_applied, 1);
@@ -465,16 +499,14 @@ fn g02_snapshot_accelerates_and_survives_corruption() {
     harness.apply(&runtime, CommandKind::SessionStart, &session_id, "K-S8");
     harness.apply(&runtime, CommandKind::SessionPause, &session_id, "K-P5");
 
-    let report = runtime.snapshot_create(&session_id).unwrap();
-    let projection = runtime.projection(&session_id).unwrap();
+    let report = runtime.sessions.snapshot_create(&session_id).unwrap();
+    let projection = runtime.sessions.projection(&session_id).unwrap();
     assert!(projection.snapshot_used.is_some());
     assert_eq!(projection.events_replayed, 0);
     assert_eq!(projection.projection.state.as_str(), "PAUSED");
 
     // Corrupt the snapshot file; authority state must remain untouched.
-    let snapshot_path = runtime
-        .storage()
-        .paths()
+    let snapshot_path = runtime_paths(harness.workspace.path())
         .runtime_root()
         .join(&report.rel_path);
     std::fs::write(&snapshot_path, b"{ corrupted").unwrap();
@@ -485,11 +517,11 @@ fn g02_snapshot_accelerates_and_survives_corruption() {
         runtime.recovery().snapshots_rejected >= 1,
         "recovery must reject the corrupted snapshot"
     );
-    let projection = runtime.projection(&session_id).unwrap();
+    let projection = runtime.sessions.projection(&session_id).unwrap();
     assert!(projection.snapshot_used.is_none());
     assert!(projection.rebuilt_from_authority);
     assert_eq!(projection.projection.state.as_str(), "PAUSED");
-    let history = runtime.session_history(&session_id, 0, 100).unwrap();
+    let history = runtime.sessions.history(&session_id, 0, 100).unwrap();
     assert_eq!(history.len(), 3, "history remains available");
 }
 
@@ -499,7 +531,8 @@ fn g02_artifact_integrity_and_orphan_reconciliation() {
     let runtime = harness.open_with_grace(std::time::Duration::ZERO);
     let session_id = harness.create_session(&runtime, "K-CREATE-7");
     let view = runtime
-        .artifact_put(
+        .artifacts
+        .put(
             &session_id,
             None,
             "test",
@@ -509,37 +542,37 @@ fn g02_artifact_integrity_and_orphan_reconciliation() {
         )
         .unwrap();
     assert!(runtime
-        .artifact_inspect(&view.artifact_id)
+        .artifacts
+        .inspect(&view.artifact_id)
         .unwrap()
         .is_healthy());
 
     // Missing file for existing metadata is an integrity error.
-    let full = runtime
-        .storage()
-        .paths()
+    let full = runtime_paths(harness.workspace.path())
         .runtime_root()
         .join(&view.storage_key);
     std::fs::remove_file(&full).unwrap();
     assert!(!runtime
-        .artifact_inspect(&view.artifact_id)
+        .artifacts
+        .inspect(&view.artifact_id)
         .unwrap()
         .is_healthy());
-    let scan = runtime.scan_orphans().unwrap();
+    let scan = runtime.artifacts.scan_orphans().unwrap();
     assert!(scan.metadata_unresolved.contains(&view.storage_key));
 
     // Temp orphan from a dead owner is removed.
-    let tmp = runtime.storage().paths().tmp_dir().join("evt_dead.tmp");
+    let tmp = runtime_paths(harness.workspace.path())
+        .tmp_dir()
+        .join("evt_dead.tmp");
     std::fs::write(&tmp, b"partial").unwrap();
     std::fs::write(
-        runtime
-            .storage()
-            .paths()
+        runtime_paths(harness.workspace.path())
             .tmp_dir()
             .join("evt_dead.tmp.inflight"),
         b"pid=999999 started=1",
     )
     .unwrap();
-    let scan = runtime.scan_orphans().unwrap();
+    let scan = runtime.artifacts.scan_orphans().unwrap();
     assert!(scan
         .temp_removed
         .iter()
@@ -548,10 +581,12 @@ fn g02_artifact_integrity_and_orphan_reconciliation() {
 
     // Finalized file without metadata is quarantined, never silently lost.
     let orphan_key = "artifacts/zz/art_quarantine/artifact.bin";
-    let orphan_path = runtime.storage().paths().runtime_root().join(orphan_key);
+    let orphan_path = runtime_paths(harness.workspace.path())
+        .runtime_root()
+        .join(orphan_key);
     std::fs::create_dir_all(orphan_path.parent().unwrap()).unwrap();
     std::fs::write(&orphan_path, b"orphan").unwrap();
-    let scan = runtime.scan_orphans().unwrap();
+    let scan = runtime.artifacts.scan_orphans().unwrap();
     assert!(
         scan.final_quarantined
             .iter()
@@ -571,12 +606,13 @@ fn g02_backup_restore_roundtrip() {
         session_id = harness.create_session(&runtime, "K-CREATE-8");
         harness.apply(&runtime, CommandKind::SessionStart, &session_id, "K-S9");
         let artifact = runtime
-            .artifact_put(&session_id, None, "test", None, None, b"backup me".to_vec())
+            .artifacts
+            .put(&session_id, None, "test", None, None, b"backup me".to_vec())
             .unwrap();
-        let backup = runtime.backup_create().unwrap();
+        let backup = runtime.artifacts.backup_create().unwrap();
         backup_dir = backup.path.clone();
         assert_eq!(backup.artifact_count, 1);
-        let inspection = runtime.backup_inspect(&backup_dir).unwrap();
+        let inspection = runtime.artifacts.backup_inspect(&backup_dir).unwrap();
         assert!(inspection.is_intact());
         assert_eq!(artifact.size, 9);
         runtime.shutdown().unwrap();
@@ -596,13 +632,13 @@ fn g02_backup_restore_roundtrip() {
     options.id_source = Some(Arc::clone(&harness.ids) as Arc<dyn IdSource>);
     options.clock = Some(Arc::clone(&harness.clock) as Arc<dyn Clock>);
     options.logging_mode = LoggingMode::External;
-    let runtime = Runtime::open(options).unwrap();
+    let runtime = WindRuntime::open(options).unwrap();
     assert_eq!(
-        runtime.session_show(&session_id).unwrap().state.as_str(),
+        runtime.sessions.show(&session_id).unwrap().state.as_str(),
         "ACTIVE"
     );
     assert_eq!(
-        runtime.session_history(&session_id, 0, 100).unwrap().len(),
+        runtime.sessions.history(&session_id, 0, 100).unwrap().len(),
         3
     );
 }
@@ -621,20 +657,20 @@ fn g02_recovery_marks_nonterminal_work_and_preserves_state() {
     // Pause is durable across restart.
     let runtime = harness.open();
     assert_eq!(
-        runtime.session_show(&session_id).unwrap().state.as_str(),
+        runtime.sessions.show(&session_id).unwrap().state.as_str(),
         "PAUSED"
     );
     assert_eq!(runtime.recovery().sessions_with_hold, 0);
 
     // Insert a non-terminal turn via the fixture, then restart.
     harness.apply(&runtime, CommandKind::SessionResume, &session_id, "K-R3");
-    runtime.seed_turn_fixture(&session_id).unwrap();
+    runtime.sessions.seed_turn_fixture(&session_id).unwrap();
     runtime.shutdown().unwrap();
 
     let runtime = harness.open();
     assert_eq!(runtime.recovery().sessions_with_hold, 1);
     assert_eq!(runtime.recovery().recovery_events, 1);
-    let history = runtime.session_history(&session_id, 0, 100).unwrap();
+    let history = runtime.sessions.history(&session_id, 0, 100).unwrap();
     assert!(
         history
             .iter()
@@ -642,13 +678,13 @@ fn g02_recovery_marks_nonterminal_work_and_preserves_state() {
         "recovery event must be durable"
     );
     assert_eq!(
-        runtime.session_show(&session_id).unwrap().state.as_str(),
+        runtime.sessions.show(&session_id).unwrap().state.as_str(),
         "ACTIVE",
         "recovery must not invent terminal state"
     );
     // created, started, paused, resumed, turn.created, task.created,
     // agent.created, recovery.started
-    assert_eq!(event_count(&runtime, &session_id), 8);
+    assert_eq!(event_count(harness.workspace.path(), &session_id), 8);
 }
 
 #[test]
@@ -663,7 +699,7 @@ fn g02_expected_version_conflict_is_reported() {
             Some("K-VER"),
         )
         .unwrap();
-    envelope.expected_version = Some(wind_domain::ResourceVersion::new(99));
+    envelope.expected_version = Some(wind_protocol::ResourceVersion::new(99));
     let receipt = runtime.execute(&envelope).unwrap();
     assert_eq!(receipt.disposition, ReceiptDisposition::Conflict);
     assert_eq!(receipt.error.unwrap().code, ErrorCode::VersionConflict);
@@ -676,7 +712,7 @@ fn g02_shutdown_releases_ownership_for_next_runtime() {
     let _ = harness.create_session(&runtime, "K-CREATE-11");
     runtime.shutdown().unwrap();
     let runtime = harness.open();
-    assert_eq!(runtime.session_list(false).unwrap().len(), 1);
+    assert_eq!(runtime.sessions.list(false).unwrap().len(), 1);
 }
 
 #[test]
@@ -687,9 +723,8 @@ fn g02_rejected_commands_do_not_persist_idempotency_records() {
     // Invalid transition (pause from CREATED) must not persist a receipt.
     let receipt = harness.apply(&runtime, CommandKind::SessionPause, &session_id, "K-FAIL");
     assert_eq!(receipt.disposition, ReceiptDisposition::Conflict);
-    let count = runtime
-        .storage()
-        .read(|conn| wind_storage::CommandIdempotencyRepository.count(conn))
+    let count = read_pool(harness.workspace.path())
+        .with_connection(|conn| CommandIdempotencyRepository.count(conn))
         .unwrap();
     assert_eq!(count, 1, "only the successful create is persisted");
 }
@@ -703,7 +738,7 @@ fn g02_second_runtime_for_same_root_is_busy() {
     options.env = Some(BTreeMap::new());
     options.principal_id = Some(harness.principal.clone());
     options.logging_mode = LoggingMode::External;
-    let error = Runtime::open(options).unwrap_err();
+    let error = WindRuntime::open(options).unwrap_err();
     assert!(
         matches!(error, AppError::Storage(StorageError::Busy(_))),
         "second writer must be rejected: {error:?}"
@@ -712,6 +747,6 @@ fn g02_second_runtime_for_same_root_is_busy() {
     first.shutdown().unwrap();
 }
 
-fn runtime_is_alive(runtime: &Runtime) {
+fn runtime_is_alive(runtime: &WindRuntime) {
     let _ = runtime.recovery().sessions_scanned;
 }

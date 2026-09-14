@@ -30,22 +30,12 @@ kernel != infrastructure:
 `tests/kernel_purity.rs` chặn cả hai nhóm trên và freeze public surface: thêm
 module/item public mới phải sửa allowlist trong test đó (review có chủ đích).
 
-## Compatibility bridge (P02 → P13)
+## Compatibility (P13 final)
 
-`wind-domain` re-export các item của kernel. `wind-contracts::model::CancelToken`
-là wrapper mỏng để giữ nguyên signature `check() -> Result<(), ProviderError>`;
-caller cũ không cần đổi import hoặc error mapping:
-
-```rust
-// wind-domain/src/ids.rs, error.rs, value.rs
-pub use wind_kernel::identity::{SessionId, TurnId, ...};
-pub use wind_kernel::error::{ErrorCode, RuntimeError, ...};
-pub use wind_kernel::time::Timestamp;
-```
-
-Trong kernel, tên cũ `CancelToken` và tên contract `CancellationToken` có cùng
-type identity. Wrapper chỉ tồn tại tại compatibility boundary của
-`wind-contracts` và sẽ được loại bỏ cùng crate compatibility ở P13.
+Các bridge `wind-domain`/`wind-contracts` đã bị xoá ở P13; caller import trực
+tiếp `wind_kernel::*`. Trong kernel, tên cũ `CancelToken` và tên contract
+`CancellationToken` có cùng type identity và cùng được export dưới dạng alias —
+không còn wrapper hay crate trung gian.
 
 ## Chạy test
 

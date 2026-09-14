@@ -1,14 +1,13 @@
 use thiserror::Error;
-use wind_domain::DomainError;
-use wind_event_runtime::EventRuntimeError;
-use wind_storage::StorageError;
+use wind_kernel::DomainError;
+use wind_platform::database::StorageError;
 
 #[derive(Debug, Error)]
 pub enum SessionError {
     #[error("domain rejection: {0}")]
     Domain(#[from] DomainError),
     #[error("event failure: {0}")]
-    Event(#[from] EventRuntimeError),
+    Event(String),
     #[error("storage failure: {0}")]
     Storage(#[from] StorageError),
 }
@@ -22,7 +21,7 @@ impl SessionError {
             SessionError::Domain(domain) => {
                 StorageError::CommandRejected(domain.to_runtime("corr_recovery"))
             }
-            SessionError::Event(event) => StorageError::Invariant(event.to_string()),
+            SessionError::Event(event) => StorageError::Invariant(event),
         }
     }
 }

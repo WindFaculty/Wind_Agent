@@ -7,15 +7,18 @@
 
 use std::any::Any;
 use std::sync::Arc;
-use wind_agent_runtime::{ToolDispatch, ToolDispatchOutcome, WorkspaceContext};
-use wind_artifacts::{ArtifactStore, WriteRequest};
-use wind_domain::{
+use wind_adapters::filesystem::{ArtifactStore, WriteRequest};
+use wind_adapters::messaging::EventStore;
+use wind_adapters::tools::{
+    DispatchOutcome, DispatchRequest, OutputSpill, ToolError, ToolPipeline,
+};
+use wind_agent::{ToolDispatch, ToolDispatchOutcome, WorkspaceContext};
+use wind_kernel::{
     ArtifactId, CorrelationId, ErrorCode, OperationId, RuntimeError, SessionId, WorkspaceId,
 };
-use wind_event_runtime::{EventBus, EventStore};
 use wind_kernel::{Clock, IdSource};
 use wind_model::domain::CancelToken;
-use wind_tool_runtime::{DispatchOutcome, DispatchRequest, OutputSpill, ToolError, ToolPipeline};
+use wind_platform::messaging::EventBus;
 use wind_tooling::domain::{CanonicalToolCall, SideEffectClass, ToolOperation};
 use wind_workspace::ResolvedWorkspaceContext;
 
@@ -50,7 +53,7 @@ impl WorkspaceContext for AgentWorkspace {
 
 /// Spills large tool output to the artifact store.
 pub struct SpillAdapter {
-    pub(crate) storage: Arc<wind_storage::Storage>,
+    pub(crate) storage: Arc<wind_platform::database::Storage>,
     pub(crate) ids: Arc<dyn IdSource>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) events: EventStore,

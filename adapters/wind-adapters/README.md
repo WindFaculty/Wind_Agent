@@ -1,6 +1,8 @@
 # wind-adapters
 
-Adapters (Core V2, P10): persistence repositories for every capability.
+Adapters (Core V2, P10; completed at P13): persistence repositories, provider
+clients, tool runtime, filesystem/artifact store, secrets, and the agent /
+messaging adapters.
 
 Repositories own SQL and row mapping on top of `wind-platform::database`
 mechanics (connection, single-writer transaction, read pool, migrations,
@@ -33,19 +35,24 @@ boundaries: `Core decides validity, adapter guarantees atomicity`.
 | Artifact metadata / orphan ledger | `src/persistence/artifacts.rs` |
 | Backup / restore manifest + verification | `src/persistence/backup.rs` |
 | Row decoding helpers | `src/persistence/rows.rs` |
+| Session/approval/workspace persistence ports (impl) | `src/persistence/session/store.rs`, `src/persistence/security/approval.rs`, `src/persistence/workspace.rs` |
+| Provider clients (OpenRouter, SSE, scripted) | `src/providers/` |
+| Tool execution pipeline + concrete tools | `src/tools/` |
+| Artifact store (filesystem) | `src/filesystem/` |
+| Secret store adapter | `src/secrets/` |
+| Agent runtime adapters (repository, context, events, model, sessions) | `src/agent/` |
+| Durable event store + command runtime | `src/messaging/` |
 
 ## Compatibility
 
-`crates/wind-storage` re-exports this crate (and `wind-platform::database`)
-with explicit re-exports, so pre-P10 callers keep compiling; it is removed at
-P13. Physical tools, provider clients, filesystem and secret adapters join
-this crate at P13 (P06/P13 deferral for `wind-tool-runtime`,
-`wind-providers`, `wind-secrets`, `wind-artifacts`).
+P13 is the final layout: the bridges `wind-storage`, `wind-providers`,
+`wind-tool-runtime`, `wind-artifacts` and `wind-secrets` no longer exist.
+All callers import `wind_adapters::*` directly.
 
 ## Test
 
 ```text
-cargo test -p wind-storage            # repositories + DB mechanics through the bridge
+cargo test -p wind-adapters           # persistence + providers + tools + artifacts + messaging
 cargo test -p wind-platform           # database/bootstrap/transaction mechanics
 cargo test -p wind-architecture-tests # SQLite only under platform/adapters
 ```

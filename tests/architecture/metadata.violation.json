@@ -1,26 +1,24 @@
 {
   "packages": [
     {
-      "name": "wind-domain",
+      "name": "wind-kernel",
       "version": "0.1.0",
       "dependencies": [
-        { "name": "serde", "kind": null },
         { "name": "rusqlite", "kind": null }
       ]
     },
     {
-      "name": "wind-contracts",
+      "name": "wind-agent",
       "version": "0.1.0",
       "dependencies": [
-        { "name": "wind-domain", "kind": null },
-        { "name": "wind-storage", "kind": null }
+        { "name": "wind-platform", "kind": null }
       ]
     },
     {
       "name": "wind-cli",
       "version": "0.1.0",
       "dependencies": [
-        { "name": "wind-app", "kind": null },
+        { "name": "wind-adapters", "kind": null },
         { "name": "rusqlite", "kind": null }
       ]
     }

@@ -2,9 +2,9 @@
 //! per session and events never contain secrets.
 
 use crate::error::ContractError;
+use crate::version::SchemaVersion;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
-use wind_domain::SchemaVersion;
 use wind_kernel::{CorrelationId, EventId, SessionId, Timestamp};
 
 /// Dotted lowercase event kind, e.g. `tool.call.completed`.
@@ -114,7 +114,7 @@ impl EventEnvelope {
         if !self.schema_version.is_current() {
             return Err(ContractError::UnsupportedSchemaVersion {
                 found: self.schema_version.get(),
-                supported: wind_domain::CURRENT_SCHEMA_VERSION,
+                supported: crate::version::CURRENT_SCHEMA_VERSION,
             });
         }
         if let Some(sequence) = self.sequence {
@@ -126,5 +126,43 @@ impl EventEnvelope {
             }
         }
         Ok(())
+    }
+}
+
+/// Pre-commit event draft (P13).
+///
+/// Built by a capability inside the caller's unit of work and appended through
+/// an event-log port. Moved from `wind-event-runtime` so the wire vocabulary
+/// (envelope + validity rules) stays in one owner.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EventDraft {
+    pub kind: EventKind,
+    pub session_id: SessionId,
+    pub correlation_id: CorrelationId,
+    pub causation_id: Option<String>,
+    pub occurred_at: Timestamp,
+    pub payload: Map<String, Value>,
+}
+
+impl EventDraft {
+    pub fn new(kind: EventKind, session_id: SessionId, correlation_id: CorrelationId) -> Self {
+        Self {
+            kind,
+            session_id,
+            correlation_id,
+            causation_id: None,
+            occurred_at: Timestamp::now_utc(),
+            payload: Map::new(),
+        }
+    }
+
+    pub fn with_payload(mut self, payload: Map<String, Value>) -> Self {
+        self.payload = payload;
+        self
+    }
+
+    pub fn with_causation(mut self, causation_id: impl Into<String>) -> Self {
+        self.causation_id = Some(causation_id.into());
+        self
     }
 }

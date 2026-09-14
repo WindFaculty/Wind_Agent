@@ -10,11 +10,14 @@ use crate::composition::core_modules::{map, RuntimeCore};
 use serde_json::json;
 use std::path::Path;
 use std::sync::Arc;
-use wind_agent_runtime::{CodingReport, GatewayConsumer, TurnRunReport};
-use wind_domain::{OperationId, SessionId, TurnId};
+use wind_adapters::persistence::{ModelToolCallRow, TurnMessageRow};
+use wind_agent::{
+    command_plan, CodingReport, ModelStreamConsumer as GatewayConsumer, TurnRunReport,
+};
+use wind_kernel::{OperationId, SessionId, TurnId};
 use wind_model::domain::CancelToken;
 use wind_protocol::{CommandKind, CommandReceipt};
-use wind_storage::{ModelToolCallRow, TurnMessageRow};
+
 use wind_workspace::ResolvedWorkspaceContext;
 
 /// Runtime facade for agent work: chat, turns and coding tasks.
@@ -104,11 +107,30 @@ impl AgentFacade {
             .core
             .model
             .agent()
-            .session_messages(session_id, limit)?)
+            .session_messages(session_id, limit)?
+            .into_iter()
+            .map(|message| TurnMessageRow {
+                message_id: message.message_id,
+                session_id: message.session_id,
+                turn_id: message.turn_id,
+                ordinal: message.ordinal,
+                role: message.role,
+                blocks_json: message.blocks_json,
+                partial: message.partial,
+                created_at: message.created_at,
+            })
+            .collect())
     }
 
     pub fn turn_tool_calls(&self, turn_id: &TurnId) -> Result<Vec<ModelToolCallRow>, AppError> {
-        Ok(self.core.model.agent().tool_calls_for_turn(turn_id)?)
+        Ok(self
+            .core
+            .model
+            .agent()
+            .tool_calls_for_turn(turn_id)?
+            .into_iter()
+            .map(tool_call_row)
+            .collect())
     }
 
     /// Run a coding task: durable turn + coding loop (model → tool → model)
@@ -136,7 +158,7 @@ impl AgentFacade {
         let receipt = self.core.commands.execute(&envelope)?;
         let turn_id = turn_id_from_receipt(&receipt)?;
         let plan = verify_command.map(|(executable, args)| {
-            wind_agent_runtime::command_plan(
+            command_plan(
                 format!("ver_{}", turn_id.as_str()),
                 session_id.clone(),
                 turn_id.clone(),
@@ -193,7 +215,7 @@ impl AgentFacade {
             }),
         )?;
         let plan = verify_command.map(|(executable, args)| {
-            wind_agent_runtime::command_plan(
+            command_plan(
                 format!("ver_{}", turn_id.as_str()),
                 session_id.clone(),
                 turn_id.clone(),
@@ -220,6 +242,19 @@ fn turn_id_from_receipt(receipt: &CommandReceipt) -> Result<TurnId, AppError> {
         .and_then(|value| value.as_str())
         .ok_or_else(|| AppError::Internal("turn.submit receipt is missing turn_id".to_string()))?;
     TurnId::new(raw).map_err(|error| AppError::Internal(error.to_string()))
+}
+
+fn tool_call_row(call: wind_agent::ModelToolCall) -> ModelToolCallRow {
+    ModelToolCallRow {
+        call_id: call.call_id,
+        request_id: call.request_id,
+        turn_id: call.turn_id,
+        provider_call_id: call.provider_call_id,
+        tool_name: call.tool_name,
+        arguments_json: call.arguments_json,
+        status: call.status,
+        created_at: call.created_at,
+    }
 }
 
 /// Result of one chat turn.

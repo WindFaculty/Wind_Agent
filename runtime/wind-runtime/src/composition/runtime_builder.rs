@@ -25,11 +25,13 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use wind_command_runtime::CommandRuntime;
-use wind_config::{load_providers, ProviderConfig, ProviderLoadOptions};
-use wind_domain::{CorrelationId, PrincipalId};
-use wind_event_runtime::{EventBus, EventStore};
+use wind_adapters::messaging::CommandRuntime;
+use wind_adapters::messaging::EventStore;
+use wind_adapters::persistence::{SqliteSessionStore, SqliteWorkspaceStore};
 use wind_kernel::{Clock, IdSource, SystemClock};
+use wind_kernel::{CorrelationId, PrincipalId};
+use wind_platform::configuration::{load_providers, ProviderConfig, ProviderLoadOptions};
+use wind_platform::messaging::EventBus;
 use wind_workspace::{local_principal_id, WorkspaceService};
 
 /// Options for opening the durable runtime.
@@ -113,21 +115,27 @@ impl WindRuntime {
 
         let bus = Arc::new(EventBus::new());
         let events = EventStore::new(Arc::clone(&storage), Arc::clone(&ids), Arc::clone(&clock));
-        let workspace =
-            WorkspaceService::new(Arc::clone(&storage), Arc::clone(&ids), Arc::clone(&clock));
+        let workspace = WorkspaceService::new(
+            Arc::clone(&storage),
+            Arc::clone(&ids),
+            Arc::clone(&clock),
+            Arc::new(SqliteWorkspaceStore),
+        );
         let sessions = wind_session::SessionService::new(
             Arc::clone(&storage),
             Arc::clone(&ids),
             Arc::clone(&clock),
-            events.clone(),
+            Arc::new(events.clone()),
+            Arc::new(SqliteSessionStore),
         );
         let snapshots = wind_session::SnapshotService::new(
             Arc::clone(&storage),
             Arc::clone(&ids),
             Arc::clone(&clock),
-            events.clone(),
+            Arc::new(events.clone()),
+            Arc::new(SqliteSessionStore),
         );
-        let artifacts = wind_artifacts::ArtifactStore::new(
+        let artifacts = wind_adapters::filesystem::ArtifactStore::new(
             Arc::clone(&storage),
             Arc::clone(&ids),
             Arc::clone(&clock),
@@ -199,10 +207,11 @@ impl WindRuntime {
         let commands = CommandRuntime::new(Arc::clone(&storage), Arc::clone(&clock));
         let session_handler =
             SessionCommandHandler::new(Arc::clone(&storage), sessions.clone(), workspace.clone());
-        let handler: Arc<dyn wind_command_runtime::CommandHandler> =
+        let handler: Arc<dyn wind_adapters::messaging::CommandHandler> =
             Arc::new(ChatCommandHandler::new(
                 session_handler,
                 Arc::clone(model.agent()),
+                events.clone(),
                 Arc::clone(&storage),
             ));
         let dispatcher = CommandDispatcher::new(
@@ -263,6 +272,27 @@ impl WindRuntime {
         &self.core.principal_id
     }
 
+    /// Build a canonical command envelope for the local principal (protocol
+    /// entry point; the facades call this internally).
+    pub fn build_command(
+        &self,
+        kind: wind_protocol::CommandKind,
+        payload: serde_json::Map<String, serde_json::Value>,
+        idempotency_key: Option<&str>,
+    ) -> Result<wind_protocol::CommandEnvelope, AppError> {
+        self.core
+            .commands
+            .build_command(kind, payload, idempotency_key)
+    }
+
+    /// Execute a command envelope with scoped idempotency semantics.
+    pub fn execute(
+        &self,
+        envelope: &wind_protocol::CommandEnvelope,
+    ) -> Result<wind_protocol::CommandReceipt, AppError> {
+        self.core.commands.execute(envelope)
+    }
+
     pub fn correlation_id(&self) -> &CorrelationId {
         &self.core.correlation_id
     }
@@ -271,7 +301,7 @@ impl WindRuntime {
         &self.recovery
     }
 
-    pub fn config(&self) -> &wind_config::EffectiveConfig {
+    pub fn config(&self) -> &wind_platform::configuration::EffectiveConfig {
         self.app.config()
     }
 
@@ -299,7 +329,3 @@ impl std::fmt::Debug for WindRuntime {
             .finish_non_exhaustive()
     }
 }
-
-/// Transitional alias: the pre-P12 handle name. P13 removes it together with
-/// the compatibility crates and the legacy delegate module.
-pub type Runtime = WindRuntime;

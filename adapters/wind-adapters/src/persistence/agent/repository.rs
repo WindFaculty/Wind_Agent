@@ -2,28 +2,10 @@
 
 use crate::persistence::rows::*;
 use rusqlite::OptionalExtension;
-use wind_domain::{AgentId, AgentRunId, AgentState, SessionId, Timestamp, TurnId};
+use wind_agent::AgentState;
+use wind_kernel::{AgentId, AgentRunId, SessionId, TurnId};
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentRow {
-    pub agent_id: AgentId,
-    pub session_id: SessionId,
-    pub state: AgentState,
-    pub revision: u64,
-    pub created_at: Timestamp,
-    pub updated_at: Timestamp,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentRunRow {
-    pub run_id: AgentRunId,
-    pub agent_id: AgentId,
-    pub turn_id: Option<TurnId>,
-    pub state: AgentState,
-    pub created_at: Timestamp,
-    pub updated_at: Timestamp,
-}
+use wind_session::domain::rows::{AgentRow, AgentRunRow};
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct AgentRepository;

@@ -2,7 +2,7 @@
 
 use crate::persistence::rows::*;
 use rusqlite::OptionalExtension;
-use wind_domain::{ArtifactId, SessionId, Timestamp, TurnId};
+use wind_kernel::{ArtifactId, SessionId, Timestamp, TurnId};
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

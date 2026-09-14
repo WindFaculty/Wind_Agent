@@ -9,7 +9,7 @@ use crate::ports::tool_port::{ToolDispatch, ToolDispatchOutcome, WorkspaceContex
 use crate::ports::turn_repository::ModelToolCall;
 use crate::termination::stop_condition;
 use serde_json::json;
-use wind_domain::{ErrorCode, OperationId, RuntimeError, SessionId, ToolCallId, TurnId};
+use wind_kernel::{ErrorCode, OperationId, RuntimeError, SessionId, ToolCallId, TurnId};
 use wind_model::domain::CancelToken;
 use wind_tooling::domain::{CanonicalToolCall, ExecutionOutcome, ToolCallScope, ToolResult};
 

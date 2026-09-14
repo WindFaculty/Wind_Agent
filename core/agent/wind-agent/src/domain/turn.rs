@@ -2,7 +2,7 @@
 
 use crate::events::EventPointer;
 use serde::{Deserialize, Serialize};
-use wind_domain::TurnId;
+use wind_kernel::TurnId;
 
 /// User input for one turn.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

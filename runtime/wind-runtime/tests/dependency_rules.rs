@@ -1,32 +1,23 @@
 //! DEP-001: the composition root may compose implementations, but it must not
 //! grow an infrastructure dependency of its own. Storage, providers, sandbox
-//! and process mechanics stay behind their adapters/platform crates.
+//! and process mechanics stay behind `wind-adapters`/`wind-platform`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 const ALLOWED_DEPENDENCIES: &[&str] = &[
-    // Capability cores and adapters the runtime wires.
-    "wind-domain",
-    "wind-kernel",
-    "wind-protocol",
-    "wind-config",
-    "wind-observability",
-    "wind-storage",
-    "wind-workspace",
-    "wind-event-runtime",
-    "wind-command-runtime",
-    "wind-session",
-    "wind-artifacts",
-    "wind-secrets",
-    "wind-model",
-    "wind-providers",
+    // Capability cores, adapters and platform services the WindRuntime wires.
+    "wind-adapters",
+    "wind-agent",
     "wind-context",
-    "wind-agent-runtime",
-    "wind-tool-runtime",
-    "wind-tooling",
-    "wind-security",
+    "wind-kernel",
+    "wind-model",
     "wind-platform",
+    "wind-protocol",
+    "wind-security",
+    "wind-session",
+    "wind-tooling",
+    "wind-workspace",
     // Composition-only utilities.
     "serde",
     "serde_json",

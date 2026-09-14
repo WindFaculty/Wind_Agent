@@ -6,7 +6,7 @@
 
 use std::any::Any;
 
-use wind_domain::{OperationId, RuntimeError, SessionId, WorkspaceId};
+use wind_kernel::{OperationId, RuntimeError, SessionId, WorkspaceId};
 use wind_model::domain::{CancelToken, ToolSchema};
 use wind_tooling::domain::{CanonicalToolCall, SideEffectClass, ToolResult};
 

@@ -2,8 +2,9 @@
 
 use crate::persistence::rows::*;
 use rusqlite::OptionalExtension;
-use wind_domain::{CommandId, IdempotencyKey, Timestamp};
+use wind_kernel::{CommandId, Timestamp};
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
+use wind_protocol::IdempotencyKey;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdempotencyRow {

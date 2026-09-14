@@ -31,7 +31,6 @@ WindRuntime
 | `turn.submit` / `turn.cancel` command handling | `src/composition/chat_commands.rs` |
 | Public operation surface (what clients call) | `src/facade/` |
 | Doctor checks / schema aggregation | `src/diagnostics/` |
-| Pre-P12 handle methods (transitional, P13 removes) | `src/composition/legacy.rs` |
 
 Clients (today: `apps/cli`) must only depend on this crate's facade surface.
 They never receive storage, repositories, the gateway, provider clients or
@@ -44,7 +43,7 @@ cargo test -p wind-runtime            # G02 lifecycle/recovery + G03 chat + G04 
 cargo test -p wind-runtime --test g04_e2e -- --test-threads=1
 ```
 
-The suites moved here from `wind-app` at P12 without behavior change; they still
-exercise the full vertical slice (real SQLite, real filesystem, scripted
-provider) through the compatibility handle until P13 migrates them to the
-facades.
+The suites moved here from `wind-app` at P12 and were migrated to the facades
+at P13 (no behavior change); they exercise the full vertical slice (real
+SQLite, real filesystem, scripted provider) through `WindRuntime`, never
+through a storage handle.

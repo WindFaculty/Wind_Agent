@@ -28,7 +28,7 @@ pub(crate) fn unusable_completion_error(
     output: CompletionOutput,
     finish_reason: &str,
 ) -> (&'static str, &'static str, String) {
-    let code = wind_domain::ErrorCode::ProviderMalformedStream.as_str();
+    let code = wind_kernel::ErrorCode::ProviderMalformedStream.as_str();
     let (kind, message) = match output {
         CompletionOutput::Empty => (
             "empty_completion",

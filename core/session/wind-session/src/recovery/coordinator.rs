@@ -4,8 +4,8 @@ use crate::error::SessionError;
 use crate::history::{SnapshotLoad, SnapshotService};
 use crate::lifecycle::SessionService;
 use std::sync::Arc;
-use wind_domain::CorrelationId;
-use wind_storage::{SessionRepository, Storage, TurnRepository};
+use wind_kernel::CorrelationId;
+use wind_platform::database::Storage;
 
 /// Counters produced by session recovery; the composition root merges them
 /// with artifact recovery counters into its own startup summary.
@@ -37,7 +37,7 @@ impl SessionRecovery {
         let mut report = SessionRecoveryReport::default();
 
         // 1. Load authoritative non-terminal state.
-        let nonterminal = storage.read(|conn| SessionRepository.list_nonterminal(conn))?;
+        let nonterminal = storage.read(|conn| sessions.store.list_nonterminal_sessions(conn))?;
         report.sessions_scanned = nonterminal.len() as u64;
 
         for session in &nonterminal {
@@ -55,7 +55,7 @@ impl SessionRecovery {
             let has_nonterminal_turn = {
                 let session_id = session.session_id.clone();
                 storage
-                    .read(move |conn| TurnRepository.list_by_session(conn, &session_id))?
+                    .read(move |conn| sessions.store.list_turns(conn, &session_id))?
                     .iter()
                     .any(|turn| turn.state.is_nonterminal())
             };

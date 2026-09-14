@@ -1,18 +1,12 @@
 //! Workspaces: roots owned by a principal.
 
+use crate::persistence::identity::PrincipalRepository;
 use crate::persistence::rows::*;
 use rusqlite::OptionalExtension;
-use wind_domain::{PrincipalId, Timestamp, WorkspaceId};
+use wind_kernel::{PrincipalId, WorkspaceId};
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkspaceRow {
-    pub workspace_id: WorkspaceId,
-    pub principal_id: PrincipalId,
-    pub canonical_root: String,
-    pub created_at: Timestamp,
-    pub archived_at: Option<Timestamp>,
-}
+use wind_workspace::ports::WorkspaceStore;
+use wind_workspace::rows::{PrincipalRow, WorkspaceRow};
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct WorkspaceRepository;
@@ -101,4 +95,42 @@ fn map_workspace_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Workspa
             archived_at: parse_optional_timestamp(archived_at)?,
         })
     })())
+}
+
+/// SQLite implementation of the workspace registry port.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SqliteWorkspaceStore;
+
+impl WorkspaceStore for SqliteWorkspaceStore {
+    fn upsert_principal(&self, tx: &WriteTx<'_>, row: &PrincipalRow) -> Result<()> {
+        PrincipalRepository.upsert(tx, row)
+    }
+
+    fn find_workspace_by_root(
+        &self,
+        conn: &ReadConn<'_>,
+        canonical_root: &str,
+    ) -> Result<Option<WorkspaceRow>> {
+        WorkspaceRepository.find_by_root(conn, canonical_root)
+    }
+
+    fn insert_workspace(&self, tx: &WriteTx<'_>, row: &WorkspaceRow) -> Result<()> {
+        WorkspaceRepository.insert(tx, row)
+    }
+
+    fn get_workspace(
+        &self,
+        conn: &ReadConn<'_>,
+        workspace_id: &WorkspaceId,
+    ) -> Result<Option<WorkspaceRow>> {
+        WorkspaceRepository.get(conn, workspace_id)
+    }
+
+    fn list_workspaces(
+        &self,
+        conn: &ReadConn<'_>,
+        principal_id: &PrincipalId,
+    ) -> Result<Vec<WorkspaceRow>> {
+        WorkspaceRepository.list(conn, principal_id)
+    }
 }

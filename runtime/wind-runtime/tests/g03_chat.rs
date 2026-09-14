@@ -9,12 +9,14 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use wind_domain::{PrincipalId, TurnState};
+use wind_agent::TurnState;
+use wind_kernel::{PrincipalId, Timestamp};
 use wind_model::domain::{ModelStreamEvent, ProviderError};
+use wind_platform::database::StoragePaths;
 use wind_runtime::{
     AgentSettings, CancelToken, CancelTurnOutcome, CommandKind, ConsumeOutcome, GatewayConsumer,
-    GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings, Runtime,
-    RuntimeOptions, SessionId,
+    GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings, RuntimeOptions,
+    SessionId, WindRuntime,
 };
 
 #[derive(Default)]
@@ -77,18 +79,18 @@ fn scripted_config(scenario: &str, model: &str) -> ProviderConfig {
     }
 }
 
-fn open(workspace: &Path, providers: ProviderConfig, env: BTreeMap<String, String>) -> Runtime {
+fn open(workspace: &Path, providers: ProviderConfig, env: BTreeMap<String, String>) -> WindRuntime {
     let mut options = RuntimeOptions::new(workspace);
     options.logging_mode = LoggingMode::External;
     options.artifact_grace = Some(std::time::Duration::from_millis(0));
     options.provider_config = Some(providers);
     options.env = Some(env);
     options.principal_id = Some(PrincipalId::new("prn_g03").unwrap());
-    Runtime::open(options).expect("runtime opens")
+    WindRuntime::open(options).expect("runtime opens")
 }
 
 fn command(
-    runtime: &Runtime,
+    runtime: &WindRuntime,
     kind: CommandKind,
     payload: BTreeMap<&str, serde_json::Value>,
 ) -> serde_json::Value {
@@ -111,8 +113,11 @@ fn command(
     receipt.result.unwrap_or(serde_json::Value::Null)
 }
 
-fn active_session(runtime: &Runtime, workspace: &Path) -> SessionId {
-    let resolved = runtime.ensure_workspace(workspace).expect("workspace");
+fn active_session(runtime: &WindRuntime, workspace: &Path) -> SessionId {
+    let resolved = runtime
+        .sessions
+        .ensure_workspace(workspace)
+        .expect("workspace");
     let mut payload = BTreeMap::new();
     payload.insert(
         "workspace_id",
@@ -140,6 +145,7 @@ fn g03_basic_chat_persists_history_usage_and_survives_restart() {
     let mut consumer = Collect::default();
     let cancel = CancelToken::new();
     let outcome = runtime
+        .agents
         .chat(&session, "hello", None, &mut consumer, &cancel)
         .expect("chat runs");
     assert_eq!(consumer.text, "Hello from WindAgent");
@@ -149,18 +155,18 @@ fn g03_basic_chat_persists_history_usage_and_survives_restart() {
     ));
 
     // Durable messages: user + assistant.
-    let messages = runtime.session_messages(&session, 100).unwrap();
+    let messages = runtime.agents.session_messages(&session, 100).unwrap();
     assert_eq!(messages.len(), 2);
     assert_eq!(messages[0].role, "user");
     assert_eq!(messages[1].role, "assistant");
     assert!(messages[1].blocks_json.contains("Hello from WindAgent"));
 
     // Usage is durable.
-    let totals = runtime.usage_totals(Some(&session)).unwrap();
+    let totals = runtime.models.usage_totals(Some(&session)).unwrap();
     assert_eq!(totals.requests, 1);
 
     // Events: turn lifecycle + model request lifecycle.
-    let events = runtime.session_history(&session, 0, 1_000).unwrap();
+    let events = runtime.sessions.history(&session, 0, 1_000).unwrap();
     let kinds: Vec<String> = events.iter().map(|event| event.kind.to_string()).collect();
     for expected in [
         "turn.created",
@@ -184,7 +190,7 @@ fn g03_basic_chat_persists_history_usage_and_survives_restart() {
         BTreeMap::new(),
     );
     assert_eq!(reopened.interrupted_requests(), 0);
-    let messages = reopened.session_messages(&session, 100).unwrap();
+    let messages = reopened.agents.session_messages(&session, 100).unwrap();
     assert_eq!(messages.len(), 2);
     assert!(messages[1].blocks_json.contains("Hello from WindAgent"));
     reopened.shutdown().unwrap();
@@ -209,6 +215,7 @@ fn g03_cancellation_stops_the_stream_and_leaves_a_usable_session() {
     let mut consumer = Collect::default();
     let started = std::time::Instant::now();
     let outcome = runtime
+        .agents
         .chat(&session, "slow please", None, &mut consumer, &cancel)
         .expect("chat returns a report");
     timer.join().unwrap();
@@ -219,20 +226,20 @@ fn g03_cancellation_stops_the_stream_and_leaves_a_usable_session() {
     ));
 
     // Turn and request are durably CANCELLED; no assistant message is written.
-    let view = runtime.session_show(&session).unwrap();
+    let view = runtime.sessions.show(&session).unwrap();
     assert!(view
         .turns
         .iter()
         .any(|turn| turn.state == TurnState::Cancelled));
-    let messages = runtime.session_messages(&session, 100).unwrap();
+    let messages = runtime.agents.session_messages(&session, 100).unwrap();
     assert_eq!(
         messages.len(),
         1,
         "partial answers are not persisted as full answers"
     );
 
-    // Runtime still accepts commands after cancellation.
-    let view = runtime.session_show(&session).unwrap();
+    // WindRuntime still accepts commands after cancellation.
+    let view = runtime.sessions.show(&session).unwrap();
     assert_eq!(view.state.as_str(), "ACTIVE");
     runtime.shutdown().unwrap();
 }
@@ -248,6 +255,7 @@ fn g03_timeout_terminates_without_hanging() {
     let mut consumer = Collect::default();
     let started = std::time::Instant::now();
     let outcome = runtime
+        .agents
         .chat(
             &session,
             "will time out",
@@ -263,7 +271,7 @@ fn g03_timeout_terminates_without_hanging() {
         }
         other => panic!("expected FAILED/TIMEOUT, got {other:?}"),
     }
-    let view = runtime.session_show(&session).unwrap();
+    let view = runtime.sessions.show(&session).unwrap();
     assert!(view
         .turns
         .iter()
@@ -284,6 +292,7 @@ fn g03_budget_rejection_happens_before_dispatch() {
 
     let mut consumer = Collect::default();
     let outcome = runtime
+        .agents
         .chat(
             &session,
             "over budget",
@@ -300,7 +309,7 @@ fn g03_budget_rejection_happens_before_dispatch() {
     }
     // No text was ever streamed and no model request reached COMPLETED.
     assert!(consumer.text.is_empty());
-    let events = runtime.session_history(&session, 0, 1_000).unwrap();
+    let events = runtime.sessions.history(&session, 0, 1_000).unwrap();
     assert!(!events
         .iter()
         .any(|event| event.kind.as_str() == "model.response.completed"));
@@ -319,6 +328,7 @@ fn g03_tool_calls_are_normalized_persisted_and_not_executed() {
 
     let mut consumer = Collect::default();
     let outcome = runtime
+        .agents
         .chat(
             &session,
             "read README",
@@ -328,12 +338,12 @@ fn g03_tool_calls_are_normalized_persisted_and_not_executed() {
         )
         .expect("chat runs");
     let turn_id = outcome.report.turn_id.clone();
-    let calls = runtime.turn_tool_calls(&turn_id).unwrap();
+    let calls = runtime.agents.turn_tool_calls(&turn_id).unwrap();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].tool_name, "read_file");
     assert_eq!(calls[0].status, "validated");
 
-    let events = runtime.session_history(&session, 0, 1_000).unwrap();
+    let events = runtime.sessions.history(&session, 0, 1_000).unwrap();
     assert!(events
         .iter()
         .any(|event| event.kind.as_str() == "tool.call.normalized"));
@@ -365,7 +375,11 @@ fn g03_durable_turn_cancel_command_marks_turn_cancelled() {
     let created = command(&runtime, CommandKind::TurnSubmit, payload);
     let turn_id = wind_runtime::TurnId::new(created["turn_id"].as_str().unwrap()).unwrap();
 
-    match runtime.cancel_turn(&turn_id, Some("user_cancel")).unwrap() {
+    match runtime
+        .agents
+        .cancel_turn(&turn_id, Some("user_cancel"))
+        .unwrap()
+    {
         CancelTurnOutcome::Durable { receipt } => {
             assert!(matches!(
                 receipt.disposition,
@@ -374,12 +388,12 @@ fn g03_durable_turn_cancel_command_marks_turn_cancelled() {
         }
         other => panic!("expected durable cancel, got {other:?}"),
     }
-    let view = runtime.session_show(&session).unwrap();
+    let view = runtime.sessions.show(&session).unwrap();
     assert!(view
         .turns
         .iter()
         .any(|turn| turn.turn_id == turn_id && turn.state == TurnState::Cancelled));
-    let events = runtime.session_history(&session, 0, 1_000).unwrap();
+    let events = runtime.sessions.history(&session, 0, 1_000).unwrap();
     assert!(events
         .iter()
         .any(|event| event.kind.as_str() == "turn.cancelled"));
@@ -401,11 +415,12 @@ fn g03_secret_isolation_no_plaintext_credential_in_db_or_events() {
 
     let mut consumer = Collect::default();
     runtime
+        .agents
         .chat(&session, "hello", None, &mut consumer, &CancelToken::new())
         .expect("chat runs");
 
     // Durable events, messages, requests and the database bytes.
-    let events = runtime.session_history(&session, 0, 1_000).unwrap();
+    let events = runtime.sessions.history(&session, 0, 1_000).unwrap();
     for event in &events {
         let raw = serde_json::to_string(event).unwrap();
         assert!(
@@ -414,10 +429,10 @@ fn g03_secret_isolation_no_plaintext_credential_in_db_or_events() {
             event.kind
         );
     }
-    for message in runtime.session_messages(&session, 100).unwrap() {
+    for message in runtime.agents.session_messages(&session, 100).unwrap() {
         assert!(!message.blocks_json.contains(FAKE_KEY));
     }
-    let db_bytes = std::fs::read(runtime.storage().database_path()).unwrap();
+    let db_bytes = std::fs::read(runtime_paths(dir.path()).database_path()).unwrap();
     let db_text = String::from_utf8_lossy(&db_bytes);
     assert!(
         !db_text.contains(FAKE_KEY),
@@ -425,7 +440,7 @@ fn g03_secret_isolation_no_plaintext_credential_in_db_or_events() {
     );
 
     // Config serialization never includes credential values.
-    let config_json = runtime.providers_config().to_safe_json().to_string();
+    let config_json = runtime.models.providers_config().to_safe_json().to_string();
     assert!(!config_json.contains(FAKE_KEY));
 
     runtime.shutdown().unwrap();
@@ -450,43 +465,44 @@ fn g03_recovery_interrupts_inflight_model_requests() {
     let turn_id = wind_runtime::TurnId::new(created["turn_id"].as_str().unwrap()).unwrap();
 
     // Simulate a request that was dispatched when the process died.
-    let stamp = wind_domain::Timestamp::from_unix_seconds(1_800_000_000).unwrap();
-    runtime
-        .storage()
-        .commit({
-            let turn_id = turn_id.clone();
-            let session = session.clone();
-            move |tx| {
-                wind_storage::ModelRequestRepository.insert(
-                    tx,
-                    &wind_storage::ModelRequestRow {
-                        request_id: "mreq_crash_a".to_string(),
-                        session_id: session,
-                        turn_id,
-                        provider_instance: "scripted-main".to_string(),
-                        provider: "scripted".to_string(),
-                        model_id: "scripted/main".to_string(),
-                        provider_model_id: "scripted/v1".to_string(),
-                        strategy: "DIRECT".to_string(),
-                        state: "DISPATCHED".to_string(),
-                        attempt: 1,
-                        correlation_id: wind_domain::CorrelationId::new("corr_crash").unwrap(),
-                        committed: false,
-                        committed_at: None,
-                        requested_at: stamp,
-                        dispatched_at: Some(stamp),
-                        first_token_at: None,
-                        finished_at: None,
-                        finish_reason: None,
-                        error_kind: None,
-                        error_code: None,
-                        error_message_safe: None,
-                        response_json: None,
-                    },
-                )
-            }
-        })
+    let stamp = Timestamp::from_unix_seconds(1_800_000_000).unwrap();
+    {
+        let conn = rusqlite::Connection::open(runtime_paths(dir.path()).database_path()).unwrap();
+        conn.execute(
+            "INSERT INTO model_requests(request_id, session_id, turn_id, provider_instance,
+                provider, model_id, provider_model_id, strategy, state, attempt, correlation_id,
+                committed, committed_at, requested_at, dispatched_at, first_token_at,
+                finished_at, finish_reason, error_kind, error_code, error_message_safe,
+                response_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                     ?17, ?18, ?19, ?20, ?21, ?22)",
+            rusqlite::params![
+                "mreq_crash_a",
+                session.as_str(),
+                turn_id.as_str(),
+                "scripted-main",
+                "scripted",
+                "scripted/main",
+                "scripted/v1",
+                "DIRECT",
+                "DISPATCHED",
+                1_i64,
+                "corr_crash",
+                0_i64,
+                None::<String>,
+                stamp.to_rfc3339_utc(),
+                stamp.to_rfc3339_utc(),
+                None::<String>,
+                None::<String>,
+                None::<String>,
+                None::<String>,
+                None::<String>,
+                None::<String>,
+                None::<String>,
+            ],
+        )
         .unwrap();
+    }
     runtime.shutdown().unwrap();
 
     let reopened = open(
@@ -495,12 +511,12 @@ fn g03_recovery_interrupts_inflight_model_requests() {
         BTreeMap::new(),
     );
     assert_eq!(reopened.interrupted_requests(), 1);
-    let events = reopened.session_history(&session, 0, 1_000).unwrap();
+    let events = reopened.sessions.history(&session, 0, 1_000).unwrap();
     assert!(events
         .iter()
         .any(|event| event.kind.as_str() == "model.request.interrupted"));
     // No assistant answer is fabricated.
-    let messages = reopened.session_messages(&session, 100).unwrap();
+    let messages = reopened.agents.session_messages(&session, 100).unwrap();
     assert_eq!(messages.len(), 1);
     reopened.shutdown().unwrap();
 }
@@ -516,9 +532,10 @@ fn g03_gateway_is_the_only_model_path_and_exposes_metrics() {
     let session = active_session(&runtime, dir.path());
     let mut consumer = Collect::default();
     runtime
+        .agents
         .chat(&session, "hello", None, &mut consumer, &CancelToken::new())
         .unwrap();
-    let metrics = runtime.gateway_metrics().snapshot();
+    let metrics = runtime.models.gateway_metrics().snapshot();
     assert_eq!(metrics["model_requests_total"], 1);
     assert_eq!(metrics["model_requests_completed"], 1);
     assert_eq!(metrics["active_model_requests"], 0);
@@ -537,12 +554,13 @@ fn g03_multiple_turns_share_history_in_context() {
     for prompt in ["first", "second", "third"] {
         let mut consumer = Collect::default();
         runtime
+            .agents
             .chat(&session, prompt, None, &mut consumer, &CancelToken::new())
             .unwrap();
     }
-    let messages = runtime.session_messages(&session, 100).unwrap();
+    let messages = runtime.agents.session_messages(&session, 100).unwrap();
     assert_eq!(messages.len(), 6);
-    let view = runtime.session_show(&session).unwrap();
+    let view = runtime.sessions.show(&session).unwrap();
     assert_eq!(view.turns.len(), 3);
     assert!(view
         .turns
@@ -568,15 +586,21 @@ fn g03_runtime_is_responsive_while_no_requests_are_active() {
     let session_clone = session.clone();
     let handle = std::thread::spawn(move || {
         let mut consumer = Collect::default();
-        let _ = runtime_clone.chat(&session_clone, "slow", None, &mut consumer, &cancel);
+        let _ = runtime_clone
+            .agents
+            .chat(&session_clone, "slow", None, &mut consumer, &cancel);
     });
     std::thread::sleep(std::time::Duration::from_millis(60));
     // Read while streaming.
-    let view = runtime.session_show(&session).unwrap();
+    let view = runtime.sessions.show(&session).unwrap();
     assert!(view.nonterminal_turns >= 1);
-    let list = runtime.session_list(false).unwrap();
+    let list = runtime.sessions.list(false).unwrap();
     assert!(!list.is_empty());
     token.cancel();
     handle.join().unwrap();
     drop(runtime);
+}
+
+fn runtime_paths(root: &Path) -> StoragePaths {
+    StoragePaths::from_workspace(root, ".wind").unwrap()
 }

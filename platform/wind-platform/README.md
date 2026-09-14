@@ -1,10 +1,11 @@
 # wind-platform
 
-Platform primitives (Core V2, P06; extended in P09/P10): managed process
+Platform primitives (Core V2, P06; extended in P09/P10/P13): managed process
 execution, filesystem mechanics, SQLite database mechanics, messaging
-primitives, OS-specific launchers and raw host probes. The crate owns
-infrastructure mechanics that capabilities must not embed; it depends only on
-`wind-kernel` and never imports capability business types.
+primitives, OS-specific launchers and raw host probes, plus configuration
+loading and observability. The crate owns infrastructure mechanics that
+capabilities must not embed; it depends only on `wind-kernel` and never imports
+capability business types.
 
 On Windows the launcher uses Job Objects with `KILL_ON_JOB_CLOSE`, suspended
 start/assign/resume and optional AppContainer security capabilities. On other
@@ -32,6 +33,13 @@ P10 adds:
 * `os::process_alive` — process liveness probe used by orphan scanners
   (moved from `wind-artifacts`).
 
+P13 adds:
+
+* `configuration` — load → merge → validate → effective config, including
+  provider config discovery (moved from `wind-config`, tests `config_contract`).
+* `observability` — structured logging, correlation, redaction (moved from
+  `wind-observability`, tests `log_contract`).
+
 ## IF YOU NEED TO CHANGE
 
 | IF YOU NEED TO CHANGE | Open |
@@ -58,6 +66,8 @@ P10 adds:
 | Storage error taxonomy | `src/database/error.rs` |
 | Crash injection points | `src/database/fault.rs` |
 | Event bus (post-commit fan-out) | `src/messaging/bus.rs` |
+| Config load / merge / validate | `src/configuration/` (`provider/` cho provider config) |
+| Logging / correlation / redaction | `src/observability/` |
 | Platform error taxonomy | `src/error.rs` |
 
 ## Ownership
@@ -75,7 +85,7 @@ P10 adds:
   guarantees that every component is opened relative to a verified parent and
   that a reparse-point swap is refused.
 - Credential primitives take an opaque target name and bytes; naming policy,
-  secret schemes and error taxonomy stay in `wind-secrets`.
+  secret schemes and error taxonomy stay in `wind-adapters::secrets`.
 - Database mechanics trust the caller's SQLite root and migrations: the schema
   is static data, and *validity* of a state transition belongs to the
   capability state machine. Repositories (in `wind-adapters`) own SQL; this
@@ -85,19 +95,17 @@ P10 adds:
 
 ## Compatibility
 
-`wind-tool-runtime` re-exports the process vocabulary (`ProcessManager`,
-`ProcessSpec`, `ProcessSandbox`, `windows_sandbox`, ...) so pre-P06 callers
-keep compiling; the filesystem ops are imported as
-`wind_platform::filesystem::*` since P09; `wind-storage` re-exports
-`wind_platform::database::*` since P10; `wind-event-runtime` re-exports
-`wind_platform::messaging::*`. P13 completes the adapter migration.
+P13 removed the compatibility bridges: `wind-tool-runtime`, `wind-storage`,
+`wind-event-runtime`, `wind-config` and `wind-observability` no longer exist.
+Callers import platform modules directly (`wind_platform::filesystem::*`,
+`wind_platform::database::*`, `wind_platform::messaging::*`,
+`wind_platform::configuration::*`, `wind_platform::observability::*`).
 
 ## Test
 
 ```text
-cargo test -p wind-platform               # exit codes, cap, timeout/cancel, stdin, env
+cargo test -p wind-platform               # process, database, config, logging, filesystem
 cargo test -p wind-platform --test handle_relative   # component validation + TOCTOU race
-cargo test -p wind-storage                # database bootstrap/migrations/transactions/backup
-cargo test -p wind-tool-runtime           # sandbox acceptance runs a real AppContainer
+cargo test -p wind-adapters               # sandbox acceptance + persistence adapters
 cargo test -p wind-architecture-tests     # Windows APIs/SQLite only under platform/adapters
 ```

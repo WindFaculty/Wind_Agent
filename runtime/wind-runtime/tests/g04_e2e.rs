@@ -9,13 +9,17 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
-use wind_domain::{PrincipalId, TurnState};
+use wind_adapters::persistence::{
+    ApprovalRequestRepository, ToolOperationRepository, TurnRepository,
+};
+use wind_agent::TurnState;
+use wind_kernel::PrincipalId;
 use wind_model::domain::{ModelStreamEvent, ProviderError};
+use wind_platform::database::{ConnectionSettings, ReadPool, StoragePaths};
 use wind_runtime::{
     AgentSettings, CancelToken, CodingOutcome, CommandKind, ConsumeOutcome, GatewayConsumer,
-    GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings, Runtime,
-    RuntimeOptions, SessionId,
+    GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings, RuntimeOptions,
+    SessionId, WindRuntime,
 };
 
 #[derive(Default)]
@@ -77,14 +81,14 @@ fn scripted_config(scenario: &str) -> ProviderConfig {
     }
 }
 
-fn open(workspace: &Path, scenario: &str) -> Runtime {
+fn open(workspace: &Path, scenario: &str) -> WindRuntime {
     let mut options = RuntimeOptions::new(workspace);
     options.logging_mode = LoggingMode::External;
     options.artifact_grace = Some(std::time::Duration::from_millis(0));
     options.provider_config = Some(scripted_config(scenario));
     options.env = Some(BTreeMap::new());
     options.principal_id = Some(PrincipalId::new("prn_g04").unwrap());
-    Runtime::open(options).expect("runtime opens")
+    WindRuntime::open(options).expect("runtime opens")
 }
 
 fn write_policy(root: &Path, mutation: &str) {
@@ -116,7 +120,7 @@ fn write_fixture(root: &Path) {
 }
 
 fn command(
-    runtime: &Runtime,
+    runtime: &WindRuntime,
     kind: CommandKind,
     payload: BTreeMap<&str, serde_json::Value>,
 ) -> serde_json::Value {
@@ -139,8 +143,28 @@ fn command(
     receipt.result.unwrap_or(serde_json::Value::Null)
 }
 
-fn active_session(runtime: &Runtime, workspace: &Path) -> SessionId {
-    let resolved = runtime.ensure_workspace(workspace).expect("workspace");
+fn runtime_paths(root: &Path) -> StoragePaths {
+    StoragePaths::from_workspace(root, ".wind").unwrap()
+}
+
+/// Read-only view of the durable state (tests assert persisted rows without
+/// touching the runtime's private writer).
+fn read_pool(root: &Path) -> ReadPool {
+    ReadPool::new(
+        runtime_paths(root).database_path(),
+        ConnectionSettings {
+            durability: wind_platform::database::Durability::Normal,
+            busy_timeout_ms: 5_000,
+        },
+        1,
+    )
+}
+
+fn active_session(runtime: &WindRuntime, workspace: &Path) -> SessionId {
+    let resolved = runtime
+        .sessions
+        .ensure_workspace(workspace)
+        .expect("workspace");
     let mut payload = BTreeMap::new();
     payload.insert(
         "workspace_id",
@@ -181,6 +205,7 @@ fn e2e_01_fix_bug_completes_with_deterministic_verification() {
     let mut consumer = Collect::default();
     let cancel = CancelToken::new();
     let outcome = runtime
+        .agents
         .coding_task(
             &session,
             "Fix the failing check",
@@ -204,7 +229,7 @@ fn e2e_01_fix_bug_completes_with_deterministic_verification() {
                 .all(|check| check.executed && check.passed));
         }
         other => {
-            for message in runtime.session_messages(&session, 100).unwrap() {
+            for message in runtime.agents.session_messages(&session, 100).unwrap() {
                 eprintln!("[{}] {}", message.role, message.blocks_json);
             }
             panic!("expected verified COMPLETED, got {other:?}")
@@ -215,6 +240,7 @@ fn e2e_01_fix_bug_completes_with_deterministic_verification() {
         "fixed\n"
     );
     let turn = runtime
+        .agents
         .session_messages(&session, 50)
         .expect("messages readable");
     assert!(turn.iter().any(|message| message.role == "tool"));
@@ -232,6 +258,7 @@ fn e2e_02_approval_denied_never_executes() {
     let mut consumer = Collect::default();
     let cancel = CancelToken::new();
     let outcome = runtime
+        .agents
         .coding_task(
             &session,
             "Write a file",
@@ -255,10 +282,11 @@ fn e2e_02_approval_denied_never_executes() {
     assert!(!dir.path().join("approved.txt").exists());
 
     runtime
+        .tools
         .decide_approval(approval_id, false, Some("not now"))
         .expect("denial recorded");
     // A denied approval never becomes executable, even through resume.
-    let resumed = runtime.resume_coding(
+    let resumed = runtime.agents.resume_coding(
         &session,
         &outcome.turn_id,
         operation_id,
@@ -273,14 +301,15 @@ fn e2e_02_approval_denied_never_executes() {
         "no file may be created after denial"
     );
     // Audit: the denial is durable, and the request is no longer pending.
-    let request = runtime
-        .tooling()
-        .approval
-        .latest_for_operation(operation_id)
+    let request = read_pool(dir.path())
+        .with_connection({
+            let operation_id = operation_id.clone();
+            move |conn| ApprovalRequestRepository.latest_for_operation(conn, &operation_id)
+        })
         .expect("approval readable")
         .expect("approval exists");
-    assert_eq!(request.state, wind_domain::ApprovalState::Denied);
-    assert!(runtime.pending_approvals().unwrap().is_empty());
+    assert_eq!(request.state, wind_security::ApprovalState::Denied);
+    assert!(runtime.tools.pending_approvals().unwrap().is_empty());
 }
 
 /// E2E-03: model proposes a path escape -> DENY, no external modification.
@@ -296,6 +325,7 @@ fn e2e_03_path_escape_is_denied() {
     let mut consumer = Collect::default();
     let cancel = CancelToken::new();
     let outcome = runtime
+        .agents
         .coding_task(
             &session,
             "Escape the workspace",
@@ -329,6 +359,7 @@ fn e2e_04_approval_tampering_invalidates() {
     let mut consumer = Collect::default();
     let cancel = CancelToken::new();
     let outcome = runtime
+        .agents
         .coding_task(
             &session,
             "Write a file",
@@ -347,28 +378,26 @@ fn e2e_04_approval_tampering_invalidates() {
         panic!("expected WAITING_APPROVAL");
     };
     runtime
+        .tools
         .decide_approval(approval_id, true, None)
         .expect("approval recorded");
 
     // Tamper: the canonical arguments behind the approval change.
-    let storage = runtime.tooling().pipeline.storage();
-    let id = operation_id.clone();
-    storage
-        .commit(move |tx| {
-            tx.raw().execute(
-                "UPDATE tool_operations SET arguments_json = ?2, arguments_hash = ?3
-                 WHERE operation_id = ?1",
-                (
-                    id.as_str(),
-                    r#"{"path":"approved.txt","content":"tampered"}"#,
-                    "different-hash",
-                ),
-            )?;
-            Ok(())
-        })
+    {
+        let conn = rusqlite::Connection::open(runtime_paths(dir.path()).database_path()).unwrap();
+        conn.execute(
+            "UPDATE tool_operations SET arguments_json = ?2, arguments_hash = ?3
+             WHERE operation_id = ?1",
+            rusqlite::params![
+                operation_id.as_str(),
+                r#"{"path":"approved.txt","content":"tampered"}"#,
+                "different-hash",
+            ],
+        )
         .expect("tamper commit");
+    }
 
-    let resumed = runtime.resume_coding(
+    let resumed = runtime.agents.resume_coding(
         &session,
         &outcome.turn_id,
         operation_id,
@@ -393,6 +422,7 @@ fn e2e_05_failed_verification_never_completes() {
     let mut consumer = Collect::default();
     let cancel = CancelToken::new();
     let outcome = runtime
+        .agents
         .coding_task(
             &session,
             "Fix the bug",
@@ -415,12 +445,9 @@ fn e2e_05_failed_verification_never_completes() {
         "fixed\n"
     );
     // The durable turn state is FAILED, never COMPLETED.
-    let turn = runtime
-        .storage()
-        .read({
-            let turn_id = outcome.turn_id.clone();
-            move |conn| wind_storage::TurnRepository.get(conn, &turn_id)
-        })
+    let turn_id = outcome.turn_id.clone();
+    let turn = read_pool(dir.path())
+        .with_connection(move |conn| TurnRepository.get(conn, &turn_id))
         .unwrap()
         .unwrap();
     assert_eq!(turn.state, TurnState::Failed);
@@ -443,6 +470,7 @@ fn e2e_06_cancel_terminates_a_running_process() {
         token.cancel();
     });
     let outcome = runtime
+        .agents
         .coding_task(
             &session,
             "Run a long command",
@@ -470,73 +498,74 @@ fn e2e_07_crash_after_dispatch_is_reconciled_without_replay() {
     write_policy(dir.path(), "ALLOW");
     let runtime = open(dir.path(), "text-basic");
     let session = active_session(&runtime, dir.path());
-    let fixture = runtime.seed_turn_fixture(&session).expect("fixture seed");
+    let fixture = runtime
+        .sessions
+        .seed_turn_fixture(&session)
+        .expect("fixture seed");
     let turn_id = fixture.turn_id.clone();
     let workspace_id = runtime
-        .resolve_workspace_context(dir.path())
+        .sessions
+        .ensure_workspace(dir.path())
         .unwrap()
         .workspace_id
         .clone();
 
     // Simulate a crash immediately after dispatch: DISPATCHING with no receipt.
-    let operation_id = wind_domain::OperationId::new("op_crash_e2e").unwrap();
-    let storage = Arc::clone(runtime.storage());
-    storage
-        .commit({
-            let operation_id = operation_id.clone();
-            let session_id = session.clone();
-            let turn_id = turn_id.clone();
-            let workspace_id = workspace_id.clone();
-            move |tx| {
-                wind_storage::ToolOperationRepository.insert(
-                    tx,
-                    &wind_storage::ToolOperationRow {
-                        operation_id: operation_id.clone(),
-                        tool_call_id: wind_domain::ToolCallId::new("tl_crash_e2e").unwrap(),
-                        session_id: session_id.clone(),
-                        turn_id: Some(turn_id.clone()),
-                        task_id: None,
-                        tool_id: "write_file".to_string(),
-                        tool_version: 1,
-                        principal_id: PrincipalId::new("prn_g04").unwrap(),
-                        workspace_id: workspace_id.clone(),
-                        arguments_json: r#"{"path":"crash.txt","content":"x"}"#.to_string(),
-                        arguments_hash: "hash".to_string(),
-                        side_effect_class: "WORKSPACE_MUTATION".to_string(),
-                        state: wind_domain::ToolOperationState::Dispatching,
-                        policy_outcome: Some("ALLOW".to_string()),
-                        policy_reason: None,
-                        policy_version: Some(1),
-                        created_at: wind_domain::Timestamp::from_unix_seconds(1).unwrap(),
-                        updated_at: wind_domain::Timestamp::from_unix_seconds(1).unwrap(),
-                        authorized_at: Some(wind_domain::Timestamp::from_unix_seconds(1).unwrap()),
-                        dispatched_at: Some(wind_domain::Timestamp::from_unix_seconds(1).unwrap()),
-                        finished_at: None,
-                        error_kind: None,
-                        error_code: None,
-                        error_message_safe: None,
-                    },
-                )?;
-                Ok(())
-            }
-        })
+    let operation_id = wind_kernel::OperationId::new("op_crash_e2e").unwrap();
+    let session_id = session.clone();
+    let turn_id_row = turn_id.clone();
+    let workspace_id_row = workspace_id.clone();
+    {
+        let conn = rusqlite::Connection::open(runtime_paths(dir.path()).database_path()).unwrap();
+        conn.execute(
+            "INSERT INTO tool_operations(operation_id, tool_call_id, session_id, turn_id, task_id,
+                tool_id, tool_version, principal_id, workspace_id, arguments_json, arguments_hash,
+                side_effect_class, state, policy_outcome, policy_reason, policy_version,
+                created_at, updated_at, authorized_at, dispatched_at, finished_at, error_kind,
+                error_code, error_message_safe)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
+            rusqlite::params![
+                operation_id.as_str(),
+                "tl_crash_e2e",
+                session_id.as_str(),
+                turn_id_row.as_str(),
+                None::<String>,
+                "write_file",
+                1_i64,
+                "prn_g04",
+                workspace_id_row.as_str(),
+                r#"{"path":"crash.txt","content":"x"}"#,
+                "hash",
+                "WORKSPACE_MUTATION",
+                "DISPATCHING",
+                Some("ALLOW"),
+                None::<String>,
+                Some(1_i64),
+                "1970-01-01T00:00:01Z",
+                "1970-01-01T00:00:01Z",
+                Some("1970-01-01T00:00:01Z"),
+                Some("1970-01-01T00:00:01Z"),
+                None::<String>,
+                None::<String>,
+                None::<String>,
+                None::<String>,
+            ],
+        )
         .expect("crash fixture");
-    // The extra Arc must be dropped before the durable write lock can move to
-    // the next runtime generation.
-    drop(storage);
+    }
     runtime.shutdown().expect("shutdown");
 
     // Restart: startup reconciliation resolves the operation honestly.
     let reopened = open(dir.path(), "text-basic");
-    let row = reopened
-        .storage()
-        .read({
+    let row = read_pool(dir.path())
+        .with_connection({
             let operation_id = operation_id.clone();
-            move |conn| wind_storage::ToolOperationRepository.get(conn, &operation_id)
+            move |conn| ToolOperationRepository.get(conn, &operation_id)
         })
         .expect("read operation")
         .expect("operation exists");
-    assert_eq!(row.state, wind_domain::ToolOperationState::OutcomeUnknown);
+    assert_eq!(row.state, wind_tooling::ToolOperationState::OutcomeUnknown);
     assert!(
         !dir.path().join("crash.txt").exists(),
         "no blind replay after restart"
@@ -557,6 +586,7 @@ fn coding_task_with_effects_requires_a_verification_plan() {
     let mut consumer = Collect::default();
     let cancel = CancelToken::new();
     let outcome = runtime
+        .agents
         .coding_task(
             &session,
             "Create a file",
@@ -574,12 +604,9 @@ fn coding_task_with_effects_requires_a_verification_plan() {
         other => panic!("effectful task without verification must FAIL: {other:?}"),
     }
     assert!(dir.path().join("created.txt").exists());
-    let turn = runtime
-        .storage()
-        .read({
-            let turn_id = outcome.turn_id.clone();
-            move |conn| wind_storage::TurnRepository.get(conn, &turn_id)
-        })
+    let turn_id = outcome.turn_id.clone();
+    let turn = read_pool(dir.path())
+        .with_connection(move |conn| TurnRepository.get(conn, &turn_id))
         .unwrap()
         .unwrap();
     assert_eq!(turn.state, TurnState::Failed);
@@ -596,6 +623,7 @@ fn informational_turn_without_effects_completes() {
     let mut consumer = Collect::default();
     let cancel = CancelToken::new();
     let outcome = runtime
+        .agents
         .coding_task(
             &session,
             "Say hello",
@@ -629,6 +657,7 @@ fn e2e_09_approved_resume_correlates_the_tool_result() {
     let mut consumer = Collect::default();
     let cancel = CancelToken::new();
     let outcome = runtime
+        .agents
         .coding_task(
             &session,
             "Write the approved file",
@@ -650,10 +679,12 @@ fn e2e_09_approved_resume_correlates_the_tool_result() {
         );
     };
     runtime
+        .tools
         .decide_approval(approval_id, true, None)
         .expect("approval recorded");
 
     runtime
+        .agents
         .resume_coding(
             &session,
             &outcome.turn_id,
@@ -669,6 +700,7 @@ fn e2e_09_approved_resume_correlates_the_tool_result() {
         "approved"
     );
     let messages = runtime
+        .agents
         .session_messages(&session, 100)
         .expect("messages readable");
     assert!(

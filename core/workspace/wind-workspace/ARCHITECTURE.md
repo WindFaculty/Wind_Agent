@@ -31,21 +31,22 @@
 ## Dependency position
 
 ```text
-wind-domain + wind-kernel + wind-storage
+wind-kernel + wind-platform (database mechanics for the WorkspaceStore port)
         ▲
         │
-core/workspace/wind-workspace ──► (no platform/core edge)
+core/workspace/wind-workspace ──► (no other core edge)
         ▲
         │  root + relative path
-crates/wind-tool-runtime ──► wind-platform::filesystem (bytes)
+adapters/wind-adapters/src/tools ──► wind-platform::filesystem (bytes)
         ▲
         │  composition
-crates/wind-app (→ runtime/wind-runtime at P12)
+runtime/wind-runtime (P12)
 ```
 
 Path authority (which root is valid) lives here; the filesystem implementation
 (handle-relative opens, atomic replace) lives in `wind-platform`. Neither side
-duplicates the other.
+duplicates the other. P13 moved the principal/workspace rows behind
+`ports::WorkspaceStore` (implementation in `wind-adapters`).
 
 ## Tests
 
@@ -54,4 +55,5 @@ duplicates the other.
 | Traversal/absolute/UNC/ADS rejection, protected paths, missing files | `tests/path_authority.rs` |
 | Junction escape + revalidate race | `tests/path_authority.rs` |
 | Handle-relative TOCTOU race, round trip, atomic replace | `platform/wind-platform/tests/handle_relative.rs` |
-| Protected-file pipeline behavior | `crates/wind-tool-runtime/tests/tool_pipeline.rs` |
+| Protected-file pipeline behavior | `adapters/wind-adapters/tests/tool_pipeline.rs` |
+| Registry persistence round-trip | `adapters/wind-adapters/tests/workspace_registry.rs` |

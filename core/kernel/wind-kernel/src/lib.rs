@@ -14,8 +14,10 @@
 //! `clap` or desktop crates. `core/kernel/wind-kernel/tests/kernel_purity.rs`
 //! and the workspace dependency policy enforce this.
 //!
-//! `wind-domain` and `wind-contracts` re-export these items as a compatibility
-//! bridge (P02 → P13), so existing callers keep compiling unchanged.
+//! The compatibility bridges (`wind-domain`, `wind-contracts`) were removed at
+//! P13; callers import `wind_kernel::*` directly.
+
+mod macros;
 
 pub mod cancellation;
 pub mod error;

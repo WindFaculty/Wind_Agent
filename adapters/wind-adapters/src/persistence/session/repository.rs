@@ -2,22 +2,10 @@
 
 use crate::persistence::rows::*;
 use rusqlite::OptionalExtension;
-use wind_domain::{PrincipalId, SessionId, SessionMode, SessionState, Timestamp, WorkspaceId};
+use wind_kernel::{PrincipalId, SessionId, Timestamp, WorkspaceId};
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SessionRow {
-    pub session_id: SessionId,
-    pub principal_id: PrincipalId,
-    pub workspace_id: WorkspaceId,
-    pub state: SessionState,
-    pub revision: u64,
-    pub mode: SessionMode,
-    pub forked_from_session_id: Option<SessionId>,
-    pub archived_at: Option<Timestamp>,
-    pub created_at: Timestamp,
-    pub updated_at: Timestamp,
-}
+use wind_session::domain::rows::SessionRow;
+use wind_session::{SessionMode, SessionState};
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SessionRepository;

@@ -17,7 +17,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use wind_runtime::{CommandKind, LoggingMode, Runtime, RuntimeOptions, SessionId};
+use wind_runtime::{CommandKind, LoggingMode, RuntimeOptions, SessionId, WindRuntime};
 
 fn wind() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_wind"))
@@ -71,16 +71,16 @@ overall_timeout_ms = 60000
     .unwrap();
 }
 
-fn open(workspace: &Path) -> Runtime {
+fn open(workspace: &Path) -> WindRuntime {
     let mut options = RuntimeOptions::new(workspace);
     options.logging_mode = LoggingMode::External;
     options.artifact_grace = Some(std::time::Duration::from_millis(0));
     options.env = Some(BTreeMap::new());
-    Runtime::open(options).expect("runtime opens")
+    WindRuntime::open(options).expect("runtime opens")
 }
 
-fn create_active_session(runtime: &Runtime, workspace: &Path) -> SessionId {
-    let resolved = runtime.ensure_workspace(workspace).unwrap();
+fn create_active_session(runtime: &WindRuntime, workspace: &Path) -> SessionId {
+    let resolved = runtime.sessions.ensure_workspace(workspace).unwrap();
     let payload = serde_json::Map::from_iter([
         (
             "workspace_id".to_string(),
@@ -185,7 +185,7 @@ fn g03_live_openrouter_smoke() {
 
     // Usage and history are durable and scoped to the session after restart.
     let runtime = open(dir.path());
-    let messages = runtime.session_messages(&session, 100).unwrap();
+    let messages = runtime.agents.session_messages(&session, 100).unwrap();
     assert_eq!(
         messages.len(),
         2,
@@ -193,7 +193,7 @@ fn g03_live_openrouter_smoke() {
     );
     assert!(messages.iter().any(|message| message.role == "user"));
     assert!(messages.iter().any(|message| message.role == "assistant"));
-    let totals = runtime.usage_totals(Some(&session)).unwrap();
+    let totals = runtime.models.usage_totals(Some(&session)).unwrap();
     assert_eq!(totals.requests, 1);
     assert!(
         totals.input_tokens.unwrap_or(0) > 0,

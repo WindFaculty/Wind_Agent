@@ -5,9 +5,9 @@ catalog, routing/retry policy, stream assembly/commitment and the provider and
 credential ports.
 
 The crate depends only on `wind-kernel`. It never imports a provider
-implementation (`wind-providers`), an HTTP client (`reqwest`/`tokio`), storage
-(`rusqlite`) or a credential store (`wind-secrets`) — provider adapters
-implement `src/ports/provider_port.rs` and the composition root implements
+implementation (`wind-adapters::providers`), an HTTP client (`reqwest`/`tokio`),
+storage (`rusqlite`) or credential material — provider adapters implement
+`src/ports/provider_port.rs` and the composition root implements
 `src/ports/credential_port.rs`.
 
 ## IF YOU NEED TO CHANGE
@@ -54,18 +54,17 @@ implement `src/ports/provider_port.rs` and the composition root implements
 
 ## Compatibility
 
-`crates/wind-model-gateway`, `crates/wind-model-catalog` and the
-`wind_contracts::{model,dto}` modules are compatibility bridges (explicit
-re-exports, no logic). Since P11 this crate also owns the model protocol schema
-(`src/schema.rs` -> `schemas/model-protocol.schema.json`). The bridges disappear
-at P13 together with `wind-contracts`. See `ARCHITECTURE.md`.
+P13 removed `wind-model-gateway`, `wind-model-catalog`, `wind-contracts` and
+`wind-providers`; callers import `wind_model::*` and
+`wind_adapters::providers::*` directly. Since P11 this crate also owns the model
+protocol schema (`src/schema.rs` -> `schemas/model-protocol.schema.json`). See
+`ARCHITECTURE.md`.
 
 ## Test
 
 ```text
 cargo test -p wind-model                   # domain + catalog + stream invariants
-cargo test -p wind-model-gateway           # gateway pipeline (bridge crate)
-cargo test -p wind-providers               # adapter matrix
-cargo test --workspace --all-features      # behavior is exercised from wind-app (G03/G04)
+cargo test -p wind-adapters --test gateway_pipeline  # gateway + provider matrix
+cargo test --workspace --all-features      # behavior is exercised from wind-runtime (G03/G04)
 cargo test -p wind-architecture-tests      # dependency direction, file size, boundaries
 ```

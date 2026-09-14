@@ -19,5 +19,5 @@ pub enum ApprovalError {
     #[error("approval conflict: {0}")]
     Conflict(String),
     #[error(transparent)]
-    Storage(#[from] wind_storage::StorageError),
+    Storage(#[from] wind_platform::database::StorageError),
 }

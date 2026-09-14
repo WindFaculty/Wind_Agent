@@ -1,9 +1,9 @@
 //! Read models returned by session lifecycle operations.
 
+use super::rows::{AgentRow, TaskRow, TurnRow};
 use super::{SessionMode, SessionState};
-use wind_domain::{AgentId, PrincipalId, SessionId, TaskId, Timestamp, TurnId, WorkspaceId};
-use wind_event_runtime::EventPointer;
-use wind_storage::{AgentRow, TaskRow, TurnRow};
+use wind_kernel::{AgentId, PrincipalId, SessionId, TaskId, Timestamp, TurnId, WorkspaceId};
+use wind_platform::messaging::EventPointer;
 
 /// Result of one accepted session mutation.
 #[derive(Debug, Clone, PartialEq, Eq)]

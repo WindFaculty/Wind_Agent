@@ -8,11 +8,10 @@ publish.workspace = true
 description = "Security capability (Core V2, P09): allow/ask/deny policy decisions, exact-operation approval binding and sandbox preflight."
 
 [dependencies]
-wind-domain.workspace = true
 wind-kernel.workspace = true
 wind-protocol.workspace = true
 wind-tooling.workspace = true
-wind-storage.workspace = true
+wind-platform.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

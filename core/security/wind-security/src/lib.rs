@@ -12,17 +12,18 @@
 //!   probes and AppContainer mechanics live in `wind-platform`.
 //!
 //! P09 merged `wind-policy`, `wind-approval` and the semantics of
-//! `wind-sandbox`; those crates remain as compatibility re-export bridges
-//! until P13. P11 moved the policy/approval contracts from `wind-contracts`
-//! into this crate.
+//! `wind-sandbox`; P11 moved the policy/approval contracts from
+//! `wind-contracts` into this crate; P13 removed all those bridge crates and
+//! moved `ApprovalState` + persistence rows/ports here.
 
 pub mod approval;
 pub mod policy;
+pub mod ports;
 pub mod sandbox;
 
 pub use approval::{
     ApprovalDecision, ApprovalDecisionRow, ApprovalError, ApprovalRequest, ApprovalRequestRow,
-    ApprovalService,
+    ApprovalService, ApprovalState,
 };
 pub use policy::{
     decision_binds, tool_pattern_matches, MatchedRule, PolicyConfig, PolicyDecision, PolicyEngine,

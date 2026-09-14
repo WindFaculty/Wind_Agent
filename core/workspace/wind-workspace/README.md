@@ -17,7 +17,7 @@ owns **how** bytes move.
 | TOCTOU revalidation (identity/hash) | `src/path.rs` (`revalidate`, `FileIdentity`) |
 | Content hashing used as a mutation precondition | `src/path.rs` (`hash_file`, `sha256_hex`) |
 | Handle-relative reads/writes (the actual bytes) | `platform/wind-platform/src/filesystem/` |
-| Protected-path enforcement in the pipeline | `crates/wind-tool-runtime/src/pipeline/execution.rs` |
+| Protected-path enforcement in the pipeline | `adapters/wind-adapters/src/tools/pipeline/execution.rs` |
 
 ## Ownership
 
@@ -37,8 +37,10 @@ owns **how** bytes move.
 
 - Handle-relative file access and atomic replacement (`wind-platform`, P09).
 - Policy/approval/sandbox decisions (`core/security/wind-security`).
-- Storage rows (`crates/wind-storage`; P10 moves them behind a port).
-- Artifact persistence (`crates/wind-artifacts`; P10).
+- Workspace/principal persistence: the `WorkspaceStore` port lives here
+  (`src/ports/store.rs`, rows in `src/rows.rs`); `SqliteWorkspaceStore` is in
+  `adapters/wind-adapters`.
+- Artifact persistence (`adapters/wind-adapters/src/filesystem`).
 
 ## Compatibility
 
@@ -46,13 +48,14 @@ owns **how** bytes move.
 same package name, so `use wind_workspace::...` callers are unchanged. The
 handle-relative functions (`read_relative`, `write_atomic_relative`,
 `verify_directories`) and `write_atomic` moved to
-`wind_platform::filesystem` and are called by the tool pipeline.
+`wind_platform::filesystem` and are called by the tool pipeline. P13 moved the
+principal/workspace rows behind `ports::WorkspaceStore`.
 
 ## Test
 
 ```text
 cargo test -p wind-workspace              # path authority / junctions / protected paths
+cargo test -p wind-adapters               # workspace registry persistence (real SQLite)
 cargo test -p wind-platform --test handle_relative   # TOCTOU race on real handles
-cargo test -p wind-tool-runtime           # mutation tools end-to-end
 cargo test --workspace --all-features     # full behavior (G04 invariants)
 ```

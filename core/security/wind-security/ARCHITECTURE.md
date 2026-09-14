@@ -33,20 +33,20 @@ hard constraint (outside workspace / sandbox unavailable)
 ## Dependency position
 
 ```text
-wind-domain + wind-kernel + wind-protocol + wind-tooling + wind-storage
+wind-kernel + wind-protocol + wind-tooling
         ▲
         │  (semantics)
    wind-security
         ▲                         wind-platform
         │  read by                     ▲  probes/mechanics
-crates/wind-tool-runtime            platform/wind-platform
-(wind-app injects probes at composition)
+adapters/wind-adapters/src/tools   platform/wind-platform
+(runtime injects probes at composition)
 ```
 
 Policy/approval contracts are owned by this crate since P11 (`policy::contract`,
-`approval::contract`); `wind-contracts` only re-exports them. Approval
-persistence stays on `wind-storage` until the P10 port inversion; `sandbox` has
-no persistence at all.
+`approval::contract`). P13 removed the `wind-contracts` bridge and moved the
+approval port + rows here (`ports/approval_store.rs`, `approval/rows.rs`);
+`SqliteApprovalStore` lives in `wind-adapters`. `sandbox` has no persistence.
 
 ## Tests
 
@@ -54,5 +54,5 @@ no persistence at all.
 |---|---|
 | Policy precedence, hard constraints, reproducibility | `tests/policy.rs` |
 | Sandbox fail-closed, explicit opt-in, capability derivation | `tests/sandbox_preflight.rs` |
-| Approval binding, tampering, expiry, one-shot, concurrent decisions | `tests/approval_flow.rs` |
-| Webhook/tool-pipeline integration (protected paths, ASK flow) | `crates/wind-tool-runtime/tests/tool_pipeline.rs` |
+| Approval binding, tampering, expiry, one-shot, concurrent decisions | `adapters/wind-adapters/tests/approval_flow.rs` |
+| Webhook/tool-pipeline integration (protected paths, ASK flow) | `adapters/wind-adapters/tests/tool_pipeline.rs` |

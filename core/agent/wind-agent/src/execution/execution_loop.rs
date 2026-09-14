@@ -7,6 +7,7 @@
 use crate::completion::completion_output::CompletionOutput;
 use crate::completion::recovery_nudge::{unusable_output_feedback, MAX_UNUSABLE_ROUNDS};
 use crate::domain::budget::CodingBudget;
+use crate::domain::state::{TurnPhase, TurnState};
 use crate::error::AgentError;
 use crate::execution::execute_turn::TurnOutcome;
 use crate::execution::tool_step::{
@@ -20,7 +21,7 @@ use crate::termination::{stop_condition, timeout};
 use crate::verification::{VerificationRequest, VerificationResult};
 use std::sync::Arc;
 use std::time::Instant;
-use wind_domain::{CorrelationId, OperationId, SessionId, TurnId, TurnPhase, TurnState};
+use wind_kernel::{CorrelationId, OperationId, SessionId, TurnId};
 use wind_model::domain::CancelToken;
 
 /// Terminal (or suspended) state of one coding run.

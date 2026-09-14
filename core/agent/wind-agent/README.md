@@ -4,11 +4,11 @@ Agent capability (Core V2, P04): turn execution, the single turn state
 authority, completion/termination semantics, cancellation registration,
 deterministic verification and startup reconciliation.
 
-The crate depends only on `wind-kernel`/`wind-domain` (primitives/state), the
-`wind-model` and `wind-tooling` vocabularies, and its own ports. It never
-imports a database, a provider, a model gateway, the context engine or an OS
-API — the composition root implements `src/ports/`. P11 removed the last
-`wind-contracts` import, so an agent change never opens the contract crate.
+The crate depends only on `wind-kernel` (primitives/state), the `wind-model`
+and `wind-tooling` vocabularies, and its own ports. It never imports a database,
+a provider, a model gateway, the context engine or an OS API — the adapters in
+`wind-adapters` implement `src/ports/`. P13 dissolved the last compatibility
+crates, so an agent change never opens a bridge crate.
 
 ## IF YOU NEED TO CHANGE
 
@@ -54,14 +54,15 @@ API — the composition root implements `src/ports/`. P11 removed the last
 
 ## Compatibility
 
-`crates/wind-agent-runtime` is the P04 compatibility bridge (concrete adapters
-+ legacy API). It disappears at P12/P13. See `ARCHITECTURE.md`.
+P13 removed `wind-agent-runtime` (the P04 bridge). Concrete adapters live in
+`adapters/wind-adapters/src/agent/`; callers import `wind_agent::*` directly.
+See `ARCHITECTURE.md`.
 
 ## Test
 
 ```text
-cargo test -p wind-agent                   # state machine + purity
-cargo test -p wind-agent-runtime           # adapters + completion/verification
-cargo test --workspace --all-features      # behavior is exercised from wind-app (G03/G04)
+cargo test -p wind-agent                   # state machine + purity + completion
+cargo test -p wind-adapters                # agent adapters + verification
+cargo test --workspace --all-features      # behavior is exercised from wind-runtime (G03/G04)
 cargo test -p wind-architecture-tests      # dependency direction, file size, boundaries
 ```

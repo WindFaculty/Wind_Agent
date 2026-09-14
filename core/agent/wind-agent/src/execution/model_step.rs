@@ -16,7 +16,7 @@ use crate::ports::turn_repository::{
 };
 use serde_json::json;
 use std::sync::atomic::Ordering;
-use wind_domain::{CorrelationId, SessionId, TurnId};
+use wind_kernel::{CorrelationId, SessionId, TurnId};
 use wind_model::domain::{
     CancelToken, GenerationOptions, ModelCapability, ModelRequest, ModelStreamEvent, ProviderError,
     TokenBudget, ToolSchema,

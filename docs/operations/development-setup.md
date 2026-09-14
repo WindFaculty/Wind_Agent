@@ -56,14 +56,14 @@ Exit codes theo `docs/contracts/errors.md` §4: `0` ok, `2` input/config invalid
 
 ## 6. Test offline
 
-- Rust: `cargo test --workspace --locked --all-features` (fixtures bật qua feature).
+- Rust: `cargo test --workspace --locked --all-features` (fixtures là dev-dependency).
 - Python: `uv run --locked pytest` (schema contracts + protocol fixture).
 - Không cần `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GOOGLE_API_KEY`, `ANTHROPIC_API_KEY`.
 - Fixture dùng `TempWorkspace` — không mutate repo developer.
 
 ## 7. Schema
 
-Canonical source: Rust types trong `wind-kernel`/`wind-domain`/`wind-protocol`
+Canonical source: Rust types trong `wind-kernel`/`wind-protocol`
 (+ model protocol trong `wind-model`) → `wind schema generate` → `schemas/`.
 `wind-runtime::schema::generate_all()` (được CLI dùng) ghép hai owner generator.
 

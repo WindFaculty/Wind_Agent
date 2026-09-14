@@ -15,13 +15,11 @@
 //!   finalization, reconciliation, verification runs): the port opens and
 //!   commits the transaction itself.
 
+use crate::domain::state::{TurnPhase, TurnState, VerificationState};
 use crate::domain::turn_state::{TransitionIntent, TransitionResult, TurnSnapshot};
 use crate::events::{EventPointer, EventSpec};
 use crate::ports::session_reader::SessionSnapshot;
-use wind_domain::{
-    CorrelationId, RuntimeError, SessionId, TaskId, Timestamp, TurnId, TurnPhase, TurnState,
-    VerificationState,
-};
+use wind_kernel::{CorrelationId, RuntimeError, SessionId, TaskId, Timestamp, TurnId};
 
 /// One durable transcript message.
 #[derive(Debug, Clone, PartialEq, Eq)]

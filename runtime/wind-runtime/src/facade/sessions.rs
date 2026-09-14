@@ -9,7 +9,7 @@ use crate::composition::core_modules::{map, session_payload, RuntimeCore};
 use serde_json::json;
 use std::path::Path;
 use std::sync::Arc;
-use wind_domain::{SessionId, WorkspaceId};
+use wind_kernel::{SessionId, WorkspaceId};
 use wind_protocol::{CommandKind, CommandReceipt, EventEnvelope};
 use wind_session::{ProjectionReport, SessionSummary, SessionView, SnapshotReport, TurnFixture};
 use wind_workspace::ResolvedWorkspace;
@@ -152,10 +152,12 @@ impl SessionFacade {
     pub fn seed_turn_fixture(&self, session_id: &SessionId) -> Result<TurnFixture, AppError> {
         let session = session_id.clone();
         if self.core.sessions.show_session(&session).is_err() {
-            return Err(AppError::Storage(wind_storage::StorageError::NotFound {
-                kind: "session",
-                id: session.to_string(),
-            }));
+            return Err(AppError::Storage(
+                wind_platform::database::StorageError::NotFound {
+                    kind: "session",
+                    id: session.to_string(),
+                },
+            ));
         }
         let correlation = self.core.correlation_id.clone();
         let sessions = self.core.sessions.clone();

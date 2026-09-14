@@ -12,12 +12,12 @@
 use crate::bootstrap::error::AppError;
 use std::sync::Arc;
 use std::time::Instant;
-use wind_artifacts::ArtifactStore;
-use wind_domain::CorrelationId;
+use wind_adapters::filesystem::ArtifactStore;
 use wind_kernel::Clock;
+use wind_kernel::CorrelationId;
+use wind_platform::database::Storage;
 use wind_session::recovery::SessionRecovery;
 use wind_session::{SessionService, SnapshotService};
-use wind_storage::Storage;
 
 /// Structured recovery outcome surfaced to CLI/evidence.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

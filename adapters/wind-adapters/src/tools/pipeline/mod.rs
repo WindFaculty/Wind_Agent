@@ -1,0 +1,395 @@
+//! The single tool execution pipeline (G04-04, G04-09).
+//!
+//! ```text
+//! canonical call -> schema -> operation -> workspace authority -> policy
+//!   -> approval -> sandbox -> revalidate -> persist DISPATCHING -> execute
+//!   -> persist receipt -> audit
+//! ```
+//!
+//! There is no second path: only this module calls `Tool::execute`, and it
+//! only does so after every authority step succeeded. `DISPATCHING` is
+//! persisted *before* the side effect, so a crash can only resolve to
+//! `OUTCOME_UNKNOWN`, never a blind replay.
+//!
+//! P06: `pipeline.rs` was split into capability-shaped modules. State changes
+//! flow through `TransitionResult` from `wind-tooling`, so terminal events are
+//! only emitted when the transition actually changed the row.
+
+mod events;
+mod execution;
+mod ledger;
+mod reconcile;
+
+pub use reconcile::ReconcileReport;
+
+use crate::messaging::EventStore;
+use crate::tools::error::ToolError;
+use crate::tools::registry::{OutputSpill, ToolRegistry};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use wind_kernel::{Clock, IdKind, IdSource};
+use wind_kernel::{OperationId, SessionId};
+use wind_model::domain::CancelToken;
+use wind_platform::database::Storage;
+use wind_platform::messaging::EventBus;
+use wind_platform::process::ProcessManager;
+use wind_security::{
+    ApprovalService, PolicyEngine, PolicyInput, PolicyOutcome, SandboxProfile, SandboxService,
+};
+use wind_tooling::domain::{
+    arguments_hash, CanonicalToolCall, ToolDefinition, ToolOperation, ToolResult,
+};
+use wind_tooling::ToolOperationState;
+use wind_workspace::ResolvedWorkspaceContext;
+
+/// Runtime configuration of the pipeline.
+#[derive(Debug, Clone)]
+pub struct PipelineConfig {
+    pub default_sandbox_profile: SandboxProfile,
+    pub process_sandbox_profile: SandboxProfile,
+    pub approval_ttl_seconds: i64,
+    pub max_attempts_per_operation: u32,
+}
+
+impl Default for PipelineConfig {
+    fn default() -> Self {
+        Self {
+            default_sandbox_profile: SandboxProfile::WorkspaceWrite,
+            process_sandbox_profile: SandboxProfile::WorkspaceWrite,
+            approval_ttl_seconds: 1_800,
+            max_attempts_per_operation: 2,
+        }
+    }
+}
+
+/// One dispatch request. The workspace context is the resolved authority; the
+/// canonical call only describes *what* is proposed.
+#[derive(Debug, Clone)]
+pub struct DispatchRequest {
+    pub tool_call: CanonicalToolCall,
+    pub session_id: SessionId,
+    pub workspace: ResolvedWorkspaceContext,
+}
+
+/// Result of the authority pipeline.
+#[derive(Debug, Clone)]
+pub enum DispatchOutcome {
+    /// Executor ran (or failed) and a receipt was persisted.
+    Completed(ToolResult),
+    /// Policy requires a user decision; nothing was executed.
+    WaitingApproval {
+        operation_id: OperationId,
+        approval_id: String,
+    },
+}
+
+/// Audit counters exposed for tests and diagnostics.
+#[derive(Debug, Default)]
+pub struct PipelineMetrics {
+    pub executor_invocations: AtomicU64,
+    pub denied_operations: AtomicU64,
+    pub waiting_approval: AtomicU64,
+    pub unknown_outcomes: AtomicU64,
+}
+
+/// The one and only execution pipeline.
+pub struct ToolPipeline {
+    storage: Arc<Storage>,
+    events: EventStore,
+    bus: Arc<EventBus>,
+    registry: Arc<ToolRegistry>,
+    policy: Arc<PolicyEngine>,
+    approval: ApprovalService,
+    sandbox: SandboxService,
+    processes: Arc<ProcessManager>,
+    ids: Arc<dyn IdSource>,
+    clock: Arc<dyn Clock>,
+    spill: Option<Arc<dyn OutputSpill>>,
+    config: PipelineConfig,
+    metrics: Arc<PipelineMetrics>,
+}
+
+#[allow(clippy::too_many_arguments)]
+impl ToolPipeline {
+    pub fn new(
+        storage: Arc<Storage>,
+        events: EventStore,
+        bus: Arc<EventBus>,
+        registry: Arc<ToolRegistry>,
+        policy: Arc<PolicyEngine>,
+        approval: ApprovalService,
+        sandbox: SandboxService,
+        processes: Arc<ProcessManager>,
+        ids: Arc<dyn IdSource>,
+        clock: Arc<dyn Clock>,
+        spill: Option<Arc<dyn OutputSpill>>,
+        config: PipelineConfig,
+    ) -> Self {
+        Self {
+            storage,
+            events,
+            bus,
+            registry,
+            policy,
+            approval,
+            sandbox,
+            processes,
+            ids,
+            clock,
+            spill,
+            config,
+            metrics: Arc::new(PipelineMetrics::default()),
+        }
+    }
+
+    pub fn metrics(&self) -> Arc<PipelineMetrics> {
+        Arc::clone(&self.metrics)
+    }
+
+    pub fn registry(&self) -> &Arc<ToolRegistry> {
+        &self.registry
+    }
+
+    pub fn storage(&self) -> &Arc<Storage> {
+        &self.storage
+    }
+
+    /// Model-facing schemas for tools that pass registry+capability filtering.
+    pub fn tool_schemas(&self) -> Vec<wind_model::domain::ToolSchema> {
+        self.registry
+            .model_schemas(|definition| self.profile_for(definition).is_some())
+    }
+
+    fn profile_for(&self, definition: &ToolDefinition) -> Option<SandboxProfile> {
+        if definition.spawns_process
+            || matches!(
+                definition.side_effect_class,
+                wind_tooling::domain::SideEffectClass::Process
+                    | wind_tooling::domain::SideEffectClass::Network
+            )
+        {
+            Some(self.config.process_sandbox_profile)
+        } else {
+            Some(self.config.default_sandbox_profile)
+        }
+    }
+
+    /// Full pipeline for one canonical call.
+    pub fn dispatch(
+        &self,
+        request: &DispatchRequest,
+        cancel: &CancelToken,
+    ) -> Result<DispatchOutcome, ToolError> {
+        if cancel.is_cancelled() {
+            return Err(ToolError::Cancelled);
+        }
+        let call = &request.tool_call;
+        let (tool, canonical_arguments) = match self
+            .registry
+            .validate(&call.tool_name, &call.normalized_arguments)
+        {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                // Rejected before any operation exists: audit only.
+                let _ = self.audit_rejected(call, &request.session_id, &error);
+                return Err(error);
+            }
+        };
+        let definition = tool.definition().clone();
+        let hash = arguments_hash(&canonical_arguments)?;
+        let now = self.clock.now();
+        let operation = ToolOperation {
+            operation_id: OperationId::new(self.ids.next_id(IdKind::Operation))
+                .map_err(|error| ToolError::Invariant(error.to_string()))?,
+            tool_call_id: call.tool_call_id.clone(),
+            session_id: request.session_id.clone(),
+            turn_id: Some(call.scope.turn_id.clone()),
+            task_id: None,
+            tool_id: definition.tool_id.clone(),
+            tool_version: definition.version,
+            principal_id: request.workspace.principal_id.clone(),
+            workspace_id: request.workspace.workspace_id.clone(),
+            arguments: canonical_arguments.clone(),
+            arguments_hash: hash.clone(),
+            side_effect_class: definition.side_effect_class,
+            state: ToolOperationState::Created,
+            created_at: now,
+        };
+
+        // Persist the logical operation before any authority evaluation.
+        self.persist_operation_created(&operation)?;
+
+        // Workspace authority: every described resource must resolve in scope.
+        let resource_paths = tool.resource_paths(&canonical_arguments);
+        let paths_in_scope = self.paths_in_scope(&request.workspace, &resource_paths);
+        let profile = self
+            .profile_for(&definition)
+            .unwrap_or(self.config.default_sandbox_profile);
+        let sandbox_available = self.sandbox.available_for_operation(
+            profile,
+            definition.side_effect_class,
+            definition.spawns_process,
+        );
+
+        let policy_input = PolicyInput {
+            principal_id: operation.principal_id.clone(),
+            workspace_id: operation.workspace_id.clone(),
+            session_id: Some(operation.session_id.as_str().to_string()),
+            turn_id: operation
+                .turn_id
+                .as_ref()
+                .map(|turn| turn.as_str().to_string()),
+            tool_id: definition.tool_id.clone(),
+            tool_version: definition.version,
+            side_effect_class: definition.side_effect_class,
+            default_policy_class: definition.default_policy_class,
+            arguments_hash: hash.clone(),
+            resource_paths: resource_paths.clone(),
+            paths_in_scope,
+            sandbox_profile: profile.as_str().to_string(),
+            sandbox_available,
+        };
+        let decision = self.policy.evaluate(&policy_input, now);
+        self.persist_policy(&operation, &decision)?;
+
+        match decision.outcome {
+            PolicyOutcome::Deny => {
+                self.metrics
+                    .denied_operations
+                    .fetch_add(1, Ordering::Relaxed);
+                self.finish_denied(&operation, &decision)?;
+                return Ok(DispatchOutcome::Completed(
+                    self.result_from_policy_denial(&operation, &decision),
+                ));
+            }
+            PolicyOutcome::Ask => {
+                if !sandbox_available {
+                    self.metrics
+                        .denied_operations
+                        .fetch_add(1, Ordering::Relaxed);
+                    self.finish_denied(&operation, &decision)?;
+                    return Ok(DispatchOutcome::Completed(
+                        self.result_from_policy_denial(&operation, &decision),
+                    ));
+                }
+                let approval = self.approval.create_request(
+                    &operation,
+                    &format!(
+                        "{} on {} (arguments {})",
+                        definition.tool_id,
+                        request.workspace.workspace_id,
+                        &hash[..12.min(hash.len())]
+                    ),
+                    self.config.approval_ttl_seconds,
+                )?;
+                self.transition(
+                    &operation,
+                    ToolOperationState::Validated,
+                    ToolOperationState::WaitingApproval,
+                )?;
+                self.metrics
+                    .waiting_approval
+                    .fetch_add(1, Ordering::Relaxed);
+                return Ok(DispatchOutcome::WaitingApproval {
+                    operation_id: operation.operation_id.clone(),
+                    approval_id: approval.approval_id,
+                });
+            }
+            PolicyOutcome::Allow => {
+                let authorized = self.transition(
+                    &operation,
+                    ToolOperationState::Validated,
+                    ToolOperationState::Authorized,
+                )?;
+                if !authorized.changed {
+                    return Err(ToolError::Conflict(format!(
+                        "operation {} lost a concurrent state transition",
+                        operation.operation_id
+                    )));
+                }
+            }
+        }
+
+        if !sandbox_available {
+            return Err(ToolError::SandboxUnsupported(profile.as_str().to_string()));
+        }
+        let sandbox_plan = self.sandbox.preflight_operation(
+            profile,
+            definition.side_effect_class,
+            definition.spawns_process,
+        )?;
+        self.execute_authorized(&operation, &request.workspace, cancel, &sandbox_plan)
+    }
+
+    /// Resume an operation that was waiting for approval. The approval is
+    /// revalidated (identity, hash, expiry, one-shot) inside the dispatch
+    /// transaction; a tampered operation goes back through policy.
+    pub fn resume_after_approval(
+        &self,
+        operation_id: &OperationId,
+        workspace: &ResolvedWorkspaceContext,
+        cancel: &CancelToken,
+    ) -> Result<DispatchOutcome, ToolError> {
+        let operation = self
+            .load_operation(operation_id)?
+            .ok_or_else(|| ToolError::Invariant(format!("operation {operation_id} not found")))?;
+        if operation.state == ToolOperationState::WaitingApproval {
+            let decision = self
+                .approval
+                .latest_for_operation(operation_id)?
+                .filter(|request| request.state == wind_security::ApprovalState::Approved);
+            if decision.is_none() {
+                return Ok(DispatchOutcome::WaitingApproval {
+                    operation_id: operation_id.clone(),
+                    approval_id: self
+                        .approval
+                        .latest_for_operation(operation_id)?
+                        .map(|request| request.approval_id)
+                        .unwrap_or_default(),
+                });
+            }
+            self.transition(
+                &operation,
+                ToolOperationState::WaitingApproval,
+                ToolOperationState::Authorized,
+            )?;
+        } else if operation.state != ToolOperationState::Authorized {
+            return Err(ToolError::Conflict(format!(
+                "operation {operation_id} is {} and cannot resume",
+                operation.state
+            )));
+        }
+        let definition = self
+            .registry
+            .resolve(&operation.tool_id)
+            .ok_or_else(|| ToolError::UnknownTool(operation.tool_id.clone()))?
+            .definition()
+            .clone();
+        let profile = self
+            .profile_for(&definition)
+            .unwrap_or(self.config.default_sandbox_profile);
+        let sandbox_plan = self.sandbox.preflight_operation(
+            profile,
+            definition.side_effect_class,
+            definition.spawns_process,
+        )?;
+        self.execute_authorized(&operation, workspace, cancel, &sandbox_plan)
+    }
+
+    fn paths_in_scope(
+        &self,
+        workspace: &ResolvedWorkspaceContext,
+        resource_paths: &[String],
+    ) -> bool {
+        for path in resource_paths {
+            let resolver = workspace.path_resolver();
+            let resolved = resolver
+                .resolve_read(path)
+                .or_else(|_| resolver.resolve_write(path));
+            if resolved.is_err() {
+                return false;
+            }
+        }
+        true
+    }
+}

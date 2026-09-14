@@ -32,23 +32,20 @@ Quy tắc thực thi:
 | Compatibility re-export tường minh (không glob) | `tests/architecture/public_surface.rs` |
 | Không god-file | `tests/architecture/file_size.rs` |
 
-## 3. Compatibility bridge
+## 3. Compatibility (P13 final)
 
-Trong migration (P02 → P13):
+Các bridge của giai đoạn migration (P02 → P13) đã bị xoá:
 
 ```text
-caller cũ --wind_domain::SessionId--> wind-domain (re-export)
-                                            |
-                                            v
-                                      wind-kernel (owner)
+caller cũ --wind_domain::SessionId--> wind-domain (xoá ở P13)
+caller mới --wind_kernel::SessionId--> wind-kernel (owner)
 ```
 
-- `wind-domain::ids` / `wind-domain::error` / `wind-domain::value` là shim
-  tường minh.
-- `wind-contracts::ports::{Clock, SystemClock}` là re-export.
-- `wind-contracts::model::CancelToken` là wrapper tương thích, giữ nguyên
-  `ProviderError` của `check()` trong khi delegate synchronization về kernel.
-- P13 xoá các crate compatibility; caller chuyển sang `wind_kernel::*`.
+- `wind-domain::ids` / `wind-domain::error` / `wind-domain::value` và
+  `wind-contracts::*` không còn tồn tại.
+- `CancelToken` (tên cũ) và `CancellationToken` (tên contract) cùng được
+  `wind-kernel` export với cùng type identity; không còn wrapper
+  `ProviderError` nào.
 
 ## 4. Invariants
 

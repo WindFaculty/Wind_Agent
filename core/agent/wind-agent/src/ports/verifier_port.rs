@@ -2,7 +2,7 @@
 //! verdict; the implementation runs criteria through its own tool dispatch.
 
 use crate::domain::verification::{VerificationRequest, VerificationResult};
-use wind_domain::RuntimeError;
+use wind_kernel::RuntimeError;
 use wind_model::domain::CancelToken;
 
 use crate::ports::tool_port::WorkspaceContext;

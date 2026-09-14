@@ -38,8 +38,8 @@ impl IdSource for SystemIdSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wind_domain::{CommandId, EventId, SessionId};
     use wind_kernel::IdSource;
+    use wind_kernel::{CommandId, EventId, SessionId};
 
     #[test]
     fn generated_ids_are_canonical_and_unique() {

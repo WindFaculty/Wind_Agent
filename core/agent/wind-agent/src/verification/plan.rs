@@ -144,8 +144,8 @@ pub(crate) fn evaluate(
 /// Convenience: build a verification plan for "fix the failing test" tasks.
 pub fn command_plan(
     verification_id: impl Into<String>,
-    session_id: wind_domain::SessionId,
-    turn_id: wind_domain::TurnId,
+    session_id: wind_kernel::SessionId,
+    turn_id: wind_kernel::TurnId,
     command: (&str, Vec<&str>),
 ) -> VerificationRequest {
     VerificationRequest {

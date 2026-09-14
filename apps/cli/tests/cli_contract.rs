@@ -221,11 +221,8 @@ fn cli_deps_check_fixtures() {
     let output = run(wind().args(["deps", "check", "--metadata", violation.to_str().unwrap()]));
     assert_eq!(output.status.code(), Some(2));
     let combined = format!("{}{}", stdout(&output), stderr(&output));
-    assert!(combined.contains("wind-domain -> rusqlite"), "{combined}");
-    assert!(
-        combined.contains("wind-contracts -> wind-storage"),
-        "{combined}"
-    );
+    assert!(combined.contains("wind-kernel -> rusqlite"), "{combined}");
+    assert!(combined.contains("wind-cli -> wind-adapters"), "{combined}");
 }
 
 #[test]

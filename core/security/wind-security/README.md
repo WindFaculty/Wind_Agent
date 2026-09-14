@@ -17,7 +17,7 @@ Security capability (Core V2, P09): deterministic policy decisions, exact-operat
 | Host capability model (job object / AppContainer flags) | `src/sandbox/capability.rs` |
 | Win32 AppContainer probes and mechanics | `platform/wind-platform/src/os/` |
 | Protected path authority (which files may never be written) | `core/workspace/wind-workspace/src/` |
-| Tool pipeline that consumes these decisions | `crates/wind-tool-runtime/src/pipeline/` |
+| Tool pipeline that consumes these decisions | `adapters/wind-adapters/src/tools/pipeline/` |
 
 ## Ownership
 
@@ -29,21 +29,23 @@ Security capability (Core V2, P09): deterministic policy decisions, exact-operat
 ## Not owned here
 
 - Windows AppContainer setup/ACL mechanics and credential-store primitives (`platform/wind-platform`).
-- Persistence rows/transactions for approvals (`crates/wind-storage`; P10 moves them behind a port).
-- Tool execution and receipts (`core/tooling` + `crates/wind-tool-runtime`).
+- Persistence transports for approvals: the `ApprovalStore` port is owned here (`src/ports/approval_store.rs`), rows in `src/approval/rows.rs`, implementation `SqliteApprovalStore` in `adapters/wind-adapters`.
+- Tool execution and receipts (`core/tooling` + `adapters/wind-adapters/src/tools`).
 - The wire `ContractError` used by `PolicyDecision::validate` (`wind-protocol`).
-- Policy/approval contracts are owned here since P11; `wind-contracts` only
-  re-exports them until P13.
+- Policy/approval contracts are owned here since P11; the `wind-contracts`
+  bridge was removed at P13.
 
 ## Compatibility
 
-`crates/wind-policy`, `crates/wind-approval` and `crates/wind-sandbox` are P09 compatibility bridges re-exporting this API explicitly; they are removed at P13. `wind-sandbox` no longer exposes `detect()` — composition roots inject `wind-platform` probes.
+P13 removed the P09 bridges (`wind-policy`, `wind-approval`, `wind-sandbox`);
+callers import `wind_security::*` directly. `wind-platform` owns the OS probes
+and AppContainer mechanics injected into the sandbox preflight.
 
 ## Test
 
 ```text
-cargo test -p wind-security               # policy + sandbox + approval (real SQLite)
-cargo test -p wind-tool-runtime           # pipeline consumes these decisions end-to-end
+cargo test -p wind-security               # policy + sandbox unit tests
+cargo test -p wind-adapters               # approval persistence (real SQLite)
 cargo test --workspace --all-features     # full behavior (G04 invariants)
 cargo test -p wind-architecture-tests     # dependency direction, file size, boundaries
 ```

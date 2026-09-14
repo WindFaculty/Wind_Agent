@@ -16,8 +16,8 @@ const FORBIDDEN_SOURCE_PATTERNS: &[&str] = &[
     "wind_domain::",
     "wind_kernel::",
     "wind_protocol::",
-    "wind_config::",
-    "wind_observability::",
+    "wind_platform::configuration::",
+    "wind_platform::observability::",
     "wind_storage::",
     "wind_artifacts::",
     "wind_secrets::",
@@ -102,8 +102,8 @@ fn debt_allowlist_requires_reason_and_removal_phase() {
     let missing_reason = r#"
 version = 1
 [[dependency_debt]]
-package = "wind-app"
-dependency = "wind-storage"
+package = "wind-fixtures"
+dependency = "wind-adapters"
 remove_by_phase = "P13"
 "#;
     assert!(load_debt_fixture("missing-reason", missing_reason).is_err());
@@ -111,8 +111,8 @@ remove_by_phase = "P13"
     let missing_phase = r#"
 version = 1
 [[dependency_debt]]
-package = "wind-app"
-dependency = "wind-storage"
+package = "wind-fixtures"
+dependency = "wind-adapters"
 reason = "legacy dependency"
 "#;
     assert!(load_debt_fixture("missing-phase", missing_phase).is_err());
@@ -124,8 +124,8 @@ fn debt_allowlist_rejects_unknown_schema_and_phase() {
     let invalid_phase = r#"
 version = 1
 [[dependency_debt]]
-package = "wind-app"
-dependency = "wind-storage"
+package = "wind-fixtures"
+dependency = "wind-adapters"
 reason = "legacy dependency"
 remove_by_phase = "later"
 "#;

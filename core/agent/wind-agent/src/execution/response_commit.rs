@@ -3,6 +3,7 @@
 //! terminal event for direct turns.
 
 use crate::completion::classifier::{completion_output, unusable_completion_error};
+use crate::domain::state::{TurnPhase, TurnState};
 use crate::domain::turn_state::TransitionIntent;
 use crate::error::AgentError;
 use crate::events::{payload, EventPointer, EventSpec};
@@ -17,7 +18,7 @@ use crate::ports::turn_repository::{
 };
 use serde_json::json;
 use std::time::Instant;
-use wind_domain::{ErrorCode, RuntimeError, TurnId, TurnPhase, TurnState};
+use wind_kernel::{ErrorCode, RuntimeError, TurnId};
 use wind_model::domain::{ContentBlock, ModelResponse, ToolCallStatus};
 
 impl AgentRuntime {

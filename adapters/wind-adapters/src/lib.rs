@@ -1,7 +1,15 @@
-//! Persistence adapters (P10).
+//! Wind adapters (P10/P13).
 //!
 //! Implements the durable side of every capability on top of
-//! `wind-platform::database` mechanics. Repositories own SQL and row mapping;
-//! they never own business validity or transaction boundaries.
+//! `wind-platform` mechanics: persistence repositories, durable event store,
+//! command dispatch, provider HTTP adapters, concrete tools, secrets and
+//! artifacts. Adapters own SQL/IO mechanics; they never own business validity
+//! or transaction boundaries.
 
+pub mod agent;
+pub mod filesystem;
+pub mod messaging;
 pub mod persistence;
+pub mod providers;
+pub mod secrets;
+pub mod tools;

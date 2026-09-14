@@ -278,9 +278,9 @@ pub fn ids_schema() -> Value {
 
 pub fn protocol_version_document() -> Value {
     json!({
-        "protocol_version": wind_domain::CURRENT_PROTOCOL_VERSION,
-        "schema_version": wind_domain::CURRENT_SCHEMA_VERSION,
-        "ipc_protocol_version": wind_domain::CURRENT_PROTOCOL_VERSION,
+        "protocol_version": crate::version::CURRENT_PROTOCOL_VERSION,
+        "schema_version": crate::version::CURRENT_SCHEMA_VERSION,
+        "ipc_protocol_version": crate::version::CURRENT_PROTOCOL_VERSION,
         "generator": "wind-protocol"
     })
 }

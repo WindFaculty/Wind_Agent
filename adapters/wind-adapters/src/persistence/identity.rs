@@ -2,16 +2,9 @@
 
 use crate::persistence::rows::*;
 use rusqlite::OptionalExtension;
-use wind_domain::{PrincipalId, Timestamp};
+use wind_kernel::PrincipalId;
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PrincipalRow {
-    pub principal_id: PrincipalId,
-    pub kind: String,
-    pub display_name: Option<String>,
-    pub created_at: Timestamp,
-}
+use wind_workspace::rows::PrincipalRow;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct PrincipalRepository;

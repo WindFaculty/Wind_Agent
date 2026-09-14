@@ -21,8 +21,8 @@ retrieval and memory are out of scope (no dummy interfaces).
 | Instruction precedence scopes (product → workspace → session → task/turn) | `src/instruction/scope.rs` |
 | Instruction ordering invariant + `source_ref` provenance | `src/instruction/set.rs` |
 | Agent-facing port contract (`ContextPort`) | `core/agent/wind-agent/src/ports/context_port.rs` |
-| Adapter mapping agent port → this engine | `crates/wind-agent-runtime/src/adapters/context.rs` (→ `adapters` P13) |
-| History rows / turn messages storage | `core/agent/wind-agent/src/ports/turn_repository.rs` + `crates/wind-storage` (P10) |
+| Adapter mapping agent port → this engine | `adapters/wind-adapters/src/agent/context.rs` |
+| History rows / turn messages storage | `core/agent/wind-agent/src/ports/turn_repository.rs` + `adapters/wind-adapters/src/persistence/agent/` |
 
 ## Ownership
 
@@ -38,15 +38,14 @@ retrieval and memory are out of scope (no dummy interfaces).
 
 ## Compatibility
 
-`crates/wind-context-core` and `crates/wind-instruction-runtime` are P08
-compatibility bridges re-exporting this API explicitly; they are removed at P13.
-`wind-agent-runtime` (adapter) and `wind-app` consume `wind-context` directly.
+P13 removed the P08 bridges (`wind-context-core`, `wind-instruction-runtime`)
+and `wind-agent-runtime`; callers import `wind_context::*` directly. The adapter
+that maps the agent port lives in `adapters/wind-adapters/src/agent/context.rs`.
 
 ## Test
 
 ```text
 cargo test -p wind-context                # unit (builder/instruction/budget) + integration
-cargo test -p wind-app                    # G03 chat / G04 integration through Runtime
 cargo test --workspace --all-features     # full behavior (G04 invariants)
 cargo test -p wind-architecture-tests     # dependency direction, file size, boundaries
 ```

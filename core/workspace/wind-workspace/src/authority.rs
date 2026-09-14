@@ -10,7 +10,7 @@ use crate::path::{PathError, PathResolver, ResolvedPath};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use wind_domain::{PrincipalId, Timestamp, WorkspaceId};
+use wind_kernel::{PrincipalId, Timestamp, WorkspaceId};
 
 /// Canonical filesystem scope of one workspace context.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,21 +188,17 @@ pub fn resolve_context(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wind_fixtures::DeterministicIds;
-    use wind_kernel::SystemClock;
-    use wind_storage::{OwnerInfo, Storage, StorageOptions, StoragePaths};
+    use crate::ResolvedWorkspace;
+    use wind_kernel::Timestamp;
 
     fn context(root: &Path) -> ResolvedWorkspaceContext {
-        let paths = StoragePaths::from_workspace(root, ".wind").unwrap();
-        let storage =
-            Storage::open(paths, StorageOptions::default(), OwnerInfo::new("test")).unwrap();
-        let service = crate::WorkspaceService::new(
-            std::sync::Arc::new(storage),
-            std::sync::Arc::new(DeterministicIds::new()),
-            std::sync::Arc::new(SystemClock),
-        );
-        let principal = PrincipalId::new("prn_test").unwrap();
-        let resolved = service.ensure_workspace(&principal, root).unwrap();
+        let canonical = std::fs::canonicalize(root).unwrap().display().to_string();
+        let resolved = ResolvedWorkspace {
+            workspace_id: WorkspaceId::new("wsp_test").unwrap(),
+            principal_id: PrincipalId::new("prn_test").unwrap(),
+            canonical_root: canonical,
+            resolved_at: Timestamp::now_utc(),
+        };
         resolve_context(&resolved, WorkspaceContextOptions::default(), 1).unwrap()
     }
 

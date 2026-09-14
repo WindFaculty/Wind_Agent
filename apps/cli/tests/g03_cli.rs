@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use wind_runtime::TurnState;
-use wind_runtime::{CommandKind, LoggingMode, Runtime, RuntimeOptions, SessionId, TurnId};
+use wind_runtime::{CommandKind, LoggingMode, RuntimeOptions, SessionId, TurnId, WindRuntime};
 
 fn wind() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_wind"))
@@ -71,16 +71,16 @@ scenario = "{scenario}"
     .unwrap();
 }
 
-fn open(workspace: &Path) -> Runtime {
+fn open(workspace: &Path) -> WindRuntime {
     let mut options = RuntimeOptions::new(workspace);
     options.logging_mode = LoggingMode::External;
     options.artifact_grace = Some(std::time::Duration::from_millis(0));
     options.env = Some(BTreeMap::new());
-    Runtime::open(options).expect("runtime opens")
+    WindRuntime::open(options).expect("runtime opens")
 }
 
-fn create_active_session(runtime: &Runtime, workspace: &Path) -> SessionId {
-    let resolved = runtime.ensure_workspace(workspace).unwrap();
+fn create_active_session(runtime: &WindRuntime, workspace: &Path) -> SessionId {
+    let resolved = runtime.sessions.ensure_workspace(workspace).unwrap();
     let payload = serde_json::Map::from_iter([
         (
             "workspace_id".to_string(),
@@ -296,7 +296,7 @@ fn g03_cli_cancel_marks_nonterminal_turn_cancelled() {
     assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
 
     let runtime = open(&workspace);
-    let view = runtime.session_show(&session).unwrap();
+    let view = runtime.sessions.show(&session).unwrap();
     assert!(view
         .turns
         .iter()
@@ -325,17 +325,17 @@ fn assert_crashed_and_interrupted(workspace: &Path, session: &SessionId, expect_
         runtime.interrupted_requests() >= 1,
         "recovery must interrupt the in-flight request"
     );
-    let events = runtime.session_history(session, 0, 1_000).unwrap();
+    let events = runtime.sessions.history(session, 0, 1_000).unwrap();
     assert!(events
         .iter()
         .any(|event| event.kind.as_str() == "model.request.interrupted"));
-    let messages = runtime.session_messages(session, 100).unwrap();
+    let messages = runtime.agents.session_messages(session, 100).unwrap();
     assert_eq!(
         messages.len(),
         1,
         "a crashed turn must not fabricate an assistant answer"
     );
-    let views = runtime.session_show(session).unwrap();
+    let views = runtime.sessions.show(session).unwrap();
     assert!(views.turns.iter().any(|turn| turn.state.is_nonterminal()));
     let _ = expect_state;
     runtime.shutdown().unwrap();

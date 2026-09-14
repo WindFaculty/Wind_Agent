@@ -2,24 +2,10 @@
 
 use crate::persistence::rows::*;
 use rusqlite::OptionalExtension;
-use wind_domain::{ApprovalState, OperationId, PrincipalId, Timestamp, WorkspaceId};
+use wind_kernel::{OperationId, PrincipalId, Timestamp, WorkspaceId};
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ApprovalRequestRow {
-    pub approval_id: String,
-    pub operation_id: OperationId,
-    pub tool_id: String,
-    pub tool_version: u32,
-    pub arguments_hash: String,
-    pub principal_id: PrincipalId,
-    pub workspace_id: WorkspaceId,
-    pub scope: String,
-    pub state: ApprovalState,
-    pub created_at: Timestamp,
-    pub expires_at: Timestamp,
-    pub resolved_at: Option<Timestamp>,
-}
+use wind_security::ports::ApprovalStore;
+use wind_security::{ApprovalDecisionRow, ApprovalRequestRow, ApprovalState};
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ApprovalRequestRepository;
@@ -198,17 +184,6 @@ fn map_approval_request(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Appr
     })())
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct ApprovalDecisionRow {
-    pub decision_id: String,
-    pub approval_id: String,
-    pub approved: bool,
-    pub principal_id: PrincipalId,
-    pub reason: Option<String>,
-    pub decided_at: Timestamp,
-    pub consumed_at: Option<Timestamp>,
-}
-
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ApprovalDecisionRepository;
 
@@ -284,4 +259,82 @@ fn map_approval_decision(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<App
             consumed_at: parse_optional_timestamp(consumed_at)?,
         })
     })())
+}
+
+/// SQLite implementation of the approval persistence port.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SqliteApprovalStore;
+
+impl ApprovalStore for SqliteApprovalStore {
+    fn latest_request_for_operation(
+        &self,
+        conn: &ReadConn<'_>,
+        operation_id: &OperationId,
+    ) -> Result<Option<ApprovalRequestRow>> {
+        ApprovalRequestRepository.latest_for_operation(conn, operation_id)
+    }
+
+    fn insert_request(&self, tx: &WriteTx<'_>, row: &ApprovalRequestRow) -> Result<()> {
+        ApprovalRequestRepository.insert(tx, row)
+    }
+
+    fn transition_request(
+        &self,
+        tx: &WriteTx<'_>,
+        approval_id: &str,
+        from: ApprovalState,
+        to: ApprovalState,
+        at: Timestamp,
+    ) -> Result<bool> {
+        ApprovalRequestRepository.transition(tx, approval_id, from, to, at)
+    }
+
+    fn expire_due_requests(&self, tx: &WriteTx<'_>, now: Timestamp) -> Result<Vec<String>> {
+        ApprovalRequestRepository.expire_due(tx, now)
+    }
+
+    fn list_pending_requests(&self, conn: &ReadConn<'_>) -> Result<Vec<ApprovalRequestRow>> {
+        ApprovalRequestRepository.list_pending(conn)
+    }
+
+    fn get_request(
+        &self,
+        conn: &ReadConn<'_>,
+        approval_id: &str,
+    ) -> Result<Option<ApprovalRequestRow>> {
+        ApprovalRequestRepository.get(conn, approval_id)
+    }
+
+    fn insert_decision(&self, tx: &WriteTx<'_>, row: &ApprovalDecisionRow) -> Result<()> {
+        ApprovalDecisionRepository.insert(tx, row)
+    }
+
+    fn decision_for_approval(
+        &self,
+        conn: &ReadConn<'_>,
+        approval_id: &str,
+    ) -> Result<Option<ApprovalDecisionRow>> {
+        ApprovalDecisionRepository.get_by_approval(conn, approval_id)
+    }
+
+    fn consume_decision(&self, tx: &WriteTx<'_>, approval_id: &str, at: Timestamp) -> Result<bool> {
+        ApprovalDecisionRepository.consume(tx, approval_id, at)
+    }
+
+    fn transition_tool_operation(
+        &self,
+        tx: &WriteTx<'_>,
+        operation_id: &OperationId,
+        from: wind_tooling::ToolOperationState,
+        to: wind_tooling::ToolOperationState,
+        at: Timestamp,
+    ) -> Result<bool> {
+        crate::persistence::tooling::ToolOperationRepository.transition(
+            tx,
+            operation_id,
+            from,
+            to,
+            at,
+        )
+    }
 }

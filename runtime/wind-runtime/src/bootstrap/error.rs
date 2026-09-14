@@ -2,12 +2,12 @@
 
 use crate::bootstrap::lifecycle::AppState;
 use thiserror::Error;
-use wind_artifacts::ArtifactError;
-use wind_config::ConfigError;
-use wind_domain::RuntimeError;
-use wind_observability::LoggingError;
+use wind_adapters::filesystem::ArtifactError;
+use wind_kernel::RuntimeError;
+use wind_platform::configuration::ConfigError;
+use wind_platform::database::StorageError;
+use wind_platform::observability::LoggingError;
 use wind_session::SessionError;
-use wind_storage::StorageError;
 use wind_workspace::WorkspaceError;
 
 #[derive(Debug, Error)]
@@ -29,7 +29,7 @@ pub enum AppError {
     #[error("artifact failure: {0}")]
     Artifact(#[from] ArtifactError),
     #[error("agent runtime failure: {0}")]
-    Agent(#[from] wind_agent_runtime::AgentError),
+    Agent(#[from] wind_agent::AgentError),
     #[error("model runtime configuration failure: {0}")]
     Model(String),
     #[error("runtime rejected the request: {0}")]

@@ -2,20 +2,9 @@
 
 use crate::persistence::rows::*;
 use rusqlite::OptionalExtension;
-use wind_domain::{SessionId, SnapshotId, Timestamp};
+use wind_kernel::{SessionId, SnapshotId};
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SnapshotRow {
-    pub snapshot_id: SnapshotId,
-    pub session_id: SessionId,
-    pub snapshot_version: u32,
-    pub schema_version: u32,
-    pub event_cursor: u64,
-    pub checksum: String,
-    pub rel_path: String,
-    pub created_at: Timestamp,
-}
+use wind_session::domain::rows::SnapshotRow;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SnapshotRepository;

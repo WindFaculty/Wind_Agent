@@ -8,9 +8,9 @@ use crate::ports::context_port::{
     BuiltContextView, ContextHistoryMessage, ContextLimitsView, ContextRequest,
 };
 use crate::ports::model_port::ResolvedModelInfo;
-use crate::ports::session_reader::SessionSnapshot;
+use crate::ports::session_reader::{SessionRunState, SessionSnapshot};
 use crate::ports::turn_repository::TurnMessage;
-use wind_domain::{CorrelationId, ErrorCode, RuntimeError, SessionId, SessionState, TurnId};
+use wind_kernel::{CorrelationId, ErrorCode, RuntimeError, SessionId, TurnId};
 use wind_model::domain::{ChatRole, ContentBlock};
 
 /// A runnable turn plus the context built for its next model step.
@@ -30,7 +30,7 @@ impl AgentRuntime {
         let turn = self.load_turn(turn_id)?;
         turn.ensure_runnable(turn_id)?;
         let session = self.load_session(&turn.session_id)?;
-        if session.state != SessionState::Active {
+        if session.state != SessionRunState::Active {
             return Err(AgentError::TurnNotRunnable {
                 turn_id: turn_id.to_string(),
                 state: format!("session {}", session.state),

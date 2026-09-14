@@ -1,20 +1,21 @@
 //! Session reads: load in a transaction, show/list and event history.
 
 use super::SessionService;
+use crate::domain::rows::SessionRow;
 use crate::domain::{SessionSummary, SessionView};
 use crate::error::SessionError;
-use wind_domain::{PrincipalId, SessionId};
-use wind_storage::{SessionRepository, SessionRow, StorageError, TurnRepository};
+use wind_kernel::{PrincipalId, SessionId};
+use wind_platform::database::{StorageError, WriteTx};
 
 impl SessionService {
     /// Load a session inside a transaction or fail with NOT_FOUND.
     pub fn load(
         &self,
-        tx: &wind_storage::WriteTx<'_>,
+        tx: &WriteTx<'_>,
         session_id: &SessionId,
     ) -> Result<SessionRow, SessionError> {
-        SessionRepository
-            .get(&tx.as_read(), session_id)?
+        self.store
+            .get_session(&tx.as_read(), session_id)?
             .ok_or_else(|| {
                 StorageError::NotFound {
                     kind: "session",
@@ -28,16 +29,16 @@ impl SessionService {
         let session = session_id.clone();
         let view = self.storage.read(move |conn| {
             let row =
-                SessionRepository
-                    .get(conn, &session)?
+                self.store
+                    .get_session(conn, &session)?
                     .ok_or_else(|| StorageError::NotFound {
                         kind: "session",
                         id: session.to_string(),
                     })?;
-            let turns = TurnRepository.list_by_session(conn, &session)?;
-            let tasks = wind_storage::TaskRepository.list_by_session(conn, &session)?;
-            let agents = wind_storage::AgentRepository.list_by_session(conn, &session)?;
-            let last_sequence = wind_storage::EventRepository.last_sequence_read(conn, &session)?;
+            let turns = self.store.list_turns(conn, &session)?;
+            let tasks = self.store.list_tasks(conn, &session)?;
+            let agents = self.store.list_agents(conn, &session)?;
+            let last_sequence = self.store.last_event_sequence(conn, &session)?;
             Ok(SessionView {
                 session_id: row.session_id.clone(),
                 principal_id: row.principal_id.clone(),
@@ -70,11 +71,12 @@ impl SessionService {
     ) -> Result<Vec<SessionSummary>, SessionError> {
         let principal = principal_id.clone();
         let sessions = self.storage.read(move |conn| {
-            let rows = SessionRepository.list_by_principal(conn, &principal, include_archived)?;
+            let rows = self
+                .store
+                .list_sessions_by_principal(conn, &principal, include_archived)?;
             let mut summaries = Vec::with_capacity(rows.len());
             for row in rows {
-                let last_sequence =
-                    wind_storage::EventRepository.last_sequence_read(conn, &row.session_id)?;
+                let last_sequence = self.store.last_event_sequence(conn, &row.session_id)?;
                 summaries.push(SessionSummary {
                     session_id: row.session_id,
                     state: row.state,
@@ -101,7 +103,7 @@ impl SessionService {
         let session = session_id.clone();
         let exists = self
             .storage
-            .read(move |conn| Ok(SessionRepository.get(conn, &session)?.is_some()))?;
+            .read(move |conn| Ok(self.store.get_session(conn, &session)?.is_some()))?;
         if !exists {
             return Err(StorageError::NotFound {
                 kind: "session",
@@ -109,13 +111,13 @@ impl SessionService {
             }
             .into());
         }
-        Ok(self.events.read_after(session_id, after_sequence, limit)?)
+        self.events.read_after(session_id, after_sequence, limit)
     }
 
     /// Aggregate counts used by recovery and `doctor`.
     pub fn nonterminal_sessions(&self) -> Result<Vec<SessionRow>, SessionError> {
         self.storage
-            .read(|conn| SessionRepository.list_nonterminal(conn))
+            .read(|conn| self.store.list_nonterminal_sessions(conn))
             .map_err(SessionError::from)
     }
 }

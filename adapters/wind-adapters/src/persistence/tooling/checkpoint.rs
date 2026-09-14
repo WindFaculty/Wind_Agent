@@ -1,7 +1,7 @@
 //! File checkpoints for rollback/verification.
 
 use crate::persistence::rows::*;
-use wind_domain::{OperationId, Timestamp};
+use wind_kernel::{OperationId, Timestamp};
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
 
 #[derive(Debug, Clone, PartialEq)]

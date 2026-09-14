@@ -9,14 +9,13 @@
 | May a terminal event be published? | `lifecycle::TransitionResult::changed` |
 | How many attempts may one operation consume? | `execution::AttemptBudget` |
 | What is the bounded inline result shape? | `execution::normalize_result` |
-| Is the operation allowed to run (policy, approval, sandbox)? | `wind-tool-runtime` pipeline + `wind-policy`/`wind-approval`/`wind-sandbox` |
-| Does the side effect happen? | `wind-tool-runtime/src/tools/` executing through `wind-platform` |
-| Is the ledger row updated atomically? | `wind-storage` CAS via the pipeline |
+| Is the operation allowed to run (policy, approval, sandbox)? | `adapters/wind-adapters/src/tools/pipeline` + `core/security/wind-security` |
+| Does the side effect happen? | `adapters/wind-adapters/src/tools/concrete/` executing through `wind-platform` |
+| Is the ledger row updated atomically? | `wind-adapters` CAS via the pipeline |
 
 Core decides validity; the repository/adapter guarantees atomicity. The
 transition graph in `lifecycle/transition.rs` is the core-owned authority; the
-CAS row is the enforcement point until the port inversion (P10/P12) moves the
-ledger behind a `wind-tooling` port.
+CAS row (in `wind-adapters::persistence`) is the enforcement point.
 
 ## Invariants
 
@@ -43,10 +42,10 @@ core/tooling/wind-tooling
         ▼
 core/kernel/wind-kernel
 
-adapters:  wind-tool-runtime ──implements──► uses wind-tooling + wind-platform
+adapters:  wind-adapters::tools ──implements──► uses wind-tooling + wind-platform
 platform:  wind-platform ──► wind-kernel only (never capability business)
 ```
 
-`wind-domain`/`wind-contracts` point at `wind-tooling` only to re-export the
-moved items; there is no reverse edge. P11 moved the execution-facing
+P13 removed the `wind-tool-runtime` / `wind-contracts` / `wind-domain` bridges;
+there is no reverse edge into this crate. P11 moved the execution-facing
 `ToolExecutionReceipt`/`ToolExecutionContext` contracts here as well.

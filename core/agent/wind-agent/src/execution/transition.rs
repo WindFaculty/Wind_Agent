@@ -4,8 +4,8 @@
 //! a model response / stream failure onto the intent the repository applies
 //! atomically.
 
+use crate::domain::state::TurnState;
 use crate::ports::model_port::ModelError;
-use wind_domain::TurnState;
 use wind_model::domain::ProviderErrorKind;
 
 /// What the agent must do after a model step produced a response.

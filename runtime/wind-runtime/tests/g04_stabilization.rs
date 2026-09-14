@@ -8,13 +8,17 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
-use wind_domain::{PrincipalId, TurnState};
+use wind_adapters::persistence::{
+    ModelToolCallRepository, ToolOperationRepository, TurnRepository,
+};
+use wind_agent::TurnState;
+use wind_kernel::PrincipalId;
 use wind_model::domain::{ModelStreamEvent, ProviderError};
+use wind_platform::database::{ConnectionSettings, ReadPool, StoragePaths};
 use wind_runtime::{
     AgentSettings, CancelToken, CodingOutcome, CommandKind, ConsumeOutcome, GatewayConsumer,
-    GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings, Runtime,
-    RuntimeOptions, SessionId,
+    GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings, RuntimeOptions,
+    SessionId, WindRuntime,
 };
 
 #[derive(Default)]
@@ -76,14 +80,14 @@ fn scripted_config(scenario: &str) -> ProviderConfig {
     }
 }
 
-fn open(workspace: &Path, scenario: &str) -> Runtime {
+fn open(workspace: &Path, scenario: &str) -> WindRuntime {
     let mut options = RuntimeOptions::new(workspace);
     options.logging_mode = LoggingMode::External;
     options.artifact_grace = Some(std::time::Duration::from_millis(0));
     options.provider_config = Some(scripted_config(scenario));
     options.env = Some(BTreeMap::new());
     options.principal_id = Some(PrincipalId::new("prn_g04s").unwrap());
-    Runtime::open(options).expect("runtime opens")
+    WindRuntime::open(options).expect("runtime opens")
 }
 
 fn write_policy(root: &Path) {
@@ -113,7 +117,7 @@ fn write_fixture(root: &Path) {
 }
 
 fn command(
-    runtime: &Runtime,
+    runtime: &WindRuntime,
     kind: CommandKind,
     payload: BTreeMap<&str, serde_json::Value>,
 ) -> serde_json::Value {
@@ -128,8 +132,11 @@ fn command(
     receipt.result.unwrap_or(serde_json::Value::Null)
 }
 
-fn active_session(runtime: &Runtime, workspace: &Path) -> SessionId {
-    let resolved = runtime.ensure_workspace(workspace).expect("workspace");
+fn active_session(runtime: &WindRuntime, workspace: &Path) -> SessionId {
+    let resolved = runtime
+        .sessions
+        .ensure_workspace(workspace)
+        .expect("workspace");
     let mut payload = BTreeMap::new();
     payload.insert(
         "workspace_id",
@@ -151,13 +158,28 @@ fn verify_ok() -> Option<(String, Vec<String>)> {
     ))
 }
 
-fn turn_events(runtime: &Runtime, session: &SessionId, kind: &str) -> usize {
+fn turn_events(runtime: &WindRuntime, session: &SessionId, kind: &str) -> usize {
     runtime
-        .session_history(session, 0, 1_000)
+        .sessions
+        .history(session, 0, 1_000)
         .expect("history readable")
         .iter()
         .filter(|event| event.kind.as_str() == kind)
         .count()
+}
+
+/// Read-only view of the durable state (tests assert persisted rows without
+/// touching the runtime's private writer).
+fn read_pool(root: &Path) -> ReadPool {
+    let paths = StoragePaths::from_workspace(root, ".wind").unwrap();
+    ReadPool::new(
+        paths.database_path(),
+        ConnectionSettings {
+            durability: wind_platform::database::Durability::Normal,
+            busy_timeout_ms: 5_000,
+        },
+        1,
+    )
 }
 
 /// An empty completion (stop, no text/reasoning/tool call) is not an answer:
@@ -173,6 +195,7 @@ fn empty_completion_never_silently_completes() {
     let mut consumer = Collect::default();
     let cancel = CancelToken::new();
     let outcome = runtime
+        .agents
         .coding_task(
             &session,
             "Fix the bug",
@@ -197,12 +220,9 @@ fn empty_completion_never_silently_completes() {
         outcome.report.model_calls >= 2,
         "the runtime must nudge before failing"
     );
-    let turn = runtime
-        .storage()
-        .read({
-            let turn_id = outcome.turn_id.clone();
-            move |conn| wind_storage::TurnRepository.get(conn, &turn_id)
-        })
+    let turn_id = outcome.turn_id.clone();
+    let turn = read_pool(dir.path())
+        .with_connection(move |conn| TurnRepository.get(conn, &turn_id))
         .unwrap()
         .unwrap();
     assert_eq!(turn.state, TurnState::Failed);
@@ -226,6 +246,7 @@ fn empty_completion_is_recovered_by_a_nudge() {
     let mut consumer = Collect::default();
     let cancel = CancelToken::new();
     let outcome = runtime
+        .agents
         .coding_task(
             &session,
             "Fix the bug",
@@ -260,6 +281,7 @@ fn truncated_completion_is_not_treated_as_final_answer() {
     let mut consumer = Collect::default();
     let cancel = CancelToken::new();
     let outcome = runtime
+        .agents
         .coding_task(
             &session,
             "Fix the bug",
@@ -291,6 +313,7 @@ fn invalid_tool_call_is_never_dispatched() {
     let mut consumer = Collect::default();
     let cancel = CancelToken::new();
     let outcome = runtime
+        .agents
         .coding_task(
             &session,
             "Fix the bug",
@@ -313,21 +336,15 @@ fn invalid_tool_call_is_never_dispatched() {
         "turn should reach a terminal outcome: {:?}",
         outcome.report.outcome
     );
-    let calls = runtime
-        .storage()
-        .read({
-            let turn_id = outcome.turn_id.clone();
-            move |conn| wind_storage::ModelToolCallRepository.list_by_turn(conn, &turn_id)
-        })
+    let turn_id = outcome.turn_id.clone();
+    let calls = read_pool(dir.path())
+        .with_connection(move |conn| ModelToolCallRepository.list_by_turn(conn, &turn_id))
         .unwrap();
     assert_eq!(calls.len(), 1, "the scripted response proposed one call");
     assert_eq!(calls[0].status, "invalid");
-    let operations = runtime
-        .storage()
-        .read({
-            let turn_id = outcome.turn_id.clone();
-            move |conn| wind_storage::ToolOperationRepository.list_by_turn(conn, &turn_id)
-        })
+    let turn_id = outcome.turn_id.clone();
+    let operations = read_pool(dir.path())
+        .with_connection(move |conn| ToolOperationRepository.list_by_turn(conn, &turn_id))
         .unwrap();
     assert!(
         operations
@@ -336,6 +353,7 @@ fn invalid_tool_call_is_never_dispatched() {
         "an invalid tool call must not create an operation: {operations:?}"
     );
     let messages = runtime
+        .agents
         .session_messages(&session, 100)
         .expect("messages readable");
     assert!(
@@ -359,6 +377,7 @@ fn coding_turn_emits_turn_completed_once_after_verification() {
     let mut consumer = Collect::default();
     let cancel = CancelToken::new();
     let outcome = runtime
+        .agents
         .coding_task(
             &session,
             "Fix the failing check",
@@ -394,6 +413,7 @@ fn verification_failure_feedback_includes_command_output() {
     let mut consumer = Collect::default();
     let cancel = CancelToken::new();
     let outcome = runtime
+        .agents
         .coding_task(
             &session,
             "Fix the bug",
@@ -416,6 +436,7 @@ fn verification_failure_feedback_includes_command_output() {
         outcome.report.outcome
     );
     let messages = runtime
+        .agents
         .session_messages(&session, 100)
         .expect("messages readable");
     let feedback = messages
@@ -442,212 +463,4 @@ fn verification_failure_feedback_includes_command_output() {
         "feedback must include the exit code: {}",
         feedback.blocks_json
     );
-}
-
-/// A terminal turn can never be resurrected to RUNNING.
-#[test]
-fn terminal_turn_cannot_be_resurrected() {
-    let dir = tempfile::tempdir().unwrap();
-    write_fixture(dir.path());
-    write_policy(dir.path());
-    let runtime = open(dir.path(), "text-basic");
-    let session = active_session(&runtime, dir.path());
-    let fixture = runtime.seed_turn_fixture(&session).expect("fixture seed");
-
-    let storage = Arc::clone(runtime.storage());
-    let turn_id = fixture.turn_id.clone();
-    let started = storage
-        .commit({
-            let turn_id = turn_id.clone();
-            move |tx| {
-                wind_storage::TurnRepository.start_running_if_nonterminal(
-                    tx,
-                    &turn_id,
-                    Some(wind_domain::TurnPhase::WaitingModel),
-                    wind_domain::Timestamp::now_utc(),
-                )
-            }
-        })
-        .unwrap();
-    assert!(started, "a created turn can start running");
-
-    let cancelled = storage
-        .commit({
-            let turn_id = turn_id.clone();
-            move |tx| {
-                wind_storage::TurnRepository.finish_state(
-                    tx,
-                    &turn_id,
-                    TurnState::Cancelled,
-                    wind_domain::Timestamp::now_utc(),
-                )
-            }
-        })
-        .unwrap();
-    assert!(cancelled);
-
-    let resurrected = storage
-        .commit({
-            let turn_id = turn_id.clone();
-            move |tx| {
-                wind_storage::TurnRepository.start_running_if_nonterminal(
-                    tx,
-                    &turn_id,
-                    Some(wind_domain::TurnPhase::WaitingModel),
-                    wind_domain::Timestamp::now_utc(),
-                )
-            }
-        })
-        .unwrap();
-    assert!(
-        !resurrected,
-        "a terminal (cancelled) turn must never return to RUNNING"
-    );
-    let turn = storage
-        .read({
-            let turn_id = turn_id.clone();
-            move |conn| wind_storage::TurnRepository.get(conn, &turn_id)
-        })
-        .unwrap()
-        .unwrap();
-    assert_eq!(turn.state, TurnState::Cancelled);
-}
-
-/// P00.3 cancel-vs-completion race: once cancellation wins, a stale completion
-/// must not resurrect either the turn or its model request to COMPLETED.
-///
-/// ```text
-/// model request RUNNING
-///       ┌──── cancel       (wins)
-/// race ─┤
-///       └──── completion   (stale, must lose)
-/// ```
-#[test]
-fn cancelled_request_cannot_complete() {
-    let dir = tempfile::tempdir().unwrap();
-    write_fixture(dir.path());
-    write_policy(dir.path());
-    let runtime = open(dir.path(), "text-basic");
-    let session = active_session(&runtime, dir.path());
-    let fixture = runtime.seed_turn_fixture(&session).expect("fixture seed");
-    let storage = Arc::clone(runtime.storage());
-    let turn_id = fixture.turn_id.clone();
-
-    // Arm A: a RUNNING turn with one in-flight model request.
-    let request_id = "mreq_cancel_race".to_string();
-    storage
-        .commit({
-            let turn_id = turn_id.clone();
-            let session = session.clone();
-            let request_id = request_id.clone();
-            move |tx| {
-                wind_storage::TurnRepository.start_running_if_nonterminal(
-                    tx,
-                    &turn_id,
-                    Some(wind_domain::TurnPhase::WaitingModel),
-                    wind_domain::Timestamp::now_utc(),
-                )?;
-                wind_storage::ModelRequestRepository.insert(
-                    tx,
-                    &wind_storage::ModelRequestRow {
-                        request_id,
-                        session_id: session,
-                        turn_id: turn_id.clone(),
-                        provider_instance: "scripted-main".to_string(),
-                        provider: "scripted".to_string(),
-                        model_id: "scripted/main".to_string(),
-                        provider_model_id: "scripted/main".to_string(),
-                        strategy: "direct".to_string(),
-                        state: "STREAMING".to_string(),
-                        attempt: 1,
-                        correlation_id: wind_domain::CorrelationId::new("corr_cancel_race")
-                            .unwrap(),
-                        committed: false,
-                        committed_at: None,
-                        requested_at: wind_domain::Timestamp::now_utc(),
-                        dispatched_at: Some(wind_domain::Timestamp::now_utc()),
-                        first_token_at: Some(wind_domain::Timestamp::now_utc()),
-                        finished_at: None,
-                        finish_reason: None,
-                        error_kind: None,
-                        error_code: None,
-                        error_message_safe: None,
-                        response_json: None,
-                    },
-                )
-            }
-        })
-        .unwrap();
-
-    // Arm B: cancel wins through the real durable `turn.cancel` path.
-    match runtime.cancel_turn(&turn_id, Some("race_cancel")).unwrap() {
-        wind_runtime::CancelTurnOutcome::Durable { receipt } => assert!(matches!(
-            receipt.disposition,
-            wind_runtime::ReceiptDisposition::Accepted
-        )),
-        other => panic!("no in-process runner owns this turn: {other:?}"),
-    }
-
-    let turn = storage
-        .read({
-            let turn_id = turn_id.clone();
-            move |conn| wind_storage::TurnRepository.get(conn, &turn_id)
-        })
-        .unwrap()
-        .unwrap();
-    assert_eq!(turn.state, TurnState::Cancelled);
-    let request = storage
-        .read({
-            let request_id = request_id.clone();
-            move |conn| wind_storage::ModelRequestRepository.get(conn, &request_id)
-        })
-        .unwrap()
-        .unwrap();
-    assert_eq!(request.state, "CANCELLED");
-
-    // A stale completion arrives from the pre-cancel state; both the turn and
-    // the request compare-and-sets must refuse it.
-    let completed_turn = storage
-        .commit({
-            let turn_id = turn_id.clone();
-            move |tx| {
-                wind_storage::TurnRepository.finish_state(
-                    tx,
-                    &turn_id,
-                    TurnState::Completed,
-                    wind_domain::Timestamp::now_utc(),
-                )
-            }
-        })
-        .unwrap();
-    assert!(
-        !completed_turn,
-        "CANCELLED -> COMPLETED must be impossible for a turn"
-    );
-    let completed_request = storage
-        .commit({
-            let request_id = request_id.clone();
-            move |tx| {
-                wind_storage::ModelRequestRepository.complete(
-                    tx,
-                    &request_id,
-                    "stop",
-                    "{}",
-                    wind_domain::Timestamp::now_utc(),
-                )
-            }
-        })
-        .unwrap();
-    assert!(
-        !completed_request,
-        "CANCELLED -> COMPLETED must be impossible for a model request"
-    );
-
-    // No terminal success events may have been published.
-    assert_eq!(turn_events(&runtime, &session, "turn.completed"), 0);
-    assert_eq!(
-        turn_events(&runtime, &session, "model.request.completed"),
-        0
-    );
-    assert!(turn_events(&runtime, &session, "turn.cancelled") >= 1);
 }

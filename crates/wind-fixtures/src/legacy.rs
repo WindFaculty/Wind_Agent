@@ -5,12 +5,59 @@
 //! callers. They survive only to keep the deterministic scripted fixtures
 //! meaningful; P13 deletes them together with the last compatibility crate.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
-use wind_domain::Capability;
+use std::fmt;
 use wind_kernel::RuntimeError;
 use wind_model::domain::{ChatMessage, ContentBlock, ToolSchema};
 use wind_tooling::domain::{CanonicalToolCall, ToolResult};
+
+/// Fixture-only capability name (moved from `wind-domain` at P13).
+///
+/// The production model vocabulary owns `ModelCapability`; this string-typed
+/// helper survives only inside the deterministic fixture JSON and disappears
+/// with `legacy.rs`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Capability(String);
+
+impl Capability {
+    pub fn new(value: impl Into<String>) -> Result<Self, String> {
+        let value = value.into();
+        if value.is_empty() || value.len() > 64 {
+            return Err("capability length must be 1..=64".to_string());
+        }
+        if !value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
+        {
+            return Err("capability must be ASCII alphanumeric, '.', '_' or '-'".to_string());
+        }
+        Ok(Self(value))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Capability {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl Serialize for Capability {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for Capability {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        Self::new(raw).map_err(serde::de::Error::custom)
+    }
+}
 
 /// Model target of a scripted request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

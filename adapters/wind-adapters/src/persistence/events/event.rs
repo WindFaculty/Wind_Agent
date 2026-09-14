@@ -1,7 +1,7 @@
 //! Durable event append and replay reads.
 
 use crate::persistence::rows::*;
-use wind_domain::{CorrelationId, EventId, SessionId, Timestamp};
+use wind_kernel::{CorrelationId, EventId, SessionId, Timestamp};
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

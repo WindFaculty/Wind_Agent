@@ -3,9 +3,10 @@
 //! Applying the same event twice is a no-op, which makes consumers tolerant of
 //! at-least-once delivery.
 
+use crate::domain::state::SessionState;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use wind_domain::{SessionId, SessionState};
+use wind_kernel::SessionId;
 use wind_protocol::EventEnvelope;
 
 /// Snapshot payload version understood by this runtime.

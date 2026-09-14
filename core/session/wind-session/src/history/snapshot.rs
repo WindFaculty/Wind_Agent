@@ -5,18 +5,16 @@
 //! * a corrupt/invalid snapshot is logged, ignored and rebuilt from authority;
 //! * only a valid snapshot may accelerate restoration.
 
+use crate::domain::rows::SnapshotRow;
 use crate::error::SessionError;
 use crate::history::{SessionProjection, SnapshotPayload, SNAPSHOT_VERSION};
+use crate::ports::{SessionEventLog, SessionStore};
 use serde_json::json;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
-use wind_domain::{SessionId, SnapshotId};
-use wind_event_runtime::EventStore;
-use wind_kernel::{Clock, IdKind, IdSource};
-use wind_storage::{
-    sha256_hex, SessionRepository, SnapshotRepository, SnapshotRow, Storage, StorageError,
-};
+use wind_kernel::{Clock, IdKind, IdSource, SessionId, SnapshotId};
+use wind_platform::database::{sha256_hex, Storage, StorageError};
 
 /// Outcome of loading the latest snapshot.
 #[derive(Debug, Clone, PartialEq)]
@@ -57,7 +55,8 @@ pub struct SnapshotService {
     storage: Arc<Storage>,
     ids: Arc<dyn IdSource>,
     clock: Arc<dyn Clock>,
-    events: EventStore,
+    events: Arc<dyn SessionEventLog>,
+    store: Arc<dyn SessionStore>,
 }
 
 impl SnapshotService {
@@ -65,13 +64,15 @@ impl SnapshotService {
         storage: Arc<Storage>,
         ids: Arc<dyn IdSource>,
         clock: Arc<dyn Clock>,
-        events: EventStore,
+        events: Arc<dyn SessionEventLog>,
+        store: Arc<dyn SessionStore>,
     ) -> Self {
         Self {
             storage,
             ids,
             clock,
             events,
+            store,
         }
     }
 
@@ -89,7 +90,7 @@ impl SnapshotService {
         let session = session_id.clone();
         if let Some(existing) = self
             .storage
-            .read(move |conn| SnapshotRepository.latest_for_session(conn, &session))?
+            .read(move |conn| self.store.latest_snapshot(conn, &session))?
         {
             if existing.event_cursor == event_cursor {
                 return Ok(SnapshotReport {
@@ -125,8 +126,9 @@ impl SnapshotService {
             rel_path: rel_path.clone(),
             created_at: self.clock.now(),
         };
+        let store = Arc::clone(&self.store);
         self.storage
-            .commit(move |tx| SnapshotRepository.insert(tx, &row))?;
+            .commit(move |tx| store.insert_snapshot(tx, &row))?;
 
         tracing::info!(
             component = "wind-session",
@@ -150,7 +152,7 @@ impl SnapshotService {
         let session = session_id.clone();
         let row = self
             .storage
-            .read(move |conn| SnapshotRepository.latest_for_session(conn, &session))?;
+            .read(move |conn| self.store.latest_snapshot(conn, &session))?;
         let Some(row) = row else {
             return Ok(SnapshotLoad::Missing);
         };
@@ -212,7 +214,7 @@ impl SnapshotService {
         let session = session_id.clone();
         let row = self
             .storage
-            .read(move |conn| SessionRepository.get(conn, &session))?
+            .read(move |conn| self.store.get_session(conn, &session))?
             .ok_or_else(|| StorageError::NotFound {
                 kind: "session",
                 id: session_id.to_string(),

@@ -16,13 +16,13 @@
 //!   dispatch → normalize → reconcile), concurrency limits and metrics.
 //!
 //! Architecture gate (P05): `wind-model` must not depend on provider
-//! implementations (`wind-providers`), transports (`reqwest`, `tokio`),
-//! storage (`rusqlite`) or credential stores (`wind-secrets`). The workspace
-//! dependency policy and `core/model/wind-model/ARCHITECTURE.md` enforce this.
+//! implementations, transports (`reqwest`, `tokio`), storage (`rusqlite`) or
+//! secret stores. The workspace dependency policy and
+//! `core/model/wind-model/ARCHITECTURE.md` enforce this.
 //!
-//! Compatibility bridges (P05 → P13): `wind-model-gateway`,
-//! `wind-model-catalog` and the `wind-contracts::{model,dto}` modules
-//! re-export these items, so existing callers keep compiling unchanged.
+//! The P05–P13 compatibility bridges (`wind-model-gateway`,
+//! `wind-model-catalog`, `wind-contracts`) were removed at P13; callers import
+//! `wind_model::*` directly.
 
 #![allow(clippy::result_large_err)]
 

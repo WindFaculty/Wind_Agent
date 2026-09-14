@@ -9,9 +9,18 @@
 use crate::bootstrap::error::AppError;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use wind_agent_runtime::{AgentConfig, AgentRuntime, ContextStrategy};
-use wind_config::{ConfigError, ProviderConfig};
-use wind_event_runtime::{EventBus, EventStore};
+use wind_adapters::agent::{
+    context::ContextCorePort, events::EventBusPublisher, model::GatewayModelPort,
+    repository::StorageTurnRepository, sessions::StorageSessionReader,
+};
+use wind_adapters::messaging::EventStore;
+use wind_adapters::providers::{
+    OpenRouterAdapter, ProviderAdapter, ScriptedAdapter, ScriptedScenario,
+};
+use wind_adapters::secrets::{
+    EnvSecretStore, LayeredSecretStore, OsCredentialStore, SecretRef, SecretStore,
+};
+use wind_agent::{AgentConfig, AgentRuntime, ContextStrategy};
 use wind_kernel::{Clock, IdSource};
 use wind_model::application::{
     GatewayConfig, GatewayLimits, ModelGatewayService, ProviderInstanceConfig, RetryPolicy,
@@ -20,9 +29,9 @@ use wind_model::catalog::{ProviderProtocol, StaticModelCatalog};
 use wind_model::domain::RequestTimeouts;
 use wind_model::domain::{CredentialError, CredentialMaterial, CredentialReference};
 use wind_model::ports::CredentialResolver;
-use wind_providers::{OpenRouterAdapter, ProviderAdapter, ScriptedAdapter, ScriptedScenario};
-use wind_secrets::{EnvSecretStore, LayeredSecretStore, OsCredentialStore, SecretRef, SecretStore};
-use wind_storage::Storage;
+use wind_platform::configuration::{ConfigError, ProviderConfig};
+use wind_platform::database::Storage;
+use wind_platform::messaging::EventBus;
 
 /// Composition-root adapter: resolves `wind-model` credential references over
 /// the concrete layered secret store. The resolved value never leaves the
@@ -37,14 +46,16 @@ impl SecretStoreCredentialResolver {
     }
 }
 
-fn map_secret_error(error: wind_secrets::SecretError) -> CredentialError {
+fn map_secret_error(error: wind_adapters::secrets::SecretError) -> CredentialError {
     match error {
-        wind_secrets::SecretError::InvalidReference(name) => {
+        wind_adapters::secrets::SecretError::InvalidReference(name) => {
             CredentialError::InvalidReference(name)
         }
-        wind_secrets::SecretError::NotFound(name) => CredentialError::NotFound(name),
-        wind_secrets::SecretError::Backend(message) => CredentialError::Backend(message),
-        wind_secrets::SecretError::Unsupported(message) => CredentialError::Unsupported(message),
+        wind_adapters::secrets::SecretError::NotFound(name) => CredentialError::NotFound(name),
+        wind_adapters::secrets::SecretError::Backend(message) => CredentialError::Backend(message),
+        wind_adapters::secrets::SecretError::Unsupported(message) => {
+            CredentialError::Unsupported(message)
+        }
     }
 }
 
@@ -191,12 +202,12 @@ impl ModelRuntime {
         };
         let agent_config = AgentConfig {
             model_id,
-            strategy: wind_domain::AgentStrategy::Direct,
+            strategy: wind_agent::AgentStrategy::Direct,
             product_instruction: providers
                 .agent
                 .product_instruction
                 .clone()
-                .unwrap_or_else(|| wind_agent_runtime::DEFAULT_PRODUCT_INSTRUCTION.to_string()),
+                .unwrap_or_else(|| wind_agent::DEFAULT_PRODUCT_INSTRUCTION.to_string()),
             workspace_instruction: providers.agent.workspace_instruction.clone(),
             tool_schemas: Vec::new(),
             reserved_output_tokens: providers.agent.reserved_output_tokens,
@@ -206,13 +217,20 @@ impl ModelRuntime {
             timeouts: RequestTimeouts::default(),
         };
         let agent = Arc::new(AgentRuntime::new(
-            storage,
-            events,
-            bus,
+            Arc::new(StorageTurnRepository::new(
+                Arc::clone(&storage),
+                events.clone(),
+                Arc::clone(&clock),
+            )),
+            Arc::new(StorageSessionReader::new(Arc::clone(&storage))),
+            Arc::new(EventBusPublisher::new(bus)),
+            Arc::new(GatewayModelPort::new(
+                Arc::clone(&gateway),
+                Arc::clone(&catalog),
+            )),
+            Arc::new(ContextCorePort),
             ids,
             clock,
-            Arc::clone(&gateway),
-            Arc::clone(&catalog),
             agent_config,
         ));
 

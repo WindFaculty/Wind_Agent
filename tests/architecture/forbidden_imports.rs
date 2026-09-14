@@ -38,11 +38,11 @@ const RULES: &[ImportRule] = &[
     },
     ImportRule {
         pattern: "reqwest::",
-        owners: &["wind-providers"],
+        owners: &["wind-adapters"],
     },
     ImportRule {
         pattern: "tokio::",
-        owners: &["wind-providers"],
+        owners: &["wind-adapters"],
     },
     ImportRule {
         pattern: "hyper::",

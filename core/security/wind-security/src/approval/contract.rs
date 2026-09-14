@@ -3,8 +3,8 @@
 //! One approval request binds to exactly one operation; there is no
 //! "approve forever" scope in the MVP. Persistence lives in `runtime.rs`.
 
+use crate::approval::state::ApprovalState;
 use serde::{Deserialize, Serialize};
-use wind_domain::ApprovalState;
 use wind_kernel::{OperationId, PrincipalId, Timestamp, WorkspaceId};
 
 /// One approval request bound to exactly one operation.

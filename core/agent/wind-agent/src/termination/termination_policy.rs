@@ -2,13 +2,14 @@
 //! emits. The repository performs the atomic compare-and-set; this module owns
 //! the decision and the event payload.
 
+use crate::domain::state::{TurnPhase, TurnState};
 use crate::domain::turn_state::terminal_event_kind;
 use crate::error::AgentError;
 use crate::events::{payload, EventSpec};
 use crate::facade::AgentRuntime;
 use crate::ports::turn_repository::{FinalizeTurnRequest, SetPhaseRequest};
 use serde_json::{json, Map};
-use wind_domain::{CorrelationId, TurnId, TurnPhase, TurnState};
+use wind_kernel::{CorrelationId, TurnId};
 
 impl AgentRuntime {
     /// Move a turn's execution phase without finalizing it.

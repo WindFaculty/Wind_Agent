@@ -2,13 +2,14 @@
 //! runner in this process). The caller owns the transaction; the agent drives
 //! it through the [`TurnTransaction`] port.
 
+use crate::domain::state::TurnState;
 use crate::domain::turn::TurnCancellation;
 use crate::error::AgentError;
 use crate::events::{payload, EventSpec};
 use crate::facade::AgentRuntime;
 use crate::ports::turn_repository::TurnTransaction;
 use serde_json::{json, Map};
-use wind_domain::{CorrelationId, DomainError, ErrorCode, RuntimeError, TurnId, TurnState};
+use wind_kernel::{CorrelationId, DomainError, ErrorCode, RuntimeError, TurnId};
 
 impl AgentRuntime {
     pub fn cancel_turn_in_tx(

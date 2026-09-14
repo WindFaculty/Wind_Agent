@@ -1,19 +1,20 @@
 //! `session fork`: create a new session with lineage, never mutate the source.
 
 use super::{payload, SessionService};
+use crate::domain::rows::SessionRow;
 use crate::domain::{SessionMode, SessionMutation, SessionState};
 use crate::error::SessionError;
 use serde_json::json;
-use wind_domain::{CorrelationId, PrincipalId, SessionId};
 use wind_kernel::IdKind;
-use wind_storage::{SessionRepository, SessionRow, StorageError};
+use wind_kernel::{CorrelationId, PrincipalId, SessionId};
+use wind_platform::database::{crash_if, FaultPoint, StorageError, WriteTx};
 
 impl SessionService {
     /// Fork a session into a new `CREATED` session with lineage. The source is
     /// never mutated and no historical side effect is re-executed.
     pub fn fork_session(
         &self,
-        tx: &wind_storage::WriteTx<'_>,
+        tx: &WriteTx<'_>,
         source_id: &SessionId,
         principal_id: &PrincipalId,
         correlation_id: &CorrelationId,
@@ -41,21 +42,19 @@ impl SessionService {
             created_at: now,
             updated_at: now,
         };
-        SessionRepository.insert(tx, &row)?;
-        wind_storage::crash_if(wind_storage::FaultPoint::AfterMutation);
+        self.store.insert_session(tx, &row)?;
+        crash_if(FaultPoint::AfterMutation);
         let event = self.events.append(
             tx,
-            self.events
-                .draft(
-                    "session.forked",
-                    &session_id,
-                    correlation_id,
-                    payload([
-                        ("source_session_id", json!(source_id.as_str())),
-                        ("workspace_id", json!(source.workspace_id.as_str())),
-                    ]),
-                )
-                .map_err(SessionError::from)?,
+            self.events.draft(
+                "session.forked",
+                &session_id,
+                correlation_id,
+                payload([
+                    ("source_session_id", json!(source_id.as_str())),
+                    ("workspace_id", json!(source.workspace_id.as_str())),
+                ]),
+            )?,
         )?;
         Ok(SessionMutation {
             session_id,

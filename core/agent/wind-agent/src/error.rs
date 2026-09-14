@@ -1,11 +1,11 @@
 //! Agent capability errors.
 //!
-//! Ports return [`wind_domain::RuntimeError`] (retry/operation errors); the
+//! Ports return [`wind_kernel::RuntimeError`] (retry/operation errors); the
 //! agent wraps them with its own validity failures. Domain conflicts keep the
 //! shared taxonomy so callers map one error type.
 
 use thiserror::Error;
-use wind_domain::{DomainError, RuntimeError};
+use wind_kernel::{DomainError, RuntimeError};
 
 #[derive(Debug, Error)]
 pub enum AgentError {

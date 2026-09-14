@@ -6,13 +6,12 @@
 
 use crate::approval::contract::{ApprovalDecision, ApprovalRequest};
 use crate::approval::error::ApprovalError;
+use crate::approval::rows::{ApprovalDecisionRow, ApprovalRequestRow};
+use crate::approval::state::ApprovalState;
+use crate::ports::ApprovalStore;
 use std::sync::Arc;
-use wind_domain::ApprovalState;
 use wind_kernel::{Clock, IdKind, IdSource, OperationId, PrincipalId, Timestamp};
-use wind_storage::{
-    ApprovalDecisionRepository, ApprovalDecisionRow, ApprovalRequestRepository, ApprovalRequestRow,
-    Storage, WriteTx,
-};
+use wind_platform::database::{Storage, StorageError, WriteTx};
 use wind_tooling::domain::ToolOperation;
 
 /// Approval runtime bound to one storage root.
@@ -21,14 +20,21 @@ pub struct ApprovalService {
     storage: Arc<Storage>,
     ids: Arc<dyn IdSource>,
     clock: Arc<dyn Clock>,
+    store: Arc<dyn ApprovalStore>,
 }
 
 impl ApprovalService {
-    pub fn new(storage: Arc<Storage>, ids: Arc<dyn IdSource>, clock: Arc<dyn Clock>) -> Self {
+    pub fn new(
+        storage: Arc<Storage>,
+        ids: Arc<dyn IdSource>,
+        clock: Arc<dyn Clock>,
+        store: Arc<dyn ApprovalStore>,
+    ) -> Self {
         Self {
             storage,
             ids,
             clock,
+            store,
         }
     }
 
@@ -58,9 +64,10 @@ impl ApprovalService {
         let expires_at = now
             .plus_seconds(ttl_seconds)
             .ok_or_else(|| ApprovalError::Conflict("approval expiry overflow".to_string()))?;
+        let store = Arc::clone(&self.store);
         let row = self.storage.commit(move |tx| {
             if let Some(existing) =
-                ApprovalRequestRepository.latest_for_operation(&tx.as_read(), &operation_id)?
+                store.latest_request_for_operation(&tx.as_read(), &operation_id)?
             {
                 if existing.state == ApprovalState::Pending {
                     return Ok(existing);
@@ -80,7 +87,7 @@ impl ApprovalService {
                 expires_at,
                 resolved_at: None,
             };
-            ApprovalRequestRepository.insert(tx, &row)?;
+            store.insert_request(tx, &row)?;
             Ok(row)
         })?;
         let _ = ids;
@@ -117,8 +124,9 @@ impl ApprovalService {
         }
         if request.expires_at <= now {
             let id = approval_id.to_string();
+            let store = Arc::clone(&self.store);
             let _ = self.storage.commit(move |tx| {
-                ApprovalRequestRepository.transition(
+                store.transition_request(
                     tx,
                     &id,
                     ApprovalState::Pending,
@@ -142,32 +150,28 @@ impl ApprovalService {
         let principal = principal_id.clone();
         let reason = reason.map(str::to_string);
         let operation_id = request.operation_id.clone();
+        let store = Arc::clone(&self.store);
         let row = self.storage.commit(move |tx| {
             let target = if approved {
                 ApprovalState::Approved
             } else {
                 ApprovalState::Denied
             };
-            let won = ApprovalRequestRepository.transition(
-                tx,
-                &approval,
-                ApprovalState::Pending,
-                target,
-                now,
-            )?;
+            let won =
+                store.transition_request(tx, &approval, ApprovalState::Pending, target, now)?;
             if !won {
-                return Err(wind_storage::StorageError::Constraint(
+                return Err(StorageError::Constraint(
                     "approval transition lost".to_string(),
                 ));
             }
             if !approved {
                 // A denied operation is terminal: it can never be resumed or
                 // executed later, even by an old resume request.
-                wind_storage::ToolOperationRepository.transition(
+                store.transition_tool_operation(
                     tx,
                     &operation_id,
-                    wind_domain::ToolOperationState::WaitingApproval,
-                    wind_domain::ToolOperationState::Denied,
+                    wind_tooling::ToolOperationState::WaitingApproval,
+                    wind_tooling::ToolOperationState::Denied,
                     now,
                 )?;
             }
@@ -180,7 +184,7 @@ impl ApprovalService {
                 decided_at: now,
                 consumed_at: None,
             };
-            ApprovalDecisionRepository.insert(tx, &decision)?;
+            store.insert_decision(tx, &decision)?;
             Ok(decision)
         });
         match row {
@@ -194,7 +198,7 @@ impl ApprovalService {
                 );
                 Ok(decision)
             }
-            Err(wind_storage::StorageError::Constraint(_)) => Err(ApprovalError::Conflict(
+            Err(StorageError::Constraint(_)) => Err(ApprovalError::Conflict(
                 "another decision was recorded first".to_string(),
             )),
             Err(error) => Err(ApprovalError::Storage(error)),
@@ -204,9 +208,10 @@ impl ApprovalService {
     /// Expire every pending request whose deadline passed. Returns the ids.
     pub fn expire_due(&self) -> Result<Vec<String>, ApprovalError> {
         let now = self.clock.now();
+        let store = Arc::clone(&self.store);
         let expired = self
             .storage
-            .commit(move |tx| ApprovalRequestRepository.expire_due(tx, now))?;
+            .commit(move |tx| store.expire_due_requests(tx, now))?;
         Ok(expired)
     }
 
@@ -219,8 +224,9 @@ impl ApprovalService {
         operation: &ToolOperation,
         now: Timestamp,
     ) -> Result<String, ApprovalError> {
-        let request = ApprovalRequestRepository
-            .latest_for_operation(&tx.as_read(), &operation.operation_id)?
+        let request = self
+            .store
+            .latest_request_for_operation(&tx.as_read(), &operation.operation_id)?
             .ok_or_else(|| ApprovalError::NotFound(operation.operation_id.to_string()))?;
         if request.state == ApprovalState::Expired {
             return Err(ApprovalError::Expired {
@@ -251,13 +257,14 @@ impl ApprovalService {
                 "operation identity or arguments changed after approval".to_string(),
             ));
         }
-        let decision = ApprovalDecisionRepository
-            .get_by_approval(&tx.as_read(), &request.approval_id)?
+        let decision = self
+            .store
+            .decision_for_approval(&tx.as_read(), &request.approval_id)?
             .ok_or_else(|| ApprovalError::NotFound(request.approval_id.clone()))?;
         if !decision.approved {
             return Err(ApprovalError::Denied);
         }
-        let consumed = ApprovalDecisionRepository.consume(tx, &request.approval_id, now)?;
+        let consumed = self.store.consume_decision(tx, &request.approval_id, now)?;
         if !consumed {
             return Err(ApprovalError::AlreadyConsumed);
         }
@@ -267,14 +274,14 @@ impl ApprovalService {
     pub fn pending(&self) -> Result<Vec<ApprovalRequestRow>, ApprovalError> {
         Ok(self
             .storage
-            .read(|conn| ApprovalRequestRepository.list_pending(conn))?)
+            .read(|conn| self.store.list_pending_requests(conn))?)
     }
 
     pub fn get(&self, approval_id: &str) -> Result<Option<ApprovalRequestRow>, ApprovalError> {
         let id = approval_id.to_string();
         Ok(self
             .storage
-            .read(move |conn| ApprovalRequestRepository.get(conn, &id))?)
+            .read(move |conn| self.store.get_request(conn, &id))?)
     }
 
     pub fn latest_for_operation(
@@ -284,7 +291,7 @@ impl ApprovalService {
         let id = operation_id.clone();
         Ok(self
             .storage
-            .read(move |conn| ApprovalRequestRepository.latest_for_operation(conn, &id))?)
+            .read(move |conn| self.store.latest_request_for_operation(conn, &id))?)
     }
 
     /// Convert a persisted request into the public contract.
@@ -319,7 +326,7 @@ impl ApprovalService {
         let raw = self.ids.next_id(IdKind::Operation);
         Ok(format!(
             "apr_{}",
-            raw.trim_start_matches(wind_domain::OperationId::PREFIX)
+            raw.trim_start_matches(wind_kernel::OperationId::PREFIX)
         ))
     }
 
@@ -327,7 +334,7 @@ impl ApprovalService {
         let raw = self.ids.next_id(IdKind::Operation);
         Ok(format!(
             "dec_{}",
-            raw.trim_start_matches(wind_domain::OperationId::PREFIX)
+            raw.trim_start_matches(wind_kernel::OperationId::PREFIX)
         ))
     }
 }

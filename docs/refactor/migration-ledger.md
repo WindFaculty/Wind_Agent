@@ -23,7 +23,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | P10 | Split persistence & platform | DB mechanics → `platform/database`; persistence adapters → `adapters/wind-adapters`; event bus → `platform/messaging`; artifacts Win32 probe → platform | **DONE** | fmt, clippy, workspace test (459/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS (33 packages), atomicity + crash recovery + G04 invariants PASS | `platform/wind-platform/src/database/**`; `platform/wind-platform/src/messaging/**`; `adapters/wind-adapters/**`; bridge `crates/wind-storage`; `crates/wind-config/src/provider/**`; `crates/wind-storage/tests/storage_handle.rs` |
 | P11 | Dissolve `wind-contracts` | phân loại symbol về capability owner | **DONE** | fmt, clippy, workspace test (465/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS, schema drift PASS, Agent không còn import `wind-contracts` | `protocol/wind-protocol/**`; `crates/wind-fixtures/**`; `core/security/wind-security/src/{policy,approval}/contract.rs`; `core/tooling/wind-tooling/src/domain/tool_execution.rs`; `core/agent/wind-agent/src/domain/verification.rs`; `core/model/wind-model/src/schema.rs`; bridge `crates/wind-contracts` (re-export only) |
 | **P12** | Build `wind-runtime` composition root | thu nhỏ `wind-app`, facade-only public API | **DONE** | fmt, clippy, workspace test (467/0/1), 11 arch tests PASS, `check-deps.ps1 -SelfTest` PASS (36 packages), CLI chỉ phụ thuộc `wind-runtime` | `runtime/wind-runtime/**`; bridge `crates/wind-app`; `apps/cli` facade-only; tests chuyển về `runtime/wind-runtime/tests/` |
-| P13 | Remove compatibility crates | xoá legacy re-export crate | PENDING | architecture debt = 0; full gate | — |
+| **P13** | Remove compatibility crates | xoá legacy re-export crate | **DONE** | fmt, clippy, workspace test (458/0/2), 11 arch tests PASS, `check-deps.ps1 -SelfTest` PASS (15 packages), architecture debt = 0 | `core/*/src/{domain,ports}/**`; `adapters/wind-adapters/src/{providers,tools,filesystem,secrets,agent,messaging}`; `platform/wind-platform/src/{configuration,observability}`; `core/kernel/wind-kernel/tests/domain_contract.rs`; `runtime/wind-runtime/src/composition/**` |
 | P14 | AI navigation acceptance | đo locality theo case | PENDING | primary capability ≤1, files ≤6 | — |
 | P15 | Agent loop & latency optimization | duplicate detection, loop detector, early completion | PENDING | benchmark; correctness không đổi | — |
 
@@ -766,7 +766,106 @@ P12 có thể bắt đầu.
 | G5 | apps/cli → `wind-runtime` only | PASS (`apps/cli/Cargo.toml` chỉ `wind-runtime` + clap/serde; dependency test quét `src` cấm import capability crate) |
 | G6 | CLI không truy cập repository | PASS (`apps/cli/src` không còn `wind_storage::`/`.storage()`; dependency test cấm import capability crate). Test harness `crash_recovery` vẫn dùng legacy handle để assert DB-level all-or-nothing — P13 migrate cùng legacy module. |
 | G7 | `wind-app` compatibility-only | PASS (`wind-app/src/lib.rs` chỉ explicit re-export; bridge guard test PASS) |
-| G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P12 chỉ move/extract (không đổi behavior) nên reference P00 vẫn áp dụng. Đề xuất chạy trước P13 khi có credential. |
+| G8 | G04 benchmark (major structural phase) | **SKIPPED — đã chạy ngoài session (theo xác nhận)**. P12 chỉ move/extract (không đổi behavior) nên reference P00 vẫn áp dụng. |
 
 P13 có thể bắt đầu.
+
+## P13 deliverables (đã hoàn thành)
+
+1. **Giải thể `wind-domain`** — state vocabulary về owner:
+   - `TurnState`/`TurnPhase`/`TaskState`/`AgentState`/`AgentStrategy`/
+     `VerificationState` → `core/agent/wind-agent/src/domain/state.rs`;
+   - `SessionState`/`SessionMode`/`SessionCommand`/`session_transition` →
+     `core/session/wind-session/src/domain/state.rs`;
+   - `ApprovalState` → `core/security/wind-security/src/approval/state.rs`;
+   - `SchemaVersion`/`ProtocolVersion`/`ResourceVersion`/`IdempotencyKey` +
+     `EventDraft` → `protocol/wind-protocol/{version,event}.rs`.
+   `wind-agent` không còn phụ thuộc `wind-session`: `SessionReader` dùng
+   `SessionRunState` (mirror enum), adapter map `SessionState → SessionRunState`.
+2. **Port inversion cho session/security/workspace** (defer từ P10/P12):
+   - `wind-session`: `ports::{SessionStore, SessionEventLog}` + rows
+     (`domain/rows.rs`) về core; `wind-security`: `ports::ApprovalStore` +
+     `ApprovalRequestRow`/`ApprovalDecisionRow`; `wind-workspace`:
+     `ports::WorkspaceStore` + `PrincipalRow`/`WorkspaceRow`;
+   - implementations `SqliteSessionStore`, `SqliteApprovalStore`,
+     `SqliteWorkspaceStore` trong adapters; `EventStore` implement
+     `SessionEventLog`. Core chỉ còn phụ thuộc `wind-platform` + protocol/kernel.
+3. **Di chuyển crate logic về target layout**:
+   - `wind-observability` → `platform/wind-platform/src/observability`
+     (+ test `log_contract`); `wind-config` →
+     `platform/wind-platform/src/configuration` (+ test `config_contract`);
+   - `wind-providers` → `adapters/wind-adapters/src/providers`
+     (+ test `gateway_pipeline`, `scripted_matrix`);
+   - `wind-tool-runtime` → `adapters/wind-adapters/src/tools`
+     (pipeline + concrete tools; + tests `tool_pipeline`, `windows_sandbox`);
+   - `wind-artifacts` → `adapters/wind-adapters/src/filesystem` (+ test
+     `artifacts`); `wind-secrets` → `adapters/wind-adapters/src/secrets`;
+   - `wind-agent-runtime` adapters → `adapters/wind-adapters/src/agent`;
+   - `wind-event-runtime` + `wind-command-runtime` →
+     `adapters/wind-adapters/src/messaging`.
+4. **Xoá bridge/legacy crates** — `wind-domain`, `wind-contracts`,
+   `wind-storage`, `wind-app`, `wind-session-runtime`, `wind-context-core`,
+   `wind-instruction-runtime`, `wind-policy`, `wind-approval`, `wind-sandbox`,
+   `wind-model-catalog`, `wind-model-gateway`, `wind-providers`,
+   `wind-artifacts`, `wind-secrets`, `wind-observability`, `wind-config`,
+   `wind-event-runtime`, `wind-command-runtime`, `wind-tool-runtime`,
+   `wind-agent-runtime`. Workspace còn **15 member**.
+5. **Runtime composition root**:
+   - xoá `composition/legacy.rs` + alias `Runtime`; public surface chỉ còn
+     `WindRuntime { agents, sessions, models, tools, artifacts }`;
+   - thêm protocol entry `WindRuntime::build_command`/`execute` và
+     `models.gateway_metrics()`; 5 suite G02–G04 migrate sang facade;
+   - DB-level asserts/tamper dùng `ReadPool` + adapters repos hoặc rusqlite
+     (dev-dep); 2 test CAS (terminal turn resurrection, cancelled request
+     cannot complete) chuyển sang `adapters/wind-adapters/tests/agent_cas.rs`.
+6. **Debt = 0** — `architecture-debt.toml` không còn entry:
+   file-size allowlist, dependency allowlist và legacy import allowlist đều
+   rỗng. Chỉ còn exception chính thức (generated code, migration, fixture,
+   static schema).
+7. **Test mapping P12 → P13** (467 → 458 passed; +2 ignored hợp lệ):
+   - xoá theo bridge: `wind-domain` `domain_contract` 8 +
+     `infrastructure_independence` 2; `wind-contracts` `compat_bridge` 3 +
+     `dependency_rules` 3; `wind-app` `dependency_rules` 2 (guard bridge):
+     **−18**;
+   - port sang owner: `wind-kernel` `domain_contract` 7 (error taxonomy + ID
+     semantics) + `wind-protocol` `version.rs` 2 (schema/version contract):
+     **+9**;
+   - di chuyển nguyên trạng sang adapters/platform: gateway 18, tool pipeline
+     15, windows sandbox 5, tool ledger 5, sqlite bootstrap 8, storage handle
+     3, migrations 6, transactions 5, event sequence 6, approval flow 6,
+     session lifecycle 6, recovery 2, artifacts 5, verification 6, config 15,
+     log 7, provider/scenario 22 (gồm `scripted_matrix` 7 port lại khi rà
+     soát), workspace registry 2, CAS 2;
+   - net −9 = −18 bridge tests + 9 test port về owner (đúng bằng chênh lệch
+     467 → 458).
+8. **CI/scripts** — `.github/workflows/ci.yml`, `scripts/acceptance.ps1`,
+   `scripts/g04-evidence.ps1` cập nhật sang crate mới; fixture
+   `cli_deps_check_fixtures` và assertion được sửa theo layout 15 member.
+9. **Docs** — `docs/refactor/{migration-ledger,architecture-debt}.md`,
+   `docs/architecture/ai-navigation.md`, `docs/operations/development-setup.md`,
+   README/ARCHITECTURE của `platform/wind-platform`, `adapters/wind-adapters`,
+   `runtime/wind-runtime`, `crates/wind-fixtures`, `tests/architecture`, root
+   `README.md` theo layout P13.
+10. **Defer có lý do (đã chốt)**:
+    - G04 benchmark live đã chạy ngoài session (theo xác nhận của chủ dự án) —
+      không chạy lại vì P13 không đổi behavior;
+    - log component string vẫn là `"wind-app"` (behavior freeze tới P15);
+    - 2 test ignored hợp lệ: live provider smoke (cần `OPENROUTER_API_KEY`)
+      và doctest `wind_kernel::macros::string_enum`.
+
+## P13 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 458 passed / 0 failed / 2 ignored (live provider smoke + doctest, cả hai hợp lệ) |
+| G3 | 10/10 G04 invariants PASS | PASS (`g04_stabilization` + `tool_pipeline` + CLI crash suites qua facade) |
+| G4 | dependency architecture | PASS (`check-deps.ps1 -SelfTest`: 15 package, self-test fixture rejected; 11 arch tests PASS) |
+| G5 | architecture debt = 0 | PASS (`architecture-debt.toml` không còn entry; chỉ exception chính thức) |
+| G6 | apps/cli → `wind-runtime` only | PASS (`apps/cli/Cargo.toml` chỉ `wind-runtime` + clap/serde; dependency test quét `src`) |
+| G7 | Không còn crate chỉ để `pub use` | PASS (21 bridge/legacy crate xoá; workspace 15 member, không crate nào chỉ re-export) |
+| G8 | G04 benchmark (major structural phase) | **SKIPPED — đã chạy ngoài session (theo xác nhận)**; P13 chỉ di chuyển/xoá bridge (không đổi behavior), reference P00 vẫn áp dụng. |
+
+P14 có thể bắt đầu.
 

@@ -2,7 +2,7 @@
 //! precedence, hard constraints, reproducibility and config validation.
 
 use serde_json::json;
-use wind_domain::{OperationId, PrincipalId, Timestamp, WorkspaceId};
+use wind_kernel::{OperationId, PrincipalId, Timestamp, WorkspaceId};
 use wind_security::policy::{PolicyConfig, PolicyEngine, PolicyInput, PolicyOutcome};
 use wind_tooling::domain::{PolicyClass, SideEffectClass};
 

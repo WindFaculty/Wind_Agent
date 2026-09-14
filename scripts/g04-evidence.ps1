@@ -36,18 +36,18 @@ if (Test-Path -LiteralPath $EvidenceDir) {
 New-Item -ItemType Directory -Path $EvidenceDir -Force | Out-Null
 
 $Suites = @(
-    @{ Area = "contracts"; Name = "contract-tests"; Command = "cargo test --locked -p wind-contracts --all-features" },
-    @{ Area = "contracts"; Name = "storage-ledger"; Command = "cargo test --locked -p wind-storage" },
+    @{ Area = "contracts"; Name = "contract-tests"; Command = "cargo test --locked -p wind-protocol" },
+    @{ Area = "contracts"; Name = "storage-ledger"; Command = "cargo test --locked -p wind-adapters --test tool_ledger" },
     @{ Area = "workspace"; Name = "path-authority"; Command = "cargo test --locked -p wind-workspace --test path_authority" },
     @{ Area = "workspace"; Name = "handle-toctou"; Command = "cargo test --locked -p wind-platform --test handle_relative" },
     @{ Area = "policy"; Name = "policy-engine"; Command = "cargo test --locked -p wind-security --test policy" },
-    @{ Area = "approval"; Name = "approval-runtime"; Command = "cargo test --locked -p wind-security --test approval_flow" },
+    @{ Area = "approval"; Name = "approval-runtime"; Command = "cargo test --locked -p wind-adapters --test approval_flow" },
     @{ Area = "sandbox"; Name = "sandbox-preflight"; Command = "cargo test --locked -p wind-security --test sandbox_preflight" },
-    @{ Area = "filesystem"; Name = "mutation-tools"; Command = "cargo test --locked -p wind-tool-runtime --test tool_pipeline" },
-    @{ Area = "process"; Name = "process-executor"; Command = "cargo test --locked -p wind-tool-runtime --lib" },
-    @{ Area = "crash-recovery"; Name = "ledger-reconcile"; Command = "cargo test --locked -p wind-tool-runtime --test tool_pipeline crash_after_dispatch" },
-    @{ Area = "verification"; Name = "verification-runner"; Command = "cargo test --locked -p wind-agent-runtime" },
-    @{ Area = "windows"; Name = "appcontainer-confinement"; Command = "cargo test --locked -p wind-tool-runtime --test windows_sandbox -- --test-threads=1" },
+    @{ Area = "filesystem"; Name = "mutation-tools"; Command = "cargo test --locked -p wind-adapters --test tool_pipeline" },
+    @{ Area = "process"; Name = "process-executor"; Command = "cargo test --locked -p wind-adapters --lib" },
+    @{ Area = "crash-recovery"; Name = "ledger-reconcile"; Command = "cargo test --locked -p wind-adapters --test tool_pipeline crash_after_dispatch" },
+    @{ Area = "verification"; Name = "verification-runner"; Command = "cargo test --locked -p wind-adapters --test verification" },
+    @{ Area = "windows"; Name = "appcontainer-confinement"; Command = "cargo test --locked -p wind-adapters --test windows_sandbox -- --test-threads=1" },
     @{ Area = "e2e"; Name = "acceptance"; Command = "cargo test --locked -p wind-runtime --test g04_e2e -- --test-threads=1" },
     @{ Area = "e2e"; Name = "cli"; Command = "cargo test --locked -p wind-cli --test g04_cli -- --test-threads=1" }
 )
@@ -175,18 +175,18 @@ code and environment for each suite.
 
 | Area | Work item | Command | Evidence |
 | ---- | --------- | ------- | -------- |
-| contracts | G04-01 | `cargo test -p wind-contracts --all-features` | `contracts/contract-tests.txt` |
-| contracts | G04-01 | `cargo test -p wind-storage` | `contracts/storage-ledger.txt` |
+| contracts | G04-01 | `cargo test -p wind-protocol` | `contracts/contract-tests.txt` |
+| contracts | G04-01 | `cargo test -p wind-adapters --test tool_ledger` | `contracts/storage-ledger.txt` |
 | workspace | G04-02 | `cargo test -p wind-workspace --test path_authority` | `workspace/path-authority.txt` |
 | workspace | G04-02 (TOCTOU) | `cargo test -p wind-platform --test handle_relative` | `workspace/handle-toctou.txt` |
 | policy | G04-04 | `cargo test -p wind-security --test policy` | `policy/policy-engine.txt` |
-| approval | G04-05 | `cargo test -p wind-security --test approval_flow` | `approval/approval-runtime.txt` |
+| approval | G04-05 | `cargo test -p wind-adapters --test approval_flow` | `approval/approval-runtime.txt` |
 | sandbox | G04-06 | `cargo test -p wind-security --test sandbox_preflight` | `sandbox/sandbox-preflight.txt` |
-| filesystem | G04-08 | `cargo test -p wind-tool-runtime --test tool_pipeline` | `filesystem/mutation-tools.txt` |
-| process | G04-07 | `cargo test -p wind-tool-runtime --lib` | `process/process-executor.txt` |
-| crash-recovery | G04-09 | `cargo test -p wind-tool-runtime --test tool_pipeline crash_after_dispatch` | `crash-recovery/ledger-reconcile.txt` |
-| verification | G04-11/12 | `cargo test -p wind-agent-runtime` | `verification/verification-runner.txt` |
-| windows | G04-18 | `cargo test -p wind-tool-runtime --test windows_sandbox -- --test-threads=1` | `windows/appcontainer-confinement.txt` |
+| filesystem | G04-08 | `cargo test -p wind-adapters --test tool_pipeline` | `filesystem/mutation-tools.txt` |
+| process | G04-07 | `cargo test -p wind-adapters --lib` | `process/process-executor.txt` |
+| crash-recovery | G04-09 | `cargo test -p wind-adapters --test tool_pipeline crash_after_dispatch` | `crash-recovery/ledger-reconcile.txt` |
+| verification | G04-11/12 | `cargo test -p wind-adapters --test verification` | `verification/verification-runner.txt` |
+| windows | G04-18 | `cargo test -p wind-adapters --test windows_sandbox -- --test-threads=1` | `windows/appcontainer-confinement.txt` |
 | e2e | G04-17 | `cargo test -p wind-runtime --test g04_e2e -- --test-threads=1` | `e2e/acceptance.txt` |
 | e2e | G04-13 | `cargo test -p wind-cli --test g04_cli -- --test-threads=1` | `e2e/cli.txt` |
 

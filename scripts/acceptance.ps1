@@ -208,7 +208,7 @@ try {
     } | Out-Null
 
     Invoke-Step -Id "10" -Name "redaction tests" -Body {
-        & cargo test --locked -p wind-observability --quiet
+        & cargo test --locked -p wind-platform --test log_contract --quiet
     } | Out-Null
 
     Invoke-Step -Id "11" -Name "dependency checks + self-test" -Body {

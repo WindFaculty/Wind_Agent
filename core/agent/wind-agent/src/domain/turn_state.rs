@@ -8,8 +8,9 @@
 //! TransitionIntent ──► TurnRepository port ──► atomic persistence CAS
 //! ```
 
+use crate::domain::state::{TurnPhase, TurnState};
 use crate::error::AgentError;
-use wind_domain::{SessionId, TurnId, TurnPhase, TurnState};
+use wind_kernel::{SessionId, TurnId};
 
 /// The fields of a turn row the runtime actually uses.
 #[derive(Debug, Clone, PartialEq, Eq)]

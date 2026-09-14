@@ -6,9 +6,8 @@ lifecycle with the transition contract.
 
 The crate depends only on `wind-kernel`. It never imports SQLite, HTTP, Win32,
 policy/approval/sandbox/workspace implementations or the executable tool
-registry. Physical tools live in `crates/wind-tool-runtime/src/tools/`
-(→ `adapters/tools` at P13); process mechanics live in
-`platform/wind-platform`.
+registry. Physical tools live in `adapters/wind-adapters/src/tools/`; process
+mechanics live in `platform/wind-platform`.
 
 ## IF YOU NEED TO CHANGE
 
@@ -25,8 +24,8 @@ registry. Physical tools live in `crates/wind-tool-runtime/src/tools/`
 | Result size bound + artifact refs + durable tags | `src/execution/normalize_result.rs` |
 | Operation / attempt state vocabulary | `src/lifecycle/tool_state.rs` |
 | Transition contract (`TransitionResult`) + legal graph | `src/lifecycle/transition.rs` |
-| Actual tool implementations (read/write/exec/git) | `crates/wind-tool-runtime/src/tools/` |
-| Authority pipeline (policy → approval → sandbox → receipt) | `crates/wind-tool-runtime/src/pipeline/` |
+| Actual tool implementations (read/write/exec/git) | `adapters/wind-adapters/src/tools/concrete/` |
+| Authority pipeline (policy → approval → sandbox → receipt) | `adapters/wind-adapters/src/tools/pipeline/` |
 | Process execution + Win32 mechanics | `platform/wind-platform/src/` |
 
 ## Ownership
@@ -44,16 +43,14 @@ registry. Physical tools live in `crates/wind-tool-runtime/src/tools/`
 
 ## Compatibility
 
-`wind-contracts::{tool,dto}` and `wind-domain::state` re-export the moved
-items explicitly (execution receipts moved here at P11); existing callers keep
-their imports until P13 dissolves the bridge crate. `wind-tool-runtime` remains
-the executable adapter.
+P13 removed `wind-contracts` and `wind-tool-runtime`; callers import
+`wind_tooling::*` and `wind_adapters::tools::*` directly.
 
 ## Test
 
 ```text
 cargo test -p wind-tooling                # domain, validation, lifecycle, normalization
-cargo test -p wind-tool-runtime           # pipeline, stale race, sandbox acceptance
-cargo test --workspace --all-features     # behavior is exercised from wind-app (G04)
+cargo test -p wind-adapters               # pipeline, stale race, sandbox acceptance
+cargo test --workspace --all-features     # behavior is exercised from wind-runtime (G04)
 cargo test -p wind-architecture-tests     # dependency direction, file size, boundaries
 ```

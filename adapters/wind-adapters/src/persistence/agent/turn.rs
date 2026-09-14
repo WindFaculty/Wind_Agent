@@ -2,20 +2,10 @@
 
 use crate::persistence::rows::*;
 use rusqlite::OptionalExtension;
-use wind_domain::{SessionId, Timestamp, TurnId, TurnPhase, TurnState};
+use wind_agent::{TurnPhase, TurnState};
+use wind_kernel::{SessionId, Timestamp, TurnId};
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TurnRow {
-    pub turn_id: TurnId,
-    pub session_id: SessionId,
-    pub ordinal: u64,
-    pub state: TurnState,
-    pub execution_phase: Option<TurnPhase>,
-    pub revision: u64,
-    pub created_at: Timestamp,
-    pub updated_at: Timestamp,
-}
+use wind_session::domain::rows::TurnRow;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TurnRepository;

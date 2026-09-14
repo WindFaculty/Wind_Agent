@@ -4,6 +4,7 @@
 //! same tool pipeline as the agent's own calls, produces durable evidence and
 //! is persisted to the verification-run repository.
 
+use crate::domain::state::VerificationState;
 use crate::domain::verification::{
     VerificationCheckResult, VerificationCriterion, VerificationRequest, VerificationResult,
 };
@@ -13,8 +14,8 @@ use crate::ports::verifier_port::VerifierPort;
 use crate::verification::plan;
 use serde_json::Value;
 use std::sync::Arc;
-use wind_domain::{ErrorCode, RuntimeError, Timestamp, ToolCallId, VerificationState};
 use wind_kernel::{Clock, IdKind, IdSource};
+use wind_kernel::{ErrorCode, RuntimeError, Timestamp, ToolCallId};
 use wind_model::domain::CancelToken;
 use wind_tooling::domain::{CanonicalToolCall, ToolCallScope};
 

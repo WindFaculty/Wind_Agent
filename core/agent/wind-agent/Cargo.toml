@@ -8,7 +8,6 @@ publish.workspace = true
 description = "Agent capability for WindAgent Core V2: turn state authority, execution loop, completion/termination semantics and verification — ports only, no persistence or provider implementation."
 
 [dependencies]
-wind-domain.workspace = true
 wind-kernel.workspace = true
 wind-model.workspace = true
 wind-tooling.workspace = true

@@ -17,7 +17,7 @@ Bộ test kiến trúc của Core V2. Sáu suite nằm tại thư mục này (đ
 
 Mọi vi phạm đã tồn tại từ trước P01 nằm trong `architecture-debt.toml` (mỗi entry
 có `reason` + `remove_by_phase`). Vi phạm mới fail ngay; entry không còn vi phạm
-(stale) cũng fail để buộc dọn allowlist. P13 yêu cầu allowlist = 0.
+(stale) cũng fail để buộc dọn allowlist. P13 DONE: allowlist = 0 (file rỗng).
 
 Loader từ chối schema khác version `1`, `reason` rỗng, thiếu `remove_by_phase`,
 hoặc phase ngoài `P00`–`P15`; contract này có test tại `apps/cli/tests/dependency_rules.rs`.

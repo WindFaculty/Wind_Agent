@@ -9,7 +9,6 @@ description = "External wire protocol (P11): command/event/receipt envelopes, th
 
 [dependencies]
 wind-kernel.workspace = true
-wind-domain.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

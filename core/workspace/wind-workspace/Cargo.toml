@@ -8,9 +8,8 @@ publish.workspace = true
 description = "Workspace capability (Core V2, P09): principal registry, canonical root authority, protected paths and path resolution."
 
 [dependencies]
-wind-domain.workspace = true
 wind-kernel.workspace = true
-wind-storage.workspace = true
+wind-platform.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

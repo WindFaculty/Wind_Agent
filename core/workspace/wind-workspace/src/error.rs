@@ -1,5 +1,5 @@
 use thiserror::Error;
-use wind_storage::StorageError;
+use wind_platform::database::StorageError;
 
 #[derive(Debug, Error)]
 pub enum WorkspaceError {

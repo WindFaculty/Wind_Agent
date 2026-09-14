@@ -2,19 +2,10 @@
 
 use crate::persistence::rows::*;
 use rusqlite::OptionalExtension;
-use wind_domain::{SessionId, TaskAttemptId, TaskId, TaskState, Timestamp, TurnId};
+use wind_agent::TaskState;
+use wind_kernel::{SessionId, TaskAttemptId, TaskId, Timestamp, TurnId};
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TaskRow {
-    pub task_id: TaskId,
-    pub session_id: SessionId,
-    pub turn_id: Option<TurnId>,
-    pub state: TaskState,
-    pub revision: u64,
-    pub created_at: Timestamp,
-    pub updated_at: Timestamp,
-}
+use wind_session::domain::rows::TaskRow;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskAttemptRow {

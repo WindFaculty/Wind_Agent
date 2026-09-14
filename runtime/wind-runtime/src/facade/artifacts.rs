@@ -5,9 +5,9 @@ use crate::bootstrap::error::AppError;
 use crate::composition::core_modules::RuntimeCore;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use wind_artifacts::{ArtifactInspection, ArtifactView, OrphanScanReport, WriteRequest};
-use wind_domain::{ArtifactId, SessionId, TurnId};
-use wind_storage::backup::{self, BackupInspection, BackupReport, RestoreReport};
+use wind_adapters::filesystem::{ArtifactInspection, ArtifactView, OrphanScanReport, WriteRequest};
+use wind_adapters::persistence::backup::{self, BackupInspection, BackupReport, RestoreReport};
+use wind_kernel::{ArtifactId, SessionId, TurnId};
 
 /// Runtime facade for artifacts and backups.
 pub struct ArtifactFacade {

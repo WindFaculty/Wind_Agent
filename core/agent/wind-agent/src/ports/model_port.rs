@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use wind_domain::RuntimeError;
+use wind_kernel::RuntimeError;
 use wind_model::domain::{
     CancelToken, CommitmentReason, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
 };

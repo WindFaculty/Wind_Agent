@@ -5,7 +5,7 @@
 //! as the state mutation and returns the committed [`EventPointer`].
 
 use serde_json::{Map, Value};
-use wind_domain::{EventId, SessionId};
+use wind_kernel::{EventId, SessionId};
 
 /// A durable event the agent wants appended atomically with its state change.
 #[derive(Debug, Clone, PartialEq)]

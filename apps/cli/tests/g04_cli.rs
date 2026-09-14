@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use wind_runtime::{CommandKind, LoggingMode, Runtime, RuntimeOptions, SessionId};
+use wind_runtime::{CommandKind, LoggingMode, RuntimeOptions, SessionId, WindRuntime};
 
 fn wind() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_wind"))
@@ -95,8 +95,8 @@ fn seed_session(workspace: &Path) -> SessionId {
     options.logging_mode = LoggingMode::External;
     options.artifact_grace = Some(std::time::Duration::from_millis(0));
     options.env = Some(BTreeMap::new());
-    let runtime = Runtime::open(options).expect("runtime opens");
-    let resolved = runtime.ensure_workspace(workspace).unwrap();
+    let runtime = WindRuntime::open(options).expect("runtime opens");
+    let resolved = runtime.sessions.ensure_workspace(workspace).unwrap();
     let payload = serde_json::Map::from_iter([
         (
             "workspace_id".to_string(),

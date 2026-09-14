@@ -25,8 +25,8 @@ its own `SessionReader` port (`core/agent/wind-agent/src/ports/session_reader.rs
 | Startup recovery coordinator (snapshot validate → rebuild → hold) | `src/recovery/coordinator.rs` |
 | Error taxonomy + storage-rollback mapping | `src/error.rs` |
 | Built-in tools / turn execution | `core/agent/wind-agent`, `core/tooling/wind-tooling` |
-| SQLite rows/transactions used by lifecycle | `crates/wind-storage/src/repository.rs` (→ `adapters/persistence/session` P10) |
-| Composition/startup wiring | `crates/wind-app/src/runtime.rs` (→ `runtime/wind-runtime` P12) |
+| SQLite rows/transactions used by lifecycle | `adapters/wind-adapters/src/persistence/session/` (+ `src/persistence/session/store.rs`) |
+| Composition/startup wiring | `runtime/wind-runtime/src/composition/` |
 
 ## Ownership
 
@@ -43,17 +43,18 @@ its own `SessionReader` port (`core/agent/wind-agent/src/ports/session_reader.rs
 
 ## Compatibility
 
-`crates/wind-session-runtime` is a P07 compatibility bridge re-exporting this
-API explicitly; it is removed at P13. The definitions of `SessionState`,
-`SessionMode`, `SessionCommand`, `SessionTransition` and `session_transition`
-are still declared in `wind-domain`; P11 classifies their final owner and
-`src/domain/mod.rs` is already the capability's single import surface.
+P13 removed `wind-session-runtime` and `wind-domain`; callers import
+`wind_session::*` directly. The definitions of `SessionState`, `SessionMode`,
+`SessionCommand`, `SessionTransition` and `session_transition` now live in
+`src/domain/state.rs`; persistence ports (`SessionStore`, `SessionEventLog`) and
+rows live in `src/ports/` + `src/domain/rows.rs`, implemented by
+`wind-adapters`.
 
 ## Test
 
 ```text
-cargo test -p wind-session                # lifecycle + recovery (real SQLite)
-cargo test -p wind-app                    # G02/G03/G04 integration through Runtime
+cargo test -p wind-session                # lifecycle + recovery unit tests
+cargo test -p wind-adapters               # session lifecycle/recovery (real SQLite)
 cargo test --workspace --all-features     # full behavior (G04 invariants)
 cargo test -p wind-architecture-tests     # dependency direction, file size, boundaries
 ```

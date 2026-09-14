@@ -8,11 +8,10 @@ publish.workspace = true
 description = "Session capability (Core V2, P07): lifecycle orchestration, startup recovery, history read models and derived snapshots."
 
 [dependencies]
-wind-domain.workspace = true
+wind-agent.workspace = true
 wind-kernel.workspace = true
+wind-platform.workspace = true
 wind-protocol.workspace = true
-wind-storage.workspace = true
-wind-event-runtime.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -20,6 +19,4 @@ tracing.workspace = true
 
 [dev-dependencies]
 wind-fixtures.workspace = true
-wind-domain.workspace = true
-wind-storage.workspace = true
 tempfile.workspace = true

@@ -1,8 +1,9 @@
 # wind-fixtures
 
-Deterministic, offline test doubles for the WindAgent suites (P11). Moved out
-of `wind-contracts` so the contract bridge can disappear at P13 and production
-crates never link fixture code through a feature flag.
+Deterministic, offline test doubles for the WindAgent suites (P11, moved out
+of `wind-contracts`). The contract bridge disappeared at P13; production
+crates never link fixture code through a feature flag. This crate is the
+official fixture exception of the P13 architecture-debt rules.
 
 Contents: `FakeClock`, `DeterministicIds`, `ScriptedModelGateway`,
 `FakeToolExecutor`, `WorkerFixture`, `TempWorkspace`, and the legacy
@@ -23,7 +24,7 @@ fixture-only request/result vocabulary + ports in `legacy`.
 ## Rules
 
 - Never required by production code: every dependency on this crate is a
-  `dev-dependency` (or a fixture exception at P13). No credentials, no network,
+  `dev-dependency` (the official fixture exception). No credentials, no network,
   no database server, no Python.
 - `repo_root()`/`fixtures_root()` resolve the repository `fixtures/` directory;
   tests must never mutate the developer repository.

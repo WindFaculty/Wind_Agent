@@ -2,7 +2,8 @@
 //! legal; the repository only applies the atomic compare-and-set.
 
 use wind_agent::{TransitionIntent, TurnSnapshot, TurnStateMachine};
-use wind_domain::{SessionId, TurnPhase, TurnState};
+use wind_agent::{TurnPhase, TurnState};
+use wind_kernel::SessionId;
 
 fn snapshot(state: TurnState, phase: Option<TurnPhase>) -> TurnSnapshot {
     TurnSnapshot {

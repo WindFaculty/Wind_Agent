@@ -49,10 +49,10 @@ execution/ -> facade.rs
 
 - Files under `src/domain/` and `src/ports/` must not import outer capability
   modules; enforced by `tests/architecture/module_boundaries.rs`.
-- The crate is forbidden to depend on `wind-storage`, `wind-model-gateway`,
-  `wind-providers`, `wind-model-catalog`, `rusqlite`, `reqwest` or OS APIs.
-  Verified by `tests/architecture/forbidden_imports.rs` and the per-crate
-  policy in `apps/cli/src/deps.rs`.
+- The crate is forbidden to depend on provider adapters, model gateway/catalog
+  implementations, `rusqlite`, `reqwest` or OS APIs. Verified by
+  `tests/architecture/forbidden_imports.rs` and the per-crate policy in
+  `apps/cli/src/deps.rs`.
 - File-size policy: every production file is `<= 700 LOC`.
 
 ## Runtime invariants kept by this capability
@@ -66,7 +66,7 @@ execution/ -> facade.rs
 | Cancelled request cannot complete (P00.3) | guarded `StartRunning`/`PhaseIfRunning`/`Finish` intents |
 | G04-12: side-effecting coding task without verification is FAILED | `execution/execution_loop.rs` (`effects_observed`) |
 | Usage durable even when the provider omitted it | `response_commit.rs` (NULL = UNKNOWN) |
-| Crash points: AfterMutation / AfterModelRequest / AfterFirstModelToken / AfterProviderCompleted | caller-tx checkpoint + adapters in `wind-agent-runtime` |
+| Crash points: AfterMutation / AfterModelRequest / AfterFirstModelToken / AfterProviderCompleted | caller-tx checkpoint + adapters in `wind-adapters/src/agent` |
 
 ## Ports (composition-root responsibilities)
 
@@ -84,6 +84,6 @@ verifier_port.rs     deterministic verification verdict
 
 P03 split the former god `service.rs` (1,612 LOC) inside
 `crates/wind-agent-runtime`. P04 moved the capability to `core/agent/wind-agent`
-and replaced the concrete `wind-storage`/gateway/catalog/context fields with
-the ports above; the legacy crate now only holds adapters and the old API
-signatures (P04 compatibility bridge).
+and replaced the concrete storage/gateway/catalog/context fields with the ports
+above. P13 deleted the legacy crate: concrete adapters now live in
+`adapters/wind-adapters/src/agent`.

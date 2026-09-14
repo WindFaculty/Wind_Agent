@@ -14,7 +14,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
-use wind_domain::Timestamp;
+use wind_kernel::Timestamp;
 use wind_platform::database::sha256_hex;
 use wind_platform::database::Storage;
 use wind_platform::database::StorageError;

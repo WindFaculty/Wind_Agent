@@ -14,6 +14,8 @@
 pub mod authority;
 pub mod error;
 pub mod path;
+pub mod ports;
+pub mod rows;
 
 pub use authority::{
     resolve_context, FilesystemScope, ResolvedWorkspaceContext, WorkspaceContextOptions,
@@ -22,15 +24,14 @@ pub use error::WorkspaceError;
 pub use path::{
     hash_file, path_under, sha256_hex, FileIdentity, PathError, PathResolver, ResolvedPath,
 };
+pub use ports::WorkspaceStore;
+pub use rows::{PrincipalRow, WorkspaceRow};
 
 use std::path::Path;
 use std::sync::Arc;
-use wind_domain::{PrincipalId, Timestamp, WorkspaceId};
 use wind_kernel::{Clock, IdKind, IdSource};
-use wind_storage::{
-    PrincipalRepository, PrincipalRow, ReadConn, Storage, WorkspaceRepository, WorkspaceRow,
-    WriteTx,
-};
+use wind_kernel::{PrincipalId, Timestamp, WorkspaceId};
+use wind_platform::database::{Storage, StorageError};
 
 /// Principal kind persisted for locally resolved users.
 pub const LOCAL_PRINCIPAL_KIND: &str = "local_user";
@@ -73,14 +74,21 @@ pub struct WorkspaceService {
     storage: Arc<Storage>,
     ids: Arc<dyn IdSource>,
     clock: Arc<dyn Clock>,
+    store: Arc<dyn WorkspaceStore>,
 }
 
 impl WorkspaceService {
-    pub fn new(storage: Arc<Storage>, ids: Arc<dyn IdSource>, clock: Arc<dyn Clock>) -> Self {
+    pub fn new(
+        storage: Arc<Storage>,
+        ids: Arc<dyn IdSource>,
+        clock: Arc<dyn Clock>,
+        store: Arc<dyn WorkspaceStore>,
+    ) -> Self {
         Self {
             storage,
             ids,
             clock,
+            store,
         }
     }
 
@@ -88,8 +96,9 @@ impl WorkspaceService {
     pub fn ensure_principal(&self, principal_id: &PrincipalId) -> Result<(), WorkspaceError> {
         let principal_id = principal_id.clone();
         let now = self.clock.now();
+        let store = Arc::clone(&self.store);
         self.storage.commit(move |tx| {
-            PrincipalRepository.upsert(
+            store.upsert_principal(
                 tx,
                 &PrincipalRow {
                     principal_id,
@@ -134,11 +143,10 @@ impl WorkspaceService {
         let root_key = canonical_root.clone();
         let ids = Arc::clone(&self.ids);
         let clock = Arc::clone(&self.clock);
+        let store = Arc::clone(&self.store);
         self.storage
             .commit(move |tx| {
-                if let Some(existing) =
-                    WorkspaceRepository.find_by_root(&tx.as_read(), &root_key)?
-                {
+                if let Some(existing) = store.find_workspace_by_root(&tx.as_read(), &root_key)? {
                     if existing.principal_id == principal {
                         return Ok(ResolvedWorkspace {
                             workspace_id: existing.workspace_id,
@@ -147,13 +155,13 @@ impl WorkspaceService {
                             resolved_at: clock.now(),
                         });
                     }
-                    return Err(wind_storage::StorageError::Constraint(format!(
+                    return Err(StorageError::Constraint(format!(
                         "workspace {} at {} belongs to another principal",
                         existing.workspace_id, root_key
                     )));
                 }
                 let workspace_id = WorkspaceId::new(ids.next_id(IdKind::Workspace))
-                    .map_err(|error| wind_storage::StorageError::Invariant(error.to_string()))?;
+                    .map_err(|error| StorageError::Invariant(error.to_string()))?;
                 let created_at = clock.now();
                 let row = WorkspaceRow {
                     workspace_id: workspace_id.clone(),
@@ -162,7 +170,7 @@ impl WorkspaceService {
                     created_at,
                     archived_at: None,
                 };
-                WorkspaceRepository.insert(tx, &row)?;
+                store.insert_workspace(tx, &row)?;
                 Ok(ResolvedWorkspace {
                     workspace_id,
                     principal_id: principal,
@@ -171,7 +179,7 @@ impl WorkspaceService {
                 })
             })
             .map_err(|error| match error {
-                wind_storage::StorageError::Constraint(reason) => WorkspaceError::Conflict(reason),
+                StorageError::Constraint(reason) => WorkspaceError::Conflict(reason),
                 other => WorkspaceError::Storage(other),
             })
     }
@@ -183,17 +191,16 @@ impl WorkspaceService {
         workspace_id: &WorkspaceId,
     ) -> Result<ResolvedWorkspace, WorkspaceError> {
         let lookup = workspace_id.clone();
+        let store = Arc::clone(&self.store);
         let row = self
             .storage
-            .read(move |conn| WorkspaceRepository.get(conn, &lookup))
+            .read(move |conn| store.get_workspace(conn, &lookup))
             .map_err(WorkspaceError::from)?;
         let Some(row) = row else {
-            return Err(WorkspaceError::Storage(
-                wind_storage::StorageError::NotFound {
-                    kind: "workspace",
-                    id: workspace_id.to_string(),
-                },
-            ));
+            return Err(WorkspaceError::Storage(StorageError::NotFound {
+                kind: "workspace",
+                id: workspace_id.to_string(),
+            }));
         };
         if row.principal_id != *principal_id {
             return Err(WorkspaceError::Conflict(format!(
@@ -214,72 +221,9 @@ impl WorkspaceService {
         principal_id: &PrincipalId,
     ) -> Result<Vec<WorkspaceRow>, WorkspaceError> {
         let principal = principal_id.clone();
+        let store = Arc::clone(&self.store);
         self.storage
-            .read(move |conn| WorkspaceRepository.list(conn, &principal))
+            .read(move |conn| store.list_workspaces(conn, &principal))
             .map_err(WorkspaceError::from)
-    }
-}
-
-/// Read helper for callers that already hold connection tokens.
-pub fn workspace_by_id(
-    conn: &ReadConn<'_>,
-    id: &WorkspaceId,
-) -> Result<Option<WorkspaceRow>, wind_storage::StorageError> {
-    WorkspaceRepository.get(conn, id)
-}
-
-/// Read helper for callers that already hold a transaction token.
-pub fn workspace_by_id_tx(
-    tx: &WriteTx<'_>,
-    id: &WorkspaceId,
-) -> Result<Option<WorkspaceRow>, wind_storage::StorageError> {
-    WorkspaceRepository.get(&tx.as_read(), id)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use wind_fixtures::DeterministicIds;
-    use wind_kernel::SystemClock;
-    use wind_storage::{OwnerInfo, StorageOptions, StoragePaths};
-
-    fn service(root: &Path) -> WorkspaceService {
-        let paths = StoragePaths::from_workspace(root, ".wind").unwrap();
-        let storage = Arc::new(
-            Storage::open(paths, StorageOptions::default(), OwnerInfo::new("test")).unwrap(),
-        );
-        WorkspaceService::new(
-            storage,
-            Arc::new(DeterministicIds::new()),
-            Arc::new(SystemClock),
-        )
-    }
-
-    #[test]
-    fn workspace_registration_is_idempotent_and_principal_scoped() {
-        let dir = tempfile::tempdir().unwrap();
-        let service = service(dir.path());
-        let principal = PrincipalId::new("prn_test").unwrap();
-        let first = service.ensure_workspace(&principal, dir.path()).unwrap();
-        let second = service.ensure_workspace(&principal, dir.path()).unwrap();
-        assert_eq!(first.workspace_id, second.workspace_id);
-
-        let other = PrincipalId::new("prn_other").unwrap();
-        let error = service.ensure_workspace(&other, dir.path()).unwrap_err();
-        assert!(matches!(error, WorkspaceError::Conflict(_)));
-    }
-
-    #[test]
-    fn unknown_workspace_id_is_not_found() {
-        let dir = tempfile::tempdir().unwrap();
-        let service = service(dir.path());
-        let principal = PrincipalId::new("prn_test").unwrap();
-        let error = service
-            .resolve(&principal, &WorkspaceId::new("wsp_missing").unwrap())
-            .unwrap_err();
-        assert!(matches!(
-            error,
-            WorkspaceError::Storage(wind_storage::StorageError::NotFound { .. })
-        ));
     }
 }

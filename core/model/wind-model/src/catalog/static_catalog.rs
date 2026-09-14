@@ -161,6 +161,19 @@ impl StaticModelCatalog {
                 pricing: None,
             },
             ModelRecord {
+                model_id: "kira/nex-agi/nex-n2.5-mini:free".to_string(),
+                provider_id: "kira".to_string(),
+                provider_model_id: "nex-agi/nex-n2.5-mini:free".to_string(),
+                display_name: "Nex-N2.5-Mini free (OpenRouter)".to_string(),
+                aliases: vec!["nex-agi/nex-n2.5-mini:free".to_string()],
+                capabilities: text_tool_stream.clone(),
+                // OpenRouter /api/v1/models, observed 2026-09-14: context
+                // 262,144 / max completion 235,929; prompt/completion USD 0.
+                context_limit: Some(262_144),
+                max_output_tokens: Some(235_929),
+                pricing: Some(openrouter_pricing(0.0, 0.0)),
+            },
+            ModelRecord {
                 model_id: "openrouter/openai/gpt-4o-mini".to_string(),
                 provider_id: "openrouter".to_string(),
                 provider_model_id: "openai/gpt-4o-mini".to_string(),

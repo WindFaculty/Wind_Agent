@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use wind_config::{load, LoadOptions};
-use wind_secrets::SecretStore as _;
+use wind_adapters::secrets::SecretStore as _;
+use wind_platform::configuration::{load, LoadOptions};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CheckStatus {
@@ -227,17 +227,17 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
         let profile = effective
             .as_ref()
             .map(|config| config.profile.clone())
-            .unwrap_or_else(|| wind_config::DEFAULT_PROFILE.to_string());
+            .unwrap_or_else(|| wind_platform::configuration::DEFAULT_PROFILE.to_string());
         let env = options
             .env
             .clone()
             .unwrap_or_else(|| std::env::vars().collect());
-        let provider_options = wind_config::ProviderLoadOptions {
+        let provider_options = wind_platform::configuration::ProviderLoadOptions {
             workspace_root: options.workspace_root.clone(),
             profile,
             env: env.clone(),
         };
-        match wind_config::load_providers(&provider_options) {
+        match wind_platform::configuration::load_providers(&provider_options) {
             Ok(providers) => {
                 if providers.instances.is_empty() {
                     checks.insert(
@@ -278,11 +278,11 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
                             );
                         }
                         Some(reference) => {
-                            let store = wind_secrets::LayeredSecretStore::new(
-                                wind_secrets::OsCredentialStore::with_default_prefix(),
-                                wind_secrets::EnvSecretStore::from_map(env),
+                            let store = wind_adapters::secrets::LayeredSecretStore::new(
+                                wind_adapters::secrets::OsCredentialStore::with_default_prefix(),
+                                wind_adapters::secrets::EnvSecretStore::from_map(env),
                             );
-                            let status = match wind_secrets::SecretRef::parse(reference) {
+                            let status = match wind_adapters::secrets::SecretRef::parse(reference) {
                                 Ok(parsed) => match store.resolve(&parsed) {
                                     Ok(_) => Check {
                                         status: CheckStatus::Pass,
@@ -388,7 +388,7 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
 
 /// Read-only storage check: never creates, migrates or locks the database.
 fn check_storage(runtime_root: &Path, busy_timeout_ms: u64) -> Check {
-    match wind_storage::inspect_storage(runtime_root, busy_timeout_ms) {
+    match wind_platform::database::inspect_storage(runtime_root, busy_timeout_ms) {
         Ok(inspection) => {
             if !inspection.database_present {
                 return Check {

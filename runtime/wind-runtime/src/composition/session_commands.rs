@@ -5,13 +5,13 @@
 
 use serde_json::json;
 use std::sync::Arc;
-use wind_command_runtime::{CommandHandler, CommandOutcome, CommandScope};
-use wind_domain::{
-    ErrorCode, PrincipalId, RuntimeError, SessionCommand, SessionId, SessionMode, WorkspaceId,
-};
+use wind_adapters::messaging::{CommandHandler, CommandOutcome, CommandScope};
+use wind_adapters::persistence::SessionRepository;
+use wind_kernel::{ErrorCode, PrincipalId, RuntimeError, SessionId, WorkspaceId};
+use wind_platform::database::Storage;
 use wind_protocol::{CommandEnvelope, CommandKind, EventCursor};
+use wind_session::{SessionCommand, SessionMode};
 use wind_session::{SessionError, SessionMutation, SessionService};
-use wind_storage::{SessionRepository, Storage};
 use wind_workspace::WorkspaceService;
 
 pub struct SessionCommandHandler {
@@ -84,7 +84,7 @@ impl SessionCommandHandler {
         &self,
         envelope: &CommandEnvelope,
         session_id: &SessionId,
-    ) -> Result<wind_storage::SessionRow, RuntimeError> {
+    ) -> Result<wind_session::domain::rows::SessionRow, RuntimeError> {
         let session = session_id.clone();
         let row = self
             .storage
@@ -110,7 +110,7 @@ impl SessionCommandHandler {
     fn check_expected_version(
         &self,
         envelope: &CommandEnvelope,
-        row: &wind_storage::SessionRow,
+        row: &wind_session::domain::rows::SessionRow,
     ) -> Result<(), RuntimeError> {
         if let Some(expected) = envelope.expected_version {
             if expected.get() != row.revision {
@@ -217,7 +217,7 @@ impl CommandHandler for SessionCommandHandler {
 
     fn handle(
         &self,
-        tx: &wind_storage::WriteTx<'_>,
+        tx: &wind_platform::database::WriteTx<'_>,
         envelope: &CommandEnvelope,
     ) -> Result<CommandOutcome, RuntimeError> {
         match envelope.kind {

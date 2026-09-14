@@ -8,15 +8,20 @@
 use crate::composition::session_commands::SessionCommandHandler;
 use serde_json::{json, Value};
 use std::sync::Arc;
-use wind_agent_runtime::{AgentError, AgentRuntime, TurnInput};
-use wind_command_runtime::{CommandHandler, CommandOutcome, CommandScope};
-use wind_domain::{ErrorCode, RuntimeError, SessionId, TurnId, TurnState};
+use wind_adapters::agent::caller_tx::StorageTurnTx;
+use wind_adapters::agent::events::to_event_pointer;
+use wind_adapters::messaging::{CommandHandler, CommandOutcome, CommandScope, EventStore};
+use wind_adapters::persistence::{SessionRepository, TurnRepository};
+use wind_agent::{AgentError, AgentRuntime, TurnInput, TurnState};
+use wind_kernel::{ErrorCode, RuntimeError, SessionId, TurnId};
+use wind_platform::database::{Storage, WriteTx};
 use wind_protocol::{CommandEnvelope, CommandKind, EventCursor};
-use wind_storage::{SessionRepository, Storage, TurnRepository};
+use wind_session::domain::rows::SessionRow;
 
 pub struct ChatCommandHandler {
     sessions: SessionCommandHandler,
     agent: Arc<AgentRuntime>,
+    events: EventStore,
     storage: Arc<Storage>,
 }
 
@@ -24,11 +29,13 @@ impl ChatCommandHandler {
     pub fn new(
         sessions: SessionCommandHandler,
         agent: Arc<AgentRuntime>,
+        events: EventStore,
         storage: Arc<Storage>,
     ) -> Self {
         Self {
             sessions,
             agent,
+            events,
             storage,
         }
     }
@@ -120,7 +127,7 @@ impl ChatCommandHandler {
         &self,
         envelope: &CommandEnvelope,
         session_id: &SessionId,
-    ) -> Result<wind_storage::SessionRow, RuntimeError> {
+    ) -> Result<SessionRow, RuntimeError> {
         let session = session_id.clone();
         let row = self
             .storage
@@ -162,7 +169,7 @@ impl CommandHandler for ChatCommandHandler {
             CommandKind::TurnSubmit => {
                 let session_id = Self::payload_session_id(envelope)?;
                 let row = self.load_session(envelope, &session_id)?;
-                if row.state != wind_domain::SessionState::Active {
+                if row.state != wind_session::SessionState::Active {
                     return Err(Self::error(
                         ErrorCode::InvalidTransition,
                         format!(
@@ -205,17 +212,19 @@ impl CommandHandler for ChatCommandHandler {
 
     fn handle(
         &self,
-        tx: &wind_storage::WriteTx<'_>,
+        tx: &WriteTx<'_>,
         envelope: &CommandEnvelope,
     ) -> Result<CommandOutcome, RuntimeError> {
         match envelope.kind {
             CommandKind::TurnSubmit => {
                 let session_id = Self::payload_session_id(envelope)?;
                 let input = Self::payload_turn_input(envelope)?;
+                let mut port = StorageTurnTx::new(tx, self.events.clone());
                 let creation = self
                     .agent
-                    .create_turn(tx, &session_id, &input, &envelope.correlation_id)
+                    .create_turn(&mut port, &session_id, &input, &envelope.correlation_id)
                     .map_err(|error| Self::map_agent_error(error, envelope))?;
+                let event = to_event_pointer(&creation.event);
                 let result = json!({
                     "session_id": session_id.as_str(),
                     "turn_id": creation.turn_id.as_str(),
@@ -228,9 +237,9 @@ impl CommandHandler for ChatCommandHandler {
                     committed_version: 0,
                     event_cursor: Some(EventCursor {
                         session_id: session_id.clone(),
-                        sequence: creation.event.sequence,
+                        sequence: event.sequence,
                     }),
-                    events: vec![creation.event],
+                    events: vec![event],
                 })
             }
             CommandKind::TurnCancel => {
@@ -240,11 +249,18 @@ impl CommandHandler for ChatCommandHandler {
                     .get("reason")
                     .and_then(Value::as_str)
                     .map(str::to_string);
+                let mut port = StorageTurnTx::new(tx, self.events.clone());
                 let cancellation = self
                     .agent
-                    .cancel_turn_in_tx(tx, &turn_id, reason.as_deref(), &envelope.correlation_id)
+                    .cancel_turn_in_tx(
+                        &mut port,
+                        &turn_id,
+                        reason.as_deref(),
+                        &envelope.correlation_id,
+                    )
                     .map_err(|error| Self::map_agent_error(error, envelope))?;
-                let cursor = cancellation.events.last().map(|pointer| EventCursor {
+                let events: Vec<_> = cancellation.events.iter().map(to_event_pointer).collect();
+                let cursor = events.last().map(|pointer| EventCursor {
                     session_id: pointer.session_id.clone(),
                     sequence: pointer.sequence,
                 });
@@ -257,7 +273,7 @@ impl CommandHandler for ChatCommandHandler {
                     result,
                     committed_version: 0,
                     event_cursor: cursor,
-                    events: cancellation.events,
+                    events,
                 })
             }
             _ => self.sessions.handle(tx, envelope),

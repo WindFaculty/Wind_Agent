@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use wind_domain::{PrincipalId, Timestamp, WorkspaceId};
+use wind_kernel::{PrincipalId, Timestamp, WorkspaceId};
 use wind_workspace::authority::{resolve_context, WorkspaceContextOptions};
 use wind_workspace::path::{PathError, PathResolver};
 use wind_workspace::ResolvedWorkspace;

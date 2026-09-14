@@ -7,22 +7,21 @@
 
 use crate::cancellation::registry::ActiveTurn;
 use crate::domain::agent::{AgentConfig, MAX_TURN_INPUT_BYTES};
+use crate::domain::state::{TurnPhase, TurnState};
 use crate::domain::turn::{TurnCreation, TurnInput};
 use crate::error::AgentError;
 use crate::events::{payload, EventSpec};
 use crate::ports::context_port::ContextPort;
 use crate::ports::event_publisher::EventPublisher;
 use crate::ports::model_port::{ConsumeOutcome, ModelPort, ModelStreamConsumer};
-use crate::ports::session_reader::SessionReader;
+use crate::ports::session_reader::{SessionReader, SessionRunState};
 use crate::ports::turn_repository::{NewTurn, TurnMessage, TurnRepository, TurnTransaction};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
-use wind_domain::{
-    CorrelationId, ErrorCode, RuntimeError, SessionId, SessionState, TurnId, TurnPhase, TurnState,
-};
 use wind_kernel::{Clock, IdKind, IdSource};
+use wind_kernel::{CorrelationId, ErrorCode, RuntimeError, SessionId, TurnId};
 use wind_model::domain::{ContentBlock, ModelStreamEvent, ProviderError};
 
 /// The direct-strategy agent runtime.
@@ -101,7 +100,7 @@ impl AgentRuntime {
             )
             .into());
         };
-        if session.state != SessionState::Active {
+        if session.state != SessionRunState::Active {
             return Err(RuntimeError::new(
                 ErrorCode::TurnAlreadyActive,
                 format!(

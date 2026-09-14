@@ -15,7 +15,7 @@ use crate::events::EventPointer;
 use crate::facade::AgentRuntime;
 use crate::ports::model_port::{AttemptSummary, ModelStreamConsumer};
 use std::time::Instant;
-use wind_domain::{CorrelationId, TurnId};
+use wind_kernel::{CorrelationId, TurnId};
 use wind_model::domain::{CancelToken, ToolSchema, Usage};
 
 /// Terminal outcome of one direct turn.

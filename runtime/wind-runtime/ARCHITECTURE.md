@@ -1,6 +1,6 @@
 # wind-runtime — Architecture
 
-Trạng thái: P12 (composition root). Nguồn: `wind_agnet_v2.md` §P12, `docs/architecture/ai-navigation.md`.
+Trạng thái: P12/P13 (composition root hoàn tất). Nguồn: `wind_agnet_v2.md` §P12–§P13, `docs/architecture/ai-navigation.md`.
 
 ## 1. Vai trò
 
@@ -10,13 +10,15 @@ Trạng thái: P12 (composition root). Nguồn: `wind_agnet_v2.md` §P12, `docs/
 apps/cli ──► wind-runtime (facades)
                  │
                  ├── composition ──► core/*      (capability cores)
-                 │                ──► adapters/*  (persistence, providers, tools)
-                 │                ──► platform/*  (database, process, os, messaging)
-                 └── bootstrap   ──► wind-config, wind-observability, wind-secrets
+                 │                ──► adapters/*  (persistence, providers, tools, secrets)
+                 │                ──► platform/*  (database, process, os, messaging,
+                 │                                 configuration, observability)
+                 └── bootstrap   ──► wind-platform/{configuration,observability}
 ```
 
-`wind-app` (P12–P13) chỉ còn là compatibility bridge re-export bề mặt của
-`wind-runtime`; CLI không còn nhìn thấy crate nào khác.
+P13 đã xoá `wind-app`, `composition/legacy.rs` và alias `Runtime`; public
+surface chỉ còn `WindRuntime { agents, sessions, models, tools, artifacts }`.
+CLI chỉ nhìn thấy crate này.
 
 ## 2. Authority
 
@@ -43,20 +45,22 @@ execute. Nếu một command bị từ chối, disposition/error vẫn do core q
 5. Facade chỉ gọi core/ports; mọi edge đảo chiều nằm trong composition.
 ```
 
-## 4. Transitional
+## 4. Final state (P13)
 
-`composition/legacy.rs` giữ API pre-P12 (cho các suite G02–G04 đang chạy qua
-`wind-app`) cho tới P13:
+`composition/legacy.rs` đã bị xoá; mọi suite G02–G04 và CLI dùng facade:
 
 ```text
 P12: facade là bề mặt public; legacy chỉ để test cũ chạy nguyên trạng.
-P13: xoá wind-app + legacy module + bridge crates, migrate tests sang facade.
+P13: xoá wind-app + legacy module + bridge crates; tests migrate sang facade. DONE.
 ```
 
-Không thêm method mới vào `legacy.rs`.
+Không client nào nhận storage/repository/gateway/provider handle; DB-level
+assert trong test dùng `ReadPool` + adapters repo (hoặc rusqlite dev-dep),
+không đi qua runtime.
 
 ## 5. File-size
 
-Mọi file production của runtime < 700 LOC (max `diagnostics/doctor.rs` 489).
-`wind-app/src/runtime.rs` (846 LOC, baseline P01) đã bị xoá và phân rã thành
-`composition/*` — debt entry tương ứng đã được gỡ ở P12.
+Mọi file production của runtime < 700 LOC; `wind-app/src/runtime.rs` (846 LOC,
+baseline P01) đã bị xoá và phân rã thành `composition/*` — debt entry tương
+ứng được gỡ ở P12. P13 xoá thêm `composition/legacy.rs` nên không còn file
+nào vượt ngưỡng review.

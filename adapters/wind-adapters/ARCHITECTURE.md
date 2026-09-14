@@ -18,7 +18,7 @@ Business validity always comes from the capability's state machine.
 ## Invariants
 
 1. **One SQL owner** — every statement lives in `persistence/**`; capability
-   crates and `wind-app` never write SQL.
+   crates and `wind-runtime` never write SQL.
 2. **No commit from a repository** — repositories take `&WriteTx` /
    `&ReadConn`; only the owner of the unit of work calls `Storage::commit`.
 3. **Atomicity over validity** — adapters guarantee compare-and-set and
@@ -28,33 +28,27 @@ Business validity always comes from the capability's state machine.
 5. **Backup never lies** — a backup is refused unless database hash and every
    referenced artifact hash verify; restore refuses to overwrite an active
    database implicitly.
-6. **No capability imports** — this crate depends on `wind-platform`,
-   `wind-domain` and SQLite mechanics only; it never imports `wind-agent`,
-   `wind-model`, `wind-session`, `wind-security` or `wind-workspace`.
+6. **Port implementations only** — this crate implements capability ports
+   (`TurnRepository`, `SessionStore`, `SessionEventLog`, `ApprovalStore`,
+   `WorkspaceStore`) over SQLite/HTTP/filesystem/OS. It may import capability
+   crates to implement their ports, but it never owns business transitions;
+   those stay in the capability state machines.
 
 ## Dependency position
 
 ```text
-core capabilities ──► ports (P04/P12 inversion)
+core capabilities ──► ports (P04/P12/P13 inversion)
         ▲
-        │ implements (P13 target: adapters/persistence/<capability>)
-adapters/wind-adapters ──► wind-platform::database ──► wind-kernel
-        ▲
-        │ explicit re-export (P10 bridge, removed P13)
-crates/wind-storage
+        │ implements
+adapters/wind-adapters ──► wind-platform ──► wind-kernel
+        │
+        └──► core capabilities (to implement their ports)
 ```
 
-P10 status: the repositories are grouped by capability but the port
-inversion (`SessionReader`, approval persistence, workspace rows) is still
-pending. The agent already consumes `TurnRepository` through
-`crates/wind-agent-runtime`; session/security/workspace ports require the
-transaction-boundary abstraction that P12's composition root introduces.
-Until then these crates keep their `wind-storage` dependency and the
-migration is tracked in `docs/refactor/architecture-debt.md` §3.
-
-## Compatibility
-
-`wind-storage` is now a bridge only: `pub use wind_adapters::persistence::*`
-replaced by explicit re-exports. All pre-P10 import paths
-(`wind_storage::SessionRepository`, `wind_storage::backup::*`,
-`wind_storage::migration::*`, ...) keep working until P13.
+P13 final: the port inversion is complete (`SqliteSessionStore`,
+`SqliteApprovalStore`, `SqliteWorkspaceStore`, `EventStore` implements
+`SessionEventLog`), the physical adapters (providers, tools, filesystem,
+secrets, agent, messaging) live here, and the bridge crates
+(`wind-storage`, `wind-providers`, `wind-tool-runtime`, `wind-artifacts`,
+`wind-secrets`) are gone. Business validity still comes from the capability
+state machines; this crate guarantees atomicity and mapping only.

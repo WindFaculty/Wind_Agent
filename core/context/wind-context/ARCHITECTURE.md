@@ -40,7 +40,7 @@ wind-model (dto: ChatMessage/ChatRole/ContentBlock)
 
 bridge:    wind-context-core ──re-export──► wind-context (removed P13)
 bridge:    wind-instruction-runtime ──re-export──► wind-context (removed P13)
-adapter:   wind-agent-runtime/src/adapters/context.rs ──implements──► agent ContextPort
+adapter:   wind-adapters/src/agent/context.rs ──implements──► agent ContextPort
 ```
 
 ## Deferred to later phases

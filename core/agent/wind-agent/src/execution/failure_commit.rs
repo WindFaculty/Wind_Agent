@@ -1,6 +1,7 @@
 //! Final commit of a failed (or cancelled) model stream: terminal turn state,
 //! request outcome and the matching events.
 
+use crate::domain::state::TurnState;
 use crate::error::AgentError;
 use crate::events::{payload, EventPointer, EventSpec};
 use crate::execution::execute_turn::{TurnOutcome, TurnRunReport};
@@ -12,7 +13,6 @@ use crate::ports::model_port::ModelError;
 use crate::ports::turn_repository::FailResponseRequest;
 use serde_json::json;
 use std::time::Instant;
-use wind_domain::TurnState;
 use wind_model::domain::Usage;
 
 impl AgentRuntime {

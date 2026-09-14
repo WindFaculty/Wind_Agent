@@ -139,8 +139,6 @@ struct Package {
 #[derive(Debug, Deserialize)]
 struct Dependency {
     name: String,
-    #[serde(default)]
-    kind: Option<String>,
 }
 
 struct Policy {
@@ -148,12 +146,21 @@ struct Policy {
     allowed_internal: &'static [&'static str],
     /// Hostile infrastructure crates that must not appear in this crate's
     /// declared dependency set. Storage adapters may explicitly allow the one
-    /// they own (e.g. `wind-storage` owns rusqlite).
+    /// they own (e.g. `wind-adapters` owns rusqlite).
     allowed_external: &'static [&'static str],
 }
 
-/// Dependency direction from `docs/13-dependency-model.md`, G01 §3.1 and
-/// G02 §2 (durable runtime composition).
+/// Dependency direction from `docs/13-dependency-model.md`, G01 §3.1 and the
+/// Core V2 target graph (P13 final crate set):
+///
+/// ```text
+/// apps (wind-cli)
+///   -> runtime (wind-runtime)
+///   -> adapters (wind-adapters) -> core capabilities -> kernel
+///   -> platform (wind-platform) -> kernel
+/// ```
+///
+/// `wind-fixtures` is test-only; `wind-architecture-tests` is dev-only.
 const POLICIES: &[Policy] = &[
     Policy {
         name: "wind-kernel",
@@ -161,30 +168,13 @@ const POLICIES: &[Policy] = &[
         allowed_external: &[],
     },
     Policy {
-        name: "wind-domain",
-        allowed_internal: &["wind-kernel", "wind-tooling"],
-        allowed_external: &[],
-    },
-    Policy {
         name: "wind-protocol",
-        allowed_internal: &["wind-kernel", "wind-domain"],
+        allowed_internal: &["wind-kernel"],
         allowed_external: &[],
     },
     Policy {
-        name: "wind-fixtures",
-        allowed_internal: &["wind-kernel", "wind-domain", "wind-model", "wind-tooling"],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-contracts",
-        allowed_internal: &[
-            "wind-kernel",
-            "wind-protocol",
-            "wind-model",
-            "wind-tooling",
-            "wind-security",
-            "wind-agent",
-        ],
+        name: "wind-agent",
+        allowed_internal: &["wind-kernel", "wind-model", "wind-tooling"],
         allowed_external: &[],
     },
     Policy {
@@ -198,240 +188,93 @@ const POLICIES: &[Policy] = &[
         allowed_external: &[],
     },
     Policy {
-        name: "wind-security",
-        allowed_internal: &[
-            "wind-domain",
-            "wind-fixtures",
-            "wind-kernel",
-            "wind-protocol",
-            "wind-tooling",
-            "wind-storage",
-        ],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-platform",
-        allowed_internal: &["wind-kernel"],
-        allowed_external: &["windows-sys", "rusqlite"],
-    },
-    Policy {
-        name: "wind-adapters",
-        allowed_internal: &["wind-domain", "wind-platform"],
-        allowed_external: &["rusqlite"],
-    },
-    Policy {
-        name: "wind-config",
-        allowed_internal: &["wind-domain"],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-observability",
-        allowed_internal: &["wind-domain"],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-storage",
-        allowed_internal: &["wind-adapters", "wind-platform", "wind-domain"],
-        allowed_external: &["rusqlite"],
-    },
-    Policy {
-        name: "wind-workspace",
-        allowed_internal: &[
-            "wind-domain",
-            "wind-fixtures",
-            "wind-kernel",
-            "wind-storage",
-        ],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-event-runtime",
-        allowed_internal: &[
-            "wind-domain",
-            "wind-fixtures",
-            "wind-kernel",
-            "wind-protocol",
-            "wind-storage",
-            "wind-platform",
-        ],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-command-runtime",
-        allowed_internal: &[
-            "wind-domain",
-            "wind-fixtures",
-            "wind-kernel",
-            "wind-protocol",
-            "wind-storage",
-            "wind-event-runtime",
-        ],
+        name: "wind-context",
+        allowed_internal: &["wind-kernel", "wind-model"],
         allowed_external: &[],
     },
     Policy {
         name: "wind-session",
         allowed_internal: &[
-            "wind-domain",
+            "wind-agent",
             "wind-fixtures",
             "wind-kernel",
-            "wind-protocol",
-            "wind-storage",
-            "wind-event-runtime",
-        ],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-session-runtime",
-        allowed_internal: &["wind-session"],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-artifacts",
-        allowed_internal: &[
-            "wind-domain",
-            "wind-fixtures",
-            "wind-kernel",
-            "wind-storage",
-            "wind-event-runtime",
             "wind-platform",
+            "wind-protocol",
         ],
         allowed_external: &[],
     },
     Policy {
-        name: "wind-secrets",
-        allowed_internal: &["wind-domain", "wind-observability", "wind-platform"],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-model-catalog",
-        allowed_internal: &["wind-model"],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-providers",
-        allowed_internal: &["wind-model", "wind-observability"],
-        allowed_external: &["reqwest", "tokio"],
-    },
-    Policy {
-        name: "wind-context",
-        allowed_internal: &["wind-model"],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-context-core",
-        allowed_internal: &["wind-context"],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-instruction-runtime",
-        allowed_internal: &["wind-context"],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-model-gateway",
+        name: "wind-security",
         allowed_internal: &[
-            "wind-model",
             "wind-fixtures",
-            "wind-domain",
             "wind-kernel",
-            "wind-providers",
+            "wind-platform",
+            "wind-protocol",
+            "wind-tooling",
         ],
         allowed_external: &[],
     },
     Policy {
-        name: "wind-agent",
-        allowed_internal: &["wind-domain", "wind-kernel", "wind-model", "wind-tooling"],
+        name: "wind-workspace",
+        allowed_internal: &["wind-fixtures", "wind-kernel", "wind-platform"],
         allowed_external: &[],
     },
     Policy {
-        name: "wind-agent-runtime",
+        name: "wind-platform",
+        // Platform owns OS/SQLite/logging/config mechanics; it never imports a
+        // capability.
+        allowed_internal: &["wind-kernel"],
+        allowed_external: &["windows-sys", "rusqlite", "tracing-subscriber", "toml"],
+    },
+    Policy {
+        name: "wind-adapters",
+        // The only crate that implements capability ports over concrete
+        // infrastructure (SQLite, HTTP providers, local filesystem, tools).
         allowed_internal: &[
             "wind-agent",
-            "wind-contracts",
-            "wind-domain",
-            "wind-fixtures",
-            "wind-kernel",
-            "wind-storage",
-            "wind-event-runtime",
             "wind-context",
-            "wind-model",
-            "wind-tooling",
-        ],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-policy",
-        allowed_internal: &["wind-security"],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-approval",
-        allowed_internal: &["wind-security"],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-sandbox",
-        allowed_internal: &["wind-security"],
-        allowed_external: &[],
-    },
-    Policy {
-        name: "wind-tool-runtime",
-        allowed_internal: &[
-            "wind-domain",
             "wind-fixtures",
             "wind-kernel",
             "wind-model",
-            "wind-protocol",
-            "wind-tooling",
             "wind-platform",
-            "wind-storage",
-            "wind-workspace",
-            "wind-event-runtime",
+            "wind-protocol",
             "wind-security",
+            "wind-session",
+            "wind-tooling",
+            "wind-workspace",
         ],
-        allowed_external: &[],
+        allowed_external: &["rusqlite", "reqwest", "tokio"],
     },
     Policy {
         name: "wind-runtime",
-        // P12 composition root: the only crate allowed to know the whole graph.
-        // It composes capability cores, adapters, platform services and the
-        // persistence bridge; no infrastructure crate is allowed directly.
+        // Composition root: the only place allowed to know the whole graph.
         allowed_internal: &[
-            "wind-domain",
-            "wind-kernel",
-            "wind-protocol",
-            "wind-fixtures",
-            "wind-config",
-            "wind-observability",
-            "wind-storage",
-            "wind-workspace",
-            "wind-event-runtime",
-            "wind-command-runtime",
-            "wind-session",
-            "wind-artifacts",
-            "wind-secrets",
-            "wind-model",
-            "wind-providers",
+            "wind-adapters",
+            "wind-agent",
             "wind-context",
-            "wind-agent-runtime",
-            "wind-tool-runtime",
-            "wind-tooling",
-            "wind-security",
+            "wind-fixtures",
+            "wind-kernel",
+            "wind-model",
             "wind-platform",
+            "wind-protocol",
+            "wind-security",
+            "wind-session",
+            "wind-tooling",
+            "wind-workspace",
         ],
-        allowed_external: &[],
+        allowed_external: &["rusqlite"],
     },
     Policy {
-        name: "wind-app",
-        // P12: compatibility bridge only; it re-exports the runtime surface.
-        allowed_internal: &["wind-runtime"],
+        name: "wind-fixtures",
+        // Deterministic test doubles; never linked into production builds.
+        allowed_internal: &["wind-kernel", "wind-model", "wind-tooling"],
         allowed_external: &[],
     },
     Policy {
         name: "wind-cli",
-        // P12: the CLI enters through the runtime facades only.
+        // The CLI enters through the runtime facades only.
         allowed_internal: &["wind-runtime"],
-        allowed_external: &[],
+        allowed_external: &["clap"],
     },
     Policy {
         name: "wind-architecture-tests",
@@ -452,9 +295,6 @@ fn is_workspace_crate(name: &str) -> bool {
 const FORBIDDEN_EXTERNAL: &[&str] = &[
     "rusqlite", "sqlx", "reqwest", "tokio", "hyper", "axum", "tauri", "ureq",
 ];
-
-/// `wind-domain` additionally restricts its whole dependency set.
-const DOMAIN_ALLOWED_EXTERNAL: &[&str] = &["serde", "serde_json", "thiserror", "time"];
 
 /// Evaluate a `cargo metadata` JSON document.
 pub fn check_metadata_json(raw: &str) -> Result<Report, String> {
@@ -488,7 +328,6 @@ fn check_packages(packages: &[Package]) -> Report {
         };
 
         for dependency in &package.dependencies {
-            let is_dev = dependency.kind.as_deref() == Some("dev");
             let looks_internal = dependency.name.starts_with("wind-");
 
             if looks_internal && !policy.allowed_internal.contains(&dependency.name.as_str()) {
@@ -514,23 +353,6 @@ fn check_packages(packages: &[Package]) -> Report {
                     message: format!(
                         "{} -> {} (forbidden external crate in foundation graph)",
                         package.name, dependency.name
-                    ),
-                });
-                continue;
-            }
-
-            if package.name == "wind-domain"
-                && !is_dev
-                && !DOMAIN_ALLOWED_EXTERNAL.contains(&dependency.name.as_str())
-                && !is_workspace_crate(&dependency.name)
-            {
-                report.violations.push(Violation {
-                    kind: ViolationKind::ForbiddenExternal,
-                    package: package.name.clone(),
-                    dependency: dependency.name.clone(),
-                    message: format!(
-                        "wind-domain -> {} (domain must stay infrastructure-free; allowed: {:?})",
-                        dependency.name, DOMAIN_ALLOWED_EXTERNAL
                     ),
                 });
             }

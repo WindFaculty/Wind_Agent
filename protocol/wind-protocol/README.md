@@ -1,8 +1,8 @@
 # wind-protocol
 
 External wire protocol (P11): the serialization contract that crosses the
-process boundary. Owned items were moved out of `wind-contracts` so the
-compatibility bridge can disappear at P13.
+process boundary. Owned items were moved out of `wind-contracts`; the
+compatibility bridge was removed at P13.
 
 This crate contains only envelopes, the protocol error taxonomy, the frozen
 version constants and deterministic JSON Schema generation. It never contains a
@@ -18,7 +18,7 @@ semantics stay in the owning capability crate.
 | `CommandReceipt`, disposition, event cursor | `src/receipt.rs` |
 | `ContractError` taxonomy | `src/error.rs` |
 | JSON Schema generation (`schemas/*.schema.json`) | `src/schema.rs` |
-| Schema version / protocol version constants | `src/lib.rs` (from `wind-domain`) |
+| Schema version / protocol version constants | `src/version.rs` (from `wind-domain` at P13) |
 | Model protocol schema | `core/model/wind-model/src/schema.rs` |
 
 ## Ownership
@@ -27,8 +27,8 @@ semantics stay in the owning capability crate.
   versions or fields before any mutation happens.
 - Everything is deterministic: `schema::generate_all()` is byte-stable and CI
   fails on drift (`wind schema check`, `tests/schema_drift.rs`).
-- `schemas/model-protocol.schema.json` belongs to `wind-model`; `wind-app` and
-  the CLI compose the two owner generators for `wind schema generate|check`.
+- `schemas/model-protocol.schema.json` belongs to `wind-model`; `wind-runtime`
+  and the CLI compose the two owner generators for `wind schema generate|check`.
 
 ## Not owned here
 

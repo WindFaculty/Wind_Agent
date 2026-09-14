@@ -4,14 +4,14 @@
 
 | Decision | Owner |
 |---|---|
-| Is a lifecycle command legal from the current state? | `domain::session_transition` (wind-domain vocabulary, session surface) |
+| Is a lifecycle command legal from the current state? | `domain::session_transition` (capability vocabulary in `domain/state.rs`) |
 | May a session be completed with open turns? | `lifecycle/command.rs` |
 | Does a fork create lineage and leave the source untouched? | `lifecycle/fork.rs` |
 | Which turns are put on `RECOVERY_HOLD` after restart? | `recovery/coordinator.rs` + `lifecycle/hold.rs` |
 | Is a snapshot valid for restoration? | `history/snapshot.rs::validate` |
 | How is a projection rebuilt from authority + events? | `history/snapshot.rs::projection`, `history/projection.rs` |
-| Does the row update commit atomically with its event? | `wind-storage` transaction (caller's unit of work) |
-| Is an event delivered after the commit? | composition root (`wind-app` today) |
+| Does the row update commit atomically with its event? | `wind-adapters` transaction (caller's unit of work) |
+| Is an event delivered after the commit? | composition root (`wind-runtime`) |
 
 Core decides validity; the repository guarantees atomicity. The service never
 publishes events itself: it appends inside the transaction and the caller
@@ -33,7 +33,7 @@ publishes the committed envelope.
    task/attempt/budget state is never reset, and a repeated pass is a no-op.
 6. **Agent reads through its own port** — the agent capability never imports
    this crate; it consumes `SessionReader` implemented by the adapter
-   (`crates/wind-agent-runtime/src/adapters/sessions.rs`).
+   (`adapters/wind-adapters/src/agent/sessions.rs`).
 
 ## Dependency position
 
@@ -41,20 +41,19 @@ publishes the committed envelope.
 core/session/wind-session
         │ depends on
         ▼
-wind-domain + wind-kernel + wind-protocol (vocabulary/wire envelopes)
-wind-storage + wind-event-runtime (persistence primitives, until P10 inversion)
+wind-kernel + wind-protocol + wind-platform (database mechanics)
+                         (ports::SessionStore, ports::SessionEventLog)
 
-bridge:    wind-session-runtime ──re-exports──► wind-session (removed P13)
-consumer:  wind-app ──composes──► wind-session (also bridges via Runtime facade)
+adapter:   wind-adapters ──implements──► SqliteSessionStore / EventStore
+consumer:  runtime/wind-runtime ──composes──► wind-session
 ```
 
-`wind-app` keeps only composition/orchestration: it runs the artifact recovery
-scan, delegates session recovery to `wind-session`, and merges both counters
-into one startup summary. Session recovery logic does not live there anymore.
+P13 completed the port inversion (`ports/` + `domain/rows.rs` live here;
+implementations in `wind-adapters`) and removed the `wind-session-runtime` /
+`wind-domain` / `wind-storage` / `wind-event-runtime` bridges. Runtime keeps
+only composition/orchestration and merges recovery counters into one startup
+summary.
 
 ## Deferred to later phases
 
-- `ports/` for session persistence inversion (repository/event store behind
-  capability ports) belongs to P10; no dummy interfaces are declared before the
-  dependency actually needs inverting.
 - Semantic compaction / advanced memory are explicitly out of scope (P07 plan).

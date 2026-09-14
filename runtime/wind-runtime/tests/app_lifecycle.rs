@@ -8,9 +8,9 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use tempfile::TempDir;
-use wind_domain::CorrelationId;
 use wind_fixtures::FakeClock;
 use wind_kernel::Clock;
+use wind_kernel::CorrelationId;
 use wind_runtime::{
     run_doctor, App, AppDependencies, AppError, AppOptions, AppState, CheckStatus, DoctorOptions,
     LoggingMode,
@@ -135,7 +135,7 @@ fn app_005_graceful_shutdown_has_clean_lifecycle() {
 
 #[test]
 fn bootstrap_logs_share_the_correlation_id() {
-    let capture = wind_observability::install_capture(tracing::Level::TRACE);
+    let capture = wind_platform::observability::install_capture(tracing::Level::TRACE);
     let ws = workspace_with(VALID_CONFIG);
     let correlation = "corr_app_log_propagation";
     let mut app = bootstrap(ws.path(), correlation).unwrap();

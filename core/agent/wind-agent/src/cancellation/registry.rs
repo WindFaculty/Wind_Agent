@@ -1,7 +1,7 @@
 //! In-process cancellation registry: one live token per running turn.
 
 use crate::facade::AgentRuntime;
-use wind_domain::TurnId;
+use wind_kernel::TurnId;
 use wind_model::domain::CancelToken;
 
 /// A turn whose model request is currently in flight in this process.

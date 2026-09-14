@@ -7,7 +7,7 @@ use crate::events::{payload, EventSpec};
 use crate::facade::AgentRuntime;
 use crate::ports::turn_repository::InterruptRequestRequest;
 use serde_json::json;
-use wind_domain::CorrelationId;
+use wind_kernel::CorrelationId;
 
 impl AgentRuntime {
     pub fn reconcile_interrupted(

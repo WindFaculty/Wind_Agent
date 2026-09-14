@@ -5,15 +5,19 @@
 //! derived snapshots/projections. Agent code never owns session lifecycle; it
 //! reads session state through its own `SessionReader` port.
 //!
-//! Compatibility: `wind-session-runtime` re-exports this API for pre-P07
-//! callers; the bridge is removed at P13.
+//! The P07 compatibility bridge (`wind-session-runtime`) was removed at P13;
+//! callers import `wind_session::*` directly.
 
 pub mod domain;
 pub mod error;
 pub mod history;
 pub mod lifecycle;
+pub mod ports;
 pub mod recovery;
 
+pub use domain::state::{
+    session_transition, SessionCommand, SessionMode, SessionState, SessionTransition,
+};
 pub use domain::{SessionMutation, SessionSummary, SessionView, TurnFixture};
 pub use error::SessionError;
 pub use history::{

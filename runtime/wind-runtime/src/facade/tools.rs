@@ -5,10 +5,11 @@ use crate::bootstrap::error::AppError;
 use crate::composition::core_modules::RuntimeCore;
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use wind_domain::{SessionId, ToolOperationState};
+use wind_adapters::persistence::{ToolOperationRepository, VerificationRunRepository};
+use wind_kernel::SessionId;
 use wind_model::domain::ToolSchema;
 use wind_security::{ApprovalDecisionRow, ApprovalRequestRow};
-use wind_storage::{ToolOperationRepository, VerificationRunRepository};
+use wind_tooling::ToolOperationState;
 
 /// Runtime facade for tool execution state (read/approval only; execution
 /// itself happens inside the agent coding loop).

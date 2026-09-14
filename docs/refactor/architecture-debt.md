@@ -1,7 +1,12 @@
-# Architecture Debt (baseline P00)
+# Architecture Debt (baseline P00 → P13)
 
 Danh sách nợ kiến trúc đã biết tại baseline. Từ P01 trở đi:
 **existing debt = allowed tạm thời trong allowlist; new debt = forbidden.**
+
+> **P13 DONE — architecture debt = 0.** `architecture-debt.toml` không còn entry
+> nào (file-size, dependency, legacy import đều rỗng); chỉ còn exception chính
+> thức: generated code, migration, fixture, static schema. Tài liệu này giữ lại
+> lịch sử nợ và cách từng phase đã trả.
 
 Nguồn: `windagent_architecture_comparison_report.md`, `docs/refactor/baseline.md`.
 
@@ -174,6 +179,22 @@ tests G02–G04 chuyển về `runtime/wind-runtime/tests`. API pre-P12 vẫn t�
 tạm trong `composition/legacy.rs` cho tới P13 (khi bridge bị xoá và tests được
 migrate sang facade).
 
+**P13 đã xử lý (debt = 0)**: 21 bridge/legacy crate bị xoá
+(`wind-domain`, `wind-contracts`, `wind-storage`, `wind-app`,
+`wind-session-runtime`, `wind-context-core`, `wind-instruction-runtime`,
+`wind-policy`, `wind-approval`, `wind-sandbox`, `wind-model-catalog`,
+`wind-model-gateway`, `wind-providers`, `wind-artifacts`, `wind-secrets`,
+`wind-observability`, `wind-config`, `wind-event-runtime`,
+`wind-command-runtime`, `wind-tool-runtime`, `wind-agent-runtime`) → workspace
+còn 15 member. Port inversion persistence hoàn tất cho session/security/
+workspace (`ports::{SessionStore, SessionEventLog, ApprovalStore,
+WorkspaceStore}` trong core; `Sqlite*Store` trong adapters). Physical adapters
+(providers/tools/filesystem/secrets/agent/messaging) và platform modules
+(configuration/observability) vào target layout. `composition/legacy.rs` +
+alias `Runtime` bị xoá; mọi suite chạy qua facade. `architecture-debt.toml`
+rỗng — file-size, dependency và legacy import allowlist đều không còn entry;
+`check-deps.ps1 -SelfTest` PASS với 15 package.
+
 ### 3.2 Hạng mục khác
 
 | Hạng mục | Trạng thái | Xử lý |
@@ -181,14 +202,14 @@ migrate sang facade).
 | `rusqlite` trong dev-deps | **resolved ở P12 cho `wind-app`** | tests persistence chuyển sang `runtime/wind-runtime/tests` (không cần `rusqlite` dev-dep); `wind-storage` chỉ còn test bridge, xoá cùng crate ở P13 |
 | `windows-sys` chỉ nằm trong `platform/wind-platform` | **resolved ở P09/P10** | P06 chuyển launcher/AppContainer; P09 chuyển handle-relative filesystem, sandbox probes và credential primitives; P10 chuyển process-liveness probe khỏi `wind-artifacts` |
 | Repository sở hữu business transition (`WHERE state IN ('CREATED','RUNNING')`) | **resolved ở P04** | `TurnStateMachine::transition` quyết định validity; repository chỉ CAS (`UPDATE ... WHERE state = ?` để bảo vệ race) |
-| Port inversion cho persistence của session/security/workspace | debt | `wind-session`, `wind-security`, `wind-workspace` vẫn gọi repository qua bridge `wind-storage`; P12 xác nhận transaction-boundary abstraction thuộc composition root nhưng chưa đảo port (behavior freeze) — xử lý ở P13 khi bridge bị xoá, ghi tại `adapters/wind-adapters/ARCHITECTURE.md` |
-| Physical adapters (`tools`, `providers`, `filesystem/artifacts`, `secrets`) | debt | chuyển vào `adapters/wind-adapters` ở P13 theo tiền lệ P06 (không tạo crate chỉ để đạt layout) |
-| `wind-contracts` là god contract crate (baseline 4,401 LOC: kernel + DTO + event + command + policy + schema) | **resolved ở P11** | P02 tách kernel; P05/P06 tách model/tool DTO; P11 tách protocol/security/agent/fixtures, bridge chỉ còn explicit re-export (xoá ở P13) |
-| `wind-domain` trộn kernel primitive + business vocabulary | **resolved ở P02** | `wind-kernel` sở hữu identity/error/time/cancellation; `wind-domain` còn value + state + compatibility shim |
-| `wind-app` expose internal handles (`storage()`, `gateway()`, `model_catalog()`, ...) | **resolved ở P12** | composition root chuyển về `runtime/wind-runtime`; public surface là 5 facade; CLI chỉ phụ thuộc `wind-runtime`; API legacy tạm giữ trong `composition/legacy.rs` (P13 xoá) |
+| Port inversion cho persistence của session/security/workspace | **resolved ở P13** | `wind-session`/`wind-security`/`wind-workspace` sở hữu port + rows; `SqliteSessionStore`/`SqliteApprovalStore`/`SqliteWorkspaceStore` nằm trong `adapters/wind-adapters`; bridge `wind-storage` xoá |
+| Physical adapters (`tools`, `providers`, `filesystem/artifacts`, `secrets`) | **resolved ở P13** | chuyển vào `adapters/wind-adapters/src/{tools,providers,filesystem,secrets}` theo tiền lệ P06; `wind-config`/`wind-observability` về `platform/wind-platform/src/{configuration,observability}`; không còn crate bridge |
+| `wind-contracts` là god contract crate (baseline 4,401 LOC: kernel + DTO + event + command + policy + schema) | **resolved ở P11/P13** | P02 tách kernel; P05/P06 tách model/tool DTO; P11 tách protocol/security/agent/fixtures; P13 xoá hẳn bridge |
+| `wind-domain` trộn kernel primitive + business vocabulary | **resolved ở P02/P13** | `wind-kernel` sở hữu identity/error/time/cancellation; P13 phân state vocabulary về từng owner (`core/agent`, `core/session`, `core/security`) và version contracts về `wind-protocol`; crate xoá |
+| `wind-app` expose internal handles (`storage()`, `gateway()`, `model_catalog()`, ...) | **resolved ở P12/P13** | composition root chuyển về `runtime/wind-runtime`; public surface là 5 facade; `composition/legacy.rs` và `wind-app` đã xoá ở P13; CLI chỉ phụ thuộc `wind-runtime` |
 | Agent truy cập trực tiếp `wind_storage::*` thay vì port | **resolved ở P04** | `wind-agent` chỉ phụ thuộc `ports/*`; adapter nằm ở compat `wind-agent-runtime` |
 | Session recovery logic nằm trong `wind-app` | **resolved ở P07** | `SessionRecovery` về `core/session/wind-session/src/recovery/`; `wind-app` chỉ compose artifact scan + summary |
-| Chưa có README/ARCHITECTURE cấp module | giảm ở P02–P12 | `core/kernel` (P02), `wind-agent-runtime` (P03), `core/agent/wind-agent` (P04), `core/model/wind-model` (P05), `core/tooling/wind-tooling` + `platform/wind-platform` + `wind-tool-runtime` (P06), `core/session/wind-session` (P07), `core/context/wind-context` (P08), `core/security/wind-security` + `core/workspace/wind-workspace` (P09), `adapters/wind-adapters` (P10), `runtime/wind-runtime` + `wind-app` bridge (P12); các capability còn lại tạo ở phase tương ứng |
+| Chưa có README/ARCHITECTURE cấp module | **resolved ở P13** | README/ARCHITECTURE có cho toàn bộ target layout: `core/*` (P02–P09), `platform/wind-platform` (P06–P13), `adapters/wind-adapters` (P10–P13), `runtime/wind-runtime` (P12/P13), `protocol/wind-protocol` (P11), `crates/wind-fixtures` (P11) |
 | Compaction/memory implementation | ngoài scope | không tạo dummy implementation (P07/P08 ghi rõ) |
 
 ## 4. Điều kiện xoá debt
@@ -202,4 +223,7 @@ fixture
 static schema
 ```
 
-Khi đó xoá: file-size allowlist, dependency allowlist, legacy import allowlist.
+**P13 DONE**: file-size allowlist, dependency allowlist và legacy import
+allowlist đều đã xoá (không còn entry trong `architecture-debt.toml`). Chỉ còn
+các exception chính thức nêu trên; vi phạm mới fail ngay qua 6 suite
+`tests/architecture/*` và `wind deps check`.

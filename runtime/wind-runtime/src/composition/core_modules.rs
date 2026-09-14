@@ -11,17 +11,16 @@ use crate::composition::tooling::Tooling;
 use serde_json::{json, Map};
 use std::path::Path;
 use std::sync::Arc;
-use wind_artifacts::ArtifactStore;
-use wind_command_runtime::{CommandHandler, CommandRuntime};
-use wind_config::ProviderConfig;
-use wind_domain::{
-    CommandId, CorrelationId, IdempotencyKey, PrincipalId, SchemaVersion, SessionId,
-};
-use wind_event_runtime::EventBus;
+use wind_adapters::filesystem::ArtifactStore;
+use wind_adapters::messaging::{CommandHandler, CommandRuntime};
+use wind_kernel::{CommandId, CorrelationId, PrincipalId, SessionId};
 use wind_kernel::{IdKind, IdSource};
+use wind_platform::configuration::ProviderConfig;
+use wind_platform::database::Storage;
+use wind_platform::messaging::EventBus;
 use wind_protocol::{CommandEnvelope, CommandKind, CommandReceipt, Principal, PrincipalKindValue};
+use wind_protocol::{IdempotencyKey, SchemaVersion};
 use wind_session::{SessionService, SnapshotService};
-use wind_storage::Storage;
 use wind_workspace::{
     ResolvedWorkspace, ResolvedWorkspaceContext, WorkspaceContextOptions, WorkspaceService,
 };
