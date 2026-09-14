@@ -25,7 +25,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | **P12** | Build `wind-runtime` composition root | thu nhỏ `wind-app`, facade-only public API | **DONE** | fmt, clippy, workspace test (467/0/1), 11 arch tests PASS, `check-deps.ps1 -SelfTest` PASS (36 packages), CLI chỉ phụ thuộc `wind-runtime` | `runtime/wind-runtime/**`; bridge `crates/wind-app`; `apps/cli` facade-only; tests chuyển về `runtime/wind-runtime/tests/` |
 | **P13** | Remove compatibility crates | xoá legacy re-export crate | **DONE** | fmt, clippy, workspace test (458/0/2), 11 arch tests PASS, `check-deps.ps1 -SelfTest` PASS (15 packages), architecture debt = 0 | `core/*/src/{domain,ports}/**`; `adapters/wind-adapters/src/{providers,tools,filesystem,secrets,agent,messaging}`; `platform/wind-platform/src/{configuration,observability}`; `core/kernel/wind-kernel/tests/domain_contract.rs`; `runtime/wind-runtime/src/composition/**` |
 | **P14** | AI navigation acceptance | gate `tests/architecture/ai_navigation.rs` + đo locality 8 case | **DONE** | 5 test P14 PASS; 243 routing target resolve; 8/8 case trong budget (files ≤6, context ≤2000 LOC) | `tests/architecture/ai_navigation.rs`; `docs/architecture/ai-navigation.md` §4.1; `tests/architecture/README.md` |
-| P15 | Agent loop & latency optimization | duplicate detection, loop detector, early completion | PENDING | benchmark; correctness không đổi | — |
+| **P15** | Agent loop & latency optimization | duplicate detection, loop detector, early completion, tool economy, benchmark metrics | **DONE** | fmt, clippy (`-D warnings`), workspace test (482/0/2), 11 arch tests PASS, `check-deps -SelfTest` PASS, 5 P15 acceptance test PASS, offline harness dry-run trả `duplicate_calls_{proposed,suppressed}`/`loop_signals` | `core/agent/wind-agent/src/{domain/loop_policy.rs,execution/duplicate_calls.rs,execution/tool_economy.rs,termination/loop_detector.rs}`; `execution/{execution_loop,tool_step}.rs`; `runtime/wind-runtime/tests/p15_optimization.rs`; `scripts/kira_agent_benchmark.py`; `docs/refactor/optimization-p15.md` |
 
 ## P00 deliverables (đã hoàn thành)
 
@@ -921,4 +921,48 @@ P14 có thể bắt đầu.
 | G6 | protected-file violation = 0 | giữ nguyên (không đổi code runtime) |
 
 P15 có thể bắt đầu.
+
+## P15 deliverables (đã hoàn thành)
+
+1. **P15.1 duplicate-call detection** — `core/agent/wind-agent/src/execution/duplicate_calls.rs`:
+   `ToolCallFingerprint` (JSON key order + path separator chuẩn hoá), `RecentToolCallWindow`
+   (bounded), `DuplicatePolicy`. Chỉ call read-only (`!effectful`) được suppress;
+   mọi call effectful xoá window (context đổi). Tool result trả về model có
+   `"duplicate": true` + `previous_call_id` + `previous_summary`.
+2. **P15.2 loop detector** — `core/agent/wind-agent/src/termination/loop_detector.rs`:
+   `StepSignature::ToolCalls(ToolCallFingerprint)`; phát hiện identical step lặp
+   `loop_repeat_threshold` lần và chu trình `A -> B -> A -> B`. Lần phát hiện đầu
+   append nudge message, lần thứ hai finalize `FAILED` với reason
+   `loop detected (...)` — không bao giờ `COMPLETED`.
+3. **P15.3 early completion** — `execution_loop.rs::try_complete` cache
+   `VerificationResult` theo `effect_revision`: khi không có effectful call nào
+   từ lần verify trước, verdict được tái sử dụng (pass → complete ngay, fail →
+   repair round luôn) thay vì chạy lại deterministic verification.
+4. **P15.4 tool economy** — `core/agent/wind-agent/src/execution/tool_economy.rs`:
+   digest bounded (file read/written + last verification) chỉ append khi state
+   đổi; `execution_loop.rs` chèn trước model step kế tiếp.
+5. **P15.5 benchmark metrics** — `CodingReport.{duplicate_calls, loop_signals}`,
+   CLI `wind task --json`, harness `bench.py` (`duplicate_calls_proposed`,
+   `duplicate_calls_suppressed`, `loop_signals`), `scripts/kira_agent_benchmark.py
+   inspect` thêm query `duplicate_tool_calls` + `turn_outcomes`.
+6. **Policy** — `core/agent/wind-agent/src/domain/loop_policy.rs` (`LoopPolicy`)
+   với `CodingLoop::with_loop_policy`; production dùng default.
+7. **Tests** — 14 unit test (duplicate window, loop detector, tool economy) +
+   `runtime/wind-runtime/tests/p15_optimization.rs` (5 acceptance test) + 4
+   scripted scenario `p15-*` trong `scripted_scenarios.rs`.
+8. **Docs** — `docs/refactor/optimization-p15.md`; README/ARCHITECTURE của
+   `wind-agent` thêm routing/authority/invariant P15.
+
+## P15 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace` | 482 passed / 0 failed / 2 ignored (463 P14 + 19 test P15) |
+| G3 | 10/10 G04 invariants PASS | PASS (completion vẫn do deterministic verification quyết định; loop chỉ `FAILED`) |
+| G4 | architecture suite | PASS (file-size, boundaries, dependency; không debt mới) |
+| G5 | P15 acceptance | PASS (5/5 test: suppress + report, loop fail-fast, nudge recovery, alternating cycle, cached verification) |
+| G6 | protected-file violation = 0 | giữ nguyên (không đổi authority/policy) |
+| G7 | P15.5 benchmark wiring | PASS (offline harness dry-run `--run 0 --no-grade` trả đủ metric; live comparison chạy khi có `KIRA_API_KEY`) |
 

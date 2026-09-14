@@ -114,7 +114,7 @@ impl ScriptedScenario {
         "cdd6c109503d4e19cad782eef4d9ba162af0d84727445edbb9d300df1adc6048";
 
     /// Built-in scenarios used by tests, the CLI demo and the fault matrix.
-    pub const IDS: [&'static str; 25] = [
+    pub const IDS: [&'static str; 29] = [
         "text-basic",
         "text-unicode",
         "text-empty",
@@ -140,6 +140,10 @@ impl ScriptedScenario {
         "g04-empty-then-fix",
         "g04-length-then-fix",
         "g04-invalid-args",
+        "p15-duplicate-read",
+        "p15-loop-read",
+        "p15-loop-recovered",
+        "p15-alternating-loop",
     ];
 
     /// Slow stream used by the cancellation/E2E demo.
@@ -405,6 +409,94 @@ impl ScriptedScenario {
                     r#"{"path":"bug.txt","#,
                 )]),
                 final_turn("Could not edit; reporting instead."),
+            ],
+            // P15.1: the same read-only call is proposed twice; the second
+            // execution must be suppressed and the previous result reused.
+            "p15-duplicate-read" => vec![
+                tool_turn(vec![tool_call(
+                    "call_p15_read_1",
+                    "read_file",
+                    r#"{"path":"bug.txt"}"#,
+                )]),
+                tool_turn(vec![tool_call(
+                    "call_p15_read_2",
+                    "read_file",
+                    r#"{"path":".\\bug.txt"}"#,
+                )]),
+                tool_turn(vec![tool_call(
+                    "call_p15_write",
+                    "write_file",
+                    &format!(
+                        r#"{{"path":"bug.txt","content":"fixed\n","expected_hash":"{}"}}"#,
+                        Self::G04_BUG_ORIGINAL_HASH
+                    ),
+                )]),
+                final_turn("Fixed the bug."),
+            ],
+            // P15.2: an identical read repeats forever. The last response
+            // repeats, so only the loop detector can stop the turn before the
+            // model-call budget dies.
+            "p15-loop-read" => vec![tool_turn(vec![tool_call(
+                "call_p15_read",
+                "read_file",
+                r#"{"path":"bug.txt"}"#,
+            )])],
+            // P15.2 recovery: the detector nudges the model after the third
+            // identical read and the model breaks out with the actual fix.
+            "p15-loop-recovered" => vec![
+                tool_turn(vec![tool_call(
+                    "call_p15_read_1",
+                    "read_file",
+                    r#"{"path":"bug.txt"}"#,
+                )]),
+                tool_turn(vec![tool_call(
+                    "call_p15_read_2",
+                    "read_file",
+                    r#"{"path":"bug.txt"}"#,
+                )]),
+                tool_turn(vec![tool_call(
+                    "call_p15_read_3",
+                    "read_file",
+                    r#"{"path":"bug.txt"}"#,
+                )]),
+                tool_turn(vec![tool_call(
+                    "call_p15_write",
+                    "write_file",
+                    &format!(
+                        r#"{{"path":"bug.txt","content":"fixed\n","expected_hash":"{}"}}"#,
+                        Self::G04_BUG_ORIGINAL_HASH
+                    ),
+                )]),
+                final_turn("Fixed the bug."),
+            ],
+            // P15.2: read -> failing command -> read -> failing command is an
+            // alternating cycle even though no single step repeats twice.
+            "p15-alternating-loop" => vec![
+                tool_turn(vec![tool_call(
+                    "call_p15_read_1",
+                    "read_file",
+                    r#"{"path":"bug.txt"}"#,
+                )]),
+                tool_turn(vec![tool_call(
+                    "call_p15_exec_1",
+                    "exec",
+                    r#"{"executable":"cmd","args":["/C","exit 1"],"timeout_ms":10000}"#,
+                )]),
+                tool_turn(vec![tool_call(
+                    "call_p15_read_2",
+                    "read_file",
+                    r#"{"path":"bug.txt"}"#,
+                )]),
+                tool_turn(vec![tool_call(
+                    "call_p15_exec_2",
+                    "exec",
+                    r#"{"executable":"cmd","args":["/C","exit 1"],"timeout_ms":10000}"#,
+                )]),
+                tool_turn(vec![tool_call(
+                    "call_p15_read_3",
+                    "read_file",
+                    r#"{"path":"bug.txt"}"#,
+                )]),
             ],
             _ => return None,
         };

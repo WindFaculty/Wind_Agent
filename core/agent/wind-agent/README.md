@@ -24,6 +24,11 @@ crates, so an agent change never opens a bridge crate.
 | Transition intent from a response/failure | `src/execution/transition.rs` |
 | One turn entry point (`run_turn`, `run_turn_step`) | `src/execution/execute_turn.rs` |
 | Empty / reasoning-only / truncated / filtered completion | `src/completion/` |
+| Duplicate read-only call suppression (P15.1) | `src/execution/duplicate_calls.rs` |
+| Repeated-step / alternating-cycle loop detection (P15.2) | `src/termination/loop_detector.rs` |
+| Early completion (cached deterministic verification, P15.3) | `src/execution/execution_loop.rs` (`try_complete`) |
+| Tool-economy digest in the model context (P15.4) | `src/execution/tool_economy.rs` |
+| P15 behavior policy (windows, thresholds, toggles) | `src/domain/loop_policy.rs` |
 | Stops too early / too late (budget + finalize) | `src/termination/termination_policy.rs`, `src/termination/stop_condition.rs` |
 | Wall-clock timeout | `src/termination/timeout.rs` |
 | Verification criteria/request/result (pure vocabulary) | `src/domain/verification.rs` |

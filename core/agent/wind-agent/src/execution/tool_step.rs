@@ -4,11 +4,13 @@
 
 use crate::domain::budget::CodingBudget;
 use crate::error::AgentError;
+use crate::execution::duplicate_calls::{DuplicatePolicy, DuplicateVerdict, ToolCallFingerprint};
+use crate::execution::tool_economy::ToolEconomy;
 use crate::facade::AgentRuntime;
 use crate::ports::tool_port::{ToolDispatch, ToolDispatchOutcome, WorkspaceContext};
 use crate::ports::turn_repository::ModelToolCall;
 use crate::termination::stop_condition;
-use serde_json::json;
+use serde_json::{json, Value};
 use wind_kernel::{ErrorCode, OperationId, RuntimeError, SessionId, ToolCallId, TurnId};
 use wind_model::domain::CancelToken;
 use wind_tooling::domain::{CanonicalToolCall, ExecutionOutcome, ToolCallScope, ToolResult};
@@ -27,6 +29,10 @@ pub(crate) struct ToolBatchRequest<'a> {
 pub(crate) struct ToolBatchState {
     pub(crate) tool_calls_used: u32,
     pub(crate) effects_observed: bool,
+    /// Read-only calls suppressed as duplicates (P15.1).
+    pub(crate) duplicate_calls: u32,
+    /// Effectful calls attempted; gates verification reuse (P15.3).
+    pub(crate) effect_revision: u64,
 }
 
 /// Why a batch stopped before finishing all calls.
@@ -46,6 +52,8 @@ pub(crate) fn execute_tool_batch(
     dispatch: &dyn ToolDispatch,
     request: &ToolBatchRequest<'_>,
     state: &mut ToolBatchState,
+    duplicates: &mut DuplicatePolicy,
+    economy: &mut ToolEconomy,
 ) -> Result<Option<ToolBatchExit>, AgentError> {
     for row in request.calls {
         if request.cancel.is_cancelled() {
@@ -82,6 +90,7 @@ pub(crate) fn execute_tool_batch(
             )?;
             continue;
         }
+        let arguments: Value = parse_arguments(row)?;
         let effectful = match dispatch.tool_effect_class(&row.tool_name) {
             Some((class, spawns_process)) => class.mutates() || spawns_process,
             // An unregistered tool cannot execute (the pipeline rejects it
@@ -90,10 +99,51 @@ pub(crate) fn execute_tool_batch(
         };
         if effectful {
             state.effects_observed = true;
+            state.effect_revision += 1;
+            // The read cache is only valid until the next effectful action.
+            duplicates.invalidate();
+        } else {
+            let fingerprint = ToolCallFingerprint::from_json(&row.tool_name, &row.arguments_json);
+            if let DuplicateVerdict::Suppressed {
+                previous_call_id,
+                previous_summary,
+            } = duplicates.check(&fingerprint)
+            {
+                // P15.1: the exact read-only call already ran and the context
+                // did not change; dispatch is skipped and the model is told
+                // which result still applies.
+                state.duplicate_calls += 1;
+                runtime.append_tool_result_message(
+                    request.turn_id,
+                    &provider_call_id,
+                    json!({
+                        "tool_call_id": row.call_id,
+                        "tool_name": row.tool_name,
+                        "ok": true,
+                        "duplicate": true,
+                        "previous_call_id": previous_call_id,
+                        "summary": "duplicate call suppressed: the previous result still applies",
+                        "previous_summary": previous_summary,
+                    }),
+                )?;
+                continue;
+            }
         }
-        let call = canonical_call(request.turn_id, request.workspace, row)?;
+        let call = canonical_call(request.turn_id, request.workspace, row, arguments.clone())?;
         match dispatch.dispatch_call(&call, request.session_id, request.workspace, request.cancel) {
             Ok(ToolDispatchOutcome::Completed(result)) => {
+                let fingerprint =
+                    ToolCallFingerprint::from_json(&row.tool_name, &row.arguments_json);
+                let succeeded = result.execution_outcome == ExecutionOutcome::Succeeded;
+                if !effectful {
+                    duplicates.record_executed(
+                        fingerprint,
+                        &row.call_id,
+                        &result.output.summary,
+                        succeeded,
+                    );
+                }
+                economy.observe_tool_call(&row.tool_name, &arguments, succeeded);
                 runtime.append_tool_result_message(
                     request.turn_id,
                     &provider_call_id,
@@ -111,6 +161,17 @@ pub(crate) fn execute_tool_batch(
             }
             Err(error) => {
                 // Tool errors are data for the model, not a task completion.
+                let fingerprint =
+                    ToolCallFingerprint::from_json(&row.tool_name, &row.arguments_json);
+                if !effectful {
+                    duplicates.record_executed(
+                        fingerprint,
+                        &row.call_id,
+                        &error.message_safe,
+                        false,
+                    );
+                }
+                economy.observe_tool_call(&row.tool_name, &arguments, false);
                 runtime.append_tool_result_message(
                     request.turn_id,
                     &provider_call_id,
@@ -129,19 +190,23 @@ pub(crate) fn execute_tool_batch(
     Ok(None)
 }
 
+fn parse_arguments(row: &ModelToolCall) -> Result<Value, AgentError> {
+    serde_json::from_str(&row.arguments_json).map_err(|error| {
+        RuntimeError::new(
+            ErrorCode::StorageError,
+            format!("database integrity check failed: tool arguments: {error}"),
+            "corr_agent",
+        )
+        .into()
+    })
+}
+
 fn canonical_call(
     turn_id: &TurnId,
     workspace: &dyn WorkspaceContext,
     row: &ModelToolCall,
+    arguments: Value,
 ) -> Result<CanonicalToolCall, AgentError> {
-    let arguments: serde_json::Value =
-        serde_json::from_str(&row.arguments_json).map_err(|error| {
-            RuntimeError::new(
-                ErrorCode::StorageError,
-                format!("database integrity check failed: tool arguments: {error}"),
-                "corr_agent",
-            )
-        })?;
     Ok(CanonicalToolCall {
         tool_call_id: ToolCallId::new(row.call_id.clone()).map_err(|error| {
             RuntimeError::new(

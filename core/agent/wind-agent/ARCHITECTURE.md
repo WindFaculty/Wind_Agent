@@ -13,6 +13,8 @@
 | Result commit | `src/execution/response_commit.rs`, `src/execution/failure_commit.rs` | usage, transcript, tool calls, events |
 | Completion classification | `src/completion/` | text / tool_calls / reasoning_only / empty / truncated / filtered |
 | Coding loop + budgets | `src/execution/execution_loop.rs` | verification decides completion (G04-12) |
+| P15 duplicate suppression / loop detection | `src/execution/duplicate_calls.rs`, `src/termination/loop_detector.rs` | identical read-only calls are not re-executed; identical steps are a loop |
+| P15 tool-economy digest | `src/execution/tool_economy.rs` | trusted runtime note appended only when tool state changed |
 | Tool batch | `src/execution/tool_step.rs` | goes through `ports::ToolDispatch` only |
 | Turn finalization | `src/termination/termination_policy.rs` | effective state + terminal event |
 | Persistence atomicity | `ports::TurnRepository` (implemented by composition root) | `UPDATE ... WHERE state = ...` CAS |
@@ -65,6 +67,8 @@ execution/ -> facade.rs
 | Stale tool transition emits no second terminal event (P00.2) | `TransitionResult.changed` guard before any write |
 | Cancelled request cannot complete (P00.3) | guarded `StartRunning`/`PhaseIfRunning`/`Finish` intents |
 | G04-12: side-effecting coding task without verification is FAILED | `execution/execution_loop.rs` (`effects_observed`) |
+| P15: a suppressed duplicate never hides an effect | `execution/tool_step.rs` (suppression only when `!effectful`, cache invalidated by every effectful call) |
+| P15: a loop never completes a turn | `termination/loop_detector.rs` + `execution_loop.rs` (nudge once, then `FAILED` with a loop reason) |
 | Usage durable even when the provider omitted it | `response_commit.rs` (NULL = UNKNOWN) |
 | Crash points: AfterMutation / AfterModelRequest / AfterFirstModelToken / AfterProviderCompleted | caller-tx checkpoint + adapters in `wind-adapters/src/agent` |
 
@@ -87,3 +91,29 @@ P03 split the former god `service.rs` (1,612 LOC) inside
 and replaced the concrete storage/gateway/catalog/context fields with the ports
 above. P13 deleted the legacy crate: concrete adapters now live in
 `adapters/wind-adapters/src/agent`.
+
+## Optimization note (P15)
+
+P15 is the first phase allowed to change behavior. The optimized loop is still
+the same state machine; only the amount of work per step changed:
+
+```text
+read-only call repeated, context unchanged
+        → dispatch skipped, previous result reused (duplicate_calls++)
+
+identical tool step repeated (or A/B/A/B cycle)
+        → nudge once, then FAILED "loop detected"
+
+usable completion, verification already ran, no effect since
+        → reuse the verdict: a pass completes without a redundant check run,
+          a repeated failure goes straight to the repair round
+
+tool state changed since the model last saw it
+        → append the trusted runtime digest to the transcript
+```
+
+Every knob lives in `domain/loop_policy.rs` (`LoopPolicy`), so a future config
+file or a test can disable one optimization without touching the loop. The
+correctness gates are unchanged: tool-call budgets still count every proposed
+call (suppressed included), verification still decides completion, and a loop
+ends in `FAILED`, never in `COMPLETED`.

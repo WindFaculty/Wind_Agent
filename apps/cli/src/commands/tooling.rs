@@ -278,6 +278,8 @@ pub fn task(
                             "result": outcome.report.outcome,
                             "tool_calls": outcome.report.tool_calls,
                             "model_calls": outcome.report.model_calls,
+                            "duplicate_calls": outcome.report.duplicate_calls,
+                            "loop_signals": outcome.report.loop_signals,
                             "duration_ms": outcome.report.duration_ms,
                         }),
                     );
@@ -297,14 +299,16 @@ fn print_report(report: &CodingReport, json: bool) {
                 "turn_id": report.turn_id.as_str(),
                 "tool_calls": report.tool_calls,
                 "model_calls": report.model_calls,
+                "duplicate_calls": report.duplicate_calls,
+                "loop_signals": report.loop_signals,
                 "duration_ms": report.duration_ms,
                 "outcome": report.outcome,
             }),
         );
     } else {
         println!(
-            "[coding] {} tool calls, {} model calls, {} ms",
-            report.tool_calls, report.model_calls, report.duration_ms
+            "[coding] {} tool calls, {} model calls, {} duplicates, {} ms",
+            report.tool_calls, report.model_calls, report.duplicate_calls, report.duration_ms
         );
     }
 }

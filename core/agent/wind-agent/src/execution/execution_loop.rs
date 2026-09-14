@@ -3,13 +3,29 @@
 //! The loop owns budget, cancellation and completion semantics. It never
 //! decides completion from model text: a turn becomes `COMPLETED` only after
 //! the deterministic verification criteria pass.
+//!
+//! P15 adds the first behavior optimizations on top of that contract:
+//!
+//! ```text
+//! duplicate call suppression   execution/duplicate_calls.rs
+//! loop detection               termination/loop_detector.rs
+//! early (cached) verification  verification cache below
+//! tool economy digest          execution/tool_economy.rs
+//! ```
+//!
+//! None of them weakens a gate: suppression only applies to read-only calls
+//! whose context did not change, the loop detector only fires on identical
+//! steps, and completion still requires a passing deterministic verification.
 
 use crate::completion::completion_output::CompletionOutput;
 use crate::completion::recovery_nudge::{unusable_output_feedback, MAX_UNUSABLE_ROUNDS};
 use crate::domain::budget::CodingBudget;
+use crate::domain::loop_policy::LoopPolicy;
 use crate::domain::state::{TurnPhase, TurnState};
 use crate::error::AgentError;
+use crate::execution::duplicate_calls::{DuplicatePolicy, ToolCallFingerprint};
 use crate::execution::execute_turn::TurnOutcome;
+use crate::execution::tool_economy::ToolEconomy;
 use crate::execution::tool_step::{
     execute_tool_batch, ToolBatchExit, ToolBatchRequest, ToolBatchState,
 };
@@ -17,12 +33,16 @@ use crate::facade::AgentRuntime;
 use crate::ports::model_port::ModelStreamConsumer;
 use crate::ports::tool_port::{ToolDispatch, WorkspaceContext};
 use crate::ports::verifier_port::VerifierPort;
+use crate::termination::loop_detector::{LoopDetector, LoopSignal, StepSignature};
 use crate::termination::{stop_condition, timeout};
 use crate::verification::{VerificationRequest, VerificationResult};
 use std::sync::Arc;
 use std::time::Instant;
 use wind_kernel::{CorrelationId, OperationId, SessionId, TurnId};
 use wind_model::domain::CancelToken;
+
+/// How many file entries the tool-economy digest keeps.
+const TOOL_ECONOMY_LIMIT: usize = 12;
 
 /// Terminal (or suspended) state of one coding run.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -48,6 +68,10 @@ pub struct CodingReport {
     pub outcome: CodingOutcome,
     pub tool_calls: u32,
     pub model_calls: u32,
+    /// P15.1: read-only calls suppressed as duplicates.
+    pub duplicate_calls: u32,
+    /// P15.2: loop detections observed by the detector.
+    pub loop_signals: u32,
     pub duration_ms: u64,
 }
 
@@ -57,9 +81,30 @@ pub struct CodingLoop {
     dispatch: Arc<dyn ToolDispatch>,
     verifier: Option<Arc<dyn VerifierPort>>,
     budget: CodingBudget,
+    policy: LoopPolicy,
     /// Trusted coding instruction prepended to the turn once (idempotent
     /// across resume). `None` disables it.
     coding_instruction: Option<String>,
+}
+
+/// Mutable counters and P15 state of one `run`.
+#[derive(Default)]
+struct RunState {
+    model_calls: u32,
+    tool_calls_used: u32,
+    repairs: u32,
+    /// Consecutive model responses that carried no usable output.
+    unusable_rounds: u32,
+    /// True once the model proposed an operation that can mutate state or
+    /// spawn a process.
+    effects_observed: bool,
+    duplicate_calls: u32,
+    loop_signals: u32,
+    loop_nudges: u32,
+    /// Effectful calls attempted; invalidates the verification cache.
+    effect_revision: u64,
+    last_verification: Option<VerificationResult>,
+    verification_revision: Option<u64>,
 }
 
 impl CodingLoop {
@@ -74,6 +119,7 @@ impl CodingLoop {
             dispatch,
             verifier,
             budget,
+            policy: LoopPolicy::default(),
             coding_instruction: None,
         }
     }
@@ -85,8 +131,19 @@ impl CodingLoop {
         self
     }
 
+    /// Override the P15 optimization policy (tests disable one optimization
+    /// at a time; production uses the defaults).
+    pub fn with_loop_policy(mut self, policy: LoopPolicy) -> Self {
+        self.policy = policy;
+        self
+    }
+
     pub fn budget(&self) -> &CodingBudget {
         &self.budget
+    }
+
+    pub fn loop_policy(&self) -> &LoopPolicy {
+        &self.policy
     }
 
     /// Run one coding turn to completion, suspension or failure.
@@ -112,17 +169,14 @@ impl CodingLoop {
                     .ensure_instruction_message(turn_id, "user", instruction.trim())?;
             }
         }
-        let mut model_calls = 0u32;
-        let mut tool_calls_used = 0u32;
-        let mut repairs = 0u32;
-        // Consecutive model responses that carried no usable output. Bounded so
-        // an empty/truncated provider loop cannot spin until the budget dies
-        // without a specific reason (G04 invariant I15).
-        let mut unusable_rounds = 0u32;
-        // True once the model proposed an operation that can mutate state or
-        // spawn a process. A turn with effects can never complete without a
-        // deterministic verification plan (G04-12).
-        let mut effects_observed = false;
+        let mut state = RunState::default();
+        let mut duplicates = DuplicatePolicy::new(
+            self.policy.duplicate_suppression,
+            self.policy.duplicate_window,
+        );
+        let mut detector =
+            LoopDetector::new(self.policy.loop_window, self.policy.loop_repeat_threshold);
+        let mut economy = ToolEconomy::new(self.policy.tool_economy, TOOL_ECONOMY_LIMIT);
 
         loop {
             if cancel.is_cancelled() {
@@ -132,36 +186,16 @@ impl CodingLoop {
                     Some("cancelled"),
                     correlation_id,
                 )?;
-                return Ok(self.report(
-                    turn_id,
-                    CodingOutcome::Cancelled,
-                    tool_calls_used,
-                    model_calls,
-                    started,
-                ));
+                return Ok(self.report(turn_id, CodingOutcome::Cancelled, &state, started));
             }
-            if timeout::wall_clock_exhausted(started, self.budget.max_wall_ms) {
-                let reason = stop_condition::WALL_CLOCK_REASON.to_string();
-                self.finalize(turn_id, TurnState::Failed, Some(&reason), correlation_id)?;
-                return Ok(self.report(
-                    turn_id,
-                    CodingOutcome::Failed { reason },
-                    tool_calls_used,
-                    model_calls,
-                    started,
-                ));
+            if let Some(report) = self.check_budget(turn_id, correlation_id, &state, started)? {
+                return Ok(report);
             }
-            if stop_condition::model_call_budget_exhausted(model_calls, self.budget.max_model_calls)
-            {
-                let reason = stop_condition::MODEL_BUDGET_REASON.to_string();
-                self.finalize(turn_id, TurnState::Failed, Some(&reason), correlation_id)?;
-                return Ok(self.report(
-                    turn_id,
-                    CodingOutcome::Failed { reason },
-                    tool_calls_used,
-                    model_calls,
-                    started,
-                ));
+            // P15.4: refresh the trusted runtime digest only when tool state
+            // changed since the model last saw it.
+            if let Some(digest) = economy.take_digest() {
+                self.runtime
+                    .append_instruction_message(turn_id, "user", &digest)?;
             }
 
             let step = self.runtime.run_turn_step(
@@ -172,7 +206,7 @@ impl CodingLoop {
                 &schemas,
                 true,
             )?;
-            model_calls += 1;
+            state.model_calls += 1;
 
             match step.outcome {
                 TurnOutcome::Completed {
@@ -180,6 +214,12 @@ impl CodingLoop {
                 } => {
                     let calls = self.runtime.tool_calls_for_request(&request_id)?;
                     if calls.is_empty() {
+                        detector.observe_step(match output {
+                            CompletionOutput::Empty
+                            | CompletionOutput::ReasoningOnly
+                            | CompletionOutput::Truncated => StepSignature::Unusable,
+                            _ => StepSignature::FinalText,
+                        });
                         // No tool call: decide whether the response is even
                         // usable as a final answer. Empty, reasoning-only and
                         // truncated responses are not answers (I15); the model
@@ -189,31 +229,26 @@ impl CodingLoop {
                             CompletionOutput::Empty
                             | CompletionOutput::ReasoningOnly
                             | CompletionOutput::Truncated => {
-                                unusable_rounds += 1;
-                                if unusable_rounds > MAX_UNUSABLE_ROUNDS {
+                                state.unusable_rounds += 1;
+                                if state.unusable_rounds > MAX_UNUSABLE_ROUNDS {
                                     let reason = format!(
-                                        "model produced no usable output after {unusable_rounds} \
+                                        "model produced no usable output after {} \
                                          attempts (last: {})",
+                                        state.unusable_rounds,
                                         output.as_str()
                                     );
-                                    self.finalize(
+                                    return self.fail(
                                         turn_id,
-                                        TurnState::Failed,
-                                        Some(&reason),
+                                        reason,
                                         correlation_id,
-                                    )?;
-                                    return Ok(self.report(
-                                        turn_id,
-                                        CodingOutcome::Failed { reason },
-                                        tool_calls_used,
-                                        model_calls,
+                                        &state,
                                         started,
-                                    ));
+                                    );
                                 }
                                 self.runtime.append_instruction_message(
                                     turn_id,
                                     "user",
-                                    &unusable_output_feedback(output, unusable_rounds),
+                                    &unusable_output_feedback(output, state.unusable_rounds),
                                 )?;
                                 continue;
                             }
@@ -221,174 +256,57 @@ impl CodingLoop {
                                 let reason =
                                     "provider blocked the model response with a content filter"
                                         .to_string();
-                                self.finalize(
-                                    turn_id,
-                                    TurnState::Failed,
-                                    Some(&reason),
-                                    correlation_id,
-                                )?;
-                                return Ok(self.report(
-                                    turn_id,
-                                    CodingOutcome::Failed { reason },
-                                    tool_calls_used,
-                                    model_calls,
-                                    started,
-                                ));
+                                return self.fail(turn_id, reason, correlation_id, &state, started);
                             }
                             CompletionOutput::Text | CompletionOutput::ToolCalls => {}
                         }
-                        unusable_rounds = 0;
-                        // Model produced a final answer: deterministic
-                        // verification decides whether the turn completes.
-                        if let (Some(verifier), Some(request)) =
-                            (self.verifier.as_ref(), verification)
-                        {
-                            match verifier.run(request, workspace, cancel) {
-                                Ok(result) => {
-                                    let passed = result.is_pass();
-                                    if passed {
-                                        self.finalize(
-                                            turn_id,
-                                            TurnState::Completed,
-                                            None,
-                                            correlation_id,
-                                        )?;
-                                        return Ok(self.report(
-                                            turn_id,
-                                            CodingOutcome::Completed {
-                                                verification: Some(result),
-                                                tool_calls: tool_calls_used,
-                                                model_calls,
-                                            },
-                                            tool_calls_used,
-                                            model_calls,
-                                            started,
-                                        ));
-                                    }
-                                    if repairs >= self.budget.max_repair_rounds {
-                                        let reason =
-                                            "verification failed and repair budget exhausted"
-                                                .to_string();
-                                        self.finalize(
-                                            turn_id,
-                                            TurnState::Failed,
-                                            Some(&reason),
-                                            correlation_id,
-                                        )?;
-                                        return Ok(self.report(
-                                            turn_id,
-                                            CodingOutcome::Failed { reason },
-                                            tool_calls_used,
-                                            model_calls,
-                                            started,
-                                        ));
-                                    }
-                                    repairs += 1;
-                                    self.runtime.append_instruction_message(
-                                        turn_id,
-                                        "user",
-                                        &format!(
-                                            "Verification failed (repair round {repairs}). Evidence: {}",
-                                            serde_json::to_string(&result.results)
-                                                .unwrap_or_default()
-                                        ),
-                                    )?;
-                                    continue;
-                                }
-                                Err(error) => {
-                                    if repairs >= self.budget.max_repair_rounds {
-                                        let reason = format!("verification could not run: {error}");
-                                        self.finalize(
-                                            turn_id,
-                                            TurnState::Failed,
-                                            Some(&reason),
-                                            correlation_id,
-                                        )?;
-                                        return Ok(self.report(
-                                            turn_id,
-                                            CodingOutcome::Failed { reason },
-                                            tool_calls_used,
-                                            model_calls,
-                                            started,
-                                        ));
-                                    }
-                                    repairs += 1;
-                                    // The model must see why the verification
-                                    // could not run; otherwise the repair
-                                    // round is blind and burns budget.
-                                    self.runtime.append_instruction_message(
-                                        turn_id,
-                                        "user",
-                                        &format!(
-                                            "Verification could not run (repair round {repairs}). \
-                                             Error: {}. Fix the environment or command, then \
-                                             continue.",
-                                            error.message_safe
-                                        ),
-                                    )?;
-                                    continue;
-                                }
-                            }
-                        }
-                        if verification.is_some() && self.verifier.is_none() {
-                            let reason = "verification plan provided but no verifier is configured"
-                                .to_string();
-                            self.finalize(
-                                turn_id,
-                                TurnState::Failed,
-                                Some(&reason),
-                                correlation_id,
-                            )?;
-                            return Ok(self.report(
-                                turn_id,
-                                CodingOutcome::Failed { reason },
-                                tool_calls_used,
-                                model_calls,
-                                started,
-                            ));
-                        }
-                        if effects_observed {
-                            // G04-12: COMPLETED requires execution finished +
-                            // verification passed + evidence persisted. A task
-                            // that touched files or processes without a
-                            // verification plan is FAILED, never COMPLETED.
-                            let reason = "task performed side-effecting operations but no \
-                                          verification plan was provided; a coding task cannot \
-                                          be COMPLETED without deterministic verification"
-                                .to_string();
-                            self.finalize(
-                                turn_id,
-                                TurnState::Failed,
-                                Some(&reason),
-                                correlation_id,
-                            )?;
-                            return Ok(self.report(
-                                turn_id,
-                                CodingOutcome::Failed { reason },
-                                tool_calls_used,
-                                model_calls,
-                                started,
-                            ));
-                        }
-                        self.finalize(turn_id, TurnState::Completed, None, correlation_id)?;
-                        return Ok(self.report(
+                        state.unusable_rounds = 0;
+                        if let Some(report) = self.try_complete(
                             turn_id,
-                            CodingOutcome::Completed {
-                                verification: None,
-                                tool_calls: tool_calls_used,
-                                model_calls,
-                            },
-                            tool_calls_used,
-                            model_calls,
+                            correlation_id,
+                            workspace,
+                            cancel,
+                            verification,
+                            &mut state,
+                            &mut economy,
                             started,
-                        ));
+                        )? {
+                            return Ok(report);
+                        }
+                        continue;
+                    }
+
+                    // P15.2: the detector only observes steps that propose
+                    // tool calls; unusable/final text are handled above.
+                    let fingerprints: Vec<ToolCallFingerprint> = calls
+                        .iter()
+                        .map(|row| {
+                            ToolCallFingerprint::from_json(&row.tool_name, &row.arguments_json)
+                        })
+                        .collect();
+                    if let Some(signal) =
+                        detector.observe_step(StepSignature::ToolCalls(fingerprints))
+                    {
+                        state.loop_signals += 1;
+                        if state.loop_nudges >= self.policy.max_loop_nudges {
+                            let reason = signal.reason();
+                            return self.fail(turn_id, reason, correlation_id, &state, started);
+                        }
+                        state.loop_nudges += 1;
+                        self.runtime.append_instruction_message(
+                            turn_id,
+                            "user",
+                            &loop_nudge(&signal),
+                        )?;
                     }
 
                     // Execute the batch sequentially. Every call, including a
                     // denied or failed one, counts against the budget.
-                    let mut state = ToolBatchState {
-                        tool_calls_used,
-                        effects_observed,
+                    let mut batch = ToolBatchState {
+                        tool_calls_used: state.tool_calls_used,
+                        effects_observed: state.effects_observed,
+                        duplicate_calls: state.duplicate_calls,
+                        effect_revision: state.effect_revision,
                     };
                     let exit = execute_tool_batch(
                         self.runtime.as_ref(),
@@ -401,10 +319,14 @@ impl CodingLoop {
                             calls: &calls,
                             budget: &self.budget,
                         },
-                        &mut state,
+                        &mut batch,
+                        &mut duplicates,
+                        &mut economy,
                     )?;
-                    tool_calls_used = state.tool_calls_used;
-                    effects_observed = state.effects_observed;
+                    state.tool_calls_used = batch.tool_calls_used;
+                    state.effects_observed = batch.effects_observed;
+                    state.duplicate_calls = batch.duplicate_calls;
+                    state.effect_revision = batch.effect_revision;
                     match exit {
                         None => {}
                         Some(ToolBatchExit::WaitingApproval {
@@ -422,8 +344,7 @@ impl CodingLoop {
                                     operation_id,
                                     approval_id,
                                 },
-                                tool_calls_used,
-                                model_calls,
+                                &state,
                                 started,
                             ));
                         }
@@ -437,36 +358,17 @@ impl CodingLoop {
                             return Ok(self.report(
                                 turn_id,
                                 CodingOutcome::Cancelled,
-                                tool_calls_used,
-                                model_calls,
+                                &state,
                                 started,
                             ));
                         }
                         Some(ToolBatchExit::BudgetExhausted { reason }) => {
-                            self.finalize(
-                                turn_id,
-                                TurnState::Failed,
-                                Some(&reason),
-                                correlation_id,
-                            )?;
-                            return Ok(self.report(
-                                turn_id,
-                                CodingOutcome::Failed { reason },
-                                tool_calls_used,
-                                model_calls,
-                                started,
-                            ));
+                            return self.fail(turn_id, reason, correlation_id, &state, started);
                         }
                     }
                 }
                 TurnOutcome::Cancelled { .. } => {
-                    return Ok(self.report(
-                        turn_id,
-                        CodingOutcome::Cancelled,
-                        tool_calls_used,
-                        model_calls,
-                        started,
-                    ));
+                    return Ok(self.report(turn_id, CodingOutcome::Cancelled, &state, started));
                 }
                 TurnOutcome::Failed { message_safe, .. } => {
                     return Ok(self.report(
@@ -474,13 +376,172 @@ impl CodingLoop {
                         CodingOutcome::Failed {
                             reason: message_safe,
                         },
-                        tool_calls_used,
-                        model_calls,
+                        &state,
                         started,
                     ));
                 }
             }
         }
+    }
+
+    /// Budget checks that end the run before the next model step.
+    fn check_budget(
+        &self,
+        turn_id: &TurnId,
+        correlation_id: &CorrelationId,
+        state: &RunState,
+        started: Instant,
+    ) -> Result<Option<CodingReport>, AgentError> {
+        if timeout::wall_clock_exhausted(started, self.budget.max_wall_ms) {
+            let reason = stop_condition::WALL_CLOCK_REASON.to_string();
+            return self
+                .fail(turn_id, reason, correlation_id, state, started)
+                .map(Some);
+        }
+        if stop_condition::model_call_budget_exhausted(
+            state.model_calls,
+            self.budget.max_model_calls,
+        ) {
+            let reason = stop_condition::MODEL_BUDGET_REASON.to_string();
+            return self
+                .fail(turn_id, reason, correlation_id, state, started)
+                .map(Some);
+        }
+        Ok(None)
+    }
+
+    /// Deterministic verification decides completion. A result is reused while
+    /// no effectful action happened since it ran (P15.3 early completion): a
+    /// passing result completes without re-executing the checks, a failing
+    /// result goes straight to the repair round.
+    #[allow(clippy::too_many_arguments)]
+    fn try_complete(
+        &self,
+        turn_id: &TurnId,
+        correlation_id: &CorrelationId,
+        workspace: &dyn WorkspaceContext,
+        cancel: &CancelToken,
+        verification: Option<&VerificationRequest>,
+        state: &mut RunState,
+        economy: &mut ToolEconomy,
+        started: Instant,
+    ) -> Result<Option<CodingReport>, AgentError> {
+        if let (Some(verifier), Some(request)) = (self.verifier.as_ref(), verification) {
+            let cached = if self.policy.verification_cache {
+                state
+                    .last_verification
+                    .clone()
+                    .filter(|_| state.verification_revision == Some(state.effect_revision))
+            } else {
+                None
+            };
+            let run = match cached {
+                Some(result) => Ok(result),
+                None => verifier.run(request, workspace, cancel).inspect(|result| {
+                    state.last_verification = Some(result.clone());
+                    state.verification_revision = Some(state.effect_revision);
+                }),
+            };
+            match run {
+                Ok(result) => {
+                    let passed = result.is_pass();
+                    economy.observe_verification(passed, &result.verification_id);
+                    if passed {
+                        self.finalize(turn_id, TurnState::Completed, None, correlation_id)?;
+                        return Ok(Some(self.report(
+                            turn_id,
+                            CodingOutcome::Completed {
+                                verification: Some(result),
+                                tool_calls: state.tool_calls_used,
+                                model_calls: state.model_calls,
+                            },
+                            state,
+                            started,
+                        )));
+                    }
+                    if state.repairs >= self.budget.max_repair_rounds {
+                        let reason = "verification failed and repair budget exhausted".to_string();
+                        return self
+                            .fail(turn_id, reason, correlation_id, state, started)
+                            .map(Some);
+                    }
+                    state.repairs += 1;
+                    self.runtime.append_instruction_message(
+                        turn_id,
+                        "user",
+                        &format!(
+                            "Verification failed (repair round {}). Evidence: {}",
+                            state.repairs,
+                            serde_json::to_string(&result.results).unwrap_or_default()
+                        ),
+                    )?;
+                    return Ok(None);
+                }
+                Err(error) => {
+                    if state.repairs >= self.budget.max_repair_rounds {
+                        let reason = format!("verification could not run: {error}");
+                        return self
+                            .fail(turn_id, reason, correlation_id, state, started)
+                            .map(Some);
+                    }
+                    state.repairs += 1;
+                    // The model must see why the verification could not run;
+                    // otherwise the repair round is blind and burns budget.
+                    self.runtime.append_instruction_message(
+                        turn_id,
+                        "user",
+                        &format!(
+                            "Verification could not run (repair round {}). Error: {}. Fix the \
+                             environment or command, then continue.",
+                            state.repairs, error.message_safe
+                        ),
+                    )?;
+                    return Ok(None);
+                }
+            }
+        }
+        if verification.is_some() && self.verifier.is_none() {
+            let reason = "verification plan provided but no verifier is configured".to_string();
+            return self
+                .fail(turn_id, reason, correlation_id, state, started)
+                .map(Some);
+        }
+        if state.effects_observed {
+            // G04-12: COMPLETED requires execution finished + verification
+            // passed + evidence persisted. A task that touched files or
+            // processes without a verification plan is FAILED, never
+            // COMPLETED.
+            let reason = "task performed side-effecting operations but no verification plan was \
+                          provided; a coding task cannot be COMPLETED without deterministic \
+                          verification"
+                .to_string();
+            return self
+                .fail(turn_id, reason, correlation_id, state, started)
+                .map(Some);
+        }
+        self.finalize(turn_id, TurnState::Completed, None, correlation_id)?;
+        Ok(Some(self.report(
+            turn_id,
+            CodingOutcome::Completed {
+                verification: None,
+                tool_calls: state.tool_calls_used,
+                model_calls: state.model_calls,
+            },
+            state,
+            started,
+        )))
+    }
+
+    fn fail(
+        &self,
+        turn_id: &TurnId,
+        reason: String,
+        correlation_id: &CorrelationId,
+        state: &RunState,
+        started: Instant,
+    ) -> Result<CodingReport, AgentError> {
+        self.finalize(turn_id, TurnState::Failed, Some(&reason), correlation_id)?;
+        Ok(self.report(turn_id, CodingOutcome::Failed { reason }, state, started))
     }
 
     fn finalize(
@@ -499,16 +560,29 @@ impl CodingLoop {
         &self,
         turn_id: &TurnId,
         outcome: CodingOutcome,
-        tool_calls: u32,
-        model_calls: u32,
+        state: &RunState,
         started: Instant,
     ) -> CodingReport {
         CodingReport {
             turn_id: turn_id.clone(),
             outcome,
-            tool_calls,
-            model_calls,
+            tool_calls: state.tool_calls_used,
+            model_calls: state.model_calls,
+            duplicate_calls: state.duplicate_calls,
+            loop_signals: state.loop_signals,
             duration_ms: started.elapsed().as_millis() as u64,
         }
     }
+}
+
+/// P15.2 nudge: gives the model one chance to break out of a detected loop
+/// before the turn fails.
+pub(crate) fn loop_nudge(signal: &LoopSignal) -> String {
+    format!(
+        "Loop detected ({}): {}. You are repeating the same actions without progress. Stop \
+         repeating the identical call: use the runtime tool state, change strategy, or report \
+         what is blocking you.",
+        signal.pattern.as_str(),
+        signal.detail
+    )
 }

@@ -42,6 +42,7 @@ pub use domain::agent::{
     MAX_TURN_INPUT_BYTES,
 };
 pub use domain::budget::CodingBudget;
+pub use domain::loop_policy::LoopPolicy;
 pub use domain::state::{
     AgentState, AgentStrategy, TaskState, TurnPhase, TurnState, VerificationState,
 };
@@ -52,8 +53,12 @@ pub use domain::verification::{
 };
 pub use error::AgentError;
 pub use events::{EventPointer, EventSpec};
+pub use execution::duplicate_calls::{
+    DuplicatePolicy, DuplicateVerdict, RecentToolCallWindow, ToolCallFingerprint,
+};
 pub use execution::execute_turn::{TurnOutcome, TurnRunReport};
 pub use execution::execution_loop::{CodingLoop, CodingOutcome, CodingReport};
+pub use execution::tool_economy::ToolEconomy;
 pub use facade::{AgentRuntime, NullConsumer};
 pub use ports::context_port::{
     BuiltContextView, ContextHistoryMessage, ContextLimitsView, ContextPort, ContextRequest,
@@ -73,4 +78,5 @@ pub use ports::turn_repository::{
     TurnTransaction, UsageRecord, VerificationRun,
 };
 pub use ports::verifier_port::VerifierPort;
+pub use termination::loop_detector::{LoopDetector, LoopPattern, LoopSignal, StepSignature};
 pub use verification::{command_plan, VerificationRunner};

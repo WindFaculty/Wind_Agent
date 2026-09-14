@@ -100,9 +100,15 @@ def main():
         db = sqlite3.connect('file:' + (OUT / 'workspace/.wind/state/wind.db').as_posix() + '?mode=ro', uri=True)
         queries = {
             'turns': 'SELECT turn_id,state,created_at,updated_at FROM turns',
+            'turn_outcomes': 'SELECT state,COUNT(*) AS count FROM turns GROUP BY state',
             'model_requests': 'SELECT provider,model_id,state,COUNT(*) AS count FROM model_requests GROUP BY provider,model_id,state',
             'tools': 'SELECT tool_id,state,policy_reason,COUNT(*) AS count FROM tool_operations GROUP BY tool_id,state,policy_reason',
             'usage': 'SELECT COUNT(*) AS rows,COUNT(total_tokens) AS known_total_token_rows FROM model_usage',
+            # P15.5 duplicate-call metric: the same proposed (tool, arguments)
+            # more than once in the turn transcript.
+            'duplicate_tool_calls': 'SELECT tool_name,arguments_json,COUNT(*) AS count '
+                                    'FROM model_tool_calls GROUP BY tool_name,arguments_json '
+                                    'HAVING COUNT(*) > 1 ORDER BY count DESC',
         }
         summary = {}
         for name, query in queries.items():
