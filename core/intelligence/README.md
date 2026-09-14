@@ -26,8 +26,9 @@ in `wind-adapters` and implement the `CodeIntelligencePort`.
 | Result ranking (match strength, kind priority) | `core/intelligence/wind-code-intelligence/src/ranking/mod.rs` |
 | Language packs / test path and documentation classification | `core/intelligence/wind-code-intelligence/src/language/` |
 | Port consumed by P18/P20 (index + refresh) | `core/intelligence/wind-code-intelligence/src/query/port.rs` |
+| L3 architecture fact mapping for the planner (P18.4) | `adapters/wind-adapters/src/intelligence/architecture.rs` |
 | Tree-sitter Rust parsing (symbols, calls, impls) | `adapters/wind-adapters/src/intelligence/parser/rust.rs` |
-| README/ARCHITECTURE routing-table extraction | `adapters/wind-adapters/src/intelligence/parser/markdown.rs` |
+| README/ARCHITECTURE routing rows + invariants | `adapters/wind-adapters/src/intelligence/parser/markdown.rs` |
 | Cargo manifest facts | `adapters/wind-adapters/src/intelligence/parser/manifest.rs` |
 | Cross-file relation resolution | `adapters/wind-adapters/src/intelligence/index/resolver.rs` |
 | Incremental refresh orchestration | `adapters/wind-adapters/src/intelligence/index/mod.rs` |
@@ -43,8 +44,12 @@ in `wind-adapters` and implement the `CodeIntelligencePort`.
   unambiguous in the file or uniquely workspace-wide; unresolved names stay
   unresolved (no guessing).
 - Architecture documentation facts are indexed but ranked below source and
-  config facts (P17.7).
+  config facts (P17.7). Routing rows (label + targets) and `Invariants` list
+  items are indexed as documentation facts; the P18 planner derives L3 from
+  them plus package/module boundaries and L2 relations.
 - The index is local-only: `repo/.wind/` plus one `.git/info/exclude` entry.
+  Schema v2 adds `routing_rows` and `invariants` to documentation facts; a
+  version mismatch rebuilds the index deterministically.
 - No semantic embedding in L1/L2.
 
 ## Test
@@ -53,5 +58,6 @@ in `wind-adapters` and implement the `CodeIntelligencePort`.
 cargo test -p wind-code-intelligence                 # domain/query/ranking/graph
 cargo test -p wind-adapters --test code_index_rust   # L1/L2 acceptance corpus
 cargo test -p wind-adapters --test code_index_incremental # P17.6 incremental gate
+cargo test -p wind-adapters --test planner_routing   # P18 L3 routing gate (P14 8/8)
 cargo test -p wind-architecture-tests                # dependency direction, file size, boundaries
 ```

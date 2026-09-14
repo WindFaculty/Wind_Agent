@@ -1,8 +1,10 @@
 //! Code Intelligence adapters (P17.2): workspace scan, Tree-sitter parsing,
 //! incremental indexing and the local `.wind/intelligence/` persistence. The
 //! core capability `wind-code-intelligence` never touches the filesystem or a
-//! database; every mechanic lives here.
+//! database; every mechanic lives here. P18.4 adds the L3 architecture facts
+//! mapping consumed by the Context Planner.
 
+pub mod architecture;
 pub mod index;
 pub mod parser;
 pub mod persistence;

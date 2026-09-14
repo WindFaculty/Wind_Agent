@@ -16,6 +16,14 @@
 | Is a piece of evidence authoritative? | `evidence::Evidence::is_authoritative` (P16.2) |
 | Who wins an evidence conflict? | `evidence::EvidenceSet::resolutions` (P16.1/P18.6) |
 | May an observation join a working set? | `working_set::WorkingSet::apply_observation` (P16.4) |
+| What intent does a task have? | `planner::intent::classify_intent` (P18.1) |
+| How far does a task reach? | `planner::scope::classify_scope` (P18.1) |
+| How risky is a task and why? | `planner::risk::derive_risk` (P18.2) |
+| Which capability owns a task? | `planner::architecture::ArchitectureModel::route` (P18.4) |
+| Which targets are retrieved? | `planner::task::analyze` (P18.1/P18.3) |
+| What level mix does the plan request? | `planner::plan::build_plan` (P18.3/P18.7) |
+| When is an LLM architecture claim accepted? | `planner::inference::validate_inference` (P18.5) |
+| Is an architecture claim conflicted or stale? | `planner::inference::reconcile_claim` (P18.6) |
 | What history/turn rows exist? | agent `TurnRepository` port + persistence adapter |
 | When is the context rebuilt for the next model step? | agent `execution/execution_context.rs` (through `ContextPort`) |
 
@@ -51,6 +59,24 @@
 11. **Deterministic ordering (P16.1)** — `EvidenceSet::ordered`,
     `EvidenceSet::authoritative` and `EvidenceSet::resolutions` are functions
     of the evidence, not of insertion order.
+12. **Deterministic planning (P18)** — the same `ArchitectureFacts` and task
+    text produce the same analysis, targets, routing order and plan. Routing
+    tokens are scored by fixed weights (package 8 > responsibility 4 > symbol 2
+    > path 1) and idf over capabilities; ties break by area, so insertion order
+    never matters.
+13. **L3 never overrides L1/L2 (P18.4/P18.6)** — architecture interpretation is
+    derived from deterministic facts and stays `Authority::L3`. A claim
+    contradicted by source/relation evidence is `Conflicted`; a claim whose
+    content hash moved is `Stale`.
+14. **No evidence, no interpretation (P18.5)** — an LLM architecture
+    hypothesis without cited, fresh, complete-provenance evidence is rejected
+    before it can enter the model.
+15. **Risk forces verification (P18.2)** — a `RiskProfile` of high severity
+    produces mandatory L1 verification targets; low-risk documentation changes
+    do not.
+16. **Phase mix is fixed (P18.7)** — UNDERSTAND/PLAN → L3+L2, IMPLEMENT →
+    L2+L1, VERIFY → L1+L2; failure expands L2, architectural surprise refreshes
+    L3. The planner decides the mix; the agent never sees raw L1/L2/L3.
 
 ## Dependency position
 
@@ -65,16 +91,21 @@ wind-model (dto: ChatMessage/ChatRole/ContentBlock)
 bridge:    wind-context-core ──re-export──► wind-context (removed P13)
 bridge:    wind-instruction-runtime ──re-export──► wind-context (removed P13)
 adapter:   wind-adapters/src/agent/context.rs ──implements──► agent ContextPort
+adapter:   wind-adapters/src/intelligence/architecture.rs ──maps index facts──►
+           wind_context::planner::ArchitectureFacts
 ```
+
+The planner never depends on `wind-code-intelligence`: the adapter maps the
+P17 snapshot into planner-owned facts, so Context stays the only capability
+that decides what enters the model.
 
 ## Deferred to later phases
 
-- L1/L2 index and relation graph (P17) — the evidence vocabulary here is what
-  the index will emit; no parser or storage lives in this crate.
-- Task analyzer, scope/risk model and the Context Planner (P18) — the
-  `AgentPhase` vocabulary is already requested, but the need scoring and level
-  mix planning arrive in P18.
-- Deterministic compaction, Context Pack rendering, durable working-set
-  persistence and the ToolEconomy cut-over (P19).
+- Context Pack rendering, durable working-set persistence, deterministic
+  compaction and the ToolEconomy absorb/cut-over (P19).
+- Symbol/query tools, batch reads, targeted verification execution and the
+  Python language pack (P20).
+- Closed-loop wiring of the planner into the agent loop, anti-hallucination
+  dispatch gates and the internal/external benchmark (P21).
 - `ports/` for memory retrieval stays out until the memory phase; no dummy
   interfaces are declared.

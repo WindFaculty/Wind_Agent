@@ -265,6 +265,6 @@ fn index_artifacts_directory_is_local_only() {
     assert_eq!(exclude.matches(".wind/").count(), 1);
 
     let metadata = fs::read_to_string(directory.join("metadata.json")).unwrap();
-    assert!(metadata.contains("\"schema_version\": 1"));
+    assert!(metadata.contains("\"schema_version\": 2"));
     assert!(metadata.contains("\"files\": 4"));
 }

@@ -360,14 +360,28 @@ impl DocumentationKind {
     }
 }
 
+/// One row of an `IF YOU NEED TO CHANGE` routing table: the label that names
+/// the responsibility plus its backticked targets. L3 derives a
+/// `Responsibility` from exactly this pair (P18.4). Serialized only by the
+/// index adapter; it is a plain fact record.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RoutingRowRecord {
+    pub label: String,
+    pub targets: Vec<String>,
+}
+
 /// One indexed documentation file. `routing_targets` are the backticked
-/// targets of the `IF YOU NEED TO CHANGE` routing table, when present.
+/// targets of the `IF YOU NEED TO CHANGE` routing table, when present;
+/// `routing_rows` keeps the label/target pairing and `invariants` the list
+/// items under an `Invariants` heading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentationRecord {
     pub path: String,
     pub kind: DocumentationKind,
     pub headings: Vec<String>,
     pub routing_targets: Vec<String>,
+    pub routing_rows: Vec<RoutingRowRecord>,
+    pub invariants: Vec<String>,
 }
 
 /// One workspace package (Cargo package).

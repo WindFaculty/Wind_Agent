@@ -12,9 +12,11 @@
 | How far does a neighbor/path traversal go? | `graph::RelationGraph` (BFS, allowed edge kinds) |
 | Which file extension is a language / test / documentation? | `language::pack` + path classifiers |
 | How is a Rust file parsed into symbols? | adapter `intelligence/parser/rust.rs` (Tree-sitter) |
+| Where do responsibility labels and invariants come from? | adapter `intelligence/parser/markdown.rs` (P18.4) |
 | Which import target resolves to which file? | adapter `intelligence/index/resolver.rs` (conservative) |
 | When is a file re-parsed? | content hash comparison (`IndexStore::stored_hashes`) |
 | Is the index corrupt? | `persistence::IndexStore::open` (`PRAGMA quick_check` + schema version) |
+| How do index facts become planner architecture facts? | adapter `intelligence/architecture.rs` |
 
 ## Invariants
 
@@ -60,8 +62,6 @@ repository themselves.
 
 ## Deferred to later phases
 
-- L3 architecture entities and the hybrid LLM interpretation (P18) — only the
-  L1/L2 material exists here.
 - Python language pack (P20) — `Language::Python` is classified but has no
   parser yet; such files are indexed as `ParseStatus::Skipped`.
 - Symbol/reference tools and batch reads (P20) — they query

@@ -59,6 +59,7 @@ Nếu một bug bình thường bắt coding agent đọc 8 crates / 15 files / 
 | Provider adapters / response parsing | `adapters/wind-adapters/src/providers/` (`openrouter_*`, `sse.rs`, `scripted*`) |
 | Session lifecycle / recovery | `core/session/wind-session/src/recovery/` (lifecycle: `lifecycle/`, history/snapshot: `history/`) |
 | Context assembly / history / instruction / evidence / working set | `core/context/wind-context/src/{context_builder.rs,instruction,history,budget,evidence}/` (+ `src/working_set.rs`, `src/agent_phase.rs`) |
+| Task analysis / risk / L3 architecture / retrieval plan (P18) | `core/context/wind-context/src/planner/` (+ `adapters/wind-adapters/src/intelligence/architecture.rs`) |
 | Code intelligence index / L1 facts / L2 queries | `core/intelligence/wind-code-intelligence/src/` + `adapters/wind-adapters/src/intelligence/` |
 | Allow / ask / deny, risk, approval | `core/security/wind-security/src/{policy,approval}/` |
 | Sandbox profile / fail-closed preflight | `core/security/wind-security/src/sandbox/` |
@@ -91,7 +92,7 @@ Layout target đã hoàn tất ở P13; bảng dưới là vị trí thật củ
 | `core/model` | **`wind-model`** tại `core/model/wind-model` (domain + catalog + routing + streaming + application + ports) | P05 |
 | `core/tooling` | **`wind-tooling`** tại `core/tooling/wind-tooling` (domain + registry validation + execution semantics + lifecycle); pipeline/tools tại `adapters/wind-adapters/src/tools`, process mechanics tại `platform/wind-platform` | P06/P13 |
 | `core/session` | **`wind-session`** tại `core/session/wind-session` (lifecycle + recovery + history + snapshots + ports) | P07/P13 |
-| `core/context` | **`wind-context`** tại `core/context/wind-context` (instruction + history + budget + builder; P16 thêm `evidence/` + `working_set.rs` + `agent_phase.rs`) | P08/P16 |
+| `core/context` | **`wind-context`** tại `core/context/wind-context` (instruction + history + budget + builder; P16 thêm `evidence/` + `working_set.rs` + `agent_phase.rs`; P18 thêm `planner/`: task analyzer, risk, L3 architecture, retrieval plan) | P08/P16/P18 |
 | `core/intelligence` | **`wind-code-intelligence`** tại `core/intelligence/wind-code-intelligence` (domain + query + ranking + graph + snapshot + language); implementation scan/parse/index/persist tại `adapters/wind-adapters/src/intelligence/`, index local `.wind/intelligence/` | P17 |
 | `core/security` | **`wind-security`** tại `core/security/wind-security` (policy + approval + sandbox semantics + ports); Win32 probes/mechanics tại `platform/wind-platform` | P09/P13 |
 | `core/workspace` | **`wind-workspace`** tại `core/workspace/wind-workspace` (authority + protected paths + ports); filesystem implementation tại `platform/wind-platform/src/filesystem/` | P09/P13 |

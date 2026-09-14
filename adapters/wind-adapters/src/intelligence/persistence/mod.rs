@@ -8,7 +8,8 @@ mod store;
 pub use store::IndexStore;
 
 /// Schema version of `index.db`; a mismatch means deterministic rebuild.
-pub const INDEX_SCHEMA_VERSION: u32 = 1;
+/// v2 adds routing rows and invariants to documentation facts (P18.4).
+pub const INDEX_SCHEMA_VERSION: u32 = 2;
 
 /// The metadata file name inside `.wind/intelligence/`.
 pub const METADATA_FILE: &str = "metadata.json";

@@ -1,4 +1,4 @@
-# Migration Ledger (P00 → P17)
+# Migration Ledger (P00 → P18)
 
 Sổ theo dõi tiến độ refactor Core V2. Mỗi phase phải là một trạng thái hợp lệ:
 `compile + test được + git bisect được`. Không big-bang, không đổi behavior trước P15.
@@ -28,6 +28,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | **P15** | Agent loop & latency optimization | duplicate detection, loop detector, early completion, tool economy, benchmark metrics | **DONE** | fmt, clippy (`-D warnings`), workspace test (482/0/2), 11 arch tests PASS, `check-deps -SelfTest` PASS, 5 P15 acceptance test PASS, offline harness dry-run trả `duplicate_calls_{proposed,suppressed}`/`loop_signals` | `core/agent/wind-agent/src/{domain/loop_policy.rs,execution/duplicate_calls.rs,execution/tool_economy.rs,termination/loop_detector.rs}`; `execution/{execution_loop,tool_step}.rs`; `runtime/wind-runtime/tests/p15_optimization.rs`; `scripts/kira_agent_benchmark.py`; `docs/refactor/optimization-p15.md` |
 | **P16** | Context evidence foundation | evidence/provenance vocabulary, semantic `ContextUnit`, task-scoped `WorkingSet`, `ContextPort` expansion, ToolEconomy → observations bridge | **DONE** | fmt, clippy (`-D warnings`), workspace test (520/0/2), arch suite PASS, `wind deps check` PASS (15 packages), P15 acceptance 5/5 PASS, `evidence_foundation` 7/7 PASS | `core/context/wind-context/src/{evidence/*,history/unit.rs,working_set.rs,agent_phase.rs,context_builder.rs}`; `core/agent/wind-agent/src/{ports/context_port.rs,execution/{execution_context,execution_loop,tool_economy,execute_turn}.rs}`; `adapters/wind-adapters/src/agent/context.rs`; `core/context/wind-context/tests/evidence_foundation.rs`; `adapters/wind-adapters/tests/context_evidence.rs` |
 | **P17** | Code Intelligence L1/L2 | `wind-code-intelligence` domain (records/graph/query/ranking/snapshot/language), Tree-sitter Rust parser, relation resolution, incremental index by content hash, `.wind/intelligence/` persistence, README-first docs facts | **DONE** | fmt, clippy (`-D warnings`), workspace test, arch suite PASS, `wind deps check` PASS (16 packages), `code_index_rust` 5/5 PASS, `code_index_incremental` 7/7 PASS, P14 routing 8/8 unchanged | `core/intelligence/{README,ARCHITECTURE}.md`; `core/intelligence/wind-code-intelligence/**`; `adapters/wind-adapters/src/intelligence/{workspace,parser,index,persistence}/**`; `adapters/wind-adapters/tests/code_index_{rust,incremental}.rs`; `tests/architecture/ai_navigation.rs`; `docs/architecture/ai-navigation.md` |
+| **P18** | L3 Architecture + Context Planner | `wind-context/src/planner/` (task/intent/scope/risk/plan/architecture/inference), deterministic L3 derivation + idf routing, LLM interpretation gate, conflict resolution, adapter `ArchitectureFacts` mapping, docs facts routing rows + invariants | **DONE** | fmt, clippy (`-D warnings`), workspace test (599/0/2), arch suite PASS, `check-deps.ps1 -SelfTest` PASS (16 packages), `context_planner` 8/8 PASS, `planner_routing` P14 8/8 PASS | `core/context/wind-context/src/planner/**`; `core/context/wind-context/tests/context_planner.rs`; `adapters/wind-adapters/src/intelligence/architecture.rs`; `adapters/wind-adapters/tests/planner_routing.rs`; `core/intelligence/wind-code-intelligence/src/domain/records.rs` (routing rows/invariants); `adapters/wind-adapters/src/intelligence/{parser/markdown.rs,persistence/}` (schema v2) |
 
 ## P00 deliverables (đã hoàn thành)
 
@@ -1074,4 +1075,64 @@ P17 (Code Intelligence L1/L2) có thể bắt đầu.
 | G11 | P14 routing 8/8 unchanged | PASS (5 test ai_navigation, 8 case cũ + case P17 mới) |
 
 P18 (L3 Architecture + Context Planner) có thể bắt đầu.
+
+## P18 deliverables (đã hoàn thành)
+
+1. **P18.1 task analyzer** — `wind-context/src/planner/{task,intent,scope}.rs`:
+   intent (UNDERSTAND/FIX/ADD/REFACTOR/VERIFY, lexicon Anh-Việt), scope S0..S4
+   (`ScopeLevel`) tính từ reach của targets, `TaskRequest`/`TaskAnalysis` với
+   `primary_capability()` + `unresolved_tokens` (token lạ không được đoán vào plan).
+2. **P18.2 risk model** — `planner/risk.rs`: `RiskProfile` 7 chiều cố định
+   (blast_radius, state_mutation, persistence, external_interface, concurrency,
+   security, migration), `RiskLevel` + `severity()`/`raised()`,
+   `requires_l1_verification()`. README typo → low; CAS + persistence +
+   state mutation → high.
+3. **P18.3 need scoring** — `planner/plan.rs`: `RetrievalPlan { primary,
+   supporting, verification, targets, depth, budget }`; phase mix P18.7
+   (UNDERSTAND/PLAN → L3+L2, IMPLEMENT → L2+L1, VERIFY → L1+L2, Repair expand
+   L1+L2, failure expand L2, architectural surprise refresh L3).
+4. **P18.4 L3 deterministic architecture** — `planner/architecture.rs`:
+   entity `Capability/Subsystem/Responsibility/Boundary/Flow/EntryPoint/
+   Invariant` derive từ package/module boundaries, docs routing rows, symbols,
+   Cargo dependencies, cross-capability imports + calls (L2). Routing deterministic
+   bằng token scoring (package 8 > responsibility 4 > symbol 2 > path 1) × idf.
+5. **P18.5 hybrid LLM interpretation** — `planner/inference.rs`:
+   `ArchitectureInference` chỉ được accept khi cite evidence runtime giữ,
+   provenance đầy đủ và hash còn fresh; thiếu evidence → reject.
+6. **P18.6 conflict resolver** — `reconcile_claim`: L1/L2 thắng L3
+   (`ClaimStatus::Conflicted`), hash đổi → `Stale`; không silent merge.
+7. **Adapter mapping** — `adapters/wind-adapters/src/intelligence/architecture.rs`:
+   `workspace_member_roots` (parse `[workspace].members`, glob 1 cấp) +
+   `architecture_facts(index, workspace, members)`; target routing resolve
+   theo crate root, bỏ target không resolve (không đoán).
+8. **Docs facts mở rộng (schema v2)** — `RoutingRowRecord` (label + targets)
+   và `invariants` trong `DocumentationRecord`; markdown parser trích bảng
+   routing + list item dưới heading `Invariants`; `INDEX_SCHEMA_VERSION = 2`
+   (mismatch → rebuild deterministic).
+9. **Tests** — `core/context/wind-context/tests/context_planner.rs` (8 case:
+   determinism, targets/intent/scope/risk, high-risk L1 verification,
+   docs-only low risk, L1/L2 vs L3, LLM gate, phase mix) +
+   `adapters/wind-adapters/tests/planner_routing.rs` (P14 8 prompt → primary
+   capability 8/8 trên index thật, determinism + flows/entry points/invariants).
+10. **Docs** — `wind-context/{README,ARCHITECTURE}.md`; `core/intelligence/
+    {README,ARCHITECTURE}.md`; `docs/architecture/ai-navigation.md` (route P18).
+
+## P18 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 599 passed / 0 failed / 2 ignored |
+| G3 | architecture suite | PASS (file-size, boundaries, public surface, dependency; không debt mới; routing target mới resolve) |
+| G4 | dependency checker (`check-deps.ps1 -SelfTest`) | PASS (16 packages, không forbidden edge/cycle) |
+| G5 | 8 P14 cases: primary capability correct | PASS 8/8 (`planner_routing`) |
+| G6 | architecture conflicts: L1/L2 wins | PASS (`l1_and_l2_facts_beat_conflicting_l3_claims`, `reconcile_claim`) |
+| G7 | high-risk mutation: L1 verification required | PASS (`high_risk_mutation_requires_targeted_l1_verification`) |
+| G8 | planner deterministic input: same facts → same plan | PASS (`same_facts_produce_the_same_analysis_and_plan`, routing determinism) |
+| G9 | LLM L3 without evidence: rejected | PASS (`llm_l3_without_evidence_is_rejected`, `validate_inference`) |
+| G10 | P15/P16/P17 acceptance unchanged | PASS (P15 5/5, P16 7/7, `code_index_rust` 5/5, `code_index_incremental` 7/7) |
+| G11 | protected-file violation = 0 | giữ nguyên (không đổi authority/policy) |
+
+P19 (Context Pack + Durable Working Set) có thể bắt đầu.
 

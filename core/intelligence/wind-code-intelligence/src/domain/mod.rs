@@ -7,7 +7,7 @@ mod relation;
 pub use records::{
     ByteRange, ConfigKind, ConfigRecord, ContentHash, DocumentationKind, DocumentationRecord,
     FactOrigin, FileRecord, ImportRecord, LineRange, PackageRecord, ParseStatus, RecordError,
-    SymbolId, SymbolKind, SymbolRecord, TestKind, TestRecord, Visibility,
+    RoutingRowRecord, SymbolId, SymbolKind, SymbolRecord, TestKind, TestRecord, Visibility,
 };
 pub use relation::{Edge, NodeRef, RelationKind};
 

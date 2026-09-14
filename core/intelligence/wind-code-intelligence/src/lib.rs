@@ -30,7 +30,8 @@ pub mod snapshot;
 pub use domain::{
     ByteRange, ConfigKind, ConfigRecord, ContentHash, DocumentationKind, DocumentationRecord,
     FactOrigin, FileRecord, ImportRecord, IntelligenceError, LineRange, PackageRecord, ParseStatus,
-    RecordError, SymbolId, SymbolKind, SymbolRecord, TestKind, TestRecord, Visibility,
+    RecordError, RoutingRowRecord, SymbolId, SymbolKind, SymbolRecord, TestKind, TestRecord,
+    Visibility,
 };
 pub use domain::{Edge, NodeRef, RelationKind};
 pub use graph::{Neighbor, RelationGraph};

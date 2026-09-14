@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS calls (path TEXT NOT NULL, caller TEXT NOT NULL, call
 CREATE TABLE IF NOT EXISTS refs (path TEXT NOT NULL, from_symbol TEXT NOT NULL, target TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS impls (path TEXT NOT NULL, type_name TEXT NOT NULL, trait_name TEXT);
 CREATE TABLE IF NOT EXISTS configs (path TEXT PRIMARY KEY, kind TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS documentation (path TEXT PRIMARY KEY, kind TEXT NOT NULL, headings TEXT NOT NULL, routing TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS documentation (path TEXT PRIMARY KEY, kind TEXT NOT NULL, headings TEXT NOT NULL, routing TEXT NOT NULL, routing_rows TEXT NOT NULL, invariants TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS packages (manifest_path TEXT PRIMARY KEY, name TEXT NOT NULL, root TEXT NOT NULL, dependencies TEXT NOT NULL);
 "#;
 
@@ -481,16 +481,24 @@ impl IndexStore {
         &self,
         path: &str,
     ) -> Result<Option<DocumentationRecord>, IntelligenceError> {
-        let row: Option<(String, String, String)> = self
+        let row: Option<(String, String, String, String, String)> = self
             .connection
             .query_row(
-                "SELECT kind, headings, routing FROM documentation WHERE path = ?1",
+                "SELECT kind, headings, routing, routing_rows, invariants FROM documentation WHERE path = ?1",
                 [path],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
             )
             .optional()
             .map_err(storage)?;
-        let Some((kind, headings, routing)) = row else {
+        let Some((kind, headings, routing, routing_rows, invariants)) = row else {
             return Ok(None);
         };
         let kind = match kind.as_str() {
@@ -504,6 +512,8 @@ impl IndexStore {
             kind,
             headings: serde_json::from_str(&headings).unwrap_or_default(),
             routing_targets: serde_json::from_str(&routing).unwrap_or_default(),
+            routing_rows: serde_json::from_str(&routing_rows).unwrap_or_default(),
+            invariants: serde_json::from_str(&invariants).unwrap_or_default(),
         }))
     }
 
@@ -690,12 +700,14 @@ fn insert_facts(connection: &Connection, facts: &FileFacts) -> Result<(), Intell
     if let Some(documentation) = &facts.documentation {
         connection
             .execute(
-                "INSERT OR REPLACE INTO documentation (path, kind, headings, routing) VALUES (?1, ?2, ?3, ?4)",
+                "INSERT OR REPLACE INTO documentation (path, kind, headings, routing, routing_rows, invariants) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
                     documentation.path,
                     documentation.kind.as_str(),
                     serde_json::to_string(&documentation.headings).unwrap_or_default(),
                     serde_json::to_string(&documentation.routing_targets).unwrap_or_default(),
+                    serde_json::to_string(&documentation.routing_rows).unwrap_or_default(),
+                    serde_json::to_string(&documentation.invariants).unwrap_or_default(),
                 ],
             )
             .map_err(storage)?;

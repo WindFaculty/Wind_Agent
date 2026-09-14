@@ -2177,6 +2177,7 @@ dependencies = [
 name = "wind-code-intelligence"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "thiserror",
 ]
 
