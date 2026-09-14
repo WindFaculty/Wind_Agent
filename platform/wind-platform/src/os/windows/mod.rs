@@ -3,4 +3,5 @@
 
 pub mod credentials;
 pub mod launcher;
+pub mod process;
 pub mod sandbox;

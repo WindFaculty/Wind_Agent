@@ -6,8 +6,8 @@
 //!   startup instead of silently repairing history.
 //! * Every migration runs in its own controlled transaction.
 
-use crate::error::StorageError;
-use crate::hash::sha256_hex;
+use super::error::StorageError;
+use super::hash::sha256_hex;
 use rusqlite::Connection;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,22 +21,22 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
         name: "0001_initial",
-        sql: include_str!("../../../migrations/sqlite/0001_initial.sql"),
+        sql: include_str!("../../../../migrations/sqlite/0001_initial.sql"),
     },
     Migration {
         version: 2,
         name: "0002_task_agent_artifact_snapshot",
-        sql: include_str!("../../../migrations/sqlite/0002_task_agent_artifact_snapshot.sql"),
+        sql: include_str!("../../../../migrations/sqlite/0002_task_agent_artifact_snapshot.sql"),
     },
     Migration {
         version: 3,
         name: "0003_model_gateway",
-        sql: include_str!("../../../migrations/sqlite/0003_model_gateway.sql"),
+        sql: include_str!("../../../../migrations/sqlite/0003_model_gateway.sql"),
     },
     Migration {
         version: 4,
         name: "0004_tool_runtime",
-        sql: include_str!("../../../migrations/sqlite/0004_tool_runtime.sql"),
+        sql: include_str!("../../../../migrations/sqlite/0004_tool_runtime.sql"),
     },
 ];
 
@@ -121,7 +121,7 @@ fn apply_one(connection: &mut Connection, migration: &Migration) -> Result<(), S
             migration.version,
             migration.name,
             checksum(migration.sql),
-            wind_domain::Timestamp::now_utc().to_rfc3339_utc()
+            wind_kernel::Timestamp::now_utc().to_rfc3339_utc()
         ],
     )
     .map_err(|error| StorageError::Migration {

@@ -9,16 +9,16 @@
 //! Restore always targets a separate storage root; restoring over an active
 //! root is refused.
 
-use crate::error::StorageError;
-use crate::hash::sha256_hex;
-use crate::paths::StoragePaths;
-use crate::repository::ArtifactRepository;
-use crate::Storage;
+use crate::persistence::artifacts::ArtifactRepository;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use wind_domain::Timestamp;
+use wind_platform::database::sha256_hex;
+use wind_platform::database::Storage;
+use wind_platform::database::StorageError;
+use wind_platform::database::StoragePaths;
 
 pub const MANIFEST_FILE: &str = "manifest.json";
 
@@ -259,12 +259,12 @@ pub fn restore_backup(
 
     // Validate the restored database: integrity, schema and metadata resolve.
     let connection = Connection::open(&db_target).map_err(StorageError::from)?;
-    crate::bootstrap::integrity_check(&connection)?;
-    let schema_version = crate::migration::current_version(&connection)?;
-    if schema_version > crate::migration::latest_version() {
+    wind_platform::database::integrity_check(&connection)?;
+    let schema_version = wind_platform::database::migration::current_version(&connection)?;
+    if schema_version > wind_platform::database::migration::latest_version() {
         return Err(StorageError::SchemaTooNew {
             found: schema_version,
-            supported: crate::migration::latest_version(),
+            supported: wind_platform::database::migration::latest_version(),
         });
     }
     let mut missing = Vec::new();

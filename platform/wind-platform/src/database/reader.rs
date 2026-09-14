@@ -1,8 +1,8 @@
 //! Concurrent read connections (G02-01). WAL allows readers to observe only
 //! committed state while the single writer is busy.
 
-use crate::bootstrap::{open_reader, ConnectionSettings};
-use crate::error::StorageError;
+use super::connection::{open_reader, ConnectionSettings};
+use super::error::StorageError;
 use rusqlite::Connection;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -71,9 +71,9 @@ impl ReadPool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bootstrap::Durability;
-    use crate::migration;
-    use crate::paths::StoragePaths;
+    use crate::database::connection::Durability;
+    use crate::database::migration;
+    use crate::database::paths::StoragePaths;
 
     #[test]
     fn readers_see_only_committed_state() {
@@ -86,7 +86,7 @@ mod tests {
             busy_timeout_ms: 1_000,
         };
         let (mut connection, _) =
-            crate::bootstrap::open_writer(&paths.database_path(), settings).unwrap();
+            crate::database::connection::open_writer(&paths.database_path(), settings).unwrap();
         migration::migrate(&mut connection, None).unwrap();
         drop(connection);
         let pool = ReadPool::new(paths.database_path(), settings, 4);

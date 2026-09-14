@@ -5,14 +5,14 @@
 
 use std::path::Path;
 use thiserror::Error;
-use wind_domain::{ErrorCode, RuntimeError};
+use wind_kernel::{ErrorCode, RuntimeError};
 
 #[derive(Debug, Error)]
 pub enum StorageError {
     /// A command handler rejected the unit of work before commit. The whole
     /// transaction is rolled back and the typed error is surfaced unchanged.
     #[error("command rejected: {0}")]
-    CommandRejected(wind_domain::RuntimeError),
+    CommandRejected(wind_kernel::RuntimeError),
     #[error("storage root is invalid: {0}")]
     RootInvalid(String),
     #[error("storage root is owned by another writer: {0}")]

@@ -31,7 +31,7 @@ remove_by_phase = "P12"
 [[dependency_debt]]
 package = "wind-app"
 dependency = "rusqlite"
-reason = "dev-dependency: persistence tests open the database directly; P10/P12 move them behind adapters."
+reason = "dev-dependency: persistence tests open the database directly; P12 moves them behind adapters."
 remove_by_phase = "P12"
 
 # ---------------------------------------------------------------------------
@@ -40,46 +40,26 @@ remove_by_phase = "P12"
 # platform/adapters. At P01 the crates below still embed OS mechanics.
 # P09 resolved wind-workspace, wind-secrets and wind-sandbox (Win32 mechanics
 # moved to `platform/wind-platform`).
+# P10 resolved wind-artifacts (process-liveness probe moved to
+# `wind-platform::os::process_alive`).
 # ---------------------------------------------------------------------------
-
-[[forbidden_import_debt]]
-crate = "wind-artifacts"
-pattern = "windows_sys::"
-reason = "atomic file finalization uses Win32 replace semantics; P10 moves it to platform/filesystem."
-remove_by_phase = "P10"
 
 # ---------------------------------------------------------------------------
 # File-size debt (production .rs files under */src). Counting method: number of
 # lines produced by Rust `str::lines()` (see wind-architecture-tests). Thresholds:
 #   <=400 healthy | 401-700 review | 701-1000 warning | >1000 failure
-# The files below were >700 LOC at P01 (P03 removed `service.rs`/`coding.rs`);
+# The files below were >700 LOC at P01 (P03 removed `service.rs`/`coding.rs`).
+# P10 split `wind-storage/src/repository.rs`, `tool_repository.rs` (now grouped
+# in `wind-adapters::persistence`) and `wind-config/src/provider.rs`.
 # baseline_loc is a ceiling, a file may only shrink. When a file drops <=700
 # (or is deleted) the entry must be removed.
 # ---------------------------------------------------------------------------
-
-[[file_size_debt]]
-path = "crates/wind-storage/src/repository.rs"
-baseline_loc = 2500
-reason = "legacy god repository; business transition rule embedded in SQL."
-remove_by_phase = "P10"
-
-[[file_size_debt]]
-path = "crates/wind-storage/src/tool_repository.rs"
-baseline_loc = 1411
-reason = "tool ledger repository; split persistence mechanics at P10."
-remove_by_phase = "P10"
 
 [[file_size_debt]]
 path = "crates/wind-app/src/runtime.rs"
 baseline_loc = 846
 reason = "composition root exposes internals; P12 shrinks to facade-only."
 remove_by_phase = "P12"
-
-[[file_size_debt]]
-path = "crates/wind-config/src/provider.rs"
-baseline_loc = 723
-reason = "provider configuration parsing; P10 splits configuration platform."
-remove_by_phase = "P10"
 
 # ---------------------------------------------------------------------------
 # Module boundary debt (forbidden module names + within-crate layering).

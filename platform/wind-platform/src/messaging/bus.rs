@@ -7,7 +7,7 @@
 //! * a slow subscriber never blocks the writer: its bounded buffer overflows
 //!   into a lag counter, and the consumer resyncs from its persisted cursor.
 
-use crate::store::EventPointer;
+use super::pointer::EventPointer;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -136,7 +136,7 @@ impl EventSubscription {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wind_domain::{EventId, SessionId};
+    use wind_kernel::{EventId, SessionId};
 
     fn pointer(sequence: u64) -> EventPointer {
         EventPointer {

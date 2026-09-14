@@ -12,11 +12,11 @@ wind-domain.workspace = true
 wind-contracts.workspace = true
 wind-storage.workspace = true
 wind-event-runtime.workspace = true
+wind-platform.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-windows-sys.workspace = true
 
 [dev-dependencies]
 wind-contracts = { workspace = true, features = ["fixtures"] }

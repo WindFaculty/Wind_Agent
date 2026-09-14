@@ -188,7 +188,12 @@ const POLICIES: &[Policy] = &[
     Policy {
         name: "wind-platform",
         allowed_internal: &["wind-kernel"],
-        allowed_external: &["windows-sys"],
+        allowed_external: &["windows-sys", "rusqlite"],
+    },
+    Policy {
+        name: "wind-adapters",
+        allowed_internal: &["wind-domain", "wind-platform"],
+        allowed_external: &["rusqlite"],
     },
     Policy {
         name: "wind-config",
@@ -202,8 +207,8 @@ const POLICIES: &[Policy] = &[
     },
     Policy {
         name: "wind-storage",
-        allowed_internal: &["wind-domain"],
-        allowed_external: &["rusqlite", "sha2", "windows-sys", "libc"],
+        allowed_internal: &["wind-adapters", "wind-platform", "wind-domain"],
+        allowed_external: &["rusqlite"],
     },
     Policy {
         name: "wind-workspace",
@@ -212,7 +217,12 @@ const POLICIES: &[Policy] = &[
     },
     Policy {
         name: "wind-event-runtime",
-        allowed_internal: &["wind-domain", "wind-contracts", "wind-storage"],
+        allowed_internal: &[
+            "wind-domain",
+            "wind-contracts",
+            "wind-storage",
+            "wind-platform",
+        ],
         allowed_external: &[],
     },
     Policy {
@@ -247,8 +257,9 @@ const POLICIES: &[Policy] = &[
             "wind-contracts",
             "wind-storage",
             "wind-event-runtime",
+            "wind-platform",
         ],
-        allowed_external: &["windows-sys"],
+        allowed_external: &[],
     },
     Policy {
         name: "wind-secrets",

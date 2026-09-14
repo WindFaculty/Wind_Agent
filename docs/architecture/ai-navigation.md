@@ -62,7 +62,11 @@ Nếu một bug bình thường bắt coding agent đọc 8 crates / 15 files / 
 | Handle-relative file access / atomic replace (TOCTOU) | `platform/wind-platform/src/filesystem/` |
 | Tool descriptor / call validation / tool states | `core/tooling/wind-tooling/src/{domain,registry,lifecycle}/` |
 | Tool execution pipeline (authority → receipt) | `crates/wind-tool-runtime/src/pipeline/` (→ `adapters/tools` P13) |
-| SQLite mechanics / migrations / backup | `platform/database/` |
+| SQLite mechanics / migrations / backup | `platform/wind-platform/src/database/` |
+| Persistence repositories (rows, SQL, CAS) | `adapters/wind-adapters/src/persistence/<capability>/` |
+| Backup / restore verification | `adapters/wind-adapters/src/persistence/backup.rs` |
+| Event bus (post-commit fan-out) | `platform/wind-platform/src/messaging/` |
+| Provider config discovery/validation | `crates/wind-config/src/provider/` |
 | Tool execution mechanics / process / sandbox | `platform/wind-platform/src/{process,os/windows}/` |
 | Composition / wiring | `runtime/wind-runtime/src/composition/` |
 | CLI parse/render | `apps/cli/` (không business logic) |
@@ -83,8 +87,9 @@ Baseline (P01) vẫn là layout phẳng G04. Bảng dưới là đường đi t�
 | `core/context` | **`wind-context`** tại `core/context/wind-context` (P08 DONE: instruction + history + budget + builder); compat re-export tường minh tại `wind-context-core`/`wind-instruction-runtime`; adapter `ContextPort` tại `crates/wind-agent-runtime/src/adapters/context.rs` | P08 |
 | `core/security` | **`wind-security`** tại `core/security/wind-security` (P09 DONE: policy + approval + sandbox semantics); compat re-export tường minh tại `wind-policy`/`wind-approval`/`wind-sandbox`; Win32 probes/mechanics tại `platform/wind-platform` | P09 |
 | `core/workspace` | **`wind-workspace`** tại `core/workspace/wind-workspace` (P09 DONE: authority + protected paths); filesystem implementation tại `platform/wind-platform/src/filesystem/` | P09 |
-| `platform/database` | `wind-storage` | P10 |
-| `platform/messaging` | `wind-event-runtime` | P10 |
+| `platform/database` | **`wind-platform::database`** (P10 DONE: bootstrap, transaction, reader, migration, ownership, paths, backup primitives, `Storage` handle); compat bridge `wind-storage` | P10 |
+| `platform/messaging` | **`wind-platform::messaging`** (P10 DONE: `EventBus`/`EventPointer`); durable event persistence tạm ở `wind-event-runtime` (P13) | P10 |
+| `adapters/persistence` | **`wind-adapters::persistence`** (P10 DONE: repository theo capability); compat bridge `wind-storage` | P10 |
 | `adapters/providers` | `wind-providers` (P05 DONE: implement `wind_model::ports::ProviderPort`, file đã tách) | P13 |
 | `runtime` | `wind-app` | P12 |
 | `apps/cli` | `apps/cli` | giữ nguyên |

@@ -10,18 +10,27 @@
 | Which environment reaches a child? | `process/env.rs` |
 | Is AppContainer available/enforceable? | `os/windows/sandbox.rs` (fail closed) |
 | Which kernel mechanisms exist on this host? | `os/capabilities.rs` (raw probe only) |
+| Is a process still alive? | `os/windows/process.rs` (query-only probe) |
 | How are bytes read/replaced safely? | `filesystem/handle_relative.rs` + `filesystem/atomic.rs` |
 | How are credential blobs read/written? | `os/windows/credentials.rs` (`CredReadW`/`CredWriteW`/`CredDeleteW`) |
+| Which pragmas/durability apply to a connection? | `database/connection.rs` (verified, never assumed) |
+| Is a unit of work atomic? | `database/transaction.rs` (`BEGIN IMMEDIATE` on one writer thread) |
+| Which migrations are applied and valid? | `database/migration.rs` (embedded static schema, checksum-frozen) |
+| Who owns the storage root? | `database/ownership.rs` (OS-level exclusive lock) |
+| When is a subscriber notified? | `messaging/bus.rs` (strictly after commit) |
 
 The platform is deliberately ignorant of tool, policy, approval and workspace
-semantics. Capability crates translate their intent into a `ProcessSpec` or a
-validated root path; the platform executes it or returns a `PlatformError` /
-`FileOperationError` / `CredentialError`.
+semantics — and of `Turn`/`Session`/`ToolCall`/model rows. Capability crates
+translate their intent into a `ProcessSpec`, a validated root path, or a SQL
+statement executed through a repository; the platform executes it or returns a
+`PlatformError` / `FileOperationError` / `StorageError`.
 
 ## Invariants
 
 1. **Fail closed** — a requested sandbox that cannot be enforced aborts the
-   launch; there is no silent fallback to an unrestricted spawn.
+   launch; there is no silent fallback to an unrestricted spawn. Database
+   open fails closed on ownership conflict, corrupt database, invalid root or
+   checksum mismatch.
 2. **No orphans** — `KILL_ON_JOB_CLOSE` guarantees the tree dies with the
    owning runtime generation.
 3. **Bounded output** — captured stdout/stderr are capped and flagged
@@ -29,10 +38,17 @@ validated root path; the platform executes it or returns a `PlatformError` /
 4. **No secrets in children** — the environment is an allowlist plus explicit
    caller overrides; provider keys are never inherited.
 5. **No capability imports** — dependency policy restricts this crate to
-   `wind-kernel` internally and `windows-sys` externally.
+   `wind-kernel` internally and `windows-sys`/`rusqlite` externally.
 6. **Handle-relative only** — `filesystem` never follows a reparse point and
    never trusts a pathname after validation; a swapped directory is refused,
    not followed.
+7. **One writer** — every mutation goes through the single writer thread in
+   one `BEGIN IMMEDIATE` transaction; readers only observe committed state.
+8. **Migrations are immutable** — an applied checksum mismatch stops startup
+   instead of silently repairing history; a schema newer than the binary
+   stops startup.
+9. **Publish after commit** — the bus never delivers uncommitted state;
+   delivery is at-least-once and consumers dedup by event identity.
 
 ## Dependency position
 
@@ -41,11 +57,17 @@ wind-cli / wind-app ──► wind-tool-runtime ──► wind-platform ──�
                                    │
                                    └──► wind-tooling (core semantics)
 
-wind-app ──► wind-platform         (composition root injects probes/mechanics)
+wind-app ──► wind-platform           (composition root injects probes/mechanics)
+adapters/wind-adapters ──► wind-platform::database
+crates/wind-storage ──► wind-platform::database (P10 bridge)
+crates/wind-event-runtime ──► wind-platform::messaging
 crates/wind-secrets ──► wind-platform::os::windows::credentials
+crates/wind-artifacts ──► wind-platform::os::process_alive
 core/workspace/wind-workspace ◄── owns path authority; platform owns bytes
 ```
 
 `wind-platform` never imports `wind-tooling`, `wind-agent`, `wind-model`,
-`wind-storage`, `wind-security` or `wind-workspace`; the reverse edge is the
-only direction.
+`wind-storage`, `wind-adapters`, `wind-security` or `wind-workspace`; the
+reverse edge is the only direction. The `database` module owns the SQLite
+schema as embedded static data (the P13 "migration/static schema" exception)
+but never interprets domain semantics.

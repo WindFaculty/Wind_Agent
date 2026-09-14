@@ -9,6 +9,7 @@ members = [
     "core/context/wind-context",
     "core/security/wind-security",
     "platform/wind-platform",
+    "adapters/wind-adapters",
     "crates/wind-domain",
     "crates/wind-contracts",
     "crates/wind-config",
@@ -85,6 +86,7 @@ wind-session = { path = "core/session/wind-session" }
 wind-context = { path = "core/context/wind-context" }
 wind-security = { path = "core/security/wind-security" }
 wind-platform = { path = "platform/wind-platform" }
+wind-adapters = { path = "adapters/wind-adapters" }
 wind-domain = { path = "crates/wind-domain" }
 wind-contracts = { path = "crates/wind-contracts" }
 wind-config = { path = "crates/wind-config" }

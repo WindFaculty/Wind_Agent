@@ -4,7 +4,7 @@
 //! root; a random `cwd` never becomes authority. The layout is created exactly
 //! once per root and reopened idempotently.
 
-use crate::error::StorageError;
+use super::error::StorageError;
 use std::fs;
 use std::path::{Path, PathBuf};
 

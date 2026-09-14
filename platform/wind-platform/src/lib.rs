@@ -1,14 +1,17 @@
-//! Platform primitives (P06, extended in P09).
+//! Platform primitives (P06, extended in P09/P10).
 //!
 //! The platform owns infrastructure mechanics that capabilities must not embed:
 //! managed process execution (`process`), filesystem mechanics
-//! (`filesystem`), OS-specific launchers (`os/windows`, portable
+//! (`filesystem`), SQLite database mechanics (`database`), messaging
+//! primitives (`messaging`), OS-specific launchers (`os/windows`, portable
 //! `std::process` elsewhere) and raw host probes (sandbox capabilities,
 //! credential store). It depends only on `wind-kernel` for primitives and
 //! never imports capability business types.
 
+pub mod database;
 pub mod error;
 pub mod filesystem;
+pub mod messaging;
 pub mod os;
 pub mod process;
 

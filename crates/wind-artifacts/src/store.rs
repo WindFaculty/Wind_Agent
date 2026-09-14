@@ -16,6 +16,7 @@ use std::time::{Duration, SystemTime};
 use wind_contracts::{Clock, IdKind, IdSource};
 use wind_domain::{ArtifactId, CorrelationId, SessionId, Timestamp, TurnId};
 use wind_event_runtime::{EventBus, EventStore};
+use wind_platform::os::process_alive;
 use wind_storage::{
     ArtifactOrphanRepository, ArtifactRepository, ArtifactRow, Storage, StorageError, WriteTx,
 };
@@ -346,7 +347,7 @@ impl ArtifactStore {
                 let rel = relative_key(&root, &path);
                 let artifact_token = file_name.strip_suffix(".tmp").unwrap_or(&file_name);
                 let marker = tmp_dir.join(format!("{artifact_token}.tmp.inflight"));
-                let owner_alive = read_owner_pid(&marker).is_some_and(owner_alive);
+                let owner_alive = read_owner_pid(&marker).is_some_and(process_alive);
                 let age = file_age(&path, now);
                 if owner_alive || age < self.grace {
                     report.protected.push(rel.clone());
@@ -375,7 +376,7 @@ impl ArtifactStore {
                 .map(|name| name.to_string_lossy().to_string())
                 .unwrap_or_default();
             let marker = tmp_dir.join(format!("{artifact_token}.tmp.inflight"));
-            if read_owner_pid(&marker).is_some_and(owner_alive) {
+            if read_owner_pid(&marker).is_some_and(process_alive) {
                 report.protected.push(rel.clone());
                 ledger.push((rel, "final".to_string(), false));
                 continue;
@@ -495,27 +496,4 @@ fn same_volume(a: &Path, b: &Path) -> bool {
     let left_root = left.components().next();
     let right_root = right.components().next();
     left_root == right_root
-}
-
-#[cfg(windows)]
-fn owner_alive(pid: u32) -> bool {
-    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
-    use windows_sys::Win32::System::Threading::{
-        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if handle.is_null() {
-            return false;
-        }
-        let mut code = 0u32;
-        let ok = GetExitCodeProcess(handle, &mut code);
-        CloseHandle(handle);
-        ok != 0 && code == STILL_ACTIVE as u32
-    }
-}
-
-#[cfg(not(windows))]
-fn owner_alive(_pid: u32) -> bool {
-    false
 }

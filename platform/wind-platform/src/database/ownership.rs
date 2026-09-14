@@ -5,11 +5,11 @@
 //! lock automatically when the OS closes its handles, so stale PID files are
 //! never trusted for takeover.
 
-use crate::error::StorageError;
+use super::error::StorageError;
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use wind_domain::Timestamp;
+use wind_kernel::Timestamp;
 
 /// Identity of the runtime that owns the storage root.
 #[derive(Debug, Clone, PartialEq, Eq)]

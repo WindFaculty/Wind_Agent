@@ -11,6 +11,7 @@ description = "Durable event append, sequence allocation, cursor replay and post
 wind-domain.workspace = true
 wind-contracts.workspace = true
 wind-storage.workspace = true
+wind-platform.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

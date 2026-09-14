@@ -1,0 +1,345 @@
+//! Turns and durable transcript messages.
+
+use crate::persistence::rows::*;
+use rusqlite::OptionalExtension;
+use wind_domain::{SessionId, Timestamp, TurnId, TurnPhase, TurnState};
+use wind_platform::database::{ReadConn, StorageError, WriteTx};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnRow {
+    pub turn_id: TurnId,
+    pub session_id: SessionId,
+    pub ordinal: u64,
+    pub state: TurnState,
+    pub execution_phase: Option<TurnPhase>,
+    pub revision: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct TurnRepository;
+
+impl TurnRepository {
+    pub fn insert(&self, tx: &WriteTx<'_>, row: &TurnRow) -> Result<()> {
+        tx.raw()
+            .execute(
+                "INSERT INTO turns(turn_id, session_id, ordinal, state, execution_phase,
+                                   revision, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                rusqlite::params![
+                    row.turn_id.as_str(),
+                    row.session_id.as_str(),
+                    row.ordinal as i64,
+                    row.state.as_str(),
+                    row.execution_phase.map(|phase| phase.as_str()),
+                    row.revision as i64,
+                    row.created_at.to_rfc3339_utc(),
+                    row.updated_at.to_rfc3339_utc()
+                ],
+            )
+            .map_err(StorageError::from)?;
+        Ok(())
+    }
+
+    pub fn get(&self, conn: &ReadConn<'_>, id: &TurnId) -> Result<Option<TurnRow>> {
+        conn.raw()
+            .query_row(TURN_SELECT, rusqlite::params![id.as_str()], map_turn_row)
+            .optional()
+            .map_err(StorageError::from)?
+            .transpose()
+    }
+
+    pub fn list_by_session(
+        &self,
+        conn: &ReadConn<'_>,
+        session: &SessionId,
+    ) -> Result<Vec<TurnRow>> {
+        let mut statement = conn
+            .raw()
+            .prepare(
+                "SELECT turn_id, session_id, ordinal, state, execution_phase, revision,
+                        created_at, updated_at
+                 FROM turns WHERE session_id = ?1 ORDER BY ordinal",
+            )
+            .map_err(StorageError::from)?;
+        let rows = statement
+            .query_map(rusqlite::params![session.as_str()], map_turn_row)
+            .map_err(StorageError::from)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(StorageError::from)??);
+        }
+        Ok(out)
+    }
+
+    pub fn max_ordinal(&self, conn: &ReadConn<'_>, session: &SessionId) -> Result<u64> {
+        let value: Option<i64> = conn
+            .raw()
+            .query_row(
+                "SELECT MAX(ordinal) FROM turns WHERE session_id = ?1",
+                rusqlite::params![session.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(StorageError::from)?;
+        Ok(value.unwrap_or(0) as u64)
+    }
+
+    pub fn update_state_phase(
+        &self,
+        tx: &WriteTx<'_>,
+        id: &TurnId,
+        state: TurnState,
+        phase: Option<TurnPhase>,
+        updated_at: Timestamp,
+    ) -> Result<()> {
+        let changed = tx
+            .raw()
+            .execute(
+                "UPDATE turns
+                 SET state = ?2, execution_phase = ?3, revision = revision + 1, updated_at = ?4
+                 WHERE turn_id = ?1",
+                rusqlite::params![
+                    id.as_str(),
+                    state.as_str(),
+                    phase.map(|phase| phase.as_str()),
+                    updated_at.to_rfc3339_utc()
+                ],
+            )
+            .map_err(StorageError::from)?;
+        if changed == 0 {
+            return Err(StorageError::NotFound {
+                kind: "turn",
+                id: id.to_string(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Update the execution phase of a still-RUNNING turn. Returns `false`
+    /// when the turn is no longer RUNNING (for example a concurrent
+    /// cancellation won), so a terminal state is never resurrected.
+    pub fn update_phase_if_running(
+        &self,
+        tx: &WriteTx<'_>,
+        id: &TurnId,
+        phase: TurnPhase,
+        updated_at: Timestamp,
+    ) -> Result<bool> {
+        let changed = tx
+            .raw()
+            .execute(
+                "UPDATE turns
+                 SET execution_phase = ?2, revision = revision + 1, updated_at = ?3
+                 WHERE turn_id = ?1 AND state = 'RUNNING'",
+                rusqlite::params![id.as_str(), phase.as_str(), updated_at.to_rfc3339_utc()],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed > 0)
+    }
+
+    /// Start (or continue) a turn as RUNNING with the given phase, but only
+    /// while it is non-terminal. Returns `false` when a terminal state already
+    /// won (a concurrent cancellation must never be resurrected).
+    pub fn start_running_if_nonterminal(
+        &self,
+        tx: &WriteTx<'_>,
+        id: &TurnId,
+        phase: Option<TurnPhase>,
+        updated_at: Timestamp,
+    ) -> Result<bool> {
+        let changed = tx
+            .raw()
+            .execute(
+                "UPDATE turns
+                 SET state = 'RUNNING', execution_phase = ?2, revision = revision + 1,
+                     updated_at = ?3
+                 WHERE turn_id = ?1 AND state IN ('CREATED','RUNNING')",
+                rusqlite::params![
+                    id.as_str(),
+                    phase.map(|phase| phase.as_str()),
+                    updated_at.to_rfc3339_utc()
+                ],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed > 0)
+    }
+
+    /// Move a non-terminal turn to a terminal state exactly once. Returns
+    /// `false` when the turn was already terminal (duplicate terminal states
+    /// must be impossible).
+    pub fn finish_state(
+        &self,
+        tx: &WriteTx<'_>,
+        id: &TurnId,
+        state: TurnState,
+        updated_at: Timestamp,
+    ) -> Result<bool> {
+        if !state.is_terminal() {
+            return Err(StorageError::Invariant(
+                "finish_state requires a terminal turn state".to_string(),
+            ));
+        }
+        let changed = tx
+            .raw()
+            .execute(
+                "UPDATE turns
+                 SET state = ?2, execution_phase = NULL, revision = revision + 1, updated_at = ?3
+                 WHERE turn_id = ?1 AND state IN ('CREATED','RUNNING')",
+                rusqlite::params![id.as_str(), state.as_str(), updated_at.to_rfc3339_utc()],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed > 0)
+    }
+}
+
+const TURN_SELECT: &str = "SELECT turn_id, session_id, ordinal, state, execution_phase, revision,
+        created_at, updated_at FROM turns WHERE turn_id = ?1";
+
+fn map_turn_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<TurnRow>> {
+    let turn_id: String = row.get(0)?;
+    let session_id: String = row.get(1)?;
+    let ordinal: i64 = row.get(2)?;
+    let state: String = row.get(3)?;
+    let phase: Option<String> = row.get(4)?;
+    let revision: i64 = row.get(5)?;
+    let created_at: String = row.get(6)?;
+    let updated_at: String = row.get(7)?;
+    Ok((|| {
+        Ok(TurnRow {
+            turn_id: TurnId::new(turn_id).map_err(|e| corrupt("turn_id", e.to_string()))?,
+            session_id: SessionId::new(session_id)
+                .map_err(|e| corrupt("session_id", e.to_string()))?,
+            ordinal: ordinal as u64,
+            state: state_parse(state, TurnState::parse, "turn.state")?,
+            execution_phase: phase
+                .map(|value| {
+                    TurnPhase::parse(&value).ok_or_else(|| corrupt("turn.execution_phase", value))
+                })
+                .transpose()?,
+            revision: revision as u64,
+            created_at: parse_timestamp(created_at)?,
+            updated_at: parse_timestamp(updated_at)?,
+        })
+    })())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnMessageRow {
+    pub message_id: String,
+    pub session_id: SessionId,
+    pub turn_id: TurnId,
+    pub ordinal: u64,
+    pub role: String,
+    pub blocks_json: String,
+    pub partial: bool,
+    pub created_at: Timestamp,
+}
+
+pub struct TurnMessageRepository;
+
+impl TurnMessageRepository {
+    pub fn insert(&self, tx: &WriteTx<'_>, row: &TurnMessageRow) -> Result<()> {
+        tx.raw()
+            .execute(
+                "INSERT INTO turn_messages(message_id, session_id, turn_id, ordinal, role,
+                    blocks_json, partial, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                rusqlite::params![
+                    row.message_id,
+                    row.session_id.as_str(),
+                    row.turn_id.as_str(),
+                    row.ordinal as i64,
+                    row.role,
+                    row.blocks_json,
+                    if row.partial { 1 } else { 0 },
+                    row.created_at.to_rfc3339_utc(),
+                ],
+            )
+            .map_err(StorageError::from)?;
+        Ok(())
+    }
+
+    pub fn list_by_turn(&self, conn: &ReadConn<'_>, turn: &TurnId) -> Result<Vec<TurnMessageRow>> {
+        let mut statement = conn
+            .raw()
+            .prepare(
+                "SELECT message_id, session_id, turn_id, ordinal, role, blocks_json, partial,
+                        created_at
+                 FROM turn_messages WHERE turn_id = ?1 ORDER BY ordinal",
+            )
+            .map_err(StorageError::from)?;
+        let rows = statement
+            .query_map(rusqlite::params![turn.as_str()], map_turn_message_row)
+            .map_err(StorageError::from)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(StorageError::from)??);
+        }
+        Ok(out)
+    }
+
+    pub fn list_by_session(
+        &self,
+        conn: &ReadConn<'_>,
+        session: &SessionId,
+        limit: u64,
+    ) -> Result<Vec<TurnMessageRow>> {
+        let mut statement = conn
+            .raw()
+            .prepare(
+                "SELECT message_id, session_id, turn_id, ordinal, role, blocks_json, partial,
+                        created_at
+                 FROM turn_messages WHERE session_id = ?1
+                 ORDER BY created_at, turn_id, ordinal LIMIT ?2",
+            )
+            .map_err(StorageError::from)?;
+        let rows = statement
+            .query_map(
+                rusqlite::params![session.as_str(), limit as i64],
+                map_turn_message_row,
+            )
+            .map_err(StorageError::from)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(StorageError::from)??);
+        }
+        Ok(out)
+    }
+
+    pub fn max_ordinal(&self, conn: &ReadConn<'_>, turn: &TurnId) -> Result<Option<u64>> {
+        let value: Option<i64> = conn
+            .raw()
+            .query_row(
+                "SELECT MAX(ordinal) FROM turn_messages WHERE turn_id = ?1",
+                rusqlite::params![turn.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(StorageError::from)?;
+        Ok(value.map(|value| value as u64))
+    }
+}
+
+fn map_turn_message_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<TurnMessageRow>> {
+    let message_id: String = row.get(0)?;
+    let session_id: String = row.get(1)?;
+    let turn_id: String = row.get(2)?;
+    let ordinal: i64 = row.get(3)?;
+    let role: String = row.get(4)?;
+    let blocks_json: String = row.get(5)?;
+    let partial: i64 = row.get(6)?;
+    let created_at: String = row.get(7)?;
+    Ok((|| {
+        Ok(TurnMessageRow {
+            message_id,
+            session_id: SessionId::new(session_id)
+                .map_err(|e| corrupt("session_id", e.to_string()))?,
+            turn_id: TurnId::new(turn_id).map_err(|e| corrupt("turn_id", e.to_string()))?,
+            ordinal: ordinal as u64,
+            role,
+            blocks_json,
+            partial: partial != 0,
+            created_at: parse_timestamp(created_at)?,
+        })
+    })())
+}

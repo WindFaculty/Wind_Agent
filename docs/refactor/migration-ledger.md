@@ -20,7 +20,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | **P07** | Session Core | session lifecycle + recovery về `core/session` | **DONE** | fmt, clippy, workspace test, 11 arch tests PASS, `check-deps -SelfTest` PASS (30 packages), session recovery rời `wind-app` | `core/session/wind-session/**`; bridge `crates/wind-session-runtime`; `tests/{lifecycle,recovery}.rs` |
 | **P08** | Context Core | `wind-context-core` + `wind-instruction-runtime` → `core/context` | **DONE** | fmt, clippy, workspace test, 11 arch tests PASS, `check-deps -SelfTest` PASS (31 packages), compat-only bridges; Agent chỉ dùng `ContextPort` | `core/context/wind-context/**`; bridges `wind-context-core`/`wind-instruction-runtime`; `tests/context_assembly.rs` |
 | **P09** | Security + Workspace | policy/approval/sandbox → `core/security`; workspace authority → `core/workspace`; Win32 mechanics → `wind-platform` | **DONE** | fmt, clippy, workspace test (459/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS (33 packages), protected violation = 0, security core không `windows-sys` | `core/security/wind-security/**`; `core/workspace/wind-workspace/**`; `platform/wind-platform/src/{filesystem,os}/**`; bridges `wind-policy`/`wind-approval`/`wind-sandbox`; ledger §P09 |
-| P10 | Split persistence & platform | DB mechanics → `platform/database`; persistence adapters | PENDING | atomicity + crash recovery + G04 state invariant PASS | — |
+| P10 | Split persistence & platform | DB mechanics → `platform/database`; persistence adapters → `adapters/wind-adapters`; event bus → `platform/messaging`; artifacts Win32 probe → platform | **DONE** | fmt, clippy, workspace test (459/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS (33 packages), atomicity + crash recovery + G04 invariants PASS | `platform/wind-platform/src/database/**`; `platform/wind-platform/src/messaging/**`; `adapters/wind-adapters/**`; bridge `crates/wind-storage`; `crates/wind-config/src/provider/**`; `crates/wind-storage/tests/storage_handle.rs` |
 | P11 | Dissolve `wind-contracts` | phân loại symbol về capability owner | PENDING | AI sửa Agent không cần mở `wind-contracts` | — |
 | P12 | Build `wind-runtime` composition root | thu nhỏ `wind-app`, facade-only public API | PENDING | CLI chỉ dùng `wind-runtime`; không truy cập repository | — |
 | P13 | Remove compatibility crates | xoá legacy re-export crate | PENDING | architecture debt = 0; full gate | — |
@@ -540,3 +540,72 @@ P09 có thể bắt đầu.
 | G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P09 chỉ move/extract/invert (không đổi behavior) nên reference P00 vẫn áp dụng. Chạy khi có credential (đề xuất P10). |
 
 P10 có thể bắt đầu.
+
+## P10 deliverables (đã hoàn thành)
+
+1. **`platform/wind-platform/src/database`** (mechanics, di chuyển từ
+   `wind-storage`):
+   - `connection.rs` — `Durability`, `ConnectionSettings`, `PragmaReport`,
+     `open_writer/open_reader`, `configure_writer/reader` (từ `bootstrap.rs`);
+   - `integrity.rs` — `integrity_check`, `inspect_storage`, `StorageInspection`;
+   - `transaction.rs` — `WriteTx` + single-writer queue `WriterHandle`;
+   - `reader.rs` — `ReadConn` + `ReadPool`;
+   - `migration.rs` — `Migration`/`MIGRATIONS` + forward-only runner;
+   - `paths.rs`, `ownership.rs`, `error.rs`, `fault.rs`, `hash.rs`;
+   - `store.rs` — `Storage` handle (`open/commit/read/shutdown`).
+2. **`platform/wind-platform/src/messaging`**: `EventBus`, `EventSubscription`
+   và `EventPointer` (từ `wind-event-runtime/src/bus.rs`); `wind-event-runtime`
+   re-export để caller cũ không đổi import.
+3. **`adapters/wind-adapters`** (member mới, `adapters/` layout đầu tiên):
+   - `persistence/{identity,workspace,artifacts,backup,verification}.rs`;
+   - `persistence/session/{repository,snapshot}.rs`;
+   - `persistence/agent/{repository,task,turn}.rs`;
+   - `persistence/events/{event,idempotency}.rs`;
+   - `persistence/model/{request,usage,tool_call}.rs`;
+   - `persistence/tooling/{operation,attempt,result,checkpoint,process}.rs`;
+   - `persistence/security/approval.rs`; `persistence/rows.rs` (row decoding).
+   `repository.rs` (2,500 LOC) và `tool_repository.rs` (1,411 LOC) bị xoá;
+   file lớn nhất trong adapter là `model/request.rs` 415 LOC.
+4. **`crates/wind-storage` thành compatibility bridge**: chỉ còn re-export
+   tường minh `wind_adapters::persistence::*` + `wind_platform::database::*`
+   (kèm module path cũ `bootstrap`, `backup`, `migration`). Toàn bộ caller cũ
+   compile không đổi; P13 xoá crate.
+5. **`wind-artifacts` hết `windows-sys`**: probe `owner_alive` chuyển thành
+   `wind_platform::os::process_alive`; `forbidden_import_debt` của crate đã xoá.
+6. **`wind-config/src/provider.rs` split**: 723 LOC → `provider/{mod,load,validate,tests}.rs`
+   (max 305 LOC); `file_size_debt` đã xoá.
+7. **Debt allowlist co lại** — xoá 3 `file_size_debt` (`repository.rs`,
+   `tool_repository.rs`, `provider.rs`) + 1 `forbidden_import_debt`
+   (`wind-artifacts` → `windows_sys::`); stale-entry check PASS. Policy mới
+   `wind-adapters`; `wind-platform` nhận `rusqlite`; `wind-storage` chỉ còn
+   `wind-adapters`/`wind-platform`; `wind-artifacts`/`wind-event-runtime` nhận
+   `wind-platform`.
+8. **Tests giữ nguyên hành vi**: 3 test `Storage` handle chuyển thành
+   `crates/wind-storage/tests/storage_handle.rs`; 3 test bootstrap chuyển về
+   `database/{connection,integrity}.rs`; toàn bộ suite migration/transaction/
+   tool-ledger/policy chạy qua bridge mới.
+9. **Chưa làm (defer có lý do)** — port inversion cho session/security/
+   workspace (hiện vẫn dùng repository qua `wind-storage`) cần transaction
+   boundary abstraction thuộc P12 composition root; physical adapters
+   (`tools`, `providers`, `filesystem/artifacts`, `secrets`) chuyển vào
+   `adapters/wind-adapters` ở P13 theo tiền lệ P06. Ghi tại
+   `architecture-debt.md` §3.2 và `adapters/wind-adapters/ARCHITECTURE.md`.
+10. **Docs** — `adapters/wind-adapters/{README,ARCHITECTURE}.md`;
+    `platform/wind-platform/{README,ARCHITECTURE}.md` bổ sung database/
+    messaging/process_alive; `docs/architecture/ai-navigation.md` cập nhật map.
+
+## P10 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 459 passed / 0 failed / 1 ignored (không đổi so với P09) |
+| G3 | 10/10 G04 invariants PASS | PASS (g04_stabilization + tool pipeline + CLI crash suites) |
+| G4 | dependency architecture | PASS (`check-deps.ps1 -SelfTest`: 33 package, 2 debt P12 còn lại, fixture rejected; 11 arch tests PASS) |
+| G5 | `wind-storage` không còn god repository | PASS (`repository.rs`/`tool_repository.rs` xoá; adapter max 415 LOC) |
+| G6 | atomicity tests PASS | PASS (`wind-storage` transactions + tool ledger + session/approval suites) |
+| G7 | crash recovery PASS | PASS (`wind-cli --test crash_recovery`, artifact orphan suite) |
+| G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P10 chỉ move/extract/invert (không đổi behavior) nên reference P00 vẫn áp dụng. Chạy khi có credential (đề xuất P11). |
+
+P11 có thể bắt đầu.

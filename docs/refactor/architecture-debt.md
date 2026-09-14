@@ -14,9 +14,9 @@ LOC được đếm bằng Rust `str::lines()`, cùng phương pháp với archi
 
 | File | LOC | Xử lý ở phase | Ghi chú |
 |---|---:|---|---|
-| `crates/wind-storage/src/repository.rs` | 2,500 | P10 | god repository; business transition rule trong SQL |
+| `crates/wind-storage/src/repository.rs` | 2,500 | **P10 DONE** | xoá; tách thành `adapters/wind-adapters/src/persistence/**` (domain rows + repos) |
 | `crates/wind-agent-runtime/src/service.rs` | 1,612 | **P03 DONE** | đã xoá; tách thành `facade/domain/execution/completion/termination/recovery/cancellation` |
-| `crates/wind-storage/src/tool_repository.rs` | 1,411 | P10 | tool ledger repository |
+| `crates/wind-storage/src/tool_repository.rs` | 1,411 | **P10 DONE** | xoá; tách vào `persistence/{tooling,security,verification}` |
 | `crates/wind-tool-runtime/src/pipeline.rs` | 1,305 | **P06 DONE** | xoá; tách `pipeline/{mod,execution,ledger,reconcile,events}.rs` |
 | `crates/wind-tool-runtime/src/process.rs` | 1,262 | **P06 DONE** | xoá; mechanics về `platform/wind-platform/src/process/` + `src/os/windows/` |
 | `crates/wind-contracts/src/model.rs` | 1,215 | **P05 DONE** | domain chuyển sang `core/model/wind-model/src/domain/`; file còn re-export bridge (P11 xoá) |
@@ -29,7 +29,7 @@ LOC được đếm bằng Rust `str::lines()`, cùng phương pháp với archi
 | `crates/wind-providers/src/openrouter.rs` | 897 | **P05 DONE** | tách `openrouter_body.rs` + `openrouter_parse.rs`; adapter còn 272 LOC |
 | `crates/wind-app/src/runtime.rs` | 846 | P12 |
 | `crates/wind-providers/src/scripted.rs` | 731 | **P05 DONE** | tách `scripted_scenarios.rs`; adapter còn 307 LOC |
-| `crates/wind-config/src/provider.rs` | 723 | P10 |
+| `crates/wind-config/src/provider.rs` | 723 | **P10 DONE** | tách `provider/{mod,load,validate,tests}.rs` (max 305 LOC) |
 | `crates/wind-agent-runtime/src/coding.rs` | 702 | **P03 DONE** | tách thành `execution/execution_loop.rs`, `execution/tool_step.rs`; max còn 512 LOC |
 
 Quy tắc P01:
@@ -138,19 +138,34 @@ allowlist; policy mới cho `wind-security`, `wind-secrets` nhận `wind-platfor
 (approval persistence thuộc P10), risk classification hiện chỉ là
 `PolicyDecision.risky` trong `wind-contracts` (P11 phân loại owner).
 
+**P10 đã xử lý**: DB mechanics rời persistence mapping — `wind-storage` giải thể
+thành `platform/wind-platform/src/database` (bootstrap, transaction, reader,
+migration, ownership, paths, error, fault, hash, `Storage` handle) +
+`adapters/wind-adapters/src/persistence` (repository theo capability:
+`identity`, `workspace`, `session`, `agent`, `events`, `model`, `tooling`,
+`security`, `verification`, `artifacts`, `backup`). `repository.rs` và
+`tool_repository.rs` bị xoá; mọi file adapter ≤ 415 LOC. `EventBus`/`EventPointer`
+về `platform/messaging`; `wind-artifacts` hết `windows_sys` (liveness probe về
+`wind_platform::os::process_alive`); `wind-config/src/provider.rs` tách nhỏ.
+`crates/wind-storage` trở thành compatibility bridge tường minh (xoá ở P13).
+Ba file-size debt (`repository.rs`, `tool_repository.rs`, `provider.rs`) và debt
+`forbidden_import` của `wind-artifacts` đã được xoá khỏi allowlist.
+
 ### 3.2 Hạng mục khác
 
 | Hạng mục | Trạng thái | Xử lý |
 |---|---|---|
-| `rusqlite` trong dev-deps của `wind-app` | debt | P12 tách về persistence adapter; (P06 đã xoá dev-dep tương ứng của `wind-tool-runtime`) |
-| `windows-sys` chỉ nằm trong `platform/wind-platform` | **resolved ở P09** | P06 chuyển launcher/AppContainer; P09 chuyển nốt handle-relative filesystem, sandbox probes và credential primitives về platform |
-| Repository sở hữu business transition (`WHERE state IN ('CREATED','RUNNING')`) | **resolved ở P04** | `TurnStateMachine::transition` quyết định validity; repository chỉ CAS |
+| `rusqlite` trong dev-deps của `wind-app` và `wind-storage` | debt | `wind-app` giữ đến P12 (persistence tests mở DB trực tiếp); `wind-storage` chỉ còn test bridge, xoá cùng crate ở P13 |
+| `windows-sys` chỉ nằm trong `platform/wind-platform` | **resolved ở P09/P10** | P06 chuyển launcher/AppContainer; P09 chuyển handle-relative filesystem, sandbox probes và credential primitives; P10 chuyển process-liveness probe khỏi `wind-artifacts` |
+| Repository sở hữu business transition (`WHERE state IN ('CREATED','RUNNING')`) | **resolved ở P04** | `TurnStateMachine::transition` quyết định validity; repository chỉ CAS (`UPDATE ... WHERE state = ?` để bảo vệ race) |
+| Port inversion cho persistence của session/security/workspace | debt | `wind-session`, `wind-security`, `wind-workspace` vẫn gọi repository qua bridge `wind-storage`; đảo qua port cần transaction-boundary abstraction do composition root P12 sở hữu (`vet_in_tx`, session command tx). Xử lý muộn nhất P13 khi bridge bị xoá — ghi tại `adapters/wind-adapters/ARCHITECTURE.md` |
+| Physical adapters (`tools`, `providers`, `filesystem/artifacts`, `secrets`) | debt | chuyển vào `adapters/wind-adapters` ở P13 theo tiền lệ P06 (không tạo crate chỉ để đạt layout) |
 | `wind-contracts` là god contract crate (baseline 4,401 LOC: kernel + DTO + event + command + policy + schema) | debt còn lại | P02 đã tách kernel primitive sang `core/kernel/wind-kernel`; DTO/event/command/policy/schema xử lý tiếp ở P11 |
 | `wind-domain` trộn kernel primitive + business vocabulary | **resolved ở P02** | `wind-kernel` sở hữu identity/error/time/cancellation; `wind-domain` còn value + state + compatibility shim |
 | `wind-app` expose internal handles (`storage()`, `gateway()`, `model_catalog()`, ...) | debt | P12 chỉ còn facade |
 | Agent truy cập trực tiếp `wind_storage::*` thay vì port | **resolved ở P04** | `wind-agent` chỉ phụ thuộc `ports/*`; adapter nằm ở compat `wind-agent-runtime` |
 | Session recovery logic nằm trong `wind-app` | **resolved ở P07** | `SessionRecovery` về `core/session/wind-session/src/recovery/`; `wind-app` chỉ compose artifact scan + summary |
-| Chưa có README/ARCHITECTURE cấp module | giảm ở P02–P09 | `core/kernel` (P02), `wind-agent-runtime` (P03), `core/agent/wind-agent` (P04), `core/model/wind-model` (P05), `core/tooling/wind-tooling` + `platform/wind-platform` + `wind-tool-runtime` (P06), `core/session/wind-session` (P07), `core/context/wind-context` (P08), `core/security/wind-security` + `core/workspace/wind-workspace` (P09); các capability còn lại tạo ở phase tương ứng |
+| Chưa có README/ARCHITECTURE cấp module | giảm ở P02–P10 | `core/kernel` (P02), `wind-agent-runtime` (P03), `core/agent/wind-agent` (P04), `core/model/wind-model` (P05), `core/tooling/wind-tooling` + `platform/wind-platform` + `wind-tool-runtime` (P06), `core/session/wind-session` (P07), `core/context/wind-context` (P08), `core/security/wind-security` + `core/workspace/wind-workspace` (P09), `adapters/wind-adapters` (P10); các capability còn lại tạo ở phase tương ứng |
 | Compaction/memory implementation | ngoài scope | không tạo dummy implementation (P07/P08 ghi rõ) |
 
 ## 4. Điều kiện xoá debt

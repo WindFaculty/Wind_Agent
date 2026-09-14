@@ -30,7 +30,7 @@ struct ImportRule {
 const RULES: &[ImportRule] = &[
     ImportRule {
         pattern: "rusqlite::",
-        owners: &["wind-storage"],
+        owners: &["wind-platform", "wind-adapters"],
     },
     ImportRule {
         pattern: "sqlx::",

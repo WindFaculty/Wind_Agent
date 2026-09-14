@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 use wind_contracts::{Clock, Durability, EventEnvelope, EventKind, IdKind, IdSource};
 use wind_domain::{CorrelationId, EventId, SchemaVersion, SessionId, Timestamp};
+pub use wind_platform::messaging::EventPointer;
 use wind_storage::{EventRepository, EventRow, Storage, WriteTx};
 
 /// Draft event built by application services before the transaction commits.
@@ -40,14 +41,6 @@ impl EventDraft {
         self.causation_id = Some(causation_id.into());
         self
     }
-}
-
-/// Lightweight reference to a committed event.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EventPointer {
-    pub event_id: EventId,
-    pub session_id: SessionId,
-    pub sequence: u64,
 }
 
 /// Durable event service. Must be used inside the caller's unit of work.

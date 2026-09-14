@@ -2,7 +2,12 @@
 
 Trạng thái: triển khai G02 (migration 0001–0002). Nguồn quyết định: [ADR-004](../adr/ADR-004-sqlite-durability-and-writer.md), [ADR-012](../adr/ADR-012-schema-and-migration-lifecycle.md), [storage model](../04-storage-model.md).
 
-Crate sở hữu: `wind-storage`. Không crate nào khác viết SQL; repository là nơi duy nhất biết schema (ADR-012 §7).
+Crate sở hữu: từ P10, DB mechanics thuộc `platform/wind-platform/src/database`
+(bootstrap, transaction, reader, migration, ownership, paths, `Storage` handle)
+và repository thuộc `adapters/wind-adapters/src/persistence` (theo capability).
+`crates/wind-storage` chỉ còn là compatibility bridge re-export hai phần trên và
+bị xoá ở P13. Không crate nào khác viết SQL; repository là nơi duy nhất biết
+schema (ADR-012 §7).
 
 ## 1. Layout
 

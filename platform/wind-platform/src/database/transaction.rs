@@ -4,9 +4,9 @@
 //! `BEGIN IMMEDIATE` transaction per unit of work. Subscribers never observe
 //! uncommitted state: the caller publishes events only after `commit` returns.
 
-use crate::bootstrap::{open_writer, ConnectionSettings, PragmaReport};
-use crate::error::StorageError;
-use crate::fault::{crash_if, FaultPoint};
+use super::connection::{open_writer, ConnectionSettings, PragmaReport};
+use super::error::StorageError;
+use super::fault::{crash_if, FaultPoint};
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -28,8 +28,8 @@ impl<'a> WriteTx<'a> {
 
     /// View the transaction connection as a read connection so repositories can
     /// read authoritative state inside the same unit of work.
-    pub fn as_read(&self) -> crate::reader::ReadConn<'a> {
-        crate::reader::ReadConn::new(self.connection)
+    pub fn as_read(&self) -> super::reader::ReadConn<'a> {
+        super::reader::ReadConn::new(self.connection)
     }
 
     /// Underlying SQLite handle. Storage adapters and storage's own
@@ -279,9 +279,9 @@ fn writer_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bootstrap::Durability;
-    use crate::migration;
-    use crate::paths::StoragePaths;
+    use crate::database::connection::Durability;
+    use crate::database::migration;
+    use crate::database::paths::StoragePaths;
     use std::sync::atomic::AtomicBool;
 
     fn settings() -> ConnectionSettings {
@@ -296,7 +296,7 @@ mod tests {
         let paths = StoragePaths::from_workspace(dir.path(), ".wind").unwrap();
         paths.ensure().unwrap();
         let (mut connection, _) =
-            crate::bootstrap::open_writer(&paths.database_path(), settings()).unwrap();
+            crate::database::connection::open_writer(&paths.database_path(), settings()).unwrap();
         migration::migrate(&mut connection, None).unwrap();
         drop(connection);
         let writer = WriterHandle::start(&paths.database_path(), settings(), 64, 250).unwrap();
