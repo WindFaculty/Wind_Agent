@@ -31,6 +31,7 @@ pub mod catalog;
 pub mod domain;
 pub mod ports;
 pub mod routing;
+pub mod schema;
 pub mod streaming;
 
 pub use application::{

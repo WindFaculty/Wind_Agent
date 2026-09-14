@@ -50,6 +50,9 @@ Nếu một bug bình thường bắt coding agent đọc 8 crates / 15 files / 
 | Tool interaction (port) | `core/agent/wind-agent/src/ports/tool_port.rs` |
 | Persistence/commit port (atomic CAS) | `core/agent/wind-agent/src/ports/turn_repository.rs` |
 | Primitive runtime vocab (ID / error / time / cancel) | `core/kernel/wind-kernel/src/` |
+| Wire envelopes (command/event/receipt) / protocol error | `protocol/wind-protocol/src/` |
+| Committed JSON Schema artifacts | `protocol/wind-protocol/src/schema.rs` (+ `core/model/wind-model/src/schema.rs`) |
+| Deterministic test doubles (clock/ids/provider/tool/worker/workspace) | `crates/wind-fixtures/src/` |
 | Stream assembly / commitment | `core/model/wind-model/src/streaming/` |
 | Gateway routing / retry / timeout | `core/model/wind-model/src/{routing,application}/` |
 | Provider credential resolution | `core/model/wind-model/src/ports/credential_port.rs` (impl: composition root) |
@@ -87,12 +90,18 @@ Baseline (P01) vẫn là layout phẳng G04. Bảng dưới là đường đi t�
 | `core/context` | **`wind-context`** tại `core/context/wind-context` (P08 DONE: instruction + history + budget + builder); compat re-export tường minh tại `wind-context-core`/`wind-instruction-runtime`; adapter `ContextPort` tại `crates/wind-agent-runtime/src/adapters/context.rs` | P08 |
 | `core/security` | **`wind-security`** tại `core/security/wind-security` (P09 DONE: policy + approval + sandbox semantics); compat re-export tường minh tại `wind-policy`/`wind-approval`/`wind-sandbox`; Win32 probes/mechanics tại `platform/wind-platform` | P09 |
 | `core/workspace` | **`wind-workspace`** tại `core/workspace/wind-workspace` (P09 DONE: authority + protected paths); filesystem implementation tại `platform/wind-platform/src/filesystem/` | P09 |
+| `protocol` (wire) | **`wind-protocol`** tại `protocol/wind-protocol` (P11 DONE: command/event/receipt envelopes, `ContractError`, schema generator); model protocol schema tại `core/model/wind-model/src/schema.rs` | P11 |
+| fixtures (dev support) | **`wind-fixtures`** tại `crates/wind-fixtures` (P11 DONE: deterministic doubles + fixture-only legacy vocabulary) | P11 |
 | `platform/database` | **`wind-platform::database`** (P10 DONE: bootstrap, transaction, reader, migration, ownership, paths, backup primitives, `Storage` handle); compat bridge `wind-storage` | P10 |
 | `platform/messaging` | **`wind-platform::messaging`** (P10 DONE: `EventBus`/`EventPointer`); durable event persistence tạm ở `wind-event-runtime` (P13) | P10 |
 | `adapters/persistence` | **`wind-adapters::persistence`** (P10 DONE: repository theo capability); compat bridge `wind-storage` | P10 |
 | `adapters/providers` | `wind-providers` (P05 DONE: implement `wind_model::ports::ProviderPort`, file đã tách) | P13 |
 | `runtime` | `wind-app` | P12 |
 | `apps/cli` | `apps/cli` | giữ nguyên |
+
+Sau P11, `crates/wind-contracts` chỉ còn explicit re-export (không glob, không owner logic).
+Agent/Model/Tooling/Session/Context/Security/Workspace đều trỏ trực tiếp tới owner; một thay đổi trong
+Agent không còn lý do mở `wind-contracts`.
 
 ## 4. AI navigation acceptance cases (đo ở P14)
 

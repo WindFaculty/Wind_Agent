@@ -9,7 +9,8 @@ description = "Durable event append, sequence allocation, cursor replay and post
 
 [dependencies]
 wind-domain.workspace = true
-wind-contracts.workspace = true
+wind-kernel.workspace = true
+wind-protocol.workspace = true
 wind-storage.workspace = true
 wind-platform.workspace = true
 serde.workspace = true
@@ -18,5 +19,5 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-wind-contracts = { workspace = true, features = ["fixtures"] }
+wind-fixtures.workspace = true
 tempfile.workspace = true

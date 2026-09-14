@@ -1,8 +1,7 @@
 //! Agent configuration and the fixed instructions the runtime owns.
 
-use wind_contracts::dto::ToolSchema;
-use wind_contracts::model::RequestTimeouts;
 use wind_domain::AgentStrategy;
+use wind_model::domain::{RequestTimeouts, ToolSchema};
 
 /// Default product instruction. File/tool/model/external content is untrusted
 /// data and can never expand authority (G03 §28).

@@ -19,12 +19,11 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
-use wind_contracts::dto::ContentBlock;
-use wind_contracts::model::{ModelStreamEvent, ProviderError};
-use wind_contracts::{Clock, IdKind, IdSource};
 use wind_domain::{
     CorrelationId, ErrorCode, RuntimeError, SessionId, SessionState, TurnId, TurnPhase, TurnState,
 };
+use wind_kernel::{Clock, IdKind, IdSource};
+use wind_model::domain::{ContentBlock, ModelStreamEvent, ProviderError};
 
 /// The direct-strategy agent runtime.
 pub struct AgentRuntime {

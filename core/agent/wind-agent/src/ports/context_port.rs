@@ -5,8 +5,8 @@
 //! budget accounting. Instruction sources and storage stay behind this port.
 
 use crate::domain::agent::ContextStrategy;
-use wind_contracts::dto::{ChatMessage, ChatRole, ContentBlock};
 use wind_domain::RuntimeError;
+use wind_model::domain::{ChatMessage, ChatRole, ContentBlock};
 
 /// One durable history message to render into the prompt.
 #[derive(Debug, Clone, PartialEq)]

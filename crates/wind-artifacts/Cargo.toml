@@ -9,7 +9,7 @@ description = "Atomic artifact writes, metadata finalization and orphan reconcil
 
 [dependencies]
 wind-domain.workspace = true
-wind-contracts.workspace = true
+wind-kernel.workspace = true
 wind-storage.workspace = true
 wind-event-runtime.workspace = true
 wind-platform.workspace = true
@@ -19,5 +19,5 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-wind-contracts = { workspace = true, features = ["fixtures"] }
+wind-fixtures.workspace = true
 tempfile.workspace = true

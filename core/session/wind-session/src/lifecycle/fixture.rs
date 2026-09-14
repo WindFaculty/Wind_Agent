@@ -4,11 +4,11 @@ use super::{payload, SessionService};
 use crate::domain::{SessionState, TurnFixture};
 use crate::error::SessionError;
 use serde_json::json;
-use wind_contracts::IdKind;
 use wind_domain::{
     AgentId, AgentRunId, AgentState, CorrelationId, SessionId, TaskId, TaskState, TurnId,
     TurnPhase, TurnState,
 };
+use wind_kernel::IdKind;
 use wind_storage::{
     AgentRepository, AgentRow, AgentRunRepository, AgentRunRow, StorageError, TaskRepository,
     TaskRow, TurnRepository, TurnRow,

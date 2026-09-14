@@ -4,15 +4,16 @@
 //! one-shot consumption and the dispatch marker commit atomically. The service
 //! has no executor reference and no way to run a tool.
 
+use crate::approval::contract::{ApprovalDecision, ApprovalRequest};
 use crate::approval::error::ApprovalError;
 use std::sync::Arc;
-use wind_contracts::tool::{ApprovalDecision, ApprovalRequest, ToolOperation};
-use wind_contracts::{Clock, IdKind, IdSource};
-use wind_domain::{ApprovalState, OperationId, PrincipalId, Timestamp};
+use wind_domain::ApprovalState;
+use wind_kernel::{Clock, IdKind, IdSource, OperationId, PrincipalId, Timestamp};
 use wind_storage::{
     ApprovalDecisionRepository, ApprovalDecisionRow, ApprovalRequestRepository, ApprovalRequestRow,
     Storage, WriteTx,
 };
+use wind_tooling::domain::ToolOperation;
 
 /// Approval runtime bound to one storage root.
 #[derive(Clone)]

@@ -5,8 +5,8 @@
 //! atomically.
 
 use crate::ports::model_port::ModelError;
-use wind_contracts::model::ProviderErrorKind;
 use wind_domain::TurnState;
+use wind_model::domain::ProviderErrorKind;
 
 /// What the agent must do after a model step produced a response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

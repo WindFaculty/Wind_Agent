@@ -11,10 +11,10 @@
 //! executor.
 
 use crate::policy::config::{PolicyConfig, PolicyRule};
+use crate::policy::contract::{MatchedRule, PolicyDecision, PolicyInput, PolicyOutcome};
 use crate::policy::error::PolicyError;
-use wind_contracts::policy::{MatchedRule, PolicyDecision, PolicyInput, PolicyOutcome};
-use wind_contracts::tool::SideEffectClass;
-use wind_domain::Timestamp;
+use wind_kernel::Timestamp;
+use wind_tooling::domain::SideEffectClass;
 
 /// Compiled, immutable policy engine.
 #[derive(Debug, Clone)]

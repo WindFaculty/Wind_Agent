@@ -9,24 +9,26 @@
 //! * `approval`: an approval grants exactly one operation (identity + canonical
 //!   arguments hash); it persists and validates, never executes.
 //! * `sandbox`: the enforceable profile model and fail-closed preflight. OS
-//!   Probes and AppContainer mechanics live in `wind-platform`.
+//!   probes and AppContainer mechanics live in `wind-platform`.
 //!
-//! P09 merges `wind-policy`, `wind-approval` and the semantics of
+//! P09 merged `wind-policy`, `wind-approval` and the semantics of
 //! `wind-sandbox`; those crates remain as compatibility re-export bridges
-//! until P13. Policy/approval contracts are still declared in
-//! `wind-contracts`; P11 classifies their final owner.
+//! until P13. P11 moved the policy/approval contracts from `wind-contracts`
+//! into this crate.
 
 pub mod approval;
 pub mod policy;
 pub mod sandbox;
 
-pub use approval::{ApprovalDecisionRow, ApprovalError, ApprovalRequestRow, ApprovalService};
-pub use policy::{tool_pattern_matches, PolicyConfig, PolicyEngine, PolicyError, PolicyRule};
+pub use approval::{
+    ApprovalDecision, ApprovalDecisionRow, ApprovalError, ApprovalRequest, ApprovalRequestRow,
+    ApprovalService,
+};
+pub use policy::{
+    decision_binds, tool_pattern_matches, MatchedRule, PolicyConfig, PolicyDecision, PolicyEngine,
+    PolicyError, PolicyInput, PolicyOutcome, PolicyRule, PolicyRuleSummary, POLICY_VERSION,
+};
 pub use sandbox::{
     EnforcementMechanism, SandboxCapabilities, SandboxConfig, SandboxError, SandboxPlan,
     SandboxPreflight, SandboxProfile, SandboxService,
-};
-
-pub use wind_contracts::policy::{
-    MatchedRule, PolicyDecision, PolicyInput, PolicyOutcome, POLICY_VERSION,
 };

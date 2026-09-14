@@ -242,7 +242,8 @@ jobs:
         run: rustup show
       - name: Contracts + tool ledger storage
         run: |
-          cargo test --locked -p wind-contracts --all-features
+          cargo test --locked -p wind-protocol
+          cargo test --locked -p wind-contracts
           cargo test --locked -p wind-storage
 
   g04-storage-integration:
@@ -358,4 +359,4 @@ jobs:
             }
           }
       - name: Fixture suite without credentials
-        run: cargo test --locked -p wind-contracts --all-features
+        run: cargo test --locked -p wind-fixtures

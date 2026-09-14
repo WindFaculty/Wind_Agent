@@ -14,8 +14,8 @@ use wind_app::{
     GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings, Runtime,
     RuntimeOptions, SessionId,
 };
-use wind_contracts::model::{ModelStreamEvent, ProviderError};
 use wind_domain::{PrincipalId, TurnState};
+use wind_model::domain::{ModelStreamEvent, ProviderError};
 
 #[derive(Default)]
 struct Collect {

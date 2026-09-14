@@ -41,7 +41,7 @@ publishes the committed envelope.
 core/session/wind-session
         │ depends on
         ▼
-wind-domain + wind-contracts (vocabulary/ports)
+wind-domain + wind-kernel + wind-protocol (vocabulary/wire envelopes)
 wind-storage + wind-event-runtime (persistence primitives, until P10 inversion)
 
 bridge:    wind-session-runtime ──re-exports──► wind-session (removed P13)

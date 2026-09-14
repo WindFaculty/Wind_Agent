@@ -1,10 +1,12 @@
 //! G01-03 contract tests: roundtrip, golden fixtures, invalid payloads and
 //! version rejection (CONTRACT-001..006, Rust side; schema validation stays in
 //! `schemas/tests/`).
+//!
+//! P11 moved these from `wind-contracts` to the protocol owner.
 
 use std::fs;
 use std::path::PathBuf;
-use wind_contracts::{
+use wind_protocol::{
     CommandEnvelope, CommandReceipt, ContractError, EventEnvelope, SCHEMA_VERSION,
 };
 

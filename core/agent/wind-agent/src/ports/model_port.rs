@@ -7,10 +7,10 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use wind_contracts::model::{
+use wind_domain::RuntimeError;
+use wind_model::domain::{
     CancelToken, CommitmentReason, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
 };
-use wind_domain::RuntimeError;
 
 /// Consumer of canonical stream events (CLI renderer, tests).
 pub trait ModelStreamConsumer: Send {

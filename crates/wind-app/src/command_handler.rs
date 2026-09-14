@@ -6,10 +6,10 @@
 use serde_json::json;
 use std::sync::Arc;
 use wind_command_runtime::{CommandHandler, CommandOutcome, CommandScope};
-use wind_contracts::{CommandEnvelope, CommandKind, EventCursor};
 use wind_domain::{
     ErrorCode, PrincipalId, RuntimeError, SessionCommand, SessionId, SessionMode, WorkspaceId,
 };
+use wind_protocol::{CommandEnvelope, CommandKind, EventCursor};
 use wind_session::{SessionError, SessionMutation, SessionService};
 use wind_storage::{SessionRepository, Storage};
 use wind_workspace::WorkspaceService;

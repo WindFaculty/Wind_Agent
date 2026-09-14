@@ -45,8 +45,9 @@ registry. Physical tools live in `crates/wind-tool-runtime/src/tools/`
 ## Compatibility
 
 `wind-contracts::{tool,dto}` and `wind-domain::state` re-export the moved
-items explicitly; existing callers keep their imports until P11/P13 dissolve
-the bridge crates. `wind-tool-runtime` remains the executable adapter.
+items explicitly (execution receipts moved here at P11); existing callers keep
+their imports until P13 dissolves the bridge crate. `wind-tool-runtime` remains
+the executable adapter.
 
 ## Test
 

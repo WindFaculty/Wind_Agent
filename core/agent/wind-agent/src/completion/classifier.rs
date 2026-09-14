@@ -1,7 +1,7 @@
 //! Response classification and the error shape for an unusable direct turn.
 
 use crate::completion::completion_output::CompletionOutput;
-use wind_contracts::model::{FinishReason, ModelResponse};
+use wind_model::domain::{FinishReason, ModelResponse};
 
 /// Classify what a completed response actually carries. `finish_reason` and
 /// the content channels decide together; a provider that says `stop` with no

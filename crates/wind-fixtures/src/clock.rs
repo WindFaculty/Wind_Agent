@@ -1,8 +1,7 @@
 //! Fake clock fixture: no wall-clock sleeps in tests.
 
-use crate::ports::Clock;
 use std::sync::Mutex;
-use wind_domain::Timestamp;
+use wind_kernel::time::{Clock, Timestamp};
 
 #[derive(Debug)]
 pub struct FakeClock {

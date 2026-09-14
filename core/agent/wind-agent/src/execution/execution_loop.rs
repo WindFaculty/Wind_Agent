@@ -17,11 +17,11 @@ use crate::ports::model_port::ModelStreamConsumer;
 use crate::ports::tool_port::{ToolDispatch, WorkspaceContext};
 use crate::ports::verifier_port::VerifierPort;
 use crate::termination::{stop_condition, timeout};
+use crate::verification::{VerificationRequest, VerificationResult};
 use std::sync::Arc;
 use std::time::Instant;
-use wind_contracts::model::CancelToken;
-use wind_contracts::tool::VerificationResult;
 use wind_domain::{CorrelationId, OperationId, SessionId, TurnId, TurnPhase, TurnState};
+use wind_model::domain::CancelToken;
 
 /// Terminal (or suspended) state of one coding run.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -98,7 +98,7 @@ impl CodingLoop {
         correlation_id: &CorrelationId,
         consumer: &mut dyn ModelStreamConsumer,
         cancel: &CancelToken,
-        verification: Option<&wind_contracts::tool::VerificationRequest>,
+        verification: Option<&VerificationRequest>,
     ) -> Result<CodingReport, AgentError> {
         let started = Instant::now();
         let schemas = self.dispatch.tool_schemas();

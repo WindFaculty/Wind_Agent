@@ -1,9 +1,9 @@
 //! Deterministic ID source for tests. IDs are consumed sequentially so a test
 //! run is reproducible (no randomness, no wall-clock dependency).
 
-use crate::ports::{IdKind, IdSource};
 use std::sync::atomic::{AtomicU64, Ordering};
-use wind_domain::{
+use wind_kernel::identity::{IdKind, IdSource};
+use wind_kernel::{
     AgentId, AgentRunId, ArtifactId, CommandId, CorrelationId, EventId, OperationId, PrincipalId,
     RepositoryId, SessionId, SnapshotId, TaskAttemptId, TaskId, ToolCallId, TurnId, WorkspaceId,
 };

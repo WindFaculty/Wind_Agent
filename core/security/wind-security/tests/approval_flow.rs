@@ -4,19 +4,19 @@
 
 use std::sync::Arc;
 
-use wind_contracts::fixtures::{DeterministicIds, FakeClock};
-use wind_contracts::tool::{SideEffectClass, ToolOperation};
-use wind_contracts::Clock;
 use wind_domain::{
     OperationId, PrincipalId, SessionId, SessionState, Timestamp, ToolCallId, ToolOperationState,
     TurnId, TurnState, WorkspaceId,
 };
+use wind_fixtures::{DeterministicIds, FakeClock};
+use wind_kernel::Clock;
 use wind_security::approval::{ApprovalError, ApprovalService};
 use wind_storage::{
     OwnerInfo, PrincipalRepository, PrincipalRow, SessionRepository, SessionRow, Storage,
     StorageOptions, StoragePaths, ToolOperationRepository, ToolOperationRow, TurnRepository,
     TurnRow, WorkspaceRepository, WorkspaceRow,
 };
+use wind_tooling::domain::{SideEffectClass, ToolOperation};
 
 struct Fixture {
     _dir: tempfile::TempDir,

@@ -4,7 +4,7 @@ use crate::sandbox::capability::SandboxCapabilities;
 use crate::sandbox::error::SandboxError;
 use crate::sandbox::profile::{SandboxConfig, SandboxProfile};
 use serde::{Deserialize, Serialize};
-use wind_contracts::tool::SideEffectClass;
+use wind_tooling::domain::SideEffectClass;
 
 /// How a profile is actually enforced for one operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

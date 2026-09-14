@@ -188,8 +188,8 @@ pub fn resolve_context(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wind_contracts::fixtures::DeterministicIds;
-    use wind_contracts::SystemClock;
+    use wind_fixtures::DeterministicIds;
+    use wind_kernel::SystemClock;
     use wind_storage::{OwnerInfo, Storage, StorageOptions, StoragePaths};
 
     fn context(root: &Path) -> ResolvedWorkspaceContext {

@@ -6,24 +6,24 @@ use std::any::Any;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use wind_agent_runtime::{ToolDispatch, ToolDispatchOutcome, VerificationRunner, WorkspaceContext};
-use wind_contracts::dto::{
-    CanonicalToolCall, EffectStatus, ExecutionOutcome, ToolOutput, ToolResult,
-};
-use wind_contracts::fixtures::{DeterministicIds, FakeClock};
-use wind_contracts::model::CancelToken;
-use wind_contracts::tool::{
+use wind_agent::verification::{
     VerificationCheckResult, VerificationCriterion, VerificationRequest, VerificationResult,
 };
-use wind_contracts::{Clock, IdSource};
+use wind_agent_runtime::{ToolDispatch, ToolDispatchOutcome, VerificationRunner, WorkspaceContext};
 use wind_domain::{
     OperationId, PrincipalId, SessionId, SessionState, Timestamp, TurnId, TurnState,
     VerificationState, WorkspaceId,
 };
+use wind_fixtures::{DeterministicIds, FakeClock};
+use wind_kernel::{Clock, IdSource};
+use wind_model::domain::CancelToken;
 use wind_storage::{
     OwnerInfo, PrincipalRepository, PrincipalRow, SessionRepository, SessionRow, Storage,
     StorageOptions, StoragePaths, TurnRepository, TurnRow, VerificationRunRepository,
     WorkspaceRepository, WorkspaceRow,
+};
+use wind_tooling::domain::{
+    CanonicalToolCall, EffectStatus, ExecutionOutcome, ToolOutput, ToolResult,
 };
 
 /// Minimal workspace handle for the port (the fake dispatch ignores it).
@@ -48,7 +48,7 @@ struct FakeDispatch {
 }
 
 impl ToolDispatch for FakeDispatch {
-    fn tool_schemas(&self) -> Vec<wind_contracts::dto::ToolSchema> {
+    fn tool_schemas(&self) -> Vec<wind_model::domain::ToolSchema> {
         Vec::new()
     }
 

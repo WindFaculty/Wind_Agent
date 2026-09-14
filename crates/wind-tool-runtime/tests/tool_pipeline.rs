@@ -5,15 +5,14 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use serde_json::json;
-use wind_contracts::dto::{CanonicalToolCall, ExecutionOutcome, ToolCallScope};
-use wind_contracts::fixtures::{DeterministicIds, FakeClock};
-use wind_contracts::model::CancelToken;
-use wind_contracts::{Clock, IdSource};
 use wind_domain::{
     ApprovalState, OperationId, PrincipalId, SessionId, SessionState, Timestamp, ToolCallId,
     ToolOperationState, TurnId, TurnState, WorkspaceId,
 };
 use wind_event_runtime::{EventBus, EventStore};
+use wind_fixtures::{DeterministicIds, FakeClock};
+use wind_kernel::{Clock, IdSource};
+use wind_model::domain::CancelToken;
 use wind_security::{
     ApprovalService, PolicyConfig, PolicyEngine, SandboxCapabilities, SandboxConfig, SandboxService,
 };
@@ -27,6 +26,7 @@ use wind_tool_runtime::{
     builtin_registry, DispatchOutcome, DispatchRequest, OutputSpill, PipelineConfig,
     ProcessManager, ToolPipeline,
 };
+use wind_tooling::domain::{CanonicalToolCall, ExecutionOutcome, ToolCallScope};
 use wind_workspace::authority::{resolve_context, WorkspaceContextOptions};
 use wind_workspace::ResolvedWorkspace;
 
@@ -51,7 +51,7 @@ struct CapturingSpill {
 impl OutputSpill for CapturingSpill {
     fn spill(
         &self,
-        _operation: &wind_contracts::tool::ToolOperation,
+        _operation: &wind_tooling::domain::ToolOperation,
         _attempt_id: &str,
         kind: &str,
         bytes: Vec<u8>,
@@ -222,7 +222,7 @@ fn call(fixture: &Fixture, tool_name: &str, arguments: serde_json::Value) -> Can
     CanonicalToolCall {
         tool_call_id: ToolCallId::new(format!(
             "tl_{}",
-            fixture.ids.next_id(wind_contracts::IdKind::ToolCall)
+            fixture.ids.next_id(wind_kernel::IdKind::ToolCall)
         ))
         .unwrap(),
         model_request_id: "mreq_1".to_string(),

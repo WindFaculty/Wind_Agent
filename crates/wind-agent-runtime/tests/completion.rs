@@ -6,11 +6,11 @@
 //! capability folder plus this suite, without reading the execution loop.
 
 use wind_agent_runtime::completion::{classifier::completion_output, CompletionOutput};
-use wind_contracts::model::{
+use wind_domain::{Timestamp, ToolCallId};
+use wind_model::domain::{
     CanonicalToolCall, CommitmentState, FinishReason, ModelResponse, ProviderMetadata,
     ToolCallStatus,
 };
-use wind_domain::{Timestamp, ToolCallId};
 
 fn response(
     text: &str,

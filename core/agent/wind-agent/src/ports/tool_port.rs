@@ -6,10 +6,9 @@
 
 use std::any::Any;
 
-use wind_contracts::dto::{CanonicalToolCall, ToolResult, ToolSchema};
-use wind_contracts::model::CancelToken;
-use wind_contracts::tool::SideEffectClass;
 use wind_domain::{OperationId, RuntimeError, SessionId, WorkspaceId};
+use wind_model::domain::{CancelToken, ToolSchema};
+use wind_tooling::domain::{CanonicalToolCall, SideEffectClass, ToolResult};
 
 /// Opaque, immutable execution scope. The composition root supplies the
 /// concrete value; the agent only forwards it and reads the workspace id.

@@ -1,18 +1,36 @@
 {
   "packages": [
     {
+      "name": "wind-kernel",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "serde", "kind": null }
+      ]
+    },
+    {
       "name": "wind-domain",
       "version": "0.1.0",
       "dependencies": [
+        { "name": "wind-kernel", "kind": null },
         { "name": "serde", "kind": null },
         { "name": "time", "kind": null }
+      ]
+    },
+    {
+      "name": "wind-protocol",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "wind-kernel", "kind": null },
+        { "name": "wind-domain", "kind": null },
+        { "name": "serde_json", "kind": null }
       ]
     },
     {
       "name": "wind-contracts",
       "version": "0.1.0",
       "dependencies": [
-        { "name": "wind-domain", "kind": null },
+        { "name": "wind-kernel", "kind": null },
+        { "name": "wind-protocol", "kind": null },
         { "name": "serde_json", "kind": null }
       ]
     },
@@ -21,7 +39,6 @@
       "version": "0.1.0",
       "dependencies": [
         { "name": "wind-domain", "kind": null },
-        { "name": "wind-contracts", "kind": null },
         { "name": "toml", "kind": null }
       ]
     },
@@ -38,7 +55,8 @@
       "version": "0.1.0",
       "dependencies": [
         { "name": "wind-domain", "kind": null },
-        { "name": "wind-contracts", "kind": null },
+        { "name": "wind-kernel", "kind": null },
+        { "name": "wind-protocol", "kind": null },
         { "name": "wind-config", "kind": null },
         { "name": "wind-observability", "kind": null }
       ]

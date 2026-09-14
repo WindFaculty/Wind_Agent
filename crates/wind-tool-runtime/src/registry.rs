@@ -8,10 +8,9 @@ use crate::process::ProcessManager;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use wind_contracts::dto::ToolSchema;
-use wind_contracts::model::CancelToken;
-use wind_contracts::tool::{ToolDefinition, ToolOperation};
 use wind_domain::ArtifactId;
+use wind_model::domain::{CancelToken, ToolSchema};
+use wind_tooling::domain::{ToolDefinition, ToolOperation};
 use wind_workspace::ResolvedWorkspaceContext;
 
 /// Tool execution product before normalization (ownership: `wind-tooling`).

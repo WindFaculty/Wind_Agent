@@ -10,16 +10,14 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use wind_contracts::dto::{ChatMessage, ChatRole, ContentBlock};
-use wind_contracts::fixtures::DeterministicIds;
-use wind_contracts::model::{
-    CancelToken, CommitmentReason, FinishReason, ModelCapability, ModelRequest, ModelStreamEvent,
-    ProviderError, ProviderErrorKind, ProviderOptions, RequestTimeouts, TokenBudget, Usage,
-};
-use wind_contracts::IdSource;
+use wind_fixtures::DeterministicIds;
+use wind_kernel::IdSource;
 use wind_model::catalog::{ProviderProtocol, StaticModelCatalog};
 use wind_model::domain::{
-    CredentialError, CredentialMaterial, CredentialReference, ProviderInstanceId,
+    CancelToken, ChatMessage, ChatRole, CommitmentReason, ContentBlock, CredentialError,
+    CredentialMaterial, CredentialReference, FinishReason, ModelCapability, ModelRequest,
+    ModelStreamEvent, ProviderError, ProviderErrorKind, ProviderInstanceId, ProviderOptions,
+    RequestTimeouts, TokenBudget, Usage,
 };
 use wind_model::ports::CredentialResolver;
 use wind_model_gateway::{
@@ -231,7 +229,7 @@ fn success_path_commits_once_and_reconciles_usage() {
     assert!(outcome.committed);
     assert!(matches!(
         outcome.response.commitment,
-        wind_contracts::model::CommitmentState::Committed {
+        wind_model::domain::CommitmentState::Committed {
             reason: CommitmentReason::UserVisibleContent,
             ..
         }
@@ -488,10 +486,7 @@ fn tool_calls_are_normalized_and_not_dispatched() {
     assert_eq!(outcome.response.tool_calls.len(), 1);
     let call = &outcome.response.tool_calls[0];
     assert_eq!(call.tool_name, "read_file");
-    assert_eq!(
-        call.status,
-        wind_contracts::model::ToolCallStatus::Validated
-    );
+    assert_eq!(call.status, wind_model::domain::ToolCallStatus::Validated);
     assert_eq!(call.arguments["path"], "README.md");
     // No executor exists at G03: the response only carries normalized calls.
     assert!(collector

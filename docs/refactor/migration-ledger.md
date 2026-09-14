@@ -21,7 +21,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | **P08** | Context Core | `wind-context-core` + `wind-instruction-runtime` → `core/context` | **DONE** | fmt, clippy, workspace test, 11 arch tests PASS, `check-deps -SelfTest` PASS (31 packages), compat-only bridges; Agent chỉ dùng `ContextPort` | `core/context/wind-context/**`; bridges `wind-context-core`/`wind-instruction-runtime`; `tests/context_assembly.rs` |
 | **P09** | Security + Workspace | policy/approval/sandbox → `core/security`; workspace authority → `core/workspace`; Win32 mechanics → `wind-platform` | **DONE** | fmt, clippy, workspace test (459/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS (33 packages), protected violation = 0, security core không `windows-sys` | `core/security/wind-security/**`; `core/workspace/wind-workspace/**`; `platform/wind-platform/src/{filesystem,os}/**`; bridges `wind-policy`/`wind-approval`/`wind-sandbox`; ledger §P09 |
 | P10 | Split persistence & platform | DB mechanics → `platform/database`; persistence adapters → `adapters/wind-adapters`; event bus → `platform/messaging`; artifacts Win32 probe → platform | **DONE** | fmt, clippy, workspace test (459/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS (33 packages), atomicity + crash recovery + G04 invariants PASS | `platform/wind-platform/src/database/**`; `platform/wind-platform/src/messaging/**`; `adapters/wind-adapters/**`; bridge `crates/wind-storage`; `crates/wind-config/src/provider/**`; `crates/wind-storage/tests/storage_handle.rs` |
-| P11 | Dissolve `wind-contracts` | phân loại symbol về capability owner | PENDING | AI sửa Agent không cần mở `wind-contracts` | — |
+| P11 | Dissolve `wind-contracts` | phân loại symbol về capability owner | **DONE** | fmt, clippy, workspace test (465/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS, schema drift PASS, Agent không còn import `wind-contracts` | `protocol/wind-protocol/**`; `crates/wind-fixtures/**`; `core/security/wind-security/src/{policy,approval}/contract.rs`; `core/tooling/wind-tooling/src/domain/tool_execution.rs`; `core/agent/wind-agent/src/domain/verification.rs`; `core/model/wind-model/src/schema.rs`; bridge `crates/wind-contracts` (re-export only) |
 | P12 | Build `wind-runtime` composition root | thu nhỏ `wind-app`, facade-only public API | PENDING | CLI chỉ dùng `wind-runtime`; không truy cập repository | — |
 | P13 | Remove compatibility crates | xoá legacy re-export crate | PENDING | architecture debt = 0; full gate | — |
 | P14 | AI navigation acceptance | đo locality theo case | PENDING | primary capability ≤1, files ≤6 | — |
@@ -609,3 +609,86 @@ P10 có thể bắt đầu.
 | G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P10 chỉ move/extract/invert (không đổi behavior) nên reference P00 vẫn áp dụng. Chạy khi có credential (đề xuất P11). |
 
 P11 có thể bắt đầu.
+
+## P11 deliverables (đã hoàn thành)
+
+1. **`protocol/wind-protocol`** (member mới, target layout `protocol/`):
+   - `command.rs`, `event.rs`, `receipt.rs`, `error.rs` — wire envelopes và
+     `ContractError` chuyển từ `wind-contracts`; import id/error/time trực tiếp
+     `wind-kernel`, version constants từ `wind-domain`;
+   - `schema.rs` — generator command/event/errors/ids/protocol-version
+     (`generate_all` 5 artifact); `schemas/model-protocol.schema.json` chuyển
+     sang `core/model/wind-model/src/schema.rs`;
+   - `tests/{contracts,schema_drift,dependency_rules}.rs` chuyển từ
+     `wind-contracts` (contract tests + schema drift + allowlist).
+2. **`crates/wind-fixtures`** (member mới, dev-support):
+   - `clock`, `ids`, `provider`, `tool`, `worker`, `workspace` chuyển từ
+     `crates/wind-contracts/src/fixtures/**`; `tests/fixtures.rs` (FIX-001..005
+     + matrix) chuyển nguyên trạng sang crate mới;
+   - `legacy.rs` — vocabulary/ports chỉ dùng bởi scripted doubles
+     (`ModelRef`/`ModelRequest`/`ModelResult`/`ModelGateway`/`ToolExecutor`/
+     `WorkerClient`); các trait gốc `ports::{ModelGateway, ToolExecutor,
+     WorkerClient}` bị **DELETE** khỏi production (không có implementor/caller
+     thật; `AppDependencies` bỏ 3 field không bao giờ được đọc).
+3. **Policy + approval contracts về `wind-security`**: `policy/contract.rs`
+   (`PolicyInput`/`PolicyDecision`/`PolicyOutcome`/`MatchedRule`/
+   `PolicyRuleSummary`/`POLICY_VERSION`/`decision_binds`) và
+   `approval/contract.rs` (`ApprovalRequest`/`ApprovalDecision`); engine/config/
+   preflight/approval runtime import nội bộ; `wind-security` thêm phụ thuộc
+   `wind-tooling` + `wind-protocol` (ContractError), bỏ `wind-contracts`.
+4. **Tool execution contracts về `wind-tooling`**:
+   `domain/tool_execution.rs` (`ToolExecutionReceipt`/`ToolExecutionContext`).
+5. **Verification contracts về `wind-agent`**: `domain/verification.rs`
+   (`VerificationCriterion`/`Request`/`CheckResult`/`Result`) — đặt trong
+   `domain/` để `ports/verifier_port.rs` không import outer layer; runner/plan
+   import `crate::domain::verification`.
+6. **`wind-contracts` thành compatibility bridge** (P11 exit):
+   - explicit re-export theo module path cũ (`command`/`dto`/`error`/`event`/
+     `model`/`policy`/`ports`/`receipt`/`schema`/`tool`), không glob;
+   - wrapper compat duy nhất: `tool::{canonical_arguments, arguments_hash}`
+     (giữ `ContractError`) và `schema::generate_all` aggregation tạm thời;
+   - `tests/dependency_rules.rs` phủ allowlist bridge + test `bridge_has_no_glob_reexports`;
+     `tests/compat_bridge.rs` chứng minh root/module path cũ vẫn hoạt động;
+   - `fixtures` feature + `wind-fixtures` dependency đã xoá khỏi bridge (mọi
+     caller test chuyển sang `wind-fixtures`).
+7. **Rewire caller theo owner** (không còn đi qua bridge):
+   - `wind-agent` → `wind-kernel`/`wind-model`/`wind-tooling` (0 import contracts);
+   - `wind-context`, `wind-session` (+proto/kernel), `wind-workspace`,
+     `wind-security`, `wind-artifacts`, `wind-event-runtime`,
+     `wind-command-runtime`, `wind-tool-runtime` (dto/model/tool/policy +
+     `arguments_hash` owner), `wind-app` (protocol/kernel/model/tooling; bỏ
+     contracts hoàn toàn);
+   - tests dùng `wind-fixtures` trực tiếp.
+8. **Debt/schema/CI**:
+   - regenerated `schemas/*.json` (generator attribution wind-protocol/wind-model),
+     `wind schema check` PASS;
+   - POLICIES: thêm `wind-protocol`, `wind-fixtures`; cập nhật
+     security/config/workspace/event/command/session/artifacts/secrets/context/
+     model-gateway/agent/agent-runtime/tool-runtime/app;
+   - `tests/architecture/metadata.valid.json` cập nhật graph mới;
+   - CI `g04-contract` chuyển sang `-p wind-protocol` + `-p wind-contracts`;
+     job fixture (CI-008) chuyển sang `-p wind-fixtures`.
+9. **Docs** — `protocol/wind-protocol/{README,ARCHITECTURE}.md`;
+   `crates/wind-fixtures/README.md`; README/ARCHITECTURE các capability cập nhật
+   owner mới; `docs/architecture/ai-navigation.md` thêm routing protocol/
+   fixtures + ghi chú bridge.
+10. **Chưa làm (defer có lý do)** — xoá hẳn `wind-contracts` và các bridge còn
+    lại thuộc P13; port inversion persistence của session/security/workspace
+    thuộc P12/P13; policy `risk/` vẫn là `PolicyDecision.risky` (chuyển cùng
+    owner security khi có consumer thật).
+
+## P11 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 465 passed / 0 failed / 1 ignored (459 P10 + protocol/model/fixture tests di chuyển + compat bridge) |
+| G3 | 10/10 G04 invariants PASS | PASS (g04_stabilization + tool pipeline + CLI crash suites) |
+| G4 | dependency architecture | PASS (`check-deps.ps1 -SelfTest`: 35 package mới có policy, self-test fixture rejected; 11 arch tests PASS) |
+| G5 | AI sửa Agent không cần mở `wind-contracts` | PASS (`core/agent/wind-agent` không còn import `wind_contracts`; `cargo tree -p wind-agent` chỉ kernel/domain/model/tooling) |
+| G6 | `wind-contracts` chỉ còn compatibility re-export | PASS (explicit re-export, 0 glob; `schema::generate_all` aggregation + 2 wrapper compat được ghi rõ) |
+| G7 | schema drift + contract tests | PASS (`wind schema check`, `wind-protocol` 10 test, `wind-model` model contract 11 + schema drift 2) |
+| G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P11 chỉ move/extract/invert (không đổi behavior), reference P00 vẫn áp dụng. Đề xuất chạy trước P12 khi có credential. |
+
+P12 có thể bắt đầu.

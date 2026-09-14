@@ -4,9 +4,11 @@ Agent capability (Core V2, P04): turn execution, the single turn state
 authority, completion/termination semantics, cancellation registration,
 deterministic verification and startup reconciliation.
 
-The crate depends only on `wind-domain`/`wind-contracts` and its own ports. It
-never imports a database, a provider, a model gateway, the context engine or an
-OS API — the composition root implements `src/ports/`.
+The crate depends only on `wind-kernel`/`wind-domain` (primitives/state), the
+`wind-model` and `wind-tooling` vocabularies, and its own ports. It never
+imports a database, a provider, a model gateway, the context engine or an OS
+API — the composition root implements `src/ports/`. P11 removed the last
+`wind-contracts` import, so an agent change never opens the contract crate.
 
 ## IF YOU NEED TO CHANGE
 
@@ -24,7 +26,8 @@ OS API — the composition root implements `src/ports/`.
 | Empty / reasoning-only / truncated / filtered completion | `src/completion/` |
 | Stops too early / too late (budget + finalize) | `src/termination/termination_policy.rs`, `src/termination/stop_condition.rs` |
 | Wall-clock timeout | `src/termination/timeout.rs` |
-| Verification (deterministic criteria) | `src/verification/runner.rs`, `src/verification/plan.rs` |
+| Verification criteria/request/result (pure vocabulary) | `src/domain/verification.rs` |
+| Verification runner / plan execution | `src/verification/runner.rs`, `src/verification/plan.rs` |
 | Cancellation registry (in-process) | `src/cancellation/registry.rs` |
 | Durable `turn.cancel` transaction | `src/cancellation/durable.rs` |
 | Startup recovery / interrupted requests | `src/recovery/reconciliation.rs` |

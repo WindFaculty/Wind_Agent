@@ -1,15 +1,14 @@
 //! Scripted (offline) model gateway fixture. No network, no credentials.
 
-use crate::dto::{ContentBlock, FinishReason, ModelRequest, ModelResult, ModelUsage};
-use crate::error::ContractError;
-use crate::ports::ModelGateway;
+use crate::legacy::{FinishReason, ModelGateway, ModelRequest, ModelResult, ModelUsage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
-use wind_domain::{ErrorCode, RuntimeError};
+use wind_kernel::{ErrorCode, RuntimeError};
+use wind_model::domain::ContentBlock;
 
 pub const FIXTURE_CORRELATION_ID: &str = "corr_fixture_scripted";
 
@@ -159,13 +158,4 @@ pub enum ProviderFixtureError {
     UnsupportedVersion(u32),
     #[error("unknown scenario {0}")]
     UnknownScenario(String),
-}
-
-impl From<ProviderFixtureError> for ContractError {
-    fn from(value: ProviderFixtureError) -> Self {
-        ContractError::InvalidField {
-            field: "provider_fixture".to_string(),
-            reason: value.to_string(),
-        }
-    }
 }

@@ -9,7 +9,8 @@ description = "Composition root, durable runtime bootstrap, recovery and lifecyc
 
 [dependencies]
 wind-domain.workspace = true
-wind-contracts.workspace = true
+wind-kernel.workspace = true
+wind-protocol.workspace = true
 wind-config.workspace = true
 wind-observability.workspace = true
 wind-storage.workspace = true
@@ -26,6 +27,7 @@ wind-agent-runtime.workspace = true
 wind-tool-runtime.workspace = true
 wind-security.workspace = true
 wind-platform.workspace = true
+wind-tooling.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -33,7 +35,7 @@ tracing.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
-wind-contracts = { workspace = true, features = ["fixtures"] }
+wind-fixtures.workspace = true
 wind-domain.workspace = true
 wind-storage.workspace = true
 tempfile.workspace = true

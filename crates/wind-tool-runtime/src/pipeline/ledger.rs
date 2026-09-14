@@ -6,14 +6,14 @@ use crate::pipeline::events::append_tool_event;
 use crate::pipeline::ToolPipeline;
 use serde_json::{json, Value};
 use std::sync::Arc;
-use wind_contracts::policy::PolicyDecision;
-use wind_contracts::tool::{SideEffectClass, ToolOperation};
-use wind_contracts::Clock;
 use wind_domain::{CorrelationId, OperationId, SessionId, ToolOperationState};
+use wind_kernel::Clock;
+use wind_security::PolicyDecision;
 use wind_storage::{
     ProcessRegistryRepository, ProcessRegistryRow, Storage, ToolAttemptRepository,
     ToolOperationRepository, ToolOperationRow,
 };
+use wind_tooling::domain::{CanonicalToolCall, SideEffectClass, ToolOperation};
 use wind_tooling::execution::AttemptBudget;
 use wind_tooling::lifecycle::TransitionResult;
 
@@ -184,7 +184,7 @@ impl ToolPipeline {
 
     pub(crate) fn audit_rejected(
         &self,
-        call: &wind_contracts::dto::CanonicalToolCall,
+        call: &CanonicalToolCall,
         session_id: &SessionId,
         error: &ToolError,
     ) -> Result<(), ToolError> {

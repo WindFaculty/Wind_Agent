@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use wind_contracts::model::CancelToken;
+use wind_model::domain::CancelToken;
 use wind_tool_runtime::{
     sanitized_environment, AppContainerPolicy, ProcessManager, ProcessOutcome, ProcessSandbox,
     ProcessSpec, ProcessState,

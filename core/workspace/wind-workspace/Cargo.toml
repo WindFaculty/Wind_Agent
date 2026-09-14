@@ -9,7 +9,7 @@ description = "Workspace capability (Core V2, P09): principal registry, canonica
 
 [dependencies]
 wind-domain.workspace = true
-wind-contracts.workspace = true
+wind-kernel.workspace = true
 wind-storage.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -18,5 +18,5 @@ tracing.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
-wind-contracts = { workspace = true, features = ["fixtures"] }
+wind-fixtures.workspace = true
 tempfile.workspace = true

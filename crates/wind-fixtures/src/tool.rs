@@ -1,14 +1,14 @@
 //! Fake tool executor fixture for G04: success, failure, timeout, large output
 //! and cancel behaviours, with recorded invocations.
 
-use crate::dto::{
-    CanonicalToolCall, EffectStatus, ExecutionOutcome, ToolEvidence, ToolOutput, ToolResult,
-};
-use crate::ports::ToolExecutor;
+use crate::legacy::ToolExecutor;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::Mutex;
-use wind_domain::{ErrorCode, RuntimeError};
+use wind_kernel::{ErrorCode, RuntimeError};
+use wind_tooling::domain::{
+    CanonicalToolCall, EffectStatus, ExecutionOutcome, ToolEvidence, ToolOutput, ToolResult,
+};
 
 use super::provider::FIXTURE_CORRELATION_ID;
 

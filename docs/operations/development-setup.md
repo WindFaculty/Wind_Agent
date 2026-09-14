@@ -63,14 +63,16 @@ Exit codes theo `docs/contracts/errors.md` §4: `0` ok, `2` input/config invalid
 
 ## 7. Schema
 
-Canonical source: Rust types trong `wind-domain`/`wind-contracts` → `wind_contracts::schema::generate_all()` → `schemas/`.
+Canonical source: Rust types trong `wind-kernel`/`wind-domain`/`wind-protocol`
+(+ model protocol trong `wind-model`) → `wind schema generate` → `schemas/`.
+`wind-app::schema::generate_all()` (được CLI dùng) ghép hai owner generator.
 
 ```powershell
 cargo run -p wind-cli -- schema generate   # writer duy nhất
 cargo run -p wind-cli -- schema check      # CI: drift → exit 2
 ```
 
-Bless workflow local (chỉ khi phát triển): `$env:WIND_SCHEMA_WRITE="1"; cargo test -p wind-contracts --test schema_drift` — CI không set biến này.
+Bless workflow local (chỉ khi phát triển): `$env:WIND_SCHEMA_WRITE="1"; cargo test -p wind-protocol --test schema_drift; cargo test -p wind-model --test model_schema_drift` — CI không set biến này.
 
 ## 8. Troubleshooting
 

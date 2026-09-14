@@ -7,6 +7,7 @@
 
 pub mod tool;
 pub mod tool_call;
+pub mod tool_execution;
 pub mod tool_result;
 
 pub use tool::{
@@ -15,6 +16,7 @@ pub use tool::{
     ToolTimeoutPolicy,
 };
 pub use tool_call::{CanonicalToolCall, ToolCallScope};
+pub use tool_execution::{ToolExecutionContext, ToolExecutionReceipt};
 pub use tool_result::{
     EffectStatus, ExecutionOutcome, ToolEvidence, ToolOutcome, ToolOutput, ToolResult,
 };

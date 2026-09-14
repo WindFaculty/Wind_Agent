@@ -9,16 +9,18 @@ description = "Tool runtime adapter: executable registry, concrete tools and the
 
 [dependencies]
 wind-domain.workspace = true
-wind-contracts.workspace = true
+wind-kernel.workspace = true
+wind-protocol.workspace = true
 wind-tooling.workspace = true
 wind-platform.workspace = true
 wind-storage.workspace = true
 wind-workspace.workspace = true
 wind-event-runtime.workspace = true
 wind-security.workspace = true
+wind-model.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-wind-contracts = { workspace = true, features = ["fixtures"] }
+wind-fixtures.workspace = true

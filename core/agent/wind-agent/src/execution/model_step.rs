@@ -16,12 +16,11 @@ use crate::ports::turn_repository::{
 };
 use serde_json::json;
 use std::sync::atomic::Ordering;
-use wind_contracts::dto::ToolSchema;
-use wind_contracts::model::{
-    CancelToken, GenerationOptions, ModelCapability, ModelRequest, ModelStreamEvent, ProviderError,
-    TokenBudget,
-};
 use wind_domain::{CorrelationId, SessionId, TurnId};
+use wind_model::domain::{
+    CancelToken, GenerationOptions, ModelCapability, ModelRequest, ModelStreamEvent, ProviderError,
+    TokenBudget, ToolSchema,
+};
 
 /// Everything a model step needs after the context was built.
 pub(crate) struct ModelStepPlan {

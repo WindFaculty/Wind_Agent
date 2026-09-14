@@ -48,4 +48,5 @@ platform:  wind-platform ──► wind-kernel only (never capability business)
 ```
 
 `wind-domain`/`wind-contracts` point at `wind-tooling` only to re-export the
-moved items; there is no reverse edge.
+moved items; there is no reverse edge. P11 moved the execution-facing
+`ToolExecutionReceipt`/`ToolExecutionContext` contracts here as well.

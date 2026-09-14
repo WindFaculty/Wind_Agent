@@ -1,5 +1,5 @@
 {
-  "generator": "wind-contracts",
+  "generator": "wind-protocol",
   "ipc_protocol_version": 1,
   "protocol_version": 1,
   "schema_version": 1

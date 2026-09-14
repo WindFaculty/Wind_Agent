@@ -11,13 +11,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use wind_agent_runtime::{AgentConfig, AgentRuntime, ContextStrategy};
 use wind_config::{ConfigError, ProviderConfig};
-use wind_contracts::model::RequestTimeouts;
-use wind_contracts::{Clock, IdSource};
 use wind_event_runtime::{EventBus, EventStore};
+use wind_kernel::{Clock, IdSource};
 use wind_model::application::{
     GatewayConfig, GatewayLimits, ModelGatewayService, ProviderInstanceConfig, RetryPolicy,
 };
 use wind_model::catalog::{ProviderProtocol, StaticModelCatalog};
+use wind_model::domain::RequestTimeouts;
 use wind_model::domain::{CredentialError, CredentialMaterial, CredentialReference};
 use wind_model::ports::CredentialResolver;
 use wind_providers::{OpenRouterAdapter, ProviderAdapter, ScriptedAdapter, ScriptedScenario};

@@ -11,8 +11,8 @@ use wind_app::{
     AppError, Clock, CommandKind, IdSource, LoggingMode, ReceiptDisposition, Runtime,
     RuntimeOptions, SessionId, SessionProjection, StorageError,
 };
-use wind_contracts::fixtures::{DeterministicIds, FakeClock};
 use wind_domain::{ErrorCode, PrincipalId};
+use wind_fixtures::{DeterministicIds, FakeClock};
 
 struct Harness {
     workspace: TempDir,

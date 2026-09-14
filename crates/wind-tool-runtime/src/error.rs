@@ -3,6 +3,7 @@
 
 use thiserror::Error;
 use wind_domain::{ErrorCode, RuntimeError};
+use wind_protocol::ContractError;
 use wind_tooling::domain::ToolArgumentError;
 
 #[derive(Debug, Error)]
@@ -48,7 +49,7 @@ pub enum ToolError {
     #[error(transparent)]
     Approval(#[from] wind_security::ApprovalError),
     #[error(transparent)]
-    Contract(#[from] wind_contracts::ContractError),
+    Contract(#[from] ContractError),
     #[error("sandbox error: {0}")]
     Sandbox(String),
     #[error("event error: {0}")]

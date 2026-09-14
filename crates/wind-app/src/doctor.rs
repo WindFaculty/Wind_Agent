@@ -48,7 +48,7 @@ impl DoctorOptions {
             workspace_root: workspace_root.into(),
             profile: None,
             app_version: app_version.into(),
-            protocol_version: wind_contracts::PROTOCOL_VERSION,
+            protocol_version: wind_protocol::PROTOCOL_VERSION,
             logging_initialized: false,
             env: None,
         }
@@ -128,7 +128,7 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
                 "wind {} (protocol {}, schema {})",
                 options.app_version,
                 options.protocol_version,
-                wind_contracts::SCHEMA_VERSION
+                wind_protocol::SCHEMA_VERSION
             ),
         },
     );
@@ -437,7 +437,7 @@ fn check_schema(workspace_root: &Path) -> Check {
     }
     let mut missing = Vec::new();
     let mut drift = Vec::new();
-    for generated in wind_contracts::schema::generate_all() {
+    for generated in crate::schema::generate_all() {
         let path = schemas_dir.join(generated.path);
         match fs::read_to_string(&path) {
             Ok(committed) => {
@@ -453,7 +453,7 @@ fn check_schema(workspace_root: &Path) -> Check {
             status: CheckStatus::Pass,
             detail: format!(
                 "{} artifact(s) match canonical generation",
-                wind_contracts::schema::generate_all().len()
+                crate::schema::generate_all().len()
             ),
         }
     } else {

@@ -5,25 +5,16 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Canonical command/event envelopes, DTOs, ports and deterministic schema generation."
-
-[features]
-fixtures = ["dep:tempfile"]
+description = "Compatibility bridge (P11) for the dissolved contract surface: explicit re-exports of wind-protocol, wind-kernel, wind-model, wind-tooling, wind-security and wind-agent items. No owner logic; removed at P13."
 
 [dependencies]
 wind-kernel.workspace = true
-wind-domain.workspace = true
+wind-protocol.workspace = true
 wind-model.workspace = true
 wind-tooling.workspace = true
-serde.workspace = true
+wind-security.workspace = true
+wind-agent.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
-tempfile = { workspace = true, optional = true }
 
 [dev-dependencies]
-serde_json.workspace = true
 toml.workspace = true
-
-[[test]]
-name = "fixtures"
-required-features = ["fixtures"]

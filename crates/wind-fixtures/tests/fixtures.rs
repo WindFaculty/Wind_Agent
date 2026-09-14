@@ -1,21 +1,21 @@
 //! G01-08 fixture tests: deterministic, offline, isolated and parallel-safe.
 //!
-//! Run with `--all-features` (see `scripts/test.ps1`).
-
-#![cfg(feature = "fixtures")]
+//! P11 moved these from `wind-contracts` to the fixture owner crate; the
+//! `fixtures` feature gate is gone because production code never links this
+//! crate.
 
 use std::fs;
 use std::sync::Arc;
-use wind_contracts::dto::{
-    CanonicalToolCall, ChatMessage, ChatRole, ContentBlock, EffectStatus, ExecutionOutcome,
-    FinishReason, ModelRef, ModelRequest, ToolCallScope,
+use wind_fixtures::legacy::{
+    FinishReason, ModelGateway, ModelRef, ModelRequest, ToolExecutor, WorkerClient,
 };
-use wind_contracts::fixtures::{
+use wind_fixtures::{
     fixtures_root, DeterministicIds, FakeClock, FakeToolExecutor, ScriptedModelGateway,
     TempWorkspace, ToolBehavior, WorkerBehavior, WorkerFixture,
 };
-use wind_contracts::{Clock, ModelGateway, ToolExecutor, WorkerClient};
-use wind_domain::{ErrorCode, Timestamp};
+use wind_kernel::{Clock, ErrorCode, Timestamp};
+use wind_model::domain::{ChatMessage, ChatRole, ContentBlock};
+use wind_tooling::domain::{CanonicalToolCall, EffectStatus, ExecutionOutcome, ToolCallScope};
 
 fn request() -> ModelRequest {
     ModelRequest {
@@ -39,14 +39,14 @@ fn request() -> ModelRequest {
 
 fn tool_call() -> CanonicalToolCall {
     CanonicalToolCall {
-        tool_call_id: wind_domain::ToolCallId::new("tl_fixture_1").unwrap(),
+        tool_call_id: wind_kernel::ToolCallId::new("tl_fixture_1").unwrap(),
         model_request_id: "mreq_fixture".to_string(),
         model_response_index: 0,
         tool_name: "fs.read".to_string(),
         normalized_arguments: serde_json::json!({"path": "src/calc/statistics.py"}),
         scope: ToolCallScope {
-            workspace_id: wind_domain::WorkspaceId::new("wsp_fixture").unwrap(),
-            turn_id: wind_domain::TurnId::new("trn_fixture").unwrap(),
+            workspace_id: wind_kernel::WorkspaceId::new("wsp_fixture").unwrap(),
+            turn_id: wind_kernel::TurnId::new("trn_fixture").unwrap(),
         },
     }
 }
@@ -300,11 +300,11 @@ impl Drop for EnvGuard {
 }
 
 #[test]
-fn fake_clock_timestamp_type_is_domain_timestamp() {
-    fn assert_domain_timestamp(value: Timestamp) -> Timestamp {
+fn fake_clock_timestamp_type_is_kernel_timestamp() {
+    fn assert_kernel_timestamp(value: Timestamp) -> Timestamp {
         value
     }
     let clock = FakeClock::at_epoch();
-    let value = assert_domain_timestamp(clock.now());
+    let value = assert_kernel_timestamp(clock.now());
     assert_eq!(value.unix_seconds(), 0);
 }

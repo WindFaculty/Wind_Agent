@@ -46,6 +46,9 @@ kernel  <-  domain/  <-  catalog/  <-  ports/  <-  routing/  <-  streaming/  <- 
 - Compatibility bridges re-export explicitly (no glob re-exports):
   `wind-model-gateway`, `wind-model-catalog`, `wind-contracts::{model,dto}`.
   They contain no owner logic and disappear at P13.
+- The model protocol JSON schema is generated from `src/schema.rs` (P11) and
+  verified against `schemas/model-protocol.schema.json` by
+  `tests/model_schema_drift.rs`.
 
 ## Runtime invariants kept by this capability
 

@@ -12,12 +12,10 @@ use wind_agent_runtime::{
     WorkspaceContext,
 };
 use wind_artifacts::{ArtifactStore, WriteRequest};
-use wind_contracts::dto::{CanonicalToolCall, ToolResult, ToolSchema};
-use wind_contracts::model::CancelToken;
-use wind_contracts::tool::ToolOperation;
-use wind_contracts::{Clock, IdSource};
 use wind_domain::{ArtifactId, CorrelationId, ErrorCode, OperationId, RuntimeError, SessionId};
 use wind_event_runtime::{EventBus, EventStore};
+use wind_kernel::{Clock, IdSource};
+use wind_model::domain::{CancelToken, ToolSchema};
 use wind_platform::os::detect_sandbox_capabilities;
 use wind_security::{
     ApprovalService, PolicyConfig, PolicyEngine, SandboxCapabilities, SandboxConfig, SandboxService,
@@ -27,6 +25,7 @@ use wind_tool_runtime::{
     builtin_registry, DispatchOutcome, DispatchRequest, OutputSpill, PipelineConfig,
     ProcessManager, ToolError, ToolPipeline,
 };
+use wind_tooling::domain::{CanonicalToolCall, SideEffectClass, ToolOperation, ToolResult};
 use wind_workspace::ResolvedWorkspaceContext;
 
 /// Capabilities granted to coding contexts. Extra capabilities are opt-in via
@@ -259,10 +258,7 @@ impl ToolDispatch for DispatchAdapter {
         self.pipeline.tool_schemas()
     }
 
-    fn tool_effect_class(
-        &self,
-        tool_name: &str,
-    ) -> Option<(wind_contracts::tool::SideEffectClass, bool)> {
+    fn tool_effect_class(&self, tool_name: &str) -> Option<(SideEffectClass, bool)> {
         self.pipeline.registry().resolve(tool_name).map(|tool| {
             let definition = tool.definition();
             (definition.side_effect_class, definition.spawns_process)

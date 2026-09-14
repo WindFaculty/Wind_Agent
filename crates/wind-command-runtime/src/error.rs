@@ -1,6 +1,6 @@
 use thiserror::Error;
-use wind_contracts::ContractError;
 use wind_domain::RuntimeError;
+use wind_protocol::ContractError;
 use wind_storage::StorageError;
 
 #[derive(Debug, Error)]

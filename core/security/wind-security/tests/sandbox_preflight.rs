@@ -1,8 +1,8 @@
 //! P09 — sandbox preflight evidence (moved from `wind-sandbox` at P09):
 //! fail-closed semantics, explicit opt-in only and capability derivation.
 
-use wind_contracts::tool::SideEffectClass;
 use wind_security::sandbox::{SandboxCapabilities, SandboxConfig, SandboxProfile, SandboxService};
+use wind_tooling::domain::SideEffectClass;
 
 fn capabilities(appcontainer: bool) -> SandboxCapabilities {
     SandboxCapabilities::from_host("test", true, appcontainer)

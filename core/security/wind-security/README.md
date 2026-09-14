@@ -31,7 +31,9 @@ Security capability (Core V2, P09): deterministic policy decisions, exact-operat
 - Windows AppContainer setup/ACL mechanics and credential-store primitives (`platform/wind-platform`).
 - Persistence rows/transactions for approvals (`crates/wind-storage`; P10 moves them behind a port).
 - Tool execution and receipts (`core/tooling` + `crates/wind-tool-runtime`).
-- Policy/approval contract DTOs are still declared in `wind-contracts`; P11 classifies their final owner.
+- The wire `ContractError` used by `PolicyDecision::validate` (`wind-protocol`).
+- Policy/approval contracts are owned here since P11; `wind-contracts` only
+  re-exports them until P13.
 
 ## Compatibility
 

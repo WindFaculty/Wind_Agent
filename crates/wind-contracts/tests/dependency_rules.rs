@@ -1,22 +1,18 @@
-//! DEP-001: `wind-contracts` may only depend on the domain, the capability
-//! crates it bridges (P05 model, P06 tooling) and protocol tooling; never on
-//! storage, executor or provider implementations.
+//! DEP-001 (P11): `wind-contracts` is a compatibility bridge. It may only
+//! depend on the owner crates whose items it re-exports plus serialization
+//! tooling; never on storage, executor or provider implementations.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 const ALLOWED_DEPENDENCIES: &[&str] = &[
     "wind-kernel",
-    "wind-domain",
-    // P05: `wind-contracts::{model,dto}` are compatibility re-exports of
-    // `wind-model`; there is no reverse edge.
+    "wind-protocol",
     "wind-model",
-    // P06: tool domain/call/result DTOs are re-exports of `wind-tooling`.
     "wind-tooling",
-    "serde",
+    "wind-security",
+    "wind-agent",
     "serde_json",
-    "thiserror",
-    "tempfile",
 ];
 
 const FORBIDDEN_SOURCE_PATTERNS: &[&str] = &[
@@ -77,5 +73,26 @@ fn contracts_source_has_no_infrastructure_imports() {
     assert!(
         violations.is_empty(),
         "contracts violations: {violations:#?}"
+    );
+}
+
+#[test]
+fn bridge_has_no_glob_reexports() {
+    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect_rs_files(&src, &mut files);
+    let mut violations = Vec::new();
+    for file in files {
+        let text = fs::read_to_string(&file).unwrap();
+        for (index, line) in text.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            if code.contains("pub use ") && code.contains("::*") {
+                violations.push(format!("{}:{}", file.display(), index + 1));
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "glob re-exports are forbidden in the bridge: {violations:#?}"
     );
 }

@@ -5,13 +5,13 @@
 use std::sync::Arc;
 
 use tempfile::TempDir;
-use wind_contracts::fixtures::{DeterministicIds, FakeClock};
-use wind_contracts::{Clock, IdSource};
 use wind_domain::{
     CorrelationId, PrincipalId, SessionCommand, SessionId, SessionMode, SessionState, Timestamp,
     WorkspaceId,
 };
 use wind_event_runtime::EventStore;
+use wind_fixtures::{DeterministicIds, FakeClock};
+use wind_kernel::{Clock, IdSource};
 use wind_session::{SessionError, SessionMutation, SessionService};
 use wind_storage::{
     OwnerInfo, PrincipalRepository, PrincipalRow, SessionRepository, Storage, StorageError,

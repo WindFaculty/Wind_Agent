@@ -3,10 +3,10 @@
 
 use serde_json::Map;
 use std::sync::Arc;
-use wind_contracts::fixtures::{DeterministicIds, FakeClock};
-use wind_contracts::{Clock, IdSource};
 use wind_domain::{CorrelationId, EventId, SessionId};
 use wind_event_runtime::{EventBus, EventPointer, EventStore};
+use wind_fixtures::{DeterministicIds, FakeClock};
+use wind_kernel::{Clock, IdSource};
 use wind_storage::{OwnerInfo, Storage, StorageError, StorageOptions, StoragePaths};
 
 struct Fixture {

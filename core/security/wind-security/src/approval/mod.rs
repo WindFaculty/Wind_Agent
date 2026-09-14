@@ -5,9 +5,11 @@
 //! scope in the MVP. This module persists requests/decisions and validates
 //! them; it never executes anything.
 
+pub mod contract;
 pub mod error;
 pub mod runtime;
 
+pub use contract::{ApprovalDecision, ApprovalRequest};
 pub use error::ApprovalError;
 pub use runtime::ApprovalService;
 

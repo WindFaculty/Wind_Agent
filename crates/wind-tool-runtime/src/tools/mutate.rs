@@ -8,11 +8,10 @@ use crate::error::ToolError;
 use crate::registry::{Tool, ToolOutcome, ToolRunContext};
 use crate::tools::object_schema;
 use serde_json::{json, Value};
-use wind_contracts::dto::EffectStatus;
-use wind_contracts::tool::{
-    PolicyClass, SideEffectClass, ToolDefinition, ToolOutputPolicy, ToolTimeoutPolicy,
-};
 use wind_platform::filesystem::{read_relative, write_atomic_relative};
+use wind_tooling::domain::{
+    EffectStatus, PolicyClass, SideEffectClass, ToolDefinition, ToolOutputPolicy, ToolTimeoutPolicy,
+};
 use wind_workspace::sha256_hex;
 
 const MAX_CONTENT_BYTES: u64 = 10 * 1024 * 1024;

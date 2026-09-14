@@ -19,7 +19,7 @@ LOC được đếm bằng Rust `str::lines()`, cùng phương pháp với archi
 | `crates/wind-storage/src/tool_repository.rs` | 1,411 | **P10 DONE** | xoá; tách vào `persistence/{tooling,security,verification}` |
 | `crates/wind-tool-runtime/src/pipeline.rs` | 1,305 | **P06 DONE** | xoá; tách `pipeline/{mod,execution,ledger,reconcile,events}.rs` |
 | `crates/wind-tool-runtime/src/process.rs` | 1,262 | **P06 DONE** | xoá; mechanics về `platform/wind-platform/src/process/` + `src/os/windows/` |
-| `crates/wind-contracts/src/model.rs` | 1,215 | **P05 DONE** | domain chuyển sang `core/model/wind-model/src/domain/`; file còn re-export bridge (P11 xoá) |
+| `crates/wind-contracts/src/model.rs` | 1,215 | **P05/P11 DONE** | domain chuyển sang `core/model/wind-model/src/domain/`; file xoá ở P11, bridge còn explicit re-export |
 
 ### 1.2 Warning (700–1000 LOC)
 
@@ -151,6 +151,18 @@ về `platform/messaging`; `wind-artifacts` hết `windows_sys` (liveness probe 
 Ba file-size debt (`repository.rs`, `tool_repository.rs`, `provider.rs`) và debt
 `forbidden_import` của `wind-artifacts` đã được xoá khỏi allowlist.
 
+**P11 đã xử lý**: contract crate được giải thể theo owner — wire envelopes,
+`ContractError` và schema protocol về `protocol/wind-protocol`; policy/approval
+contracts về `wind-security`;
+`ToolExecutionReceipt`/`ToolExecutionContext` về `wind-tooling`; verification
+contracts về `wind-agent::domain::verification`; model protocol schema về
+`wind-model::schema`; deterministic fixtures về `crates/wind-fixtures`
+(fixture exception). `crates/wind-contracts` chỉ còn explicit re-export +
+2 wrapper compat (`tool::{canonical_arguments, arguments_hash}`) và
+`schema::generate_all` aggregation tạm thời. Các port chết
+(`ModelGateway`/`ToolExecutor`/`WorkerClient`) bị xoá khỏi production.
+`wind-agent` không còn import `wind_contracts` (gate P11).
+
 ### 3.2 Hạng mục khác
 
 | Hạng mục | Trạng thái | Xử lý |
@@ -160,7 +172,7 @@ Ba file-size debt (`repository.rs`, `tool_repository.rs`, `provider.rs`) và deb
 | Repository sở hữu business transition (`WHERE state IN ('CREATED','RUNNING')`) | **resolved ở P04** | `TurnStateMachine::transition` quyết định validity; repository chỉ CAS (`UPDATE ... WHERE state = ?` để bảo vệ race) |
 | Port inversion cho persistence của session/security/workspace | debt | `wind-session`, `wind-security`, `wind-workspace` vẫn gọi repository qua bridge `wind-storage`; đảo qua port cần transaction-boundary abstraction do composition root P12 sở hữu (`vet_in_tx`, session command tx). Xử lý muộn nhất P13 khi bridge bị xoá — ghi tại `adapters/wind-adapters/ARCHITECTURE.md` |
 | Physical adapters (`tools`, `providers`, `filesystem/artifacts`, `secrets`) | debt | chuyển vào `adapters/wind-adapters` ở P13 theo tiền lệ P06 (không tạo crate chỉ để đạt layout) |
-| `wind-contracts` là god contract crate (baseline 4,401 LOC: kernel + DTO + event + command + policy + schema) | debt còn lại | P02 đã tách kernel primitive sang `core/kernel/wind-kernel`; DTO/event/command/policy/schema xử lý tiếp ở P11 |
+| `wind-contracts` là god contract crate (baseline 4,401 LOC: kernel + DTO + event + command + policy + schema) | **resolved ở P11** | P02 tách kernel; P05/P06 tách model/tool DTO; P11 tách protocol/security/agent/fixtures, bridge chỉ còn explicit re-export (xoá ở P13) |
 | `wind-domain` trộn kernel primitive + business vocabulary | **resolved ở P02** | `wind-kernel` sở hữu identity/error/time/cancellation; `wind-domain` còn value + state + compatibility shim |
 | `wind-app` expose internal handles (`storage()`, `gateway()`, `model_catalog()`, ...) | debt | P12 chỉ còn facade |
 | Agent truy cập trực tiếp `wind_storage::*` thay vì port | **resolved ở P04** | `wind-agent` chỉ phụ thuộc `ports/*`; adapter nằm ở compat `wind-agent-runtime` |

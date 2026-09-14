@@ -12,8 +12,8 @@ mod query;
 
 use serde_json::{Map, Value};
 use std::sync::Arc;
-use wind_contracts::{Clock, IdSource};
 use wind_event_runtime::EventStore;
+use wind_kernel::{Clock, IdSource};
 use wind_storage::Storage;
 
 /// Session lifecycle service.

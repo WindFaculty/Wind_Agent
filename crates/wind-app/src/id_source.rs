@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-use wind_contracts::{IdKind, IdSource};
+use wind_kernel::{IdKind, IdSource};
 
 #[derive(Debug, Default)]
 pub struct SystemIdSource {
@@ -38,8 +38,8 @@ impl IdSource for SystemIdSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wind_contracts::IdSource;
     use wind_domain::{CommandId, EventId, SessionId};
+    use wind_kernel::IdSource;
 
     #[test]
     fn generated_ids_are_canonical_and_unique() {

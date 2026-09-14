@@ -55,9 +55,10 @@ implement `src/ports/provider_port.rs` and the composition root implements
 ## Compatibility
 
 `crates/wind-model-gateway`, `crates/wind-model-catalog` and the
-`wind_contracts::{model,dto}` modules are P05 compatibility bridges
-(explicit re-exports, no logic). They disappear at P13 together with
-`wind-contracts`. See `ARCHITECTURE.md`.
+`wind_contracts::{model,dto}` modules are compatibility bridges (explicit
+re-exports, no logic). Since P11 this crate also owns the model protocol schema
+(`src/schema.rs` -> `schemas/model-protocol.schema.json`). The bridges disappear
+at P13 together with `wind-contracts`. See `ARCHITECTURE.md`.
 
 ## Test
 

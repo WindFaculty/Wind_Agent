@@ -20,15 +20,15 @@ use wind_agent_runtime::{GatewayConsumer, TurnRunReport};
 use wind_artifacts::{ArtifactStore, ArtifactView, OrphanScanReport, WriteRequest};
 use wind_command_runtime::{CommandHandler, CommandRuntime};
 use wind_config::{load_providers, ProviderConfig, ProviderLoadOptions};
-use wind_contracts::model::CancelToken;
-use wind_contracts::{
-    Clock, CommandEnvelope, CommandKind, CommandReceipt, EventEnvelope, IdKind, IdSource,
-    Principal, PrincipalKindValue, SystemClock,
-};
 use wind_domain::{CommandId, CorrelationId, IdempotencyKey, PrincipalId, SessionId, TurnId};
 use wind_event_runtime::{EventBus, EventStore};
+use wind_kernel::{Clock, IdKind, IdSource, SystemClock};
 use wind_model::application::{GatewayMetrics, ModelGatewayService};
 use wind_model::catalog::StaticModelCatalog;
+use wind_model::domain::CancelToken;
+use wind_protocol::{
+    CommandEnvelope, CommandKind, CommandReceipt, EventEnvelope, Principal, PrincipalKindValue,
+};
 use wind_session::{
     ProjectionReport, SessionService, SessionSummary, SessionView, SnapshotReport, SnapshotService,
     TurnFixture,
@@ -119,9 +119,6 @@ impl Runtime {
         app_options.env = options.env.clone();
         let dependencies = AppDependencies {
             clock: Some(Arc::clone(&clock)),
-            model_gateway: None,
-            tool_executor: None,
-            worker: None,
         };
         let app = App::bootstrap_with(app_options, dependencies, options.logging_mode)?;
         let correlation_id = app.correlation_id().clone();
@@ -539,7 +536,7 @@ impl Runtime {
     }
 
     /// Tool schemas advertised to the model in this runtime profile.
-    pub fn tool_schemas(&self) -> Vec<wind_contracts::dto::ToolSchema> {
+    pub fn tool_schemas(&self) -> Vec<wind_model::domain::ToolSchema> {
         self.tooling.tool_schemas()
     }
 

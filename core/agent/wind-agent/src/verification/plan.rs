@@ -1,9 +1,9 @@
 //! Verification plans: what to check (criterion -> tool call mapping) and how
 //! the tool result is evaluated. The runner owns persistence and execution.
 
+use crate::domain::verification::{VerificationCriterion, VerificationRequest};
 use serde_json::{json, Value};
-use wind_contracts::dto::{ExecutionOutcome, ToolResult};
-use wind_contracts::tool::{VerificationCriterion, VerificationRequest};
+use wind_tooling::domain::{ExecutionOutcome, ToolResult};
 
 /// A criterion prepared for dispatch.
 pub(crate) struct PreparedCheck {

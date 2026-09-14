@@ -35,7 +35,7 @@
 core/context/wind-context
         │ depends on
         ▼
-wind-contracts (dto: ChatMessage/ChatRole/ContentBlock)
+wind-model (dto: ChatMessage/ChatRole/ContentBlock)
 + thiserror
 
 bridge:    wind-context-core ──re-export──► wind-context (removed P13)

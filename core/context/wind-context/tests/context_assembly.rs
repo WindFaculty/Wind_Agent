@@ -5,7 +5,7 @@ use wind_context::{
     build_context, ContextBuildRequest, ContextError, ContextLimits, HistoryMessage,
     InstructionScope, InstructionSet, TruncationStrategy,
 };
-use wind_contracts::dto::{ChatRole, ContentBlock};
+use wind_model::domain::{ChatRole, ContentBlock};
 
 fn system_instructions() -> InstructionSet {
     let mut instructions = InstructionSet::new();

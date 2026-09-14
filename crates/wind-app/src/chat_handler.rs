@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use wind_agent_runtime::{AgentError, AgentRuntime, TurnInput};
 use wind_command_runtime::{CommandHandler, CommandOutcome, CommandScope};
-use wind_contracts::{CommandEnvelope, CommandKind, EventCursor};
 use wind_domain::{ErrorCode, RuntimeError, SessionId, TurnId, TurnState};
+use wind_protocol::{CommandEnvelope, CommandKind, EventCursor};
 use wind_storage::{SessionRepository, Storage, TurnRepository};
 
 pub struct ChatCommandHandler {

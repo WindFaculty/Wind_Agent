@@ -33,7 +33,7 @@ hard constraint (outside workspace / sandbox unavailable)
 ## Dependency position
 
 ```text
-wind-domain + wind-contracts + wind-storage
+wind-domain + wind-kernel + wind-protocol + wind-tooling + wind-storage
         ▲
         │  (semantics)
    wind-security
@@ -43,7 +43,10 @@ crates/wind-tool-runtime            platform/wind-platform
 (wind-app injects probes at composition)
 ```
 
-Policy/approval DTOs still live in `wind-contracts` (`policy::*`, `tool::{ApprovalRequest, ApprovalDecision}`) until P11 classifies their owner. Approval persistence stays on `wind-storage` until the P10 port inversion; `sandbox` has no persistence at all.
+Policy/approval contracts are owned by this crate since P11 (`policy::contract`,
+`approval::contract`); `wind-contracts` only re-exports them. Approval
+persistence stays on `wind-storage` until the P10 port inversion; `sandbox` has
+no persistence at all.
 
 ## Tests
 

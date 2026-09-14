@@ -4,7 +4,7 @@ use crate::budget::{estimate_tokens, ContextLimits};
 use crate::history::HistoryMessage;
 use crate::instruction::InstructionSet;
 use thiserror::Error;
-use wind_contracts::dto::{ChatMessage, ChatRole, ContentBlock};
+use wind_model::domain::{ChatMessage, ChatRole, ContentBlock};
 
 /// What to do when the assembled context exceeds the available budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

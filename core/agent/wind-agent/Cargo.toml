@@ -9,7 +9,9 @@ description = "Agent capability for WindAgent Core V2: turn state authority, exe
 
 [dependencies]
 wind-domain.workspace = true
-wind-contracts.workspace = true
+wind-kernel.workspace = true
+wind-model.workspace = true
+wind-tooling.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

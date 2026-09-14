@@ -5,9 +5,8 @@ use crate::registry::{Tool, ToolOutcome, ToolRunContext};
 use crate::tools::object_schema;
 use serde_json::{json, Value};
 use std::path::Path;
-use wind_contracts::dto::EffectStatus;
-use wind_contracts::tool::{
-    PolicyClass, SideEffectClass, ToolDefinition, ToolOutputPolicy, ToolTimeoutPolicy,
+use wind_tooling::domain::{
+    EffectStatus, PolicyClass, SideEffectClass, ToolDefinition, ToolOutputPolicy, ToolTimeoutPolicy,
 };
 use wind_workspace::ResolvedWorkspaceContext;
 

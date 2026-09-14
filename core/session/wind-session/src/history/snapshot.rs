@@ -11,9 +11,9 @@ use serde_json::json;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
-use wind_contracts::{Clock, IdKind, IdSource};
 use wind_domain::{SessionId, SnapshotId};
 use wind_event_runtime::EventStore;
+use wind_kernel::{Clock, IdKind, IdSource};
 use wind_storage::{
     sha256_hex, SessionRepository, SnapshotRepository, SnapshotRow, Storage, StorageError,
 };
@@ -119,7 +119,7 @@ impl SnapshotService {
             snapshot_id: snapshot_id.clone(),
             session_id: session_id.clone(),
             snapshot_version: SNAPSHOT_VERSION,
-            schema_version: wind_contracts::SCHEMA_VERSION,
+            schema_version: wind_protocol::SCHEMA_VERSION,
             event_cursor,
             checksum: checksum.clone(),
             rel_path: rel_path.clone(),
@@ -177,7 +177,7 @@ impl SnapshotService {
                 row.snapshot_version
             ));
         }
-        if row.schema_version != wind_contracts::SCHEMA_VERSION {
+        if row.schema_version != wind_protocol::SCHEMA_VERSION {
             return reject(format!("unsupported schema_version {}", row.schema_version));
         }
         let path = self.storage.paths().runtime_root().join(&row.rel_path);

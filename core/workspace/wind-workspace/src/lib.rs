@@ -25,8 +25,8 @@ pub use path::{
 
 use std::path::Path;
 use std::sync::Arc;
-use wind_contracts::{Clock, IdKind, IdSource};
 use wind_domain::{PrincipalId, Timestamp, WorkspaceId};
+use wind_kernel::{Clock, IdKind, IdSource};
 use wind_storage::{
     PrincipalRepository, PrincipalRow, ReadConn, Storage, WorkspaceRepository, WorkspaceRow,
     WriteTx,
@@ -239,8 +239,8 @@ pub fn workspace_by_id_tx(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wind_contracts::fixtures::DeterministicIds;
-    use wind_contracts::SystemClock;
+    use wind_fixtures::DeterministicIds;
+    use wind_kernel::SystemClock;
     use wind_storage::{OwnerInfo, StorageOptions, StoragePaths};
 
     fn service(root: &Path) -> WorkspaceService {

@@ -10,8 +10,8 @@ use crate::ports::context_port::{
 use crate::ports::model_port::ResolvedModelInfo;
 use crate::ports::session_reader::SessionSnapshot;
 use crate::ports::turn_repository::TurnMessage;
-use wind_contracts::dto::{ChatRole, ContentBlock};
 use wind_domain::{CorrelationId, ErrorCode, RuntimeError, SessionId, SessionState, TurnId};
+use wind_model::domain::{ChatRole, ContentBlock};
 
 /// A runnable turn plus the context built for its next model step.
 pub(crate) struct TurnStepContext {

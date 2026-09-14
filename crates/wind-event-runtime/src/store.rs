@@ -4,9 +4,10 @@ use crate::error::EventRuntimeError;
 use serde_json::{Map, Value};
 use std::sync::Arc;
 use std::time::Instant;
-use wind_contracts::{Clock, Durability, EventEnvelope, EventKind, IdKind, IdSource};
 use wind_domain::{CorrelationId, EventId, SchemaVersion, SessionId, Timestamp};
+use wind_kernel::{Clock, IdKind, IdSource};
 pub use wind_platform::messaging::EventPointer;
+use wind_protocol::{Durability, EventEnvelope, EventKind};
 use wind_storage::{EventRepository, EventRow, Storage, WriteTx};
 
 /// Draft event built by application services before the transaction commits.

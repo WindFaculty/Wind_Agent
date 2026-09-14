@@ -17,8 +17,11 @@ pub use wind_event_runtime::EventPointer;
 
 use serde_json::Value;
 use std::sync::Arc;
-use wind_contracts::{Clock, CommandEnvelope, CommandKind, EventCursor, ReceiptDisposition};
 use wind_domain::{ErrorCategory, PrincipalId, RuntimeError, WorkspaceId};
+use wind_kernel::Clock;
+use wind_protocol::{
+    CommandEnvelope, CommandKind, CommandReceipt, EventCursor, ReceiptDisposition,
+};
 use wind_storage::{CommandIdempotencyRepository, IdempotencyRow, Storage, StorageError, WriteTx};
 
 /// Idempotency scope: principal + workspace + command kind (idempotency.md §2).
@@ -56,7 +59,7 @@ pub struct CommandOutcome {
 /// Receipt plus the committed events (empty for duplicates/rejections).
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommandExecution {
-    pub receipt: wind_contracts::CommandReceipt,
+    pub receipt: CommandReceipt,
     pub events: Vec<wind_event_runtime::EventPointer>,
 }
 
@@ -197,8 +200,8 @@ impl CommandRuntime {
         envelope: &CommandEnvelope,
         outcome: CommandOutcome,
         disposition: ReceiptDisposition,
-    ) -> wind_contracts::CommandReceipt {
-        wind_contracts::CommandReceipt {
+    ) -> CommandReceipt {
+        CommandReceipt {
             command_id: envelope.command_id.clone(),
             disposition,
             committed_version: outcome.committed_version,
@@ -227,7 +230,7 @@ fn receipt_from_row(
     envelope: &CommandEnvelope,
     row: IdempotencyRow,
     received_at: wind_domain::Timestamp,
-) -> wind_contracts::CommandReceipt {
+) -> CommandReceipt {
     let result = row
         .result
         .as_deref()
@@ -236,7 +239,7 @@ fn receipt_from_row(
         .event_cursor
         .as_deref()
         .and_then(|raw| serde_json::from_str::<EventCursor>(raw).ok());
-    wind_contracts::CommandReceipt {
+    CommandReceipt {
         command_id: envelope.command_id.clone(),
         disposition: ReceiptDisposition::Duplicate,
         committed_version: row.committed_version,
@@ -251,13 +254,13 @@ fn rejected_receipt(
     envelope: &CommandEnvelope,
     error: RuntimeError,
     received_at: wind_domain::Timestamp,
-) -> wind_contracts::CommandReceipt {
+) -> CommandReceipt {
     let disposition = if error.code.category() == ErrorCategory::ConflictError {
         ReceiptDisposition::Conflict
     } else {
         ReceiptDisposition::Rejected
     };
-    wind_contracts::CommandReceipt {
+    CommandReceipt {
         command_id: envelope.command_id.clone(),
         disposition,
         committed_version: 0,

@@ -2,10 +2,9 @@
 //! precedence, hard constraints, reproducibility and config validation.
 
 use serde_json::json;
-use wind_contracts::policy::{PolicyInput, PolicyOutcome};
-use wind_contracts::tool::{PolicyClass, SideEffectClass};
 use wind_domain::{OperationId, PrincipalId, Timestamp, WorkspaceId};
-use wind_security::policy::{PolicyConfig, PolicyEngine};
+use wind_security::policy::{PolicyConfig, PolicyEngine, PolicyInput, PolicyOutcome};
+use wind_tooling::domain::{PolicyClass, SideEffectClass};
 
 fn input(tool_id: &str, side_effect: SideEffectClass, in_scope: bool) -> PolicyInput {
     PolicyInput {

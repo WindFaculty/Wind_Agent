@@ -1,11 +1,13 @@
-//! Deterministic test fixtures shared by G02-G05 suites (G01-08).
+//! Deterministic test fixtures shared by the G01-G05 suites (G01-08), moved
+//! here from `wind-contracts` at P11.
 //!
-//! Enabled through the `fixtures` feature so production builds never link test
-//! doubles. Fixtures never require provider credentials, network access, a
-//! database server or Python.
+//! Fixtures never require provider credentials, network access, a database
+//! server or Python. Replace production dependencies with these doubles in
+//! tests only; production code never depends on this crate.
 
 pub mod clock;
 pub mod ids;
+pub mod legacy;
 pub mod provider;
 pub mod tool;
 pub mod worker;
@@ -25,7 +27,7 @@ pub fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .and_then(|p| p.parent())
-        .expect("crates/wind-contracts has a parent parent")
+        .expect("crates/wind-fixtures has a parent parent")
         .to_path_buf()
 }
 

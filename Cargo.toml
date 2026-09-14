@@ -10,6 +10,8 @@ members = [
     "core/security/wind-security",
     "platform/wind-platform",
     "adapters/wind-adapters",
+    "protocol/wind-protocol",
+    "crates/wind-fixtures",
     "crates/wind-domain",
     "crates/wind-contracts",
     "crates/wind-config",
@@ -87,6 +89,8 @@ wind-context = { path = "core/context/wind-context" }
 wind-security = { path = "core/security/wind-security" }
 wind-platform = { path = "platform/wind-platform" }
 wind-adapters = { path = "adapters/wind-adapters" }
+wind-protocol = { path = "protocol/wind-protocol" }
+wind-fixtures = { path = "crates/wind-fixtures" }
 wind-domain = { path = "crates/wind-domain" }
 wind-contracts = { path = "crates/wind-contracts" }
 wind-config = { path = "crates/wind-config" }

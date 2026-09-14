@@ -1,13 +1,16 @@
-//! CONTRACT-004/005: schema generation is deterministic and the committed
-//! artifacts never drift from the canonical Rust definitions.
+//! CONTRACT-004/005: protocol schema generation is deterministic and the
+//! committed artifacts never drift from the canonical Rust definitions.
 //!
 //! Bless workflow (local development only):
-//! `WIND_SCHEMA_WRITE=1 cargo test -p wind-contracts --test schema_drift`
+//! `WIND_SCHEMA_WRITE=1 cargo test -p wind-protocol --test schema_drift`
 //! CI never sets that variable: drift fails the job.
+//!
+//! `schemas/model-protocol.schema.json` is owned by `wind-model` and verified
+//! by `core/model/wind-model/tests/model_schema_drift.rs`.
 
 use std::fs;
 use std::path::PathBuf;
-use wind_contracts::schema::{self, ERRORS_SCHEMA_FILE};
+use wind_protocol::schema::{self, ERRORS_SCHEMA_FILE};
 
 fn schemas_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -57,7 +60,7 @@ fn committed_schemas_match_generation() {
     assert!(
         drift.is_empty(),
         "schema drift detected for {drift:?}; regenerate with \
-         `WIND_SCHEMA_WRITE=1 cargo test -p wind-contracts --test schema_drift` \
+         `WIND_SCHEMA_WRITE=1 cargo test -p wind-protocol --test schema_drift` \
          or `wind schema generate`"
     );
 }
@@ -67,8 +70,8 @@ fn error_schema_covers_every_canonical_code() {
     let doc = schema::errors_schema();
     let codes = doc["$defs"]["errorCode"]["enum"].as_array().unwrap();
     let mapping = doc["x-error-categories"].as_object().unwrap();
-    assert_eq!(codes.len(), wind_domain::ErrorCode::ALL.len());
-    for code in wind_domain::ErrorCode::ALL {
+    assert_eq!(codes.len(), wind_kernel::ErrorCode::ALL.len());
+    for code in wind_kernel::ErrorCode::ALL {
         let raw = code.as_str();
         assert!(codes.iter().any(|v| v == raw), "missing code {raw}");
         assert_eq!(
@@ -83,8 +86,8 @@ fn error_schema_covers_every_canonical_code() {
 fn id_schema_contains_canonical_prefixes() {
     let doc = schema::ids_schema();
     let defs = doc["$defs"].as_object().unwrap();
-    assert_eq!(defs.len(), wind_domain::ID_SPECS.len());
-    for (name, prefix) in wind_domain::ID_SPECS {
+    assert_eq!(defs.len(), wind_kernel::ID_SPECS.len());
+    for (name, prefix) in wind_kernel::ID_SPECS {
         let pattern = defs[*name]["pattern"].as_str().unwrap();
         assert!(
             pattern.starts_with(&format!("^{prefix}")),

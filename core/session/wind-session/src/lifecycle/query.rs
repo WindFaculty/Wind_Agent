@@ -96,7 +96,7 @@ impl SessionService {
         session_id: &SessionId,
         after_sequence: u64,
         limit: u64,
-    ) -> Result<Vec<wind_contracts::EventEnvelope>, SessionError> {
+    ) -> Result<Vec<wind_protocol::EventEnvelope>, SessionError> {
         // Ensure the session exists so history of an unknown ID is NOT_FOUND.
         let session = session_id.clone();
         let exists = self

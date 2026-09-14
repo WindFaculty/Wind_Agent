@@ -17,9 +17,8 @@ use crate::ports::turn_repository::{
 };
 use serde_json::json;
 use std::time::Instant;
-use wind_contracts::dto::ContentBlock;
-use wind_contracts::model::{ModelResponse, ToolCallStatus};
 use wind_domain::{ErrorCode, RuntimeError, TurnId, TurnPhase, TurnState};
+use wind_model::domain::{ContentBlock, ModelResponse, ToolCallStatus};
 
 impl AgentRuntime {
     pub(crate) fn commit_successful_response(

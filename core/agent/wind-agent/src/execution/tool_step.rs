@@ -9,9 +9,9 @@ use crate::ports::tool_port::{ToolDispatch, ToolDispatchOutcome, WorkspaceContex
 use crate::ports::turn_repository::ModelToolCall;
 use crate::termination::stop_condition;
 use serde_json::json;
-use wind_contracts::dto::{CanonicalToolCall, ExecutionOutcome, ToolCallScope, ToolResult};
-use wind_contracts::model::CancelToken;
 use wind_domain::{ErrorCode, OperationId, RuntimeError, SessionId, ToolCallId, TurnId};
+use wind_model::domain::CancelToken;
+use wind_tooling::domain::{CanonicalToolCall, ExecutionOutcome, ToolCallScope, ToolResult};
 
 /// Everything a batch needs from the current loop iteration.
 pub(crate) struct ToolBatchRequest<'a> {
@@ -195,5 +195,5 @@ fn tool_result_payload(row: &ModelToolCall, result: &ToolResult) -> serde_json::
 /// side effect requires review).
 pub fn result_requires_review(result: &ToolResult) -> bool {
     result.execution_outcome == ExecutionOutcome::Failed
-        || result.effect_status == wind_contracts::dto::EffectStatus::Unknown
+        || result.effect_status == wind_tooling::domain::EffectStatus::Unknown
 }

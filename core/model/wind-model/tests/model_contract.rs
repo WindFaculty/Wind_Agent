@@ -2,18 +2,17 @@
 //!
 //! Serialization roundtrips, unknown finish reasons, unknown provider
 //! metadata, usage UNKNOWN semantics, the provider error taxonomy and the
-//! frozen protocol version.
+//! frozen protocol version. Moved from `wind-contracts` at P11.
 
 use serde_json::json;
-use wind_contracts::dto::{ChatMessage, ChatRole, ContentBlock};
-use wind_contracts::model::{
-    CanonicalToolCall, CapabilitySupport, CommitmentReason, CommitmentState, FinishReason,
-    GenerationOptions, ModelCapability, ModelCapabilitySet, ModelRequest, ModelResponse,
-    ModelStreamEvent, ProviderError, ProviderErrorKind, ProviderMetadata, RequestTimeouts,
-    StructuredOutputSpec, TokenBudget, ToolCallFragment, ToolCallStatus, Usage,
-    MODEL_PROTOCOL_VERSION,
+use wind_kernel::{SessionId, Timestamp, ToolCallId, TurnId};
+use wind_model::domain::{
+    CanonicalToolCall, CapabilitySupport, ChatMessage, ChatRole, CommitmentReason, CommitmentState,
+    ContentBlock, FinishReason, GenerationOptions, ModelCapability, ModelCapabilitySet,
+    ModelRequest, ModelResponse, ModelStreamEvent, ProviderError, ProviderErrorKind,
+    ProviderMetadata, RequestTimeouts, StructuredOutputSpec, TokenBudget, ToolCallFragment,
+    ToolCallStatus, Usage, MODEL_PROTOCOL_VERSION,
 };
-use wind_domain::{SessionId, Timestamp, ToolCallId, TurnId};
 
 fn session() -> SessionId {
     SessionId::new("ses_contract").unwrap()
@@ -293,7 +292,7 @@ fn stream_events_roundtrip() {
 #[test]
 fn protocol_version_is_frozen() {
     assert_eq!(MODEL_PROTOCOL_VERSION, 1);
-    let doc = wind_contracts::schema::model_protocol_schema();
+    let doc = wind_model::schema::model_protocol_schema();
     assert!(doc["$id"]
         .as_str()
         .unwrap()
@@ -305,18 +304,4 @@ fn protocol_version_is_frozen() {
             .len(),
         ProviderErrorKind::ALL.len()
     );
-}
-
-#[test]
-fn schema_version_mismatch_is_rejected_for_envelopes() {
-    let raw = json!({
-        "command_id": "cmd_1",
-        "kind": "session.create",
-        "schema_version": 99,
-        "correlation_id": "corr_1",
-        "idempotency_key": "idem_1",
-        "principal": {"principal_id": "prn_dev", "kind": "local_user"},
-        "payload": {"workspace_id": "wsp_1", "mode": "new"}
-    });
-    assert!(wind_contracts::CommandEnvelope::from_json_str(&raw.to_string()).is_err());
 }

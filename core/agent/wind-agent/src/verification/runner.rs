@@ -4,19 +4,19 @@
 //! same tool pipeline as the agent's own calls, produces durable evidence and
 //! is persisted to the verification-run repository.
 
+use crate::domain::verification::{
+    VerificationCheckResult, VerificationCriterion, VerificationRequest, VerificationResult,
+};
 use crate::ports::tool_port::{ToolDispatch, ToolDispatchOutcome, WorkspaceContext};
 use crate::ports::turn_repository::{TurnRepository, VerificationRun};
 use crate::ports::verifier_port::VerifierPort;
 use crate::verification::plan;
 use serde_json::Value;
 use std::sync::Arc;
-use wind_contracts::dto::{CanonicalToolCall, ToolCallScope};
-use wind_contracts::model::CancelToken;
-use wind_contracts::tool::{
-    VerificationCheckResult, VerificationCriterion, VerificationRequest, VerificationResult,
-};
-use wind_contracts::{Clock, IdKind, IdSource};
 use wind_domain::{ErrorCode, RuntimeError, Timestamp, ToolCallId, VerificationState};
+use wind_kernel::{Clock, IdKind, IdSource};
+use wind_model::domain::CancelToken;
+use wind_tooling::domain::{CanonicalToolCall, ToolCallScope};
 
 /// Executes verification plans deterministically.
 pub struct VerificationRunner {

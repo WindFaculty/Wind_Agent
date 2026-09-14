@@ -19,6 +19,7 @@ pub mod lifecycle;
 pub mod model;
 pub mod recovery;
 pub mod runtime;
+pub mod schema;
 pub mod tooling;
 
 pub use agent_workspace::AgentWorkspace;
@@ -42,11 +43,11 @@ pub use wind_artifacts::{
     ArtifactInspection, ArtifactStore, ArtifactView, OrphanScanReport, WriteRequest,
 };
 pub use wind_command_runtime::{CommandHandler, CommandRuntime, CommandScope};
-pub use wind_contracts::{
-    CommandEnvelope, CommandKind, CommandReceipt, EventCursor, EventEnvelope, IdKind, IdSource,
-    ReceiptDisposition,
-};
 pub use wind_event_runtime::{EventBus, EventPointer, EventStore};
+pub use wind_kernel::{Clock, IdKind, IdSource};
+pub use wind_protocol::{
+    CommandEnvelope, CommandKind, CommandReceipt, EventCursor, EventEnvelope, ReceiptDisposition,
+};
 pub use wind_session::{
     ProjectionReport, SessionMutation, SessionProjection, SessionService, SessionSummary,
     SessionView, SnapshotLoad, SnapshotReport, SnapshotService, TurnFixture,
@@ -83,11 +84,10 @@ pub use wind_config::{
     LoggingLayer, LoggingSettings, ProviderConfig, ProviderInstanceSettings, ProviderLoadOptions,
     WindLayer,
 };
-pub use wind_contracts::model::CancelToken;
-pub use wind_contracts::{Clock, ModelGateway, ToolExecutor, WorkerClient};
 pub use wind_domain::{
     ArtifactId, CorrelationId, ErrorCode, PrincipalId, SessionId, SnapshotId, TurnId, WorkspaceId,
 };
+pub use wind_model::domain::{CancelToken, ModelCapability};
 pub use wind_observability::LoggingGuard;
 pub use wind_secrets::{SecretRef, SecretStore, SecretValue};
 
@@ -99,7 +99,6 @@ pub use wind_agent_runtime::{
     WorkspaceContext,
 };
 pub use wind_context::{BuiltContext, ContextError, TruncationStrategy};
-pub use wind_contracts::model::ModelCapability;
 pub use wind_model::application::{
     AttemptRecord, GatewayConfig, GatewayError, GatewayLimits, GatewayMetrics, GatewayOutcome,
     ModelGatewayService, ProviderInstanceConfig, RetryPolicy,

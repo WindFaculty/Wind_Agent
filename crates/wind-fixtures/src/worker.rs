@@ -2,12 +2,12 @@
 //! stale response behaviours. No Python process is spawned at G01; the fixture
 //! simulates the IPC client contract deterministically.
 
-use crate::ports::WorkerClient;
+use crate::legacy::WorkerClient;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::sync::Mutex;
-use wind_domain::{ErrorCode, RuntimeError};
+use wind_kernel::{ErrorCode, RuntimeError};
 
 use super::provider::FIXTURE_CORRELATION_ID;
 

@@ -27,15 +27,17 @@ use crate::process::ProcessManager;
 use crate::registry::{OutputSpill, ToolRegistry};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use wind_contracts::dto::{CanonicalToolCall, ToolResult};
-use wind_contracts::model::CancelToken;
-use wind_contracts::policy::{PolicyInput, PolicyOutcome};
-use wind_contracts::tool::{arguments_hash, ToolDefinition, ToolOperation};
-use wind_contracts::{Clock, IdKind, IdSource};
 use wind_domain::{OperationId, SessionId, ToolOperationState};
 use wind_event_runtime::{EventBus, EventStore};
-use wind_security::{ApprovalService, PolicyEngine, SandboxProfile, SandboxService};
+use wind_kernel::{Clock, IdKind, IdSource};
+use wind_model::domain::CancelToken;
+use wind_security::{
+    ApprovalService, PolicyEngine, PolicyInput, PolicyOutcome, SandboxProfile, SandboxService,
+};
 use wind_storage::Storage;
+use wind_tooling::domain::{
+    arguments_hash, CanonicalToolCall, ToolDefinition, ToolOperation, ToolResult,
+};
 use wind_workspace::ResolvedWorkspaceContext;
 
 /// Runtime configuration of the pipeline.
@@ -151,7 +153,7 @@ impl ToolPipeline {
     }
 
     /// Model-facing schemas for tools that pass registry+capability filtering.
-    pub fn tool_schemas(&self) -> Vec<wind_contracts::dto::ToolSchema> {
+    pub fn tool_schemas(&self) -> Vec<wind_model::domain::ToolSchema> {
         self.registry
             .model_schemas(|definition| self.profile_for(definition).is_some())
     }
@@ -160,8 +162,8 @@ impl ToolPipeline {
         if definition.spawns_process
             || matches!(
                 definition.side_effect_class,
-                wind_contracts::tool::SideEffectClass::Process
-                    | wind_contracts::tool::SideEffectClass::Network
+                wind_tooling::domain::SideEffectClass::Process
+                    | wind_tooling::domain::SideEffectClass::Network
             )
         {
             Some(self.config.process_sandbox_profile)

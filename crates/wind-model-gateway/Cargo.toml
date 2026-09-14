@@ -15,7 +15,8 @@ path = "src/lib.rs"
 wind-model.workspace = true
 
 [dev-dependencies]
-wind-contracts = { workspace = true, features = ["fixtures"] }
+wind-fixtures.workspace = true
+wind-kernel.workspace = true
 wind-domain.workspace = true
 wind-providers.workspace = true
 serde_json.workspace = true

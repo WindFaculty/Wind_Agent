@@ -25,5 +25,7 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-wind-contracts = { workspace = true, features = ["fixtures"] }
+wind-fixtures.workspace = true
+wind-kernel.workspace = true
+wind-tooling.workspace = true
 tempfile.workspace = true

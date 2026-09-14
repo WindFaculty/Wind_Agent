@@ -1,9 +1,28 @@
-//! Canonical contracts for WindAgent (G00-03, `docs/architecture/protocol-v1.md`).
+//! Compatibility bridge (P11) for the dissolved `wind-contracts` surface.
 //!
-//! This crate owns the command/event envelopes, the shared DTOs, the foundation
-//! ports and the deterministic JSON Schema generator. Schemas are derived from
-//! these Rust definitions; Python and future clients consume the generated
-//! artifacts instead of maintaining parallel DTO definitions.
+//! P11 moved every owner symbol to its capability:
+//!
+//! ```text
+//! CommandEnvelope / EventEnvelope / CommandReceipt / ContractError / schema
+//!     -> wind-protocol
+//! ChatMessage / ModelRequest / CancelToken / model protocol
+//!     -> wind-model::domain
+//! CanonicalToolCall / ToolResult / ToolOperation / ToolExecutionReceipt
+//!     -> wind-tooling::domain
+//! PolicyInput / PolicyDecision / ApprovalRequest / ApprovalDecision
+//!     -> wind-security::{policy,approval}
+//! VerificationRequest / VerificationResult
+//!     -> wind-agent::verification
+//! Clock / IdKind / IdSource
+//!     -> wind-kernel
+//! Deterministic fixtures
+//!     -> wind-fixtures
+//! ```
+//!
+//! Every item below is an explicit re-export (no glob, no logic); the only
+//! compatibility code kept here is the old `canonical_arguments` /
+//! `arguments_hash` error mapping and the composed `schema::generate_all`.
+//! Existing callers keep compiling until P13 deletes this crate.
 
 pub mod command;
 pub mod dto;
@@ -16,20 +35,16 @@ pub mod receipt;
 pub mod schema;
 pub mod tool;
 
-#[cfg(feature = "fixtures")]
-pub mod fixtures;
-
 pub use command::{CommandEnvelope, CommandKind, Principal, PrincipalKindValue};
 pub use dto::{
     CanonicalToolCall, ChatMessage, ChatRole, ContentBlock, EffectStatus, ExecutionOutcome,
-    FinishReason, ModelBudget, ModelRef, ModelRequest, ModelResult, ModelUsage, ToolEvidence,
-    ToolOutput, ToolResult, ToolSchema,
+    ToolCallScope, ToolEvidence, ToolOutput, ToolResult, ToolSchema,
 };
 pub use error::ContractError;
 pub use event::{Durability, EventEnvelope, EventKind};
-pub use ports::{Clock, IdKind, IdSource, ModelGateway, SystemClock, ToolExecutor, WorkerClient};
+pub use ports::{Clock, IdKind, IdSource, SystemClock};
 pub use receipt::{CommandReceipt, EventCursor, ReceiptDisposition};
 
-/// Current contract versions shipped by this crate.
-pub const SCHEMA_VERSION: u32 = wind_domain::CURRENT_SCHEMA_VERSION;
-pub const PROTOCOL_VERSION: u32 = wind_domain::CURRENT_PROTOCOL_VERSION;
+/// Current contract versions shipped by the protocol owner.
+pub const SCHEMA_VERSION: u32 = wind_protocol::SCHEMA_VERSION;
+pub const PROTOCOL_VERSION: u32 = wind_protocol::PROTOCOL_VERSION;

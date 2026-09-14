@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 
 const ALLOWED_DEPENDENCIES: &[&str] = &[
     "wind-domain",
-    "wind-contracts",
+    // P11: wire protocol envelopes and kernel primitives (agent no longer
+    // reaches contracts through the composition root).
+    "wind-protocol",
+    "wind-kernel",
     "wind-config",
     "wind-observability",
     "wind-storage",
@@ -26,6 +29,7 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "wind-agent-runtime",
     // G04 composition (one execution pipeline).
     "wind-tool-runtime",
+    "wind-tooling",
     // P09: security capability core (policy + approval + sandbox semantics)
     // and the platform probes it is wired with.
     "wind-security",

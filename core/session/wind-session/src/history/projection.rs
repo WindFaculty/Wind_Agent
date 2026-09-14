@@ -5,8 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use wind_contracts::EventEnvelope;
 use wind_domain::{SessionId, SessionState};
+use wind_protocol::EventEnvelope;
 
 /// Snapshot payload version understood by this runtime.
 pub const SNAPSHOT_VERSION: u32 = 1;
@@ -87,7 +87,7 @@ impl SessionProjection {
     pub fn to_payload(&self) -> SnapshotPayload {
         SnapshotPayload {
             snapshot_version: SNAPSHOT_VERSION,
-            schema_version: wind_contracts::SCHEMA_VERSION,
+            schema_version: wind_protocol::SCHEMA_VERSION,
             session_id: self.session_id.clone(),
             event_cursor: self.last_sequence,
             state: self.state,

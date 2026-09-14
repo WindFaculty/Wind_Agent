@@ -2084,8 +2084,10 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
- "wind-contracts",
  "wind-domain",
+ "wind-kernel",
+ "wind-model",
+ "wind-tooling",
 ]
 
 [[package]]
@@ -2102,8 +2104,11 @@ dependencies = [
  "wind-contracts",
  "wind-domain",
  "wind-event-runtime",
+ "wind-fixtures",
+ "wind-kernel",
  "wind-model",
  "wind-storage",
+ "wind-tooling",
 ]
 
 [[package]]
@@ -2122,18 +2127,21 @@ dependencies = [
  "wind-command-runtime",
  "wind-config",
  "wind-context",
- "wind-contracts",
  "wind-domain",
  "wind-event-runtime",
+ "wind-fixtures",
+ "wind-kernel",
  "wind-model",
  "wind-observability",
  "wind-platform",
+ "wind-protocol",
  "wind-providers",
  "wind-secrets",
  "wind-security",
  "wind-session",
  "wind-storage",
  "wind-tool-runtime",
+ "wind-tooling",
  "wind-workspace",
 ]
 
@@ -2160,9 +2168,10 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
- "wind-contracts",
  "wind-domain",
  "wind-event-runtime",
+ "wind-fixtures",
+ "wind-kernel",
  "wind-platform",
  "wind-storage",
 ]
@@ -2190,9 +2199,11 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
- "wind-contracts",
  "wind-domain",
  "wind-event-runtime",
+ "wind-fixtures",
+ "wind-kernel",
+ "wind-protocol",
  "wind-storage",
 ]
 
@@ -2204,7 +2215,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
- "wind-contracts",
  "wind-domain",
 ]
 
@@ -2213,7 +2223,7 @@ name = "wind-context"
 version = "0.1.0"
 dependencies = [
  "thiserror",
- "wind-contracts",
+ "wind-model",
 ]
 
 [[package]]
@@ -2227,14 +2237,13 @@ dependencies = [
 name = "wind-contracts"
 version = "0.1.0"
 dependencies = [
- "serde",
  "serde_json",
- "tempfile",
- "thiserror",
  "toml",
- "wind-domain",
+ "wind-agent",
  "wind-kernel",
  "wind-model",
+ "wind-protocol",
+ "wind-security",
  "wind-tooling",
 ]
 
@@ -2260,10 +2269,26 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
- "wind-contracts",
  "wind-domain",
+ "wind-fixtures",
+ "wind-kernel",
  "wind-platform",
+ "wind-protocol",
  "wind-storage",
+]
+
+[[package]]
+name = "wind-fixtures"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "wind-domain",
+ "wind-kernel",
+ "wind-model",
+ "wind-tooling",
 ]
 
 [[package]]
@@ -2307,8 +2332,9 @@ name = "wind-model-gateway"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "wind-contracts",
  "wind-domain",
+ "wind-fixtures",
+ "wind-kernel",
  "wind-model",
  "wind-providers",
 ]
@@ -2349,6 +2375,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wind-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "toml",
+ "wind-domain",
+ "wind-kernel",
+]
+
+[[package]]
 name = "wind-providers"
 version = "0.1.0"
 dependencies = [
@@ -2379,7 +2417,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
- "wind-contracts",
  "wind-domain",
  "wind-observability",
  "wind-platform",
@@ -2395,9 +2432,12 @@ dependencies = [
  "thiserror",
  "toml",
  "tracing",
- "wind-contracts",
  "wind-domain",
+ "wind-fixtures",
+ "wind-kernel",
+ "wind-protocol",
  "wind-storage",
+ "wind-tooling",
 ]
 
 [[package]]
@@ -2409,9 +2449,11 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
- "wind-contracts",
  "wind-domain",
  "wind-event-runtime",
+ "wind-fixtures",
+ "wind-kernel",
+ "wind-protocol",
  "wind-storage",
 ]
 
@@ -2440,10 +2482,13 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
- "wind-contracts",
  "wind-domain",
  "wind-event-runtime",
+ "wind-fixtures",
+ "wind-kernel",
+ "wind-model",
  "wind-platform",
+ "wind-protocol",
  "wind-security",
  "wind-storage",
  "wind-tooling",
@@ -2471,8 +2516,9 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
- "wind-contracts",
  "wind-domain",
+ "wind-fixtures",
+ "wind-kernel",
  "wind-storage",
 ]
 

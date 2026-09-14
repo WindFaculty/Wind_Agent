@@ -31,7 +31,7 @@
 ## Dependency position
 
 ```text
-wind-domain + wind-contracts + wind-storage
+wind-domain + wind-kernel + wind-storage
         ▲
         │
 core/workspace/wind-workspace ──► (no platform/core edge)

@@ -12,5 +12,5 @@ name = "wind_context"
 path = "src/lib.rs"
 
 [dependencies]
-wind-contracts.workspace = true
+wind-model.workspace = true
 thiserror.workspace = true

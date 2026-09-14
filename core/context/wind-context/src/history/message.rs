@@ -1,7 +1,7 @@
 //! One durable history message to render into the prompt.
 
 use crate::budget::estimate_tokens;
-use wind_contracts::dto::{ChatMessage, ChatRole, ContentBlock};
+use wind_model::domain::{ChatMessage, ChatRole, ContentBlock};
 
 /// One durable history message (already persisted, not yet rendered).
 #[derive(Debug, Clone, PartialEq)]

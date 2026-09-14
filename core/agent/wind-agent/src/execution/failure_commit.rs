@@ -12,8 +12,8 @@ use crate::ports::model_port::ModelError;
 use crate::ports::turn_repository::FailResponseRequest;
 use serde_json::json;
 use std::time::Instant;
-use wind_contracts::model::Usage;
 use wind_domain::TurnState;
+use wind_model::domain::Usage;
 
 impl AgentRuntime {
     pub(crate) fn commit_failed_response(

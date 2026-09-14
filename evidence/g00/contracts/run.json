@@ -1,6 +1,6 @@
 {
   "spike": "G00-CONTRACTS",
-  "timestamp_unix": 1789126023,
+  "timestamp_unix": 1789353669,
   "python": "3.11.15",
   "test_framework": "pytest",
   "cases": [
@@ -32,7 +32,7 @@
       "id": "T05",
       "name": "Error mapping deterministic; mọi code có category; unknown -> INTERNAL",
       "passed": true,
-      "detail": "27 codes, 12 categories, unknown -> INTERNAL"
+      "detail": "31 codes, 12 categories, unknown -> INTERNAL"
     },
     {
       "id": "T06",

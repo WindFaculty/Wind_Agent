@@ -4,8 +4,8 @@ use super::{payload, SessionService};
 use crate::domain::{SessionMode, SessionMutation, SessionState};
 use crate::error::SessionError;
 use serde_json::json;
-use wind_contracts::IdKind;
 use wind_domain::{CorrelationId, PrincipalId, SessionId, WorkspaceId};
+use wind_kernel::IdKind;
 use wind_storage::{SessionRepository, SessionRow, StorageError};
 
 impl SessionService {

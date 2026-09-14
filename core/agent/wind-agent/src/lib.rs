@@ -2,9 +2,10 @@
 //!
 //! The crate owns turn execution, the turn state authority, completion and
 //! termination semantics, cancellation registration and deterministic
-//! verification. It depends only on the domain vocabulary, the contracts DTOs
-//! and its own ports; persistence, model transport, context assembly and event
-//! transport are supplied by the composition root through [`ports`].
+//! verification. It depends only on the domain vocabulary, the model/tooling
+//! capability vocabularies and its own ports; persistence, model transport,
+//! context assembly and event transport are supplied by the composition root
+//! through [`ports`].
 //!
 //! Layout (capability folders):
 //!
@@ -43,6 +44,9 @@ pub use domain::agent::{
 pub use domain::budget::CodingBudget;
 pub use domain::turn::{InterruptReport, TurnCancellation, TurnCreation, TurnInput};
 pub use domain::turn_state::{TransitionIntent, TransitionResult, TurnSnapshot, TurnStateMachine};
+pub use domain::verification::{
+    VerificationCheckResult, VerificationCriterion, VerificationRequest, VerificationResult,
+};
 pub use error::AgentError;
 pub use events::{EventPointer, EventSpec};
 pub use execution::execute_turn::{TurnOutcome, TurnRunReport};

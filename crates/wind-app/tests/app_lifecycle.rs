@@ -12,9 +12,9 @@ use wind_app::{
     run_doctor, App, AppDependencies, AppError, AppOptions, AppState, CheckStatus, DoctorOptions,
     LoggingMode,
 };
-use wind_contracts::fixtures::FakeClock;
-use wind_contracts::Clock;
 use wind_domain::CorrelationId;
+use wind_fixtures::FakeClock;
+use wind_kernel::Clock;
 
 fn workspace_with(config: &str) -> TempDir {
     let ws = tempfile::tempdir().unwrap();
@@ -83,9 +83,6 @@ fn app_003_dependencies_are_injected_not_constructed_by_clients() {
     let clock = Arc::new(FakeClock::at_epoch());
     let dependencies = AppDependencies {
         clock: Some(clock.clone()),
-        model_gateway: None,
-        tool_executor: None,
-        worker: None,
     };
     let mut options = make_options(ws.path());
     options.correlation_id = Some(CorrelationId::new("corr_app_003").unwrap());
@@ -101,12 +98,7 @@ fn app_003_dependencies_are_injected_not_constructed_by_clients() {
     options.correlation_id = Some(CorrelationId::new("corr_app_003b").unwrap());
     let error = App::bootstrap_with(
         options,
-        AppDependencies {
-            clock: None,
-            model_gateway: None,
-            tool_executor: None,
-            worker: None,
-        },
+        AppDependencies { clock: None },
         LoggingMode::External,
     )
     .unwrap_err();

@@ -12,7 +12,6 @@ path = "src/lib.rs"
 
 [dependencies]
 wind-domain.workspace = true
-wind-contracts.workspace = true
 wind-observability.workspace = true
 wind-platform.workspace = true
 serde.workspace = true

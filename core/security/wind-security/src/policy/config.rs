@@ -1,8 +1,8 @@
 //! Policy configuration and rule matching (G04-08).
 
+use crate::policy::contract::{PolicyOutcome, POLICY_VERSION};
 use serde::{Deserialize, Serialize};
-use wind_contracts::policy::PolicyOutcome;
-use wind_contracts::tool::SideEffectClass;
+use wind_tooling::domain::SideEffectClass;
 
 /// One declarative policy rule. Matching is deterministic: priority (higher
 /// first) then declaration order.
@@ -102,7 +102,7 @@ pub struct PolicyConfig {
 }
 
 fn default_version() -> u32 {
-    wind_contracts::policy::POLICY_VERSION
+    POLICY_VERSION
 }
 fn allow() -> PolicyOutcome {
     PolicyOutcome::Allow

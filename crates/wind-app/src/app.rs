@@ -17,17 +17,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use wind_config::{load, EffectiveConfig, LoadOptions, LoggingLayer, WindLayer};
-use wind_contracts::{Clock, ModelGateway, SystemClock, ToolExecutor, WorkerClient};
 use wind_domain::CorrelationId;
+use wind_kernel::{Clock, SystemClock};
 use wind_observability::LoggingGuard;
 
 /// Dependencies wired by the composition root. At G01 only the clock is
-/// mandatory; model/tool/worker ports are injected by G02-G05 owners.
+/// mandatory; model/tool/worker services are constructed by the runtime owner.
 pub struct AppDependencies {
     pub clock: Option<Arc<dyn Clock>>,
-    pub model_gateway: Option<Arc<dyn ModelGateway>>,
-    pub tool_executor: Option<Arc<dyn ToolExecutor>>,
-    pub worker: Option<Arc<dyn WorkerClient>>,
 }
 
 impl AppDependencies {
@@ -45,9 +42,6 @@ impl Default for AppDependencies {
     fn default() -> Self {
         Self {
             clock: Some(Arc::new(SystemClock)),
-            model_gateway: None,
-            tool_executor: None,
-            worker: None,
         }
     }
 }
@@ -261,9 +255,6 @@ impl std::fmt::Debug for AppDependencies {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AppDependencies")
             .field("clock", &self.clock.is_some())
-            .field("model_gateway", &self.model_gateway.is_some())
-            .field("tool_executor", &self.tool_executor.is_some())
-            .field("worker", &self.worker.is_some())
             .finish()
     }
 }

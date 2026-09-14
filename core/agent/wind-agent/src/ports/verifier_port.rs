@@ -1,9 +1,9 @@
 //! Verification port. The coding loop asks the verifier for a deterministic
 //! verdict; the implementation runs criteria through its own tool dispatch.
 
-use wind_contracts::model::CancelToken;
-use wind_contracts::tool::{VerificationRequest, VerificationResult};
+use crate::domain::verification::{VerificationRequest, VerificationResult};
 use wind_domain::RuntimeError;
+use wind_model::domain::CancelToken;
 
 use crate::ports::tool_port::WorkspaceContext;
 
