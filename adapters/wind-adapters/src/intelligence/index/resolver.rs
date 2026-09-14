@@ -5,8 +5,8 @@
 use crate::intelligence::FileFacts;
 use std::collections::{BTreeMap, BTreeSet};
 use wind_code_intelligence::{
-    Edge, ImportRecord, IndexSnapshot, NodeRef, PackageRecord, RelationKind, SnapshotParts,
-    SymbolKind, SymbolRecord,
+    language, Edge, ImportRecord, IndexSnapshot, Language, NodeRef, PackageRecord, RelationKind,
+    SnapshotParts, SymbolKind, SymbolRecord,
 };
 
 const FUNCTION_KINDS: &[SymbolKind] = &[SymbolKind::Function];
@@ -354,6 +354,9 @@ fn resolve_import(
     files: &BTreeSet<&str>,
     packages: &[PackageRecord],
 ) -> Option<String> {
+    if language::language_for_path(importer) == Some(Language::Python) {
+        return resolve_python_import(target, importer, files, packages);
+    }
     let target = target.split(" as ").next().unwrap_or(target).trim();
     if target.is_empty() || target.contains('{') || target.contains('*') {
         return None;
@@ -408,6 +411,103 @@ fn resolve_import(
         if files.contains(directory_module.as_str()) {
             return Some(directory_module);
         }
+    }
+    None
+}
+
+/// Python import resolution (P20.6): dotted modules, relative imports and
+/// `__init__.py` packages. Like the Rust path it is conservative — a target is
+/// resolved only when exactly one candidate file exists across the considered
+/// roots.
+fn resolve_python_import(
+    target: &str,
+    importer: &str,
+    files: &BTreeSet<&str>,
+    packages: &[PackageRecord],
+) -> Option<String> {
+    let target = target.trim();
+    if target.is_empty() {
+        return None;
+    }
+    let dots = target
+        .chars()
+        .take_while(|character| *character == '.')
+        .count();
+    let remainder = &target[dots..];
+    let segments: Vec<&str> = remainder
+        .split('.')
+        .map(str::trim)
+        .filter(|segment| !segment.is_empty())
+        .collect();
+
+    if dots > 0 {
+        // One dot is the importer's package (its directory); every extra dot
+        // climbs one directory.
+        let (directory, _file) = importer.rsplit_once('/').unwrap_or(("", importer));
+        let mut base: Vec<&str> = if directory.is_empty() {
+            Vec::new()
+        } else {
+            directory.split('/').collect()
+        };
+        for _ in 1..dots {
+            base.pop();
+        }
+        let joined = base.join("/");
+        return probe_python_module(&joined, &segments, files);
+    }
+
+    let mut roots: Vec<String> = vec![String::new()];
+    for package in packages {
+        if package_contains(package, importer) {
+            roots.push(package.root.clone());
+            if package.root.is_empty() {
+                roots.push("src".to_string());
+            } else {
+                roots.push(format!("{}/src", package.root));
+            }
+        }
+    }
+    if !roots.iter().any(|root| root == "src") {
+        roots.push("src".to_string());
+    }
+    let mut found: Option<String> = None;
+    for root in &roots {
+        let joined = if root.is_empty() {
+            segments.join("/")
+        } else {
+            format!("{root}/{}", segments.join("/"))
+        };
+        if let Some(candidate) = probe_python_module(&joined, &[], files) {
+            if found.as_deref().is_some_and(|known| known != candidate) {
+                // The same module name exists under several roots: ambiguous.
+                return None;
+            }
+            found = Some(candidate);
+        }
+    }
+    found
+}
+
+/// A dotted module path probes `<base>.py` then `<base>/__init__.py`; with no
+/// segments (`from . import x`) the package `__init__.py` is the target.
+fn probe_python_module(base: &str, segments: &[&str], files: &BTreeSet<&str>) -> Option<String> {
+    if base.is_empty() && segments.is_empty() {
+        return None;
+    }
+    let module = if segments.is_empty() {
+        base.to_string()
+    } else if base.is_empty() {
+        segments.join("/")
+    } else {
+        format!("{base}/{}", segments.join("/"))
+    };
+    let file = format!("{module}.py");
+    if files.contains(file.as_str()) {
+        return Some(file);
+    }
+    let package = format!("{module}/__init__.py");
+    if files.contains(package.as_str()) {
+        return Some(package);
     }
     None
 }

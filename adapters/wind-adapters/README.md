@@ -38,10 +38,12 @@ boundaries: `Core decides validity, adapter guarantees atomicity`.
 | Session/approval/workspace persistence ports (impl) | `src/persistence/session/store.rs`, `src/persistence/security/approval.rs`, `src/persistence/workspace.rs` |
 | Provider clients (OpenRouter, SSE, scripted) | `src/providers/` |
 | Tool execution pipeline + concrete tools | `src/tools/` |
+| Intelligence tools (symbols, call graph, tests, grep, batch reads) | `src/tools/concrete/{symbols,query,batch}.rs` |
+| Verification tools + Auto/Ask/Manual planning | `src/tools/concrete/verify*.rs`, `src/agent/verification_targets.rs` |
 | Artifact store (filesystem) | `src/filesystem/` |
 | Secret store adapter | `src/secrets/` |
 | Agent runtime adapters (repository, context, events, model, sessions) | `src/agent/` |
-| Code intelligence index (workspace scan, Tree-sitter, persistence) | `src/intelligence/` |
+| Code intelligence index (workspace scan, Tree-sitter Rust/Python, persistence) | `src/intelligence/` |
 | Durable event store + command runtime | `src/messaging/` |
 
 ## Compatibility

@@ -7,9 +7,13 @@
 
 pub mod plan;
 pub mod runner;
+pub mod targeted;
 
 pub use crate::domain::verification::{
-    VerificationCheckResult, VerificationCriterion, VerificationRequest, VerificationResult,
+    VerificationCheckResult, VerificationCriterion, VerificationMode, VerificationRequest,
+    VerificationResult,
 };
+pub use crate::ports::verification_targets::{VerificationTarget, VerificationTargetPort};
 pub use plan::command_plan;
 pub use runner::VerificationRunner;
+pub use targeted::{request_from_targets, resolve_verification};

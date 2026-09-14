@@ -1,9 +1,9 @@
 # core/intelligence — Code Intelligence
 
-Code Intelligence capability (P17): repository facts (L1) and relations (L2)
-built deterministically from source, exposed through graph queries. It answers
-*what is true* — Context decides what enters the model, Agent executes tasks,
-Tools expose explicit actions.
+Code Intelligence capability (P17, Python pack P20): repository facts (L1) and
+relations (L2) built deterministically from source, exposed through graph
+queries. It answers *what is true* — Context decides what enters the model,
+Agent executes tasks, Tools expose explicit actions.
 
 ```text
 core/intelligence/wind-code-intelligence   domain: records, graph, queries, ranking
@@ -28,16 +28,23 @@ in `wind-adapters` and implement the `CodeIntelligencePort`.
 | Port consumed by P18/P20 (index + refresh) | `core/intelligence/wind-code-intelligence/src/query/port.rs` |
 | L3 architecture fact mapping for the planner (P18.4) | `adapters/wind-adapters/src/intelligence/architecture.rs` |
 | Tree-sitter Rust parsing (symbols, calls, impls) | `adapters/wind-adapters/src/intelligence/parser/rust.rs` |
+| Tree-sitter Python parsing (classes, imports, pytest mapping) | `adapters/wind-adapters/src/intelligence/parser/python.rs` |
 | README/ARCHITECTURE routing rows + invariants | `adapters/wind-adapters/src/intelligence/parser/markdown.rs` |
 | Cargo manifest facts | `adapters/wind-adapters/src/intelligence/parser/manifest.rs` |
 | Cross-file relation resolution | `adapters/wind-adapters/src/intelligence/index/resolver.rs` |
 | Incremental refresh orchestration | `adapters/wind-adapters/src/intelligence/index/mod.rs` |
 | Workspace scan / hashes / `.git/info/exclude` | `adapters/wind-adapters/src/intelligence/workspace/mod.rs` |
 | SQLite index schema / persistence | `adapters/wind-adapters/src/intelligence/persistence/store.rs` |
+| P20 symbol tools / batch reads | `adapters/wind-adapters/src/tools/concrete/{symbols,query,batch}.rs` |
+| P20 targeted verification planner | `adapters/wind-adapters/src/agent/verification_targets.rs` |
 
 ## Ownership
 
 - Parsing is deterministic (Tree-sitter); an LLM never creates L1 facts.
+- Rust (P17) and Python (P20) share one schema: a Python class indexes as a
+  type symbol (`Struct`), a method as a `Function`, a module constant as a
+  `Const`; pytest functions become `TestRecord`s with `tested_by` edges just
+  like `#[test]`.
 - Invalidation is by **content hash**, never by mtime or git revision, so a
   dirty workspace is indexed exactly as it is.
 - Relations are conservative: an edge exists only when its target is
@@ -57,7 +64,10 @@ in `wind-adapters` and implement the `CodeIntelligencePort`.
 ```text
 cargo test -p wind-code-intelligence                 # domain/query/ranking/graph
 cargo test -p wind-adapters --test code_index_rust   # L1/L2 acceptance corpus
+cargo test -p wind-adapters --test code_index_python # P20.6 Python language pack
 cargo test -p wind-adapters --test code_index_incremental # P17.6 incremental gate
 cargo test -p wind-adapters --test planner_routing   # P18 L3 routing gate (P14 8/8)
+cargo test -p wind-adapters --test p20_symbol_tools  # P20 symbol/batch tool gates
+cargo test -p wind-adapters --test p20_verification_targets # P20.4 targeted tests
 cargo test -p wind-architecture-tests                # dependency direction, file size, boundaries
 ```

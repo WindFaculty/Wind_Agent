@@ -1203,3 +1203,69 @@ P19 (Context Pack + Durable Working Set) có thể bắt đầu.
 
 P20 (Coding Tools + Verification Intelligence) có thể bắt đầu.
 
+## P20 deliverables (đã hoàn thành)
+
+1. **P20.1 intelligence tools** — `adapters/wind-adapters/src/tools/concrete/`:
+   `query.rs` (`repository_tree`, `grep_text`), `symbols.rs` (`find_symbol`,
+   `find_definition`, `find_references`, `callers`, `callees`,
+   `dependency_path`, `find_tests`, `read_symbol`). Tool không tự parse repo:
+   query qua `CodeIntelligencePort` (`ctx.intelligence_index()`);
+   `grep_text` chỉ đọc byte. Sau mỗi mutation pipeline tự refresh index
+   incremental (`ToolPipeline::with_intelligence`).
+2. **P20.2 batch reads** — `concrete/batch.rs` `read_files`: đọc nhiều file/
+   symbol trong một round, parallel bằng `std::thread::scope` (read-only),
+   kết quả deterministic theo request index. Batch mutation bị cấm: schema
+   chỉ nhận `path/symbol/start_line/max_bytes`, tool là `ReadOnly`.
+3. **P20.3 tool result provenance** — mỗi read result mang `path`, line/byte
+   range, `content_hash`, `symbol`, `truncated`, `artifact_id`; working-set
+   tracker ghi từng entry của `read_files`.
+4. **P20.4 verification intelligence** — `concrete/verify.rs` (`diagnostics`,
+   `format_changed`, `compile_target`, `lint_changed`) +
+   `concrete/verify_targeted.rs` (`run_targeted_tests`, `verify_diff`, có
+   `suggested_tests` từ graph). Planner
+   `adapters/wind-adapters/src/agent/verification_targets.rs` map changed
+   symbol → `tested_by` edges → test command; fallback path/name heuristic →
+   language checker (`cargo check -p`, `python -m py_compile`). Port
+   `wind_agent::VerificationTargetPort`.
+5. **P20.5 automatic verification policy** — `VerificationMode {Auto, Ask,
+   Manual}` (default `Auto`) trong `wind-agent`; `verification/targeted.rs`
+   resolve plan (explicit thắng, derived dedupe deterministic); loop derive
+   khi effects observed và chỉ COMPLETE sau verification pass. Commands cố
+   định, không nhận executable/args từ model; `config/tools.toml`
+   `verification_mode`.
+6. **P20.6 Python language pack** — `intelligence/parser/python.rs`
+   (tree-sitter-python): class → `Struct`, method → `Function`, module const →
+   `Const`, imports tuyệt đối/tương đối resolve qua `__init__.py`, pytest
+   `test_*`/`tests/` → `TestRecord` + `tested_by`. L1/L2 schema không đổi.
+7. **P20.7 mutation tools** — giữ `write_file`/`edit_file`/`apply_patch`;
+   thêm `preview_patch` (ReadOnly) dùng chung `prepare_edits`, trả resulting
+   hashes nhưng không ghi.
+8. **Tests** — `code_index_python` (5), `p20_symbol_tools` (8, gate
+   definition accuracy 100% ≥ 98%, references precision 100% ≥ 95%, batch
+   order, preview/apply parity), `p20_verification_targets` (4, targeted test
+   recall 100% ≥ 90%), `runtime/wind-runtime/tests/p20_verification_auto.rs`
+   (4: Auto verify sau mutation không cần plan, Manual fail, empty derivation
+   fail, explicit plan thắng), wind-agent unit tests `verification::targeted`.
+9. **Docs** — `core/intelligence/{README,ARCHITECTURE}.md`;
+   `adapters/wind-adapters/README.md`; `docs/architecture/ai-navigation.md`.
+
+## P20 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 671 passed / 0 failed / 2 ignored (P19: 633 → +38 test P20) |
+| G3 | architecture suite | PASS (file-size, boundaries, public surface, dependency, ai_navigation) |
+| G4 | dependency checker (`check-deps.ps1 -SelfTest`) | PASS |
+| G5 | find definition accuracy ≥ 98% | PASS (`find_definition_accuracy_is_at_least_98_percent`, 100%) |
+| G6 | references precision ≥ 95% | PASS (`references_precision_is_at_least_95_percent`, 100%) |
+| G7 | batch read order deterministic | PASS (`batch_reads_keep_request_order_deterministically`) |
+| G8 | batch mutation prohibited | PASS (`batch_reads_are_read_only_and_mutation_batches_are_rejected`, `verification_tools_are_fixed_commands_not_a_shell`) |
+| G9 | targeted test recall ≥ 90% | PASS (`targeted_test_recall_meets_the_acceptance_gate`, 100%) |
+| G10 | verification after mutation 100% | PASS (`auto_mode_verifies_a_mutation_without_an_explicit_plan`; P15 acceptance unchanged) |
+| G11 | stale write protection unchanged | PASS (P15/P19 acceptance full pass) |
+| G12 | protected-file violations = 0 | giữ nguyên (không đổi authority/policy) |
+
+P21 (Closed-loop Coding Intelligence) có thể bắt đầu.
+

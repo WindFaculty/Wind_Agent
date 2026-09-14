@@ -23,6 +23,49 @@ pub struct VerificationCriterion {
     pub params: Value,
 }
 
+/// P20.5 automatic verification policy.
+///
+/// * `Auto` (default): a mutation always gets a deterministic verification
+///   plan. An explicit plan wins; otherwise the composition root derives
+///   targeted commands from the code graph.
+/// * `Ask`: identical derivation, but the runtime never bypasses the policy
+///   engine — a derived command that requires approval is inconclusive, never
+///   a pass.
+/// * `Manual`: only an explicitly supplied plan runs; an effectful turn
+///   without one still fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerificationMode {
+    #[default]
+    Auto,
+    Ask,
+    Manual,
+}
+
+impl VerificationMode {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Ask, Self::Manual];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Ask => "ask",
+            Self::Manual => "manual",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|mode| mode.as_str() == value.trim().to_ascii_lowercase())
+    }
+
+    /// Whether the runtime may derive a plan when none was supplied.
+    pub const fn derives_plans(self) -> bool {
+        matches!(self, Self::Auto | Self::Ask)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VerificationRequest {

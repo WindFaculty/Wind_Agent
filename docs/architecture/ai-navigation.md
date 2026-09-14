@@ -63,6 +63,9 @@ Nếu một bug bình thường bắt coding agent đọc 8 crates / 15 files / 
 | Context Pack / minimum sufficient context / compaction (P19) | `core/context/wind-context/src/pack/` |
 | Durable working set store / restart revalidation (P19) | `adapters/wind-adapters/src/agent/working_set.rs` + `migrations/sqlite/0005_working_set.sql` |
 | Code intelligence index / L1 facts / L2 queries | `core/intelligence/wind-code-intelligence/src/` + `adapters/wind-adapters/src/intelligence/` |
+| Python language pack / pytest mapping (P20) | `adapters/wind-adapters/src/intelligence/parser/python.rs` |
+| Symbol / call-graph / test tools + batch reads (P20) | `adapters/wind-adapters/src/tools/concrete/{symbols,query,batch}.rs` |
+| Verification tools / Auto-Ask-Manual policy (P20) | `adapters/wind-adapters/src/tools/concrete/verify.rs` + `src/agent/verification_targets.rs` |
 | Allow / ask / deny, risk, approval | `core/security/wind-security/src/{policy,approval}/` |
 | Sandbox profile / fail-closed preflight | `core/security/wind-security/src/sandbox/` |
 | Workspace authority / protected paths | `core/workspace/wind-workspace/src/{authority,path}.rs` |
@@ -95,7 +98,7 @@ Layout target đã hoàn tất ở P13; bảng dưới là vị trí thật củ
 | `core/tooling` | **`wind-tooling`** tại `core/tooling/wind-tooling` (domain + registry validation + execution semantics + lifecycle); pipeline/tools tại `adapters/wind-adapters/src/tools`, process mechanics tại `platform/wind-platform` | P06/P13 |
 | `core/session` | **`wind-session`** tại `core/session/wind-session` (lifecycle + recovery + history + snapshots + ports) | P07/P13 |
 | `core/context` | **`wind-context`** tại `core/context/wind-context` (instruction + history + budget + builder; P16 thêm `evidence/` + `working_set/` + `agent_phase.rs`; P18 thêm `planner/`: task analyzer, risk, L3 architecture, retrieval plan; P19 thêm `pack/`: Context Pack, minimum sufficient context, compaction) | P08/P16/P18/P19 |
-| `core/intelligence` | **`wind-code-intelligence`** tại `core/intelligence/wind-code-intelligence` (domain + query + ranking + graph + snapshot + language); implementation scan/parse/index/persist tại `adapters/wind-adapters/src/intelligence/`, index local `.wind/intelligence/` | P17 |
+| `core/intelligence` | **`wind-code-intelligence`** tại `core/intelligence/wind-code-intelligence` (domain + query + ranking + graph + snapshot + language); implementation scan/parse/index/persist tại `adapters/wind-adapters/src/intelligence/`, index local `.wind/intelligence/`; P20: Tree-sitter Python pack + symbol/verification tools | P17/P20 |
 | `core/security` | **`wind-security`** tại `core/security/wind-security` (policy + approval + sandbox semantics + ports); Win32 probes/mechanics tại `platform/wind-platform` | P09/P13 |
 | `core/workspace` | **`wind-workspace`** tại `core/workspace/wind-workspace` (authority + protected paths + ports); filesystem implementation tại `platform/wind-platform/src/filesystem/` | P09/P13 |
 | `protocol` (wire) | **`wind-protocol`** tại `protocol/wind-protocol` (command/event/receipt envelopes, version contracts, `ContractError`, schema generator); model protocol schema tại `core/model/wind-model/src/schema.rs` | P11/P13 |
@@ -106,10 +109,10 @@ Layout target đã hoàn tất ở P13; bảng dưới là vị trí thật củ
 | `platform/observability` | **`wind-platform::observability`** (structured logging, correlation, redaction) | P13 |
 | `adapters/persistence` | **`wind-adapters::persistence`** (repository theo capability + `Sqlite*Store` implementations của core ports) | P10/P13 |
 | `adapters/providers` | **`wind-adapters::providers`** (OpenRouter adapter, SSE, scripted provider) | P13 |
-| `adapters/tools` | **`wind-adapters::tools`** (tool pipeline + concrete tools) | P13 |
+| `adapters/tools` | **`wind-adapters::tools`** (tool pipeline + concrete tools; P20 thêm intelligence/symbol/batch/verification tools) | P13/P20 |
 | `adapters/filesystem` | **`wind-adapters::filesystem`** (artifact store) | P13 |
 | `adapters/secrets` | **`wind-adapters::secrets`** (secret store adapter trên Credential Manager) | P13 |
-| `adapters/agent` | **`wind-adapters::agent`** (agent runtime adapters: repository/context/events/model/sessions) | P13 |
+| `adapters/agent` | **`wind-adapters::agent`** (agent runtime adapters: repository/context/events/model/sessions; P20 thêm verification target planner) | P13/P20 |
 | `runtime` | **`wind-runtime`** tại `runtime/wind-runtime` (bootstrap + composition + facades `agents`/`sessions`/`models`/`tools`/`artifacts`) | P12/P13 |
 | `apps/cli` | `apps/cli` (chỉ phụ thuộc `wind-runtime`, không truy cập repository) | giữ nguyên |
 

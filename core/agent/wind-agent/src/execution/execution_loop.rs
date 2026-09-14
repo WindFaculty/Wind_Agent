@@ -28,6 +28,7 @@ use crate::completion::recovery_nudge::{unusable_output_feedback, MAX_UNUSABLE_R
 use crate::domain::budget::CodingBudget;
 use crate::domain::loop_policy::LoopPolicy;
 use crate::domain::state::{TurnPhase, TurnState};
+use crate::domain::verification::VerificationMode;
 use crate::error::AgentError;
 use crate::execution::duplicate_calls::{DuplicatePolicy, ToolCallFingerprint};
 use crate::execution::execute_turn::TurnOutcome;
@@ -39,10 +40,12 @@ use crate::facade::AgentRuntime;
 use crate::ports::context_port::ContextStepState;
 use crate::ports::model_port::ModelStreamConsumer;
 use crate::ports::tool_port::{ToolDispatch, WorkspaceContext};
+use crate::ports::verification_targets::VerificationTargetPort;
 use crate::ports::verifier_port::VerifierPort;
 use crate::ports::working_set_store::WorkingSetStore;
 use crate::termination::loop_detector::{LoopDetector, LoopSignal, StepSignature};
 use crate::termination::{stop_condition, timeout};
+use crate::verification::targeted::resolve_verification;
 use crate::verification::{VerificationRequest, VerificationResult};
 use std::sync::Arc;
 use std::time::Instant;
@@ -96,6 +99,13 @@ pub struct CodingLoop {
     /// P19.3: durable working set. `None` keeps the working set in memory
     /// only (tests and minimal compositions).
     working_set_store: Option<Arc<dyn WorkingSetStore>>,
+    /// P20.4/P20.5: derived verification targets for changed files. `None`
+    /// keeps the pre-P20 behavior: an effectful turn without an explicit plan
+    /// cannot complete.
+    verification_targets: Option<Arc<dyn VerificationTargetPort>>,
+    /// P20.5 policy: `Auto` (default) derives plans, `Ask` derives them but
+    /// still goes through policy approval, `Manual` requires an explicit plan.
+    verification_mode: VerificationMode,
 }
 
 /// Mutable counters and P15 state of one `run`.
@@ -133,6 +143,8 @@ impl CodingLoop {
             policy: LoopPolicy::default(),
             coding_instruction: None,
             working_set_store: None,
+            verification_targets: None,
+            verification_mode: VerificationMode::Auto,
         }
     }
 
@@ -147,6 +159,18 @@ impl CodingLoop {
     /// set only lives for one process.
     pub fn with_working_set_store(mut self, store: Arc<dyn WorkingSetStore>) -> Self {
         self.working_set_store = Some(store);
+        self
+    }
+
+    /// Attach the P20.4 targeted verification planner.
+    pub fn with_verification_targets(mut self, targets: Arc<dyn VerificationTargetPort>) -> Self {
+        self.verification_targets = Some(targets);
+        self
+    }
+
+    /// P20.5: choose the automatic verification policy (default `Auto`).
+    pub fn with_verification_mode(mut self, mode: VerificationMode) -> Self {
+        self.verification_mode = mode;
         self
     }
 
@@ -300,6 +324,7 @@ impl CodingLoop {
                         state.unusable_rounds = 0;
                         if let Some(report) = self.try_complete(
                             turn_id,
+                            session_id,
                             correlation_id,
                             workspace,
                             cancel,
@@ -458,6 +483,7 @@ impl CodingLoop {
     fn try_complete(
         &self,
         turn_id: &TurnId,
+        session_id: &SessionId,
         correlation_id: &CorrelationId,
         workspace: &dyn WorkspaceContext,
         cancel: &CancelToken,
@@ -466,7 +492,31 @@ impl CodingLoop {
         tracker: &mut WorkingSetTracker,
         started: Instant,
     ) -> Result<Option<CodingReport>, AgentError> {
-        if let (Some(verifier), Some(request)) = (self.verifier.as_ref(), verification) {
+        // P20.4/P20.5: an explicit plan always wins. Otherwise, once effects
+        // were observed, the configured mode derives targeted checks from the
+        // changed files through the composition-root planner. An empty
+        // derivation keeps the pre-P20 failure path (never a silent pass).
+        let derived = if verification.is_none() && state.effects_observed {
+            let changed_paths: Vec<String> = tracker
+                .working_set(state.effect_revision)
+                .changed_files
+                .iter()
+                .map(|file| file.path.clone())
+                .collect();
+            resolve_verification(
+                self.verification_mode,
+                None,
+                self.verification_targets.as_deref(),
+                &changed_paths,
+                session_id,
+                turn_id,
+            )
+        } else {
+            None
+        };
+        let request = verification.or(derived.as_ref());
+
+        if let (Some(verifier), Some(request)) = (self.verifier.as_ref(), request) {
             let cached = if self.policy.verification_cache {
                 state
                     .last_verification
@@ -545,7 +595,7 @@ impl CodingLoop {
                 }
             }
         }
-        if verification.is_some() && self.verifier.is_none() {
+        if request.is_some() && self.verifier.is_none() {
             let reason = "verification plan provided but no verifier is configured".to_string();
             return self
                 .fail(turn_id, reason, correlation_id, state, started)

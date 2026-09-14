@@ -1,8 +1,10 @@
-//! Mutation tools: `write_file`, `edit_file`, `apply_patch` (G04-08).
+//! Mutation tools: `write_file`, `edit_file`, `apply_patch`, `preview_patch`
+//! (G04-08, P20.7).
 //!
 //! Every mutation is optimistic: an existing file must match the expected hash
 //! captured when the model read it. Stale hashes are conflicts, never silent
-//! overwrites. Writes are atomic (temp file + replace).
+//! overwrites. Writes are atomic (temp file + replace). `preview_patch` shares
+//! the same validation but writes nothing.
 
 use crate::tools::concrete::object_schema;
 use crate::tools::error::ToolError;
@@ -286,71 +288,10 @@ impl Tool for ApplyPatch {
             .ok_or_else(|| ToolError::InvalidArguments("edits must be an array".to_string()))?
             .clone();
 
-        struct Prepared {
-            path: String,
-            relative: String,
-            before_hash: Option<String>,
-            content: String,
-        }
-
         let root = ctx.workspace.canonical_root.clone();
 
         // Phase 1: prevalidate everything through handle-relative reads.
-        let mut prepared = Vec::new();
-        for edit in &edits {
-            let path = required_string(edit, "path")?;
-            let resolved = ctx.path_resolver().resolve_write(&path)?;
-            let current_bytes = read_relative(&root, &resolved.relative)?;
-            let before_hash = current_bytes.as_deref().map(sha256_hex);
-            let content = if let Some(content) = edit.get("content").and_then(Value::as_str) {
-                if current_bytes.is_some() {
-                    match (
-                        &before_hash,
-                        edit.get("expected_hash").and_then(Value::as_str),
-                    ) {
-                        (Some(hash), Some(want)) if hash == want => {}
-                        _ => {
-                            return Err(ToolError::PreconditionChanged(format!(
-                                "{path} changed since it was read"
-                            )))
-                        }
-                    }
-                } else if edit.get("expected_hash").is_some() {
-                    return Err(ToolError::PreconditionChanged(format!(
-                        "{path} does not exist but an expected_hash was supplied"
-                    )));
-                }
-                content.to_string()
-            } else {
-                let find = required_string(edit, "find")?;
-                let replace = edit.get("replace").and_then(Value::as_str).ok_or_else(|| {
-                    ToolError::InvalidArguments("replace must be a string".to_string())
-                })?;
-                let expected = required_string(edit, "expected_hash")?;
-                let bytes = current_bytes.clone().ok_or_else(|| {
-                    ToolError::PreconditionChanged(format!("{path} does not exist"))
-                })?;
-                if before_hash.as_deref() != Some(expected.as_str()) {
-                    return Err(ToolError::PreconditionChanged(format!(
-                        "{path} changed since it was read"
-                    )));
-                }
-                let original = String::from_utf8(bytes)
-                    .map_err(|error| ToolError::Io(format!("cannot read {path}: {error}")))?;
-                if !original.contains(&find) {
-                    return Err(ToolError::InvalidArguments(format!(
-                        "find snippet not present in {path}"
-                    )));
-                }
-                original.replacen(&find, replace, 1)
-            };
-            prepared.push(Prepared {
-                path,
-                relative: resolved.relative,
-                before_hash,
-                content,
-            });
-        }
+        let prepared = prepare_edits(ctx, &edits)?;
 
         // Phase 2: apply. Any failure is reported with the exact affected set.
         let mut applied = Vec::new();
@@ -400,6 +341,173 @@ impl Tool for ApplyPatch {
                 format!("applied patch to {} file(s)", applied.len())
             },
             effect,
+        ))
+    }
+}
+
+/// One edit resolved into the exact bytes it would write. Shared by
+/// `apply_patch` (which writes them) and `preview_patch` (which does not).
+struct PreparedEdit {
+    path: String,
+    relative: String,
+    before_hash: Option<String>,
+    content: String,
+}
+
+/// Prevalidate every edit through handle-relative reads: existence, expected
+/// hash and `find` occurrence. Returns the exact resulting content per edit.
+fn prepare_edits(
+    ctx: &ToolRunContext<'_>,
+    edits: &[Value],
+) -> Result<Vec<PreparedEdit>, ToolError> {
+    let root = ctx.workspace.canonical_root.clone();
+    let mut prepared = Vec::new();
+    for edit in edits {
+        let path = required_string(edit, "path")?;
+        let resolved = ctx.path_resolver().resolve_write(&path)?;
+        let current_bytes = read_relative(&root, &resolved.relative)?;
+        let before_hash = current_bytes.as_deref().map(sha256_hex);
+        let content = if let Some(content) = edit.get("content").and_then(Value::as_str) {
+            if current_bytes.is_some() {
+                match (
+                    &before_hash,
+                    edit.get("expected_hash").and_then(Value::as_str),
+                ) {
+                    (Some(hash), Some(want)) if hash == want => {}
+                    _ => {
+                        return Err(ToolError::PreconditionChanged(format!(
+                            "{path} changed since it was read"
+                        )))
+                    }
+                }
+            } else if edit.get("expected_hash").is_some() {
+                return Err(ToolError::PreconditionChanged(format!(
+                    "{path} does not exist but an expected_hash was supplied"
+                )));
+            }
+            content.to_string()
+        } else {
+            let find = required_string(edit, "find")?;
+            let replace = edit.get("replace").and_then(Value::as_str).ok_or_else(|| {
+                ToolError::InvalidArguments("replace must be a string".to_string())
+            })?;
+            let expected = required_string(edit, "expected_hash")?;
+            let bytes = current_bytes
+                .clone()
+                .ok_or_else(|| ToolError::PreconditionChanged(format!("{path} does not exist")))?;
+            if before_hash.as_deref() != Some(expected.as_str()) {
+                return Err(ToolError::PreconditionChanged(format!(
+                    "{path} changed since it was read"
+                )));
+            }
+            let original = String::from_utf8(bytes)
+                .map_err(|error| ToolError::Io(format!("cannot read {path}: {error}")))?;
+            if !original.contains(&find) {
+                return Err(ToolError::InvalidArguments(format!(
+                    "find snippet not present in {path}"
+                )));
+            }
+            original.replacen(&find, replace, 1)
+        };
+        prepared.push(PreparedEdit {
+            path,
+            relative: resolved.relative,
+            before_hash,
+            content,
+        });
+    }
+    Ok(prepared)
+}
+
+/// P20.7: validate a patch exactly like `apply_patch`, but never write. The
+/// model sees the resulting hashes before deciding to apply it.
+pub struct PreviewPatch;
+
+impl Tool for PreviewPatch {
+    fn definition(&self) -> &ToolDefinition {
+        static DEFINITION: std::sync::OnceLock<ToolDefinition> = std::sync::OnceLock::new();
+        DEFINITION.get_or_init(|| {
+            let mut definition = definition(
+                "preview_patch",
+                "Validate a multi-file patch without applying it: per-file existence, \
+                 expected-hash preconditions and resulting hashes.",
+                object_schema(
+                    json!({
+                        "edits": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 50,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": {"type": "string", "minLength": 1},
+                                    "expected_hash": {"type": "string"},
+                                    "content": {"type": "string"},
+                                    "find": {"type": "string"},
+                                    "replace": {"type": "string"},
+                                    "create": {"type": "boolean"}
+                                },
+                                "required": ["path"],
+                                "additionalProperties": false
+                            }
+                        }
+                    }),
+                    &["edits"],
+                ),
+            );
+            definition.side_effect_class = SideEffectClass::ReadOnly;
+            definition.default_policy_class = PolicyClass::Allow;
+            definition.description =
+                "Preview a multi-file patch: preconditions and resulting hashes without writes."
+                    .to_string();
+            definition
+        })
+    }
+
+    fn resource_paths(&self, arguments: &Value) -> Vec<String> {
+        arguments
+            .get("edits")
+            .and_then(Value::as_array)
+            .map(|edits| {
+                edits
+                    .iter()
+                    .filter_map(|edit| edit.get("path").and_then(Value::as_str))
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {
+        let edits = ctx
+            .arguments()
+            .get("edits")
+            .and_then(Value::as_array)
+            .ok_or_else(|| ToolError::InvalidArguments("edits must be an array".to_string()))?
+            .clone();
+        let prepared = prepare_edits(ctx, &edits)?;
+        let preview: Vec<Value> = prepared
+            .iter()
+            .map(|edit| {
+                json!({
+                    "path": edit.path,
+                    "exists": edit.before_hash.is_some(),
+                    "before_hash": edit.before_hash,
+                    "after_hash": sha256_hex(edit.content.as_bytes()),
+                    "bytes": edit.content.len(),
+                })
+            })
+            .collect();
+        Ok(ToolOutcome::new(
+            json!({
+                "ok": true,
+                "preview": true,
+                "applied": false,
+                "edits": preview,
+                "edit_count": edits.len(),
+            }),
+            format!("previewed patch for {} file(s)", prepared.len()),
+            EffectStatus::NotApplied,
         ))
     }
 }

@@ -59,6 +59,7 @@ impl WorkingSetTracker {
     /// Record one executed tool call. Only path-bearing calls contribute; a
     /// later action replaces the earlier state of the same file. The content
     /// hash is the one the tool runtime captured, when it captured one.
+    /// `read_files` contributes one read entry per batch member (P20.2/P20.3).
     pub fn observe_tool_call(
         &mut self,
         tool_name: &str,
@@ -67,6 +68,25 @@ impl WorkingSetTracker {
         hash: Option<String>,
     ) {
         if !self.enabled {
+            return;
+        }
+        if tool_name == "read_files" {
+            if let Some(files) = arguments.get("files").and_then(Value::as_array) {
+                for file in files {
+                    if let Some(path) = file.get("path").and_then(Value::as_str) {
+                        if path.trim().is_empty() {
+                            continue;
+                        }
+                        self.record(FileEntry {
+                            path: path.replace('\\', "/"),
+                            detail: format!("read {}", if succeeded { "ok" } else { "failed" }),
+                            succeeded,
+                            mutating: false,
+                            hash: succeeded.then_some(hash.clone()).flatten(),
+                        });
+                    }
+                }
+            }
             return;
         }
         let Some(path) = file_path_argument(arguments) else {
@@ -78,13 +98,17 @@ impl WorkingSetTracker {
             "edit_file" | "apply_patch" => ("edited", true),
             other => (other, false),
         };
-        let entry = FileEntry {
+        self.record(FileEntry {
             path,
             detail: format!("{action} {}", if succeeded { "ok" } else { "failed" }),
             succeeded,
             mutating,
             hash: succeeded.then_some(hash).flatten(),
-        };
+        });
+    }
+
+    /// Keep the latest action per file, bounded by the working-set limit.
+    fn record(&mut self, entry: FileEntry) {
         self.files.retain(|known| known.path != entry.path);
         self.files.push_back(entry);
         while self.files.len() > self.limit {
@@ -318,5 +342,25 @@ mod tests {
         tracker.observe_tool_call("read_file", &json!({"path": "a.rs"}), true, None);
         let working_set = tracker.working_set(0);
         assert!(working_set.active_files.is_empty());
+    }
+
+    #[test]
+    fn batch_reads_contribute_one_observation_per_member() {
+        let mut tracker = WorkingSetTracker::new(true, 4);
+        tracker.observe_tool_call(
+            "read_files",
+            &json!({"files": [{"path": "a.rs"}, {"path": "tests/b.rs", "symbol": "f"}]}),
+            true,
+            None,
+        );
+        let working_set = tracker.working_set(0);
+        let paths: Vec<&str> = working_set
+            .active_files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect();
+        assert_eq!(paths, vec!["a.rs", "tests/b.rs"]);
+        assert!(working_set.active_files.iter().all(|file| !file.mutating));
+        assert!(working_set.changed_files.is_empty());
     }
 }

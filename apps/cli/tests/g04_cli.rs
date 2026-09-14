@@ -136,11 +136,29 @@ fn g04_tools_lists_the_coding_toolset() {
     let text = stdout(&output);
     for tool in [
         "read_file",
+        "read_files",
         "search_files",
         "write_file",
         "edit_file",
         "apply_patch",
+        "preview_patch",
         "exec",
+        "repository_tree",
+        "grep_text",
+        "find_symbol",
+        "read_symbol",
+        "find_definition",
+        "find_references",
+        "callers",
+        "callees",
+        "dependency_path",
+        "find_tests",
+        "diagnostics",
+        "format_changed",
+        "compile_target",
+        "run_targeted_tests",
+        "lint_changed",
+        "verify_diff",
     ] {
         assert!(text.contains(tool), "missing tool {tool} in {text}");
     }

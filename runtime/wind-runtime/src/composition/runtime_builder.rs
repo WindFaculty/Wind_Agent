@@ -49,6 +49,12 @@ pub struct RuntimeOptions {
     pub logging_mode: LoggingMode,
     /// Tests inject provider/gateway/agent configuration instead of files.
     pub provider_config: Option<ProviderConfig>,
+    /// P20.5: verification mode override (tests); production reads
+    /// `config/tools.toml`.
+    pub verification_mode: Option<wind_agent::VerificationMode>,
+    /// P20.4: verification planner override (tests); production uses the
+    /// code-intelligence planner.
+    pub verification_targets: Option<Arc<dyn wind_agent::VerificationTargetPort>>,
 }
 
 impl RuntimeOptions {
@@ -64,6 +70,8 @@ impl RuntimeOptions {
             artifact_grace: None,
             logging_mode: LoggingMode::External,
             provider_config: None,
+            verification_mode: None,
+            verification_targets: None,
         }
     }
 }
@@ -192,6 +200,8 @@ impl WindRuntime {
             Arc::clone(&clock),
             options.artifact_grace.unwrap_or(Duration::from_secs(300)),
             Arc::clone(model.agent()),
+            options.verification_mode,
+            options.verification_targets.clone(),
         )?;
         let tool_reconcile = tooling.reconcile()?;
         if tool_reconcile.unknown_operations > 0 || tool_reconcile.orphaned_processes > 0 {

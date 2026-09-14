@@ -49,7 +49,8 @@ pub use domain::state::{
 pub use domain::turn::{InterruptReport, TurnCancellation, TurnCreation, TurnInput};
 pub use domain::turn_state::{TransitionIntent, TransitionResult, TurnSnapshot, TurnStateMachine};
 pub use domain::verification::{
-    VerificationCheckResult, VerificationCriterion, VerificationRequest, VerificationResult,
+    VerificationCheckResult, VerificationCriterion, VerificationMode, VerificationRequest,
+    VerificationResult,
 };
 pub use error::AgentError;
 pub use events::{EventPointer, EventSpec};
@@ -80,7 +81,10 @@ pub use ports::turn_repository::{
     SetPhaseResult, StartModelStepRequest, StartModelStepResult, TurnMessage, TurnRepository,
     TurnTransaction, UsageRecord, VerificationRun,
 };
+pub use ports::verification_targets::{VerificationTarget, VerificationTargetPort};
 pub use ports::verifier_port::VerifierPort;
 pub use ports::working_set_store::WorkingSetStore;
 pub use termination::loop_detector::{LoopDetector, LoopPattern, LoopSignal, StepSignature};
-pub use verification::{command_plan, VerificationRunner};
+pub use verification::{
+    command_plan, request_from_targets, resolve_verification, VerificationRunner,
+};

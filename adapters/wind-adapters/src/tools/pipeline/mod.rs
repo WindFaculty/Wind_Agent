@@ -27,6 +27,7 @@ use crate::tools::error::ToolError;
 use crate::tools::registry::{OutputSpill, ToolRegistry};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use wind_code_intelligence::CodeIntelligencePort;
 use wind_kernel::{Clock, IdKind, IdSource};
 use wind_kernel::{OperationId, SessionId};
 use wind_model::domain::CancelToken;
@@ -107,6 +108,9 @@ pub struct ToolPipeline {
     spill: Option<Arc<dyn OutputSpill>>,
     config: PipelineConfig,
     metrics: Arc<PipelineMetrics>,
+    /// P20.1: the code-intelligence index tools query. `None` in minimal
+    /// compositions (intelligence tools then fail closed).
+    intelligence: Option<Arc<dyn CodeIntelligencePort>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -139,7 +143,16 @@ impl ToolPipeline {
             spill,
             config,
             metrics: Arc::new(PipelineMetrics::default()),
+            intelligence: None,
         }
+    }
+
+    /// P20.1: attach the workspace code-intelligence index. Mutation receipts
+    /// refresh it (content-hash incremental) so later symbol queries never see
+    /// stale facts.
+    pub fn with_intelligence(mut self, intelligence: Arc<dyn CodeIntelligencePort>) -> Self {
+        self.intelligence = Some(intelligence);
+        self
     }
 
     pub fn metrics(&self) -> Arc<PipelineMetrics> {
@@ -391,5 +404,22 @@ impl ToolPipeline {
             }
         }
         true
+    }
+
+    /// P20.1: re-index after a workspace mutation. Failures are logged, never
+    /// fatal: the mutation already committed and the next query re-reads what
+    /// the index still knows.
+    pub(crate) fn refresh_intelligence(&self) {
+        let Some(intelligence) = &self.intelligence else {
+            return;
+        };
+        if let Err(error) = intelligence.refresh() {
+            tracing::warn!(
+                component = "wind-tools",
+                event = "intelligence.refresh_failed",
+                error = %error,
+                "code intelligence index could not be refreshed after a mutation"
+            );
+        }
     }
 }

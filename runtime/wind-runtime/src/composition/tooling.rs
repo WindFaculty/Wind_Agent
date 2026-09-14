@@ -9,13 +9,17 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 use wind_adapters::agent::repository::StorageTurnRepository;
+use wind_adapters::agent::verification_targets::IntelligenceVerificationTargets;
 use wind_adapters::agent::working_set::StorageWorkingSetStore;
+use wind_adapters::intelligence::index::WorkspaceIntelligence;
 use wind_adapters::messaging::EventStore;
 use wind_adapters::persistence::SqliteApprovalStore;
 use wind_adapters::tools::{
     builtin_registry, DispatchOutcome, OutputSpill, PipelineConfig, ProcessManager, ToolPipeline,
 };
-use wind_agent::{CodingBudget, CodingLoop, VerificationRunner, VerifierPort, WorkingSetStore};
+use wind_agent::{
+    CodingBudget, CodingLoop, VerificationMode, VerificationRunner, VerifierPort, WorkingSetStore,
+};
 use wind_kernel::OperationId;
 use wind_kernel::{Clock, IdSource};
 use wind_model::domain::{CancelToken, ToolSchema};
@@ -72,6 +76,9 @@ pub struct ToolsConfig {
     pub max_repair_rounds: Option<u32>,
     #[serde(default)]
     pub max_wall_ms: Option<u64>,
+    /// P20.5: `auto` (default), `ask` or `manual`.
+    #[serde(default)]
+    pub verification_mode: Option<String>,
 }
 
 /// Resolved G04 configuration (files are optional; defaults are safe).
@@ -165,6 +172,19 @@ impl ToolingConfig {
             .filter(|instruction| !instruction.is_empty())
             .unwrap_or_else(|| wind_agent::DEFAULT_CODING_INSTRUCTION.to_string())
     }
+
+    /// P20.5 automatic verification policy (`auto` by default; an unknown value
+    /// is rejected at startup rather than silently downgraded).
+    pub fn verification_mode(&self) -> Result<VerificationMode, AppError> {
+        match self.tools.verification_mode.as_deref() {
+            None => Ok(VerificationMode::Auto),
+            Some(value) => VerificationMode::parse(value).ok_or_else(|| {
+                AppError::Internal(format!(
+                    "config/tools.toml verification_mode {value:?} is not auto/ask/manual"
+                ))
+            }),
+        }
+    }
 }
 
 fn read_optional<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> Result<T, AppError> {
@@ -214,9 +234,41 @@ impl Tooling {
         clock: Arc<dyn Clock>,
         artifact_grace: std::time::Duration,
         runtime: Arc<wind_agent::AgentRuntime>,
+        verification_mode: Option<VerificationMode>,
+        verification_targets: Option<Arc<dyn wind_agent::VerificationTargetPort>>,
     ) -> Result<Self, AppError> {
         let config = ToolingConfig::load(workspace_root)?;
         let coding_instruction = config.coding_instruction();
+        let verification_mode = match verification_mode {
+            Some(mode) => mode,
+            None => config.verification_mode()?,
+        };
+        // P20: the code-intelligence index backs the symbol tools and the
+        // targeted verification planner. A workspace that cannot host an index
+        // is not fatal: the intelligence tools then fail closed.
+        let intelligence = match WorkspaceIntelligence::open(workspace_root) {
+            Ok(intelligence) => {
+                let intelligence = Arc::new(intelligence);
+                if let Err(error) = intelligence.refresh() {
+                    tracing::warn!(
+                        component = "wind-runtime",
+                        event = "intelligence.refresh_failed",
+                        error = %error,
+                        "code intelligence index could not be refreshed at startup"
+                    );
+                }
+                Some(intelligence)
+            }
+            Err(error) => {
+                tracing::warn!(
+                    component = "wind-runtime",
+                    event = "intelligence.open_failed",
+                    error = %error,
+                    "code intelligence index is unavailable; intelligence tools are disabled"
+                );
+                None
+            }
+        };
         let policy = Arc::new(PolicyEngine::new(config.policy.clone()).map_err(|error| {
             AppError::Internal(format!("policy configuration rejected: {error}"))
         })?);
@@ -246,8 +298,8 @@ impl Tooling {
             grace: artifact_grace,
         });
         let repository_events = events.clone();
-        let pipeline =
-            Arc::new(ToolPipeline::new(
+        let mut pipeline =
+            ToolPipeline::new(
                 Arc::clone(&storage),
                 events,
                 bus,
@@ -262,7 +314,11 @@ impl Tooling {
                 Arc::clone(&clock),
                 Some(spill),
                 config.pipeline_config()?,
-            ));
+            );
+        if let Some(intelligence) = &intelligence {
+            pipeline = pipeline.with_intelligence(intelligence.clone());
+        }
+        let pipeline = Arc::new(pipeline);
         let dispatch = Arc::new(DispatchAdapter::new(Arc::clone(&pipeline)));
         let repository = Arc::new(StorageTurnRepository::new(
             Arc::clone(&storage),
@@ -283,16 +339,29 @@ impl Tooling {
             Arc::clone(&clock),
             Some(workspace_root.to_path_buf()),
         ));
-        let coding = Arc::new(
-            CodingLoop::new(
-                runtime,
-                dispatch.clone(),
-                Some(verifier_port),
-                config.coding_budget(),
-            )
-            .with_instruction(Some(coding_instruction))
-            .with_working_set_store(working_sets),
-        );
+        let mut coding = CodingLoop::new(
+            runtime,
+            dispatch.clone(),
+            Some(verifier_port),
+            config.coding_budget(),
+        )
+        .with_instruction(Some(coding_instruction))
+        .with_working_set_store(working_sets)
+        .with_verification_mode(verification_mode);
+        // P20.4: an injected planner (tests) wins; otherwise the
+        // code-intelligence planner when an index is available.
+        let planner: Option<Arc<dyn wind_agent::VerificationTargetPort>> =
+            match (verification_targets, &intelligence) {
+                (Some(planner), _) => Some(planner),
+                (None, Some(intelligence)) => Some(Arc::new(IntelligenceVerificationTargets::new(
+                    Arc::clone(intelligence),
+                ))),
+                (None, None) => None,
+            };
+        if let Some(planner) = planner {
+            coding = coding.with_verification_targets(planner);
+        }
+        let coding = Arc::new(coding);
         Ok(Self {
             config,
             pipeline,

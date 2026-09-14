@@ -48,6 +48,7 @@ reqwest = { version = "0.13", default-features = false, features = [
 ] }
 tokio = { version = "1.53", features = ["rt", "net", "time", "sync", "macros"] }
 tree-sitter = "0.24"
+tree-sitter-python = "0.23"
 tree-sitter-rust = "0.23"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",

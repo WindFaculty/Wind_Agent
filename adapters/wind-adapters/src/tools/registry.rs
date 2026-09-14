@@ -7,6 +7,7 @@ use crate::tools::error::ToolError;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use wind_code_intelligence::{CodeIndex, CodeIntelligencePort};
 use wind_kernel::ArtifactId;
 use wind_model::domain::{CancelToken, ToolSchema};
 use wind_platform::process::ProcessManager;
@@ -40,6 +41,9 @@ pub struct ToolRunContext<'a> {
     /// The enforceable sandbox plan produced by preflight. Tools must apply
     /// the OS mechanisms (or fail closed); they may never ignore it.
     pub sandbox: &'a wind_security::SandboxPlan,
+    /// P20.1: read access to the Code Intelligence index. `None` in minimal
+    /// compositions; intelligence tools then fail closed.
+    pub intelligence: Option<&'a dyn CodeIntelligencePort>,
 }
 
 impl ToolRunContext<'_> {
@@ -90,6 +94,19 @@ impl ToolRunContext<'_> {
             )?)),
             None => Ok(None),
         }
+    }
+
+    /// The P20 code-intelligence index, or a fail-closed error when this
+    /// composition does not provide one. Tools never parse the repository
+    /// themselves; they query this snapshot.
+    pub fn intelligence_index(&self) -> Result<Arc<CodeIndex>, ToolError> {
+        let port = self.intelligence.ok_or_else(|| {
+            ToolError::IntelligenceUnavailable(
+                "this composition has no code intelligence index".to_string(),
+            )
+        })?;
+        port.index()
+            .map_err(|error| ToolError::IntelligenceUnavailable(error.to_string()))
     }
 }
 

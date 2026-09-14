@@ -3,6 +3,7 @@
 
 pub mod manifest;
 pub mod markdown;
+mod python;
 mod rust;
 
 use wind_code_intelligence::{
@@ -69,9 +70,7 @@ impl Default for ParsedFile {
 pub fn parse_source(path: &str, language: Language, content: &str) -> Option<ParsedFile> {
     match language {
         Language::Rust => Some(rust::parse_rust(path, content)),
-        // The P20 Python language pack adds its parser here; until then the
-        // index records the file as skipped instead of guessing.
-        Language::Python => None,
+        Language::Python => Some(python::parse_python(path, content)),
     }
 }
 
@@ -99,7 +98,10 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_language_is_none() {
-        assert!(parse_source("a.py", Language::Python, "def f(): pass").is_none());
+    fn python_parser_is_wired() {
+        let parsed =
+            parse_source("a.py", Language::Python, "def f(): pass\n").expect("python parser");
+        assert_eq!(parsed.symbols.len(), 1);
+        assert_eq!(parsed.symbols[0].name, "f");
     }
 }

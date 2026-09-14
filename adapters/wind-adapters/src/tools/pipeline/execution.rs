@@ -175,12 +175,21 @@ impl ToolPipeline {
             process: &self.processes,
             spill: self.spill.as_deref(),
             sandbox: sandbox_plan,
+            intelligence: self.intelligence.as_deref(),
         };
         let outcome = tool.execute(&mut context);
         self.processes.set_start_observer(None);
 
         match outcome {
-            Ok(outcome) => self.finish_succeeded(operation, &attempt_id, outcome),
+            Ok(outcome) => {
+                // P20.1: a workspace mutation invalidates indexed facts. The
+                // refresh is incremental (content hash), so only the touched
+                // files are re-parsed before the next symbol query.
+                if operation.side_effect_class == SideEffectClass::WorkspaceMutation {
+                    self.refresh_intelligence();
+                }
+                self.finish_succeeded(operation, &attempt_id, outcome)
+            }
             Err(error) if error.is_cancelled() => {
                 self.finish_cancelled(operation, &attempt_id)?;
                 Err(error)
@@ -483,7 +492,10 @@ fn path_candidates(value: &Value) -> Vec<String> {
     let mut paths = Vec::new();
     if let Value::Object(map) = value {
         for (key, child) in map {
-            if matches!(key.as_str(), "path" | "edits") {
+            // `path` (single-file tools), `edits` (apply_patch) and `paths`
+            // (P20 checker tools such as format_changed) are all mutation
+            // targets that must be revalidated immediately before dispatch.
+            if matches!(key.as_str(), "path" | "edits" | "paths") {
                 collect_path_values(child, &mut paths);
             }
         }
@@ -496,11 +508,43 @@ fn collect_path_values(value: &Value, paths: &mut Vec<String>) {
         Value::String(path) => paths.push(path.clone()),
         Value::Array(items) => {
             for item in items {
-                if let Some(path) = item.get("path").and_then(Value::as_str) {
-                    paths.push(path.to_string());
+                match item {
+                    Value::String(path) => paths.push(path.clone()),
+                    _ => {
+                        if let Some(path) = item.get("path").and_then(Value::as_str) {
+                            paths.push(path.to_string());
+                        }
+                    }
                 }
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn path_candidates_cover_single_batch_and_path_list_arguments() {
+        assert_eq!(
+            path_candidates(&json!({"path": "a.rs", "content": "x"})),
+            vec!["a.rs"]
+        );
+        assert_eq!(
+            path_candidates(&json!({"edits": [{"path": "a.rs"}, {"path": "b.rs"}]})),
+            vec!["a.rs", "b.rs"]
+        );
+        assert_eq!(
+            path_candidates(&json!({"paths": ["a.rs", "b.rs"]})),
+            vec!["a.rs", "b.rs"]
+        );
+        assert_eq!(
+            path_candidates(&json!({"files": [{"path": "a.rs"}]})),
+            Vec::<String>::new(),
+            "read-only batch arguments are not mutation targets"
+        );
     }
 }

@@ -54,6 +54,8 @@ pub enum ToolError {
     Sandbox(String),
     #[error("event error: {0}")]
     Event(String),
+    #[error("code intelligence unavailable: {0}")]
+    IntelligenceUnavailable(String),
 }
 
 impl From<wind_security::SandboxError> for ToolError {
@@ -150,6 +152,7 @@ impl ToolError {
             ToolError::Cancelled => ErrorCode::Cancelled,
             ToolError::Io(_) => ErrorCode::StorageError,
             ToolError::Invariant(_) => ErrorCode::Internal,
+            ToolError::IntelligenceUnavailable(_) => ErrorCode::CapabilityUnsupported,
             ToolError::Storage(error) => match error {
                 wind_platform::database::StorageError::NotFound { .. } => ErrorCode::NotFound,
                 _ => ErrorCode::StorageError,

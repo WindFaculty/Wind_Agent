@@ -12,11 +12,13 @@
 | How far does a neighbor/path traversal go? | `graph::RelationGraph` (BFS, allowed edge kinds) |
 | Which file extension is a language / test / documentation? | `language::pack` + path classifiers |
 | How is a Rust file parsed into symbols? | adapter `intelligence/parser/rust.rs` (Tree-sitter) |
+| How is a Python file parsed into symbols/tests? | adapter `intelligence/parser/python.rs` (Tree-sitter, P20.6) |
 | Where do responsibility labels and invariants come from? | adapter `intelligence/parser/markdown.rs` (P18.4) |
-| Which import target resolves to which file? | adapter `intelligence/index/resolver.rs` (conservative) |
+| Which import target resolves to which file? | adapter `intelligence/index/resolver.rs` (conservative, Rust + Python) |
 | When is a file re-parsed? | content hash comparison (`IndexStore::stored_hashes`) |
 | Is the index corrupt? | `persistence::IndexStore::open` (`PRAGMA quick_check` + schema version) |
 | How do index facts become planner architecture facts? | adapter `intelligence/architecture.rs` |
+| Which tests cover a changed file? | adapter `agent/verification_targets.rs` (`tested_by` + heuristic, P20.4) |
 
 ## Invariants
 
@@ -62,9 +64,8 @@ repository themselves.
 
 ## Deferred to later phases
 
-- Python language pack (P20) — `Language::Python` is classified but has no
-  parser yet; such files are indexed as `ParseStatus::Skipped`.
-- Symbol/reference tools and batch reads (P20) — they query
-  `CodeIntelligencePort`; no tool parsing lives in this capability.
+- TypeScript/Java language packs (after P21); the schema is already
+  language-agnostic (P20.6 proved it with Python).
 - Persisting *resolved* edges is deliberately avoided until profiling needs
   it; resolution is cheap in memory and always derived from stored raw facts.
+- LLM-written L1 is never a path: parsing stays deterministic.

@@ -12,3 +12,8 @@ max_model_calls = 12
 max_tool_calls = 20
 max_repair_rounds = 2
 max_wall_ms = 900000
+
+# P20.5 verification policy for effectful turns without an explicit plan:
+# auto | ask | manual. `auto` derives targeted tests/checkers from the code
+# graph; `manual` requires an explicit verification command.
+verification_mode = "auto"

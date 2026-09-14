@@ -11,5 +11,6 @@ pub mod model_port;
 pub mod session_reader;
 pub mod tool_port;
 pub mod turn_repository;
+pub mod verification_targets;
 pub mod verifier_port;
 pub mod working_set_store;
