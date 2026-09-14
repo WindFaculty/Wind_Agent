@@ -1,8 +1,9 @@
 # WindAgent
 
-Local-first coding agent runtime. Giai đoạn hiện tại: **Core V2 migration — P13
-(Remove Compatibility Crates) đã hoàn tất**; xem
-[docs/refactor/migration-ledger.md](docs/refactor/migration-ledger.md). G01 Foundation
+Local-first coding agent runtime. Giai đoạn hiện tại: **Core V2 migration — P14
+(AI Navigation Acceptance) đã hoàn tất**; xem
+[docs/refactor/migration-ledger.md](docs/refactor/migration-ledger.md) và
+[docs/architecture/ai-navigation.md](docs/architecture/ai-navigation.md) §4.1. G01 Foundation
 vẫn là nền đã nghiệm thu ([g01-final-verdict.md](docs/development/phase-01/g01/g01-final-verdict.md)).
 
 ## Quickstart (Windows)

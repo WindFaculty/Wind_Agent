@@ -33,3 +33,7 @@ path = "../../tests/architecture/module_boundaries.rs"
 [[test]]
 name = "public_surface"
 path = "../../tests/architecture/public_surface.rs"
+
+[[test]]
+name = "ai_navigation"
+path = "../../tests/architecture/ai_navigation.rs"

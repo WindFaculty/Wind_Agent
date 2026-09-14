@@ -1,6 +1,6 @@
-# AI Navigation Contract (P01)
+# AI Navigation Contract (P01, nghiệm thu P14)
 
-Trạng thái: chốt ở P01. Nguồn: `wind_agnet_v2.md` (P01, P14), `windagent_target_architecture.md` §30/§31/§41, `windagent_architecture_comparison_report.md` §5.20/§5.21/§5.25.
+Trạng thái: chốt ở P01, nghiệm thu ở P14 (PASS — §4.1). Nguồn: `wind_agnet_v2.md` (P01, P14), `windagent_target_architecture.md` §30/§31/§41, `windagent_architecture_comparison_report.md` §5.20/§5.21/§5.25.
 
 Tài liệu này là hợp đồng định vị cho coding agent. Nó trả lời câu hỏi:
 
@@ -128,7 +128,36 @@ Mỗi case khai báo vùng kỳ vọng. P14 đo theo budget ở §1.
 | 7 | Sai context/history đưa vào model | `core/context/` | `core/context/wind-context/src/{instruction,history,budget,context_builder}.rs` (P08); agent chỉ gửi request + nhận message qua `core/agent/wind-agent/src/ports/context_port.rs` | 1 |
 | 8 | Cancelled request lại chuyển COMPLETED | `core/agent/cancellation/` + `core/agent/domain/turn_state.rs` | `core/agent/wind-agent/src/{cancellation,domain}/` (P04) + `adapters/wind-adapters/src/agent/repository.rs` (CAS) | 2 |
 
-Baseline chưa đạt budget cho hầu hết case — đây là lý do migration. P14 là gate nghiệm thu: case 1 phải route được chỉ từ `core/agent/README.md` + `completion/` + `termination/` + `tests/`, không cần đọc model adapter, SQLite implementation hay runtime composition.
+Baseline (P01) chưa đạt budget cho hầu hết case — đây là lý do migration. P14 là
+gate nghiệm thu: case 1 phải route được chỉ từ `core/agent/wind-agent/README.md`,
+`completion/`, `termination/` và `tests/`, không cần đọc model adapter, SQLite
+implementation hay runtime composition.
+
+### 4.1 Kết quả P14 (đo 2026-09-14)
+
+Gate: `cargo test -p wind-architecture-tests --test ai_navigation` (5 test, PASS).
+Suite kiểm tra routing target resolve (243 target), budget từng case, route từ
+README của capability và case 1 không cần adapter/SQLite/runtime composition.
+"Files" là navigation set của agent (README + fix + regression test); "Context"
+là LOC của set đó.
+
+| # | P14 case | Prompt | Primary | Supporting | Areas | Files | Context LOC | Budget |
+|---|---|---|---|---|---:|---:|---:|---|
+| 1 | P14.1 | Agent không terminate sau completion hợp lệ | `core/agent` | 0 | 1 | 6 | 382 | PASS |
+| 2 | — | Agent gọi lặp cùng một tool | `core/agent` | 0 | 1 | 5 | 881 | PASS |
+| 3 | P14.2 | Reasoning stream chạy nhưng gateway timeout | `core/model` | 0 | 1 | 5 | 1273 | PASS |
+| 4 | — | Provider parser bug (response sai schema) | `adapters` | 0 | 1 | 4 | 850 | PASS |
+| 5 | — | Session recovery bug sau restart | `core/session` | 1 | 2 | 5 | 433 | PASS |
+| 6 | P14.4 | Tool gọi đúng nhưng protected file bị sửa | `core/security` | 2 | 2 | 6 | 1613 | PASS |
+| 7 | — | Sai context/history đưa vào model | `core/context` | 0 | 1 | 6 | 695 | PASS |
+| 8 | P14.3 | Cancelled request lại chuyển COMPLETED | `core/agent` | 0 | 1 | 5 | 407 | PASS |
+
+Case 1: prompt chỉ mở `core/agent/wind-agent/README.md` + `src/completion/` +
+`src/termination/` + `tests/completion.rs` (382 LOC); `wind-agent/Cargo.toml`
+cũng không có `wind-adapters`/`wind-platform`/`wind-runtime`/`rusqlite`/`reqwest`
+(test `agent_completion_case_never_needs_infrastructure`). Case 6 là ca duy
+nhất dùng 2 supporting capability (`core/workspace`, `adapters`) và 2 top-level
+area — vẫn dưới trần 2/3.
 
 ## 5. Enforcement
 
@@ -141,6 +170,7 @@ tests/architecture/cyclic_dependencies.rs    (không vòng lặp)
 tests/architecture/file_size.rs              (không god-file mới)
 tests/architecture/module_boundaries.rs      (không service.rs/types.rs; layer direction)
 tests/architecture/public_surface.rs         (surface tường minh, không rò infra)
+tests/architecture/ai_navigation.rs          (routing target resolve + budget P14)
 ```
 
-Nợ cũ được freeze trong `architecture-debt.toml` (mỗi entry có `remove_by_phase`); vi phạm mới fail ngay. P13 DONE: allowlist = 0 (không còn entry); P14 chỉ đo locality theo budget ở §1.
+Nợ cũ được freeze trong `architecture-debt.toml` (mỗi entry có `remove_by_phase`); vi phạm mới fail ngay. P13 DONE: allowlist = 0 (không còn entry). P14 DONE: cả 8 acceptance case đạt budget (§4.1); `ai_navigation.rs` giữ contract này không drift.

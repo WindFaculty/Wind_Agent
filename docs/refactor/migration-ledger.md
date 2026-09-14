@@ -24,7 +24,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | P11 | Dissolve `wind-contracts` | phân loại symbol về capability owner | **DONE** | fmt, clippy, workspace test (465/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS, schema drift PASS, Agent không còn import `wind-contracts` | `protocol/wind-protocol/**`; `crates/wind-fixtures/**`; `core/security/wind-security/src/{policy,approval}/contract.rs`; `core/tooling/wind-tooling/src/domain/tool_execution.rs`; `core/agent/wind-agent/src/domain/verification.rs`; `core/model/wind-model/src/schema.rs`; bridge `crates/wind-contracts` (re-export only) |
 | **P12** | Build `wind-runtime` composition root | thu nhỏ `wind-app`, facade-only public API | **DONE** | fmt, clippy, workspace test (467/0/1), 11 arch tests PASS, `check-deps.ps1 -SelfTest` PASS (36 packages), CLI chỉ phụ thuộc `wind-runtime` | `runtime/wind-runtime/**`; bridge `crates/wind-app`; `apps/cli` facade-only; tests chuyển về `runtime/wind-runtime/tests/` |
 | **P13** | Remove compatibility crates | xoá legacy re-export crate | **DONE** | fmt, clippy, workspace test (458/0/2), 11 arch tests PASS, `check-deps.ps1 -SelfTest` PASS (15 packages), architecture debt = 0 | `core/*/src/{domain,ports}/**`; `adapters/wind-adapters/src/{providers,tools,filesystem,secrets,agent,messaging}`; `platform/wind-platform/src/{configuration,observability}`; `core/kernel/wind-kernel/tests/domain_contract.rs`; `runtime/wind-runtime/src/composition/**` |
-| P14 | AI navigation acceptance | đo locality theo case | PENDING | primary capability ≤1, files ≤6 | — |
+| **P14** | AI navigation acceptance | gate `tests/architecture/ai_navigation.rs` + đo locality 8 case | **DONE** | 5 test P14 PASS; 243 routing target resolve; 8/8 case trong budget (files ≤6, context ≤2000 LOC) | `tests/architecture/ai_navigation.rs`; `docs/architecture/ai-navigation.md` §4.1; `tests/architecture/README.md` |
 | P15 | Agent loop & latency optimization | duplicate detection, loop detector, early completion | PENDING | benchmark; correctness không đổi | — |
 
 ## P00 deliverables (đã hoàn thành)
@@ -868,4 +868,57 @@ P13 có thể bắt đầu.
 | G8 | G04 benchmark (major structural phase) | **SKIPPED — đã chạy ngoài session (theo xác nhận)**; P13 chỉ di chuyển/xoá bridge (không đổi behavior), reference P00 vẫn áp dụng. |
 
 P14 có thể bắt đầu.
+
+## P14 deliverables (đã hoàn thành)
+
+1. **Gate nghiệm thu** — `tests/architecture/ai_navigation.rs` (5 test), đăng ký
+   là suite thứ 7 của `crates/wind-architecture-tests`, nên `cargo test
+   --workspace` và CI job `ci-architecture` chạy tự động:
+   - `capability_docs_expose_routing_table` — 12 capability có `README.md`
+     (routing table `IF YOU NEED TO CHANGE`) + `ARCHITECTURE.md`;
+   - `routing_targets_resolve` — mọi routing target trong 12 README + fixtures
+     + `docs/architecture/ai-navigation.md` resolve thật (243 target);
+   - `acceptance_cases_fit_navigation_budget` — 8 case của contract §4 (gồm P14
+     test case 1–4) kiểm tra primary `<=1`, supporting `<=2`, top-level area
+     `<=3`, primary file `<=6`, context `<=2000 LOC`, và capability suy ra từ
+     navigation set phải nằm trong primary+supporting khai báo;
+   - `acceptance_cases_route_from_capability_readme` — mỗi case route từ README
+     capability tới đúng file (vd case 1: completion/ + termination/
+     termination_policy.rs);
+   - `agent_completion_case_never_needs_infrastructure` — case 1 không chứa
+     `adapters/`, `platform/`, `runtime/`, `core/model/` trong navigation set và
+     `wind-agent/Cargo.toml` không có `wind-adapters`/`wind-platform`/
+     `wind-runtime`/`rusqlite`/`reqwest`.
+2. **Kết quả đo** — `docs/architecture/ai-navigation.md` §4.1:
+   - P14.1 `agent-no-terminate`: 1 capability, 1 area, 6 file, **382 LOC**;
+   - P14.2 `reasoning-stream-timeout`: 1 capability, 5 file, **1273 LOC**;
+   - P14.3 `cancelled-request-completed`: 1 capability, 5 file, **407 LOC**;
+   - P14.4 `protected-file-violation`: 2 supporting (`core/workspace`,
+     `adapters`), 2 top-level area, 6 file, **1613 LOC**;
+   - 4 case còn lại của contract: duplicate tool calls (881), provider parser
+     (850), session recovery (433, supporting `adapters`), wrong context (695).
+   - Tất cả đạt budget; chỉ case 6 dùng tới 2 supporting capability / 2
+     top-level area (trần 2/3).
+3. **Sửa lỗi routing mơ hồ** — `core/session/wind-session/README.md` trỏ
+   `src/persistence/session/store.rs` (đọc nhầm thành `wind-session/src/...`)
+   nay là `adapters/wind-adapters/src/persistence/session/store.rs`.
+4. **Docs** — `tests/architecture/README.md` bổ sung suite thứ 7 + cách chạy
+   `--test ai_navigation -- --nocapture`; `docs/architecture/ai-navigation.md`
+   đổi trạng thái P01 → nghiệm thu P14, thêm §4.1 và enforcement.
+5. **Không đổi behavior** — P14 chỉ thêm test + tài liệu; không sửa code
+   production, nên reference benchmark P00 vẫn áp dụng.
+
+## P14 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 463 passed / 0 failed / 2 ignored (458 P13 + 5 test P14) |
+| G3 | 10/10 G04 invariants PASS | PASS (không đổi runtime) |
+| G4 | architecture suite | PASS (`cargo test -p wind-architecture-tests`: 16 test, gồm 5 test P14) |
+| G5 | AI navigation acceptance | PASS (8/8 case đạt budget; 243 routing target resolve; case 1 chỉ 382 LOC và không cần adapter/SQLite/runtime) |
+| G6 | protected-file violation = 0 | giữ nguyên (không đổi code runtime) |
+
+P15 có thể bắt đầu.
 

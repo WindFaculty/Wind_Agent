@@ -25,7 +25,7 @@ its own `SessionReader` port (`core/agent/wind-agent/src/ports/session_reader.rs
 | Startup recovery coordinator (snapshot validate → rebuild → hold) | `src/recovery/coordinator.rs` |
 | Error taxonomy + storage-rollback mapping | `src/error.rs` |
 | Built-in tools / turn execution | `core/agent/wind-agent`, `core/tooling/wind-tooling` |
-| SQLite rows/transactions used by lifecycle | `adapters/wind-adapters/src/persistence/session/` (+ `src/persistence/session/store.rs`) |
+| SQLite rows/transactions used by lifecycle | `adapters/wind-adapters/src/persistence/session/` (+ `adapters/wind-adapters/src/persistence/session/store.rs`) |
 | Composition/startup wiring | `runtime/wind-runtime/src/composition/` |
 
 ## Ownership
