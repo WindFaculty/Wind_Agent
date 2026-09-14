@@ -9,6 +9,7 @@ description = "Adapters: persistence repositories, providers, tools, secrets and
 
 [dependencies]
 wind-agent.workspace = true
+wind-code-intelligence.workspace = true
 wind-context.workspace = true
 wind-kernel.workspace = true
 wind-model.workspace = true
@@ -23,8 +24,12 @@ serde.workspace = true
 thiserror.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+toml.workspace = true
 tracing.workspace = true
 rusqlite.workspace = true
+sha2.workspace = true
+tree-sitter.workspace = true
+tree-sitter-rust.workspace = true
 
 [dev-dependencies]
 wind-fixtures.workspace = true

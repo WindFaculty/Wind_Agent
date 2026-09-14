@@ -7,6 +7,7 @@ members = [
     "core/tooling/wind-tooling",
     "core/session/wind-session",
     "core/context/wind-context",
+    "core/intelligence/wind-code-intelligence",
     "core/security/wind-security",
     "platform/wind-platform",
     "adapters/wind-adapters",
@@ -46,6 +47,8 @@ reqwest = { version = "0.13", default-features = false, features = [
     "system-proxy",
 ] }
 tokio = { version = "1.53", features = ["rt", "net", "time", "sync", "macros"] }
+tree-sitter = "0.24"
+tree-sitter-rust = "0.23"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Security",
@@ -66,6 +69,7 @@ wind-model = { path = "core/model/wind-model" }
 wind-tooling = { path = "core/tooling/wind-tooling" }
 wind-session = { path = "core/session/wind-session" }
 wind-context = { path = "core/context/wind-context" }
+wind-code-intelligence = { path = "core/intelligence/wind-code-intelligence" }
 wind-security = { path = "core/security/wind-security" }
 wind-platform = { path = "platform/wind-platform" }
 wind-adapters = { path = "adapters/wind-adapters" }

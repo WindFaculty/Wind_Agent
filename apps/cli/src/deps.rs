@@ -193,6 +193,13 @@ const POLICIES: &[Policy] = &[
         allowed_external: &[],
     },
     Policy {
+        name: "wind-code-intelligence",
+        // Code Intelligence owns repository facts and relations; parsing,
+        // indexing and persistence live in adapters.
+        allowed_internal: &[],
+        allowed_external: &[],
+    },
+    Policy {
         name: "wind-session",
         allowed_internal: &[
             "wind-agent",
@@ -232,6 +239,7 @@ const POLICIES: &[Policy] = &[
         // infrastructure (SQLite, HTTP providers, local filesystem, tools).
         allowed_internal: &[
             "wind-agent",
+            "wind-code-intelligence",
             "wind-context",
             "wind-fixtures",
             "wind-kernel",

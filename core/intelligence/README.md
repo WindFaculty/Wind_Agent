@@ -1,0 +1,57 @@
+# core/intelligence — Code Intelligence
+
+Code Intelligence capability (P17): repository facts (L1) and relations (L2)
+built deterministically from source, exposed through graph queries. It answers
+*what is true* — Context decides what enters the model, Agent executes tasks,
+Tools expose explicit actions.
+
+```text
+core/intelligence/wind-code-intelligence   domain: records, graph, queries, ranking
+adapters/wind-adapters/src/intelligence    implementation: scan, parse, index, persist
+```
+
+The core crate is domain only: no filesystem, no database, no OS. Parsing
+(Tree-sitter Rust), the `.wind/intelligence/` index and workspace scanning live
+in `wind-adapters` and implement the `CodeIntelligencePort`.
+
+## IF YOU NEED TO CHANGE
+
+| IF YOU NEED TO CHANGE | Open |
+|---|---|
+| L1 record vocabulary (file, symbol, import, test, config, docs) | `core/intelligence/wind-code-intelligence/src/domain/records.rs` |
+| L2 relation vocabulary (defines, contains, imports, calls, ...) | `core/intelligence/wind-code-intelligence/src/domain/relation.rs` |
+| Snapshot canonicalization / deterministic order / diff | `core/intelligence/wind-code-intelligence/src/snapshot/mod.rs` |
+| Graph traversal (neighbors, dependency_path) | `core/intelligence/wind-code-intelligence/src/graph/mod.rs` |
+| Definition/reference/call/test/import queries | `core/intelligence/wind-code-intelligence/src/query/mod.rs` |
+| Result ranking (match strength, kind priority) | `core/intelligence/wind-code-intelligence/src/ranking/mod.rs` |
+| Language packs / test path and documentation classification | `core/intelligence/wind-code-intelligence/src/language/` |
+| Port consumed by P18/P20 (index + refresh) | `core/intelligence/wind-code-intelligence/src/query/port.rs` |
+| Tree-sitter Rust parsing (symbols, calls, impls) | `adapters/wind-adapters/src/intelligence/parser/rust.rs` |
+| README/ARCHITECTURE routing-table extraction | `adapters/wind-adapters/src/intelligence/parser/markdown.rs` |
+| Cargo manifest facts | `adapters/wind-adapters/src/intelligence/parser/manifest.rs` |
+| Cross-file relation resolution | `adapters/wind-adapters/src/intelligence/index/resolver.rs` |
+| Incremental refresh orchestration | `adapters/wind-adapters/src/intelligence/index/mod.rs` |
+| Workspace scan / hashes / `.git/info/exclude` | `adapters/wind-adapters/src/intelligence/workspace/mod.rs` |
+| SQLite index schema / persistence | `adapters/wind-adapters/src/intelligence/persistence/store.rs` |
+
+## Ownership
+
+- Parsing is deterministic (Tree-sitter); an LLM never creates L1 facts.
+- Invalidation is by **content hash**, never by mtime or git revision, so a
+  dirty workspace is indexed exactly as it is.
+- Relations are conservative: an edge exists only when its target is
+  unambiguous in the file or uniquely workspace-wide; unresolved names stay
+  unresolved (no guessing).
+- Architecture documentation facts are indexed but ranked below source and
+  config facts (P17.7).
+- The index is local-only: `repo/.wind/` plus one `.git/info/exclude` entry.
+- No semantic embedding in L1/L2.
+
+## Test
+
+```text
+cargo test -p wind-code-intelligence                 # domain/query/ranking/graph
+cargo test -p wind-adapters --test code_index_rust   # L1/L2 acceptance corpus
+cargo test -p wind-adapters --test code_index_incremental # P17.6 incremental gate
+cargo test -p wind-architecture-tests                # dependency direction, file size, boundaries
+```

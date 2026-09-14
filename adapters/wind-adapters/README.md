@@ -41,6 +41,7 @@ boundaries: `Core decides validity, adapter guarantees atomicity`.
 | Artifact store (filesystem) | `src/filesystem/` |
 | Secret store adapter | `src/secrets/` |
 | Agent runtime adapters (repository, context, events, model, sessions) | `src/agent/` |
+| Code intelligence index (workspace scan, Tree-sitter, persistence) | `src/intelligence/` |
 | Durable event store + command runtime | `src/messaging/` |
 
 ## Compatibility

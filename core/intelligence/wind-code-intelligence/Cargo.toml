@@ -1,0 +1,15 @@
+[package]
+name = "wind-code-intelligence"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Code Intelligence capability (P17): L1 facts, L2 relation graph, deterministic queries and ranking. Domain only; parsing/persistence live in adapters."
+
+[lib]
+name = "wind_code_intelligence"
+path = "src/lib.rs"
+
+[dependencies]
+thiserror.workspace = true

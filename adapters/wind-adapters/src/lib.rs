@@ -2,12 +2,13 @@
 //!
 //! Implements the durable side of every capability on top of
 //! `wind-platform` mechanics: persistence repositories, durable event store,
-//! command dispatch, provider HTTP adapters, concrete tools, secrets and
-//! artifacts. Adapters own SQL/IO mechanics; they never own business validity
-//! or transaction boundaries.
+//! command dispatch, provider HTTP adapters, concrete tools, secrets,
+//! artifacts and the P17 code-intelligence index. Adapters own SQL/IO
+//! mechanics; they never own business validity or transaction boundaries.
 
 pub mod agent;
 pub mod filesystem;
+pub mod intelligence;
 pub mod messaging;
 pub mod persistence;
 pub mod providers;

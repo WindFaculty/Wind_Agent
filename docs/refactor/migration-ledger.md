@@ -1,4 +1,4 @@
-# Migration Ledger (P00 → P16)
+# Migration Ledger (P00 → P17)
 
 Sổ theo dõi tiến độ refactor Core V2. Mỗi phase phải là một trạng thái hợp lệ:
 `compile + test được + git bisect được`. Không big-bang, không đổi behavior trước P15.
@@ -27,6 +27,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | **P14** | AI navigation acceptance | gate `tests/architecture/ai_navigation.rs` + đo locality 8 case | **DONE** | 5 test P14 PASS; 243 routing target resolve; 8/8 case trong budget (files ≤6, context ≤2000 LOC) | `tests/architecture/ai_navigation.rs`; `docs/architecture/ai-navigation.md` §4.1; `tests/architecture/README.md` |
 | **P15** | Agent loop & latency optimization | duplicate detection, loop detector, early completion, tool economy, benchmark metrics | **DONE** | fmt, clippy (`-D warnings`), workspace test (482/0/2), 11 arch tests PASS, `check-deps -SelfTest` PASS, 5 P15 acceptance test PASS, offline harness dry-run trả `duplicate_calls_{proposed,suppressed}`/`loop_signals` | `core/agent/wind-agent/src/{domain/loop_policy.rs,execution/duplicate_calls.rs,execution/tool_economy.rs,termination/loop_detector.rs}`; `execution/{execution_loop,tool_step}.rs`; `runtime/wind-runtime/tests/p15_optimization.rs`; `scripts/kira_agent_benchmark.py`; `docs/refactor/optimization-p15.md` |
 | **P16** | Context evidence foundation | evidence/provenance vocabulary, semantic `ContextUnit`, task-scoped `WorkingSet`, `ContextPort` expansion, ToolEconomy → observations bridge | **DONE** | fmt, clippy (`-D warnings`), workspace test (520/0/2), arch suite PASS, `wind deps check` PASS (15 packages), P15 acceptance 5/5 PASS, `evidence_foundation` 7/7 PASS | `core/context/wind-context/src/{evidence/*,history/unit.rs,working_set.rs,agent_phase.rs,context_builder.rs}`; `core/agent/wind-agent/src/{ports/context_port.rs,execution/{execution_context,execution_loop,tool_economy,execute_turn}.rs}`; `adapters/wind-adapters/src/agent/context.rs`; `core/context/wind-context/tests/evidence_foundation.rs`; `adapters/wind-adapters/tests/context_evidence.rs` |
+| **P17** | Code Intelligence L1/L2 | `wind-code-intelligence` domain (records/graph/query/ranking/snapshot/language), Tree-sitter Rust parser, relation resolution, incremental index by content hash, `.wind/intelligence/` persistence, README-first docs facts | **DONE** | fmt, clippy (`-D warnings`), workspace test, arch suite PASS, `wind deps check` PASS (16 packages), `code_index_rust` 5/5 PASS, `code_index_incremental` 7/7 PASS, P14 routing 8/8 unchanged | `core/intelligence/{README,ARCHITECTURE}.md`; `core/intelligence/wind-code-intelligence/**`; `adapters/wind-adapters/src/intelligence/{workspace,parser,index,persistence}/**`; `adapters/wind-adapters/tests/code_index_{rust,incremental}.rs`; `tests/architecture/ai_navigation.rs`; `docs/architecture/ai-navigation.md` |
 
 ## P00 deliverables (đã hoàn thành)
 
@@ -1018,4 +1019,59 @@ P15 có thể bắt đầu.
 | G7 | protected-file violation = 0 | giữ nguyên (không đổi authority/policy) |
 
 P17 (Code Intelligence L1/L2) có thể bắt đầu.
+
+## P17 deliverables (đã hoàn thành)
+
+1. **P17.1 capability** — `core/intelligence/wind-code-intelligence` (domain:
+   `domain/`, `query/`, `ranking/`, `graph/`, `snapshot/`, `language/`);
+   `core/intelligence/{README,ARCHITECTURE}.md`. Capability owner là Code
+   Intelligence, không phải Context.
+2. **P17.2 core không sở hữu mechanics** — implementation tại
+   `adapters/wind-adapters/src/intelligence/{workspace,parser,index,persistence}`;
+   index local `repo/.wind/intelligence/{index.db,metadata.json,schema-version}`;
+   `.git/info/exclude` được thêm `.wind/` đúng một lần (marker chống trùng).
+3. **P17.3 L1 records** — `FileRecord` (path/language/content_hash/size/
+   modified_fingerprint/parse_status/origin), `SymbolRecord` (symbol_id/kind/
+   name/qualified_name/path/byte_range/line_range/signature/parent/visibility),
+   `ImportRecord`, `TestRecord`, `ConfigRecord`, `DocumentationRecord`,
+   `PackageRecord`; Rust kinds: crate/module/struct/enum/trait/impl/fn/const/
+   static/type alias/macro.
+4. **P17.4 Tree-sitter Rust** — `tree-sitter` + `tree-sitter-rust` (deterministic,
+   không LLM); pipeline scan → content hash → changed? → parse/retain →
+   symbols/relations → atomic update. Invalidation bằng content hash, không
+   dùng mtime/git SHA.
+5. **P17.5 L2 relation graph** — edges `defines/contains/imports/implements/
+   references/calls/tested_by/depends_on`; queries `definition/references/
+   callers/callees/imports/dependents/tests_for/dependency_path/neighbors`;
+   resolution thận trọng (chỉ tạo edge khi target duy nhất); không semantic
+   embedding.
+6. **P17.6 incremental** — hash bằng nhau → retain; khác → reparse + thay
+   records theo path trong một transaction; file xoá → drop; corrupt/mismatch
+   schema → deterministic rebuild.
+7. **P17.7 README-first** — indexer nhận diện `README.md`, `ARCHITECTURE.md`,
+   `Cargo.toml`, module layout (`mod` declarations), routing tables; docs facts
+   mang `FactOrigin::Documentation` thấp hơn `Source` (rank 1 < 3).
+8. **Tests** — core unit (domain/snapshot/graph/ranking/language) +
+   `code_index_rust.rs` (precision corpus, definition 100%, relations, docs
+   authority) + `code_index_incremental.rs` (7 case P17.6) + nhánh
+   `code-intelligence-index` trong `ai_navigation.rs`.
+
+## P17 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | PASS (toàn workspace) |
+| G3 | index full build deterministic | PASS (`full_build_is_deterministic_across_discovery_order`) |
+| G4 | incremental update deterministic | PASS (`one_edit_reparses_exactly_one_file...`, `touch...zero reparse`) |
+| G5 | Rust symbol precision ≥ 98% | PASS (corpus khớp 11/11 symbol, precision 100%) |
+| G6 | Rust definition lookup 100% acceptance corpus | PASS (`definition_lookup_is_exact_on_the_acceptance_corpus`) |
+| G7 | stale symbol rate 0 | PASS (`symbol_rename_leaves_no_stale_symbol`) |
+| G8 | hash invalidation tests | PASS (touch/one-edit/dirty source) |
+| G9 | restart reuse + corrupt rebuild | PASS (`restart_reuses_the_persisted_index`, `corrupt_index_rebuilds_deterministically`) |
+| G10 | dependency checker (`wind deps check`) | PASS (16 packages, không forbidden edge/cycle) |
+| G11 | P14 routing 8/8 unchanged | PASS (5 test ai_navigation, 8 case cũ + case P17 mới) |
+
+P18 (L3 Architecture + Context Planner) có thể bắt đầu.
 
