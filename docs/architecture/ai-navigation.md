@@ -58,7 +58,7 @@ Nếu một bug bình thường bắt coding agent đọc 8 crates / 15 files / 
 | Provider credential resolution | `core/model/wind-model/src/ports/credential_port.rs` (impl: composition root) |
 | Provider adapters / response parsing | `adapters/wind-adapters/src/providers/` (`openrouter_*`, `sse.rs`, `scripted*`) |
 | Session lifecycle / recovery | `core/session/wind-session/src/recovery/` (lifecycle: `lifecycle/`, history/snapshot: `history/`) |
-| Context assembly / history / instruction | `core/context/wind-context/src/{context_builder.rs,instruction,history,budget}/` |
+| Context assembly / history / instruction / evidence / working set | `core/context/wind-context/src/{context_builder.rs,instruction,history,budget,evidence}/` (+ `src/working_set.rs`, `src/agent_phase.rs`) |
 | Allow / ask / deny, risk, approval | `core/security/wind-security/src/{policy,approval}/` |
 | Sandbox profile / fail-closed preflight | `core/security/wind-security/src/sandbox/` |
 | Workspace authority / protected paths | `core/workspace/wind-workspace/src/{authority,path}.rs` |
@@ -90,7 +90,7 @@ Layout target đã hoàn tất ở P13; bảng dưới là vị trí thật củ
 | `core/model` | **`wind-model`** tại `core/model/wind-model` (domain + catalog + routing + streaming + application + ports) | P05 |
 | `core/tooling` | **`wind-tooling`** tại `core/tooling/wind-tooling` (domain + registry validation + execution semantics + lifecycle); pipeline/tools tại `adapters/wind-adapters/src/tools`, process mechanics tại `platform/wind-platform` | P06/P13 |
 | `core/session` | **`wind-session`** tại `core/session/wind-session` (lifecycle + recovery + history + snapshots + ports) | P07/P13 |
-| `core/context` | **`wind-context`** tại `core/context/wind-context` (instruction + history + budget + builder) | P08 |
+| `core/context` | **`wind-context`** tại `core/context/wind-context` (instruction + history + budget + builder; P16 thêm `evidence/` + `working_set.rs` + `agent_phase.rs`) | P08/P16 |
 | `core/security` | **`wind-security`** tại `core/security/wind-security` (policy + approval + sandbox semantics + ports); Win32 probes/mechanics tại `platform/wind-platform` | P09/P13 |
 | `core/workspace` | **`wind-workspace`** tại `core/workspace/wind-workspace` (authority + protected paths + ports); filesystem implementation tại `platform/wind-platform/src/filesystem/` | P09/P13 |
 | `protocol` (wire) | **`wind-protocol`** tại `protocol/wind-protocol` (command/event/receipt envelopes, version contracts, `ContractError`, schema generator); model protocol schema tại `core/model/wind-model/src/schema.rs` | P11/P13 |

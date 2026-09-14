@@ -1,8 +1,11 @@
 //! The canonical prompt builder.
 
+use crate::agent_phase::AgentPhase;
 use crate::budget::{estimate_tokens, ContextLimits};
+use crate::evidence::{Evidence, EvidenceSet};
 use crate::history::HistoryMessage;
 use crate::instruction::InstructionSet;
+use crate::working_set::{TaskScope, WorkingSet};
 use thiserror::Error;
 use wind_model::domain::{ChatMessage, ChatRole, ContentBlock};
 
@@ -15,10 +18,21 @@ pub enum TruncationStrategy {
     DropOldestHistory,
 }
 
+/// Everything one build needs. P16.5 expands the request with the task scope,
+/// the agent phase, the task-scoped working set and curated evidence units;
+/// the agent never supplies raw L1/L2/L3.
 #[derive(Debug, Clone)]
 pub struct ContextBuildRequest {
+    /// Task/session scope. `None` for a task-less direct turn.
+    pub task: Option<TaskScope>,
+    /// Agent phase driving the level mix (P16.5/P18.7).
+    pub agent_state: AgentPhase,
     pub instructions: InstructionSet,
     pub history: Vec<HistoryMessage>,
+    /// Task-scoped working set; its task must match [`Self::task`].
+    pub working_set: Option<WorkingSet>,
+    /// Curated evidence units (authority/provenance carrying).
+    pub evidence: EvidenceSet,
     pub current_input: String,
     pub limits: ContextLimits,
     pub strategy: TruncationStrategy,
@@ -30,6 +44,10 @@ pub struct BuiltContext {
     pub estimated_input_tokens: u64,
     pub dropped_history: u64,
     pub truncated: bool,
+    /// P16.5: evidence resolved to authoritative units — conflict winners
+    /// that are fresh and carry complete provenance (P16.2), in deterministic
+    /// order. The agent never sees this; P19 packs it into the context.
+    pub authoritative_evidence: Vec<Evidence>,
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -40,6 +58,11 @@ pub enum ContextError {
     UnknownContextLimit,
     #[error("context budget exceeded: estimated {estimated} tokens > available {available}")]
     BudgetExceeded { estimated: u64, available: u64 },
+    #[error("working set task {working_set:?} does not match the request task {request:?}")]
+    TaskScopeMismatch {
+        request: Option<String>,
+        working_set: String,
+    },
 }
 
 /// Build the canonical message list.
@@ -48,10 +71,26 @@ pub enum ContextError {
 /// * instructions become exactly one `system` message; history and user input
 ///   can never be promoted to `system`;
 /// * truncation only drops the oldest history messages;
-/// * the current input is never dropped or truncated.
+/// * the current input is never dropped or truncated;
+/// * a working set never crosses tasks (P16.4).
 pub fn build_context(request: ContextBuildRequest) -> Result<BuiltContext, ContextError> {
     if request.current_input.trim().is_empty() {
         return Err(ContextError::EmptyInput);
+    }
+    match (&request.task, &request.working_set) {
+        (Some(task), Some(working_set)) if task != working_set.task() => {
+            return Err(ContextError::TaskScopeMismatch {
+                request: Some(task.id().to_string()),
+                working_set: working_set.task().id().to_string(),
+            });
+        }
+        (None, Some(working_set)) => {
+            return Err(ContextError::TaskScopeMismatch {
+                request: None,
+                working_set: working_set.task().id().to_string(),
+            });
+        }
+        _ => {}
     }
     let available = request
         .limits
@@ -124,17 +163,26 @@ pub fn build_context(request: ContextBuildRequest) -> Result<BuiltContext, Conte
         }],
     });
 
+    let authoritative_evidence = request
+        .evidence
+        .authoritative()
+        .into_iter()
+        .cloned()
+        .collect();
+
     Ok(BuiltContext {
         messages,
         estimated_input_tokens: estimated,
         dropped_history: dropped,
         truncated: dropped > 0,
+        authoritative_evidence,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::evidence::{ContentHash, Evidence, EvidenceKind, EvidenceSource, Provenance};
     use crate::instruction::InstructionScope;
 
     fn request(history: Vec<HistoryMessage>, input: &str) -> ContextBuildRequest {
@@ -143,8 +191,12 @@ mod tests {
             .push(InstructionScope::Product, "You are WindAgent.", None)
             .unwrap();
         ContextBuildRequest {
+            task: None,
+            agent_state: AgentPhase::Understand,
             instructions,
             history,
+            working_set: None,
+            evidence: EvidenceSet::new(),
             current_input: input.to_string(),
             limits: ContextLimits {
                 context_limit: Some(200),
@@ -243,6 +295,48 @@ mod tests {
             built.messages.len(),
             3,
             "system + real history + current input"
+        );
+    }
+
+    #[test]
+    fn working_set_from_another_task_is_rejected() {
+        let mut request = request(vec![], "hello");
+        let task = TaskScope::new("turn_1", "fix");
+        request.task = Some(task.clone());
+        request.working_set = Some(WorkingSet::new(TaskScope::new("turn_2", "other")));
+        assert!(matches!(
+            build_context(request).unwrap_err(),
+            ContextError::TaskScopeMismatch { .. }
+        ));
+    }
+
+    #[test]
+    fn only_authoritative_evidence_is_returned() {
+        let mut request = request(vec![], "hello");
+        let l1 = Evidence::new(
+            "l1",
+            EvidenceKind::File,
+            EvidenceSource::SourceAst,
+            Provenance::complete("ws", "src/lib.rs", ContentHash::new("h1").unwrap()),
+            "fn main()",
+        );
+        let unknown = Evidence::new(
+            "inference",
+            EvidenceKind::Architecture,
+            EvidenceSource::LlmInference,
+            Provenance::unknown(),
+            "the agent owns the loop",
+        );
+        request.evidence.insert(unknown);
+        request.evidence.insert(l1);
+        let built = build_context(request).unwrap();
+        assert_eq!(
+            built
+                .authoritative_evidence
+                .iter()
+                .map(Evidence::id)
+                .collect::<Vec<_>>(),
+            vec!["l1"]
         );
     }
 }

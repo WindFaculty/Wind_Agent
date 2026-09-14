@@ -13,6 +13,7 @@ use crate::completion::CompletionOutput;
 use crate::error::AgentError;
 use crate::events::EventPointer;
 use crate::facade::AgentRuntime;
+use crate::ports::context_port::ContextStepState;
 use crate::ports::model_port::{AttemptSummary, ModelStreamConsumer};
 use std::time::Instant;
 use wind_kernel::{CorrelationId, TurnId};
@@ -84,8 +85,32 @@ impl AgentRuntime {
         tool_schemas: &[ToolSchema],
         coding_step: bool,
     ) -> Result<TurnRunReport, AgentError> {
+        self.run_turn_step_with_context(
+            turn_id,
+            correlation_id,
+            consumer,
+            cancel,
+            tool_schemas,
+            coding_step,
+            &ContextStepState::default(),
+        )
+    }
+
+    /// One model request with the P16 task-scoped step state (working set
+    /// observations and curated evidence) forwarded to the context port.
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_turn_step_with_context(
+        &self,
+        turn_id: &TurnId,
+        correlation_id: &CorrelationId,
+        consumer: &mut dyn ModelStreamConsumer,
+        cancel: &CancelToken,
+        tool_schemas: &[ToolSchema],
+        coding_step: bool,
+        step: &ContextStepState,
+    ) -> Result<TurnRunReport, AgentError> {
         let started = Instant::now();
-        let context = self.prepare_turn_step(turn_id, coding_step, correlation_id)?;
+        let context = self.prepare_turn_step(turn_id, coding_step, correlation_id, step)?;
         let plan =
             self.plan_model_step(&context, turn_id, tool_schemas, correlation_id, coding_step)?;
 

@@ -61,7 +61,10 @@ pub use execution::execution_loop::{CodingLoop, CodingOutcome, CodingReport};
 pub use execution::tool_economy::ToolEconomy;
 pub use facade::{AgentRuntime, NullConsumer};
 pub use ports::context_port::{
-    BuiltContextView, ContextHistoryMessage, ContextLimitsView, ContextPort, ContextRequest,
+    BuiltContextView, ContextAgentState, ContextAuthority, ContextEvidence, ContextEvidenceKind,
+    ContextEvidenceSource, ContextHistoryMessage, ContextHypothesis, ContextLimitsView,
+    ContextObservation, ContextPort, ContextProvenance, ContextRequest, ContextStepState,
+    ContextTask, ContextWorkingSet,
 };
 pub use ports::event_publisher::EventPublisher;
 pub use ports::model_port::{

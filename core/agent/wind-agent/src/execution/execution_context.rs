@@ -5,7 +5,8 @@ use crate::domain::turn_state::TurnSnapshot;
 use crate::error::AgentError;
 use crate::facade::AgentRuntime;
 use crate::ports::context_port::{
-    BuiltContextView, ContextHistoryMessage, ContextLimitsView, ContextRequest,
+    BuiltContextView, ContextAgentState, ContextHistoryMessage, ContextLimitsView, ContextRequest,
+    ContextStepState, ContextTask, ContextWorkingSet,
 };
 use crate::ports::model_port::ResolvedModelInfo;
 use crate::ports::session_reader::{SessionRunState, SessionSnapshot};
@@ -26,6 +27,7 @@ impl AgentRuntime {
         turn_id: &TurnId,
         coding_step: bool,
         correlation_id: &CorrelationId,
+        step: &ContextStepState,
     ) -> Result<TurnStepContext, AgentError> {
         let turn = self.load_turn(turn_id)?;
         turn.ensure_runnable(turn_id)?;
@@ -64,11 +66,31 @@ impl AgentRuntime {
                 history.push(ContextHistoryMessage { role, blocks });
             }
         }
+        // P16.5: the turn is the task scope of a coding step. The task is
+        // runtime-owned: a caller-supplied working set is re-scoped to it so a
+        // working set can never cross tasks (P16.4).
+        let task = coding_step.then(|| ContextTask {
+            id: turn_id.as_str().to_string(),
+            description: current_text.clone(),
+        });
+        let (working_set, agent_state) = match &task {
+            Some(task) => {
+                let mut working_set = step.working_set.clone();
+                working_set.task = Some(task.clone());
+                (working_set, ContextAgentState::Implement)
+            }
+            // A task-less direct turn carries no working set.
+            None => (ContextWorkingSet::default(), ContextAgentState::Understand),
+        };
         let resolved = self.model.resolve(&self.config.model_id)?;
         let built = self.context.build(ContextRequest {
+            task,
+            agent_state,
             product_instruction: self.config.product_instruction.clone(),
             workspace_instruction: self.config.workspace_instruction.clone(),
             history,
+            working_set,
+            evidence: step.evidence.clone(),
             current_input: current_text,
             limits: ContextLimitsView {
                 context_limit: resolved.context_limit,

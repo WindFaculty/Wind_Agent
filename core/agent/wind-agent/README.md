@@ -28,6 +28,7 @@ crates, so an agent change never opens a bridge crate.
 | Repeated-step / alternating-cycle loop detection (P15.2) | `src/termination/loop_detector.rs` |
 | Early completion (cached deterministic verification, P15.3) | `src/execution/execution_loop.rs` (`try_complete`) |
 | Tool-economy digest in the model context (P15.4) | `src/execution/tool_economy.rs` |
+| Tool observations → task-scoped working set (P16.6) | `src/execution/tool_economy.rs` |
 | P15 behavior policy (windows, thresholds, toggles) | `src/domain/loop_policy.rs` |
 | Stops too early / too late (budget + finalize) | `src/termination/termination_policy.rs`, `src/termination/stop_condition.rs` |
 | Wall-clock timeout | `src/termination/timeout.rs` |
@@ -41,6 +42,7 @@ crates, so an agent change never opens a bridge crate.
 | Tool interaction (port) | `src/ports/tool_port.rs` |
 | Persistence / atomic commit (port) | `src/ports/turn_repository.rs` |
 | Context assembly (port) | `src/ports/context_port.rs` |
+| Context request task/phase/working set/evidence (P16.5) | `src/ports/context_port.rs` |
 | Session state read (port) | `src/ports/session_reader.rs` |
 | Event publication (port) | `src/ports/event_publisher.rs` |
 | Verification transport (port) | `src/ports/verifier_port.rs` |

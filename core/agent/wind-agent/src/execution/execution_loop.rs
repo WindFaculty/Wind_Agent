@@ -30,6 +30,7 @@ use crate::execution::tool_step::{
     execute_tool_batch, ToolBatchExit, ToolBatchRequest, ToolBatchState,
 };
 use crate::facade::AgentRuntime;
+use crate::ports::context_port::ContextStepState;
 use crate::ports::model_port::ModelStreamConsumer;
 use crate::ports::tool_port::{ToolDispatch, WorkspaceContext};
 use crate::ports::verifier_port::VerifierPort;
@@ -197,14 +198,22 @@ impl CodingLoop {
                 self.runtime
                     .append_instruction_message(turn_id, "user", &digest)?;
             }
+            // P16.6: the same tool-economy state reaches the context port as
+            // structured observations in the task-scoped working set. The
+            // legacy digest above keeps P15 behavior unchanged until P19.
+            let step_state = ContextStepState {
+                working_set: economy.working_set(state.effect_revision),
+                evidence: Vec::new(),
+            };
 
-            let step = self.runtime.run_turn_step(
+            let step = self.runtime.run_turn_step_with_context(
                 turn_id,
                 correlation_id,
                 consumer,
                 cancel,
                 &schemas,
                 true,
+                &step_state,
             )?;
             state.model_calls += 1;
 

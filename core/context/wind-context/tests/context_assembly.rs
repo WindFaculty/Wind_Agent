@@ -2,8 +2,8 @@
 //! canonical message list; provenance and truncation stay deterministic.
 
 use wind_context::{
-    build_context, ContextBuildRequest, ContextError, ContextLimits, HistoryMessage,
-    InstructionScope, InstructionSet, TruncationStrategy,
+    build_context, AgentPhase, ContextBuildRequest, ContextError, ContextLimits, EvidenceSet,
+    HistoryMessage, InstructionScope, InstructionSet, TruncationStrategy,
 };
 use wind_model::domain::{ChatRole, ContentBlock};
 
@@ -47,8 +47,12 @@ fn limits(context_limit: u64, reserved: u64, safety: u64) -> ContextLimits {
 #[test]
 fn instructions_history_and_input_assemble_in_order() {
     let built = build_context(ContextBuildRequest {
+        task: None,
+        agent_state: AgentPhase::Understand,
         instructions: system_instructions(),
         history: vec![user_message("first"), user_message("second")],
+        working_set: None,
+        evidence: EvidenceSet::new(),
         current_input: "Now do the thing".to_string(),
         limits: limits(1_000, 100, 100),
         strategy: TruncationStrategy::Reject,
@@ -95,8 +99,12 @@ fn instruction_provenance_is_preserved_inside_the_capability() {
 fn drop_oldest_history_keeps_the_newest_context() {
     let long = |text: &str| user_message(&text.repeat(200));
     let built = build_context(ContextBuildRequest {
+        task: None,
+        agent_state: AgentPhase::Understand,
         instructions: system_instructions(),
         history: vec![long("a"), long("b"), long("c")],
+        working_set: None,
+        evidence: EvidenceSet::new(),
         current_input: "q".to_string(),
         limits: limits(150, 40, 10),
         strategy: TruncationStrategy::DropOldestHistory,
@@ -120,8 +128,12 @@ fn drop_oldest_history_keeps_the_newest_context() {
 fn current_input_is_never_dropped_even_under_drop_oldest_history() {
     let history = vec![user_message(&"a".repeat(400))];
     let error = build_context(ContextBuildRequest {
+        task: None,
+        agent_state: AgentPhase::Understand,
         instructions: system_instructions(),
         history,
+        working_set: None,
+        evidence: EvidenceSet::new(),
         current_input: "x".repeat(400),
         limits: ContextLimits {
             context_limit: Some(20),

@@ -1,4 +1,4 @@
-# Migration Ledger (P00 → P15)
+# Migration Ledger (P00 → P16)
 
 Sổ theo dõi tiến độ refactor Core V2. Mỗi phase phải là một trạng thái hợp lệ:
 `compile + test được + git bisect được`. Không big-bang, không đổi behavior trước P15.
@@ -26,6 +26,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | **P13** | Remove compatibility crates | xoá legacy re-export crate | **DONE** | fmt, clippy, workspace test (458/0/2), 11 arch tests PASS, `check-deps.ps1 -SelfTest` PASS (15 packages), architecture debt = 0 | `core/*/src/{domain,ports}/**`; `adapters/wind-adapters/src/{providers,tools,filesystem,secrets,agent,messaging}`; `platform/wind-platform/src/{configuration,observability}`; `core/kernel/wind-kernel/tests/domain_contract.rs`; `runtime/wind-runtime/src/composition/**` |
 | **P14** | AI navigation acceptance | gate `tests/architecture/ai_navigation.rs` + đo locality 8 case | **DONE** | 5 test P14 PASS; 243 routing target resolve; 8/8 case trong budget (files ≤6, context ≤2000 LOC) | `tests/architecture/ai_navigation.rs`; `docs/architecture/ai-navigation.md` §4.1; `tests/architecture/README.md` |
 | **P15** | Agent loop & latency optimization | duplicate detection, loop detector, early completion, tool economy, benchmark metrics | **DONE** | fmt, clippy (`-D warnings`), workspace test (482/0/2), 11 arch tests PASS, `check-deps -SelfTest` PASS, 5 P15 acceptance test PASS, offline harness dry-run trả `duplicate_calls_{proposed,suppressed}`/`loop_signals` | `core/agent/wind-agent/src/{domain/loop_policy.rs,execution/duplicate_calls.rs,execution/tool_economy.rs,termination/loop_detector.rs}`; `execution/{execution_loop,tool_step}.rs`; `runtime/wind-runtime/tests/p15_optimization.rs`; `scripts/kira_agent_benchmark.py`; `docs/refactor/optimization-p15.md` |
+| **P16** | Context evidence foundation | evidence/provenance vocabulary, semantic `ContextUnit`, task-scoped `WorkingSet`, `ContextPort` expansion, ToolEconomy → observations bridge | **DONE** | fmt, clippy (`-D warnings`), workspace test (520/0/2), arch suite PASS, `wind deps check` PASS (15 packages), P15 acceptance 5/5 PASS, `evidence_foundation` 7/7 PASS | `core/context/wind-context/src/{evidence/*,history/unit.rs,working_set.rs,agent_phase.rs,context_builder.rs}`; `core/agent/wind-agent/src/{ports/context_port.rs,execution/{execution_context,execution_loop,tool_economy,execute_turn}.rs}`; `adapters/wind-adapters/src/agent/context.rs`; `core/context/wind-context/tests/evidence_foundation.rs`; `adapters/wind-adapters/tests/context_evidence.rs` |
 
 ## P00 deliverables (đã hoàn thành)
 
@@ -965,4 +966,56 @@ P15 có thể bắt đầu.
 | G5 | P15 acceptance | PASS (5/5 test: suppress + report, loop fail-fast, nudge recovery, alternating cycle, cached verification) |
 | G6 | protected-file violation = 0 | giữ nguyên (không đổi authority/policy) |
 | G7 | P15.5 benchmark wiring | PASS (offline harness dry-run `--run 0 --no-grade` trả đủ metric; live comparison chạy khi có `KIRA_API_KEY`) |
+
+## P16 deliverables (đã hoàn thành)
+
+1. **P16.1 evidence vocabulary** — `core/context/wind-context/src/evidence/{source,authority}.rs`:
+   `EvidenceSource` (runtime verification > compiler/LSP > source/AST > static
+   relation > architecture inference > LLM inference) và `Authority`
+   (`L1 > L2 > L3`, suy ra từ source, không do caller chọn).
+2. **P16.2 provenance bắt buộc** — `evidence/provenance.rs` + `evidence/evidence.rs`:
+   `Provenance { workspace, path, content_hash, symbol, range, retrieval_reason }`,
+   `Freshness` (fresh/stale/unknown); `Evidence::is_authoritative` chỉ đúng khi
+   provenance đầy đủ và hash còn fresh. `EvidenceSet` resolve conflict theo
+   strength (authority → source → confidence → id) và sắp thứ tự deterministic,
+   không silently merge.
+3. **P16.3 semantic history unit** — `history/unit.rs`: `ContextUnit`
+   (`UserTurn`, `AssistantTurn`, `ToolExchange`, `RuntimeObservation`,
+   `VerificationObservation`, `Summary`); `ToolExchange` chỉ tạo được qua
+   `pair` (call + result, id khớp) nên compaction không thể tách đôi;
+   `units_from_history` + `drop_oldest_units` bảo toàn atomicity.
+4. **P16.4 working set contract** — `working_set.rs`: `WorkingSet` task/session
+   scoped với `TaskScope` guard (`ForeignTask` error), file/symbol/observation/
+   hypothesis/question state và `effect_revision`; `WorkingSetParts` cho adapter
+   map/restore (P19 persistence dùng lại shape này).
+5. **P16.5 ContextPort evolution** — `wind-agent/src/ports/context_port.rs`:
+   request thêm `task`, `agent_state` (`ContextAgentState`), `working_set`,
+   `evidence`; adapter `wind-adapters/src/agent/context.rs` map view → domain và
+   validate authority/source + hash trước khi build. `BuiltContext` trả
+   `authoritative_evidence`; agent và model không thấy raw L1/L2/L3.
+6. **P16.6 ToolEconomy bridge** — `execution/tool_economy.rs` giữ nguyên digest
+   rendering (P15 parity) và expose structured observations +
+   `working_set(effect_revision)`; `execution_loop.rs` truyền `ContextStepState`
+   qua `run_turn_step_with_context`. P19 mới cut-over hoàn toàn.
+7. **Tests** — `core/context/wind-context/tests/evidence_foundation.rs` (7
+   acceptance case) + unit test trong `evidence/`, `history/unit.rs`,
+   `working_set.rs`, `agent_phase.rs` + `adapters/wind-adapters/tests/context_evidence.rs`.
+8. **Docs** — README/ARCHITECTURE của `wind-context` (routing/authority/invariant
+   P16), `wind-agent` README thêm route P16, `docs/architecture/ai-navigation.md`
+   cập nhật khu vực context.
+
+## P16 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 520 passed / 0 failed / 2 ignored |
+| G3 | architecture suite | PASS (file-size, boundaries, public surface, dependency; không debt mới) |
+| G4 | dependency checker (`wind deps check`) | PASS (15 package, không forbidden edge/cycle) |
+| G5 | P15 acceptance unchanged | PASS (5/5: duplicate suppress, loop fail-fast, nudge recovery, alternating cycle, cached verification) |
+| G6 | P16 acceptance (`evidence_foundation`) | PASS 7/7: atomic tool exchange, L3 không override L1, stale hash, unknown provenance, input không bị drop, working set task-scoped, deterministic ordering |
+| G7 | protected-file violation = 0 | giữ nguyên (không đổi authority/policy) |
+
+P17 (Code Intelligence L1/L2) có thể bắt đầu.
 
