@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use wind_app::{CommandKind, LoggingMode, Runtime, RuntimeOptions, SessionId, TurnId};
-use wind_domain::TurnState;
+use wind_runtime::TurnState;
+use wind_runtime::{CommandKind, LoggingMode, Runtime, RuntimeOptions, SessionId, TurnId};
 
 fn wind() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_wind"))

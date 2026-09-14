@@ -4,7 +4,7 @@ use crate::exit;
 use crate::runtime_support::{exit_for_error, open_runtime, RuntimeArgs};
 use serde_json::json;
 use std::path::PathBuf;
-use wind_app::ArtifactId;
+use wind_runtime::{AppError, ArtifactId, SessionId};
 
 pub enum ArtifactCommand {
     Put {
@@ -33,7 +33,7 @@ pub fn run(args: RuntimeArgs, command: ArtifactCommand) -> i32 {
             mime,
             provenance,
         } => {
-            let session_id = match wind_app::SessionId::new(&session_id) {
+            let session_id = match SessionId::new(&session_id) {
                 Ok(id) => id,
                 Err(error) => {
                     eprintln!("[fail] invalid session id: {error}");
@@ -47,7 +47,7 @@ pub fn run(args: RuntimeArgs, command: ArtifactCommand) -> i32 {
                     return exit::INVALID;
                 }
             };
-            match runtime.artifact_put(
+            match runtime.artifacts.put(
                 &session_id,
                 None,
                 &kind,
@@ -78,7 +78,7 @@ pub fn run(args: RuntimeArgs, command: ArtifactCommand) -> i32 {
                     return exit::INVALID;
                 }
             };
-            match runtime.artifact_inspect(&artifact_id) {
+            match runtime.artifacts.inspect(&artifact_id) {
                 Ok(inspection) => {
                     let value = json!({
                         "artifact_id": inspection.artifact_id.as_str(),
@@ -115,7 +115,7 @@ pub fn run(args: RuntimeArgs, command: ArtifactCommand) -> i32 {
                 Err(error) => fail(args.json, &error),
             }
         }
-        ArtifactCommand::Scan => match runtime.scan_orphans() {
+        ArtifactCommand::Scan => match runtime.artifacts.scan_orphans() {
             Ok(report) => {
                 let value = json!({
                     "metadata_unresolved": report.metadata_unresolved,
@@ -133,7 +133,7 @@ pub fn run(args: RuntimeArgs, command: ArtifactCommand) -> i32 {
     }
 }
 
-fn fail(json_output: bool, error: &wind_app::AppError) -> i32 {
+fn fail(json_output: bool, error: &AppError) -> i32 {
     let _ = json_output;
     eprintln!("[fail] {error}");
     exit_for_error(error)

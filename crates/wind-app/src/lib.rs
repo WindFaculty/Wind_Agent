@@ -1,126 +1,80 @@
-//! Application composition root and lifecycle (G01-06).
+//! Compatibility bridge for the pre-P12 `wind-app` composition root.
 //!
-//! Clients (CLI today, daemon/TUI/Desktop later) only enter through this
-//! facade. `wind-app` is the single place that wires configuration,
-//! observability and future runtime ports; it never exposes storage, provider
-//! or Python handles to callers.
+//! The runtime now lives in `runtime/wind-runtime`; this crate exists only so
+//! pre-P12 callers keep compiling. Every item is an explicit re-export (no glob
+//! re-exports, no logic). P13 removes this crate together with the other
+//! compatibility bridges.
 
-// AppError wraps structured ConfigError provenance; see wind-config note.
 #![allow(clippy::result_large_err)]
 
-pub mod agent_workspace;
-pub mod app;
-pub mod chat_handler;
-pub mod command_handler;
-pub mod doctor;
-pub mod error;
-pub mod id_source;
-pub mod lifecycle;
-pub mod model;
-pub mod recovery;
-pub mod runtime;
-pub mod schema;
-pub mod tooling;
-
-pub use agent_workspace::AgentWorkspace;
-pub use app::{App, AppDependencies, AppOptions, LoggingMode};
-pub use chat_handler::ChatCommandHandler;
-pub use command_handler::SessionCommandHandler;
-pub use doctor::{run_doctor, CheckStatus, DoctorOptions, DoctorReport};
-pub use error::AppError;
-pub use id_source::SystemIdSource;
-pub use lifecycle::AppState;
-pub use model::ModelRuntime;
-pub use recovery::{RecoveryCoordinator, RecoverySummary};
-pub use runtime::{CancelTurnOutcome, ChatOutcome, CodingTaskOutcome, Runtime, RuntimeOptions};
-pub use tooling::{
-    AgentDefinition, AgentDefinitions, DispatchAdapter, Tooling, ToolingConfig, ToolsConfig,
+// Composition root (new name: `WindRuntime`; `Runtime` is the transitional
+// alias re-exported for pre-P12 callers).
+pub use wind_runtime::{AgentDefinition, AgentDefinitions};
+pub use wind_runtime::{
+    AgentWorkspace, App, AppDependencies, AppError, AppOptions, AppState, ArtifactStore,
+    CancelTurnOutcome, ChatCommandHandler, ChatOutcome, CodingTaskOutcome, DispatchAdapter,
+    LoggingMode, ModelRuntime, RecoveryCoordinator, RecoverySummary, Runtime, RuntimeOptions,
+    SessionCommandHandler, SystemIdSource, Tooling, ToolingConfig, ToolsConfig, WindRuntime,
 };
 
-// Durable runtime facade types: clients render these, they never construct
-// storage/services themselves.
-pub use wind_artifacts::{
-    ArtifactInspection, ArtifactStore, ArtifactView, OrphanScanReport, WriteRequest,
-};
-pub use wind_command_runtime::{CommandHandler, CommandRuntime, CommandScope};
-pub use wind_event_runtime::{EventBus, EventPointer, EventStore};
-pub use wind_kernel::{Clock, IdKind, IdSource};
-pub use wind_protocol::{
-    CommandEnvelope, CommandKind, CommandReceipt, EventCursor, EventEnvelope, ReceiptDisposition,
-};
-pub use wind_session::{
-    ProjectionReport, SessionMutation, SessionProjection, SessionService, SessionSummary,
-    SessionView, SnapshotLoad, SnapshotReport, SnapshotService, TurnFixture,
-};
-pub use wind_storage::backup::{
+// Diagnostics and schema helpers.
+pub use wind_runtime::{init_diagnostics_logging, latest_backup_dir, run_doctor};
+pub use wind_runtime::{schema, Check, CheckStatus, DoctorOptions, DoctorReport};
+
+// Durable runtime facade types.
+pub use wind_runtime::{
     create_backup, inspect_backup, restore_backup, BackupArtifactEntry, BackupInspection,
     BackupManifest, BackupReport, RestoreReport,
 };
-
-/// Newest backup directory under a runtime root, if any.
-pub fn latest_backup_dir(runtime_root: &std::path::Path) -> Option<std::path::PathBuf> {
-    let dir = runtime_root.join("backups");
-    let mut entries = Vec::new();
-    for entry in std::fs::read_dir(dir).ok()? {
-        let path = entry.ok()?.path();
-        if path.is_dir() && path.join(wind_storage::backup::MANIFEST_FILE).is_file() {
-            entries.push(path);
-        }
-    }
-    entries.sort();
-    entries.pop()
-}
-pub use wind_storage::{
+pub use wind_runtime::{local_principal_id, ResolvedWorkspace, WorkspaceError, WorkspaceService};
+pub use wind_runtime::{ArtifactInspection, ArtifactView, OrphanScanReport, WriteRequest};
+pub use wind_runtime::{
     ArtifactOrphanRepository, BootstrapReport, Durability, FaultPoint, Storage, StorageError,
     StorageOptions, StoragePaths, FAULT_ENV,
 };
-pub use wind_workspace::{local_principal_id, ResolvedWorkspace, WorkspaceError, WorkspaceService};
+pub use wind_runtime::{Clock, IdKind, IdSource};
+pub use wind_runtime::{
+    CommandEnvelope, CommandKind, CommandReceipt, EventCursor, EventEnvelope, ReceiptDisposition,
+};
+pub use wind_runtime::{CommandHandler, CommandRuntime, CommandScope};
+pub use wind_runtime::{EventBus, EventPointer, EventStore};
+pub use wind_runtime::{
+    ProjectionReport, SessionMutation, SessionProjection, SessionService, SessionSummary,
+    SessionView, SnapshotLoad, SnapshotReport, SnapshotService, TurnFixture,
+};
 
-// Facade re-exports: clients use application types, not crate internals.
-pub use wind_config::{
-    load as load_config, load_providers, validate_logging_file, validate_logging_file_semantically,
+// Configuration and primitives.
+pub use wind_runtime::LoggingGuard;
+pub use wind_runtime::{
+    load_config, load_providers, validate_logging_file, validate_logging_file_semantically,
     validate_wind_file, validate_wind_file_semantically, AgentSettings, ConfigError,
     EffectiveConfig, GatewaySettings, LoadOptions, LogDestination, LogFormat, LogLevel,
     LoggingLayer, LoggingSettings, ProviderConfig, ProviderInstanceSettings, ProviderLoadOptions,
     WindLayer,
 };
-pub use wind_domain::{
-    ArtifactId, CorrelationId, ErrorCode, PrincipalId, SessionId, SnapshotId, TurnId, WorkspaceId,
+pub use wind_runtime::{
+    ArtifactId, CorrelationId, ErrorCode, OperationId, PrincipalId, SessionId, SessionState,
+    SnapshotId, TurnId, TurnState, WorkspaceId,
 };
-pub use wind_model::domain::{CancelToken, ModelCapability};
-pub use wind_observability::LoggingGuard;
-pub use wind_secrets::{SecretRef, SecretStore, SecretValue};
+pub use wind_runtime::{CancelToken, ModelCapability, ModelStreamEvent, ProviderError};
+pub use wind_runtime::{SecretRef, SecretStore, SecretValue};
 
-// G03 model/agent facade re-exports.
-pub use wind_agent_runtime::{
+// G03 model/agent facade types.
+pub use wind_runtime::CostEstimate;
+pub use wind_runtime::{
     command_plan, AgentConfig, AgentError, CodingBudget, CodingLoop, CodingOutcome, CodingReport,
     ConsumeOutcome, ContextStrategy, GatewayConsumer, InterruptReport, ToolDispatch,
-    ToolDispatchOutcome, TurnInput, TurnOutcome, TurnRunReport, VerificationRunner,
-    WorkspaceContext,
+    ToolDispatchOutcome, TurnInput, TurnOutcome, TurnRunReport, VerificationResult,
+    VerificationRunner, WorkspaceContext,
 };
-pub use wind_context::{BuiltContext, ContextError, TruncationStrategy};
-pub use wind_model::application::{
+pub use wind_runtime::{
     AttemptRecord, GatewayConfig, GatewayError, GatewayLimits, GatewayMetrics, GatewayOutcome,
     ModelGatewayService, ProviderInstanceConfig, RetryPolicy,
 };
-pub use wind_model::catalog::{ModelRecord, ProviderProtocol, StaticModelCatalog};
-pub use wind_model::domain::CostEstimate;
-pub use wind_storage::{ModelToolCallRow, ModelUsageRow, TurnMessageRow, UsageTotals};
+pub use wind_runtime::{BuiltContext, ContextError, TruncationStrategy};
+pub use wind_runtime::{ModelRecord, ProviderProtocol, StaticModelCatalog};
+pub use wind_runtime::{ModelToolCallRow, ModelUsageRow, TurnMessageRow, UsageTotals};
 
-/// Initialize process logging for diagnostics with safe defaults. Repeated
-/// calls are harmless (an already-installed subscriber is left untouched).
-pub fn init_diagnostics_logging() -> Result<(), AppError> {
-    use wind_observability::{
-        LogDestination as ObsDestination, LogFormat as ObsFormat, LoggingInit,
-    };
-    let settings = LoggingInit {
-        level: tracing::Level::INFO,
-        format: ObsFormat::Json,
-        destination: ObsDestination::Stderr,
-    };
-    match wind_observability::init(settings) {
-        Ok(_) => Ok(()),
-        Err(wind_observability::LoggingError::AlreadyInitialized) => Ok(()),
-        Err(error) => Err(AppError::Logging(error)),
-    }
-}
+// P12 facades (new surface; pre-P12 callers used the handle methods).
+pub use wind_runtime::ToolLedgerSummary;
+pub use wind_runtime::{AgentFacade, ArtifactFacade, ModelFacade, SessionFacade, ToolFacade};

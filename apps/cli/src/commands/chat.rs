@@ -8,14 +8,13 @@ use crate::exit;
 use crate::runtime_support::{
     exit_for_error, exit_for_receipt, open_runtime, print_json, RuntimeArgs,
 };
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::io::{BufRead, Write};
-use wind_app::{
-    AppError, CancelToken, CommandKind, CommandReceipt, ConsumeOutcome, GatewayConsumer, Runtime,
-    SessionId, TurnOutcome, TurnRunReport,
+use wind_runtime::{
+    AppError, CancelToken, CancelTurnOutcome, CommandReceipt, ConsumeOutcome, GatewayConsumer,
+    ModelStreamEvent, ProviderError, SessionId, SessionState, TurnId, TurnOutcome, TurnRunReport,
+    WindRuntime,
 };
-use wind_contracts::model::{ModelStreamEvent, ProviderError};
-use wind_domain::SessionState;
 
 /// Terminal renderer for canonical stream events.
 pub(crate) struct CliConsumer {
@@ -38,7 +37,7 @@ impl CliConsumer {
 
 impl GatewayConsumer for CliConsumer {
     fn on_event(&mut self, event: &ModelStreamEvent) -> Result<ConsumeOutcome, ProviderError> {
-        use wind_contracts::model::ModelStreamEvent as Event;
+        use wind_runtime::ModelStreamEvent as Event;
         match event {
             Event::Started {
                 provider, model_id, ..
@@ -120,7 +119,7 @@ fn fail(json_output: bool, error: &AppError) -> i32 {
 
 /// Resolve or create an ACTIVE session for chat/run.
 pub(crate) fn ensure_session(
-    runtime: &Runtime,
+    runtime: &WindRuntime,
     args: &RuntimeArgs,
     requested: Option<&str>,
 ) -> Result<SessionId, i32> {
@@ -132,30 +131,22 @@ pub(crate) fn ensure_session(
                 return Err(exit::INVALID);
             }
         };
-        let view = match runtime.session_show(&session_id) {
+        let view = match runtime.sessions.show(&session_id) {
             Ok(view) => view,
             Err(error) => return Err(fail(args.json, &error)),
         };
         match view.state {
             SessionState::Active => Ok(session_id),
-            SessionState::Created => {
-                let payload = map([("session_id", json!(session_id.as_str()))]);
-                let envelope = match runtime.build_command(CommandKind::SessionStart, payload, None)
-                {
-                    Ok(envelope) => envelope,
-                    Err(error) => return Err(fail(args.json, &error)),
-                };
-                match runtime.execute(&envelope) {
-                    Ok(receipt) => {
-                        if exit_for_receipt(&receipt) != exit::OK {
-                            print_receipt(args.json, "session.start", &receipt);
-                            return Err(exit_for_receipt(&receipt));
-                        }
-                        Ok(session_id)
+            SessionState::Created => match runtime.sessions.start(&session_id, None) {
+                Ok(receipt) => {
+                    if exit_for_receipt(&receipt) != exit::OK {
+                        print_receipt(args.json, "session.start", &receipt);
+                        return Err(exit_for_receipt(&receipt));
                     }
-                    Err(error) => Err(fail(args.json, &error)),
+                    Ok(session_id)
                 }
-            }
+                Err(error) => Err(fail(args.json, &error)),
+            },
             other => {
                 eprintln!(
                     "[fail] session {} is {}; chat requires ACTIVE (resume it first)",
@@ -165,19 +156,10 @@ pub(crate) fn ensure_session(
             }
         }
     } else {
-        let resolved = match runtime.ensure_workspace(&args.workspace_root) {
-            Ok(resolved) => resolved,
-            Err(error) => return Err(fail(args.json, &error)),
-        };
-        let payload = map([
-            ("workspace_id", json!(resolved.workspace_id.as_str())),
-            ("mode", json!("new")),
-        ]);
-        let envelope = match runtime.build_command(CommandKind::SessionCreate, payload, None) {
-            Ok(envelope) => envelope,
-            Err(error) => return Err(fail(args.json, &error)),
-        };
-        let receipt = match runtime.execute(&envelope) {
+        let receipt = match runtime
+            .sessions
+            .create_for_workspace(&args.workspace_root, "new", None)
+        {
             Ok(receipt) => receipt,
             Err(error) => return Err(fail(args.json, &error)),
         };
@@ -195,12 +177,7 @@ pub(crate) fn ensure_session(
                 return Err(exit::INTERNAL);
             }
         };
-        let payload = map([("session_id", json!(session_id.as_str()))]);
-        let envelope = match runtime.build_command(CommandKind::SessionStart, payload, None) {
-            Ok(envelope) => envelope,
-            Err(error) => return Err(fail(args.json, &error)),
-        };
-        match runtime.execute(&envelope) {
+        match runtime.sessions.start(&session_id, None) {
             Ok(receipt) => {
                 if exit_for_receipt(&receipt) != exit::OK {
                     print_receipt(args.json, "session.start", &receipt);
@@ -389,7 +366,7 @@ pub fn run(
             });
     }
     let mut consumer = CliConsumer::new(args.json);
-    match runtime.chat(
+    match runtime.agents.chat(
         &session_id,
         &prompt,
         idempotency_key.as_deref(),
@@ -442,7 +419,10 @@ pub fn chat(args: RuntimeArgs, session: Option<String>) -> i32 {
         }
         let cancel = CancelToken::new();
         let mut consumer = CliConsumer::new(args.json);
-        match runtime.chat(&session_id, &line, None, &mut consumer, &cancel) {
+        match runtime
+            .agents
+            .chat(&session_id, &line, None, &mut consumer, &cancel)
+        {
             Ok(outcome) => {
                 print_run_footer(&outcome.report, args.json);
                 if matches!(outcome.report.outcome, TurnOutcome::Failed { .. }) {
@@ -466,15 +446,15 @@ pub fn cancel(args: RuntimeArgs, turn_id: String, reason: Option<String>) -> i32
         Ok(runtime) => runtime,
         Err(error) => return fail(args.json, &error),
     };
-    let turn_id = match wind_app::TurnId::new(&turn_id) {
+    let turn_id = match TurnId::new(&turn_id) {
         Ok(id) => id,
         Err(error) => {
             eprintln!("[fail] invalid turn id: {error}");
             return exit::INVALID;
         }
     };
-    match runtime.cancel_turn(&turn_id, reason.as_deref()) {
-        Ok(wind_app::CancelTurnOutcome::Requested { .. }) => {
+    match runtime.agents.cancel_turn(&turn_id, reason.as_deref()) {
+        Ok(CancelTurnOutcome::Requested { .. }) => {
             if args.json {
                 println!(
                     "{}",
@@ -485,7 +465,7 @@ pub fn cancel(args: RuntimeArgs, turn_id: String, reason: Option<String>) -> i32
             }
             exit::OK
         }
-        Ok(wind_app::CancelTurnOutcome::Durable { receipt }) => {
+        Ok(CancelTurnOutcome::Durable { receipt }) => {
             print_receipt(args.json, "turn.cancel", &receipt);
             exit_for_receipt(&receipt)
         }
@@ -499,8 +479,8 @@ pub fn models(args: RuntimeArgs) -> i32 {
         Ok(runtime) => runtime,
         Err(error) => return fail(args.json, &error),
     };
-    let catalog = runtime.model_catalog();
-    let selected = runtime.selected_model();
+    let catalog = runtime.models.catalog();
+    let selected = runtime.models.selected_model();
     let mut models: Vec<Value> = catalog
         .models()
         .iter()
@@ -579,7 +559,7 @@ pub fn providers(args: RuntimeArgs) -> i32 {
         Ok(runtime) => runtime,
         Err(error) => return fail(args.json, &error),
     };
-    let config = runtime.providers_config();
+    let config = runtime.models.providers_config();
     if args.json {
         print_json(true, &config.to_safe_json());
         return exit::OK;
@@ -598,7 +578,7 @@ pub fn providers(args: RuntimeArgs) -> i32 {
             .unwrap_or("NONE")
     );
     for instance in &config.instances {
-        let credential = match runtime.gateway().credential_present(&instance.id) {
+        let credential = match runtime.models.credential_present(&instance.id) {
             Some(true) => "resolved",
             Some(false) => "MISSING",
             None => "not-required",
@@ -638,7 +618,7 @@ pub fn usage(args: RuntimeArgs, session: Option<String>) -> i32 {
         },
         None => None,
     };
-    match runtime.usage_totals(session_id.as_ref()) {
+    match runtime.models.usage_totals(session_id.as_ref()) {
         Ok(totals) => {
             let value = json!({
                 "scope": session_id.as_ref().map(|id| id.as_str().to_string()).unwrap_or_else(|| "all".to_string()),
@@ -672,12 +652,4 @@ pub fn usage(args: RuntimeArgs, session: Option<String>) -> i32 {
         }
         Err(error) => fail(args.json, &error),
     }
-}
-
-fn map<const N: usize>(entries: [(&str, Value); N]) -> Map<String, Value> {
-    let mut map = Map::new();
-    for (key, value) in entries {
-        map.insert(key.to_string(), value);
-    }
-    map
 }

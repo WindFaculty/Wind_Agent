@@ -4,10 +4,10 @@
 use crate::exit;
 use crate::runtime_support::{exit_for_error, open_runtime, print_json, RuntimeArgs};
 use serde_json::json;
-use wind_app::{AppError, CancelToken, Runtime};
-use wind_app::{ConsumeOutcome, GatewayConsumer};
-use wind_contracts::model::ModelStreamEvent;
-use wind_contracts::model::ProviderError;
+use wind_runtime::{
+    AppError, CancelToken, CodingOutcome, CodingReport, ConsumeOutcome, GatewayConsumer,
+    ModelStreamEvent, OperationId, ProviderError, TurnId, VerificationResult, WindRuntime,
+};
 
 /// Renders streaming model events and tool activity for a coding task.
 pub(crate) struct TaskConsumer {
@@ -57,7 +57,7 @@ fn fail(json: bool, error: &AppError) -> i32 {
     exit_for_error(error)
 }
 
-fn with_runtime(args: &RuntimeArgs, f: impl FnOnce(&Runtime) -> i32) -> i32 {
+fn with_runtime(args: &RuntimeArgs, f: impl FnOnce(&WindRuntime) -> i32) -> i32 {
     match open_runtime(args) {
         Ok(runtime) => {
             let code = f(&runtime);
@@ -70,7 +70,7 @@ fn with_runtime(args: &RuntimeArgs, f: impl FnOnce(&Runtime) -> i32) -> i32 {
 
 pub fn tools(args: RuntimeArgs) -> i32 {
     with_runtime(&args, |runtime| {
-        let schemas = runtime.tool_schemas();
+        let schemas = runtime.tools.schemas();
         if args.json {
             print_json(true, &serde_json::to_value(&schemas).unwrap_or_default());
         } else {
@@ -84,7 +84,7 @@ pub fn tools(args: RuntimeArgs) -> i32 {
 }
 
 pub fn approvals(args: RuntimeArgs) -> i32 {
-    with_runtime(&args, |runtime| match runtime.pending_approvals() {
+    with_runtime(&args, |runtime| match runtime.tools.pending_approvals() {
         Ok(pending) => {
             if args.json {
                 print_json(
@@ -128,7 +128,10 @@ pub fn approvals(args: RuntimeArgs) -> i32 {
 
 pub fn decide(args: RuntimeArgs, approval_id: String, deny: bool, reason: Option<String>) -> i32 {
     with_runtime(&args, |runtime| {
-        match runtime.decide_approval(&approval_id, !deny, reason.as_deref()) {
+        match runtime
+            .tools
+            .decide_approval(&approval_id, !deny, reason.as_deref())
+        {
             Ok(decision) => {
                 if args.json {
                     print_json(
@@ -173,7 +176,7 @@ pub fn task(
         // Resume path: an approved operation is executed before the loop
         // continues; the model is never asked to recreate the call.
         if let Some(operation_raw) = resume_operation {
-            let operation_id = match wind_domain::OperationId::new(operation_raw) {
+            let operation_id = match OperationId::new(operation_raw) {
                 Ok(id) => id,
                 Err(error) => {
                     eprintln!("[fail] invalid operation id: {error}");
@@ -187,14 +190,14 @@ pub fn task(
                     return exit::INVALID;
                 }
             };
-            let turn_id = match wind_domain::TurnId::new(turn_raw) {
+            let turn_id = match TurnId::new(turn_raw) {
                 Ok(id) => id,
                 Err(error) => {
                     eprintln!("[fail] invalid turn id: {error}");
                     return exit::INVALID;
                 }
             };
-            return match runtime.resume_coding(
+            return match runtime.agents.resume_coding(
                 &session_id,
                 &turn_id,
                 &operation_id,
@@ -211,7 +214,7 @@ pub fn task(
             };
         }
 
-        match runtime.coding_task(
+        match runtime.agents.coding_task(
             &session_id,
             &prompt,
             &args.workspace_root,
@@ -226,7 +229,7 @@ pub fn task(
                 }
                 let mut code = exit::OK;
                 match &outcome.report.outcome {
-                    wind_app::CodingOutcome::Completed { verification, .. } => {
+                    CodingOutcome::Completed { verification, .. } => {
                         if let Some(verification) = verification {
                             print_verification(verification, args.json);
                             if !verification.is_pass() {
@@ -234,7 +237,7 @@ pub fn task(
                             }
                         }
                     }
-                    wind_app::CodingOutcome::WaitingApproval {
+                    CodingOutcome::WaitingApproval {
                         operation_id,
                         approval_id,
                     } => {
@@ -257,13 +260,13 @@ pub fn task(
                         }
                         code = exit::APPROVAL_PENDING;
                     }
-                    wind_app::CodingOutcome::Failed { reason } => {
+                    CodingOutcome::Failed { reason } => {
                         if !args.json {
                             eprintln!("[failed] {reason}");
                         }
                         code = exit::INTERNAL;
                     }
-                    wind_app::CodingOutcome::Cancelled => {
+                    CodingOutcome::Cancelled => {
                         code = exit::CANCELLED;
                     }
                 }
@@ -286,7 +289,7 @@ pub fn task(
     })
 }
 
-fn print_report(report: &wind_app::CodingReport, json: bool) {
+fn print_report(report: &CodingReport, json: bool) {
     if json {
         print_json(
             true,
@@ -306,7 +309,7 @@ fn print_report(report: &wind_app::CodingReport, json: bool) {
     }
 }
 
-fn print_verification(verification: &wind_contracts::tool::VerificationResult, json: bool) {
+fn print_verification(verification: &VerificationResult, json: bool) {
     if json {
         print_json(
             true,

@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use wind_app::{CommandKind, LoggingMode, Runtime, RuntimeOptions, SessionId};
+use wind_runtime::{CommandKind, LoggingMode, Runtime, RuntimeOptions, SessionId};
 
 fn wind() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_wind"))

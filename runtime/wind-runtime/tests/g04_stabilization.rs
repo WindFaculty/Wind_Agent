@@ -9,13 +9,13 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use wind_app::{
+use wind_domain::{PrincipalId, TurnState};
+use wind_model::domain::{ModelStreamEvent, ProviderError};
+use wind_runtime::{
     AgentSettings, CancelToken, CodingOutcome, CommandKind, ConsumeOutcome, GatewayConsumer,
     GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings, Runtime,
     RuntimeOptions, SessionId,
 };
-use wind_domain::{PrincipalId, TurnState};
-use wind_model::domain::{ModelStreamEvent, ProviderError};
 
 #[derive(Default)]
 struct Collect {
@@ -581,9 +581,9 @@ fn cancelled_request_cannot_complete() {
 
     // Arm B: cancel wins through the real durable `turn.cancel` path.
     match runtime.cancel_turn(&turn_id, Some("race_cancel")).unwrap() {
-        wind_app::CancelTurnOutcome::Durable { receipt } => assert!(matches!(
+        wind_runtime::CancelTurnOutcome::Durable { receipt } => assert!(matches!(
             receipt.disposition,
-            wind_app::ReceiptDisposition::Accepted
+            wind_runtime::ReceiptDisposition::Accepted
         )),
         other => panic!("no in-process runner owns this turn: {other:?}"),
     }

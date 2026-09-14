@@ -9,13 +9,13 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use wind_app::{
+use wind_domain::{PrincipalId, TurnState};
+use wind_model::domain::{ModelStreamEvent, ProviderError};
+use wind_runtime::{
     AgentSettings, CancelToken, CancelTurnOutcome, CommandKind, ConsumeOutcome, GatewayConsumer,
     GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings, Runtime,
     RuntimeOptions, SessionId,
 };
-use wind_domain::{PrincipalId, TurnState};
-use wind_model::domain::{ModelStreamEvent, ProviderError};
 
 #[derive(Default)]
 struct Collect {
@@ -101,7 +101,10 @@ fn command(
         .expect("command builds");
     let receipt = runtime.execute(&envelope).expect("command executes");
     assert!(
-        matches!(receipt.disposition, wind_app::ReceiptDisposition::Accepted),
+        matches!(
+            receipt.disposition,
+            wind_runtime::ReceiptDisposition::Accepted
+        ),
         "command {kind:?} rejected: {:?}",
         receipt.error
     );
@@ -142,7 +145,7 @@ fn g03_basic_chat_persists_history_usage_and_survives_restart() {
     assert_eq!(consumer.text, "Hello from WindAgent");
     assert!(matches!(
         outcome.report.outcome,
-        wind_app::TurnOutcome::Completed { ref finish_reason, .. } if finish_reason == "stop"
+        wind_runtime::TurnOutcome::Completed { ref finish_reason, .. } if finish_reason == "stop"
     ));
 
     // Durable messages: user + assistant.
@@ -212,7 +215,7 @@ fn g03_cancellation_stops_the_stream_and_leaves_a_usable_session() {
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
     assert!(matches!(
         outcome.report.outcome,
-        wind_app::TurnOutcome::Cancelled { .. }
+        wind_runtime::TurnOutcome::Cancelled { .. }
     ));
 
     // Turn and request are durably CANCELLED; no assistant message is written.
@@ -255,7 +258,7 @@ fn g03_timeout_terminates_without_hanging() {
         .expect("chat returns a report");
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
     match outcome.report.outcome {
-        wind_app::TurnOutcome::Failed { ref error_kind, .. } => {
+        wind_runtime::TurnOutcome::Failed { ref error_kind, .. } => {
             assert_eq!(error_kind, "TIMEOUT");
         }
         other => panic!("expected FAILED/TIMEOUT, got {other:?}"),
@@ -290,7 +293,7 @@ fn g03_budget_rejection_happens_before_dispatch() {
         )
         .expect("chat returns a report");
     match outcome.report.outcome {
-        wind_app::TurnOutcome::Failed { ref error_kind, .. } => {
+        wind_runtime::TurnOutcome::Failed { ref error_kind, .. } => {
             assert_eq!(error_kind, "INVALID_REQUEST");
         }
         other => panic!("expected pre-dispatch rejection, got {other:?}"),
@@ -360,13 +363,13 @@ fn g03_durable_turn_cancel_command_marks_turn_cancelled() {
         serde_json::json!({"kind": "text", "text": "never runs"}),
     );
     let created = command(&runtime, CommandKind::TurnSubmit, payload);
-    let turn_id = wind_app::TurnId::new(created["turn_id"].as_str().unwrap()).unwrap();
+    let turn_id = wind_runtime::TurnId::new(created["turn_id"].as_str().unwrap()).unwrap();
 
     match runtime.cancel_turn(&turn_id, Some("user_cancel")).unwrap() {
         CancelTurnOutcome::Durable { receipt } => {
             assert!(matches!(
                 receipt.disposition,
-                wind_app::ReceiptDisposition::Accepted
+                wind_runtime::ReceiptDisposition::Accepted
             ));
         }
         other => panic!("expected durable cancel, got {other:?}"),
@@ -444,7 +447,7 @@ fn g03_recovery_interrupts_inflight_model_requests() {
         serde_json::json!({"kind": "text", "text": "crashed mid-request"}),
     );
     let created = command(&runtime, CommandKind::TurnSubmit, payload);
-    let turn_id = wind_app::TurnId::new(created["turn_id"].as_str().unwrap()).unwrap();
+    let turn_id = wind_runtime::TurnId::new(created["turn_id"].as_str().unwrap()).unwrap();
 
     // Simulate a request that was dispatched when the process died.
     let stamp = wind_domain::Timestamp::from_unix_seconds(1_800_000_000).unwrap();

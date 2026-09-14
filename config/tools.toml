@@ -1,4 +1,4 @@
-# G04 tool runtime limits. Consumed by wind-app (`ToolingConfig`).
+# G04 tool runtime limits. Consumed by wind-runtime (`ToolingConfig`).
 # Sandbox profiles: read-only | workspace-write | network-restricted | full-access.
 
 default_sandbox_profile = "workspace-write"

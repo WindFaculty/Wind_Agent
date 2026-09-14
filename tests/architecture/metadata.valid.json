@@ -51,23 +51,34 @@
       ]
     },
     {
-      "name": "wind-app",
+      "name": "wind-runtime",
       "version": "0.1.0",
       "dependencies": [
         { "name": "wind-domain", "kind": null },
         { "name": "wind-kernel", "kind": null },
         { "name": "wind-protocol", "kind": null },
         { "name": "wind-config", "kind": null },
-        { "name": "wind-observability", "kind": null }
+        { "name": "wind-observability", "kind": null },
+        { "name": "wind-storage", "kind": null },
+        { "name": "wind-session", "kind": null },
+        { "name": "wind-model", "kind": null },
+        { "name": "wind-tooling", "kind": null },
+        { "name": "wind-agent-runtime", "kind": null },
+        { "name": "wind-platform", "kind": null }
+      ]
+    },
+    {
+      "name": "wind-app",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "wind-runtime", "kind": null }
       ]
     },
     {
       "name": "wind-cli",
       "version": "0.1.0",
       "dependencies": [
-        { "name": "wind-domain", "kind": null },
-        { "name": "wind-contracts", "kind": null },
-        { "name": "wind-app", "kind": null },
+        { "name": "wind-runtime", "kind": null },
         { "name": "clap", "kind": null }
       ]
     }

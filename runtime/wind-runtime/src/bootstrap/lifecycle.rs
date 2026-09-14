@@ -1,6 +1,6 @@
 //! Application lifecycle states and transition rules.
 
-use crate::error::AppError;
+use crate::bootstrap::error::AppError;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 

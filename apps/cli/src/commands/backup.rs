@@ -28,7 +28,7 @@ pub fn run(args: RuntimeArgs, command: BackupCommand) -> i32 {
                 Ok(runtime) => runtime,
                 Err(error) => return fail(&error),
             };
-            match runtime.backup_create() {
+            match runtime.artifacts.backup_create() {
                 Ok(report) => {
                     let value = json!({
                         "backup_id": report.backup_id,
@@ -51,7 +51,7 @@ pub fn run(args: RuntimeArgs, command: BackupCommand) -> i32 {
                 Ok(dir) => dir,
                 Err(code) => return code,
             };
-            match wind_app::inspect_backup(&dir) {
+            match wind_runtime::inspect_backup(&dir) {
                 Ok(inspection) => {
                     let value = json!({
                         "path": dir.display().to_string(),
@@ -81,7 +81,7 @@ pub fn run(args: RuntimeArgs, command: BackupCommand) -> i32 {
             dir,
             target,
             overwrite,
-        } => match wind_app::restore_backup(&dir, &target, overwrite) {
+        } => match wind_runtime::restore_backup(&dir, &target, overwrite) {
             Ok(report) => {
                 let value = json!({
                     "runtime_root": report.runtime_root.display().to_string(),
@@ -109,7 +109,7 @@ fn resolve_backup_dir(args: &RuntimeArgs, requested: Option<PathBuf>) -> Result<
         return Ok(dir);
     }
     let runtime_root = args.workspace_root.join(".wind");
-    match wind_app::latest_backup_dir(&runtime_root) {
+    match wind_runtime::latest_backup_dir(&runtime_root) {
         Some(dir) => Ok(dir),
         None => {
             eprintln!(
@@ -121,7 +121,7 @@ fn resolve_backup_dir(args: &RuntimeArgs, requested: Option<PathBuf>) -> Result<
     }
 }
 
-fn fail(error: &wind_app::AppError) -> i32 {
+fn fail(error: &wind_runtime::AppError) -> i32 {
     eprintln!("[fail] {error}");
     exit_for_error(error)
 }

@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use wind_app::{
+use wind_runtime::{
     AppError, CommandKind, LoggingMode, Runtime, RuntimeOptions, SessionId, StorageError,
 };
 
@@ -257,7 +257,7 @@ fn b3_crash_after_rename_quarantines_without_losing_bytes() {
     assert_eq!(quarantine_files, 1, "bytes are preserved, not deleted");
     let ledger = runtime
         .storage()
-        .read(|conn| wind_app::ArtifactOrphanRepository.list(conn))
+        .read(|conn| wind_runtime::ArtifactOrphanRepository.list(conn))
         .unwrap();
     assert!(ledger.iter().any(|row| row.resolved_at.is_some()));
 }

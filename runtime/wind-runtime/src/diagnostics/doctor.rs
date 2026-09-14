@@ -437,7 +437,7 @@ fn check_schema(workspace_root: &Path) -> Check {
     }
     let mut missing = Vec::new();
     let mut drift = Vec::new();
-    for generated in crate::schema::generate_all() {
+    for generated in crate::diagnostics::schema::generate_all() {
         let path = schemas_dir.join(generated.path);
         match fs::read_to_string(&path) {
             Ok(committed) => {
@@ -453,7 +453,7 @@ fn check_schema(workspace_root: &Path) -> Check {
             status: CheckStatus::Pass,
             detail: format!(
                 "{} artifact(s) match canonical generation",
-                crate::schema::generate_all().len()
+                crate::diagnostics::schema::generate_all().len()
             ),
         }
     } else {

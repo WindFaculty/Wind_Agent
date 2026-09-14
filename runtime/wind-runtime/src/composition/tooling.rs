@@ -1,18 +1,15 @@
-//! G04 composition: the single tool pipeline, approval runtime, sandbox,
+//! Tooling composition: the single tool pipeline, approval runtime, sandbox,
 //! output spill and the coding loop. This is the only place where the
 //! executor, policy, approval and workspace authority are wired together.
 
-use crate::error::AppError;
+use crate::bootstrap::error::AppError;
+use crate::composition::adapters::{DispatchAdapter, SpillAdapter};
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
-use wind_agent_runtime::{
-    CodingBudget, CodingLoop, ToolDispatch, ToolDispatchOutcome, VerificationRunner,
-    WorkspaceContext,
-};
-use wind_artifacts::{ArtifactStore, WriteRequest};
-use wind_domain::{ArtifactId, CorrelationId, ErrorCode, OperationId, RuntimeError, SessionId};
+use wind_agent_runtime::{CodingBudget, CodingLoop, VerificationRunner};
+use wind_domain::OperationId;
 use wind_event_runtime::{EventBus, EventStore};
 use wind_kernel::{Clock, IdSource};
 use wind_model::domain::{CancelToken, ToolSchema};
@@ -22,10 +19,9 @@ use wind_security::{
 };
 use wind_storage::Storage;
 use wind_tool_runtime::{
-    builtin_registry, DispatchOutcome, DispatchRequest, OutputSpill, PipelineConfig,
-    ProcessManager, ToolError, ToolPipeline,
+    builtin_registry, DispatchOutcome, OutputSpill, PipelineConfig, ProcessManager, ToolPipeline,
 };
-use wind_tooling::domain::{CanonicalToolCall, SideEffectClass, ToolOperation, ToolResult};
+use wind_tooling::domain::ToolResult;
 use wind_workspace::ResolvedWorkspaceContext;
 
 /// Capabilities granted to coding contexts. Extra capabilities are opt-in via
@@ -190,139 +186,6 @@ fn read_optional_value<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Opti
             path.display()
         ))),
     }
-}
-
-/// Spills large tool output to the G02 artifact store.
-struct SpillAdapter {
-    storage: Arc<Storage>,
-    ids: Arc<dyn IdSource>,
-    clock: Arc<dyn Clock>,
-    events: EventStore,
-    bus: Arc<EventBus>,
-    grace: std::time::Duration,
-}
-
-impl OutputSpill for SpillAdapter {
-    fn spill(
-        &self,
-        operation: &ToolOperation,
-        attempt_id: &str,
-        kind: &str,
-        bytes: Vec<u8>,
-    ) -> Result<ArtifactId, ToolError> {
-        let correlation = CorrelationId::new("corr_tool_spill")
-            .map_err(|error| ToolError::Invariant(error.to_string()))?;
-        let store = ArtifactStore::new(
-            Arc::clone(&self.storage),
-            Arc::clone(&self.ids),
-            Arc::clone(&self.clock),
-            self.events.clone(),
-            Arc::clone(&self.bus),
-            self.grace,
-        );
-        let view = store
-            .write(WriteRequest {
-                session_id: operation.session_id.clone(),
-                turn_id: operation.turn_id.clone(),
-                kind: kind.to_string(),
-                mime_type: None,
-                provenance: Some(format!(
-                    "operation:{}:attempt:{}",
-                    operation.operation_id, attempt_id
-                )),
-                correlation_id: correlation,
-                bytes,
-            })
-            .map_err(|error| ToolError::Io(error.to_string()))?;
-        Ok(view.artifact_id)
-    }
-}
-
-/// Adapter from the agent loop port to the tool pipeline.
-pub struct DispatchAdapter {
-    pipeline: Arc<ToolPipeline>,
-}
-
-impl DispatchAdapter {
-    pub fn new(pipeline: Arc<ToolPipeline>) -> Self {
-        Self { pipeline }
-    }
-
-    pub fn pipeline(&self) -> &Arc<ToolPipeline> {
-        &self.pipeline
-    }
-}
-
-impl ToolDispatch for DispatchAdapter {
-    fn tool_schemas(&self) -> Vec<ToolSchema> {
-        self.pipeline.tool_schemas()
-    }
-
-    fn tool_effect_class(&self, tool_name: &str) -> Option<(SideEffectClass, bool)> {
-        self.pipeline.registry().resolve(tool_name).map(|tool| {
-            let definition = tool.definition();
-            (definition.side_effect_class, definition.spawns_process)
-        })
-    }
-
-    fn dispatch_call(
-        &self,
-        call: &CanonicalToolCall,
-        session_id: &SessionId,
-        workspace: &dyn WorkspaceContext,
-        cancel: &CancelToken,
-    ) -> Result<ToolDispatchOutcome, RuntimeError> {
-        let workspace = crate::agent_workspace::AgentWorkspace::resolve(workspace)
-            .ok_or_else(workspace_handle_error)?;
-        let request = DispatchRequest {
-            tool_call: call.clone(),
-            session_id: session_id.clone(),
-            workspace: workspace.clone(),
-        };
-        match self.pipeline.dispatch(&request, cancel) {
-            Ok(DispatchOutcome::Completed(result)) => Ok(ToolDispatchOutcome::Completed(result)),
-            Ok(DispatchOutcome::WaitingApproval {
-                operation_id,
-                approval_id,
-            }) => Ok(ToolDispatchOutcome::WaitingApproval {
-                operation_id,
-                approval_id,
-            }),
-            Err(error) => Err(error.to_runtime_error("corr_tool_dispatch")),
-        }
-    }
-
-    fn resume_operation(
-        &self,
-        operation_id: &OperationId,
-        workspace: &dyn WorkspaceContext,
-        cancel: &CancelToken,
-    ) -> Result<ToolDispatchOutcome, RuntimeError> {
-        let workspace = crate::agent_workspace::AgentWorkspace::resolve(workspace)
-            .ok_or_else(workspace_handle_error)?;
-        match self
-            .pipeline
-            .resume_after_approval(operation_id, workspace, cancel)
-        {
-            Ok(DispatchOutcome::Completed(result)) => Ok(ToolDispatchOutcome::Completed(result)),
-            Ok(DispatchOutcome::WaitingApproval {
-                operation_id,
-                approval_id,
-            }) => Ok(ToolDispatchOutcome::WaitingApproval {
-                operation_id,
-                approval_id,
-            }),
-            Err(error) => Err(error.to_runtime_error("corr_tool_dispatch")),
-        }
-    }
-}
-
-fn workspace_handle_error() -> RuntimeError {
-    RuntimeError::new(
-        ErrorCode::Internal,
-        "agent workspace handle is not a resolved workspace context",
-        "corr_tool_dispatch",
-    )
 }
 
 /// All G04 runtime services.

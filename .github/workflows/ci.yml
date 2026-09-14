@@ -195,7 +195,7 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
       - name: Durable runtime integration
-        run: cargo test --locked -p wind-app -p wind-session -p wind-session-runtime -p wind-event-runtime -p wind-command-runtime -p wind-workspace
+        run: cargo test --locked -p wind-runtime -p wind-session -p wind-session-runtime -p wind-event-runtime -p wind-command-runtime -p wind-workspace
 
   ci-g02-artifacts:
     name: ci-g02-artifacts
@@ -288,7 +288,7 @@ jobs:
       - name: Deterministic verification
         run: cargo test --locked -p wind-agent-runtime
       - name: E2E-01..E2E-07 (scripted provider, real SQLite/process)
-        run: cargo test --locked -p wind-app --test g04_e2e -- --test-threads=1
+        run: cargo test --locked -p wind-runtime --test g04_e2e -- --test-threads=1
       - name: G04 CLI acceptance
         run: cargo test --locked -p wind-cli --test g04_cli -- --test-threads=1
 
@@ -302,7 +302,7 @@ jobs:
       - name: No blind side-effect replay after restart
         run: |
           cargo test --locked -p wind-tool-runtime --test tool_pipeline crash_after_dispatch
-          cargo test --locked -p wind-app --test g04_e2e e2e_07
+          cargo test --locked -p wind-runtime --test g04_e2e e2e_07
 
   g04-windows-security:
     name: g04-windows-security

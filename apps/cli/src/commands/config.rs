@@ -5,9 +5,9 @@
 
 use crate::exit;
 use std::path::{Path, PathBuf};
-use wind_app::{
-    validate_logging_file_semantically, validate_wind_file_semantically, ConfigError, LoadOptions,
-    LoggingLayer, WindLayer,
+use wind_runtime::{
+    load_config, validate_logging_file_semantically, validate_wind_file_semantically, ConfigError,
+    EffectiveConfig, LoadOptions, LoggingLayer, WindLayer,
 };
 
 pub struct CheckArgs {
@@ -27,16 +27,12 @@ pub struct ShowArgs {
 fn load_effective(
     args_workspace: &Path,
     profile: Option<String>,
-) -> Result<wind_app::EffectiveConfig, ConfigError> {
+) -> Result<EffectiveConfig, ConfigError> {
     let mut options = LoadOptions::from_process(args_workspace);
     options.profile_override = profile;
     options.cli_wind = WindLayer::default();
     options.cli_logging = LoggingLayer::default();
-    wind_config_load(&options)
-}
-
-fn wind_config_load(options: &LoadOptions) -> Result<wind_app::EffectiveConfig, ConfigError> {
-    wind_app::load_config(options)
+    load_config(&options)
 }
 
 pub fn run_check(args: CheckArgs) -> i32 {

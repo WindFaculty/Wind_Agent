@@ -1,34 +1,41 @@
-//! DEP-001..004: dependency direction enforcement for the CLI.
+//! DEP-001..004: dependency direction enforcement for the CLI (P12).
 //!
-//! The CLI must enter through the application facade: no direct storage,
-//! provider, executor or configuration/observability implementation imports.
+//! The CLI is a thin client over the runtime composition root: it must not
+//! depend on capability crates, storage, providers or infrastructure directly.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use wind_cli::deps::DebtFile;
 
-const ALLOWED_DEPENDENCIES: &[&str] = &[
-    "wind-app",
-    "wind-contracts",
-    "wind-domain",
-    "clap",
-    "serde",
-    "serde_json",
-    "toml",
-];
+const ALLOWED_DEPENDENCIES: &[&str] = &["wind-runtime", "clap", "serde", "serde_json", "toml"];
 
 const FORBIDDEN_SOURCE_PATTERNS: &[&str] = &[
+    "wind_app::",
+    "wind_contracts::",
+    "wind_domain::",
+    "wind_kernel::",
+    "wind_protocol::",
     "wind_config::",
     "wind_observability::",
+    "wind_storage::",
+    "wind_artifacts::",
+    "wind_secrets::",
+    "wind_model::",
+    "wind_providers::",
+    "wind_context::",
+    "wind_agent_runtime::",
+    "wind_tool_runtime::",
+    "wind_tooling::",
+    "wind_security::",
+    "wind_platform::",
+    "wind_session::",
+    "wind_workspace::",
     "rusqlite::",
     "sqlx::",
     "reqwest::",
     "tauri::",
     "hyper::",
-    "wind_storage::",
-    "wind_providers::",
-    "wind_sandbox::",
 ];
 
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -58,7 +65,7 @@ fn cli_dependencies_are_allowlisted() {
 }
 
 #[test]
-fn cli_does_not_bypass_the_application_facade() {
+fn cli_only_enters_through_the_runtime_facade() {
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     collect_rs_files(&src, &mut files);
@@ -97,7 +104,7 @@ version = 1
 [[dependency_debt]]
 package = "wind-app"
 dependency = "wind-storage"
-remove_by_phase = "P12"
+remove_by_phase = "P13"
 "#;
     assert!(load_debt_fixture("missing-reason", missing_reason).is_err());
 

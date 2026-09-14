@@ -392,7 +392,10 @@ const POLICIES: &[Policy] = &[
         allowed_external: &[],
     },
     Policy {
-        name: "wind-app",
+        name: "wind-runtime",
+        // P12 composition root: the only crate allowed to know the whole graph.
+        // It composes capability cores, adapters, platform services and the
+        // persistence bridge; no infrastructure crate is allowed directly.
         allowed_internal: &[
             "wind-domain",
             "wind-kernel",
@@ -411,15 +414,23 @@ const POLICIES: &[Policy] = &[
             "wind-providers",
             "wind-context",
             "wind-agent-runtime",
+            "wind-tool-runtime",
+            "wind-tooling",
             "wind-security",
             "wind-platform",
-            "wind-tooling",
         ],
         allowed_external: &[],
     },
     Policy {
+        name: "wind-app",
+        // P12: compatibility bridge only; it re-exports the runtime surface.
+        allowed_internal: &["wind-runtime"],
+        allowed_external: &[],
+    },
+    Policy {
         name: "wind-cli",
-        allowed_internal: &["wind-domain", "wind-contracts", "wind-app"],
+        // P12: the CLI enters through the runtime facades only.
+        allowed_internal: &["wind-runtime"],
         allowed_external: &[],
     },
     Policy {

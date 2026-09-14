@@ -1,0 +1,305 @@
+//! `WindRuntime`: the durable composition root (G02-04..G02-12, P12).
+//!
+//! Startup order: configuration → workspace resolved → storage ownership →
+//! open/migrate/integrity → recovery → READY. Clients (CLI today, daemon/TUI/
+//! desktop later) enter through the public facades:
+//!
+//! ```text
+//! WindRuntime { agents, sessions, models, tools, artifacts }
+//! ```
+//!
+//! They never receive storage, repository, provider or gateway handles.
+
+use crate::bootstrap::app::{App, AppDependencies, AppOptions, LoggingMode};
+use crate::bootstrap::error::AppError;
+use crate::bootstrap::id_source::SystemIdSource;
+use crate::composition::chat_commands::ChatCommandHandler;
+use crate::composition::core_modules::{CommandDispatcher, RuntimeCore};
+use crate::composition::providers::ModelRuntime;
+use crate::composition::recovery::{RecoveryCoordinator, RecoverySummary};
+use crate::composition::repositories;
+use crate::composition::session_commands::SessionCommandHandler;
+use crate::composition::tooling::Tooling;
+use crate::facade::{AgentFacade, ArtifactFacade, ModelFacade, SessionFacade, ToolFacade};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+use wind_command_runtime::CommandRuntime;
+use wind_config::{load_providers, ProviderConfig, ProviderLoadOptions};
+use wind_domain::{CorrelationId, PrincipalId};
+use wind_event_runtime::{EventBus, EventStore};
+use wind_kernel::{Clock, IdSource, SystemClock};
+use wind_workspace::{local_principal_id, WorkspaceService};
+
+/// Options for opening the durable runtime.
+pub struct RuntimeOptions {
+    pub workspace_root: PathBuf,
+    pub profile: Option<String>,
+    pub correlation_id: Option<CorrelationId>,
+    pub env: Option<BTreeMap<String, String>>,
+    /// Tests inject the deterministic principal; production resolves the host.
+    pub principal_id: Option<PrincipalId>,
+    pub id_source: Option<Arc<dyn IdSource>>,
+    pub clock: Option<Arc<dyn Clock>>,
+    /// Artifact orphan grace interval (tests use zero to exercise cleanup).
+    pub artifact_grace: Option<Duration>,
+    pub logging_mode: LoggingMode,
+    /// Tests inject provider/gateway/agent configuration instead of files.
+    pub provider_config: Option<ProviderConfig>,
+}
+
+impl RuntimeOptions {
+    pub fn new(workspace_root: impl Into<PathBuf>) -> Self {
+        Self {
+            workspace_root: workspace_root.into(),
+            profile: None,
+            correlation_id: None,
+            env: None,
+            principal_id: None,
+            id_source: None,
+            clock: None,
+            artifact_grace: None,
+            logging_mode: LoggingMode::External,
+            provider_config: None,
+        }
+    }
+}
+
+/// The durable runtime: storage, session/event/artifact services, the command
+/// runtime and the model/agent/tool composition, all sharing one authoritative
+/// storage root. Public access is facade-only.
+pub struct WindRuntime {
+    pub agents: AgentFacade,
+    pub sessions: SessionFacade,
+    pub models: ModelFacade,
+    pub tools: ToolFacade,
+    pub artifacts: ArtifactFacade,
+    pub(crate) core: Arc<RuntimeCore>,
+    app: App,
+    recovery: RecoverySummary,
+    interrupted_requests: u64,
+}
+
+impl WindRuntime {
+    /// Bootstrap configuration, open storage, run recovery and become READY.
+    pub fn open(options: RuntimeOptions) -> Result<Self, AppError> {
+        let clock: Arc<dyn Clock> = options
+            .clock
+            .clone()
+            .unwrap_or_else(|| Arc::new(SystemClock));
+        let ids: Arc<dyn IdSource> = options
+            .id_source
+            .clone()
+            .unwrap_or_else(|| Arc::new(SystemIdSource::new()));
+        let principal_id = options
+            .principal_id
+            .clone()
+            .unwrap_or_else(local_principal_id);
+
+        let mut app_options = AppOptions::new(options.workspace_root.clone());
+        app_options.profile = options.profile.clone();
+        app_options.correlation_id = options.correlation_id.clone();
+        app_options.env = options.env.clone();
+        let dependencies = AppDependencies {
+            clock: Some(Arc::clone(&clock)),
+        };
+        let app = App::bootstrap_with(app_options, dependencies, options.logging_mode)?;
+        let correlation_id = app.correlation_id().clone();
+        let config = app.config().clone();
+
+        // Storage root is derived from the *resolved* workspace configuration.
+        let storage = repositories::open_storage(&config)?;
+
+        let bus = Arc::new(EventBus::new());
+        let events = EventStore::new(Arc::clone(&storage), Arc::clone(&ids), Arc::clone(&clock));
+        let workspace =
+            WorkspaceService::new(Arc::clone(&storage), Arc::clone(&ids), Arc::clone(&clock));
+        let sessions = wind_session::SessionService::new(
+            Arc::clone(&storage),
+            Arc::clone(&ids),
+            Arc::clone(&clock),
+            events.clone(),
+        );
+        let snapshots = wind_session::SnapshotService::new(
+            Arc::clone(&storage),
+            Arc::clone(&ids),
+            Arc::clone(&clock),
+            events.clone(),
+        );
+        let artifacts = wind_artifacts::ArtifactStore::new(
+            Arc::clone(&storage),
+            Arc::clone(&ids),
+            Arc::clone(&clock),
+            events.clone(),
+            Arc::clone(&bus),
+            options.artifact_grace.unwrap_or(Duration::from_secs(300)),
+        );
+
+        // G03 model runtime: provider configuration -> catalog/adapters/secrets
+        // -> gateway -> direct-strategy agent runtime.
+        let env_map = options
+            .env
+            .clone()
+            .unwrap_or_else(|| std::env::vars().collect());
+        let providers = match options.provider_config.clone() {
+            Some(providers) => providers,
+            None => load_providers(&ProviderLoadOptions {
+                workspace_root: options.workspace_root.clone(),
+                profile: config.profile.clone(),
+                env: env_map.clone(),
+            })?,
+        };
+        let model = ModelRuntime::build(
+            Arc::clone(&storage),
+            events.clone(),
+            Arc::clone(&bus),
+            Arc::clone(&ids),
+            Arc::clone(&clock),
+            providers.clone(),
+            env_map,
+        )?;
+
+        let recovery = RecoveryCoordinator::run(
+            &storage,
+            &sessions,
+            &snapshots,
+            &artifacts,
+            &clock,
+            &correlation_id,
+        )?;
+
+        // G03 recovery: never assume an in-flight provider request survived a
+        // restart; reconcile them to INTERRUPTED with an honest event.
+        let interrupt_report = model.agent().reconcile_interrupted(&correlation_id)?;
+
+        // G04 composition: one tool pipeline + coding loop over the same
+        // storage/event/authority substrate.
+        let tooling = Tooling::build(
+            &options.workspace_root,
+            Arc::clone(&storage),
+            events.clone(),
+            Arc::clone(&bus),
+            Arc::clone(&ids),
+            Arc::clone(&clock),
+            options.artifact_grace.unwrap_or(Duration::from_secs(300)),
+            Arc::clone(model.agent()),
+        )?;
+        let tool_reconcile = tooling.reconcile()?;
+        if tool_reconcile.unknown_operations > 0 || tool_reconcile.orphaned_processes > 0 {
+            tracing::warn!(
+                component = "wind-app",
+                event = "tools.reconciled",
+                unknown_operations = tool_reconcile.unknown_operations,
+                orphaned_processes = tool_reconcile.orphaned_processes,
+                "tool ledger reconciled after restart"
+            );
+        }
+
+        let commands = CommandRuntime::new(Arc::clone(&storage), Arc::clone(&clock));
+        let session_handler =
+            SessionCommandHandler::new(Arc::clone(&storage), sessions.clone(), workspace.clone());
+        let handler: Arc<dyn wind_command_runtime::CommandHandler> =
+            Arc::new(ChatCommandHandler::new(
+                session_handler,
+                Arc::clone(model.agent()),
+                Arc::clone(&storage),
+            ));
+        let dispatcher = CommandDispatcher::new(
+            commands,
+            handler,
+            Arc::clone(&bus),
+            Arc::clone(&ids),
+            principal_id.clone(),
+            correlation_id.clone(),
+        );
+
+        tracing::info!(
+            component = "wind-app",
+            event = "runtime.ready",
+            correlation_id = %correlation_id,
+            schema_version = storage.schema_version() as u64,
+            provider_instances = providers.instances.len() as u64,
+            interrupted_requests = interrupt_report.interrupted_requests,
+            "durable runtime ready"
+        );
+
+        let core = Arc::new(RuntimeCore {
+            storage,
+            bus,
+            principal_id,
+            correlation_id,
+            workspace,
+            sessions,
+            snapshots,
+            artifacts,
+            model,
+            tooling,
+            providers,
+            commands: dispatcher,
+        });
+
+        Ok(Self {
+            agents: AgentFacade::new(Arc::clone(&core)),
+            sessions: SessionFacade::new(Arc::clone(&core)),
+            models: ModelFacade::new(Arc::clone(&core)),
+            tools: ToolFacade::new(Arc::clone(&core)),
+            artifacts: ArtifactFacade::new(Arc::clone(&core)),
+            core,
+            app,
+            recovery,
+            interrupted_requests: interrupt_report.interrupted_requests,
+        })
+    }
+
+    /// Convenience constructor for CLI/tests that want defaults plus config.
+    pub fn open_workspace(workspace_root: impl Into<PathBuf>) -> Result<Self, AppError> {
+        let mut options = RuntimeOptions::new(workspace_root);
+        options.logging_mode = LoggingMode::External;
+        Self::open(options)
+    }
+
+    pub fn principal_id(&self) -> &PrincipalId {
+        &self.core.principal_id
+    }
+
+    pub fn correlation_id(&self) -> &CorrelationId {
+        &self.core.correlation_id
+    }
+
+    pub fn recovery(&self) -> &RecoverySummary {
+        &self.recovery
+    }
+
+    pub fn config(&self) -> &wind_config::EffectiveConfig {
+        self.app.config()
+    }
+
+    pub fn interrupted_requests(&self) -> u64 {
+        self.interrupted_requests
+    }
+
+    /// Graceful shutdown: drain the writer and release ownership.
+    pub fn shutdown(mut self) -> Result<(), AppError> {
+        self.core.storage.shutdown();
+        self.app.shutdown()
+    }
+}
+
+impl std::fmt::Debug for WindRuntime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WindRuntime")
+            .field("principal_id", &self.core.principal_id)
+            .field("correlation_id", &self.core.correlation_id)
+            .field("runtime_root", &self.core.storage.paths().runtime_root())
+            .field("schema_version", &self.core.storage.schema_version())
+            .field("provider_instances", &self.core.providers.instances.len())
+            .field("interrupted_requests", &self.interrupted_requests)
+            .field("recovery", &self.recovery)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Transitional alias: the pre-P12 handle name. P13 removes it together with
+/// the compatibility crates and the legacy delegate module.
+pub type Runtime = WindRuntime;

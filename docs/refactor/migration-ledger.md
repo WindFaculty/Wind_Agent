@@ -22,7 +22,7 @@ Cột `Validation`: gate đã chạy khi đóng phase.
 | **P09** | Security + Workspace | policy/approval/sandbox → `core/security`; workspace authority → `core/workspace`; Win32 mechanics → `wind-platform` | **DONE** | fmt, clippy, workspace test (459/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS (33 packages), protected violation = 0, security core không `windows-sys` | `core/security/wind-security/**`; `core/workspace/wind-workspace/**`; `platform/wind-platform/src/{filesystem,os}/**`; bridges `wind-policy`/`wind-approval`/`wind-sandbox`; ledger §P09 |
 | P10 | Split persistence & platform | DB mechanics → `platform/database`; persistence adapters → `adapters/wind-adapters`; event bus → `platform/messaging`; artifacts Win32 probe → platform | **DONE** | fmt, clippy, workspace test (459/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS (33 packages), atomicity + crash recovery + G04 invariants PASS | `platform/wind-platform/src/database/**`; `platform/wind-platform/src/messaging/**`; `adapters/wind-adapters/**`; bridge `crates/wind-storage`; `crates/wind-config/src/provider/**`; `crates/wind-storage/tests/storage_handle.rs` |
 | P11 | Dissolve `wind-contracts` | phân loại symbol về capability owner | **DONE** | fmt, clippy, workspace test (465/0/1), 11 arch tests PASS, `check-deps -SelfTest` PASS, schema drift PASS, Agent không còn import `wind-contracts` | `protocol/wind-protocol/**`; `crates/wind-fixtures/**`; `core/security/wind-security/src/{policy,approval}/contract.rs`; `core/tooling/wind-tooling/src/domain/tool_execution.rs`; `core/agent/wind-agent/src/domain/verification.rs`; `core/model/wind-model/src/schema.rs`; bridge `crates/wind-contracts` (re-export only) |
-| P12 | Build `wind-runtime` composition root | thu nhỏ `wind-app`, facade-only public API | PENDING | CLI chỉ dùng `wind-runtime`; không truy cập repository | — |
+| **P12** | Build `wind-runtime` composition root | thu nhỏ `wind-app`, facade-only public API | **DONE** | fmt, clippy, workspace test (467/0/1), 11 arch tests PASS, `check-deps.ps1 -SelfTest` PASS (36 packages), CLI chỉ phụ thuộc `wind-runtime` | `runtime/wind-runtime/**`; bridge `crates/wind-app`; `apps/cli` facade-only; tests chuyển về `runtime/wind-runtime/tests/` |
 | P13 | Remove compatibility crates | xoá legacy re-export crate | PENDING | architecture debt = 0; full gate | — |
 | P14 | AI navigation acceptance | đo locality theo case | PENDING | primary capability ≤1, files ≤6 | — |
 | P15 | Agent loop & latency optimization | duplicate detection, loop detector, early completion | PENDING | benchmark; correctness không đổi | — |
@@ -692,3 +692,81 @@ P11 có thể bắt đầu.
 | G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P11 chỉ move/extract/invert (không đổi behavior), reference P00 vẫn áp dụng. Đề xuất chạy trước P12 khi có credential. |
 
 P12 có thể bắt đầu.
+
+## P12 deliverables (đã hoàn thành)
+
+1. **`runtime/wind-runtime`** (member mới, target layout `runtime/`):
+   - `bootstrap/{app,error,id_source,lifecycle}.rs` — config → observability →
+     readiness, lifecycle states, `SystemIdSource`;
+   - `composition/runtime_builder.rs` — `WindRuntime` + `RuntimeOptions` +
+     startup order (config → storage → recovery → model/tooling → READY);
+   - `composition/core_modules.rs` — `RuntimeCore` + `CommandDispatcher`
+     (`pub(crate)`; build command, execute, post-commit publish);
+   - `composition/repositories.rs` — storage paths/durability/ownership;
+   - `composition/providers.rs` — catalog + provider adapters +
+     `SecretStoreCredentialResolver` + gateway + agent runtime;
+   - `composition/tooling.rs` — tool pipeline + approval + sandbox + coding loop;
+   - `composition/adapters.rs` — `AgentWorkspace`, `SpillAdapter`,
+     `DispatchAdapter`;
+   - `composition/recovery.rs` — `RecoveryCoordinator`/`RecoverySummary`;
+   - `composition/session_commands.rs` / `chat_commands.rs` — command handlers;
+   - `composition/legacy.rs` — API pre-P12 (chuyển tiếp, P13 xoá);
+   - `facade/{agents,sessions,models,tools,artifacts}.rs` — typed façade
+     operations; `diagnostics/{doctor,schema}.rs`.
+2. **Public surface facade-only** — `WindRuntime { agents, sessions, models,
+   tools, artifacts }`; `Runtime` là alias chuyển tiếp. Không facade nào trả
+   storage/repository/gateway/provider handle. `facade/agents` sở hữu
+   `ChatOutcome`/`CodingTaskOutcome`/`CancelTurnOutcome`; `facade/tools` sở hữu
+   `ToolLedgerSummary`.
+3. **`wind-app` thành compatibility bridge** — `src/lib.rs` chỉ còn explicit
+   re-export từ `wind-runtime`; `Cargo.toml` chỉ phụ thuộc `wind-runtime`;
+   `tests/dependency_rules.rs` khoá bất biến bridge (không glob, không impl).
+4. **CLI facade-only** — `apps/cli` chỉ phụ thuộc `wind-runtime` (+ clap/serde);
+   mọi command dùng facade (`runtime.sessions.*`, `runtime.agents.*`,
+   `runtime.models.*`, `runtime.tools.*`, `runtime.artifacts.*`);
+   `wind-crash-helper` cũng đi qua facade. `apps/cli/tests/dependency_rules.rs`
+   allowlist `wind-runtime` và cấm mọi import capability crate trong `src`.
+5. **Test relocation** — 5 suite G02–G04 (`app_lifecycle`, `durable_runtime`,
+   `g03_chat`, `g04_e2e`, `g04_stabilization`) chuyển từ `crates/wind-app/tests`
+   sang `runtime/wind-runtime/tests`; không đổi behavior; G04 e2e tamper test
+   bỏ `rusqlite::params!` để runtime không cần dev-dep `rusqlite`.
+   `runtime/wind-runtime/tests/dependency_rules.rs` (mới) khoá allowlist deps +
+   cấm import infra trong source composition root.
+6. **Debt allowlist = 0 cho P12** — xoá 2 `dependency_debt`
+   (`wind-app -> wind-tool-runtime`, `wind-app -> rusqlite`) và 1
+   `file_size_debt` (`crates/wind-app/src/runtime.rs` 846 LOC, đã phân rã).
+7. **Policies** — thêm `wind-runtime` (composition root: toàn bộ capability
+   cores/adapters/platform, không external infra); `wind-app` chỉ
+   `wind-runtime`; `wind-cli` chỉ `wind-runtime`.
+8. **CI/scripts** — `ci-g02-runtime`, `g04-agent-e2e`, `g04-crash-recovery`
+   chuyển `-p wind-app` → `-p wind-runtime`; `scripts/acceptance.ps1`,
+   `scripts/g04-evidence.ps1`, `config/tools.toml` cập nhật.
+9. **File-size** — mọi file production của `wind-runtime` < 700 LOC
+   (max `diagnostics/doctor.rs` 489); `apps/cli` max 638 (review band).
+10. **Docs** — `runtime/wind-runtime/{README,ARCHITECTURE}.md`;
+    `crates/wind-app/README.md`; `docs/architecture/ai-navigation.md` cập nhật
+    routing + capability map; `docs/operations/development-setup.md` sửa path
+    `wind-runtime::schema`.
+11. **Chưa làm (defer có lý do)** — `composition/legacy.rs` giữ API pre-P12 để
+    5 suite cũ chạy nguyên trạng; P13 xoá legacy + bridge rồi migrate tests
+    sang facade. `lifecycle/` không tách thành crate/module riêng vì chỉ có
+    một enum nhỏ (`bootstrap/lifecycle.rs`). Log component string vẫn là
+    `"wind-app"` (behavior freeze: `app_lifecycle` khớp chuỗi này); P13 có thể
+    đổi sang `"wind-runtime"` như một thay đổi quan sát được có test cập nhật.
+
+## P12 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 467 passed / 0 failed / 1 ignored (465 baseline + 2 guard test bridge/runtime) |
+| G3 | 10/10 G04 invariants PASS | PASS (g04_stabilization + tool pipeline + CLI crash suites chạy qua `wind-runtime`) |
+| G4 | dependency architecture | PASS (`check-deps.ps1 -SelfTest`: 36 package, self-test fixture rejected; 11 arch tests PASS) |
+| G5 | apps/cli → `wind-runtime` only | PASS (`apps/cli/Cargo.toml` chỉ `wind-runtime` + clap/serde; dependency test quét `src` cấm import capability crate) |
+| G6 | CLI không truy cập repository | PASS (`apps/cli/src` không còn `wind_storage::`/`.storage()`; dependency test cấm import capability crate). Test harness `crash_recovery` vẫn dùng legacy handle để assert DB-level all-or-nothing — P13 migrate cùng legacy module. |
+| G7 | `wind-app` compatibility-only | PASS (`wind-app/src/lib.rs` chỉ explicit re-export; bridge guard test PASS) |
+| G8 | G04 benchmark (major structural phase) | **NOT RUN trong session này** — cần credential live; P12 chỉ move/extract (không đổi behavior) nên reference P00 vẫn áp dụng. Đề xuất chạy trước P13 khi có credential. |
+
+P13 có thể bắt đầu.
+

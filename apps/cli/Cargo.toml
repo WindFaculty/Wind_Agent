@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "The wind command line executable (foundation commands only at G01)."
+description = "The wind command line executable (thin client over wind-runtime)."
 default-run = "wind"
 
 [lib]
@@ -21,9 +21,7 @@ name = "wind-crash-helper"
 path = "src/bin/wind-crash-helper.rs"
 
 [dependencies]
-wind-app.workspace = true
-wind-contracts.workspace = true
-wind-domain.workspace = true
+wind-runtime.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true

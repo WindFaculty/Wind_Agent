@@ -48,7 +48,7 @@ $Suites = @(
     @{ Area = "crash-recovery"; Name = "ledger-reconcile"; Command = "cargo test --locked -p wind-tool-runtime --test tool_pipeline crash_after_dispatch" },
     @{ Area = "verification"; Name = "verification-runner"; Command = "cargo test --locked -p wind-agent-runtime" },
     @{ Area = "windows"; Name = "appcontainer-confinement"; Command = "cargo test --locked -p wind-tool-runtime --test windows_sandbox -- --test-threads=1" },
-    @{ Area = "e2e"; Name = "acceptance"; Command = "cargo test --locked -p wind-app --test g04_e2e -- --test-threads=1" },
+    @{ Area = "e2e"; Name = "acceptance"; Command = "cargo test --locked -p wind-runtime --test g04_e2e -- --test-threads=1" },
     @{ Area = "e2e"; Name = "cli"; Command = "cargo test --locked -p wind-cli --test g04_cli -- --test-threads=1" }
 )
 
@@ -187,7 +187,7 @@ code and environment for each suite.
 | crash-recovery | G04-09 | `cargo test -p wind-tool-runtime --test tool_pipeline crash_after_dispatch` | `crash-recovery/ledger-reconcile.txt` |
 | verification | G04-11/12 | `cargo test -p wind-agent-runtime` | `verification/verification-runner.txt` |
 | windows | G04-18 | `cargo test -p wind-tool-runtime --test windows_sandbox -- --test-threads=1` | `windows/appcontainer-confinement.txt` |
-| e2e | G04-17 | `cargo test -p wind-app --test g04_e2e -- --test-threads=1` | `e2e/acceptance.txt` |
+| e2e | G04-17 | `cargo test -p wind-runtime --test g04_e2e -- --test-threads=1` | `e2e/acceptance.txt` |
 | e2e | G04-13 | `cargo test -p wind-cli --test g04_cli -- --test-threads=1` | `e2e/cli.txt` |
 
 ## Acceptance mapping

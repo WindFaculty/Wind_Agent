@@ -1,11 +1,12 @@
-//! Shared helpers for durable-runtime CLI commands: open the facade, render
-//! JSON and map receipts/errors to exit codes.
+//! Shared helpers for durable-runtime CLI commands: open the runtime facade,
+//! render JSON and map receipts/errors to exit codes.
 
 use crate::exit;
 use serde_json::Value;
 use std::path::PathBuf;
-use wind_app::{
-    AppError, CommandReceipt, ErrorCode, LoggingMode, ReceiptDisposition, Runtime, RuntimeOptions,
+use wind_runtime::{
+    AppError, CommandReceipt, ErrorCode, LoggingMode, ReceiptDisposition, RuntimeOptions,
+    WindRuntime,
 };
 
 pub struct RuntimeArgs {
@@ -16,17 +17,17 @@ pub struct RuntimeArgs {
 
 /// Open the durable runtime. Configuration logging is used when possible; a
 /// harness that already installed a subscriber falls back to External.
-pub fn open_runtime(args: &RuntimeArgs) -> Result<Runtime, AppError> {
+pub fn open_runtime(args: &RuntimeArgs) -> Result<WindRuntime, AppError> {
     let mut options = RuntimeOptions::new(args.workspace_root.clone());
     options.profile = args.profile.clone();
     options.logging_mode = LoggingMode::FromConfig;
-    match Runtime::open(options) {
+    match WindRuntime::open(options) {
         Ok(runtime) => Ok(runtime),
         Err(AppError::Logging(_)) => {
             let mut options = RuntimeOptions::new(args.workspace_root.clone());
             options.profile = args.profile.clone();
             options.logging_mode = LoggingMode::External;
-            Runtime::open(options)
+            WindRuntime::open(options)
         }
         Err(error) => Err(error),
     }
@@ -61,7 +62,7 @@ pub fn exit_for_error(error: &AppError) -> i32 {
                 exit::INTERNAL
             }
         }
-        AppError::Workspace(wind_app::WorkspaceError::Conflict(_)) => exit::CONFLICT,
+        AppError::Workspace(wind_runtime::WorkspaceError::Conflict(_)) => exit::CONFLICT,
         AppError::Workspace(_) | AppError::Session(_) | AppError::Artifact(_) => exit::INTERNAL,
         _ => exit::INTERNAL,
     }

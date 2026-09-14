@@ -7,7 +7,10 @@
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
-use wind_app::{CommandKind, Runtime, RuntimeOptions, FAULT_ENV};
+use wind_runtime::{
+    CancelToken, CommandReceipt, ConsumeOutcome, GatewayConsumer, LoggingMode, ModelStreamEvent,
+    PrincipalId, ProviderError, RuntimeOptions, SessionId, WindRuntime, FAULT_ENV,
+};
 
 #[derive(Parser)]
 #[command(name = "wind-crash-helper", disable_help_subcommand = true)]
@@ -64,26 +67,22 @@ enum HelperCommand {
 
 struct HelperSink;
 
-impl wind_app::GatewayConsumer for HelperSink {
-    fn on_event(
-        &mut self,
-        _event: &wind_contracts::model::ModelStreamEvent,
-    ) -> Result<wind_app::ConsumeOutcome, wind_contracts::model::ProviderError> {
-        Ok(wind_app::ConsumeOutcome::Continue)
+impl GatewayConsumer for HelperSink {
+    fn on_event(&mut self, _event: &ModelStreamEvent) -> Result<ConsumeOutcome, ProviderError> {
+        Ok(ConsumeOutcome::Continue)
     }
 }
 
 fn main() {
     let cli = Cli::parse();
     let mut options = RuntimeOptions::new(&cli.workspace);
-    options.logging_mode = wind_app::LoggingMode::External;
+    options.logging_mode = LoggingMode::External;
     options.artifact_grace = Some(std::time::Duration::from_millis(0));
     if let Some(principal) = &cli.principal {
-        options.principal_id = Some(
-            wind_app::PrincipalId::new(principal).expect("helper principal must be canonical"),
-        );
+        options.principal_id =
+            Some(PrincipalId::new(principal).expect("helper principal must be canonical"));
     }
-    let runtime = match Runtime::open(options) {
+    let runtime = match WindRuntime::open(options) {
         Ok(runtime) => runtime,
         Err(error) => {
             eprintln!("helper: runtime open failed: {error}");
@@ -97,28 +96,15 @@ fn main() {
             fault,
         } => {
             let resolved = runtime
+                .sessions
                 .ensure_workspace(&cli.workspace)
                 .expect("helper workspace resolves");
             arm_fault(fault.as_deref());
-            let payload = serde_json::Map::from_iter([
-                (
-                    "workspace_id".to_string(),
-                    serde_json::json!(resolved.workspace_id.as_str()),
-                ),
-                ("mode".to_string(), serde_json::json!("new")),
-            ]);
-            let envelope = runtime
-                .build_command(CommandKind::SessionCreate, payload, Some(&idempotency_key))
-                .expect("helper command builds");
-            match runtime.execute(&envelope) {
-                Ok(receipt) => {
-                    println!("{}", serde_json::to_string(&receipt).unwrap());
-                }
-                Err(error) => {
-                    eprintln!("helper: command failed: {error}");
-                    std::process::exit(3);
-                }
-            }
+            report(
+                runtime
+                    .sessions
+                    .create(&resolved.workspace_id, "new", Some(&idempotency_key)),
+            );
         }
         HelperCommand::Lifecycle {
             session_id,
@@ -126,42 +112,33 @@ fn main() {
             idempotency_key,
             fault,
         } => {
-            let kind = match verb.as_str() {
-                "start" => CommandKind::SessionStart,
-                "pause" => CommandKind::SessionPause,
-                "resume" => CommandKind::SessionResume,
-                "complete" => CommandKind::SessionComplete,
-                "cancel" => CommandKind::SessionCancel,
-                "archive" => CommandKind::SessionArchive,
-                "fork" => CommandKind::SessionFork,
+            let session_id =
+                SessionId::new(session_id).expect("helper session id must be canonical");
+            arm_fault(fault.as_deref());
+            let key = Some(idempotency_key.as_str());
+            let result = match verb.as_str() {
+                "start" => runtime.sessions.start(&session_id, key),
+                "pause" => runtime.sessions.pause(&session_id, key),
+                "resume" => runtime.sessions.resume(&session_id, key),
+                "complete" => runtime.sessions.complete(&session_id, key),
+                "cancel" => runtime.sessions.cancel(&session_id, key),
+                "archive" => runtime.sessions.archive(&session_id, key),
+                "fork" => runtime.sessions.fork(&session_id, key),
                 other => {
                     eprintln!("helper: unknown verb {other}");
                     std::process::exit(2);
                 }
             };
-            arm_fault(fault.as_deref());
-            let payload = serde_json::Map::from_iter([(
-                "session_id".to_string(),
-                serde_json::json!(session_id),
-            )]);
-            let envelope = runtime
-                .build_command(kind, payload, Some(&idempotency_key))
-                .expect("helper command builds");
-            match runtime.execute(&envelope) {
-                Ok(receipt) => {
-                    println!("{}", serde_json::to_string(&receipt).unwrap());
-                }
-                Err(error) => {
-                    eprintln!("helper: command failed: {error}");
-                    std::process::exit(3);
-                }
-            }
+            report(result);
         }
         HelperCommand::Artifact { session_id, fault } => {
             arm_fault(Some(&fault));
-            let session_id = wind_app::SessionId::new(session_id).expect("helper session id");
+            let session_id = SessionId::new(session_id).expect("helper session id");
             let bytes = b"crash-helper artifact".to_vec();
-            match runtime.artifact_put(&session_id, None, "test", None, None, bytes) {
+            match runtime
+                .artifacts
+                .put(&session_id, None, "test", None, None, bytes)
+            {
                 Ok(view) => println!("{}", serde_json::to_string(&view).unwrap()),
                 Err(error) => {
                     eprintln!("helper: artifact write failed: {error}");
@@ -181,11 +158,14 @@ fn main() {
             fault,
         } => {
             let session_id =
-                wind_app::SessionId::new(session_id).expect("helper session id must be canonical");
+                SessionId::new(session_id).expect("helper session id must be canonical");
             arm_fault(Some(&fault));
-            let cancel = wind_app::CancelToken::new();
+            let cancel = CancelToken::new();
             let mut sink = HelperSink;
-            match runtime.chat(&session_id, &prompt, None, &mut sink, &cancel) {
+            match runtime
+                .agents
+                .chat(&session_id, &prompt, None, &mut sink, &cancel)
+            {
                 Ok(outcome) => {
                     println!(
                         "{}",
@@ -200,6 +180,18 @@ fn main() {
                     std::process::exit(3);
                 }
             }
+        }
+    }
+}
+
+fn report(result: Result<CommandReceipt, wind_runtime::AppError>) {
+    match result {
+        Ok(receipt) => {
+            println!("{}", serde_json::to_string(&receipt).unwrap());
+        }
+        Err(error) => {
+            eprintln!("helper: command failed: {error}");
+            std::process::exit(3);
         }
     }
 }

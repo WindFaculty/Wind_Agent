@@ -1,9 +1,8 @@
-//! Composed schema generation for the `wind schema`/doctor commands (P11).
+//! Composed schema generation for the `wind schema`/doctor commands (P11/P12).
 //!
 //! `wind-protocol` owns the command/event/error/id/protocol-version schemas and
 //! `wind-model` owns the model protocol schema; this module only concatenates
-//! them in canonical order for the CLI and doctor checks. P12 moves schema
-//! verification behind the runtime facade.
+//! them in canonical order for the CLI and doctor checks.
 
 use wind_protocol::schema::{self as protocol, GeneratedSchema};
 

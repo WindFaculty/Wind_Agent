@@ -20,19 +20,9 @@ version = 1
 # Dependency direction debt (checked from `cargo metadata`).
 # Target direction: apps -> runtime -> core -> kernel;
 # adapters implement core ports; platform never imports core business code.
+# P12 resolved the composition-root edges: `wind-runtime` owns the wiring,
+# `wind-app` is a bridge and the CLI enters through the facade only.
 # ---------------------------------------------------------------------------
-
-[[dependency_debt]]
-package = "wind-app"
-dependency = "wind-tool-runtime"
-reason = "G04 composition root wired tool executor directly; P12 moves wiring to wind-runtime."
-remove_by_phase = "P12"
-
-[[dependency_debt]]
-package = "wind-app"
-dependency = "rusqlite"
-reason = "dev-dependency: persistence tests open the database directly; P12 moves them behind adapters."
-remove_by_phase = "P12"
 
 # ---------------------------------------------------------------------------
 # Forbidden import debt (source scan, production code only).
@@ -51,15 +41,11 @@ remove_by_phase = "P12"
 # The files below were >700 LOC at P01 (P03 removed `service.rs`/`coding.rs`).
 # P10 split `wind-storage/src/repository.rs`, `tool_repository.rs` (now grouped
 # in `wind-adapters::persistence`) and `wind-config/src/provider.rs`.
+# P12 moved the 846 LOC `wind-app/src/runtime.rs` into the `wind-runtime`
+# composition modules, all < 700 LOC.
 # baseline_loc is a ceiling, a file may only shrink. When a file drops <=700
 # (or is deleted) the entry must be removed.
 # ---------------------------------------------------------------------------
-
-[[file_size_debt]]
-path = "crates/wind-app/src/runtime.rs"
-baseline_loc = 846
-reason = "composition root exposes internals; P12 shrinks to facade-only."
-remove_by_phase = "P12"
 
 # ---------------------------------------------------------------------------
 # Module boundary debt (forbidden module names + within-crate layering).

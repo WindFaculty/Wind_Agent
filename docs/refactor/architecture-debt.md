@@ -27,7 +27,7 @@ LOC được đếm bằng Rust `str::lines()`, cùng phương pháp với archi
 |---|---:|---|
 | `crates/wind-model-gateway/src/service.rs` | 968 | **P05 DONE** | crate thành re-export bridge; gateway tách vào `core/model/wind-model/src/application/{gateway,attempt}.rs` (gateway 539, attempt 354 LOC) |
 | `crates/wind-providers/src/openrouter.rs` | 897 | **P05 DONE** | tách `openrouter_body.rs` + `openrouter_parse.rs`; adapter còn 272 LOC |
-| `crates/wind-app/src/runtime.rs` | 846 | P12 |
+| `crates/wind-app/src/runtime.rs` | 846 | **P12 DONE** | xoá; phân rã thành `runtime/wind-runtime/src/{bootstrap,composition,facade,diagnostics}` (max file 489 LOC) |
 | `crates/wind-providers/src/scripted.rs` | 731 | **P05 DONE** | tách `scripted_scenarios.rs`; adapter còn 307 LOC |
 | `crates/wind-config/src/provider.rs` | 723 | **P10 DONE** | tách `provider/{mod,load,validate,tests}.rs` (max 305 LOC) |
 | `crates/wind-agent-runtime/src/coding.rs` | 702 | **P03 DONE** | tách thành `execution/execution_loop.rs`, `execution/tool_step.rs`; max còn 512 LOC |
@@ -163,21 +163,32 @@ contracts về `wind-agent::domain::verification`; model protocol schema về
 (`ModelGateway`/`ToolExecutor`/`WorkerClient`) bị xoá khỏi production.
 `wind-agent` không còn import `wind_contracts` (gate P11).
 
+**P12 đã xử lý**: composition root chuyển về `runtime/wind-runtime`
+(`bootstrap/`, `composition/`, `facade/`, `diagnostics/`); public surface là
+`WindRuntime { agents, sessions, models, tools, artifacts }`. `wind-app` chỉ
+còn explicit re-export (bridge), CLI chỉ phụ thuộc `wind-runtime` và đi qua
+facade, `storage()`/gateway/gateway-internal không còn trên đường đi của client.
+2 `dependency_debt` (`wind-app -> wind-tool-runtime`, `wind-app -> rusqlite`) và
+`file_size_debt` (`wind-app/src/runtime.rs` 846 LOC) đã xoá khỏi allowlist;
+tests G02–G04 chuyển về `runtime/wind-runtime/tests`. API pre-P12 vẫn tồn tại
+tạm trong `composition/legacy.rs` cho tới P13 (khi bridge bị xoá và tests được
+migrate sang facade).
+
 ### 3.2 Hạng mục khác
 
 | Hạng mục | Trạng thái | Xử lý |
 |---|---|---|
-| `rusqlite` trong dev-deps của `wind-app` và `wind-storage` | debt | `wind-app` giữ đến P12 (persistence tests mở DB trực tiếp); `wind-storage` chỉ còn test bridge, xoá cùng crate ở P13 |
+| `rusqlite` trong dev-deps | **resolved ở P12 cho `wind-app`** | tests persistence chuyển sang `runtime/wind-runtime/tests` (không cần `rusqlite` dev-dep); `wind-storage` chỉ còn test bridge, xoá cùng crate ở P13 |
 | `windows-sys` chỉ nằm trong `platform/wind-platform` | **resolved ở P09/P10** | P06 chuyển launcher/AppContainer; P09 chuyển handle-relative filesystem, sandbox probes và credential primitives; P10 chuyển process-liveness probe khỏi `wind-artifacts` |
 | Repository sở hữu business transition (`WHERE state IN ('CREATED','RUNNING')`) | **resolved ở P04** | `TurnStateMachine::transition` quyết định validity; repository chỉ CAS (`UPDATE ... WHERE state = ?` để bảo vệ race) |
-| Port inversion cho persistence của session/security/workspace | debt | `wind-session`, `wind-security`, `wind-workspace` vẫn gọi repository qua bridge `wind-storage`; đảo qua port cần transaction-boundary abstraction do composition root P12 sở hữu (`vet_in_tx`, session command tx). Xử lý muộn nhất P13 khi bridge bị xoá — ghi tại `adapters/wind-adapters/ARCHITECTURE.md` |
+| Port inversion cho persistence của session/security/workspace | debt | `wind-session`, `wind-security`, `wind-workspace` vẫn gọi repository qua bridge `wind-storage`; P12 xác nhận transaction-boundary abstraction thuộc composition root nhưng chưa đảo port (behavior freeze) — xử lý ở P13 khi bridge bị xoá, ghi tại `adapters/wind-adapters/ARCHITECTURE.md` |
 | Physical adapters (`tools`, `providers`, `filesystem/artifacts`, `secrets`) | debt | chuyển vào `adapters/wind-adapters` ở P13 theo tiền lệ P06 (không tạo crate chỉ để đạt layout) |
 | `wind-contracts` là god contract crate (baseline 4,401 LOC: kernel + DTO + event + command + policy + schema) | **resolved ở P11** | P02 tách kernel; P05/P06 tách model/tool DTO; P11 tách protocol/security/agent/fixtures, bridge chỉ còn explicit re-export (xoá ở P13) |
 | `wind-domain` trộn kernel primitive + business vocabulary | **resolved ở P02** | `wind-kernel` sở hữu identity/error/time/cancellation; `wind-domain` còn value + state + compatibility shim |
-| `wind-app` expose internal handles (`storage()`, `gateway()`, `model_catalog()`, ...) | debt | P12 chỉ còn facade |
+| `wind-app` expose internal handles (`storage()`, `gateway()`, `model_catalog()`, ...) | **resolved ở P12** | composition root chuyển về `runtime/wind-runtime`; public surface là 5 facade; CLI chỉ phụ thuộc `wind-runtime`; API legacy tạm giữ trong `composition/legacy.rs` (P13 xoá) |
 | Agent truy cập trực tiếp `wind_storage::*` thay vì port | **resolved ở P04** | `wind-agent` chỉ phụ thuộc `ports/*`; adapter nằm ở compat `wind-agent-runtime` |
 | Session recovery logic nằm trong `wind-app` | **resolved ở P07** | `SessionRecovery` về `core/session/wind-session/src/recovery/`; `wind-app` chỉ compose artifact scan + summary |
-| Chưa có README/ARCHITECTURE cấp module | giảm ở P02–P10 | `core/kernel` (P02), `wind-agent-runtime` (P03), `core/agent/wind-agent` (P04), `core/model/wind-model` (P05), `core/tooling/wind-tooling` + `platform/wind-platform` + `wind-tool-runtime` (P06), `core/session/wind-session` (P07), `core/context/wind-context` (P08), `core/security/wind-security` + `core/workspace/wind-workspace` (P09), `adapters/wind-adapters` (P10); các capability còn lại tạo ở phase tương ứng |
+| Chưa có README/ARCHITECTURE cấp module | giảm ở P02–P12 | `core/kernel` (P02), `wind-agent-runtime` (P03), `core/agent/wind-agent` (P04), `core/model/wind-model` (P05), `core/tooling/wind-tooling` + `platform/wind-platform` + `wind-tool-runtime` (P06), `core/session/wind-session` (P07), `core/context/wind-context` (P08), `core/security/wind-security` + `core/workspace/wind-workspace` (P09), `adapters/wind-adapters` (P10), `runtime/wind-runtime` + `wind-app` bridge (P12); các capability còn lại tạo ở phase tương ứng |
 | Compaction/memory implementation | ngoài scope | không tạo dummy implementation (P07/P08 ghi rõ) |
 
 ## 4. Điều kiện xoá debt

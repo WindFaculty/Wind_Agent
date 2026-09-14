@@ -2,11 +2,11 @@
 //! resolver, gateway and the direct-strategy agent runtime.
 //!
 //! Clients never see provider handles, credentials or the gateway internals;
-//! they use `Runtime` methods. P05: the model capability moved to
+//! they use the `models` facade. P05: the model capability moved to
 //! `core/model/wind-model`; this module implements its `CredentialResolver`
 //! port over the concrete secret store (the composition-root bridge).
 
-use crate::error::AppError;
+use crate::bootstrap::error::AppError;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use wind_agent_runtime::{AgentConfig, AgentRuntime, ContextStrategy};

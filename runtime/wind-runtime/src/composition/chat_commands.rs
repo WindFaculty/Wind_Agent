@@ -5,7 +5,7 @@
 //! only creates the durable turn + user message), so no SQLite transaction is
 //! ever held during a model stream.
 
-use crate::command_handler::SessionCommandHandler;
+use crate::composition::session_commands::SessionCommandHandler;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use wind_agent_runtime::{AgentError, AgentRuntime, TurnInput};

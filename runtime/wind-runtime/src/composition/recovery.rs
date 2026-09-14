@@ -9,7 +9,7 @@
 //! projection rebuild, `RECOVERY_HOLD`) is owned by `wind-session`; this
 //! coordinator composes it with artifact recovery and reports one summary.
 
-use crate::error::AppError;
+use crate::bootstrap::error::AppError;
 use std::sync::Arc;
 use std::time::Instant;
 use wind_artifacts::ArtifactStore;

@@ -4,7 +4,7 @@
 use crate::exit;
 use std::fs;
 use std::path::Path;
-use wind_contracts::schema;
+use wind_runtime::schema;
 
 pub fn run_generate(out: &Path, json: bool) -> i32 {
     let mut generated = Vec::new();

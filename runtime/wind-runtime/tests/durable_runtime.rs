@@ -7,12 +7,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tempfile::TempDir;
-use wind_app::{
+use wind_domain::{ErrorCode, PrincipalId};
+use wind_fixtures::{DeterministicIds, FakeClock};
+use wind_runtime::{
     AppError, Clock, CommandKind, IdSource, LoggingMode, ReceiptDisposition, Runtime,
     RuntimeOptions, SessionId, SessionProjection, StorageError,
 };
-use wind_domain::{ErrorCode, PrincipalId};
-use wind_fixtures::{DeterministicIds, FakeClock};
 
 struct Harness {
     workspace: TempDir,
@@ -82,7 +82,7 @@ impl Harness {
         kind: CommandKind,
         session_id: &SessionId,
         key: &str,
-    ) -> wind_app::CommandReceipt {
+    ) -> wind_runtime::CommandReceipt {
         let envelope = runtime
             .build_command(kind, self.payload(session_id), Some(key))
             .unwrap();
@@ -95,7 +95,7 @@ impl Harness {
         kind: CommandKind,
         session_id: &SessionId,
         key: &str,
-    ) -> wind_app::CommandReceipt {
+    ) -> wind_runtime::CommandReceipt {
         self.command(runtime, kind, session_id, key)
     }
 }
@@ -585,7 +585,7 @@ fn g02_backup_restore_roundtrip() {
     // Restore into a separate storage root and reopen it.
     let restored = tempfile::tempdir().unwrap();
     let target = restored.path().join(".wind");
-    let report = wind_app::restore_backup(&backup_dir, &target, false).unwrap();
+    let report = wind_runtime::restore_backup(&backup_dir, &target, false).unwrap();
     assert_eq!(report.sessions, 1);
     // session.created, session.started, artifact.created
     assert_eq!(report.events, 3);

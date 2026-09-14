@@ -1,56 +1,14 @@
-//! DEP-001: the composition root may compose implementations. G04 adds the
-//! tool pipeline, policy, approval and sandbox composition; the executor,
-//! policy and approval services still only meet here.
+//! P12 bridge guard: `wind-app` is compatibility-only.
+//!
+//! The composition root moved to `runtime/wind-runtime`; this crate must stay a
+//! pure explicit re-export surface until P13 deletes it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const ALLOWED_DEPENDENCIES: &[&str] = &[
-    "wind-domain",
-    // P11: wire protocol envelopes and kernel primitives (agent no longer
-    // reaches contracts through the composition root).
-    "wind-protocol",
-    "wind-kernel",
-    "wind-config",
-    "wind-observability",
-    "wind-storage",
-    "wind-workspace",
-    "wind-event-runtime",
-    "wind-command-runtime",
-    // P07: session capability core (lifecycle + recovery + history).
-    "wind-session",
-    "wind-artifacts",
-    "wind-secrets",
-    // P05: model capability core (catalog + gateway + protocol).
-    "wind-model",
-    "wind-providers",
-    // P08: context capability core (instruction + history + budget).
-    "wind-context",
-    "wind-agent-runtime",
-    // G04 composition (one execution pipeline).
-    "wind-tool-runtime",
-    "wind-tooling",
-    // P09: security capability core (policy + approval + sandbox semantics)
-    // and the platform probes it is wired with.
-    "wind-security",
-    "wind-platform",
-    "serde",
-    "serde_json",
-    "thiserror",
-    "tracing",
-    "toml",
-];
-
-const FORBIDDEN_SOURCE_PATTERNS: &[&str] = &[
-    "rusqlite::",
-    "sqlx::",
-    "reqwest::",
-    "tauri",
-    "hyper::",
-    "axum::",
-    "tokio::",
-    "std::net",
-];
+fn manifest_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
 
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).expect("read_dir") {
@@ -65,38 +23,50 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 #[test]
-fn app_dependencies_are_allowlisted() {
-    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
-    let doc: toml::Value = fs::read_to_string(&manifest).unwrap().parse().unwrap();
-    for name in doc["dependencies"].as_table().unwrap().keys() {
-        assert!(
-            ALLOWED_DEPENDENCIES.contains(&name.as_str()),
-            "wind-app must not depend on {name:?}; allowed: {ALLOWED_DEPENDENCIES:?}"
+fn bridge_depends_only_on_the_runtime() {
+    let manifest = fs::read_to_string(manifest_dir().join("Cargo.toml")).unwrap();
+    let mut in_dependencies = false;
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_dependencies = line == "[dependencies]";
+            continue;
+        }
+        if !in_dependencies || line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let name = line.split('.').next().unwrap_or_default().trim();
+        assert_eq!(
+            name, "wind-runtime",
+            "wind-app must only depend on wind-runtime, found {name:?}"
         );
     }
 }
 
 #[test]
-fn app_source_has_no_infrastructure_imports() {
-    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+fn bridge_has_no_glob_reexports_or_logic() {
+    let src = manifest_dir().join("src");
     let mut files = Vec::new();
     collect_rs_files(&src, &mut files);
     let mut violations = Vec::new();
     for file in files {
         let text = fs::read_to_string(&file).unwrap();
-        let code: String = text
-            .lines()
-            .map(|line| line.split("//").next().unwrap_or(""))
-            .collect::<Vec<_>>()
-            .join("\n");
-        for pattern in FORBIDDEN_SOURCE_PATTERNS {
-            if code.contains(pattern) {
-                violations.push(format!("{} contains {pattern:?}", file.display()));
+        for (index, line) in text.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            if code.contains("pub use wind_") && code.contains("::*") {
+                violations.push(format!("{}:{} glob re-export", file.display(), index + 1));
+            }
+            if code.contains("impl ") {
+                violations.push(format!(
+                    "{}:{} implementation lives in the bridge",
+                    file.display(),
+                    index + 1
+                ));
             }
         }
     }
     assert!(
         violations.is_empty(),
-        "wind-app violations: {violations:#?}"
+        "wind-app must stay compatibility-only: {violations:#?}"
     );
 }

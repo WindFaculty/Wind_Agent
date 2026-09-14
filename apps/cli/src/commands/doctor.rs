@@ -1,9 +1,9 @@
-//! `wind doctor` (CLI-002..006). Read-only diagnostics through the wind-app
+//! `wind doctor` (CLI-002..006). Read-only diagnostics through the runtime
 //! facade; never mutates storage or configuration.
 
 use crate::exit;
 use std::path::PathBuf;
-use wind_app::{run_doctor, DoctorOptions};
+use wind_runtime::{init_diagnostics_logging, run_doctor, DoctorOptions};
 
 pub struct DoctorArgs {
     pub json: bool,
@@ -12,7 +12,7 @@ pub struct DoctorArgs {
 }
 
 pub fn run(args: DoctorArgs) -> i32 {
-    let _ = wind_app::init_diagnostics_logging();
+    let _ = init_diagnostics_logging();
 
     let mut options = DoctorOptions::new(&args.workspace_root, env!("CARGO_PKG_VERSION"));
     options.profile = args.profile;

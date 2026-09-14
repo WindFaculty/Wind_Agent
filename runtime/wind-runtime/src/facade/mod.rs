@@ -1,0 +1,17 @@
+//! Public capability facades of the runtime composition root (P12).
+//!
+//! Each facade is a thin, typed view over [`crate::composition::RuntimeCore`]:
+//! callers invoke operations, never handles. The transitional legacy delegate
+//! (`composition::legacy`) is the only other consumer of the core.
+
+pub mod agents;
+pub mod artifacts;
+pub mod models;
+pub mod sessions;
+pub mod tools;
+
+pub use agents::{AgentFacade, CancelTurnOutcome, ChatOutcome, CodingTaskOutcome};
+pub use artifacts::ArtifactFacade;
+pub use models::ModelFacade;
+pub use sessions::SessionFacade;
+pub use tools::{ToolFacade, ToolLedgerSummary};

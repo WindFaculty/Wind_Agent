@@ -9,8 +9,8 @@
 //! If any step fails, startup stops and the state becomes FAILED; no runtime
 //! service is started halfway.
 
-use crate::error::AppError;
-use crate::lifecycle::AppState;
+use crate::bootstrap::error::AppError;
+use crate::bootstrap::lifecycle::AppState;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};

@@ -1,6 +1,6 @@
 //! Application errors.
 
-use crate::lifecycle::AppState;
+use crate::bootstrap::lifecycle::AppState;
 use thiserror::Error;
 use wind_artifacts::ArtifactError;
 use wind_config::ConfigError;

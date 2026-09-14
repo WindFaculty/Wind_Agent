@@ -2115,34 +2115,7 @@ dependencies = [
 name = "wind-app"
 version = "0.1.0"
 dependencies = [
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "toml",
- "tracing",
- "wind-agent-runtime",
- "wind-artifacts",
- "wind-command-runtime",
- "wind-config",
- "wind-context",
- "wind-domain",
- "wind-event-runtime",
- "wind-fixtures",
- "wind-kernel",
- "wind-model",
- "wind-observability",
- "wind-platform",
- "wind-protocol",
- "wind-providers",
- "wind-secrets",
- "wind-security",
- "wind-session",
- "wind-storage",
- "wind-tool-runtime",
- "wind-tooling",
- "wind-workspace",
+ "wind-runtime",
 ]
 
 [[package]]
@@ -2185,9 +2158,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
- "wind-app",
- "wind-contracts",
- "wind-domain",
+ "wind-runtime",
 ]
 
 [[package]]
@@ -2399,6 +2370,39 @@ dependencies = [
  "tracing",
  "wind-model",
  "wind-observability",
+]
+
+[[package]]
+name = "wind-runtime"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "toml",
+ "tracing",
+ "wind-agent-runtime",
+ "wind-artifacts",
+ "wind-command-runtime",
+ "wind-config",
+ "wind-context",
+ "wind-domain",
+ "wind-event-runtime",
+ "wind-fixtures",
+ "wind-kernel",
+ "wind-model",
+ "wind-observability",
+ "wind-platform",
+ "wind-protocol",
+ "wind-providers",
+ "wind-secrets",
+ "wind-security",
+ "wind-session",
+ "wind-storage",
+ "wind-tool-runtime",
+ "wind-tooling",
+ "wind-workspace",
 ]
 
 [[package]]

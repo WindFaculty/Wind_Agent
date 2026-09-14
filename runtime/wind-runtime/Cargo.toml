@@ -1,0 +1,39 @@
+[package]
+name = "wind-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Composition root: wires capability cores, adapters and platform services into one facade-only runtime."
+
+[dependencies]
+wind-domain.workspace = true
+wind-kernel.workspace = true
+wind-protocol.workspace = true
+wind-config.workspace = true
+wind-observability.workspace = true
+wind-storage.workspace = true
+wind-workspace.workspace = true
+wind-event-runtime.workspace = true
+wind-command-runtime.workspace = true
+wind-session.workspace = true
+wind-artifacts.workspace = true
+wind-secrets.workspace = true
+wind-model.workspace = true
+wind-providers.workspace = true
+wind-context.workspace = true
+wind-agent-runtime.workspace = true
+wind-tool-runtime.workspace = true
+wind-security.workspace = true
+wind-platform.workspace = true
+wind-tooling.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+wind-fixtures.workspace = true
+tempfile.workspace = true

@@ -72,6 +72,7 @@ Nếu một bug bình thường bắt coding agent đọc 8 crates / 15 files / 
 | Provider config discovery/validation | `crates/wind-config/src/provider/` |
 | Tool execution mechanics / process / sandbox | `platform/wind-platform/src/{process,os/windows}/` |
 | Composition / wiring | `runtime/wind-runtime/src/composition/` |
+| Public runtime operations (clients) | `runtime/wind-runtime/src/facade/` |
 | CLI parse/render | `apps/cli/` (không business logic) |
 
 Mỗi core capability từ P03 trở đi bắt buộc có `README.md` với bảng `IF YOU NEED TO CHANGE` ở đầu và `ARCHITECTURE.md` mô tả authority + invariant.
@@ -96,12 +97,15 @@ Baseline (P01) vẫn là layout phẳng G04. Bảng dưới là đường đi t�
 | `platform/messaging` | **`wind-platform::messaging`** (P10 DONE: `EventBus`/`EventPointer`); durable event persistence tạm ở `wind-event-runtime` (P13) | P10 |
 | `adapters/persistence` | **`wind-adapters::persistence`** (P10 DONE: repository theo capability); compat bridge `wind-storage` | P10 |
 | `adapters/providers` | `wind-providers` (P05 DONE: implement `wind_model::ports::ProviderPort`, file đã tách) | P13 |
-| `runtime` | `wind-app` | P12 |
-| `apps/cli` | `apps/cli` | giữ nguyên |
+| `runtime` | **`wind-runtime`** tại `runtime/wind-runtime` (P12 DONE: bootstrap + composition + facades `agents`/`sessions`/`models`/`tools`/`artifacts`); `wind-app` chỉ còn là compatibility bridge | P12 |
+| `apps/cli` | `apps/cli` (P12 DONE: chỉ phụ thuộc `wind-runtime`, không truy cập repository) | giữ nguyên |
 
 Sau P11, `crates/wind-contracts` chỉ còn explicit re-export (không glob, không owner logic).
 Agent/Model/Tooling/Session/Context/Security/Workspace đều trỏ trực tiếp tới owner; một thay đổi trong
 Agent không còn lý do mở `wind-contracts`.
+
+Sau P12, composition root là `runtime/wind-runtime` (facades `agents`/`sessions`/`models`/`tools`/`artifacts`);
+`apps/cli` chỉ phụ thuộc `wind-runtime` và `crates/wind-app` chỉ còn là bridge re-export (P13 xoá).
 
 ## 4. AI navigation acceptance cases (đo ở P14)
 

@@ -99,7 +99,7 @@ pub fn install_capture(level: Level) -> LogCapture {
 }
 
 /// A guarded scope: every event emitted inside carries the correlation id via
-/// the enclosing span. Used by LOG tests and wind-app bootstrap.
+/// the enclosing span. Used by LOG tests and the runtime bootstrap.
 pub fn in_correlation_scope<T>(correlation_id: &str, f: impl FnOnce() -> T) -> T {
     let span = crate::logging::correlation_span(correlation_id);
     let _guard = span.enter();

@@ -8,13 +8,13 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use tempfile::TempDir;
-use wind_app::{
-    run_doctor, App, AppDependencies, AppError, AppOptions, AppState, CheckStatus, DoctorOptions,
-    LoggingMode,
-};
 use wind_domain::CorrelationId;
 use wind_fixtures::FakeClock;
 use wind_kernel::Clock;
+use wind_runtime::{
+    run_doctor, App, AppDependencies, AppError, AppOptions, AppState, CheckStatus, DoctorOptions,
+    LoggingMode,
+};
 
 fn workspace_with(config: &str) -> TempDir {
     let ws = tempfile::tempdir().unwrap();

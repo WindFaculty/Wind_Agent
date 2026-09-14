@@ -43,7 +43,7 @@ impl StorageTurnRepository {
         }
     }
 
-    /// The event store this repository writes through (used by `wind-app` to
+    /// The event store this repository writes through (the composition root
     /// build caller transactions with the same store).
     pub fn event_store(&self) -> &EventStore {
         &self.events

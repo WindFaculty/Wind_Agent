@@ -10,13 +10,13 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use wind_app::{
+use wind_domain::{PrincipalId, TurnState};
+use wind_model::domain::{ModelStreamEvent, ProviderError};
+use wind_runtime::{
     AgentSettings, CancelToken, CodingOutcome, CommandKind, ConsumeOutcome, GatewayConsumer,
     GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings, Runtime,
     RuntimeOptions, SessionId,
 };
-use wind_domain::{PrincipalId, TurnState};
-use wind_model::domain::{ModelStreamEvent, ProviderError};
 
 #[derive(Default)]
 struct Collect {
@@ -129,7 +129,10 @@ fn command(
         .expect("command builds");
     let receipt = runtime.execute(&envelope).expect("command executes");
     assert!(
-        matches!(receipt.disposition, wind_app::ReceiptDisposition::Accepted),
+        matches!(
+            receipt.disposition,
+            wind_runtime::ReceiptDisposition::Accepted
+        ),
         "command {kind:?} rejected: {:?}",
         receipt.error
     );
@@ -355,11 +358,11 @@ fn e2e_04_approval_tampering_invalidates() {
             tx.raw().execute(
                 "UPDATE tool_operations SET arguments_json = ?2, arguments_hash = ?3
                  WHERE operation_id = ?1",
-                rusqlite::params![
+                (
                     id.as_str(),
                     r#"{"path":"approved.txt","content":"tampered"}"#,
-                    "different-hash"
-                ],
+                    "different-hash",
+                ),
             )?;
             Ok(())
         })

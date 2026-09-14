@@ -65,7 +65,7 @@ Exit codes theo `docs/contracts/errors.md` §4: `0` ok, `2` input/config invalid
 
 Canonical source: Rust types trong `wind-kernel`/`wind-domain`/`wind-protocol`
 (+ model protocol trong `wind-model`) → `wind schema generate` → `schemas/`.
-`wind-app::schema::generate_all()` (được CLI dùng) ghép hai owner generator.
+`wind-runtime::schema::generate_all()` (được CLI dùng) ghép hai owner generator.
 
 ```powershell
 cargo run -p wind-cli -- schema generate   # writer duy nhất

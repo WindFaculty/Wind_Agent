@@ -4,7 +4,7 @@
 use crate::exit;
 use crate::runtime_support::{exit_for_error, open_runtime, RuntimeArgs};
 use serde_json::json;
-use wind_app::SessionId;
+use wind_runtime::{AppError, SessionId};
 
 pub enum DebugCommand {
     /// Create a durable turn/task/agent fixture for an ACTIVE session.
@@ -30,7 +30,7 @@ pub fn run(args: RuntimeArgs, command: DebugCommand) -> i32 {
                     return exit::INVALID;
                 }
             };
-            match runtime.seed_turn_fixture(&session_id) {
+            match runtime.sessions.seed_turn_fixture(&session_id) {
                 Ok(fixture) => {
                     let value = json!({
                         "turn_id": fixture.turn_id.as_str(),
@@ -59,11 +59,11 @@ pub fn run(args: RuntimeArgs, command: DebugCommand) -> i32 {
                 }
             };
             if create_snapshot {
-                if let Err(error) = runtime.snapshot_create(&session_id) {
+                if let Err(error) = runtime.sessions.snapshot_create(&session_id) {
                     return fail(&error);
                 }
             }
-            match runtime.projection(&session_id) {
+            match runtime.sessions.projection(&session_id) {
                 Ok(report) => {
                     let value = json!({
                         "session_id": report.projection.session_id.as_str(),
@@ -85,7 +85,7 @@ pub fn run(args: RuntimeArgs, command: DebugCommand) -> i32 {
     }
 }
 
-fn fail(error: &wind_app::AppError) -> i32 {
+fn fail(error: &AppError) -> i32 {
     eprintln!("[fail] {error}");
     exit_for_error(error)
 }

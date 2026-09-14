@@ -232,7 +232,7 @@ try {
     }
 
     Invoke-Step -Id "14" -Name "shutdown lifecycle" -Body {
-        & cargo test --locked -p wind-app --quiet app_005
+        & cargo test --locked -p wind-runtime --quiet app_005
     } | Out-Null
 
     if (-not $SkipPython) {
