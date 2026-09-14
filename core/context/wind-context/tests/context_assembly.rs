@@ -52,6 +52,7 @@ fn instructions_history_and_input_assemble_in_order() {
         instructions: system_instructions(),
         history: vec![user_message("first"), user_message("second")],
         working_set: None,
+        pack: None,
         evidence: EvidenceSet::new(),
         current_input: "Now do the thing".to_string(),
         limits: limits(1_000, 100, 100),
@@ -104,6 +105,7 @@ fn drop_oldest_history_keeps_the_newest_context() {
         instructions: system_instructions(),
         history: vec![long("a"), long("b"), long("c")],
         working_set: None,
+        pack: None,
         evidence: EvidenceSet::new(),
         current_input: "q".to_string(),
         limits: limits(150, 40, 10),
@@ -133,6 +135,7 @@ fn current_input_is_never_dropped_even_under_drop_oldest_history() {
         instructions: system_instructions(),
         history,
         working_set: None,
+        pack: None,
         evidence: EvidenceSet::new(),
         current_input: "x".repeat(400),
         limits: ContextLimits {

@@ -21,9 +21,9 @@ pub struct LoopPolicy {
     /// How many times the loop detector nudges the model before failing the
     /// turn. `0` fails on the first detection.
     pub max_loop_nudges: u32,
-    /// Inject a compact runtime tool-state digest into the model context so
-    /// the model does not re-read files it already read.
-    pub tool_economy: bool,
+    /// Track the task-scoped working set and feed it to the P19 Context Pack
+    /// through the context port (replaces the P15 tool-economy digest).
+    pub working_set: bool,
     /// Reuse a verification result while no effectful action happened since it
     /// ran. A passed result therefore completes without re-running checks.
     pub verification_cache: bool,
@@ -37,7 +37,7 @@ impl Default for LoopPolicy {
             loop_window: 8,
             loop_repeat_threshold: 3,
             max_loop_nudges: 1,
-            tool_economy: true,
+            working_set: true,
             verification_cache: true,
         }
     }

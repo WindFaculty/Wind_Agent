@@ -60,6 +60,7 @@ fn base_request() -> ContextBuildRequest {
         instructions,
         history: Vec::new(),
         working_set: None,
+        pack: None,
         evidence: EvidenceSet::new(),
         current_input: "Fix the bug".to_string(),
         limits: ContextLimits {

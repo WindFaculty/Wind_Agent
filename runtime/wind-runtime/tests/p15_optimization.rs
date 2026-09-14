@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use wind_adapters::persistence::{
     ModelToolCallRepository, ToolOperationRepository, TurnRepository, VerificationRunRepository,
+    WorkingSetRepository,
 };
 use wind_agent::TurnState;
 use wind_kernel::PrincipalId;
@@ -253,9 +254,19 @@ fn duplicate_read_is_suppressed_and_reported() {
         "the model must see why nothing was re-executed"
     );
     assert!(
-        messages.contains("Runtime tool state"),
-        "the tool-economy digest must reach the model"
+        !messages.contains("Runtime tool state"),
+        "the P15 tool-economy digest injection is removed at P19"
     );
+    // P19.3: the same state is durable working-set state now.
+    let turn_id = outcome.turn_id.clone();
+    let row = read_pool(dir.path())
+        .with_connection(move |conn| WorkingSetRepository.get(conn, &turn_id))
+        .unwrap()
+        .expect("the working set is persisted for the turn");
+    assert!(row.payload.contains("\"path\":\"bug.txt\""));
+    assert!(row.payload.contains("written ok"));
+    assert!(row.payload.contains("\"hash\":\""));
+    assert!(row.effect_revision >= 1);
 }
 
 /// P15.2: an identical read repeated forever fails fast with a specific loop

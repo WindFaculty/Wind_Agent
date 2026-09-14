@@ -10,8 +10,14 @@
 //! duplicate call suppression   execution/duplicate_calls.rs
 //! loop detection               termination/loop_detector.rs
 //! early (cached) verification  verification cache below
-//! tool economy digest          execution/tool_economy.rs
+//! working-set tracking         execution/working_set_tracker.rs
 //! ```
+//!
+//! P19 replaces the P15 tool-economy prompt digest: the runtime state now
+//! reaches the model only through the task-scoped working set and the Context
+//! Pack, and it is stored through the optional [`WorkingSetStore`] so a
+//! suspended turn resumes with its observations, hashes and failing
+//! verification intact.
 //!
 //! None of them weakens a gate: suppression only applies to read-only calls
 //! whose context did not change, the loop detector only fires on identical
@@ -25,15 +31,16 @@ use crate::domain::state::{TurnPhase, TurnState};
 use crate::error::AgentError;
 use crate::execution::duplicate_calls::{DuplicatePolicy, ToolCallFingerprint};
 use crate::execution::execute_turn::TurnOutcome;
-use crate::execution::tool_economy::ToolEconomy;
 use crate::execution::tool_step::{
     execute_tool_batch, ToolBatchExit, ToolBatchRequest, ToolBatchState,
 };
+use crate::execution::working_set_tracker::WorkingSetTracker;
 use crate::facade::AgentRuntime;
 use crate::ports::context_port::ContextStepState;
 use crate::ports::model_port::ModelStreamConsumer;
 use crate::ports::tool_port::{ToolDispatch, WorkspaceContext};
 use crate::ports::verifier_port::VerifierPort;
+use crate::ports::working_set_store::WorkingSetStore;
 use crate::termination::loop_detector::{LoopDetector, LoopSignal, StepSignature};
 use crate::termination::{stop_condition, timeout};
 use crate::verification::{VerificationRequest, VerificationResult};
@@ -42,8 +49,8 @@ use std::time::Instant;
 use wind_kernel::{CorrelationId, OperationId, SessionId, TurnId};
 use wind_model::domain::CancelToken;
 
-/// How many file entries the tool-economy digest keeps.
-const TOOL_ECONOMY_LIMIT: usize = 12;
+/// How many file entries the working set keeps.
+const WORKING_SET_LIMIT: usize = 12;
 
 /// Terminal (or suspended) state of one coding run.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -86,6 +93,9 @@ pub struct CodingLoop {
     /// Trusted coding instruction prepended to the turn once (idempotent
     /// across resume). `None` disables it.
     coding_instruction: Option<String>,
+    /// P19.3: durable working set. `None` keeps the working set in memory
+    /// only (tests and minimal compositions).
+    working_set_store: Option<Arc<dyn WorkingSetStore>>,
 }
 
 /// Mutable counters and P15 state of one `run`.
@@ -122,6 +132,7 @@ impl CodingLoop {
             budget,
             policy: LoopPolicy::default(),
             coding_instruction: None,
+            working_set_store: None,
         }
     }
 
@@ -129,6 +140,13 @@ impl CodingLoop {
     /// default). The instruction is a trusted TaskTurn channel message.
     pub fn with_instruction(mut self, instruction: Option<String>) -> Self {
         self.coding_instruction = instruction;
+        self
+    }
+
+    /// Attach the durable working-set store (P19.3). Without it the working
+    /// set only lives for one process.
+    pub fn with_working_set_store(mut self, store: Arc<dyn WorkingSetStore>) -> Self {
+        self.working_set_store = Some(store);
         self
     }
 
@@ -177,7 +195,23 @@ impl CodingLoop {
         );
         let mut detector =
             LoopDetector::new(self.policy.loop_window, self.policy.loop_repeat_threshold);
-        let mut economy = ToolEconomy::new(self.policy.tool_economy, TOOL_ECONOMY_LIMIT);
+        let mut tracker = WorkingSetTracker::new(self.policy.working_set, WORKING_SET_LIMIT);
+        // P19.3: a suspended turn resumes from its stored working set. A store
+        // that cannot be read is reported and the turn continues with a fresh
+        // working set rather than silently pretending the state is current.
+        if let Some(store) = &self.working_set_store {
+            match store.load(turn_id) {
+                Ok(Some(restored)) => tracker.restore(&restored),
+                Ok(None) => {}
+                Err(error) => tracing::warn!(
+                    component = "wind-agent",
+                    event = "working_set.load_failed",
+                    turn_id = turn_id.as_str(),
+                    error = %error.message_safe,
+                    "working set could not be loaded; continuing fresh"
+                ),
+            }
+        }
 
         loop {
             if cancel.is_cancelled() {
@@ -192,17 +226,11 @@ impl CodingLoop {
             if let Some(report) = self.check_budget(turn_id, correlation_id, &state, started)? {
                 return Ok(report);
             }
-            // P15.4: refresh the trusted runtime digest only when tool state
-            // changed since the model last saw it.
-            if let Some(digest) = economy.take_digest() {
-                self.runtime
-                    .append_instruction_message(turn_id, "user", &digest)?;
-            }
-            // P16.6: the same tool-economy state reaches the context port as
-            // structured observations in the task-scoped working set. The
-            // legacy digest above keeps P15 behavior unchanged until P19.
+            // P16.6/P19.4: the tool state reaches the model through the
+            // task-scoped working set and its Context Pack; the legacy P15
+            // digest injection is gone.
             let step_state = ContextStepState {
-                working_set: economy.working_set(state.effect_revision),
+                working_set: tracker.working_set(state.effect_revision),
                 evidence: Vec::new(),
             };
 
@@ -277,7 +305,7 @@ impl CodingLoop {
                             cancel,
                             verification,
                             &mut state,
-                            &mut economy,
+                            &mut tracker,
                             started,
                         )? {
                             return Ok(report);
@@ -330,12 +358,15 @@ impl CodingLoop {
                         },
                         &mut batch,
                         &mut duplicates,
-                        &mut economy,
+                        &mut tracker,
                     )?;
                     state.tool_calls_used = batch.tool_calls_used;
                     state.effects_observed = batch.effects_observed;
                     state.duplicate_calls = batch.duplicate_calls;
                     state.effect_revision = batch.effect_revision;
+                    // P19.3: persist the working set right after the tool batch
+                    // so a restart never loses an observation or a hash.
+                    self.persist_working_set(turn_id, &tracker, state.effect_revision)?;
                     match exit {
                         None => {}
                         Some(ToolBatchExit::WaitingApproval {
@@ -432,7 +463,7 @@ impl CodingLoop {
         cancel: &CancelToken,
         verification: Option<&VerificationRequest>,
         state: &mut RunState,
-        economy: &mut ToolEconomy,
+        tracker: &mut WorkingSetTracker,
         started: Instant,
     ) -> Result<Option<CodingReport>, AgentError> {
         if let (Some(verifier), Some(request)) = (self.verifier.as_ref(), verification) {
@@ -454,7 +485,12 @@ impl CodingLoop {
             match run {
                 Ok(result) => {
                     let passed = result.is_pass();
-                    economy.observe_verification(passed, &result.verification_id);
+                    // P19.3: failing verification is first-class working-set
+                    // state and survives a restart; the detail is persisted
+                    // with it.
+                    let detail = serde_json::to_string(&result.results).unwrap_or_default();
+                    tracker.observe_verification(passed, &result.verification_id, &detail);
+                    self.persist_working_set(turn_id, tracker, state.effect_revision)?;
                     if passed {
                         self.finalize(turn_id, TurnState::Completed, None, correlation_id)?;
                         return Ok(Some(self.report(
@@ -539,6 +575,21 @@ impl CodingLoop {
             state,
             started,
         )))
+    }
+
+    /// P19.3: store the task-scoped working set. A store failure fails the
+    /// turn: losing observed state silently would let a resumed turn act on
+    /// stale assumptions.
+    fn persist_working_set(
+        &self,
+        turn_id: &TurnId,
+        tracker: &WorkingSetTracker,
+        effect_revision: u64,
+    ) -> Result<(), AgentError> {
+        if let Some(store) = &self.working_set_store {
+            store.save(turn_id, &tracker.working_set(effect_revision))?;
+        }
+        Ok(())
     }
 
     fn fail(

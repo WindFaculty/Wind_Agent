@@ -2,15 +2,21 @@
 //!
 //! A working set is **task/session scoped, not long-term memory**. It never
 //! crosses tasks: every mutation carries the task it came from and a foreign
-//! task is rejected. Persistence and rendering arrive in P19; P16 fixes the
-//! vocabulary the later phases must not widen.
+//! task is rejected. P19 adds the durable form ([`WorkingSetSnapshot`]), the
+//! restore path and the restart revalidation that invalidates stale entries
+//! whose content hash moved while the task was suspended.
+
+mod snapshot;
+
+pub use snapshot::{WorkingSetInvalidation, WorkingSetSnapshot, WORKING_SET_SCHEMA_VERSION};
 
 use crate::evidence::ContentHash;
 use crate::history::{RuntimeObservation, VerificationObservation};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// The task/session identity of one working set (P16.4).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TaskScope {
     id: String,
     description: String,
@@ -34,7 +40,7 @@ impl TaskScope {
 }
 
 /// One active or changed file in the working set.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileState {
     pub path: String,
     /// Short deterministic detail (`read ok`, `edited ok`).
@@ -46,8 +52,27 @@ pub struct FileState {
     pub hash: Option<ContentHash>,
 }
 
+impl FileState {
+    /// A file state without a captured hash (the observation carried none).
+    pub fn observed(path: impl Into<String>, detail: impl Into<String>, mutating: bool) -> Self {
+        Self {
+            path: path.into(),
+            detail: detail.into(),
+            succeeded: true,
+            mutating,
+            hash: None,
+        }
+    }
+
+    /// Capture the last seen content hash of this file (P19.3).
+    pub fn with_hash(mut self, hash: Option<ContentHash>) -> Self {
+        self.hash = hash;
+        self
+    }
+}
+
 /// One active symbol in the working set.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SymbolRef {
     pub name: String,
     pub path: Option<String>,
@@ -55,7 +80,7 @@ pub struct SymbolRef {
 
 /// A working hypothesis. Unlike a fact, it always carries its confidence and
 /// the evidence ids that support it (P19.3).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Hypothesis {
     pub statement: String,
     pub confidence: f64,
@@ -66,6 +91,10 @@ pub struct Hypothesis {
 pub enum WorkingSetError {
     #[error("task {found:?} cannot enter the working set of task {expected:?}")]
     ForeignTask { expected: String, found: String },
+    #[error("unsupported working-set snapshot version {found}; expected {expected}")]
+    SnapshotVersion { found: u32, expected: u32 },
+    #[error("cannot record a hash for unobserved file {path:?}")]
+    UnknownFile { path: String },
 }
 
 /// The full contents of one working set, as mapped/restored by the
@@ -213,6 +242,32 @@ impl WorkingSet {
         self.ensure_scope(origin)?;
         if !observation.passed {
             self.failed_verifications.push(observation);
+        }
+        Ok(())
+    }
+
+    /// Capture the last seen content hash of a file the working set already
+    /// observed (P19.3). The hash is a runtime fact: recording it for a file
+    /// the task never observed is an error, never a silent insert.
+    pub fn record_hash(
+        &mut self,
+        origin: &TaskScope,
+        path: &str,
+        hash: ContentHash,
+    ) -> Result<(), WorkingSetError> {
+        self.ensure_scope(origin)?;
+        let normalized = path.replace('\\', "/");
+        let mut recorded = false;
+        for files in [&mut self.active_files, &mut self.changed_files] {
+            for file in files.iter_mut() {
+                if file.path == normalized {
+                    file.hash = Some(hash.clone());
+                    recorded = true;
+                }
+            }
+        }
+        if !recorded {
+            return Err(WorkingSetError::UnknownFile { path: normalized });
         }
         Ok(())
     }

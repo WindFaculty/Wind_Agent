@@ -1,12 +1,14 @@
-//! Context capability (G03-06, P08; P16 evidence foundation; P18 planner).
+//! Context capability (G03-06, P08; P16 evidence foundation; P18 planner;
+//! P19 context pack + durable working set).
 //!
 //! Owns the trusted instruction hierarchy, the durable-history rendering, the
 //! budgeted prompt builder, the evidence/provenance vocabulary, the
 //! task-scoped working-set contract and — from P18 — the task analyzer, the
 //! risk model and the L3 architecture intelligence feeding the retrieval
-//! planner. Callers (the agent through its `ContextPort`, the composition root
-//! for trusted instruction sources) never see storage or instruction
-//! internals:
+//! planner. P19 adds the gathered Context Pack the model really sees and the
+//! durable working-set snapshot. Callers (the agent through its `ContextPort`,
+//! the composition root for trusted instruction sources) never see storage or
+//! instruction internals:
 //!
 //! ```text
 //! InstructionSet (Product -> Workspace -> Session -> TaskTurn)
@@ -14,20 +16,22 @@
 //! history messages + current input + token budget
 //!         +
 //! task + agent phase + working set + evidence   (P16.5)
+//!         +
+//! ContextPack (task/architecture/flow/source/working set)  (P19.1)
 //!         ↓ build_context
 //! ChatMessage list (exactly one system message)
 //!
 //! task text + ArchitectureFacts (adapter-mapped L1/L2)
 //!         ↓ analyze + build_plan                (P18)
 //! RetrievalPlan { primary, supporting, verification, targets, depth, budget }
+//!         ↓ build_pack / compact / render       (P19)
+//! ContextPack -> deterministic model-facing rendering
 //! ```
 //!
-//! Scope: P16 adds the vocabulary and invariants (evidence authority,
-//! mandatory provenance, atomic tool exchanges, task-scoped working set).
-//! P18 adds deterministic task analysis, risk dimensions, the L3 architecture
-//! model and the retrieval plan. Deterministic compaction, retrieval and
-//! rendering of evidence/working-set into the model context arrive in P19; no
-//! dummy interfaces are declared.
+//! Scope: P19 packs minimum sufficient context under a fixed section budget,
+//! renders it deterministically and snapshots the task-scoped working set for
+//! restart. Closed-loop wiring of the planner and the pack into the agent loop
+//! is P21; the P19 pack carries what the runtime already holds.
 
 pub mod agent_phase;
 pub mod budget;
@@ -35,6 +39,7 @@ pub mod context_builder;
 pub mod evidence;
 pub mod history;
 pub mod instruction;
+pub mod pack;
 pub mod planner;
 pub mod working_set;
 
@@ -52,6 +57,11 @@ pub use history::{
     ToolCallUnit, ToolExchange, ToolResultUnit, UnitError, VerificationObservation,
 };
 pub use instruction::{InstructionError, InstructionScope, InstructionSet, InstructionSource};
+pub use pack::{
+    build_pack, compact_candidates, compact_units, render_pack, CandidateSubject, ContextPack,
+    PackBudget, PackCandidate, PackEntry, PackRef, PackRequest, PackScoreInput, PackSection,
+    PackSectionKind,
+};
 pub use planner::{
     analyze_task, build_plan, classify_scope, derive_risk, reconcile_claim, validate_inference,
     ArchitectureFacts, ArchitectureInference, ArchitectureModel, CapabilityMatch, ClaimStatus,
@@ -59,5 +69,6 @@ pub use planner::{
     TaskAnalysis, TaskIntent, TaskRequest,
 };
 pub use working_set::{
-    FileState, Hypothesis, SymbolRef, TaskScope, WorkingSet, WorkingSetError, WorkingSetParts,
+    FileState, Hypothesis, SymbolRef, TaskScope, WorkingSet, WorkingSetError,
+    WorkingSetInvalidation, WorkingSetParts, WorkingSetSnapshot, WORKING_SET_SCHEMA_VERSION,
 };

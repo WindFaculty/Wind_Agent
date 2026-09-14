@@ -12,3 +12,4 @@ pub mod session_reader;
 pub mod tool_port;
 pub mod turn_repository;
 pub mod verifier_port;
+pub mod working_set_store;

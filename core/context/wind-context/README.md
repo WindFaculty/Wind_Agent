@@ -1,19 +1,19 @@
 # wind-context
 
-Context capability (Core V2, P08; evidence foundation P16; planner P18):
-trusted instruction hierarchy, durable history rendering, deterministic token
-budget, the canonical prompt builder, the P16 evidence/provenance vocabulary
-and the task-scoped working-set contract, and the P18 task analyzer, risk
-model, L3 architecture intelligence and retrieval planner.
+Context capability (Core V2, P08; evidence foundation P16; planner P18;
+context pack P19): trusted instruction hierarchy, durable history rendering,
+deterministic token budget, the canonical prompt builder, the P16
+evidence/provenance vocabulary and the task-scoped working-set contract, the
+P18 task analyzer, risk model, L3 architecture intelligence and retrieval
+planner, and the P19 Context Pack with its durable working-set snapshot.
 Merges the former `wind-context-core` and `wind-instruction-runtime`, which were
 always read together.
 
 The agent only sees its own `ContextPort::build(...)` and never assembles
 context details itself; instruction sources, budget accounting, truncation
-policy, evidence resolution, the working-set contract and the retrieval plan
-live here. Semantic rendering of evidence into the model context (Context Pack)
-is P19; indexing stays P17 — the planner consumes an adapter-mapped
-`ArchitectureFacts` bundle and never touches the filesystem.
+policy, evidence resolution, the working-set contract, the retrieval plan and
+the packed representation live here. Indexing stays P17 — the planner consumes
+an adapter-mapped `ArchitectureFacts` bundle and never touches the filesystem.
 
 ## IF YOU NEED TO CHANGE
 
@@ -27,7 +27,13 @@ is P19; indexing stays P17 — the planner consumes an adapter-mapped
 | Evidence source precedence / authority L1 > L2 > L3 (P16.1) | `src/evidence/source.rs`, `src/evidence/authority.rs` |
 | Provenance / content hash / freshness (P16.2) | `src/evidence/provenance.rs` |
 | Evidence unit, conflict resolution, deterministic order (P16.1/P16.2) | `src/evidence/evidence.rs` |
-| Working set contract (P16.4) | `src/working_set.rs` |
+| Working set contract (P16.4) | `src/working_set/mod.rs` |
+| Working-set snapshot / restore / restart revalidation (P19.3) | `src/working_set/snapshot.rs` |
+| Context Pack sections / rendering (P19.1) | `src/pack/mod.rs`, `src/pack/render.rs` |
+| Section budget split / history cap (P19.2) | `src/pack/budget.rs` |
+| Minimum sufficient context scoring / selection (P19.2) | `src/pack/candidate.rs` |
+| Deterministic compaction order (P19.5) | `src/pack/compact.rs` |
+| Pack construction from evidence/work-set/architecture (P19.1) | `src/pack/build.rs` |
 | Agent phase vocabulary (P16.5/P18.7) | `src/agent_phase.rs` |
 | Task intent classification (P18.1) | `src/planner/intent.rs` |
 | Task scope S0..S4 (P18.1) | `src/planner/scope.rs` |
@@ -41,9 +47,11 @@ is P19; indexing stays P17 — the planner consumes an adapter-mapped
 | Agent-facing port contract (`ContextPort`) | `core/agent/wind-agent/src/ports/context_port.rs` |
 | Adapter mapping agent port → this engine | `adapters/wind-adapters/src/agent/context.rs` |
 | Adapter mapping index facts → planner `ArchitectureFacts` (P18.4) | `adapters/wind-adapters/src/intelligence/architecture.rs` |
+| Durable working-set store over SQLite (P19.3) | `adapters/wind-adapters/src/agent/working_set.rs` |
 | History rows / turn messages storage | `core/agent/wind-agent/src/ports/turn_repository.rs` + `adapters/wind-adapters/src/persistence/agent/` |
 | P16 acceptance suite (7 invariants) | `tests/evidence_foundation.rs` |
 | P18 acceptance suite (planner exit gate) | `tests/context_planner.rs` |
+| P19 acceptance suite (pack + durable working set) | `tests/context_pack.rs` |
 
 ## Ownership
 
@@ -85,6 +93,27 @@ is P19; indexing stays P17 — the planner consumes an adapter-mapped
   whose hash moved is `Stale`. Neither is silently merged.
 - P18.7: the phase mix is fixed: UNDERSTAND/PLAN → L3+L2, IMPLEMENT → L2+L1,
   VERIFY → L1+L2, failure expands L2, architectural surprise refreshes L3.
+- P19.1: the model receives one gathered Context Pack with a fixed section
+  order (task, architecture, flow, primary, symbols, dependencies, changed
+  state, failed verification, invariants, open questions, hypotheses, evidence)
+  — never raw L1/L2/L3 dumps. The pack renders into the single system message
+  after the instructions.
+- P19.2: each section owns its share of the input budget
+  (instructions/task/architecture/relations/source/working set/history/safety
+  reserve); history can never consume the source share. Selection is
+  deterministic: authority, task relevance, target relevance, freshness, risk,
+  novelty, token cost.
+- P19.3: the working set is snapshotted (files, hashes, symbols, failing
+  verification, questions, hypotheses, effect revision) and restored on
+  resume; captured hashes are revalidated and stale or missing entries are
+  invalidated, never trusted. Hypotheses always render as
+  `hypothesis=true confidence=... evidence=[...]`.
+- P19.4: the legacy `ToolEconomy` digest is absorbed: tool execution produces
+  structured observations in the working set, and only the pack renders them.
+- P19.5: compaction is deterministic and ordered — deduplicate evidence,
+  collapse repeated tool observations, compact resolved history, preserve
+  active decisions, failing verification and current source evidence. No LLM
+  summary participates.
 
 ## Compatibility
 
@@ -94,16 +123,20 @@ that maps the agent port lives in `adapters/wind-adapters/src/agent/context.rs`.
 
 P16 expanded the agent `ContextRequest` (task, agent state, working set,
 evidence) and the builder request accordingly. P18 added `planner/` and the
-adapter mapping; the agent loop still consumes the P15 tool-economy digest.
-P19 absorbs that digest into the working set / Context Pack.
+adapter mapping. P19 added `pack/`, the durable working-set snapshot and the
+`ToolEconomy` cut-over; the agent loop passes its working set for the pack and
+persists it per turn.
 
 ## Test
 
 ```text
-cargo test -p wind-context                           # unit + assembly + P16 + P18 planner
+cargo test -p wind-context                           # unit + assembly + P16 + P18 + P19
 cargo test -p wind-context --test evidence_foundation # P16 exit gate (7 invariants)
 cargo test -p wind-context --test context_planner     # P18 planner exit gate
+cargo test -p wind-context --test context_pack        # P19 pack + working-set gate
 cargo test -p wind-adapters --test planner_routing    # P18 P14 8-case routing gate
-cargo test --workspace --all-features                # full behavior (G04 invariants, P15 parity)
-cargo test -p wind-architecture-tests                # dependency direction, file size, boundaries
+cargo test -p wind-adapters --test working_set_store  # P19 durable working set
+cargo test -p wind-runtime --test p19_context_pack    # P19 runtime restart reload
+cargo test --workspace --all-features                 # full behavior (G04 invariants, P15 parity)
+cargo test -p wind-architecture-tests                 # dependency direction, file size, boundaries
 ```

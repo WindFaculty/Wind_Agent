@@ -5,7 +5,7 @@
 use crate::domain::budget::CodingBudget;
 use crate::error::AgentError;
 use crate::execution::duplicate_calls::{DuplicatePolicy, DuplicateVerdict, ToolCallFingerprint};
-use crate::execution::tool_economy::ToolEconomy;
+use crate::execution::working_set_tracker::WorkingSetTracker;
 use crate::facade::AgentRuntime;
 use crate::ports::tool_port::{ToolDispatch, ToolDispatchOutcome, WorkspaceContext};
 use crate::ports::turn_repository::ModelToolCall;
@@ -53,7 +53,7 @@ pub(crate) fn execute_tool_batch(
     request: &ToolBatchRequest<'_>,
     state: &mut ToolBatchState,
     duplicates: &mut DuplicatePolicy,
-    economy: &mut ToolEconomy,
+    tracker: &mut WorkingSetTracker,
 ) -> Result<Option<ToolBatchExit>, AgentError> {
     for row in request.calls {
         if request.cancel.is_cancelled() {
@@ -143,7 +143,12 @@ pub(crate) fn execute_tool_batch(
                         succeeded,
                     );
                 }
-                economy.observe_tool_call(&row.tool_name, &arguments, succeeded);
+                tracker.observe_tool_call(
+                    &row.tool_name,
+                    &arguments,
+                    succeeded,
+                    captured_hash(&result),
+                );
                 runtime.append_tool_result_message(
                     request.turn_id,
                     &provider_call_id,
@@ -171,7 +176,7 @@ pub(crate) fn execute_tool_batch(
                         false,
                     );
                 }
-                economy.observe_tool_call(&row.tool_name, &arguments, false);
+                tracker.observe_tool_call(&row.tool_name, &arguments, false, None);
                 runtime.append_tool_result_message(
                     request.turn_id,
                     &provider_call_id,
@@ -224,6 +229,21 @@ fn canonical_call(
             turn_id: turn_id.clone(),
         },
     })
+}
+
+/// The content hash a tool captured for the file it touched, when it
+/// published one: `read_file` reports `content_hash`, `write_file`/`edit_file`
+/// report `after_hash`. The hash is what makes the working-set entry
+/// revalidatable after a restart (P19.3).
+fn captured_hash(result: &ToolResult) -> Option<String> {
+    result
+        .output
+        .data
+        .as_ref()
+        .and_then(|data| data.get("content_hash").or_else(|| data.get("after_hash")))
+        .and_then(Value::as_str)
+        .filter(|hash| !hash.trim().is_empty())
+        .map(str::to_string)
 }
 
 /// Model-facing tool result payload. Compact and structured: the durable

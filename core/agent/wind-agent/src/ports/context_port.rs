@@ -125,6 +125,44 @@ pub struct ContextObservation {
     pub mutating: bool,
 }
 
+/// P19.3: one observed file and its latest state, with the last seen content
+/// hash when the runtime captured one. The hash is what makes a working-set
+/// entry verifiable after a restart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextFileState {
+    pub path: String,
+    /// Short deterministic detail (`read ok`, `edited ok`).
+    pub detail: String,
+    pub succeeded: bool,
+    pub mutating: bool,
+    pub hash: Option<String>,
+}
+
+impl ContextFileState {
+    /// A file state without a captured hash.
+    pub fn observed(path: impl Into<String>, detail: impl Into<String>, mutating: bool) -> Self {
+        Self {
+            path: path.into(),
+            detail: detail.into(),
+            succeeded: true,
+            mutating,
+            hash: None,
+        }
+    }
+
+    pub fn with_hash(mut self, hash: Option<String>) -> Self {
+        self.hash = hash;
+        self
+    }
+}
+
+/// P19.3: one failed deterministic verification kept as working-set state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextVerification {
+    pub verification_id: String,
+    pub detail: String,
+}
+
 /// P16.4: a working hypothesis always carries confidence and evidence refs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContextHypothesis {
@@ -133,15 +171,15 @@ pub struct ContextHypothesis {
     pub evidence: Vec<String>,
 }
 
-/// P16.4: task-scoped working-set contract (no persistence yet; P19).
+/// P16.4/P19.3: task-scoped working-set contract.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ContextWorkingSet {
     pub task: Option<ContextTask>,
-    pub active_files: Vec<String>,
+    pub active_files: Vec<ContextFileState>,
     pub active_symbols: Vec<String>,
-    pub changed_files: Vec<String>,
+    pub changed_files: Vec<ContextFileState>,
     pub observations: Vec<ContextObservation>,
-    pub failed_verifications: Vec<String>,
+    pub failed_verifications: Vec<ContextVerification>,
     pub resolved_questions: Vec<String>,
     pub unresolved_questions: Vec<String>,
     pub hypotheses: Vec<ContextHypothesis>,

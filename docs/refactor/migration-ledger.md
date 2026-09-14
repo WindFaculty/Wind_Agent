@@ -1,4 +1,4 @@
-# Migration Ledger (P00 → P18)
+# Migration Ledger (P00 → P19)
 
 Sổ theo dõi tiến độ refactor Core V2. Mỗi phase phải là một trạng thái hợp lệ:
 `compile + test được + git bisect được`. Không big-bang, không đổi behavior trước P15.
@@ -1135,4 +1135,71 @@ P18 (L3 Architecture + Context Planner) có thể bắt đầu.
 | G11 | protected-file violation = 0 | giữ nguyên (không đổi authority/policy) |
 
 P19 (Context Pack + Durable Working Set) có thể bắt đầu.
+
+## P19 deliverables (đã hoàn thành)
+
+1. **P19.1 Context Pack** — `core/context/wind-context/src/pack/{mod,render}.rs`:
+   `ContextPack` với 12 section cố định (Task, Relevant architecture, Flow,
+   Primary implementation, Symbols, Dependencies, Changed state, Failed
+   verification, Invariants, Open questions, Hypotheses, Evidence), render
+   deterministic vào đúng một system message sau instructions. Không gửi dump
+   L1/L2/L3; chỉ evidence authoritative (fresh hash + provenance đầy đủ +
+   conflict winner) mới vào pack.
+2. **P19.2 Minimum Sufficient Context** — `pack/{budget,candidate}.rs`:
+   budget chia cố định (instructions 10, task 3, architecture 10, relations 10,
+   source 30, working set 7, history 10, safety reserve 20); mỗi section tiêu
+   ngân sách riêng nên history không thể ăn source. Scoring deterministic:
+   authority, task relevance, target relevance, freshness, risk, novelty,
+   token cost; mandatory line (changed state, failing verification, open
+   questions, hypotheses) luôn sống sót. Locality cap P14: primary ≤ 6 file,
+   symbols ≤ 12 khi chưa có plan (plan budget override).
+3. **P19.3 Durable Working Set** — `working_set/snapshot.rs` +
+   `adapters/wind-adapters/src/agent/working_set.rs` + migration
+   `0005_working_set.sql`: snapshot versioned (files, hashes, symbols, failing
+   verification, questions, hypotheses, effect revision), keyed theo turn;
+   restore + `revalidate` so hash với workspace và loại entry đã đổi/biến mất;
+   hypothesis luôn `hypothesis=true confidence evidence[...]`. Port
+   `wind_agent::ports::working_set_store::WorkingSetStore`; loop load khi resume,
+   save sau mỗi tool batch và mỗi verification.
+4. **P19.4 Absorb ToolEconomy** — `execution/working_set_tracker.rs` (thay
+   `tool_economy.rs`): bỏ `take_digest()` và prompt injection; tool result
+   `content_hash`/`after_hash` được capture vào file state; `LoopPolicy.tool_economy`
+   → `working_set`. Tool state chỉ tới model qua Context Pack adapter dựng.
+5. **P19.5 Deterministic compaction** — `pack/compact.rs`:
+   dedupe evidence theo subject/identity, collapse tool exchange trùng (giữ
+   nguyên cặp call+result), compact runtime observation/summary trùng, drop
+   turn rỗng; không có LLM summary trong path. `build_context` chuyển history
+   sang `ContextUnit`, compact rồi mới truncate (fallback per-message khi
+   history lệch cặp).
+6. **Tests** — `core/context/wind-context/tests/context_pack.rs` (11 case gate),
+   unit test `pack/*`, `working_set/snapshot.rs`;
+   `adapters/wind-adapters/tests/working_set_store.rs` (4 case SQLite round trip +
+   revalidation + corrupt payload + schema tương lai);
+   `adapters/wind-adapters/tests/context_evidence.rs` (pack tới system message);
+   `runtime/wind-runtime/tests/p19_context_pack.rs` (4 case restart reload + stale
+   invalidation + row per-turn); `p15_optimization.rs` cập nhật assertion
+   (digest biến mất, working set row là nguồn sự thật).
+7. **Docs** — `wind-context/{README,ARCHITECTURE}.md` (routing P19 + invariant
+   17–20); `wind-agent/README.md`; `docs/architecture/ai-navigation.md`;
+   `migrations/sqlite/0005_working_set.sql`.
+
+## P19 exit gate
+
+| Gate | Yêu cầu | Kết quả |
+|---|---|---|
+| G0 | `cargo fmt --all -- --check` | PASS |
+| G1 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | PASS (0 warnings) |
+| G2 | `cargo test --workspace --all-features` | 633 passed / 0 failed / 2 ignored (P18: 599 → +34 test P19) |
+| G3 | architecture suite | PASS (file-size, boundaries, public surface, dependency; routing target mới resolve) |
+| G4 | dependency checker (`check-deps.ps1 -SelfTest`) | PASS (16 packages, không forbidden edge/cycle) |
+| G5 | wrong-context acceptance 100% | PASS (`wrong_context_never_enters_the_pack`, `stale_evidence_can_never_be_packed_after_revalidation`) |
+| G6 | tool call/result pairing 100% | PASS (`tool_call_result_pairing_survives_compaction`) |
+| G7 | stale evidence in ContextPack = 0 | PASS (authoritative filter + revalidation test) |
+| G8 | P14 navigation: primary files ≤ 6 target | PASS (`locality_target_holds_without_a_plan`, plan budget override) |
+| G9 | duplicate context evidence < 5% | PASS (`duplicate_context_evidence_stays_below_five_percent`, đo 0%) |
+| G10 | durable working set: restart resume + revalidation | PASS (`working_set_store` 4/4, `p19_context_pack` 4/4) |
+| G11 | P15 acceptance unchanged | PASS (5/5 sau cut-over; digest bị thay bằng working set row) |
+| G12 | protected-file violation = 0 | giữ nguyên (không đổi authority/policy) |
+
+P20 (Coding Tools + Verification Intelligence) có thể bắt đầu.
 

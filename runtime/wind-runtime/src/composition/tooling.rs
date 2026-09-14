@@ -9,12 +9,13 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 use wind_adapters::agent::repository::StorageTurnRepository;
+use wind_adapters::agent::working_set::StorageWorkingSetStore;
 use wind_adapters::messaging::EventStore;
 use wind_adapters::persistence::SqliteApprovalStore;
 use wind_adapters::tools::{
     builtin_registry, DispatchOutcome, OutputSpill, PipelineConfig, ProcessManager, ToolPipeline,
 };
-use wind_agent::{CodingBudget, CodingLoop, VerificationRunner, VerifierPort};
+use wind_agent::{CodingBudget, CodingLoop, VerificationRunner, VerifierPort, WorkingSetStore};
 use wind_kernel::OperationId;
 use wind_kernel::{Clock, IdSource};
 use wind_model::domain::{CancelToken, ToolSchema};
@@ -275,6 +276,13 @@ impl Tooling {
             dispatch.clone(),
         ));
         let verifier_port: Arc<dyn VerifierPort> = Arc::clone(&verifier) as Arc<dyn VerifierPort>;
+        // P19.3: the durable working set lives in the session database and is
+        // revalidated against this workspace on load.
+        let working_sets: Arc<dyn WorkingSetStore> = Arc::new(StorageWorkingSetStore::new(
+            Arc::clone(&storage),
+            Arc::clone(&clock),
+            Some(workspace_root.to_path_buf()),
+        ));
         let coding = Arc::new(
             CodingLoop::new(
                 runtime,
@@ -282,7 +290,8 @@ impl Tooling {
                 Some(verifier_port),
                 config.coding_budget(),
             )
-            .with_instruction(Some(coding_instruction)),
+            .with_instruction(Some(coding_instruction))
+            .with_working_set_store(working_sets),
         );
         Ok(Self {
             config,

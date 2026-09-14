@@ -1,12 +1,14 @@
 //! P16.2 provenance: where a piece of code evidence was captured, and whether
 //! it is still fresh.
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// A content hash captured when the evidence was read (P16.2). Content hashes
 /// — not mtimes or git revisions — decide invalidation, because a dirty
 /// workspace must still be understood.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct ContentHash(String);
 
 impl ContentHash {
@@ -31,7 +33,7 @@ impl std::fmt::Display for ContentHash {
 
 /// One byte/line range inside a file (P16.2). Both coordinates are inclusive
 /// at the start and exclusive at the end for bytes; lines are inclusive.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CodeRange {
     pub byte_start: u64,
     pub byte_end: u64,
@@ -73,7 +75,7 @@ impl CodeRange {
 /// symbol/range/reason are optional. Evidence with incomplete provenance can
 /// exist (for example an unverified inference), but it can never become
 /// authoritative context.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Provenance {
     pub workspace: Option<String>,
     pub path: Option<String>,

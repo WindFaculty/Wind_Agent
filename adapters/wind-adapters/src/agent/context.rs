@@ -1,22 +1,24 @@
-//! Context adapter: maps the agent context port (P16.5) into the context
+//! Context adapter: maps the agent context port (P16.5/P19) into the context
 //! engine and back.
 //!
 //! The agent supplies curated evidence and a task-scoped working set; this
-//! adapter maps the port views onto the `wind-context` domain, validating the
+//! adapter maps the port views onto the `wind-context` domain, validates the
 //! fixed invariants (authority derived from source, mandatory provenance,
-//! working set owned by the turn) before the builder sees them.
+//! working set owned by the turn), builds the P19 Context Pack and renders it
+//! through the canonical builder.
 
 use wind_agent::ports::context_port::{
     BuiltContextView, ContextAgentState, ContextAuthority, ContextEvidence, ContextEvidenceKind,
-    ContextEvidenceSource, ContextObservation, ContextPort, ContextProvenance, ContextRequest,
-    ContextWorkingSet,
+    ContextEvidenceSource, ContextFileState, ContextHypothesis, ContextObservation, ContextPort,
+    ContextProvenance, ContextRequest, ContextVerification, ContextWorkingSet,
 };
 use wind_agent::ContextStrategy;
 use wind_context::{
-    build_context, AgentPhase, Authority, ContentHash, ContextBuildRequest, ContextLimits,
-    Evidence, EvidenceKind, EvidenceSet, EvidenceSource, FileState, HistoryMessage, Hypothesis,
-    InstructionScope, InstructionSet, Provenance, RuntimeObservation, SymbolRef, TaskScope,
-    TruncationStrategy, VerificationObservation, WorkingSet, WorkingSetParts,
+    build_context, build_pack, AgentPhase, Authority, ContentHash, ContextBuildRequest,
+    ContextLimits, Evidence, EvidenceKind, EvidenceSet, EvidenceSource, FileState, HistoryMessage,
+    Hypothesis, InstructionScope, InstructionSet, PackBudget, PackRequest, Provenance,
+    RuntimeObservation, SymbolRef, TaskScope, TruncationStrategy, VerificationObservation,
+    WorkingSet, WorkingSetParts,
 };
 use wind_kernel::{ErrorCode, RuntimeError};
 
@@ -55,8 +57,35 @@ impl ContextPort for ContextCorePort {
             .collect();
 
         let task = task.map(|task| TaskScope::new(task.id, task.description));
-        let working_set = map_working_set(&working_set, task.as_ref());
+        let working_set = task
+            .as_ref()
+            .map(|task| working_set_from_view(&working_set, task));
         let evidence = map_evidence(evidence)?;
+
+        let limits = ContextLimits {
+            context_limit: limits.context_limit,
+            reserved_output_tokens: limits.reserved_output_tokens,
+            safety_reserve_tokens: limits.safety_reserve_tokens,
+            max_input_tokens: limits.max_input_tokens,
+        };
+        // P19.1: the pack is built from what the runtime already holds; the
+        // planner/index wiring that would add L3 routing and plan targets is
+        // P21. The pack still owns the task, working-set and evidence lines.
+        let pack = task.as_ref().map(|task| {
+            let budget = PackBudget::for_available(limits.available_input_tokens().unwrap_or(0));
+            build_pack(PackRequest {
+                task: task.description().to_string(),
+                phase: map_phase(agent_state),
+                scope: None,
+                intent: None,
+                risk_high: false,
+                plan: None,
+                architecture: None,
+                evidence: &evidence,
+                working_set: working_set.as_ref(),
+                budget,
+            })
+        });
 
         let built = build_context(ContextBuildRequest {
             task,
@@ -65,13 +94,9 @@ impl ContextPort for ContextCorePort {
             history,
             working_set,
             evidence,
+            pack,
             current_input,
-            limits: ContextLimits {
-                context_limit: limits.context_limit,
-                reserved_output_tokens: limits.reserved_output_tokens,
-                safety_reserve_tokens: limits.safety_reserve_tokens,
-                max_input_tokens: limits.max_input_tokens,
-            },
+            limits,
             strategy: match strategy {
                 ContextStrategy::Reject => TruncationStrategy::Reject,
                 ContextStrategy::DropOldestHistory => TruncationStrategy::DropOldestHistory,
@@ -86,15 +111,11 @@ impl ContextPort for ContextCorePort {
     }
 }
 
-/// A working set belongs to a task; a task-less request carries none.
-fn map_working_set(view: &ContextWorkingSet, task: Option<&TaskScope>) -> Option<WorkingSet> {
-    let task = task?;
-    let parts = WorkingSetParts {
-        active_files: view
-            .active_files
-            .iter()
-            .map(|path| file_state(path, false))
-            .collect(),
+/// Map the port working set onto the engine parts (task identity is assigned
+/// by the caller: the turn for a build, the row key for persistence).
+pub(crate) fn working_set_parts(view: &ContextWorkingSet) -> WorkingSetParts {
+    WorkingSetParts {
+        active_files: view.active_files.iter().map(map_file_state).collect(),
         active_symbols: view
             .active_symbols
             .iter()
@@ -103,20 +124,12 @@ fn map_working_set(view: &ContextWorkingSet, task: Option<&TaskScope>) -> Option
                 path: None,
             })
             .collect(),
-        changed_files: view
-            .changed_files
-            .iter()
-            .map(|path| file_state(path, true))
-            .collect(),
+        changed_files: view.changed_files.iter().map(map_file_state).collect(),
         observations: view.observations.iter().map(map_observation).collect(),
         failed_verifications: view
             .failed_verifications
             .iter()
-            .map(|verification_id| VerificationObservation {
-                verification_id: verification_id.clone(),
-                passed: false,
-                detail: "failed".to_string(),
-            })
+            .map(map_verification)
             .collect(),
         resolved_questions: view.resolved_questions.clone(),
         unresolved_questions: view.unresolved_questions.clone(),
@@ -130,17 +143,74 @@ fn map_working_set(view: &ContextWorkingSet, task: Option<&TaskScope>) -> Option
             })
             .collect(),
         effect_revision: view.effect_revision,
-    };
-    Some(WorkingSet::from_parts(task.clone(), parts))
+    }
 }
 
-fn file_state(path: &str, mutating: bool) -> FileState {
+fn working_set_from_view(view: &ContextWorkingSet, task: &TaskScope) -> WorkingSet {
+    WorkingSet::from_parts(task.clone(), working_set_parts(view))
+}
+
+/// Map the engine working set back onto the port view (P19.3 persistence).
+pub(crate) fn working_set_to_view(working_set: &WorkingSet) -> ContextWorkingSet {
+    let file_state = |file: &FileState| ContextFileState {
+        path: file.path.clone(),
+        detail: file.detail.clone(),
+        succeeded: file.succeeded,
+        mutating: file.mutating,
+        hash: file.hash.as_ref().map(ContentHash::to_string),
+    };
+    ContextWorkingSet {
+        task: None,
+        active_files: working_set.active_files().iter().map(file_state).collect(),
+        active_symbols: working_set
+            .active_symbols()
+            .iter()
+            .map(|symbol| symbol.name.clone())
+            .collect(),
+        changed_files: working_set.changed_files().iter().map(file_state).collect(),
+        observations: working_set
+            .observations()
+            .iter()
+            .map(|observation| ContextObservation {
+                path: observation.path.clone(),
+                detail: observation.detail.clone(),
+                succeeded: observation.succeeded,
+                mutating: observation.mutating,
+            })
+            .collect(),
+        failed_verifications: working_set
+            .failed_verifications()
+            .iter()
+            .map(|verification| ContextVerification {
+                verification_id: verification.verification_id.clone(),
+                detail: verification.detail.clone(),
+            })
+            .collect(),
+        resolved_questions: working_set.resolved_questions().to_vec(),
+        unresolved_questions: working_set.unresolved_questions().to_vec(),
+        hypotheses: working_set
+            .hypotheses()
+            .iter()
+            .map(|hypothesis| ContextHypothesis {
+                statement: hypothesis.statement.clone(),
+                confidence: hypothesis.confidence,
+                evidence: hypothesis.evidence.clone(),
+            })
+            .collect(),
+        effect_revision: working_set.effect_revision(),
+    }
+}
+
+fn map_file_state(view: &ContextFileState) -> FileState {
     FileState {
-        path: path.replace('\\', "/"),
-        detail: if mutating { "changed" } else { "active" }.to_string(),
-        succeeded: true,
-        mutating,
-        hash: None,
+        path: view.path.replace('\\', "/"),
+        detail: view.detail.clone(),
+        succeeded: view.succeeded,
+        mutating: view.mutating,
+        hash: view
+            .hash
+            .as_deref()
+            .and_then(|hash| ContentHash::new(hash).ok()),
     }
 }
 
@@ -238,6 +308,14 @@ fn map_observation(observation: &ContextObservation) -> RuntimeObservation {
         detail: observation.detail.clone(),
         succeeded: observation.succeeded,
         mutating: observation.mutating,
+    }
+}
+
+fn map_verification(verification: &ContextVerification) -> VerificationObservation {
+    VerificationObservation {
+        verification_id: verification.verification_id.clone(),
+        passed: false,
+        detail: verification.detail.clone(),
     }
 }
 

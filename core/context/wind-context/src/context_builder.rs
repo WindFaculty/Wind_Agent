@@ -1,10 +1,17 @@
 //! The canonical prompt builder.
+//!
+//! P19 adds the Context Pack: when a pack is supplied it is rendered into the
+//! single system message after the trusted instructions, and its tokens are
+//! part of the fixed context — history truncation can never drop or displace
+//! it. History is compacted deterministically (P19.5) before truncation: a
+//! tool call and its result are one atomic unit and are never split.
 
 use crate::agent_phase::AgentPhase;
 use crate::budget::{estimate_tokens, ContextLimits};
 use crate::evidence::{Evidence, EvidenceSet};
-use crate::history::HistoryMessage;
+use crate::history::{drop_oldest_units, units_from_history, ContextUnit, HistoryMessage};
 use crate::instruction::InstructionSet;
+use crate::pack::{compact_units, render_pack, ContextPack, PackSectionKind};
 use crate::working_set::{TaskScope, WorkingSet};
 use thiserror::Error;
 use wind_model::domain::{ChatMessage, ChatRole, ContentBlock};
@@ -20,7 +27,7 @@ pub enum TruncationStrategy {
 
 /// Everything one build needs. P16.5 expands the request with the task scope,
 /// the agent phase, the task-scoped working set and curated evidence units;
-/// the agent never supplies raw L1/L2/L3.
+/// the agent never supplies raw L1/L2/L3. P19 adds the prebuilt context pack.
 #[derive(Debug, Clone)]
 pub struct ContextBuildRequest {
     /// Task/session scope. `None` for a task-less direct turn.
@@ -33,6 +40,8 @@ pub struct ContextBuildRequest {
     pub working_set: Option<WorkingSet>,
     /// Curated evidence units (authority/provenance carrying).
     pub evidence: EvidenceSet,
+    /// P19: the gathered context pack rendered into the system message.
+    pub pack: Option<ContextPack>,
     pub current_input: String,
     pub limits: ContextLimits,
     pub strategy: TruncationStrategy,
@@ -46,8 +55,12 @@ pub struct BuiltContext {
     pub truncated: bool,
     /// P16.5: evidence resolved to authoritative units — conflict winners
     /// that are fresh and carry complete provenance (P16.2), in deterministic
-    /// order. The agent never sees this; P19 packs it into the context.
+    /// order. P19 packs it into the context.
     pub authoritative_evidence: Vec<Evidence>,
+    /// P19: deterministic token estimate of the rendered pack (`0` when none).
+    pub pack_tokens: u64,
+    /// P19: sections the pack carried, in canonical order.
+    pub pack_sections: Vec<PackSectionKind>,
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -70,8 +83,10 @@ pub enum ContextError {
 /// Invariants:
 /// * instructions become exactly one `system` message; history and user input
 ///   can never be promoted to `system`;
-/// * truncation only drops the oldest history messages;
-/// * the current input is never dropped or truncated;
+/// * the P19 context pack is faithful runtime context and lives inside that
+///   system message, after the instructions;
+/// * truncation only drops the oldest history units; the current input and the
+///   pack are never dropped;
 /// * a working set never crosses tasks (P16.4).
 pub fn build_context(request: ContextBuildRequest) -> Result<BuiltContext, ContextError> {
     if request.current_input.trim().is_empty() {
@@ -97,66 +112,70 @@ pub fn build_context(request: ContextBuildRequest) -> Result<BuiltContext, Conte
         .available_input_tokens()
         .ok_or(ContextError::UnknownContextLimit)?;
 
-    let system_text = request.instructions.system_prompt();
+    let mut system_text = request.instructions.system_prompt();
+    let (pack_tokens, pack_sections) = match &request.pack {
+        Some(pack) if !pack.is_empty() => {
+            if !system_text.is_empty() {
+                system_text.push_str("\n\n");
+            }
+            system_text.push_str(&render_pack(pack));
+            let sections = pack.sections().iter().map(|section| section.kind).collect();
+            (pack.token_estimate(), sections)
+        }
+        _ => (0, Vec::new()),
+    };
     let system_tokens = estimate_tokens(&system_text);
     let input_tokens = estimate_tokens(&request.current_input);
     let fixed = system_tokens.saturating_add(input_tokens);
 
-    let history_tokens: Vec<u64> = request
-        .history
-        .iter()
-        .map(HistoryMessage::token_estimate)
-        .collect();
-
-    let mut start = 0usize;
-    let mut total_history: u64 = history_tokens.iter().sum();
-    let mut dropped: u64 = 0;
-
-    if fixed.saturating_add(total_history) > available {
-        match request.strategy {
-            TruncationStrategy::Reject => {
+    let (mut history_messages, estimated, dropped) = match units_from_history(&request.history) {
+        Ok(units) => {
+            let mut units = compact_units(units);
+            let mut dropped = 0u64;
+            let mut total: u64 = units.iter().map(ContextUnit::token_estimate).sum();
+            if fixed.saturating_add(total) > available {
+                match request.strategy {
+                    TruncationStrategy::Reject => {
+                        return Err(ContextError::BudgetExceeded {
+                            estimated: fixed.saturating_add(total),
+                            available,
+                        });
+                    }
+                    TruncationStrategy::DropOldestHistory => {
+                        dropped = drop_oldest_units(&mut units, fixed, available);
+                        total = units.iter().map(ContextUnit::token_estimate).sum();
+                    }
+                }
+            }
+            if fixed.saturating_add(total) > available {
                 return Err(ContextError::BudgetExceeded {
-                    estimated: fixed.saturating_add(total_history),
+                    estimated: fixed.saturating_add(total),
                     available,
                 });
             }
-            TruncationStrategy::DropOldestHistory => {
-                while start < request.history.len()
-                    && fixed.saturating_add(total_history) > available
-                {
-                    total_history = total_history.saturating_sub(history_tokens[start]);
-                    start += 1;
-                    dropped += 1;
-                }
+            let mut messages: Vec<ChatMessage> = Vec::new();
+            for unit in &units {
+                messages.extend(unit.to_messages());
             }
+            (messages, fixed.saturating_add(total), dropped)
         }
-    }
+        Err(_) => {
+            // Malformed history (an unpaired tool call/result) cannot be
+            // compacted atomically; fall back to per-message truncation.
+            let legacy = legacy_history(&request.history, fixed, available, request.strategy)?;
+            (legacy.messages, legacy.estimated, legacy.dropped)
+        }
+    };
 
-    let estimated = fixed.saturating_add(total_history);
-    if estimated > available {
-        return Err(ContextError::BudgetExceeded {
-            estimated,
-            available,
-        });
-    }
-
-    let mut messages = Vec::with_capacity(request.history.len() - start + 2);
+    let mut messages_out = Vec::with_capacity(history_messages.len() + 2);
     if !system_text.is_empty() {
-        messages.push(ChatMessage {
+        messages_out.push(ChatMessage {
             role: ChatRole::System,
             blocks: vec![ContentBlock::Text { text: system_text }],
         });
     }
-    for message in &request.history[start..] {
-        // A provider may complete with no text, no reasoning and no tool call.
-        // Such a message carries no information and the model request contract
-        // rejects empty blocks, so it is dropped instead of aborting the turn.
-        if message.blocks.is_empty() {
-            continue;
-        }
-        messages.push(message.to_message());
-    }
-    messages.push(ChatMessage {
+    messages_out.append(&mut history_messages);
+    messages_out.push(ChatMessage {
         role: ChatRole::User,
         blocks: vec![ContentBlock::Text {
             text: request.current_input,
@@ -171,11 +190,71 @@ pub fn build_context(request: ContextBuildRequest) -> Result<BuiltContext, Conte
         .collect();
 
     Ok(BuiltContext {
-        messages,
+        messages: messages_out,
         estimated_input_tokens: estimated,
         dropped_history: dropped,
         truncated: dropped > 0,
         authoritative_evidence,
+        pack_tokens,
+        pack_sections,
+    })
+}
+
+struct LegacyHistory {
+    messages: Vec<ChatMessage>,
+    estimated: u64,
+    dropped: u64,
+}
+
+/// Per-message truncation for history that cannot be paired into units.
+fn legacy_history(
+    history: &[HistoryMessage],
+    fixed: u64,
+    available: u64,
+    strategy: TruncationStrategy,
+) -> Result<LegacyHistory, ContextError> {
+    let history_tokens: Vec<u64> = history.iter().map(HistoryMessage::token_estimate).collect();
+    let mut start = 0usize;
+    let mut total: u64 = history_tokens.iter().sum();
+    let mut dropped: u64 = 0;
+    if fixed.saturating_add(total) > available {
+        match strategy {
+            TruncationStrategy::Reject => {
+                return Err(ContextError::BudgetExceeded {
+                    estimated: fixed.saturating_add(total),
+                    available,
+                });
+            }
+            TruncationStrategy::DropOldestHistory => {
+                while start < history.len() && fixed.saturating_add(total) > available {
+                    total = total.saturating_sub(history_tokens[start]);
+                    start += 1;
+                    dropped += 1;
+                }
+            }
+        }
+    }
+    let estimated = fixed.saturating_add(total);
+    if estimated > available {
+        return Err(ContextError::BudgetExceeded {
+            estimated,
+            available,
+        });
+    }
+    let mut messages = Vec::new();
+    for message in &history[start..] {
+        // A provider may complete with no text, no reasoning and no tool call.
+        // Such a message carries no information and the model request contract
+        // rejects empty blocks, so it is dropped instead of aborting the turn.
+        if message.blocks.is_empty() {
+            continue;
+        }
+        messages.push(message.to_message());
+    }
+    Ok(LegacyHistory {
+        messages,
+        estimated,
+        dropped,
     })
 }
 
@@ -184,6 +263,8 @@ mod tests {
     use super::*;
     use crate::evidence::{ContentHash, Evidence, EvidenceKind, EvidenceSource, Provenance};
     use crate::instruction::InstructionScope;
+    use crate::pack::{build_pack, PackBudget, PackRequest};
+    use wind_model::domain::ChatRole;
 
     fn request(history: Vec<HistoryMessage>, input: &str) -> ContextBuildRequest {
         let mut instructions = InstructionSet::new();
@@ -197,6 +278,7 @@ mod tests {
             history,
             working_set: None,
             evidence: EvidenceSet::new(),
+            pack: None,
             current_input: input.to_string(),
             limits: ContextLimits {
                 context_limit: Some(200),
@@ -215,6 +297,29 @@ mod tests {
                 text: text.to_string(),
             }],
         }
+    }
+
+    fn sample_pack() -> crate::pack::ContextPack {
+        let mut instructions_evidence = EvidenceSet::new();
+        instructions_evidence.insert(Evidence::new(
+            "ev_file",
+            EvidenceKind::File,
+            EvidenceSource::SourceAst,
+            Provenance::complete("ws", "execution_loop.rs", ContentHash::new("h1").unwrap()),
+            "fn try_complete()",
+        ));
+        build_pack(PackRequest {
+            task: "Fix duplicate tool execution".to_string(),
+            phase: AgentPhase::Implement,
+            scope: None,
+            intent: None,
+            risk_high: false,
+            plan: None,
+            architecture: None,
+            evidence: &instructions_evidence,
+            working_set: None,
+            budget: PackBudget::for_available(2_000),
+        })
     }
 
     #[test]
@@ -338,5 +443,40 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["l1"]
         );
+    }
+
+    #[test]
+    fn pack_survives_history_truncation_and_stays_in_the_system_message() {
+        let mut request = request(
+            vec![
+                user_message(&"a".repeat(2_000)),
+                user_message(&"b".repeat(2_000)),
+            ],
+            "fix it",
+        );
+        request.pack = Some(sample_pack());
+        request.strategy = TruncationStrategy::DropOldestHistory;
+        let built = build_context(request).unwrap();
+        assert_eq!(
+            built.pack_sections,
+            vec![
+                PackSectionKind::Task,
+                PackSectionKind::Primary,
+                PackSectionKind::Evidence
+            ]
+        );
+        assert!(built.pack_tokens > 0);
+        assert_eq!(
+            built.dropped_history, 2,
+            "history is sacrificed, never the pack"
+        );
+        match &built.messages[0].blocks[0] {
+            ContentBlock::Text { text } => {
+                assert!(text.contains("You are WindAgent."));
+                assert!(text.contains("Runtime context pack"));
+                assert!(text.contains("execution_loop.rs"));
+            }
+            other => panic!("system must stay text: {other:?}"),
+        }
     }
 }

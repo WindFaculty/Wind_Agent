@@ -74,7 +74,7 @@ impl ToolExchange {
 
 /// A runtime observation recorded while executing the task (P16.3/P16.6).
 /// The tool-economy digest is the legacy rendering of exactly this state.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RuntimeObservation {
     /// File the observation is about, when it is about one.
     pub path: Option<String>,
@@ -86,7 +86,7 @@ pub struct RuntimeObservation {
 }
 
 /// A deterministic verification outcome (P16.3).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct VerificationObservation {
     pub verification_id: String,
     pub passed: bool,

@@ -58,13 +58,13 @@ pub use execution::duplicate_calls::{
 };
 pub use execution::execute_turn::{TurnOutcome, TurnRunReport};
 pub use execution::execution_loop::{CodingLoop, CodingOutcome, CodingReport};
-pub use execution::tool_economy::ToolEconomy;
+pub use execution::working_set_tracker::WorkingSetTracker;
 pub use facade::{AgentRuntime, NullConsumer};
 pub use ports::context_port::{
     BuiltContextView, ContextAgentState, ContextAuthority, ContextEvidence, ContextEvidenceKind,
-    ContextEvidenceSource, ContextHistoryMessage, ContextHypothesis, ContextLimitsView,
-    ContextObservation, ContextPort, ContextProvenance, ContextRequest, ContextStepState,
-    ContextTask, ContextWorkingSet,
+    ContextEvidenceSource, ContextFileState, ContextHistoryMessage, ContextHypothesis,
+    ContextLimitsView, ContextObservation, ContextPort, ContextProvenance, ContextRequest,
+    ContextStepState, ContextTask, ContextVerification, ContextWorkingSet,
 };
 pub use ports::event_publisher::EventPublisher;
 pub use ports::model_port::{
@@ -81,5 +81,6 @@ pub use ports::turn_repository::{
     TurnTransaction, UsageRecord, VerificationRun,
 };
 pub use ports::verifier_port::VerifierPort;
+pub use ports::working_set_store::WorkingSetStore;
 pub use termination::loop_detector::{LoopDetector, LoopPattern, LoopSignal, StepSignature};
 pub use verification::{command_plan, VerificationRunner};

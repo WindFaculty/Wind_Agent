@@ -8,6 +8,7 @@ pub mod events;
 pub mod model;
 pub mod repository;
 pub mod sessions;
+pub mod working_set;
 
 use wind_agent::SessionRunState;
 use wind_session::SessionState;

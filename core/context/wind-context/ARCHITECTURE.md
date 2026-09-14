@@ -24,6 +24,12 @@
 | What level mix does the plan request? | `planner::plan::build_plan` (P18.3/P18.7) |
 | When is an LLM architecture claim accepted? | `planner::inference::validate_inference` (P18.5) |
 | Is an architecture claim conflicted or stale? | `planner::inference::reconcile_claim` (P18.6) |
+| What does the model actually see? | `pack::build_pack` + `pack::render_pack` (P19.1) |
+| How much of each section fits? | `pack::PackBudget` (P19.2) |
+| Which candidate evidence is packed? | `pack::candidate::select_candidates` (P19.2) |
+| In what order is duplicate context collapsed? | `pack::compact` (P19.5) |
+| Can a tool call and its result be split by compaction? | No — `pack::compact_units` (P19.5) |
+| How is the working set restored after a restart? | `working_set::WorkingSet::restore` / `revalidate` (P19.3) |
 | What history/turn rows exist? | agent `TurnRepository` port + persistence adapter |
 | When is the context rebuilt for the next model step? | agent `execution/execution_context.rs` (through `ContextPort`) |
 
@@ -77,6 +83,22 @@
 16. **Phase mix is fixed (P18.7)** — UNDERSTAND/PLAN → L3+L2, IMPLEMENT →
     L2+L1, VERIFY → L1+L2; failure expands L2, architectural surprise refreshes
     L3. The planner decides the mix; the agent never sees raw L1/L2/L3.
+17. **The pack is gathered, never a dump (P19.1)** — the model receives the
+    fixed Context Pack sections rendered deterministically; only authoritative
+    evidence (fresh hash, complete provenance, conflict winner) can enter, so
+    stale evidence never reaches the model.
+18. **Section budgets are owned (P19.2)** — each section spends its own share;
+    history is fixed outside the pack and can never consume the source share.
+    Mandatory lines (current changes, failing verification, open questions,
+    hypotheses) survive a full section.
+19. **Durability is task-scoped and revalidated (P19.3)** — the working-set
+    snapshot is keyed by the task; on restore every captured hash is checked
+    and a moved or missing file is invalidated. Hypotheses persist with
+    confidence and evidence references, never as facts.
+20. **Compaction is deterministic (P19.5)** — dedupe evidence, collapse
+    repeated observations, compact resolved history, preserve active
+    decisions, failing verification and current source evidence; a tool
+    exchange stays one atomic unit. No LLM summary is in the path.
 
 ## Dependency position
 
@@ -101,11 +123,10 @@ that decides what enters the model.
 
 ## Deferred to later phases
 
-- Context Pack rendering, durable working-set persistence, deterministic
-  compaction and the ToolEconomy absorb/cut-over (P19).
 - Symbol/query tools, batch reads, targeted verification execution and the
   Python language pack (P20).
-- Closed-loop wiring of the planner into the agent loop, anti-hallucination
-  dispatch gates and the internal/external benchmark (P21).
+- Closed-loop wiring of the planner/index into the pack (plan targets + L3
+  routing), anti-hallucination dispatch gates and the internal/external
+  benchmark (P21).
 - `ports/` for memory retrieval stays out until the memory phase; no dummy
   interfaces are declared.

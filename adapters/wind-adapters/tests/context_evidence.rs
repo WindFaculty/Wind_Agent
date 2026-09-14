@@ -5,8 +5,8 @@
 use wind_adapters::agent::context::ContextCorePort;
 use wind_agent::ports::context_port::{
     ContextAgentState, ContextAuthority, ContextEvidence, ContextEvidenceKind,
-    ContextEvidenceSource, ContextLimitsView, ContextObservation, ContextPort, ContextProvenance,
-    ContextRequest, ContextTask, ContextWorkingSet,
+    ContextEvidenceSource, ContextFileState, ContextLimitsView, ContextObservation, ContextPort,
+    ContextProvenance, ContextRequest, ContextTask, ContextVerification, ContextWorkingSet,
 };
 use wind_agent::ContextStrategy;
 use wind_kernel::ErrorCode;
@@ -31,9 +31,9 @@ fn task() -> ContextTask {
 fn working_set() -> ContextWorkingSet {
     ContextWorkingSet {
         task: Some(task()),
-        active_files: vec!["bug.rs".to_string()],
+        active_files: vec![ContextFileState::observed("bug.rs", "edited ok", true)],
         active_symbols: Vec::new(),
-        changed_files: vec!["bug.rs".to_string()],
+        changed_files: vec![ContextFileState::observed("bug.rs", "edited ok", true)],
         observations: vec![ContextObservation {
             path: Some("bug.rs".to_string()),
             detail: "edited ok".to_string(),
@@ -135,4 +135,32 @@ fn unknown_provenance_never_blocks_the_build() {
         payload: "the agent owns the loop".to_string(),
     });
     assert!(ContextPort::build(&ContextCorePort, request).is_ok());
+}
+
+/// P19.1/P19.4: the runtime working set reaches the model only through the
+/// Context Pack rendered into the system message.
+#[test]
+fn working_set_reaches_the_model_through_the_context_pack() {
+    let mut request = request();
+    request.working_set.changed_files =
+        vec![ContextFileState::observed("bug.rs", "written ok", true)
+            .with_hash(Some("h1".to_string()))];
+    request.working_set.failed_verifications = vec![ContextVerification {
+        verification_id: "ver_9".to_string(),
+        detail: "duplicate acceptance failed".to_string(),
+    }];
+    let built = ContextPort::build(&ContextCorePort, request).expect("context builds");
+    let system = match &built.messages[0].blocks[0] {
+        wind_model::domain::ContentBlock::Text { text } => text.clone(),
+        other => panic!("system must stay text: {other:?}"),
+    };
+    assert!(system.contains("Runtime context pack"));
+    assert!(system.contains("## Changed state"));
+    assert!(system.contains("bug.rs: written ok (hash h1)"));
+    assert!(system.contains("## Failed verification"));
+    assert!(system.contains("ver_9: duplicate acceptance failed"));
+    assert!(
+        !system.contains("tool state for this turn"),
+        "the legacy tool-economy digest is gone"
+    );
 }
