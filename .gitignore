@@ -20,3 +20,6 @@ desktop.ini
 
 # Benchmark artifacts (kept out of git)
 /artifacts/benchmarks/
+
+# Release packaging output
+/dist/

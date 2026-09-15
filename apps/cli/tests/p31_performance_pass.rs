@@ -85,6 +85,10 @@ fn warm_startup_does_not_rescan_the_workspace() {
 
     let cold = open(ws.path());
     let indexed = cold.tools.indexed_files();
+    assert!(
+        indexed >= 24,
+        "cold start must index the sources: {indexed}"
+    );
     cold.shutdown().unwrap();
 
     write(
@@ -113,7 +117,10 @@ fn debug_startup_reports_timings_and_reused_index() {
     let indexed = first["indexed_files"]
         .as_u64()
         .expect("indexed_files must be a number");
-    assert!(indexed >= 24, "cold startup must index the sources: {first}");
+    assert!(
+        indexed >= 24,
+        "cold startup must index the sources: {first}"
+    );
 
     let second = run_startup(ws.path(), global.path());
     assert_eq!(second["status"], "ok", "{second}");
