@@ -39,12 +39,17 @@ impl WorkspaceIntelligence {
         let (store, rebuilt) = IndexStore::open(&root)?;
         let facts = store.load_facts()?;
         let snapshot = resolve_snapshot(&facts);
+        // P21/P9: continue the persisted generation counter so a restart never
+        // rewinds what `wind doctor` and the CLI status report.
+        let generation = crate::intelligence::persistence::read_index_metadata(&root)
+            .map(|metadata| metadata.generation)
+            .unwrap_or(0);
         Ok(Self {
             root,
             store: Mutex::new(store),
             index: RwLock::new(Arc::new(CodeIndex::new(snapshot))),
             rebuilt_on_open: AtomicBool::new(rebuilt),
-            generation: AtomicU64::new(0),
+            generation: AtomicU64::new(generation),
         })
     }
 
@@ -71,8 +76,15 @@ impl WorkspaceIntelligence {
     /// Refresh the index incrementally. Only files whose content hash changed
     /// are re-parsed; deleted files are dropped.
     pub fn refresh(&self) -> Result<IndexReport, IntelligenceError> {
+        self.refresh_scope(None)
+    }
+
+    fn refresh_scope(&self, paths: Option<&[String]>) -> Result<IndexReport, IntelligenceError> {
         workspace::ensure_wind_excluded(&self.root)?;
-        let scanned = workspace::scan_workspace(&self.root)?;
+        let scanned = match paths {
+            Some(paths) => workspace::scan_changed(&self.root, paths)?,
+            None => workspace::scan_workspace(&self.root)?,
+        };
         let mut store = self
             .store
             .lock()
@@ -99,7 +111,12 @@ impl WorkspaceIntelligence {
         }
         let removed: Vec<String> = stored
             .keys()
-            .filter(|path| !seen.contains(path.as_str()))
+            .filter(|path| {
+                !seen.contains(path.as_str())
+                    && paths.is_none_or(|changed| {
+                        changed.iter().any(|item| item.replace('\\', "/") == **path)
+                    })
+            })
             .cloned()
             .collect();
 
@@ -113,9 +130,10 @@ impl WorkspaceIntelligence {
             let mut index = self.index.write().map_err(|_| unavailable("index lock"))?;
             *index = Arc::new(CodeIndex::new(snapshot));
         }
-        store.write_metadata(file_count, symbols, edges)?;
-        // P21: invalidate every derived planning view.
-        self.generation.fetch_add(1, Ordering::SeqCst);
+        // P21: invalidate every derived planning view, then persist the new
+        // generation for cross-process status reporting.
+        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        store.write_metadata(file_count, symbols, edges, generation)?;
 
         Ok(IndexReport {
             scanned: scanned.len(),
@@ -139,6 +157,17 @@ impl CodeIntelligencePort for WorkspaceIntelligence {
 
     fn refresh(&self) -> Result<IndexReport, IntelligenceError> {
         WorkspaceIntelligence::refresh(self)
+    }
+
+    fn refresh_changed(&self, paths: &[String]) -> Result<IndexReport, IntelligenceError> {
+        if self.is_empty()
+            || paths
+                .iter()
+                .any(|path| path == ".windignore" || self.root.join(path).is_dir())
+        {
+            return self.refresh();
+        }
+        self.refresh_scope(Some(paths))
     }
 }
 

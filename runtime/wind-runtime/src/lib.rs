@@ -98,6 +98,7 @@ pub use wind_platform::database::{
 pub use wind_workspace::{local_principal_id, ResolvedWorkspace, WorkspaceError, WorkspaceService};
 
 // Facade re-exports: clients use application types, not crate internals.
+pub use wind_adapters::intelligence::persistence::{read_index_metadata, IndexMetadata};
 pub use wind_adapters::secrets::{SecretRef, SecretStore, SecretValue};
 pub use wind_agent::{
     command_plan, AgentConfig, AgentError, CodingBudget, CodingLoop, CodingOutcome, CodingReport,
@@ -118,6 +119,9 @@ pub use wind_platform::configuration::{
     WindLayer,
 };
 pub use wind_platform::observability::LoggingGuard;
+pub use wind_platform::os::terminal::read_secret;
+mod interrupt;
+pub use interrupt::ConsoleCancellation;
 
 // G03 model/agent facade re-exports.
 pub use wind_context::{BuiltContext, ContextError, TruncationStrategy};
@@ -174,4 +178,35 @@ pub fn init_debug_logging() -> Result<(), AppError> {
         );
     }
     result
+}
+
+/// Keep routine CLI diagnostics in the workspace runtime directory.
+pub fn init_cli_logging(workspace: &std::path::Path) -> Result<(), AppError> {
+    use wind_platform::observability::{LogDestination, LogFormat, LoggingInit};
+    let root =
+        std::fs::canonicalize(workspace).map_err(|error| AppError::Internal(error.to_string()))?;
+    let mut dir = root.clone();
+    for part in [".wind", "runtime", "logs"] {
+        dir.push(part);
+        if dir.exists() {
+            let resolved = std::fs::canonicalize(&dir)
+                .map_err(|error| AppError::Internal(error.to_string()))?;
+            if !resolved.starts_with(&root) {
+                return Err(AppError::Internal("log directory escapes workspace".into()));
+            }
+        } else {
+            std::fs::create_dir(&dir).map_err(|error| AppError::Internal(error.to_string()))?;
+        }
+    }
+    match wind_platform::observability::init_file(
+        LoggingInit {
+            level: tracing::Level::INFO,
+            format: LogFormat::Json,
+            destination: LogDestination::Stderr,
+        },
+        dir.join(format!("wind-{}.jsonl", std::process::id())),
+    ) {
+        Ok(_) | Err(wind_platform::observability::LoggingError::AlreadyInitialized) => Ok(()),
+        Err(error) => Err(AppError::Logging(error)),
+    }
 }

@@ -123,11 +123,21 @@ pub fn run_show(args: ShowArgs) -> i32 {
 /// `wind config set <key> <value>` (P25). Currently supports `model`, updating
 /// both `[agent].model` and the default instance's `model`.
 pub fn run_set(args: SetArgs) -> i32 {
-    let path = args.workspace_root.join("config").join("providers.toml");
+    let local_path = args.workspace_root.join("config").join("providers.toml");
+    let path = if local_path.is_file() {
+        local_path
+    } else {
+        crate::commands::setup::global_config_dir()
+            .map(|dir| dir.join("providers.toml"))
+            .unwrap_or(local_path)
+    };
     if args.key != "model" {
         return report_set_error(
             args.json,
-            &format!("unsupported configuration key '{}' (supported: model)", args.key),
+            &format!(
+                "unsupported configuration key '{}' (supported: model)",
+                args.key
+            ),
         );
     }
     let text = match std::fs::read_to_string(&path) {
@@ -142,10 +152,7 @@ pub fn run_set(args: SetArgs) -> i32 {
     let mut doc: toml::Value = match toml::from_str(&text) {
         Ok(doc) => doc,
         Err(error) => {
-            return report_set_error(
-                args.json,
-                &format!("invalid providers.toml: {error}"),
-            )
+            return report_set_error(args.json, &format!("invalid providers.toml: {error}"))
         }
     };
     if let Err(reason) = update_model(&mut doc, &args.value) {
@@ -176,10 +183,7 @@ pub fn run_set(args: SetArgs) -> i32 {
             })
         );
     } else {
-        println!(
-            "{} updated to '{}' in {display}",
-            args.key, args.value
-        );
+        println!("{} updated to '{}' in {display}", args.key, args.value);
     }
     exit::OK
 }
@@ -194,16 +198,16 @@ fn update_model(doc: &mut toml::Value, value: &str) -> Result<(), String> {
     let agent = agent
         .as_table_mut()
         .ok_or_else(|| "[agent] must be a table".to_string())?;
-    agent.insert(
-        "model".to_string(),
-        toml::Value::String(value.to_string()),
-    );
+    agent.insert("model".to_string(), toml::Value::String(value.to_string()));
 
     let default_id = table
         .get("default_instance")
         .and_then(|value| value.as_str())
         .map(str::to_string);
-    if let Some(instances) = table.get_mut("instance").and_then(|value| value.as_array_mut()) {
+    if let Some(instances) = table
+        .get_mut("instance")
+        .and_then(|value| value.as_array_mut())
+    {
         let mut updated_default = false;
         for instance in instances.iter_mut() {
             let instance_id = instance.get("id").and_then(|value| value.as_str());
@@ -215,10 +219,7 @@ fn update_model(doc: &mut toml::Value, value: &str) -> Result<(), String> {
             };
             if is_target {
                 if let Some(instance) = instance.as_table_mut() {
-                    instance.insert(
-                        "model".to_string(),
-                        toml::Value::String(value.to_string()),
-                    );
+                    instance.insert("model".to_string(), toml::Value::String(value.to_string()));
                     updated_default = true;
                 }
             }

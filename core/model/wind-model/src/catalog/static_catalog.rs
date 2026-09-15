@@ -207,6 +207,19 @@ impl StaticModelCatalog {
                 pricing: Some(openrouter_pricing(1.25, 10.0)),
             },
             ModelRecord {
+                model_id: "openrouter/poolside/laguna-s-2.1:free".to_string(),
+                provider_id: "openrouter".to_string(),
+                provider_model_id: "poolside/laguna-s-2.1:free".to_string(),
+                display_name: "Poolside Laguna S 2.1 (free, OpenRouter)".to_string(),
+                aliases: vec!["laguna-s-2.1:free".to_string()],
+                capabilities: text_tool_stream.clone(),
+                // OpenRouter /api/v1/models, observed 2026-09-16: context
+                // 262,144 / max completion 32,768; prompt/completion USD 0.
+                context_limit: Some(262_144),
+                max_output_tokens: Some(32_768),
+                pricing: Some(openrouter_pricing(0.0, 0.0)),
+            },
+            ModelRecord {
                 model_id: "scripted/main".to_string(),
                 provider_id: "scripted".to_string(),
                 provider_model_id: "scripted/v1".to_string(),

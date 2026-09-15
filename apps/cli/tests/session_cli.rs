@@ -166,6 +166,7 @@ fn cli_artifact_and_backup_roundtrip() {
 #[test]
 fn doctor_reports_storage_state() {
     let workspace = tempfile::tempdir().unwrap();
+    support::configured_workspace(workspace.path());
     // Before initialization: pass with "not initialized".
     let before = run_json(workspace.path(), &["--json", "doctor"]);
     assert_eq!(before["checks"]["storage"], "pass");
@@ -184,3 +185,5 @@ fn doctor_reports_storage_state() {
     assert!(detail.contains("journal_mode=wal"), "{detail}");
     assert!(detail.contains("foreign_keys=true"), "{detail}");
 }
+
+mod support;

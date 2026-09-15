@@ -7,7 +7,8 @@ use serde_json::{json, Value};
 use std::io::{IsTerminal, Write};
 use wind_runtime::{
     AppError, CancelToken, CodingOutcome, CodingReport, ConsumeOutcome, GatewayConsumer,
-    ModelStreamEvent, OperationId, ProviderError, SessionId, TurnId, VerificationResult, WindRuntime,
+    ModelStreamEvent, OperationId, ProviderError, SessionId, TurnId, VerificationResult,
+    WindRuntime,
 };
 
 /// Coarse step categories of a coding turn (`wind_agent_v4.md`, PHASE 7).
@@ -334,6 +335,7 @@ pub fn task(
         };
         let verify_command = verify.as_deref().map(parse_command);
         let cancel = CancelToken::new();
+        let _console = wind_runtime::ConsoleCancellation::new(&cancel).ok();
         let mut consumer = TaskConsumer::new(args.json);
         // PHASE 8: only prompt for approval when a human is attached to stdin
         // and machine mode is off; CI/piped runners never block.
@@ -417,7 +419,7 @@ pub fn task(
 /// Drive a coding report to its terminal state, resolving any interactive
 /// approval gate by resuming the loop in place (PHASE 8).
 #[allow(clippy::too_many_arguments)]
-fn drive_outcome(
+pub(crate) fn drive_outcome(
     runtime: &WindRuntime,
     args: &RuntimeArgs,
     session_id: &SessionId,
@@ -455,7 +457,7 @@ fn drive_outcome(
                     );
                     return exit::APPROVAL_PENDING;
                 }
-                if !prompt_approval(runtime, &approval_id) {
+                if !prompt_approval(runtime, session_id, &approval_id) {
                     println!("Denied: {approval_id}");
                     return exit::POLICY_DENIED;
                 }
@@ -500,12 +502,60 @@ fn drive_outcome(
     }
 }
 
+/// Session-scoped approval grants created by the `A` answer. A grant only
+/// auto-approves the same (session, tool, scope) triple; it never bypasses the
+/// backend's operation-hash, expiry or sandbox checks.
+type ApprovalGrants = std::collections::BTreeSet<(String, String, String)>;
+
+/// One interactive approval answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ApprovalChoice {
+    /// `Y`: this operation only.
+    Once,
+    /// `A`: every matching operation in this session.
+    Session,
+    /// Anything else, including EOF: deny.
+    Deny,
+}
+
+fn parse_approval_choice(answer: &str) -> ApprovalChoice {
+    match answer.trim().to_ascii_lowercase().as_str() {
+        "y" | "yes" => ApprovalChoice::Once,
+        "a" => ApprovalChoice::Session,
+        _ => ApprovalChoice::Deny,
+    }
+}
+
+fn grant_key(session_id: &str, tool_id: &str, scope: &str) -> (String, String, String) {
+    (
+        session_id.to_string(),
+        tool_id.to_string(),
+        scope.to_string(),
+    )
+}
+
 /// Interactive approval prompt (PHASE 8). Returns `true` when the operation may
 /// proceed, `false` when the user denied it. `A` approves for this session
 /// only and remains bound to the current operation/hash — it never bypasses
 /// the sandbox.
-fn prompt_approval(runtime: &WindRuntime, approval_id: &str) -> bool {
+fn prompt_approval(runtime: &WindRuntime, session_id: &SessionId, approval_id: &str) -> bool {
+    use std::sync::{Mutex, OnceLock};
+    static GRANTS: OnceLock<Mutex<ApprovalGrants>> = OnceLock::new();
     let (tool_id, scope) = pending_approval_details(runtime, approval_id);
+    let key = grant_key(session_id.as_str(), &tool_id, &scope);
+    let grants = GRANTS.get_or_init(|| Mutex::new(ApprovalGrants::new()));
+    if grants.lock().is_ok_and(|rules| rules.contains(&key)) {
+        // Redeem this new approval normally: the backend still checks its
+        // operation hash, principal, expiry, paths and sandbox policy.
+        return runtime
+            .tools
+            .decide_approval(
+                approval_id,
+                true,
+                Some("session rule: matching tool and scope"),
+            )
+            .is_ok();
+    }
     println!();
     println!("Wind wants to modify:");
     println!("  {tool_id} ({scope})");
@@ -518,13 +568,24 @@ fn prompt_approval(runtime: &WindRuntime, approval_id: &str) -> bool {
     let _ = std::io::stdout().flush();
     let mut answer = String::new();
     let _ = std::io::stdin().read_line(&mut answer);
-    match answer.trim().to_ascii_lowercase().as_str() {
-        "y" => runtime.tools.decide_approval(approval_id, true, None).is_ok(),
-        "a" => runtime
+    match parse_approval_choice(&answer) {
+        ApprovalChoice::Once => runtime
             .tools
-            .decide_approval(approval_id, true, Some("allowed for session"))
+            .decide_approval(approval_id, true, None)
             .is_ok(),
-        _ => {
+        ApprovalChoice::Session => {
+            let approved = runtime
+                .tools
+                .decide_approval(approval_id, true, Some("allowed for session"))
+                .is_ok();
+            if approved && tool_id != "operation" {
+                if let Ok(mut rules) = grants.lock() {
+                    rules.insert(key);
+                }
+            }
+            approved
+        }
+        ApprovalChoice::Deny => {
             let _ = runtime
                 .tools
                 .decide_approval(approval_id, false, Some("denied by user"));
@@ -540,10 +601,7 @@ fn pending_approval_details(runtime: &WindRuntime, approval_id: &str) -> (String
         .tools
         .pending_approvals()
         .ok()
-        .and_then(|rows| {
-            rows.into_iter()
-                .find(|row| row.approval_id == approval_id)
-        })
+        .and_then(|rows| rows.into_iter().find(|row| row.approval_id == approval_id))
         .map(|row| (row.tool_id, row.scope))
         .unwrap_or_else(|| ("operation".to_string(), "workspace".to_string()))
 }
@@ -556,6 +614,7 @@ fn present_completed(
     json: bool,
     consumer: &mut TaskConsumer,
 ) -> i32 {
+    consumer.finish_line();
     if json {
         print_report(report, true);
         return match verification {
@@ -639,9 +698,49 @@ fn print_report(report: &CodingReport, json: bool) {
     }
 }
 
-fn parse_command(command: &str) -> (String, Vec<String>) {
+pub(crate) fn parse_command(command: &str) -> (String, Vec<String>) {
     let mut parts = command.split_whitespace();
     let executable = parts.next().unwrap_or("").to_string();
     let args = parts.map(str::to_string).collect();
     (executable, args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// PHASE 8: `Y` approves once, `A` records a session rule, everything else
+    /// (including EOF/empty input) denies.
+    #[test]
+    fn approval_answers_map_to_once_session_or_deny() {
+        assert_eq!(parse_approval_choice("y"), ApprovalChoice::Once);
+        assert_eq!(parse_approval_choice(" Y \n"), ApprovalChoice::Once);
+        assert_eq!(parse_approval_choice("yes"), ApprovalChoice::Once);
+        assert_eq!(parse_approval_choice("A"), ApprovalChoice::Session);
+        assert_eq!(parse_approval_choice("n"), ApprovalChoice::Deny);
+        assert_eq!(parse_approval_choice(""), ApprovalChoice::Deny);
+        assert_eq!(parse_approval_choice("maybe"), ApprovalChoice::Deny);
+    }
+
+    /// PHASE 8: an `A` grant is scoped to (session, tool, scope) and never
+    /// becomes a global bypass; a different argument hash must re-prompt.
+    #[test]
+    fn session_grants_never_cross_session_tool_or_arguments() {
+        let grants: ApprovalGrants = [grant_key("ses_a", "fs_write", "hash-123")]
+            .into_iter()
+            .collect();
+        assert!(grants.contains(&grant_key("ses_a", "fs_write", "hash-123")));
+        assert!(
+            !grants.contains(&grant_key("ses_b", "fs_write", "hash-123")),
+            "a grant never crosses sessions"
+        );
+        assert!(
+            !grants.contains(&grant_key("ses_a", "process_run", "hash-123")),
+            "a grant never crosses tools"
+        );
+        assert!(
+            !grants.contains(&grant_key("ses_a", "fs_write", "hash-456")),
+            "a different argument hash must re-prompt"
+        );
+    }
 }

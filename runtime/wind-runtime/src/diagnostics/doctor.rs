@@ -243,9 +243,8 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
                     checks.insert(
                         "providers".to_string(),
                         Check {
-                            status: CheckStatus::Skip,
-                            detail: "no provider instances configured (chat is unavailable)"
-                                .to_string(),
+                            status: CheckStatus::Fail,
+                            detail: "no provider instances configured; run wind setup".to_string(),
                         },
                     );
                 } else {
@@ -279,7 +278,11 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
                         }
                         Some(reference) => {
                             let store = wind_adapters::secrets::LayeredSecretStore::new(
-                                wind_adapters::secrets::OsCredentialStore::with_default_prefix(),
+                                wind_adapters::secrets::OsCredentialStore::new(
+                                    env.get("WIND_CREDENTIAL_NAMESPACE")
+                                        .map(String::as_str)
+                                        .unwrap_or("WindAgent"),
+                                ),
                                 wind_adapters::secrets::EnvSecretStore::from_map(env),
                             );
                             let status = match wind_adapters::secrets::SecretRef::parse(reference) {
@@ -434,16 +437,29 @@ fn check_storage(runtime_root: &Path, busy_timeout_ms: u64) -> Check {
 
 /// P28: report the workspace index scope without mutating anything. The scan
 /// honours `SKIP_DIRS` and `.windignore`, so benchmark runs and virtualenvs
-/// cannot contaminate the reported count.
+/// cannot contaminate the reported count. P9: when the index has been built,
+/// the persisted files/symbols/edges/generation are reported too.
 fn check_code_intelligence(workspace_root: &Path) -> Check {
-    match wind_adapters::intelligence::workspace::scan_workspace(workspace_root) {
-        Ok(files) => Check {
+    let indexable = match wind_adapters::intelligence::workspace::scan_workspace(workspace_root) {
+        Ok(files) => files.len(),
+        Err(error) => {
+            return Check {
+                status: CheckStatus::Fail,
+                detail: error.to_string(),
+            }
+        }
+    };
+    match wind_adapters::intelligence::persistence::read_index_metadata(workspace_root) {
+        Some(metadata) => Check {
             status: CheckStatus::Pass,
-            detail: format!("indexable files: {}", files.len()),
+            detail: format!(
+                "index READY; files={}; symbols={}; edges={}; generation={}; indexable now={indexable}",
+                metadata.files, metadata.symbols, metadata.edges, metadata.generation
+            ),
         },
-        Err(error) => Check {
-            status: CheckStatus::Fail,
-            detail: error.to_string(),
+        None => Check {
+            status: CheckStatus::Pass,
+            detail: format!("indexable files: {indexable}"),
         },
     }
 }

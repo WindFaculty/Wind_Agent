@@ -100,8 +100,20 @@ impl ToolingConfig {
     pub fn load(workspace_root: &Path) -> Result<Self, AppError> {
         let config_dir = workspace_root.join("config");
         let tools: ToolsConfig = read_optional(&config_dir.join("tools.toml"))?;
-        let policy_toml: Option<PolicyConfig> =
-            read_optional_value(&config_dir.join("policy.toml"))?;
+        let policy_path = config_dir.join("policy.toml");
+        let policy_path = if policy_path.is_file() {
+            policy_path
+        } else {
+            std::env::var_os("WIND_GLOBAL_CONFIG_DIR")
+                .map(std::path::PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("APPDATA")
+                        .map(|root| std::path::PathBuf::from(root).join("WindAgent/config"))
+                })
+                .map(|root| root.join("policy.toml"))
+                .unwrap_or(policy_path)
+        };
+        let policy_toml: Option<PolicyConfig> = read_optional_value(&policy_path)?;
         let sandbox_toml: Option<SandboxConfig> =
             read_optional_value(&config_dir.join("sandbox.toml"))?;
         let agents: AgentDefinitions = read_optional(&config_dir.join("agents.toml"))?;

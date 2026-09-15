@@ -179,6 +179,98 @@ fn g03_cli_run_models_providers_and_usage() {
     assert_eq!(usage["scope"], "all");
 }
 
+/// PHASE 5: `wind providers check` reports READY when every instance can
+/// resolve its credential (the scripted provider requires none).
+#[test]
+fn g03_cli_providers_check_ready() {
+    let dir = tempfile::tempdir().unwrap();
+    write_provider_config(dir.path(), "text-basic");
+
+    let output = run(
+        &[
+            "--workspace",
+            dir.path().to_str().unwrap(),
+            "providers",
+            "check",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
+    let combined = format!("{}{}", stdout(&output), stderr(&output));
+    assert!(combined.contains("[PASS] scripted-main"), "{combined}");
+    assert!(combined.contains("READY"), "{combined}");
+
+    let output = run(
+        &[
+            "--json",
+            "--workspace",
+            dir.path().to_str().unwrap(),
+            "providers",
+            "check",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).expect("check JSON");
+    assert_eq!(value["status"], "ok");
+    assert_eq!(value["instances"][0]["credential"], "not-required");
+}
+
+/// PHASE 5: an unresolvable credential fails the check with exit 2, a human
+/// FAILED line and a machine-readable failure list.
+#[test]
+fn g03_cli_providers_check_reports_missing_credential() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    std::fs::write(
+        dir.path().join("config/providers.toml"),
+        r#"
+config_version = 1
+
+[[instance]]
+id = "openrouter-main"
+provider = "openrouter"
+protocol = "openrouter"
+endpoint = "https://openrouter.ai/api/v1"
+credential_ref = "env://WIND_TEST_MISSING_KEY"
+model = "openai/gpt-4o-mini"
+"#,
+    )
+    .unwrap();
+
+    let output = run(
+        &[
+            "--workspace",
+            dir.path().to_str().unwrap(),
+            "providers",
+            "check",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(2));
+    let combined = format!("{}{}", stdout(&output), stderr(&output));
+    assert!(combined.contains("MISSING"), "{combined}");
+    assert!(combined.contains("FAILED"), "{combined}");
+
+    let output = run(
+        &[
+            "--json",
+            "--workspace",
+            dir.path().to_str().unwrap(),
+            "providers",
+            "check",
+        ],
+        dir.path(),
+    );
+    assert_eq!(output.status.code(), Some(2));
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).expect("check JSON");
+    assert_eq!(value["status"], "error");
+    assert!(value["failures"][0]
+        .as_str()
+        .unwrap()
+        .contains("WIND_TEST_MISSING_KEY"));
+}
+
 #[test]
 fn g03_cli_run_cancel_after_ms_returns_cancelled_exit_code() {
     let dir = tempfile::tempdir().unwrap();

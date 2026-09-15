@@ -9,7 +9,7 @@ use crate::exit;
 use crate::runtime_support::{open_runtime, print_json, RuntimeArgs};
 use serde_json::json;
 use std::fs;
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 
 /// Default model when `--model` is omitted.
@@ -28,7 +28,7 @@ pub struct SetupArgs {
     pub debug: bool,
 }
 
-fn global_config_dir() -> Option<PathBuf> {
+pub(crate) fn global_config_dir() -> Option<PathBuf> {
     std::env::var_os("WIND_GLOBAL_CONFIG_DIR")
         .map(PathBuf::from)
         .or_else(|| {
@@ -46,17 +46,7 @@ fn valid_provider(name: &str) -> bool {
 }
 
 fn read_secret(prompt: &str) -> Result<String, String> {
-    let stdin = std::io::stdin();
-    if stdin.is_terminal() {
-        eprint!("{prompt}");
-        let _ = std::io::stderr().flush();
-    }
-    let mut line = String::new();
-    stdin
-        .lock()
-        .read_line(&mut line)
-        .map_err(|error| error.to_string())?;
-    Ok(line.trim_end_matches(['\r', '\n']).to_string())
+    wind_runtime::read_secret(prompt).map_err(|error| error.to_string())
 }
 
 /// Render a valid `providers.toml` (no plaintext credential ever).
@@ -79,22 +69,23 @@ fn render_providers(provider: &str, model: &str) -> String {
          buffer_events = 64\n\
          \n\
          [agent]\n\
-         model = \"{model}\"\n\
+         model = {model}\n\
          reserved_output_tokens = 1024\n\
          context_strategy = \"reject\"\n\
          \n\
          [[instance]]\n\
          id = \"{provider}-main\"\n\
          provider = \"{provider}\"\n\
-         protocol = \"{provider}\"\n\
+         protocol = \"openrouter\"\n\
          endpoint = \"{OPENROUTER_ENDPOINT}\"\n\
          credential_ref = \"secret://{provider}\"\n\
-         model = \"{model}\"\n\
+         model = {model}\n\
          fallback_models = []\n\
          connect_timeout_ms = 15000\n\
          first_token_timeout_ms = 30000\n\
          idle_timeout_ms = 60000\n\
-         overall_timeout_ms = 120000\n"
+         overall_timeout_ms = 120000\n",
+        model = toml::Value::String(model.to_string())
     )
 }
 
@@ -108,7 +99,13 @@ fn fail(json_output: bool, message: &str, code: i32) -> i32 {
 }
 
 pub fn run(args: SetupArgs) -> i32 {
-    let provider = args.provider.trim().to_string();
+    let interactive = !args.json && std::io::stdin().is_terminal();
+    let provider = if interactive {
+        prompt("Provider (OpenRouter)", &args.provider)
+    } else {
+        args.provider.clone()
+    };
+    let provider = provider.trim().to_string();
     if !valid_provider(&provider) {
         return fail(
             args.json,
@@ -121,6 +118,30 @@ pub fn run(args: SetupArgs) -> i32 {
         .clone()
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| DEFAULT_MODEL.to_string());
+    let model = if interactive {
+        prompt("Model", &model)
+    } else {
+        model
+    };
+    let profile = if interactive {
+        prompt(
+            "Default profile",
+            args.profile.as_deref().unwrap_or("local"),
+        )
+    } else {
+        args.profile.clone().unwrap_or_else(|| "local".into())
+    };
+    if !valid_provider(&profile) {
+        return fail(args.json, "invalid profile name", exit::INVALID);
+    }
+    let policy = if interactive {
+        prompt("Workspace policy (ask/read-only)", "ask")
+    } else {
+        "ask".into()
+    };
+    if !matches!(policy.as_str(), "ask" | "read-only") {
+        return fail(args.json, "policy must be ask or read-only", exit::INVALID);
+    }
 
     let config_path = if args.global {
         match global_config_dir() {
@@ -161,14 +182,10 @@ pub fn run(args: SetupArgs) -> i32 {
             );
         }
     }
-    let content = render_providers(&provider, &model);
-    if let Err(error) = fs::write(&config_path, content) {
-        return fail(
-            args.json,
-            &format!("could not write {}: {error}", config_path.display()),
-            exit::INTERNAL,
-        );
-    }
+    let content = match merge_providers(&config_path, &provider, &model) {
+        Ok(content) => content,
+        Err(error) => return fail(args.json, &error, exit::INVALID),
+    };
 
     // Persist the credential through the runtime facade (Windows Credential
     // Manager). The config file stays reference-only.
@@ -194,6 +211,17 @@ pub fn run(args: SetupArgs) -> i32 {
         }
     }
 
+    if let Err(error) = fs::write(&config_path, content) {
+        return fail(
+            args.json,
+            &format!("could not write {}: {error}", config_path.display()),
+            exit::INTERNAL,
+        );
+    }
+    let directory = config_path.parent().expect("config has parent");
+    if let Err(error) = write_defaults(directory, &profile, &policy) {
+        return fail(args.json, &error, exit::INTERNAL);
+    }
     let path = config_path.display().to_string();
     if args.json {
         print_json(
@@ -207,10 +235,97 @@ pub fn run(args: SetupArgs) -> i32 {
             }),
         );
     } else {
-        println!("Wind Agent configured successfully.");
+        println!("Wind Agent configuration saved.");
         println!("Provider : {provider}");
         println!("Model    : {model}");
         println!("Config   : {path}");
+        println!("Run wind doctor to check readiness.");
     }
     exit::OK
+}
+
+fn prompt(label: &str, default: &str) -> String {
+    eprint!("{label} [{default}]: ");
+    let _ = std::io::stderr().flush();
+    let mut answer = String::new();
+    if std::io::stdin().read_line(&mut answer).is_err() || answer.trim().is_empty() {
+        default.into()
+    } else {
+        answer.trim().into()
+    }
+}
+
+fn write_defaults(directory: &std::path::Path, profile: &str, policy: &str) -> Result<(), String> {
+    let path = directory.join("wind.toml");
+    let mut doc: toml::Value = match fs::read_to_string(&path) {
+        Ok(text) => toml::from_str(&text).map_err(|error| error.to_string())?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            toml::Value::Table(Default::default())
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    let runtime = doc
+        .as_table_mut()
+        .ok_or("wind config must be a table")?
+        .entry("runtime")
+        .or_insert(toml::Value::Table(Default::default()));
+    runtime
+        .as_table_mut()
+        .ok_or("runtime must be a table")?
+        .insert("profile".into(), toml::Value::String(profile.into()));
+    fs::write(
+        path,
+        toml::to_string_pretty(&doc).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    let path = directory.join("policy.toml");
+    // A configured policy is authoritative; setup never relaxes it.
+    if !path.exists() {
+        let mutation = if policy == "read-only" { "DENY" } else { "ASK" };
+        fs::write(path, format!("version = 1\ndefault_read_only = \"ALLOW\"\ndefault_mutation = \"{mutation}\"\ndefault_external = \"DENY\"\nhard_deny_outside_workspace = true\nhard_deny_sandbox_unavailable = true\n"))
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn merge_providers(path: &std::path::Path, provider: &str, model: &str) -> Result<String, String> {
+    let generated: toml::Value =
+        toml::from_str(&render_providers(provider, model)).map_err(|error| error.to_string())?;
+    let mut doc = match fs::read_to_string(path) {
+        Ok(text) => toml::from_str::<toml::Value>(&text).map_err(|error| error.to_string())?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => generated.clone(),
+        Err(error) => return Err(error.to_string()),
+    };
+    let table = doc
+        .as_table_mut()
+        .ok_or("provider config must be a table")?;
+    table.insert(
+        "default_instance".into(),
+        generated["default_instance"].clone(),
+    );
+    let agent = table.entry("agent").or_insert(generated["agent"].clone());
+    agent
+        .as_table_mut()
+        .ok_or("agent must be a table")?
+        .insert("model".into(), toml::Value::String(model.into()));
+    let instances = table
+        .entry("instance")
+        .or_insert(toml::Value::Array(Vec::new()))
+        .as_array_mut()
+        .ok_or("instance must be an array")?;
+    let replacement = generated["instance"][0].clone();
+    if let Some(existing) = instances
+        .iter_mut()
+        .find(|entry| entry.get("id") == replacement.get("id"))
+    {
+        let existing = existing.as_table_mut().ok_or("instance must be a table")?;
+        existing.insert("model".into(), toml::Value::String(model.into()));
+        existing.insert(
+            "credential_ref".into(),
+            replacement["credential_ref"].clone(),
+        );
+    } else {
+        instances.push(replacement);
+    }
+    toml::to_string_pretty(&doc).map_err(|error| error.to_string())
 }

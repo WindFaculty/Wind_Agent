@@ -67,13 +67,12 @@ pub fn ensure_configured(runtime: &WindRuntime, json: bool) -> Option<i32> {
 /// `--debug` mode the CLI already installed the verbose subscriber, so the
 /// runtime must never try to re-initialize it.
 pub fn open_runtime(args: &RuntimeArgs) -> Result<WindRuntime, AppError> {
+    if !args.debug && !debug_enabled() {
+        wind_runtime::init_cli_logging(&args.workspace_root)?;
+    }
     let mut options = RuntimeOptions::new(args.workspace_root.clone());
     options.profile = args.profile.clone();
-    options.logging_mode = if args.debug || debug_enabled() {
-        LoggingMode::External
-    } else {
-        LoggingMode::FromConfig
-    };
+    options.logging_mode = LoggingMode::External;
     match WindRuntime::open(options) {
         Ok(runtime) => Ok(runtime),
         Err(AppError::Logging(_)) => {
@@ -194,9 +193,10 @@ fn exit_for_code(code: ErrorCode) -> i32 {
         | ErrorCode::VersionConflict
         | ErrorCode::IdempotencyPayloadMismatch
         | ErrorCode::PreconditionMismatch => exit::CONFLICT,
-        ErrorCode::PolicyDenied | ErrorCode::ApprovalDenied | ErrorCode::ApprovalExpired => {
-            exit::POLICY_DENIED
-        }
+        ErrorCode::PolicyDenied | ErrorCode::ApprovalDenied => exit::POLICY_DENIED,
+        // `docs/contracts/cli.md` §exit: an expired approval is pending again,
+        // so automation re-requests it instead of treating it as a denial.
+        ErrorCode::ApprovalExpired => exit::APPROVAL_PENDING,
         ErrorCode::PathOutsideWorkspace => exit::WORKSPACE_ERROR,
         ErrorCode::Cancelled => exit::CANCELLED,
         ErrorCode::ProviderAuthentication => exit::INVALID,

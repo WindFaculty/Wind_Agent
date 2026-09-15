@@ -13,7 +13,9 @@
       4. add <InstallRoot>\bin to PATH (User by default);
       5. create the default global config wind.toml when missing (the runtime
          global layer; secrets never belong there);
-      6. run `wind doctor` as a post-install smoke test.
+      6. run `wind doctor` as a post-install smoke test; a root that is not
+         configured yet is reported for onboarding (`wind setup`) instead of
+         failing the installation.
 
     Workspace state stays inside each project at <project>\.wind. The installer
     writes only under the install root, the global config directory and the
@@ -261,9 +263,33 @@ if (-not $SkipConfig) {
 # ---- 6. Post-install smoke test --------------------------------------------
 if (-not $SkipDoctor) {
     Write-Step "running post-install doctor (workspace: $InstallRoot)"
-    & $target --workspace $InstallRoot doctor
-    if ($LASTEXITCODE -ne 0) {
-        Fail "post-install doctor failed (exit $LASTEXITCODE)"
+    $doctorJson = & $target --workspace $InstallRoot --json doctor 2>$null | Out-String
+    $doctorExit = $LASTEXITCODE
+    if ($doctorExit -eq 0) {
+        Write-Step "post-install doctor: READY"
+    }
+    else {
+        # A fresh install root has no provider yet: doctor fails on `providers`
+        # until `wind setup` runs. That is onboarding, not an install failure;
+        # any other failing check still aborts the installation.
+        $unconfigured = $false
+        try {
+            $report = $doctorJson | ConvertFrom-Json
+            $names = @($report.checks.PSObject.Properties |
+                    Where-Object { $_.Value -eq "fail" } |
+                    ForEach-Object { $_.Name })
+            $unconfigured = ($names.Count -gt 0) -and
+                (@($names | Where-Object { $_ -ne "providers" -and $_ -ne "provider_credential" }).Count -eq 0)
+        }
+        catch {
+            $unconfigured = $false
+        }
+        if ($unconfigured) {
+            Write-Step "wind is installed but not configured yet; run 'wind setup' to finish onboarding"
+        }
+        else {
+            Fail "post-install doctor failed (exit $doctorExit): $doctorJson"
+        }
     }
 }
 

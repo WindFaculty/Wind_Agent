@@ -182,11 +182,21 @@ impl ToolPipeline {
 
         match outcome {
             Ok(outcome) => {
+                if operation.side_effect_class == SideEffectClass::WorkspaceMutation {
+                    wind_platform::database::crash_if(
+                        wind_platform::database::FaultPoint::AfterToolEffect,
+                    );
+                }
                 // P20.1: a workspace mutation invalidates indexed facts. The
                 // refresh is incremental (content hash), so only the touched
                 // files are re-parsed before the next symbol query.
                 if operation.side_effect_class == SideEffectClass::WorkspaceMutation {
-                    self.refresh_intelligence();
+                    let paths = if tool.definition().spawns_process {
+                        Vec::new()
+                    } else {
+                        tool.resource_paths(&operation.arguments)
+                    };
+                    self.refresh_intelligence(&paths);
                 }
                 self.finish_succeeded(operation, &attempt_id, outcome)
             }

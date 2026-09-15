@@ -235,6 +235,7 @@ fn recovery_summary_is_presented_in_human_mode() {
     let text = stdout(&output);
     for needle in [
         "Recovered previous session.",
+        "interrupted model request(s) detected.",
         "1 recovery event(s) reconciled.",
         "0 unsafe tool operations replayed.",
     ] {

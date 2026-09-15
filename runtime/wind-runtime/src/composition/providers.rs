@@ -154,7 +154,11 @@ impl ModelRuntime {
             }
         }
 
-        let os_secrets = OsCredentialStore::with_default_prefix();
+        let os_secrets = OsCredentialStore::new(
+            env.get("WIND_CREDENTIAL_NAMESPACE")
+                .map(String::as_str)
+                .unwrap_or("WindAgent"),
+        );
         let secrets: Arc<dyn SecretStore> = Arc::new(LayeredSecretStore::new(
             os_secrets.clone(),
             EnvSecretStore::from_map(env),

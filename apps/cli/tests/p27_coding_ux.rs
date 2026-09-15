@@ -98,12 +98,7 @@ fn p27_non_interactive_approval_exits_without_hanging() {
     write_provider_config(dir.path(), "g04-approval-write");
     write_policy(dir.path(), "ASK");
     let output = run(
-        &[
-            "task",
-            "Write a file",
-            "--verify",
-            "cmd /C exit 0",
-        ],
+        &["task", "Write a file", "--verify", "cmd /C exit 0"],
         dir.path(),
     );
     assert_eq!(
@@ -138,7 +133,12 @@ fn p27_human_mode_renders_clean_steps() {
         ],
         dir.path(),
     );
-    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert!(
+        output.status.success(),
+        "stdout: {} stderr: {}",
+        stdout(&output),
+        stderr(&output)
+    );
     let text = stdout(&output);
     for indicator in [
         "● Inspecting workspace",
@@ -181,7 +181,12 @@ fn p27_json_mode_is_clean_and_parseable() {
         ],
         dir.path(),
     );
-    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert!(
+        output.status.success(),
+        "stdout: {} stderr: {}",
+        stdout(&output),
+        stderr(&output)
+    );
     let text = stdout(&output);
     for indicator in ["●", "✓"] {
         assert!(
@@ -191,7 +196,10 @@ fn p27_json_mode_is_clean_and_parseable() {
     }
     let value: serde_json::Value =
         serde_json::from_str(&text).expect("--json task output must parse as one document");
-    assert!(value["tool_calls"].as_u64().unwrap_or(0) >= 2, "value: {value}");
+    assert!(
+        value["tool_calls"].as_u64().unwrap_or(0) >= 2,
+        "value: {value}"
+    );
     assert!(
         value["outcome"]["Completed"].is_object(),
         "outcome must be Completed: {value}"

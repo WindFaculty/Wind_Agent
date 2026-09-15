@@ -57,6 +57,7 @@ fn write(path: &Path, contents: &str) {
 fn hardened_workspace() -> tempfile::TempDir {
     let ws = tempfile::tempdir().unwrap();
     write(&ws.path().join("config/wind.toml"), VALID_CONFIG);
+    write(&ws.path().join("config/providers.toml"), PROVIDER_CONFIG);
     write(
         &ws.path().join(".windignore"),
         "# dependencies are vendored for this fixture\nvendor/\n*.generated.rs\n\n",
@@ -130,4 +131,39 @@ fn context_slash_command_reports_windignore() {
         text.contains(".windignore : present"),
         "/context must report `.windignore present`:\n{text}"
     );
+    assert!(
+        text.contains("Index       : READY"),
+        "/context must report the built index status:\n{text}"
+    );
+}
+
+/// P9: once the index is built (opening the runtime on an empty index performs
+/// the first full scan), doctor reports files/symbols/edges/generation.
+#[test]
+fn doctor_reports_index_status_after_build() {
+    let ws = hardened_workspace();
+
+    // Any command that opens the runtime performs the first full scan.
+    let created = wind()
+        .args([
+            "--workspace",
+            ws.path().to_str().unwrap(),
+            "session",
+            "create",
+        ])
+        .output()
+        .expect("run wind session create");
+    assert_eq!(
+        created.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr(&created)
+    );
+
+    let value = doctor_json(ws.path());
+    let detail = value["details"]["code_intelligence"].as_str().unwrap();
+    assert!(detail.contains("index READY"), "detail: {detail}");
+    assert!(detail.contains("files=4"), "detail: {detail}");
+    assert!(detail.contains("generation=1"), "detail: {detail}");
+    assert!(detail.contains("indexable now=4"), "detail: {detail}");
 }

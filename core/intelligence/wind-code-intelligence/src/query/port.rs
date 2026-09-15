@@ -32,4 +32,9 @@ pub trait CodeIntelligencePort: Send + Sync {
 
     /// Refresh the index from the workspace, re-parsing only changed files.
     fn refresh(&self) -> Result<IndexReport, IntelligenceError>;
+
+    /// Refresh a known set of changed files; backends may conservatively rescan.
+    fn refresh_changed(&self, _paths: &[String]) -> Result<IndexReport, IntelligenceError> {
+        self.refresh()
+    }
 }

@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use tempfile::TempDir;
+mod support;
 
 fn wind() -> Command {
     Command::new(env!("CARGO_BIN_EXE_wind"))
@@ -46,6 +47,7 @@ fn repo_with_nested_dir() -> (TempDir, PathBuf) {
     fs::create_dir_all(repo.path().join(".git")).unwrap();
     fs::create_dir_all(repo.path().join("config")).unwrap();
     fs::write(repo.path().join("config/wind.toml"), VALID_CONFIG).unwrap();
+    support::configured_workspace(repo.path());
     let nested = repo.path().join("sub").join("deep").join("dir");
     fs::create_dir_all(&nested).unwrap();
     (repo, nested)
@@ -100,6 +102,7 @@ fn discovery_from_nested_subdirectory_finds_git_root() {
 fn explicit_workspace_overrides_discovery() {
     let (repo, nested) = repo_with_nested_dir();
     let other = tempfile::tempdir().unwrap();
+    support::configured_workspace(other.path());
 
     // Resolver: the explicit path wins regardless of the process CWD.
     let resolved = wind_cli::workspace::resolve_workspace_root(Some(other.path().to_path_buf()));

@@ -268,3 +268,35 @@ fn index_artifacts_directory_is_local_only() {
     assert!(metadata.contains("\"schema_version\": 2"));
     assert!(metadata.contains("\"files\": 4"));
 }
+
+/// P9/P21: the metadata marker carries files/symbols/edges/generation, the
+/// generation is monotonic and it survives a restart.
+#[test]
+fn metadata_reports_generation_across_refreshes() {
+    use wind_adapters::intelligence::persistence::read_index_metadata;
+
+    let bare = tempfile::tempdir().unwrap();
+    build_fixture(bare.path(), false);
+    assert!(
+        read_index_metadata(bare.path()).is_none(),
+        "a workspace without a built index has no metadata"
+    );
+
+    let (root, service) = fixture();
+    let first = read_index_metadata(root.path()).expect("metadata after the fixture refresh");
+    assert_eq!(first.files, 4);
+    assert!(first.symbols > 0, "symbols must be counted: {first:?}");
+    assert_eq!(first.generation, 1);
+
+    service.refresh().unwrap();
+    let second = read_index_metadata(root.path()).expect("metadata after the second refresh");
+    assert_eq!(second.generation, 2, "the generation is monotonic");
+
+    drop(service);
+    let reopened = WorkspaceIntelligence::open(root.path()).unwrap();
+    assert_eq!(
+        reopened.generation(),
+        2,
+        "reopening continues the persisted generation"
+    );
+}

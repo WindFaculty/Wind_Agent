@@ -147,6 +147,11 @@ impl AgentFacade {
         cancel: &CancelToken,
     ) -> Result<CodingTaskOutcome, AppError> {
         let workspace = self.core.resolve_workspace_context(workspace_root)?;
+        self.core
+            .tooling
+            .pipeline
+            .refresh_for_task()
+            .map_err(|error| AppError::Internal(error.to_string()))?;
         let payload = map([
             ("session_id", json!(session_id.as_str())),
             ("input", json!({"kind": "text", "text": text})),

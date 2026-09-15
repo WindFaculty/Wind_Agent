@@ -25,6 +25,7 @@ const SKIP_DIRS: &[&str] = &[
     "coverage",
     "benchmark_runs",
     "benchmark_datasets",
+    "benchmark_preflight",
     ".idea",
     ".vscode",
     ".cache",
@@ -193,6 +194,12 @@ fn scan_dir(
     paths.sort();
 
     for path in paths {
+        let metadata = fs::symlink_metadata(&path).map_err(|error| IntelligenceError::Io {
+            message: error.to_string(),
+        })?;
+        if is_link(&metadata) {
+            continue;
+        }
         let name = path
             .file_name()
             .and_then(|name| name.to_str())
@@ -224,6 +231,61 @@ fn scan_dir(
         files.push(read_file(&relative, &path, kind)?);
     }
     Ok(())
+}
+
+fn is_link(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.file_type().is_symlink()
+    }
+}
+
+/// Read only explicitly changed, indexable files without traversing the tree.
+pub fn scan_changed(root: &Path, paths: &[String]) -> Result<Vec<ScannedFile>, IntelligenceError> {
+    let ignore = WindIgnore::load(root)?;
+    let mut files = Vec::new();
+    for relative in paths {
+        let normalized = relative.replace('\\', "/");
+        let components: Vec<_> = std::path::Path::new(&normalized).components().collect();
+        if components
+            .iter()
+            .any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
+            continue;
+        }
+        let mut path = root.to_path_buf();
+        let mut prefix = String::new();
+        let mut excluded = false;
+        for (index, part) in components.iter().enumerate() {
+            let name = part.as_os_str().to_string_lossy();
+            let directory = index + 1 < components.len();
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(&name);
+            path.push(part.as_os_str());
+            if (directory && (SKIP_DIRS.contains(&name.as_ref()) || name.starts_with('.')))
+                || ignore.matches(&prefix, directory)
+                || fs::symlink_metadata(&path).is_ok_and(|metadata| is_link(&metadata))
+            {
+                excluded = true;
+                break;
+            }
+        }
+        if !excluded && path.is_file() {
+            if let Some(kind) = classify(&normalized) {
+                files.push(read_file(&normalized, &path, kind)?);
+            }
+        }
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files.dedup_by(|a, b| a.path == b.path);
+    Ok(files)
 }
 
 fn classify(path: &str) -> Option<ScannedKind> {

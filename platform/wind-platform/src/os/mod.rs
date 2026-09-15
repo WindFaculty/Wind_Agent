@@ -1,6 +1,7 @@
 //! OS-specific mechanics and raw host probes.
 
 pub mod capabilities;
+pub mod terminal;
 
 pub use capabilities::{detect_sandbox_capabilities, HostSandboxCapabilities};
 

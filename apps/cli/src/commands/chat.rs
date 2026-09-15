@@ -10,6 +10,10 @@ use crate::runtime_support::{
 };
 use serde_json::{json, Value};
 use std::io::{BufRead, IsTerminal, Write};
+
+use super::chat_ui::{
+    handle_slash_command, option_display, print_session_usage, print_startup_banner, SlashOutcome,
+};
 use wind_runtime::{
     AppError, CancelToken, CancelTurnOutcome, CommandReceipt, ConsumeOutcome, GatewayConsumer,
     ModelStreamEvent, ProviderError, SessionId, SessionState, TurnId, TurnOutcome, TurnRunReport,
@@ -378,12 +382,6 @@ fn print_run_footer(report: &TurnRunReport, json_output: bool) {
     }
 }
 
-fn option_display<T: std::fmt::Display>(value: Option<T>) -> String {
-    value
-        .map(|value| value.to_string())
-        .unwrap_or_else(|| "UNKNOWN".to_string())
-}
-
 fn run_report_json(report: &TurnRunReport) -> Value {
     let outcome = match &report.outcome {
         TurnOutcome::Completed {
@@ -449,186 +447,6 @@ fn exit_for_turn(report: &TurnRunReport) -> i32 {
     }
 }
 
-/// Result of a REPL slash command: keep reading input or leave the loop.
-enum SlashOutcome {
-    Continue,
-    Exit,
-}
-
-const SLASH_HELP: &str = "\
-Available commands:
-  /help      Show this help message
-  /status    Show session and runtime status
-  /model     Show configured model and providers
-  /session   Show active session ID
-  /clear     Clear the terminal screen
-  /context   Show workspace context summary
-  /tools     List tools available to the agent
-  /usage     Show token and cost usage for this session
-  /cancel    Cancel current action
-  /exit      Exit the interactive session (aliases: /quit)";
-
-/// Human-mode crash-recovery summary (`wind_agent_v4.md`, PHASE 10).
-///
-/// Recovery never replays a side effect: the durable tool ledger and state
-/// transitions guarantee that unsafe operations become `OUTCOME_UNKNOWN`, so
-/// the replayed count is always exactly zero.
-fn print_recovery_summary(runtime: &WindRuntime) {
-    let recovery = runtime.recovery();
-    if recovery.recovery_events == 0 {
-        return;
-    }
-    println!("Recovered previous session.");
-    println!("{} recovery event(s) reconciled.", recovery.recovery_events);
-    println!("0 unsafe tool operations replayed.");
-    println!();
-}
-
-/// Human-mode startup banner (`wind_agent_v4.md`, PHASE 6). Never dumped in
-/// `--json` mode so machine output stays deterministic.
-fn print_startup_banner(args: &RuntimeArgs, runtime: &WindRuntime, session_id: &SessionId) {
-    print_recovery_summary(runtime);
-    let model = runtime.models.selected_model().unwrap_or("<none>");
-    println!("Wind Agent {}", env!("CARGO_PKG_VERSION"));
-    println!();
-    println!("Workspace : {}", args.workspace_root.display());
-    println!("Model     : {model}");
-    println!("Session   : {session_id}");
-    println!("Policy    : workspace-write");
-    println!();
-    println!("Type /help for available commands.");
-}
-
-/// `/status`: workspace, session state, selected model/provider and storage
-/// readiness, all read through the runtime facade.
-fn print_status(args: &RuntimeArgs, runtime: &WindRuntime, session_id: &SessionId) {
-    let state = runtime
-        .sessions
-        .show(session_id)
-        .map(|view| view.state.to_string())
-        .unwrap_or_else(|_| "UNKNOWN".to_string());
-    let model = runtime.models.selected_model().unwrap_or("<none>");
-    let provider = runtime
-        .models
-        .providers_config()
-        .resolved_default_instance()
-        .map(|instance| instance.provider.clone())
-        .unwrap_or_else(|| "<none>".to_string());
-    let runtime_dir = args.workspace_root.join(".wind");
-    let storage = if runtime_dir.is_dir() {
-        "ready"
-    } else {
-        "missing"
-    };
-    println!("Workspace  : {}", args.workspace_root.display());
-    println!("Session    : {session_id} ({state})");
-    println!("Model      : {model}");
-    println!("Provider   : {provider}");
-    println!("Storage    : {} ({storage})", runtime_dir.display());
-}
-
-/// `/model`: selected model plus every configured provider instance.
-fn print_model(runtime: &WindRuntime) {
-    let selected = runtime.models.selected_model().unwrap_or("<none>");
-    println!("Selected model : {selected}");
-    let config = runtime.models.providers_config();
-    if config.instances.is_empty() {
-        println!("No provider instances configured; run: wind setup");
-        return;
-    }
-    println!("Provider instances ({}):", config.instances.len());
-    for instance in &config.instances {
-        let credential = match runtime.models.credential_present(&instance.id) {
-            Some(true) => "resolved",
-            Some(false) => "MISSING",
-            None => "not-required",
-        };
-        println!(
-            "  {}  provider={}  protocol={}  model={}  credential={}",
-            instance.id, instance.provider, instance.protocol, instance.model, credential
-        );
-    }
-}
-
-/// `/context`: workspace path, `.wind` runtime-directory state and P28
-/// `.windignore` presence.
-fn print_context(args: &RuntimeArgs) {
-    let runtime_dir = args.workspace_root.join(".wind");
-    let state = if runtime_dir.is_dir() {
-        "present"
-    } else {
-        "not initialized"
-    };
-    let windignore = if args.workspace_root.join(".windignore").is_file() {
-        "present"
-    } else {
-        "absent"
-    };
-    println!("Workspace   : {}", args.workspace_root.display());
-    println!("Runtime dir : {} ({state})", runtime_dir.display());
-    println!(".windignore : {windignore}");
-}
-
-/// `/tools`: the tool schemas enabled by the current profile.
-fn print_tools(runtime: &WindRuntime) {
-    let schemas = runtime.tools.schemas();
-    println!("Tools ({}):", schemas.len());
-    for schema in &schemas {
-        println!("  {} — {}", schema.name, schema.description);
-    }
-}
-
-/// `/usage`: durable token and cost totals for the active session.
-fn print_session_usage(runtime: &WindRuntime, session_id: &SessionId) {
-    match runtime.models.usage_totals(Some(session_id)) {
-        Ok(totals) => {
-            let cost = totals
-                .cost_usd
-                .map(|value| format!("{value:.6} USD"))
-                .unwrap_or_else(|| "UNKNOWN".to_string());
-            println!("Usage for session {session_id}:");
-            println!("  input   : {}", option_display(totals.input_tokens));
-            println!("  output  : {}", option_display(totals.output_tokens));
-            println!("  total   : {}", option_display(totals.total_tokens));
-            println!("  cost    : {cost}");
-        }
-        Err(error) => println!("[error] usage unavailable: {error}"),
-    }
-}
-
-/// Dispatch a `/`-prefixed REPL line. Slash commands only drive the client or
-/// read the runtime facade; they never carry business logic.
-fn handle_slash_command(
-    args: &RuntimeArgs,
-    runtime: &WindRuntime,
-    session_id: &SessionId,
-    line: &str,
-) -> SlashOutcome {
-    if args.json {
-        return match line {
-            "/exit" | "/quit" => SlashOutcome::Exit,
-            _ => SlashOutcome::Continue,
-        };
-    }
-    match line {
-        "/help" => println!("{SLASH_HELP}"),
-        "/status" => print_status(args, runtime, session_id),
-        "/model" => print_model(runtime),
-        "/session" => println!("Session: {session_id}"),
-        "/clear" => {
-            print!("\x1B[2J\x1B[1;1H");
-            let _ = std::io::stdout().flush();
-        }
-        "/context" => print_context(args),
-        "/tools" => print_tools(runtime),
-        "/usage" => print_session_usage(runtime, session_id),
-        "/cancel" => println!("[cancel] no active background turn to cancel"),
-        "/exit" | "/quit" => return SlashOutcome::Exit,
-        other => println!("[error] unknown command: {other} (type /help for available commands)"),
-    }
-    SlashOutcome::Continue
-}
-
 /// `wind run "<prompt>"`.
 pub fn run(
     args: RuntimeArgs,
@@ -636,6 +454,7 @@ pub fn run(
     session: Option<String>,
     idempotency_key: Option<String>,
     cancel_after_ms: Option<u64>,
+    verify: Option<String>,
 ) -> i32 {
     let runtime = match open_runtime(&args) {
         Ok(runtime) => runtime,
@@ -649,6 +468,7 @@ pub fn run(
         Err(code) => return code,
     };
     let cancel = CancelToken::new();
+    let _console = wind_runtime::ConsoleCancellation::new(&cancel).ok();
     if let Some(ms) = cancel_after_ms {
         let token = cancel.clone();
         let _ = std::thread::Builder::new()
@@ -658,24 +478,43 @@ pub fn run(
                 token.cancel();
             });
     }
-    let mut consumer = CliConsumer::new(args.json);
-    match runtime.agents.chat(
+    let mut consumer = crate::commands::tooling::TaskConsumer::new(args.json);
+    let verification = verify
+        .as_deref()
+        .map(crate::commands::tooling::parse_command);
+    match runtime.agents.coding_task(
         &session_id,
         &prompt,
+        &args.workspace_root,
+        verification.clone(),
         idempotency_key.as_deref(),
         &mut consumer,
         &cancel,
     ) {
         Ok(outcome) => {
-            print_run_footer(&outcome.report, args.json);
-            exit_for_turn(&outcome.report)
+            let code = crate::commands::tooling::drive_outcome(
+                &runtime,
+                &args,
+                &session_id,
+                outcome.report,
+                verification,
+                verify.as_deref(),
+                !args.json && std::io::stdin().is_terminal(),
+                &mut consumer,
+                &cancel,
+            );
+            if !args.json {
+                println!("[usage]");
+                print_session_usage(&runtime, &session_id);
+            }
+            code
         }
         Err(error) => fail(args.json, &error),
     }
 }
 
 /// `wind chat` interactive loop.
-pub fn chat(args: RuntimeArgs, session: Option<String>) -> i32 {
+pub fn chat(args: RuntimeArgs, session: Option<String>, coding: bool) -> i32 {
     let runtime = match open_runtime(&args) {
         Ok(runtime) => runtime,
         Err(error) => return fail(args.json, &error),
@@ -711,16 +550,47 @@ pub fn chat(args: RuntimeArgs, session: Option<String>) -> i32 {
             }
         }
         let cancel = CancelToken::new();
-        let mut consumer = CliConsumer::new(args.json);
-        match runtime
-            .agents
-            .chat(&session_id, &line, None, &mut consumer, &cancel)
-        {
-            Ok(outcome) => {
-                print_run_footer(&outcome.report, args.json);
-                if matches!(outcome.report.outcome, TurnOutcome::Failed { .. }) {
-                    // Keep the session usable; report and continue.
+        let _console = wind_runtime::ConsoleCancellation::new(&cancel).ok();
+        if !coding {
+            let mut consumer = CliConsumer::new(args.json);
+            match runtime
+                .agents
+                .chat(&session_id, &line, None, &mut consumer, &cancel)
+            {
+                Ok(outcome) => {
+                    print_run_footer(&outcome.report, args.json);
+                    if exit_for_turn(&outcome.report) == exit::CANCELLED {
+                        return exit::CANCELLED;
+                    }
                 }
+                Err(error) => {
+                    fail(args.json, &error);
+                }
+            }
+            continue;
+        }
+        let mut consumer = crate::commands::tooling::TaskConsumer::new(args.json);
+        match runtime.agents.coding_task(
+            &session_id,
+            &line,
+            &args.workspace_root,
+            None,
+            None,
+            &mut consumer,
+            &cancel,
+        ) {
+            Ok(outcome) => {
+                crate::commands::tooling::drive_outcome(
+                    &runtime,
+                    &args,
+                    &session_id,
+                    outcome.report,
+                    None,
+                    None,
+                    !args.json && std::io::stdin().is_terminal(),
+                    &mut consumer,
+                    &cancel,
+                );
             }
             Err(error) => {
                 eprintln!("[fail] {error}");
@@ -846,13 +716,16 @@ pub fn models(args: RuntimeArgs) -> i32 {
     exit::OK
 }
 
-/// `wind providers`.
-pub fn providers(args: RuntimeArgs) -> i32 {
+/// `wind providers [check]`.
+pub fn providers(args: RuntimeArgs, check: bool) -> i32 {
     let runtime = match open_runtime(&args) {
         Ok(runtime) => runtime,
         Err(error) => return fail(args.json, &error),
     };
     let config = runtime.models.providers_config();
+    if check {
+        return providers_check(&args, &runtime, config);
+    }
     if args.json {
         print_json(true, &config.to_safe_json());
         return exit::OK;
@@ -893,6 +766,93 @@ pub fn providers(args: RuntimeArgs) -> i32 {
         );
     }
     exit::OK
+}
+
+/// `wind providers check` (PHASE 5): every configured instance must resolve
+/// its credential (when one is required) and a default instance must exist.
+fn providers_check(
+    args: &RuntimeArgs,
+    runtime: &WindRuntime,
+    config: &wind_runtime::ProviderConfig,
+) -> i32 {
+    let default_id = config
+        .resolved_default_instance()
+        .map(|instance| instance.id.as_str().to_string());
+    let mut failures: Vec<String> = Vec::new();
+    if config.instances.is_empty() {
+        failures.push("no provider instances configured; run: wind setup".to_string());
+    }
+    if default_id.is_none() && !config.instances.is_empty() {
+        failures.push("no default provider instance configured".to_string());
+    }
+    let mut rows = Vec::new();
+    for instance in &config.instances {
+        let credential = match runtime.models.credential_present(&instance.id) {
+            Some(true) => "resolved",
+            Some(false) => "MISSING",
+            None => "not-required",
+        };
+        let is_default = default_id.as_deref() == Some(instance.id.as_str());
+        if credential == "MISSING" {
+            failures.push(format!(
+                "instance {} cannot resolve {}",
+                instance.id,
+                instance
+                    .credential_ref
+                    .as_deref()
+                    .unwrap_or("<credential reference>")
+            ));
+        }
+        rows.push((instance.id.clone(), credential, is_default));
+    }
+    if args.json {
+        let instances = rows
+            .iter()
+            .map(|(id, credential, is_default)| {
+                json!({
+                    "id": id,
+                    "credential": credential,
+                    "ready": *credential != "MISSING",
+                    "default": is_default,
+                })
+            })
+            .collect::<Vec<_>>();
+        print_json(
+            true,
+            &json!({
+                "status": if failures.is_empty() { "ok" } else { "error" },
+                "default_instance": default_id,
+                "instances": instances,
+                "failures": failures,
+            }),
+        );
+        return if failures.is_empty() {
+            exit::OK
+        } else {
+            exit::INVALID
+        };
+    }
+    println!("Provider check");
+    for (id, credential, is_default) in &rows {
+        let role = if *is_default { " (default)" } else { "" };
+        println!(
+            "  [{}] {id}{role}: credential={credential}",
+            if *credential == "MISSING" {
+                "FAIL"
+            } else {
+                "PASS"
+            }
+        );
+    }
+    if failures.is_empty() {
+        println!("READY");
+        return exit::OK;
+    }
+    for failure in &failures {
+        eprintln!("[fail] {failure}");
+    }
+    println!("FAILED");
+    exit::INVALID
 }
 
 /// `wind usage`.

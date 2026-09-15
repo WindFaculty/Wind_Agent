@@ -101,12 +101,18 @@ mod tests {
     fn current_directory_with_marker_is_used() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join(GIT_DIR)).unwrap();
-        assert_eq!(discover_from(dir.path()), normalize(dir.path().to_path_buf()));
+        assert_eq!(
+            discover_from(dir.path()),
+            normalize(dir.path().to_path_buf())
+        );
     }
 
     #[test]
     fn missing_markers_fall_back_to_start() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(discover_from(dir.path()), normalize(dir.path().to_path_buf()));
+        assert_eq!(
+            discover_from(dir.path()),
+            normalize(dir.path().to_path_buf())
+        );
     }
 }

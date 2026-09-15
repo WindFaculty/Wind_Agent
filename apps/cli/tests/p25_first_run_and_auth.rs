@@ -45,12 +45,21 @@ fn wind_in(workspace: &Path, global: &Path) -> Command {
     let mut command = wind();
     command
         .current_dir(workspace)
-        .env("WIND_GLOBAL_CONFIG_DIR", global);
+        .env("WIND_GLOBAL_CONFIG_DIR", global)
+        .env(
+            "WIND_CREDENTIAL_NAMESPACE",
+            format!(
+                "WindAgent-test-{}",
+                workspace.file_name().unwrap().to_string_lossy()
+            ),
+        );
     command
 }
 
 fn acquire_lock() -> std::sync::MutexGuard<'static, ()> {
-    CREDENTIAL_LOCK.lock().unwrap_or_else(|error| error.into_inner())
+    CREDENTIAL_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
 }
 
 #[test]
@@ -107,20 +116,18 @@ fn auth_lifecycle() {
     // Clean slate so a leftover credential cannot mask behavior.
     let _ = run(wind_in(ws.path(), global.path()).args(["auth", "remove", "openrouter"]));
 
-    let set = run(wind_in(ws.path(), global.path()).args([
-        "auth",
-        "set",
-        "openrouter",
-        "--key",
-        secret,
-    ]));
+    let set =
+        run(wind_in(ws.path(), global.path()).args(["auth", "set", "openrouter", "--key", secret]));
     assert_eq!(set.status.code(), Some(0), "stderr: {}", stderr(&set));
     assert!(
         stdout(&set).contains("Credential for 'openrouter' stored in Windows Credential Manager."),
         "set output: {}",
         stdout(&set)
     );
-    assert!(!stdout(&set).contains(secret), "set must not echo the secret");
+    assert!(
+        !stdout(&set).contains(secret),
+        "set must not echo the secret"
+    );
 
     let status = run(wind_in(ws.path(), global.path()).args(["auth", "status"]));
     assert_eq!(status.status.code(), Some(0), "stderr: {}", stderr(&status));
@@ -132,11 +139,7 @@ fn auth_lifecycle() {
         "status must never leak the secret: {status_text}"
     );
 
-    let remove = run(wind_in(ws.path(), global.path()).args([
-        "auth",
-        "remove",
-        "openrouter",
-    ]));
+    let remove = run(wind_in(ws.path(), global.path()).args(["auth", "remove", "openrouter"]));
     assert_eq!(remove.status.code(), Some(0), "stderr: {}", stderr(&remove));
     assert!(
         stdout(&remove).contains("removed from Windows Credential Manager."),
@@ -146,7 +149,10 @@ fn auth_lifecycle() {
 
     let after = run(wind_in(ws.path(), global.path()).args(["auth", "status"]));
     let after_text = stdout(&after);
-    assert!(after_text.contains("MISSING"), "status after remove: {after_text}");
+    assert!(
+        after_text.contains("MISSING"),
+        "status after remove: {after_text}"
+    );
     assert!(!after_text.contains(secret));
 }
 
@@ -160,6 +166,7 @@ fn setup_non_interactive_creates_config() {
 
     let output = run(wind_in(ws.path(), global.path()).args([
         "setup",
+        "--local",
         "--provider",
         "openrouter",
         "--model",
@@ -169,7 +176,7 @@ fn setup_non_interactive_creates_config() {
     ]));
     assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
     let text = stdout(&output);
-    assert!(text.contains("Wind Agent configured successfully."), "{text}");
+    assert!(text.contains("Wind Agent configuration saved."), "{text}");
     assert!(text.contains("openrouter"), "{text}");
     assert!(text.contains("openai/gpt-4o-mini"), "{text}");
 
@@ -179,8 +186,14 @@ fn setup_non_interactive_creates_config() {
         content.contains("default_instance = \"openrouter-main\""),
         "{content}"
     );
-    assert!(content.contains("credential_ref = \"secret://openrouter\""), "{content}");
-    assert!(content.contains("model = \"openai/gpt-4o-mini\""), "{content}");
+    assert!(
+        content.contains("credential_ref = \"secret://openrouter\""),
+        "{content}"
+    );
+    assert!(
+        content.contains("model = \"openai/gpt-4o-mini\""),
+        "{content}"
+    );
     assert!(
         !content.contains("test-key"),
         "the credential must never be written to providers.toml: {content}"
@@ -188,7 +201,11 @@ fn setup_non_interactive_creates_config() {
 
     // The credential is now resolvable from the OS store.
     let status = run(wind_in(ws.path(), global.path()).args(["auth", "status"]));
-    assert!(stdout(&status).contains("CONFIGURED"), "{}", stdout(&status));
+    assert!(
+        stdout(&status).contains("CONFIGURED"),
+        "{}",
+        stdout(&status)
+    );
 
     let _ = run(wind_in(ws.path(), global.path()).args(["auth", "remove", "openrouter"]));
 }
@@ -209,13 +226,11 @@ fn config_set_updates_model() {
     assert_eq!(setup.status.code(), Some(0), "stderr: {}", stderr(&setup));
 
     let new_model = "openrouter/z-ai/glm-5.3-flash";
-    let output = run(wind_in(ws.path(), global.path()).args([
-        "config", "set", "model", new_model,
-    ]));
+    let output = run(wind_in(ws.path(), global.path()).args(["config", "set", "model", new_model]));
     assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
     assert!(stdout(&output).contains(new_model), "{}", stdout(&output));
 
-    let path = ws.path().join("config").join("providers.toml");
+    let path = global.path().join("providers.toml");
     let content = fs::read_to_string(&path).expect("providers.toml");
     let doc: toml::Value = content.parse().expect("valid toml after set");
     assert_eq!(doc["agent"]["model"].as_str(), Some(new_model));

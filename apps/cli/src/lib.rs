@@ -80,9 +80,12 @@ pub enum Command {
         /// API credential key for the provider.
         #[arg(long)]
         key: Option<String>,
-        /// Write to global configuration instead of current workspace.
+        /// Write shared configuration (the default).
         #[arg(long)]
         global: bool,
+        /// Configure only this workspace.
+        #[arg(long, conflicts_with = "global")]
+        local: bool,
     },
     /// Provider credential management (Windows Credential Manager).
     Auth {
@@ -120,7 +123,7 @@ pub enum Command {
         #[arg(long, value_name = "SESSION_ID")]
         session: Option<String>,
     },
-    /// Run one prompt through the model gateway and stream the answer (G03).
+    /// Run a coding task, execute tools and verify changes before completing.
     Run {
         /// User prompt text.
         prompt: String,
@@ -132,6 +135,9 @@ pub enum Command {
         /// Demo/fault-injection: cancel the turn after N milliseconds.
         #[arg(long, value_name = "MS")]
         cancel_after_ms: Option<u64>,
+        /// Explicit verification command; otherwise inferred from the project.
+        #[arg(long, value_name = "COMMAND")]
+        verify: Option<String>,
     },
     /// Cancel a non-terminal turn (G03).
     Cancel {
@@ -142,7 +148,10 @@ pub enum Command {
     /// List catalog models with capability and pricing metadata (G03).
     Models,
     /// List configured provider instances and credential status (G03).
-    Providers,
+    Providers {
+        #[command(subcommand)]
+        command: Option<ProvidersCommand>,
+    },
     /// Show durable model usage totals (G03).
     Usage {
         #[arg(long, value_name = "SESSION_ID")]
@@ -358,6 +367,12 @@ pub enum AuthCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum ProvidersCommand {
+    /// Check provider configuration and credential resolution (PHASE 5).
+    Check,
+}
+
+#[derive(Debug, Subcommand)]
 pub enum SchemaCommand {
     /// Regenerate every committed schema artifact.
     Generate {
@@ -401,6 +416,7 @@ pub fn run(cli: Cli) -> i32 {
 
     // P22 contract: bare `wind` is the interactive entry point and delegates
     // to the same code path as `wind chat` (no separate execution engine).
+    let coding_interactive = cli.command.is_none();
     let command = cli.command.unwrap_or(Command::Chat { session: None });
 
     match command {
@@ -414,6 +430,7 @@ pub fn run(cli: Cli) -> i32 {
             model,
             key,
             global,
+            local,
         } => commands::setup::run(commands::setup::SetupArgs {
             json: cli.json,
             workspace_root,
@@ -421,39 +438,35 @@ pub fn run(cli: Cli) -> i32 {
             provider,
             model,
             key,
-            global,
+            global: global || !local,
             debug: cli.debug,
         }),
         Command::Auth { command } => match command {
-            AuthCommand::Set { provider, key } => {
-                commands::auth::set(
-                    runtime_support::RuntimeArgs {
-                        json: cli.json,
-                        workspace_root,
-                        profile: cli.profile.clone(),
-                        debug: cli.debug,
-                    },
-                    provider,
-                    key,
-                )
-            }
+            AuthCommand::Set { provider, key } => commands::auth::set(
+                runtime_support::RuntimeArgs {
+                    json: cli.json,
+                    workspace_root,
+                    profile: cli.profile.clone(),
+                    debug: cli.debug,
+                },
+                provider,
+                key,
+            ),
             AuthCommand::Status => commands::auth::status(runtime_support::RuntimeArgs {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
                 debug: cli.debug,
             }),
-            AuthCommand::Remove { provider } => {
-                commands::auth::remove(
-                    runtime_support::RuntimeArgs {
-                        json: cli.json,
-                        workspace_root,
-                        profile: cli.profile.clone(),
-                        debug: cli.debug,
-                    },
-                    provider,
-                )
-            }
+            AuthCommand::Remove { provider } => commands::auth::remove(
+                runtime_support::RuntimeArgs {
+                    json: cli.json,
+                    workspace_root,
+                    profile: cli.profile.clone(),
+                    debug: cli.debug,
+                },
+                provider,
+            ),
         },
         Command::Config { command } => match command {
             ConfigCommand::Check { file } => {
@@ -519,13 +532,14 @@ pub fn run(cli: Cli) -> i32 {
                 profile: cli.profile.clone(),
                 debug: cli.debug,
             };
-            commands::chat::chat(args, session)
+            commands::chat::chat(args, session, coding_interactive)
         }
         Command::Run {
             prompt,
             session,
             idempotency_key,
             cancel_after_ms,
+            verify,
         } => {
             let args = runtime_support::RuntimeArgs {
                 json: cli.json,
@@ -533,7 +547,14 @@ pub fn run(cli: Cli) -> i32 {
                 profile: cli.profile.clone(),
                 debug: cli.debug,
             };
-            commands::chat::run(args, prompt, session, idempotency_key, cancel_after_ms)
+            commands::chat::run(
+                args,
+                prompt,
+                session,
+                idempotency_key,
+                cancel_after_ms,
+                verify,
+            )
         }
         Command::Cancel { turn_id, reason } => {
             let args = runtime_support::RuntimeArgs {
@@ -553,14 +574,14 @@ pub fn run(cli: Cli) -> i32 {
             };
             commands::chat::models(args)
         }
-        Command::Providers => {
+        Command::Providers { command } => {
             let args = runtime_support::RuntimeArgs {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
                 debug: cli.debug,
             };
-            commands::chat::providers(args)
+            commands::chat::providers(args, matches!(command, Some(ProvidersCommand::Check)))
         }
         Command::Usage { session } => {
             let args = runtime_support::RuntimeArgs {

@@ -229,6 +229,29 @@ fn ready_doctor_implies_wind_boots() {
     );
 }
 
+#[test]
+fn doctor_rejects_unconfigured_workspace() {
+    let workspace = tempfile::tempdir().unwrap();
+    let global = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_wind"))
+        .env("WIND_GLOBAL_CONFIG_DIR", global.path())
+        .args([
+            "--workspace",
+            workspace.path().to_str().unwrap(),
+            "--json",
+            "doctor",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["checks"]["providers"], "fail");
+    assert!(value["details"]["providers"]
+        .as_str()
+        .unwrap()
+        .contains("wind setup"));
+}
+
 /// PHASE 13: `--debug` emits verbose diagnostics on stderr while stdout keeps
 /// its exact machine-readable contract.
 #[test]

@@ -196,12 +196,14 @@ impl IndexStore {
         files: usize,
         symbols: usize,
         edges: usize,
+        generation: u64,
     ) -> Result<(), IntelligenceError> {
         let metadata = serde_json::json!({
             "schema_version": INDEX_SCHEMA_VERSION,
             "files": files,
             "symbols": symbols,
             "edges": edges,
+            "generation": generation,
         });
         fs::write(
             self.directory.join(METADATA_FILE),
@@ -762,6 +764,33 @@ fn unknown(scope: &str, what: &str, value: &str) -> IntelligenceError {
     IntelligenceError::Storage {
         message: format!("{scope}: unknown {what} {value:?}"),
     }
+}
+
+/// Human-readable index metadata marker (P9 CLI/doctor status).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IndexMetadata {
+    pub files: usize,
+    pub symbols: usize,
+    pub edges: usize,
+    /// P21 refresh generation; `0` when it was never persisted.
+    pub generation: u64,
+}
+
+/// Read `<root>/.wind/intelligence/metadata.json` without opening the index
+/// database. Returns `None` when the workspace has no built index.
+pub fn read_index_metadata(root: &Path) -> Option<IndexMetadata> {
+    let path = root.join(".wind").join("intelligence").join(METADATA_FILE);
+    let text = fs::read_to_string(path).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    Some(IndexMetadata {
+        files: value.get("files")?.as_u64()? as usize,
+        symbols: value.get("symbols")?.as_u64()? as usize,
+        edges: value.get("edges")?.as_u64()? as usize,
+        generation: value
+            .get("generation")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0),
+    })
 }
 
 fn storage(error: rusqlite::Error) -> IntelligenceError {

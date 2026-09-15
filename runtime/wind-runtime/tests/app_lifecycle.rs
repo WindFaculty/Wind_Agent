@@ -20,6 +20,7 @@ fn workspace_with(config: &str) -> TempDir {
     let ws = tempfile::tempdir().unwrap();
     fs::create_dir_all(ws.path().join("config")).unwrap();
     fs::write(ws.path().join("config/wind.toml"), config).unwrap();
+    fs::write(ws.path().join("config/providers.toml"), PROVIDER_CONFIG).unwrap();
     ws
 }
 
@@ -33,6 +34,21 @@ shutdown_deadline_ms = 5000
 [queue]
 writer_queue_size = 1024
 enqueue_timeout_ms = 250
+"#;
+
+/// P30: doctor treats an unconfigured workspace as FAILED (READY must imply
+/// `wind` can actually boot). These G01 fixtures therefore ship a minimal
+/// scripted provider that needs no credential.
+const PROVIDER_CONFIG: &str = r#"
+config_version = 1
+default_instance = "scripted-main"
+
+[[instance]]
+id = "scripted-main"
+provider = "scripted"
+protocol = "scripted"
+model = "scripted/main"
+scenario = "text-basic"
 "#;
 
 fn make_options(ws: &Path) -> AppOptions {

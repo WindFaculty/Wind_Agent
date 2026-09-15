@@ -5,7 +5,7 @@
 
 mod store;
 
-pub use store::IndexStore;
+pub use store::{read_index_metadata, IndexMetadata, IndexStore};
 
 /// Schema version of `index.db`; a mismatch means deterministic rebuild.
 /// v2 adds routing rows and invariants to documentation facts (P18.4).

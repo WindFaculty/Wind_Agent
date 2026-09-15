@@ -5,6 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 use tempfile::TempDir;
+mod support;
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -47,6 +48,7 @@ fn workspace_with(config: &str) -> TempDir {
     let ws = tempfile::tempdir().unwrap();
     fs::create_dir_all(ws.path().join("config")).unwrap();
     fs::write(ws.path().join("config/wind.toml"), config).unwrap();
+    support::configured_workspace(ws.path());
     ws
 }
 

@@ -27,6 +27,8 @@ pub enum FaultPoint {
     AfterFirstModelToken,
     /// G03 crash C: provider completed, before the final result commit.
     AfterProviderCompleted,
+    /// Tool side effect returned, before the durable result receipt.
+    AfterToolEffect,
 }
 
 impl FaultPoint {
@@ -42,6 +44,7 @@ impl FaultPoint {
             FaultPoint::AfterModelRequest => "after_model_request",
             FaultPoint::AfterFirstModelToken => "after_first_model_token",
             FaultPoint::AfterProviderCompleted => "after_provider_completed",
+            FaultPoint::AfterToolEffect => "after_tool_effect",
         }
     }
 }

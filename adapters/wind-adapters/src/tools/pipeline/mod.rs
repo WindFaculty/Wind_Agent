@@ -409,11 +409,16 @@ impl ToolPipeline {
     /// P20.1: re-index after a workspace mutation. Failures are logged, never
     /// fatal: the mutation already committed and the next query re-reads what
     /// the index still knows.
-    pub(crate) fn refresh_intelligence(&self) {
+    pub(crate) fn refresh_intelligence(&self, paths: &[String]) {
         let Some(intelligence) = &self.intelligence else {
             return;
         };
-        if let Err(error) = intelligence.refresh() {
+        let refresh = if paths.is_empty() {
+            intelligence.refresh()
+        } else {
+            intelligence.refresh_changed(paths)
+        };
+        if let Err(error) = refresh {
             tracing::warn!(
                 component = "wind-tools",
                 event = "intelligence.refresh_failed",
@@ -421,6 +426,16 @@ impl ToolPipeline {
                 "code intelligence index could not be refreshed after a mutation"
             );
         }
+    }
+
+    /// Reconcile edits made outside this process before planning a new task.
+    pub fn refresh_for_task(&self) -> Result<(), ToolError> {
+        if let Some(intelligence) = &self.intelligence {
+            intelligence
+                .refresh()
+                .map_err(|error| ToolError::Conflict(error.to_string()))?;
+        }
+        Ok(())
     }
 
     /// P31: files currently present in the code-intelligence index. `0` when

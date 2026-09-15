@@ -4,6 +4,7 @@ pub mod artifact;
 pub mod auth;
 pub mod backup;
 pub mod chat;
+mod chat_ui;
 pub mod config;
 pub mod debug;
 pub mod deps;

@@ -33,6 +33,18 @@ impl ToolFacade {
         self.core.tooling.indexed_files()
     }
 
+    /// P6 banner: the resolved default decisions for read-only, mutation and
+    /// external side effects (config-derived, never hardcoded).
+    pub fn policy_summary(&self) -> String {
+        let policy = &self.core.tooling.config.policy;
+        format!(
+            "read-only={} mutation={} external={}",
+            policy.default_read_only.as_str(),
+            policy.default_mutation.as_str(),
+            policy.default_external.as_str()
+        )
+    }
+
     /// Pending approval requests.
     pub fn pending_approvals(&self) -> Result<Vec<ApprovalRequestRow>, AppError> {
         self.core.tooling.pending_approvals()

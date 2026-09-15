@@ -8,22 +8,11 @@ use crate::exit;
 use crate::runtime_support::{open_runtime, print_json, RuntimeArgs};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use std::io::{BufRead, IsTerminal, Write};
 use wind_runtime::WindRuntime;
 
 /// Read a secret from the terminal (prompt) or a pipe without echoing it back.
 fn read_secret(prompt: &str) -> Result<String, String> {
-    let stdin = std::io::stdin();
-    if stdin.is_terminal() {
-        eprint!("{prompt}");
-        let _ = std::io::stderr().flush();
-    }
-    let mut line = String::new();
-    stdin
-        .lock()
-        .read_line(&mut line)
-        .map_err(|error| error.to_string())?;
-    Ok(line.trim_end_matches(['\r', '\n']).to_string())
+    wind_runtime::read_secret(prompt).map_err(|error| error.to_string())
 }
 
 /// User-facing backend label; the raw backend id is an implementation detail.
@@ -64,11 +53,12 @@ pub fn set(args: RuntimeArgs, provider: String, key: Option<String>) -> i32 {
     match result {
         Ok(()) => {
             if args.json {
-                print_json(true, &json!({"status": "ok", "provider": provider, "action": "set"}));
-            } else {
-                println!(
-                    "Credential for '{provider}' stored in Windows Credential Manager."
+                print_json(
+                    true,
+                    &json!({"status": "ok", "provider": provider, "action": "set"}),
                 );
+            } else {
+                println!("Credential for '{provider}' stored in Windows Credential Manager.");
             }
             exit::OK
         }
@@ -137,9 +127,7 @@ pub fn remove(args: RuntimeArgs, provider: String) -> i32 {
                     &json!({"status": "ok", "provider": provider, "action": "remove"}),
                 );
             } else {
-                println!(
-                    "Credential for '{provider}' removed from Windows Credential Manager."
-                );
+                println!("Credential for '{provider}' removed from Windows Credential Manager.");
             }
             exit::OK
         }

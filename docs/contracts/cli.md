@@ -20,9 +20,10 @@ approval UX, doctor/error/logging, performance, release gate).
 | `wind --json <command>` | Machine mode: JSON trên stdout cho benchmark/CI/automation | json |
 
 Toàn bộ cây lệnh hiện có (`doctor`, `config`, `schema`, `session`, `artifact`,
-`backup`, `chat`, `run`, `cancel`, `models`, `providers`, `usage`, `tools`,
-`approvals`, `approve`, `task`, `deps`, `debug`) giữ nguyên tên; contract này
-chỉ khóa entry point ở root và các quy tắc output/exit code bên dưới.
+`backup`, `chat`, `run`, `cancel`, `models`, `providers`, `providers check`,
+`usage`, `tools`, `approvals`, `approve`, `task`, `deps`, `debug`) giữ nguyên
+tên; contract này chỉ khóa entry point ở root và các quy tắc output/exit code
+bên dưới.
 
 ### Root không có positional argument
 
@@ -62,6 +63,7 @@ subcommand đều hợp lệ. `--workspace` luôn override auto-detection.
 | 12 | `exit::CANCELLED` | Turn/session bị cancel |
 | 13 | `exit::VERIFICATION_FAILED` | Verification fail |
 | 14 | `exit::CONFLICT` | `INVALID_TRANSITION`, `TURN_ALREADY_ACTIVE`, `VERSION_CONFLICT`, idempotency mismatch |
+| 20 | `exit::WORKSPACE_ERROR` | Lỗi workspace/`PATH_OUTSIDE_WORKSPACE` |
 | 70 | `exit::INTERNAL` | Lỗi còn lại (có correlation_id trong log) |
 
 Bảng này khớp [errors.md](errors.md) §4 và không đổi số trong P22–P33; các phase

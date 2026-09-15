@@ -92,6 +92,10 @@ fn open(workspace: &Path, scenario: &str) -> WindRuntime {
 }
 
 fn write_policy(root: &Path, mutation: &str) {
+    write_policy_full(root, mutation, "DENY");
+}
+
+fn write_policy_full(root: &Path, mutation: &str, external: &str) {
     let config = root.join("config");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(
@@ -101,7 +105,7 @@ fn write_policy(root: &Path, mutation: &str) {
 version = 1
 default_read_only = "ALLOW"
 default_mutation = "{mutation}"
-default_external = "DENY"
+default_external = "{external}"
 hard_deny_outside_workspace = true
 hard_deny_sandbox_unavailable = true
 "#
@@ -458,7 +462,7 @@ fn e2e_05_failed_verification_never_completes() {
 fn e2e_06_cancel_terminates_a_running_process() {
     let dir = tempfile::tempdir().unwrap();
     write_fixture(dir.path());
-    write_policy(dir.path(), "ALLOW");
+    write_policy_full(dir.path(), "ALLOW", "ALLOW");
     let runtime = open(dir.path(), "g04-cancel-process");
     let session = active_session(&runtime, dir.path());
 
@@ -466,7 +470,7 @@ fn e2e_06_cancel_terminates_a_running_process() {
     let cancel = CancelToken::new();
     let token = cancel.clone();
     let canceller = std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(1_200));
+        std::thread::sleep(std::time::Duration::from_millis(100));
         token.cancel();
     });
     let outcome = runtime
