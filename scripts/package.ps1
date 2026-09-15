@@ -65,6 +65,26 @@ function Resolve-RepoPath([string]$Path) {
     return (Join-Path $Root $Path)
 }
 
+function Get-Sha256Hex([string]$Path) {
+    # Compute the digest with .NET directly: `Get-FileHash` lives in a module
+    # that Windows PowerShell cannot autoload when the CI parent process left a
+    # PSModulePath that only points at PowerShell 7 modules.
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [System.IO.File]::OpenRead($Path)
+        try {
+            $digest = $sha.ComputeHash($stream)
+        }
+        finally {
+            $stream.Dispose()
+        }
+    }
+    finally {
+        $sha.Dispose()
+    }
+    return (($digest | ForEach-Object { $_.ToString("x2") }) -join "")
+}
+
 $Root = Split-Path -Parent $PSScriptRoot
 Push-Location $Root
 try {
@@ -120,8 +140,8 @@ try {
     }
 
     # ---- 7. Checksums -------------------------------------------------------
-    $zipHash = (Get-FileHash -LiteralPath $zipOut -Algorithm SHA256).Hash.ToLowerInvariant()
-    $exeHash = (Get-FileHash -LiteralPath $binaryOut -Algorithm SHA256).Hash.ToLowerInvariant()
+    $zipHash = Get-Sha256Hex $zipOut
+    $exeHash = Get-Sha256Hex $binaryOut
     $sumsPath = Join-Path $outPath "SHA256SUMS"
     $lines = @(
         "$zipHash  wind-windows-x64.zip",

@@ -74,10 +74,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install uv (CPython 3.11)
+      - name: Install uv (CPython 3.11.15)
         uses: astral-sh/setup-uv@v5
         with:
-          python-version: "3.11"
+          python-version: "3.11.15"
           enable-cache: true
       - name: uv sync --locked
         run: uv sync --locked
@@ -332,10 +332,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install uv (CPython 3.11)
+      - name: Install uv (CPython 3.11.15)
         uses: astral-sh/setup-uv@v5
         with:
-          python-version: "3.11"
+          python-version: "3.11.15"
           enable-cache: true
       - name: uv sync --locked
         run: uv sync --locked
