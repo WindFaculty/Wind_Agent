@@ -330,11 +330,15 @@ pub fn task(
         if let Some(code) = ensure_configured(runtime, args.json) {
             return code;
         }
-        let session_id =
-            match crate::commands::chat::ensure_session(runtime, &args, session.as_deref()) {
-                Ok(id) => id,
-                Err(code) => return code,
-            };
+        let session_id = match crate::commands::chat::ensure_session(
+            runtime,
+            &args,
+            session.as_deref(),
+            false,
+        ) {
+            Ok(id) => id,
+            Err(code) => return code,
+        };
         let verify_command = verify.as_deref().map(parse_command);
         let cancel = CancelToken::new();
         let mut consumer = TaskConsumer::new(args.json);
