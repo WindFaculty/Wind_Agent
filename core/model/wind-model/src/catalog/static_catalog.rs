@@ -161,6 +161,19 @@ impl StaticModelCatalog {
                 pricing: None,
             },
             ModelRecord {
+                model_id: "kira/deepseek-v4-flash-free".to_string(),
+                provider_id: "kira".to_string(),
+                provider_model_id: "deepseek-v4-flash-free".to_string(),
+                display_name: "DeepSeek V4 Flash Free (KiraAI)".to_string(),
+                aliases: vec!["deepseek-v4-flash-free".to_string()],
+                capabilities: text_tool_stream.clone(),
+                // KiraAI /api/v1/models does not report limits or pricing;
+                // unknown values must stay unknown (G03 §22), not guessed.
+                context_limit: None,
+                max_output_tokens: None,
+                pricing: None,
+            },
+            ModelRecord {
                 model_id: "kira/nex-agi/nex-n2.5-mini:free".to_string(),
                 provider_id: "kira".to_string(),
                 provider_model_id: "nex-agi/nex-n2.5-mini:free".to_string(),
