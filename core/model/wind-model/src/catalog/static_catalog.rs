@@ -220,6 +220,19 @@ impl StaticModelCatalog {
                 pricing: Some(openrouter_pricing(0.0, 0.0)),
             },
             ModelRecord {
+                model_id: "openrouter/thinkingmachines/inkling:free".to_string(),
+                provider_id: "openrouter".to_string(),
+                provider_model_id: "thinkingmachines/inkling:free".to_string(),
+                display_name: "Thinking Machines Inkling (free, OpenRouter)".to_string(),
+                aliases: vec!["thinkingmachines/inkling:free".to_string()],
+                capabilities: text_tool_stream.clone(),
+                // OpenRouter /api/v1/models, observed 2026-09-16: context
+                // 1,048,576 / max completion 262,144; prompt/completion USD 0.
+                context_limit: Some(1_048_576),
+                max_output_tokens: Some(262_144),
+                pricing: Some(openrouter_pricing(0.0, 0.0)),
+            },
+            ModelRecord {
                 model_id: "scripted/main".to_string(),
                 provider_id: "scripted".to_string(),
                 provider_model_id: "scripted/v1".to_string(),
