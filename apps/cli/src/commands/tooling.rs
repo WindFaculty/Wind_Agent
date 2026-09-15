@@ -5,45 +5,206 @@ use crate::exit;
 use crate::runtime_support::{
     ensure_configured, exit_for_error, open_runtime, print_json, RuntimeArgs,
 };
-use serde_json::json;
+use serde_json::{json, Value};
+use std::io::{IsTerminal, Write};
 use wind_runtime::{
     AppError, CancelToken, CodingOutcome, CodingReport, ConsumeOutcome, GatewayConsumer,
-    ModelStreamEvent, OperationId, ProviderError, TurnId, VerificationResult, WindRuntime,
+    ModelStreamEvent, OperationId, ProviderError, SessionId, TurnId, VerificationResult, WindRuntime,
 };
 
-/// Renders streaming model events and tool activity for a coding task.
+/// Coarse step categories of a coding turn (`wind_agent_v4.md`, PHASE 7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    None,
+    Inspecting,
+    Planning,
+    Editing,
+    Verifying,
+}
+
+impl Stage {
+    fn label(self) -> &'static str {
+        match self {
+            Stage::None => "",
+            Stage::Inspecting => "Inspecting workspace",
+            Stage::Planning => "Planning",
+            Stage::Editing => "Editing",
+            Stage::Verifying => "Verifying",
+        }
+    }
+}
+
+/// Read-only inspection tools (PHASE 7 rendering categories).
+fn classify_tool(tool_name: &str) -> Stage {
+    match tool_name {
+        "read_file" | "read_files" | "read_symbol" | "search_files" | "grep_text"
+        | "find_symbol" | "find_definition" | "find_references" | "callers" | "callees"
+        | "dependency_path" | "find_tests" | "repository_tree" | "diagnostics"
+        | "preview_patch" | "verify_diff" | "git_status" | "git_diff" => Stage::Inspecting,
+        _ => Stage::Editing,
+    }
+}
+
+/// Human one-liner for a tool call; never the raw JSON blob.
+fn describe_action(tool_name: &str, arguments: &Value) -> String {
+    let path = arguments
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    match tool_name {
+        "read_file" | "read_symbol" if !path.is_empty() => format!("read {path}"),
+        "read_files" => {
+            let count = arguments
+                .get("paths")
+                .and_then(Value::as_array)
+                .map(|paths| paths.len())
+                .unwrap_or(1);
+            format!("read {count} file(s)")
+        }
+        "grep_text" => {
+            let query = arguments
+                .get("pattern")
+                .or_else(|| arguments.get("query"))
+                .and_then(Value::as_str)
+                .unwrap_or("...");
+            format!("search {query}")
+        }
+        "search_files" => {
+            let query = arguments
+                .get("query")
+                .or_else(|| arguments.get("pattern"))
+                .and_then(Value::as_str)
+                .unwrap_or("...");
+            format!("search {query}")
+        }
+        "find_symbol" | "find_definition" | "find_references" | "read_symbol" => {
+            let name = arguments
+                .get("name")
+                .or_else(|| arguments.get("symbol"))
+                .and_then(Value::as_str)
+                .unwrap_or(&path);
+            if name.is_empty() {
+                tool_name.to_string()
+            } else {
+                format!("{tool_name} {name}")
+            }
+        }
+        "repository_tree" => {
+            if path.is_empty() {
+                "repository tree".to_string()
+            } else {
+                format!("list {path}")
+            }
+        }
+        "write_file" => {
+            if arguments.get("create").and_then(Value::as_bool) == Some(true) {
+                format!("create {path}")
+            } else {
+                format!("modified {path}")
+            }
+        }
+        "edit_file" => format!("edited {path}"),
+        "apply_patch" => format!("patched {path}"),
+        "exec" => {
+            let executable = arguments
+                .get("executable")
+                .and_then(Value::as_str)
+                .unwrap_or("exec");
+            let args = arguments
+                .get("args")
+                .and_then(Value::as_array)
+                .map(|args| {
+                    args.iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .unwrap_or_default();
+            format!("exec {executable} {args}").trim_end().to_string()
+        }
+        _ if !path.is_empty() => format!("{tool_name} {path}"),
+        _ => tool_name.to_string(),
+    }
+}
+
+/// Renders streaming model events as clean coding steps for a coding task.
 pub(crate) struct TaskConsumer {
     json: bool,
+    stage: Stage,
+    dangling_text: bool,
 }
 
 impl TaskConsumer {
     pub(crate) fn new(json: bool) -> Self {
-        Self { json }
+        Self {
+            json,
+            stage: Stage::None,
+            dangling_text: false,
+        }
+    }
+
+    fn finish_line(&mut self) {
+        if self.dangling_text {
+            println!();
+            self.dangling_text = false;
+        }
+    }
+
+    fn ensure_stage(&mut self, stage: Stage) {
+        if self.json || self.stage == stage {
+            return;
+        }
+        self.finish_line();
+        if self.stage != Stage::None {
+            println!();
+        }
+        println!("● {}", stage.label());
+        self.stage = stage;
+    }
+
+    /// Public entry point for the `Verifying` stage, printed before the
+    /// deterministic verification result is summarized.
+    pub(crate) fn ensure_verifying(&mut self) {
+        self.ensure_stage(Stage::Verifying);
+    }
+
+    fn tool_action(&mut self, tool_name: &str, arguments: &Value) {
+        if self.json {
+            return;
+        }
+        self.ensure_stage(classify_tool(tool_name));
+        self.finish_line();
+        println!("  {}", describe_action(tool_name, arguments));
     }
 }
 
 impl GatewayConsumer for TaskConsumer {
     fn on_event(&mut self, event: &ModelStreamEvent) -> Result<ConsumeOutcome, ProviderError> {
+        // Machine mode: never emit human phase indicators; the final result is
+        // a single valid JSON document emitted by the caller.
         if self.json {
-            print_json(true, &serde_json::to_value(event).unwrap_or_default());
             return Ok(ConsumeOutcome::Continue);
         }
         match event {
-            ModelStreamEvent::Started { model_id, .. } => eprintln!("[model] {model_id}"),
+            ModelStreamEvent::Started { .. } => self.finish_line(),
             ModelStreamEvent::TextDelta { text } => {
+                if self.stage == Stage::None {
+                    self.ensure_stage(Stage::Planning);
+                }
                 print!("{text}");
-                use std::io::Write;
                 let _ = std::io::stdout().flush();
+                self.dangling_text = true;
             }
             ModelStreamEvent::ToolCallCompleted {
                 tool_name,
                 arguments,
                 ..
-            } => {
-                println!();
-                println!("[tool-call] {tool_name} {arguments}");
+            } => self.tool_action(tool_name, arguments),
+            ModelStreamEvent::Error { error } => {
+                self.finish_line();
+                eprintln!("[model-error] {error}");
             }
-            ModelStreamEvent::Error { error } => eprintln!("[model-error] {error}"),
             _ => {}
         }
         Ok(ConsumeOutcome::Continue)
@@ -177,6 +338,9 @@ pub fn task(
         let verify_command = verify.as_deref().map(parse_command);
         let cancel = CancelToken::new();
         let mut consumer = TaskConsumer::new(args.json);
+        // PHASE 8: only prompt for approval when a human is attached to stdin
+        // and machine mode is off; CI/piped runners never block.
+        let is_interactive = !args.json && std::io::stdin().is_terminal();
 
         // Resume path: an approved operation is executed before the loop
         // continues; the model is never asked to recreate the call.
@@ -202,105 +366,244 @@ pub fn task(
                     return exit::INVALID;
                 }
             };
-            return match runtime.agents.resume_coding(
+            let report = match runtime.agents.resume_coding(
                 &session_id,
                 &turn_id,
                 &operation_id,
                 &args.workspace_root,
-                verify_command,
+                verify_command.clone(),
                 &mut consumer,
                 &cancel,
             ) {
-                Ok(report) => {
-                    print_report(&report, args.json);
-                    exit::OK
-                }
-                Err(error) => fail(args.json, &error),
+                Ok(report) => report,
+                Err(error) => return fail(args.json, &error),
             };
+            return drive_outcome(
+                runtime,
+                &args,
+                &session_id,
+                report,
+                verify_command,
+                verify.as_deref(),
+                is_interactive,
+                &mut consumer,
+                &cancel,
+            );
         }
 
-        match runtime.agents.coding_task(
+        let report = match runtime.agents.coding_task(
             &session_id,
             &prompt,
             &args.workspace_root,
-            verify_command,
+            verify_command.clone(),
             None,
             &mut consumer,
             &cancel,
         ) {
-            Ok(outcome) => {
-                if !args.json {
-                    println!();
-                }
-                let mut code = exit::OK;
-                match &outcome.report.outcome {
-                    CodingOutcome::Completed { verification, .. } => {
-                        if let Some(verification) = verification {
-                            print_verification(verification, args.json);
-                            if !verification.is_pass() {
-                                code = exit::VERIFICATION_FAILED;
-                            }
-                        }
-                    }
-                    CodingOutcome::WaitingApproval {
-                        operation_id,
-                        approval_id,
-                    } => {
-                        if args.json {
-                            print_json(
-                                true,
-                                &json!({
-                                    "turn_id": outcome.turn_id.as_str(),
-                                    "operation_id": operation_id.as_str(),
-                                    "approval_id": approval_id,
-                                    "status": "WAITING_APPROVAL",
-                                }),
-                            );
-                        } else {
-                            println!("Approval required: {approval_id}");
-                            println!(
-                                "Resume with: wind task --turn {} --resume-operation {} \"...\"",
-                                outcome.turn_id, operation_id
-                            );
-                        }
-                        code = exit::APPROVAL_PENDING;
-                    }
-                    CodingOutcome::Failed { reason } => {
-                        if !args.json {
-                            eprintln!("[failed] {reason}");
-                        }
-                        code = exit::INTERNAL;
-                    }
-                    CodingOutcome::Cancelled => {
-                        code = exit::CANCELLED;
-                    }
-                }
+            Ok(outcome) => outcome.report,
+            Err(error) => return fail(args.json, &error),
+        };
+        drive_outcome(
+            runtime,
+            &args,
+            &session_id,
+            report,
+            verify_command,
+            verify.as_deref(),
+            is_interactive,
+            &mut consumer,
+            &cancel,
+        )
+    })
+}
+
+/// Drive a coding report to its terminal state, resolving any interactive
+/// approval gate by resuming the loop in place (PHASE 8).
+#[allow(clippy::too_many_arguments)]
+fn drive_outcome(
+    runtime: &WindRuntime,
+    args: &RuntimeArgs,
+    session_id: &SessionId,
+    mut report: CodingReport,
+    verify_command: Option<(String, Vec<String>)>,
+    verify_display: Option<&str>,
+    is_interactive: bool,
+    consumer: &mut TaskConsumer,
+    cancel: &CancelToken,
+) -> i32 {
+    loop {
+        match report.outcome.clone() {
+            CodingOutcome::WaitingApproval {
+                operation_id,
+                approval_id,
+            } => {
                 if args.json {
                     print_json(
                         true,
                         &json!({
-                            "turn_id": outcome.turn_id.as_str(),
-                            "result": outcome.report.outcome,
-                            "tool_calls": outcome.report.tool_calls,
-                            "model_calls": outcome.report.model_calls,
-                            "duplicate_calls": outcome.report.duplicate_calls,
-                            "loop_signals": outcome.report.loop_signals,
-                            "duration_ms": outcome.report.duration_ms,
-                            "repairs": outcome.report.repairs,
-                            "mutations": outcome.report.mutations,
-                            "blocked_mutations": outcome.report.blocked_mutations,
-                            "stale_evidence_blocks": outcome.report.stale_evidence_blocks,
-                            "verification_runs": outcome.report.verification_runs,
-                            "verification_cache_hits": outcome.report.verification_cache_hits,
-                            "context_tokens": outcome.report.context_tokens,
+                            "turn_id": report.turn_id.as_str(),
+                            "operation_id": operation_id.as_str(),
+                            "approval_id": approval_id,
+                            "status": "WAITING_APPROVAL",
                         }),
                     );
+                    return exit::APPROVAL_PENDING;
                 }
-                code
+                if !is_interactive {
+                    // No TTY: report and exit immediately, never block on input.
+                    println!("Approval required: {approval_id}");
+                    println!(
+                        "Resume with: wind task --turn {} --resume-operation {} \"...\"",
+                        report.turn_id, operation_id
+                    );
+                    return exit::APPROVAL_PENDING;
+                }
+                if !prompt_approval(runtime, &approval_id) {
+                    println!("Denied: {approval_id}");
+                    return exit::POLICY_DENIED;
+                }
+                let turn_id = report.turn_id.clone();
+                report = match runtime.agents.resume_coding(
+                    session_id,
+                    &turn_id,
+                    &operation_id,
+                    &args.workspace_root,
+                    verify_command.clone(),
+                    consumer,
+                    cancel,
+                ) {
+                    Ok(report) => report,
+                    Err(error) => return fail(args.json, &error),
+                };
             }
-            Err(error) => fail(args.json, &error),
+            CodingOutcome::Completed { verification, .. } => {
+                return present_completed(
+                    &report,
+                    verification.as_ref(),
+                    verify_display,
+                    args.json,
+                    consumer,
+                );
+            }
+            CodingOutcome::Failed { reason } => {
+                if args.json {
+                    print_report(&report, true);
+                } else {
+                    eprintln!("[failed] {reason}");
+                }
+                return exit::INTERNAL;
+            }
+            CodingOutcome::Cancelled => {
+                if args.json {
+                    print_report(&report, true);
+                }
+                return exit::CANCELLED;
+            }
         }
-    })
+    }
+}
+
+/// Interactive approval prompt (PHASE 8). Returns `true` when the operation may
+/// proceed, `false` when the user denied it. `A` approves for this session
+/// only and remains bound to the current operation/hash — it never bypasses
+/// the sandbox.
+fn prompt_approval(runtime: &WindRuntime, approval_id: &str) -> bool {
+    let (tool_id, scope) = pending_approval_details(runtime, approval_id);
+    println!();
+    println!("Wind wants to modify:");
+    println!("  {tool_id} ({scope})");
+    println!();
+    println!("Allow?");
+    println!("[Y] once");
+    println!("[A] allow similar changes this session");
+    println!("[N] deny");
+    print!("> ");
+    let _ = std::io::stdout().flush();
+    let mut answer = String::new();
+    let _ = std::io::stdin().read_line(&mut answer);
+    match answer.trim().to_ascii_lowercase().as_str() {
+        "y" => runtime.tools.decide_approval(approval_id, true, None).is_ok(),
+        "a" => runtime
+            .tools
+            .decide_approval(approval_id, true, Some("allowed for session"))
+            .is_ok(),
+        _ => {
+            let _ = runtime
+                .tools
+                .decide_approval(approval_id, false, Some("denied by user"));
+            false
+        }
+    }
+}
+
+/// Best-effort details for the human prompt; the approval id stays the
+/// authority even when the row cannot be resolved.
+fn pending_approval_details(runtime: &WindRuntime, approval_id: &str) -> (String, String) {
+    runtime
+        .tools
+        .pending_approvals()
+        .ok()
+        .and_then(|rows| {
+            rows.into_iter()
+                .find(|row| row.approval_id == approval_id)
+        })
+        .map(|row| (row.tool_id, row.scope))
+        .unwrap_or_else(|| ("operation".to_string(), "workspace".to_string()))
+}
+
+/// Terminal presentation for a successful (or verification-failed) coding turn.
+fn present_completed(
+    report: &CodingReport,
+    verification: Option<&VerificationResult>,
+    verify_display: Option<&str>,
+    json: bool,
+    consumer: &mut TaskConsumer,
+) -> i32 {
+    if json {
+        print_report(report, true);
+        return match verification {
+            Some(verification) if !verification.is_pass() => exit::VERIFICATION_FAILED,
+            _ => exit::OK,
+        };
+    }
+    let mut code = exit::OK;
+    if let Some(verification) = verification {
+        consumer.ensure_verifying();
+        if let Some(command) = verify_display {
+            println!("  {command}");
+        }
+        if verification.is_pass() {
+            println!("  PASS");
+        } else {
+            println!("  FAIL");
+            code = exit::VERIFICATION_FAILED;
+        }
+        print_verification_summary(verification);
+    }
+    print_completion_summary(report);
+    code
+}
+
+fn print_verification_summary(verification: &VerificationResult) {
+    let passed = verification
+        .results
+        .iter()
+        .filter(|result| result.executed && result.passed)
+        .count();
+    println!(
+        "  Verification: {:?} ({}/{} criteria)",
+        verification.state,
+        passed,
+        verification.results.len()
+    );
+}
+
+fn print_completion_summary(report: &CodingReport) {
+    println!("✓ Completed");
+    println!(
+        "  {} tool calls, {} model calls, {} mutations, {} ms",
+        report.tool_calls, report.model_calls, report.mutations, report.duration_ms
+    );
 }
 
 fn print_report(report: &CodingReport, json: bool) {
@@ -337,31 +640,6 @@ fn print_report(report: &CodingReport, json: bool) {
             report.duration_ms
         );
     }
-}
-
-fn print_verification(verification: &VerificationResult, json: bool) {
-    if json {
-        print_json(
-            true,
-            &serde_json::to_value(verification).unwrap_or_default(),
-        );
-        return;
-    }
-    println!("Verification");
-    println!("────────────");
-    for result in &verification.results {
-        println!(
-            "{} {} — {}",
-            if result.executed && result.passed {
-                "✓"
-            } else {
-                "✗"
-            },
-            result.criterion_id,
-            result.detail
-        );
-    }
-    println!("Result: {:?}", verification.state);
 }
 
 fn parse_command(command: &str) -> (String, Vec<String>) {
