@@ -69,6 +69,10 @@ impl StoragePaths {
         self.runtime_root.join("artifacts")
     }
 
+    pub fn intelligence_dir(&self) -> PathBuf {
+        self.runtime_root.join("intelligence")
+    }
+
     pub fn snapshots_dir(&self) -> PathBuf {
         self.runtime_root.join("snapshots")
     }
@@ -97,6 +101,7 @@ impl StoragePaths {
         for dir in [
             self.runtime_root.clone(),
             self.state_dir(),
+            self.intelligence_dir(),
             self.artifacts_dir(),
             self.snapshots_dir(),
             self.backups_dir(),
@@ -136,9 +141,12 @@ mod tests {
         paths.ensure().unwrap();
         assert!(paths.database_path().starts_with(paths.state_dir()));
         assert!(paths.state_dir().is_dir());
+        assert!(paths.intelligence_dir().is_dir());
         assert!(paths.artifacts_dir().is_dir());
         assert!(paths.snapshots_dir().is_dir());
         assert!(paths.backups_dir().is_dir());
         assert!(paths.tmp_dir().is_dir());
+        assert!(paths.runtime_root().join("runtime").is_dir());
+        assert!(paths.quarantine_dir().is_dir());
     }
 }

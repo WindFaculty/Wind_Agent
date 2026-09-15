@@ -1,0 +1,3 @@
+# Canonical schema artifacts are byte-compared by `wind schema check` and
+# `wind doctor`; force LF so Windows checkouts match canonical generation.
+schemas/*.json text eol=lf

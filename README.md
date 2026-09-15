@@ -20,6 +20,10 @@ cargo run -p wind-cli -- doctor
 Không cần API key, provider, DB server, browser hay Python production worker cho
 foundation.
 
+Cài `wind.exe` toàn cục (user-scope, không cần Administrator):
+[scripts/install.ps1](scripts/install.ps1) — hướng dẫn và acceptance tại
+[docs/operations/installation.md](docs/operations/installation.md).
+
 ## Vòng lặp phát triển
 
 ```powershell

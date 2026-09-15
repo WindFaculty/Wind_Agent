@@ -37,4 +37,4 @@ Mapping machine-readable: `x-error-categories` trong schema. Test T05 xác nhậ
 
 ## 4. Ánh xạ CLI exit code (G01 thực thi)
 
-`INVALID_COMMAND` → 2; `POLICY_DENIED`/`APPROVAL_DENIED` → 10; `APPROVAL_EXPIRED` → 11; `CANCELLED` → 12; verification fail → 13; `TURN_ALREADY_ACTIVE`/`VERSION_CONFLICT`/idempotency → 14; còn lại → 70. Bảng này được G01 in trong CLI contract.
+`INVALID_COMMAND` → 2; `POLICY_DENIED`/`APPROVAL_DENIED` → 10; `APPROVAL_EXPIRED` → 11; `CANCELLED` → 12; verification fail → 13; `TURN_ALREADY_ACTIVE`/`VERSION_CONFLICT`/idempotency → 14; còn lại → 70. Bảng này được G01 in trong CLI contract; bề mặt sản phẩm hiện hành (frozen tại P22): [cli.md](cli.md).

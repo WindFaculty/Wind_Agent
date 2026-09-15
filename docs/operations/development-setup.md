@@ -45,6 +45,9 @@ cargo run -p wind-cli -- schema generate
 cargo run -p wind-cli -- deps check
 ```
 
+Cài `wind.exe` toàn cục (user-scope, không cần Administrator):
+[installation.md](installation.md) — `scripts/install.ps1` / `scripts/uninstall.ps1`.
+
 Exit codes theo `docs/contracts/errors.md` §4: `0` ok, `2` input/config invalid, `70` internal. G01 chỉ dùng `0`, `2`, `70`.
 
 ## 5. Cấu hình

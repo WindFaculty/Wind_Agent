@@ -1,14 +1,18 @@
-//! CLI contract for `wind` (G01-07).
+//! CLI product contract for `wind` (frozen at P22).
 //!
-//! Only foundation commands exist at G01: `--version`, `doctor`, `config`,
-//! `schema` and the maintainer-only `deps` check. Chat/run/exec/agents are
-//! intentionally absent until their owners (G02-G04) land.
+//! Surface: bare `wind` opens the interactive session in the current
+//! workspace (`wind chat`), `wind run "..."` is the one-shot entry point,
+//! `wind doctor` is the deployment gate and `wind --json ...` is the machine
+//! mode. The root command has no positional argument: `wind "task"` stays a
+//! usage error until a shorthand is explicitly added after the contract has
+//! settled. See `docs/contracts/cli.md`.
 
 #![allow(clippy::result_large_err)]
 
 pub mod commands;
 pub mod deps;
 pub mod runtime_support;
+pub mod workspace;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -29,8 +33,8 @@ pub mod exit {
 #[command(
     name = "wind",
     version = concat!(env!("CARGO_PKG_VERSION"), " (protocol 1, schema 1)"),
-    about = "WindAgent CLI — foundation commands (G01)",
-    long_about = None,
+    about = "WindAgent CLI — interactive coding agent",
+    long_about = "WindAgent CLI.\n\nRun `wind` with no arguments to open the interactive agent in the current workspace.\nUse `wind run \"...\"` for a one-shot prompt and `wind doctor` to check the deployment.\nMachine mode: `wind --json <command>`.",
     disable_help_subcommand = true
 )]
 pub struct Cli {
@@ -46,8 +50,10 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "NAME")]
     pub profile: Option<String>,
 
+    /// Defaults to `chat` (interactive) when omitted; there is no positional
+    /// root argument by contract (`docs/contracts/cli.md` §1).
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -326,12 +332,16 @@ pub enum DepsCommand {
 
 /// Dispatch a parsed CLI invocation and return the process exit code.
 pub fn run(cli: Cli) -> i32 {
-    let workspace_root = cli
-        .workspace
-        .clone()
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    // P24: resolve the workspace before any command runs. The explicit
+    // `--workspace` flag always wins; otherwise discovery starts at the CWD and
+    // walks up to the nearest Git root so `wind` works from any subdirectory.
+    let workspace_root = workspace::resolve_workspace_root(cli.workspace.clone());
 
-    match cli.command {
+    // P22 contract: bare `wind` is the interactive entry point and delegates
+    // to the same code path as `wind chat` (no separate execution engine).
+    let command = cli.command.unwrap_or(Command::Chat { session: None });
+
+    match command {
         Command::Doctor => commands::doctor::run(commands::doctor::DoctorArgs {
             json: cli.json,
             workspace_root,
