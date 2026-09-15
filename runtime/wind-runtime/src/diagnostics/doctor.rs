@@ -359,6 +359,11 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
     checks.insert("schema".to_string(), check_schema(&options.workspace_root));
 
     checks.insert(
+        "code_intelligence".to_string(),
+        check_code_intelligence(&options.workspace_root),
+    );
+
+    checks.insert(
         "logging".to_string(),
         Check {
             status: if options.logging_initialized {
@@ -420,6 +425,22 @@ fn check_storage(runtime_root: &Path, busy_timeout_ms: u64) -> Check {
                 ),
             }
         }
+        Err(error) => Check {
+            status: CheckStatus::Fail,
+            detail: error.to_string(),
+        },
+    }
+}
+
+/// P28: report the workspace index scope without mutating anything. The scan
+/// honours `SKIP_DIRS` and `.windignore`, so benchmark runs and virtualenvs
+/// cannot contaminate the reported count.
+fn check_code_intelligence(workspace_root: &Path) -> Check {
+    match wind_adapters::intelligence::workspace::scan_workspace(workspace_root) {
+        Ok(files) => Check {
+            status: CheckStatus::Pass,
+            detail: format!("indexable files: {}", files.len()),
+        },
         Err(error) => Check {
             status: CheckStatus::Fail,
             detail: error.to_string(),

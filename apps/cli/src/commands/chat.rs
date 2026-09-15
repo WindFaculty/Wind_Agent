@@ -423,7 +423,8 @@ fn print_model(runtime: &WindRuntime) {
     }
 }
 
-/// `/context`: workspace path and `.wind` runtime-directory state.
+/// `/context`: workspace path, `.wind` runtime-directory state and P28
+/// `.windignore` presence.
 fn print_context(args: &RuntimeArgs) {
     let runtime_dir = args.workspace_root.join(".wind");
     let state = if runtime_dir.is_dir() {
@@ -431,8 +432,14 @@ fn print_context(args: &RuntimeArgs) {
     } else {
         "not initialized"
     };
+    let windignore = if args.workspace_root.join(".windignore").is_file() {
+        "present"
+    } else {
+        "absent"
+    };
     println!("Workspace   : {}", args.workspace_root.display());
     println!("Runtime dir : {} ({state})", runtime_dir.display());
+    println!(".windignore : {windignore}");
 }
 
 /// `/tools`: the tool schemas enabled by the current profile.

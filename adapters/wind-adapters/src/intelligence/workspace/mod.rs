@@ -9,20 +9,122 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use wind_code_intelligence::{ConfigKind, ContentHash, DocumentationKind, Language, ParseStatus};
 
-/// Directories never scanned (build output, VCS metadata, the index itself).
+/// Directories never scanned (build output, VCS metadata, the index itself and
+/// benchmark runs). P28 hardens this list so retrieval cannot be contaminated
+/// by dependency trees, coverage output or benchmark artifacts.
 const SKIP_DIRS: &[&str] = &[
     ".git",
     ".wind",
     "target",
     "node_modules",
     ".venv",
+    "venv",
     "__pycache__",
     "dist",
     "build",
+    "coverage",
+    "benchmark_runs",
+    "benchmark_datasets",
     ".idea",
     ".vscode",
     ".cache",
 ];
+
+/// The local ignore file read from the workspace root.
+pub const WINDIGNORE_FILE: &str = ".windignore";
+
+/// `.windignore` rules parsed once per scan (P28). The format is intentionally
+/// small and dependency-free: blank lines and `#` comments are dropped, a
+/// trailing `/` marks a directory rule, `*` is a wildcard, an interior `/`
+/// anchors the rule to the workspace-relative path, and a bare token matches a
+/// file or directory name at any depth.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WindIgnore {
+    rules: Vec<String>,
+}
+
+impl WindIgnore {
+    /// Read `<root>/.windignore`. A missing file yields an empty rule set.
+    pub fn load(root: &Path) -> Result<Self, IntelligenceError> {
+        let path = root.join(WINDIGNORE_FILE);
+        match fs::read_to_string(&path) {
+            Ok(text) => Ok(Self::parse(&text)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(IntelligenceError::Io {
+                message: format!("cannot read {}: {error}", path.display()),
+            }),
+        }
+    }
+
+    /// Parse raw `.windignore` text into normalized rules.
+    pub fn parse(text: &str) -> Self {
+        let rules = text
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .map(ToString::to_string)
+            .collect();
+        Self { rules }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rules.is_empty()
+    }
+
+    /// True when any rule ignores the `/`-normalized workspace-relative path.
+    pub fn matches(&self, relative: &str, is_dir: bool) -> bool {
+        let name = relative.rsplit('/').next().unwrap_or(relative);
+        self.rules
+            .iter()
+            .any(|rule| rule_matches(rule, relative, name, is_dir))
+    }
+}
+
+fn rule_matches(rule: &str, relative: &str, name: &str, is_dir: bool) -> bool {
+    if let Some(directory) = rule.strip_suffix('/') {
+        // Directory rule: descendants by path prefix, or the directory itself
+        // (by segment name at any depth, or by relative path).
+        return relative.starts_with(&format!("{directory}/"))
+            || (is_dir && (name == directory || relative == directory));
+    }
+    if rule.contains('*') {
+        return wildcard_match(rule, name) || wildcard_match(rule, relative);
+    }
+    if rule.contains('/') {
+        return relative == rule || relative.starts_with(&format!("{rule}/"));
+    }
+    name == rule || relative == rule || relative.starts_with(&format!("{rule}/"))
+}
+
+/// Minimal glob supporting `*` (any run of characters, including `/`). No `?`,
+/// no `**`, no character classes: nothing the syntax above needs.
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let pattern: Vec<char> = pattern.chars().collect();
+    let text: Vec<char> = text.chars().collect();
+    let (mut p, mut t) = (0usize, 0usize);
+    let mut star: Option<usize> = None;
+    let mut mark = 0usize;
+    while t < text.len() {
+        if p < pattern.len() && pattern[p] == text[t] {
+            p += 1;
+            t += 1;
+        } else if p < pattern.len() && pattern[p] == '*' {
+            star = Some(p);
+            mark = t;
+            p += 1;
+        } else if let Some(star_index) = star {
+            p = star_index + 1;
+            mark += 1;
+            t = mark;
+        } else {
+            return false;
+        }
+    }
+    while p < pattern.len() && pattern[p] == '*' {
+        p += 1;
+    }
+    p == pattern.len()
+}
 
 /// What a locked-in workspace file is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,8 +162,9 @@ impl ScannedFile {
 /// Scan a workspace root deterministically: files sorted by path, content read
 /// once, hashed with SHA-256.
 pub fn scan_workspace(root: &Path) -> Result<Vec<ScannedFile>, IntelligenceError> {
+    let ignore = WindIgnore::load(root)?;
     let mut files = Vec::new();
-    scan_dir(root, root, &mut files)?;
+    scan_dir(root, root, &ignore, &mut files)?;
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
 }
@@ -69,6 +172,7 @@ pub fn scan_workspace(root: &Path) -> Result<Vec<ScannedFile>, IntelligenceError
 fn scan_dir(
     root: &Path,
     directory: &Path,
+    ignore: &WindIgnore,
     files: &mut Vec<ScannedFile>,
 ) -> Result<(), IntelligenceError> {
     let entries = match fs::read_dir(directory) {
@@ -94,16 +198,26 @@ fn scan_dir(
             .and_then(|name| name.to_str())
             .unwrap_or_default()
             .to_string();
+        let relative = relative_path(root, &path);
         if path.is_dir() {
             if SKIP_DIRS.contains(&name.as_str()) || name.starts_with('.') {
                 continue;
             }
-            scan_dir(root, &path, files)?;
+            if relative
+                .as_deref()
+                .is_some_and(|relative| ignore.matches(relative, true))
+            {
+                continue;
+            }
+            scan_dir(root, &path, ignore, files)?;
             continue;
         }
-        let Some(relative) = relative_path(root, &path) else {
+        let Some(relative) = relative else {
             continue;
         };
+        if ignore.matches(&relative, false) {
+            continue;
+        }
         let Some(kind) = classify(&relative) else {
             continue;
         };
@@ -253,5 +367,70 @@ mod tests {
         );
         let text = fs::read_to_string(dir.path().join(".git/info/exclude")).unwrap();
         assert_eq!(text.matches(".wind/").count(), 1);
+    }
+
+    #[test]
+    fn scan_skips_environment_coverage_and_benchmark_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("lib.rs"), "fn lib() {}").unwrap();
+        for skipped in [
+            "venv",
+            "coverage",
+            "benchmark_runs",
+            "benchmark_datasets",
+            ".venv",
+            "node_modules",
+        ] {
+            let nested = dir.path().join(skipped);
+            fs::create_dir_all(&nested).unwrap();
+            fs::write(nested.join("noise.rs"), "fn noise() {}").unwrap();
+        }
+
+        let files = scan_workspace(dir.path()).unwrap();
+        let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, vec!["lib.rs"]);
+    }
+
+    #[test]
+    fn windignore_rules_are_honored() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("keep.rs"), "fn keep() {}").unwrap();
+        fs::write(dir.path().join("schema.generated.rs"), "fn generated() {}").unwrap();
+        fs::write(dir.path().join("explicit.rs"), "fn explicit() {}").unwrap();
+        fs::write(dir.path().join("notes.tmp"), "scratch").unwrap();
+        fs::create_dir_all(dir.path().join("vendor")).unwrap();
+        fs::write(dir.path().join("vendor").join("dep.rs"), "fn dep() {}").unwrap();
+        fs::create_dir_all(dir.path().join("nested").join("temp")).unwrap();
+        fs::write(
+            dir.path().join("nested").join("temp").join("drop.rs"),
+            "fn drop() {}",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join(WINDIGNORE_FILE),
+            "# comment lines are ignored\n\n  vendor/  \ntemp/\n*.generated.rs\n*.tmp\nexplicit.rs\n",
+        )
+        .unwrap();
+
+        let files = scan_workspace(dir.path()).unwrap();
+        let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, vec!["keep.rs"]);
+    }
+
+    #[test]
+    fn windignore_parse_drops_comments_and_blanks() {
+        let ignore = WindIgnore::parse("# note\n\n  vendor/  \nkeep.rs\n");
+        assert_eq!(ignore.rules, vec!["vendor/", "keep.rs"]);
+        assert!(!ignore.is_empty());
+        assert!(WindIgnore::default().is_empty());
+    }
+
+    #[test]
+    fn windignore_path_and_name_rules_match_relative_paths() {
+        let ignore = WindIgnore::parse("src/generated/\nbuild.rs\n");
+        assert!(ignore.matches("src/generated", true));
+        assert!(ignore.matches("src/generated/child.rs", false));
+        assert!(ignore.matches("build.rs", false));
+        assert!(!ignore.matches("src/main.rs", false));
     }
 }
