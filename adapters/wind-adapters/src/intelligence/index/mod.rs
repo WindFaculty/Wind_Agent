@@ -58,6 +58,16 @@ impl WorkspaceIntelligence {
         self.generation.load(Ordering::SeqCst)
     }
 
+    /// P31: whether the loaded index holds no files. Startup uses this to skip
+    /// the full workspace scan when a persisted index already exists; a
+    /// poisoned lock is treated as empty so the caller falls back to a refresh.
+    pub fn is_empty(&self) -> bool {
+        self.index
+            .read()
+            .map(|idx| idx.snapshot().files().is_empty())
+            .unwrap_or(true)
+    }
+
     /// Refresh the index incrementally. Only files whose content hash changed
     /// are re-parsed; deleted files are dropped.
     pub fn refresh(&self) -> Result<IndexReport, IntelligenceError> {

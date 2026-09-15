@@ -14,9 +14,14 @@ pub enum DebugCommand {
         session_id: String,
         create_snapshot: bool,
     },
+    /// P31: measure runtime startup latency and report the reused index size.
+    Startup,
 }
 
 pub fn run(args: RuntimeArgs, command: DebugCommand) -> i32 {
+    if let DebugCommand::Startup = command {
+        return startup(args);
+    }
     let runtime = match open_runtime(&args) {
         Ok(runtime) => runtime,
         Err(error) => return fail(&error),
@@ -82,6 +87,29 @@ pub fn run(args: RuntimeArgs, command: DebugCommand) -> i32 {
                 Err(error) => fail(&error),
             }
         }
+        DebugCommand::Startup => unreachable!("startup is handled before opening the runtime"),
+    }
+}
+
+/// P31: time a full runtime open and report the index that was reused. A warm
+/// workspace skips the startup scan, so this is the signal that the
+/// performance pass is active.
+fn startup(args: RuntimeArgs) -> i32 {
+    let started = std::time::Instant::now();
+    let runtime = match open_runtime(&args) {
+        Ok(runtime) => runtime,
+        Err(error) => return fail(&error),
+    };
+    let open_ms = started.elapsed().as_millis() as u64;
+    let value = json!({
+        "status": "ok",
+        "open_ms": open_ms,
+        "indexed_files": runtime.tools.indexed_files(),
+    });
+    println!("{}", serde_json::to_string_pretty(&value).unwrap());
+    match runtime.shutdown() {
+        Ok(()) => exit::OK,
+        Err(error) => fail(&error),
     }
 }
 

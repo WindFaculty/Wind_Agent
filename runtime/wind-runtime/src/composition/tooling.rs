@@ -389,6 +389,11 @@ impl Tooling {
         self.pipeline.tool_schemas()
     }
 
+    /// P31: files currently in the code-intelligence index (`0` when disabled).
+    pub fn indexed_files(&self) -> usize {
+        self.pipeline.indexed_files()
+    }
+
     /// Crash recovery for the tool ledger.
     pub fn reconcile(&self) -> Result<wind_adapters::tools::ReconcileReport, AppError> {
         self.pipeline

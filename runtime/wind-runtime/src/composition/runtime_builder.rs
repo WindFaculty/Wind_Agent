@@ -178,13 +178,19 @@ impl WindRuntime {
         let intelligence = match WorkspaceIntelligence::open(&options.workspace_root) {
             Ok(intelligence) => {
                 let intelligence = Arc::new(intelligence);
-                if let Err(error) = intelligence.refresh() {
-                    tracing::warn!(
-                        component = "wind-runtime",
-                        event = "intelligence.refresh_failed",
-                        error = %error,
-                        "code intelligence index could not be refreshed at startup"
-                    );
+                // P31: a persisted index is reused verbatim at startup. The
+                // full workspace scan + per-file hashing only runs when the
+                // index is empty (first run, corrupt store, or version bump);
+                // mutations refresh it on demand inside the tool loop.
+                if intelligence.is_empty() {
+                    if let Err(error) = intelligence.refresh() {
+                        tracing::warn!(
+                            component = "wind-runtime",
+                            event = "intelligence.refresh_failed",
+                            error = %error,
+                            "code intelligence index could not be refreshed at startup"
+                        );
+                    }
                 }
                 Some(intelligence)
             }

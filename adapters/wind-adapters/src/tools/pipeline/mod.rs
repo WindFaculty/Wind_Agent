@@ -422,4 +422,14 @@ impl ToolPipeline {
             );
         }
     }
+
+    /// P31: files currently present in the code-intelligence index. `0` when
+    /// the composition has no intelligence port; used by startup diagnostics.
+    pub fn indexed_files(&self) -> usize {
+        self.intelligence
+            .as_ref()
+            .and_then(|intelligence| intelligence.index().ok())
+            .map(|index| index.snapshot().files().len())
+            .unwrap_or(0)
+    }
 }

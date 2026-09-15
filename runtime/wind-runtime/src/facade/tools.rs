@@ -27,6 +27,12 @@ impl ToolFacade {
         self.core.tooling.tool_schemas()
     }
 
+    /// P31: files currently in the code-intelligence index (`0` when the
+    /// workspace has no intelligence index). Used by startup diagnostics.
+    pub fn indexed_files(&self) -> usize {
+        self.core.tooling.indexed_files()
+    }
+
     /// Pending approval requests.
     pub fn pending_approvals(&self) -> Result<Vec<ApprovalRequestRow>, AppError> {
         self.core.tooling.pending_approvals()

@@ -313,6 +313,8 @@ pub enum DebugCommand {
         #[arg(long)]
         create_snapshot: bool,
     },
+    /// P31: measure runtime startup latency and report the reused index size.
+    Startup,
 }
 
 #[derive(Debug, Subcommand)]
@@ -761,5 +763,6 @@ fn split_debug_command(command: DebugCommand) -> commands::debug::DebugCommand {
             session_id,
             create_snapshot,
         },
+        DebugCommand::Startup => Inner::Startup,
     }
 }
