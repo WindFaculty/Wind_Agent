@@ -110,7 +110,7 @@ fn p22_bare_wind_opens_interactive_session() {
     assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
     let text = stdout(&output);
     assert!(
-        text.contains("WindAgent chat"),
+        text.contains("Wind Agent"),
         "bare wind must open the interactive session: {text}"
     );
     assert!(
