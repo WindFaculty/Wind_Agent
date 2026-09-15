@@ -25,6 +25,7 @@ pub struct SetupArgs {
     pub model: Option<String>,
     pub key: Option<String>,
     pub global: bool,
+    pub debug: bool,
 }
 
 fn global_config_dir() -> Option<PathBuf> {
@@ -177,6 +178,7 @@ pub fn run(args: SetupArgs) -> i32 {
             json: args.json,
             workspace_root: args.workspace_root.clone(),
             profile: args.profile.clone(),
+            debug: args.debug,
         };
         let runtime = match open_runtime(&runtime_args) {
             Ok(runtime) => runtime,

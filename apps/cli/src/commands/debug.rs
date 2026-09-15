@@ -2,7 +2,7 @@
 //! go through the application facade; no direct database access.
 
 use crate::exit;
-use crate::runtime_support::{exit_for_error, open_runtime, RuntimeArgs};
+use crate::runtime_support::{open_runtime, RuntimeArgs};
 use serde_json::json;
 use wind_runtime::{AppError, SessionId};
 
@@ -86,6 +86,5 @@ pub fn run(args: RuntimeArgs, command: DebugCommand) -> i32 {
 }
 
 fn fail(error: &AppError) -> i32 {
-    eprintln!("[fail] {error}");
-    exit_for_error(error)
+    crate::runtime_support::report_error(false, error)
 }

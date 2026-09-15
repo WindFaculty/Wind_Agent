@@ -5,7 +5,7 @@
 //! therefore create or lock) the target runtime root.
 
 use crate::exit;
-use crate::runtime_support::{exit_for_error, open_runtime, RuntimeArgs};
+use crate::runtime_support::{open_runtime, RuntimeArgs};
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -122,6 +122,5 @@ fn resolve_backup_dir(args: &RuntimeArgs, requested: Option<PathBuf>) -> Result<
 }
 
 fn fail(error: &wind_runtime::AppError) -> i32 {
-    eprintln!("[fail] {error}");
-    exit_for_error(error)
+    crate::runtime_support::report_error(false, error)
 }

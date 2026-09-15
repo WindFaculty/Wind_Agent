@@ -17,7 +17,10 @@ pub mod workspace;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
-/// Exit conventions shared with G02-G04 (`docs/contracts/errors.md` §4).
+/// Exit conventions shared with G02-G04 (`docs/contracts/errors.md` §4; P30
+/// freezes the mapping: 0 OK, 2 INVALID, 10 POLICY_DENIED, 11 APPROVAL_PENDING,
+/// 12 CANCELLED, 13 VERIFICATION_FAILED, 14 CONFLICT, 20 WORKSPACE_ERROR,
+/// 70 INTERNAL).
 pub mod exit {
     pub const OK: i32 = 0;
     pub const INVALID: i32 = 2;
@@ -26,6 +29,7 @@ pub mod exit {
     pub const CANCELLED: i32 = 12;
     pub const VERIFICATION_FAILED: i32 = 13;
     pub const CONFLICT: i32 = 14;
+    pub const WORKSPACE_ERROR: i32 = 20;
     pub const INTERNAL: i32 = 70;
 }
 
@@ -41,6 +45,11 @@ pub struct Cli {
     /// Emit machine-readable JSON on stdout.
     #[arg(long, global = true)]
     pub json: bool,
+
+    /// Verbose debug mode: DEBUG-level logging on stderr and full, redacted
+    /// error cause chains (PHASE 13).
+    #[arg(long, global = true)]
+    pub debug: bool,
 
     /// Workspace root used for configuration discovery (default: cwd).
     #[arg(long, global = true, value_name = "DIR")]
@@ -378,6 +387,11 @@ pub enum DepsCommand {
 
 /// Dispatch a parsed CLI invocation and return the process exit code.
 pub fn run(cli: Cli) -> i32 {
+    // P30: `--debug` installs verbose stderr logging before any command runs so
+    // startup diagnostics are captured. It also switches error rendering to
+    // full (redacted) cause chains; stdout is never affected.
+    runtime_support::configure_debug(cli.debug);
+
     // P24: resolve the workspace before any command runs. The explicit
     // `--workspace` flag always wins; otherwise discovery starts at the CWD and
     // walks up to the nearest Git root so `wind` works from any subdirectory.
@@ -406,6 +420,7 @@ pub fn run(cli: Cli) -> i32 {
             model,
             key,
             global,
+            debug: cli.debug,
         }),
         Command::Auth { command } => match command {
             AuthCommand::Set { provider, key } => {
@@ -414,6 +429,7 @@ pub fn run(cli: Cli) -> i32 {
                         json: cli.json,
                         workspace_root,
                         profile: cli.profile.clone(),
+                        debug: cli.debug,
                     },
                     provider,
                     key,
@@ -423,6 +439,7 @@ pub fn run(cli: Cli) -> i32 {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
+                debug: cli.debug,
             }),
             AuthCommand::Remove { provider } => {
                 commands::auth::remove(
@@ -430,6 +447,7 @@ pub fn run(cli: Cli) -> i32 {
                         json: cli.json,
                         workspace_root,
                         profile: cli.profile.clone(),
+                        debug: cli.debug,
                     },
                     provider,
                 )
@@ -470,6 +488,7 @@ pub fn run(cli: Cli) -> i32 {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
+                debug: cli.debug,
             };
             commands::session::run(args, split_session_command(command))
         }
@@ -478,6 +497,7 @@ pub fn run(cli: Cli) -> i32 {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
+                debug: cli.debug,
             };
             commands::artifact::run(args, split_artifact_command(command))
         }
@@ -486,6 +506,7 @@ pub fn run(cli: Cli) -> i32 {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
+                debug: cli.debug,
             };
             commands::backup::run(args, split_backup_command(command))
         }
@@ -494,6 +515,7 @@ pub fn run(cli: Cli) -> i32 {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
+                debug: cli.debug,
             };
             commands::chat::chat(args, session)
         }
@@ -507,6 +529,7 @@ pub fn run(cli: Cli) -> i32 {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
+                debug: cli.debug,
             };
             commands::chat::run(args, prompt, session, idempotency_key, cancel_after_ms)
         }
@@ -515,6 +538,7 @@ pub fn run(cli: Cli) -> i32 {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
+                debug: cli.debug,
             };
             commands::chat::cancel(args, turn_id, reason)
         }
@@ -523,6 +547,7 @@ pub fn run(cli: Cli) -> i32 {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
+                debug: cli.debug,
             };
             commands::chat::models(args)
         }
@@ -531,6 +556,7 @@ pub fn run(cli: Cli) -> i32 {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
+                debug: cli.debug,
             };
             commands::chat::providers(args)
         }
@@ -539,6 +565,7 @@ pub fn run(cli: Cli) -> i32 {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
+                debug: cli.debug,
             };
             commands::chat::usage(args, session)
         }
@@ -547,6 +574,7 @@ pub fn run(cli: Cli) -> i32 {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
+                debug: cli.debug,
             };
             commands::tooling::tools(args)
         }
@@ -555,6 +583,7 @@ pub fn run(cli: Cli) -> i32 {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
+                debug: cli.debug,
             };
             commands::tooling::approvals(args)
         }
@@ -567,6 +596,7 @@ pub fn run(cli: Cli) -> i32 {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
+                debug: cli.debug,
             };
             commands::tooling::decide(args, approval_id, deny, reason)
         }
@@ -581,6 +611,7 @@ pub fn run(cli: Cli) -> i32 {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
+                debug: cli.debug,
             };
             commands::tooling::task(args, prompt, session, verify, resume_operation, turn)
         }
@@ -601,6 +632,7 @@ pub fn run(cli: Cli) -> i32 {
                 json: cli.json,
                 workspace_root,
                 profile: cli.profile.clone(),
+                debug: cli.debug,
             };
             commands::debug::run(args, split_debug_command(command))
         }

@@ -24,12 +24,23 @@ pub fn run(args: DoctorArgs) -> i32 {
     if args.json {
         println!("{}", serde_json::to_string_pretty(&machine).unwrap());
     } else {
-        println!("wind doctor — {}", report.status().as_str().to_uppercase());
+        // PHASE 11: `wind doctor` is the primary deployment gate. The human
+        // renderer is a deterministic check list closed by READY/FAILED.
+        println!("Wind Doctor");
+        println!();
         for (name, check) in &report.checks {
-            println!("  [{:>4}] {name}: {}", check.status.as_str(), check.detail);
+            println!(
+                "[{}] {name}: {}",
+                check.status.as_str().to_uppercase(),
+                check.detail
+            );
         }
-        if !report.is_ok() {
-            println!("doctor failed; no configuration was mutated");
+        println!();
+        if report.is_ok() {
+            println!("READY");
+        } else {
+            println!("FAILED");
+            eprintln!("doctor failed; no configuration was mutated");
         }
     }
 

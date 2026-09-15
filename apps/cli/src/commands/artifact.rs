@@ -1,7 +1,7 @@
 //! `wind artifact ...` commands (G02-12).
 
 use crate::exit;
-use crate::runtime_support::{exit_for_error, open_runtime, RuntimeArgs};
+use crate::runtime_support::{open_runtime, RuntimeArgs};
 use serde_json::json;
 use std::path::PathBuf;
 use wind_runtime::{AppError, ArtifactId, SessionId};
@@ -134,7 +134,5 @@ pub fn run(args: RuntimeArgs, command: ArtifactCommand) -> i32 {
 }
 
 fn fail(json_output: bool, error: &AppError) -> i32 {
-    let _ = json_output;
-    eprintln!("[fail] {error}");
-    exit_for_error(error)
+    crate::runtime_support::report_error(json_output, error)
 }

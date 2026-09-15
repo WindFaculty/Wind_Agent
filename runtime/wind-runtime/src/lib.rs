@@ -145,3 +145,33 @@ pub fn init_diagnostics_logging() -> Result<(), AppError> {
         Err(error) => Err(AppError::Logging(error)),
     }
 }
+
+/// Initialize process logging in verbose debug mode (`wind --debug`, PHASE 13).
+///
+/// Emits DEBUG-level, human-readable records on stderr — always through the
+/// redacting writer, so credential material can never reach the terminal. The
+/// correlation/session spans already attached by the runtime make every record
+/// traceable end to end. Repeated calls are harmless.
+pub fn init_debug_logging() -> Result<(), AppError> {
+    use wind_platform::observability::{
+        LogDestination as ObsDestination, LogFormat as ObsFormat, LoggingInit,
+    };
+    let settings = LoggingInit {
+        level: tracing::Level::DEBUG,
+        format: ObsFormat::Text,
+        destination: ObsDestination::Stderr,
+    };
+    let result = match wind_platform::observability::init(settings) {
+        Ok(_) => Ok(()),
+        Err(wind_platform::observability::LoggingError::AlreadyInitialized) => Ok(()),
+        Err(error) => Err(AppError::Logging(error)),
+    };
+    if result.is_ok() {
+        tracing::debug!(
+            component = "wind-cli",
+            event = "cli.debug.enabled",
+            "verbose debug logging enabled (level=DEBUG)"
+        );
+    }
+    result
+}

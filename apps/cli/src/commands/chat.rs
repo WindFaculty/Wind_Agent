@@ -6,7 +6,7 @@
 
 use crate::exit;
 use crate::runtime_support::{
-    ensure_configured, exit_for_error, exit_for_receipt, open_runtime, print_json, RuntimeArgs,
+    ensure_configured, exit_for_receipt, open_runtime, print_json, RuntimeArgs,
 };
 use serde_json::{json, Value};
 use std::io::{BufRead, IsTerminal, Write};
@@ -106,15 +106,7 @@ impl GatewayConsumer for CliConsumer {
 }
 
 fn fail(json_output: bool, error: &AppError) -> i32 {
-    if json_output {
-        println!(
-            "{}",
-            serde_json::json!({"status": "error", "error": error.to_string()})
-        );
-    } else {
-        eprintln!("[fail] {error}");
-    }
-    exit_for_error(error)
+    crate::runtime_support::report_error(json_output, error)
 }
 
 /// Resolve or create an ACTIVE session for chat/run.

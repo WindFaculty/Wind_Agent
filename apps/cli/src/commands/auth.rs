@@ -5,7 +5,7 @@
 //! only presence, never the value.
 
 use crate::exit;
-use crate::runtime_support::{exit_for_error, open_runtime, print_json, RuntimeArgs};
+use crate::runtime_support::{open_runtime, print_json, RuntimeArgs};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::io::{BufRead, IsTerminal, Write};
@@ -57,7 +57,7 @@ pub fn set(args: RuntimeArgs, provider: String, key: Option<String>) -> i32 {
     };
     let runtime = match open_runtime(&args) {
         Ok(runtime) => runtime,
-        Err(error) => return report_error(args.json, &error.to_string()),
+        Err(error) => return crate::runtime_support::report_error(args.json, &error),
     };
     let result = runtime.models.set_credential(&provider, &secret);
     let _ = runtime.shutdown();
@@ -72,14 +72,7 @@ pub fn set(args: RuntimeArgs, provider: String, key: Option<String>) -> i32 {
             }
             exit::OK
         }
-        Err(error) => {
-            if args.json {
-                println!("{}", json!({"status": "error", "error": error.to_string()}));
-            } else {
-                eprintln!("[fail] {error}");
-            }
-            exit_for_error(&error)
-        }
+        Err(error) => crate::runtime_support::report_error(args.json, &error),
     }
 }
 
@@ -87,7 +80,7 @@ pub fn set(args: RuntimeArgs, provider: String, key: Option<String>) -> i32 {
 pub fn status(args: RuntimeArgs) -> i32 {
     let runtime: WindRuntime = match open_runtime(&args) {
         Ok(runtime) => runtime,
-        Err(error) => return report_error(args.json, &error.to_string()),
+        Err(error) => return crate::runtime_support::report_error(args.json, &error),
     };
     let backend = backend_label(runtime.models.credential_backend()).to_string();
     let mut providers: BTreeSet<String> = runtime
@@ -132,7 +125,7 @@ pub fn status(args: RuntimeArgs) -> i32 {
 pub fn remove(args: RuntimeArgs, provider: String) -> i32 {
     let runtime = match open_runtime(&args) {
         Ok(runtime) => runtime,
-        Err(error) => return report_error(args.json, &error.to_string()),
+        Err(error) => return crate::runtime_support::report_error(args.json, &error),
     };
     let result = runtime.models.delete_credential(&provider);
     let _ = runtime.shutdown();
@@ -150,13 +143,6 @@ pub fn remove(args: RuntimeArgs, provider: String) -> i32 {
             }
             exit::OK
         }
-        Err(error) => {
-            if args.json {
-                println!("{}", json!({"status": "error", "error": error.to_string()}));
-            } else {
-                eprintln!("[fail] {error}");
-            }
-            exit_for_error(&error)
-        }
+        Err(error) => crate::runtime_support::report_error(args.json, &error),
     }
 }

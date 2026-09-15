@@ -2,9 +2,7 @@
 //! `wind task` (coding loop). Thin clients over the durable runtime.
 
 use crate::exit;
-use crate::runtime_support::{
-    ensure_configured, exit_for_error, open_runtime, print_json, RuntimeArgs,
-};
+use crate::runtime_support::{ensure_configured, open_runtime, print_json, RuntimeArgs};
 use serde_json::{json, Value};
 use std::io::{IsTerminal, Write};
 use wind_runtime::{
@@ -212,12 +210,7 @@ impl GatewayConsumer for TaskConsumer {
 }
 
 fn fail(json: bool, error: &AppError) -> i32 {
-    if json {
-        println!("{}", json!({"status": "error", "error": error.to_string()}));
-    } else {
-        eprintln!("[fail] {error}");
-    }
-    exit_for_error(error)
+    crate::runtime_support::report_error(json, error)
 }
 
 fn with_runtime(args: &RuntimeArgs, f: impl FnOnce(&WindRuntime) -> i32) -> i32 {

@@ -4,9 +4,7 @@
 //! writes SQL or touches storage internals.
 
 use crate::exit;
-use crate::runtime_support::{
-    exit_for_error, exit_for_receipt, open_runtime, print_json, RuntimeArgs,
-};
+use crate::runtime_support::{exit_for_receipt, open_runtime, print_json, RuntimeArgs};
 use serde_json::{json, Value};
 use wind_runtime::{AppError, CommandReceipt, ReceiptDisposition, SessionFacade, SessionId};
 
@@ -334,15 +332,7 @@ fn print_receipt(json_output: bool, label: &str, receipt: &CommandReceipt) {
 }
 
 fn fail(json_output: bool, error: &AppError) -> i32 {
-    if json_output {
-        println!(
-            "{}",
-            serde_json::json!({"status": "error", "error": error.to_string()})
-        );
-    } else {
-        eprintln!("[fail] {error}");
-    }
-    exit_for_error(error)
+    crate::runtime_support::report_error(json_output, error)
 }
 
 fn session_view_json(view: &wind_runtime::SessionView) -> Value {
