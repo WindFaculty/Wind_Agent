@@ -32,6 +32,8 @@ pub enum AppError {
     Agent(#[from] wind_agent::AgentError),
     #[error("model runtime configuration failure: {0}")]
     Model(String),
+    #[error("credential store failure: {0}")]
+    Secrets(String),
     #[error("runtime rejected the request: {0}")]
     Rejected(RuntimeError),
     #[error("internal application error: {0}")]

@@ -79,6 +79,9 @@ pub struct ModelRuntime {
     gateway: Arc<ModelGatewayService>,
     agent: Arc<AgentRuntime>,
     providers: ProviderConfig,
+    /// OS credential store handle for `wind auth` (P25): CRUD keyed by
+    /// `<prefix>/<provider>`. Values never cross the facade.
+    os_secrets: OsCredentialStore,
 }
 
 impl ModelRuntime {
@@ -151,8 +154,9 @@ impl ModelRuntime {
             }
         }
 
+        let os_secrets = OsCredentialStore::with_default_prefix();
         let secrets: Arc<dyn SecretStore> = Arc::new(LayeredSecretStore::new(
-            OsCredentialStore::with_default_prefix(),
+            os_secrets.clone(),
             EnvSecretStore::from_map(env),
         ));
         let credentials: Arc<dyn CredentialResolver> =
@@ -241,11 +245,22 @@ impl ModelRuntime {
             gateway,
             agent,
             providers,
+            os_secrets,
         })
     }
 
     pub fn catalog(&self) -> &Arc<StaticModelCatalog> {
         &self.catalog
+    }
+
+    /// OS credential store used by `wind auth set|status|remove` (P25).
+    pub fn os_credential_store(&self) -> &OsCredentialStore {
+        &self.os_secrets
+    }
+
+    /// Human-diagnostic backend name of the credential store.
+    pub fn credential_backend(&self) -> &'static str {
+        self.os_secrets.backend()
     }
 
     pub fn gateway(&self) -> &Arc<ModelGatewayService> {

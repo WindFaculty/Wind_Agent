@@ -2,7 +2,9 @@
 //! `wind task` (coding loop). Thin clients over the durable runtime.
 
 use crate::exit;
-use crate::runtime_support::{exit_for_error, open_runtime, print_json, RuntimeArgs};
+use crate::runtime_support::{
+    ensure_configured, exit_for_error, open_runtime, print_json, RuntimeArgs,
+};
 use serde_json::json;
 use wind_runtime::{
     AppError, CancelToken, CodingOutcome, CodingReport, ConsumeOutcome, GatewayConsumer,
@@ -164,6 +166,9 @@ pub fn task(
     turn: Option<String>,
 ) -> i32 {
     with_runtime(&args, |runtime| {
+        if let Some(code) = ensure_configured(runtime, args.json) {
+            return code;
+        }
         let session_id =
             match crate::commands::chat::ensure_session(runtime, &args, session.as_deref()) {
                 Ok(id) => id,

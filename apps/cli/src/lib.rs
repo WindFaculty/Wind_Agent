@@ -60,6 +60,26 @@ pub struct Cli {
 pub enum Command {
     /// Check toolchain, configuration, workspace and schema state (read-only).
     Doctor,
+    /// First-run setup: configure a provider, model and credential (P25).
+    Setup {
+        /// Provider name (e.g. openrouter). Default: openrouter.
+        #[arg(long, default_value = "openrouter")]
+        provider: String,
+        /// Default model identifier (e.g. openai/gpt-4o-mini or openrouter/z-ai/glm-5.3-flash).
+        #[arg(long)]
+        model: Option<String>,
+        /// API credential key for the provider.
+        #[arg(long)]
+        key: Option<String>,
+        /// Write to global configuration instead of current workspace.
+        #[arg(long)]
+        global: bool,
+    },
+    /// Provider credential management (Windows Credential Manager).
+    Auth {
+        #[command(subcommand)]
+        command: AuthCommand,
+    },
     /// Configuration commands.
     Config {
         #[command(subcommand)]
@@ -298,6 +318,32 @@ pub enum ConfigCommand {
         #[arg(long)]
         effective: bool,
     },
+    /// Update a configuration value (e.g. `wind config set model <id>`).
+    Set {
+        /// Configuration key (supported: `model`).
+        key: String,
+        /// New value.
+        value: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AuthCommand {
+    /// Store a provider credential in Windows Credential Manager.
+    Set {
+        /// Provider name (e.g. openrouter).
+        provider: String,
+        /// Credential value; read from stdin (prompt/pipe) when omitted.
+        #[arg(long)]
+        key: Option<String>,
+    },
+    /// Show credential status for configured providers (never the value).
+    Status,
+    /// Remove a provider credential from Windows Credential Manager.
+    Remove {
+        /// Provider name (e.g. openrouter).
+        provider: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -347,6 +393,48 @@ pub fn run(cli: Cli) -> i32 {
             workspace_root,
             profile: cli.profile.clone(),
         }),
+        Command::Setup {
+            provider,
+            model,
+            key,
+            global,
+        } => commands::setup::run(commands::setup::SetupArgs {
+            json: cli.json,
+            workspace_root,
+            profile: cli.profile.clone(),
+            provider,
+            model,
+            key,
+            global,
+        }),
+        Command::Auth { command } => match command {
+            AuthCommand::Set { provider, key } => {
+                commands::auth::set(
+                    runtime_support::RuntimeArgs {
+                        json: cli.json,
+                        workspace_root,
+                        profile: cli.profile.clone(),
+                    },
+                    provider,
+                    key,
+                )
+            }
+            AuthCommand::Status => commands::auth::status(runtime_support::RuntimeArgs {
+                json: cli.json,
+                workspace_root,
+                profile: cli.profile.clone(),
+            }),
+            AuthCommand::Remove { provider } => {
+                commands::auth::remove(
+                    runtime_support::RuntimeArgs {
+                        json: cli.json,
+                        workspace_root,
+                        profile: cli.profile.clone(),
+                    },
+                    provider,
+                )
+            }
+        },
         Command::Config { command } => match command {
             ConfigCommand::Check { file } => {
                 commands::config::run_check(commands::config::CheckArgs {
@@ -362,6 +450,14 @@ pub fn run(cli: Cli) -> i32 {
                     workspace_root,
                     profile: cli.profile.clone(),
                     effective,
+                })
+            }
+            ConfigCommand::Set { key, value } => {
+                commands::config::run_set(commands::config::SetArgs {
+                    json: cli.json,
+                    workspace_root,
+                    key,
+                    value,
                 })
             }
         },

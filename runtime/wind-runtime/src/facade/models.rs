@@ -8,6 +8,7 @@ use crate::bootstrap::error::AppError;
 use crate::composition::core_modules::RuntimeCore;
 use std::sync::Arc;
 use wind_adapters::persistence::{ModelUsageRepository, UsageTotals};
+use wind_adapters::secrets::{SecretError, SecretStore};
 use wind_kernel::SessionId;
 use wind_model::catalog::StaticModelCatalog;
 use wind_platform::configuration::ProviderConfig;
@@ -42,6 +43,53 @@ impl ModelFacade {
         self.core.model.gateway().credential_present(instance_id)
     }
 
+    /// Backend name of the OS credential store (diagnostics only).
+    pub fn credential_backend(&self) -> &'static str {
+        self.core.model.credential_backend()
+    }
+
+    /// Store a provider credential in the OS credential manager under
+    /// `WindAgent/<provider>`. The plaintext value never leaves this call.
+    pub fn set_credential(&self, provider: &str, secret: &str) -> Result<(), AppError> {
+        self.core
+            .model
+            .os_credential_store()
+            .put(provider, secret)
+            .map_err(secret_error)
+    }
+
+    /// Remove the `WindAgent/<provider>` credential (idempotent).
+    pub fn delete_credential(&self, provider: &str) -> Result<(), AppError> {
+        self.core
+            .model
+            .os_credential_store()
+            .delete(provider)
+            .map_err(secret_error)
+    }
+
+    /// Whether `WindAgent/<provider>` exists in the OS credential manager.
+    pub fn has_credential(&self, provider: &str) -> Result<bool, AppError> {
+        self.core
+            .model
+            .os_credential_store()
+            .metadata(provider)
+            .map(|metadata| metadata.map(|metadata| metadata.present).unwrap_or(false))
+            .map_err(secret_error)
+    }
+
+    /// P25 readiness: at least one provider instance is configured and the
+    /// default instance's credential reference resolves (or is not required).
+    pub fn is_configured(&self) -> bool {
+        let config = self.providers_config();
+        if config.instances.is_empty() {
+            return false;
+        }
+        match config.resolved_default_instance() {
+            Some(instance) => self.credential_present(&instance.id) != Some(false),
+            None => false,
+        }
+    }
+
     /// Snapshot of gateway metrics (counts and latencies; no provider handles).
     pub fn gateway_metrics(&self) -> Arc<wind_model::application::GatewayMetrics> {
         self.core.model.gateway().metrics()
@@ -55,4 +103,10 @@ impl ModelFacade {
             None => ModelUsageRepository.totals(conn),
         })?)
     }
+}
+
+/// Map a credential-store failure to the application error surface. The
+/// message is the backend diagnosis; the value is never included.
+fn secret_error(error: SecretError) -> AppError {
+    AppError::Secrets(error.to_string())
 }

@@ -51,10 +51,26 @@ writer_queue_size = 1024
 enqueue_timeout_ms = 250
 "#;
 
+/// P25: the interactive contract is only reachable from a *configured*
+/// workspace. A scripted provider needs no credential, so the fixture stays
+/// self-contained while satisfying the first-run gate.
+const PROVIDER_CONFIG: &str = r#"
+config_version = 1
+default_instance = "scripted-main"
+
+[[instance]]
+id = "scripted-main"
+provider = "scripted"
+protocol = "scripted"
+model = "scripted/main"
+scenario = "text-basic"
+"#;
+
 fn workspace_with(config: &str) -> TempDir {
     let ws = tempfile::tempdir().unwrap();
     fs::create_dir_all(ws.path().join("config")).unwrap();
     fs::write(ws.path().join("config/wind.toml"), config).unwrap();
+    fs::write(ws.path().join("config/providers.toml"), PROVIDER_CONFIG).unwrap();
     ws
 }
 

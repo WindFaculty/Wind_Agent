@@ -15,6 +15,29 @@ pub struct RuntimeArgs {
     pub profile: Option<String>,
 }
 
+/// Exact message rendered by the first-run onboarding (P25, PHASE 4).
+pub const NOT_CONFIGURED: &str = "Wind Agent is not configured. Run: wind setup";
+
+/// First-run guard: block `chat`/`run`/`task` until a provider instance and its
+/// default credential exist. Returns the exit code to use when not configured.
+pub fn ensure_configured(runtime: &WindRuntime, json: bool) -> Option<i32> {
+    if runtime.models.is_configured() {
+        return None;
+    }
+    if json {
+        print_json(
+            true,
+            &serde_json::json!({
+                "status": "NOT_CONFIGURED",
+                "message": NOT_CONFIGURED,
+            }),
+        );
+    } else {
+        eprintln!("Wind Agent is not configured.\n\nRun:\n    wind setup");
+    }
+    Some(exit::INVALID)
+}
+
 /// Open the durable runtime. Configuration logging is used when possible; a
 /// harness that already installed a subscriber falls back to External.
 pub fn open_runtime(args: &RuntimeArgs) -> Result<WindRuntime, AppError> {
@@ -53,7 +76,7 @@ pub fn exit_for_receipt(receipt: &CommandReceipt) -> i32 {
 
 pub fn exit_for_error(error: &AppError) -> i32 {
     match error {
-        AppError::Config(_) => exit::INVALID,
+        AppError::Config(_) | AppError::Secrets(_) => exit::INVALID,
         AppError::Rejected(runtime) => exit_for_code(runtime.code),
         AppError::Storage(storage) => {
             if storage.code() == ErrorCode::NotFound {

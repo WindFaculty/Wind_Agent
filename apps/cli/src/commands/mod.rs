@@ -1,6 +1,7 @@
 //! CLI commands. Each command returns an exit code from [`crate::exit`].
 
 pub mod artifact;
+pub mod auth;
 pub mod backup;
 pub mod chat;
 pub mod config;
@@ -9,4 +10,5 @@ pub mod deps;
 pub mod doctor;
 pub mod schema;
 pub mod session;
+pub mod setup;
 pub mod tooling;

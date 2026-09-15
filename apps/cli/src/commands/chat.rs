@@ -6,7 +6,7 @@
 
 use crate::exit;
 use crate::runtime_support::{
-    exit_for_error, exit_for_receipt, open_runtime, print_json, RuntimeArgs,
+    ensure_configured, exit_for_error, exit_for_receipt, open_runtime, print_json, RuntimeArgs,
 };
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
@@ -351,6 +351,9 @@ pub fn run(
         Ok(runtime) => runtime,
         Err(error) => return fail(args.json, &error),
     };
+    if let Some(code) = ensure_configured(&runtime, args.json) {
+        return code;
+    }
     let session_id = match ensure_session(&runtime, &args, session.as_deref()) {
         Ok(session_id) => session_id,
         Err(code) => return code,
@@ -387,6 +390,9 @@ pub fn chat(args: RuntimeArgs, session: Option<String>) -> i32 {
         Ok(runtime) => runtime,
         Err(error) => return fail(args.json, &error),
     };
+    if let Some(code) = ensure_configured(&runtime, args.json) {
+        return code;
+    }
     let session_id = match ensure_session(&runtime, &args, session.as_deref()) {
         Ok(session_id) => session_id,
         Err(code) => return code,
