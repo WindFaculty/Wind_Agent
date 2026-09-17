@@ -185,6 +185,15 @@ impl AgentRuntime {
         Ok(self.repository.session_messages(session_id, limit)?)
     }
 
+    /// Read-only turn snapshot (state + execution phase) for callers that must
+    /// decide whether a held turn can be resumed.
+    pub fn turn_snapshot(
+        &self,
+        turn_id: &TurnId,
+    ) -> Result<Option<crate::domain::turn_state::TurnSnapshot>, AgentError> {
+        Ok(self.repository.turn(turn_id)?)
+    }
+
     pub fn tool_calls_for_turn(
         &self,
         turn_id: &TurnId,

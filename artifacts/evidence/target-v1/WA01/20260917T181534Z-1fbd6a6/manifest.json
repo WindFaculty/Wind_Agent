@@ -1,0 +1,60 @@
+{
+  "run_id": "20260917T181534Z-1fbd6a6",
+  "plan_id": "WA01",
+  "phase_id": "WA01.P1/B02",
+  "status": "PASS",
+  "source_revision": "1fbd6a6ce49b668bf7a20bf91bbae03a004b29eb",
+  "baseline_revision": "8bf74d5a8f27dc57aa2b7ba1057a008e1f420bd9",
+  "branch": "main",
+  "dirty": true,
+  "dirty_state": [
+    "M adapters/wind-adapters/src/agent/repository.rs",
+    "M adapters/wind-adapters/src/persistence/agent/turn.rs",
+    "M adapters/wind-adapters/tests/session_recovery.rs",
+    "M core/agent/wind-agent/src/domain/turn_state.rs",
+    "M core/agent/wind-agent/src/facade.rs",
+    "M core/agent/wind-agent/src/ports/turn_repository.rs",
+    "M core/agent/wind-agent/src/termination/termination_policy.rs",
+    "M core/agent/wind-agent/tests/turn_state_machine.rs",
+    "M runtime/wind-runtime/src/facade/agents.rs",
+    "?? artifacts/evidence/target-v1/WA01/20260917T181534Z-1fbd6a6/"
+  ],
+  "decision": {
+    "question": "F-P3-1: đường non-interactive sau RECOVERY_HOLD — resume logical request hay finalize + submit mới? (ADR-018 §8.1)",
+    "choice": "resume logical request khi durable state chứng minh không có external effect chưa giải quyết; nếu có blocker thì fail closed với lý do hữu hạn (không replay, không tạo turn mới)",
+    "rules": [
+      "turn non-terminal + execution_phase = RECOVERY_HOLD mới được resume",
+      "blocker: model request non-terminal (runtime khác có thể sở hữu)",
+      "blocker: tool operation DISPATCHING/DISPATCHED/OUTCOME_UNKNOWN (effect chưa xác nhận)",
+      "blocker: tool operation WAITING_APPROVAL trên đường retry thường (đường --resume-operation vẫn đi qua)",
+      "resume là transition durable: execution_phase -> NULL, state giữ nguyên, event turn.resumed; lần thứ hai là no-op",
+      "terminal turn không bao giờ được hồi sinh"
+    ]
+  },
+  "commands": [
+    {"command": "powershell -File scripts/wa00-fault-harness.ps1", "exit_code": 0, "note": "toàn bộ 5 scenario PASS (lost-submit retry exit 0, 1 turn, 2 model.request.started; restart-host/stale-file giữ no-replay + user edit)", "log_ref": "logs/fault-harness-all.json"},
+    {"command": "cargo test -p wind-agent --test turn_state_machine --locked", "exit_code": 0, "note": "6/6, gồm clear_turn_hold_requires_a_held_turn", "log_ref": "logs/b02-targeted-suites.log"},
+    {"command": "cargo test -p wind-adapters --test session_recovery --locked", "exit_code": 0, "note": "3/3, gồm recovery_hold_resumes_once_and_keeps_the_turn_state", "log_ref": "logs/b02-targeted-suites.log"},
+    {"command": "cargo test -p wind-adapters --test p21_acceptance --locked", "exit_code": 0, "note": "5/5 — routing gate giữ nguyên (đổi tên symbol để không đổi vocabulary P18.4)", "log_ref": "logs/check-b02.log"},
+    {"command": "cargo test -p wind-runtime (durable_runtime, g03_chat, g04_e2e) + wind-cli (p29, p27, g04)", "exit_code": 0, "note": "không hồi quy recovery/approval/coding", "log_ref": "logs/b02-targeted-suites.log"},
+    {"command": "powershell -File scripts/check.ps1", "exit_code": 0, "note": "lint + build + toàn bộ suite + schema + python + doctor PASS", "log_ref": "logs/check-b02.log"}
+  ],
+  "test_results": [
+    {"id": "B02", "expected": "Harness lost-submit PASS: retry hoàn tất đúng 1 logical request, 1 turn, không effect lần hai", "actual": "retry exit 0; turns 1->1; model.request.started=2 (crash + retry); toàn bộ fault harness PASS", "status": "PASS"}
+  ],
+  "findings": [],
+  "unknowns": [
+    "B03 còn mở: turn held sau crash có tool effect chưa xác nhận vẫn non-terminal vĩnh viễn cho tới khi có đường finalize/reconcile tường minh (backlog B03)"
+  ],
+  "artifacts": [
+    {"path": "core/agent/wind-agent/src/domain/turn_state.rs", "note": "TransitionIntent::ClearHold + guard non-terminal & phase RECOVERY_HOLD"},
+    {"path": "core/agent/wind-agent/src/ports/turn_repository.rs", "note": "ClearHoldRequest/Result + clear_turn_hold"},
+    {"path": "core/agent/wind-agent/src/termination/termination_policy.rs", "note": "AgentRuntime::resume_held_turn + event turn.resumed"},
+    {"path": "adapters/wind-adapters/src/persistence/agent/turn.rs", "note": "clear_phase_if_held CAS"},
+    {"path": "adapters/wind-adapters/src/agent/repository.rs", "note": "triển khai clear_turn_hold"},
+    {"path": "runtime/wind-runtime/src/facade/agents.rs", "note": "resume_held_if_safe: blocker theo model request + tool operation"},
+    {"path": "artifacts/evidence/target-v1/WA01/20260917T181534Z-1fbd6a6/logs/check-b02.log", "sha256": "80259f2b011ef6a3f948e4dad932f9cdf7a8c9275cc8ed3e294b1b4038c3ed5c"},
+    {"path": "artifacts/evidence/target-v1/WA01/20260917T181534Z-1fbd6a6/logs/fault-harness-all.json", "sha256": "53279d0a3e9ae339dfa9508df529285a93d9336ba3d6402761ad335c202010b0"},
+    {"path": "artifacts/evidence/target-v1/WA01/20260917T181534Z-1fbd6a6/logs/b02-targeted-suites.log", "sha256": "8931364ac5a97b9159f04ac5c1598d5cc5c148b2edb838e9d7914c2cf453ee02"}
+  ]
+}

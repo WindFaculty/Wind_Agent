@@ -12,10 +12,11 @@ use crate::persistence::{
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use wind_agent::ports::turn_repository::{
-    CommitResult, CompleteResponseRequest, DispatchModelStepRequest, DispatchModelStepResult,
-    FailResponseRequest, FinalizeTurnRequest, FinalizeTurnResult, InterruptRequestRequest,
-    InterruptRequestResult, ModelRequestInfo, ModelToolCall, SetPhaseRequest, SetPhaseResult,
-    StartModelStepRequest, StartModelStepResult, TurnMessage, TurnRepository, VerificationRun,
+    ClearHoldRequest, ClearHoldResult, CommitResult, CompleteResponseRequest,
+    DispatchModelStepRequest, DispatchModelStepResult, FailResponseRequest, FinalizeTurnRequest,
+    FinalizeTurnResult, InterruptRequestRequest, InterruptRequestResult, ModelRequestInfo,
+    ModelToolCall, SetPhaseRequest, SetPhaseResult, StartModelStepRequest, StartModelStepResult,
+    TurnMessage, TurnRepository, VerificationRun,
 };
 use wind_agent::{
     EventPointer as AgentEventPointer, EventSpec, TransitionIntent, TransitionResult, TurnSnapshot,
@@ -331,6 +332,11 @@ impl TurnRepository for StorageTurnRepository {
                                 "complete_response does not accept StartRunning".to_string(),
                             ))
                         }
+                        TransitionIntent::ClearHold => {
+                            return Err(StorageError::Invariant(
+                                "complete_response does not accept ClearHold".to_string(),
+                            ))
+                        }
                     };
                     if !applied {
                         return Ok((TransitionResult::no_change(transition.previous), Vec::new()));
@@ -565,6 +571,33 @@ impl TurnRepository for StorageTurnRepository {
             .map_err(rt)?;
         Ok(SetPhaseResult {
             changed: event.is_some(),
+            event,
+        })
+    }
+
+    fn clear_turn_hold(&self, request: ClearHoldRequest) -> Result<ClearHoldResult, RuntimeError> {
+        let events = self.events.clone();
+        let clock = Arc::clone(&self.clock);
+        let event = self
+            .storage
+            .commit(move |tx| {
+                let now = clock.now();
+                let applied = StorageTurns.clear_phase_if_held(tx, &request.turn_id, now)?;
+                if !applied {
+                    return Ok(None);
+                }
+                let pointer = append_event(
+                    &events,
+                    tx,
+                    &request.session_id,
+                    &request.correlation_id,
+                    &request.event,
+                )?;
+                Ok(Some(pointer))
+            })
+            .map_err(rt)?;
+        Ok(ClearHoldResult {
+            cleared: event.is_some(),
             event,
         })
     }

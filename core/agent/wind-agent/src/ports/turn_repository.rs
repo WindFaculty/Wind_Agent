@@ -239,6 +239,22 @@ pub struct SetPhaseResult {
     pub event: Option<EventPointer>,
 }
 
+/// Clear the recovery hold on a held turn so the same logical turn can be
+/// continued by a non-interactive caller.
+#[derive(Debug, Clone)]
+pub struct ClearHoldRequest {
+    pub turn_id: TurnId,
+    pub session_id: SessionId,
+    pub correlation_id: CorrelationId,
+    pub event: EventSpec,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClearHoldResult {
+    pub cleared: bool,
+    pub event: Option<EventPointer>,
+}
+
 /// Interrupt one non-terminal model request during startup reconciliation.
 #[derive(Debug, Clone)]
 pub struct InterruptRequestRequest {
@@ -343,6 +359,8 @@ pub trait TurnRepository: Send + Sync {
     ) -> Result<FinalizeTurnResult, RuntimeError>;
 
     fn set_turn_phase(&self, request: SetPhaseRequest) -> Result<SetPhaseResult, RuntimeError>;
+
+    fn clear_turn_hold(&self, request: ClearHoldRequest) -> Result<ClearHoldResult, RuntimeError>;
 
     fn interrupt_request(
         &self,

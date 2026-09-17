@@ -49,6 +49,9 @@ pub enum TransitionIntent {
     /// Update the execution phase of a RUNNING turn. Refused when the turn is
     /// not RUNNING (a terminal state is never resurrected).
     PhaseIfRunning(TurnPhase),
+    /// Clear a recovery hold so the same logical turn can continue after a
+    /// restart. Refused unless the turn is non-terminal and currently held.
+    ClearHold,
     /// Move a non-terminal turn to a terminal state. Refused when the turn is
     /// already terminal.
     Finish(TurnState),
@@ -92,6 +95,13 @@ impl TurnStateMachine {
             }
             (Some(TurnState::Running), TransitionIntent::PhaseIfRunning(_)) => {
                 Some(TurnState::Running)
+            }
+            (Some(state), TransitionIntent::ClearHold)
+                if !state.is_terminal()
+                    && previous.and_then(|turn| turn.execution_phase)
+                        == Some(TurnPhase::RecoveryHold) =>
+            {
+                Some(state)
             }
             (Some(state), TransitionIntent::Finish(target))
                 if target.is_terminal() && !state.is_terminal() =>

@@ -155,6 +155,28 @@ impl TurnRepository {
         Ok(changed > 0)
     }
 
+    /// Clear the recovery hold on a non-terminal turn. Returns `false` when
+    /// the turn is already terminal or not held, so a terminal state is never
+    /// resurrected and a second resume is a no-op.
+    pub fn clear_phase_if_held(
+        &self,
+        tx: &WriteTx<'_>,
+        id: &TurnId,
+        updated_at: Timestamp,
+    ) -> Result<bool> {
+        let changed = tx
+            .raw()
+            .execute(
+                "UPDATE turns
+                 SET execution_phase = NULL, revision = revision + 1, updated_at = ?2
+                 WHERE turn_id = ?1 AND state IN ('CREATED','RUNNING')
+                       AND execution_phase = 'RECOVERY_HOLD'",
+                rusqlite::params![id.as_str(), updated_at.to_rfc3339_utc()],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed > 0)
+    }
+
     /// Move a non-terminal turn to a terminal state exactly once. Returns
     /// `false` when the turn was already terminal (duplicate terminal states
     /// must be impossible).

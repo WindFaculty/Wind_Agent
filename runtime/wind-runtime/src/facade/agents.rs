@@ -10,13 +10,16 @@ use crate::composition::core_modules::{map, RuntimeCore};
 use serde_json::json;
 use std::path::Path;
 use std::sync::Arc;
-use wind_adapters::persistence::{ModelToolCallRow, TurnMessageRow};
-use wind_agent::{
-    command_plan, CodingReport, ModelStreamConsumer as GatewayConsumer, TurnRunReport,
+use wind_adapters::persistence::{
+    ModelRequestRepository, ModelToolCallRow, ToolOperationRepository, TurnMessageRow,
 };
-use wind_kernel::{OperationId, SessionId, TurnId};
+use wind_agent::{
+    command_plan, CodingReport, ModelStreamConsumer as GatewayConsumer, TurnPhase, TurnRunReport,
+};
+use wind_kernel::{ErrorCode, OperationId, RuntimeError, SessionId, TurnId};
 use wind_model::domain::CancelToken;
 use wind_protocol::{CommandKind, CommandReceipt};
+use wind_tooling::ToolOperationState;
 
 use wind_workspace::ResolvedWorkspaceContext;
 
@@ -28,6 +31,75 @@ pub struct AgentFacade {
 impl AgentFacade {
     pub(crate) fn new(core: Arc<RuntimeCore>) -> Self {
         Self { core }
+    }
+
+    /// WA01.P1.T3/T4: a held turn may only re-enter the model loop when no
+    /// unresolved external effect exists. Anything that may have dispatched
+    /// must be reconciled first; resuming it here would risk a duplicate
+    /// effect, so the retry fails with a finite reason instead.
+    fn resume_held_if_safe(
+        &self,
+        turn_id: &TurnId,
+        block_on_pending_approval: bool,
+    ) -> Result<bool, AppError> {
+        let Some(snapshot) = self.core.model.agent().turn_snapshot(turn_id)? else {
+            return Ok(false);
+        };
+        if snapshot.state.is_terminal() || snapshot.execution_phase != Some(TurnPhase::RecoveryHold)
+        {
+            return Ok(false);
+        }
+        let id = turn_id.clone();
+        let operations = self
+            .core
+            .storage
+            .read(move |conn| ToolOperationRepository.list_by_turn(conn, &id))?;
+        let id = turn_id.clone();
+        let live_requests = self
+            .core
+            .storage
+            .read(move |conn| ModelRequestRepository.count_nonterminal_by_turn(conn, &id))?;
+        if live_requests > 0 {
+            return Err(AppError::Rejected(RuntimeError::new(
+                ErrorCode::InvalidTransition,
+                format!(
+                    "turn {turn_id} is held for recovery and still has {live_requests} \
+                     non-terminal model request(s); another runtime may own it"
+                ),
+                self.core.correlation_id.as_str(),
+            )));
+        }
+        for operation in &operations {
+            let blocker = match operation.state {
+                ToolOperationState::Dispatching
+                | ToolOperationState::Dispatched
+                | ToolOperationState::OutcomeUnknown => Some(format!(
+                    "operation {} may have an unresolved external effect ({})",
+                    operation.operation_id,
+                    operation.state.as_str()
+                )),
+                ToolOperationState::WaitingApproval if block_on_pending_approval => Some(format!(
+                    "operation {} is waiting for an approval decision",
+                    operation.operation_id
+                )),
+                _ => None,
+            };
+            if let Some(reason) = blocker {
+                return Err(AppError::Rejected(RuntimeError::new(
+                    ErrorCode::InvalidTransition,
+                    format!(
+                        "turn {turn_id} is held for recovery: {reason}; \
+                         reconcile the operation before resuming"
+                    ),
+                    self.core.correlation_id.as_str(),
+                )));
+            }
+        }
+        Ok(self
+            .core
+            .model
+            .agent()
+            .resume_held_turn(turn_id, &self.core.correlation_id)?)
     }
 
     /// Submit a chat turn: the command creates the durable turn/user message,
@@ -50,6 +122,9 @@ impl AgentFacade {
                 .build_command(CommandKind::TurnSubmit, payload, idempotency_key)?;
         let receipt = self.core.commands.execute(&envelope)?;
         let turn_id = turn_id_from_receipt(&receipt)?;
+        // A retry of the same logical request resumes its held turn when the
+        // durable state proves no unresolved effect exists.
+        self.resume_held_if_safe(&turn_id, true)?;
         let report = self.core.model.agent().run_turn(
             &turn_id,
             &self.core.correlation_id,
@@ -162,6 +237,9 @@ impl AgentFacade {
                 .build_command(CommandKind::TurnSubmit, payload, idempotency_key)?;
         let receipt = self.core.commands.execute(&envelope)?;
         let turn_id = turn_id_from_receipt(&receipt)?;
+        // Same-key retry after a crash: continue the held logical turn when it
+        // is safe; otherwise fail closed with the unresolved-effect reason.
+        self.resume_held_if_safe(&turn_id, true)?;
         let plan = verify_command.map(|(executable, args)| {
             command_plan(
                 format!("ver_{}", turn_id.as_str()),
@@ -227,6 +305,10 @@ impl AgentFacade {
                 (&executable, args.iter().map(String::as_str).collect()),
             )
         });
+        // The approved operation was just executed; clear the recovery hold so
+        // the loop can continue the same turn (pending approvals do not block
+        // this explicit path).
+        self.resume_held_if_safe(turn_id, false)?;
         Ok(self.core.tooling.coding.run(
             turn_id,
             session_id,

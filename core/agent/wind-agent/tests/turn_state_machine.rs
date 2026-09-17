@@ -85,3 +85,32 @@ fn missing_turn_never_transitions() {
     assert_eq!(result.previous, None);
     assert_eq!(result.current, None);
 }
+
+/// WA01.P1.T3: clearing a recovery hold is only legal for a non-terminal turn
+/// that is actually held; terminal turns are never resurrected.
+#[test]
+fn clear_turn_hold_requires_a_held_turn() {
+    for state in [TurnState::Created, TurnState::Running] {
+        let held = snapshot(state, Some(TurnPhase::RecoveryHold));
+        let result = TurnStateMachine::transition(Some(&held), TransitionIntent::ClearHold);
+        assert!(result.changed);
+        assert_eq!(result.current, Some(state), "the state itself is unchanged");
+    }
+
+    for turn in [
+        snapshot(TurnState::Running, Some(TurnPhase::WaitingModel)),
+        snapshot(TurnState::Running, None),
+    ] {
+        let result = TurnStateMachine::transition(Some(&turn), TransitionIntent::ClearHold);
+        assert!(
+            !result.changed,
+            "only a held turn may be resumed: {:?}",
+            turn.execution_phase
+        );
+    }
+
+    let terminal = snapshot(TurnState::Failed, Some(TurnPhase::RecoveryHold));
+    let result = TurnStateMachine::transition(Some(&terminal), TransitionIntent::ClearHold);
+    assert!(!result.changed);
+    assert_eq!(result.current, Some(TurnState::Failed));
+}

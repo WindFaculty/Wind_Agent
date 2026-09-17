@@ -5,12 +5,15 @@
 use std::sync::Arc;
 
 use tempfile::TempDir;
+use wind_adapters::agent::repository::StorageTurnRepository;
 use wind_adapters::messaging::EventStore;
 use wind_adapters::persistence::{PrincipalRepository, TurnRepository, WorkspaceRepository};
-use wind_agent::{TurnPhase, TurnState};
+use wind_agent::ports::turn_repository::ClearHoldRequest;
+use wind_agent::ports::turn_repository::TurnRepository as AgentTurnPort;
+use wind_agent::{EventSpec, TurnPhase, TurnState};
 use wind_fixtures::{DeterministicIds, FakeClock};
 use wind_kernel::{Clock, IdSource};
-use wind_kernel::{CorrelationId, PrincipalId, SessionId, Timestamp, WorkspaceId};
+use wind_kernel::{CorrelationId, PrincipalId, SessionId, Timestamp, TurnId, WorkspaceId};
 use wind_platform::database::{OwnerInfo, Storage, StorageOptions, StoragePaths};
 use wind_session::recovery::SessionRecovery;
 use wind_session::{SessionCommand, SessionMode, SessionState};
@@ -22,6 +25,8 @@ struct Harness {
     storage: Arc<Storage>,
     sessions: SessionService,
     snapshots: SnapshotService,
+    events: EventStore,
+    clock: Arc<dyn Clock>,
     principal: PrincipalId,
     workspace: WorkspaceId,
     correlation: CorrelationId,
@@ -68,6 +73,8 @@ impl Harness {
             storage,
             sessions,
             snapshots,
+            events,
+            clock: clock as Arc<dyn Clock>,
             principal: PrincipalId::new("prn_p07").unwrap(),
             workspace: WorkspaceId::new("wsp_p07").unwrap(),
             correlation: CorrelationId::new("corr_p07").unwrap(),
@@ -224,4 +231,73 @@ fn valid_snapshot_accelerates_and_corruption_rebuilds_from_authority() {
     assert_eq!(recovery.snapshots_rejected, 1);
     assert_eq!(recovery.sessions_scanned, 1);
     assert_eq!(recovery.sessions_with_hold, 1);
+}
+
+/// WA01.P1.T3/T4: a held turn is resumed by an explicit, durable transition;
+/// the resume is idempotent and never resets the turn state, budget or
+/// attempts.
+#[test]
+fn recovery_hold_resumes_once_and_keeps_the_turn_state() {
+    let harness = Harness::new();
+    let session_id = harness.active_session_with_turn();
+    SessionRecovery::recover(
+        &harness.storage,
+        &harness.sessions,
+        &harness.snapshots,
+        &harness.correlation,
+    )
+    .unwrap();
+
+    let turns = harness
+        .storage
+        .read(|conn| TurnRepository.list_by_session(conn, &session_id))
+        .unwrap();
+    let turn_id = turns[0].turn_id.clone();
+    assert_eq!(turns[0].execution_phase, Some(TurnPhase::RecoveryHold));
+
+    let repository = StorageTurnRepository::new(
+        Arc::clone(&harness.storage),
+        harness.events.clone(),
+        Arc::clone(&harness.clock),
+    );
+    let event = EventSpec::new(
+        "turn.resumed",
+        serde_json::json!({"turn_id": turn_id.as_str(), "reason": "test_resume"})
+            .as_object()
+            .cloned()
+            .unwrap(),
+    );
+    let request = |turn_id: &TurnId| ClearHoldRequest {
+        turn_id: turn_id.clone(),
+        session_id: session_id.clone(),
+        correlation_id: harness.correlation.clone(),
+        event: event.clone(),
+    };
+
+    let first = repository.clear_turn_hold(request(&turn_id)).unwrap();
+    assert!(first.cleared, "a held turn must be resumable once");
+    assert!(first.event.is_some(), "the resume must be durable");
+
+    let turns = harness
+        .storage
+        .read(|conn| TurnRepository.list_by_session(conn, &session_id))
+        .unwrap();
+    assert_eq!(turns[0].state, TurnState::Created, "state must not change");
+    assert_eq!(turns[0].execution_phase, None, "the hold must be cleared");
+
+    let second = repository.clear_turn_hold(request(&turn_id)).unwrap();
+    assert!(!second.cleared, "a second resume is a no-op");
+    assert!(second.event.is_none(), "no duplicate resume event");
+
+    let events = harness
+        .storage
+        .read(|conn| {
+            wind_adapters::persistence::EventRepository.read_after(conn, &session_id, 0, 100)
+        })
+        .unwrap();
+    let resumed = events
+        .iter()
+        .filter(|event| event.kind == "turn.resumed")
+        .count();
+    assert_eq!(resumed, 1, "exactly one resume event must be durable");
 }
