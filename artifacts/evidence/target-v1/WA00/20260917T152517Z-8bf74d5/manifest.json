@@ -1,0 +1,106 @@
+{
+  "run_id": "20260917T152517Z-8bf74d5",
+  "plan_id": "WA00",
+  "phase_id": "WA00.P2",
+  "status": "PASS_WITH_FINDINGS",
+  "source_revision": "8bf74d5a8f27dc57aa2b7ba1057a008e1f420bd9",
+  "branch": "main",
+  "dirty": true,
+  "dirty_state": [
+    "M docs/README.md",
+    "?? WindAgent_Target_Architecture_v1.md",
+    "?? WindAgent_Target_Architecture_v1.html",
+    "?? docs/development/target-v1/",
+    "?? docs/architecture/target-v1/",
+    "?? artifacts/evidence/target-v1/"
+  ],
+  "started_at_utc": "2026-09-17T15:25:17Z",
+  "finished_at_utc": "2026-09-17T15:56:00Z",
+  "environment_ref": "environment.json",
+  "environment": {
+    "os": "Windows 11 Home Single Language 10.0.26200 (build 26200, 64-bit)",
+    "cpu": "Intel Core i7-14650HX (16C/24T)",
+    "gpu": "Intel UHD Graphics + NVIDIA RTX 5060 Laptop (không tham gia suite)",
+    "ram_gb": 31.6,
+    "disk_free_gib": 139.0,
+    "rustc": "1.97.1",
+    "cargo": "1.97.1",
+    "python": "3.12.10",
+    "uv": "0.11.28",
+    "node": "v22.23.1",
+    "git": "2.55.0.windows.2",
+    "shell": "Windows PowerShell 5.1"
+  },
+  "config_hashes_sha256": {
+    "config/agents.toml": "1372f3bf353189bfe054cfb8d9dd7e52cdad88c62be6aa5b2962fbd9e436d27a",
+    "config/logging.toml": "c91a268e6f614195cef307cc4acc88315ad32ea3f162d4445984c9913950ebf8",
+    "config/policy.toml": "c0439b2651a61f6ec735063730ba9084e76a5c2e366297b3688621dc41feb646",
+    "config/providers.toml": "513f9c4bf5117cf9210a3b6613bf669fd8bb2cb0f36b7256cb1fb328faa3ae6d",
+    "config/sandbox.toml": "a1951d3486ba44c547bf8d5f4f5f4ded8c488e5e405665e1a0960c862e46019a",
+    "config/tools.toml": "1c844fabb1fd57e075ce424688359c73496c7a63ce91d55833f2c82a56789496",
+    "config/wind.toml": "59c1c002c54649b6c9411c8fb9d45846f06a7a1f40b1e1f7b85ba574da751424"
+  },
+  "commands": [
+    {"command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1", "cwd": "D:\\code_ca_nhan\\WindAgent", "exit_code": 1, "note": "run 1 FAIL: p27_coding_ux 2/4 fail (flake process spawn)", "log_ref": "logs/check-p2.out.log"},
+    {"command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1", "cwd": "D:\\code_ca_nhan\\WindAgent", "exit_code": 0, "elapsed_s": 187.2, "note": "run 2 PASS: rust 1021/0/3 + dependency + schema + python + doctor", "log_ref": "logs/check-p2-rerun.log"},
+    {"command": "cargo test --workspace --locked --all-features", "cwd": "D:\\code_ca_nhan\\WindAgent", "exit_code": 0, "elapsed_s": 232.4, "log_ref": "logs/cargo-test-workspace-rerun.log"},
+    {"command": "cargo test -p wind-cli --test p27_coding_ux (stress 10x)", "cwd": "D:\\code_ca_nhan\\WindAgent", "exit_code": 1, "note": "1/10 run fail", "log_ref": "logs/p27-stress-run*.log"},
+    {"command": "parallel repro harness (4 workers x 20 runs, temp workspaces)", "cwd": "D:\\code_ca_nhan\\WindAgent", "exit_code": 0, "note": "4/80 run fail, cùng error CreateProcessW win32 2", "log_ref": "fixtures/p27-parallel/"},
+    {"command": "t3 harness: wind run --verify (success + controlled failure)", "cwd": "D:\\code_ca_nhan\\WindAgent", "exit_code": 0, "note": "success exit 0; controlled failure exit 70", "log_ref": "fixtures/t3-success/, fixtures/t3-failure/"},
+    {"command": "t4 harness: startup/task/memory/cancel/recovery", "cwd": "D:\\code_ca_nhan\\WindAgent", "exit_code": 0, "log_ref": "fixtures/t4/t4-metrics.json, fixtures/t4/t4b-metrics.json"}
+  ],
+  "test_results": [
+    {"id": "WA00.P2.T1", "expected": "Lưu môi trường + config hash + phân loại suite", "actual": "environment.json đầy đủ; 4 nhóm suite (offline/windows-native/live-provider/engine-hardware)", "status": "PASS", "evidence": ["environment.json"]},
+    {"id": "WA00.P2.T2", "expected": "scripts/check.ps1 chạy theo README; lỗi thì lưu + chạy suite còn lại", "actual": "run 1 FAIL (flake p27) lưu log; run 2 PASS toàn bộ; workspace test độc lập PASS", "status": "PASS", "evidence": ["logs/check-p2.out.log", "logs/check-p2-rerun.log", "logs/cargo-test-workspace-rerun.log"]},
+    {"id": "WA00.P2.T3", "expected": "Một task scripted thành công + một thất bại có kiểm soát; DB snapshot/receipt/verdict/artifact", "actual": "success: Completed/PASSED exit 0; failure: Failed/FAILED exit 70; fixture đầy đủ", "status": "PASS", "evidence": ["fixtures/t3-success/", "fixtures/t3-failure/"]},
+    {"id": "WA00.P2.T4", "expected": "Đo cold start, task, memory/queue, cancel, recovery nếu có harness", "actual": "cold 77-115ms, warm 45-50ms, task 178-223ms, cancel 936-960ms exit 12, recovery reopen 46-63ms, peak WS 22.2MB; queue chưa có harness", "status": "PASS", "evidence": ["fixtures/t4/t4-metrics.json", "fixtures/t4/t4b-metrics.json"]},
+    {"id": "WA00-T01", "expected": "Tái lập baseline từ revision/config ghi nhận", "actual": "check.ps1 PASS + scripted task có verdict/artifact", "status": "PASS", "evidence": ["logs/check-p2-rerun.log", "fixtures/t3-success/"]},
+    {"id": "live-provider (g03_live_smoke, router_live_smoke)", "expected": "Chạy live smoke khi có credential", "actual": "không có OPENROUTER_API_KEY; 2 test #[ignore]", "status": "NOT_RUN", "evidence": ["logs/check-p2-rerun.log (ignored lines)"]}
+  ],
+  "findings": [
+    {
+      "id": "F-P2-1",
+      "severity": "high",
+      "title": "exec spawn flake: CreateProcessW failed (win32 2 / ERROR_FILE_NOT_FOUND) dưới tải song song",
+      "signature": "process spawn failed: CreateProcessW failed for \"cmd\" resolved as Some(\"C:\\\\Windows\\\\System32\\\\cmd.EXE\") (win32 2)",
+      "frequency": "1/10 stress target p27; 4/80 parallel harness; 0/30 tuần tự",
+      "impact": "verification INCONCLUSIVE -> repair budget exhausted -> turn Failed (không replay, không pass giả)",
+      "owner_next": "WA01 (S02/S09) + WA03/WA10 (process/sandbox)"
+    },
+    {
+      "id": "F-P2-2",
+      "severity": "medium",
+      "title": "Crash after_tool_effect để lại turn non-terminal (nonterminal_turns=1), session không complete được",
+      "owner_next": "WA01 (S02) xác minh hành vi mong đợi"
+    }
+  ],
+  "artifacts": [
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/environment.json", "sha256": "279b8d6030582571e8ccadeb43a084a78ce83f3a2973e768d71f9965ddb1a46a"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/logs/check-p2.out.log", "sha256": "d7bb6aee764f1332c360ad9d7efd2caa2045d504898a16a6b146f1f03552a402"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/logs/check-p2-rerun.log", "sha256": "e6edf20b0d2f9173f7586696fd22629e93b99c3f6bfb716e7e650ba1c522f471"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/logs/cargo-test-workspace-rerun.log", "sha256": "4f30168adf94cc302848b4a0d8b404a9ffbea3de93c9acbec46be22ab70c6208"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/logs/p27-stress-run2.log", "sha256": "6240273c190dbdb19b4fa309014265cc298078258fae14642072f4d543a93e56"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/fixtures/t3-success/report.json", "sha256": "a6f7f99d6c06eb975d6d6c36ad536bc46742d890ae257408325a0a50ee6bbc6b"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/fixtures/t3-success/db-summary.json", "sha256": "479baf0de7da8813dabbc94043ca860dd59daba4838bb1d9b70d53521bd8c256"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/fixtures/t3-success/wind-snapshot/state/wind.db", "sha256": "d3b1be3762be552f033cca72d3095bda729baa1b75e864fecf2564683b21d4b9"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/fixtures/t3-failure/report.json", "sha256": "9e461a6a48e2bb9499fa8387c2c179e74fbc21ea51e62cc64b2b5d78ce7f13fc"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/fixtures/t3-failure/db-summary.json", "sha256": "848a3d3c98b4bf360ca355af0ac058f1b51dbad78f16e49993d6154edcd3cd06"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/fixtures/t3-failure/wind-snapshot/state/wind.db", "sha256": "52135391c7de51ff940970a6e74d277c704215247b8bdb79fa43bc8c02886aef"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/fixtures/t4/t4-metrics.json", "sha256": "dc2b6d017314efdc20ec8fc49dbb56c03be6b170d8b2cf2dc4ecdff28bdb93b0"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/fixtures/t4/t4b-metrics.json", "sha256": "dfd0116089321f791f2cf912fea5ec787dbbc1eb258dc96db417435b708bc04c"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/fixtures/t4/recover2-session-show.json", "sha256": "8233642862d1d07537e0ea52c8ed36a360d3d47553173f58d710aa8fc3f53ab7"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/fixtures/p27-parallel/w1/failure-14.wind/state/wind.db", "sha256": "9cf7906ce50a49b97b5889fe94d3d9abdd686b6a640389386d4df1dc56203638"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/fixtures/p27-parallel/w2/failure-8.wind/state/wind.db", "sha256": "92edc90bca3f00961b2a4147879bffd715f221da516a0068451c04501f4e7bdb"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/fixtures/p27-parallel/w3/failure-14.wind/state/wind.db", "sha256": "608436be1ca36dbd199eeb0cd977fc530a9a0ac47ee6fba1ce038d1f44f26c5c"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/fixtures/p27-parallel/w4/failure-8.wind/state/wind.db", "sha256": "6498bad11ca11edb763eb2b872231e7e6307c9b2c951569984f261ad221eeca1"},
+    {"path": "docs/architecture/target-v1/baseline.md", "sha256": "9fcf2384cc5af693ae8f02946585e9e1ea4a659f8d7cb2d18e0f3a1a6809aa6f"},
+    {"path": "docs/development/target-v1/progress/WA00.md", "sha256": "014e906989813f992cb66a2a39f2bbe6bc391633879e6e70f66d0c48147a27c0"}
+  ],
+  "unknowns": [
+    "Tầng chính xác gây CreateProcessW win32 2 (AppContainer/sandbox hay handle-relative spawn) chưa xác định",
+    "Hành vi mong đợi cho turn non-terminal sau crash chưa chốt",
+    "Live provider suites chưa chạy (thiếu credential)",
+    "Router binary chưa chạy baseline thật (chỉ suite in-process)",
+    "Queue metrics gateway in-process chưa có harness"
+  ]
+}

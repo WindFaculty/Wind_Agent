@@ -1,0 +1,31 @@
+﻿cargo.exe :    Compiling wind-platform v0.1.0 (D:\code_ca_nhan\WindAgent\platform\wind-platform)
+At line:10 char:121
++ ... m.Diagnostics.Stopwatch]::StartNew(); & cargo @($s.args) 2>&1 | Out-F ...
++                                           ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...\wind-platform):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.91s
+     Running tests\migrations.rs (target\debug\deps\migrations-9e15a2cf4abc0aea.exe)
+
+running 6 tests
+test unknown_migration_state_fails_closed ... ok
+test foreign_key_and_unique_constraints_are_active ... ok
+test fresh_database_reaches_head_with_checksums ... ok
+test migration_rerun_is_a_no_op ... ok
+test previous_version_fixture_upgrades_and_keeps_history ... ok
+test tampered_checksum_stops_startup ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\transactions.rs (target\debug\deps\transactions-972cf8b96c6322d2.exe)
+
+running 5 tests
+test rollback_when_mutation_fails ... ok
+test read_only_connection_cannot_mutate ... ok
+test rollback_when_event_append_fails ... ok
+test external_write_lock_surfaces_busy_not_hang ... ok
+test writer_queue_timeout_is_bounded ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+

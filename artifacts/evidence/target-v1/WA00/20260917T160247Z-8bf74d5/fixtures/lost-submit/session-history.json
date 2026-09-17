@@ -1,0 +1,99 @@
+﻿[
+  {
+    "causation_id": null,
+    "correlation_id": "corr_1a0b0251e7369800",
+    "durability": "durable",
+    "event_id": "evt_001a0b0251eb5006980000003",
+    "kind": "session.created",
+    "occurred_at": "2026-09-17T16:13:37.8453603Z",
+    "payload": {
+      "mode": "new",
+      "principal_id": "prn_Admin",
+      "workspace_id": "wsp_001a0b0251eb4006980000000"
+    },
+    "schema_version": 1,
+    "sequence": 1,
+    "session_id": "ses_001a0b0251eb5006980000002"
+  },
+  {
+    "causation_id": null,
+    "correlation_id": "corr_1a0b0251ecf868c0",
+    "durability": "durable",
+    "event_id": "evt_001a0b0251ef800868c000001",
+    "kind": "session.started",
+    "occurred_at": "2026-09-17T16:13:37.9129426Z",
+    "payload": {},
+    "schema_version": 1,
+    "sequence": 2,
+    "session_id": "ses_001a0b0251eb5006980000002"
+  },
+  {
+    "causation_id": null,
+    "correlation_id": "corr_1a0b0251f0d94100",
+    "durability": "durable",
+    "event_id": "evt_001a0b0251f36009410000002",
+    "kind": "turn.created",
+    "occurred_at": "2026-09-17T16:13:37.9739958Z",
+    "payload": {
+      "input_text": "hello",
+      "message_id": "msg_001a0b0251f35009410000001_0",
+      "ordinal": 1,
+      "strategy": "DIRECT",
+      "turn_id": "trn_001a0b0251f35009410000001"
+    },
+    "schema_version": 1,
+    "sequence": 3,
+    "session_id": "ses_001a0b0251eb5006980000002"
+  },
+  {
+    "causation_id": null,
+    "correlation_id": "corr_1a0b0251f0d94100",
+    "durability": "durable",
+    "event_id": "evt_001a0b0251f39009410000003",
+    "kind": "model.request.started",
+    "occurred_at": "2026-09-17T16:13:37.9774378Z",
+    "payload": {
+      "estimated_input_tokens": 259,
+      "model_id": "scripted/main",
+      "provider": "scripted",
+      "provider_instance": "scripted-main",
+      "request_id": "mreq_1789661617_0",
+      "strategy": "DIRECT"
+    },
+    "schema_version": 1,
+    "sequence": 4,
+    "session_id": "ses_001a0b0251eb5006980000002"
+  },
+  {
+    "causation_id": null,
+    "correlation_id": "corr_1a0b0252cbe71c00",
+    "durability": "durable",
+    "event_id": "evt_001a0b0252cda0071c0000000",
+    "kind": "recovery.started",
+    "occurred_at": "2026-09-17T16:13:41.4662573Z",
+    "payload": {
+      "nonterminal_turns": 1,
+      "reason": "startup_recovery"
+    },
+    "schema_version": 1,
+    "sequence": 5,
+    "session_id": "ses_001a0b0251eb5006980000002"
+  },
+  {
+    "causation_id": null,
+    "correlation_id": "corr_1a0b0252cbe71c00",
+    "durability": "durable",
+    "event_id": "evt_001a0b0252cdb0071c0000001",
+    "kind": "model.request.interrupted",
+    "occurred_at": "2026-09-17T16:13:41.4679711Z",
+    "payload": {
+      "completion_receipt": false,
+      "previous_state": "REQUESTED",
+      "request_id": "mreq_1789661617_0",
+      "turn_id": "trn_001a0b0251f35009410000001"
+    },
+    "schema_version": 1,
+    "sequence": 6,
+    "session_id": "ses_001a0b0251eb5006980000002"
+  }
+]

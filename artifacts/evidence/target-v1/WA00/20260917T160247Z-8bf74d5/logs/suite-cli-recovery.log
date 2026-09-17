@@ -1,0 +1,69 @@
+﻿cargo.exe :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+At line:10 char:121
++ ... m.Diagnostics.Stopwatch]::StartNew(); & cargo @($s.args) 2>&1 | Out-F ...
++                                           ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.20s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\crash_recovery.rs (target\debug\deps\crash_recovery-4070192d54ce1f8d.exe)
+
+running 9 tests
+test a3_crash_after_event_rolls_back_both ... ok
+test a4_lifecycle_crash_after_commit_keeps_last_committed_state ... ok
+test a1_crash_before_begin_leaves_no_mutation ... ok
+test b1_crash_after_temp_create_is_reconciled_safely ... ok
+test second_process_is_busy_while_writer_owns_root ... ok
+test b2_crash_before_rename_leaves_no_finalized_metadata ... ok
+test a2_crash_after_mutation_rolls_back_state_and_event ... ok
+test b3_crash_after_rename_quarantines_without_losing_bytes ... ok
+test a4_crash_after_commit_persists_state_and_retry_is_duplicate ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.15s
+
+     Running tests\g03_cli.rs (target\debug\deps\g03_cli-5fc54f02cdfb2963.exe)
+
+running 9 tests
+test g03_cli_providers_check_ready ... ok
+test g03_cli_providers_check_reports_missing_credential ... ok
+test g03_cli_chat_interactive_streams_and_resumes ... ok
+test g03_cli_cancel_marks_nonterminal_turn_cancelled ... ok
+test g03_cli_run_cancel_after_ms_returns_cancelled_exit_code ... ok
+test g03_cli_run_models_providers_and_usage ... ok
+test g03_crash_b_after_first_model_token ... ok
+test g03_crash_a_after_request_persisted_before_dispatch ... ok
+test g03_crash_c_after_provider_completed_before_commit ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.68s
+
+     Running tests\p29_session_recovery_ux.rs (target\debug\deps\p29_session_recovery_ux-51f0847dff0f5730.exe)
+
+running 6 tests
+test resume_prompt_declines_no_and_eof ... ok
+test resume_prompt_accepts_yes_and_empty ... ok
+test explicit_paused_session_still_requires_resume ... ok
+test recovery_summary_is_presented_in_human_mode ... ok
+test json_mode_never_prompts_and_stays_silent ... ok
+test non_interactive_chat_creates_fresh_session ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+     Running tests\p33_windows_acceptance.rs (target\debug\deps\p33_windows_acceptance-87a9e010916cf343.exe)
+
+running 14 tests
+test ac13_cmd_execution ... ok
+test ac05_read_repository_and_intelligence ... ok
+test ac12_deterministic_json_output ... ok
+test ac02_doctor_valid_environment ... ok
+test ac14_powershell_execution ... ok
+test ac03_first_run_ux ... ok
+test ac04_provider_run_loop ... ok
+test ac07_approval_enforcement ... ok
+test ac11_path_safety_sandbox ... ok
+test ac08_cancellation_without_corruption ... ok
+test ac06_coding_task_loop ... ok
+test ac01_installation_smoke_and_version ... ok
+test ac09_session_recovery_and_show ... ok
+test ac10_crash_safety_and_idempotency ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.74s
+

@@ -1,0 +1,9 @@
+ΓùÅ Editing
+  modified approved.txt
+wind.exe : wind fault injection: aborting at after_tool_effect
+At C:\Users\Admin\AppData\Local\Temp\opencode\t4b-measure.ps1:55 char:16
++         $out = & $wind @arguments 2>&1 | Out-String
++                ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (wind fault inje...ter_tool_effect:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 

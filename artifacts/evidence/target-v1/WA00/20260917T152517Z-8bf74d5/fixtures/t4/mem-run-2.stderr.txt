@@ -1,0 +1,5 @@
+error: unexpected argument 'the' found
+
+Usage: wind.exe run [OPTIONS] <PROMPT>
+
+For more information, try '--help'.

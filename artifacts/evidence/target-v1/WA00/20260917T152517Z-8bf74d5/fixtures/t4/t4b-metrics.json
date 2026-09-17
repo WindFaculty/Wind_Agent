@@ -1,0 +1,14 @@
+﻿{
+    "memory_peak_working_set_mb":  [
+                                       0,
+                                       0,
+                                       0
+                                   ],
+    "recover_crash_exit_code":  -1073740791,
+    "recover_effect_file_exists":  true,
+    "recovery_reopen_wall_ms":  [
+                                    63,
+                                    46
+                                ],
+    "recover_file_after_reopen":  "user edit after crash"
+}

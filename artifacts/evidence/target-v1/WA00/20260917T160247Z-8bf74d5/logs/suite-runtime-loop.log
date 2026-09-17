@@ -1,0 +1,76 @@
+﻿cargo.exe :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+At line:10 char:121
++ ... m.Diagnostics.Stopwatch]::StartNew(); & cargo @($s.args) 2>&1 | Out-F ...
++                                           ~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.18s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\durable_runtime.rs (target\debug\deps\durable_runtime-2df8181b89a8dab3.exe)
+
+running 17 tests
+test g02_command_idempotency_same_key_different_payload_conflicts ... ok
+test g02_vertical_slice_rejects_unknown_workspace ... ok
+test g02_artifact_integrity_and_orphan_reconciliation ... ok
+test g02_event_cursor_replay_and_dedup ... ok
+test g02_second_runtime_for_same_root_is_busy ... ok
+test g02_expected_version_conflict_is_reported ... ok
+test g02_complete_requires_no_nonterminal_turn ... ok
+test g02_rejected_commands_do_not_persist_idempotency_records ... ok
+test g02_fork_creates_new_id_and_leaves_source_unchanged ... ok
+test g02_concurrent_duplicate_commands_create_one_mutation ... ok
+test g02_snapshot_accelerates_and_survives_corruption ... ok
+test g02_command_idempotency_same_key_same_payload ... ok
+test g02_scenario_01_durable_session_survives_restart ... ok
+test g02_shutdown_releases_ownership_for_next_runtime ... ok
+test g02_session_lifecycle_matrix_and_invalid_transitions ... ok
+test g02_recovery_marks_nonterminal_work_and_preserves_state ... ok
+test g02_backup_restore_roundtrip ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+
+     Running tests\g04_e2e.rs (target\debug\deps\g04_e2e-1215eebdf2a92936.exe)
+
+running 10 tests
+test informational_turn_without_effects_completes ... ok
+test e2e_02_approval_denied_never_executes ... ok
+test coding_task_with_effects_requires_a_verification_plan ... ok
+test e2e_03_path_escape_is_denied ... ok
+test e2e_04_approval_tampering_invalidates ... ok
+test e2e_09_approved_resume_correlates_the_tool_result ... ok
+test e2e_07_crash_after_dispatch_is_reconciled_without_replay ... ok
+test e2e_01_fix_bug_completes_with_deterministic_verification ... ok
+test e2e_06_cancel_terminates_a_running_process ... ok
+test e2e_05_failed_verification_never_completes ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running tests\g04_stabilization.rs (target\debug\deps\g04_stabilization-e69250f477f7a95a.exe)
+
+running 6 tests
+test empty_completion_never_silently_completes ... ok
+test invalid_tool_call_is_never_dispatched ... ok
+test verification_failure_feedback_includes_command_output ... ok
+test empty_completion_is_recovered_by_a_nudge ... ok
+test truncated_completion_is_not_treated_as_final_answer ... ok
+test coding_turn_emits_turn_completed_once_after_verification ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running tests\p19_context_pack.rs (target\debug\deps\p19_context_pack-1912c4ec58333ac9.exe)
+
+running 4 tests
+test working_set_survives_a_restart_and_revalidates_on_load ... ok
+test stale_working_set_entries_are_invalidated_after_a_restart ... ok
+test completed_working_set_is_readable_through_the_repository ... ok
+test the_working_set_row_is_scoped_to_its_turn ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+     Running tests\p21_closed_loop.rs (target\debug\deps\p21_closed_loop-4bf4b00d36b0b077.exe)
+
+running 2 tests
+test the_coding_context_is_measured_and_the_turn_closes ... ok
+test a_blind_mutation_is_blocked_and_a_read_authorizes_the_retry ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+

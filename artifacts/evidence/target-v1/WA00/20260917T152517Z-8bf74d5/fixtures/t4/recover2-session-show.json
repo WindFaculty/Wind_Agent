@@ -1,0 +1,26 @@
+{
+  "agents": 0,
+  "archived": false,
+  "created_at": "2026-09-17T15:52:30.4830353Z",
+  "forked_from_session_id": null,
+  "last_sequence": 10,
+  "mode": "new",
+  "nonterminal_turns": 1,
+  "principal_id": "prn_Admin",
+  "revision": 1,
+  "session_id": "ses_001a0b011c81300567c000002",
+  "state": "ACTIVE",
+  "tasks": 0,
+  "tool_ledger": {
+    "completed_operations": 0,
+    "denied_operations": 0,
+    "failed_operations": 0,
+    "latest_verification_state": null,
+    "pending_approvals": 0,
+    "unknown_operations": 1,
+    "waiting_approval": 0
+  },
+  "turns": 1,
+  "updated_at": "2026-09-17T15:52:30.5352185Z",
+  "workspace_id": "wsp_001a0b011c81200567c000000"
+}
