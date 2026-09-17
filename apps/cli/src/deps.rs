@@ -300,6 +300,24 @@ const POLICIES: &[Policy] = &[
         allowed_external: &["clap"],
     },
     Policy {
+        name: "wind-host",
+        // The standalone host owns the runtime and serves the control pipe.
+        allowed_internal: &["wind-platform", "wind-runtime"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-supervisor",
+        // Process lifecycle management only; no runtime or platform coupling.
+        allowed_internal: &[],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-desktop",
+        // Desktop control-plane shell over the shared control client.
+        allowed_internal: &["wind-runtime"],
+        allowed_external: &[],
+    },
+    Policy {
         name: "wind-architecture-tests",
         allowed_internal: &["wind-cli"],
         allowed_external: &[],

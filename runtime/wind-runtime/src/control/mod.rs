@@ -1,0 +1,40 @@
+//! Host control plane (WA03).
+//!
+//! The control plane lets a UI/CLI client observe and steer the durable host
+//! without owning it. Layout:
+//!
+//! ```text
+//! contract   typed service boundary + task/health DTOs
+//! handler    RuntimeControl: request -> runtime facade calls
+//! server     transport-agnostic frame decode/dispatch/encode
+//! client     shared typed client (desktop shell + CLI + tests)
+//! transport  transport port + loopback double
+//! projection snapshot watermark + deduped event tail
+//! pipe_transport  named-pipe transport wiring (production)
+//! ```
+
+pub mod client;
+pub mod contract;
+pub mod handler;
+pub mod pipe_transport;
+pub mod projection;
+pub mod server;
+pub mod transport;
+
+pub use client::{Backoff, ControlClient, ControlClientError};
+pub use contract::{
+    ControlService, HealthView, SnapshotView, TaskSummaryView, TaskView, DEFAULT_TAIL_BATCH,
+    DEFAULT_TAIL_RETENTION, MAX_TAIL_BATCH,
+};
+pub use handler::RuntimeControl;
+pub use pipe_transport::PipeTransport;
+pub use projection::{AppliedBatch, ControlProjection, ProjectionError};
+pub use server::{ControlServer, ServerError};
+pub use transport::{ControlTransport, LoopbackTransport, TransportError};
+// Wire contract re-exports so consumers (CLI/desktop) need only `wind-runtime`.
+pub use wind_protocol::control::{
+    ControlEvent, ControlMethod, ControlRequest, ControlResponse, EventTail, SnapshotWatermark,
+};
+// Re-exported so the CLI (which only depends on `wind-runtime`) can configure
+// the pipe without importing `wind-platform` directly.
+pub use wind_platform::ipc::PipeOptions;

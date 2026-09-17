@@ -1,0 +1,18 @@
+[package]
+name = "wind-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Desktop control plane contract shell: Missions, Runs and Settings over the shared control client (no scheduling, secrets or DB in the renderer)."
+
+[lib]
+name = "wind_desktop"
+path = "src/lib.rs"
+
+[dependencies]
+wind-runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

@@ -15,6 +15,7 @@
 //! `wind-domain`.
 
 pub mod command;
+pub mod control;
 pub mod error;
 pub mod event;
 pub mod receipt;
@@ -22,6 +23,11 @@ pub mod schema;
 pub mod version;
 
 pub use command::{CommandEnvelope, CommandKind, Principal, PrincipalKindValue};
+pub use control::{
+    ControlEvent, ControlMethod, ControlRequest, ControlResponse, EventTail, SnapshotWatermark,
+    CURRENT_CONTROL_PROTOCOL_VERSION, MAX_CONTROL_DEADLINE_MS, MAX_CONTROL_MESSAGE_BYTES,
+    MIN_CONTROL_PROTOCOL_VERSION,
+};
 pub use error::ContractError;
 pub use event::{Durability, EventDraft, EventEnvelope, EventKind};
 pub use receipt::{CommandReceipt, EventCursor, ReceiptDisposition};

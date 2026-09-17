@@ -20,6 +20,7 @@ wind_contracts::schema::generate_all()
 | `event-envelope.schema.json` | `EventEnvelope` (durable/transient) | generated |
 | `errors.schema.json` | `RuntimeError`, error code + category map | generated (`ErrorCode::ALL`, `ErrorCategory::ALL`) |
 | `ids.schema.json` | 16 canonical ID types + prefix pattern | generated (`wind_domain::ID_SPECS`) |
+| `control-envelope.schema.json` | WA03 host control plane request/response + method allowlist | generated (`ControlMethod::ALL`) |
 | `protocol-version.json` | `schema_version`/`protocol_version` | generated |
 | `ipc-v1.schema.json` | JSON-RPC 2.0 Rust ↔ Python (`protocol_version=1`) | G00 hand-authored; G05 đưa vào generator khi worker protocol chốt |
 

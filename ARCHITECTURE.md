@@ -9,9 +9,12 @@ machine / table group, mechanics in `platform/`.
 
 ```text
 apps/cli/                          thin CLI over the runtime facade
-runtime/wind-runtime/              composition root + facades
+apps/host/                         standalone host: owns the runtime, serves control IPC (WA03)
+apps/supervisor/                   host process lifecycle: bounded restart backoff (WA03)
+apps/desktop/                      desktop control-plane contract shell: missions/runs/settings (WA03)
+runtime/wind-runtime/              composition root + facades + control plane (contract/client/server)
 kernel/wind-kernel/                minimal primitives (IDs, errors, time, cancel)
-protocol/wind-protocol/            wire envelopes / versioned schema
+protocol/wind-protocol/            wire envelopes / versioned schema (command/event/control)
 
 capabilities/
   agent/                           goal/session/task, orchestration, recovery
@@ -28,7 +31,7 @@ services/router/                   model contract/client/server
   wind-model/                      canonical model protocol, catalog, routing, ports
   wind-router/                     standalone request-lifecycle service (ADR-017)
 
-platform/wind-platform/            storage, windows/process, observability mechanics
+platform/wind-platform/            storage, windows/process, observability, named-pipe IPC mechanics
 adapters/wind-adapters/            LEGACY god-package: persistence/providers/tools
                                    (capability split tracked in WA02.P5, deadline WA03)
 
@@ -36,6 +39,25 @@ crates/wind-fixtures/              deterministic offline test doubles
 crates/wind-architecture-tests/    architecture guardrails
 tests/architecture/                dependency/import/boundary/navigation gates
 ```
+
+## Control plane (WA03)
+
+The host process owns the durable runtime; desktop and CLI are clients of the
+same control plane and never own scheduling, secrets or the database.
+
+- transport: Windows named pipe (`wind-platform::ipc`) with a current-user DACL,
+  first-instance squat protection and client-process attribution;
+- vocabulary: `wind-protocol::control` (`ControlRequest`/`ControlResponse`,
+  method allowlist, idempotency key, snapshot watermark, event tail);
+- service/client: `wind-runtime::control` (`RuntimeControl`, `ControlServer`,
+  `ControlClient` + `ControlProjection`);
+- lifecycle: `apps/host` (single writer, emergency stop) and `apps/supervisor`
+  (bounded restart backoff/ceiling).
+
+Invariants: a snapshot watermark plus a deduped tail never loses or replays a
+transition; an expired cursor forces a resnapshot; every mutating method
+requires an idempotency key; a bad peer/frame fails closed without stopping the
+host.
 
 ## Ownership (single writer per table group)
 

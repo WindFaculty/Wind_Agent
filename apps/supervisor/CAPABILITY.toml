@@ -1,0 +1,10 @@
+# CAPABILITY.toml — WA03 host supervisor
+schema_version = 1
+id = "supervisor"
+root = "apps"
+crates = ["apps/supervisor"]
+public_entrypoints = ["wind-supervisor", "wind_supervisor::supervise"]
+owned_tables = []
+owned_state_machines = ["supervisor_restart"]
+dependencies = []
+test_commands = ["cargo test -p wind-supervisor --locked"]

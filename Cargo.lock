@@ -2297,6 +2297,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wind-desktop"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "wind-runtime",
+]
+
+[[package]]
 name = "wind-fixtures"
 version = "0.1.0"
 dependencies = [
@@ -2307,6 +2317,16 @@ dependencies = [
  "wind-kernel",
  "wind-model",
  "wind-tooling",
+]
+
+[[package]]
+name = "wind-host"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "thiserror",
+ "wind-platform",
+ "wind-runtime",
 ]
 
 [[package]]
@@ -2438,6 +2458,13 @@ dependencies = [
  "wind-kernel",
  "wind-platform",
  "wind-protocol",
+]
+
+[[package]]
+name = "wind-supervisor"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
 ]
 
 [[package]]

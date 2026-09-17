@@ -72,6 +72,28 @@
     },
     {
       "crates": [
+        "apps/desktop"
+      ],
+      "dependencies": [
+        "runtime"
+      ],
+      "id": "desktop",
+      "manifest": "apps/desktop/CAPABILITY.toml",
+      "owned_state_machines": [
+        "desktop_control_view"
+      ],
+      "owned_tables": [],
+      "public_entrypoints": [
+        "wind-desktop",
+        "wind_desktop::DesktopShell"
+      ],
+      "root": "apps",
+      "test_commands": [
+        "cargo test -p wind-desktop --locked"
+      ]
+    },
+    {
+      "crates": [
         "capabilities/execution/wind-tooling"
       ],
       "dependencies": [
@@ -98,6 +120,29 @@
       "root": "capabilities/execution",
       "test_commands": [
         "cargo test -p wind-tooling --locked"
+      ]
+    },
+    {
+      "crates": [
+        "apps/host"
+      ],
+      "dependencies": [
+        "platform",
+        "runtime"
+      ],
+      "id": "host",
+      "manifest": "apps/host/CAPABILITY.toml",
+      "owned_state_machines": [
+        "host_lifecycle"
+      ],
+      "owned_tables": [],
+      "public_entrypoints": [
+        "wind-host",
+        "wind_host::run"
+      ],
+      "root": "apps",
+      "test_commands": [
+        "cargo test -p wind-host --locked"
       ]
     },
     {
@@ -283,6 +328,26 @@
     },
     {
       "crates": [
+        "apps/supervisor"
+      ],
+      "dependencies": [],
+      "id": "supervisor",
+      "manifest": "apps/supervisor/CAPABILITY.toml",
+      "owned_state_machines": [
+        "supervisor_restart"
+      ],
+      "owned_tables": [],
+      "public_entrypoints": [
+        "wind-supervisor",
+        "wind_supervisor::supervise"
+      ],
+      "root": "apps",
+      "test_commands": [
+        "cargo test -p wind-supervisor --locked"
+      ]
+    },
+    {
+      "crates": [
         "capabilities/workspace/wind-workspace"
       ],
       "dependencies": [
@@ -310,7 +375,7 @@
       ]
     }
   ],
-  "capability_count": 11,
+  "capability_count": 14,
   "generated_from": "CAPABILITY.toml manifests (entrypoints declared, not signature-parsed)",
   "schema_version": 1
 }

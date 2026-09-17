@@ -21,6 +21,7 @@
 
 pub mod bootstrap;
 pub(crate) mod composition;
+pub mod control;
 pub mod diagnostics;
 pub mod facade;
 

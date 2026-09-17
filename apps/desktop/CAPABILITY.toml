@@ -1,0 +1,10 @@
+# CAPABILITY.toml — WA03 desktop control plane (contract shell)
+schema_version = 1
+id = "desktop"
+root = "apps"
+crates = ["apps/desktop"]
+public_entrypoints = ["wind-desktop", "wind_desktop::DesktopShell"]
+owned_tables = []
+owned_state_machines = ["desktop_control_view"]
+dependencies = ["runtime"]
+test_commands = ["cargo test -p wind-desktop --locked"]

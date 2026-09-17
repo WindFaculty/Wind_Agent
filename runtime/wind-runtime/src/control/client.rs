@@ -1,0 +1,305 @@
+//! Shared control client (WA03.P3.T1/T3/T4).
+//!
+//! One Rust client serves the desktop shell, the CLI and tests. It:
+//!
+//! * assigns a `request_id` per call and validates the matching response;
+//! * requires an idempotency key for every mutating method and never replays a
+//!   mutation that lacks one;
+//! * reconnects with exponential backoff and distinguishes "host unavailable"
+//!   (transport exhausted) from "task failed" (a typed error response).
+
+use crate::control::contract::{HealthView, SnapshotView, TaskSummaryView, TaskView};
+use crate::control::transport::{ControlTransport, TransportError};
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
+use std::time::Duration;
+use wind_kernel::RequestId;
+use wind_protocol::control::{
+    ControlMethod, ControlRequest, ControlResponse, EventTail, CURRENT_CONTROL_PROTOCOL_VERSION,
+};
+use wind_protocol::ContractError;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Backoff {
+    pub base: Duration,
+    pub max: Duration,
+    pub max_attempts: u32,
+}
+
+impl Default for Backoff {
+    fn default() -> Self {
+        Self {
+            base: Duration::from_millis(25),
+            max: Duration::from_millis(1_000),
+            max_attempts: 3,
+        }
+    }
+}
+
+impl Backoff {
+    pub fn delay(&self, attempt: u32) -> Duration {
+        if attempt == 0 {
+            return Duration::ZERO;
+        }
+        let factor = 1u32 << attempt.min(16).saturating_sub(1);
+        self.base.saturating_mul(factor).min(self.max)
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ControlClientError {
+    #[error("host unavailable after retries: {0}")]
+    HostUnavailable(String),
+    #[error("transport error: {0}")]
+    Transport(#[from] TransportError),
+    #[error("control protocol error: {0}")]
+    Protocol(#[from] ContractError),
+    #[error("runtime rejected the request: {0}")]
+    Rejected(wind_kernel::RuntimeError),
+    #[error("response request_id {actual} does not match {expected}")]
+    RequestIdMismatch { expected: String, actual: String },
+    #[error("invalid payload encoding: {0}")]
+    Encoding(String),
+}
+
+/// Typed client over any [`ControlTransport`].
+pub struct ControlClient<T: ControlTransport> {
+    transport: T,
+    counter: u64,
+    backoff: Backoff,
+}
+
+impl<T: ControlTransport> ControlClient<T> {
+    pub fn new(transport: T) -> Self {
+        Self {
+            transport,
+            counter: 0,
+            backoff: Backoff::default(),
+        }
+    }
+
+    pub fn with_backoff(mut self, backoff: Backoff) -> Self {
+        self.backoff = backoff;
+        self
+    }
+
+    pub fn transport_mut(&mut self) -> &mut T {
+        &mut self.transport
+    }
+
+    fn next_request_id(&mut self) -> Result<RequestId, ControlClientError> {
+        self.counter += 1;
+        RequestId::new(format!("req-{}-{}", std::process::id(), self.counter))
+            .map_err(|error| ControlClientError::Encoding(error.to_string()))
+    }
+
+    /// Send one request. Read methods are retried freely after a transport
+    /// outage; mutating methods require an idempotency key.
+    pub fn request(
+        &mut self,
+        method: ControlMethod,
+        payload: Map<String, Value>,
+        idempotency_key: Option<&str>,
+    ) -> Result<Value, ControlClientError> {
+        if method.is_mutating() && idempotency_key.is_none() {
+            return Err(ControlClientError::Encoding(format!(
+                "method {} requires an idempotency key",
+                method.as_str()
+            )));
+        }
+        let request = ControlRequest {
+            request_id: self.next_request_id()?,
+            protocol_version: CURRENT_CONTROL_PROTOCOL_VERSION,
+            deadline_ms: None,
+            idempotency_key: idempotency_key
+                .map(wind_protocol::IdempotencyKey::new)
+                .transpose()
+                .map_err(ControlClientError::Protocol)?,
+            method,
+            payload,
+        };
+        request.validate().map_err(ControlClientError::Protocol)?;
+        self.exchange(&request)
+    }
+
+    fn exchange(&mut self, request: &ControlRequest) -> Result<Value, ControlClientError> {
+        let encoded = request
+            .to_json_string()
+            .map_err(ControlClientError::Protocol)?;
+        let mut last_error = None;
+        for attempt in 0..=self.backoff.max_attempts {
+            if attempt > 0 {
+                let delay = self.backoff.delay(attempt);
+                if !delay.is_zero() {
+                    std::thread::sleep(delay);
+                }
+                self.transport.reconnect()?;
+            }
+            match self.transport.exchange(encoded.as_bytes()) {
+                Ok(raw) => {
+                    let text = std::str::from_utf8(&raw).map_err(|error| {
+                        ControlClientError::Encoding(format!("response is not UTF-8: {error}"))
+                    })?;
+                    let response = ControlResponse::from_json_str(text)?;
+                    if response.request_id != request.request_id {
+                        return Err(ControlClientError::RequestIdMismatch {
+                            expected: request.request_id.to_string(),
+                            actual: response.request_id.to_string(),
+                        });
+                    }
+                    return response.into_result().map_err(ControlClientError::Rejected);
+                }
+                Err(error @ TransportError::Unavailable(_)) => {
+                    last_error = Some(error);
+                }
+                Err(error @ TransportError::Io(_)) => {
+                    last_error = Some(error);
+                }
+                Err(error @ TransportError::Framing(_)) => {
+                    return Err(ControlClientError::Transport(error));
+                }
+            }
+        }
+        Err(ControlClientError::HostUnavailable(
+            last_error
+                .map(|error| error.to_string())
+                .unwrap_or_else(|| "no response".to_string()),
+        ))
+    }
+
+    fn parse<D: DeserializeOwned>(&mut self, value: Value) -> Result<D, ControlClientError> {
+        serde_json::from_value(value)
+            .map_err(|error| ControlClientError::Encoding(error.to_string()))
+    }
+
+    pub fn health(&mut self) -> Result<HealthView, ControlClientError> {
+        let value = self.request(ControlMethod::Health, Map::new(), None)?;
+        self.parse(value)
+    }
+
+    pub fn create_task(
+        &mut self,
+        mode: &str,
+        workspace_root: Option<&str>,
+        goal: Option<&str>,
+        idempotency_key: &str,
+    ) -> Result<TaskView, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert("mode".into(), Value::String(mode.to_string()));
+        if let Some(root) = workspace_root {
+            payload.insert("workspace_root".into(), Value::String(root.to_string()));
+        }
+        if let Some(goal) = goal {
+            payload.insert("goal".into(), Value::String(goal.to_string()));
+        }
+        let value = self.request(ControlMethod::TaskCreate, payload, Some(idempotency_key))?;
+        self.parse(value)
+    }
+
+    pub fn get_task(&mut self, task_id: &str) -> Result<TaskView, ControlClientError> {
+        let value = self.request(ControlMethod::TaskGet, task_payload(task_id), None)?;
+        self.parse(value)
+    }
+
+    pub fn list_tasks(
+        &mut self,
+        include_archived: bool,
+    ) -> Result<Vec<TaskSummaryView>, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert("include_archived".into(), Value::Bool(include_archived));
+        let value = self.request(ControlMethod::TaskList, payload, None)?;
+        self.parse(value)
+    }
+
+    pub fn start_task(
+        &mut self,
+        task_id: &str,
+        idempotency_key: &str,
+    ) -> Result<TaskView, ControlClientError> {
+        self.lifecycle(ControlMethod::TaskStart, task_id, idempotency_key)
+    }
+
+    pub fn pause_task(
+        &mut self,
+        task_id: &str,
+        idempotency_key: &str,
+    ) -> Result<TaskView, ControlClientError> {
+        self.lifecycle(ControlMethod::TaskPause, task_id, idempotency_key)
+    }
+
+    pub fn resume_task(
+        &mut self,
+        task_id: &str,
+        idempotency_key: &str,
+    ) -> Result<TaskView, ControlClientError> {
+        self.lifecycle(ControlMethod::TaskResume, task_id, idempotency_key)
+    }
+
+    pub fn cancel_task(
+        &mut self,
+        task_id: &str,
+        idempotency_key: &str,
+    ) -> Result<TaskView, ControlClientError> {
+        self.lifecycle(ControlMethod::TaskCancel, task_id, idempotency_key)
+    }
+
+    fn lifecycle(
+        &mut self,
+        method: ControlMethod,
+        task_id: &str,
+        idempotency_key: &str,
+    ) -> Result<TaskView, ControlClientError> {
+        let value = self.request(method, task_payload(task_id), Some(idempotency_key))?;
+        self.parse(value)
+    }
+
+    pub fn snapshot(&mut self, task_id: &str) -> Result<SnapshotView, ControlClientError> {
+        let value = self.request(ControlMethod::TaskSnapshot, task_payload(task_id), None)?;
+        self.parse(value)
+    }
+
+    pub fn subscribe(
+        &mut self,
+        task_id: &str,
+        after_sequence: u64,
+        max_events: Option<u64>,
+        retention: Option<u64>,
+    ) -> Result<EventTail, ControlClientError> {
+        let mut payload = task_payload(task_id);
+        payload.insert("after_sequence".into(), Value::from(after_sequence));
+        if let Some(max_events) = max_events {
+            payload.insert("max_events".into(), Value::from(max_events));
+        }
+        if let Some(retention) = retention {
+            payload.insert("retention".into(), Value::from(retention));
+        }
+        let value = self.request(ControlMethod::TaskSubscribe, payload, None)?;
+        self.parse(value)
+    }
+
+    pub fn settings(&mut self) -> Result<Value, ControlClientError> {
+        self.request(ControlMethod::SettingsGet, Map::new(), None)
+    }
+
+    pub fn grants(&mut self) -> Result<Value, ControlClientError> {
+        self.request(ControlMethod::GrantsGet, Map::new(), None)
+    }
+
+    pub fn emergency_stop(
+        &mut self,
+        reason: Option<&str>,
+        idempotency_key: &str,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        if let Some(reason) = reason {
+            payload.insert("reason".into(), Value::String(reason.to_string()));
+        }
+        self.request(ControlMethod::EmergencyStop, payload, Some(idempotency_key))
+    }
+}
+
+fn task_payload(task_id: &str) -> Map<String, Value> {
+    let mut payload = Map::new();
+    payload.insert("task_id".into(), Value::String(task_id.to_string()));
+    payload
+}

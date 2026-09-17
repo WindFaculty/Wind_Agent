@@ -18,6 +18,9 @@ members = [
     "crates/wind-architecture-tests",
     "services/router/wind-router",
     "apps/cli",
+    "apps/host",
+    "apps/supervisor",
+    "apps/desktop",
 ]
 
 [workspace.package]
@@ -91,6 +94,9 @@ wind-fixtures = { path = "crates/wind-fixtures" }
 wind-workspace = { path = "capabilities/workspace/wind-workspace" }
 wind-cli = { path = "apps/cli" }
 wind-router = { path = "services/router/wind-router" }
+wind-host = { path = "apps/host" }
+wind-supervisor = { path = "apps/supervisor" }
+wind-desktop = { path = "apps/desktop" }
 
 [profile.release]
 lto = "thin"

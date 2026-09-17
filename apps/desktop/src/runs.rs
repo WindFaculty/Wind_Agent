@@ -1,0 +1,155 @@
+//! Runs: durable state, current step, artifacts and honest unknowns
+//! (WA03.P4.T2).
+//!
+//! The Runs view is built from a snapshot plus the deduped event tail
+//! ([`wind_runtime::control::ControlProjection`]). Tool usage and worker
+//! delegation are *not* part of the WA03 control API: the view marks them
+//! unavailable instead of inventing numbers.
+
+use crate::plane::ControlPlaneClient;
+use wind_runtime::control::{
+    ControlClientError, ControlProjection, ProjectionError, SnapshotView, TaskView,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventRecord {
+    pub sequence: u64,
+    pub kind: String,
+}
+
+/// Tool/model usage. WA03 has no per-run usage endpoint, so this is explicit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolUsageView {
+    pub available: bool,
+    pub completed: Option<u64>,
+    pub failed: Option<u64>,
+    pub unknown: bool,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerDelegationView {
+    pub available: bool,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunView {
+    pub task: TaskView,
+    pub current_step: Option<String>,
+    pub events: Vec<EventRecord>,
+    pub tool_usage: ToolUsageView,
+    pub worker_delegation: WorkerDelegationView,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PollOutcome {
+    Applied(u64),
+    /// The client fell behind or the host restarted; reopen the run.
+    ResnapshotRequired,
+}
+
+/// Live run state: snapshot watermark + deduped event tail.
+pub struct RunTracker {
+    projection: ControlProjection,
+    task: TaskView,
+    events: Vec<EventRecord>,
+    seen: std::collections::BTreeSet<u64>,
+}
+
+impl RunTracker {
+    pub fn open<C: ControlPlaneClient>(
+        client: &mut C,
+        task_id: &str,
+    ) -> Result<Self, ControlClientError> {
+        let snapshot = client.snapshot(task_id)?;
+        Ok(Self::from_snapshot(snapshot))
+    }
+
+    pub fn from_snapshot(snapshot: SnapshotView) -> Self {
+        let projection =
+            ControlProjection::from_snapshot(&snapshot.watermark, Some(snapshot.task.clone()));
+        Self {
+            projection,
+            task: snapshot.task,
+            events: Vec::new(),
+            seen: std::collections::BTreeSet::new(),
+        }
+    }
+
+    pub fn task(&self) -> &TaskView {
+        &self.task
+    }
+
+    pub fn watermark(&self) -> u64 {
+        self.projection.watermark()
+    }
+
+    /// Pull one bounded batch and fold it into the projection.
+    pub fn poll<C: ControlPlaneClient>(
+        &mut self,
+        client: &mut C,
+        max_events: u64,
+    ) -> Result<PollOutcome, ControlClientError> {
+        let tail = client.subscribe(
+            self.projection.task_id().as_str(),
+            self.projection.watermark(),
+            max_events,
+        )?;
+        match self.projection.apply(&tail) {
+            Ok(batch) => {
+                for event in &tail.events {
+                    if self.seen.insert(event.sequence) {
+                        self.events.push(EventRecord {
+                            sequence: event.sequence,
+                            kind: event.event.kind.as_str().to_string(),
+                        });
+                    }
+                }
+                Ok(PollOutcome::Applied(batch.accepted))
+            }
+            Err(ProjectionError::TaskMismatch { .. }) => Ok(PollOutcome::ResnapshotRequired),
+            Err(_) => Ok(PollOutcome::ResnapshotRequired),
+        }
+    }
+
+    pub fn view(&self) -> RunView {
+        RunView {
+            task: self.task.clone(),
+            current_step: self.events.last().map(|event| event.kind.clone()),
+            events: self.events.clone(),
+            tool_usage: ToolUsageView {
+                available: false,
+                completed: None,
+                failed: None,
+                unknown: true,
+                note: "tool usage is not exposed by the WA03 control API".to_string(),
+            },
+            worker_delegation: WorkerDelegationView {
+                available: false,
+                note: "worker delegation is not implemented yet (WA04)".to_string(),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::FakePlane;
+
+    #[test]
+    fn run_view_reports_state_and_marks_unavailable_data_honestly() {
+        let mut plane = FakePlane {
+            next_sequence: 4,
+            ..FakePlane::default()
+        };
+        let tracker = RunTracker::open(&mut plane, "ses_fake_1").unwrap();
+        let view = tracker.view();
+        assert_eq!(view.task.state, "ACTIVE");
+        assert!(view.current_step.is_none());
+        assert!(!view.tool_usage.available);
+        assert!(view.tool_usage.unknown);
+        assert!(!view.worker_delegation.available);
+    }
+}

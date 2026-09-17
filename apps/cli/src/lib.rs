@@ -168,6 +168,14 @@ pub enum Command {
         #[arg(long, value_name = "TOKEN")]
         token: Option<String>,
     },
+    /// Talk to a running host through the WA03 control plane.
+    Control {
+        /// Control channel name (the host binds `\\.\pipe\wind-agent-<channel>`).
+        #[arg(long, default_value = "default")]
+        channel: String,
+        #[command(subcommand)]
+        command: commands::control::ControlCommand,
+    },
     /// List tools enabled in the current profile (G04).
     Tools,
     /// List pending approval requests (G04).
@@ -608,6 +616,9 @@ pub fn run(cli: Cli) -> i32 {
             url,
             token,
         } => commands::router::run(cli.json, url, token, command),
+        Command::Control { channel, command } => {
+            commands::control::run(cli.json, &workspace_root, &channel, command)
+        }
         Command::Tools => {
             let args = runtime_support::RuntimeArgs {
                 json: cli.json,

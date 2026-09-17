@@ -6,6 +6,7 @@ pub mod backup;
 pub mod chat;
 mod chat_ui;
 pub mod config;
+pub mod control;
 pub mod debug;
 pub mod deps;
 pub mod doctor;
