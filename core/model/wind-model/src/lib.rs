@@ -5,12 +5,13 @@
 //! * [`domain`] — the canonical model protocol (requests, responses, stream
 //!   events, errors), message vocabulary, capability model and the
 //!   multi-instance provider/credential vocabulary;
-//! * [`catalog`] — provider/model identity, capability metadata and pricing
-//!   with provenance;
+//! * [`catalog`] — provider/model identity, capability metadata, pricing with
+//!   provenance and the canonical [`ModelCostClass`] classification;
 //! * [`ports`] — [`ports::ProviderPort`] (implemented by provider adapters)
 //!   and [`ports::CredentialResolver`] (implemented by the composition root);
-//! * [`routing`] — instance selection, provider-option protocol agreement and
-//!   bounded retry backoff;
+//! * [`routing`] — instance/route-candidate selection, model cost/access
+//!   policy, provider health and circuit breaking, routing budget and bounded
+//!   retry backoff;
 //! * [`streaming`] — stream assembly, commitment and effective timeouts;
 //! * [`application`] — the gateway pipeline (validate → resolve → gate →
 //!   dispatch → normalize → reconcile), concurrency limits and metrics.
@@ -43,13 +44,19 @@ pub use catalog::{
     CatalogError, ModelRecord, ProviderProtocol, ProviderRecord, ResolvedModel, StaticModelCatalog,
 };
 pub use domain::{
-    CancelToken, CanonicalToolCall, CapabilitySupport, ChatMessage, ChatRole, CommitmentReason,
-    CommitmentState, ContentBlock, CredentialError, CredentialMaterial, CredentialReference,
-    CredentialScheme, FinishReason, GenerationOptions, ModelCapability, ModelCapabilitySet,
-    ModelId, ModelPricing, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
-    ProviderErrorKind, ProviderHealth, ProviderId, ProviderInstanceId, ProviderMetadata,
-    ProviderOptions, RequestTimeouts, StructuredOutputSpec, TokenBudget, ToolCallFragment,
-    ToolCallStatus, ToolSchema, Usage, MODEL_PROTOCOL_VERSION,
+    AccessDecision, CancelToken, CanonicalToolCall, CapabilitySupport, ChatMessage, ChatRole,
+    CommitmentReason, CommitmentState, ContentBlock, CostRoutingMode, CredentialError,
+    CredentialMaterial, CredentialReference, CredentialScheme, FailureScope, FinishReason,
+    GenerationOptions, ModelAccessSkipReason, ModelCapability, ModelCapabilitySet, ModelCostClass,
+    ModelId, ModelPricing, ModelRequest, ModelResponse, ModelStreamEvent, PaidModelAuthorization,
+    ProviderError, ProviderErrorKind, ProviderHealth, ProviderId, ProviderInstanceId,
+    ProviderMetadata, ProviderOptions, RequestTimeouts, RetryDirective, StructuredOutputSpec,
+    TokenBudget, ToolCallFragment, ToolCallStatus, ToolSchema, UnknownCostPolicy, Usage,
+    MODEL_PROTOCOL_VERSION,
 };
 pub use ports::{AdapterRequest, CredentialResolver, ProviderPort, SinkOutcome, StreamSink};
+pub use routing::{
+    CandidateAccess, ModelAccessPolicy, ModelAccessPolicyHandle, PolicySnapshot,
+    INITIAL_POLICY_REVISION,
+};
 pub use streaming::StreamAssembler;

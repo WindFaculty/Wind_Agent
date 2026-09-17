@@ -14,9 +14,9 @@ use wind_kernel::{PrincipalId, Timestamp};
 use wind_model::domain::{ModelStreamEvent, ProviderError};
 use wind_platform::database::StoragePaths;
 use wind_runtime::{
-    AgentSettings, CancelToken, CancelTurnOutcome, CommandKind, ConsumeOutcome, GatewayConsumer,
-    GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings, RuntimeOptions,
-    SessionId, WindRuntime,
+    AgentSettings, CancelToken, CancelTurnOutcome, CommandKind, ConsumeOutcome,
+    CostRoutingSettings, GatewayConsumer, GatewaySettings, LoggingMode, ProviderConfig,
+    ProviderInstanceSettings, RuntimeOptions, SessionId, WindRuntime,
 };
 
 #[derive(Default)]
@@ -66,6 +66,7 @@ fn scripted_config(scenario: &str, model: &str) -> ProviderConfig {
             fallback_enabled: false,
             buffer_events: 16,
             acquire_timeout_ms: 500,
+            ..GatewaySettings::default()
         },
         agent: AgentSettings {
             model: Some(model.to_string()),
@@ -75,6 +76,7 @@ fn scripted_config(scenario: &str, model: &str) -> ProviderConfig {
             product_instruction: None,
             workspace_instruction: None,
         },
+        cost: CostRoutingSettings::default(),
         loaded_files: Vec::new(),
     }
 }

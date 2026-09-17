@@ -1,6 +1,6 @@
 //! Model gateway service (G03-05): the single production entry point for model
 //! requests. Moved from `wind-model-gateway` at P05 and split with
-//! [`super::attempt`].
+//! [`super::attempt`] and [`super::dispatch`].
 //!
 //! Pipeline (G03 §25):
 //!
@@ -11,7 +11,8 @@
 //!   -> normalize stream -> usage reconcile
 //! ```
 //!
-//! Retry and fallback are only allowed before stream commitment (G03 §42/§79).
+//! Retry and fallback are only allowed before stream commitment (G03 §42/§79)
+//! and only in the directions the canonical failure kind permits (P35).
 
 use super::attempt::PermitReaper;
 use super::config::{GatewayConfig, ProviderInstanceConfig};
@@ -24,9 +25,10 @@ use crate::domain::{
     ModelStreamEvent, ProviderError, ProviderErrorKind,
 };
 use crate::ports::{CredentialResolver, ProviderPort};
-use crate::routing::{
-    backoff_sleep, effective_timeouts, provider_options_protocol, select_instance,
-};
+use crate::routing::access::ModelAccessPolicyHandle;
+use crate::routing::candidate::build_candidates;
+use crate::routing::health::{ProviderHealthStore, ProviderHealthTracker};
+use crate::routing::{provider_options_protocol, PolicySnapshot, ReliabilityPolicy};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -58,15 +60,24 @@ pub struct GatewayOutcome {
 pub struct ModelGatewayService {
     catalog: Arc<StaticModelCatalog>,
     instances: BTreeMap<String, ProviderInstanceConfig>,
-    adapters: BTreeMap<String, Arc<dyn ProviderPort>>,
+    /// Adapter per `(protocol, provider)` so two OpenAI-compatible providers
+    /// (KiraAI, OpenRouter, ...) never share one endpoint/credential route.
+    pub(crate) provider_adapters: BTreeMap<(String, String), Arc<dyn ProviderPort>>,
+    /// Protocol-level fallback when no provider-specific adapter exists.
+    pub(crate) adapters: BTreeMap<String, Arc<dyn ProviderPort>>,
     credentials: Arc<dyn CredentialResolver>,
     pub(crate) ids: Arc<dyn IdSource>,
     limits: crate::application::config::GatewayLimits,
-    retry: crate::application::config::RetryPolicy,
+    pub(crate) retry: crate::application::config::RetryPolicy,
     fallback_enabled: bool,
     pub(crate) buffer_events: usize,
     limiter: Arc<BoundedSemaphore>,
     pub(crate) metrics: Arc<GatewayMetrics>,
+    pub(crate) reliability: ReliabilityPolicy,
+    pub(crate) health: Arc<ProviderHealthTracker>,
+    /// P36 cost/access policy. Each logical request snapshots one revision;
+    /// reliability retries/fallbacks never bypass it.
+    pub(crate) access: Arc<ModelAccessPolicyHandle>,
 }
 
 impl ModelGatewayService {
@@ -77,15 +88,23 @@ impl ModelGatewayService {
         credentials: Arc<dyn CredentialResolver>,
         ids: Arc<dyn IdSource>,
     ) -> Self {
-        let adapters = adapters
-            .into_iter()
-            .map(|adapter| (adapter.protocol().as_str().to_string(), adapter))
-            .collect();
+        let mut protocol_adapters: BTreeMap<String, Arc<dyn ProviderPort>> = BTreeMap::new();
+        let mut provider_adapters: BTreeMap<(String, String), Arc<dyn ProviderPort>> =
+            BTreeMap::new();
+        for adapter in adapters {
+            let protocol = adapter.protocol().as_str().to_string();
+            let provider = adapter.provider_id().to_string();
+            provider_adapters.insert((protocol.clone(), provider), Arc::clone(&adapter));
+            protocol_adapters.insert(protocol, adapter);
+        }
         let limiter = Arc::new(BoundedSemaphore::new(config.limits.max_concurrent_requests));
+        let health = Arc::new(ProviderHealthTracker::new(config.reliability.health));
+        let access = Arc::new(ModelAccessPolicyHandle::new(config.access.clone()));
         Self {
             catalog,
             instances: config.instances_by_id(),
-            adapters,
+            provider_adapters,
+            adapters: protocol_adapters,
             credentials,
             ids,
             limits: config.limits,
@@ -94,6 +113,9 @@ impl ModelGatewayService {
             buffer_events: config.buffer_events.max(1),
             limiter,
             metrics: Arc::new(GatewayMetrics::default()),
+            reliability: config.reliability,
+            health,
+            access,
         }
     }
 
@@ -101,8 +123,46 @@ impl ModelGatewayService {
         &self.catalog
     }
 
+    /// Replace the default process-local health tracker with one backed by a
+    /// shared store (P37). Consuming builder: the composition root constructs
+    /// the gateway once and injects the store, so existing callers keep using
+    /// [`ModelGatewayService::new`] unchanged.
+    pub fn with_health_store(mut self, store: Arc<dyn ProviderHealthStore>) -> Self {
+        self.health = Arc::new(ProviderHealthTracker::with_store(
+            self.reliability.health,
+            store,
+        ));
+        self
+    }
+
+    /// Shared health key (provider + credential/account identity) for one
+    /// configured instance id; `None` when the instance is unknown. Diagnostics
+    /// and tests use this instead of assuming instance ids are health keys.
+    pub fn health_key_for(&self, instance_id: &str) -> Option<String> {
+        self.instances
+            .get(instance_id)
+            .map(crate::routing::health::provider_health_key)
+    }
+
     pub fn metrics(&self) -> Arc<GatewayMetrics> {
         Arc::clone(&self.metrics)
+    }
+
+    /// Shared provider health state (diagnostics and tests).
+    pub fn health(&self) -> &Arc<ProviderHealthTracker> {
+        &self.health
+    }
+
+    /// Current cost/access policy snapshot (diagnostics and the settings
+    /// contract for a future UI).
+    pub fn access_policy(&self) -> PolicySnapshot {
+        self.access.snapshot()
+    }
+
+    /// Shared access-policy handle: a settings/UI layer can publish a new
+    /// revision; in-flight requests keep their snapshot.
+    pub fn access_handle(&self) -> Arc<ModelAccessPolicyHandle> {
+        Arc::clone(&self.access)
     }
 
     pub fn instances(&self) -> impl Iterator<Item = &ProviderInstanceConfig> {
@@ -162,16 +222,21 @@ impl ModelGatewayService {
         self.catalog
             .capability_check(&resolved.model.model_id, &request.required_capabilities)?;
 
-        let primary = select_instance(&self.instances, &self.catalog, &request.model, &resolved)
-            .ok_or_else(|| {
-                ProviderError::new(
-                    ProviderErrorKind::InvalidRequest,
-                    format!(
-                        "no provider instance is configured for model {}",
-                        resolved.model.model_id
-                    ),
-                )
-            })?;
+        let primary = crate::routing::select_instance(
+            &self.instances,
+            &self.catalog,
+            &request.model,
+            &resolved,
+        );
+        let Some(primary) = primary else {
+            return Err(GatewayError::from(ProviderError::new(
+                ProviderErrorKind::InvalidRequest,
+                format!(
+                    "no provider instance is configured for model {}",
+                    resolved.model.model_id
+                ),
+            )));
+        };
 
         // 5. Budget checks.
         self.check_budget(request, &resolved)?;
@@ -182,23 +247,29 @@ impl ModelGatewayService {
         }
 
         // Candidate order: primary, then configured fallbacks (if enabled).
-        let mut candidates: Vec<(&ProviderInstanceConfig, bool)> = vec![(primary, false)];
-        if self.fallback_enabled {
-            for fallback_model in &primary.fallback_model_ids {
-                let Ok(fallback) = self.catalog.resolve(fallback_model) else {
-                    continue;
-                };
-                if let Some(instance) =
-                    select_instance(&self.instances, &self.catalog, fallback_model, &fallback)
-                {
-                    if !candidates
-                        .iter()
-                        .any(|(existing, _)| existing.instance_id == instance.instance_id)
-                    {
-                        candidates.push((instance, true));
-                    }
-                }
-            }
+        // Capability and budget gates run here, before any dispatch. P36: the
+        // access policy is snapshotted once per logical request so a policy
+        // change mid-request cannot alter retries/fallbacks.
+        let access = self.access.snapshot();
+        let candidates = build_candidates(
+            &self.instances,
+            &self.catalog,
+            &access,
+            request.provider_options.as_ref(),
+            &request.model,
+            &resolved,
+            &request.required_capabilities,
+            self.fallback_enabled,
+            |fallback| self.check_budget(request, fallback),
+        );
+        if candidates.is_empty() {
+            return Err(GatewayError::from(ProviderError::new(
+                ProviderErrorKind::InvalidRequest,
+                format!(
+                    "no provider instance is configured for model {}",
+                    resolved.model.model_id
+                ),
+            )));
         }
 
         // 7. Reserve concurrency before credential resolution/transport. The
@@ -225,184 +296,15 @@ impl ModelGatewayService {
             .min(self.limits.max_request_duration_ms);
         let deadline = Instant::now() + Duration::from_millis(overall_timeout_ms);
 
-        let mut attempts: Vec<AttemptRecord> = Vec::new();
-        let mut last_error: Option<ProviderError> = None;
-
-        for (candidate_index, (instance, is_fallback)) in candidates.iter().enumerate() {
-            if *is_fallback {
-                let Ok(fallback_resolved) = self.catalog.resolve(&instance.model_id) else {
-                    continue;
-                };
-                if self
-                    .catalog
-                    .capability_check(
-                        &fallback_resolved.model.model_id,
-                        &request.required_capabilities,
-                    )
-                    .is_err()
-                {
-                    continue;
-                }
-                if self.check_budget(request, &fallback_resolved).is_err() {
-                    continue;
-                }
-                // Provider options are protocol-specific: a fallback candidate
-                // speaking another protocol must not receive the primary's
-                // options. Reject the candidate instead of silently forwarding.
-                if let Err(error) =
-                    provider_options_protocol(request.provider_options.as_ref(), instance)
-                {
-                    attempts.push(AttemptRecord {
-                        instance_id: instance.instance_id.to_string(),
-                        model_id: instance.model_id.clone(),
-                        provider_id: instance.provider_id.clone(),
-                        attempt: 1,
-                        committed: false,
-                        error: Some(error.clone()),
-                        elapsed_ms: 0,
-                        fallback: true,
-                    });
-                    last_error = Some(error);
-                    continue;
-                }
-            }
-            if cancel.is_cancelled() {
-                return Err(GatewayError {
-                    error: ProviderError::cancelled(),
-                    committed: false,
-                    commitment_reason: None,
-                    attempts,
-                });
-            }
-
-            let Some(adapter) = self.adapters.get(instance.protocol.as_str()).cloned() else {
-                last_error = Some(ProviderError::new(
-                    ProviderErrorKind::ProviderInternal,
-                    format!(
-                        "no adapter registered for protocol {}",
-                        instance.protocol.as_str()
-                    ),
-                ));
-                continue;
-            };
-
-            let credential = match self.resolve_credential(instance) {
-                Ok(credential) => credential,
-                Err(error) => {
-                    attempts.push(AttemptRecord {
-                        instance_id: instance.instance_id.to_string(),
-                        model_id: instance.model_id.clone(),
-                        provider_id: instance.provider_id.clone(),
-                        attempt: 1,
-                        committed: false,
-                        error: Some(error.clone()),
-                        elapsed_ms: 0,
-                        fallback: *is_fallback,
-                    });
-                    last_error = Some(error);
-                    continue;
-                }
-            };
-
-            let resolved_for_instance = self
-                .catalog
-                .resolve(&instance.model_id)
-                .unwrap_or_else(|_| resolved.clone());
-            let effective_timeouts = effective_timeouts(request, instance);
-
-            let mut attempt_no = 1u32;
-            loop {
-                if candidate_index > 0 || attempt_no > 1 {
-                    self.metrics.fallback();
-                }
-                let attempt = self.run_attempt(
-                    request,
-                    &resolved_for_instance,
-                    instance,
-                    Arc::clone(&adapter),
-                    credential.clone(),
-                    attempt_no,
-                    deadline,
-                    effective_timeouts,
-                    consumer,
-                    cancel,
-                    &mut reaper,
-                );
-                match attempt {
-                    Ok(response) => {
-                        return Ok(GatewayOutcome {
-                            committed: response.commitment.is_committed(),
-                            response,
-                            instance_id: instance.instance_id.to_string(),
-                            attempts,
-                        });
-                    }
-                    Err(failure) => {
-                        attempts.push(AttemptRecord {
-                            instance_id: instance.instance_id.to_string(),
-                            model_id: instance.model_id.clone(),
-                            provider_id: instance.provider_id.clone(),
-                            attempt: attempt_no,
-                            committed: failure.committed,
-                            error: Some(failure.error.clone()),
-                            elapsed_ms: failure.elapsed_ms,
-                            fallback: *is_fallback,
-                        });
-                        if failure.committed {
-                            // After commitment: never retry or stitch another
-                            // provider stream; terminate clearly. The terminal
-                            // Error event was already surfaced once by
-                            // `run_attempt`; do not duplicate it here.
-                            return Err(GatewayError {
-                                error: failure.error,
-                                committed: true,
-                                commitment_reason: failure.commitment_reason,
-                                attempts,
-                            });
-                        }
-                        if cancel.is_cancelled()
-                            || failure.error.kind == ProviderErrorKind::Cancelled
-                        {
-                            return Err(GatewayError {
-                                error: failure.error,
-                                committed: false,
-                                commitment_reason: None,
-                                attempts,
-                            });
-                        }
-                        let retryable = failure.error.retryable
-                            && failure.error.kind != ProviderErrorKind::CapabilityUnsupported;
-                        if retryable && attempt_no < self.retry.max_attempts {
-                            backoff_sleep(self.retry, attempt_no, cancel);
-                            attempt_no += 1;
-                            continue;
-                        }
-                        last_error = Some(failure.error);
-                        break;
-                    }
-                }
-            }
-        }
-
-        let error = last_error.unwrap_or_else(|| {
-            ProviderError::new(
-                ProviderErrorKind::Unknown,
-                "all provider candidates were rejected before dispatch",
-            )
-        });
-        // Surface the final uncommitted failure exactly once (retries and
-        // fallbacks are exhausted here). A cancellation is not an Error event.
-        if error.kind != ProviderErrorKind::Cancelled && !cancel.is_cancelled() {
-            let _ = consumer.on_event(&ModelStreamEvent::Error {
-                error: error.clone(),
-            });
-        }
-        Err(GatewayError {
-            error,
-            committed: false,
-            commitment_reason: None,
-            attempts,
-        })
+        self.dispatch_candidates(
+            request,
+            &candidates,
+            &access,
+            deadline,
+            cancel,
+            consumer,
+            &mut reaper,
+        )
     }
 
     fn check_budget(
@@ -506,7 +408,7 @@ impl ModelGatewayService {
         Ok(())
     }
 
-    fn resolve_credential(
+    pub(crate) fn resolve_credential(
         &self,
         instance: &ProviderInstanceConfig,
     ) -> Result<Option<CredentialMaterial>, ProviderError> {

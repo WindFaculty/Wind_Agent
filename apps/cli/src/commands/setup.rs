@@ -12,8 +12,10 @@ use std::fs;
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 
-/// Default model when `--model` is omitted.
-pub const DEFAULT_MODEL: &str = "openai/gpt-4o-mini";
+/// Default model when `--model` is omitted. P36: the default must satisfy the
+/// FREE_ONLY access policy, so a verified free OpenRouter model is used
+/// (paid models are denied until explicitly authorized).
+pub const DEFAULT_MODEL: &str = "inclusionai/ling-3.0-flash-vl:free";
 /// OpenRouter-compatible endpoint used by the generated instance.
 pub const OPENROUTER_ENDPOINT: &str = "https://openrouter.ai/api/v1";
 

@@ -1,0 +1,539 @@
+//! Failure-aware dispatch loop: route selection, same-route retry, provider
+//! health gating, circuit breaking and deterministic exhaustion.
+//!
+//! The loop reads only canonical failure semantics ([`RetryDirective`],
+//! [`crate::domain::FailureScope`]); provider payload parsing never happens
+//! here. Retry and fallback are refused after commitment or tool-call emission
+//! (spec §24/§25).
+//!
+//! P36: the loop also enforces the cost/access verdict computed by the
+//! candidate builder against the request's policy snapshot. A denied candidate
+//! is recorded as a skip before adapter lookup, health, credential resolution
+//! or the attempt ledger: zero network dispatch and zero physical-attempt
+//! budget consumption. No reliability path (retry, fallback, cooldown probe,
+//! circuit recovery) can bypass it.
+
+use super::attempt::PermitReaper;
+use super::error::{AttemptRecord, FailurePhase, GatewayError};
+use super::{GatewayConsumer, GatewayOutcome, ModelGatewayService};
+use crate::domain::{
+    CancelToken, ModelAccessSkipReason, ModelCostClass, ModelRequest, ModelStreamEvent,
+    ProviderError, ProviderErrorKind, RetryDirective,
+};
+use crate::routing::access::PolicySnapshot;
+use crate::routing::backoff::{backoff_sleep_for, retry_delay_ms};
+use crate::routing::budget::{AttemptLedger, BudgetRejection};
+use crate::routing::candidate::{CandidateAccess, RouteCandidate};
+use crate::routing::health::{self, HealthEvent, RouteAvailability};
+use std::sync::Arc;
+use std::time::Instant;
+
+impl ModelGatewayService {
+    /// Dispatch through the candidate list until a route succeeds or every
+    /// compatible route is exhausted.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn dispatch_candidates(
+        &self,
+        request: &ModelRequest,
+        candidates: &[RouteCandidate],
+        access: &PolicySnapshot,
+        deadline: Instant,
+        cancel: &CancelToken,
+        consumer: &mut dyn GatewayConsumer,
+        reaper: &mut PermitReaper,
+    ) -> Result<GatewayOutcome, GatewayError> {
+        let mut attempts: Vec<AttemptRecord> = Vec::new();
+        let mut last_error: Option<ProviderError> = None;
+        let mut budget_rejection: Option<BudgetRejection> = None;
+        let mut last_directive: Option<RetryDirective> = None;
+        let mut last_failed_provider: Option<String> = None;
+        let mut last_failed_model: Option<String> = None;
+        let mut ledger = AttemptLedger::new(self.reliability.budget, deadline);
+        // P36 diagnostics: which candidates were reached before the loop ended,
+        // and whether any real physical attempt happened.
+        let mut visited = vec![false; candidates.len()];
+        let mut dispatched_any = false;
+
+        for (candidate_index, candidate) in candidates.iter().enumerate() {
+            visited[candidate_index] = true;
+            let instance = &candidate.instance;
+            let instance_id = candidate.instance_id();
+            let provider_id = candidate.provider_id();
+            let route = candidate.key();
+            // P37: provider health is shared by provider+account identity, not
+            // by process-local instance id, so cooldowns observed by any worker
+            // (or any process sharing the store) gate this candidate.
+            let health_key = health::provider_health_key(instance);
+
+            // Pre-dispatch rejection (for example provider-option protocol
+            // mismatch on a fallback): recorded, never dispatched.
+            if let Some(error) = &candidate.preflight_error {
+                attempts.push(skipped_record(candidate, Some(error.clone())));
+                last_error = Some(error.clone());
+                continue;
+            }
+
+            if cancel.is_cancelled() {
+                return Err(cancelled_error(attempts));
+            }
+
+            // P36 cost/access gate. The verdict was computed once per logical
+            // request from the policy snapshot; nothing below this point runs
+            // for a denied candidate.
+            if let CandidateAccess::Denied(reason) = candidate.access {
+                tracing::info!(
+                    component = "wind-model",
+                    event = "router.route.skipped",
+                    reason = reason.as_str(),
+                    instance_id,
+                    provider_id,
+                    model_id = candidate.model_id(),
+                    cost_class = candidate.cost_class.as_str(),
+                    routing_mode = access.mode().as_str(),
+                    policy_revision = access.revision(),
+                    "route skipped by the model cost/access policy"
+                );
+                attempts.push(access_skip_record(candidate, reason));
+                continue;
+            }
+
+            // Failure-aware eligibility (spec §27): only a route the previous
+            // failure's directive permits may be tried.
+            if let Some(directive) = last_directive {
+                let same_provider = last_failed_provider.as_deref() == Some(provider_id);
+                let same_model =
+                    same_provider && last_failed_model.as_deref() == Some(candidate.model_id());
+                let allowed = if same_provider && same_model {
+                    directive.same_route
+                } else if same_provider {
+                    directive.same_provider_other_model
+                } else {
+                    directive.other_provider
+                };
+                if !allowed {
+                    tracing::info!(
+                        component = "wind-model",
+                        event = "router.route.skipped",
+                        reason = "failure_directive",
+                        instance_id,
+                        provider_id,
+                        model_id = candidate.model_id(),
+                        "route skipped: the previous failure does not permit it"
+                    );
+                    attempts.push(skipped_record(candidate, None));
+                    continue;
+                }
+            }
+
+            let Some(adapter) = self
+                .provider_adapters
+                .get(&(
+                    instance.protocol.as_str().to_string(),
+                    instance.provider_id.clone(),
+                ))
+                .or_else(|| self.adapters.get(instance.protocol.as_str()))
+                .cloned()
+            else {
+                last_error = Some(ProviderError::new(
+                    ProviderErrorKind::ProviderInternal,
+                    format!(
+                        "no adapter registered for protocol {}",
+                        instance.protocol.as_str()
+                    ),
+                ));
+                continue;
+            };
+
+            // Health gate (P37: shared store + wall-clock): a rate limit
+            // observed by any worker/process steers the others away.
+            let availability = self.health.acquire(&health_key, health::now_ms());
+            if !availability.is_allowed() {
+                self.metrics.cooldown_skip();
+                tracing::info!(
+                    component = "wind-model",
+                    event = "router.route.skipped",
+                    reason = availability_reason(availability),
+                    instance_id,
+                    provider_id,
+                    model_id = candidate.model_id(),
+                    health_key,
+                    "route skipped: provider scope is cooling down"
+                );
+                attempts.push(skipped_record(candidate, None));
+                continue;
+            }
+            if availability == RouteAvailability::Probe {
+                health::trace_probe(&health_key, provider_id);
+            }
+
+            let credential = match self.resolve_credential(instance) {
+                Ok(credential) => credential,
+                Err(error) => {
+                    // A credential failure is terminal: retrying the same
+                    // credential is useless and policy forbids falling back on
+                    // auth errors (spec §27/§29). The instance is marked
+                    // AuthFailed so later requests skip it until its cooldown.
+                    let event =
+                        self.health
+                            .record_failure(&health_key, error.kind, None, health::now_ms());
+                    health::trace_health_event(&health_key, provider_id, event);
+                    attempts.push(skipped_record(candidate, Some(error.clone())));
+                    surface_terminal(consumer, cancel, &error);
+                    return Err(GatewayError {
+                        error,
+                        committed: false,
+                        commitment_reason: None,
+                        attempts,
+                        exhausted: false,
+                    });
+                }
+            };
+
+            let effective_timeouts = crate::routing::effective_timeouts(request, instance);
+            loop {
+                let now = Instant::now();
+                if let Err(rejection) = ledger.authorize(&route, now) {
+                    tracing::warn!(
+                        component = "wind-model",
+                        event = "router.budget_exhausted",
+                        reason = rejection.reason(),
+                        instance_id,
+                        provider_id,
+                        "routing budget rejected another attempt"
+                    );
+                    budget_rejection.get_or_insert(rejection);
+                    break;
+                }
+                let route_attempt = ledger.attempts_for_route(&route);
+                if candidate_index > 0 || route_attempt > 1 {
+                    self.metrics.fallback();
+                }
+                tracing::info!(
+                    component = "wind-model",
+                    event = "router.route.selected",
+                    instance_id,
+                    provider_id,
+                    model_id = candidate.model_id(),
+                    attempt = route_attempt,
+                    fallback = candidate.is_fallback,
+                    cost_class = candidate.cost_class.as_str(),
+                    "route selected"
+                );
+
+                dispatched_any = true;
+                // P37 invariant counters: an Unknown-cost or Paid route must
+                // never reach this point under FREE_ONLY / unauthorized modes.
+                match candidate.cost_class {
+                    ModelCostClass::Paid => self.metrics.paid_dispatch(),
+                    ModelCostClass::Unknown => self.metrics.unknown_dispatch(),
+                    ModelCostClass::Free => {}
+                }
+                let attempt = self.run_attempt(
+                    request,
+                    &candidate.resolved,
+                    instance,
+                    Arc::clone(&adapter),
+                    credential.clone(),
+                    route_attempt,
+                    deadline,
+                    effective_timeouts,
+                    consumer,
+                    cancel,
+                    reaper,
+                );
+                match attempt {
+                    Ok(response) => {
+                        if self.health.record_success(&health_key, health::now_ms()) {
+                            health::trace_closed(&health_key, provider_id);
+                        }
+                        return Ok(GatewayOutcome {
+                            committed: response.commitment.is_committed(),
+                            response,
+                            instance_id: instance.instance_id.to_string(),
+                            attempts,
+                        });
+                    }
+                    Err(failure) => {
+                        if failure.error.kind == ProviderErrorKind::RateLimit {
+                            self.metrics.rate_limit_event();
+                        }
+                        let event = self.health.record_failure(
+                            &health_key,
+                            failure.error.kind,
+                            failure.error.retry_after_ms,
+                            health::now_ms(),
+                        );
+                        health::trace_health_event(&health_key, provider_id, event);
+                        tracing::warn!(
+                            component = "wind-model",
+                            event = "provider.request.failed",
+                            instance_id,
+                            provider_id,
+                            model_id = candidate.model_id(),
+                            attempt = route_attempt,
+                            kind = failure.error.kind.as_str(),
+                            phase = failure.phase.as_str(),
+                            http_status = failure.error.http_status.unwrap_or(0),
+                            elapsed_ms = failure.elapsed_ms,
+                            committed = failure.committed,
+                            "provider attempt failed"
+                        );
+                        attempts.push(AttemptRecord {
+                            instance_id: instance_id.to_string(),
+                            model_id: instance.model_id.clone(),
+                            provider_id: provider_id.to_string(),
+                            attempt: route_attempt,
+                            committed: failure.committed,
+                            error: Some(failure.error.clone()),
+                            elapsed_ms: failure.elapsed_ms,
+                            fallback: candidate.is_fallback,
+                            skipped: false,
+                            phase: Some(failure.phase),
+                            cost_class: Some(candidate.cost_class),
+                            access_skip_reason: None,
+                        });
+
+                        if failure.committed || failure.phase.is_terminal() {
+                            // Stream safety: after visible output or tool-call
+                            // emission the attempt is never retried or stitched.
+                            // A committed failure already surfaced its single
+                            // Error event in `run_attempt`; an action-bearing
+                            // uncommitted failure is surfaced here.
+                            if !failure.committed {
+                                surface_terminal(consumer, cancel, &failure.error);
+                            }
+                            return Err(GatewayError {
+                                error: failure.error,
+                                committed: failure.committed,
+                                commitment_reason: failure.commitment_reason,
+                                attempts,
+                                exhausted: false,
+                            });
+                        }
+                        if cancel.is_cancelled()
+                            || failure.error.kind == ProviderErrorKind::Cancelled
+                        {
+                            return Err(cancelled_error(attempts));
+                        }
+
+                        let directive = failure.error.retry_directive();
+                        if directive.is_never() {
+                            // Canonical non-retryable failure: terminal now,
+                            // not after burning the remaining budget.
+                            surface_terminal(consumer, cancel, &failure.error);
+                            return Err(GatewayError {
+                                error: failure.error,
+                                committed: false,
+                                commitment_reason: None,
+                                attempts,
+                                exhausted: false,
+                            });
+                        }
+                        last_directive = Some(directive);
+                        last_failed_provider = Some(provider_id.to_string());
+                        last_failed_model = Some(candidate.model_id().to_string());
+
+                        // A failure that just opened the circuit or changed the
+                        // credential state must not be immediately retried on
+                        // the same route (retry-storm protection).
+                        let route_cooling = matches!(
+                            event,
+                            HealthEvent::CircuitOpened { .. }
+                                | HealthEvent::RateLimited { .. }
+                                | HealthEvent::AuthFailed { .. }
+                        );
+
+                        if directive.same_route
+                            && failure.error.retryable
+                            && !route_cooling
+                            && route_attempt < self.retry.max_attempts
+                        {
+                            let delay = retry_delay_ms(
+                                self.retry,
+                                route_attempt,
+                                failure.error.retry_after_ms,
+                            );
+                            tracing::info!(
+                                component = "wind-model",
+                                event = "provider.retry.scheduled",
+                                instance_id,
+                                provider_id,
+                                attempt = route_attempt,
+                                delay_ms = delay,
+                                kind = failure.error.kind.as_str(),
+                                "same-route retry scheduled"
+                            );
+                            backoff_sleep_for(
+                                self.retry,
+                                route_attempt,
+                                failure.error.retry_after_ms,
+                                cancel,
+                            );
+                            continue;
+                        }
+                        last_error = Some(failure.error);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // P36: an authorized paid route that the request never reached (budget
+        // or deadline ended the loop first) is still reported, so the
+        // exhaustion summary explains why the paid fallback was not used.
+        for (index, candidate) in candidates.iter().enumerate() {
+            if visited[index] || !candidate.access.is_eligible() {
+                continue;
+            }
+            if candidate.cost_class == ModelCostClass::Paid {
+                attempts.push(access_skip_record(
+                    candidate,
+                    ModelAccessSkipReason::PaidDeferredUntilFreeExhausted,
+                ));
+            }
+        }
+
+        // Every compatible route was attempted or skipped. When the access
+        // policy denied the whole candidate set the failure is a policy
+        // outcome, not a provider outage.
+        let all_candidates_denied = !candidates.is_empty()
+            && candidates
+                .iter()
+                .all(|candidate| !candidate.access.is_eligible());
+        let error = if !dispatched_any && all_candidates_denied {
+            access_denied_error(candidates, access)
+        } else {
+            last_error.unwrap_or_else(|| {
+                let reason = budget_rejection
+                    .map(BudgetRejection::reason)
+                    .unwrap_or("every compatible route failed or is cooling down");
+                ProviderError::new(
+                    ProviderErrorKind::ServiceUnavailable,
+                    format!("provider routes exhausted: {reason}"),
+                )
+            })
+        };
+        tracing::warn!(
+            component = "wind-model",
+            event = "router.routes_exhausted",
+            request_id = %request.request_id,
+            attempts = attempts.len(),
+            kind = error.kind.as_str(),
+            routing_mode = access.mode().as_str(),
+            policy_revision = access.revision(),
+            "all provider routes are exhausted"
+        );
+        self.metrics.routes_exhausted();
+        surface_terminal(consumer, cancel, &error);
+        Err(GatewayError {
+            error,
+            committed: false,
+            commitment_reason: None,
+            attempts,
+            exhausted: true,
+        })
+    }
+}
+
+fn skipped_record(candidate: &RouteCandidate, error: Option<ProviderError>) -> AttemptRecord {
+    AttemptRecord {
+        instance_id: candidate.instance_id().to_string(),
+        model_id: candidate.instance.model_id.clone(),
+        provider_id: candidate.provider_id().to_string(),
+        attempt: 0,
+        committed: false,
+        error,
+        elapsed_ms: 0,
+        fallback: candidate.is_fallback,
+        skipped: true,
+        phase: Some(FailurePhase::NotDispatched),
+        cost_class: Some(candidate.cost_class),
+        access_skip_reason: None,
+    }
+}
+
+/// Pre-dispatch skip produced by the P36 cost/access gate. Recorded with the
+/// typed reason and the canonical cost class; `attempt` stays 0 because no
+/// physical attempt happened.
+fn access_skip_record(candidate: &RouteCandidate, reason: ModelAccessSkipReason) -> AttemptRecord {
+    let error = ProviderError::new(
+        ProviderErrorKind::ModelAccessDenied,
+        format!(
+            "model cost/access policy skipped {}/{}: {reason}",
+            candidate.provider_id(),
+            candidate.resolved.model.provider_model_id
+        ),
+    );
+    AttemptRecord {
+        instance_id: candidate.instance_id().to_string(),
+        model_id: candidate.instance.model_id.clone(),
+        provider_id: candidate.provider_id().to_string(),
+        attempt: 0,
+        committed: false,
+        error: Some(error),
+        elapsed_ms: 0,
+        fallback: candidate.is_fallback,
+        skipped: true,
+        phase: Some(FailurePhase::NotDispatched),
+        cost_class: Some(candidate.cost_class),
+        access_skip_reason: Some(reason),
+    }
+}
+
+/// Terminal error when no candidate survived the access policy: policy
+/// outcome, no provider was called. Safe details only (no credentials).
+fn access_denied_error(candidates: &[RouteCandidate], access: &PolicySnapshot) -> ProviderError {
+    let mut paid_not_authorized = 0u64;
+    let mut unknown_cost = 0u64;
+    for candidate in candidates {
+        match candidate.access {
+            CandidateAccess::Denied(ModelAccessSkipReason::PaidNotAuthorized) => {
+                paid_not_authorized += 1
+            }
+            CandidateAccess::Denied(ModelAccessSkipReason::UnknownModelCost) => unknown_cost += 1,
+            CandidateAccess::Denied(_) | CandidateAccess::Eligible => {}
+        }
+    }
+    ProviderError::new(
+        ProviderErrorKind::ModelAccessDenied,
+        "no candidate route is authorized by the model cost/access policy; paid models require an explicit provider+model authorization",
+    )
+    .with_details(serde_json::json!({
+        "routing_mode": access.mode().as_str(),
+        "policy_revision": access.revision(),
+        "paid_not_authorized": paid_not_authorized,
+        "unknown_model_cost": unknown_cost,
+    }))
+}
+
+fn cancelled_error(attempts: Vec<AttemptRecord>) -> GatewayError {
+    GatewayError {
+        error: ProviderError::cancelled(),
+        committed: false,
+        commitment_reason: None,
+        attempts,
+        exhausted: false,
+    }
+}
+
+fn surface_terminal(
+    consumer: &mut dyn GatewayConsumer,
+    cancel: &CancelToken,
+    error: &ProviderError,
+) {
+    // Surface the final uncommitted failure exactly once. A cancellation is not
+    // an Error event.
+    if error.kind != ProviderErrorKind::Cancelled && !cancel.is_cancelled() {
+        let _ = consumer.on_event(&ModelStreamEvent::Error {
+            error: error.clone(),
+        });
+    }
+}
+
+const fn availability_reason(availability: RouteAvailability) -> &'static str {
+    match availability {
+        RouteAvailability::Cooling => "cooling_down",
+        RouteAvailability::CircuitOpen => "circuit_open",
+        RouteAvailability::Allowed | RouteAvailability::Probe => "allowed",
+    }
+}

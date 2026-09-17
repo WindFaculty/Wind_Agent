@@ -2,9 +2,10 @@
 //! metadata. Dynamic discovery is a later phase (G08); G03 freezes a small,
 //! explicit catalog. Moved from `wind-model-catalog` at P05.
 
+use crate::domain::access::{ModelCostClass, ModelCostEvidence};
 use crate::domain::capability::{CapabilitySupport, ModelCapability, ModelCapabilitySet};
 use crate::domain::error::ProviderError;
-use crate::domain::pricing::{CostEstimate, Pricing};
+use crate::domain::pricing::{pricing_cost_class, CostEstimate, Pricing};
 use wind_kernel::Timestamp;
 
 use super::error::CatalogError;
@@ -60,6 +61,16 @@ pub struct ModelRecord {
     pub context_limit: Option<u64>,
     pub max_output_tokens: Option<u64>,
     pub pricing: Option<Pricing>,
+    /// Canonical cost class normalized by the provider layer (P36). Verified
+    /// USD pricing (when present) must agree with it; a provider-declared free
+    /// tier may set `Free` without USD prices, but a missing price never
+    /// defaults to `Free`.
+    pub cost_class: ModelCostClass,
+    /// P37 provenance for `cost_class`: where and when the classification was
+    /// observed, with an optional evidence-level TTL. A non-`Unknown` class
+    /// without evidence is rejected by catalog validation, and evidence older
+    /// than the policy TTL downgrades the model to `Unknown` (always denied).
+    pub cost_evidence: Option<ModelCostEvidence>,
 }
 
 impl ModelRecord {
@@ -67,6 +78,44 @@ impl ModelRecord {
         self.model_id == needle
             || self.provider_model_id == needle
             || self.aliases.iter().any(|alias| alias == needle)
+    }
+
+    /// Cost class implied by the verified price snapshot, when it can be
+    /// determined from metadata alone.
+    pub fn pricing_cost_class(&self) -> Option<ModelCostClass> {
+        self.pricing.as_ref().and_then(pricing_cost_class)
+    }
+
+    /// Cost class the access policy may trust at `now`.
+    ///
+    /// Fail-closed:
+    /// * `Unknown` stays `Unknown`;
+    /// * a non-`Unknown` class needs fresh [`ModelCostEvidence`] — missing,
+    ///   unparsable or stale evidence resolves to `Unknown`;
+    /// * evidence older than the effective TTL (evidence-level override, else
+    ///   the policy TTL) is stale.
+    pub fn effective_cost_class(
+        &self,
+        now: Timestamp,
+        policy_ttl_ms: Option<u64>,
+    ) -> ModelCostClass {
+        if self.cost_class == ModelCostClass::Unknown {
+            return ModelCostClass::Unknown;
+        }
+        match &self.cost_evidence {
+            Some(evidence) if evidence.is_fresh(now, policy_ttl_ms) => self.cost_class,
+            _ => ModelCostClass::Unknown,
+        }
+    }
+
+    /// Whether an explicit authorization covers this record.
+    pub fn authorized_by(&self, authorization: &crate::domain::PaidModelAuthorization) -> bool {
+        authorization.matches(
+            &self.provider_id,
+            &self.model_id,
+            &self.provider_model_id,
+            &self.aliases,
+        )
     }
 }
 
@@ -118,6 +167,15 @@ impl StaticModelCatalog {
 
         let observed = Timestamp::parse("2026-09-11T00:00:00Z")
             .expect("catalog observation timestamp is canonical");
+        // P37: the builtin catalog is compiled into the binary, so its
+        // evidence is "observed" when the process constructs it. Freshness
+        // still applies: a daemon running longer than the policy TTL (or a
+        // record with an explicit shorter TTL) downgrades to Unknown. A
+        // dynamic catalog refresh must use the real fetch timestamp instead.
+        let evidence = |source: &str| Some(ModelCostEvidence::new(source, Timestamp::now_utc()));
+        let openrouter_evidence = evidence("sp-06-openrouter-models-endpoint");
+        let kira_evidence = evidence("sp-07-kira-models-endpoint");
+        let scripted_evidence = evidence("synthetic-provider-no-billing");
         let openrouter_pricing = |input: f64, output: f64| Pricing {
             input_per_million_usd: Some(input),
             output_per_million_usd: Some(output),
@@ -146,6 +204,10 @@ impl StaticModelCatalog {
                 context_limit: Some(1_000_000),
                 max_output_tokens: Some(131_000),
                 pricing: None,
+                // The VND price fields are not verified USD pricing, so the
+                // cost class stays UNKNOWN and is denied by default (P36).
+                cost_class: ModelCostClass::Unknown,
+                cost_evidence: None,
             },
             ModelRecord {
                 model_id: "kira/glm-5.3-free".to_string(),
@@ -159,6 +221,10 @@ impl StaticModelCatalog {
                 context_limit: Some(1_000_000),
                 max_output_tokens: Some(128_000),
                 pricing: None,
+                // Provider metadata declares the free tier explicitly; this is
+                // not a name-suffix guess (P36).
+                cost_class: ModelCostClass::Free,
+                cost_evidence: kira_evidence.clone(),
             },
             ModelRecord {
                 model_id: "kira/deepseek-v4-flash-free".to_string(),
@@ -172,6 +238,35 @@ impl StaticModelCatalog {
                 context_limit: None,
                 max_output_tokens: None,
                 pricing: None,
+                // Provider metadata marks this model as a free-tier model.
+                cost_class: ModelCostClass::Free,
+                cost_evidence: kira_evidence.clone(),
+            },
+            // Benchmark model (KiraAI qwen3.8-flash). The provider metadata
+            // reports `is_free = false` with partner/VND pricing fields, so the
+            // record is declared Paid, never Free, and only reaches dispatch
+            // after an explicit `[routing.cost]` authorization. Tools were
+            // verified against the live endpoint before this record declared
+            // TOOLS: non-streaming `finish_reason = tool_calls`, streaming
+            // tool_call fragments, and tool-result replay all succeeded.
+            ModelRecord {
+                model_id: "kira/qwen3.8-flash".to_string(),
+                provider_id: "kira".to_string(),
+                provider_model_id: "qwen3.8-flash".to_string(),
+                display_name: "Qwen3.8 Flash (KiraAI)".to_string(),
+                aliases: vec!["qwen3.8-flash".to_string()],
+                capabilities: text_tool_stream.clone(),
+                // KiraAI /api/v1/models, observed 2026-09-17: input_limit
+                // 1,000,000 / output_limit 131,072. The VND price fields are
+                // not verified USD pricing, so `pricing` stays None.
+                context_limit: Some(1_000_000),
+                max_output_tokens: Some(131_072),
+                pricing: None,
+                cost_class: ModelCostClass::Paid,
+                cost_evidence: Some(ModelCostEvidence::new(
+                    "kira-models-endpoint-2026-09-17",
+                    Timestamp::now_utc(),
+                )),
             },
             ModelRecord {
                 model_id: "kira/nex-agi/nex-n2.5-mini:free".to_string(),
@@ -185,6 +280,8 @@ impl StaticModelCatalog {
                 context_limit: Some(262_144),
                 max_output_tokens: Some(235_929),
                 pricing: Some(openrouter_pricing(0.0, 0.0)),
+                cost_class: ModelCostClass::Free,
+                cost_evidence: openrouter_evidence.clone(),
             },
             ModelRecord {
                 model_id: "openrouter/openai/gpt-4o-mini".to_string(),
@@ -196,6 +293,8 @@ impl StaticModelCatalog {
                 context_limit: Some(128_000),
                 max_output_tokens: Some(16_384),
                 pricing: Some(openrouter_pricing(0.15, 0.60)),
+                cost_class: ModelCostClass::Paid,
+                cost_evidence: openrouter_evidence.clone(),
             },
             ModelRecord {
                 model_id: "openrouter/anthropic/claude-sonnet-5".to_string(),
@@ -207,6 +306,8 @@ impl StaticModelCatalog {
                 context_limit: Some(1_000_000),
                 max_output_tokens: Some(64_000),
                 pricing: Some(openrouter_pricing(2.0, 10.0)),
+                cost_class: ModelCostClass::Paid,
+                cost_evidence: openrouter_evidence.clone(),
             },
             ModelRecord {
                 model_id: "openrouter/openai/gpt-5.1".to_string(),
@@ -218,6 +319,8 @@ impl StaticModelCatalog {
                 context_limit: Some(400_000),
                 max_output_tokens: Some(128_000),
                 pricing: Some(openrouter_pricing(1.25, 10.0)),
+                cost_class: ModelCostClass::Paid,
+                cost_evidence: openrouter_evidence.clone(),
             },
             ModelRecord {
                 model_id: "openrouter/poolside/laguna-s-2.1:free".to_string(),
@@ -231,6 +334,24 @@ impl StaticModelCatalog {
                 context_limit: Some(262_144),
                 max_output_tokens: Some(32_768),
                 pricing: Some(openrouter_pricing(0.0, 0.0)),
+                cost_class: ModelCostClass::Free,
+                cost_evidence: openrouter_evidence.clone(),
+            },
+            ModelRecord {
+                model_id: "openrouter/inclusionai/ling-3.0-flash-vl:free".to_string(),
+                provider_id: "openrouter".to_string(),
+                provider_model_id: "inclusionai/ling-3.0-flash-vl:free".to_string(),
+                display_name: "inclusionAI Ling 3.0 Flash VL (free, OpenRouter)".to_string(),
+                aliases: vec!["ling-3.0-flash-vl:free".to_string()],
+                capabilities: text_tool_stream.clone().supported(ModelCapability::Vision),
+                // OpenRouter /api/v1/models, observed 2026-09-16: context
+                // 262,144 / max completion 32,768; prompt/completion USD 0;
+                // tools + text/image/video input declared by the provider.
+                context_limit: Some(262_144),
+                max_output_tokens: Some(32_768),
+                pricing: Some(openrouter_pricing(0.0, 0.0)),
+                cost_class: ModelCostClass::Free,
+                cost_evidence: openrouter_evidence.clone(),
             },
             ModelRecord {
                 model_id: "openrouter/thinkingmachines/inkling:free".to_string(),
@@ -244,6 +365,121 @@ impl StaticModelCatalog {
                 context_limit: Some(1_048_576),
                 max_output_tokens: Some(262_144),
                 pricing: Some(openrouter_pricing(0.0, 0.0)),
+                cost_class: ModelCostClass::Free,
+                cost_evidence: openrouter_evidence.clone(),
+            },
+            // P37 tool-payload compatibility campaign (sp-08): these `:free`
+            // models were probed with Wind's full 28-tool payload and emitted
+            // tool_calls, so they may enter tool/coding routes. A model whose
+            // tool support is not verified must not declare TOOLS: the
+            // capability gate then rejects it before any network dispatch.
+            ModelRecord {
+                model_id: "openrouter/cohere/north-mini-code:free".to_string(),
+                provider_id: "openrouter".to_string(),
+                provider_model_id: "cohere/north-mini-code:free".to_string(),
+                display_name: "Cohere North Mini Code (free, OpenRouter)".to_string(),
+                aliases: vec!["north-mini-code:free".to_string()],
+                capabilities: text_tool_stream.clone(),
+                context_limit: None,
+                max_output_tokens: None,
+                pricing: Some(openrouter_pricing(0.0, 0.0)),
+                cost_class: ModelCostClass::Free,
+                cost_evidence: Some(ModelCostEvidence::new(
+                    "sp-08-openrouter-tool-compat-probe",
+                    Timestamp::now_utc(),
+                )),
+            },
+            ModelRecord {
+                model_id: "openrouter/nvidia/nemotron-3-super-120b-a12b:free".to_string(),
+                provider_id: "openrouter".to_string(),
+                provider_model_id: "nvidia/nemotron-3-super-120b-a12b:free".to_string(),
+                display_name: "NVIDIA Nemotron 3 Super 120B (free, OpenRouter)".to_string(),
+                aliases: vec!["nemotron-3-super-120b-a12b:free".to_string()],
+                capabilities: text_tool_stream.clone(),
+                context_limit: None,
+                max_output_tokens: None,
+                pricing: Some(openrouter_pricing(0.0, 0.0)),
+                cost_class: ModelCostClass::Free,
+                cost_evidence: Some(ModelCostEvidence::new(
+                    "sp-08-openrouter-tool-compat-probe",
+                    Timestamp::now_utc(),
+                )),
+            },
+            ModelRecord {
+                model_id: "openrouter/nvidia/nemotron-3.5-lightning:free".to_string(),
+                provider_id: "openrouter".to_string(),
+                provider_model_id: "nvidia/nemotron-3.5-lightning:free".to_string(),
+                display_name: "NVIDIA Nemotron 3.5 Lightning (free, OpenRouter)".to_string(),
+                aliases: vec!["nemotron-3.5-lightning:free".to_string()],
+                capabilities: text_tool_stream.clone(),
+                context_limit: None,
+                max_output_tokens: None,
+                pricing: Some(openrouter_pricing(0.0, 0.0)),
+                cost_class: ModelCostClass::Free,
+                cost_evidence: Some(ModelCostEvidence::new(
+                    "sp-08-openrouter-tool-compat-probe",
+                    Timestamp::now_utc(),
+                )),
+            },
+            ModelRecord {
+                model_id: "openrouter/nex-agi/nex-n2.5-pro:free".to_string(),
+                provider_id: "openrouter".to_string(),
+                provider_model_id: "nex-agi/nex-n2.5-pro:free".to_string(),
+                display_name: "Nex-N2.5-Pro (free, OpenRouter)".to_string(),
+                aliases: vec!["nex-n2.5-pro:free".to_string()],
+                capabilities: text_tool_stream.clone(),
+                context_limit: None,
+                max_output_tokens: None,
+                pricing: Some(openrouter_pricing(0.0, 0.0)),
+                cost_class: ModelCostClass::Free,
+                cost_evidence: Some(ModelCostEvidence::new(
+                    "sp-08-openrouter-tool-compat-probe",
+                    Timestamp::now_utc(),
+                )),
+            },
+            // Tool support is verified ABSENT (`404 no endpoints found that
+            // support tool use`); the record may be selected for text-only
+            // requests, never for tool/coding routes (P37).
+            ModelRecord {
+                model_id: "openrouter/z-ai/glm-5.2:free".to_string(),
+                provider_id: "openrouter".to_string(),
+                provider_model_id: "z-ai/glm-5.2:free".to_string(),
+                display_name: "Z.AI GLM 5.2 (free, text-only; OpenRouter)".to_string(),
+                aliases: vec!["glm-5.2:free".to_string()],
+                capabilities: ModelCapabilitySet::new()
+                    .supported(ModelCapability::Text)
+                    .supported(ModelCapability::Streaming)
+                    .with(ModelCapability::Tools, CapabilitySupport::Unsupported),
+                context_limit: None,
+                max_output_tokens: None,
+                pricing: Some(openrouter_pricing(0.0, 0.0)),
+                cost_class: ModelCostClass::Free,
+                cost_evidence: Some(ModelCostEvidence::new(
+                    "sp-08-openrouter-tool-compat-probe",
+                    Timestamp::now_utc(),
+                )),
+            },
+            // P37 30-task benchmark model (sp-09): free stealth release with
+            // declared tool/tool_choice support. Tools were verified with the
+            // Wind tool payload before this record allowed TOOLS.
+            ModelRecord {
+                model_id: "openrouter/stealth/union-alpha".to_string(),
+                provider_id: "openrouter".to_string(),
+                provider_model_id: "stealth/union-alpha".to_string(),
+                display_name: "Union Alpha (free stealth, OpenRouter)".to_string(),
+                aliases: vec!["stealth/union-alpha".to_string(), "union-alpha".to_string()],
+                capabilities: text_tool_stream.clone().supported(ModelCapability::Vision),
+                // OpenRouter /api/v1/models, observed 2026-09-17: context
+                // 262,144 / max completion 131,072; prompt/completion USD 0;
+                // text+image input, tools + tool_choice supported.
+                context_limit: Some(262_144),
+                max_output_tokens: Some(131_072),
+                pricing: Some(openrouter_pricing(0.0, 0.0)),
+                cost_class: ModelCostClass::Free,
+                cost_evidence: Some(ModelCostEvidence::new(
+                    "sp-09-openrouter-tool-compat-probe",
+                    Timestamp::now_utc(),
+                )),
             },
             ModelRecord {
                 model_id: "scripted/main".to_string(),
@@ -260,6 +496,10 @@ impl StaticModelCatalog {
                 // Scripted provider consumes no paid quota; pricing is still
                 // UNKNOWN because there is no verified price source.
                 pricing: None,
+                // Synthetic deterministic provider: no billing exists, so the
+                // provider layer declares it Free (P36).
+                cost_class: ModelCostClass::Free,
+                cost_evidence: scripted_evidence.clone(),
             },
             ModelRecord {
                 model_id: "scripted/fallback".to_string(),
@@ -273,6 +513,8 @@ impl StaticModelCatalog {
                 context_limit: Some(8_192),
                 max_output_tokens: Some(2_048),
                 pricing: None,
+                cost_class: ModelCostClass::Free,
+                cost_evidence: scripted_evidence.clone(),
             },
             ModelRecord {
                 model_id: "scripted/text-only".to_string(),
@@ -288,6 +530,8 @@ impl StaticModelCatalog {
                 context_limit: Some(4_096),
                 max_output_tokens: Some(1_024),
                 pricing: None,
+                cost_class: ModelCostClass::Free,
+                cost_evidence: scripted_evidence.clone(),
             },
             ModelRecord {
                 model_id: "scripted/unknown-limits".to_string(),
@@ -300,6 +544,8 @@ impl StaticModelCatalog {
                 context_limit: None,
                 max_output_tokens: None,
                 pricing: None,
+                cost_class: ModelCostClass::Free,
+                cost_evidence: scripted_evidence.clone(),
             },
         ];
 
@@ -419,6 +665,41 @@ impl StaticModelCatalog {
                     "model must declare at least TEXT".to_string(),
                 ));
             }
+            // P36: a declared cost class must never contradict verified
+            // pricing. A catalog cannot mark a positive-price model Free (or
+            // vice versa) by mistake, so the access policy can trust it.
+            if let Some(derived) = model.pricing_cost_class() {
+                if derived != model.cost_class {
+                    return Err(CatalogError::InvalidEntry(
+                        model.model_id.clone(),
+                        format!(
+                            "cost_class {} contradicts verified pricing ({derived})",
+                            model.cost_class
+                        ),
+                    ));
+                }
+            }
+            // P37: a non-Unknown class is a claim that must carry provenance;
+            // without evidence it would be trusted indefinitely.
+            match &model.cost_evidence {
+                None if model.cost_class != ModelCostClass::Unknown => {
+                    return Err(CatalogError::InvalidEntry(
+                        model.model_id.clone(),
+                        format!(
+                            "cost_class {} requires pricing evidence (source + observed_at)",
+                            model.cost_class
+                        ),
+                    ));
+                }
+                Some(evidence) if evidence.source.trim().is_empty() => {
+                    return Err(CatalogError::InvalidEntry(
+                        model.model_id.clone(),
+                        "pricing evidence source must not be empty".to_string(),
+                    ));
+                }
+                Some(_) => {}
+                None => {}
+            }
         }
         Ok(())
     }
@@ -477,5 +758,97 @@ mod tests {
         let catalog = StaticModelCatalog::builtin();
         let model = catalog.model("scripted/unknown-limits").unwrap();
         assert_eq!(model.context_limit, None);
+    }
+
+    #[test]
+    fn builtin_cost_classes_are_explicit() {
+        let catalog = StaticModelCatalog::builtin();
+        let class = |needle: &str| catalog.model(needle).unwrap().cost_class;
+        assert_eq!(class("kira/glm-5.3-free"), ModelCostClass::Free);
+        assert_eq!(class("kira/deepseek-v4-flash-free"), ModelCostClass::Free);
+        assert_eq!(class("kira/glm-5.3-flash"), ModelCostClass::Unknown);
+        assert_eq!(class("openrouter/openai/gpt-4o-mini"), ModelCostClass::Paid);
+        assert_eq!(
+            class("openrouter/thinkingmachines/inkling:free"),
+            ModelCostClass::Free
+        );
+        assert_eq!(class("scripted/main"), ModelCostClass::Free);
+    }
+
+    #[test]
+    fn declared_cost_class_must_agree_with_verified_pricing() {
+        let catalog = StaticModelCatalog::builtin();
+        let providers = catalog.providers().to_vec();
+        let mut model = catalog.model("scripted/main").unwrap().clone();
+        model.pricing = Some(Pricing {
+            input_per_million_usd: Some(1.0),
+            output_per_million_usd: Some(2.0),
+            cache_read_per_million_usd: None,
+            cache_write_per_million_usd: None,
+            source: "test".to_string(),
+            version: None,
+            observed_at: Timestamp::from_unix_seconds(0).unwrap(),
+        });
+        // Declared Free, but verified pricing is positive: rejected.
+        assert!(StaticModelCatalog::new(providers.clone(), vec![model.clone()]).is_err());
+        model.cost_class = ModelCostClass::Paid;
+        assert!(StaticModelCatalog::new(providers, vec![model]).is_ok());
+    }
+
+    #[test]
+    fn declared_cost_class_requires_pricing_evidence() {
+        let catalog = StaticModelCatalog::builtin();
+        let providers = catalog.providers().to_vec();
+        let mut model = catalog.model("scripted/main").unwrap().clone();
+        model.cost_evidence = None;
+        assert!(
+            StaticModelCatalog::new(providers.clone(), vec![model.clone()]).is_err(),
+            "a non-Unknown class without evidence would be trusted indefinitely"
+        );
+        model.cost_evidence = Some(ModelCostEvidence::new("", Timestamp::now_utc()));
+        assert!(
+            StaticModelCatalog::new(providers.clone(), vec![model.clone()]).is_err(),
+            "an empty evidence source is not provenance"
+        );
+        model.cost_evidence = Some(ModelCostEvidence::new(
+            "test-observation",
+            Timestamp::now_utc(),
+        ));
+        assert!(StaticModelCatalog::new(providers, vec![model]).is_ok());
+    }
+
+    #[test]
+    fn effective_cost_class_is_fail_closed_on_age() {
+        let observed = Timestamp::from_unix_seconds(1_800_000_000).unwrap();
+        let mut model = ModelRecord {
+            model_id: "acme/fresh".to_string(),
+            provider_id: "acme".to_string(),
+            provider_model_id: "fresh".to_string(),
+            display_name: "Fresh".to_string(),
+            aliases: Vec::new(),
+            capabilities: ModelCapabilitySet::new().supported(ModelCapability::Text),
+            context_limit: None,
+            max_output_tokens: None,
+            pricing: None,
+            cost_class: ModelCostClass::Free,
+            cost_evidence: Some(
+                ModelCostEvidence::new("provider-declared-free-tier", observed).with_ttl_ms(1_000),
+            ),
+        };
+        assert_eq!(
+            model.effective_cost_class(observed.plus_seconds(1).unwrap(), Some(86_400_000)),
+            ModelCostClass::Free
+        );
+        assert_eq!(
+            model.effective_cost_class(observed.plus_seconds(2).unwrap(), Some(86_400_000)),
+            ModelCostClass::Unknown,
+            "evidence-level TTL overrides the policy TTL"
+        );
+        model.cost_evidence = None;
+        assert_eq!(
+            model.effective_cost_class(observed, None),
+            ModelCostClass::Unknown,
+            "missing evidence is never trusted"
+        );
     }
 }

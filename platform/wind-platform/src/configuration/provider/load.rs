@@ -243,6 +243,60 @@ fn validate(
         }
         gateway.acquire_timeout_ms = value;
     }
+    if let Some(value) = g.router_max_total_attempts {
+        if !(1..=32).contains(&value) {
+            return Err(ConfigError::validation(
+                "gateway.router_max_total_attempts",
+                "must be within 1..=32",
+            ));
+        }
+        gateway.router_max_total_attempts = value;
+    }
+    if let Some(value) = g.router_max_provider_switches {
+        gateway.router_max_provider_switches = value.min(32);
+    }
+    if let Some(value) = g.router_max_model_switches {
+        gateway.router_max_model_switches = value.min(32);
+    }
+    if let Some(value) = g.circuit_breaker_enabled {
+        gateway.circuit_breaker_enabled = value;
+    }
+    if let Some(value) = g.circuit_breaker_failure_threshold {
+        if value == 0 {
+            return Err(ConfigError::validation(
+                "gateway.circuit_breaker_failure_threshold",
+                "must be >= 1",
+            ));
+        }
+        gateway.circuit_breaker_failure_threshold = value.min(100);
+    }
+    if let Some(value) = g.circuit_breaker_window_ms {
+        if value == 0 {
+            return Err(ConfigError::validation(
+                "gateway.circuit_breaker_window_ms",
+                "must be >= 1",
+            ));
+        }
+        gateway.circuit_breaker_window_ms = value;
+    }
+    if let Some(value) = g.circuit_breaker_cooldown_ms {
+        if value == 0 {
+            return Err(ConfigError::validation(
+                "gateway.circuit_breaker_cooldown_ms",
+                "must be >= 1",
+            ));
+        }
+        gateway.circuit_breaker_cooldown_ms = value;
+    }
+    if let Some(value) = g.rate_limit_cooldown_ms {
+        if value == 0 {
+            return Err(ConfigError::validation(
+                "gateway.rate_limit_cooldown_ms",
+                "must be >= 1",
+            ));
+        }
+        gateway.rate_limit_cooldown_ms = value;
+    }
 
     let mut agent = AgentSettings::default();
     let a = layer.agent;
@@ -271,11 +325,68 @@ fn validate(
     agent.product_instruction = a.product_instruction;
     agent.workspace_instruction = a.workspace_instruction;
 
+    let mut cost = CostRoutingSettings::default();
+    let c = layer.routing.cost;
+    if let Some(mode) = c.mode {
+        if !COST_ROUTING_MODES.contains(&mode.as_str()) {
+            return Err(ConfigError::validation("routing.cost.mode", "unknown mode")
+                .with_expected(COST_ROUTING_MODES.join("|"))
+                .with_actual(mode));
+        }
+        cost.mode = mode;
+    }
+    if let Some(policy) = c.unknown_model_policy {
+        if !UNKNOWN_COST_POLICIES.contains(&policy.as_str()) {
+            return Err(ConfigError::validation(
+                "routing.cost.unknown_model_policy",
+                "unsupported policy",
+            )
+            .with_expected(UNKNOWN_COST_POLICIES.join("|"))
+            .with_actual(policy));
+        }
+        cost.unknown_model_policy = policy;
+    }
+    if let Some(ttl) = c.pricing_ttl_ms {
+        if ttl == 0 {
+            return Err(ConfigError::validation(
+                "routing.cost.pricing_ttl_ms",
+                "must be >= 1; omit the key to use the fail-closed default (7 days)",
+            ));
+        }
+        cost.pricing_ttl_ms = Some(ttl);
+    }
+    let mut seen_authorizations = std::collections::BTreeSet::new();
+    for (index, entry) in c.authorized_paid_models.into_iter().enumerate() {
+        let provider = require(
+            entry.provider,
+            &format!("routing.cost.authorized_paid_models[{index}].provider"),
+        )?;
+        let model = require(
+            entry.model,
+            &format!("routing.cost.authorized_paid_models[{index}].model"),
+        )?;
+        if !seen_authorizations.insert((provider.clone(), model.clone())) {
+            return Err(ConfigError::validation(
+                format!("routing.cost.authorized_paid_models[{index}]"),
+                "duplicate provider+model authorization",
+            ));
+        }
+        cost.authorized_paid_models
+            .push(AuthorizedPaidModelSetting {
+                provider,
+                model,
+                // Declaring the entry is the authorizing act; `enabled = false`
+                // withholds/revokes it explicitly.
+                enabled: entry.enabled.unwrap_or(true),
+            });
+    }
+
     Ok(ProviderConfig {
         config_version,
         default_instance,
         instances,
         gateway,
+        cost,
         agent,
         loaded_files,
     })

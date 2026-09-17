@@ -111,6 +111,8 @@ fn gateway(
             retry,
             fallback_enabled,
             buffer_events,
+            reliability: wind_model::routing::ReliabilityPolicy::default(),
+            access: wind_model::routing::ModelAccessPolicy::default(),
         },
         adapters,
         Arc::new(NoCredentialResolver),

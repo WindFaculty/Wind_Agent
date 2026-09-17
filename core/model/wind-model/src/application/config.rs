@@ -4,6 +4,7 @@
 
 use crate::catalog::ProviderProtocol;
 use crate::domain::{CredentialReference, ProviderInstanceId, RequestTimeouts};
+use crate::routing::{ModelAccessPolicy, ReliabilityPolicy, RoutingBudgetPolicy};
 use std::collections::BTreeMap;
 
 /// One configured provider instance. Multiple instances of the same provider
@@ -48,10 +49,14 @@ impl Default for GatewayLimits {
     }
 }
 
-/// Bounded retry policy. Only retryable provider kinds are retried.
+/// Bounded same-route retry policy. Only failures whose canonical kind permits
+/// a same-route retry (and which are marked retryable) are retried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RetryPolicy {
-    /// Total physical attempts per candidate (1 = no retry).
+    /// Maximum physical attempts on one route (1 = no same-route retry). This
+    /// replaces the old "retry every retryable error on the same candidate"
+    /// behavior: the attempt ceiling is unchanged, but which failures consume
+    /// it is now driven by the canonical failure kind.
     pub max_attempts: u32,
     pub base_backoff_ms: u64,
     pub max_backoff_ms: u64,
@@ -77,6 +82,11 @@ pub struct GatewayConfig {
     pub fallback_enabled: bool,
     /// Bounded adapter->gateway channel capacity (events).
     pub buffer_events: usize,
+    /// Provider health, circuit breaker and per-request routing budget.
+    pub reliability: ReliabilityPolicy,
+    /// P36 cost/access policy: which models may enter the candidate list.
+    /// The reliability loop never bypasses it.
+    pub access: ModelAccessPolicy,
 }
 
 impl GatewayConfig {
@@ -85,5 +95,12 @@ impl GatewayConfig {
             .iter()
             .map(|instance| (instance.instance_id.to_string(), instance.clone()))
             .collect()
+    }
+
+    /// Routing budget policy with a single source of truth: the same-route
+    /// attempt cap always comes from `retry.max_attempts`; the router budget
+    /// comes from `reliability.budget`.
+    pub fn routing_budget(&self) -> RoutingBudgetPolicy {
+        self.reliability.budget
     }
 }

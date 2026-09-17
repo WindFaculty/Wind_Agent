@@ -11,9 +11,23 @@ max_output_tokens = 4096
 retry_max_attempts = 1
 fallback_enabled = false
 buffer_events = 64
+# P35: hold off after the KiraAI free pool reports its 18 requests/minute
+# limit. retry_max_attempts above caps same-route retries; a rate limit does
+# not consume one (the provider is put in cooldown instead).
+rate_limit_cooldown_ms = 20000
+circuit_breaker_failure_threshold = 3
+circuit_breaker_cooldown_ms = 30000
+
+# P36 model cost / access policy (optional; absent = FREE_ONLY / deny unknown /
+# no paid authorization). `kira/glm-5.3-flash` has no verified USD pricing, so
+# it stays UNKNOWN and is denied until it is explicitly authorized:
+# [[routing.cost.authorized_paid_models]]
+# provider = "kira"
+# model = "glm-5.3-flash"
+# enabled = true
 
 [agent]
-model = "kira/glm-5.3-flash"
+model = "kira/deepseek-v4-flash-free"
 reserved_output_tokens = 4096
 safety_reserve_tokens = 256
 context_strategy = "reject"
@@ -24,7 +38,7 @@ provider = "kira"
 protocol = "openrouter"
 endpoint = "https://kiraai.vn/api/v1"
 credential_ref = "env://KIRA_API_KEY"
-model = "kira/glm-5.3-flash"
+model = "kira/deepseek-v4-flash-free"
 fallback_models = []
 max_output_tokens = 4096
 connect_timeout_ms = 15000

@@ -22,6 +22,16 @@ pub struct GatewayMetrics {
     pub time_to_first_token_samples: AtomicU64,
     pub stream_duration_ms_total: AtomicU64,
     pub stream_buffer_depth_max: AtomicU64,
+    /// P37: physical dispatches to a Paid model (must stay 0 under FREE_ONLY).
+    pub paid_dispatch_count: AtomicU64,
+    /// P37: physical dispatches to an Unknown-cost model (must always be 0).
+    pub unknown_dispatch_count: AtomicU64,
+    /// P37: rate-limit failures observed from providers.
+    pub rate_limit_events: AtomicU64,
+    /// P37: candidate skips caused by a shared provider cooldown/circuit.
+    pub cooldown_skips: AtomicU64,
+    /// P37: logical requests that exhausted every compatible route.
+    pub routes_exhausted: AtomicU64,
 }
 
 impl GatewayMetrics {
@@ -83,6 +93,26 @@ impl GatewayMetrics {
             .fetch_max(depth, Ordering::Relaxed);
     }
 
+    pub fn paid_dispatch(&self) {
+        self.paid_dispatch_count.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn unknown_dispatch(&self) {
+        self.unknown_dispatch_count.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn rate_limit_event(&self) {
+        self.rate_limit_events.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn cooldown_skip(&self) {
+        self.cooldown_skips.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn routes_exhausted(&self) {
+        self.routes_exhausted.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub fn snapshot(&self) -> Value {
         let samples = self.time_to_first_token_samples.load(Ordering::Relaxed);
         let ttft_avg = if samples > 0 {
@@ -104,6 +134,11 @@ impl GatewayMetrics {
             "time_to_first_token_ms_avg": ttft_avg,
             "stream_duration_ms_total": self.stream_duration_ms_total.load(Ordering::Relaxed),
             "stream_buffer_depth_max": self.stream_buffer_depth_max.load(Ordering::Relaxed),
+            "paid_dispatch_count": self.paid_dispatch_count.load(Ordering::Relaxed),
+            "unknown_dispatch_count": self.unknown_dispatch_count.load(Ordering::Relaxed),
+            "rate_limit_events": self.rate_limit_events.load(Ordering::Relaxed),
+            "cooldown_skips": self.cooldown_skips.load(Ordering::Relaxed),
+            "routes_exhausted": self.routes_exhausted.load(Ordering::Relaxed),
         })
     }
 }

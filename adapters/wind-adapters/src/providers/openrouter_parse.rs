@@ -5,6 +5,7 @@
 //! alias, and `reasoning_details` is only the fallback shape.
 
 use crate::providers::adapter::malformed;
+use crate::providers::normalize::{normalize_http_failure, normalize_stream_failure};
 use serde_json::Value;
 use wind_model::domain::{FinishReason, ModelStreamEvent, ProviderError, ProviderErrorKind, Usage};
 use wind_model::ports::{SinkOutcome, StreamSink};
@@ -37,11 +38,7 @@ pub(crate) fn process_payload(
             .and_then(Value::as_str)
             .map(sanitize_message)
             .unwrap_or_else(|| "provider reported an error".to_string());
-        let mut mapped = ProviderError::new(ProviderErrorKind::ProviderInternal, message);
-        if let Some(code) = code {
-            mapped = mapped.with_provider_code(code);
-        }
-        return Err(mapped);
+        return Err(normalize_stream_failure(code.as_deref(), &message));
     }
 
     if let Some(raw) = value.get("id").and_then(Value::as_str) {
@@ -211,7 +208,14 @@ pub(crate) fn map_transport_error(error: reqwest::Error) -> ProviderError {
     }
 }
 
-pub(crate) fn map_http_error(status: u16, body: &[u8]) -> ProviderError {
+/// Map an HTTP error response into the canonical taxonomy. `retry_after_ms` is
+/// the parsed `Retry-After` header; the body is inspected for a structured code
+/// and a sanitized message, then delegated to the semantic normalizer.
+pub(crate) fn map_http_error(
+    status: u16,
+    body: &[u8],
+    retry_after_ms: Option<u64>,
+) -> ProviderError {
     let excerpt: String =
         String::from_utf8_lossy(&body[..body.len().min(MAX_ERROR_BODY_BYTES)]).to_string();
     let parsed: Value = serde_json::from_str(&excerpt).unwrap_or(Value::Null);
@@ -225,18 +229,13 @@ pub(crate) fn map_http_error(status: u16, body: &[u8]) -> ProviderError {
         .and_then(|error| error.get("message"))
         .and_then(Value::as_str)
         .map(sanitize_message)
-        .unwrap_or_else(|| format!("provider returned HTTP {status}"));
-    let mut error = ProviderError::from_http_status(status, provider_code.as_deref());
-    error.message_safe = message;
-    if let Some(code) = provider_code {
-        error.provider_code = Some(code);
-    }
-    // A 400 mentioning context length maps to CONTEXT_OVERFLOW.
-    if status == 400 && error.message_safe.to_ascii_lowercase().contains("context") {
-        error.kind = ProviderErrorKind::ContextOverflow;
-        error.retryable = ProviderErrorKind::ContextOverflow.default_retryable();
-    }
-    error
+        .filter(|value| !value.is_empty());
+    normalize_http_failure(
+        status,
+        provider_code.as_deref(),
+        retry_after_ms,
+        message.as_deref(),
+    )
 }
 
 #[cfg(test)]
@@ -269,18 +268,40 @@ mod tests {
     #[test]
     fn http_errors_map_to_canonical_kinds() {
         assert_eq!(
-            map_http_error(401, b"{}").kind,
+            map_http_error(401, b"{}", None).kind,
             ProviderErrorKind::Authentication
         );
         assert_eq!(
-            map_http_error(429, b"{\"error\":{\"code\":\"rate_limited\"}}").kind,
+            map_http_error(429, b"{\"error\":{\"code\":\"rate_limited\"}}", None).kind,
             ProviderErrorKind::RateLimit
         );
         let overflow = map_http_error(
             400,
             b"{\"error\":{\"code\":\"context_length_exceeded\",\"message\":\"context length exceeded\"}}",
+            None,
         );
         assert_eq!(overflow.kind, ProviderErrorKind::ContextOverflow);
+        assert_eq!(
+            map_http_error(503, b"{}", None).kind,
+            ProviderErrorKind::ServiceUnavailable
+        );
+    }
+
+    #[test]
+    fn kira_semantic_errors_normalize_before_the_router() {
+        let body = br#"{"error":{"message":"AI service stream failed: temporarily unavailable"}}"#;
+        let error = map_http_error(401, body, Some(12_000));
+        assert_eq!(error.kind, ProviderErrorKind::ServiceUnavailable);
+        assert_eq!(error.http_status, Some(401));
+        assert_eq!(error.retry_after_ms, Some(12_000));
+
+        let limited = map_http_error(
+            200,
+            "{\"error\":{\"message\":\"Bạn đã đạt giới hạn cuộc gọi tối đa (18 yêu cầu/phút)\"}}"
+                .as_bytes(),
+            None,
+        );
+        assert_eq!(limited.kind, ProviderErrorKind::RateLimit);
     }
 
     #[test]

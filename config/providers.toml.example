@@ -26,8 +26,40 @@ retry_max_backoff_ms = 250
 fallback_enabled = false
 buffer_events = 64
 
+# P35 provider reliability layer. Every value below is optional and defaults to
+# the behavior in parentheses; only tune when a deployment needs to.
+# router_max_total_attempts = 6        # hard ceiling on physical attempts
+# router_max_provider_switches = 3     # provider switches per request
+# router_max_model_switches = 3        # model switches per request
+# circuit_breaker_enabled = true
+# circuit_breaker_failure_threshold = 3
+# circuit_breaker_window_ms = 30000
+# circuit_breaker_cooldown_ms = 30000
+# rate_limit_cooldown_ms = 30000
+
+# P36/P37 model cost / access policy. This whole section is optional; when it
+# is absent WindAgent runs FREE_ONLY with unknown pricing denied and no paid
+# authorization. Paid models in `fallback_models` are skipped (never called)
+# until they are explicitly authorized here, provider+model scoped:
+#
+# [routing.cost]
+# mode = "free_only"             # free_only | authorized_paid_fallback
+# unknown_model_policy = "deny"  # only "deny" is supported (fail-closed)
+# pricing_ttl_ms = 604800000     # pricing evidence max age; omit for 7 days.
+#                                # Stale/missing evidence -> Unknown -> denied.
+#
+# [[routing.cost.authorized_paid_models]]
+# provider = "openrouter"
+# model = "openai/gpt-4o-mini"
+# enabled = true
+#
+# Under the default FREE_ONLY policy the paid `openai/gpt-4o-mini` instance is
+# denied before any network call. Use a free model or authorize it explicitly
+# with the block above. There is no "paid first" mode: an eligible free route
+# is always tried before any authorized paid route.
+
 [agent]
-model = "openai/gpt-4o-mini"
+model = "inclusionai/ling-3.0-flash-vl:free"
 reserved_output_tokens = 1024
 safety_reserve_tokens = 256
 # reject | drop_oldest_history
@@ -43,7 +75,7 @@ provider = "openrouter"
 protocol = "openrouter"
 endpoint = "https://openrouter.ai/api/v1"
 credential_ref = "env://OPENROUTER_API_KEY"
-model = "openai/gpt-4o-mini"
+model = "inclusionai/ling-3.0-flash-vl:free"
 fallback_models = []
 connect_timeout_ms = 15000
 first_token_timeout_ms = 30000

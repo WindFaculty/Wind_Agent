@@ -10,26 +10,47 @@
 | Terminal stream outcome | `src/streaming/assembler.rs`, `src/application/attempt.rs` | exactly one Completed/Error/Cancelled outcome |
 | Provider-instance selection | `src/routing/instance.rs` | exact model pin wins over alias resolution |
 | Provider-option protocol agreement | `src/routing/options.rs` | options never cross protocol families |
-| Retry/fallback policy | `src/application/gateway.rs` | only before commitment; bounded attempts |
+| Canonical provider failure taxonomy | `src/domain/error.rs` | kinds, `FailureScope`, `RetryDirective`; router reads only these |
+| Provider failure normalization | adapters (`wind-adapters/src/providers/normalize.rs`) | HTTP status + error code + narrow body markers; never in the router |
+| Provider health / circuit breaker | `src/routing/health.rs` | per-instance cooldowns, half-open probe |
+| Model cost class | `src/domain/access.rs`, `src/domain/pricing.rs` | provider metadata normalized to canonical `ModelCostClass`; never a name guess |
+| Model access policy | `src/routing/access.rs` | FREE_ONLY default, provider+model paid authorization, per-request snapshot |
+| Route candidates + gates | `src/routing/candidate.rs` | access/cost, fallback capability and budget gates before dispatch; stable cost-class ranking |
+| Routing budget / loop prevention | `src/routing/budget.rs` | bounded attempts, provider/model switches, no A->B->A |
+| Stream failure phase | `src/application/error.rs`, `src/streaming/assembler.rs` | tool-call emission and commitment are terminal |
+| Retry/fallback policy | `src/application/dispatch.rs` | failure-aware: only before commitment and only in the directions the canonical kind permits; access denial is checked first |
 | Effective timeouts | `src/routing/timeouts.rs`, `src/application/gateway.rs` | request overrides instance; gateway caps overall |
 | Budget/cost gate | `src/application/gateway.rs` (`check_budget`) | requested > limit rejects pre-dispatch |
 | Bounded concurrency | `src/application/limits.rs`, `src/application/attempt.rs` | permit retained until worker terminates |
 | Usage reconciliation | `src/domain/response.rs` (`Usage::reconciled`) | missing values stay UNKNOWN, never zero |
-| Pricing provenance | `src/domain/pricing.rs`, `src/catalog/static_catalog.rs` | UNKNOWN pricing refuses a configured cost cap |
+| Pricing provenance | `src/domain/pricing.rs`, `src/catalog/static_catalog.rs` | UNKNOWN pricing refuses a configured cost cap and is denied for routing |
 | Credential resolution | `ports::CredentialResolver` | implemented by the composition root; material is redacted/zeroized |
 | Provider transport | `ports::ProviderPort` | implemented by adapters (`wind-adapters::providers`) |
 
-Pipeline (G03 §25, unchanged by the P05 move):
+Pipeline (G03 §25, extended by P36):
 
 ```text
 validate contract -> resolve model -> resolve instance -> capability gate
-  -> budget gate -> provider-option gate -> reserve concurrency
+  -> budget gate -> provider-option gate -> resolve concurrency
   -> resolve credential -> ProviderPort -> normalize stream -> reconcile usage
+
+P36 candidate pipeline:
+candidate build (configured order) -> access/cost eligibility (policy snapshot)
+  -> capability gate -> context/budget gate -> cost-class ranking
+  -> dispatch (P35 health, credential, ledger, retry/fallback)
 ```
 
-Retry/fallback are legal only while the stream is uncommitted. After
-commitment the gateway terminates with the single terminal error it already
-surfaced.
+Cost policy decides *which* routes may be used; the reliability loop decides
+*how* eligible routes retry and fall back. Denied candidates never reach the
+adapter, credential, health or attempt ledger (zero network dispatch, zero
+physical-attempt budget). `ModelAccessPolicyHandle` publishes revisions; one
+logical request keeps its `PolicySnapshot` across all retries/fallbacks.
+
+Retry/fallback are legal only while the stream is uncommitted and only in the
+directions the canonical failure kind permits (`RetryDirective`). After
+commitment or tool-call emission the gateway terminates with the single
+terminal error it already surfaced. Rate limits and provider outages set
+per-instance cooldowns that steer every worker in the process (P35, ADR-015).
 
 ## Dependency direction
 
@@ -62,6 +83,15 @@ kernel  <-  domain/  <-  catalog/  <-  ports/  <-  routing/  <-  streaming/  <- 
 | I05: gateway never executes a tool | no tool executor exists in this crate |
 | I13: fragmentation does not change canonical output | `streaming/assembler.rs` (accumulators keyed by index) |
 | I14: missing usage is UNKNOWN, never zero | `domain/response.rs`, tests in `catalog` and `gateway_pipeline` |
+| P35: tool-call emission forbids retry/stitch | `application/error.rs` (`FailurePhase::ToolCallEmitted`), `application/dispatch.rs` |
+| P35: rate limits/outages never hammer a provider | `routing/health.rs`, `application/dispatch.rs`, `tests/provider_reliability.rs` |
+| P35: exhaustion is one deterministic bounded failure | `application/dispatch.rs` (`exhausted`), `application/error.rs` (`routes` diagnostics) |
+| P36: default routing is FREE_ONLY (paid/unknown denied) | `domain/access.rs`, `routing/access.rs` |
+| P36: paid dispatch requires provider+model authorization | `routing/access.rs`, `domain/access.rs` (`PaidModelAuthorization`) |
+| P36: unknown pricing is denied, never assumed free | `domain/pricing.rs` (`pricing_cost_class`), `routing/access.rs` |
+| P36: access policy is snapshotted per logical request | `application/gateway.rs`, `routing/access.rs` (`PolicySnapshot`) |
+| P36: denied candidates do zero network/budget work | `application/dispatch.rs`, `tests/model_access_policy.rs` (`COST-11`) |
+| P36: `cost_class` never contradicts verified pricing | `catalog/static_catalog.rs` (`validate`) |
 | I16: reasoning not duplicated across field variants | parser tests in `wind-adapters/src/providers` |
 | I19: no credential in logs/artifacts | `domain/credential.rs` (redacted Debug/Display/serde), gateway error tests |
 

@@ -184,6 +184,8 @@ fn gateway(port: Arc<InvariantPort>) -> ModelGatewayService {
             },
             fallback_enabled: false,
             buffer_events: 64,
+            reliability: wind_model::routing::ReliabilityPolicy::default(),
+            access: wind_model::routing::ModelAccessPolicy::default(),
         },
         vec![port],
         Arc::new(NoCredentials),

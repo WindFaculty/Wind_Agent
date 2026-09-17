@@ -121,3 +121,282 @@ model = "m"
         crate::configuration::ConfigErrorKind::Validation
     );
 }
+
+/// P36: a P35 config without `[routing.cost]` loads unchanged and means
+/// FREE_ONLY / deny unknown / no paid authorization.
+#[test]
+fn missing_cost_section_defaults_to_free_only() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("config")).unwrap();
+    fs::write(
+        dir.path().join("config/providers.toml"),
+        r#"
+config_version = 1
+
+[agent]
+model = "scripted/main"
+
+[[instance]]
+id = "scripted-main"
+provider = "scripted"
+protocol = "scripted"
+model = "scripted/main"
+"#,
+    )
+    .unwrap();
+    let config = load_providers(&options(dir.path())).unwrap();
+    assert_eq!(config.cost.mode, "free_only");
+    assert_eq!(config.cost.unknown_model_policy, "deny");
+    assert_eq!(config.cost.pricing_ttl_ms, None);
+    assert!(config.cost.authorized_paid_models.is_empty());
+    let safe = config.to_safe_json();
+    assert_eq!(safe["routing"]["cost"]["mode"], "free_only");
+    assert_eq!(safe["routing"]["cost"]["unknown_model_policy"], "deny");
+    assert!(safe["routing"]["cost"]["pricing_ttl_ms"].is_null());
+}
+
+/// P36: the explicit paid authorization contract is provider+model scoped.
+#[test]
+fn cost_section_parses_mode_and_authorizations() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("config")).unwrap();
+    fs::write(
+        dir.path().join("config/providers.toml"),
+        r#"
+config_version = 1
+
+[routing.cost]
+mode = "authorized_paid_fallback"
+unknown_model_policy = "deny"
+
+[[routing.cost.authorized_paid_models]]
+provider = "openrouter"
+model = "openai/gpt-4o-mini"
+enabled = true
+
+[[routing.cost.authorized_paid_models]]
+provider = "kira"
+model = "glm-5.3-flash"
+
+[[instance]]
+id = "scripted-main"
+provider = "scripted"
+protocol = "scripted"
+model = "scripted/main"
+"#,
+    )
+    .unwrap();
+    let config = load_providers(&options(dir.path())).unwrap();
+    assert_eq!(config.cost.mode, "authorized_paid_fallback");
+    assert_eq!(config.cost.authorized_paid_models.len(), 2);
+    assert_eq!(config.cost.authorized_paid_models[0].provider, "openrouter");
+    assert!(config.cost.authorized_paid_models[0].enabled);
+    // Declaring the entry authorizes; `enabled` is optional and defaults true.
+    assert!(config.cost.authorized_paid_models[1].enabled);
+    let safe = config.to_safe_json();
+    assert_eq!(
+        safe["routing"]["cost"]["authorized_paid_models"][0]["model"],
+        "openai/gpt-4o-mini"
+    );
+}
+
+#[test]
+fn disabled_authorization_is_persisted_as_revoked() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("config")).unwrap();
+    fs::write(
+        dir.path().join("config/providers.toml"),
+        r#"
+config_version = 1
+
+[[routing.cost.authorized_paid_models]]
+provider = "openrouter"
+model = "openai/gpt-4o-mini"
+enabled = false
+"#,
+    )
+    .unwrap();
+    let config = load_providers(&options(dir.path())).unwrap();
+    assert!(!config.cost.authorized_paid_models[0].enabled);
+}
+
+#[test]
+fn unknown_cost_mode_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("config")).unwrap();
+    fs::write(
+        dir.path().join("config/providers.toml"),
+        r#"
+config_version = 1
+
+[routing.cost]
+mode = "allow_everything"
+"#,
+    )
+    .unwrap();
+    let error = load_providers(&options(dir.path())).unwrap_err();
+    assert_eq!(error.field.as_deref(), Some("routing.cost.mode"));
+}
+
+/// P37: the ambiguous "paid preferred" mode was removed from the vocabulary.
+#[test]
+fn removed_authorized_paid_preferred_mode_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("config")).unwrap();
+    fs::write(
+        dir.path().join("config/providers.toml"),
+        r#"
+config_version = 1
+
+[routing.cost]
+mode = "authorized_paid_preferred"
+"#,
+    )
+    .unwrap();
+    let error = load_providers(&options(dir.path())).unwrap_err();
+    assert_eq!(error.field.as_deref(), Some("routing.cost.mode"));
+    assert_eq!(
+        error.expected.as_deref(),
+        Some("free_only|authorized_paid_fallback")
+    );
+}
+
+#[test]
+fn pricing_ttl_ms_parses_and_zero_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("config")).unwrap();
+    fs::write(
+        dir.path().join("config/providers.toml"),
+        r#"
+config_version = 1
+
+[routing.cost]
+pricing_ttl_ms = 3600000
+"#,
+    )
+    .unwrap();
+    let config = load_providers(&options(dir.path())).unwrap();
+    assert_eq!(config.cost.pricing_ttl_ms, Some(3_600_000));
+    assert_eq!(
+        config.to_safe_json()["routing"]["cost"]["pricing_ttl_ms"],
+        3_600_000
+    );
+
+    // Zero would mean "every record is already stale"; that is almost always a
+    // misreading of "no expiry", so the config rejects it explicitly.
+    fs::write(
+        dir.path().join("config/providers.toml"),
+        r#"
+config_version = 1
+
+[routing.cost]
+pricing_ttl_ms = 0
+"#,
+    )
+    .unwrap();
+    let error = load_providers(&options(dir.path())).unwrap_err();
+    assert_eq!(error.field.as_deref(), Some("routing.cost.pricing_ttl_ms"));
+}
+
+/// Fail-closed: there is no policy that assumes unknown pricing is free.
+#[test]
+fn allow_unknown_cost_policy_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("config")).unwrap();
+    fs::write(
+        dir.path().join("config/providers.toml"),
+        r#"
+config_version = 1
+
+[routing.cost]
+unknown_model_policy = "allow"
+"#,
+    )
+    .unwrap();
+    let error = load_providers(&options(dir.path())).unwrap_err();
+    assert_eq!(
+        error.field.as_deref(),
+        Some("routing.cost.unknown_model_policy")
+    );
+}
+
+#[test]
+fn malformed_authorization_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("config")).unwrap();
+    fs::write(
+        dir.path().join("config/providers.toml"),
+        r#"
+config_version = 1
+
+[[routing.cost.authorized_paid_models]]
+provider = "openrouter"
+"#,
+    )
+    .unwrap();
+    let error = load_providers(&options(dir.path())).unwrap_err();
+    assert_eq!(
+        error.field.as_deref(),
+        Some("routing.cost.authorized_paid_models[0].model")
+    );
+
+    fs::write(
+        dir.path().join("config/providers.toml"),
+        r#"
+config_version = 1
+
+[[routing.cost.authorized_paid_models]]
+provider = "openrouter"
+model = "m"
+
+[[routing.cost.authorized_paid_models]]
+provider = "openrouter"
+model = "m"
+"#,
+    )
+    .unwrap();
+    let error = load_providers(&options(dir.path())).unwrap_err();
+    assert!(error
+        .field
+        .as_deref()
+        .unwrap_or_default()
+        .starts_with("routing.cost.authorized_paid_models"));
+}
+
+/// P36: config layering replaces the authorization list only when a higher
+/// layer declares one.
+#[test]
+fn higher_layer_authorizations_replace_the_list() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("config/profiles")).unwrap();
+    fs::write(
+        dir.path().join("config/providers.toml"),
+        r#"
+config_version = 1
+
+[routing.cost]
+mode = "authorized_paid_fallback"
+
+[[routing.cost.authorized_paid_models]]
+provider = "openrouter"
+model = "a"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("config/profiles/local.providers.toml"),
+        r#"
+config_version = 1
+
+[[routing.cost.authorized_paid_models]]
+provider = "kira"
+model = "b"
+"#,
+    )
+    .unwrap();
+    let config = load_providers(&options(dir.path())).unwrap();
+    // The lower layer's mode survives; the higher layer's list wins.
+    assert_eq!(config.cost.mode, "authorized_paid_fallback");
+    assert_eq!(config.cost.authorized_paid_models.len(), 1);
+    assert_eq!(config.cost.authorized_paid_models[0].provider, "kira");
+}

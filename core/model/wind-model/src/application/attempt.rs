@@ -2,6 +2,7 @@
 //! timeout enforcement and permit retention. Split from the gateway service
 //! at P05 without behavior changes.
 
+use super::error::FailurePhase;
 use super::limits::Permit;
 use super::ModelGatewayService;
 use crate::domain::{
@@ -20,6 +21,9 @@ pub(crate) struct AttemptFailure {
     pub committed: bool,
     pub commitment_reason: Option<CommitmentReason>,
     pub elapsed_ms: u64,
+    /// Where in the stream lifecycle the failure happened (stream-safety
+    /// policy input: tool-call emission is terminal).
+    pub phase: FailurePhase,
 }
 
 impl ModelGatewayService {
@@ -89,6 +93,7 @@ impl ModelGatewayService {
                 committed: false,
                 commitment_reason: None,
                 elapsed_ms: 0,
+                phase: FailurePhase::NotDispatched,
             })?;
 
         let first_token_timeout =
@@ -100,10 +105,6 @@ impl ModelGatewayService {
         let mut timeout_hit = false;
         let mut terminal_error: Option<ProviderError> = None;
         let mut first_token_recorded = false;
-        // True once the consumer already received a canonical Error event for
-        // this attempt (the adapter can emit one itself); a terminal failure
-        // must not be surfaced twice.
-        let mut consumer_saw_error = false;
 
         loop {
             if cancel.is_cancelled() {
@@ -123,6 +124,13 @@ impl ModelGatewayService {
                     match assembler.observe(event) {
                         Ok(forwarded) => {
                             for event in forwarded {
+                                if matches!(event, ModelStreamEvent::Error { .. }) {
+                                    // The gateway owns terminal error
+                                    // surfacing: exactly one Error event per
+                                    // logical request, not one per failed
+                                    // attempt (retries and fallbacks included).
+                                    continue;
+                                }
                                 if !first_token_recorded
                                     && matches!(
                                         event,
@@ -154,7 +162,6 @@ impl ModelGatewayService {
                     }
                     if let Some(error) = assembler.saw_error() {
                         terminal_error = Some(error.clone());
-                        consumer_saw_error = true;
                         break;
                     }
                 }
@@ -201,6 +208,23 @@ impl ModelGatewayService {
         let elapsed_ms = started.elapsed().as_millis() as u64;
         self.metrics.observe_stream_duration(elapsed_ms);
 
+        // Stream-safety phase. Ordered from least to most advanced: tool-call
+        // emission and visible output are terminal, everything before that may
+        // be retried or routed elsewhere.
+        let phase = if committed {
+            FailurePhase::PartialOutput
+        } else if assembler.saw_tool_calls() {
+            FailurePhase::ToolCallEmitted
+        } else if assembler.saw_visible_output() {
+            FailurePhase::PartialOutput
+        } else if assembler.saw_activity() {
+            FailurePhase::StreamStarted
+        } else if assembler.saw_started() {
+            FailurePhase::RequestSent
+        } else {
+            FailurePhase::NotDispatched
+        };
+
         let error: Option<ProviderError> = if consumer_stopped {
             Some(ProviderError::cancelled())
         } else if timeout_hit {
@@ -238,13 +262,14 @@ impl ModelGatewayService {
                 committed,
                 commitment_reason,
                 elapsed_ms,
+                phase,
             }),
             Some(error) => {
-                if !consumer_stopped && committed && !consumer_saw_error {
+                if !consumer_stopped && committed {
                     // After commitment the stream cannot be retried or
                     // stitched, so the consumer learns about the terminal
                     // failure exactly once here. Uncommitted failures are
-                    // either retried or surfaced once by `stream_inner`.
+                    // either retried or surfaced once at dispatch end.
                     let _ = consumer.on_event(&ModelStreamEvent::Error {
                         error: error.clone(),
                     });
@@ -254,6 +279,7 @@ impl ModelGatewayService {
                     committed,
                     commitment_reason,
                     elapsed_ms,
+                    phase,
                 })
             }
         }

@@ -41,6 +41,10 @@ pub struct StreamAssembler {
     finished_at: Option<Timestamp>,
     saw_completed: bool,
     saw_error: Option<ProviderError>,
+    saw_started: bool,
+    saw_activity: bool,
+    saw_visible_output: bool,
+    saw_tool_calls: bool,
 }
 
 impl StreamAssembler {
@@ -61,7 +65,34 @@ impl StreamAssembler {
             finished_at: None,
             saw_completed: false,
             saw_error: None,
+            saw_started: false,
+            saw_activity: false,
+            saw_visible_output: false,
+            saw_tool_calls: false,
         }
+    }
+
+    /// True once the adapter emitted the `Started` event: a dispatch happened
+    /// even if no stream payload ever arrived.
+    pub fn saw_started(&self) -> bool {
+        self.saw_started
+    }
+
+    /// True once any stream payload proved the transport is alive (text,
+    /// reasoning, usage or tool fragments).
+    pub fn saw_activity(&self) -> bool {
+        self.saw_activity
+    }
+
+    /// True once user-visible text was emitted (which also commits the stream).
+    pub fn saw_visible_output(&self) -> bool {
+        self.saw_visible_output
+    }
+
+    /// True once tool-call fragments were emitted. After this point the
+    /// attempt is action-bearing and must never be retried or stitched.
+    pub fn saw_tool_calls(&self) -> bool {
+        self.saw_tool_calls
     }
 
     pub fn committed(&self) -> bool {
@@ -129,6 +160,7 @@ impl StreamAssembler {
                 attempt,
                 at,
             } => {
+                self.saw_started = true;
                 self.started_at = Some(at);
                 self.provider = Some(ProviderMetadata {
                     provider,
@@ -147,6 +179,8 @@ impl StreamAssembler {
                 });
             }
             ModelStreamEvent::TextDelta { text } => {
+                self.saw_activity = true;
+                self.saw_visible_output = true;
                 if !self.commitment.is_committed() {
                     let at = Timestamp::now_utc();
                     let reason = CommitmentReason::UserVisibleContent;
@@ -158,6 +192,7 @@ impl StreamAssembler {
             }
             ModelStreamEvent::ReasoningDelta { text } => {
                 // Reasoning is never user-visible content and never commits.
+                self.saw_activity = true;
                 self.reasoning.push_str(&text);
                 forward.push(ModelStreamEvent::ReasoningDelta { text });
             }
@@ -166,6 +201,8 @@ impl StreamAssembler {
                 provider_call_id,
                 tool_name,
             } => {
+                self.saw_activity = true;
+                self.saw_tool_calls = true;
                 let entry = self.tools.entry(index).or_insert_with(|| ToolAccumulator {
                     provider_call_id: None,
                     name: String::new(),
@@ -187,6 +224,8 @@ impl StreamAssembler {
                 index,
                 arguments_delta,
             } => {
+                self.saw_activity = true;
+                self.saw_tool_calls = true;
                 let entry = self.tools.entry(index).or_insert_with(|| ToolAccumulator {
                     provider_call_id: None,
                     name: String::new(),
@@ -202,6 +241,7 @@ impl StreamAssembler {
                 // Adapters do not emit this; the assembler owns completion.
             }
             ModelStreamEvent::UsageUpdate { usage } => {
+                self.saw_activity = true;
                 self.merge_usage(&usage);
                 forward.push(ModelStreamEvent::UsageUpdate { usage });
             }
@@ -211,6 +251,7 @@ impl StreamAssembler {
                 usage,
                 provider_request_id,
             } => {
+                self.saw_activity = true;
                 self.finish = Some(finish_reason.clone());
                 self.merge_usage(&usage);
                 if provider_request_id.is_some() {

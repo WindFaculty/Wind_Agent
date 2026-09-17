@@ -17,6 +17,7 @@ use wind_adapters::agent::{
 use wind_adapters::messaging::EventStore;
 use wind_adapters::providers::{
     OpenRouterAdapter, ProviderAdapter, ScriptedAdapter, ScriptedScenario,
+    SqliteProviderHealthStore,
 };
 use wind_adapters::secrets::{
     EnvSecretStore, LayeredSecretStore, OsCredentialStore, SecretRef, SecretStore,
@@ -28,8 +29,15 @@ use wind_model::application::{
 };
 use wind_model::catalog::{ProviderProtocol, StaticModelCatalog};
 use wind_model::domain::RequestTimeouts;
-use wind_model::domain::{CredentialError, CredentialMaterial, CredentialReference};
+use wind_model::domain::{
+    CostRoutingMode, CredentialError, CredentialMaterial, CredentialReference,
+    PaidModelAuthorization, UnknownCostPolicy, DEFAULT_PRICING_TTL_MS,
+};
 use wind_model::ports::CredentialResolver;
+use wind_model::routing::{
+    HealthPolicy, InMemoryProviderHealthStore, ModelAccessPolicy, PolicySnapshot,
+    ProviderHealthStore, ReliabilityPolicy, RoutingBudgetPolicy,
+};
 use wind_platform::configuration::{ConfigError, ProviderConfig};
 use wind_platform::database::Storage;
 use wind_platform::messaging::EventBus;
@@ -166,6 +174,31 @@ impl ModelRuntime {
         let credentials: Arc<dyn CredentialResolver> =
             Arc::new(SecretStoreCredentialResolver::new(secrets));
 
+        let cost_policy = ModelAccessPolicy::new(
+            CostRoutingMode::from_str(&providers.cost.mode).unwrap_or(CostRoutingMode::FreeOnly),
+            UnknownCostPolicy::from_str(&providers.cost.unknown_model_policy)
+                .unwrap_or(UnknownCostPolicy::Deny),
+            providers
+                .cost
+                .authorized_paid_models
+                .iter()
+                .map(|entry| PaidModelAuthorization {
+                    provider: entry.provider.clone(),
+                    model: entry.model.clone(),
+                    enabled: entry.enabled,
+                })
+                .collect(),
+        )
+        // P37: stale/absent pricing evidence downgrades a model to Unknown
+        // (always denied). The config may shorten or lengthen the TTL; the
+        // fail-closed default is 7 days.
+        .with_pricing_ttl_ms(Some(
+            providers
+                .cost
+                .pricing_ttl_ms
+                .unwrap_or(DEFAULT_PRICING_TTL_MS),
+        ));
+
         let gateway_config = GatewayConfig {
             instances: instances.clone(),
             default_instance_id: providers
@@ -186,15 +219,53 @@ impl ModelRuntime {
             },
             fallback_enabled: providers.gateway.fallback_enabled,
             buffer_events: providers.gateway.buffer_events,
+            reliability: ReliabilityPolicy {
+                health: HealthPolicy {
+                    circuit_breaker_enabled: providers.gateway.circuit_breaker_enabled,
+                    failure_threshold: providers.gateway.circuit_breaker_failure_threshold,
+                    failure_window_ms: providers.gateway.circuit_breaker_window_ms,
+                    cooldown_ms: providers.gateway.circuit_breaker_cooldown_ms,
+                    rate_limit_cooldown_ms: providers.gateway.rate_limit_cooldown_ms,
+                    ..HealthPolicy::default()
+                },
+                budget: RoutingBudgetPolicy {
+                    max_total_attempts: providers.gateway.router_max_total_attempts,
+                    max_provider_switches: providers.gateway.router_max_provider_switches,
+                    max_model_switches: providers.gateway.router_max_model_switches,
+                },
+            },
+            access: cost_policy,
         };
 
-        let gateway = Arc::new(ModelGatewayService::new(
-            Arc::clone(&catalog),
-            gateway_config,
-            adapters,
-            credentials,
-            Arc::clone(&ids),
-        ));
+        // P37: provider health is shared across processes through a SQLite
+        // store under `.wind/state/`; a process that cannot open it (locked
+        // filesystem, read-only dir) degrades to the process-local store rather
+        // than failing model dispatch.
+        let health_store: Arc<dyn ProviderHealthStore> = match SqliteProviderHealthStore::open(
+            &storage.paths().state_dir().join("provider_health.db"),
+        ) {
+            Ok(store) => Arc::new(store),
+            Err(error) => {
+                tracing::warn!(
+                    component = "wind-runtime",
+                    event = "provider.health.store_unavailable",
+                    error = %error,
+                    "shared provider health store unavailable; using process-local state"
+                );
+                Arc::new(InMemoryProviderHealthStore::new())
+            }
+        };
+
+        let gateway = Arc::new(
+            ModelGatewayService::new(
+                Arc::clone(&catalog),
+                gateway_config,
+                adapters,
+                credentials,
+                Arc::clone(&ids),
+            )
+            .with_health_store(health_store),
+        );
 
         let model_id = providers
             .agent
@@ -269,6 +340,17 @@ impl ModelRuntime {
 
     pub fn gateway(&self) -> &Arc<ModelGatewayService> {
         &self.gateway
+    }
+
+    /// Current cost/access policy snapshot (P36 settings/UI contract).
+    pub fn access_policy(&self) -> PolicySnapshot {
+        self.gateway.access_policy()
+    }
+
+    /// Shared access-policy handle; publishing a new revision never changes an
+    /// in-flight request.
+    pub fn access_handle(&self) -> Arc<wind_model::routing::ModelAccessPolicyHandle> {
+        self.gateway.access_handle()
     }
 
     pub fn agent(&self) -> &Arc<AgentRuntime> {

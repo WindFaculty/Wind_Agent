@@ -113,10 +113,10 @@ pub use wind_kernel::{
 pub use wind_model::domain::{CancelToken, ModelCapability, ModelStreamEvent, ProviderError};
 pub use wind_platform::configuration::{
     load as load_config, load_providers, validate_logging_file, validate_logging_file_semantically,
-    validate_wind_file, validate_wind_file_semantically, AgentSettings, ConfigError,
-    EffectiveConfig, GatewaySettings, LoadOptions, LogDestination, LogFormat, LogLevel,
-    LoggingLayer, LoggingSettings, ProviderConfig, ProviderInstanceSettings, ProviderLoadOptions,
-    WindLayer,
+    validate_wind_file, validate_wind_file_semantically, AgentSettings, AuthorizedPaidModelSetting,
+    ConfigError, CostRoutingSettings, EffectiveConfig, GatewaySettings, LoadOptions,
+    LogDestination, LogFormat, LogLevel, LoggingLayer, LoggingSettings, ProviderConfig,
+    ProviderInstanceSettings, ProviderLoadOptions, WindLayer,
 };
 pub use wind_platform::observability::LoggingGuard;
 pub use wind_platform::os::terminal::read_secret;

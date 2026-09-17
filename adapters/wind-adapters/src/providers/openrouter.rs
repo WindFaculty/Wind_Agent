@@ -9,6 +9,7 @@
 //! P05 split: request-body mapping lives in [`crate::providers::openrouter_body`] and
 //! payload/error parsing in [`crate::providers::openrouter_parse`].
 
+use crate::providers::normalize::parse_retry_after;
 use crate::providers::openrouter_parse::{
     map_http_error, map_transport_error, process_payload, DEFAULT_CONNECT_TIMEOUT_MS,
     DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_IDLE_TIMEOUT_MS, DEFAULT_OVERALL_TIMEOUT_MS,
@@ -123,8 +124,15 @@ impl ProviderPort for OpenRouterAdapter {
 
             let status = response.status();
             if !status.is_success() {
+                // Prefer the provider's bounded retry hint when it sent one.
+                let retry_after = parse_retry_after(
+                    response
+                        .headers()
+                        .get(reqwest::header::RETRY_AFTER)
+                        .and_then(|value| value.to_str().ok()),
+                );
                 let bytes = response.bytes().await.unwrap_or_default();
-                return Err(map_http_error(status.as_u16(), &bytes));
+                return Err(map_http_error(status.as_u16(), &bytes, retry_after));
             }
 
             let overall = Duration::from_millis(

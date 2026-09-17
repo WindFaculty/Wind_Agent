@@ -1,0 +1,269 @@
+//! Routing budget and attempt ledger: bounded fallback accounting and route
+//! loop prevention.
+//!
+//! The ledger is per logical request. It bounds the total number of physical
+//! provider attempts, the number of provider switches and the number of model
+//! switches, and it refuses to re-enter a route that was already abandoned for
+//! another candidate (no `A -> B -> A` ping-pong).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Instant;
+
+/// Budget knobs for one logical request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RoutingBudgetPolicy {
+    /// Hard ceiling on physical provider attempts across all candidates.
+    pub max_total_attempts: u32,
+    /// Hard ceiling on provider switches after a failed route.
+    pub max_provider_switches: u32,
+    /// Hard ceiling on model switches after a failed route.
+    pub max_model_switches: u32,
+}
+
+impl Default for RoutingBudgetPolicy {
+    fn default() -> Self {
+        Self {
+            max_total_attempts: 6,
+            max_provider_switches: 3,
+            max_model_switches: 3,
+        }
+    }
+}
+
+/// One dispatchable route: provider instance + catalog model.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RouteKey {
+    pub instance_id: String,
+    pub provider_id: String,
+    pub model_id: String,
+}
+
+impl RouteKey {
+    pub fn new(
+        instance_id: impl Into<String>,
+        provider_id: impl Into<String>,
+        model_id: impl Into<String>,
+    ) -> Self {
+        Self {
+            instance_id: instance_id.into(),
+            provider_id: provider_id.into(),
+            model_id: model_id.into(),
+        }
+    }
+}
+
+/// Why the ledger refused another dispatch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BudgetRejection {
+    DeadlineExceeded,
+    TotalAttemptsExhausted,
+    ProviderSwitchesExhausted,
+    ModelSwitchesExhausted,
+    RouteAlreadyAbandoned,
+}
+
+impl BudgetRejection {
+    pub const fn reason(self) -> &'static str {
+        match self {
+            BudgetRejection::DeadlineExceeded => "overall request deadline exceeded",
+            BudgetRejection::TotalAttemptsExhausted => "total attempt budget exhausted",
+            BudgetRejection::ProviderSwitchesExhausted => "provider switch budget exhausted",
+            BudgetRejection::ModelSwitchesExhausted => "model switch budget exhausted",
+            BudgetRejection::RouteAlreadyAbandoned => {
+                "route was already abandoned; refusing to re-enter it"
+            }
+        }
+    }
+}
+
+/// Per-request attempt accounting.
+#[derive(Debug)]
+pub struct AttemptLedger {
+    budget: RoutingBudgetPolicy,
+    deadline: Instant,
+    total_attempts: u32,
+    per_route: BTreeMap<RouteKey, u32>,
+    last_route: Option<RouteKey>,
+    abandoned: BTreeSet<RouteKey>,
+    provider_switches: u32,
+    model_switches: u32,
+    history: Vec<RouteKey>,
+}
+
+impl AttemptLedger {
+    pub fn new(budget: RoutingBudgetPolicy, deadline: Instant) -> Self {
+        Self {
+            budget,
+            deadline,
+            total_attempts: 0,
+            per_route: BTreeMap::new(),
+            last_route: None,
+            abandoned: BTreeSet::new(),
+            provider_switches: 0,
+            model_switches: 0,
+            history: Vec::new(),
+        }
+    }
+
+    /// Check the budget and reserve one physical attempt on `route`.
+    pub fn authorize(&mut self, route: &RouteKey, now: Instant) -> Result<(), BudgetRejection> {
+        if now >= self.deadline {
+            return Err(BudgetRejection::DeadlineExceeded);
+        }
+        if self.total_attempts >= self.budget.max_total_attempts {
+            return Err(BudgetRejection::TotalAttemptsExhausted);
+        }
+        let switching = self.last_route.as_ref().is_some_and(|last| last != route);
+        if switching {
+            if self.abandoned.contains(route) {
+                return Err(BudgetRejection::RouteAlreadyAbandoned);
+            }
+            let last = self.last_route.as_ref().expect("checked above");
+            if last.provider_id != route.provider_id {
+                if self.provider_switches >= self.budget.max_provider_switches {
+                    return Err(BudgetRejection::ProviderSwitchesExhausted);
+                }
+                self.provider_switches += 1;
+            }
+            if last.model_id != route.model_id {
+                if self.model_switches >= self.budget.max_model_switches {
+                    return Err(BudgetRejection::ModelSwitchesExhausted);
+                }
+                self.model_switches += 1;
+            }
+            self.abandoned.insert(last.clone());
+        }
+        self.total_attempts += 1;
+        *self.per_route.entry(route.clone()).or_insert(0) += 1;
+        self.last_route = Some(route.clone());
+        self.history.push(route.clone());
+        Ok(())
+    }
+
+    pub fn attempts_for_route(&self, route: &RouteKey) -> u32 {
+        self.per_route.get(route).copied().unwrap_or(0)
+    }
+
+    pub fn total_attempts(&self) -> u32 {
+        self.total_attempts
+    }
+
+    pub fn provider_switches(&self) -> u32 {
+        self.provider_switches
+    }
+
+    pub fn model_switches(&self) -> u32 {
+        self.model_switches
+    }
+
+    pub fn history(&self) -> &[RouteKey] {
+        &self.history
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn ledger(max_total: u32) -> (AttemptLedger, Instant) {
+        let now = Instant::now();
+        (
+            AttemptLedger::new(
+                RoutingBudgetPolicy {
+                    max_total_attempts: max_total,
+                    max_provider_switches: 2,
+                    max_model_switches: 2,
+                },
+                now + Duration::from_secs(60),
+            ),
+            now,
+        )
+    }
+
+    fn route(instance: &str, provider: &str, model: &str) -> RouteKey {
+        RouteKey::new(instance, provider, model)
+    }
+
+    #[test]
+    fn same_route_retries_do_not_count_as_switches() {
+        let (mut ledger, now) = ledger(6);
+        let a = route("a", "p1", "m1");
+        ledger.authorize(&a, now).unwrap();
+        ledger.authorize(&a, now).unwrap();
+        assert_eq!(ledger.total_attempts(), 2);
+        assert_eq!(ledger.attempts_for_route(&a), 2);
+        assert_eq!(ledger.provider_switches(), 0);
+        assert_eq!(ledger.model_switches(), 0);
+    }
+
+    #[test]
+    fn provider_and_model_switches_are_counted_once_each() {
+        let (mut ledger, now) = ledger(6);
+        let a = route("a", "p1", "m1");
+        let b = route("b", "p2", "m2");
+        ledger.authorize(&a, now).unwrap();
+        ledger.authorize(&b, now).unwrap();
+        assert_eq!(ledger.provider_switches(), 1);
+        assert_eq!(ledger.model_switches(), 1);
+        assert_eq!(ledger.history(), &[a, b]);
+    }
+
+    #[test]
+    fn route_ping_pong_is_refused() {
+        let (mut ledger, now) = ledger(6);
+        let a = route("a", "p1", "m1");
+        let b = route("b", "p2", "m2");
+        ledger.authorize(&a, now).unwrap();
+        ledger.authorize(&b, now).unwrap();
+        assert_eq!(
+            ledger.authorize(&a, now),
+            Err(BudgetRejection::RouteAlreadyAbandoned)
+        );
+    }
+
+    #[test]
+    fn total_attempt_budget_is_enforced() {
+        let (mut ledger, now) = ledger(2);
+        let a = route("a", "p1", "m1");
+        let b = route("b", "p2", "m2");
+        let c = route("c", "p3", "m3");
+        ledger.authorize(&a, now).unwrap();
+        ledger.authorize(&b, now).unwrap();
+        assert_eq!(
+            ledger.authorize(&c, now),
+            Err(BudgetRejection::TotalAttemptsExhausted)
+        );
+    }
+
+    #[test]
+    fn switch_budget_is_enforced() {
+        let (mut ledger, now) = ledger(10);
+        let a = route("a", "p1", "m1");
+        let b = route("b", "p2", "m2");
+        let c = route("c", "p3", "m3");
+        ledger.authorize(&a, now).unwrap();
+        ledger.authorize(&b, now).unwrap();
+        ledger.authorize(&c, now).unwrap();
+        let d = route("d", "p4", "m4");
+        assert_eq!(
+            ledger.authorize(&d, now),
+            Err(BudgetRejection::ProviderSwitchesExhausted)
+        );
+    }
+
+    #[test]
+    fn deadline_is_enforced() {
+        let now = Instant::now();
+        let mut ledger = AttemptLedger::new(
+            RoutingBudgetPolicy::default(),
+            now + Duration::from_millis(10),
+        );
+        let a = route("a", "p1", "m1");
+        assert_eq!(
+            ledger.authorize(&a, now + Duration::from_millis(11)),
+            Err(BudgetRejection::DeadlineExceeded)
+        );
+        assert_eq!(ledger.total_attempts(), 0);
+    }
+}

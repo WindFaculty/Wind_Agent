@@ -27,8 +27,9 @@ pub use model::{
     SUPPORTED_CONFIG_VERSION,
 };
 pub use provider::{
-    load_providers, AgentSettings, GatewaySettings, ProviderConfig, ProviderInstanceSettings,
-    ProviderLoadOptions, PROVIDERS_CONFIG_VERSION, PROVIDERS_FILE,
+    load_providers, AgentSettings, AuthorizedPaidModelSetting, CostRoutingSettings,
+    GatewaySettings, ProviderConfig, ProviderInstanceSettings, ProviderLoadOptions,
+    COST_ROUTING_MODES, PROVIDERS_CONFIG_VERSION, PROVIDERS_FILE, UNKNOWN_COST_POLICIES,
 };
 
 /// A minimal logging configuration error type re-export for callers that only

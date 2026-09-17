@@ -2,7 +2,7 @@
 //! (split from `scripted.rs` at P05).
 
 use serde::{Deserialize, Serialize};
-use wind_model::domain::Usage;
+use wind_model::domain::{ProviderErrorKind, Usage};
 
 /// One deterministic provider step.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,6 +61,19 @@ pub enum ScriptedStep {
     Sleep {
         #[serde(default = "default_timeout_delay")]
         delay_ms: u64,
+    },
+    /// Fail with an arbitrary canonical provider failure. Fault injection for
+    /// the reliability matrix (auth, 503, model unavailable, ...).
+    ProviderFailure {
+        error_kind: ProviderErrorKind,
+        #[serde(default)]
+        message: Option<String>,
+        #[serde(default)]
+        http_status: Option<u16>,
+        #[serde(default)]
+        provider_code: Option<String>,
+        #[serde(default)]
+        retry_after_ms: Option<u64>,
     },
 }
 

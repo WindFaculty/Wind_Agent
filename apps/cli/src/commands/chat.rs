@@ -644,6 +644,7 @@ pub fn models(args: RuntimeArgs) -> i32 {
     };
     let catalog = runtime.models.catalog();
     let selected = runtime.models.selected_model();
+    let access = runtime.models.access_policy();
     let mut models: Vec<Value> = catalog
         .models()
         .iter()
@@ -667,6 +668,10 @@ pub fn models(args: RuntimeArgs) -> i32 {
                     "source": pricing.source,
                     "observed_at": pricing.observed_at.to_rfc3339_utc(),
                 })),
+                // P36 cost/access contract for the settings UI.
+                "cost_class": model.cost_class.as_str(),
+                "authorized_paid": access.is_authorized(model),
+                "eligible": access.decide(model).is_eligible(),
                 "selected": selected == Some(model.model_id.as_str()),
             })
         })
@@ -675,6 +680,11 @@ pub fn models(args: RuntimeArgs) -> i32 {
     if args.json {
         print_json(true, &Value::Array(models));
     } else {
+        println!(
+            "routing.cost.mode={} policy_revision={}",
+            access.mode().as_str(),
+            access.revision()
+        );
         for model in models {
             let pricing = match model["pricing"].as_object() {
                 Some(pricing) => format!(
@@ -696,8 +706,16 @@ pub fn models(args: RuntimeArgs) -> i32 {
                 ),
                 None => "pricing=UNKNOWN".to_string(),
             };
+            let cost = match model["cost_class"].as_str().unwrap_or("unknown") {
+                "free" => "FREE".to_string(),
+                "paid" if model["authorized_paid"].as_bool() == Some(true) => {
+                    "PAID authorized".to_string()
+                }
+                "paid" => "PAID".to_string(),
+                _ => "UNKNOWN".to_string(),
+            };
             println!(
-                "{}{}  {}  context={}  {}",
+                "{}{}  {}  [{}]  context={}  {}",
                 if model["selected"].as_bool() == Some(true) {
                     "* "
                 } else {
@@ -705,6 +723,7 @@ pub fn models(args: RuntimeArgs) -> i32 {
                 },
                 model["model_id"].as_str().unwrap_or("?"),
                 model["provider"].as_str().unwrap_or("?"),
+                cost,
                 model["context_limit"]
                     .as_u64()
                     .map(|value| value.to_string())
@@ -742,6 +761,12 @@ pub fn providers(args: RuntimeArgs, check: bool) -> i32 {
             .resolved_default_instance()
             .map(|instance| instance.id.as_str())
             .unwrap_or("NONE")
+    );
+    println!(
+        "routing.cost: mode={} unknown_model_policy={} authorized_paid_models={}",
+        config.cost.mode,
+        config.cost.unknown_model_policy,
+        config.cost.authorized_paid_models.len()
     );
     for instance in &config.instances {
         let credential = match runtime.models.credential_present(&instance.id) {

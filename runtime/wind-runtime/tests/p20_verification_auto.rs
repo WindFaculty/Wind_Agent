@@ -17,9 +17,9 @@ use wind_agent::{
 use wind_kernel::PrincipalId;
 use wind_model::domain::{ModelStreamEvent, ProviderError};
 use wind_runtime::{
-    AgentSettings, CancelToken, CodingOutcome, CommandKind, ConsumeOutcome, GatewayConsumer,
-    GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings, RuntimeOptions,
-    SessionId, WindRuntime,
+    AgentSettings, CancelToken, CodingOutcome, CommandKind, ConsumeOutcome, CostRoutingSettings,
+    GatewayConsumer, GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings,
+    RuntimeOptions, SessionId, WindRuntime,
 };
 
 /// A test planner that returns one fixed command (or nothing).
@@ -91,6 +91,7 @@ fn scripted_config(scenario: &str) -> ProviderConfig {
             fallback_enabled: false,
             buffer_events: 16,
             acquire_timeout_ms: 2_000,
+            ..GatewaySettings::default()
         },
         agent: AgentSettings {
             model: Some(model.to_string()),
@@ -100,6 +101,7 @@ fn scripted_config(scenario: &str) -> ProviderConfig {
             product_instruction: None,
             workspace_instruction: None,
         },
+        cost: CostRoutingSettings::default(),
         loaded_files: Vec::new(),
     }
 }

@@ -10,6 +10,8 @@
 //! [`wind_model::ports::ProviderPort`].
 
 pub mod adapter;
+pub mod health_store;
+pub(crate) mod normalize;
 pub mod openrouter;
 pub(crate) mod openrouter_body;
 pub(crate) mod openrouter_parse;
@@ -18,6 +20,7 @@ pub(crate) mod scripted_scenarios;
 pub mod sse;
 
 pub use adapter::{AdapterRequest, ProviderAdapter, ProviderPort, SinkOutcome, StreamSink};
+pub use health_store::{HealthStoreError, SqliteProviderHealthStore};
 pub use openrouter::OpenRouterAdapter;
 pub use scripted::ScriptedAdapter;
 pub use scripted_scenarios::{ScriptedScenario, ScriptedStep};

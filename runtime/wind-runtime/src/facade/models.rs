@@ -95,6 +95,32 @@ impl ModelFacade {
         self.core.model.gateway().metrics()
     }
 
+    /// Current model cost/access policy snapshot (P36 read-only UI contract).
+    pub fn access_policy(&self) -> wind_model::routing::PolicySnapshot {
+        self.core.model.access_policy()
+    }
+
+    /// Publish a paid-model authorization for this process (provider+model
+    /// scoped) and return the new policy revision. The caller persists it in
+    /// `providers.toml`; in-flight requests keep their snapshot.
+    pub fn authorize_paid_model(&self, provider: &str, model: &str) -> u64 {
+        self.core
+            .model
+            .access_handle()
+            .authorize_paid(provider, model)
+            .revision()
+    }
+
+    /// Revoke a paid-model authorization (provider+model scoped) in this
+    /// process and return the new policy revision.
+    pub fn revoke_paid_model(&self, provider: &str, model: &str) -> u64 {
+        self.core
+            .model
+            .access_handle()
+            .revoke_paid(provider, model)
+            .revision()
+    }
+
     /// Durable model usage totals, optionally scoped to one session.
     pub fn usage_totals(&self, session_id: Option<&SessionId>) -> Result<UsageTotals, AppError> {
         let session = session_id.cloned();

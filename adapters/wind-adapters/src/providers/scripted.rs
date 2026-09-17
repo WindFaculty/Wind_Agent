@@ -202,6 +202,30 @@ impl ProviderPort for ScriptedAdapter {
                 ScriptedStep::Sleep { delay_ms } => {
                     sleep_cancellable(*delay_ms, cancel)?;
                 }
+                ScriptedStep::ProviderFailure {
+                    error_kind,
+                    message,
+                    http_status,
+                    provider_code,
+                    retry_after_ms,
+                } => {
+                    let mut error = ProviderError::new(
+                        *error_kind,
+                        message
+                            .clone()
+                            .unwrap_or_else(|| format!("scripted provider failure {error_kind:?}")),
+                    );
+                    if let Some(status) = http_status {
+                        error = error.with_status(*status);
+                    }
+                    if let Some(code) = provider_code {
+                        error = error.with_provider_code(code.clone());
+                    }
+                    if let Some(retry_after) = retry_after_ms {
+                        error = error.with_retry_after_ms(*retry_after);
+                    }
+                    return Err(error);
+                }
             }
         }
 

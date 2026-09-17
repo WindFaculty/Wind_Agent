@@ -49,6 +49,16 @@ pub struct GatewayLayer {
     pub fallback_enabled: Option<bool>,
     pub buffer_events: Option<usize>,
     pub acquire_timeout_ms: Option<u64>,
+    /// P35 reliability layer: bounded fallback accounting.
+    pub router_max_total_attempts: Option<u32>,
+    pub router_max_provider_switches: Option<u32>,
+    pub router_max_model_switches: Option<u32>,
+    /// P35 reliability layer: circuit breaker and cooldowns.
+    pub circuit_breaker_enabled: Option<bool>,
+    pub circuit_breaker_failure_threshold: Option<u32>,
+    pub circuit_breaker_window_ms: Option<u64>,
+    pub circuit_breaker_cooldown_ms: Option<u64>,
+    pub rate_limit_cooldown_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
@@ -62,6 +72,37 @@ pub struct AgentLayer {
     pub workspace_instruction: Option<String>,
 }
 
+/// P36 cost/access policy layer. Optional and additive: an old P35 file that
+/// omits `[routing.cost]` keeps loading and means FREE_ONLY + deny unknown +
+/// no paid authorization.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CostRoutingLayer {
+    pub mode: Option<String>,
+    pub unknown_model_policy: Option<String>,
+    /// P37 maximum age (ms) of pricing evidence. Omitted -> 7 days.
+    pub pricing_ttl_ms: Option<u64>,
+    #[serde(default)]
+    pub authorized_paid_models: Vec<PaidModelAuthorizationLayer>,
+}
+
+/// One explicit paid-model authorization entry (`provider` + `model` scoped).
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaidModelAuthorizationLayer {
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    /// Declaring the entry authorizes; `false` persists a revoked state.
+    pub enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoutingLayer {
+    #[serde(default)]
+    pub cost: CostRoutingLayer,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProvidersLayer {
@@ -71,6 +112,8 @@ struct ProvidersLayer {
     default_instance: Option<String>,
     #[serde(default)]
     gateway: GatewayLayer,
+    #[serde(default)]
+    routing: RoutingLayer,
     #[serde(default)]
     agent: AgentLayer,
     #[serde(default)]
@@ -89,6 +132,7 @@ impl ProvidersLayer {
             self.instance = higher.instance;
         }
         merge_gateway(&mut self.gateway, &higher.gateway);
+        merge_routing(&mut self.routing, &higher.routing);
         merge_agent(&mut self.agent, &higher.agent);
     }
 }
@@ -112,6 +156,14 @@ fn merge_gateway(base: &mut GatewayLayer, higher: &GatewayLayer) {
     take!(fallback_enabled);
     take!(buffer_events);
     take!(acquire_timeout_ms);
+    take!(router_max_total_attempts);
+    take!(router_max_provider_switches);
+    take!(router_max_model_switches);
+    take!(circuit_breaker_enabled);
+    take!(circuit_breaker_failure_threshold);
+    take!(circuit_breaker_window_ms);
+    take!(circuit_breaker_cooldown_ms);
+    take!(rate_limit_cooldown_ms);
 }
 
 fn merge_agent(base: &mut AgentLayer, higher: &AgentLayer) {
@@ -128,6 +180,21 @@ fn merge_agent(base: &mut AgentLayer, higher: &AgentLayer) {
     take!(context_strategy);
     take!(product_instruction);
     take!(workspace_instruction);
+}
+
+fn merge_routing(base: &mut RoutingLayer, higher: &RoutingLayer) {
+    if higher.cost.mode.is_some() {
+        base.cost.mode = higher.cost.mode.clone();
+    }
+    if higher.cost.unknown_model_policy.is_some() {
+        base.cost.unknown_model_policy = higher.cost.unknown_model_policy.clone();
+    }
+    if higher.cost.pricing_ttl_ms.is_some() {
+        base.cost.pricing_ttl_ms = higher.cost.pricing_ttl_ms;
+    }
+    if !higher.cost.authorized_paid_models.is_empty() {
+        base.cost.authorized_paid_models = higher.cost.authorized_paid_models.clone();
+    }
 }
 
 /// Validated provider instance.
@@ -162,6 +229,14 @@ pub struct GatewaySettings {
     pub fallback_enabled: bool,
     pub buffer_events: usize,
     pub acquire_timeout_ms: u64,
+    pub router_max_total_attempts: u32,
+    pub router_max_provider_switches: u32,
+    pub router_max_model_switches: u32,
+    pub circuit_breaker_enabled: bool,
+    pub circuit_breaker_failure_threshold: u32,
+    pub circuit_breaker_window_ms: u64,
+    pub circuit_breaker_cooldown_ms: u64,
+    pub rate_limit_cooldown_ms: u64,
 }
 
 impl Default for GatewaySettings {
@@ -178,6 +253,14 @@ impl Default for GatewaySettings {
             fallback_enabled: false,
             buffer_events: 64,
             acquire_timeout_ms: 5_000,
+            router_max_total_attempts: 6,
+            router_max_provider_switches: 3,
+            router_max_model_switches: 3,
+            circuit_breaker_enabled: true,
+            circuit_breaker_failure_threshold: 3,
+            circuit_breaker_window_ms: 30_000,
+            circuit_breaker_cooldown_ms: 30_000,
+            rate_limit_cooldown_ms: 30_000,
         }
     }
 }
@@ -206,6 +289,45 @@ impl Default for AgentSettings {
     }
 }
 
+/// Allowed `[routing.cost].mode` values (P37). `authorized_paid_preferred` is
+/// gone: a paid model never precedes an eligible free candidate, so only the
+/// unambiguous modes remain.
+pub const COST_ROUTING_MODES: [&str; 2] = ["free_only", "authorized_paid_fallback"];
+
+/// Allowed `[routing.cost].unknown_model_policy` values. Only the fail-closed
+/// value exists; an unknown-cost model is never assumed free.
+pub const UNKNOWN_COST_POLICIES: [&str; 1] = ["deny"];
+
+/// One validated paid-model authorization (provider+model scoped).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AuthorizedPaidModelSetting {
+    pub provider: String,
+    pub model: String,
+    pub enabled: bool,
+}
+
+/// Validated cost/access routing settings (P36/P37).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CostRoutingSettings {
+    pub mode: String,
+    pub unknown_model_policy: String,
+    /// Maximum age of pricing evidence in milliseconds (P37); `None` in the
+    /// file means the fail-closed default (`DEFAULT_PRICING_TTL_MS`).
+    pub pricing_ttl_ms: Option<u64>,
+    pub authorized_paid_models: Vec<AuthorizedPaidModelSetting>,
+}
+
+impl Default for CostRoutingSettings {
+    fn default() -> Self {
+        Self {
+            mode: "free_only".to_string(),
+            unknown_model_policy: "deny".to_string(),
+            pricing_ttl_ms: None,
+            authorized_paid_models: Vec::new(),
+        }
+    }
+}
+
 /// Effective provider configuration.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProviderConfig {
@@ -213,6 +335,8 @@ pub struct ProviderConfig {
     pub default_instance: Option<String>,
     pub instances: Vec<ProviderInstanceSettings>,
     pub gateway: GatewaySettings,
+    /// P36 cost/access policy (defaults to FREE_ONLY / deny / no paid).
+    pub cost: CostRoutingSettings,
     pub agent: AgentSettings,
     pub loaded_files: Vec<PathBuf>,
 }
@@ -255,6 +379,26 @@ impl ProviderConfig {
                 "retry_max_attempts": self.gateway.retry_max_attempts,
                 "fallback_enabled": self.gateway.fallback_enabled,
                 "buffer_events": self.gateway.buffer_events,
+                "router_max_total_attempts": self.gateway.router_max_total_attempts,
+                "router_max_provider_switches": self.gateway.router_max_provider_switches,
+                "router_max_model_switches": self.gateway.router_max_model_switches,
+                "circuit_breaker_enabled": self.gateway.circuit_breaker_enabled,
+                "circuit_breaker_failure_threshold": self.gateway.circuit_breaker_failure_threshold,
+                "circuit_breaker_window_ms": self.gateway.circuit_breaker_window_ms,
+                "circuit_breaker_cooldown_ms": self.gateway.circuit_breaker_cooldown_ms,
+                "rate_limit_cooldown_ms": self.gateway.rate_limit_cooldown_ms,
+            },
+            "routing": {
+                "cost": {
+                    "mode": self.cost.mode,
+                    "unknown_model_policy": self.cost.unknown_model_policy,
+                    "pricing_ttl_ms": self.cost.pricing_ttl_ms,
+                    "authorized_paid_models": self.cost.authorized_paid_models.iter().map(|entry| serde_json::json!({
+                        "provider": entry.provider,
+                        "model": entry.model,
+                        "enabled": entry.enabled,
+                    })).collect::<Vec<_>>(),
+                },
             },
             "agent": {
                 "model": self.agent.model,

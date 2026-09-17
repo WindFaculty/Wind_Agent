@@ -404,7 +404,14 @@
         "STREAM_INTERRUPTED",
         "PROVIDER_INTERNAL",
         "CANCELLED",
-        "UNKNOWN"
+        "UNKNOWN",
+        "SERVICE_UNAVAILABLE",
+        "OVERLOADED",
+        "MODEL_UNAVAILABLE",
+        "MODEL_NOT_FOUND",
+        "CONTENT_FILTERED",
+        "PROTOCOL_VIOLATION",
+        "MODEL_ACCESS_DENIED"
       ],
       "type": "string"
     },
