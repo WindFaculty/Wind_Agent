@@ -55,9 +55,8 @@ impl RetentionPolicy {
     pub fn bounds(&self, now: Timestamp) -> (Option<Timestamp>, Option<usize>) {
         let threshold = self.terminal_retention_ms.map(|ms| {
             let delta = -(ms.min(i64::MAX as u64) as i64);
-            now.plus_millis(delta).unwrap_or_else(|| {
-                Timestamp::parse("1970-01-01T00:00:00Z").expect("epoch parses")
-            })
+            now.plus_millis(delta)
+                .unwrap_or_else(|| Timestamp::parse("1970-01-01T00:00:00Z").expect("epoch parses"))
         });
         (threshold, self.max_terminal_requests)
     }

@@ -24,10 +24,14 @@ Quy trình chuyển Wind từ **gateway in-process** sang **standalone router se
 - [ ] ADR-017 và `docs/operations/router_configuration.md` đã được đọc và chấp nhận.
 - [ ] `WIND_ROUTER_DB` nằm trên đĩa cục bộ ổn định, đủ dung lượng, có backup.
 - [ ] Token local được sinh và phân phối qua secret manager (không commit).
-- [ ] Credential pool của service đã cấu hình đúng quota group (§4 tài liệu cấu hình).
+- [ ] `WIND_ROUTER_CONFIG` đã validate (provider/model, credential_id, quota group,
+      cost policy) và secret chỉ là `env://…`; pool đúng quota group (§4 tài liệu
+      cấu hình). Bind non-loopback bắt buộc token.
 - [ ] Cost policy ở chế độ `FreeOnly` (mặc định) hoặc authorization paid tường minh.
-- [ ] Test tích hợp đạt: `cargo test -p wind-router` (gồm 12 kịch bản Phase 7 và
-      kiểm thử đa tiến trình).
+- [ ] Test tích hợp đạt: `cargo test -p wind-router` (gồm 12 kịch bản Phase 7,
+      production config, retention và kiểm thử đa tiến trình).
+- [ ] Live smoke đã chạy trên provider thật (`scripts/router-live-smoke.ps1`) và
+      evidence được lưu (`evidence/router-live-smoke/`).
 - [ ] Kế hoạch rollback đã được review (mục 6).
 - [ ] Có nơi lưu version SHA của binary router và config hash của pool.
 
@@ -39,20 +43,23 @@ Quy trình chuyển Wind từ **gateway in-process** sang **standalone router se
 $env:WIND_ROUTER_ADDR="127.0.0.1:8099"
 $env:WIND_ROUTER_TOKEN="<local-secret>"
 $env:WIND_ROUTER_DB="D:\wind-state\router.db"   # đĩa cục bộ, WAL
+$env:WIND_ROUTER_CONFIG="D:\wind-state\router.json"  # provider thật + credential pool
 cargo run -p wind-router
 ```
 
 Service chạy **recovery sweep** khi khởi động: request `Running` chuyển
 `RecoveryRequired`; request đã commit bị `Failed(Interrupted)`; request chưa commit
 và còn deadline được đưa lại hàng đợi; `WaitingRetry` giữ nguyên cooldown;
-request quá deadline chuyển `Expired`.
+request quá deadline chuyển `Expired`. Retention prune chạy ngay sau đó và định
+kỳ theo `service.retention.prune_interval_ms`.
 
 ### Bước 2 — Smoke test
 
 ```powershell
 $env:WIND_ROUTER_URL="http://127.0.0.1:8099"
 $env:WIND_ROUTER_TOKEN="<local-secret>"
-wind router status          # liveness UP + readiness READY
+wind router status          # liveness UP + readiness READY + api/service version
+wind router meta            # api_version + service_version
 wind router requests        # danh sách (có thể rỗng)
 ```
 
@@ -74,7 +81,9 @@ sai bài.
 ### Bước 5 — Theo dõi
 
 Theo dõi `/health/ready`, `wind router requests`, log service, và tỉ lệ
-`WaitingRetry`/`Expired`/`Failed`. Xem mục 5.
+`WaitingRetry`/`Expired`/`Failed`. Scrape `GET /metrics` (kèm token) để theo dõi
+`wind_router_requests_total`, `wind_router_timeouts_total{kind=…}`,
+`wind_router_abandoned_workers` và gauge slot/queue. Xem mục 5.
 
 ## 4. Zero-downtime và restart router
 
@@ -113,10 +122,13 @@ không đổi endpoint khi rolling client; chỉ restart từng worker.
 
 | Lệnh | Dùng khi |
 |---|---|
-| `wind router status` / `health` | Kiểm tra liveness + readiness. |
+| `wind router status` / `health` | Kiểm tra liveness + readiness + version. |
+| `wind router meta` | Đối chiếu `api_version`/`service_version` giữa client và service. |
 | `wind router requests --limit N` | Xem request gần đây, mới nhất trước. |
 | `wind router request <id>` | State, attempts, lỗi redacted (không secret/reasoning). |
 | `wind router cancel <id>` | Hủy idempotent; hiệu lực cả khi queued/waiting/streaming. |
+| `wind router metrics` | Prometheus text (counters + gauges). |
+| `wind router prune` | Retention prune terminal requests theo policy. |
 
 ### Sự kiện/trạng thái cần chú ý
 
@@ -133,8 +145,10 @@ không đổi endpoint khi rolling client; chỉ restart từng worker.
 - DB gồm `router_requests`, `router_attempts`, `router_events`, `router_ownership`
   (WAL). Backup nhất quán bằng cách dừng service (hoặc dùng backup WAL-aware) rồi
   copy cả `.db`, `-wal`, `-shm`.
-- Attempt log **không** chứa secret/API key/reasoning; retention theo chính sách dữ
-  liệu nội bộ.
+- Attempt log **không** chứa secret/API key/reasoning. Dữ liệu terminal được
+  giới hạn bằng `service.retention` (tuổi + số lượng, mặc định 30 ngày/50.000) và
+  prune tự động lúc khởi động/định kỳ; prune thủ công bằng `wind router prune`.
+  **Request chưa terminal không bao giờ bị xoá.**
 - Không đặt DB trên filesystem chia sẻ/không ổn định.
 
 ## 6. Rollback về in-process gateway

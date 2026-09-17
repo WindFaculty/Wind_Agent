@@ -62,9 +62,7 @@ pub async fn serve_listener(
     listener: tokio::net::TcpListener,
 ) -> std::io::Result<()> {
     let bound = listener.local_addr()?;
-    if let Err(message) =
-        crate::security::validate_bind_security(bound, service.auth_token())
-    {
+    if let Err(message) = crate::security::validate_bind_security(bound, service.auth_token()) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             message,
@@ -146,7 +144,10 @@ pub fn spawn(
 fn router(service: Arc<RouterService>) -> Router {
     let state = AppState { service };
     let protected = Router::new()
-        .route("/v1/model-requests", post(create_request).get(list_requests))
+        .route(
+            "/v1/model-requests",
+            post(create_request).get(list_requests),
+        )
         .route("/v1/model-requests/{id}", get(get_request))
         .route("/v1/model-requests/{id}/events", get(stream_events))
         .route("/v1/model-requests/{id}/cancel", post(cancel_request))
@@ -434,11 +435,9 @@ async fn prune(State(state): State<AppState>) -> Response {
             .into_response();
     }
     match state.service.prune() {
-        Ok(deleted) => (
-            StatusCode::OK,
-            Json(json!({ "deleted_requests": deleted })),
-        )
-            .into_response(),
+        Ok(deleted) => {
+            (StatusCode::OK, Json(json!({ "deleted_requests": deleted }))).into_response()
+        }
         Err(error) => store_error(error),
     }
 }

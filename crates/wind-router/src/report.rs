@@ -52,11 +52,7 @@ pub fn format_redacted_attempt_report(status: &RequestStatusResponse) -> String 
             error.kind, error.message_safe
         ));
     }
-    if let Some(retry_after_ms) = status
-        .error
-        .as_ref()
-        .and_then(|error| error.retry_after_ms)
-    {
+    if let Some(retry_after_ms) = status.error.as_ref().and_then(|error| error.retry_after_ms) {
         out.push_str(&format!("  retry_after_ms={retry_after_ms}\n"));
     }
     out

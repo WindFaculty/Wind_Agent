@@ -25,10 +25,10 @@ use wind_cli::commands::router_progress::render_progress_line;
 use wind_runtime::{
     format_redacted_attempt_report, start_scripted_router, AgentSettings, CancelToken, ChatMessage,
     ChatRole, ConsumeOutcome, ContentBlock, CostRoutingSettings, CreateRequest, GatewayConsumer,
-    GatewaySettings, GenerationOptions, LoggingMode, ModelStreamEvent, ProviderConfig, ProviderError,
-    ProviderInstanceSettings, RequestBudget, RequestState, RequestTimeouts, RouterAdmin,
-    RouterProgress, RouterProgressSink, RuntimeOptions, ScriptedRouter, SessionId, SseControl,
-    TurnId, TurnOutcome, WindRuntime,
+    GatewaySettings, GenerationOptions, LoggingMode, ModelStreamEvent, ProviderConfig,
+    ProviderError, ProviderInstanceSettings, RequestBudget, RequestState, RequestTimeouts,
+    RouterAdmin, RouterProgress, RouterProgressSink, RuntimeOptions, ScriptedRouter, SessionId,
+    SseControl, TurnId, TurnOutcome, WindRuntime,
 };
 
 const TEXT_BASIC: &str = "Hello from WindAgent";
@@ -129,7 +129,10 @@ fn end_to_end_agent_turn_through_router_service() {
         start_scripted_router("text-basic", &dir.path().join("router.db")).expect("start router");
     let runtime = open_router_runtime(dir.path(), &router, "text-basic", None);
     assert!(runtime.models.router_backed());
-    assert_eq!(runtime.models.router_base_url(), Some(router.base_url.as_str()));
+    assert_eq!(
+        runtime.models.router_base_url(),
+        Some(router.base_url.as_str())
+    );
 
     let session = active_session(&runtime, dir.path());
     let (outcome, text) = chat_once(&runtime, &session, "hello");
@@ -144,10 +147,7 @@ fn end_to_end_agent_turn_through_router_service() {
     let admin = RouterAdmin::new(router.base_url.clone(), Some(router.token.clone()))
         .expect("admin client");
     let status = admin.status(&request_id).expect("status");
-    let usage = status
-        .final_response
-        .expect("final response")
-        .usage;
+    let usage = status.final_response.expect("final response").usage;
     assert!(usage.input_tokens.is_none(), "unknown input must stay null");
     assert!(usage.total_tokens.is_none(), "unknown total must stay null");
 }
@@ -193,12 +193,11 @@ fn cli_progress_renderer_is_complete_and_secret_free() {
             state: RequestState::Succeeded,
         },
     ];
-    let lines: Vec<String> = samples
-        .iter()
-        .filter_map(render_progress_line)
-        .collect();
+    let lines: Vec<String> = samples.iter().filter_map(render_progress_line).collect();
 
-    assert!(lines.iter().any(|line| line.contains("Đang gọi KiraAI · scripted/main")));
+    assert!(lines
+        .iter()
+        .any(|line| line.contains("Đang gọi KiraAI · scripted/main")));
     assert!(lines
         .iter()
         .any(|line| line.contains("Key bị giới hạn") && line.contains("key dự phòng")));
@@ -211,7 +210,14 @@ fn cli_progress_renderer_is_complete_and_secret_free() {
     // Secret-safety: no key, bearer token or raw reasoning marker can appear.
     for line in &lines {
         let lowered = line.to_lowercase();
-        for marker in ["sk-", "bearer", "api_key", "api-key", "authorization", "secret"] {
+        for marker in [
+            "sk-",
+            "bearer",
+            "api_key",
+            "api-key",
+            "authorization",
+            "secret",
+        ] {
             assert!(
                 !lowered.contains(marker),
                 "progress line leaked {marker:?}: {line}"
@@ -383,9 +389,8 @@ fn cli_router_status_reports_liveness_and_readiness() {
 #[test]
 fn failed_request_reports_redacted_attempt_history() {
     let dir = tempfile::tempdir().unwrap();
-    let router =
-        start_scripted_router("fail-before-token", &dir.path().join("router.db"))
-            .expect("start router");
+    let router = start_scripted_router("fail-before-token", &dir.path().join("router.db"))
+        .expect("start router");
     let runtime = open_router_runtime(dir.path(), &router, "fail-before-token", None);
     let session = active_session(&runtime, dir.path());
     let (outcome, _) = chat_once(&runtime, &session, "please fail");

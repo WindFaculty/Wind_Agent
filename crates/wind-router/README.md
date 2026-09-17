@@ -1,13 +1,15 @@
 # wind-router
 
-Standalone model router service (ADR-017, Phase 4). It owns the **logical
-request lifecycle** — admission, dispatch, retry/fallback, deadline, durable
+Standalone model router service (ADR-017). It owns the **logical request
+lifecycle** — admission, dispatch, retry/fallback, deadline, durable
 persistence and one committed outcome — behind a loopback REST + SSE contract,
 and ships `RouterModelPort`, the `ModelPort` client Wind uses to reach it. Phase
 3 added the shared **credential pool**: many keys are selected by quota group,
 priority and concurrency, cooled down per key/group, and probed half-open. Phase
 4 adds the **wait-based dispatch loop** with a canonical failure table, a dual
-attempt budget, session fairness and a bounded wait queue.
+attempt budget, session fairness and a bounded wait queue. Phase 7 hardening
+adds the production composition (`WIND_ROUTER_CONFIG`), retention pruning,
+fail-closed bind security, the version handshake and the metrics surface.
 
 The service never executes tools and never hands provider credentials to Wind.
 
@@ -15,15 +17,20 @@ The service never executes tools and never hands provider credentials to Wind.
 
 | Path | Responsibility |
 |---|---|
-| `src/protocol.rs` | Wire DTOs: `CreateRequest`, `RequestStatusResponse`, `RequestState`, `SubmitOutcome` |
+| `src/protocol.rs` | Wire DTOs: `CreateRequest`, `RequestStatusResponse`, `RequestState`, `SubmitOutcome`, `API_VERSION` |
 | `src/pool.rs` | Credential pool: `CredentialConfig`, quota groups, cooldowns, concurrency, half-open probe leases, audit |
 | `src/dispatch.rs` | `DispatchPolicy` (dual attempt budget, backoff, bounded queue), the canonical failure table, the session-fair transport gate |
-| `src/persistence.rs` | SQLite store (WAL): requests, attempts, events, ownership + fencing |
+| `src/persistence.rs` | SQLite store (WAL): requests, attempts, events, ownership + fencing + terminal prune |
 | `src/state.rs` | Durable `RequestRegistry`, state machine, event log and startup recovery sweep |
 | `src/router.rs` | `RouterService`, the `RouterBackend` seam, the wait-based generation-fenced dispatch loop and `resume` |
-| `src/http.rs` | axum REST/SSE surface and local-token gate |
+| `src/http.rs` | axum REST/SSE surface, local-token gate, version gate, `/v1/meta`, `/metrics`, `/v1/admin/prune` |
 | `src/client.rs` | `RouterClient` (REST/SSE) and `RouterModelPort` (`ModelPort`) |
-| `src/main.rs` | Standalone binary; opens `WIND_ROUTER_DB` and resumes recovery |
+| `src/admin.rs` | Blocking `RouterAdmin` facade for `wind router …` |
+| `src/production.rs` | `WIND_ROUTER_CONFIG`: provider instances, credential pool, access policy, profiles |
+| `src/retention.rs` | `RetentionPolicy` for terminal request data |
+| `src/security.rs` | `validate_bind_security` (non-loopback requires a token) |
+| `src/metrics.rs` | Counters/gauges + Prometheus text exposition |
+| `src/main.rs` | Standalone binary: scripted backend or production config, recovery + periodic prune |
 
 ## Persistence schema (SQLite, WAL)
 
@@ -113,21 +120,26 @@ POST /v1/model-requests                create or replay by idempotency key
 GET  /v1/model-requests/{id}           status + committed outcome
 GET  /v1/model-requests/{id}/events    SSE, replayable from ?after_seq=N
 POST /v1/model-requests/{id}/cancel    idempotent cancel (durable)
-GET  /health/live, /health/ready       liveness / readiness
+GET  /v1/meta                          api_version + service_version
+GET  /metrics                          Prometheus text (counters + gauges)
+POST /v1/admin/prune                   retention prune over terminal requests
+GET  /health/live, /health/ready       liveness / readiness (+ version)
 ```
 
 - Same `idempotency_key` + same `payload_hash` -> the existing request (200/201).
 - Same `idempotency_key` + different `payload_hash` -> 409 Conflict.
 - SSE frames: `id: <seq>`, `event: model_event`, `data: <canonical ModelStreamEvent>`.
-- `/v1/*` requires `Authorization: Bearer <WIND_ROUTER_TOKEN>` when a token is set.
+- `/v1/*` and `/metrics` require `Authorization: Bearer <WIND_ROUTER_TOKEN>` when
+  a token is set; clients send `x-wind-router-api: 1` and get `426` on mismatch.
 
 ## Run
 
 ```powershell
 $env:WIND_ROUTER_ADDR="127.0.0.1:8099"    # default
-$env:WIND_ROUTER_TOKEN="local-secret"     # optional; loopback only without it
-$env:WIND_ROUTER_SCENARIO="text-basic"    # offline backend
+$env:WIND_ROUTER_TOKEN="local-secret"     # required for non-loopback binds
 $env:WIND_ROUTER_DB=".wind/router.db"     # default; created if missing
+$env:WIND_ROUTER_CONFIG=".wind/router.json"  # production: providers + pool + access
+$env:WIND_ROUTER_SCENARIO="text-basic"    # offline backend (no config)
 cargo run -p wind-router
 ```
 
@@ -161,10 +173,16 @@ Phase 7 adds the integration acceptance layer:
   fail-closed, store write failure, transport that refuses to stop).
 - `tests/router_phase7_multiprocess.rs` — a real `wind-router` process serving
   several concurrent clients, and kill/restart recovery across processes.
+- `tests/router_production_config.rs` — `WIND_ROUTER_CONFIG` loading, pool
+  selection and fail-closed validation.
+- `tests/router_retention.rs` — age/count pruning keeps active requests.
+- `tests/router_live_smoke.rs` — live provider smoke (ignored; credential
+  required), driven by `scripts/router-live-smoke.ps1`.
 
 Operations and migration/rollback documentation lives in
-`docs/operations/router_configuration.md` and
-`docs/operations/router_migration_and_rollback.md`.
+`docs/operations/router_configuration.md`,
+`docs/operations/router_migration_and_rollback.md` and
+`docs/operations/router_live_smoke.md`.
 
 ## Status
 
@@ -176,3 +194,9 @@ session fairness, bounded queue and cancellable waits. Phase 5: six-level
 timeout profile + stream progress. Phase 6: Wind client/CLI integration.
 Phase 7: the twelve mandatory integration scenarios, multi-process kill/restart
 tests, and the configuration / migration / rollback documentation.
+
+Phase 7 hardening: production composition (`production.rs`), retention pruning,
+fail-closed bind security, version handshake (`/v1/meta`, `x-wind-router-api`),
+Prometheus metrics (`/metrics`) and the live smoke harness. Abandoned workers
+now keep their transport slot and credential lease until they actually return,
+so the physical concurrency ceiling holds even for a hung provider.

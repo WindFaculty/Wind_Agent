@@ -39,7 +39,7 @@ bằng test và tài liệu.
 | 9 | Cancel đua completion: một kết quả terminal nhất quán | `cancel_before_finalize_wins_cleanly`, `completion_before_cancel_wins_and_cancel_is_idempotent`, `cancel_and_completion_stress_keeps_one_consistent_outcome` | PASS |
 | 10 | Paid route chưa được phép: không physical dispatch (fail-closed) | `paid_route_under_free_only_is_never_physically_dispatched` + positive control `explicitly_authorized_paid_route_is_dispatched` | PASS |
 | 11 | Database không ghi được: không xác nhận tiếp nhận bền vững | `store_write_failure_is_never_confirmed_as_accepted` | PASS |
-| 12 | Transport không chịu dừng: thu hồi slot, không vượt trần | `a_transport_that_refuses_to_stop_reclaims_the_slot_safely` | PASS |
+| 12 | Transport không chịu dừng: worker giữ slot đến khi thoát, không vượt trần | `a_transport_that_refuses_to_stop_holds_its_slot_until_retirement` | PASS |
 
 Chi tiết đáng chú ý:
 
@@ -57,9 +57,13 @@ Chi tiết đáng chú ý:
 - **#11** giữ một connection `BEGIN IMMEDIATE` để khoá writer; HTTP `POST` trả
   `500` (không phải `201`); sau khi mở khoá, cùng idempotency key được nhận bình
   thường.
-- **#12** worker cố tình bỏ qua cancel; sau `transport_cleanup_grace_ms` slot được
-  thu hồi, request kế tiếp chạy được trong khi worker "zombie" còn sống; sampler
-  khẳng định `in_flight ≤ max_transport_slots` và `active_in_flight ≤ concurrency_limit`.
+- **#12** worker cố tình bỏ qua cancel; request kết thúc ngay sau
+  `transport_cleanup_grace_ms` với `StreamIdleTimeout`, nhưng worker **giữ
+  nguyên transport slot và credential lease** cho tới khi thực sự thoát: request
+  kế tiếp phải xếp hàng chờ slot đó (sampler khẳng định
+  `in_flight ≤ max_transport_slots`, `active_in_flight ≤ concurrency_limit`).
+  Đây là hard bound cho concurrency vật lý; worker treo vĩnh viễn chỉ được giải
+  phóng bằng restart service.
 
 ## 3. Kiểm thử đa tiến trình
 
@@ -75,21 +79,29 @@ và `kill()` + restart cùng `WIND_ROUTER_DB`.
 
 ## 4. Kết quả kiểm thử
 
-`cargo test -p wind-router` (tất cả target):
+`cargo test -p wind-router` (tất cả target, sau hardening 2026-09-17):
 
 ```text
-unittests src/lib.rs ................ 18 passed
-router_contract .....................  8 passed
+unittests src/lib.rs ................ 23 passed
+router_contract ..................... 10 passed
 router_dispatch_wait ................ 10 passed
 router_persistence_and_recovery ..... 11 passed
 router_quota_pool ...................  9 passed
 router_stream_timeouts .............. 11 passed
 router_phase7_integration ........... 19 passed   (Phase 7)
 router_phase7_multiprocess ..........  3 passed   (Phase 7)
+router_production_config ............  5 passed   (hardening)
+router_retention ....................  3 passed   (hardening)
 doc-tests ...........................  1 passed
 -----------------------------------------------
-Tổng ................................. 90 passed, 0 failed
+Tổng ................................. 105 passed, 0 failed
 ```
+
+Live smoke (không chạy trong CI): `evidence/router-live-smoke/20260917T093844Z`
+— 8/8 task Succeeded với model free `openrouter/stealth/union-alpha`, 2 worker,
+10 attempt (một task cần 3 attempt do 429 → cooldown → thành công), usage 8/8
+được ghi nhận, cost $0. Xem
+[router_live_smoke.md](../../operations/router_live_smoke.md).
 
 `cargo test --workspace --no-fail-fast`:
 
@@ -159,7 +171,23 @@ cargo test -p wind-router --test router_phase7_multiprocess
 - Phạm vi là **một router instance** (SQLite single-writer); "zero-downtime" là
   request sống qua restart + client reconnect, không phải active-active. Mở rộng
   đa instance + store dùng chung nằm ngoài ADR-017.
-- Binary `wind-router` mặc định backend scripted offline; nạp provider thật +
-  credential pool của production thuộc composition của service (tài liệu cấu
-  hình §4.4).
+- Binary `wind-router` vẫn mặc định backend scripted offline khi **không** có
+  `WIND_ROUTER_CONFIG`; production nạp provider thật + credential pool qua file
+  JSON (tài liệu cấu hình §4.4, `production.rs`).
+- Live smoke cần credential thật nên không chạy trong CI; bằng chứng gần nhất
+  nằm ở `evidence/router-live-smoke/`.
 - `g04_e2e::e2e_06_*` vẫn nhạy cảm môi trường như đã ghi ở §4 (không thuộc Phase 7).
+
+## 9. Hardening sau nghiệm thu (2026-09-17)
+
+Tám lỗ hổng được đóng sau Phase 7 (bảng đầy đủ:
+[router-phase-gate-ledger.md](../router-phase-gate-ledger.md) §2):
+
+1. Live smoke/benchmark có harness + runbook + evidence thật (8/8 PASS).
+2. Production composition `WIND_ROUTER_CONFIG` (provider thật + pool + access).
+3. Retention/prune terminal requests (tuổi + số lượng).
+4. Bind non-loopback thiếu token bị từ chối (fail-closed).
+5. Worker bị bỏ rơi giữ slot đến khi thoát (hard bound concurrency).
+6. ADR-017 §8 cập nhật theo trạng thái sau Phase 7.
+7. Báo cáo P01/P02 + ledger gate + archive kế hoạch cũ.
+8. `GET /v1/meta`, header `x-wind-router-api` (426), `GET /metrics`.

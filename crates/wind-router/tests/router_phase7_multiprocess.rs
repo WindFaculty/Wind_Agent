@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 
 use wind_kernel::{SessionId, TurnId};
 use wind_model::domain::{
-    ChatMessage, ChatRole, ContentBlock, GenerationOptions, ModelStreamEvent,
-    ProviderErrorKind, RequestTimeouts,
+    ChatMessage, ChatRole, ContentBlock, GenerationOptions, ModelStreamEvent, ProviderErrorKind,
+    RequestTimeouts,
 };
 use wind_router::{
     CreateRequest, RequestBudget, RequestState, RouterAdmin, SseControl, ATTEMPT_UNKNOWN,
@@ -133,7 +133,9 @@ impl ChildRouter {
     fn restart(&mut self) {
         self.kill();
         let mut restarted = Self::spawn_at(&self.db, &self.scenario, self.port);
-        restarted.wait_healthy().expect("restarted router is healthy");
+        restarted
+            .wait_healthy()
+            .expect("restarted router is healthy");
         // Take the handle so the temporary harness does not kill the new child.
         self.child = restarted.child.take();
     }
@@ -282,8 +284,10 @@ fn many_clients_share_one_router_process() {
     let listed = admin.list(200).expect("list requests");
     let expected = (CLIENTS * PER_CLIENT) as usize;
     assert!(listed.len() >= expected, "expected {expected} requests");
-    let unique: std::collections::HashSet<&str> =
-        listed.iter().map(|entry| entry.request_id.as_str()).collect();
+    let unique: std::collections::HashSet<&str> = listed
+        .iter()
+        .map(|entry| entry.request_id.as_str())
+        .collect();
     assert_eq!(unique.len(), listed.len(), "no duplicate logical requests");
     assert!(listed
         .iter()
@@ -303,7 +307,12 @@ fn router_restart_recovers_a_committed_in_flight_request() {
     let mut router = ChildRouter::spawn(&db, "phase7-slow");
     let request_id = "mreq_proc_committed";
 
-    let create = create_request(request_id, "idem-proc-committed", "ses_proc_committed", Some(60_000));
+    let create = create_request(
+        request_id,
+        "idem-proc-committed",
+        "ses_proc_committed",
+        Some(60_000),
+    );
     router.admin().submit(&create).expect("submit");
 
     // Wait until the commitment barrier is durably crossed, then crash.

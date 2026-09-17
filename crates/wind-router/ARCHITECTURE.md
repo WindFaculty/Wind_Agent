@@ -13,14 +13,19 @@
 ## Layers
 
 ```text
-protocol.rs     wire vocabulary (pure DTOs, no transport)
+protocol.rs     wire vocabulary (pure DTOs, no transport) + API_VERSION
 pool.rs         CredentialPool: quota groups, cooldowns, concurrency, probe leases, audit
 dispatch.rs     DispatchPolicy, canonical failure table, session-fair transport gate
-persistence.rs  RequestStore (rusqlite, WAL): requests/attempts/events/ownership
+persistence.rs  RequestStore (rusqlite, WAL): requests/attempts/events/ownership + prune
 state.rs        RequestRegistry (state machine + event log + recovery sweep + Notify)
 router.rs       RouterService + RouterBackend seam + wait-based generation-fenced runner
 http.rs         axum adapter over RouterService (private router; only `serve` is public)
 client.rs       RouterClient (HTTP/SSE) + RouterModelPort (wind-agent ModelPort)
+admin.rs        blocking RouterAdmin facade for the CLI
+production.rs   WIND_ROUTER_CONFIG -> providers + per-credential gateways + pool + access
+retention.rs    RetentionPolicy (age/count bounds for terminal requests)
+security.rs     validate_bind_security (non-loopback binds require a token)
+metrics.rs      RouterMetrics counters/gauges + Prometheus exposition
 ```
 
 `RouterBackend` is the dispatch seam: production uses the `wind-model`
@@ -57,6 +62,18 @@ provider errors itself — it stores and forwards the canonical `ProviderError` 
   logical requests (HTTP 503) instead of growing memory without bound.
 - A half-open probe is single-flight per key and quota group and its lease
   carries an expiry, so a crashed probe or a restart cannot wedge the pool.
+- A worker that ignores cancellation past the cleanup grace is abandoned: the
+  request is finalized with a typed timeout immediately, but the worker keeps
+  its transport turn and credential lease until it actually returns. Physical
+  provider concurrency therefore never exceeds the configured ceilings; a truly
+  stuck worker is only recovered by restarting the service.
+- Retention never deletes a non-terminal request: age/count pruning applies to
+  terminal rows (and their attempt/event rows) only.
+- A non-loopback bind without a token is refused at startup (`security.rs`,
+  enforced by the binary and by `http::serve`/`spawn`).
+- `/v1/meta` and the `x-wind-router-api` header pin the wire version: a
+  mismatched client gets `426` before authentication; `/metrics` exposes the
+  counters and gauges without any secret.
 
 ## Wait-based dispatch (Phase 4)
 

@@ -125,9 +125,7 @@ impl RouterMetrics {
             requests_expired: self.requests_expired.load(Ordering::Relaxed),
             attempts_opened: self.attempts_opened.load(Ordering::Relaxed),
             attempts_unknown: self.attempts_unknown.load(Ordering::Relaxed),
-            timeouts: std::array::from_fn(|index| {
-                self.timeouts[index].load(Ordering::Relaxed)
-            }),
+            timeouts: std::array::from_fn(|index| self.timeouts[index].load(Ordering::Relaxed)),
             abandoned_workers_total: self.abandoned_workers_total.load(Ordering::Relaxed),
             abandoned_workers_active: self.abandoned_workers_active.load(Ordering::Relaxed),
             gauges,

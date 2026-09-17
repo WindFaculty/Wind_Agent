@@ -29,9 +29,7 @@ use wind_kernel::{SessionId, TurnId};
 use wind_model::domain::{
     ChatMessage, ChatRole, ContentBlock, GenerationOptions, RequestTimeouts, Timestamp,
 };
-use wind_router::{
-    CreateRequest, RequestBudget, RequestState, RouterClient, SseControl,
-};
+use wind_router::{CreateRequest, RequestBudget, RequestState, RouterClient, SseControl};
 
 #[derive(Debug, Deserialize)]
 struct Dataset {
@@ -184,7 +182,10 @@ async fn run_task(client: &RouterClient, task: TaskSpec, model: &str) -> TaskRep
         } else {
             0
         },
-        error_kind: status.error.as_ref().map(|error| format!("{:?}", error.kind)),
+        error_kind: status
+            .error
+            .as_ref()
+            .map(|error| format!("{:?}", error.kind)),
         usage,
     }
 }
@@ -200,10 +201,9 @@ async fn live_smoke_against_the_router_binary() {
     let fixture_dir = root.join("fixtures/router_live_smoke");
     let dataset_path = fixture_dir.join("dataset.json");
     let config_path = fixture_dir.join("router.json");
-    let dataset: Dataset = serde_json::from_str(
-        &std::fs::read_to_string(&dataset_path).expect("dataset readable"),
-    )
-    .expect("dataset parses");
+    let dataset: Dataset =
+        serde_json::from_str(&std::fs::read_to_string(&dataset_path).expect("dataset readable"))
+            .expect("dataset parses");
     assert!(
         dataset.workers >= 2,
         "the diagnostic run uses at least two workers"

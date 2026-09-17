@@ -73,9 +73,7 @@ pub mod state;
 pub mod timeout;
 
 pub use admin::RouterAdmin;
-pub use client::{
-    RouterClient, RouterClientError, RouterModelPort, SseControl, StreamOutcome,
-};
+pub use client::{RouterClient, RouterClientError, RouterModelPort, SseControl, StreamOutcome};
 pub use dispatch::{
     classify_failure, transient_delay_ms, DispatchPolicy, DispatchScheduler, FailureClass,
     TurnGuard,
@@ -87,11 +85,11 @@ pub use pool::{
     AcquireOutcome, CredentialAction, CredentialAuditEvent, CredentialConfig, CredentialLease,
     CredentialPool, CredentialSnapshot, PoolError, PoolWaitReason, QuotaGroupSnapshot, QuotaPolicy,
 };
-pub use progress::{RouterProgress, RouterProgressSink};
 pub use production::{
     build_pool, build_service, summarize, validate_config, PooledGatewayBackend, ProductionError,
     RouterConfig,
 };
+pub use progress::{RouterProgress, RouterProgressSink};
 pub use protocol::{
     CreateRequest, ListRequestsResponse, RequestBudget, RequestState, RequestStatusResponse,
     SubmitOutcome, API_VERSION, API_VERSION_HEADER,

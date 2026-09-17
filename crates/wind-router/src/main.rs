@@ -59,9 +59,7 @@ fn main() -> std::io::Result<()> {
         .build()?;
     runtime.block_on(async move {
         match config_path {
-            Some(config_path) => {
-                serve_production(addr, env_token, &db_path, &config_path).await
-            }
+            Some(config_path) => serve_production(addr, env_token, &db_path, &config_path).await,
             None => serve_scripted(addr, env_token, &db_path).await,
         }
     })
@@ -113,7 +111,10 @@ async fn serve_scripted(
             .with_retention(RetentionPolicy::default()),
     );
     service.resume();
-    start_retention(Arc::clone(&service), RetentionPolicy::default().prune_interval_ms);
+    start_retention(
+        Arc::clone(&service),
+        RetentionPolicy::default().prune_interval_ms,
+    );
     wind_router::http::serve(service, addr).await
 }
 

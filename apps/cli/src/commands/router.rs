@@ -11,7 +11,7 @@ use crate::runtime_support::print_json;
 use clap::Subcommand;
 use serde_json::json;
 use std::collections::BTreeMap;
-use wind_runtime::{format_redacted_attempt_report, RouterAdmin, RouterClientError, RequestState};
+use wind_runtime::{format_redacted_attempt_report, RequestState, RouterAdmin, RouterClientError};
 
 /// Router service administration subcommands.
 #[derive(Debug, Subcommand)]
@@ -44,12 +44,7 @@ pub enum RouterCommand {
 }
 
 /// Entry point for `wind router …`.
-pub fn run(
-    json: bool,
-    url: Option<String>,
-    token: Option<String>,
-    command: RouterCommand,
-) -> i32 {
+pub fn run(json: bool, url: Option<String>, token: Option<String>, command: RouterCommand) -> i32 {
     let Some((base_url, resolved_token)) = resolve_endpoint(url, token) else {
         eprintln!(
             "[fail] no router service configured; set WIND_ROUTER_URL (or WIND_ROUTER_ADDR) \
@@ -104,7 +99,10 @@ fn status(admin: &RouterAdmin, json: bool) -> i32 {
     } else {
         println!("Router service : {}", admin.base_url());
         println!("  liveness  : {}", if live_ok { "UP" } else { "DOWN" });
-        println!("  readiness : {}", if ready_ok { "READY" } else { "NOT_READY" });
+        println!(
+            "  readiness : {}",
+            if ready_ok { "READY" } else { "NOT_READY" }
+        );
         if let Some(meta) = &meta {
             println!("  api       : v{}", meta.api_version);
             println!("  version   : {}", meta.service_version);

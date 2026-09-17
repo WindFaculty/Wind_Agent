@@ -304,9 +304,7 @@ impl RequestStatusResponse {
     /// Phase 5 bounds (queue/quota/first-event/idle/attempt/deadline). Returns
     /// `None` for success and for non-timeout failures.
     pub fn timeout_diagnostics(&self) -> Option<TimeoutDiagnostics> {
-        self.error
-            .as_ref()
-            .and_then(TimeoutDiagnostics::from_error)
+        self.error.as_ref().and_then(TimeoutDiagnostics::from_error)
     }
 }
 

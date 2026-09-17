@@ -135,7 +135,11 @@ fn cancelled() -> GatewayError {
     }
 }
 
-type Runner = dyn Fn(&ModelRequest, &mut dyn GatewayConsumer, &CancelToken) -> Result<GatewayOutcome, GatewayError>
+type Runner = dyn Fn(
+        &ModelRequest,
+        &mut dyn GatewayConsumer,
+        &CancelToken,
+    ) -> Result<GatewayOutcome, GatewayError>
     + Send
     + Sync;
 
@@ -172,7 +176,11 @@ impl RouterBackend for FnBackend {
     }
 }
 
-fn create_request(request_id: &str, idempotency_key: &str, time_budget_ms: Option<u64>) -> CreateRequest {
+fn create_request(
+    request_id: &str,
+    idempotency_key: &str,
+    time_budget_ms: Option<u64>,
+) -> CreateRequest {
     CreateRequest {
         request_id: request_id.to_string(),
         session_id: SessionId::new("ses_stream_timeouts").unwrap(),
@@ -212,7 +220,11 @@ fn create_request_with_task_deadline(
     create.with_computed_hash()
 }
 
-async fn wait_for<F>(service: &RouterService, request_id: &str, predicate: F) -> RequestStatusResponse
+async fn wait_for<F>(
+    service: &RouterService,
+    request_id: &str,
+    predicate: F,
+) -> RequestStatusResponse
 where
     F: Fn(&RequestStatusResponse) -> bool,
 {
@@ -315,10 +327,17 @@ async fn continuous_reasoning_past_the_legacy_120s_cap_completes() {
     );
 
     service
-        .submit(&create_request("mreq_reasoning", "idem-reasoning", Some(600_000)))
+        .submit(&create_request(
+            "mreq_reasoning",
+            "idem-reasoning",
+            Some(600_000),
+        ))
         .unwrap();
 
-    let terminal = wait_for(&service, "mreq_reasoning", |status| status.state.is_terminal()).await;
+    let terminal = wait_for(&service, "mreq_reasoning", |status| {
+        status.state.is_terminal()
+    })
+    .await;
     assert_eq!(
         terminal.state,
         RequestState::Succeeded,
@@ -368,10 +387,17 @@ async fn heartbeat_without_progress_triggers_first_meaningful_event_timeout() {
     );
 
     service
-        .submit(&create_request("mreq_heartbeat", "idem-heartbeat", Some(8_000)))
+        .submit(&create_request(
+            "mreq_heartbeat",
+            "idem-heartbeat",
+            Some(8_000),
+        ))
         .unwrap();
 
-    let terminal = wait_for(&service, "mreq_heartbeat", |status| status.state.is_terminal()).await;
+    let terminal = wait_for(&service, "mreq_heartbeat", |status| {
+        status.state.is_terminal()
+    })
+    .await;
     assert_eq!(terminal.state, RequestState::Failed);
     let diagnostics = terminal
         .timeout_diagnostics()
@@ -544,7 +570,9 @@ async fn local_timeout_does_not_open_the_provider_circuit() {
     let terminal = wait_for(&service, "mreq_local", |status| status.state.is_terminal()).await;
     assert_eq!(terminal.state, RequestState::Expired);
     assert_eq!(
-        terminal.timeout_diagnostics().map(|diagnostics| diagnostics.kind),
+        terminal
+            .timeout_diagnostics()
+            .map(|diagnostics| diagnostics.kind),
         Some(TimeoutKind::LogicalDeadlineExceeded)
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
@@ -614,10 +642,16 @@ async fn timeouts_are_explained_by_kind_and_timestamps() {
         .submit(&create_request("mreq_explain", "idem-explain", Some(8_000)))
         .unwrap();
 
-    let terminal = wait_for(&service, "mreq_explain", |status| status.state.is_terminal()).await;
+    let terminal = wait_for(&service, "mreq_explain", |status| {
+        status.state.is_terminal()
+    })
+    .await;
     let error = terminal.error.clone().expect("failure recorded");
     assert_eq!(error.kind, ProviderErrorKind::Timeout);
-    assert!(!error.retryable, "a local timeout is never retried in place");
+    assert!(
+        !error.retryable,
+        "a local timeout is never retried in place"
+    );
 
     let diagnostics = terminal
         .timeout_diagnostics()
@@ -693,7 +727,9 @@ async fn task_deadline_bounds_a_long_running_attempt() {
     assert_eq!(terminal.state, RequestState::Expired);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(
-        terminal.timeout_diagnostics().map(|diagnostics| diagnostics.kind),
+        terminal
+            .timeout_diagnostics()
+            .map(|diagnostics| diagnostics.kind),
         Some(TimeoutKind::LogicalDeadlineExceeded)
     );
 }
@@ -740,7 +776,10 @@ async fn attempt_ceiling_stops_an_endlessly_progressing_stream() {
         .submit(&create_request("mreq_attempt", "idem-attempt", Some(8_000)))
         .unwrap();
 
-    let terminal = wait_for(&service, "mreq_attempt", |status| status.state.is_terminal()).await;
+    let terminal = wait_for(&service, "mreq_attempt", |status| {
+        status.state.is_terminal()
+    })
+    .await;
     assert_eq!(terminal.state, RequestState::Failed);
     let diagnostics = terminal.timeout_diagnostics().expect("typed timeout");
     assert_eq!(diagnostics.kind, TimeoutKind::AttemptDurationTimeout);
@@ -788,10 +827,15 @@ async fn a_worker_that_ignores_cancellation_is_abandoned_after_the_grace() {
         .unwrap();
 
     let started = Instant::now();
-    let terminal = wait_for(&service, "mreq_abandon", |status| status.state.is_terminal()).await;
+    let terminal = wait_for(&service, "mreq_abandon", |status| {
+        status.state.is_terminal()
+    })
+    .await;
     assert_eq!(terminal.state, RequestState::Failed);
     assert_eq!(
-        terminal.timeout_diagnostics().map(|diagnostics| diagnostics.kind),
+        terminal
+            .timeout_diagnostics()
+            .map(|diagnostics| diagnostics.kind),
         Some(TimeoutKind::StreamIdleTimeout)
     );
     assert!(
@@ -867,9 +911,14 @@ async fn queued_request_expires_with_a_queue_timeout() {
         .unwrap();
     let terminal = wait_for(&service, "mreq_queue", |status| status.state.is_terminal()).await;
     assert_eq!(terminal.state, RequestState::Expired);
-    assert_eq!(terminal.attempts_count, 0, "no attempt was opened while queued");
     assert_eq!(
-        terminal.timeout_diagnostics().map(|diagnostics| diagnostics.kind),
+        terminal.attempts_count, 0,
+        "no attempt was opened while queued"
+    );
+    assert_eq!(
+        terminal
+            .timeout_diagnostics()
+            .map(|diagnostics| diagnostics.kind),
         Some(TimeoutKind::QueueTimeout)
     );
 

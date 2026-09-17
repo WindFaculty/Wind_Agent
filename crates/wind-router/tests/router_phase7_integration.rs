@@ -48,8 +48,7 @@ use wind_model::routing::{ModelAccessPolicy, ReliabilityPolicy};
 use wind_router::{
     CreateRequest, CredentialConfig, CredentialPool, DispatchPolicy, PersistedAttempt,
     RequestBudget, RequestState, RequestStatusResponse, RouterBackend, RouterClient,
-    RouterClientError, RouterIdSource, RouterService, TimeoutKind, TimeoutProfile,
-    ATTEMPT_UNKNOWN,
+    RouterClientError, RouterIdSource, RouterService, TimeoutKind, TimeoutProfile, ATTEMPT_UNKNOWN,
 };
 
 // ---------------------------------------------------------------------------
@@ -271,7 +270,11 @@ where
     }
 }
 
-async fn wait_for_client<F>(client: &RouterClient, request_id: &str, predicate: F) -> RequestStatusResponse
+async fn wait_for_client<F>(
+    client: &RouterClient,
+    request_id: &str,
+    predicate: F,
+) -> RequestStatusResponse
 where
     F: Fn(&RequestStatusResponse) -> bool,
 {
@@ -599,7 +602,10 @@ async fn all_keys_cooling_waits_and_resumes_automatically() {
     );
 
     // No client action: the request resumes on its own inside the deadline.
-    let terminal = wait_for(&service, "mreq_all_cool", |status| status.state.is_terminal()).await;
+    let terminal = wait_for(&service, "mreq_all_cool", |status| {
+        status.state.is_terminal()
+    })
+    .await;
     assert_eq!(terminal.state, RequestState::Succeeded);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(terminal.attempts_count, 1);
@@ -663,7 +669,12 @@ async fn auth_failure_quarantines_only_the_failing_key() {
             .quarantined_auth_failure,
         "the failing key must be isolated"
     );
-    assert!(!pool.snapshot(KEY_B).expect("key B snapshot").quarantined_auth_failure);
+    assert!(
+        !pool
+            .snapshot(KEY_B)
+            .expect("key B snapshot")
+            .quarantined_auth_failure
+    );
 
     // A later request never touches the quarantined key; the provider is not down.
     service
@@ -870,7 +881,10 @@ async fn truncated_tool_call_stream_is_terminal_interrupted() {
             Some(8_000),
         ))
         .unwrap();
-    let terminal = wait_for(&service, "mreq_tool_cut", |status| status.state.is_terminal()).await;
+    let terminal = wait_for(&service, "mreq_tool_cut", |status| {
+        status.state.is_terminal()
+    })
+    .await;
 
     assert_eq!(terminal.state, RequestState::Failed);
     assert!(terminal.committed);
@@ -915,36 +929,37 @@ async fn truncated_tool_call_stream_is_terminal_interrupted() {
 // ---------------------------------------------------------------------------
 
 /// Backend that streams text, commits and then blocks until released.
-fn blocking_committed_backend(
-    gate: Arc<Gate>,
-    calls: Arc<AtomicU32>,
-) -> Arc<ScriptedBackend> {
-    Arc::new(ScriptedBackend::new(move |_cred, request, consumer, _cancel| {
-        calls.fetch_add(1, Ordering::SeqCst);
-        emit(
-            consumer,
-            ModelStreamEvent::TextDelta {
-                text: "partial".to_string(),
-            },
-        );
-        emit_commit(consumer, CommitmentReason::UserVisibleContent);
-        gate.wait();
-        Ok(success_outcome(request, "partial"))
-    }))
+fn blocking_committed_backend(gate: Arc<Gate>, calls: Arc<AtomicU32>) -> Arc<ScriptedBackend> {
+    Arc::new(ScriptedBackend::new(
+        move |_cred, request, consumer, _cancel| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            emit(
+                consumer,
+                ModelStreamEvent::TextDelta {
+                    text: "partial".to_string(),
+                },
+            );
+            emit_commit(consumer, CommitmentReason::UserVisibleContent);
+            gate.wait();
+            Ok(success_outcome(request, "partial"))
+        },
+    ))
 }
 
 fn immediate_text_backend(text: &'static str, calls: Arc<AtomicU32>) -> Arc<ScriptedBackend> {
-    Arc::new(ScriptedBackend::new(move |_cred, request, consumer, _cancel| {
-        calls.fetch_add(1, Ordering::SeqCst);
-        emit(
-            consumer,
-            ModelStreamEvent::TextDelta {
-                text: text.to_string(),
-            },
-        );
-        emit_commit(consumer, CommitmentReason::UserVisibleContent);
-        Ok(success_outcome(request, text))
-    }))
+    Arc::new(ScriptedBackend::new(
+        move |_cred, request, consumer, _cancel| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            emit(
+                consumer,
+                ModelStreamEvent::TextDelta {
+                    text: text.to_string(),
+                },
+            );
+            emit_commit(consumer, CommitmentReason::UserVisibleContent);
+            Ok(success_outcome(request, text))
+        },
+    ))
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -997,7 +1012,10 @@ async fn restart_while_waiting_resumes_at_next_eligible_at() {
 
     let terminal = wait_for(&service, request_id, |status| status.state.is_terminal()).await;
     assert_eq!(terminal.state, RequestState::Succeeded);
-    assert_eq!(terminal.final_response.unwrap().text, "resumed-after-restart");
+    assert_eq!(
+        terminal.final_response.unwrap().text,
+        "resumed-after-restart"
+    );
     let calls = calls.lock().unwrap().clone();
     assert_eq!(calls.len(), 1);
     assert!(
@@ -1015,9 +1033,13 @@ async fn restart_while_streaming_marks_unknown_and_interrupts() {
     let (gate, release) = gate();
     let calls = Arc::new(AtomicU32::new(0));
     let service_a = Arc::new(
-        RouterService::open(blocking_committed_backend(Arc::clone(&gate), Arc::clone(&calls)), None, &db)
-            .unwrap()
-            .with_pool(CredentialPool::new(vec![cred(KEY_A, "scripted:a")])),
+        RouterService::open(
+            blocking_committed_backend(Arc::clone(&gate), Arc::clone(&calls)),
+            None,
+            &db,
+        )
+        .unwrap()
+        .with_pool(CredentialPool::new(vec![cred(KEY_A, "scripted:a")])),
     );
     service_a
         .submit(&create_request(
@@ -1132,7 +1154,8 @@ async fn client_that_loses_the_submit_response_reconnects_by_idempotency() {
 
     let calls = Arc::new(AtomicU32::new(0));
     let backend = immediate_text_backend("detached-response", Arc::clone(&calls));
-    let service = Arc::new(RouterService::open(backend, Some("p7-token".to_string()), &db).unwrap());
+    let service =
+        Arc::new(RouterService::open(backend, Some("p7-token".to_string()), &db).unwrap());
     let router = start_http(Arc::clone(&service), "p7-token");
 
     let create = create_request(
@@ -1249,11 +1272,7 @@ async fn cancel_before_finalize_wins_cleanly() {
     // Repeated reads keep the same single terminal outcome.
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(
-        service
-            .status("mreq_cancel_race")
-            .unwrap()
-            .unwrap()
-            .state,
+        service.status("mreq_cancel_race").unwrap().unwrap().state,
         RequestState::Cancelled
     );
 }
@@ -1307,7 +1326,9 @@ async fn cancel_and_completion_stress_keeps_one_consistent_outcome() {
     let service = Arc::new(
         RouterService::open(backend, None, &db)
             .unwrap()
-            .with_pool(CredentialPool::new(vec![cred(KEY_A, "scripted:a").with_concurrency_limit(8)]))
+            .with_pool(CredentialPool::new(vec![
+                cred(KEY_A, "scripted:a").with_concurrency_limit(8)
+            ]))
             .with_dispatch_policy(DispatchPolicy {
                 max_transport_slots: 8,
                 max_pending_requests: 256,
@@ -1446,13 +1467,7 @@ fn paid_gateway(
 }
 
 fn paid_request(request_id: &str, idempotency_key: &str) -> CreateRequest {
-    let mut create = create_request(
-        request_id,
-        idempotency_key,
-        "ses_paid",
-        None,
-        Some(8_000),
-    );
+    let mut create = create_request(request_id, idempotency_key, "ses_paid", None, Some(8_000));
     create.model_id = PAID_MODEL.to_string();
     create.with_computed_hash()
 }
@@ -1481,8 +1496,11 @@ async fn paid_route_under_free_only_is_never_physically_dispatched() {
         "a denied paid route must never reach the provider"
     );
     assert!(
-        terminal.attempts.iter().any(|attempt| attempt.access_skip_reason
-            == Some(ModelAccessSkipReason::PaidNotAuthorized)),
+        terminal
+            .attempts
+            .iter()
+            .any(|attempt| attempt.access_skip_reason
+                == Some(ModelAccessSkipReason::PaidNotAuthorized)),
         "the attempt ledger explains the access skip: {:?}",
         terminal.attempts
     );
@@ -1503,7 +1521,10 @@ async fn explicitly_authorized_paid_route_is_dispatched() {
     let service = Arc::new(RouterService::open(gateway, None, &db).unwrap());
 
     service
-        .submit(&paid_request("mreq_paid_authorized", "idem-paid-authorized"))
+        .submit(&paid_request(
+            "mreq_paid_authorized",
+            "idem-paid-authorized",
+        ))
         .unwrap();
     let terminal = wait_for(&service, "mreq_paid_authorized", |status| {
         status.state.is_terminal()
@@ -1525,7 +1546,8 @@ async fn store_write_failure_is_never_confirmed_as_accepted() {
 
     let calls = Arc::new(AtomicU32::new(0));
     let backend = immediate_text_backend("must-not-run", Arc::clone(&calls));
-    let service = Arc::new(RouterService::open(backend, Some("p7-token".to_string()), &db).unwrap());
+    let service =
+        Arc::new(RouterService::open(backend, Some("p7-token".to_string()), &db).unwrap());
     let router = start_http(Arc::clone(&service), "p7-token");
     let client = router.client();
 
@@ -1633,8 +1655,7 @@ async fn a_transport_that_refuses_to_stop_holds_its_slot_until_retirement() {
                 let in_flight = service.scheduler().in_flight() as u32;
                 max_transport.fetch_max(in_flight, Ordering::SeqCst);
                 if let Some(snapshot) = pool.snapshot(KEY_A) {
-                    max_credential
-                        .fetch_max(snapshot.active_in_flight, Ordering::SeqCst);
+                    max_credential.fetch_max(snapshot.active_in_flight, Ordering::SeqCst);
                 }
                 tokio::time::sleep(Duration::from_millis(2)).await;
             }
@@ -1650,7 +1671,10 @@ async fn a_transport_that_refuses_to_stop_holds_its_slot_until_retirement() {
             Some(8_000),
         ))
         .unwrap();
-    let first = wait_for(&service, "mreq_stubborn", |status| status.state.is_terminal()).await;
+    let first = wait_for(&service, "mreq_stubborn", |status| {
+        status.state.is_terminal()
+    })
+    .await;
     assert_eq!(first.state, RequestState::Failed);
     assert_eq!(
         first.timeout_diagnostics().map(|d| d.kind),

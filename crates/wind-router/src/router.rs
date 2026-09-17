@@ -31,8 +31,8 @@ use crate::protocol::{CreateRequest, RequestStatusResponse, SubmitOutcome};
 use crate::retention::RetentionPolicy;
 use crate::state::{RequestRegistry, RunInput};
 use crate::timeout::{
-    viable_attempt_budget, AttemptMonitor, AttemptProgress, RealClock, RouterClock, TimeoutDiagnostics,
-    TimeoutKind, TimeoutProfile,
+    viable_attempt_budget, AttemptMonitor, AttemptProgress, RealClock, RouterClock,
+    TimeoutDiagnostics, TimeoutKind, TimeoutProfile,
 };
 
 /// Dispatch seam: production uses the `wind-model` gateway; tests inject
@@ -377,7 +377,9 @@ async fn run_request(
     // bounds, so they must never touch provider or credential health.
     let boundary_stop = |kind: TimeoutKind| {
         registry.metrics().timeout(kind);
-        let elapsed = clock.monotonic_ms().saturating_sub(runner_started_monotonic);
+        let elapsed = clock
+            .monotonic_ms()
+            .saturating_sub(runner_started_monotonic);
         let diagnostics =
             TimeoutDiagnostics::boundary(kind, runner_started_at, elapsed, clock.now_utc());
         let error = diagnostics.to_error(format!(
@@ -400,7 +402,8 @@ async fn run_request(
         // Session-fair transport turn. Held only across a real provider worker,
         // so a waiting request never occupies a slot. The wait itself is bounded
         // by the logical deadline (queue timeout).
-        let turn = match acquire_turn_until(&scheduler, &scope.session_id, &cancel, deadline).await {
+        let turn = match acquire_turn_until(&scheduler, &scope.session_id, &cancel, deadline).await
+        {
             TurnWait::Granted(turn) => turn,
             TurnWait::Cancelled => return,
             TurnWait::Deadline => {
@@ -503,8 +506,11 @@ async fn run_request(
         // queue/quota/backoff wait, so a request that just left a cooldown with
         // too little budget expires immediately instead of spending a provider
         // call (and tokens) for nothing.
-        if !viable_attempt_budget(Timestamp::now_utc(), deadline, profile.min_viable_attempt_budget_ms)
-        {
+        if !viable_attempt_budget(
+            Timestamp::now_utc(),
+            deadline,
+            profile.min_viable_attempt_budget_ms,
+        ) {
             drop(lease.take());
             drop(turn);
             boundary_stop(TimeoutKind::LogicalDeadlineExceeded);
@@ -552,7 +558,8 @@ async fn run_request(
         // counts reasoning deltas as progress; the watchdog turns first-event,
         // idle and attempt ceilings into a typed stop.
         let progress = Arc::new(AttemptProgress::new(Arc::clone(&clock)));
-        let monitor = AttemptMonitor::spawn(profile, Arc::clone(&progress), cancel.clone(), deadline);
+        let monitor =
+            AttemptMonitor::spawn(profile, Arc::clone(&progress), cancel.clone(), deadline);
 
         let dispatch_registry = Arc::clone(&registry);
         let dispatch_backend = Arc::clone(&backend);

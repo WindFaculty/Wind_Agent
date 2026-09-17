@@ -320,7 +320,11 @@ impl AttemptProgress {
 
     /// The first time bound that has been exceeded, if any. Deadline takes
     /// precedence, then first-event/idle, then the per-attempt ceiling.
-    pub fn evaluate(&self, profile: &TimeoutProfile, deadline_utc: Timestamp) -> Option<TimeoutKind> {
+    pub fn evaluate(
+        &self,
+        profile: &TimeoutProfile,
+        deadline_utc: Timestamp,
+    ) -> Option<TimeoutKind> {
         if self.clock.now_utc() >= deadline_utc {
             return Some(TimeoutKind::LogicalDeadlineExceeded);
         }
@@ -564,10 +568,12 @@ mod tests {
             provider_call_id: None,
             tool_name: Some("read".to_string()),
         }));
-        assert!(is_meaningful_event(&ModelStreamEvent::ToolCallArgumentsDelta {
-            index: 0,
-            arguments_delta: "{".to_string(),
-        }));
+        assert!(is_meaningful_event(
+            &ModelStreamEvent::ToolCallArgumentsDelta {
+                index: 0,
+                arguments_delta: "{".to_string(),
+            }
+        ));
         // Internal lifecycle events and terminal markers are not model tokens.
         assert!(!is_meaningful_event(&started()));
         assert!(!is_meaningful_event(&ModelStreamEvent::UsageUpdate {
@@ -683,7 +689,10 @@ mod tests {
 
         let error = diagnostics.to_error("router stream idle timeout");
         assert_eq!(error.kind, ProviderErrorKind::Timeout);
-        assert!(!error.retryable, "a local timeout is not a retry storm input");
+        assert!(
+            !error.retryable,
+            "a local timeout is not a retry storm input"
+        );
         let recovered = TimeoutDiagnostics::from_error(&error).expect("diagnostics recover");
         assert_eq!(recovered, diagnostics);
 
@@ -708,13 +717,9 @@ mod tests {
     fn hierarchy_uses_the_earlier_task_deadline() {
         let logical = Timestamp::from_unix_seconds(1_800_000_100).unwrap();
         let task = Timestamp::from_unix_seconds(1_800_000_050).unwrap();
-        let hierarchy =
-            TimeoutHierarchy::resolve(&TimeoutProfile::default(), logical, Some(task));
+        let hierarchy = TimeoutHierarchy::resolve(&TimeoutProfile::default(), logical, Some(task));
         assert_eq!(hierarchy.logical_deadline_utc, task);
-        assert_eq!(
-            hierarchy.attempt_timeout,
-            Duration::from_millis(360_000)
-        );
+        assert_eq!(hierarchy.attempt_timeout, Duration::from_millis(360_000));
 
         let later_task = Timestamp::from_unix_seconds(1_800_000_200).unwrap();
         let hierarchy =

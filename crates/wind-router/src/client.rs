@@ -446,7 +446,12 @@ impl RouterModelPort {
                 .status(request_id)
                 .await
                 .ok()
-                .and_then(|status| status.attempts.last().map(|attempt| attempt.model_id.clone()))
+                .and_then(|status| {
+                    status
+                        .attempts
+                        .last()
+                        .map(|attempt| attempt.model_id.clone())
+                })
                 .unwrap_or_default();
             self.follow(request_id, &model_id, after_seq, consumer, cancel)
                 .await
@@ -663,9 +668,7 @@ impl RouterModelPort {
                 if status.state == RequestState::WaitingRetry
                     && last_state != Some(RequestState::WaitingRetry)
                 {
-                    let retry_after_ms = status
-                        .next_eligible_at_utc
-                        .and_then(remaining_ms_until);
+                    let retry_after_ms = status.next_eligible_at_utc.and_then(remaining_ms_until);
                     match retry_after_ms {
                         Some(ms) if ms > KEY_SWITCH_THRESHOLD_MS => {
                             sink.on_progress(RouterProgress::CoolingDown {

@@ -476,9 +476,9 @@ impl RequestRegistry {
         error: ProviderError,
     ) -> Result<(), StoreError> {
         let error_json = serde_json::to_string(&error)?;
-        let expired = self
-            .store
-            .expire(request_id, generation, &error_json, Timestamp::now_utc())?;
+        let expired =
+            self.store
+                .expire(request_id, generation, &error_json, Timestamp::now_utc())?;
         if expired {
             self.metrics.request_expired();
         }

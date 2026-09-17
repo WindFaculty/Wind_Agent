@@ -69,11 +69,10 @@ impl RouterAdmin {
     where
         F: FnMut(u64, &ModelStreamEvent) -> SseControl + Send,
     {
-        self.runtime.block_on(self.client.stream_until_terminal(
-            request_id,
-            after_seq,
-            &mut sink,
-        ))
+        self.runtime.block_on(
+            self.client
+                .stream_until_terminal(request_id, after_seq, &mut sink),
+        )
     }
 
     /// Status of one logical request.

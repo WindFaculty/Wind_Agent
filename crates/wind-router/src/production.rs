@@ -30,8 +30,9 @@ use wind_model::application::{
 };
 use wind_model::catalog::{ProviderProtocol, StaticModelCatalog};
 use wind_model::domain::{
-    CostRoutingMode, CredentialError, CredentialMaterial, CredentialReference, PaidModelAuthorization,
-    ProviderInstanceId, RequestTimeouts, UnknownCostPolicy, DEFAULT_PRICING_TTL_MS,
+    CostRoutingMode, CredentialError, CredentialMaterial, CredentialReference,
+    PaidModelAuthorization, ProviderInstanceId, RequestTimeouts, UnknownCostPolicy,
+    DEFAULT_PRICING_TTL_MS,
 };
 use wind_model::ports::CredentialResolver;
 use wind_model::routing::{InMemoryProviderHealthStore, ModelAccessPolicy, ReliabilityPolicy};
@@ -241,7 +242,9 @@ impl RouterConfig {
                     max_terminal_requests: layer
                         .max_terminal_requests
                         .or(defaults.max_terminal_requests),
-                    prune_interval_ms: layer.prune_interval_ms.unwrap_or(defaults.prune_interval_ms),
+                    prune_interval_ms: layer
+                        .prune_interval_ms
+                        .unwrap_or(defaults.prune_interval_ms),
                 }
             }
         }
@@ -251,7 +254,9 @@ impl RouterConfig {
         let defaults = TimeoutProfile::default();
         let layer = &self.service.timeouts;
         TimeoutProfile {
-            attempt_timeout_ms: layer.attempt_timeout_ms.unwrap_or(defaults.attempt_timeout_ms),
+            attempt_timeout_ms: layer
+                .attempt_timeout_ms
+                .unwrap_or(defaults.attempt_timeout_ms),
             first_meaningful_event_timeout_ms: layer
                 .first_meaningful_event_timeout_ms
                 .unwrap_or(defaults.first_meaningful_event_timeout_ms),
@@ -271,7 +276,9 @@ impl RouterConfig {
         let defaults = DispatchPolicy::default();
         let layer = &self.service.dispatch;
         DispatchPolicy {
-            max_total_attempts: layer.max_total_attempts.unwrap_or(defaults.max_total_attempts),
+            max_total_attempts: layer
+                .max_total_attempts
+                .unwrap_or(defaults.max_total_attempts),
             max_attempts_per_key: layer
                 .max_attempts_per_key
                 .unwrap_or(defaults.max_attempts_per_key),
@@ -297,7 +304,10 @@ impl RouterConfig {
 
     /// The local auth token, if the file declares one.
     pub fn token(&self) -> Option<&str> {
-        self.service.token.as_deref().filter(|token| !token.is_empty())
+        self.service
+            .token
+            .as_deref()
+            .filter(|token| !token.is_empty())
     }
 }
 
@@ -353,9 +363,8 @@ pub fn validate_config(config: &RouterConfig) -> Result<(), ProductionError> {
         }
     }
     if let Some(mode) = &config.access.mode {
-        CostRoutingMode::from_str(mode).ok_or_else(|| {
-            ProductionError::Validation(format!("unknown access.mode {mode:?}"))
-        })?;
+        CostRoutingMode::from_str(mode)
+            .ok_or_else(|| ProductionError::Validation(format!("unknown access.mode {mode:?}")))?;
     }
     if let Some(policy) = &config.access.unknown_model_policy {
         UnknownCostPolicy::from_str(policy).ok_or_else(|| {
@@ -397,7 +406,8 @@ impl RouterBackend for PooledGatewayBackend {
         request: &wind_model::domain::ModelRequest,
         consumer: &mut dyn wind_model::application::GatewayConsumer,
         cancel: &wind_model::domain::CancelToken,
-    ) -> Result<wind_model::application::GatewayOutcome, wind_model::application::GatewayError> {
+    ) -> Result<wind_model::application::GatewayOutcome, wind_model::application::GatewayError>
+    {
         self.default_gateway.stream(request, consumer, cancel)
     }
 
@@ -407,7 +417,8 @@ impl RouterBackend for PooledGatewayBackend {
         request: &wind_model::domain::ModelRequest,
         consumer: &mut dyn wind_model::application::GatewayConsumer,
         cancel: &wind_model::domain::CancelToken,
-    ) -> Result<wind_model::application::GatewayOutcome, wind_model::application::GatewayError> {
+    ) -> Result<wind_model::application::GatewayOutcome, wind_model::application::GatewayError>
+    {
         match credential_id.and_then(|id| self.gateways.get(id)) {
             Some(gateway) => gateway.stream(request, consumer, cancel),
             None => self.default_gateway.stream(request, consumer, cancel),
@@ -468,9 +479,8 @@ pub fn build_service(
         os_secrets,
         EnvSecretStore::from_map(env.clone()),
     ));
-    let resolver: Arc<dyn CredentialResolver> = Arc::new(LayeredCredentialResolver {
-        store: secrets,
-    });
+    let resolver: Arc<dyn CredentialResolver> =
+        Arc::new(LayeredCredentialResolver { store: secrets });
     let health_store: Arc<dyn wind_model::routing::ProviderHealthStore> =
         Arc::new(InMemoryProviderHealthStore::new());
 
@@ -638,8 +648,12 @@ fn gateway_limits(layer: &GatewayLayer) -> GatewayLimits {
         max_concurrent_requests: layer
             .max_concurrent_requests
             .unwrap_or(defaults.max_concurrent_requests),
-        acquire_timeout_ms: layer.acquire_timeout_ms.unwrap_or(defaults.acquire_timeout_ms),
-        max_estimated_cost_usd: layer.max_estimated_cost_usd.or(defaults.max_estimated_cost_usd),
+        acquire_timeout_ms: layer
+            .acquire_timeout_ms
+            .unwrap_or(defaults.acquire_timeout_ms),
+        max_estimated_cost_usd: layer
+            .max_estimated_cost_usd
+            .or(defaults.max_estimated_cost_usd),
     }
 }
 
@@ -707,9 +721,8 @@ fn access_policy(layer: &AccessLayer) -> ModelAccessPolicy {
             })
         })
         .collect::<Vec<_>>();
-    ModelAccessPolicy::new(mode, unknown, authorizations).with_pricing_ttl_ms(Some(
-        layer.pricing_ttl_ms.unwrap_or(DEFAULT_PRICING_TTL_MS),
-    ))
+    ModelAccessPolicy::new(mode, unknown, authorizations)
+        .with_pricing_ttl_ms(Some(layer.pricing_ttl_ms.unwrap_or(DEFAULT_PRICING_TTL_MS)))
 }
 
 /// Safe summary for startup logs: no secrets, no endpoints.
