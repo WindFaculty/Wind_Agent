@@ -275,6 +275,7 @@ const POLICIES: &[Policy] = &[
             "wind-integration-browser",
             "wind-integration-desktop",
             "wind-integration-mcp",
+            "wind-capture",
         ],
         allowed_external: &["rusqlite"],
     },
@@ -357,6 +358,17 @@ const POLICIES: &[Policy] = &[
     Policy {
         name: "wind-integration-mcp",
         allowed_internal: &["wind-integration-sdk", "wind-kernel"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-capture",
+        // WA06 capture worker: owns the recording session/segment state machine
+        // and composes the grant contract; media I/O stays behind its ports.
+        allowed_internal: &[
+            "wind-integration-sdk",
+            "wind-kernel",
+            "wind-security",
+        ],
         allowed_external: &[],
     },
 ];

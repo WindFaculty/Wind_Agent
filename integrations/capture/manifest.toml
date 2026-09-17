@@ -1,0 +1,31 @@
+# Capture integration manifest (WA06.P1.T3).
+# Declares the control surface and the profile family the worker publishes.
+schema_version = 1
+integration_id = "capture"
+capability = "recording"
+protocol_version = 1
+container = "fmp4"
+
+operations = [
+  "capture.start",
+  "capture.pause",
+  "capture.resume",
+  "capture.stop",
+  "capture.status",
+  "capture.marker",
+]
+
+# Control commands carry an idempotency key; status is a pure read.
+idempotent_operations = [
+  "capture.start",
+  "capture.pause",
+  "capture.resume",
+  "capture.stop",
+  "capture.marker",
+]
+
+profiles = [
+  { name = "efficient", width = 1280, height = 720, fps = 30, audio_channels = 1 },
+  { name = "balanced", width = 1920, height = 1080, fps = 30, audio_channels = 2 },
+  { name = "quality", width = 2560, height = 1440, fps = 60, audio_channels = 2 },
+]

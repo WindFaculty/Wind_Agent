@@ -2266,6 +2266,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "wind-capture"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "wind-integration-sdk",
+ "wind-kernel",
+ "wind-security",
+]
+
+[[package]]
 name = "wind-cli"
 version = "0.1.0"
 dependencies = [
@@ -2470,6 +2483,7 @@ dependencies = [
  "tracing",
  "wind-adapters",
  "wind-agent",
+ "wind-capture",
  "wind-context",
  "wind-fixtures",
  "wind-integration-browser",

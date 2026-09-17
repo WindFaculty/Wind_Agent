@@ -35,6 +35,7 @@ wind-integration-host.workspace = true
 wind-integration-browser.workspace = true
 wind-integration-desktop.workspace = true
 wind-integration-mcp.workspace = true
+wind-capture.workspace = true
 
 # WA05 integration gate acceptance (WA05-T01..T06).
 [[test]]
@@ -56,6 +57,11 @@ path = "../../tests/system/integration_gate/mcp.rs"
 [[test]]
 name = "integration_gate_conformance"
 path = "../../tests/system/integration_gate/conformance.rs"
+
+# WA06 recording gate acceptance (WA06-T01..T05).
+[[test]]
+name = "recording_gates"
+path = "../../tests/system/recording/gates.rs"
 
 # WA04 delegation acceptance (gate matrix WA04-T01..T06).
 [[test]]

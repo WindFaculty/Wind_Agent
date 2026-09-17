@@ -157,6 +157,7 @@
     },
     {
       "crates": [
+        "integrations/capture",
         "integrations/wind-integration-browser",
         "integrations/wind-integration-desktop",
         "integrations/wind-integration-host",
@@ -172,12 +173,16 @@
       "id": "integrations",
       "manifest": "integrations/CAPABILITY.toml",
       "owned_state_machines": [
+        "capture_session",
+        "encoder_selection",
         "integration_gate_pipeline",
         "interaction_lease",
-        "plugin_lifecycle"
+        "plugin_lifecycle",
+        "segment_ledger"
       ],
       "owned_tables": [],
       "public_entrypoints": [
+        "wind-capture",
         "wind-integration-browser",
         "wind-integration-desktop",
         "wind-integration-host",
@@ -186,8 +191,10 @@
       ],
       "root": "integrations",
       "test_commands": [
+        "cargo test -p wind-capture --locked",
         "cargo test -p wind-integration-sdk -p wind-integration-host -p wind-integration-browser -p wind-integration-desktop -p wind-integration-mcp --locked",
-        "cargo test -p wind-runtime --test integration_gate --test integration_gate_browser --test integration_gate_desktop --test integration_gate_mcp --test integration_gate_conformance --locked"
+        "cargo test -p wind-runtime --test integration_gate --test integration_gate_browser --test integration_gate_desktop --test integration_gate_mcp --test integration_gate_conformance --locked",
+        "cargo test -p wind-runtime --test recording_gates --locked"
       ]
     },
     {

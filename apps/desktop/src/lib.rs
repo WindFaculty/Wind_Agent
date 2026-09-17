@@ -10,6 +10,7 @@
 #![allow(clippy::result_large_err)]
 
 pub mod delegation;
+pub mod features;
 pub mod integrations;
 pub mod mission;
 pub mod plane;
@@ -24,6 +25,7 @@ pub use delegation::{
     annotate_depth, DelegationView, ReservationSummary, TaskTreeNode, WaitReason,
 };
 pub use integrations::{IntegrationHealth, IntegrationStatus, IntegrationsView};
+pub use features::{RecordingState, RecordingView};
 pub use mission::{MissionCreateError, MissionDraft, MissionError};
 pub use plane::ControlPlaneClient;
 pub use runs::{EventRecord, PollOutcome, RunTracker, RunView, ToolUsageView};

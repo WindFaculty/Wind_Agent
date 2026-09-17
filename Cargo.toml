@@ -26,6 +26,7 @@ members = [
     "integrations/wind-integration-browser",
     "integrations/wind-integration-desktop",
     "integrations/wind-integration-mcp",
+    "integrations/capture",
 ]
 
 [workspace.package]
@@ -107,6 +108,7 @@ wind-integration-host = { path = "integrations/wind-integration-host" }
 wind-integration-browser = { path = "integrations/wind-integration-browser" }
 wind-integration-desktop = { path = "integrations/wind-integration-desktop" }
 wind-integration-mcp = { path = "integrations/wind-integration-mcp" }
+wind-capture = { path = "integrations/capture" }
 
 [profile.release]
 lto = "thin"
