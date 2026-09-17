@@ -12,6 +12,10 @@
 //! 3. `clients_survive_a_router_kill_and_restart` — clients keep submitting
 //!    across a kill/restart; every logical request ends with exactly one
 //!    consistent terminal outcome and no duplicate results.
+//! 4. `host_death_while_router_completes_keeps_one_logical_request` — the host
+//!    process is killed mid-stream, the router finishes the logical request on
+//!    its own, and a reopened host replays the same request without a second
+//!    physical attempt (WA01 B06 / S02).
 //!
 //! These are `#[test]` (synchronous) so process control and the blocking
 //! `RouterAdmin` client compose naturally.
@@ -435,4 +439,121 @@ fn clients_survive_a_router_kill_and_restart() {
     for (request_id, _, _) in &all {
         assert!(ids.contains(request_id.as_str()), "lost {request_id}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// 4. Host dies mid-stream; the router completes and a reopened host replays
+// ---------------------------------------------------------------------------
+
+/// Child-host workload for the interleaving test below. It only acts when the
+/// parent passes the endpoint through the environment, so a normal test run
+/// leaves it as a no-op.
+#[test]
+fn child_host_submits_and_stays_attached() {
+    let Ok(base_url) = std::env::var("WIND_P7_CHILD_BASE_URL") else {
+        return;
+    };
+    let token = std::env::var("WIND_P7_CHILD_TOKEN").expect("child token");
+    let request_id = std::env::var("WIND_P7_CHILD_REQUEST_ID").expect("child request id");
+    let marker = std::env::var("WIND_P7_CHILD_MARKER").expect("child marker");
+    let admin = RouterAdmin::new(base_url, Some(token)).expect("child admin client");
+    let create = create_request(
+        &request_id,
+        "idem-host-death",
+        "ses_host_death",
+        Some(60_000),
+    );
+    admin.submit(&create).expect("child submit");
+    std::fs::write(&marker, b"admitted").expect("write marker");
+    // Stay attached like a live host; the parent kills this process abruptly.
+    let _ = admin.stream_events(&request_id, 0, |_seq, _event| SseControl::Continue);
+}
+
+#[test]
+fn host_death_while_router_completes_keeps_one_logical_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("router.db");
+    // `text-pause` holds a visible chunk, then sleeps before the final chunk:
+    // the host kill lands while the router is still streaming the same attempt.
+    let router = ChildRouter::spawn(&db, "text-pause");
+    let admin = router.admin();
+    let request_id = "mreq_proc_host_death";
+    let create = create_request(
+        request_id,
+        "idem-host-death",
+        "ses_host_death",
+        Some(60_000),
+    );
+
+    let marker = dir.path().join("child-admitted");
+    let exe = std::env::current_exe().expect("test executable");
+    let mut child = Command::new(exe)
+        .args([
+            "--exact",
+            "child_host_submits_and_stays_attached",
+            "--nocapture",
+        ])
+        .env("WIND_P7_CHILD_BASE_URL", &router.base_url)
+        .env("WIND_P7_CHILD_TOKEN", &router.token)
+        .env("WIND_P7_CHILD_REQUEST_ID", request_id)
+        .env("WIND_P7_CHILD_MARKER", marker.display().to_string())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn child host process");
+
+    // Wait until the host admitted the request and the router opened its one
+    // physical attempt, then kill the host abruptly.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let admitted = marker.exists();
+        let dispatched = admin
+            .status(request_id)
+            .map(|status| status.attempts_count >= 1)
+            .unwrap_or(false);
+        if admitted && dispatched {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "child host never admitted/dispatched the request"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    child.kill().expect("kill child host");
+    let _ = child.wait();
+
+    // The router finishes the logical request on its own: exactly one physical
+    // attempt and one committed outcome.
+    let terminal = wait_terminal(&admin, request_id, Duration::from_secs(20));
+    assert_eq!(terminal.state, RequestState::Succeeded);
+    assert_eq!(terminal.attempts_count, 1, "no replay after the host died");
+
+    // A reopened host replays the same logical request by idempotency: same
+    // outcome, still no second attempt.
+    let replay = admin.submit(&create).expect("idempotent replay");
+    assert_eq!(replay.state, RequestState::Succeeded);
+    assert_eq!(replay.attempts_count, 1, "the replay must not re-dispatch");
+
+    // Re-attaching from sequence 0 replays the committed history exactly once.
+    let mut deltas = 0u32;
+    let mut text = String::new();
+    admin
+        .stream_events(request_id, 0, |_seq, event| {
+            if let ModelStreamEvent::TextDelta { text: delta } = event {
+                deltas += 1;
+                text.push_str(delta);
+            }
+            SseControl::Continue
+        })
+        .expect("replay committed events");
+    assert_eq!(text, "ABC", "the committed response is replayed intact");
+    assert_eq!(deltas, 3, "no event may be duplicated by the replay");
+
+    let listed = admin.list(200).expect("list requests");
+    let matching = listed
+        .iter()
+        .filter(|entry| entry.request_id == request_id)
+        .count();
+    assert_eq!(matching, 1, "exactly one logical request must exist");
 }

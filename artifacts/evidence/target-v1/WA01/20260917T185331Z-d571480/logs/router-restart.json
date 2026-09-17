@@ -1,0 +1,25 @@
+{
+    "harness":  "wa00-fault-harness",
+    "revision":  "d571480a5cac141b3bf54af0195788a30cc92649",
+    "timestamp_utc":  "2026-09-17T18:53:48.2669269Z",
+    "wind_bin":  "D:\\code_ca_nhan\\WindAgent\\target\\debug\\wind.exe",
+    "scenarios":  "router-restart",
+    "checks":  [
+                   {
+                       "name":  "router-restart/phase7-multiprocess",
+                       "state":  "PASS",
+                       "detail":  "exit=0"
+                   }
+               ],
+    "details":  {
+                    "router-restart":  {
+                                           "exit":  0,
+                                           "suite":  "router_phase7_multiprocess"
+                                       }
+                },
+    "failures":  [
+
+                 ],
+    "status":  "PASS"
+}
+
