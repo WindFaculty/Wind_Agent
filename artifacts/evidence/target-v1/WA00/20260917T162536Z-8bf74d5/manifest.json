@@ -1,0 +1,49 @@
+{
+  "run_id": "20260917T162536Z-8bf74d5",
+  "plan_id": "WA00",
+  "phase_id": "WA00.P4",
+  "status": "PASS",
+  "source_revision": "8bf74d5a8f27dc57aa2b7ba1057a008e1f420bd9",
+  "branch": "main",
+  "dirty": true,
+  "started_at_utc": "2026-09-17T16:25:36Z",
+  "finished_at_utc": "2026-09-17T16:32:00Z",
+  "note": "P4 là phase tài liệu/quyết định; không chạy test mới. Test results tham chiếu P2/P3 (hash trong manifest tương ứng).",
+  "test_results": [
+    {"id": "WA00.P4.T1", "expected": "ADR owner runtime/router, stores, channel boundaries, compatibility, strangler; liên kết ADR-017", "actual": "ADR-018 accepted với 5 quyết định + bảng thay đổi hành vi + điều kiện còn lại", "status": "PASS", "evidence": ["docs/adr/ADR-018-target-v1-baseline.md"]},
+    {"id": "WA00.P4.T2", "expected": "Lỗi WA01 xếp severity, có reproduction/expected/owner/test", "actual": "B01–B09 với 2 critical, 2 high, 3 medium, 2 low; mỗi mục đủ 5 trường", "status": "PASS", "evidence": ["docs/development/target-v1/WA01-backlog.md"]},
+    {"id": "WA00.P4.T3", "expected": "Chốt batch WA02 + spike IPC/Tauri, GUI/GPU, engines, encoder, signing/schema rollback", "actual": "B1–B4 + SP-A..SP-E với owner và exit criteria", "status": "PASS", "evidence": ["docs/architecture/target-v1/migration-map.md"]},
+    {"id": "WA00.P4.T4", "expected": "Bàn giao read-set, baseline hashes, commands, open questions; cập nhật kế hoạch theo phát hiện thực tế", "actual": "baseline.md §8 + README/WA01/WA02 cập nhật; evidence cũ không viết lại", "status": "PASS", "evidence": ["docs/architecture/target-v1/baseline.md"]},
+    {"id": "WA00-T01", "expected": "Tái lập baseline từ revision/config ghi nhận", "actual": "check.ps1 PASS + scripted task verdict/artifact (P2)", "status": "PASS", "evidence": ["artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/manifest.json"]},
+    {"id": "WA00-T02", "expected": "Inventory khớp Cargo metadata/schema, owner unknown ghi rõ", "actual": "17 package/0 feature; 26 bảng wind.db + store phụ; task/agent writer unknown có cách xác minh", "status": "PASS", "evidence": ["artifacts/evidence/target-v1/WA00/20260917T144919Z-8bf74d5/manifest.json"]},
+    {"id": "WA00-T03", "expected": "Mỗi claim trọng yếu có nguồn, trạng thái, lệnh xác minh", "actual": "14 claim; REFUTED/UNKNOWN ghi rõ owner", "status": "PASS", "evidence": ["artifacts/evidence/target-v1/WA00/20260917T160247Z-8bf74d5/manifest.json"]},
+    {"id": "WA00-T04", "expected": "Test được đăng ký; skipped/not-run không tính pass", "actual": "437 test thực thi trong P3; 2 live suite #[ignore] NOT_RUN", "status": "PASS", "evidence": ["artifacts/evidence/target-v1/WA00/20260917T160247Z-8bf74d5/logs/p3-executed-tests.txt"]}
+  ],
+  "artifacts": [
+    {"path": "docs/adr/ADR-018-target-v1-baseline.md", "sha256": "4bc5baba5dd57dec29eddbbeece613fd723082cb0db0861c25b407175ed74f45"},
+    {"path": "docs/development/target-v1/WA01-backlog.md", "sha256": "33a3319fc57f0dfa16365513afe90525a3d2f5190b9745aea6b5947ea42d87c5"},
+    {"path": "docs/architecture/target-v1/migration-map.md", "sha256": "e3a95208e90afdb6e3275dc030f561acfe76f322f03dd24dfc6ae9bf07f3fe46"},
+    {"path": "docs/architecture/target-v1/baseline.md", "sha256": "ad9d17d66df98d197b9babd4e7e4f03d6cb26a1c14656189615390117fed959b"},
+    {"path": "docs/development/target-v1/README.md", "sha256": "919996429e018f62c63393681f74048547491faf8d8ec787c6aa771092112d69"},
+    {"path": "docs/development/target-v1/WA01-correctness-recovery.md", "sha256": "dde6588d64af5d42d366566b05f7fd08ecc77e9b97f53306d1127e9323c3d0c4"},
+    {"path": "docs/development/target-v1/WA02-capability-ownership.md", "sha256": "ea2681febae3f2922d610191e6eceff6f2c7968803cf4502437ec27dcd28ba6b"},
+    {"path": "docs/development/target-v1/progress/WA00.md", "sha256": "54c1abb4058aa867afa5507d3fc5748b88047639f5487f2f907bc88ecc01d76e"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T162536Z-8bf74d5/summary.md", "sha256": "9c069e271fe1bfcd8b6839c00a2e7024ff8ae976fa7374b3d40fe781e34e9b37"}
+  ],
+  "handoff": {
+    "baseline_revision": "8bf74d5a8f27dc57aa2b7ba1057a008e1f420bd9",
+    "prior_runs": [
+      "artifacts/evidence/target-v1/WA00/20260917T144919Z-8bf74d5/manifest.json",
+      "artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/manifest.json",
+      "artifacts/evidence/target-v1/WA00/20260917T160247Z-8bf74d5/manifest.json"
+    ],
+    "read_set_next": "baseline.md §8 (WA01.P1: core/session recovery/hold + agent turn_state + adapters persistence turn)",
+    "next_step": "WA01.P1.T1 — durable host↔router link (B02/B06)"
+  },
+  "unknowns": [
+    "F-P3-1 resolution (resume vs finalize + submit mới) — WA01.P1",
+    "Provider health store location — WA01.P2",
+    "Disk quota (S15) — WA10",
+    "Live provider grant — WA01/WA10"
+  ]
+}
