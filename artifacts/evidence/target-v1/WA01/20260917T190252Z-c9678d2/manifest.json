@@ -1,0 +1,52 @@
+{
+  "run_id": "20260917T190252Z-c9678d2",
+  "plan_id": "WA01",
+  "phase_id": "WA01.P5",
+  "status": "PASS_WITH_BLOCKERS",
+  "source_revision": "c9678d2",
+  "baseline_revision": "8bf74d5a8f27dc57aa2b7ba1057a008e1f420bd9",
+  "branch": "main",
+  "dirty": true,
+  "dirty_state": [
+    "M docs/development/target-v1/progress/WA01.md",
+    "?? artifacts/evidence/target-v1/WA01/20260917T190252Z-c9678d2/"
+  ],
+  "gate_results": [
+    {"gate": "Lost-submit/host kill", "condition": "B02 + B06 pass; cùng logical request, không request mới thay thế", "status": "PASS", "evidence": ["20260917T181534Z-1fbd6a6", "20260917T185331Z-d571480"]},
+    {"gate": "Retry owner", "condition": "B04 pass; physical attempts đúng budget khi router-backed", "status": "PASS", "evidence": ["20260917T183642Z-2dd6b27"]},
+    {"gate": "Stream replay/thiếu-lặp", "condition": "S09 suite + fault test vẫn pass", "status": "PASS", "evidence": ["logs/fault-harness-all.json"]},
+    {"gate": "Stale evidence", "condition": "S06 suite + harness stale-file pass", "status": "PASS", "evidence": ["logs/fault-harness-all.json"]},
+    {"gate": "Verdict có evidence", "condition": "S01/S02/S15 cases có verdict + artifact", "status": "PASS_WITH_BLOCKER", "evidence": ["S01/S02 PASS qua fault harness; S15 = B07 UNKNOWN owner WA10 (xem blockers.md)"]},
+    {"gate": "Baseline", "condition": "scripts/check.ps1 PASS với B01 stress 10/10", "status": "PASS", "evidence": ["logs/check-final.log", "logs/p27-stress-10x.log", "logs/p27-parallel-8x15.log"]}
+  ],
+  "commands": [
+    {"command": "powershell -File scripts/wa00-fault-harness.ps1 (all)", "exit_code": 0, "note": "5/5 scenario PASS, 19/19 check", "log_ref": "logs/fault-harness-all.json"},
+    {"command": "cargo test -p wind-cli --test p27_coding_ux --locked (10x)", "exit_code": 0, "note": "10/10", "log_ref": "logs/p27-stress-10x.log"},
+    {"command": "stress 8 worker x 15 run p27_coding_ux", "exit_code": 0, "note": "0/120 fail", "log_ref": "logs/p27-parallel-8x15.log"},
+    {"command": "cargo test --workspace --locked --all-features", "exit_code": 0, "note": "1034 passed / 0 failed / 3 ignored (137 suite)", "log_ref": "logs/workspace-tests.log"},
+    {"command": "cargo test -p wind-cli --test g03_live_smoke + -p wind-router --test router_live_smoke", "exit_code": 0, "note": "BLOCKED: 2 test ignored vì thiếu OPENROUTER_API_KEY (B08)", "log_ref": "logs/b08-live-provider-not-run.log"},
+    {"command": "powershell -File scripts/check.ps1", "exit_code": 0, "note": "PASS", "log_ref": "logs/check-final.log"}
+  ],
+  "blockers": [
+    {"id": "B07", "status": "UNKNOWN", "owner": "WA10", "detail": "disk quota/space chưa có cơ chế/test; xem blockers.md"},
+    {"id": "B08", "status": "BLOCKED", "owner": "WA01/WA10 khi có grant", "detail": "live-provider suites NOT_RUN vì thiếu credential; lệnh trong blockers.md"}
+  ],
+  "evidence_index": {
+    "B01": "artifacts/evidence/target-v1/WA01/20260917T174947Z-86aff15/",
+    "B02": "artifacts/evidence/target-v1/WA01/20260917T181534Z-1fbd6a6/",
+    "B03": "artifacts/evidence/target-v1/WA01/20260917T181954Z-d2b6764/",
+    "B04": "artifacts/evidence/target-v1/WA01/20260917T183642Z-2dd6b27/",
+    "B05": "artifacts/evidence/target-v1/WA01/20260917T184643Z-fbdb428/",
+    "B06": "artifacts/evidence/target-v1/WA01/20260917T185331Z-d571480/",
+    "B09": "artifacts/evidence/target-v1/WA01/20260917T185825Z-1ba0d56/",
+    "aggregate": "artifacts/evidence/target-v1/WA01/20260917T190252Z-c9678d2/"
+  },
+  "artifacts": [
+    {"path": "artifacts/evidence/target-v1/WA01/20260917T190252Z-c9678d2/logs/fault-harness-all.json", "sha256": "b86d246698b5af1071622911fd9a1ff96a80b8710cbbd49132ec5e202638c70a"},
+    {"path": "artifacts/evidence/target-v1/WA01/20260917T190252Z-c9678d2/logs/check-final.log", "sha256": "8d359603a23d9af108d4f36a14bb38b29c7621eac3a2a510ae8103c6aeed0c0c"},
+    {"path": "artifacts/evidence/target-v1/WA01/20260917T190252Z-c9678d2/logs/p27-stress-10x.log", "sha256": "d0d02eaf4a79a74b52853ce66049df3a02b536a889b69580c2e749490a5a8e2d"},
+    {"path": "artifacts/evidence/target-v1/WA01/20260917T190252Z-c9678d2/logs/p27-parallel-8x15.log", "sha256": "5183203555dc9a8e830320bcbe4bb8ff9163df434622f7fb0481d42e2fd75d3c"},
+    {"path": "artifacts/evidence/target-v1/WA01/20260917T190252Z-c9678d2/logs/workspace-tests.log", "sha256": "5572f8634ba702c902a6ecfac7b84c79510cdeea4067d4ca90d1e305d31383ba"},
+    {"path": "artifacts/evidence/target-v1/WA01/20260917T190252Z-c9678d2/logs/b08-live-provider-not-run.log", "sha256": "eb0261e1fefb305c438a7ba000633d2dae34df2a93e209ec64bc9de147edb295"}
+  ]
+}

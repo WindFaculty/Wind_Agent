@@ -1,0 +1,1919 @@
+== wind check: lint ==
+[lint] cargo fmt --all -- --check
+[lint] cargo clippy --workspace --all-targets --all-features -- -D warnings
+powershell.exe :     Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.27s
+At C:\Users\Admin\AppData\Local\Temp\opencode\wa01\collect-final-evidence.ps1:38 char:14
++ ...    $check = & powershell -NoProfile -ExecutionPolicy Bypass -File scr ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `d...get(s) in 0.27s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+[lint] PASS
+== wind check: build ==
+[build] cargo build --workspace --locked
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.23s
+== wind check: tests ==
+== cargo test --workspace --locked --all-features ==
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+     Running unittests src\lib.rs (target\debug\deps\wind_adapters-d103106ad22597d9.exe)
+
+running 71 tests
+test agent::verification_targets::tests::packages_are_matched_by_longest_root ... ok
+test intelligence::architecture::tests::workspace_members_are_parsed_with_globs ... ok
+test intelligence::index::resolver::tests::module_declarations_resolve_to_sibling_files ... ok
+test intelligence::index::resolver::tests::crate_relative_imports_resolve_to_files ... ok
+test intelligence::index::resolver::tests::snapshot_resolution_orders_are_deterministic ... ok
+test intelligence::parser::python::tests::annotations_and_base_classes_are_references ... ok
+test intelligence::parser::python::tests::imports_are_recorded_with_relative_targets ... ok
+test intelligence::parser::markdown::tests::extracts_headings_and_routing_targets ... ok
+test intelligence::architecture::tests::capability_areas_follow_the_workspace_layout ... ok
+test intelligence::architecture::tests::test_paths_never_route ... ok
+test intelligence::parser::markdown::tests::extracts_invariant_list_items ... ok
+test intelligence::parser::python::tests::module_constants_are_facts ... ok
+test intelligence::parser::manifest::tests::extracts_package_and_dependencies ... ok
+test intelligence::parser::tests::python_parser_is_wired ... ok
+test intelligence::parser::python::tests::pytest_tests_are_mapped_by_name_and_path ... ok
+test intelligence::parser::manifest::tests::virtual_workspace_manifest_has_no_package ... ok
+test intelligence::workspace::tests::windignore_path_and_name_rules_match_relative_paths ... ok
+test intelligence::parser::python::tests::calls_capture_the_last_callee_segment ... ok
+test intelligence::workspace::tests::windignore_parse_drops_comments_and_blanks ... ok
+test intelligence::parser::tests::rust_parser_reports_symbols_and_imports ... ok
+test providers::normalize::tests::ambiguous_401_with_auth_and_transient_wording_prefers_auth ... ok
+test providers::normalize::tests::kira_401_temporary_outage_is_not_authentication ... ok
+test providers::normalize::tests::kira_rate_limit_vietnamese_message_is_rate_limited ... ok
+test intelligence::parser::rust::tests::extracts_imports_tests_and_module_declarations ... ok
+test providers::normalize::tests::model_and_content_markers_are_classified ... ok
+test intelligence::parser::rust::tests::extracts_calls_references_and_impls ... ok
+test intelligence::parser::python::tests::class_and_methods_become_qualified_symbols ... ok
+test providers::normalize::tests::openrouter_status_matrix ... ok
+test providers::normalize::tests::provider_codes_are_authoritative ... ok
+test intelligence::parser::rust::tests::extracts_symbols_with_kinds_and_visibility ... ok
+test providers::normalize::tests::unaccented_rate_limit_marker_is_recognized ... ok
+test providers::normalize::tests::real_401_credential_failure_stays_authentication ... ok
+test providers::normalize::tests::retry_after_parsing_is_bounded ... ok
+test providers::normalize::tests::stream_errors_normalize_without_a_status ... ok
+test providers::normalize::tests::unknown_wording_falls_back_to_status_defaults ... ok
+test providers::openrouter_parse::tests::adapter_without_credential_fails_before_network ... ok
+test providers::health_store::tests::records_roundtrip_through_sqlite ... ok
+test providers::openrouter_body::tests::unknown_provider_option_is_rejected_in_body_builder ... ok
+test providers::normalize::tests::upstream_wrapper_400_is_transient_not_a_request_error ... ok
+test providers::health_store::tests::update_is_atomic_and_deletes_on_none ... ok
+test providers::openrouter_parse::tests::empty_completion_has_no_events_and_no_activity ... ok
+test providers::openrouter_parse::tests::reasoning_content_alias_is_forwarded_and_counts_as_activity ... ok
+test providers::openrouter_parse::tests::usage_maps_reasoning_and_cache ... ok
+test providers::openrouter_body::tests::tool_result_messages_carry_the_provider_call_id ... ok
+test providers::openrouter_body::tests::body_contains_pinned_model_and_streaming_usage ... ok
+test providers::sse::tests::finish_flushes_unterminated_line ... ok
+test providers::openrouter_parse::tests::reasoning_details_is_the_fallback_shape ... ok
+test providers::openrouter_parse::tests::reasoning_is_not_duplicated_when_details_repeat_it ... ok
+test secrets::reference::tests::rejects_invalid_references ... ok
+test providers::openrouter_parse::tests::kira_semantic_errors_normalize_before_the_router ... ok
+test providers::scripted::tests::text_scenario_streams_deterministic_chunks ... ok
+test providers::openrouter_parse::tests::http_errors_map_to_canonical_kinds ... ok
+test secrets::reference::tests::parses_schemes_and_bare_names ... ok
+test providers::sse::tests::ignores_comments_and_other_fields ... ok
+test secrets::store::tests::env_store_resolves_only_env_refs ... ok
+test providers::sse::tests::buffers_lines_split_across_reads ... ok
+test secrets::store::tests::memory_store_roundtrip ... ok
+test tools::concrete::batch::tests::line_slices_are_one_based ... ok
+test secrets::value::tests::value_renders_redacted_and_registers_for_scrubbing ... ok
+test tools::concrete::process_tools::tests::exec_cwd_dot_is_the_workspace_root_not_a_path ... ok
+test tools::concrete::query::tests::skipped_directories_stay_conventional ... ok
+test tools::concrete::read::tests::glob_patterns ... ok
+test tools::concrete::read::tests::line_slice_starts_at_requested_line ... ok
+test tools::concrete::read_symbol::tests::context_lines_expand_without_leaving_the_file ... ok
+test tools::concrete::verify_targeted::tests::porcelain_lines_parse_renames_and_untracked_files ... ok
+test tools::pipeline::execution::tests::path_candidates_cover_single_batch_and_path_list_arguments ... ok
+test intelligence::workspace::tests::git_exclude_is_added_once ... ok
+test intelligence::workspace::tests::scan_skips_environment_coverage_and_benchmark_directories ... ok
+test intelligence::workspace::tests::windignore_rules_are_honored ... ok
+test intelligence::workspace::tests::scan_is_sorted_and_skips_build_output ... ok
+test providers::scripted::tests::cancellation_interrupts_slow_stream ... ok
+
+test result: ok. 71 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests\agent_cas.rs (target\debug\deps\agent_cas-822bf47fcc66611a.exe)
+
+running 2 tests
+test terminal_turn_cannot_be_resurrected ... ok
+test cancelled_request_cannot_complete ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\approval_flow.rs (target\debug\deps\approval_flow-64014b1b715ffce0.exe)
+
+running 6 tests
+test missing_approval_is_not_found ... ok
+test concurrent_decisions_only_one_wins ... ok
+test denied_approval_never_passes ... ok
+test expired_approval_is_rejected ... ok
+test approved_exact_operation_passes_and_is_one_shot ... ok
+test tampered_arguments_and_identity_are_rejected ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests\artifacts.rs (target\debug\deps\artifacts-d485b27f0d57838e.exe)
+
+running 5 tests
+test dead_owner_temp_is_cleaned_and_ledgered ... ok
+test scanner_protects_an_active_finalize ... ok
+test normal_write_finalizes_with_verified_hash ... ok
+test missing_file_for_metadata_is_not_reported_healthy ... ok
+test corrupted_content_is_an_integrity_error ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests\code_index_incremental.rs (target\debug\deps\code_index_incremental-4cae8102dea7219f.exe)
+
+running 8 tests
+test restart_reuses_the_persisted_index ... ok
+test touch_without_content_change_does_not_reparse ... ok
+test metadata_reports_generation_across_refreshes ... ok
+test index_artifacts_directory_is_local_only ... ok
+test one_edit_reparses_exactly_one_file_and_reflects_dirty_source ... ok
+test symbol_rename_leaves_no_stale_symbol ... ok
+test corrupt_index_rebuilds_deterministically ... ok
+test full_build_is_deterministic_across_discovery_order ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests\code_index_python.rs (target\debug\deps\code_index_python-3e266a9994da1537.exe)
+
+running 5 tests
+test python_calls_and_pytest_mapping_resolve_conservatively ... ok
+test python_files_are_parsed_not_skipped ... ok
+test python_imports_resolve_relative_and_absolute ... ok
+test python_symbols_and_tests_follow_the_schema ... ok
+test python_scan_classifies_every_indexed_file ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests\code_index_rust.rs (target\debug\deps\code_index_rust-3f396ac66a5a29e1.exe)
+
+running 5 tests
+test relation_queries_resolve_conservatively ... ok
+test definition_lookup_is_exact_on_the_acceptance_corpus ... ok
+test rust_symbol_precision_meets_the_acceptance_corpus ... ok
+test documentation_and_config_facts_have_lower_authority ... ok
+test workspace_scan_classifies_every_indexed_file ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests\context_evidence.rs (target\debug\deps\context_evidence-872c338a956f5cf1.exe)
+
+running 5 tests
+test malformed_content_hashes_are_rejected ... ok
+test authority_that_does_not_match_its_source_is_rejected ... ok
+test unknown_provenance_never_blocks_the_build ... ok
+test working_set_reaches_the_model_through_the_context_pack ... ok
+test task_scoped_request_with_working_set_and_evidence_builds ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\event_sequence.rs (target\debug\deps\event_sequence-d6f3e885b94d5edb.exe)
+
+running 6 tests
+test duplicate_delivery_is_tolerated_by_a_cursor_consumer ... ok
+test slow_subscriber_lags_instead_of_blocking_publisher ... ok
+test parallel_appends_never_duplicate_a_sequence ... ok
+test subscriber_failure_cannot_rollback_a_commit ... ok
+test cursor_replay_returns_only_missed_events ... ok
+test sequence_is_monotonic_without_duplicates ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests\gateway_pipeline.rs (target\debug\deps\gateway_pipeline-6e80e4d80747b8b5.exe)
+
+running 18 tests
+test capability_rejection_happens_before_any_provider_call ... ok
+test output_budget_is_rejected_before_dispatch ... ok
+test unknown_model_is_rejected_before_dispatch ... ok
+test fallback_with_mismatched_provider_options_is_rejected ... ok
+test gateway_error_details_do_not_contain_credentials ... ok
+test tool_calls_are_normalized_and_not_dispatched ... ok
+test finish_reason_unknown_is_preserved_end_to_end ... ok
+test partial_usage_is_never_zero_filled ... ok
+test success_path_commits_once_and_reconciles_usage ... ok
+test unknown_provider_option_is_rejected_before_dispatch ... ok
+test fallback_before_commitment_uses_candidate_once ... ok
+test failure_after_commitment_is_not_stitched_with_a_fallback ... ok
+test retry_before_commitment_is_bounded_and_can_succeed ... ok
+test bounded_buffers_do_not_lose_events_with_a_slow_consumer ... ok
+test cancellation_aborts_the_provider_stream ... ok
+test concurrency_limit_does_not_spawn_unbounded_requests ... ok
+test timeout_terminates_and_releases_the_worker ... ok
+test non_cooperative_adapter_cannot_exceed_bounded_concurrency ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.86s
+
+     Running tests\p20_symbol_tools.rs (target\debug\deps\p20_symbol_tools-b333ed1a270a42fc.exe)
+
+running 8 tests
+test batch_reads_are_read_only_and_mutation_batches_are_rejected ... ok
+test read_symbol_returns_source_with_provenance ... ok
+test verification_tools_are_fixed_commands_not_a_shell ... ok
+test call_graph_tests_and_paths_query_the_index ... ok
+test batch_reads_keep_request_order_deterministically ... ok
+test references_precision_is_at_least_95_percent ... ok
+test preview_patch_matches_apply_without_writing ... ok
+test find_definition_accuracy_is_at_least_98_percent ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests\p20_verification_targets.rs (target\debug\deps\p20_verification_targets-1c08ce2650f96672.exe)
+
+running 4 tests
+test path_heuristic_and_language_fallback_cover_unmapped_files ... ok
+test tested_by_edges_produce_cargo_and_pytest_commands ... ok
+test targeted_test_recall_meets_the_acceptance_gate ... ok
+test planning_is_deterministic ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests\p21_acceptance.rs (target\debug\deps\p21_acceptance-74f56edd20bd2d09.exe)
+
+running 5 tests
+test internal_acceptance_corpus_is_complete ... ok
+test a_wrong_architecture_doc_never_overrides_source_truth ... ok
+test cross_capability_tasks_match_more_than_one_area ... ok
+test every_acceptance_task_plans_with_authoritative_evidence ... ok
+test acceptance_planning_is_deterministic ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 46.31s
+
+     Running tests\p21_closed_loop.rs (target\debug\deps\p21_closed_loop-fd62e0b13f6cdf8d.exe)
+
+running 5 tests
+test the_planner_reaches_the_model_as_gathered_context ... ok
+test the_closed_loop_context_keeps_the_canonical_shape ... ok
+test a_failing_verification_produces_the_repair_context ... ok
+test resolved_evidence_and_external_evidence_merge_with_authority_rules ... ok
+test a_cache_loss_rebuilds_the_same_context ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.34s
+
+     Running tests\p21_mutation_gate.rs (target\debug\deps\p21_mutation_gate-8aa44565bf2614f1.exe)
+
+running 7 tests
+test high_risk_mutations_report_the_l2_impact ... ok
+test stale_l1_evidence_never_dispatches_a_mutation ... ok
+test creating_an_unindexed_path_is_allowed ... ok
+test blind_write_to_an_indexed_file_is_blocked ... ok
+test a_fresh_read_authorizes_the_mutation ... ok
+test gate_decisions_are_deterministic ... ok
+test a_failed_read_leaves_freshness_unknown ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.88s
+
+     Running tests\planner_routing.rs (target\debug\deps\planner_routing-22f70fbd83fc6814.exe)
+
+running 1 test
+test p14_cases_route_to_the_primary_capability ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.03s
+
+     Running tests\provider_fault_matrix.rs (target\debug\deps\provider_fault_matrix-b1f66e70c9b9f629.exe)
+
+running 6 tests
+test tool_call_then_stream_failure_is_never_retried ... ok
+test context_overflow_does_not_degrade_provider_health ... ok
+test retry_after_rate_limit_cools_the_provider_down ... ok
+test authentication_failure_never_retries ... ok
+test service_unavailable_burst_opens_the_circuit ... ok
+test fault_matrix_drives_retry_and_termination ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\provider_health_store.rs (target\debug\deps\provider_health_store-07f178a823d174da.exe)
+
+running 2 tests
+test cooldown_survives_a_store_restart ... ok
+test two_opens_of_the_same_file_share_a_429_cooldown ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\scripted_matrix.rs (target\debug\deps\scripted_matrix-c0d7fdaad6e2ec10.exe)
+
+running 7 tests
+test duplicate_chunks_are_delivered_as_sent ... ok
+test tool_call_fragments_and_usage ... ok
+test error_mapping_matrix ... ok
+test text_simple_multiple_chunks_unicode_and_empty ... ok
+test scenario_steps_are_declarative_and_serializable ... ok
+test every_builtin_scenario_is_available ... ok
+test cancellation_stops_a_slow_stream ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\session_lifecycle.rs (target\debug\deps\session_lifecycle-73526bddff460ac7.exe)
+
+running 6 tests
+test history_of_unknown_session_is_not_found ... ok
+test load_inside_transaction_matches_persisted_row ... ok
+test complete_is_rejected_while_a_nonterminal_turn_exists ... ok
+test full_lifecycle_transitions_and_events ... ok
+test fork_creates_new_session_and_never_mutates_the_source ... ok
+test invalid_transition_is_rejected_and_nothing_persists ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests\session_recovery.rs (target\debug\deps\session_recovery-ed6bebf93ae66184.exe)
+
+running 3 tests
+test recovery_hold_resumes_once_and_keeps_the_turn_state ... ok
+test recovery_marks_nonterminal_turns_without_resetting_state ... ok
+test valid_snapshot_accelerates_and_corruption_rebuilds_from_authority ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests\sqlite_bootstrap.rs (target\debug\deps\sqlite_bootstrap-f9b5d0c622856f50.exe)
+
+running 8 tests
+test t07_invalid_root_fails_closed ... ok
+test t03_foreign_key_violations_are_blocked ... ok
+test t01_storage_root_does_not_exist_is_created ... ok
+test t08_durability_profile_is_applied_explicitly ... ok
+test t05_concurrent_writers_serialize_without_deadlock ... ok
+test t02_fresh_bootstrap_and_reopen_keep_state ... ok
+test t04_concurrent_readers_observe_committed_state_only ... ok
+test t06_second_writer_is_busy_then_recovers_after_release ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests\storage_handle.rs (target\debug\deps\storage_handle-c32b12185c539cba.exe)
+
+running 3 tests
+test foreign_key_violation_is_blocked ... ok
+test open_bootstraps_and_reopens_without_data_loss ... ok
+test second_writer_is_busy ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests\tool_ledger.rs (target\debug\deps\tool_ledger-3f2f97bae61c5151.exe)
+
+running 5 tests
+test foreign_key_violations_are_rejected ... ok
+test approval_decision_is_one_shot ... ok
+test cas_transition_only_one_actor_wins ... ok
+test verification_links_to_turn_and_finishes_once ... ok
+test operation_attempt_result_and_approval_roundtrip ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests\tool_pipeline.rs (target\debug\deps\tool_pipeline-fcf57964d43aabab.exe)
+
+running 15 tests
+test approvals_persist_through_restart ... ok
+test binary_files_are_flagged_and_never_inlined ... ok
+test unicode_workspace_filenames_are_readable ... ok
+test cancelled_token_stops_dispatch ... ok
+test unknown_tool_is_rejected_before_any_operation ... ok
+test record_is_schema_validated_before_operation_creation ... ok
+test large_files_spill_behind_an_artifact_reference ... ok
+test stale_tool_transition_does_not_publish_a_second_terminal_event ... ok
+test tampered_operation_after_approval_does_not_execute ... ok
+test denied_path_never_reaches_the_executor ... ok
+test crash_after_dispatch_becomes_outcome_unknown_without_replay ... ok
+test read_file_runs_through_the_single_pipeline ... ok
+test locked_files_fail_closed_without_partial_output ... ok
+test mutation_asks_then_approval_releases_exactly_once ... ok
+test e2e_08_user_edits_win_over_a_stale_patch ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests\verification.rs (target\debug\deps\verification-b1b01a05661c94d3.exe)
+
+running 6 tests
+test verification_result_requires_all_required_checks ... ok
+test cancelled_verification_is_inconclusive_not_pass ... ok
+test hash_criteria_compare_real_hashes ... ok
+test passing_command_verifies_and_completes ... ok
+test unexecuted_or_unknown_checks_are_inconclusive ... ok
+test failing_command_never_completes ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests\windows_sandbox.rs (target\debug\deps\windows_sandbox-b853c01e3b3fdc1f.exe)
+
+running 7 tests
+test appcontainer_child_launch ... ok
+test sandbox_plan_never_falls_back_to_unrestricted ... ok
+test appcontainer_token_has_no_network_capability_sids ... ok
+test appcontainer_profile_reuse_survives_concurrent_processes ... ok
+test read_only_profile_denies_workspace_writes ... ok
+test appcontainer_confines_writes_to_the_workspace ... ok
+test appcontainer_denies_network_egress ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+     Running tests\working_set_store.rs (target\debug\deps\working_set_store-2c24a77ae6ff3650.exe)
+
+running 4 tests
+test corrupt_payload_is_reported_not_guessed ... ok
+test saved_working_set_round_trips ... ok
+test a_snapshot_version_from_the_future_is_rejected ... ok
+test revalidation_invalidates_files_that_moved_while_suspended ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests\workspace_registry.rs (target\debug\deps\workspace_registry-b4d75de07b851371.exe)
+
+running 2 tests
+test unknown_workspace_id_is_not_found ... ok
+test workspace_registration_is_idempotent_and_principal_scoped ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_agent-d5e686080391d1cc.exe)
+
+running 25 tests
+test domain::state::tests::state_strings_roundtrip ... ok
+test domain::state::tests::turn_state_terminal_classification ... ok
+test domain::verification::tests::verification_pass_requires_required_checks_executed ... ok
+test execution::duplicate_calls::tests::content_strings_are_not_path_normalized ... ok
+test execution::duplicate_calls::tests::different_arguments_are_different_fingerprints ... ok
+test execution::duplicate_calls::tests::disabled_policy_never_suppresses ... ok
+test execution::duplicate_calls::tests::failed_calls_are_retried_not_suppressed ... ok
+test execution::working_set_tracker::tests::latest_action_per_file_wins_and_keeps_its_hash ... ok
+test execution::working_set_tracker::tests::a_failed_call_never_captures_a_hash ... ok
+test execution::duplicate_calls::tests::canonical_arguments_ignore_key_order_and_path_shape ... ok
+test execution::working_set_tracker::tests::batch_reads_contribute_one_observation_per_member ... ok
+test execution::execution_loop::tests::next_phase_follows_the_run_state ... ok
+test execution::working_set_tracker::tests::failed_verification_detail_reaches_the_working_set ... ok
+test execution::duplicate_calls::tests::window_suppresses_only_known_calls_and_invalidates ... ok
+test verification::targeted::tests::manual_mode_never_derives ... ok
+test termination::loop_detector::tests::alternating_cycle_signals_on_the_fourth_step ... ok
+test termination::loop_detector::tests::different_steps_are_not_a_loop ... ok
+test termination::loop_detector::tests::final_text_and_unusable_break_runs ... ok
+test termination::loop_detector::tests::repeated_identical_step_signals_at_threshold ... ok
+test execution::working_set_tracker::tests::a_passing_verification_clears_the_failure ... ok
+test verification::targeted::tests::auto_mode_derives_deterministically_and_dedupes ... ok
+test verification::targeted::tests::explicit_plans_always_win ... ok
+test execution::working_set_tracker::tests::disabled_tracker_never_contributes ... ok
+test execution::working_set_tracker::tests::restored_tracker_continues_the_suspended_turn ... ok
+test verification::targeted::tests::an_empty_derivation_stays_none ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\completion.rs (target\debug\deps\completion-c5315afa5b43dd54.exe)
+
+running 7 tests
+test empty_stop_is_not_a_final_answer ... ok
+test filtered_output_is_not_a_final_answer ... ok
+test reasoning_only_is_not_a_final_answer ... ok
+test tool_calls_are_usable ... ok
+test truncated_output_is_not_a_final_answer ... ok
+test visible_text_is_usable ... ok
+test whitespace_only_text_is_empty_output ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\turn_state_machine.rs (target\debug\deps\turn_state_machine-494580557e68e722.exe)
+
+running 6 tests
+test missing_turn_never_transitions ... ok
+test finish_from_non_terminal_is_allowed_exactly_once ... ok
+test clear_turn_hold_requires_a_held_turn ... ok
+test start_running_is_allowed_for_created_and_running ... ok
+test terminal_turn_is_never_resurrected ... ok
+test phase_update_requires_running ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_architecture_tests-3cf0290a96196348.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running ..\..\tests\architecture\ai_navigation.rs (target\debug\deps\ai_navigation-9a55bd976e7b1da9.exe)
+
+running 5 tests
+test agent_completion_case_never_needs_infrastructure ... ok
+test capability_docs_expose_routing_table ... ok
+test acceptance_cases_fit_navigation_budget ... ok
+test acceptance_cases_route_from_capability_readme ... ok
+test routing_targets_resolve ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running ..\..\tests\architecture\cyclic_dependencies.rs 
+(target\debug\deps\cyclic_dependencies-a6b6d097f283e420.exe)
+
+running 2 tests
+test synthetic_cycle_is_detected ... ok
+test workspace_has_no_dependency_cycles ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running ..\..\tests\architecture\dependency_direction.rs 
+(target\debug\deps\dependency_direction-787e475c5663bd63.exe)
+
+running 2 tests
+test no_new_dependency_violations_beyond_recorded_debt ... ok
+test dependency_debt_has_no_stale_entries ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running ..\..\tests\architecture\file_size.rs (target\debug\deps\file_size-fe5b2d5c48ba296d.exe)
+
+running 1 test
+test production_file_sizes_respect_policy ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running ..\..\tests\architecture\forbidden_imports.rs (target\debug\deps\forbidden_imports-fe731b8a8e129b31.exe)
+
+running 2 tests
+test forbidden_import_debt_has_no_stale_entries ... ok
+test capability_crates_do_not_import_foreign_infrastructure ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running ..\..\tests\architecture\module_boundaries.rs (target\debug\deps\module_boundaries-012439836a3828cf.exe)
+
+running 2 tests
+test forbidden_module_names_are_recorded_as_debt ... ok
+test adopted_capability_layers_do_not_import_outer_layers ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running ..\..\tests\architecture\public_surface.rs (target\debug\deps\public_surface-b279bef353050f2d.exe)
+
+running 2 tests
+test public_surface_debt_has_no_stale_entries ... ok
+test public_surface_has_no_new_leaks ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_cli-bf47192d921884f8.exe)
+
+running 5 tests
+test commands::tooling::tests::approval_answers_map_to_once_session_or_deny ... ok
+test commands::tooling::tests::session_grants_never_cross_session_tool_or_arguments ... ok
+test workspace::tests::missing_markers_fall_back_to_start ... ok
+test workspace::tests::explicit_workspace_overrides_discovery ... ok
+test workspace::tests::current_directory_with_marker_is_used ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\deps\wind-e85bb68b37a5712f.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\wind-crash-helper.rs (target\debug\deps\wind_crash_helper-4193d01cfbfe2ddb.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\cli_contract.rs (target\debug\deps\cli_contract-b68a0187120c7677.exe)
+
+running 12 tests
+test workspace_path_helper_roundtrip ... ok
+test cli_001_version_exits_zero ... ok
+test cli_unknown_command_fails_with_clap_error ... ok
+test cli_config_show_effective_is_redacted_json ... ok
+test cli_deps_check_fixtures ... ok
+test cli_config_check_valid_and_invalid_file ... ok
+test cli_003_doctor_invalid_config_reports_field ... ok
+test cli_002_doctor_valid_environment_exits_zero ... ok
+test cli_005_doctor_json_is_parseable ... ok
+test cli_schema_check_detects_drift_and_generate_is_reproducible ... ok
+test cli_006_doctor_never_prints_secrets ... ok
+test cli_004_read_only_runtime_root_reports_clearly ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests\crash_recovery.rs (target\debug\deps\crash_recovery-c0312b253f4c59f2.exe)
+
+running 9 tests
+test b2_crash_before_rename_leaves_no_finalized_metadata ... ok
+test b1_crash_after_temp_create_is_reconciled_safely ... ok
+test a4_crash_after_commit_persists_state_and_retry_is_duplicate ... ok
+test a1_crash_before_begin_leaves_no_mutation ... ok
+test second_process_is_busy_while_writer_owns_root ... ok
+test a3_crash_after_event_rolls_back_both ... ok
+test a2_crash_after_mutation_rolls_back_state_and_event ... ok
+test b3_crash_after_rename_quarantines_without_losing_bytes ... ok
+test a4_lifecycle_crash_after_commit_keeps_last_committed_state ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.81s
+
+     Running tests\dependency_rules.rs (target\debug\deps\dependency_rules-ba6c8344e4c85d12.exe)
+
+running 4 tests
+test cli_dependencies_are_allowlisted ... ok
+test debt_allowlist_rejects_unknown_schema_and_phase ... ok
+test debt_allowlist_requires_reason_and_removal_phase ... ok
+test cli_only_enters_through_the_runtime_facade ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\g03_cli.rs (target\debug\deps\g03_cli-0a6296de4c85b9d3.exe)
+
+running 9 tests
+test g03_cli_providers_check_ready ... ok
+test g03_cli_providers_check_reports_missing_credential ... ok
+test g03_cli_run_cancel_after_ms_returns_cancelled_exit_code ... ok
+test g03_cli_cancel_marks_nonterminal_turn_cancelled ... ok
+test g03_cli_chat_interactive_streams_and_resumes ... ok
+test g03_cli_run_models_providers_and_usage ... ok
+test g03_crash_c_after_provider_completed_before_commit ... ok
+test g03_crash_b_after_first_model_token ... ok
+test g03_crash_a_after_request_persisted_before_dispatch ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.04s
+
+     Running tests\g03_live_smoke.rs (target\debug\deps\g03_live_smoke-24fa5a2282858539.exe)
+
+running 1 test
+test g03_live_openrouter_smoke ... ignored, live provider smoke: requires OPENROUTER_API_KEY and spends a tiny amount of quota
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\g04_cli.rs (target\debug\deps\g04_cli-fd7229eddf272b9d.exe)
+
+running 4 tests
+test g04_tools_lists_the_coding_toolset ... ok
+test g04_task_without_verification_fails_after_mutation ... ok
+test g04_task_with_verification_completes_and_reports_evidence ... ok
+test g04_approval_denial_is_durable_and_visible ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+
+     Running tests\p22_cli_contract.rs (target\debug\deps\p22_cli_contract-02a35b8d908c347f.exe)
+
+running 8 tests
+test p22_exit_codes_are_frozen ... ok
+test p22_unknown_subcommand_is_usage_error ... ok
+test p22_root_positional_argument_is_rejected ... ok
+test p22_help_is_deterministic_and_exits_zero ... ok
+test p22_version_is_deterministic_and_exits_zero ... ok
+test p22_json_doctor_is_deterministic_and_parseable ... ok
+test p22_bare_wind_json_mode_has_no_human_output ... ok
+test p22_bare_wind_opens_interactive_session ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests\p24_workspace_bootstrap.rs (target\debug\deps\p24_workspace_bootstrap-d790a9524a43363d.exe)
+
+running 4 tests
+test explicit_workspace_overrides_discovery ... ok
+test discovery_from_nested_subdirectory_finds_git_root ... ok
+test bootstrap_is_isolated_to_the_wind_directory ... ok
+test runtime_root_creates_all_eight_directories ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests\p25_first_run_and_auth.rs (target\debug\deps\p25_first_run_and_auth-f8634a3885d64171.exe)
+
+running 5 tests
+test config_set_updates_model ... ok
+test first_run_unconfigured_json_mode ... ok
+test first_run_unconfigured_suggests_setup ... ok
+test auth_lifecycle ... ok
+test setup_non_interactive_creates_config ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.62s
+
+     Running tests\p26_interactive_ux.rs (target\debug\deps\p26_interactive_ux-b75b7545d4068d6e.exe)
+
+running 5 tests
+test interactive_startup_banner_displayed ... ok
+test slash_command_usage_and_tools ... ok
+test slash_command_help ... ok
+test slash_command_session_and_model ... ok
+test json_mode_remains_silent_from_banner ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running tests\p27_coding_ux.rs (target\debug\deps\p27_coding_ux-867461c2ca1b352b.exe)
+
+running 4 tests
+test p27_non_interactive_approval_exits_without_hanging ... ok
+test p27_json_mode_waiting_approval_is_parseable ... ok
+test p27_json_mode_is_clean_and_parseable ... ok
+test p27_human_mode_renders_clean_steps ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+     Running tests\p28_intelligence_hardening.rs (target\debug\deps\p28_intelligence_hardening-55a0c020a258d4c4.exe)
+
+running 3 tests
+test doctor_code_intelligence_check_excludes_noise ... ok
+test context_slash_command_reports_windignore ... ok
+test doctor_reports_index_status_after_build ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests\p29_session_recovery_ux.rs (target\debug\deps\p29_session_recovery_ux-8459964c4fecff1a.exe)
+
+running 6 tests
+test resume_prompt_declines_no_and_eof ... ok
+test resume_prompt_accepts_yes_and_empty ... ok
+test recovery_summary_is_presented_in_human_mode ... ok
+test explicit_paused_session_still_requires_resume ... ok
+test json_mode_never_prompts_and_stays_silent ... ok
+test non_interactive_chat_creates_fresh_session ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.47s
+
+     Running tests\p30_doctor_errors_debug.rs (target\debug\deps\p30_doctor_errors_debug-2e8bffb6e705860e.exe)
+
+running 8 tests
+test exit_taxonomy_is_frozen ... ok
+test doctor_human_reports_failed_when_workspace_is_invalid ... ok
+test doctor_rejects_unconfigured_workspace ... ok
+test debug_logs_go_to_stderr_without_corrupting_stdout ... ok
+test doctor_human_reports_ready ... ok
+test doctor_json_has_all_checks_and_status ... ok
+test first_run_failure_is_actionable ... ok
+test ready_doctor_implies_wind_boots ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests\p31_performance_pass.rs (target\debug\deps\p31_performance_pass-cbd2ff45a0c6eca6.exe)
+
+running 3 tests
+test warm_startup_reuses_persisted_index_and_is_fast ... ok
+test warm_startup_does_not_rescan_the_workspace ... ok
+test debug_startup_reports_timings_and_reused_index ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests\p32_release_packaging.rs (target\debug\deps\p32_release_packaging-734b26129773a2ab.exe)
+
+running 3 tests
+test package_produces_release_artifacts ... ok
+test checksum_manifest_matches_artifacts ... ok
+test archive_unpacks_and_reports_release_version ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.60s
+
+     Running tests\p33_windows_acceptance.rs (target\debug\deps\p33_windows_acceptance-2a1f00c2eb0fa85c.exe)
+
+running 14 tests
+test ac13_cmd_execution ... ok
+test ac05_read_repository_and_intelligence ... ok
+test ac12_deterministic_json_output ... ok
+test ac02_doctor_valid_environment ... ok
+test ac14_powershell_execution ... ok
+test ac04_provider_run_loop ... ok
+test ac03_first_run_ux ... ok
+test ac07_approval_enforcement ... ok
+test ac11_path_safety_sandbox ... ok
+test ac08_cancellation_without_corruption ... ok
+test ac06_coding_task_loop ... ok
+test ac01_installation_smoke_and_version ... ok
+test ac09_session_recovery_and_show ... ok
+test ac10_crash_safety_and_idempotency ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.84s
+
+     Running tests\router_cli_integration.rs (target\debug\deps\router_cli_integration-3b3bbe163c7bd478.exe)
+
+running 6 tests
+test cli_progress_renderer_is_complete_and_secret_free ... ok
+test cli_router_status_reports_liveness_and_readiness ... ok
+test router_progress_is_observed_during_a_turn ... ok
+test end_to_end_agent_turn_through_router_service ... ok
+test detached_client_resumes_and_reads_the_final_result ... ok
+test failed_request_reports_redacted_attempt_history ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.96s
+
+     Running tests\session_cli.rs (target\debug\deps\session_cli-5bce12733bd44922.exe)
+
+running 3 tests
+test doctor_reports_storage_state ... ok
+test cli_artifact_and_backup_roundtrip ... ok
+test cli_lifecycle_history_and_restart ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_code_intelligence-9f1030babeb25a80.exe)
+
+running 15 tests
+test domain::records::tests::invalid_ranges_are_rejected ... ok
+test domain::records::tests::visibility_parses_modifiers ... ok
+test domain::relation::tests::relation_labels_roundtrip ... ok
+test domain::records::tests::origin_authority_is_fixed ... ok
+test language::tests::language_detection_uses_the_extension ... ok
+test language::tests::documentation_kinds_are_classified ... ok
+test domain::relation::tests::node_refs_normalize_files_and_order_deterministically ... ok
+test graph::tests::bfs_respects_depth_and_kinds ... ok
+test graph::tests::shortest_path_is_deterministic ... ok
+test domain::records::tests::symbol_ids_are_deterministic_and_path_normalized ... ok
+test ranking::tests::ranking_prefers_exact_then_kind ... ok
+test snapshot::tests::diff_reports_file_and_symbol_changes ... ok
+test snapshot::tests::discovery_order_does_not_change_the_snapshot ... ok
+test language::tests::test_paths_are_per_language ... ok
+test ranking::tests::ranking_is_stable_for_identical_inputs ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_context-043a19bba7febf05.exe)
+
+running 76 tests
+test agent_phase::tests::labels_roundtrip ... ok
+test agent_phase::tests::source_truth_phases_are_the_mutating_ones ... ok
+test budget::token_budget::tests::budget_uses_the_smallest_verified_bound ... ok
+test budget::token_budget::tests::unknown_limit_stays_unknown ... ok
+test evidence::authority::tests::l1_is_stronger_than_l2_and_l3 ... ok
+test evidence::authority::tests::parses_the_canonical_labels ... ok
+test context_builder::tests::b2_over_budget_rejects_or_drops_deterministically ... ok
+test context_builder::tests::b1_within_budget_dispatches ... ok
+test budget::token_budget::tests::estimate_is_byte_bound_ceiling ... ok
+test evidence::provenance::tests::unknown_provenance_is_incomplete ... ok
+test context_builder::tests::system_role_cannot_be_produced_from_history ... ok
+test context_builder::tests::working_set_from_another_task_is_rejected ... ok
+test evidence::evidence::tests::authority_is_derived_from_the_source ... ok
+test context_builder::tests::b3_unknown_limit_is_rejected_not_guessed ... ok
+test evidence::evidence::tests::conflict_winner_is_independent_of_insertion_order ... ok
+test evidence::evidence::tests::deterministic_ordering_ignores_insertion_order ... ok
+test evidence::evidence::tests::incomplete_provenance_is_never_authoritative ... ok
+test context_builder::tests::pack_survives_history_truncation_and_stays_in_the_system_message ... ok
+test evidence::provenance::tests::complete_provenance_requires_workspace_path_and_hash ... ok
+test evidence::provenance::tests::empty_hashes_and_inverted_ranges_are_rejected ... ok
+test context_builder::tests::empty_history_messages_are_dropped_before_dispatch ... ok
+test evidence::source::tests::labels_roundtrip ... ok
+test evidence::evidence::tests::stale_hash_is_not_authoritative ... ok
+test evidence::source::tests::precedence_is_fixed ... ok
+test evidence::source::tests::sources_map_to_intelligence_levels ... ok
+test context_builder::tests::only_authoritative_evidence_is_returned ... ok
+test history::unit::tests::a_mismatched_pair_is_rejected ... ok
+test history::unit::tests::a_call_without_result_is_rejected ... ok
+test history::unit::tests::a_result_without_call_is_rejected ... ok
+test history::unit::tests::call_and_result_become_one_unit ... ok
+test instruction::set::tests::enforces_scope_ordering ... ok
+test instruction::set::tests::rejects_empty_instructions ... ok
+test history::unit::tests::dropping_units_never_splits_a_tool_exchange ... ok
+test instruction::set::tests::renders_in_precedence_order ... ok
+test pack::budget::tests::sections_map_to_their_owning_share ... ok
+test pack::budget::tests::shares_are_fixed_and_add_up ... ok
+test pack::candidate::tests::mandatory_candidates_survive_a_full_section ... ok
+test pack::candidate::tests::ranking_is_deterministic_and_authority_weighted ... ok
+test pack::candidate::tests::tokenization_is_lowercase_alphanumeric ... ok
+test pack::compact::tests::a_different_result_is_not_a_duplicate ... ok
+test pack::compact::tests::empty_turns_disappear ... ok
+test pack::compact::tests::identical_tool_exchanges_collapse_but_never_split ... ok
+test planner::architecture::tests::routing_drops_meta_words ... ok
+test planner::architecture::tests::tokenizer_splits_camel_case_and_keeps_unicode ... ok
+test planner::architecture::tests::derivation_is_order_independent ... ok
+test planner::inference::tests::fresh_l3_claim_is_consistent_and_stale_l3_is_reported ... ok
+test planner::architecture::tests::route_prefers_the_package_name_over_a_shared_path_token ... ok
+test planner::inference::tests::grounded_inference_is_accepted_with_bounded_confidence ... ok
+test planner::inference::tests::inference_on_stale_evidence_is_rejected ... ok
+test planner::inference::tests::inference_with_unknown_evidence_is_rejected ... ok
+test planner::inference::tests::inference_without_evidence_is_rejected ... ok
+test planner::inference::tests::l1_fact_beats_the_l3_interpretation ... ok
+test planner::intent::tests::labels_roundtrip ... ok
+test planner::intent::tests::classification_is_deterministic_and_language_mixed ... ok
+test planner::intent::tests::only_mutating_intents_change_state ... ok
+test planner::plan::tests::failure_expands_relations_and_surprise_refreshes_architecture ... ok
+test planner::plan::tests::low_risk_needs_no_forced_verification ... ok
+test planner::plan::tests::phase_mix_follows_the_state_machine ... ok
+test planner::risk::tests::persistence_and_concurrency_raise_the_profile ... ok
+test planner::risk::tests::protected_paths_are_a_security_dimension ... ok
+test planner::risk::tests::raised_dimensions_are_in_fixed_order ... ok
+test planner::risk::tests::readme_typo_is_low_risk ... ok
+test planner::risk::tests::understanding_never_mutates_state ... ok
+test planner::scope::tests::labels_roundtrip ... ok
+test planner::scope::tests::scope_grows_with_reach ... ok
+test working_set::snapshot::tests::incompatible_schema_versions_are_rejected ... ok
+test planner::task::tests::unknown_words_are_reported_not_routed ... ok
+test planner::task::tests::analysis_resolves_the_primary_capability_and_targets ... ok
+test working_set::snapshot::tests::revalidation_drops_moved_and_missing_files ... ok
+test planner::task::tests::analysis_is_deterministic ... ok
+test working_set::snapshot::tests::revalidation_rejects_a_foreign_task ... ok
+test working_set::tests::failed_verifications_are_kept_and_passing_ones_are_not_stored ... ok
+test working_set::snapshot::tests::snapshot_round_trip_preserves_the_working_set ... ok
+test working_set::tests::hypotheses_carry_confidence_and_evidence ... ok
+test working_set::tests::latest_observation_per_file_wins ... ok
+test working_set::tests::observations_from_another_task_are_rejected ... ok
+
+test result: ok. 76 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\context_assembly.rs (target\debug\deps\context_assembly-848aad399395e9ab.exe)
+
+running 4 tests
+test instruction_provenance_is_preserved_inside_the_capability ... ok
+test current_input_is_never_dropped_even_under_drop_oldest_history ... ok
+test instructions_history_and_input_assemble_in_order ... ok
+test drop_oldest_history_keeps_the_newest_context ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\context_pack.rs (target\debug\deps\context_pack-b3e080fc8339db35.exe)
+
+running 11 tests
+test restart_revalidation_invalidates_stale_working_set_entries ... ok
+test stale_evidence_can_never_be_packed_after_revalidation ... ok
+test tool_call_result_pairing_survives_compaction ... ok
+test duplicate_context_evidence_stays_below_five_percent ... ok
+test file_state_stays_wire_stable_for_persistence ... ok
+test working_set_state_and_hypotheses_are_preserved ... ok
+test wrong_context_never_enters_the_pack ... ok
+test source_budget_is_not_eaten_by_history ... ok
+test locality_target_holds_without_a_plan ... ok
+test pack_is_deterministic_for_the_same_facts ... ok
+test minimum_sufficient_context_respects_the_section_budget ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\context_planner.rs (target\debug\deps\context_planner-0d3b603eb2646211.exe)
+
+running 8 tests
+test l1_and_l2_facts_beat_conflicting_l3_claims ... ok
+test llm_l3_without_evidence_is_rejected ... ok
+test tokenizer_keeps_vietnamese_words_for_intent ... ok
+test documentation_only_fix_is_low_risk_without_forced_verification ... ok
+test analysis_resolves_targets_and_derives_intent_scope_and_risk ... ok
+test high_risk_mutation_requires_targeted_l1_verification ... ok
+test dynamic_state_mix_follows_the_phase_and_surprise ... ok
+test same_facts_produce_the_same_analysis_and_plan ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\evidence_foundation.rs (target\debug\deps\evidence_foundation-40beac1e39eed861.exe)
+
+running 7 tests
+test current_user_input_cannot_be_removed ... ok
+test unknown_provenance_cannot_become_authoritative ... ok
+test working_set_remains_task_scoped ... ok
+test tool_call_result_cannot_be_split ... ok
+test stale_hash_marks_evidence_stale ... ok
+test same_evidence_produces_deterministic_ordering ... ok
+test l3_evidence_cannot_override_conflicting_l1 ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_fixtures-5cdee65bb68dc527.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\fixtures.rs (target\debug\deps\fixtures-e595c53ca5b7eafd.exe)
+
+running 10 tests
+test fake_tool_matrix_and_invocation_recording ... ok
+test fake_clock_timestamp_type_is_kernel_timestamp ... ok
+test deterministic_ids_are_stable_and_typed ... ok
+test worker_fixture_matrix_is_offline ... ok
+test fix_002_fixtures_work_without_provider_credentials ... ok
+test fix_005_fake_clock_never_uses_wall_time ... ok
+test fixture_files_exist_and_parse ... ok
+test fix_001_scripted_provider_is_deterministic ... ok
+test fix_004_fixtures_are_parallel_safe ... ok
+test fix_003_temp_workspaces_are_isolated ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_kernel-d8783797193899ab.exe)
+
+running 12 tests
+test error::tests::every_code_has_category_and_retryable ... ok
+test cancellation::tests::cancel_token_observes_cancellation ... ok
+test cancellation::tests::cancellation_reason_roundtrips ... ok
+test error::tests::serialization_is_deterministic ... ok
+test identity::tests::id_types_are_distinct_at_compile_time ... ok
+test event::tests::metadata_roundtrips_without_business_payload ... ok
+test identity::tests::rejects_empty_oversized_malformed_and_wrong_prefix ... ok
+test identity::tests::serde_roundtrip ... ok
+test time::tests::timestamp_advance_is_deterministic ... ok
+test time::tests::timestamp_roundtrip_and_canonical_z ... ok
+test identity::tests::accepts_contract_examples ... ok
+test error::tests::unknown_internal_kind_maps_to_internal ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\domain_contract.rs (target\debug\deps\domain_contract-7cd3e7a71fce9737.exe)
+
+running 7 tests
+test every_code_has_known_category ... ok
+test id_types_do_not_interchange_silently ... ok
+test domain_error_variants_map_to_canonical_codes ... ok
+test parse_validation_rejects_bad_ids ... ok
+test timestamp_contract_examples_roundtrip ... ok
+test internal_mapping_is_deterministic_and_matches_contract ... ok
+test runtime_error_serialization_is_stable_and_rejects_unknown_fields ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\kernel_purity.rs (target\debug\deps\kernel_purity-d3c5ed89ed2ed561.exe)
+
+running 3 tests
+test declared_dependencies_are_kernel_safe ... ok
+test modules_and_public_items_match_the_reviewed_surface ... ok
+test source_has_no_infrastructure_or_business_vocabulary ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_model-45daf2e753ec3971.exe)
+
+running 90 tests
+test application::error::tests::tool_call_phase_is_terminal ... ok
+test application::error::tests::non_exhausted_errors_do_not_payload_routes ... ok
+test domain::access::tests::cost_class_roundtrips_as_snake_case ... ok
+test domain::access::tests::routing_mode_and_unknown_policy_roundtrip ... ok
+test application::error::tests::exhausted_diagnostics_contain_routes_and_no_secrets ... ok
+test domain::access::tests::cost_evidence_roundtrips_with_timestamp ... ok
+test domain::credential::tests::rejects_invalid_references ... ok
+test domain::error::tests::auth_failures_have_credential_scope_and_never_retry ... ok
+test catalog::static_catalog::tests::builtin_catalog_is_valid_and_resolves_aliases ... ok
+test catalog::static_catalog::tests::capability_gate_blocks_text_only_model ... ok
+test catalog::static_catalog::tests::declared_cost_class_must_agree_with_verified_pricing ... ok
+test catalog::static_catalog::tests::declared_cost_class_requires_pricing_evidence ... ok
+test domain::access::tests::authorization_defaults_to_enabled_when_omitted ... ok
+test catalog::static_catalog::tests::unknown_price_is_unknown_not_zero ... ok
+test domain::access::tests::authorization_is_provider_and_model_scoped ... ok
+test domain::access::tests::skip_reasons_are_stable_strings ... ok
+test catalog::static_catalog::tests::effective_cost_class_is_fail_closed_on_age ... ok
+test catalog::static_catalog::tests::builtin_cost_classes_are_explicit ... ok
+test domain::access::tests::unknown_is_a_distinct_class_not_free ... ok
+test catalog::static_catalog::tests::unknown_context_limit_is_none ... ok
+test domain::access::tests::cost_evidence_freshness_is_fail_closed ... ok
+test domain::credential::tests::material_renders_redacted ... ok
+test domain::credential::tests::parses_schemes_and_bare_names ... ok
+test domain::error::tests::capability_gate_rejects_unknown_and_unsupported ... ok
+test domain::error::tests::http_status_defaults_are_conservative ... ok
+test domain::error::tests::known_provider_options_are_validated ... ok
+test domain::error::tests::model_failures_switch_model_but_not_the_same_route ... ok
+test domain::error::tests::non_retryable_flag_forbids_same_route_retry ... ok
+test domain::error::tests::new_kinds_roundtrip_and_have_public_codes ... ok
+test domain::error::tests::rate_limit_cools_down_and_switches_provider ... ok
+test domain::error::tests::request_failures_never_retry_or_degrade_provider_health ... ok
+test domain::error::tests::transient_provider_failures_retry_then_switch ... ok
+test domain::error::tests::unknown_provider_options_are_rejected ... ok
+test domain::pricing::tests::cache_pricing_can_make_a_model_paid ... ok
+test domain::pricing::tests::cost_class_normalization_is_fail_closed ... ok
+test domain::pricing::tests::missing_price_is_unknown_not_zero ... ok
+test domain::request::tests::validate_rejects_empty_messages_and_mismatched_budget ... ok
+test domain::response::tests::unknown_finish_reason_is_preserved ... ok
+test domain::response::tests::usage_never_invents_zero ... ok
+test domain::request::tests::request_roundtrip_is_deterministic ... ok
+test routing::access::tests::authorization_entries_are_canonical_and_deduplicated ... ok
+test routing::access::tests::authorization_is_provider_scoped ... ok
+test routing::access::tests::authorized_paid_fallback_allows_only_authorized_models ... ok
+test routing::access::tests::catalog_records_are_the_only_input ... ok
+test routing::access::tests::default_policy_denies_paid_and_unknown ... ok
+test routing::access::tests::free_only_ignores_authorization ... ok
+test routing::access::tests::free_to_paid_refresh_is_denied_until_authorized ... ok
+test routing::access::tests::fresh_free_evidence_is_eligible ... ok
+test routing::access::tests::handle_publishes_monotonic_revisions_and_snapshots_are_stable ... ok
+test routing::access::tests::missing_evidence_is_unknown_for_a_declared_free_class ... ok
+test routing::access::tests::policy_ttl_applies_when_evidence_declares_none ... ok
+test routing::access::tests::snapshot_freezes_freshness_at_the_request_instant ... ok
+test routing::access::tests::stale_free_evidence_downgrades_to_unknown_and_denies ... ok
+test routing::access::tests::stale_paid_evidence_denies_even_when_authorized ... ok
+test routing::access::tests::unknown_cost_is_denied_even_with_authorization ... ok
+test routing::backoff::tests::backoff_grows_exponentially_and_caps ... ok
+test routing::backoff::tests::jitter_is_bounded_and_varies ... ok
+test routing::backoff::tests::provider_hint_wins_inside_bounds ... ok
+test routing::budget::tests::deadline_is_enforced ... ok
+test routing::budget::tests::provider_and_model_switches_are_counted_once_each ... ok
+test routing::budget::tests::route_ping_pong_is_refused ... ok
+test routing::budget::tests::same_route_retries_do_not_count_as_switches ... ok
+test routing::budget::tests::switch_budget_is_enforced ... ok
+test routing::budget::tests::total_attempt_budget_is_enforced ... ok
+test routing::candidate::tests::authorized_paid_is_ranked_behind_free_and_denied_is_last ... ok
+test routing::health::store::tests::health_key_is_provider_plus_account_and_never_a_secret ... ok
+test routing::candidate::tests::configured_order_is_kept_within_the_same_access_rank ... ok
+test routing::candidate::tests::free_only_marks_paid_and_unknown_denied ... ok
+test routing::health::store::tests::record_roundtrips_through_serde ... ok
+test routing::health::tests::adaptive_rate_limit_cooldown_escalates_without_a_hint_and_is_capped ... ok
+test routing::health::tests::auth_failure_sets_auth_state_not_circuit_state ... ok
+test routing::health::tests::cooldown_elapsed_allows_exactly_one_probe ... ok
+test routing::health::tests::circuit_can_be_disabled ... ok
+test routing::health::tests::cooling_instances_lists_shared_scopes_with_remaining_time ... ok
+test routing::health::tests::failure_window_expiry_resets_the_count ... ok
+test routing::health::tests::healthy_instance_is_allowed ... ok
+test routing::health::tests::probe_failure_reopens_the_circuit ... ok
+test routing::health::tests::probe_success_closes_the_circuit ... ok
+test routing::health::tests::provider_retry_after_hint_is_respected_and_bounded ... ok
+test routing::health::tests::rate_limit_sets_cooldown_and_blocks_other_workers ... ok
+test routing::health::tests::request_and_model_failures_do_not_degrade_provider_health ... ok
+test routing::health::tests::threshold_outage_opens_the_circuit ... ok
+test routing::health::tests::worker_a_rate_limit_is_visible_to_worker_b_through_the_shared_store ... ok
+test streaming::assembler::tests::commitment_happens_on_first_visible_text ... ok
+test streaming::assembler::tests::fragmented_tool_arguments_are_validated_on_completion ... ok
+test streaming::assembler::tests::invalid_tool_arguments_are_marked_invalid_not_dropped ... ok
+test streaming::assembler::tests::reasoning_does_not_commit_or_become_content ... ok
+test streaming::assembler::tests::response_is_not_fabricated_without_completion ... ok
+test routing::backoff::tests::retry_after_create_cancellable_sleep ... ok
+test application::limits::tests::bounded_concurrency_releases_on_drop ... ok
+
+test result: ok. 90 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\model_access_policy.rs (target\debug\deps\model_access_policy-1d6224bb50b94384.exe)
+
+running 23 tests
+test cost01_default_mode_is_free_only_and_denies_paid_and_unknown ... ok
+test cost01_builtin_catalog_classes_are_canonical ... ok
+test cost03_unknown_cost_is_denied_without_network_dispatch ... ok
+test cost12_access_diagnostics_never_contain_credentials ... ok
+test resolved_models_expose_the_canonical_cost_class ... ok
+test p37_unknown_cost_is_denied_even_when_authorized ... ok
+test authorized_paid_never_precedes_a_free_candidate ... ok
+test cost06_circuit_open_cannot_reach_an_unauthorized_paid_route ... ok
+test cost09_free_to_paid_catalog_transition_requires_authorization ... ok
+test cost02_default_gateway_dispatches_free_and_denies_paid_without_network ... ok
+test cost07_paid_fallback_requires_explicit_authorization ... ok
+test cost04_free_candidate_succeeds_so_paid_stays_unused ... ok
+test p37_incompatible_tool_model_is_skipped_before_network_dispatch ... ok
+test p37_free_only_invariant_counters_stay_zero ... ok
+test cost02_free_routes_exhaust_then_paid_is_skipped ... ok
+test cost07_authorization_is_provider_and_model_scoped ... ok
+test p37_worker_b_skips_account_after_worker_a_receives_429 ... ok
+test p37_fresh_free_is_allowed_and_stale_free_is_denied_without_network ... ok
+test cost02_revoked_authorization_applies_to_new_requests ... ok
+test cost08_policy_is_snapshotted_per_logical_request ... ok
+test cost10_third_provider_needs_no_core_change ... ok
+test cost11_skipped_paid_candidates_do_not_consume_attempt_budget ... ok
+test cost04_reliability_failures_cannot_reach_an_unauthorized_paid_route ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\model_contract.rs (target\debug\deps\model_contract-c3de0559c11feae8.exe)
+
+running 11 tests
+test capability_tri_state_is_frozen ... ok
+test error_http_mapping_is_canonical ... ok
+test usage_representation_never_invents_zero ... ok
+test canonical_response_serialization ... ok
+test tool_call_fragments_serialize ... ok
+test protocol_version_is_frozen ... ok
+test unknown_finish_reason_is_not_coerced ... ok
+test stream_events_roundtrip ... ok
+test canonical_request_serialization_is_deterministic ... ok
+test provider_error_taxonomy_roundtrips ... ok
+test unknown_provider_metadata_is_preserved ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\model_schema_drift.rs (target\debug\deps\model_schema_drift-453a8fbaf9b3284c.exe)
+
+running 2 tests
+test committed_model_schema_matches_generation ... ok
+test generation_is_deterministic ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\provider_reliability.rs (target\debug\deps\provider_reliability-81940c8ece4afbf5.exe)
+
+running 20 tests
+test cooldown_expiry_is_reported_as_a_probe ... ok
+test authentication_failure_is_terminal ... ok
+test partial_output_failure_is_not_stitched ... ok
+test invalid_request_is_terminal ... ok
+test healthy_request_records_no_failed_attempts ... ok
+test terminal_failure_surfaces_exactly_one_error_event ... ok
+test same_protocol_providers_keep_their_own_adapter ... ok
+test capability_incompatible_fallback_is_never_dispatched ... ok
+test rate_limit_cooldown_is_shared_across_requests ... ok
+test tool_call_emission_makes_stream_failure_terminal ... ok
+test rate_limited_primary_falls_back_to_another_provider ... ok
+test model_failure_switches_model_without_degrading_the_provider ... ok
+test pre_stream_failure_falls_back_safely ... ok
+test exhausted_error_reports_skipped_routes ... ok
+test exhausted_routes_return_a_deterministic_failure ... ok
+test reasoning_only_failure_phase_is_stream_started ... ok
+test transient_failure_retries_same_route_then_recovers ... ok
+test circuit_breaker_bounds_a_provider_outage ... ok
+test routing_budget_bounds_total_attempts ... ok
+test context_overflow_does_not_degrade_provider_health ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\stream_invariants.rs (target\debug\deps\stream_invariants-09134db2370013c7.exe)
+
+running 4 tests
+test successful_stream_has_exactly_one_terminal_outcome ... ok
+test post_commitment_failure_has_exactly_one_terminal_outcome ... ok
+test reasoning_only_response_stays_uncommitted ... ok
+test reasoning_deltas_count_as_stream_activity ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_platform-33f1151e6e1b4607.exe)
+
+running 44 tests
+test database::error::tests::not_found_maps_to_not_found_code ... ok
+test database::error::tests::busy_and_io_map_to_storage_error ... ok
+test database::migration::tests::tampered_checksum_stops_migration ... ok
+test configuration::provider::tests::missing_file_yields_empty_config ... ok
+test configuration::provider::tests::allow_unknown_cost_policy_is_rejected ... ok
+test configuration::provider::tests::removed_authorized_paid_preferred_mode_is_rejected ... ok
+test configuration::provider::tests::openrouter_requires_credential_reference ... ok
+test configuration::provider::tests::unknown_protocol_is_rejected ... ok
+test messaging::bus::tests::duplicate_delivery_is_possible_and_consumer_dedups ... ok
+test messaging::bus::tests::publishes_to_subscribers_without_blocking ... ok
+test messaging::bus::tests::slow_subscriber_overflows_into_lag_instead_of_blocking ... ok
+test observability::redact::tests::json_nested_error_details_are_redacted ... ok
+test observability::redact::tests::registered_secret_is_scrubbed_everywhere ... ok
+test observability::redact::tests::typed_secret_renders_redacted ... ok
+test database::paths::tests::resolve_rejects_empty_and_file_roots ... ok
+test configuration::provider::tests::valid_scripted_config_loads ... ok
+test configuration::provider::tests::disabled_authorization_is_persisted_as_revoked ... ok
+test configuration::provider::tests::missing_cost_section_defaults_to_free_only ... ok
+test process::tests::sanitized_environment_drops_secrets ... ok
+test database::migration::tests::unknown_applied_version_is_corruption ... ok
+test database::migration::tests::target_limited_migration_supports_old_fixtures ... ok
+test configuration::provider::tests::plaintext_credential_is_rejected ... ok
+test database::migration::tests::fresh_database_reaches_head_idempotently ... ok
+test process::tests::sanitized_environment_keeps_toolchain_discovery_locations ... ok
+test configuration::provider::tests::unknown_cost_mode_is_rejected ... ok
+test configuration::provider::tests::malformed_authorization_is_rejected ... ok
+test configuration::provider::tests::cost_section_parses_mode_and_authorizations ... ok
+test configuration::provider::tests::pricing_ttl_ms_parses_and_zero_is_rejected ... ok
+test configuration::provider::tests::higher_layer_authorizations_replace_the_list ... ok
+test database::connection::tests::writer_pragmas_are_verified ... ok
+test database::paths::tests::ensure_creates_layout_idempotently ... ok
+test database::integrity::tests::integrity_check_passes_on_fresh_database ... ok
+test database::connection::tests::reader_requires_existing_wal_database ... ok
+test os::windows::sandbox::tests::existing_profile_is_reused_without_recreation ... ok
+test os::capabilities::tests::probe_is_consistent_with_platform ... ok
+test database::ownership::tests::second_acquire_is_busy_until_release ... ok
+test database::reader::tests::readers_see_only_committed_state ... ok
+test database::transaction::tests::writer_is_single_threaded_and_serializes_commits ... ok
+test database::transaction::tests::commit_persists_and_rollback_does_not ... ok
+test process::tests::stdout_is_capped_and_flagged ... ok
+test process::tests::timeout_and_cancel_terminate_the_tree ... ok
+test process::tests::stdin_is_delivered ... ok
+test process::tests::exit_codes_are_captured ... ok
+test process::tests::grandchild_tree_is_terminated_on_cancel ... ok
+
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.05s
+
+     Running tests\config_contract.rs (target\debug\deps\config_contract-ebb41551d1026e79.exe)
+
+running 15 tests
+test config_002_missing_optional_config_uses_defaults ... ok
+test config_006_precedence_lowest_to_highest ... ok
+test config_006_environment_is_an_explicit_allowlist ... ok
+test config_007_secret_keys_are_rejected ... ok
+test config_005_unknown_feature_is_rejected ... ok
+test config_003_invalid_field_type_is_rejected ... ok
+test config_001_valid_config_loads ... ok
+test config_004_bad_logging_destination_file_without_path ... ok
+test config_safe_json_contains_no_raw_secret ... ok
+test config_006_profile_selection_by_override_and_env ... ok
+test config_007_secret_like_values_are_rejected ... ok
+test config_007_single_file_validation_rejects_secrets ... ok
+test config_005_unknown_field_is_rejected ... ok
+test config_runtime_root_resolution_and_absolute_paths ... ok
+test config_004_invalid_values_are_rejected_before_startup ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\handle_relative.rs (target\debug\deps\handle_relative-be0e9f6d40cfc48a.exe)
+
+running 4 tests
+test relative_components_reject_traversal_and_devices ... ok
+test handle_relative_round_trip ... ok
+test atomic_write_replaces_content ... ok
+test handle_relative_write_refuses_a_junction_swapped_after_validation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\log_contract.rs (target\debug\deps\log_contract-09c2433541b24a44.exe)
+
+running 7 tests
+test log_text_format_is_also_redacted ... ok
+test redact_json_handles_nested_structures ... ok
+test log_004_debug_mode_still_redacts ... ok
+test log_003_raw_secret_never_appears_in_logs ... ok
+test log_005_wrapped_error_is_redacted ... ok
+test log_001_structured_output_is_parseable ... ok
+test log_002_correlation_is_preserved_across_components ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\migrations.rs (target\debug\deps\migrations-d67fd86e9dc6e741.exe)
+
+running 6 tests
+test migration_rerun_is_a_no_op ... ok
+test fresh_database_reaches_head_with_checksums ... ok
+test previous_version_fixture_upgrades_and_keeps_history ... ok
+test tampered_checksum_stops_startup ... ok
+test foreign_key_and_unique_constraints_are_active ... ok
+test unknown_migration_state_fails_closed ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\transactions.rs (target\debug\deps\transactions-12af7283eb5ad66e.exe)
+
+running 5 tests
+test rollback_when_mutation_fails ... ok
+test read_only_connection_cannot_mutate ... ok
+test rollback_when_event_append_fails ... ok
+test external_write_lock_surfaces_busy_not_hang ... ok
+test writer_queue_timeout_is_bounded ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_protocol-50b72ddc0d88bbaf.exe)
+
+running 2 tests
+test version::tests::idempotency_key_validation ... ok
+test version::tests::schema_version_current_only ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\contracts.rs (target\debug\deps\contracts-4777b4a63ccd8268.exe)
+
+running 9 tests
+test contract_errors_never_contain_secret_material ... ok
+test contract_003_unknown_fields_rejected ... ok
+test contract_002_receipt_golden_fixture ... ok
+test payload_validation_is_strict ... ok
+test contract_001_command_semantic_roundtrip ... ok
+test contract_002_event_semantic_roundtrip ... ok
+test contract_003_missing_required_fields_rejected ... ok
+test event_kind_validation ... ok
+test contract_006_unsupported_schema_version_rejected ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\dependency_rules.rs (target\debug\deps\dependency_rules-adfe69373b15e5db.exe)
+
+running 2 tests
+test protocol_dependencies_are_allowlisted ... ok
+test protocol_source_has_no_capability_imports ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\schema_drift.rs (target\debug\deps\schema_drift-70a540d3d0f7443e.exe)
+
+running 4 tests
+test error_schema_covers_every_canonical_code ... ok
+test id_schema_contains_canonical_prefixes ... ok
+test committed_schemas_match_generation ... ok
+test generation_is_deterministic ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_router-d986164b480ba81b.exe)
+
+running 23 tests
+test pool::tests::globs_cover_exact_prefix_and_wildcard ... ok
+test ids::tests::ids_are_unique_and_prefixed ... ok
+test dispatch::tests::retry_after_hint_is_a_floor_not_a_ceiling ... ok
+test dispatch::tests::behaviour_table_matches_the_phase4_matrix ... ok
+test metrics::tests::snapshot_counts_outcomes_and_timeouts ... ok
+test pool::tests::provider_and_model_constraints_filter_candidates ... ok
+test pool::tests::priority_then_round_robin_balances_equal_keys ... ok
+test retention::tests::default_policy_bounds_age_and_count ... ok
+test protocol::tests::event_encoding_roundtrips_without_loss ... ok
+test timeout::tests::reasoning_deltas_are_progress_and_reset_the_idle_counter ... ok
+test security::tests::non_loopback_binds_require_a_non_empty_token ... ok
+test timeout::tests::logical_deadline_takes_precedence_over_stream_bounds ... ok
+test timeout::tests::hierarchy_uses_the_earlier_task_deadline ... ok
+test timeout::tests::attempt_ceiling_bounds_an_endlessly_progressing_stream ... ok
+test timeout::tests::diagnostics_roundtrip_and_carry_telemetry ... ok
+test timeout::tests::only_model_chunks_count_as_meaningful_progress ... ok
+test retention::tests::disabled_policy_prunes_nothing ... ok
+test protocol::tests::create_request_roundtrips_and_converts ... ok
+test timeout::tests::timeout_kinds_are_stable_and_serialize ... ok
+test security::tests::loopback_binds_do_not_require_a_token ... ok
+test timeout::tests::viable_budget_gate_refuses_a_hopeless_attempt ... ok
+test protocol::tests::payload_hash_is_stable_and_payload_sensitive ... ok
+test dispatch::tests::fairness_rotates_between_sessions ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src\main.rs (target\debug\deps\wind_router-0540bf2fdf9aa6e6.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\router_binary_baseline.rs (target\debug\deps\router_binary_baseline-f01168fdf94a4017.exe)
+
+running 1 test
+test router_binary_baseline_health_metrics_prune_and_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.18s
+
+     Running tests\router_contract.rs (target\debug\deps\router_contract-037e62fc7663f446.exe)
+
+running 10 tests
+test a_mismatched_api_version_is_rejected_with_426 ... ok
+test local_token_is_required_for_v1_endpoints ... ok
+test idempotent_submit_replays_without_a_second_attempt ... ok
+test meta_and_metrics_expose_version_and_counters ... ok
+test wire_protocol_preserves_text_reasoning_and_tool_fragments ... ok
+test router_model_port_runs_a_logical_request_end_to_end ... ok
+test same_key_different_payload_is_a_conflict ... ok
+test cancel_transitions_to_cancelled_and_ends_the_stream ... ok
+test reconnect_resumes_from_after_seq_without_a_new_attempt ... ok
+test router_model_port_forwards_cancellation_to_the_service ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+     Running tests\router_dispatch_wait.rs (target\debug\deps\router_dispatch_wait-773656980b578877.exe)
+
+running 10 tests
+test invalid_payload_fails_without_switching_keys ... ok
+test bounded_queue_rejects_when_saturated ... ok
+test cancel_interrupts_a_cooldown_wait_immediately ... ok
+test context_overflow_fails_immediately ... ok
+test transport_slot_is_held_until_the_worker_cleans_up ... ok
+test per_key_attempt_budget_stops_an_unstable_provider ... ok
+test transient_failures_retry_with_backoff_and_succeed ... ok
+test deadline_expires_while_waiting_for_cooldown ... ok
+test rate_limit_switches_key_waits_and_then_succeeds ... ok
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.55s
+
+     Running tests\router_live_smoke.rs (target\debug\deps\router_live_smoke-030700d4abfd1f4e.exe)
+
+running 1 test
+test live_smoke_against_the_router_binary ... ignored, live provider smoke; requires OPENROUTER_API_KEY and network
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\router_persistence_and_recovery.rs 
+(target\debug\deps\router_persistence_and_recovery-441be653dd101baa.exe)
+
+running 11 tests
+test stale_generation_cannot_write_events_or_commit ... ok
+test restart_while_queued_survives_and_completes ... ok
+test http_client_replays_events_after_router_restart ... ok
+test event_cursor_replays_committed_history_after_restart ... ok
+test attempt_log_stores_no_secret_or_reasoning ... ok
+test cancel_while_queued_survives_restart_without_dispatch ... ok
+test restart_while_succeeded_returns_stored_result_without_new_attempt ... ok
+test waiting_retry_past_deadline_expires_on_recovery ... ok
+test restart_after_commit_fails_interrupted_and_marks_attempt_unknown ... ok
+test cancel_while_running_is_durable_across_restart ... ok
+test restart_while_waiting_retry_resumes_after_cooldown ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.06s
+
+     Running tests\router_phase7_integration.rs (target\debug\deps\router_phase7_integration-6b76b4de49337d8a.exe)
+
+running 19 tests
+test post_commitment_failure_is_terminal_interrupted ... ok
+test paid_route_under_free_only_is_never_physically_dispatched ... ok
+test completion_before_cancel_wins_and_cancel_is_idempotent ... ok
+test explicitly_authorized_paid_route_is_dispatched ... ok
+test truncated_tool_call_stream_is_terminal_interrupted ... ok
+test independent_keys_are_not_blocked_by_a_sibling_rate_limit ... ok
+test pre_commitment_failure_retries_within_budget ... ok
+test auth_failure_quarantines_only_the_failing_key ... ok
+test cancel_and_completion_stress_keeps_one_consistent_outcome ... ok
+test cancel_before_finalize_wins_cleanly ... ok
+test restart_after_a_stored_result_returns_it_without_a_new_attempt ... ok
+test restart_while_streaming_marks_unknown_and_interrupts ... ok
+test client_that_loses_the_submit_response_reconnects_by_idempotency ... ok
+test all_keys_cooling_waits_and_resumes_automatically ... ok
+test retry_after_cooldown_is_honoured_exactly ... ok
+test shared_quota_group_cools_together ... ok
+test restart_while_waiting_resumes_at_next_eligible_at ... ok
+test a_transport_that_refuses_to_stop_holds_its_slot_until_retirement ... ok
+test store_write_failure_is_never_confirmed_as_accepted ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.65s
+
+     Running tests\router_phase7_multiprocess.rs (target\debug\deps\router_phase7_multiprocess-6f575a1ea379aa9b.exe)
+
+running 5 tests
+test child_host_submits_and_stays_attached ... ok
+test many_clients_share_one_router_process ... ok
+test router_restart_recovers_a_committed_in_flight_request ... ok
+test host_death_while_router_completes_keeps_one_logical_request ... ok
+test clients_survive_a_router_kill_and_restart ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.40s
+
+     Running tests\router_production_config.rs (target\debug\deps\router_production_config-a83239bc9d87c46c.exe)
+
+running 9 tests
+test validation_rejects_gateway_fallback ... ok
+test validation_rejects_credentials_for_unknown_providers ... ok
+test validation_rejects_duplicate_credential_ids ... ok
+test validation_rejects_unknown_access_modes ... ok
+test validation_rejects_gateway_retry_knobs ... ok
+test the_pool_selects_the_declared_credentials_in_priority_order ... ok
+test a_config_file_builds_a_working_production_service ... ok
+test provider_health_is_durable_in_the_service_store ... ok
+test router_backed_gateway_opens_exactly_the_router_attempt_budget ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests\router_quota_pool.rs (target\debug\deps\router_quota_pool-a3cfe29c3e5d730b.exe)
+
+running 9 tests
+test concurrency_limit_parks_the_third_request_until_a_slot_frees ... ok
+test rate_limited_key_switches_to_an_independent_key ... ok
+test probe_lease_is_single_flight_and_auto_revokes ... ok
+test auth_failure_quarantines_one_key_and_uses_another ... ok
+test shared_quota_group_receives_a_common_cooldown ... ok
+test no_budget_for_cooldown_reports_rate_limit_exhausted ... ok
+test audit_trail_exposes_only_credential_id ... ok
+test concurrent_requests_never_exceed_the_key_limit ... ok
+test all_keys_cooling_wait_then_resume_successfully ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.06s
+
+     Running tests\router_retention.rs (target\debug\deps\router_retention-c367890024bc0d11.exe)
+
+running 3 tests
+test a_service_without_a_policy_prunes_nothing ... ok
+test age_policy_prunes_terminal_requests_and_keeps_active_ones ... ok
+test count_policy_keeps_only_the_newest_terminal_requests ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests\router_stream_timeouts.rs (target\debug\deps\router_stream_timeouts-f7b644c77b8248d5.exe)
+
+running 11 tests
+test the_timeout_taxonomy_has_exactly_six_kinds ... ok
+test local_timeout_does_not_open_the_provider_circuit ... ok
+test heartbeat_without_progress_triggers_first_meaningful_event_timeout ... ok
+test stalled_stream_triggers_stream_idle_timeout ... ok
+test timeouts_are_explained_by_kind_and_timestamps ... ok
+test attempt_ceiling_stops_an_endlessly_progressing_stream ... ok
+test task_deadline_bounds_a_long_running_attempt ... ok
+test continuous_reasoning_past_the_legacy_120s_cap_completes ... ok
+test queued_request_expires_with_a_queue_timeout ... ok
+test a_worker_that_ignores_cancellation_is_abandoned_after_the_grace ... ok
+test quota_wait_without_viable_budget_expires_without_an_attempt ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_runtime-8167d12ed666fb8f.exe)
+
+running 2 tests
+test bootstrap::id_source::tests::generated_ids_are_canonical_and_unique ... ok
+test bootstrap::lifecycle::tests::transition_matrix_is_enforced ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\app_lifecycle.rs (target\debug\deps\app_lifecycle-d3db9d7e0d00f242.exe)
+
+running 10 tests
+test app_002_config_failure_stops_before_runtime_services ... ok
+test app_001_valid_bootstrap_reaches_ready ... ok
+test app_005_graceful_shutdown_has_clean_lifecycle ... ok
+test app_004_double_bootstrap_is_deterministic ... ok
+test app_003_dependencies_are_injected_not_constructed_by_clients ... ok
+test bootstrap_logs_share_the_correlation_id ... ok
+test doctor_reports_invalid_config_with_location ... ok
+test doctor_reports_read_only_runtime_root_clearly ... ok
+test doctor_json_output_is_parseable_and_secret_free ... ok
+test doctor_valid_environment_passes ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests\dependency_rules.rs (target\debug\deps\dependency_rules-89a495623db9be6c.exe)
+
+running 2 tests
+test runtime_dependencies_are_allowlisted ... ok
+test runtime_source_has_no_infrastructure_imports ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\durable_runtime.rs (target\debug\deps\durable_runtime-b2fdf3b7fe42b07b.exe)
+
+running 18 tests
+test g02_vertical_slice_rejects_unknown_workspace ... ok
+test g02_complete_requires_no_nonterminal_turn ... ok
+test g02_artifact_integrity_and_orphan_reconciliation ... ok
+test g02_second_runtime_for_same_root_is_busy ... ok
+test g02_expected_version_conflict_is_reported ... ok
+test g02_event_cursor_replay_and_dedup ... ok
+test g02_shutdown_releases_ownership_for_next_runtime ... ok
+test g02_command_idempotency_same_key_different_payload_conflicts ... ok
+test g02_rejected_commands_do_not_persist_idempotency_records ... ok
+test g02_fork_creates_new_id_and_leaves_source_unchanged ... ok
+test g02_concurrent_duplicate_commands_create_one_mutation ... ok
+test g02_snapshot_accelerates_and_survives_corruption ... ok
+test g02_scenario_01_durable_session_survives_restart ... ok
+test g02_command_idempotency_same_key_same_payload ... ok
+test g02_session_lifecycle_matrix_and_invalid_transitions ... ok
+test g02_recovery_marks_nonterminal_work_and_preserves_state ... ok
+test provider_health_store_follows_the_active_route ... ok
+test g02_backup_restore_roundtrip ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s
+
+     Running tests\g03_chat.rs (target\debug\deps\g03_chat-b0caea824017c9b1.exe)
+
+running 11 tests
+test g03_gateway_is_the_only_model_path_and_exposes_metrics ... ok
+test g03_budget_rejection_happens_before_dispatch ... ok
+test g03_durable_turn_cancel_command_marks_turn_cancelled ... ok
+test g03_tool_calls_are_normalized_persisted_and_not_executed ... ok
+test g03_secret_isolation_no_plaintext_credential_in_db_or_events ... ok
+test g03_multiple_turns_share_history_in_context ... ok
+test g03_basic_chat_persists_history_usage_and_survives_restart ... ok
+test g03_recovery_interrupts_inflight_model_requests ... ok
+test g03_runtime_is_responsive_while_no_requests_are_active ... ok
+test g03_cancellation_stops_the_stream_and_leaves_a_usable_session ... ok
+test g03_timeout_terminates_without_hanging ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+
+     Running tests\g04_e2e.rs (target\debug\deps\g04_e2e-62335b5bb5aeb04c.exe)
+
+running 10 tests
+test coding_task_with_effects_requires_a_verification_plan ... ok
+test e2e_09_approved_resume_correlates_the_tool_result ... ok
+test e2e_02_approval_denied_never_executes ... ok
+test informational_turn_without_effects_completes ... ok
+test e2e_04_approval_tampering_invalidates ... ok
+test e2e_03_path_escape_is_denied ... ok
+test e2e_07_crash_after_dispatch_is_reconciled_without_replay ... ok
+test e2e_05_failed_verification_never_completes ... ok
+test e2e_01_fix_bug_completes_with_deterministic_verification ... ok
+test e2e_06_cancel_terminates_a_running_process ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+
+     Running tests\g04_stabilization.rs (target\debug\deps\g04_stabilization-db72f70c1b41c36a.exe)
+
+running 6 tests
+test empty_completion_never_silently_completes ... ok
+test invalid_tool_call_is_never_dispatched ... ok
+test verification_failure_feedback_includes_command_output ... ok
+test truncated_completion_is_not_treated_as_final_answer ... ok
+test empty_completion_is_recovered_by_a_nudge ... ok
+test coding_turn_emits_turn_completed_once_after_verification ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+     Running tests\p15_optimization.rs (target\debug\deps\p15_optimization-0853ba87c3914f44.exe)
+
+running 5 tests
+test repeated_identical_read_fails_fast_as_a_loop ... ok
+test loop_nudge_lets_the_model_recover ... ok
+test repeated_verification_failure_is_not_re_executed ... ok
+test duplicate_read_is_suppressed_and_reported ... ok
+test alternating_cycle_is_detected ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+
+     Running tests\p19_context_pack.rs (target\debug\deps\p19_context_pack-856d656374fce665.exe)
+
+running 4 tests
+test completed_working_set_is_readable_through_the_repository ... ok
+test stale_working_set_entries_are_invalidated_after_a_restart ... ok
+test working_set_survives_a_restart_and_revalidates_on_load ... ok
+test the_working_set_row_is_scoped_to_its_turn ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+
+     Running tests\p20_verification_auto.rs (target\debug\deps\p20_verification_auto-73e00780ae59d91e.exe)
+
+running 4 tests
+test an_empty_derivation_never_completes ... ok
+test manual_mode_requires_an_explicit_plan ... ok
+test explicit_plans_keep_working_in_manual_mode ... ok
+test auto_mode_verifies_a_mutation_without_an_explicit_plan ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+     Running tests\p21_closed_loop.rs (target\debug\deps\p21_closed_loop-a9ed597c5ad76020.exe)
+
+running 2 tests
+test the_coding_context_is_measured_and_the_turn_closes ... ok
+test a_blind_mutation_is_blocked_and_a_read_authorizes_the_retry ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_security-b251a201d2d66b00.exe)
+
+running 1 test
+test policy::contract::tests::decision_validation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\policy.rs (target\debug\deps\policy-77c5e4d81e411851.exe)
+
+running 7 tests
+test read_only_default_allows_and_mutation_default_asks ... ok
+test sandbox_unavailable_fails_closed ... ok
+test decision_is_reproducible ... ok
+test outside_workspace_is_hard_deny ... ok
+test more_specific_ask_beats_broad_allow ... ok
+test explicit_deny_beats_broad_allow ... ok
+test toml_roundtrip_and_validation ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\sandbox_preflight.rs (target\debug\deps\sandbox_preflight-c4abde331c8ce33d.exe)
+
+running 7 tests
+test explicit_full_access_can_be_enabled ... ok
+test network_restricted_fails_closed_without_os_isolation ... ok
+test required_process_isolation_fails_closed ... ok
+test full_access_is_never_a_fallback ... ok
+test os_isolation_is_only_claimed_when_appcontainer_is_in_the_plan ... ok
+test default_config_denies_process_without_appcontainer ... ok
+test capability_model_mirrors_appcontainer_isolation ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_session-f8123bf86e077e3b.exe)
+
+running 3 tests
+test domain::state::tests::invalid_session_transitions_are_rejected ... ok
+test domain::state::tests::state_strings_roundtrip ... ok
+test domain::state::tests::valid_session_transitions ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_tooling-56683be48b47b14d.exe)
+
+running 17 tests
+test execution::budget::tests::attempts_are_numbered_until_the_budget_is_spent ... ok
+test domain::tool::tests::arguments_must_be_an_object ... ok
+test lifecycle::tool_state::tests::state_strings_roundtrip ... ok
+test execution::normalize_result::tests::artifact_refs_are_collected_recursively ... ok
+test lifecycle::tool_state::tests::terminal_and_side_effect_classification ... ok
+test registry::schema::tests::accepts_valid_arguments ... ok
+test domain::tool::tests::changed_value_changes_hash ... ok
+test registry::schema::tests::rejects_wrong_types_and_bounds ... ok
+test lifecycle::transition::tests::happy_path_transitions_are_legal ... ok
+test lifecycle::transition::tests::terminal_states_never_transition ... ok
+test lifecycle::transition::tests::transition_result_flags_only_real_changes ... ok
+test domain::tool::tests::canonical_arguments_hash_is_order_insensitive ... ok
+test execution::normalize_result::tests::tags_are_stable ... ok
+test registry::schema::tests::rejects_missing_required_and_additional_fields ... ok
+test execution::normalize_result::tests::small_outputs_stay_inline ... ok
+test lifecycle::transition::tests::approval_and_denial_paths_are_legal ... ok
+test execution::normalize_result::tests::oversized_outputs_are_replaced_by_a_marker ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_workspace-72c49507b55de901.exe)
+
+running 1 test
+test authority::tests::context_protects_runtime_and_git_paths ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\path_authority.rs (target\debug\deps\path_authority-3d2535e95fca74df.exe)
+
+running 7 tests
+test traversal_and_absolute_inputs_are_denied ... ok
+test workspace_relative_file_passes ... ok
+test protected_paths_are_denied_for_write ... ok
+test missing_file_is_not_found_for_read_and_allowed_for_write ... ok
+test hash_file_tracks_content_changes ... ok
+test junction_to_outside_is_denied ... ok
+test race_directory_replaced_by_junction_is_detected ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+   Doc-tests wind_adapters
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_agent
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_architecture_tests
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_cli
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_code_intelligence
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_context
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_fixtures
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_kernel
+
+running 1 test
+test core\kernel\wind-kernel\src\macros.rs - macros::string_enum (line 13) ... ignored
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_model
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_platform
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_protocol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_router
+
+running 1 test
+test crates\wind-router\src\report.rs - report::format_redacted_attempt_report (line 14) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+   Doc-tests wind_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_security
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_session
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_tooling
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests wind_workspace
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+== dependency checks ==
+[deps] checking dependency direction (debt allowlist: architecture-debt.toml)
+[pass] 17 package(s) checked; no new forbidden dependency or cycle
+[deps] self-test: violation fixture must fail the checker even with the allowlist
+[fail] 4 dependency violation(s):
+  - wind-kernel -> rusqlite (forbidden external crate in foundation graph)
+  - wind-agent -> wind-platform (forbidden internal edge; allowed: ["wind-kernel", "wind-model", "wind-tooling"])
+  - wind-cli -> wind-adapters (forbidden internal edge; allowed: ["wind-runtime"])
+  - wind-cli -> rusqlite (forbidden external crate in foundation graph)
+[deps] self-test PASS (violation fixture rejected)
+[deps] PASS
+== schema drift check ==
+[schema] checking drift in schemas
+[pass] 6 schema artifact(s) match canonical generation
+== uv run pytest ==
+..............                                                           [100%]
+14 passed in 0.08s
+[test] PASS (suites: rust, dependency, schema, python)
+== wind check: CLI doctor ==
+wind 0.1.0 (protocol 1, schema 1)
+Wind Doctor
+
+[PASS] code_intelligence: index READY; files=1105; symbols=7561; edges=31775; generation=185; indexable now=1105
+[PASS] config: 2 file(s) loaded; profile=local
+[PASS] config_path: D:\code_ca_nhan\WindAgent\config\wind.toml; D:\code_ca_nhan\WindAgent\config\logging.toml
+[PASS] git: git version 2.55.0.windows.2
+[PASS] logging: logging initialized with redaction enabled
+[PASS] os: windows x86_64 (windows reference platform)
+[PASS] provider_credential: default instance does not require a credential
+[PASS] providers: 1 instance(s); default=scripted-main; model=scripted/main
+[PASS] python_fixture: Python 3.12.10
+[PASS] runtime_root: writable: D:\code_ca_nhan\WindAgent\.wind
+[PASS] schema: 6 artifact(s) match canonical generation
+[PASS] storage: schema v5 (pending migrations: 0), journal_mode=wal, foreign_keys=true, artifacts=0
+[PASS] version: wind 0.1.0 (protocol 1, schema 1)
+[PASS] workspace: workspace root: D:\code_ca_nhan\WindAgent
+
+READY
+[check] PASS
+
