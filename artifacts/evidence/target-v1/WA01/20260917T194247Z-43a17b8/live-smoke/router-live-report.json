@@ -1,0 +1,176 @@
+{
+  "api_version": 1,
+  "binary_sha256": "387551ada9b70a6ae23994327952c21f2499b56ca34a785d64792ad1d6384b71",
+  "config_sha256": "508edc52b863fbb5c373ac5728aca226dcfdb161ee9baf68397177dc325a1b3f",
+  "dataset_id": "router-live-smoke-v1",
+  "dataset_sha256": "744fe55ccb619844290b18bd57e1e76564032d868b9becb948feb473cdbb0763",
+  "finished_at_utc": "2026-09-17T19:42:38.6329749Z",
+  "model": "openrouter/stealth/union-alpha",
+  "provider": "openrouter",
+  "router_metrics": "# HELP wind_router_timeouts_total Typed router timeout stops by kind.\n# TYPE wind_router_timeouts_total counter\nwind_router_timeouts_total{kind=\"queue_timeout\"} 0\n# HELP wind_router_timeouts_total Typed router timeout stops by kind.\n# TYPE wind_router_timeouts_total counter\nwind_router_timeouts_total{kind=\"quota_wait_timeout\"} 0\n# HELP wind_router_timeouts_total Typed router timeout stops by kind.\n# TYPE wind_router_timeouts_total counter\nwind_router_timeouts_total{kind=\"first_meaningful_event_timeout\"} 0\n# HELP wind_router_timeouts_total Typed router timeout stops by kind.\n# TYPE wind_router_timeouts_total counter\nwind_router_timeouts_total{kind=\"stream_idle_timeout\"} 0\n# HELP wind_router_timeouts_total Typed router timeout stops by kind.\n# TYPE wind_router_timeouts_total counter\nwind_router_timeouts_total{kind=\"attempt_duration_timeout\"} 0\n# HELP wind_router_timeouts_total Typed router timeout stops by kind.\n# TYPE wind_router_timeouts_total counter\nwind_router_timeouts_total{kind=\"logical_deadline_exceeded\"} 0\n# HELP wind_router_requests_total Logical requests by outcome.\n# TYPE wind_router_requests_total counter\nwind_router_requests_total{outcome=\"submitted\"} 8\nwind_router_requests_total{outcome=\"succeeded\"} 8\nwind_router_requests_total{outcome=\"failed\"} 0\nwind_router_requests_total{outcome=\"cancelled\"} 0\nwind_router_requests_total{outcome=\"expired\"} 0\nwind_router_requests_total{outcome=\"rejected_queue_full\"} 0\nwind_router_requests_total{outcome=\"idempotent_replays\"} 0\n# HELP wind_router_attempts_total Physical provider attempts.\n# TYPE wind_router_attempts_total counter\nwind_router_attempts_total{outcome=\"opened\"} 8\nwind_router_attempts_total{outcome=\"unknown\"} 0\n# HELP wind_router_abandoned_workers_total Workers that ignored cancellation past the grace.\n# TYPE wind_router_abandoned_workers_total counter\nwind_router_abandoned_workers_total 0\n# HELP wind_router_transport_in_flight Transport slots held by running or abandoned workers.\n# TYPE wind_router_transport_in_flight gauge\nwind_router_transport_in_flight 0\n# HELP wind_router_transport_waiters Logical requests queued for a transport turn.\n# TYPE wind_router_transport_waiters gauge\nwind_router_transport_waiters 0\n# HELP wind_router_transport_capacity Configured transport-slot ceiling.\n# TYPE wind_router_transport_capacity gauge\nwind_router_transport_capacity 2\n# HELP wind_router_active_requests Non-terminal logical requests in the durable store.\n# TYPE wind_router_active_requests gauge\nwind_router_active_requests 0\n# HELP wind_router_abandoned_workers Abandoned workers that still hold their slot.\n# TYPE wind_router_abandoned_workers gauge\nwind_router_abandoned_workers 0\n",
+  "service_version": "0.1.0",
+  "summary": {
+    "attempts_total": 8,
+    "failed": 0,
+    "rewards": 8,
+    "succeeded": 8,
+    "total": 8,
+    "usage_known": 8,
+    "usage_unknown": 0
+  },
+  "tasks": [
+    {
+      "attempts": 1,
+      "category": "short",
+      "elapsed_ms": 5534,
+      "error_kind": null,
+      "id": "t01-short",
+      "reward": 1,
+      "state": "Succeeded",
+      "usage": {
+        "cache_read_tokens": 12,
+        "cache_write_tokens": null,
+        "cost_source": "openrouter-usage",
+        "cost_usd": 0.0,
+        "input_tokens": 23,
+        "output_tokens": 90,
+        "reasoning_tokens": 0,
+        "total_tokens": 113
+      }
+    },
+    {
+      "attempts": 1,
+      "category": "short",
+      "elapsed_ms": 7108,
+      "error_kind": null,
+      "id": "t02-arithmetic",
+      "reward": 1,
+      "state": "Succeeded",
+      "usage": {
+        "cache_read_tokens": 0,
+        "cache_write_tokens": null,
+        "cost_source": "openrouter-usage",
+        "cost_usd": 0.0,
+        "input_tokens": 15,
+        "output_tokens": 19,
+        "reasoning_tokens": 0,
+        "total_tokens": 34
+      }
+    },
+    {
+      "attempts": 1,
+      "category": "reasoning",
+      "elapsed_ms": 4821,
+      "error_kind": null,
+      "id": "t03-reasoning",
+      "reward": 1,
+      "state": "Succeeded",
+      "usage": {
+        "cache_read_tokens": 0,
+        "cache_write_tokens": null,
+        "cost_source": "openrouter-usage",
+        "cost_usd": 0.0,
+        "input_tokens": 53,
+        "output_tokens": 120,
+        "reasoning_tokens": 0,
+        "total_tokens": 173
+      }
+    },
+    {
+      "attempts": 1,
+      "category": "reasoning",
+      "elapsed_ms": 5463,
+      "error_kind": null,
+      "id": "t04-reasoning",
+      "reward": 1,
+      "state": "Succeeded",
+      "usage": {
+        "cache_read_tokens": 12,
+        "cache_write_tokens": null,
+        "cost_source": "openrouter-usage",
+        "cost_usd": 0.0,
+        "input_tokens": 31,
+        "output_tokens": 427,
+        "reasoning_tokens": 0,
+        "total_tokens": 458
+      }
+    },
+    {
+      "attempts": 1,
+      "category": "long",
+      "elapsed_ms": 28074,
+      "error_kind": null,
+      "id": "t05-long",
+      "reward": 1,
+      "state": "Succeeded",
+      "usage": {
+        "cache_read_tokens": 0,
+        "cache_write_tokens": null,
+        "cost_source": "openrouter-usage",
+        "cost_usd": 0.0,
+        "input_tokens": 16,
+        "output_tokens": 1533,
+        "reasoning_tokens": 0,
+        "total_tokens": 1549
+      }
+    },
+    {
+      "attempts": 1,
+      "category": "structured",
+      "elapsed_ms": 5580,
+      "error_kind": null,
+      "id": "t06-structured",
+      "reward": 1,
+      "state": "Succeeded",
+      "usage": {
+        "cache_read_tokens": 0,
+        "cache_write_tokens": null,
+        "cost_source": "openrouter-usage",
+        "cost_usd": 0.0,
+        "input_tokens": 13,
+        "output_tokens": 33,
+        "reasoning_tokens": 0,
+        "total_tokens": 46
+      }
+    },
+    {
+      "attempts": 1,
+      "category": "code",
+      "elapsed_ms": 6288,
+      "error_kind": null,
+      "id": "t07-code",
+      "reward": 1,
+      "state": "Succeeded",
+      "usage": {
+        "cache_read_tokens": 0,
+        "cache_write_tokens": null,
+        "cost_source": "openrouter-usage",
+        "cost_usd": 0.0,
+        "input_tokens": 27,
+        "output_tokens": 98,
+        "reasoning_tokens": 0,
+        "total_tokens": 125
+      }
+    },
+    {
+      "attempts": 1,
+      "category": "short",
+      "elapsed_ms": 7343,
+      "error_kind": null,
+      "id": "t08-vietnamese",
+      "reward": 1,
+      "state": "Succeeded",
+      "usage": {
+        "cache_read_tokens": 0,
+        "cache_write_tokens": null,
+        "cost_source": "openrouter-usage",
+        "cost_usd": 0.0,
+        "input_tokens": 13,
+        "output_tokens": 3,
+        "reasoning_tokens": 0,
+        "total_tokens": 16
+      }
+    }
+  ],
+  "workers": 2
+}
