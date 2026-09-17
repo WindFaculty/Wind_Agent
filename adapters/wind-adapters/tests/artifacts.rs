@@ -16,6 +16,9 @@ struct Fixture {
     storage: Arc<Storage>,
     store: ArtifactStore,
     session: SessionId,
+    ids: Arc<dyn IdSource>,
+    clock: Arc<dyn Clock>,
+    events: EventStore,
 }
 
 fn fixture(grace: Duration) -> Fixture {
@@ -67,9 +70,9 @@ fn fixture(grace: Duration) -> Fixture {
     );
     let store = ArtifactStore::new(
         Arc::clone(&storage),
-        ids as Arc<dyn IdSource>,
-        clock as Arc<dyn Clock>,
-        events,
+        ids.clone() as Arc<dyn IdSource>,
+        clock.clone() as Arc<dyn Clock>,
+        events.clone(),
         Arc::new(EventBus::new()),
         grace,
     );
@@ -78,7 +81,46 @@ fn fixture(grace: Duration) -> Fixture {
         storage,
         store,
         session,
+        ids: ids as Arc<dyn IdSource>,
+        clock: clock as Arc<dyn Clock>,
+        events,
     }
+}
+
+/// WA01 B07: a store whose free-space probe is deterministic.
+fn store_with_probe(fixture: &Fixture, available: Option<u64>) -> ArtifactStore {
+    struct Fixed(Option<u64>);
+    impl wind_platform::filesystem::SpaceProbe for Fixed {
+        fn available_bytes(&self, _path: &std::path::Path) -> Option<u64> {
+            self.0
+        }
+    }
+    ArtifactStore::new(
+        Arc::clone(&fixture.storage),
+        Arc::clone(&fixture.ids),
+        Arc::clone(&fixture.clock),
+        fixture.events.clone(),
+        Arc::new(EventBus::new()),
+        Duration::ZERO,
+    )
+    .with_space_probe(Arc::new(Fixed(available)))
+    .with_min_free_bytes(64 * 1024 * 1024)
+}
+
+fn write_to(
+    fixture: &Fixture,
+    store: &ArtifactStore,
+    bytes: &[u8],
+) -> Result<wind_adapters::filesystem::ArtifactView, wind_adapters::filesystem::ArtifactError> {
+    store.write(WriteRequest {
+        session_id: fixture.session.clone(),
+        turn_id: None,
+        kind: "test".to_string(),
+        mime_type: Some("application/octet-stream".to_string()),
+        provenance: None,
+        correlation_id: CorrelationId::new("corr_artifacts").unwrap(),
+        bytes: bytes.to_vec(),
+    })
 }
 
 fn write(fixture: &Fixture, bytes: &[u8]) -> wind_adapters::filesystem::ArtifactView {
@@ -212,4 +254,45 @@ fn dead_owner_temp_is_cleaned_and_ledgered() {
         .find(|row| row.rel_path.ends_with("art_dead.tmp"))
         .expect("orphan recorded");
     assert!(row.resolved_at.is_some());
+}
+
+/// WA01 B07: the admission floor rejects the write before any temp file or
+/// metadata exists — no partial state, typed finite reason.
+#[test]
+fn full_volume_is_rejected_without_partial_state() {
+    let fixture = fixture(Duration::ZERO);
+    let store = store_with_probe(&fixture, Some(1024));
+    let error = write_to(&fixture, &store, b"a payload larger than the floor").unwrap_err();
+    assert!(
+        error.is_insufficient_space(),
+        "expected the typed out-of-space failure: {error}"
+    );
+    assert!(
+        error.to_string().contains("insufficient disk space"),
+        "the reason must be finite and explicit: {error}"
+    );
+
+    let count: i64 = fixture
+        .storage
+        .read(|conn| {
+            conn.raw()
+                .query_row("SELECT COUNT(*) FROM artifacts", [], |row| row.get(0))
+                .map_err(StorageError::from)
+        })
+        .unwrap();
+    assert_eq!(count, 0, "no artifact row may exist after a rejected write");
+    let leftovers = std::fs::read_dir(fixture.storage.paths().tmp_dir())
+        .unwrap()
+        .count();
+    assert_eq!(leftovers, 0, "no temp file may survive a rejected write");
+}
+
+/// A volume that cannot be measured is not treated as full (the write may
+/// still succeed; a real short write is mapped by the store).
+#[test]
+fn unmeasurable_volume_is_not_treated_as_full() {
+    let fixture = fixture(Duration::ZERO);
+    let store = store_with_probe(&fixture, None);
+    let view = write_to(&fixture, &store, b"still writable").expect("write succeeds");
+    assert!(fixture.store.inspect(&view.artifact_id).is_ok());
 }

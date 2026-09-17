@@ -119,6 +119,7 @@ pub fn resolve(
         storage: StorageLayer {
             durability: Some("normal".to_string()),
             busy_timeout_ms: Some(DEFAULT_SQLITE_BUSY_TIMEOUT_MS),
+            min_free_bytes: Some(crate::filesystem::DEFAULT_MIN_FREE_BYTES),
         },
         diagnostics: DiagnosticsLayer {
             telemetry: Some(false),
@@ -358,6 +359,10 @@ fn validate(
         storage: StorageSettings {
             durability,
             busy_timeout_ms,
+            min_free_bytes: wind
+                .storage
+                .min_free_bytes
+                .unwrap_or(crate::filesystem::DEFAULT_MIN_FREE_BYTES),
         },
         telemetry: wind.diagnostics.telemetry.unwrap_or(false),
         features,

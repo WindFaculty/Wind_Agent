@@ -19,6 +19,7 @@ use wind_kernel::{
     ArtifactId, Clock, CorrelationId, IdKind, IdSource, SessionId, Timestamp, TurnId,
 };
 use wind_platform::database::{Storage, StorageError, WriteTx};
+use wind_platform::filesystem::{ensure_space, OsSpaceProbe, SpaceProbe, DEFAULT_MIN_FREE_BYTES};
 use wind_platform::messaging::EventBus;
 use wind_platform::os::process_alive;
 
@@ -84,6 +85,8 @@ pub struct ArtifactStore {
     events: EventStore,
     bus: Arc<EventBus>,
     grace: Duration,
+    space_probe: Arc<dyn SpaceProbe>,
+    min_free_bytes: u64,
 }
 
 impl ArtifactStore {
@@ -102,7 +105,25 @@ impl ArtifactStore {
             events,
             bus,
             grace,
+            space_probe: Arc::new(OsSpaceProbe),
+            min_free_bytes: DEFAULT_MIN_FREE_BYTES,
         }
+    }
+
+    /// WA01 B07: inject the free-space probe (tests use a deterministic one).
+    pub fn with_space_probe(mut self, probe: Arc<dyn SpaceProbe>) -> Self {
+        self.space_probe = probe;
+        self
+    }
+
+    /// WA01 B07: free-space floor kept untouched by artifact writes.
+    pub fn with_min_free_bytes(mut self, min_free_bytes: u64) -> Self {
+        self.min_free_bytes = min_free_bytes;
+        self
+    }
+
+    pub fn min_free_bytes(&self) -> u64 {
+        self.min_free_bytes
     }
 
     pub fn storage_key(artifact_id: &ArtifactId) -> String {
@@ -133,6 +154,16 @@ impl ArtifactStore {
         let final_path = self.storage.paths().runtime_root().join(&storage_key);
         let temp_path = self.temp_path(&artifact_id);
         let inflight_path = self.inflight_path(&artifact_id);
+
+        // WA01 B07: admission before any temp file exists. A volume that cannot
+        // be measured is not blocked here; a short write still maps to the
+        // same typed out-of-space failure below.
+        ensure_space(
+            self.space_probe.as_ref(),
+            &self.storage.paths().tmp_dir(),
+            request.bytes.len() as u64,
+            self.min_free_bytes,
+        )?;
 
         self.create_temp(&temp_path)?;
         self.write_inflight_marker(&inflight_path)?;
@@ -212,16 +243,14 @@ impl ArtifactStore {
     }
 
     fn write_inflight_marker(&self, path: &Path) -> Result<(), ArtifactError> {
-        let mut file =
-            File::create(path).map_err(|error| ArtifactError::io(path.display(), error))?;
+        let mut file = File::create(path).map_err(|error| io_error(path, error))?;
         writeln!(file, "pid={} started={}", std::process::id(), unix_now())
-            .map_err(|error| ArtifactError::io(path.display(), error))?;
-        file.sync_all()
-            .map_err(|error| ArtifactError::io(path.display(), error))
+            .map_err(|error| io_error(path, error))?;
+        file.sync_all().map_err(|error| io_error(path, error))
     }
 
     fn create_temp(&self, path: &Path) -> Result<(), ArtifactError> {
-        File::create(path).map_err(|error| ArtifactError::io(path.display(), error))?;
+        File::create(path).map_err(|error| io_error(path, error))?;
         Ok(())
     }
 
@@ -230,14 +259,12 @@ impl ArtifactStore {
             .write(true)
             .truncate(true)
             .open(path)
-            .map_err(|error| ArtifactError::io(path.display(), error))?;
+            .map_err(|error| io_error(path, error))?;
         file.write_all(bytes)
-            .map_err(|error| ArtifactError::io(path.display(), error))?;
-        file.flush()
-            .map_err(|error| ArtifactError::io(path.display(), error))?;
+            .map_err(|error| io_error(path, error))?;
+        file.flush().map_err(|error| io_error(path, error))?;
         // Durable bytes before metadata (ADR-005).
-        file.sync_all()
-            .map_err(|error| ArtifactError::io(path.display(), error))
+        file.sync_all().map_err(|error| io_error(path, error))
     }
 
     fn finalize_file(&self, temp: &Path, final_path: &Path) -> Result<(), ArtifactError> {
@@ -247,7 +274,7 @@ impl ArtifactStore {
                 final_path.display()
             )));
         };
-        fs::create_dir_all(parent).map_err(|error| ArtifactError::io(parent.display(), error))?;
+        fs::create_dir_all(parent).map_err(|error| io_error(parent, error))?;
         if !same_volume(temp, final_path) {
             return Err(ArtifactError::Integrity(
                 "artifact temp and final paths are on different volumes; rename is not atomic"
@@ -255,10 +282,17 @@ impl ArtifactStore {
             ));
         }
         fs::rename(temp, final_path).map_err(|error| {
-            ArtifactError::io(
-                final_path.display(),
-                format!("atomic rename failed: {error}"),
-            )
+            if is_storage_full(&error) {
+                ArtifactError::InsufficientSpace {
+                    path: final_path.display().to_string(),
+                    reason: format!("atomic rename failed: {error}"),
+                }
+            } else {
+                ArtifactError::io(
+                    final_path.display(),
+                    format!("atomic rename failed: {error}"),
+                )
+            }
         })
     }
 
@@ -475,6 +509,29 @@ fn unix_now() -> u64 {
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+
+/// WA01 B07: a full volume is a typed, finite failure — never a generic IO
+/// error and never a retry signal.
+fn io_error(path: &Path, error: std::io::Error) -> ArtifactError {
+    if is_storage_full(&error) {
+        return ArtifactError::InsufficientSpace {
+            path: path.display().to_string(),
+            reason: format!("filesystem reported out of space: {error}"),
+        };
+    }
+    ArtifactError::Io {
+        path: path.display().to_string(),
+        reason: error.to_string(),
+    }
+}
+
+fn is_storage_full(error: &std::io::Error) -> bool {
+    if error.kind() == std::io::ErrorKind::StorageFull {
+        return true;
+    }
+    // ERROR_DISK_FULL (112) and ENOSPC (28) in case the kind is not mapped.
+    matches!(error.raw_os_error(), Some(112) | Some(28))
 }
 
 fn read_owner_pid(marker: &Path) -> Option<u32> {

@@ -51,6 +51,9 @@ pub struct StorageLayer {
     pub durability: Option<String>,
     #[serde(default)]
     pub busy_timeout_ms: Option<u64>,
+    /// Free-space floor kept untouched by artifact/output writes (WA01 B07).
+    #[serde(default)]
+    pub min_free_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -106,6 +109,9 @@ impl WindLayer {
         }
         if higher.storage.busy_timeout_ms.is_some() {
             self.storage.busy_timeout_ms = higher.storage.busy_timeout_ms;
+        }
+        if higher.storage.min_free_bytes.is_some() {
+            self.storage.min_free_bytes = higher.storage.min_free_bytes;
         }
         if higher.diagnostics.telemetry.is_some() {
             self.diagnostics.telemetry = higher.diagnostics.telemetry;
@@ -323,6 +329,8 @@ pub struct LoggingSettings {
 pub struct StorageSettings {
     pub durability: Durability,
     pub busy_timeout_ms: u64,
+    /// Free-space floor kept untouched by artifact/output writes (WA01 B07).
+    pub min_free_bytes: u64,
 }
 
 /// Immutable, validated configuration used to start the runtime.
@@ -359,6 +367,7 @@ impl EffectiveConfig {
             "storage": {
                 "durability": self.storage.durability.as_str(),
                 "busy_timeout_ms": self.storage.busy_timeout_ms,
+                "min_free_bytes": self.storage.min_free_bytes,
             },
             "diagnostics": {
                 "telemetry": self.telemetry,

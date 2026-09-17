@@ -59,6 +59,9 @@ pub struct SpillAdapter {
     pub(crate) events: EventStore,
     pub(crate) bus: Arc<EventBus>,
     pub(crate) grace: std::time::Duration,
+    /// WA01 B07: free-space floor for output spill, shared with the artifact
+    /// facade through `storage.min_free_bytes`.
+    pub(crate) min_free_bytes: u64,
 }
 
 impl OutputSpill for SpillAdapter {
@@ -78,7 +81,8 @@ impl OutputSpill for SpillAdapter {
             self.events.clone(),
             Arc::clone(&self.bus),
             self.grace,
-        );
+        )
+        .with_min_free_bytes(self.min_free_bytes);
         let view = store
             .write(WriteRequest {
                 session_id: operation.session_id.clone(),
@@ -92,7 +96,13 @@ impl OutputSpill for SpillAdapter {
                 correlation_id: correlation,
                 bytes,
             })
-            .map_err(|error| ToolError::Io(error.to_string()))?;
+            .map_err(|error| {
+                if error.is_insufficient_space() {
+                    ToolError::InsufficientStorage(error.to_string())
+                } else {
+                    ToolError::Io(error.to_string())
+                }
+            })?;
         Ok(view.artifact_id)
     }
 }

@@ -167,7 +167,8 @@ impl WindRuntime {
             events.clone(),
             Arc::clone(&bus),
             options.artifact_grace.unwrap_or(Duration::from_secs(300)),
-        );
+        )
+        .with_min_free_bytes(config.storage.min_free_bytes);
 
         // G03 model runtime: provider configuration -> catalog/adapters/secrets
         // -> gateway -> direct-strategy agent runtime.
@@ -288,6 +289,7 @@ impl WindRuntime {
             Arc::clone(&ids),
             Arc::clone(&clock),
             options.artifact_grace.unwrap_or(Duration::from_secs(300)),
+            config.storage.min_free_bytes,
             Arc::clone(model.agent()),
             options.verification_mode,
             options.verification_targets.clone(),

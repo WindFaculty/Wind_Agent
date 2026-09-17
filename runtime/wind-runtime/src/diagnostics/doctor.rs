@@ -340,6 +340,10 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
                 "storage".to_string(),
                 check_storage(&config.runtime_root, config.storage.busy_timeout_ms),
             );
+            checks.insert(
+                "disk_space".to_string(),
+                check_disk_space(&config.runtime_root, config.storage.min_free_bytes),
+            );
         }
         None => {
             checks.insert(
@@ -351,6 +355,13 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
             );
             checks.insert(
                 "storage".to_string(),
+                Check {
+                    status: CheckStatus::Skip,
+                    detail: "skipped because configuration is invalid".to_string(),
+                },
+            );
+            checks.insert(
+                "disk_space".to_string(),
                 Check {
                     status: CheckStatus::Skip,
                     detail: "skipped because configuration is invalid".to_string(),
@@ -392,6 +403,40 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
     );
 
     DoctorReport { checks }
+}
+
+/// WA01 B07: free space below `storage.min_free_bytes` is a finite failure
+/// (writes would be rejected), not a silent warning. A volume that cannot be
+/// measured is skipped, never reported healthy.
+fn check_disk_space(runtime_root: &Path, min_free_bytes: u64) -> Check {
+    let root = if runtime_root.is_dir() {
+        runtime_root
+    } else {
+        runtime_root.parent().unwrap_or(runtime_root)
+    };
+    let probe = wind_platform::filesystem::OsSpaceProbe;
+    let Some(available) = wind_platform::filesystem::SpaceProbe::available_bytes(&probe, root)
+    else {
+        return Check {
+            status: CheckStatus::Skip,
+            detail: format!("free space unknown at {}", root.display()),
+        };
+    };
+    if available < min_free_bytes {
+        return Check {
+            status: CheckStatus::Fail,
+            // The exact free-byte count drifts between runs, so the detail
+            // states the floor (deterministic) instead of the measurement.
+            detail: format!(
+                "free space below the configured floor of {min_free_bytes} bytes at {}",
+                root.display()
+            ),
+        };
+    }
+    Check {
+        status: CheckStatus::Pass,
+        detail: format!("at least {min_free_bytes} bytes free at {}", root.display()),
+    }
 }
 
 /// Read-only storage check: never creates, migrates or locks the database.

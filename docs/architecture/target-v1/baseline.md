@@ -122,6 +122,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/wa00-fault-harness.p
 3. Ngưỡng/flake tolerance của gate trước khi B01 xong (không đặt SLO tùy tiện; đo lại sau fix).
 4. Disk quota (S15) và live-provider grant (B07/B08) — owner WA10/WA01 khi có cơ chế.
 
+> Cập nhật WA01 (18/09/2026): cả 4 open questions đã chốt — #1 ADR-018 §8.1 (B02, `20260917T181534Z-1fbd6a6`); #2 ADR-018 §8.2 (B05, `20260917T184643Z-fbdb428`); #3 đo lại sau B01 (p27 10/10, stress 0/120, `20260917T174947Z-86aff15`); #4 B07 `20260917T200708Z-0382b02` + B08 `20260917T194247Z-43a17b8`. Kết quả WA01: [WA01-backlog](../../development/target-v1/WA01-backlog.md).
+
 **Backlog**: `docs/development/target-v1/WA01-backlog.md` (B01–B09, severity, test cần đạt).
 **Batch WA02**: `migration-map.md` §4 (B1–B4 + spike SP-A..SP-E).
 

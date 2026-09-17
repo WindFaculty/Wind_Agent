@@ -189,6 +189,28 @@ fn doctor_valid_environment_passes() {
     assert_eq!(report.checks["runtime_root"].status, CheckStatus::Pass);
     assert_eq!(report.checks["logging"].status, CheckStatus::Pass);
     assert_eq!(report.checks["schema"].status, CheckStatus::Skip);
+    assert_eq!(report.checks["disk_space"].status, CheckStatus::Pass);
+}
+
+/// WA01 B07: a free-space floor that cannot be satisfied fails the doctor with
+/// a finite reason instead of silently passing.
+#[test]
+fn doctor_reports_low_disk_against_the_configured_floor() {
+    let config = format!("{VALID_CONFIG}\n[storage]\nmin_free_bytes = {}\n", i64::MAX);
+    let ws = workspace_with(&config);
+    let mut options = DoctorOptions::new(ws.path(), "0.1.0");
+    options.env = Some(BTreeMap::new());
+    options.logging_initialized = true;
+    let report = run_doctor(&options);
+    assert!(!report.is_ok(), "the doctor must fail on low disk");
+    let check = &report.checks["disk_space"];
+    assert_eq!(check.status, CheckStatus::Fail);
+    assert!(
+        check.detail.contains("below the configured floor")
+            && check.detail.contains(&i64::MAX.to_string()),
+        "the reason must be finite and explicit: {}",
+        check.detail
+    );
 }
 
 #[test]

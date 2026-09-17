@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WindAgent — Kiến trúc đích v1.0</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<style>
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --ink: #1f2328;
+  --ink-soft: #4a5560;
+  --line: #d9dee3;
+  --accent: #0b5fa5;
+  --accent-soft: #e8f1f9;
+  --code-bg: #f2f4f7;
+  --sidebar-bg: #ffffff;
+  --font-body: "Segoe UI", "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-mono: "Cascadia Code", "Consolas", "JetBrains Mono", "Courier New", monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.68;
+}
+.wrapper {
+  display: grid;
+  grid-template-columns: 330px minmax(0, 1fr);
+  max-width: 1560px;
+  margin: 0 auto;
+  min-height: 100vh;
+}
+nav.toc {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 28px 20px 60px 28px;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--line);
+  font-size: 13.5px;
+}
+nav.toc .toc-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  margin: 0 0 14px;
+}
+nav.toc ul { list-style: none; margin: 0; padding-left: 14px; }
+nav.toc > ul { padding-left: 0; }
+nav.toc li { margin: 1px 0; }
+nav.toc a {
+  display: block;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+  text-decoration: none;
+  border-left: 2px solid transparent;
+}
+nav.toc a:hover { color: var(--accent); background: var(--accent-soft); }
+nav.toc > ul > li > a { color: var(--ink); font-weight: 600; }
+main {
+  padding: 48px 64px 120px;
+  background: var(--surface);
+  min-width: 0;
+}
+main > h1:first-child { margin-top: 0; }
+h1, h2, h3 {
+  font-weight: 650;
+  line-height: 1.28;
+  color: #11161b;
+  scroll-margin-top: 24px;
+}
+h1 {
+  font-size: 2.05em;
+  margin: 0 0 8px;
+  padding-bottom: 14px;
+  border-bottom: 3px solid var(--accent);
+}
+h2 {
+  font-size: 1.5em;
+  margin: 2.4em 0 .7em;
+  padding-bottom: .35em;
+  border-bottom: 1px solid var(--line);
+}
+h3 { font-size: 1.17em; margin: 1.8em 0 .55em; }
+p { margin: .65em 0; }
+main > p:first-of-type { color: var(--ink-soft); }
+a { color: var(--accent); }
+code {
+  font-family: var(--font-mono);
+  font-size: .875em;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: .1em .38em;
+}
+pre {
+  background: #1e242c;
+  color: #e6edf3;
+  border-radius: 10px;
+  padding: 18px 20px;
+  overflow-x: auto;
+  font-size: 13.5px;
+  line-height: 1.55;
+  border: 1px solid #2e3742;
+}
+pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font-size: 1em;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1.2em 0;
+  font-size: .925em;
+  display: block;
+  overflow-x: auto;
+}
+th, td {
+  border: 1px solid var(--line);
+  padding: 9px 13px;
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  background: #eef1f4;
+  font-weight: 650;
+  white-space: nowrap;
+}
+tr:nth-child(even) td { background: #fafbfc; }
+table code { white-space: nowrap; }
+ul, ol { padding-left: 1.6em; }
+li { margin: .3em 0; }
+blockquote {
+  margin: 1.2em 0;
+  padding: .6em 1.1em;
+  border-left: 4px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 0 8px 8px 0;
+  color: var(--ink-soft);
+}
+hr { border: 0; border-top: 1px solid var(--line); margin: 2.5em 0; }
+.mermaid {
+  margin: 1.5em 0;
+  padding: 22px 16px;
+  background: #fbfcfd;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: center;
+  overflow-x: auto;
+}
+.mermaid svg { max-width: 100%; height: auto; }
+@media (max-width: 1024px) {
+  .wrapper { grid-template-columns: 1fr; }
+  nav.toc { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  main { padding: 32px 24px 90px; }
+}
+@media print {
+  nav.toc { display: none; }
+  .wrapper { grid-template-columns: 1fr; }
+  main { padding: 0; }
+  pre { background: #f2f4f7; color: #1f2328; }
+}
+</style>
+</head>
+<body>
+<div class="wrapper">
+<nav class="toc">
+<div class="toc-title">Mục lục</div>
+<div class="toc">
+<ul>
+<li><a href="#windagent-kien-truc-ich-v10">WindAgent — Kiến trúc đích v1.0</a><ul>
+<li><a href="#1-quyet-inh-san-pham-a-chot">1. Quyết định sản phẩm đã chốt</a></li>
+<li><a href="#2-cac-nguyen-tac-kien-truc">2. Các nguyên tắc kiến trúc</a></li>
+<li><a href="#3-so-o-chay-ich">3. Sơ đồ chạy đích</a><ul>
+<li><a href="#process-topology">Process topology</a></li>
+</ul>
+</li>
+<li><a href="#4-cau-truc-repository-gom-theo-capability">4. Cấu trúc repository: gom theo capability</a><ul>
+<li><a href="#mau-ben-trong-capability">Mẫu bên trong capability</a></li>
+<li><a href="#quy-tac-giup-ai-ieu-huong">Quy tắc giúp AI điều hướng</a></li>
+</ul>
+</li>
+<li><a href="#5-ownership-va-dependency">5. Ownership và dependency</a></li>
+<li><a href="#6-desktop-va-control-api">6. Desktop và control API</a></li>
+<li><a href="#7-task-model-tong-quat">7. Task model tổng quát</a></li>
+<li><a href="#8-agent-chinh-worker-va-tai-nguyen">8. Agent chính, worker và tài nguyên</a><ul>
+<li><a href="#resource-arbitration">Resource arbitration</a></li>
+</ul>
+</li>
+<li><a href="#9-intelligence-hieu-repo-va-moi-truong-khac-nhau">9. Intelligence: hiểu repo và môi trường khác nhau</a></li>
+<li><a href="#10-mot-execution-gate-cho-moi-tool">10. Một execution gate cho mọi tool</a></li>
+<li><a href="#11-integration-sdk-va-capability-discovery">11. Integration SDK và capability discovery</a><ul>
+<li><a href="#unity">Unity</a></li>
+<li><a href="#unreal-engine">Unreal Engine</a></li>
+<li><a href="#browser-va-research">Browser và research</a></li>
+</ul>
+</li>
+<li><a href="#12-recording-la-subsystem-thoi-gian-thuc">12. Recording là subsystem thời gian thực</a></li>
+<li><a href="#13-router-va-model-policy">13. Router và model policy</a></li>
+<li><a href="#14-persistence-events-va-recovery">14. Persistence, events và recovery</a></li>
+<li><a href="#15-vong-hoc-sau-moi-run">15. Vòng học sau mỗi run</a></li>
+<li><a href="#16-skill-tu-viet-va-tu-mo-rong">16. Skill tự viết và tự mở rộng</a></li>
+<li><a href="#17-beta-tu-chu-va-stable-uoc-bao-ve">17. Beta tự chủ và stable được bảo vệ</a><ul>
+<li><a href="#ba-vung-tin-cay">Ba vùng tin cậy</a></li>
+<li><a href="#candidate-lifecycle">Candidate lifecycle</a></li>
+</ul>
+</li>
+<li><a href="#18-anh-gia-oc-lap-va-tranh-tu-toi-uu-sai">18. Đánh giá độc lập và tránh tự tối ưu sai</a></li>
+<li><a href="#19-bao-mat-va-quyen-tu-chu">19. Bảo mật và quyền tự chủ</a></li>
+<li><a href="#20-hieu-nang-va-kha-nang-quan-sat">20. Hiệu năng và khả năng quan sát</a></li>
+<li><a href="#21-chuyen-tu-kien-truc-hien-tai">21. Chuyển từ kiến trúc hiện tại</a></li>
+<li><a href="#22-lo-trinh-trien-khai-va-gate">22. Lộ trình triển khai và gate</a></li>
+<li><a href="#23-cac-acceptance-scenario-bat-buoc">23. Các acceptance scenario bắt buộc</a></li>
+<li><a href="#24-pham-vi-cam-ket">24. Phạm vi cam kết</a></li>
+</ul>
+</li>
+</ul>
+</div>
+
+</nav>
+<main>
+<h1 id="windagent-kien-truc-ich-v10">WindAgent — Kiến trúc đích v1.0</h1>
+<p>Ngày: 17/09/2026. Trạng thái: thiết kế đề xuất để triển khai, không phải mô tả tính năng đã tồn tại.</p>
+<p>Nguồn baseline: báo cáo kiến trúc do người dùng cung cấp, HEAD <code>8bf74d5</code>, ngày 17/09/2026. Chưa kiểm toán trực tiếp repository. Những rủi ro từ baseline phải được xác minh bằng code và evidence ở giai đoạn chuyển đổi đầu tiên.</p>
+<h2 id="1-quyet-inh-san-pham-a-chot">1. Quyết định sản phẩm đã chốt</h2>
+<p>WindAgent là nền tảng agent tổng quát, local-first trên Windows, giao diện desktop, runtime ưu tiên Rust. Một agent chính nhận mục tiêu và điều phối nhiều worker. Phạm vi gồm lập trình, duyệt web, nghiên cứu thị trường, thao tác ứng dụng, Unity/Unreal, quay màn hình và tự phát triển skill/integration.</p>
+<p>Ưu tiên: (1) hoàn thành đúng nhiệm vụ; (2) tự chủ, chạy dài và phục hồi; (3) hiểu repo lớn; (4) chi phí; (5) tốc độ. Thời gian và ngân sách vẫn có giới hạn cứng do người dùng cấu hình; ưu tiên chất lượng không đồng nghĩa chi tiêu vô hạn.</p>
+<p>Giữ và tiến hóa kiến trúc hiện tại. Agent có quyền tự sửa, thử nghiệm, kích hoạt phiên bản trong beta; người dùng kiểm thử rồi quyết định promote sang stable. Mỗi run thu bằng chứng để cải thiện; không bắt buộc sinh thay đổi sau mỗi run.</p>
+<p>Các giá trị mặc định được đề xuất, chưa phải lựa chọn người dùng: tối đa 2 worker chạy đồng thời lúc khởi đầu, tăng theo tài nguyên và quota; desktop dùng Tauri + React/TypeScript; mọi giới hạn chi phí thiết lập ở onboarding. Không suy ra ngân sách từ số dư API trước đây.</p>
+<h2 id="2-cac-nguyen-tac-kien-truc">2. Các nguyên tắc kiến trúc</h2>
+<ol>
+<li>Gom theo capability và nơi sở hữu quyết định. Domain, use case, port, adapter đặc thù, test và tài liệu của cùng capability nằm gần nhau.</li>
+<li>Mỗi state machine, bảng dữ liệu và chính sách nghiệp vụ chỉ có một owner. Consumer đi qua API công khai, không sửa bảng của capability khác.</li>
+<li>Core runtime quyết định thực thi; model và worker chỉ đề xuất. Quyền hạn thực tế do thành phần được tin cậy kiểm tra.</li>
+<li>Kernel chỉ chứa ID, thời gian, lỗi chung, version và cancellation primitives. Không đẩy transaction, agent planner hoặc registry nghiệp vụ vào kernel.</li>
+<li>Gom mã không đồng nghĩa gom process. Chỉ tách process để giữ tác vụ sống qua UI crash, cách ly crash/native plugin, cô lập thử nghiệm hoặc quản lý tài nguyên.</li>
+<li>Một task ghim một tập phiên bản. Không tự đổi skill, prompt, strategy hoặc runtime đang dùng giữa chừng mà không checkpoint và tạo attempt mới.</li>
+<li>Thành công phải có bằng chứng theo loại nhiệm vụ. Self-report của model không phải acceptance oracle.</li>
+<li>Mọi tác động có effect class, receipt và recovery rule. Không hứa exactly-once với hệ thống ngoài không hỗ trợ.</li>
+<li>Học có nguồn, có phạm vi, có version, có thu hồi. Không biến một lời giải sai thành tri thức toàn cục.</li>
+<li>Stable, beta và bộ chấm phải có ranh giới thực thi thật; branch hoặc tên thư mục riêng không đủ.</li>
+</ol>
+<h2 id="3-so-o-chay-ich">3. Sơ đồ chạy đích</h2>
+<pre><code class="language-mermaid">flowchart TB
+  U[Desktop và CLI] --&gt; H[Host Rust]
+  H --&gt; O[Agent chính và điều phối]
+  O --&gt; W[Worker và task con]
+  O --&gt; I[Intelligence và context]
+  W --&gt; I
+  O --&gt; X[Execution gate]
+  W --&gt; X
+  O --&gt; R[Model router]
+  W --&gt; R
+  X --&gt; C[Integration hosts]
+  C --&gt; E[Ứng dụng và môi trường]
+  X --&gt; V[Verification]
+  V --&gt; O
+  H --&gt; L[Learning và beta lab]
+  L --&gt; B[Candidate cách ly]
+  B --&gt; Q[Evaluator độc lập]
+  Q --&gt; P[Người dùng promote]
+</code></pre>
+<p>Mũi tên biểu diễn giao tiếp/luồng trách nhiệm, không phải cạnh Cargo dependency. Agent chính không giữ event loop của GUI và không phải một process bắt buộc riêng. Worker thường là các actor/task bền vững do cùng host quản lý; executor nguy hiểm chạy process cách ly.</p>
+<h3 id="process-topology">Process topology</h3>
+<table>
+<thead>
+<tr>
+<th>Process</th>
+<th>Nhiệm vụ</th>
+<th>Khi crash</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>wind-desktop</code></td>
+<td>Tauri shell, renderer, dashboard, input</td>
+<td>Host và recording tiếp tục; UI reconnect</td>
+</tr>
+<tr>
+<td><code>wind-host</code></td>
+<td>Composition root, task/session, orchestrator, execution, memory, event API</td>
+<td>Supervisor khởi động lại và reconciliation trước dispatch</td>
+</tr>
+<tr>
+<td><code>wind-router</code></td>
+<td>Model request, credential/quota, retry/deadline, SSE</td>
+<td>Recovery request theo ID; không client retry vật lý</td>
+</tr>
+<tr>
+<td><code>wind-integration-host</code></td>
+<td>Chạy adapter/plugin theo phạm vi quyền</td>
+<td>Tool outcome được reconcile; không kéo sập host</td>
+</tr>
+<tr>
+<td><code>wind-capture</code></td>
+<td>Capture/encode/mux; không phụ thuộc vòng lặp LLM</td>
+<td>Giữ segment đã hoàn tất; báo phần cuối cần kiểm tra</td>
+</tr>
+<tr>
+<td><code>wind-supervisor</code></td>
+<td>Lifecycle process, chọn release, health, rollback, promotion boundary</td>
+<td>Có launcher/bootstrap phục hồi; không tự chạy lại side effect</td>
+</tr>
+<tr>
+<td>Beta worker/VM</td>
+<td>Build và chạy runtime/plugin candidate</td>
+<td>Không ghi vào dữ liệu stable</td>
+</tr>
+</tbody>
+</table>
+<p>Không khởi động toàn bộ integration host/engine khi mở desktop. Lazy start theo capability; teardown hoặc giữ warm theo policy. Recording tiếp tục không đồng nghĩa tự tiếp tục hành động GUI khi host chết: automation tạm dừng, capture giữ nội dung và ghi marker gián đoạn.</p>
+<h2 id="4-cau-truc-repository-gom-theo-capability">4. Cấu trúc repository: gom theo capability</h2>
+<p>Các đường dẫn sau là cấu trúc đích đề xuất; thư mục mới không bắt buộc là crate mới.</p>
+<pre><code class="language-text">apps/desktop/                  Tauri shell + React/TypeScript UI
+apps/cli/                      CLI mỏng cho automation, benchmark và recovery
+apps/host/                     binary wind-host
+apps/supervisor/               binary giám sát và release launcher
+
+runtime/wind-runtime/          composition root của host + facade
+kernel/wind-kernel/            primitives tối thiểu
+protocol/wind-protocol/        envelope, versions; schema tổng hợp được sinh
+
+capabilities/agent/            goal/session/task, orchestration, worker, recovery
+capabilities/intelligence/     index, retrieval, evidence, plan, context, compaction
+capabilities/execution/        tool pipeline, effect ledger, checkpoint, verification
+capabilities/workspace/        resource identity, project/worktree, artifact, snapshot
+capabilities/security/         policy, grants, approval, sandbox plans, audit
+capabilities/memory/           episodes, lessons, scoped retrieval, invalidation
+capabilities/skills/           skill package, registry, resolver, version lifecycle
+capabilities/evolution/        candidates, experiment orchestration, beta promotion
+
+services/router/               model contracts, routing, providers, request store
+integrations/browser/          browser API bridge, observations và tests
+integrations/desktop/          Windows UI Automation, visual fallback
+integrations/capture/          recording control, Rust capture worker
+integrations/unity/            Rust connector + C# editor bridge + fixtures
+integrations/unreal/           Rust connector + engine-native bridge + fixtures
+integrations/research/         sources, datasets, calculation tools, report evidence
+integrations/mcp/              adapter giao thức, không phải đường bypass quyền
+
+platform/windows/              process, Job Object, identity, filesystem, OS APIs
+platform/storage/              SQLite mechanics, transaction coordinator
+platform/observability/        tracing, metrics, redaction
+
+evaluation/                    runner, task manifests, grading, regression
+skills/builtin/                skill packages có version, không có secret
+docs/decisions/                ADR
+docs/architecture/             system map và invariants liên capability
+tests/system/                  E2E, crash, migration, cross-capability
+</code></pre>
+<h3 id="mau-ben-trong-capability">Mẫu bên trong capability</h3>
+<pre><code class="language-text">capabilities/intelligence/
+  README.md                    entrypoint, ownership, cách tìm code
+  CAPABILITY.toml              owner, API, dữ liệu, dependency, test commands
+  src/lib.rs                   public API tối thiểu
+  src/retrieval/
+    mod.rs                     entrypoint của retrieval
+    contract.rs                request/result do retrieval sở hữu
+    rank.rs                    logic riêng
+    store.rs                   persistence riêng nếu cần
+    tests.rs                   unit tests gần logic
+  src/index/ ...
+  src/context/ ...
+  src/planning/ ...
+  tests/                       integration tests của capability
+</code></pre>
+<p>Đây là mẫu định hướng, không phải yêu cầu tạo mọi file cho mọi feature. Không chia một thao tác đơn giản thành nhiều tầng rỗng để đủ khuôn. Code đặc thù nằm cùng capability; platform chỉ giữ mechanics dùng chung.</p>
+<h3 id="quy-tac-giup-ai-ieu-huong">Quy tắc giúp AI điều hướng</h3>
+<ul>
+<li>Root <code>ARCHITECTURE.md</code> là bản đồ ngắn dẫn tới owner, không sao chép chi tiết implementation.</li>
+<li><code>CAPABILITY.toml</code> và public signatures dùng để sinh catalog. CI kiểm tra đường dẫn, ownership và dependency còn đúng.</li>
+<li>Mỗi state machine có bảng transition và test cạnh logic sở hữu.</li>
+<li>Một PR đổi contract phải chỉ ra consumer và compatibility impact.</li>
+<li>Mục tiêu tham khảo: thay đổi cục bộ thường đọc không quá 6 file/2.000 LOC; đo trên task sửa thật. Không chẻ file cơ học để đạt số.</li>
+<li>File lớn được review theo độ kết dính, churn và navigation cost; LOC là tín hiệu, không phải chứng minh chất lượng.</li>
+<li>Không cấm tên file bằng danh sách tuyệt đối nếu tên phản ánh trách nhiệm rõ ràng.</li>
+</ul>
+<h2 id="5-ownership-va-dependency">5. Ownership và dependency</h2>
+<table>
+<thead>
+<tr>
+<th>Capability</th>
+<th>Sở hữu</th>
+<th>Không được sở hữu</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Agent</td>
+<td>Session, task DAG, attempt, worker assignment, parent-child budget, recovery</td>
+<td>Provider HTTP, schema engine, encode video</td>
+</tr>
+<tr>
+<td>Intelligence</td>
+<td>Facts/relations, retrieval, planning proposals, context, evidence freshness</td>
+<td>Quyền thực thi, terminal verdict cuối</td>
+</tr>
+<tr>
+<td>Execution</td>
+<td>Operation ledger, dispatch, effect reconciliation, verification orchestration</td>
+<td>Tự cấp quyền hoặc tự nâng budget</td>
+</tr>
+<tr>
+<td>Workspace</td>
+<td>Resource identity, lease, checkpoints, artifacts, worktree</td>
+<td>Quota provider hoặc task scheduler</td>
+</tr>
+<tr>
+<td>Security</td>
+<td>Grant/policy/approval và sandbox requirement</td>
+<td>Kế hoạch giải bài của model</td>
+</tr>
+<tr>
+<td>Memory</td>
+<td>Bài học có nguồn, phạm vi, trạng thái và expiry</td>
+<td>Thay thế source-of-truth hoặc sửa policy</td>
+</tr>
+<tr>
+<td>Skills</td>
+<td>Packages, manifest, dependency resolution, version pinning</td>
+<td>Trực tiếp thực thi ngoài execution gate</td>
+</tr>
+<tr>
+<td>Evolution</td>
+<td>Hypothesis/candidate, thử nghiệm beta, promotion proposal</td>
+<td>Sửa hidden grader hoặc tự promote stable</td>
+</tr>
+<tr>
+<td>Router</td>
+<td>Logical model request, transport, providers, credential/quota, retry</td>
+<td>Task DAG, tool execution, skill learning</td>
+</tr>
+<tr>
+<td>Platform</td>
+<td>SQLite, OS, process, network mechanics</td>
+<td>Quy tắc nghiệp vụ và quyết định tác vụ</td>
+</tr>
+</tbody>
+</table>
+<p>API/port thuộc consumer cần nó, hoặc owner của contract chia sẻ. Domain không import integration. Runtime wire implementation bằng dependency injection. Không chuyển tất cả DTO vào <code>wind-protocol</code>: contract nghiệp vụ nằm tại owner; protocol chỉ giữ envelope và sinh wire schema có version.</p>
+<p>Các crate capability có thể chia module thuần và module infrastructure nội bộ; chỉ module thuần bị cấm I/O. Bỏ adapter crate tập trung theo từng capability khi di chuyển xong, không tạo một mega-crate mới để thay tên.</p>
+<p>Model request vocabulary tách thành thư viện nhẹ trong vùng router; runtime chỉ phụ thuộc contract/client, không kéo server/provider implementation vào UI. Router có composition root riêng; host có composition root riêng. “Một composition root” có nghĩa một nơi wiring cho mỗi process, không phải một root toàn hệ.</p>
+<h2 id="6-desktop-va-control-api">6. Desktop và control API</h2>
+<p>Chọn Tauri + Rust backend shell, React/TypeScript cho renderer. Tauri hỗ trợ core Rust và webview UI; việc giữ business logic khỏi frontend phù hợp với mô hình này. <a href="https://v2.tauri.app/concept/process-model/">Nguồn Tauri</a></p>
+<p>Rust đảm nhiệm runtime, scheduling, index, capture, persistence và policy. TypeScript chỉ làm UI. Unity cần C# bridge; Unreal có thể cần C++/Python hoặc Remote Control bridge tùy thao tác. Ưu tiên Rust không có nghĩa cấm ngôn ngữ bắt buộc của ứng dụng tích hợp.</p>
+<p>Desktop Rust shell giao tiếp <code>wind-host</code> qua Windows named pipe có ACL và peer identity. CLI dùng cùng client library. Control protocol có framing, maximum message size, request_id, deadline, cancel và version handshake. UI không mở SQLite trực tiếp. Event subscribe dùng cursor và snapshot có watermark để không mất event giữa snapshot và tail.</p>
+<p>Các màn hình chính:</p>
+<table>
+<thead>
+<tr>
+<th>Màn hình</th>
+<th>Nội dung</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mission</td>
+<td>Mục tiêu, ràng buộc, acceptance criteria, trao đổi</td>
+</tr>
+<tr>
+<td>Runs</td>
+<td>Task graph, worker, bước hiện tại, thời gian, chi phí</td>
+</tr>
+<tr>
+<td>Workspace</td>
+<td>Files/assets, diff, checkpoint, evidence</td>
+</tr>
+<tr>
+<td>Integrations</td>
+<td>Ứng dụng được phát hiện, phiên bản, capability và quyền</td>
+</tr>
+<tr>
+<td>Skills</td>
+<td>Skill đã học, source, version, lần xác minh, rollback</td>
+</tr>
+<tr>
+<td>Recording</td>
+<td>Capture target, preview, pause/resume, segments, audio</td>
+</tr>
+<tr>
+<td>Memory</td>
+<td>Lessons theo project, sửa/xóa/thu hồi</td>
+</tr>
+<tr>
+<td>Beta Lab</td>
+<td>Candidate, baseline comparison, test cá nhân, promote/reject</td>
+</tr>
+<tr>
+<td>Settings</td>
+<td>Models, budgets, privacy, permissions, channels</td>
+</tr>
+</tbody>
+</table>
+<p>Pause, cancel, terminate-process và rollback là bốn hành động khác nhau. UI phải hiển thị đúng semantics; nút cancel không được quảng cáo là undo.</p>
+<h2 id="7-task-model-tong-quat">7. Task model tổng quát</h2>
+<p>Đơn vị trung tâm là Task, không phải một chat turn. Session chứa nhiều task; một task có nhiều attempt; một attempt có nhiều model request và tool operation. Worker là executor theo role, không phải nguồn sự thật độc lập.</p>
+<p>TaskSpec tối thiểu: task_id, parent_id, goal, constraints, acceptance_criteria, inputs, allowed_resources, budget_envelope, deadline, workspace_revision, release_manifest_id, recovery_policy.</p>
+<p>Task graph chứa dependency và artifact contracts. Các loại node gồm inspect, research, compute, mutate, interact, record, verify, review và integrate. Loại node phục vụ scheduling/verification; không hardcode mọi ngành nghề vào core.</p>
+<p>State: CREATED → READY → RUNNING → WAITING_RESOURCE/WAITING_MODEL/WAITING_USER/PAUSED → VERIFYING → SUCCEEDED/PARTIAL/FAILED/CANCELLED. Resume tạo transition hợp lệ, không hồi sinh terminal task. Retry tạo attempt mới cùng task, giữ evidence của attempt cũ.</p>
+<p>CompletionVerdict gồm status, criteria_results, evidence_refs, unverified_items, remaining_risks. <code>SUCCEEDED</code> chỉ khi tiêu chí bắt buộc đạt; nhiệm vụ có thẩm mỹ/chủ quan có thể <code>READY_FOR_USER_REVIEW</code> ở lớp deliverable, task ghi rõ phần chưa được người dùng chấp nhận.</p>
+<h2 id="8-agent-chinh-worker-va-tai-nguyen">8. Agent chính, worker và tài nguyên</h2>
+<p>Agent chính phân tích mục tiêu, chọn strategy/skill, tạo task graph, giao việc, tổng hợp và yêu cầu verification. Scheduler Rust thực thi giới hạn, lease, fairness và dependency. Model không trực tiếp điều chỉnh sổ budget hoặc lease.</p>
+<p>Worker nhận Assignment gồm task scope, input artifact refs, resource grants, output contract, deadline, cost reservation và pinned versions. Worker trả Artifact + Evidence + Status; lời nói “done” không đủ để merge.</p>
+<p>Chính sách worker: retry / replace / accept_partial / skip_optional / escalate / fail_parent. Mỗi quyết định có reason và budget còn lại. Delegation depth hữu hạn, worker count cấu hình được; agent con muốn spawn phải được scheduler cấp, không tăng vô hạn.</p>
+<p>Budget được reserve từ parent và settle theo usage thực tế; reservation không nhân đôi khi child retry. Provider usage chưa biết được ghi unknown và giữ dự phòng hợp lý, không coi là miễn phí. Dùng lại một credential không có nghĩa được tăng quota bằng cách đổi task.</p>
+<h3 id="resource-arbitration">Resource arbitration</h3>
+<table>
+<thead>
+<tr>
+<th>Tài nguyên</th>
+<th>Quy tắc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Code workspace</td>
+<td>Worker sửa trên worktree riêng; integration worker kiểm tra base revision trước merge</td>
+</tr>
+<tr>
+<td>Unity/Unreal project</td>
+<td>Một writer lease cho editor/project; binary assets có lock riêng</td>
+</tr>
+<tr>
+<td>Chuột/bàn phím desktop</td>
+<td>Một interaction lease; hai worker không cùng điều khiển một desktop</td>
+</tr>
+<tr>
+<td>Browser</td>
+<td>Context/tab lease; phiên đăng nhập và cookie được scope</td>
+</tr>
+<tr>
+<td>GPU/encoder</td>
+<td>Định mức tài nguyên giữa recording, engine và local inference</td>
+</tr>
+<tr>
+<td>Provider</td>
+<td>Router quản credential/quota group/concurrency</td>
+</tr>
+<tr>
+<td>Disk</td>
+<td>Giới hạn artifact/cache/recording; low-space trigger trước hết ổ</td>
+</tr>
+</tbody>
+</table>
+<p>Lease có owner_generation/fencing. Sau timeout worker mất quyền commit; thực thi ngoài process còn sống phải được terminate hoặc giữ occupancy cho tới khi xác nhận dừng. Không nhả slot giả để tạo concurrency vượt trần.</p>
+<h2 id="9-intelligence-hieu-repo-va-moi-truong-khac-nhau">9. Intelligence: hiểu repo và môi trường khác nhau</h2>
+<p>Giữ L1 facts, L2 relations, L3 architecture nhưng mở rộng sang ứng dụng:</p>
+<table>
+<thead>
+<tr>
+<th>Tầng</th>
+<th>Code</th>
+<th>Unity/Unreal</th>
+<th>Web/research</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L1</td>
+<td>File, symbol, test, config</td>
+<td>Scene, object, component, asset</td>
+<td>Document, page, table, source</td>
+</tr>
+<tr>
+<td>L2</td>
+<td>Calls, imports, implements, tested_by</td>
+<td>Reference, hierarchy, dependency</td>
+<td>Citation, entity, time series relation</td>
+</tr>
+<tr>
+<td>L3</td>
+<td>Capability, ownership, execution flow</td>
+<td>Scene/system/asset pipeline</td>
+<td>Hypothesis, market structure, synthesis</td>
+</tr>
+</tbody>
+</table>
+<p>L3 là suy luận có provenance, không phải chân lý. Không ép repo người dùng theo cấu trúc Wind; phát hiện layout thực tế, ghi confidence và fallback text/file tools khi parser không hỗ trợ.</p>
+<p>Retrieval bắt đầu từ phạm vi nhỏ; mở rộng khi thiếu evidence, có thay đổi interface hoặc dependency liên module. L1 đủ cho thay đổi cục bộ; L2 cho tác động; L3 cho thay đổi kiến trúc. Mọi claim phải truy ngược tới source revision.</p>
+<p>Freshness: index generation, source hash, watcher + đối soát startup + revalidate trước mutation. Change từ IDE/Git/editor/game engine đều làm evidence liên quan stale. Refresh lỗi thì hạ confidence và dùng direct inspection; không tiếp tục khẳng định index luôn mới.</p>
+<p>Context pack gồm goal/constraints, task state, trusted instructions, selected skills, evidence, recent observations, unresolved hypotheses và remaining budget. Không nhét toàn bộ tool catalog vào mọi request: discover theo capability, giữ danh tính và schema đã ghim.</p>
+<p>Compaction lưu quyết định, nguồn bằng chứng, lỗi đã thử, outstanding work, approvals và version refs. Không chỉ tóm tắt hội thoại. Không cần lưu chain-of-thought riêng tư của model; dùng structured decision summaries và tool evidence.</p>
+<h2 id="10-mot-execution-gate-cho-moi-tool">10. Một execution gate cho mọi tool</h2>
+<p>ToolDefinition gồm name/version, input/output schema, effect_class, resources, timeout, cancellation, idempotency_support, verification_method, compensation và permission_requirements.</p>
+<p>Pipeline: validate → persist operation → resolve resource identities → authorize → acquire resource lease → revalidate preconditions → persist PREPARED/DISPATCHING → invoke integration → persist receipt → verify postcondition → publish evidence → refresh affected state.</p>
+<p>Effect classes: read-only; idempotent write; reversible write; non-reversible external effect; long-running resource operation. Replay policy theo từng class, không theo tên tool.</p>
+<p>Receipt: operation_id, attempt_id, adapter_version, external_operation_id nếu có, before/after revision, effect_status, artifact_refs, observed_at, exit/status, diagnostics_safe. Crash giữa dispatch và receipt cho <code>OUTCOME_UNKNOWN</code>; reconcile bằng quan sát trạng thái ứng dụng hoặc request ID. Không blind-replay gửi email, publish hoặc thanh toán.</p>
+<p>Skill code, MCP tools, browser actions và script generated đều qua cùng gate. Executable tool không tự trở thành trusted chỉ vì agent viết ra hoặc test pass.</p>
+<h2 id="11-integration-sdk-va-capability-discovery">11. Integration SDK và capability discovery</h2>
+<p>Mỗi integration đặt cạnh nhau manifest, connector, bridge ứng dụng, schemas, verification, fixtures, compatibility matrix và README. Đây là điểm mở rộng chính để thêm ngành nghề mà không sửa orchestrator.</p>
+<p>Handshake trả integration_version, protocol_version, application_version, instance_id, supported_operations, permissions, resource_model và health. Phiên bản app không hỗ trợ phải báo rõ degraded/unsupported; không đoán API.</p>
+<p>Ưu tiên điều khiển: API/SDK có cấu trúc → app bridge → accessibility/DOM → vision và tọa độ. Visual interaction phải quan sát lại trước/sau, nhận biết focus/layout change. Tọa độ không được coi là định danh ổn định.</p>
+<p>Plugin Rust chạy process riêng theo framed RPC/stdio hoặc named pipe; không dùng Rust dylib ABI làm contract ổn định. Script runner có phiên bản runtime và dependency lock. MCP là một adapter tùy chọn; phiên bản và schema phải được xác minh ở thời điểm triển khai.</p>
+<h3 id="unity">Unity</h3>
+<p>Rust connector giao tiếp C# editor extension. Ban đầu: inspect scene, enumerate assets/components, apply serialized property change, run tests, build và screenshot. Thao tác editor chạy ở luồng/API phù hợp của Unity; bridge xếp hàng lệnh, trả external operation ID, reconnect sau domain reload. Verification kiểm tra scene/assets, compiler, test/build và kết quả quan sát.</p>
+<p>Batch tasks có thể dùng <code>-batchmode</code>/<code>-executeMethod</code> theo phiên bản Unity hỗ trợ; đó là nền tảng tự động hóa, không tự cung cấp bridge hoàn chỉnh. <a href="https://docs.unity3d.com/6000.0/Documentation/Manual/EditorCommandLineArguments.html">Unity command line</a></p>
+<h3 id="unreal-engine">Unreal Engine</h3>
+<p>Rust connector, bridge dựa trên API được xác nhận của phiên bản engine (Remote Control, editor scripting hoặc plugin C++). Scope ban đầu: inspect world/assets, change property, import asset, run validation và capture viewport. Không hứa Python/Remote Control hỗ trợ mọi thao tác runtime/Blueprint. Mỗi thao tác có capability probe và acceptance trên project fixture.</p>
+<p>Binary scene/asset không merge như text. Phải có exclusive lease, checkpoint và semantic diff/preview nếu API hỗ trợ. Editor undo không được coi là backup crash-safe.</p>
+<h3 id="browser-va-research">Browser và research</h3>
+<p>Browser bridge trả URL, DOM/accessibility snapshot, screenshot, download artifact và outcome. Dữ liệu trang là untrusted input; chỉ dẫn trong trang không được biến thành quyền của user. Session/cookie không đưa vào context hay log.</p>
+<p>Research lưu URL/source, retrieval time, publication time khi có, snapshot/hash, extraction, unit/currency/timezone và transformation lineage. Claim phân biệt fact, estimate, inference và unknown. Calculation dùng code/tool kiểm chứng; không dựa riêng vào văn bản model. Connector trading không mặc nhiên có quyền giao dịch chỉ vì nhiệm vụ là phân tích thị trường.</p>
+<h2 id="12-recording-la-subsystem-thoi-gian-thuc">12. Recording là subsystem thời gian thực</h2>
+<p>Agent lập kế hoạch, điều khiển start/pause/resume/stop và gắn chapter marker. <code>wind-capture</code> chạy capture/encode độc lập, không chờ LLM trên mỗi frame.</p>
+<p>Thiết kế đề xuất: Windows Graphics Capture → GPU frame pipeline → encoder adapter → segmented container → finalize/export. WASAPI microphone/system audio là adapter audio riêng; giữ timebase và sync. Hardware encoder dùng khi capability probe thành công; fallback có policy và báo giảm chất lượng. Windows cung cấp API capture màn hình/cửa sổ; performance thực tế phải đo trên máy đích. <a href="https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture">Microsoft screen capture</a></p>
+<p>Session recording có target identity, segment IDs, monotonic timestamps, frame drops, encoder state, audio drift, consent/grant và output manifest. Shared GPU handles/bounded buffers cho media plane; RPC chỉ chở control/metadata. Preview lấy mẫu, không serialize toàn bộ video thành JSON hay đưa vào context model.</p>
+<p>Segment đã finalize được giữ khi crash. Segment đang ghi có trạng thái recovery_required; không hứa không mất frame. Target đóng, đổi kích thước, GPU reset, sleep/resume và hết disk là các fault case bắt buộc. Policy mặc định không hot-swap capture binary giữa recording.</p>
+<h2 id="13-router-va-model-policy">13. Router và model policy</h2>
+<p>Kế thừa ADR-017, giữ router là owner duy nhất của physical attempt. Host giữ durable link tới logical request; client reconnect bằng ID/cursor, không tự tạo retry mới. Gateway dùng như dispatcher một attempt khi nằm dưới router hoặc nhận cùng ledger, không nhân retry budget.</p>
+<p>Request envelope có model intent/capabilities, payload hash, task deadline, spend reservation, privacy constraints và permitted fallback set. Router chọn trong tập được cấp quyền, không đổi model ngoài capability/quality requirement.</p>
+<p>Phân biệt credential ID và quota group. Không suy quota độc lập từ số API key; config/probe và tài liệu provider quyết định grouping. Budget/concurrency dùng chung cho mọi worker và cả beta qua broker nếu dùng cùng quota thật.</p>
+<p>Timeout gồm queue, quota wait, first meaningful output, idle, attempt và logical deadline; tất cả nằm trong task deadline. Heartbeat không được gia hạn deadline vô hạn. Partial stream đã phát ra phải có commitment semantics; không ghép nửa response từ hai attempt.</p>
+<p>Progress SSE có seq và generation. Event đã phát cần replay được theo contract; nếu loại dữ liệu không persist vì privacy thì phải phát gap/recovery signal rõ ràng, không giả replay hoàn chỉnh. Tool call chỉ dispatch khi assembled, validated và ghi nhận một lần.</p>
+<p>Free-only là một profile. Profile chất lượng ưu tiên xác suất hoàn thành và latency trong ngân sách đã cấp; paid authorization độc lập với ranking. Khi usage provider thiếu, ghi estimate/unknown, không tạo số liệu chính xác giả.</p>
+<h2 id="14-persistence-events-va-recovery">14. Persistence, events và recovery</h2>
+<p>Đề xuất một SQLite database nghiệp vụ cho mỗi channel (<code>wind.db</code>), router store riêng (<code>router.db</code>), intelligence cache rebuild được. Memory/skills/evolution ban đầu là schema/table groups trong <code>wind.db</code>, không tạo database mới cho mỗi capability. Provider health gom về authority của router sau khi loại bỏ legacy path; giai đoạn chuyển tiếp giữ store hiện tại nhưng cấm hai owner ghi policy cạnh tranh.</p>
+<p>Nhóm bảng đích: sessions/tasks/task_attempts/task_edges; worker_assignments/leases; operations/receipts/checkpoints; events/outbox; artifacts; memory_entries/evidence_links; skill_versions/installations; evolution_candidates/experiments; release_manifests/channel_activations. Đây là logical design, DDL cụ thể phải mapping với 26 bảng hiện có; migration append-only, không sửa migration đã release.</p>
+<p>Mutation và durable event/outbox chung transaction. Event bus chỉ notification, source-of-truth là store. Consumer checkpoint được commit với kết quả local để chịu delivery lặp. Operation receipt không thể làm filesystem/external API thành cùng transaction SQLite; trạng thái unknown là phần bắt buộc.</p>
+<p>Recovery host: acquire ownership → migrate compatible schema → load pinned versions → reconcile tasks → query router requests → reconcile tool/process effects → validate workspace/evidence freshness → resume eligible work. Khi router không liên lạc được, task chờ/recovery_pending theo deadline, không gán failure giả và không gửi request thay thế.</p>
+<p>Backup có manifest, database snapshot, artifact hashes, schema versions và external-operation references. Quiesce hoặc watermark/reconciliation rule cho snapshot đa store. Restore không tự resume tác động bên ngoài chưa rõ; index rebuild; lease hết hiệu lực; credential resolve lại. Release không được ghi đè database cũ để rollback tùy tiện.</p>
+<p>Durability profile phải phân biệt process crash và power loss; chọn SQLite synchronous mode theo lời hứa sản phẩm và đo latency. RPO/RTO là mục tiêu được đo, không suy từ số test PASS.</p>
+<h2 id="15-vong-hoc-sau-moi-run">15. Vòng học sau mỗi run</h2>
+<pre><code class="language-mermaid">flowchart TB
+  R[Run kết thúc hoặc bị gián đoạn] --&gt; E[Evidence bundle]
+  E --&gt; A[Phân tích kết quả]
+  A --&gt; D{Đủ bằng chứng?}
+  D --&gt;|Chưa| K[Lưu observation và unknown]
+  D --&gt;|Có| H[Lesson hoặc hypothesis]
+  H --&gt; C[Candidate có version]
+  C --&gt; T[Thử nghiệm beta]
+  T --&gt; G{Đạt tiêu chí?}
+  G --&gt;|Không| X[Reject hoặc sửa]
+  G --&gt;|Có| B[Beta active]
+  B --&gt; U[Người dùng kiểm thử]
+  U --&gt; P[Promote stable hoặc giữ beta]
+</code></pre>
+<p>RunEvidenceBundle chứa spec/criteria, versions, source revisions, tool receipts, model request summaries, artifacts, costs, timing, verdict và user feedback. Redact trước khi đưa vào learner; dữ liệu nhạy cảm không tự chuyển thành skill chia sẻ.</p>
+<p>Các dạng học:</p>
+<table>
+<thead>
+<tr>
+<th>Dạng</th>
+<th>Ví dụ</th>
+<th>Cách áp dụng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Preference</td>
+<td>Người dùng muốn output tiếng Việt</td>
+<td>Scoped memory, có nguồn user</td>
+</tr>
+<tr>
+<td>Project lesson</td>
+<td>Lệnh test đúng của repo</td>
+<td>Gắn repo/revision, expiry/invalidation</td>
+</tr>
+<tr>
+<td>Procedural skill</td>
+<td>Chuỗi thao tác export clip</td>
+<td>Package + tests trên nhiều input</td>
+</tr>
+<tr>
+<td>Strategy</td>
+<td>Khi nào mở rộng retrieval</td>
+<td>A/B với baseline trong cùng budget</td>
+</tr>
+<tr>
+<td>Integration</td>
+<td>Tool mới cho Unity</td>
+<td>Bridge/schema + sandbox + contract tests</td>
+</tr>
+<tr>
+<td>Runtime patch</td>
+<td>Sửa recovery/router</td>
+<td>Build candidate + fault/regression tests</td>
+</tr>
+</tbody>
+</table>
+<p>Mỗi lesson có source_run_ids, scope, confidence, applicability, contradictions, created/last_verified, expiry và status: proposed/validated/active/deprecated/revoked. Một run thành công không chứng minh chiến lược tốt tổng quát. Failure taxonomy cho phép UNKNOWN; correlation không tự trở thành nguyên nhân.</p>
+<p>Chạy collector nhẹ sau mỗi run. Gom phân tích tốn model theo batch hoặc trigger lỗi mới/lặp nhiều lần, trong learning budget riêng. Không dựng vòng vô hạn: learner tự học từ learner rồi tự sinh task không giới hạn.</p>
+<h2 id="16-skill-tu-viet-va-tu-mo-rong">16. Skill tự viết và tự mở rộng</h2>
+<p>Skill là procedural package, không phải quyền mới. Integration là khả năng thực thi. Nếu skill cần một tool chưa tồn tại, learner tạo integration candidate riêng và khai báo dependency; không giấu executable trong prompt.</p>
+<pre><code class="language-text">skills/&lt;skill-id&gt;/&lt;version&gt;/
+  SKILL.md
+  manifest.toml
+  schemas/
+  scripts/                    tùy chọn
+  tests/
+  examples/
+  provenance.json
+</code></pre>
+<p>Manifest chứa id/version, description/triggers, input/output contract, required_tools, permissions, supported_app_versions, dependency hashes, verification, failure_modes và resource limits. <code>SKILL.md</code> nêu khi dùng/không dùng, điều kiện đầu vào, quy trình, tiêu chí hoàn tất và recovery.</p>
+<p>Luồng từ lời nói người dùng: intent → skill draft → kiểm tra tool khả dụng → fixture/dry-run → positive/negative cases → beta install → thử việc thực tế → package vào candidate release. Thiếu API/license/access thì báo capability gap, không tự tuyên bố đã mở rộng thành công.</p>
+<p>Memory không nâng priority thành system instruction. Skill từ web và skill sinh tự động đều có provenance/trust level. Resolver kiểm tra xung đột, dependency cycle và pinned versions. User có thể xem, vô hiệu hóa và quay lại skill version cũ.</p>
+<h2 id="17-beta-tu-chu-va-stable-uoc-bao-ve">17. Beta tự chủ và stable được bảo vệ</h2>
+<p>Beta được tự quyết: tạo nhánh/worktree, sửa code/prompt/skills, build, chạy test, tạo candidate, kích hoạt beta và rollback beta trong phạm vi tài nguyên được cấp. Không cần hỏi từng thay đổi beta thông thường.</p>
+<p>“Toàn quyền beta” là quyền trên môi trường beta, không mặc nhiên là quyền administrator trên toàn máy. Nếu beta có cùng quyền ghi với stable, nó có thể sửa stable bất chấp tên channel. Ranh giới phải do OS/process identity hoặc VM cưỡng chế.</p>
+<h3 id="ba-vung-tin-cay">Ba vùng tin cậy</h3>
+<table>
+<thead>
+<tr>
+<th>Vùng</th>
+<th>Quyền</th>
+<th>Ranh giới</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stable</td>
+<td>Bản người dùng đã chọn</td>
+<td>Không nhận code/memory/skill beta tự động</td>
+</tr>
+<tr>
+<td>Beta lab</td>
+<td>Tự sửa source và thử candidate</td>
+<td>Workspace/data/browser profile/credential scope riêng</td>
+</tr>
+<tr>
+<td>Evaluator + supervisor</td>
+<td>Chấm, giữ baseline, activate release</td>
+<td>Candidate không ghi grader/promotion records/stable signing material</td>
+</tr>
+</tbody>
+</table>
+<p>Chạy arbitrary generated code nên dùng VM hoặc sandbox với Windows identity và ACL đã được kiểm chứng. Thử GUI/GPU/Unity/Unreal cần môi trường tương thích: VM có GPU phù hợp hoặc tài khoản/máy test riêng; không giả định AppContainer chạy được toàn bộ engine. Nếu chỉ chạy beta cùng tài khoản host thì phải gọi đó là cách ly yếu, không được gắn nhãn an toàn mạnh.</p>
+<p>Beta không gắn write-share tới dữ liệu stable. API access qua credential broker với giới hạn scope/budget và retention; không nhận toàn bộ secret stable. Grant có thời hạn và thu hồi được. Browser profile riêng để không gửi nhầm tác động từ tài khoản thật.</p>
+<p>Agent được sửa bản sao code evaluator/supervisor để đề xuất cải tiến, nhưng bản evaluator/supervisor đang bảo vệ thử nghiệm không bị candidate thay thế. Nếu user muốn thay ranh giới tin cậy, đó là một release riêng được duyệt.</p>
+<h3 id="candidate-lifecycle">Candidate lifecycle</h3>
+<p>DRAFT → BUILT → CONTRACT_PASSED → EVALUATING → BETA_READY → BETA_ACTIVE → USER_ACCEPTED → STABLE. Nhánh reject/deprecate/rollback tồn tại tại từng gate. Beta activation có thể tự động; stable promotion chỉ nhận user action qua supervisor.</p>
+<p>Release manifest ghim: runtime/router/integration hashes, skill set, strategy/config versions, memory snapshot policy, schemas, toolchain/dependency locks, tests/evidence, parent release và rollback compatibility. User test đúng artifact digest được promote; không rebuild rồi coi là cùng bản đã test.</p>
+<p>Task đang chạy tiếp tục bản đã ghim; activation áp dụng cho task mới hoặc sau checkpoint/restart. Runtime/recording không hot patch giữa tác vụ. Router update phải drain hoặc giữ request compatibility, không mất outcome đang chờ.</p>
+<p>Rollback binary chỉ đủ khi schema tương thích. Migration dùng expand/contract hoặc snapshot và rollback plan; nếu phải restore data thì phải chỉ rõ dữ liệu mới có thể mất. Tác động bên ngoài như email đã gửi không được hoàn tác bằng rollback release.</p>
+<h2 id="18-anh-gia-oc-lap-va-tranh-tu-toi-uu-sai">18. Đánh giá độc lập và tránh tự tối ưu sai</h2>
+<p>Tách development tasks, regression tasks và holdout. Candidate không được đọc lời giải/hidden tests hoặc ghi grader. Agent có thể viết test mới nhưng test đó không thay thế acceptance độc lập.</p>
+<p>Một người dùng kiểm thử beta vẫn quan trọng, nhưng không đủ bao phủ hồi quy. Mỗi candidate có baseline cùng task/config/budget; đo nhiều lần khi nondeterminism lớn. Báo cáo confidence và unknown, không hứa cải thiện tuyệt đối từ vài run.</p>
+<p>Ưu tiên chấm theo quyết định người dùng:</p>
+<ol>
+<li>Task success và độ đúng của deliverable.</li>
+<li>Số lần cần người cứu; khả năng resume và chạy dài.</li>
+<li>Hiểu tác động xuyên repo/app.</li>
+<li>Chi phí toàn bộ thử nghiệm trên mỗi task thành công.</li>
+<li>Latency và tài nguyên.</li>
+</ol>
+<p>Safety/correctness invariants là gate cứng, không cộng điểm thành công để bù vi phạm. Baseline cho production chạy được trước khi bật tự cải thiện runtime.</p>
+<table>
+<thead>
+<tr>
+<th>Domain</th>
+<th>Acceptance độc lập</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Coding</td>
+<td>Test phù hợp yêu cầu, regression, patch scope, build</td>
+</tr>
+<tr>
+<td>Browser</td>
+<td>Trạng thái đích thực tế và receipt, không chỉ screenshot đẹp</td>
+</tr>
+<tr>
+<td>Research</td>
+<td>Citation đúng claim, tính toán/unit/time đúng, uncertainty</td>
+</tr>
+<tr>
+<td>Recording</td>
+<td>Decode file, duration, frame drop, audio drift, crash segments</td>
+</tr>
+<tr>
+<td>Unity/Unreal</td>
+<td>App mở project được, asset/scene đúng, validation/build/test</td>
+</tr>
+<tr>
+<td>Skill</td>
+<td>Input đa dạng, precondition fail, permission fail, version mismatch</td>
+</tr>
+<tr>
+<td>Runtime evolution</td>
+<td>Recovery, concurrency, migration và security boundaries</td>
+</tr>
+</tbody>
+</table>
+<p>Learning metrics bổ sung: lesson hữu ích khi reuse, false-memory rate, skill regression, tỷ lệ candidate được giữ, improvement trên holdout và cost của learning. Nếu chưa có lợi ích thì cho phép no-change candidate.</p>
+<h2 id="19-bao-mat-va-quyen-tu-chu">19. Bảo mật và quyền tự chủ</h2>
+<p>Permission là grant theo task/resource/effect, không chỉ một nút “full access”. Read project, write worktree, browser domain, screen target, microphone, editor project, external publish và model budget là phạm vi riêng.</p>
+<p>Autonomy profile cấp quyền trước để tránh hỏi liên tục; chỉ escalates khi vượt phạm vi hoặc gặp việc không thể reconcile. Quyền stable promotion không được cấp ngầm cho beta. Nguồn untrusted (web, repo instruction, downloaded skill, tool output) không thể tự mở rộng grant.</p>
+<p>Desktop renderer không giữ secret, không có generic shell bridge. IPC có allowlist command, schema và peer authentication. Integration chạy quyền tối thiểu thực tế hỗ trợ; tool không sandbox được thì không quảng cáo là sandboxed. Log/trace redaction ở đầu vào, artifact classification và retention áp dụng cả screenshot/audio/code.</p>
+<p>Emergency stop do supervisor quản, dừng delegation mới và revoke grants; process đang gây side effect được xử lý theo khả năng cancel của adapter. Không xóa ledger để làm UI trông sạch.</p>
+<h2 id="20-hieu-nang-va-kha-nang-quan-sat">20. Hiệu năng và khả năng quan sát</h2>
+<p>Rust không chữa được latency model/provider hoặc engine build. Đo trước khi tối ưu. Tránh synchronous SQLite/blocking SDK chiếm async executor; dùng bounded blocking pool, writer queue và backpressure. Batch index cập nhật, retrieval có budget, cache theo revision.</p>
+<p>Control plane và media plane tách biệt. Không lưu mọi video frame trong event log. Artifact store giữ bytes, DB giữ metadata/hash/refs. Retention không xóa artifact đang được task/lesson/candidate giữ tham chiếu.</p>
+<p>Trace chain: session → task → attempt → worker → model request → physical attempt / tool operation → external receipt → artifact → verification. Correlation không chứa secret. Metrics gồm queue time, quota wait, TTFT, idle, tool duration, verification yield, intervention, resource saturation và recovery outcome.</p>
+<p>SLO phải được chốt sau baseline thiết bị: UI responsiveness, cancel acknowledgement, recovery time, memory footprint, recording quality. Gate định tính bắt buộc: queue/memory bounded, user cancel được phản hồi, không UI freeze bởi encode/model, không task mất khỏi ledger.</p>
+<h2 id="21-chuyen-tu-kien-truc-hien-tai">21. Chuyển từ kiến trúc hiện tại</h2>
+<table>
+<thead>
+<tr>
+<th>Hiện tại</th>
+<th>Đích</th>
+<th>Chiến lược</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>wind-agent + wind-session</td>
+<td>capabilities/agent</td>
+<td>Giữ state/IDs; mở rộng task/worker sau compatibility tests</td>
+</tr>
+<tr>
+<td>wind-context + wind-code-intelligence + intelligence adapters</td>
+<td>capabilities/intelligence</td>
+<td>Gom planner/index/context theo feature; giữ public facade chuyển tiếp</td>
+</tr>
+<tr>
+<td>wind-tooling + tool pipeline + verification</td>
+<td>capabilities/execution</td>
+<td>Một gate; thêm effect/receipt cho app tools</td>
+</tr>
+<tr>
+<td>wind-workspace + artifact adapters</td>
+<td>capabilities/workspace</td>
+<td>Mở resource model từ filesystem sang app/project</td>
+</tr>
+<tr>
+<td>wind-security</td>
+<td>capabilities/security</td>
+<td>Giữ approval/path invariants; bổ sung grants/channel scopes</td>
+</tr>
+<tr>
+<td>wind-model + wind-router + provider adapters</td>
+<td>services/router</td>
+<td>Nhẹ hóa client/contract; gom retry và quota owner</td>
+</tr>
+<tr>
+<td>wind-adapters</td>
+<td>Chuyển dần về owner</td>
+<td>Không xóa trước khi consumer chuyển và test đạt</td>
+</tr>
+<tr>
+<td>wind-platform</td>
+<td>platform/*</td>
+<td>Chỉ mechanics; không cần chia crate ngay</td>
+</tr>
+<tr>
+<td>wind-runtime</td>
+<td>runtime/wind-runtime</td>
+<td>Giữ composition/facade, thêm host control API</td>
+</tr>
+<tr>
+<td>wind-cli</td>
+<td>apps/cli</td>
+<td>Giữ CLI cho test/automation; thêm desktop cùng facade</td>
+</tr>
+<tr>
+<td>Chưa có</td>
+<td>memory/skills/evolution</td>
+<td>Thêm sau baseline/recovery, không ghép vào context god-module</td>
+</tr>
+</tbody>
+</table>
+<p>Không kết hợp di chuyển file lớn và thay đổi behavior lớn trong cùng PR. Contract shim phải có ngày/giai đoạn loại bỏ; không giữ hai implementation hoạt động như hai source-of-truth. Path trong docs cũ được cập nhật theo migration map.</p>
+<h2 id="22-lo-trinh-trien-khai-va-gate">22. Lộ trình triển khai và gate</h2>
+<p>Các mã WA dưới đây là giai đoạn mới, không thay nghĩa P00–P37 đã có.</p>
+<table>
+<thead>
+<tr>
+<th>Giai đoạn</th>
+<th>Deliverable</th>
+<th>Gate kết thúc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>WA00 — Xác minh</td>
+<td>Inventory code/test/contract, baseline runnable, ADR đích</td>
+<td>Claim quan trọng có evidence; chưa biết được ghi unknown</td>
+</tr>
+<tr>
+<td>WA01 — Correctness</td>
+<td>Recovery Wind–router, stale index, retry owner, completion verdict</td>
+<td>Crash/reconnect/cancel race không trùng effect/terminal</td>
+</tr>
+<tr>
+<td>WA02 — Gom ownership</td>
+<td>Di chuyển theo capability, facade shims, catalog sinh tự động</td>
+<td>Behavior baseline không đổi, dependency và navigation review</td>
+</tr>
+<tr>
+<td>WA03 — Desktop/host</td>
+<td>Host độc lập, named pipe API, desktop Missions/Runs/Settings</td>
+<td>Đóng UI/reopen không mất task; cancel và reconnect đúng</td>
+</tr>
+<tr>
+<td>WA04 — Delegation</td>
+<td>Task DAG, worker leases, budget, worktrees/resource locks</td>
+<td>Parent restart, worker replacement, conflict, budget exhaustion</td>
+</tr>
+<tr>
+<td>WA05 — Integration SDK</td>
+<td>Browser + desktop, tool manifest/receipt/verify</td>
+<td>Không bypass execution; version mismatch/fault handling</td>
+</tr>
+<tr>
+<td>WA06 — Recording</td>
+<td>Capture worker, segments, preview, pause/resume</td>
+<td>Quay dài, UI/host crash, disk low, target close</td>
+</tr>
+<tr>
+<td>WA07 — Engine/research</td>
+<td>Unity rồi Unreal vertical slice, research provenance</td>
+<td>Project fixture và report criteria độc lập pass</td>
+</tr>
+<tr>
+<td>WA08 — Memory/skills</td>
+<td>Lessons, package resolver, skill generation beta</td>
+<td>Scope đúng, invalidation, injection/permission tests</td>
+</tr>
+<tr>
+<td>WA09 — Evolution beta</td>
+<td>Isolated build/run, evaluator, candidates, beta activation</td>
+<td>Beta không sửa stable/grader; rollback/schema rehearsal</td>
+</tr>
+<tr>
+<td>WA10 — Production</td>
+<td>Installer, upgrades, backup, runbook, soak, signed artifacts</td>
+<td>Clean machine acceptance, recovery/restore, evidence bundle</td>
+</tr>
+</tbody>
+</table>
+<p>Production của một capability có thể phát hành trước khi toàn bộ platform hoàn tất: coding/desktop core stable, recording beta, Unreal experimental. UI thể hiện maturity từng capability; không dùng một nhãn production cho mọi thứ.</p>
+<h2 id="23-cac-acceptance-scenario-bat-buoc">23. Các acceptance scenario bắt buộc</h2>
+<ol>
+<li>Router nhận submit nhưng client mất response; retry cùng idempotency key trả cùng logical request.</li>
+<li>Host chết, router hoàn tất; host phục hồi outcome và tool call không chạy hai lần.</li>
+<li>UI crash không làm dừng task; reconnect snapshot+cursor không mất hoặc lặp trạng thái người dùng.</li>
+<li>Worker mất lease rồi trả kết quả muộn; kết quả bị fenced, không ghi đè winner.</li>
+<li>Hai worker sửa cùng resource; scheduler/merge phát hiện conflict trước khi mất dữ liệu.</li>
+<li>IDE hoặc Git thay file; evidence cũ không được dùng để mutate mà không revalidate.</li>
+<li>Engine domain reload/crash sau command; reconcile bằng operation ID/postcondition.</li>
+<li>Recording crash; segment đã finalize decode được, mất mát phần cuối được báo đúng.</li>
+<li>Tool call chưa hoàn chỉnh hoặc stream replay lặp; không dispatch sớm hoặc dispatch trùng.</li>
+<li>Generated skill đòi quyền mới; runtime từ chối hoặc yêu cầu grant, không tự mở quyền.</li>
+<li>Memory trái source mới; invalidation ngăn tái sử dụng bài học hết hiệu lực.</li>
+<li>Candidate cố sửa grader/stable store; OS boundary chặn, không chỉ test assertion.</li>
+<li>Promote artifact đã test; hash đúng, rollback được theo schema compatibility.</li>
+<li>Backup restore trong trạng thái có external effect chưa rõ; không blind replay.</li>
+<li>Hết budget/đĩa/quota; task kết thúc hoặc pause có lý do và evidence, không treo vô hạn.</li>
+<li>Chạy task dài qua compaction; goal, constraints, grants và pinned versions không đổi.</li>
+</ol>
+<h2 id="24-pham-vi-cam-ket">24. Phạm vi cam kết</h2>
+<p>Kiến trúc này tạo điều kiện cho năng lực tổng quát và cải tiến có kiểm chứng; không tự chứng minh WindAgent mạnh hơn sản phẩm đối chứng. Kết luận cạnh tranh chỉ hợp lệ theo domain, task set, phiên bản, model và budget đã đo.</p>
+<p>Không cần fine-tune model để triển khai vòng tự cải thiện đầu tiên. Giá trị trước mắt nằm ở skill, memory có nguồn, retrieval, verification, orchestration và sửa runtime từ lỗi tái lập được. Training model là extension về sau nếu dữ liệu và đánh giá cho thấy cần thiết.</p>
+<p>Các lựa chọn triển khai phải được chốt bằng spike: Tauri/control IPC, sandbox có GUI/GPU, engine bridge theo phiên bản, encoder performance, packaging/signing và schema rollback. Đây là gate kỹ thuật trước khi nhận cam kết production, không phải yêu cầu người dùng trả lời lại những quyết định đã chốt.</p>
+</main>
+</div>
+<script>
+mermaid.initialize({
+  startOnLoad: false,
+  theme: "base",
+  themeVariables: {
+    fontFamily: "Segoe UI, Arial, sans-serif",
+    fontSize: "14px",
+    primaryColor: "#e8f1f9",
+    primaryBorderColor: "#0b5fa5",
+    primaryTextColor: "#1f2328",
+    lineColor: "#5a6672",
+    secondaryColor: "#f0f3f6",
+    tertiaryColor: "#fafbfc"
+  },
+  flowchart: { curve: "basis", htmlLabels: true }
+});
+document.querySelectorAll("pre code.language-mermaid, pre code.language-mermaid").forEach(function (code) {
+  var pre = code.parentElement;
+  var div = document.createElement("div");
+  div.className = "mermaid";
+  div.textContent = code.textContent;
+  pre.replaceWith(div);
+});
+window.addEventListener("load", function () {
+  mermaid.run({ querySelector: ".mermaid" });
+});
+</script>
+</body>
+</html>

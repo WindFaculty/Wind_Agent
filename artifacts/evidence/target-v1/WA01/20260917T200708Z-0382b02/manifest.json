@@ -1,0 +1,62 @@
+{
+  "run_id": "20260917T200708Z-0382b02",
+  "plan_id": "WA01",
+  "phase_id": "WA01.P2/B07 (S15)",
+  "status": "PASS",
+  "source_revision": "0382b02",
+  "baseline_revision": "8bf74d5a8f27dc57aa2b7ba1057a008e1f420bd9",
+  "branch": "main",
+  "dirty": true,
+  "dirty_state": [
+    "M adapters/wind-adapters/src/filesystem/artifacts.rs",
+    "M adapters/wind-adapters/src/filesystem/error.rs",
+    "M adapters/wind-adapters/src/tools/error.rs",
+    "M adapters/wind-adapters/tests/artifacts.rs",
+    "M adapters/wind-adapters/tests/tool_pipeline.rs",
+    "M config/wind.toml",
+    "M platform/wind-platform/src/configuration/loader.rs",
+    "M platform/wind-platform/src/configuration/model.rs",
+    "M platform/wind-platform/src/filesystem/mod.rs",
+    "M runtime/wind-runtime/src/composition/adapters.rs",
+    "M runtime/wind-runtime/src/composition/runtime_builder.rs",
+    "M runtime/wind-runtime/src/composition/tooling.rs",
+    "M runtime/wind-runtime/src/diagnostics/doctor.rs",
+    "M runtime/wind-runtime/tests/app_lifecycle.rs",
+    "?? platform/wind-platform/src/filesystem/space.rs",
+    "M evidence/g00/contracts/run.json (timestamp do runner python ghi lại trong check.ps1; không thuộc B07)",
+    "?? artifacts/evidence/target-v1/WA01/20260917T200708Z-0382b02/"
+  ],
+  "decision": {
+    "question": "B07 (S15): disk quota/space chưa có test/cơ chế — giữ UNKNOWN chuyển WA10, hay xử lý trong WA01",
+    "choice": "Xử lý trong WA01: admission floor trước khi ghi (artifact + output spill) qua port SpaceProbe, mặc định 64 MiB và override bằng storage.min_free_bytes; lỗi đầy đĩa được map thành typed error hữu hạn (ArtifactError::InsufficientSpace, ToolError::InsufficientStorage -> ErrorCode::StorageError); volume không đo được không bị coi là đầy; doctor thêm check disk_space"
+  },
+  "commands": [
+    {"command": "cargo test -p wind-platform --lib --locked -- space", "exit_code": 0, "note": "2 passed: admission_rejects_below_the_floor_and_allows_unknown, os_probe_reports_a_real_free_space", "log_ref": "logs/b07-targeted-suites.log"},
+    {"command": "cargo test -p wind-adapters --test artifacts --locked", "exit_code": 0, "note": "7 passed; gồm full_volume_is_rejected_without_partial_state, unmeasurable_volume_is_not_treated_as_full", "log_ref": "logs/b07-targeted-suites.log"},
+    {"command": "cargo test -p wind-adapters --test tool_pipeline --locked", "exit_code": 0, "note": "16 passed; gồm spill_failure_fails_closed_with_a_finite_reason", "log_ref": "logs/b07-targeted-suites.log"},
+    {"command": "cargo test -p wind-runtime --test app_lifecycle --locked", "exit_code": 0, "note": "11 passed; gồm doctor_reports_low_disk_against_the_configured_floor", "log_ref": "logs/b07-targeted-suites.log"},
+    {"command": "cargo test -p wind-cli --test p22_cli_contract --locked", "exit_code": 0, "note": "8 passed; doctor JSON deterministic có disk_space, exit code không đổi", "log_ref": "logs/b07-targeted-suites.log"},
+    {"command": "powershell -File scripts/wa00-fault-harness.ps1", "exit_code": 0, "note": "5/5 scenario PASS (19 check), không hồi quy replay-stream/stale-file", "log_ref": "logs/fault-harness-all.json"},
+    {"command": "powershell -File scripts/check.ps1", "exit_code": 0, "note": "PASS: rust suite + dependency + schema + python + doctor (disk_space: at least 67108864 bytes free)", "log_ref": "logs/check-b07.log"}
+  ],
+  "test_results": [
+    {"id": "B07", "expected": "Test hết disk/quota trả lý do hữu hạn, artifact/tool không hỏng state", "actual": "admission từ chối trước khi tạo temp (không partial state); lỗi OS StorageFull/ERROR_DISK_FULL map typed InsufficientSpace/InsufficientStorage; probe không đo được không bị coi là đầy; doctor báo floor; check.ps1 PASS; fault harness 19/19", "status": "PASS"}
+  ],
+  "findings": [
+    "Admission là preflight + map lỗi OS; dưới race (space cạn sau admission) lỗi vẫn đi qua typed InsufficientSpace nên caller thấy lý do hữu hạn, chỉ mất tính atomic của preflight",
+    "Non-Windows probe trả None (không chặn) — hành vi có chủ đích cho tới khi có cơ chế tương đương"
+  ],
+  "unknowns": [],
+  "artifacts": [
+    {"path": "platform/wind-platform/src/filesystem/space.rs", "note": "SpaceProbe port, OsSpaceProbe (GetDiskFreeSpaceExW), ensure_space, SpaceError, DEFAULT_MIN_FREE_BYTES"},
+    {"path": "adapters/wind-adapters/src/filesystem/artifacts.rs", "note": "admission trước temp file; map lỗi đầy đĩa typed"},
+    {"path": "adapters/wind-adapters/src/filesystem/error.rs", "note": "ArtifactError::InsufficientSpace + From<SpaceError>"},
+    {"path": "adapters/wind-adapters/src/tools/error.rs", "note": "ToolError::InsufficientStorage -> ErrorCode::StorageError"},
+    {"path": "runtime/wind-runtime/src/composition/adapters.rs", "note": "spill dùng min_free_bytes chung, map lỗi spill sang InsufficientStorage"},
+    {"path": "runtime/wind-runtime/src/diagnostics/doctor.rs", "note": "check disk_space (Fail khi dưới floor, Skip khi không đo được)"},
+    {"path": "platform/wind-platform/src/configuration/{model,loader}.rs", "note": "storage.min_free_bytes + EffectiveConfig/loader merge; config/wind.toml ghi chú"},
+    {"path": "artifacts/evidence/target-v1/WA01/20260917T200708Z-0382b02/logs/b07-targeted-suites.log", "sha256": "08a0f52afc07b9226ff876510755c74972d7e43edead45cd6b76e71ed42bbe1c"},
+    {"path": "artifacts/evidence/target-v1/WA01/20260917T200708Z-0382b02/logs/fault-harness-all.json", "sha256": "054d834e4efb202e3568c3220b7503ab224e26bcb93256f973e1943012ae7850"},
+    {"path": "artifacts/evidence/target-v1/WA01/20260917T200708Z-0382b02/logs/check-b07.log", "sha256": "2f93df53591509fb5fafadd28598638d5249016631ca63ac129188e711d5394d"}
+  ]
+}

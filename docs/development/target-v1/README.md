@@ -1,6 +1,6 @@
 # Kế hoạch triển khai kiến trúc đích WindAgent v1
 
-Ngày lập: 17/09/2026. Trạng thái: **WA00 đã hoàn tất (17/09/2026)** — baseline khóa tại [baseline.md](../../architecture/target-v1/baseline.md); WA01 bắt đầu từ [WA01-backlog.md](WA01-backlog.md). WA01–WA10 vẫn PLANNED.
+Ngày lập: 17/09/2026. Trạng thái: **WA00 hoàn tất (17/09/2026), WA01 hoàn tất (18/09/2026)** — baseline khóa tại [baseline.md](../../architecture/target-v1/baseline.md); WA01 chốt kết quả B01–B09 tại [WA01-backlog.md](WA01-backlog.md). Kế tiếp: WA02 batch B1; WA02–WA10 vẫn PLANNED.
 Nguồn yêu cầu: [WindAgent_Target_Architecture_v1.md](../../../WindAgent_Target_Architecture_v1.md). Các mã WA độc lập với G00–G04 và P00–P37 trước đây.
 
 ## 1. Đọc và thực hiện

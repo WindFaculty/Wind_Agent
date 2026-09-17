@@ -9,9 +9,11 @@
 pub mod atomic;
 pub mod error;
 pub mod handle_relative;
+pub mod space;
 
 pub use atomic::write_atomic;
 pub use error::FileOperationError;
 pub use handle_relative::{
     read_relative, split_relative, verify_directories, write_atomic_relative,
 };
+pub use space::{ensure_space, OsSpaceProbe, SpaceError, SpaceProbe, DEFAULT_MIN_FREE_BYTES};

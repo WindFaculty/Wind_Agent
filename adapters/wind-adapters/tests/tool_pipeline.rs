@@ -674,6 +674,73 @@ fn large_files_spill_behind_an_artifact_reference() {
     assert_eq!(&*spill.kind.lock().unwrap(), "file-content");
 }
 
+/// WA01 B07: when the spill cannot write (typed out-of-space), the tool fails
+/// closed with a finite reason: no artifact reference, no inline fallback and
+/// no partial artifact metadata. The ledger records a FAILED operation with
+/// the storage error code.
+#[test]
+fn spill_failure_fails_closed_with_a_finite_reason() {
+    struct FailingSpill;
+    impl OutputSpill for FailingSpill {
+        fn spill(
+            &self,
+            _operation: &wind_tooling::domain::ToolOperation,
+            _attempt_id: &str,
+            _kind: &str,
+            _bytes: Vec<u8>,
+        ) -> Result<wind_kernel::ArtifactId, wind_adapters::tools::ToolError> {
+            Err(wind_adapters::tools::ToolError::InsufficientStorage(
+                "insufficient disk space: test floor".to_string(),
+            ))
+        }
+    }
+    let fixture = fixture_with_spill(Some(Arc::new(FailingSpill) as Arc<dyn OutputSpill>));
+    let payload = "0123456789".repeat(30_000);
+    std::fs::write(fixture.workspace.canonical_root.join("large.txt"), &payload).unwrap();
+
+    let cancel = CancelToken::new();
+    let error = fixture
+        .pipeline
+        .dispatch(
+            &request(
+                &fixture,
+                call(
+                    &fixture,
+                    "read_file",
+                    json!({"path": "large.txt", "max_bytes": 200_000}),
+                ),
+            ),
+            &cancel,
+        )
+        .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            wind_adapters::tools::ToolError::InsufficientStorage(_)
+        ),
+        "expected the typed out-of-space failure, got {error:?}"
+    );
+    assert!(
+        error.message_safe().contains("insufficient disk space"),
+        "the reason must be finite and typed: {error}"
+    );
+
+    let conn = rusqlite::Connection::open(fixture._dir.path().join(".wind/state/wind.db")).unwrap();
+    let artifacts: i64 = conn
+        .query_row("SELECT COUNT(*) FROM artifacts", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(artifacts, 0, "no artifact row may survive a failed spill");
+    let (state, code): (String, Option<String>) = conn
+        .query_row(
+            "SELECT state, error_code FROM tool_operations ORDER BY rowid DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(state, "FAILED");
+    assert_eq!(code.as_deref(), Some("STORAGE_ERROR"));
+}
+
 #[cfg(windows)]
 #[test]
 fn locked_files_fail_closed_without_partial_output() {

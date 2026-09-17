@@ -34,6 +34,10 @@ pub enum ToolError {
     ProcessClosed(String),
     #[error("output exceeds the configured limit")]
     OutputTooLarge,
+    /// WA01 B07: the volume cannot accept the write (admission floor or a
+    /// filesystem `disk full` failure). Finite and safe to surface.
+    #[error("insufficient disk space: {0}")]
+    InsufficientStorage(String),
     #[error("precondition changed: {0}")]
     PreconditionChanged(String),
     #[error("conflict: {0}")]
@@ -146,6 +150,7 @@ impl ToolError {
             | ToolError::ProcessNotFound(_)
             | ToolError::ProcessClosed(_) => ErrorCode::Internal,
             ToolError::OutputTooLarge => ErrorCode::Internal,
+            ToolError::InsufficientStorage(_) => ErrorCode::StorageError,
             ToolError::PreconditionChanged(_) | ToolError::Conflict(_) => {
                 ErrorCode::PreconditionMismatch
             }

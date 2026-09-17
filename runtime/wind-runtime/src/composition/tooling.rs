@@ -262,6 +262,7 @@ impl Tooling {
         ids: Arc<dyn IdSource>,
         clock: Arc<dyn Clock>,
         artifact_grace: std::time::Duration,
+        artifact_min_free_bytes: u64,
         runtime: Arc<wind_agent::AgentRuntime>,
         verification_mode: Option<VerificationMode>,
         verification_targets: Option<Arc<dyn wind_agent::VerificationTargetPort>>,
@@ -306,6 +307,7 @@ impl Tooling {
             events: events.clone(),
             bus: Arc::clone(&bus),
             grace: artifact_grace,
+            min_free_bytes: artifact_min_free_bytes,
         });
         let repository_events = events.clone();
         let mut pipeline =
