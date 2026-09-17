@@ -280,22 +280,29 @@ impl ModelRuntime {
             access: cost_policy,
         };
 
-        // P37: provider health is shared across processes through a SQLite
-        // store under `.wind/state/`; a process that cannot open it (locked
-        // filesystem, read-only dir) degrades to the process-local store rather
-        // than failing model dispatch.
-        let health_store: Arc<dyn ProviderHealthStore> = match SqliteProviderHealthStore::open(
-            &storage.paths().state_dir().join("provider_health.db"),
-        ) {
-            Ok(store) => Arc::new(store),
-            Err(error) => {
-                tracing::warn!(
-                    component = "wind-runtime",
-                    event = "provider.health.store_unavailable",
-                    error = %error,
-                    "shared provider health store unavailable; using process-local state"
-                );
-                Arc::new(InMemoryProviderHealthStore::new())
+        // P37/WA01 B05: provider health authority follows the active route.
+        // With a router configured the service owns provider health; the
+        // in-process gateway here is diagnostics-only, so the runtime must not
+        // open (or write) the shared runtime store in router mode. Without a
+        // router the SQLite store stays the single local authority; a process
+        // that cannot open it degrades to the process-local store rather than
+        // failing model dispatch.
+        let health_store: Arc<dyn ProviderHealthStore> = if router.is_some() {
+            Arc::new(InMemoryProviderHealthStore::new())
+        } else {
+            match SqliteProviderHealthStore::open(
+                &storage.paths().state_dir().join("provider_health.db"),
+            ) {
+                Ok(store) => Arc::new(store),
+                Err(error) => {
+                    tracing::warn!(
+                        component = "wind-runtime",
+                        event = "provider.health.store_unavailable",
+                        error = %error,
+                        "shared provider health store unavailable; using process-local state"
+                    );
+                    Arc::new(InMemoryProviderHealthStore::new())
+                }
             }
         };
 

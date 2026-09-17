@@ -105,6 +105,6 @@ Revision `8bf74d5a8f27dc57aa2b7ba1057a008e1f420bd9` + evidence P1–P3 (`artifac
 ## 8. Điều kiện còn lại
 
 1. **F-P3-1**: chọn giải pháp tiếp tục sau recovery hold (resume logical request vs finalize + yêu cầu submit mới) — WA01.P1 quyết định trong PR đầu; ADR này chỉ chốt rằng phải có đường non-interactive và không replay effect.
-2. **Vị trí health store sau khi gom về router**: giữ SQLite dưới `.wind/state` hay chuyển vào router store — WA01.P2 chốt kèm migration/rollback.
+2. **Vị trí health store sau khi gom về router**: **đã chốt (WA01 B05, 2026-09-17)** — router mở store SQLite riêng cạnh `WIND_ROUTER_DB` (`<dir>/provider_health.db`) và là writer duy nhất khi router-backed; runtime Wind không mở `.wind/state/provider_health.db` ở chế độ router (dùng store in-process cho gateway chỉ để diagnostics), store không mở được thì service degrade về in-process. Migration/rollback: không đổi schema; xóa store router = reset health về trạng thái healthy.
 3. **Chuyển `docs/adr/` → `docs/decisions/`**: theo WA02.P5.T2, giữ ID ADR-017/018 ổn định.
 4. **Disk quota (S15)** và **live provider suites**: owner WA10/WA01 khi có cơ chế đo/grant; chưa có quyết định ở đây.

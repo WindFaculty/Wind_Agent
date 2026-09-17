@@ -53,6 +53,11 @@ Ghi chú triển khai:
 - **Không đặt `WIND_ROUTER_DB` trên filesystem chia sẻ/không ổn định.** Store là
   SQLite một-writer; nhiều router cùng mở một DB có thể `database is locked`.
 - **`WIND_ROUTER_TOKEN` ưu tiên hơn `service.token` trong file config.**
+- **Provider health thuộc router.** Service mở store SQLite riêng
+  `<thư-mục-WIND_ROUTER_DB>/provider_health.db` và là writer duy nhất khi
+  router-backed (WA01 B05); runtime Wind không mở store health cạnh tranh ở
+  chế độ này. Store không mở được thì service chạy health tạm trong process,
+  không chặn khởi động.
 - **Backend scripted offline** chỉ dành cho smoke/test; production nạp provider
   thật + credential pool qua `WIND_ROUTER_CONFIG` (mục 4.4).
 

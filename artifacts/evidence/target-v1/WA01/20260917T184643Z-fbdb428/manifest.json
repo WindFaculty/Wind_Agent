@@ -1,0 +1,48 @@
+{
+  "run_id": "20260917T184643Z-fbdb428",
+  "plan_id": "WA01",
+  "phase_id": "WA01.P2/B05",
+  "status": "PASS",
+  "source_revision": "fbdb428",
+  "baseline_revision": "8bf74d5a8f27dc57aa2b7ba1057a008e1f420bd9",
+  "branch": "main",
+  "dirty": true,
+  "dirty_state": [
+    "M crates/wind-router/src/production.rs",
+    "M crates/wind-router/tests/router_production_config.rs",
+    "M runtime/wind-runtime/src/composition/providers.rs",
+    "M runtime/wind-runtime/tests/durable_runtime.rs",
+    "M docs/adr/ADR-018-target-v1-baseline.md",
+    "M docs/operations/router_configuration.md",
+    "?? artifacts/evidence/target-v1/WA01/20260917T184643Z-fbdb428/"
+  ],
+  "decision": {
+    "question": "ADR-018 §8.2: vị trí provider health store sau khi gom authority về router",
+    "choice": "router mở SQLite store riêng cạnh WIND_ROUTER_DB (<dir>/provider_health.db) và là writer duy nhất khi router-backed; runtime Wind không mở .wind/state/provider_health.db ở chế độ router (dùng store in-process cho gateway diagnostics); store không mở được thì degrade về in-process, không chặn startup",
+    "migration_rollback": "không đổi schema; xóa provider_health.db cạnh router = reset health về healthy"
+  },
+  "commands": [
+    {"command": "cargo test -p wind-router --test router_production_config --locked", "exit_code": 0, "note": "9/9; gồm provider_health_is_durable_in_the_service_store (RateLimited + cooldown đọc được từ store router)", "log_ref": "logs/b05-targeted-suites.log"},
+    {"command": "cargo test -p wind-runtime --test durable_runtime --locked", "exit_code": 0, "note": "18/18; gồm provider_health_store_follows_the_active_route (in-process mở store, router-backed không mở)", "log_ref": "logs/b05-targeted-suites.log"},
+    {"command": "cargo test -p wind-adapters --lib providers::health_store --locked", "exit_code": 0, "note": "unit test store SQLite (cooldown/half-open/đa tiến trình) vẫn xanh", "log_ref": "logs/b05-targeted-suites.log"},
+    {"command": "cargo test -p wind-router + cargo test -p wind-runtime (toàn bộ)", "exit_code": 0, "note": "không hồi quy", "log_ref": "logs/b05-targeted-suites.log"},
+    {"command": "powershell -File scripts/check.ps1", "exit_code": 0, "note": "lint + build + toàn bộ suite + schema + python + doctor PASS", "log_ref": "logs/check-b05.log"}
+  ],
+  "test_results": [
+    {"id": "B05", "expected": "Một authority health; cooldown/half-open probe quan sát được qua một store; không hai writer", "actual": "router store durable (rate-limit -> RateLimited + cooldown); router-backed runtime không mở store thứ hai; in-process vẫn dùng store SQLite; check.ps1 PASS", "status": "PASS"}
+  ],
+  "findings": [],
+  "unknowns": [
+    "Router production dùng in-process health khi không mở được store (degrade có log); chưa có metric riêng cho store_unavailable"
+  ],
+  "artifacts": [
+    {"path": "crates/wind-router/src/production.rs", "note": "health store SQLite cạnh router DB; fallback in-process"},
+    {"path": "runtime/wind-runtime/src/composition/providers.rs", "note": "router-backed: không mở shared store"},
+    {"path": "crates/wind-router/tests/router_production_config.rs", "note": "test cooldown qua store router"},
+    {"path": "runtime/wind-runtime/tests/durable_runtime.rs", "note": "test single-authority theo route"},
+    {"path": "docs/adr/ADR-018-target-v1-baseline.md", "note": "chốt §8.2"},
+    {"path": "docs/operations/router_configuration.md", "note": "tài liệu vị trí store"},
+    {"path": "artifacts/evidence/target-v1/WA01/20260917T184643Z-fbdb428/logs/check-b05.log", "sha256": "69cdc32fd33fec20c63f76bb1376abc7d73dda8ca83d6b6f318d13431e136222"},
+    {"path": "artifacts/evidence/target-v1/WA01/20260917T184643Z-fbdb428/logs/b05-targeted-suites.log", "sha256": "833bf71d5bacaa99fb3461657e8c6925f0a5af3a701da10870504bed594ea26d"}
+  ]
+}

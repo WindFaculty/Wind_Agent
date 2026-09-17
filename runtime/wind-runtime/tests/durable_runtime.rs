@@ -750,3 +750,38 @@ fn g02_second_runtime_for_same_root_is_busy() {
 fn runtime_is_alive(runtime: &WindRuntime) {
     let _ = runtime.recovery().sessions_scanned;
 }
+
+/// WA01 B05: provider health has one authority and one writer. In-process the
+/// runtime opens the shared SQLite store; router-backed it must not, because
+/// the router service owns provider health.
+#[test]
+fn provider_health_store_follows_the_active_route() {
+    let harness = Harness::new();
+    let in_process = harness.open();
+    let shared = harness
+        .workspace
+        .path()
+        .join(".wind/state/provider_health.db");
+    assert!(
+        shared.exists(),
+        "the in-process gateway keeps the shared runtime health store"
+    );
+    in_process.shutdown().unwrap();
+
+    // A fresh workspace with a router configured: the runtime builds only a
+    // diagnostics gateway and must leave provider health to the service.
+    let routed_workspace = tempfile::tempdir().unwrap();
+    let mut options = RuntimeOptions::new(routed_workspace.path());
+    options.env = Some(BTreeMap::new());
+    options.logging_mode = LoggingMode::External;
+    options.router_url = Some("http://127.0.0.1:9".to_string());
+    let routed = WindRuntime::open(options).expect("router-backed runtime opens");
+    assert!(
+        !routed_workspace
+            .path()
+            .join(".wind/state/provider_health.db")
+            .exists(),
+        "a router-backed runtime must not open a competing health store"
+    );
+    routed.shutdown().unwrap();
+}

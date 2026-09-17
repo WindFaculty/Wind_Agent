@@ -19,7 +19,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use wind_adapters::providers::{
-    OpenRouterAdapter, ProviderPort, ScriptedAdapter, ScriptedScenario,
+    OpenRouterAdapter, ProviderPort, ScriptedAdapter, ScriptedScenario, SqliteProviderHealthStore,
 };
 use wind_adapters::secrets::{
     EnvSecretStore, LayeredSecretStore, OsCredentialStore, SecretError, SecretRef, SecretStore,
@@ -502,8 +502,24 @@ pub fn build_service(
     ));
     let resolver: Arc<dyn CredentialResolver> =
         Arc::new(LayeredCredentialResolver { store: secrets });
+    // WA01 B05: with the router in charge, provider health has exactly one
+    // authority and one writer: this service. The store lives next to the
+    // request store and is shared by every gateway instance of the service.
+    // A store that cannot open degrades to process-local state rather than
+    // blocking startup.
     let health_store: Arc<dyn wind_model::routing::ProviderHealthStore> =
-        Arc::new(InMemoryProviderHealthStore::new());
+        match SqliteProviderHealthStore::open(&health_store_path(db_path)) {
+            Ok(store) => Arc::new(store),
+            Err(error) => {
+                tracing::warn!(
+                    component = "wind-router",
+                    event = "provider.health.store_unavailable",
+                    error = %error,
+                    "shared provider health store unavailable; using process-local state"
+                );
+                Arc::new(InMemoryProviderHealthStore::new())
+            }
+        };
 
     let default_gateway = Arc::new(build_gateway(
         config,
@@ -663,6 +679,15 @@ fn build_gateway(
         ModelGatewayService::new(Arc::clone(catalog), gateway, adapters, resolver, ids)
             .with_health_store(health_store),
     )
+}
+
+/// Health store owned by the service, next to its request store.
+fn health_store_path(db_path: &Path) -> std::path::PathBuf {
+    db_path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .join("provider_health.db")
 }
 
 fn gateway_limits(layer: &GatewayLayer) -> GatewayLimits {

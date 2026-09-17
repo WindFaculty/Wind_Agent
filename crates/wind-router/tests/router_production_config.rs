@@ -10,10 +10,12 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use wind_adapters::providers::SqliteProviderHealthStore;
 use wind_kernel::{SessionId, TurnId};
 use wind_model::domain::{
     ChatMessage, ChatRole, ContentBlock, GenerationOptions, RequestTimeouts, Timestamp,
 };
+use wind_model::routing::ProviderHealthStore;
 use wind_router::production::{
     build_pool, build_service, summarize, validate_config, ProductionError, RouterConfig,
 };
@@ -296,6 +298,70 @@ async fn router_backed_gateway_opens_exactly_the_router_attempt_budget() {
         "a router-backed gateway must open exactly one physical attempt per router attempt; \
          record={:?}",
         status.attempts
+    );
+}
+
+/// WA01 B05: provider health for routed requests is persisted by the service
+/// in its own store (next to the request store), so cooldown/health state is
+/// observable and survives a service restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_health_is_durable_in_the_service_store() {
+    const FAILING_CONFIG_JSON: &str = r#"
+    {
+      "service": {
+        "timeouts": { "attempt_timeout_ms": 5000 },
+        "dispatch": { "max_total_attempts": 1, "max_attempts_per_key": 1 }
+      },
+      "providers": [
+        {
+          "id": "scripted-main",
+          "provider": "scripted",
+          "protocol": "scripted",
+          "scenario": "rate-limit-immediate",
+          "credential_ref": "env://SCRIPTED_KEY",
+          "model": "scripted/main"
+        }
+      ],
+      "credentials": [
+        {
+          "credential_id": "cred_scripted_primary",
+          "secret_ref": "env://SCRIPTED_KEY",
+          "provider_id": "scripted",
+          "quota_group": "scripted:one",
+          "concurrency_limit": 1
+        }
+      ],
+      "access": { "mode": "free_only", "unknown_model_policy": "deny" }
+    }
+    "#;
+    let dir = tempfile::tempdir().unwrap();
+    let config: RouterConfig = serde_json::from_str(FAILING_CONFIG_JSON).expect("config parses");
+    validate_config(&config).expect("valid config");
+    let db_path = dir.path().join("router.db");
+    let service = build_service(&config, &env(), &db_path, None).expect("build production service");
+    service.resume();
+    service
+        .submit(&create_request("mreq_health", "idem-health"))
+        .unwrap();
+    let status = wait_for_status(&service, "mreq_health").await;
+    assert_eq!(status.state, RequestState::Failed);
+
+    let store = SqliteProviderHealthStore::open(&dir.path().join("provider_health.db"))
+        .expect("service health store opens");
+    let keys = store.keys();
+    assert!(
+        !keys.is_empty(),
+        "a provider failure must be durable in the service-owned health store"
+    );
+    let record = store.load(&keys[0]).expect("health record");
+    assert_eq!(
+        record.state,
+        wind_model::routing::HealthState::RateLimited,
+        "the rate limit must be visible through the single health authority: {record:?}"
+    );
+    assert!(
+        record.cooldown_until_ms.is_some(),
+        "a rate limit must publish a cooldown through the service store: {record:?}"
     );
 }
 
