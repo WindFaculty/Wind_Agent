@@ -313,6 +313,27 @@ impl RouterConfig {
 
 /// Validate cross-references before anything is constructed.
 pub fn validate_config(config: &RouterConfig) -> Result<(), ProductionError> {
+    // ADR-017 §3.5(4) / ADR-018 §3.1: the router service owns physical retry,
+    // fallback, health and cooldown. The gateway it embeds opens exactly one
+    // attempt per dispatch, so gateway-level retry/fallback knobs would create
+    // a second retry layer and are rejected instead of silently ignored.
+    if config.gateway.retry_max_attempts.unwrap_or(1) > 1
+        || config.gateway.retry_base_backoff_ms.is_some()
+        || config.gateway.retry_max_backoff_ms.is_some()
+    {
+        return Err(ProductionError::Validation(
+            "gateway.retry_* has no effect: the router owns retry; \
+             configure service.dispatch.retry_max_attempts/retry_base_backoff_ms/retry_max_backoff_ms"
+                .to_string(),
+        ));
+    }
+    if config.gateway.fallback_enabled == Some(true) {
+        return Err(ProductionError::Validation(
+            "gateway.fallback_enabled has no effect: the router owns provider/model selection; \
+             remove the fallback models or configure the router policy instead"
+                .to_string(),
+        ));
+    }
     if config.providers.is_empty() {
         return Err(ProductionError::Validation(
             "at least one provider instance is required".to_string(),
@@ -625,8 +646,15 @@ fn build_gateway(
         instances,
         default_instance_id: config.providers.first().map(|provider| provider.id.clone()),
         limits: gateway_limits(&config.gateway),
-        retry: gateway_retry(&config.gateway),
-        fallback_enabled: config.gateway.fallback_enabled.unwrap_or(false),
+        // ADR-017 §3.5(4) / ADR-018 §3.1: one retry owner. The router's
+        // dispatch loop owns retry/fallback; the gateway under it opens
+        // exactly one physical attempt per dispatch.
+        retry: RetryPolicy {
+            max_attempts: 1,
+            base_backoff_ms: 0,
+            max_backoff_ms: 0,
+        },
+        fallback_enabled: false,
         buffer_events: config.gateway.buffer_events.unwrap_or(64),
         reliability: reliability_policy(&config.gateway),
         access: access_policy(&config.access),
@@ -654,19 +682,6 @@ fn gateway_limits(layer: &GatewayLayer) -> GatewayLimits {
         max_estimated_cost_usd: layer
             .max_estimated_cost_usd
             .or(defaults.max_estimated_cost_usd),
-    }
-}
-
-fn gateway_retry(layer: &GatewayLayer) -> RetryPolicy {
-    let defaults = RetryPolicy::default();
-    RetryPolicy {
-        max_attempts: layer.retry_max_attempts.unwrap_or(defaults.max_attempts),
-        base_backoff_ms: layer
-            .retry_base_backoff_ms
-            .unwrap_or(defaults.base_backoff_ms),
-        max_backoff_ms: layer
-            .retry_max_backoff_ms
-            .unwrap_or(defaults.max_backoff_ms),
     }
 }
 

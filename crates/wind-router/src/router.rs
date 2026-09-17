@@ -4,8 +4,9 @@
 //! `submit` admits a request idempotently and spawns exactly one runner; the
 //! runner dispatches the backend on a blocking thread under a fencing
 //! generation, streams canonical events into the registry and records the
-//! single committed outcome. Retry/fallback stays inside the backend
-//! (`wind-model` gateway); this layer never retries a provider.
+//! single committed outcome. The router owns retry, fallback, health and
+//! cooldown (ADR-017 §3.5(4)); the embedded gateway opens exactly one physical
+//! attempt per dispatch and the client only reconnects.
 
 use std::collections::HashMap;
 use std::path::Path;

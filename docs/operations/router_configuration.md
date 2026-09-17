@@ -173,7 +173,11 @@ chiếu `env://…`; giá trị được resolve phía service. Ví dụ đầy 
 Ghi chú:
 
 - Mỗi credential có gateway riêng với `credential_ref` của key đó, nên pool
-  selection thực sự đổi key; provider fallback vẫn nằm trong gateway.
+  selection thực sự đổi key. Gateway dưới router chỉ mở **đúng một physical
+  attempt** (`retry_max_attempts = 1`, `fallback_enabled = false`); retry/fallback
+  thuộc `service.dispatch.*` của router (ADR-017 §3.5(4), ADR-018 §3.1). Cấu
+  hình `gateway.retry_*`/`gateway.fallback_enabled` bị validate từ chối thay vì
+  bỏ qua im lặng.
 - `access.mode` chỉ nhận `free_only` / `authorized_paid_fallback`;
   `unknown_model_policy` chỉ nhận `deny` (fail-closed). Model paid chỉ dispatch
   khi có `authorized_paid_models` tường minh.

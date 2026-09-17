@@ -17,7 +17,9 @@ use wind_model::domain::{
 use wind_router::production::{
     build_pool, build_service, summarize, validate_config, ProductionError, RouterConfig,
 };
-use wind_router::{CreateRequest, RequestBudget, RequestState, RouterService};
+use wind_router::{
+    CreateRequest, RequestBudget, RequestState, RequestStatusResponse, RouterService,
+};
 
 const CONFIG_JSON: &str = r#"
 {
@@ -195,4 +197,119 @@ fn validation_rejects_duplicate_credential_ids() {
         matches!(&error, ProductionError::Validation(message) if message.contains("duplicate")),
         "{error}"
     );
+}
+
+/// WA01 B04: the router service owns retry; gateway-level retry would create a
+/// second layer, so the config is rejected instead of silently ignored.
+#[test]
+fn validation_rejects_gateway_retry_knobs() {
+    for json in [
+        r#"{ "gateway": { "retry_max_attempts": 5 } }"#,
+        r#"{ "gateway": { "retry_base_backoff_ms": 200 } }"#,
+        r#"{ "gateway": { "retry_max_backoff_ms": 5000 } }"#,
+    ] {
+        let layer: serde_json::Value = serde_json::from_str(json).unwrap();
+        let mut config = config();
+        config.gateway = serde_json::from_value(layer["gateway"].clone()).unwrap();
+        let error = validate_config(&config).expect_err("gateway retry must fail");
+        assert!(
+            matches!(&error, ProductionError::Validation(message) if message.contains("router owns retry")),
+            "{error}"
+        );
+    }
+    // Explicitly single-attempt is the enforced behavior, not a conflict.
+    let mut config = config();
+    config.gateway.retry_max_attempts = Some(1);
+    validate_config(&config).expect("single gateway attempt is the enforced value");
+}
+
+/// WA01 B04: provider/model fallback under the router belongs to the router's
+/// selection policy, not to the embedded gateway.
+#[test]
+fn validation_rejects_gateway_fallback() {
+    let mut config = config();
+    config.gateway.fallback_enabled = Some(true);
+    let error = validate_config(&config).expect_err("gateway fallback must fail");
+    assert!(
+        matches!(&error, ProductionError::Validation(message) if message.contains("router owns provider/model selection")),
+        "{error}"
+    );
+}
+
+/// The same-route physical attempts of a router-backed gateway must stay
+/// inside the router's own attempt budget: one `Started` event per attempt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn router_backed_gateway_opens_exactly_the_router_attempt_budget() {
+    const RETRY_CONFIG_JSON: &str = r#"
+    {
+      "service": {
+        "timeouts": { "attempt_timeout_ms": 5000 },
+        "dispatch": {
+          "max_total_attempts": 2,
+          "max_attempts_per_key": 4,
+          "retry_max_attempts": 2,
+          "retry_base_backoff_ms": 1,
+          "retry_max_backoff_ms": 2
+        }
+      },
+      "providers": [
+        {
+          "id": "scripted-main",
+          "provider": "scripted",
+          "protocol": "scripted",
+          "scenario": "fail-before-token",
+          "credential_ref": "env://SCRIPTED_KEY",
+          "model": "scripted/main"
+        }
+      ],
+      "credentials": [
+        {
+          "credential_id": "cred_scripted_primary",
+          "secret_ref": "env://SCRIPTED_KEY",
+          "provider_id": "scripted",
+          "quota_group": "scripted:one",
+          "concurrency_limit": 2
+        }
+      ],
+      "access": { "mode": "free_only", "unknown_model_policy": "deny" }
+    }
+    "#;
+    let dir = tempfile::tempdir().unwrap();
+    let config: RouterConfig = serde_json::from_str(RETRY_CONFIG_JSON).expect("config parses");
+    validate_config(&config).expect("valid config");
+    let service = build_service(&config, &env(), &dir.path().join("router.db"), None)
+        .expect("build production service");
+    service.resume();
+
+    service
+        .submit(&create_request("mreq_retry_budget", "idem-retry-budget"))
+        .unwrap();
+    let status = wait_for_status(&service, "mreq_retry_budget").await;
+    assert_eq!(status.state, RequestState::Failed);
+    assert_eq!(
+        status.attempts_count, 2,
+        "the router must stop at its total attempt budget"
+    );
+    assert_eq!(
+        status.attempts.len(),
+        status.attempts_count as usize,
+        "a router-backed gateway must open exactly one physical attempt per router attempt; \
+         record={:?}",
+        status.attempts
+    );
+}
+
+async fn wait_for_status(service: &RouterService, request_id: &str) -> RequestStatusResponse {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let status = service
+            .status(request_id)
+            .expect("status query")
+            .unwrap_or_else(|| panic!("request {request_id} disappeared"));
+        if status.state.is_terminal() {
+            return status;
+        }
+        assert!(Instant::now() < deadline, "request never terminalized");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
