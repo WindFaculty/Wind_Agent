@@ -11,14 +11,16 @@ use std::collections::BTreeMap;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
-use windows_sys::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
+use windows_sys::Win32::Foundation::{
+    LocalFree, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HLOCAL,
+};
 use windows_sys::Win32::Security::Authorization::{
-    GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, EXPLICIT_ACCESS_W,
-    GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN,
-    TRUSTEE_W,
+    ConvertSidToStringSidW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
+    EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, TRUSTEE_IS_SID,
+    TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::Isolation::{
-    CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
+    CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName, GetAppContainerFolderPath,
 };
 use windows_sys::Win32::Security::{
     ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
@@ -26,6 +28,7 @@ use windows_sys::Win32::Security::{
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
 };
+use windows_sys::Win32::System::Com::CoTaskMemFree;
 
 /// Stable profile name for this product. Reused across runs so the granted
 /// ACLs stay attached to one identity.
@@ -33,6 +36,9 @@ const PROFILE_NAME: &str = "WindAgent.Sandbox";
 
 struct Identity {
     sid: PSID,
+    /// Whether this call registered the profile (first run). The steady state
+    /// reuses an existing profile and must never re-register it.
+    created: bool,
 }
 
 // The SID is immutable for the lifetime of the process and only used as an
@@ -43,37 +49,105 @@ unsafe impl Sync for Identity {}
 fn identity() -> Result<&'static Identity, PlatformError> {
     static IDENTITY: OnceLock<Result<Identity, String>> = OnceLock::new();
     IDENTITY
-        .get_or_init(|| unsafe {
-            let name: Vec<u16> = PROFILE_NAME
-                .encode_utf16()
-                .chain(std::iter::once(0))
-                .collect();
-            let mut sid: PSID = std::ptr::null_mut();
-            let created = CreateAppContainerProfile(
-                name.as_ptr(),
-                name.as_ptr(),
-                name.as_ptr(),
-                std::ptr::null(),
-                0,
-                &mut sid,
-            );
-            if created >= 0 && !sid.is_null() {
-                return Ok(Identity { sid });
+        .get_or_init(|| {
+            let resolved = ensure_identity(PROFILE_NAME)?;
+            if resolved.created {
+                tracing::debug!(profile = PROFILE_NAME, "registered AppContainer profile");
             }
-            // The profile may already exist (earlier run) or have been won
-            // by a concurrent process. Deriving the SID covers both; a
-            // genuine platform failure fails the derive as well.
-            let derived = DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid);
-            if derived >= 0 && !sid.is_null() {
-                return Ok(Identity { sid });
-            }
-            Err(format!(
-                "AppContainer profile {PROFILE_NAME} is unavailable (create hr=0x{:08x}, derive hr=0x{:08x})",
-                created as u32, derived as u32
-            ))
+            Ok(resolved)
         })
         .as_ref()
         .map_err(|reason| PlatformError::SandboxUnsupported(reason.clone()))
+}
+
+/// Resolve the AppContainer identity for `name`, registering the profile only
+/// when it does not exist yet.
+///
+/// Calling `CreateAppContainerProfile` for an already-registered profile is
+/// not free: while one process re-registers it, concurrent `CreateProcessW`
+/// launches in the same profile fail with `ERROR_FILE_NOT_FOUND` under load
+/// (WA01/B01). The steady state therefore derives the SID and checks the
+/// registration without creating anything.
+fn ensure_identity(name: &str) -> Result<Identity, String> {
+    let name_w: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let mut sid: PSID = std::ptr::null_mut();
+        let derived = DeriveAppContainerSidFromAppContainerName(name_w.as_ptr(), &mut sid);
+        if derived < 0 || sid.is_null() {
+            return Err(format!(
+                "cannot derive the AppContainer SID for {name} (hr=0x{:08x})",
+                derived as u32
+            ));
+        }
+        match profile_registered(sid) {
+            Ok(true) => {
+                // Steady state: the profile exists; reuse it untouched.
+                return Ok(Identity {
+                    sid,
+                    created: false,
+                });
+            }
+            Ok(false) => {}
+            Err(reason) => return Err(reason),
+        }
+
+        // First run (or the profile was deleted): register it once.
+        let mut created_sid: PSID = std::ptr::null_mut();
+        let created = CreateAppContainerProfile(
+            name_w.as_ptr(),
+            name_w.as_ptr(),
+            name_w.as_ptr(),
+            std::ptr::null(),
+            0,
+            &mut created_sid,
+        );
+        if created >= 0 && !created_sid.is_null() {
+            return Ok(Identity {
+                sid: created_sid,
+                created: true,
+            });
+        }
+        if created as u32 & 0xffff == ERROR_ALREADY_EXISTS {
+            // Another process registered the profile concurrently; the
+            // derived SID is the same identity.
+            return Ok(Identity {
+                sid,
+                created: false,
+            });
+        }
+        Err(format!(
+            "AppContainer profile {name} is unavailable (create hr=0x{:08x}, derive hr=0x{:08x})",
+            created as u32, derived as u32
+        ))
+    }
+}
+
+/// Whether the AppContainer profile for `sid` is registered in the OS.
+/// `GetAppContainerFolderPath` reports `ERROR_FILE_NOT_FOUND` for an
+/// unregistered profile and never creates one.
+fn profile_registered(sid: PSID) -> Result<bool, String> {
+    unsafe {
+        let mut sid_string: windows_sys::core::PWSTR = std::ptr::null_mut();
+        if ConvertSidToStringSidW(sid, &mut sid_string) == 0 || sid_string.is_null() {
+            return Err("cannot format the AppContainer SID".to_string());
+        }
+        let mut path: windows_sys::core::PWSTR = std::ptr::null_mut();
+        let queried = GetAppContainerFolderPath(sid_string, &mut path);
+        LocalFree(sid_string as HLOCAL);
+        if !path.is_null() {
+            CoTaskMemFree(path as *const core::ffi::c_void);
+        }
+        if queried >= 0 {
+            return Ok(true);
+        }
+        if queried as u32 & 0xffff == ERROR_FILE_NOT_FOUND {
+            return Ok(false);
+        }
+        Err(format!(
+            "GetAppContainerFolderPath for {PROFILE_NAME} failed (hr=0x{:08x})",
+            queried as u32
+        ))
+    }
 }
 
 /// Grant the AppContainer SID access to one directory tree. The ACE is
@@ -287,5 +361,53 @@ impl Drop for AttributeList {
         unsafe {
             windows_sys::Win32::System::Threading::DeleteProcThreadAttributeList(self.list);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::Security::Isolation::DeleteAppContainerProfile;
+
+    fn delete_profile(name: &str) {
+        let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            DeleteAppContainerProfile(wide.as_ptr());
+        }
+    }
+
+    /// The steady state must not re-register an existing profile: repeated
+    /// `CreateAppContainerProfile` in the same profile breaks concurrent
+    /// `CreateProcessW` launches (WA01/B01).
+    #[test]
+    fn existing_profile_is_reused_without_recreation() {
+        let name = format!(
+            "WindAgent.Sandbox.Test.{}.{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or_default()
+        );
+        let first = ensure_identity(&name).expect("profile registration");
+        assert!(
+            first.created,
+            "a missing profile must be registered on first use"
+        );
+        let registered = profile_registered(first.sid).expect("registration probe");
+        assert!(
+            registered,
+            "profile must be registered after ensure_identity"
+        );
+
+        // A second resolution must take the reuse path without recreating.
+        let second = ensure_identity(&name).expect("profile reuse");
+        assert!(
+            !second.created,
+            "an existing profile must be reused, never re-registered"
+        );
+        let reused = profile_registered(second.sid).expect("registration probe");
+        assert!(reused, "profile must still be registered");
+        delete_profile(&name);
     }
 }

@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::process::{Command, Stdio};
 
 use wind_adapters::tools::{
     sanitized_environment, AppContainerPolicy, ProcessManager, ProcessOutcome, ProcessSandbox,
@@ -187,5 +188,58 @@ fn sandbox_plan_never_falls_back_to_unrestricted() {
     assert!(
         result.is_err(),
         "unresolvable sandbox root must abort the launch"
+    );
+}
+
+/// WA01/B01 regression: every process resolves the shared AppContainer
+/// profile before spawning. Re-registering an existing profile perturbs
+/// concurrent launches in that profile, so all of these short-lived processes
+/// must take the reuse path.
+///
+/// The `appcontainer_child_launch` test is the per-process workload: this test
+/// re-executes the test binary in child mode so each launch happens from its
+/// own process, exactly like the real product.
+#[test]
+fn appcontainer_profile_reuse_survives_concurrent_processes() {
+    if std::env::var("WIND_APPCONTAINER_CHILD").is_ok() {
+        return;
+    }
+    let exe = std::env::current_exe().expect("current test binary");
+    let children: Vec<_> = (0..12)
+        .map(|_| {
+            Command::new(&exe)
+                .args(["--exact", "appcontainer_child_launch", "--nocapture"])
+                .env("WIND_APPCONTAINER_CHILD", "1")
+                .stdout(Stdio::null())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .expect("child test process")
+        })
+        .collect();
+    for mut child in children {
+        let status = child.wait().expect("child test process");
+        assert!(
+            status.success(),
+            "a concurrent AppContainer launch failed: {status}"
+        );
+    }
+}
+
+#[test]
+fn appcontainer_child_launch() {
+    if std::env::var("WIND_APPCONTAINER_CHILD").is_err() {
+        return;
+    }
+    let workspace = tempfile::tempdir().unwrap();
+    let outcome = run(
+        workspace.path(),
+        appcontainer(workspace.path(), true, Vec::new()),
+        "exit 0",
+    );
+    assert_eq!(
+        outcome.exit_code,
+        Some(0),
+        "stderr: {}",
+        outcome.stderr.text
     );
 }
