@@ -21,6 +21,11 @@ members = [
     "apps/host",
     "apps/supervisor",
     "apps/desktop",
+    "integrations/wind-integration-sdk",
+    "integrations/wind-integration-host",
+    "integrations/wind-integration-browser",
+    "integrations/wind-integration-desktop",
+    "integrations/wind-integration-mcp",
 ]
 
 [workspace.package]
@@ -97,6 +102,11 @@ wind-router = { path = "services/router/wind-router" }
 wind-host = { path = "apps/host" }
 wind-supervisor = { path = "apps/supervisor" }
 wind-desktop = { path = "apps/desktop" }
+wind-integration-sdk = { path = "integrations/wind-integration-sdk" }
+wind-integration-host = { path = "integrations/wind-integration-host" }
+wind-integration-browser = { path = "integrations/wind-integration-browser" }
+wind-integration-desktop = { path = "integrations/wind-integration-desktop" }
+wind-integration-mcp = { path = "integrations/wind-integration-mcp" }
 
 [profile.release]
 lto = "thin"

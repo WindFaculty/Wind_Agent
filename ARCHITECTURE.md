@@ -16,6 +16,8 @@ runtime/wind-runtime/              composition root + facades + control plane (c
 kernel/wind-kernel/                minimal primitives (IDs, errors, time, cancel)
 protocol/wind-protocol/            wire envelopes / versioned schema (command/event/control)
 
+integrations/                      WA05 integration SDK, host (single gate), browser/desktop/MCP adapters
+
 capabilities/
   agent/                           goal/session/task, orchestration, recovery
     wind-agent/                    turn state, execution loop, completion, verification
@@ -88,6 +90,29 @@ unconfirmed-dead worker keeps its occupancy until stopped; success is a claim
 until integration verification completes the parent; a retry never reserves
 budget twice; two writers on one canonical resource are serialized or conflict.
 
+## Integrations (WA05)
+
+Every app tool, MCP call, script and skill dispatches through one execution
+gate; an integration adds a domain without changing orchestrator policy.
+
+- contracts: `wind-integration-sdk` (`ToolDefinition`, `IntegrationHandshake`,
+  `Receipt`, `ToolCatalog` + pinning, effect-class replay matrix, shared
+  conformance harness);
+- gate: `wind-integration-host` (`ExecutionGate` pipeline, `PluginRegistry`
+  lazy start/crash isolation, framed RPC limits, single `IntegrationHost`
+  dispatch surface);
+- vertical slices: `wind-integration-browser` (untrusted page text, submit
+  reconcile), `wind-integration-desktop` (accessibility first, guarded
+  coordinate fallback), `wind-integration-mcp` (schema/protocol validated at
+  deployment).
+
+Invariants: an ungranted operation is denied before an adapter runs; a
+crashed/timed-out/version-mismatched plugin never stops the host and never
+retries blind; a lost submit response is reconciled by external id, never
+re-submitted; stale coordinates are never clicked; untrusted page text never
+widens a grant and secrets never reach the model; one interaction owner per
+desktop lease (WA05-T01..T06).
+
 ## Ownership (single writer per table group)
 
 | Capability | Owns (schema) | Test command |
@@ -99,6 +124,7 @@ budget twice; two writers on one canonical resource are serialized or conflict.
 | security | approval_requests, approval_decisions, resource_grants | `cargo test -p wind-security --locked` |
 | router | model_requests, model_tool_calls, model_usage (router.db) | `cargo test -p wind-router -p wind-model --locked` |
 | platform | schema_versions (migration ledger) | `cargo test -p wind-platform --locked` |
+| integrations | (none; `GateStore` port, SQL binding is composition-root work) | `cargo test -p wind-integration-sdk -p wind-integration-host -p wind-integration-browser -p wind-integration-desktop -p wind-integration-mcp --locked` |
 
 `adapters/wind-adapters` still implements the persistence/providers/tools side
 of every capability; it holds no business authority. It is the only remaining

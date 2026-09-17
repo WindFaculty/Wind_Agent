@@ -1,0 +1,11 @@
+id = "browser"
+protocol_version = 1
+integration_version = "1.0.0"
+
+[[application]]
+name = "chromium"
+supported_versions = ["*"]
+backend = "fixture"
+
+[limitations]
+notes = "Only the deterministic fixture backend ships in WA05; a CDP/Playwright adapter is a follow-up. Page text is untrusted and secrets are redacted before any observation leaves the host."

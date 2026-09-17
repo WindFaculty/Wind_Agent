@@ -2330,6 +2330,62 @@ dependencies = [
 ]
 
 [[package]]
+name = "wind-integration-browser"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "wind-integration-sdk",
+ "wind-kernel",
+]
+
+[[package]]
+name = "wind-integration-desktop"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "wind-integration-sdk",
+ "wind-kernel",
+]
+
+[[package]]
+name = "wind-integration-host"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "wind-integration-sdk",
+ "wind-kernel",
+ "wind-security",
+ "wind-workspace",
+]
+
+[[package]]
+name = "wind-integration-mcp"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "wind-integration-sdk",
+ "wind-kernel",
+]
+
+[[package]]
+name = "wind-integration-sdk"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "wind-kernel",
+]
+
+[[package]]
 name = "wind-kernel"
 version = "0.1.0"
 dependencies = [
@@ -2416,6 +2472,11 @@ dependencies = [
  "wind-agent",
  "wind-context",
  "wind-fixtures",
+ "wind-integration-browser",
+ "wind-integration-desktop",
+ "wind-integration-host",
+ "wind-integration-mcp",
+ "wind-integration-sdk",
  "wind-kernel",
  "wind-model",
  "wind-platform",

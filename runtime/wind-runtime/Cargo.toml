@@ -30,6 +30,32 @@ toml.workspace = true
 wind-fixtures.workspace = true
 tempfile.workspace = true
 rusqlite.workspace = true
+wind-integration-sdk.workspace = true
+wind-integration-host.workspace = true
+wind-integration-browser.workspace = true
+wind-integration-desktop.workspace = true
+wind-integration-mcp.workspace = true
+
+# WA05 integration gate acceptance (WA05-T01..T06).
+[[test]]
+name = "integration_gate"
+path = "../../tests/system/integration_gate/gate.rs"
+
+[[test]]
+name = "integration_gate_browser"
+path = "../../tests/system/integration_gate/browser.rs"
+
+[[test]]
+name = "integration_gate_desktop"
+path = "../../tests/system/integration_gate/desktop.rs"
+
+[[test]]
+name = "integration_gate_mcp"
+path = "../../tests/system/integration_gate/mcp.rs"
+
+[[test]]
+name = "integration_gate_conformance"
+path = "../../tests/system/integration_gate/conformance.rs"
 
 # WA04 delegation acceptance (gate matrix WA04-T01..T06).
 [[test]]

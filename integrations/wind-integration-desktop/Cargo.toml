@@ -1,0 +1,15 @@
+[package]
+name = "wind-integration-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "WA05 Windows desktop integration: accessibility bridge first, guarded visual coordinate fallback, single interaction lease and fail-closed blocked states."
+
+[dependencies]
+wind-kernel.workspace = true
+wind-integration-sdk.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

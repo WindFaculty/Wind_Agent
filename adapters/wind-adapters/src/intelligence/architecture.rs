@@ -27,6 +27,12 @@ use wind_context::planner::{
 /// apps/cli                               -> apps
 /// ```
 pub fn capability_area(root: &str, package: &str) -> String {
+    // The WA05 integration SDK/host/adapters extend tool execution; routing
+    // keeps them in the execution area so the new area does not fragment the
+    // existing tool-pipeline routing.
+    if root == "integrations" || root.starts_with("integrations/") {
+        return "capabilities/execution".to_string();
+    }
     let parts: Vec<&str> = root.split('/').filter(|part| !part.is_empty()).collect();
     if parts.len() >= 2 {
         let last = parts[parts.len() - 1];
@@ -470,6 +476,10 @@ mod tests {
         assert_eq!(
             capability_area("crates/wind-fixtures", "wind-fixtures"),
             "crates"
+        );
+        assert_eq!(
+            capability_area("integrations/wind-integration-sdk", "wind-integration-sdk"),
+            "capabilities/execution"
         );
     }
 

@@ -88,12 +88,14 @@
       "id": "desktop",
       "manifest": "apps/desktop/CAPABILITY.toml",
       "owned_state_machines": [
-        "desktop_control_view"
+        "desktop_control_view",
+        "integrations_view"
       ],
       "owned_tables": [],
       "public_entrypoints": [
         "wind-desktop",
-        "wind_desktop::DesktopShell"
+        "wind_desktop::DesktopShell",
+        "wind_desktop::IntegrationsView"
       ],
       "root": "apps",
       "test_commands": [
@@ -151,6 +153,41 @@
       "root": "apps",
       "test_commands": [
         "cargo test -p wind-host --locked"
+      ]
+    },
+    {
+      "crates": [
+        "integrations/wind-integration-browser",
+        "integrations/wind-integration-desktop",
+        "integrations/wind-integration-host",
+        "integrations/wind-integration-mcp",
+        "integrations/wind-integration-sdk"
+      ],
+      "dependencies": [
+        "execution",
+        "kernel",
+        "security",
+        "workspace"
+      ],
+      "id": "integrations",
+      "manifest": "integrations/CAPABILITY.toml",
+      "owned_state_machines": [
+        "integration_gate_pipeline",
+        "interaction_lease",
+        "plugin_lifecycle"
+      ],
+      "owned_tables": [],
+      "public_entrypoints": [
+        "wind-integration-browser",
+        "wind-integration-desktop",
+        "wind-integration-host",
+        "wind-integration-mcp",
+        "wind-integration-sdk"
+      ],
+      "root": "integrations",
+      "test_commands": [
+        "cargo test -p wind-integration-sdk -p wind-integration-host -p wind-integration-browser -p wind-integration-desktop -p wind-integration-mcp --locked",
+        "cargo test -p wind-runtime --test integration_gate --test integration_gate_browser --test integration_gate_desktop --test integration_gate_mcp --test integration_gate_conformance --locked"
       ]
     },
     {
@@ -387,7 +424,7 @@
       ]
     }
   ],
-  "capability_count": 14,
+  "capability_count": 15,
   "generated_from": "CAPABILITY.toml manifests (entrypoints declared, not signature-parsed)",
   "schema_version": 1
 }

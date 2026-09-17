@@ -270,6 +270,11 @@ const POLICIES: &[Policy] = &[
             "wind-session",
             "wind-tooling",
             "wind-workspace",
+            "wind-integration-sdk",
+            "wind-integration-host",
+            "wind-integration-browser",
+            "wind-integration-desktop",
+            "wind-integration-mcp",
         ],
         allowed_external: &["rusqlite"],
     },
@@ -320,6 +325,38 @@ const POLICIES: &[Policy] = &[
     Policy {
         name: "wind-architecture-tests",
         allowed_internal: &["wind-cli"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-integration-sdk",
+        // Contract kit only: no I/O, no policy, no orchestrator coupling.
+        allowed_internal: &["wind-kernel"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-integration-host",
+        // The single gate composes the grant and resource-lease owners.
+        allowed_internal: &[
+            "wind-integration-sdk",
+            "wind-kernel",
+            "wind-security",
+            "wind-workspace",
+        ],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-integration-browser",
+        allowed_internal: &["wind-integration-sdk", "wind-kernel"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-integration-desktop",
+        allowed_internal: &["wind-integration-sdk", "wind-kernel"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-integration-mcp",
+        allowed_internal: &["wind-integration-sdk", "wind-kernel"],
         allowed_external: &[],
     },
 ];
