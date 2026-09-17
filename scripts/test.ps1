@@ -49,6 +49,14 @@ try {
     }
     $ran.Add("schema") | Out-Null
 
+    Write-Host "== capability catalog drift check =="
+    & python (Join-Path $PSScriptRoot "generate-capability-catalog.py") --check
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[test][FAIL] capability catalog is stale; run scripts/generate-capability-catalog.py" -ForegroundColor Red
+        exit 1
+    }
+    $ran.Add("catalog") | Out-Null
+
     if (-not $SkipPython) {
         Write-Host "== uv run pytest =="
         & uv run --locked pytest

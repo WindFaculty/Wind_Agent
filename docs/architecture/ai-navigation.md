@@ -39,39 +39,39 @@ Nếu một bug bình thường bắt coding agent đọc 8 crates / 15 files / 
 
 | IF YOU NEED TO CHANGE | Target area |
 |---|---|
-| Execution loop | `core/agent/wind-agent/src/execution/` |
-| Agent stops too early / too late | `core/agent/wind-agent/src/termination/` |
-| Empty / reasoning-only / truncated completion | `core/agent/wind-agent/src/completion/` |
-| Verification (deterministic criteria) | `core/agent/wind-agent/src/verification/` |
-| Retry / repair | `core/agent/wind-agent/src/recovery/` |
-| Cancellation | `core/agent/wind-agent/src/cancellation/` |
-| Turn state / valid transitions | `core/agent/wind-agent/src/domain/turn_state.rs` |
-| Model interaction (port) | `core/agent/wind-agent/src/ports/model_port.rs` |
-| Tool interaction (port) | `core/agent/wind-agent/src/ports/tool_port.rs` |
-| Persistence/commit port (atomic CAS) | `core/agent/wind-agent/src/ports/turn_repository.rs` |
-| Primitive runtime vocab (ID / error / time / cancel) | `core/kernel/wind-kernel/src/` |
+| Execution loop | `capabilities/agent/wind-agent/src/execution/` |
+| Agent stops too early / too late | `capabilities/agent/wind-agent/src/termination/` |
+| Empty / reasoning-only / truncated completion | `capabilities/agent/wind-agent/src/completion/` |
+| Verification (deterministic criteria) | `capabilities/agent/wind-agent/src/verification/` |
+| Retry / repair | `capabilities/agent/wind-agent/src/recovery/` |
+| Cancellation | `capabilities/agent/wind-agent/src/cancellation/` |
+| Turn state / valid transitions | `capabilities/agent/wind-agent/src/domain/turn_state.rs` |
+| Model interaction (port) | `capabilities/agent/wind-agent/src/ports/model_port.rs` |
+| Tool interaction (port) | `capabilities/agent/wind-agent/src/ports/tool_port.rs` |
+| Persistence/commit port (atomic CAS) | `capabilities/agent/wind-agent/src/ports/turn_repository.rs` |
+| Primitive runtime vocab (ID / error / time / cancel) | `kernel/wind-kernel/src/` |
 | Wire envelopes (command/event/receipt) / protocol error | `protocol/wind-protocol/src/` |
-| Committed JSON Schema artifacts | `protocol/wind-protocol/src/schema.rs` (+ `core/model/wind-model/src/schema.rs`) |
+| Committed JSON Schema artifacts | `protocol/wind-protocol/src/schema.rs` (+ `services/router/wind-model/src/schema.rs`) |
 | Deterministic test doubles (clock/ids/provider/tool/worker/workspace) | `crates/wind-fixtures/src/` |
-| Stream assembly / commitment | `core/model/wind-model/src/streaming/` |
-| Gateway routing / retry / timeout | `core/model/wind-model/src/{routing,application}/` |
-| Provider credential resolution | `core/model/wind-model/src/ports/credential_port.rs` (impl: composition root) |
+| Stream assembly / commitment | `services/router/wind-model/src/streaming/` |
+| Gateway routing / retry / timeout | `services/router/wind-model/src/{routing,application}/` |
+| Provider credential resolution | `services/router/wind-model/src/ports/credential_port.rs` (impl: composition root) |
 | Provider adapters / response parsing | `adapters/wind-adapters/src/providers/` (`openrouter_*`, `sse.rs`, `scripted*`) |
-| Session lifecycle / recovery | `core/session/wind-session/src/recovery/` (lifecycle: `lifecycle/`, history/snapshot: `history/`) |
-| Context assembly / history / instruction / evidence / working set | `core/context/wind-context/src/{context_builder.rs,instruction,history,budget,evidence}/` (+ `src/working_set/`, `src/agent_phase.rs`) |
-| Task analysis / risk / L3 architecture / retrieval plan (P18) | `core/context/wind-context/src/planner/` (+ `adapters/wind-adapters/src/intelligence/architecture.rs`) |
-| Context Pack / minimum sufficient context / compaction (P19) | `core/context/wind-context/src/pack/` |
+| Session lifecycle / recovery | `capabilities/agent/session/wind-session/src/recovery/` (lifecycle: `lifecycle/`, history/snapshot: `history/`) |
+| Context assembly / history / instruction / evidence / working set | `capabilities/intelligence/context/wind-context/src/{context_builder.rs,instruction,history,budget,evidence}/` (+ `src/working_set/`, `src/agent_phase.rs`) |
+| Task analysis / risk / L3 architecture / retrieval plan (P18) | `capabilities/intelligence/context/wind-context/src/planner/` (+ `adapters/wind-adapters/src/intelligence/architecture.rs`) |
+| Context Pack / minimum sufficient context / compaction (P19) | `capabilities/intelligence/context/wind-context/src/pack/` |
 | Durable working set store / restart revalidation (P19) | `adapters/wind-adapters/src/agent/working_set.rs` + `migrations/sqlite/0005_working_set.sql` |
-| Code intelligence index / L1 facts / L2 queries | `core/intelligence/wind-code-intelligence/src/` + `adapters/wind-adapters/src/intelligence/` |
+| Code intelligence index / L1 facts / L2 queries | `capabilities/intelligence/wind-code-intelligence/src/` + `adapters/wind-adapters/src/intelligence/` |
 | Python language pack / pytest mapping (P20) | `adapters/wind-adapters/src/intelligence/parser/python.rs` |
 | Symbol / call-graph / test tools + batch reads (P20) | `adapters/wind-adapters/src/tools/concrete/{symbols,query,batch}.rs` |
 | Verification tools / Auto-Ask-Manual policy (P20) | `adapters/wind-adapters/src/tools/concrete/verify.rs` + `src/agent/verification_targets.rs` |
-| Closed-loop planner: plan + evidence + mutation gate (P21) | `adapters/wind-adapters/src/agent/planner.rs` + `core/agent/wind-agent/src/ports/mutation_gate.rs` |
-| Allow / ask / deny, risk, approval | `core/security/wind-security/src/{policy,approval}/` |
-| Sandbox profile / fail-closed preflight | `core/security/wind-security/src/sandbox/` |
-| Workspace authority / protected paths | `core/workspace/wind-workspace/src/{authority,path}.rs` |
+| Closed-loop planner: plan + evidence + mutation gate (P21) | `adapters/wind-adapters/src/agent/planner.rs` + `capabilities/agent/wind-agent/src/ports/mutation_gate.rs` |
+| Allow / ask / deny, risk, approval | `capabilities/security/wind-security/src/{policy,approval}/` |
+| Sandbox profile / fail-closed preflight | `capabilities/security/wind-security/src/sandbox/` |
+| Workspace authority / protected paths | `capabilities/workspace/wind-workspace/src/{authority,path}.rs` |
 | Handle-relative file access / atomic replace (TOCTOU) | `platform/wind-platform/src/filesystem/` |
-| Tool descriptor / call validation / tool states | `core/tooling/wind-tooling/src/{domain,registry,lifecycle}/` |
+| Tool descriptor / call validation / tool states | `capabilities/execution/wind-tooling/src/{domain,registry,lifecycle}/` |
 | Tool execution pipeline (authority → receipt) | `adapters/wind-adapters/src/tools/pipeline/` |
 | SQLite mechanics / migrations / backup | `platform/wind-platform/src/database/` |
 | Persistence repositories (rows, SQL, CAS) | `adapters/wind-adapters/src/persistence/<capability>/` |
@@ -93,16 +93,16 @@ Layout target đã hoàn tất ở P13; bảng dưới là vị trí thật củ
 
 | Capability đích | Crate / vị trí hiện tại | Phase |
 |---|---|---|
-| `core/kernel` | **`wind-kernel`** tại `core/kernel/wind-kernel` (identity/error/time/cancellation) | P02 |
-| `core/agent` | **`wind-agent`** tại `core/agent/wind-agent` (ports + state machine + execution/termination/completion/verification/recovery/cancellation) | P04/P13 |
-| `core/model` | **`wind-model`** tại `core/model/wind-model` (domain + catalog + routing + streaming + application + ports) | P05 |
-| `core/tooling` | **`wind-tooling`** tại `core/tooling/wind-tooling` (domain + registry validation + execution semantics + lifecycle); pipeline/tools tại `adapters/wind-adapters/src/tools`, process mechanics tại `platform/wind-platform` | P06/P13 |
-| `core/session` | **`wind-session`** tại `core/session/wind-session` (lifecycle + recovery + history + snapshots + ports) | P07/P13 |
-| `core/context` | **`wind-context`** tại `core/context/wind-context` (instruction + history + budget + builder; P16 thêm `evidence/` + `working_set/` + `agent_phase.rs`; P18 thêm `planner/`: task analyzer, risk, L3 architecture, retrieval plan; P19 thêm `pack/`: Context Pack, minimum sufficient context, compaction; P21 nối planner/index vào pack qua adapter) | P08/P16/P18/P19/P21 |
-| `core/intelligence` | **`wind-code-intelligence`** tại `core/intelligence/wind-code-intelligence` (domain + query + ranking + graph + snapshot + language); implementation scan/parse/index/persist tại `adapters/wind-adapters/src/intelligence/`, index local `.wind/intelligence/`; P20: Tree-sitter Python pack + symbol/verification tools | P17/P20 |
-| `core/security` | **`wind-security`** tại `core/security/wind-security` (policy + approval + sandbox semantics + ports); Win32 probes/mechanics tại `platform/wind-platform` | P09/P13 |
-| `core/workspace` | **`wind-workspace`** tại `core/workspace/wind-workspace` (authority + protected paths + ports); filesystem implementation tại `platform/wind-platform/src/filesystem/` | P09/P13 |
-| `protocol` (wire) | **`wind-protocol`** tại `protocol/wind-protocol` (command/event/receipt envelopes, version contracts, `ContractError`, schema generator); model protocol schema tại `core/model/wind-model/src/schema.rs` | P11/P13 |
+| `kernel` | **`wind-kernel`** tại `kernel/wind-kernel` (identity/error/time/cancellation) | P02 |
+| `capabilities/agent` | **`wind-agent`** tại `capabilities/agent/wind-agent` (ports + state machine + execution/termination/completion/verification/recovery/cancellation) | P04/P13 |
+| `services/router` | **`wind-model`** tại `services/router/wind-model` (domain + catalog + routing + streaming + application + ports) | P05 |
+| `capabilities/execution` | **`wind-tooling`** tại `capabilities/execution/wind-tooling` (domain + registry validation + execution semantics + lifecycle); pipeline/tools tại `adapters/wind-adapters/src/tools`, process mechanics tại `platform/wind-platform` | P06/P13 |
+| `capabilities/agent` | **`wind-session`** tại `capabilities/agent/session/wind-session` (lifecycle + recovery + history + snapshots + ports) | P07/P13 |
+| `capabilities/intelligence` | **`wind-context`** tại `capabilities/intelligence/context/wind-context` (instruction + history + budget + builder; P16 thêm `evidence/` + `working_set/` + `agent_phase.rs`; P18 thêm `planner/`: task analyzer, risk, L3 architecture, retrieval plan; P19 thêm `pack/`: Context Pack, minimum sufficient context, compaction; P21 nối planner/index vào pack qua adapter) | P08/P16/P18/P19/P21 |
+| `capabilities/intelligence` | **`wind-code-intelligence`** tại `capabilities/intelligence/wind-code-intelligence` (domain + query + ranking + graph + snapshot + language); implementation scan/parse/index/persist tại `adapters/wind-adapters/src/intelligence/`, index local `.wind/intelligence/`; P20: Tree-sitter Python pack + symbol/verification tools | P17/P20 |
+| `capabilities/security` | **`wind-security`** tại `capabilities/security/wind-security` (policy + approval + sandbox semantics + ports); Win32 probes/mechanics tại `platform/wind-platform` | P09/P13 |
+| `capabilities/workspace` | **`wind-workspace`** tại `capabilities/workspace/wind-workspace` (authority + protected paths + ports); filesystem implementation tại `platform/wind-platform/src/filesystem/` | P09/P13 |
+| `protocol` (wire) | **`wind-protocol`** tại `protocol/wind-protocol` (command/event/receipt envelopes, version contracts, `ContractError`, schema generator); model protocol schema tại `services/router/wind-model/src/schema.rs` | P11/P13 |
 | fixtures (dev support) | **`wind-fixtures`** tại `crates/wind-fixtures` (deterministic doubles + fixture-only legacy vocabulary) | P11 |
 | `platform/database` | **`wind-platform::database`** (bootstrap, transaction, reader, migration, ownership, paths, backup primitives, `Storage` handle) | P10 |
 | `platform/messaging` | **`wind-platform::messaging`** (`EventBus`/`EventPointer`); durable event persistence tại `adapters/wind-adapters/src/messaging` | P10/P13 |
@@ -128,17 +128,17 @@ Mỗi case khai báo vùng kỳ vọng. P14 đo theo budget ở §1.
 
 | # | Prompt | Expected primary area (target) | Đường đi hiện tại (P13) | Baseline crates |
 |---|---|---|---|---|
-| 1 | Agent không terminate sau completion hợp lệ | `core/agent/completion/` + `termination/` | `core/agent/wind-agent/src/{completion,termination}/`, `src/execution/execution_loop.rs` (P04) | 1 |
-| 2 | Agent gọi lặp cùng một tool | `core/agent/execution/` + `termination/` | `core/agent/wind-agent/src/execution/{execution_loop,tool_step}.rs` (P04) | 1 |
-| 3 | Reasoning stream vẫn chạy nhưng gateway timeout | `core/model/streaming/` | `core/model/wind-model/src/{streaming/assembler.rs,application/attempt.rs}` (P05) | 1 |
+| 1 | Agent không terminate sau completion hợp lệ | `capabilities/agent/completion/` + `termination/` | `capabilities/agent/wind-agent/src/{completion,termination}/`, `src/execution/execution_loop.rs` (P04) | 1 |
+| 2 | Agent gọi lặp cùng một tool | `capabilities/agent/execution/` + `termination/` | `capabilities/agent/wind-agent/src/execution/{execution_loop,tool_step}.rs` (P04) | 1 |
+| 3 | Reasoning stream vẫn chạy nhưng gateway timeout | `services/router/streaming/` | `services/router/wind-model/src/{streaming/assembler.rs,application/attempt.rs}` (P05) | 1 |
 | 4 | Provider parser bug (response sai schema) | `adapters/providers/<provider>/` | `adapters/wind-adapters/src/providers/openrouter_parse.rs` | 1 |
-| 5 | Session recovery bug sau restart | `core/session/wind-session/src/recovery/` | `core/session/wind-session/src/{recovery,lifecycle,history}/` (P07); `wind-storage` chỉ còn là persistence primitive | 1 |
-| 6 | Tool chạy đúng nhưng protected file bị sửa | `core/security/` + `core/workspace/` + `adapters/tools/filesystem/` | `core/security/wind-security/src/{policy,sandbox}/`, `core/workspace/wind-workspace/src/{authority,path}.rs`, `platform/wind-platform/src/filesystem/` (P09) | 3 |
-| 7 | Sai context/history đưa vào model | `core/context/` | `core/context/wind-context/src/{instruction,history,budget,context_builder}.rs` (P08); agent chỉ gửi request + nhận message qua `core/agent/wind-agent/src/ports/context_port.rs` | 1 |
-| 8 | Cancelled request lại chuyển COMPLETED | `core/agent/cancellation/` + `core/agent/domain/turn_state.rs` | `core/agent/wind-agent/src/{cancellation,domain}/` (P04) + `adapters/wind-adapters/src/agent/repository.rs` (CAS) | 2 |
+| 5 | Session recovery bug sau restart | `capabilities/agent/session/wind-session/src/recovery/` | `capabilities/agent/session/wind-session/src/{recovery,lifecycle,history}/` (P07); `wind-storage` chỉ còn là persistence primitive | 1 |
+| 6 | Tool chạy đúng nhưng protected file bị sửa | `capabilities/security/` + `capabilities/workspace/` + `adapters/tools/filesystem/` | `capabilities/security/wind-security/src/{policy,sandbox}/`, `capabilities/workspace/wind-workspace/src/{authority,path}.rs`, `platform/wind-platform/src/filesystem/` (P09) | 3 |
+| 7 | Sai context/history đưa vào model | `capabilities/intelligence/` | `capabilities/intelligence/context/wind-context/src/{instruction,history,budget,context_builder}.rs` (P08); agent chỉ gửi request + nhận message qua `capabilities/agent/wind-agent/src/ports/context_port.rs` | 1 |
+| 8 | Cancelled request lại chuyển COMPLETED | `capabilities/agent/cancellation/` + `capabilities/agent/domain/turn_state.rs` | `capabilities/agent/wind-agent/src/{cancellation,domain}/` (P04) + `adapters/wind-adapters/src/agent/repository.rs` (CAS) | 2 |
 
 Baseline (P01) chưa đạt budget cho hầu hết case — đây là lý do migration. P14 là
-gate nghiệm thu: case 1 phải route được chỉ từ `core/agent/wind-agent/README.md`,
+gate nghiệm thu: case 1 phải route được chỉ từ `capabilities/agent/wind-agent/README.md`,
 `completion/`, `termination/` và `tests/`, không cần đọc model adapter, SQLite
 implementation hay runtime composition.
 
@@ -152,20 +152,20 @@ là LOC của set đó.
 
 | # | P14 case | Prompt | Primary | Supporting | Areas | Files | Context LOC | Budget |
 |---|---|---|---|---|---:|---:|---:|---|
-| 1 | P14.1 | Agent không terminate sau completion hợp lệ | `core/agent` | 0 | 1 | 6 | 382 | PASS |
-| 2 | — | Agent gọi lặp cùng một tool | `core/agent` | 0 | 1 | 5 | 881 | PASS |
-| 3 | P14.2 | Reasoning stream chạy nhưng gateway timeout | `core/model` | 0 | 1 | 5 | 1273 | PASS |
+| 1 | P14.1 | Agent không terminate sau completion hợp lệ | `capabilities/agent` | 0 | 1 | 6 | 382 | PASS |
+| 2 | — | Agent gọi lặp cùng một tool | `capabilities/agent` | 0 | 1 | 5 | 881 | PASS |
+| 3 | P14.2 | Reasoning stream chạy nhưng gateway timeout | `services/router` | 0 | 1 | 5 | 1273 | PASS |
 | 4 | — | Provider parser bug (response sai schema) | `adapters` | 0 | 1 | 4 | 850 | PASS |
-| 5 | — | Session recovery bug sau restart | `core/session` | 1 | 2 | 5 | 433 | PASS |
-| 6 | P14.4 | Tool gọi đúng nhưng protected file bị sửa | `core/security` | 2 | 2 | 6 | 1613 | PASS |
-| 7 | — | Sai context/history đưa vào model | `core/context` | 0 | 1 | 6 | 695 | PASS |
-| 8 | P14.3 | Cancelled request lại chuyển COMPLETED | `core/agent` | 0 | 1 | 5 | 407 | PASS |
+| 5 | — | Session recovery bug sau restart | `capabilities/agent` | 1 | 2 | 5 | 433 | PASS |
+| 6 | P14.4 | Tool gọi đúng nhưng protected file bị sửa | `capabilities/security` | 2 | 2 | 6 | 1613 | PASS |
+| 7 | — | Sai context/history đưa vào model | `capabilities/intelligence` | 0 | 1 | 6 | 695 | PASS |
+| 8 | P14.3 | Cancelled request lại chuyển COMPLETED | `capabilities/agent` | 0 | 1 | 5 | 407 | PASS |
 
-Case 1: prompt chỉ mở `core/agent/wind-agent/README.md` + `src/completion/` +
+Case 1: prompt chỉ mở `capabilities/agent/wind-agent/README.md` + `src/completion/` +
 `src/termination/` + `tests/completion.rs` (382 LOC); `wind-agent/Cargo.toml`
 cũng không có `wind-adapters`/`wind-platform`/`wind-runtime`/`rusqlite`/`reqwest`
 (test `agent_completion_case_never_needs_infrastructure`). Case 6 là ca duy
-nhất dùng 2 supporting capability (`core/workspace`, `adapters`) và 2 top-level
+nhất dùng 2 supporting capability (`capabilities/workspace`, `adapters`) và 2 top-level
 area — vẫn dưới trần 2/3.
 
 ## 5. Enforcement

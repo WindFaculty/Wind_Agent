@@ -19,7 +19,7 @@ semantics stay in the owning capability crate.
 | `ContractError` taxonomy | `src/error.rs` |
 | JSON Schema generation (`schemas/*.schema.json`) | `src/schema.rs` |
 | Schema version / protocol version constants | `src/version.rs` (from `wind-domain` at P13) |
-| Model protocol schema | `core/model/wind-model/src/schema.rs` |
+| Model protocol schema | `services/router/wind-model/src/schema.rs` |
 
 ## Ownership
 

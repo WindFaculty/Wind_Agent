@@ -1,0 +1,10 @@
+# CAPABILITY.toml — schema_version 1
+schema_version = 1
+id = "intelligence"
+root = "capabilities/intelligence"
+crates = ["capabilities/intelligence/wind-code-intelligence", "capabilities/intelligence/context/wind-context"]
+public_entrypoints = ["wind-code-intelligence", "wind-context"]
+owned_tables = ["working_sets"]
+owned_state_machines = ["working_set_freshness"]
+dependencies = ["router"]
+test_commands = ["cargo test -p wind-context -p wind-code-intelligence --locked"]

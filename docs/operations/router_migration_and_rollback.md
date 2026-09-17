@@ -207,4 +207,4 @@ router sau.
 - [router_configuration.md](router_configuration.md)
 - [ADR-017 — Standalone router service](../adr/ADR-017-standalone-router-service-and-request-lifecycle.md)
 - `docs/development/phase-06/p06-wind-client-cli-diagnostics.md`
-- `crates/wind-router/README.md`
+- `services/router/wind-router/README.md`

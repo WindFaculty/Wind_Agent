@@ -1,7 +1,7 @@
 # wind-runtime — Composition Root (P12)
 
 `wind-runtime` is the **only** place that knows the whole graph. It wires
-capability cores (`core/*`), adapters (`adapters/*`), platform services
+capability cores (`capabilities/*`, `kernel/`, `services/router/`), adapters (`adapters/*`), platform services
 (`platform/*`), the persistence bridge and provider configuration into one
 runtime, and exposes it through five typed facades:
 

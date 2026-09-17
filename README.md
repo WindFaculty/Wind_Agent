@@ -39,16 +39,18 @@ Chi tiết: [docs/operations/development-setup.md](docs/operations/development-s
 ## Cấu trúc
 
 ```text
-core/kernel/wind-kernel      IDs, error taxonomy, time, cancellation (no I/O)
-core/agent/wind-agent        execution loop, completion, termination, verification, ports
-core/model/wind-model        model domain, streaming, routing, gateway, provider port
-core/tooling/wind-tooling    tool semantics, validation, lifecycle, budget
-core/session/wind-session    session lifecycle, recovery, history, snapshots
-core/context/wind-context    instruction, history, budget, context builder
-core/security/wind-security  policy, approval, sandbox preflight
-core/workspace/wind-workspace path authority, protected paths
+kernel/wind-kernel           IDs, error taxonomy, time, cancellation (no I/O)
+capabilities/agent/wind-agent            execution loop, completion, termination, verification, ports
+capabilities/agent/session/wind-session  session lifecycle, recovery, history, snapshots
+services/router/wind-model   model domain, streaming, routing, gateway, provider port
+services/router/wind-router  standalone request-lifecycle service (ADR-017)
+capabilities/execution/wind-tooling      tool semantics, validation, lifecycle, budget
+capabilities/intelligence/wind-code-intelligence  L1/L2 facts, queries, ranking
+capabilities/intelligence/context/wind-context    instruction, history, budget, planner, pack
+capabilities/security/wind-security      policy, approval, sandbox preflight
+capabilities/workspace/wind-workspace    path authority, protected paths
 platform/wind-platform       SQLite/database, process, filesystem, OS, messaging, config, logging
-adapters/wind-adapters       persistence repos, providers, tools, filesystem, secrets, agent/messaging adapters
+adapters/wind-adapters       LEGACY centralized adapters (persistence/providers/tools); split WA03
 runtime/wind-runtime         composition root + facades (agents/sessions/models/tools/artifacts)
 protocol/wind-protocol       command/event envelopes, version contracts, schema generation
 crates/wind-fixtures         deterministic offline test doubles (dev-only)
@@ -56,10 +58,13 @@ crates/wind-architecture-tests  architecture guardrails (dev-only)
 apps/cli                     `wind` executable (version/doctor/config/schema/deps)
 schemas/                     generated contract artifacts (canonical Rust source)
 config/                      workspace configuration (no secrets)
-scripts/                     bootstrap/build/test/lint/schema/deps
+scripts/                     bootstrap/build/test/lint/schema/deps + catalog generator
 fixtures/                    deterministic offline test fixtures
 tests/                       architecture + acceptance fixtures/pointers
 ```
+
+Bản đồ đầy đủ và catalog owner: [ARCHITECTURE.md](ARCHITECTURE.md),
+`docs/architecture/capability-catalog.json`.
 
 ## Tài liệu
 

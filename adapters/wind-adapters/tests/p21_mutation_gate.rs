@@ -22,7 +22,7 @@ use wind_agent::ports::mutation_gate::{
 use wind_agent::ContextAgentState;
 use wind_code_intelligence::CodeIntelligencePort;
 
-const LOOP_FILE: &str = "core/agent/wind-agent/src/execution/execution_loop.rs";
+const LOOP_FILE: &str = "capabilities/agent/wind-agent/src/execution/execution_loop.rs";
 
 type Workspace = (Arc<WorkspaceIntelligence>, Arc<IntelligencePlanner>);
 

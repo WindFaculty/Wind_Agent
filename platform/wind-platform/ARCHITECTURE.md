@@ -25,6 +25,22 @@ translate their intent into a `ProcessSpec`, a validated root path, or a SQL
 statement executed through a repository; the platform executes it or returns a
 `PlatformError` / `FileOperationError` / `StorageError`.
 
+## Target module groups (WA02)
+
+The target groups `platform/{windows,storage,observability}` are kept as
+modules inside this single crate (WA02 allows "modules tương ứng"):
+
+| Target group | Modules here |
+|---|---|
+| `platform/windows` | `process/`, `os/` (`windows`, `portable`, `capabilities`, `terminal`) |
+| `platform/storage` | `database/`, `filesystem/`, `messaging/` |
+| `platform/observability` | `observability/` |
+| (support) | `configuration/` |
+
+Splitting into separate crates is not required and would add churn without a
+navigation win; the dependency policy already keeps this crate free of
+capability imports.
+
 ## Invariants
 
 1. **Fail closed** — a requested sandbox that cannot be enforced aborts the
@@ -60,7 +76,7 @@ adapters/wind-adapters ──► wind-platform ─────┘
         │                        │
         └──► wind-kernel         └──► wind-kernel
 
-core/workspace/wind-workspace ◄── owns path authority; platform owns bytes
+capabilities/workspace/wind-workspace ◄── owns path authority; platform owns bytes
 ```
 
 `wind-platform` never imports `wind-tooling`, `wind-agent`, `wind-model`,

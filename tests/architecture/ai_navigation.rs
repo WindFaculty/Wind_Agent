@@ -52,15 +52,15 @@ const MIN_ROUTING_TARGETS: usize = 150;
 /// Capability roots that must expose both `README.md` (routing table) and
 /// `ARCHITECTURE.md` (authority + invariant map).
 const CAPABILITY_DOCS: &[&str] = &[
-    "core/kernel",
-    "core/agent/wind-agent",
-    "core/model/wind-model",
-    "core/tooling/wind-tooling",
-    "core/session/wind-session",
-    "core/context/wind-context",
-    "core/intelligence",
-    "core/security/wind-security",
-    "core/workspace/wind-workspace",
+    "kernel",
+    "capabilities/agent/wind-agent",
+    "services/router/wind-model",
+    "capabilities/execution/wind-tooling",
+    "capabilities/agent/session/wind-session",
+    "capabilities/intelligence/context/wind-context",
+    "capabilities/intelligence",
+    "capabilities/security/wind-security",
+    "capabilities/workspace/wind-workspace",
     "adapters/wind-adapters",
     "platform/wind-platform",
     "runtime/wind-runtime",
@@ -69,15 +69,15 @@ const CAPABILITY_DOCS: &[&str] = &[
 
 /// Documents whose routing tables are parsed; every target must resolve.
 const ROUTING_DOCS: &[&str] = &[
-    "core/kernel/README.md",
-    "core/agent/wind-agent/README.md",
-    "core/model/wind-model/README.md",
-    "core/tooling/wind-tooling/README.md",
-    "core/session/wind-session/README.md",
-    "core/context/wind-context/README.md",
-    "core/intelligence/README.md",
-    "core/security/wind-security/README.md",
-    "core/workspace/wind-workspace/README.md",
+    "kernel/README.md",
+    "capabilities/agent/wind-agent/README.md",
+    "services/router/wind-model/README.md",
+    "capabilities/execution/wind-tooling/README.md",
+    "capabilities/agent/session/wind-session/README.md",
+    "capabilities/intelligence/context/wind-context/README.md",
+    "capabilities/intelligence/README.md",
+    "capabilities/security/wind-security/README.md",
+    "capabilities/workspace/wind-workspace/README.md",
     "adapters/wind-adapters/README.md",
     "platform/wind-platform/README.md",
     "runtime/wind-runtime/README.md",
@@ -88,15 +88,15 @@ const ROUTING_DOCS: &[&str] = &[
 
 /// Capability roots used to attribute a file to an owner.
 const CAPABILITIES: &[&str] = &[
-    "core/kernel",
-    "core/agent",
-    "core/model",
-    "core/tooling",
-    "core/session",
-    "core/context",
-    "core/intelligence",
-    "core/security",
-    "core/workspace",
+    "capabilities/agent/session",
+    "capabilities/intelligence/context",
+    "capabilities/agent",
+    "capabilities/intelligence",
+    "capabilities/execution",
+    "capabilities/workspace",
+    "capabilities/security",
+    "services/router",
+    "kernel",
     "adapters",
     "platform",
     "runtime",
@@ -133,35 +133,35 @@ const ACCEPTANCE_CASES: &[AcceptanceCase] = &[
         id: "agent-no-terminate",
         p14_case: Some(1),
         prompt: "Agent không terminate sau khi đã có valid completion.",
-        primary_capability: "core/agent",
+        primary_capability: "capabilities/agent",
         supporting_capabilities: &[],
         navigation_files: &[
-            "core/agent/wind-agent/README.md",
-            "core/agent/wind-agent/src/completion/classifier.rs",
-            "core/agent/wind-agent/src/completion/completion_output.rs",
-            "core/agent/wind-agent/src/termination/termination_policy.rs",
-            "core/agent/wind-agent/src/termination/stop_condition.rs",
-            "core/agent/wind-agent/tests/completion.rs",
+            "capabilities/agent/wind-agent/README.md",
+            "capabilities/agent/wind-agent/src/completion/classifier.rs",
+            "capabilities/agent/wind-agent/src/completion/completion_output.rs",
+            "capabilities/agent/wind-agent/src/termination/termination_policy.rs",
+            "capabilities/agent/wind-agent/src/termination/stop_condition.rs",
+            "capabilities/agent/wind-agent/tests/completion.rs",
         ],
         primary_files: &[
-            "core/agent/wind-agent/src/completion/classifier.rs",
-            "core/agent/wind-agent/src/termination/termination_policy.rs",
-            "core/agent/wind-agent/tests/completion.rs",
+            "capabilities/agent/wind-agent/src/completion/classifier.rs",
+            "capabilities/agent/wind-agent/src/termination/termination_policy.rs",
+            "capabilities/agent/wind-agent/tests/completion.rs",
         ],
         forbidden_prefixes: &[
             "adapters/",
             "platform/",
             "runtime/",
-            "core/model/",
-            "core/session/",
+            "services/router/",
+            "capabilities/agent/session/wind-session/",
         ],
         routes: &[
             RouteExpectation {
-                doc: "core/agent/wind-agent/README.md",
+                doc: "capabilities/agent/wind-agent/README.md",
                 span: "src/completion/",
             },
             RouteExpectation {
-                doc: "core/agent/wind-agent/README.md",
+                doc: "capabilities/agent/wind-agent/README.md",
                 span: "src/termination/termination_policy.rs",
             },
         ],
@@ -170,34 +170,34 @@ const ACCEPTANCE_CASES: &[AcceptanceCase] = &[
         id: "agent-duplicate-tool-calls",
         p14_case: None,
         prompt: "Agent gọi lặp cùng một tool.",
-        primary_capability: "core/agent",
+        primary_capability: "capabilities/agent",
         supporting_capabilities: &[],
         navigation_files: &[
-            "core/agent/wind-agent/README.md",
-            "core/agent/wind-agent/src/execution/execution_loop.rs",
-            "core/agent/wind-agent/src/execution/tool_step.rs",
-            "core/agent/wind-agent/src/termination/termination_policy.rs",
-            "core/agent/wind-agent/src/termination/stop_condition.rs",
+            "capabilities/agent/wind-agent/README.md",
+            "capabilities/agent/wind-agent/src/execution/execution_loop.rs",
+            "capabilities/agent/wind-agent/src/execution/tool_step.rs",
+            "capabilities/agent/wind-agent/src/termination/termination_policy.rs",
+            "capabilities/agent/wind-agent/src/termination/stop_condition.rs",
         ],
         primary_files: &[
-            "core/agent/wind-agent/src/execution/execution_loop.rs",
-            "core/agent/wind-agent/src/execution/tool_step.rs",
-            "core/agent/wind-agent/src/termination/termination_policy.rs",
+            "capabilities/agent/wind-agent/src/execution/execution_loop.rs",
+            "capabilities/agent/wind-agent/src/execution/tool_step.rs",
+            "capabilities/agent/wind-agent/src/termination/termination_policy.rs",
         ],
         forbidden_prefixes: &[
             "adapters/",
             "platform/",
             "runtime/",
-            "core/model/",
-            "core/session/",
+            "services/router/",
+            "capabilities/agent/session/wind-session/",
         ],
         routes: &[
             RouteExpectation {
-                doc: "core/agent/wind-agent/README.md",
+                doc: "capabilities/agent/wind-agent/README.md",
                 span: "src/execution/execution_loop.rs",
             },
             RouteExpectation {
-                doc: "core/agent/wind-agent/README.md",
+                doc: "capabilities/agent/wind-agent/README.md",
                 span: "src/execution/tool_step.rs",
             },
         ],
@@ -206,32 +206,32 @@ const ACCEPTANCE_CASES: &[AcceptanceCase] = &[
         id: "reasoning-stream-timeout",
         p14_case: Some(2),
         prompt: "Reasoning stream vẫn hoạt động nhưng gateway timeout.",
-        primary_capability: "core/model",
+        primary_capability: "services/router",
         supporting_capabilities: &[],
         navigation_files: &[
-            "core/model/wind-model/README.md",
-            "core/model/wind-model/src/streaming/assembler.rs",
-            "core/model/wind-model/src/routing/timeouts.rs",
-            "core/model/wind-model/src/application/attempt.rs",
-            "core/model/wind-model/tests/stream_invariants.rs",
+            "services/router/wind-model/README.md",
+            "services/router/wind-model/src/streaming/assembler.rs",
+            "services/router/wind-model/src/routing/timeouts.rs",
+            "services/router/wind-model/src/application/attempt.rs",
+            "services/router/wind-model/tests/stream_invariants.rs",
         ],
         primary_files: &[
-            "core/model/wind-model/src/streaming/assembler.rs",
-            "core/model/wind-model/src/routing/timeouts.rs",
-            "core/model/wind-model/src/application/attempt.rs",
+            "services/router/wind-model/src/streaming/assembler.rs",
+            "services/router/wind-model/src/routing/timeouts.rs",
+            "services/router/wind-model/src/application/attempt.rs",
         ],
         forbidden_prefixes: &["platform/", "runtime/"],
         routes: &[
             RouteExpectation {
-                doc: "core/model/wind-model/README.md",
+                doc: "services/router/wind-model/README.md",
                 span: "src/streaming/assembler.rs",
             },
             RouteExpectation {
-                doc: "core/model/wind-model/README.md",
+                doc: "services/router/wind-model/README.md",
                 span: "src/routing/timeouts.rs",
             },
             RouteExpectation {
-                doc: "core/model/wind-model/README.md",
+                doc: "services/router/wind-model/README.md",
                 span: "src/application/attempt.rs",
             },
         ],
@@ -252,7 +252,7 @@ const ACCEPTANCE_CASES: &[AcceptanceCase] = &[
             "adapters/wind-adapters/src/providers/openrouter_parse.rs",
             "adapters/wind-adapters/src/providers/sse.rs",
         ],
-        forbidden_prefixes: &["runtime/", "core/agent/"],
+        forbidden_prefixes: &["runtime/", "capabilities/agent/"],
         routes: &[RouteExpectation {
             doc: "adapters/wind-adapters/README.md",
             span: "src/providers/",
@@ -262,22 +262,22 @@ const ACCEPTANCE_CASES: &[AcceptanceCase] = &[
         id: "session-recovery-bug",
         p14_case: None,
         prompt: "Session recovery bug sau restart.",
-        primary_capability: "core/session",
+        primary_capability: "capabilities/agent/session",
         supporting_capabilities: &["adapters"],
         navigation_files: &[
-            "core/session/wind-session/README.md",
-            "core/session/wind-session/src/recovery/coordinator.rs",
-            "core/session/wind-session/src/recovery/mod.rs",
-            "core/session/wind-session/src/lifecycle/hold.rs",
+            "capabilities/agent/session/wind-session/README.md",
+            "capabilities/agent/session/wind-session/src/recovery/coordinator.rs",
+            "capabilities/agent/session/wind-session/src/recovery/mod.rs",
+            "capabilities/agent/session/wind-session/src/lifecycle/hold.rs",
             "adapters/wind-adapters/tests/session_recovery.rs",
         ],
         primary_files: &[
-            "core/session/wind-session/src/recovery/coordinator.rs",
-            "core/session/wind-session/src/lifecycle/hold.rs",
+            "capabilities/agent/session/wind-session/src/recovery/coordinator.rs",
+            "capabilities/agent/session/wind-session/src/lifecycle/hold.rs",
         ],
-        forbidden_prefixes: &["platform/", "runtime/", "core/agent/"],
+        forbidden_prefixes: &["platform/", "runtime/", "capabilities/agent/wind-agent/"],
         routes: &[RouteExpectation {
-            doc: "core/session/wind-session/README.md",
+            doc: "capabilities/agent/session/wind-session/README.md",
             span: "src/recovery/coordinator.rs",
         }],
     },
@@ -285,39 +285,39 @@ const ACCEPTANCE_CASES: &[AcceptanceCase] = &[
         id: "protected-file-violation",
         p14_case: Some(4),
         prompt: "Tool gọi đúng nhưng protected file bị sửa.",
-        primary_capability: "core/security",
-        supporting_capabilities: &["core/workspace", "adapters"],
+        primary_capability: "capabilities/security",
+        supporting_capabilities: &["capabilities/workspace", "adapters"],
         navigation_files: &[
-            "core/security/wind-security/README.md",
-            "core/security/wind-security/src/policy/engine.rs",
-            "core/security/wind-security/src/sandbox/preflight.rs",
-            "core/workspace/wind-workspace/src/authority.rs",
-            "core/workspace/wind-workspace/src/path.rs",
+            "capabilities/security/wind-security/README.md",
+            "capabilities/security/wind-security/src/policy/engine.rs",
+            "capabilities/security/wind-security/src/sandbox/preflight.rs",
+            "capabilities/workspace/wind-workspace/src/authority.rs",
+            "capabilities/workspace/wind-workspace/src/path.rs",
             "adapters/wind-adapters/src/tools/pipeline/execution.rs",
         ],
         primary_files: &[
-            "core/security/wind-security/src/policy/engine.rs",
-            "core/security/wind-security/src/sandbox/preflight.rs",
-            "core/workspace/wind-workspace/src/authority.rs",
-            "core/workspace/wind-workspace/src/path.rs",
+            "capabilities/security/wind-security/src/policy/engine.rs",
+            "capabilities/security/wind-security/src/sandbox/preflight.rs",
+            "capabilities/workspace/wind-workspace/src/authority.rs",
+            "capabilities/workspace/wind-workspace/src/path.rs",
             "adapters/wind-adapters/src/tools/pipeline/execution.rs",
         ],
-        forbidden_prefixes: &["runtime/", "core/model/"],
+        forbidden_prefixes: &["runtime/", "services/router/"],
         routes: &[
             RouteExpectation {
-                doc: "core/security/wind-security/README.md",
+                doc: "capabilities/security/wind-security/README.md",
                 span: "src/policy/engine.rs",
             },
             RouteExpectation {
-                doc: "core/security/wind-security/README.md",
+                doc: "capabilities/security/wind-security/README.md",
                 span: "src/sandbox/preflight.rs",
             },
             RouteExpectation {
-                doc: "core/workspace/wind-workspace/README.md",
+                doc: "capabilities/workspace/wind-workspace/README.md",
                 span: "src/authority.rs",
             },
             RouteExpectation {
-                doc: "core/workspace/wind-workspace/README.md",
+                doc: "capabilities/workspace/wind-workspace/README.md",
                 span: "src/path.rs",
             },
             RouteExpectation {
@@ -330,29 +330,29 @@ const ACCEPTANCE_CASES: &[AcceptanceCase] = &[
         id: "wrong-context-history",
         p14_case: None,
         prompt: "Sai context/history đưa vào model.",
-        primary_capability: "core/context",
+        primary_capability: "capabilities/intelligence/context",
         supporting_capabilities: &[],
         navigation_files: &[
-            "core/context/wind-context/README.md",
-            "core/context/wind-context/src/context_builder.rs",
-            "core/context/wind-context/src/history/message.rs",
-            "core/context/wind-context/src/budget/token_budget.rs",
-            "core/context/wind-context/src/instruction/set.rs",
-            "core/context/wind-context/tests/context_assembly.rs",
+            "capabilities/intelligence/context/wind-context/README.md",
+            "capabilities/intelligence/context/wind-context/src/context_builder.rs",
+            "capabilities/intelligence/context/wind-context/src/history/message.rs",
+            "capabilities/intelligence/context/wind-context/src/budget/token_budget.rs",
+            "capabilities/intelligence/context/wind-context/src/instruction/set.rs",
+            "capabilities/intelligence/context/wind-context/tests/context_assembly.rs",
         ],
         primary_files: &[
-            "core/context/wind-context/src/context_builder.rs",
-            "core/context/wind-context/src/history/message.rs",
-            "core/context/wind-context/tests/context_assembly.rs",
+            "capabilities/intelligence/context/wind-context/src/context_builder.rs",
+            "capabilities/intelligence/context/wind-context/src/history/message.rs",
+            "capabilities/intelligence/context/wind-context/tests/context_assembly.rs",
         ],
         forbidden_prefixes: &["adapters/", "platform/", "runtime/"],
         routes: &[
             RouteExpectation {
-                doc: "core/context/wind-context/README.md",
+                doc: "capabilities/intelligence/context/wind-context/README.md",
                 span: "src/context_builder.rs",
             },
             RouteExpectation {
-                doc: "core/context/wind-context/README.md",
+                doc: "capabilities/intelligence/context/wind-context/README.md",
                 span: "src/history/message.rs",
             },
         ],
@@ -361,34 +361,34 @@ const ACCEPTANCE_CASES: &[AcceptanceCase] = &[
         id: "cancelled-request-completed",
         p14_case: Some(3),
         prompt: "Cancelled request lại chuyển COMPLETED.",
-        primary_capability: "core/agent",
+        primary_capability: "capabilities/agent",
         supporting_capabilities: &[],
         navigation_files: &[
-            "core/agent/wind-agent/README.md",
-            "core/agent/wind-agent/src/cancellation/durable.rs",
-            "core/agent/wind-agent/src/cancellation/registry.rs",
-            "core/agent/wind-agent/src/domain/turn_state.rs",
-            "core/agent/wind-agent/tests/turn_state_machine.rs",
+            "capabilities/agent/wind-agent/README.md",
+            "capabilities/agent/wind-agent/src/cancellation/durable.rs",
+            "capabilities/agent/wind-agent/src/cancellation/registry.rs",
+            "capabilities/agent/wind-agent/src/domain/turn_state.rs",
+            "capabilities/agent/wind-agent/tests/turn_state_machine.rs",
         ],
         primary_files: &[
-            "core/agent/wind-agent/src/cancellation/durable.rs",
-            "core/agent/wind-agent/src/domain/turn_state.rs",
-            "core/agent/wind-agent/tests/turn_state_machine.rs",
+            "capabilities/agent/wind-agent/src/cancellation/durable.rs",
+            "capabilities/agent/wind-agent/src/domain/turn_state.rs",
+            "capabilities/agent/wind-agent/tests/turn_state_machine.rs",
         ],
         forbidden_prefixes: &[
             "adapters/",
             "platform/",
             "runtime/",
-            "core/model/",
-            "core/session/",
+            "services/router/",
+            "capabilities/agent/session/wind-session/",
         ],
         routes: &[
             RouteExpectation {
-                doc: "core/agent/wind-agent/README.md",
+                doc: "capabilities/agent/wind-agent/README.md",
                 span: "src/cancellation/durable.rs",
             },
             RouteExpectation {
-                doc: "core/agent/wind-agent/README.md",
+                doc: "capabilities/agent/wind-agent/README.md",
                 span: "src/domain/turn_state.rs",
             },
         ],
@@ -397,30 +397,30 @@ const ACCEPTANCE_CASES: &[AcceptanceCase] = &[
         id: "code-intelligence-index",
         p14_case: None,
         prompt: "Sửa L1/L2 index hoặc symbol extraction.",
-        primary_capability: "core/intelligence",
+        primary_capability: "capabilities/intelligence",
         supporting_capabilities: &["adapters"],
         navigation_files: &[
-            "core/intelligence/README.md",
-            "core/intelligence/wind-code-intelligence/src/domain/records.rs",
-            "core/intelligence/wind-code-intelligence/src/snapshot/mod.rs",
-            "core/intelligence/wind-code-intelligence/src/query/mod.rs",
+            "capabilities/intelligence/README.md",
+            "capabilities/intelligence/wind-code-intelligence/src/domain/records.rs",
+            "capabilities/intelligence/wind-code-intelligence/src/snapshot/mod.rs",
+            "capabilities/intelligence/wind-code-intelligence/src/query/mod.rs",
             "adapters/wind-adapters/src/intelligence/parser/rust.rs",
             "adapters/wind-adapters/src/intelligence/index/mod.rs",
         ],
         primary_files: &[
-            "core/intelligence/wind-code-intelligence/src/domain/records.rs",
-            "core/intelligence/wind-code-intelligence/src/snapshot/mod.rs",
+            "capabilities/intelligence/wind-code-intelligence/src/domain/records.rs",
+            "capabilities/intelligence/wind-code-intelligence/src/snapshot/mod.rs",
             "adapters/wind-adapters/src/intelligence/parser/rust.rs",
             "adapters/wind-adapters/src/intelligence/index/mod.rs",
         ],
         forbidden_prefixes: &["platform/", "runtime/"],
         routes: &[
             RouteExpectation {
-                doc: "core/intelligence/README.md",
-                span: "core/intelligence/wind-code-intelligence/src/domain/records.rs",
+                doc: "capabilities/intelligence/README.md",
+                span: "capabilities/intelligence/wind-code-intelligence/src/domain/records.rs",
             },
             RouteExpectation {
-                doc: "core/intelligence/README.md",
+                doc: "capabilities/intelligence/README.md",
                 span: "adapters/wind-adapters/src/intelligence/parser/rust.rs",
             },
         ],
@@ -653,7 +653,7 @@ fn agent_completion_case_never_needs_infrastructure() {
         .iter()
         .find(|case| case.id == "agent-no-terminate")
         .expect("P14 case 1 is declared");
-    let infrastructure = ["adapters/", "platform/", "runtime/", "core/model/"];
+    let infrastructure = ["adapters/", "platform/", "runtime/", "services/router/"];
     for file in case.navigation_files {
         for forbidden in infrastructure {
             assert!(
@@ -663,7 +663,7 @@ fn agent_completion_case_never_needs_infrastructure() {
         }
     }
 
-    let manifest = root.join("core/agent/wind-agent/Cargo.toml");
+    let manifest = root.join("capabilities/agent/wind-agent/Cargo.toml");
     let text = fs::read_to_string(&manifest)
         .unwrap_or_else(|error| panic!("read {}: {error}", manifest.display()));
     for forbidden in [
@@ -728,7 +728,9 @@ fn is_path_like(span: &str) -> bool {
     const PREFIXES: &[&str] = &[
         "src/",
         "tests/",
-        "core/",
+        "kernel/",
+        "capabilities/",
+        "services/",
         "adapters/",
         "platform/",
         "runtime/",
@@ -751,8 +753,8 @@ fn routing_heading(doc: &str) -> &'static str {
 }
 
 /// The crate a README routes relative to: the doc directory itself when it
-/// owns a `Cargo.toml`, else its single crate subdirectory (`core/kernel` ->
-/// `core/kernel/wind-kernel`).
+/// owns a `Cargo.toml`, else its single crate subdirectory (`kernel` ->
+/// `kernel/wind-kernel`).
 fn crate_dir(doc_dir: &Path) -> PathBuf {
     if doc_dir.join("Cargo.toml").is_file() {
         return doc_dir.to_path_buf();

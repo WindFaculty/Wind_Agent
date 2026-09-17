@@ -1,0 +1,10 @@
+# CAPABILITY.toml — schema_version 1
+schema_version = 1
+id = "agent"
+root = "capabilities/agent"
+crates = ["capabilities/agent/wind-agent", "capabilities/agent/session/wind-session"]
+public_entrypoints = ["wind-agent", "wind-session"]
+owned_tables = ["sessions", "turns", "turn_messages", "tasks", "task_attempts", "agents", "agent_runs", "snapshots", "events", "command_idempotency"]
+owned_state_machines = ["turn_state", "session_lifecycle", "recovery_hold", "task_lifecycle"]
+dependencies = ["kernel", "router", "intelligence"]
+test_commands = ["cargo test -p wind-agent -p wind-session --locked"]

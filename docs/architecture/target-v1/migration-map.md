@@ -56,6 +56,8 @@ Nguyên tắc: mỗi batch tự đứng được (compile + test + rollback), kh
 
 Không batch nào được chạm `wind.db` schema semantics hoặc source IDs; migration mới chỉ khi cần và theo ADR-012.
 
+> **Trạng thái WA02 (18/09/2026)**: B1–B4 đã áp dụng dưới dạng move-only (giữ tên package): `kernel/wind-kernel`; `services/router/{wind-model,wind-router}`; `capabilities/{agent, intelligence, execution, workspace, security}`; platform mechanics giữ trong `platform/wind-platform` (`database`/`os`+`process`/`observability`). Crate session/context nằm trong thư mục con `capabilities/agent/session/` và `capabilities/intelligence/context/` để giữ area L3 tách biệt (planner routing không đổi). Catalog: [capability-catalog.json](../capability-catalog.json) sinh từ `CAPABILITY.toml`. `adapters/wind-adapters` vẫn là exception legacy (`split_deadline = "WA03"`); ADR move (`docs/adr` → `docs/decisions`) defer sang PR tài liệu riêng. Chi tiết: [progress/WA02.md](../../development/target-v1/progress/WA02.md).
+
 ### Spike list (WA00.P4.T3)
 
 | Spike | Câu hỏi phải trả lời | Owner | Exit criteria |

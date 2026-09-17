@@ -1,7 +1,7 @@
 # Router service — Cấu hình
 
 Tài liệu này mô tả cấu hình của **standalone model router service**
-(`crates/wind-router`, ADR-017) và của **Wind client** nói chuyện với nó. Router
+(`services/router/wind-router`, ADR-017) và của **Wind client** nói chuyện với nó. Router
 sở hữu vòng đời *logical request* (queue, chọn key, quota, retry/fallback,
 deadline, persistence, recovery); Wind chỉ gửi request và theo dõi tiến độ.
 
@@ -282,20 +282,20 @@ mù — kiểm tra ổ đĩa/khoá file trước.
 
 ## 7. Kiểm chứng (test)
 
-- `crates/wind-router/tests/router_phase7_integration.rs` — 12 kịch bản bắt buộc,
+- `services/router/wind-router/tests/router_phase7_integration.rs` — 12 kịch bản bắt buộc,
   gồm quota group độc lập/chung, auth isolation, cancel, paid fail-closed, store
   write failure, transport không dừng (worker giữ slot đến khi thoát).
-- `crates/wind-router/tests/router_quota_pool.rs` — 7 bước chọn key, cooldown
+- `services/router/wind-router/tests/router_quota_pool.rs` — 7 bước chọn key, cooldown
   group, probe lease, concurrency, audit sạch secret.
-- `crates/wind-router/tests/router_phase7_multiprocess.rs` — nhiều client đồng
+- `services/router/wind-router/tests/router_phase7_multiprocess.rs` — nhiều client đồng
   thời, kill/restart router thật.
-- `crates/wind-router/tests/router_contract.rs` — local token gate, SSE
+- `services/router/wind-router/tests/router_contract.rs` — local token gate, SSE
   reconnect, version handshake/`426`, metrics counters.
-- `crates/wind-router/tests/router_production_config.rs` — nạp `WIND_ROUTER_CONFIG`,
+- `services/router/wind-router/tests/router_production_config.rs` — nạp `WIND_ROUTER_CONFIG`,
   pool selection theo priority, validate fail-closed.
-- `crates/wind-router/tests/router_retention.rs` — prune theo tuổi/số lượng, giữ
+- `services/router/wind-router/tests/router_retention.rs` — prune theo tuổi/số lượng, giữ
   request đang hoạt động.
-- `crates/wind-router/tests/router_live_smoke.rs` — live smoke có credential
+- `services/router/wind-router/tests/router_live_smoke.rs` — live smoke có credential
   (ignored trong CI; xem [router_live_smoke.md](router_live_smoke.md)).
 
 ## 8. Tham chiếu
@@ -305,4 +305,4 @@ mù — kiểm tra ổ đĩa/khoá file trước.
 - [ADR-017](../adr/ADR-017-standalone-router-service-and-request-lifecycle.md)
 - [ADR-015](../adr/ADR-015-provider-reliability-routing.md),
   [ADR-016](../adr/ADR-016-model-cost-access-policy.md)
-- `crates/wind-router/README.md`
+- `services/router/wind-router/README.md`

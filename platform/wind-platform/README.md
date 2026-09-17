@@ -81,7 +81,7 @@ P13 adds:
 - Toolchains need `ProgramData`/`ProgramFiles`; provider credentials never
   enter the child environment.
 - Filesystem operations trust the caller-supplied root: path authority
-  (which root is valid) is validated by `core/workspace`; this crate only
+  (which root is valid) is validated by `capabilities/workspace`; this crate only
   guarantees that every component is opened relative to a verified parent and
   that a reparse-point swap is refused.
 - Credential primitives take an opaque target name and bytes; naming policy,

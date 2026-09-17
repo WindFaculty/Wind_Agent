@@ -43,7 +43,7 @@ Nguồn: [100 invariants](../14-production-invariants.md), [G00 §8/§10](../dev
 | 6 | Agent là actor, không phải persistence authority | wind-agent-runtime + wind-storage | G02→G07 | Component/integration | INV-006-agent-not-persistence-authority | tests/rust/component/ | planned |
 | 7 | Mỗi agent thuộc đúng một session | wind-orchestrator + wind-storage | G02→G07 | Unit/contract | INV-007-agent-single-session | tests/rust/unit/ | planned |
 | 8 | Mỗi agent run có workspace authority immutable | wind-workspace + wind-agent-runtime | G02→G04 | Component/integration | INV-008-immutable-workspace-authority | tests/rust/security/; docs/architecture/spikes/SP-01-windows-sandbox.md | planned |
-| 9 | Workspace authority resolve đúng một lần | wind-workspace | G02→G04 | Unit/contract | INV-009-resolve-once | core/workspace/wind-workspace/src/lib.rs (canonical root + principal scope tests); crates/wind-app/tests/durable_runtime.rs | evidence |
+| 9 | Workspace authority resolve đúng một lần | wind-workspace | G02→G04 | Unit/contract | INV-009-resolve-once | capabilities/workspace/wind-workspace/src/lib.rs (canonical root + principal scope tests); crates/wind-app/tests/durable_runtime.rs | evidence |
 | 10 | Request body không override workspace authority | wind-workspace + wind-session-runtime | G04 | Security/integration | INV-010-request-body-no-override | tests/rust/security/; docs/operations/evidence/UC-05/ | planned |
 | 11 | Query params không override authority | wind-workspace | G04 | Security/integration | INV-011-query-no-override | tests/rust/security/ | planned |
 | 12 | Headers không override authority | wind-workspace | G04 | Security/integration | INV-012-header-no-override | tests/rust/security/ | planned |

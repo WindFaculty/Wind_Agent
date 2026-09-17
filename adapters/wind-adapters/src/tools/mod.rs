@@ -2,7 +2,7 @@
 //!
 //! The executable registry, the concrete builtin tools and the single
 //! execution pipeline live here. Tool *semantics* are owned by
-//! `core/tooling/wind-tooling`; process and Win32 mechanics are owned by
+//! `capabilities/execution/wind-tooling`; process and Win32 mechanics are owned by
 //! `platform/wind-platform`. No other crate may call a tool executor directly.
 //!
 //! Moved from the removed `wind-tool-runtime` crate at P13.

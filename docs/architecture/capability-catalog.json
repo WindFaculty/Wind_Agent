@@ -1,0 +1,316 @@
+{
+  "capabilities": [
+    {
+      "crates": [
+        "adapters/wind-adapters"
+      ],
+      "dependencies": [
+        "agent",
+        "execution",
+        "intelligence",
+        "platform",
+        "protocol",
+        "router",
+        "security",
+        "workspace"
+      ],
+      "id": "adapters",
+      "legacy": true,
+      "manifest": "adapters/CAPABILITY.toml",
+      "owned_state_machines": [],
+      "owned_tables": [],
+      "public_entrypoints": [
+        "wind-adapters",
+        "wind_adapters::persistence",
+        "wind_adapters::providers",
+        "wind_adapters::tools"
+      ],
+      "root": "adapters",
+      "split_deadline": "WA03",
+      "test_commands": [
+        "cargo test -p wind-adapters --locked"
+      ]
+    },
+    {
+      "crates": [
+        "capabilities/agent/session/wind-session",
+        "capabilities/agent/wind-agent"
+      ],
+      "dependencies": [
+        "intelligence",
+        "kernel",
+        "router"
+      ],
+      "id": "agent",
+      "manifest": "capabilities/agent/CAPABILITY.toml",
+      "owned_state_machines": [
+        "recovery_hold",
+        "session_lifecycle",
+        "task_lifecycle",
+        "turn_state"
+      ],
+      "owned_tables": [
+        "agent_runs",
+        "agents",
+        "command_idempotency",
+        "events",
+        "sessions",
+        "snapshots",
+        "task_attempts",
+        "tasks",
+        "turn_messages",
+        "turns"
+      ],
+      "public_entrypoints": [
+        "wind-agent",
+        "wind-session"
+      ],
+      "root": "capabilities/agent",
+      "test_commands": [
+        "cargo test -p wind-agent -p wind-session --locked"
+      ]
+    },
+    {
+      "crates": [
+        "capabilities/execution/wind-tooling"
+      ],
+      "dependencies": [
+        "kernel"
+      ],
+      "id": "execution",
+      "manifest": "capabilities/execution/CAPABILITY.toml",
+      "owned_state_machines": [
+        "tool_attempt_lifecycle",
+        "tool_operation_lifecycle",
+        "verification_run"
+      ],
+      "owned_tables": [
+        "file_checkpoints",
+        "process_registry",
+        "tool_attempts",
+        "tool_operations",
+        "tool_results",
+        "verification_runs"
+      ],
+      "public_entrypoints": [
+        "wind-tooling"
+      ],
+      "root": "capabilities/execution",
+      "test_commands": [
+        "cargo test -p wind-tooling --locked"
+      ]
+    },
+    {
+      "crates": [
+        "capabilities/intelligence/context/wind-context",
+        "capabilities/intelligence/wind-code-intelligence"
+      ],
+      "dependencies": [
+        "router"
+      ],
+      "id": "intelligence",
+      "manifest": "capabilities/intelligence/CAPABILITY.toml",
+      "owned_state_machines": [
+        "working_set_freshness"
+      ],
+      "owned_tables": [
+        "working_sets"
+      ],
+      "public_entrypoints": [
+        "wind-code-intelligence",
+        "wind-context"
+      ],
+      "root": "capabilities/intelligence",
+      "test_commands": [
+        "cargo test -p wind-context -p wind-code-intelligence --locked"
+      ]
+    },
+    {
+      "crates": [
+        "kernel/wind-kernel"
+      ],
+      "dependencies": [],
+      "id": "kernel",
+      "manifest": "kernel/CAPABILITY.toml",
+      "owned_state_machines": [],
+      "owned_tables": [],
+      "public_entrypoints": [
+        "wind-kernel",
+        "wind_kernel::cancellation",
+        "wind_kernel::error",
+        "wind_kernel::identity",
+        "wind_kernel::time"
+      ],
+      "root": "kernel",
+      "test_commands": [
+        "cargo test -p wind-kernel --locked"
+      ]
+    },
+    {
+      "crates": [
+        "platform/wind-platform"
+      ],
+      "dependencies": [
+        "kernel"
+      ],
+      "id": "platform",
+      "manifest": "platform/CAPABILITY.toml",
+      "owned_state_machines": [
+        "migration_lifecycle",
+        "process_lifecycle"
+      ],
+      "owned_tables": [
+        "schema_versions"
+      ],
+      "public_entrypoints": [
+        "wind-platform",
+        "wind_platform::database",
+        "wind_platform::filesystem",
+        "wind_platform::observability",
+        "wind_platform::process"
+      ],
+      "root": "platform",
+      "test_commands": [
+        "cargo test -p wind-platform --locked"
+      ]
+    },
+    {
+      "crates": [
+        "protocol/wind-protocol"
+      ],
+      "dependencies": [
+        "kernel"
+      ],
+      "id": "protocol",
+      "manifest": "protocol/CAPABILITY.toml",
+      "owned_state_machines": [],
+      "owned_tables": [],
+      "public_entrypoints": [
+        "wind-protocol"
+      ],
+      "root": "protocol",
+      "test_commands": [
+        "cargo test -p wind-protocol --locked"
+      ]
+    },
+    {
+      "crates": [
+        "services/router/wind-model",
+        "services/router/wind-router"
+      ],
+      "dependencies": [
+        "kernel"
+      ],
+      "id": "router",
+      "manifest": "services/router/CAPABILITY.toml",
+      "owned_state_machines": [
+        "provider_health",
+        "quota_pool",
+        "request_lifecycle",
+        "retry"
+      ],
+      "owned_tables": [
+        "model_requests",
+        "model_tool_calls",
+        "model_usage"
+      ],
+      "public_entrypoints": [
+        "wind-model",
+        "wind-router (binary)",
+        "wind_router"
+      ],
+      "root": "services/router",
+      "test_commands": [
+        "cargo test -p wind-model -p wind-router --locked"
+      ]
+    },
+    {
+      "crates": [
+        "runtime/wind-runtime"
+      ],
+      "dependencies": [
+        "adapters",
+        "agent",
+        "execution",
+        "intelligence",
+        "platform",
+        "protocol",
+        "router",
+        "security",
+        "workspace"
+      ],
+      "id": "runtime",
+      "manifest": "runtime/CAPABILITY.toml",
+      "owned_state_machines": [],
+      "owned_tables": [],
+      "public_entrypoints": [
+        "wind-runtime",
+        "wind_runtime::facade"
+      ],
+      "root": "runtime",
+      "test_commands": [
+        "cargo test -p wind-runtime --locked"
+      ]
+    },
+    {
+      "crates": [
+        "capabilities/security/wind-security"
+      ],
+      "dependencies": [
+        "execution",
+        "kernel",
+        "platform",
+        "protocol"
+      ],
+      "id": "security",
+      "manifest": "capabilities/security/CAPABILITY.toml",
+      "owned_state_machines": [
+        "approval",
+        "grant",
+        "sandbox_preflight"
+      ],
+      "owned_tables": [
+        "approval_decisions",
+        "approval_requests"
+      ],
+      "public_entrypoints": [
+        "wind-security"
+      ],
+      "root": "capabilities/security",
+      "test_commands": [
+        "cargo test -p wind-security --locked"
+      ]
+    },
+    {
+      "crates": [
+        "capabilities/workspace/wind-workspace"
+      ],
+      "dependencies": [
+        "kernel",
+        "platform"
+      ],
+      "id": "workspace",
+      "manifest": "capabilities/workspace/CAPABILITY.toml",
+      "owned_state_machines": [
+        "artifact_lifecycle",
+        "resource_identity"
+      ],
+      "owned_tables": [
+        "artifact_orphans",
+        "artifacts",
+        "principals",
+        "workspaces"
+      ],
+      "public_entrypoints": [
+        "wind-workspace"
+      ],
+      "root": "capabilities/workspace",
+      "test_commands": [
+        "cargo test -p wind-workspace --locked"
+      ]
+    }
+  ],
+  "capability_count": 11,
+  "generated_from": "CAPABILITY.toml manifests (entrypoints declared, not signature-parsed)",
+  "schema_version": 1
+}

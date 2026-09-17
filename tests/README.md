@@ -1,44 +1,47 @@
 # Tests
 
-G01 đặt test theo owner crate (registered cargo targets), không để file rời rạc
-không có runner:
+Tests live with the owner and are registered as cargo targets; files without a
+runner are not coverage. Layout is the WA02 capability layout.
 
-| Suite | Vị trí (target) | Nội dung |
+| Suite | Location (cargo target) | Content |
 |---|---|---|
-| Domain unit + integration | `crates/wind-domain/src/**` + `tests/` | IDs, error taxonomy, value objects, infrastructure scan |
-| Contracts | `crates/wind-contracts/tests/contracts.rs` | Roundtrip envelope, golden fixture, invalid payload, version |
-| Schema drift | `crates/wind-contracts/tests/schema_drift.rs` | Deterministic generation, committed drift |
-| Fixtures | `crates/wind-contracts/tests/fixtures.rs` (feature `fixtures`) | FIX-001..005 |
-| Config | `crates/wind-config/tests/config_contract.rs` | CONFIG-001..007 |
-| Logging/redaction | `crates/wind-observability/tests/log_contract.rs` | LOG-001..005 |
-| App lifecycle | `crates/wind-app/tests/app_lifecycle.rs` | APP-001..005, doctor |
-| Architecture | `crates/*/tests/dependency_rules.rs`, `crates/wind-domain/tests/infrastructure_independence.rs` | DEP-001/003/004 |
-| CLI | `apps/cli/tests/cli_contract.rs`, `apps/cli/tests/dependency_rules.rs` | CLI-001..006 |
-| Python contracts | `schemas/tests/` | G00-03 T01–T06 |
-| Python protocol | `python/tests/` | Protocol fixture worker |
+| Kernel contracts | `kernel/wind-kernel/tests/{domain_contract,kernel_purity}.rs` | typed IDs, error taxonomy, purity (no infra) |
+| Agent turn state | `capabilities/agent/wind-agent/tests/{turn_state_machine,completion}.rs` | valid transitions, completion/termination |
+| Session lifecycle/recovery | `adapters/wind-adapters/tests/{session_lifecycle,session_recovery,working_set_store}.rs` | lifecycle, restart recovery, working-set persistence |
+| Model contracts | `services/router/wind-model/tests/{model_contract,model_schema_drift,stream_invariants,model_access_policy,provider_reliability}.rs` | catalog, schema drift, stream invariants, access policy |
+| Router service | `services/router/wind-router/tests/*.rs` | request lifecycle, SSE, quota pool, persistence/recovery, multiprocess |
+| Context | `capabilities/intelligence/context/wind-context/tests/{context_assembly,context_pack,context_planner,evidence_foundation}.rs` | assembly, pack, planner, evidence/provenance |
+| Code intelligence | `adapters/wind-adapters/tests/code_index_{rust,python,incremental}.rs` | L1/L2 facts, incremental index, Python pack |
+| Planner routing/acceptance | `adapters/wind-adapters/tests/{planner_routing,p21_acceptance,p21_closed_loop,p21_mutation_gate}.rs` | P14/P18/P21 routing + closed loop + mutation gate |
+| Tooling / execution | `adapters/wind-adapters/tests/{tool_pipeline,tool_ledger,verification,windows_sandbox}.rs` | pipeline, ledger, verification, sandbox |
+| Security | `capabilities/security/wind-security/tests/{policy,sandbox_preflight}.rs` | allow/ask/deny, sandbox preflight |
+| Workspace | `capabilities/workspace/wind-workspace/tests/path_authority.rs`, `platform/wind-platform/tests/handle_relative.rs` | traversal/junction/reparse, handle-relative |
+| Platform | `platform/wind-platform/tests/{migrations,transactions,config_contract,log_contract}.rs` | SQLite mechanics, transactions, config, logging |
+| Protocol | `protocol/wind-protocol/tests/{contracts,schema_drift}.rs` | envelope roundtrip, deterministic schema |
+| Persistence / adapters | `adapters/wind-adapters/tests/*.rs` | repositories, CAS, approvals, artifacts, events, providers |
+| Runtime + CLI | `runtime/wind-runtime/tests/*.rs`, `apps/cli/tests/*.rs` | facade lifecycle, durable runtime, CLI contracts |
+| Architecture | `tests/architecture/*.rs` (registered by `crates/wind-architecture-tests`) | dependency direction, forbidden imports, cycles, file size, module boundaries, public surface, AI navigation |
+| Python contracts | `schemas/tests/`, `python/tests/` | schema and protocol fixture contracts |
 
-Chạy toàn bộ: `powershell -File scripts/test.ps1` hoặc
-`cargo test --workspace --locked --all-features` + `uv run --locked pytest`.
+Run everything from the repository root:
 
-Fixture dùng chung: `tests/architecture/metadata.{valid,violation}.json`,
+```powershell
+powershell -File scripts/test.ps1        # rust + dependency + schema + catalog + python
+cargo test --workspace --locked --all-features
+uv run --locked pytest
+```
+
+Fixture dùng chung: `tests/architecture/metadata.{valid,violation}.json`;
 `tests/acceptance/` là entrypoint acceptance (script + report).
 
-G04 acceptance:
+## Catalog drift
 
-| Suite | Vị trí (target) | Nội dung |
-|---|---|---|
-| Path authority + TOCTOU | `core/workspace/wind-workspace/tests/path_authority.rs`, `platform/wind-platform/tests/handle_relative.rs` | traversal/junction/reparse, handle-relative race |
-| Tool pipeline | `crates/wind-tool-runtime/tests/tool_pipeline.rs` | deny/ask/approval, read tools, E2E-08 stale patch |
-| Windows sandbox | `crates/wind-tool-runtime/tests/windows_sandbox.rs` | AppContainer filesystem/network confinement |
-| Verification | `crates/wind-agent-runtime/tests/verification.rs` | deterministic criteria, repair budget |
-| E2E-01..E2E-07 | `crates/wind-app/tests/g04_e2e.rs` | scripted provider + real SQLite/process |
-| G04 CLI | `apps/cli/tests/g04_cli.rs` | task/verify/approvals/recovery ledger |
+`scripts/generate-capability-catalog.py --check` runs inside `scripts/test.ps1`
+and fails when a `CAPABILITY.toml` change was not regenerated into
+`docs/architecture/capability-catalog.json`.
 
-Evidence: chạy `pwsh -File scripts/g04-evidence.ps1`; kết quả ghi vào
-`artifacts/evidence/g04/` (index: `artifacts/evidence/g04/README.md`).
+## Evidence
 
-Benchmark sau G04: chạy `powershell -File tests/acceptance/benchmark_spec_test.ps1`
-để kiểm tra đặc tả OpenRouter còn đủ 30 coding tasks, 18 operational cases,
-JSON mẫu và liên kết tài liệu. Script chỉ kiểm tra đặc tả, không gọi model hoặc
-API có tính phí; chiến dịch thực nghiệm được quy định tại
-`docs/development/phase-01/post-g04-benchmark-openrouter.md`.
+- WA00/WA01 baseline: `artifacts/evidence/target-v1/`.
+- WA02 migration evidence is recorded in
+  `docs/development/target-v1/progress/WA02.md` and the phase run directory.

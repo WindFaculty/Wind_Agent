@@ -1,0 +1,10 @@
+# CAPABILITY.toml — schema_version 1
+schema_version = 1
+id = "router"
+root = "services/router"
+crates = ["services/router/wind-model", "services/router/wind-router"]
+public_entrypoints = ["wind-model", "wind_router", "wind-router (binary)"]
+owned_tables = ["model_requests", "model_tool_calls", "model_usage"]
+owned_state_machines = ["request_lifecycle", "provider_health", "quota_pool", "retry"]
+dependencies = ["kernel"]
+test_commands = ["cargo test -p wind-model -p wind-router --locked"]

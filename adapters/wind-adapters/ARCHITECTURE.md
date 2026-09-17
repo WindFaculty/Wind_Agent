@@ -4,7 +4,7 @@
 
 | Decision | Owner |
 |---|---|
-| Is `RUNNING → COMPLETED` valid for this turn? | `core/agent` (`TurnStateMachine`); the adapter only CAS-applies |
+| Is `RUNNING → COMPLETED` valid for this turn? | `capabilities/agent` (`TurnStateMachine`); the adapter only CAS-applies |
 | Does the transaction commit or roll back? | caller via `Storage::commit` (single writer, `BEGIN IMMEDIATE`) |
 | Which SQL statement maps which row? | `src/persistence/**` (this crate, the only place with schema knowledge) |
 | When is a terminal event published? | capability/core decides `changed == true`; append happens in the same unit of work |

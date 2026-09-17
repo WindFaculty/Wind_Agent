@@ -25,7 +25,7 @@ use wind_code_intelligence::CodeIntelligencePort;
 use wind_model::domain::ContentBlock;
 
 const TASK: &str = "Fix duplicate tool execution in the coding loop";
-const LOOP_FILE: &str = "core/agent/wind-agent/src/execution/execution_loop.rs";
+const LOOP_FILE: &str = "capabilities/agent/wind-agent/src/execution/execution_loop.rs";
 
 type Workspace = (Arc<WorkspaceIntelligence>, Arc<IntelligencePlanner>);
 
@@ -139,7 +139,8 @@ fn the_planner_reaches_the_model_as_gathered_context() {
         "pack header must render"
     );
     assert!(
-        system.contains("## Relevant architecture") && system.contains("CAPABILITY core/agent"),
+        system.contains("## Relevant architecture")
+            && system.contains("CAPABILITY capabilities/agent"),
         "L3 routing must reach the pack:\n{system}"
     );
     assert!(

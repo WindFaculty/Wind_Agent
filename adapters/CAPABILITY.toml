@@ -1,0 +1,16 @@
+# CAPABILITY.toml — schema_version 1
+# LEGACY: centralized adapter crate. It implements the durable side of every
+# capability and holds no business authority. Split out per capability is
+# tracked by WA02.P5 with deadline WA03; until then it must not gain a second
+# write owner for any capability state machine.
+schema_version = 1
+id = "adapters"
+root = "adapters"
+crates = ["adapters/wind-adapters"]
+public_entrypoints = ["wind-adapters", "wind_adapters::persistence", "wind_adapters::providers", "wind_adapters::tools"]
+owned_tables = []
+owned_state_machines = []
+dependencies = ["agent", "intelligence", "execution", "workspace", "security", "router", "platform", "protocol"]
+test_commands = ["cargo test -p wind-adapters --locked"]
+legacy = true
+split_deadline = "WA03"

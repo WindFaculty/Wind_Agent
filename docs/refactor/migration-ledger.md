@@ -1339,3 +1339,44 @@ P16–P21 hoàn tất. Bước cuối còn lại là **chạy external campaign*
 spec; không có thay đổi kiến trúc nào thêm.
 
 
+
+---
+
+## WA02 — Gom mã theo capability và ownership (2026-09-18)
+
+Baseline vào: `f945c39` (WA01 đã đóng). Kiểu thay đổi: **move-only** (giữ tên
+package, không đổi behavior). Rollback: revert commit (Cargo paths + docs).
+
+| Bước | Mục tiêu | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| P1 | Khóa owner/boundary, batch ledger, CAPABILITY.toml schema, shim registry | DONE | `docs/architecture/shim-registry.md`; `CAPABILITY.toml` (11 owner) |
+| P2/B1 | `kernel/wind-kernel`; `services/router/{wind-model,wind-router}`; platform modules giữ trong `wind-platform` | DONE | `Cargo.toml`; `cargo check`; `wind deps check` PASS (17 package) |
+| P3/B2 | `capabilities/workspace/wind-workspace`, `capabilities/security/wind-security` | DONE | move-only + arch tests PASS |
+| P3/B3 | `capabilities/intelligence/{wind-code-intelligence,context/wind-context}`, `capabilities/execution/wind-tooling` | DONE | routing/planner tests updated và PASS |
+| P3/B4 | `capabilities/agent/{wind-agent,session/wind-session}` | DONE | `turn_state_machine`/`completion` PASS |
+| P4 | root `ARCHITECTURE.md`, `CAPABILITY.toml`, `scripts/generate-capability-catalog.py`, `docs/architecture/capability-catalog.json` | DONE | catalog deterministic (sha256 lặp lại); `--check` PASS |
+| P5 | `tests/README.md`, shim registry, progress | DONE (P5.T2 ADR move defer) | docs cập nhật; ADR `docs/adr` → `docs/decisions` để PR tài liệu riêng |
+
+### Gate
+
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`: PASS.
+- `cargo fmt --all -- --check`: PASS.
+- `cargo test --workspace --locked --all-features --no-fail-fast`: 1039 passed, 3 ignored, **1 failed**.
+  - `runtime/wind-runtime/tests/g04_e2e.rs::e2e_06_cancel_terminates_a_running_process` — **pre-existing**, tái lập y hệt trên worktree baseline `f945c39` (AppContainer exec `powershell Start-Sleep` fail nhanh trong môi trường này). Không phải regression WA02.
+- `wind deps check -SelfTest`: PASS; 17 package, 0 forbidden edge/cycle.
+- Catalog drift `--check`: PASS.
+
+### Routing L3
+
+Capability regroup theo target: `agent` (agent+session) và `intelligence`
+(index+context) là một capability, nhưng crate được đặt ở thư mục con
+(`capabilities/agent/session/`, `capabilities/intelligence/context/`) nên
+`capability_area` trả về area tách biệt (`capabilities/agent/session`,
+`capabilities/intelligence/context`). Điều này giữ nguyên routing/planner
+baseline (P18/P21 `planner_routing` 8/8, `p21_acceptance` 24/24, P14 5/5).
+
+### Exception còn lại
+
+`adapters/wind-adapters` (legacy, `split_deadline = "WA03"`); move ADR sang
+`docs/decisions/` (WA02.P5.T2) để PR tài liệu riêng vì đổi cả description
+schema sinh (`schemas/model-protocol.schema.json`).

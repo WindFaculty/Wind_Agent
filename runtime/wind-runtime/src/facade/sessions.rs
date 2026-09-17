@@ -2,7 +2,7 @@
 //! snapshots and projections.
 //!
 //! The facade builds canonical commands for the local principal; validity of
-//! every transition stays with `core/session` (and `core/agent` for turns).
+//! every transition stays with `capabilities/agent/session` (and `capabilities/agent` for turns).
 
 use crate::bootstrap::error::AppError;
 use crate::composition::core_modules::{map, session_payload, RuntimeCore};

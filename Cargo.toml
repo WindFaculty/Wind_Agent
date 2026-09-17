@@ -1,22 +1,22 @@
 [workspace]
 resolver = "2"
 members = [
-    "core/kernel/wind-kernel",
-    "core/agent/wind-agent",
-    "core/model/wind-model",
-    "core/tooling/wind-tooling",
-    "core/session/wind-session",
-    "core/context/wind-context",
-    "core/intelligence/wind-code-intelligence",
-    "core/security/wind-security",
+    "kernel/wind-kernel",
+    "capabilities/agent/wind-agent",
+    "services/router/wind-model",
+    "capabilities/execution/wind-tooling",
+    "capabilities/agent/session/wind-session",
+    "capabilities/intelligence/context/wind-context",
+    "capabilities/intelligence/wind-code-intelligence",
+    "capabilities/security/wind-security",
     "platform/wind-platform",
     "adapters/wind-adapters",
     "runtime/wind-runtime",
     "protocol/wind-protocol",
     "crates/wind-fixtures",
-    "core/workspace/wind-workspace",
+    "capabilities/workspace/wind-workspace",
     "crates/wind-architecture-tests",
-    "crates/wind-router",
+    "services/router/wind-router",
     "apps/cli",
 ]
 
@@ -75,22 +75,22 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Com",
 ] }
 
-wind-kernel = { path = "core/kernel/wind-kernel" }
-wind-agent = { path = "core/agent/wind-agent" }
-wind-model = { path = "core/model/wind-model" }
-wind-tooling = { path = "core/tooling/wind-tooling" }
-wind-session = { path = "core/session/wind-session" }
-wind-context = { path = "core/context/wind-context" }
-wind-code-intelligence = { path = "core/intelligence/wind-code-intelligence" }
-wind-security = { path = "core/security/wind-security" }
+wind-kernel = { path = "kernel/wind-kernel" }
+wind-agent = { path = "capabilities/agent/wind-agent" }
+wind-model = { path = "services/router/wind-model" }
+wind-tooling = { path = "capabilities/execution/wind-tooling" }
+wind-session = { path = "capabilities/agent/session/wind-session" }
+wind-context = { path = "capabilities/intelligence/context/wind-context" }
+wind-code-intelligence = { path = "capabilities/intelligence/wind-code-intelligence" }
+wind-security = { path = "capabilities/security/wind-security" }
 wind-platform = { path = "platform/wind-platform" }
 wind-adapters = { path = "adapters/wind-adapters" }
 wind-runtime = { path = "runtime/wind-runtime" }
 wind-protocol = { path = "protocol/wind-protocol" }
 wind-fixtures = { path = "crates/wind-fixtures" }
-wind-workspace = { path = "core/workspace/wind-workspace" }
+wind-workspace = { path = "capabilities/workspace/wind-workspace" }
 wind-cli = { path = "apps/cli" }
-wind-router = { path = "crates/wind-router" }
+wind-router = { path = "services/router/wind-router" }
 
 [profile.release]
 lto = "thin"

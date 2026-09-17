@@ -1,0 +1,10 @@
+# CAPABILITY.toml — schema_version 1
+schema_version = 1
+id = "workspace"
+root = "capabilities/workspace"
+crates = ["capabilities/workspace/wind-workspace"]
+public_entrypoints = ["wind-workspace"]
+owned_tables = ["workspaces", "principals", "artifacts", "artifact_orphans"]
+owned_state_machines = ["resource_identity", "artifact_lifecycle"]
+dependencies = ["kernel", "platform"]
+test_commands = ["cargo test -p wind-workspace --locked"]

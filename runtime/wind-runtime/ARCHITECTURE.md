@@ -9,7 +9,7 @@ Trạng thái: P12/P13 (composition root hoàn tất). Nguồn: `wind_agnet_v2.m
 ```text
 apps/cli ──► wind-runtime (facades)
                  │
-                 ├── composition ──► core/*      (capability cores)
+                 ├── composition ──► capabilities/*, kernel, services/*  (capability cores)
                  │                ──► adapters/*  (persistence, providers, tools, secrets)
                  │                ──► platform/*  (database, process, os, messaging,
                  │                                 configuration, observability)
@@ -28,7 +28,7 @@ CLI chỉ nhìn thấy crate này.
 | Wired graph (catalog, adapters, gateway, pipeline, approval, sandbox, agent) | `composition/` |
 | Command envelope + execute + post-commit publish | `composition/core_modules.rs` |
 | Facade operations (typed, không lộ handle) | `facade/` |
-| Transition validity | **không thuộc runtime**: `core/session`, `core/agent`, `core/tooling` |
+| Transition validity | **không thuộc runtime**: `capabilities/agent`, `capabilities/agent`, `capabilities/execution` |
 | Atomicity / CAS | adapters + platform database |
 | Credential resolution | `composition/providers.rs` implement `CredentialResolver` |
 
@@ -42,7 +42,7 @@ execute. Nếu một command bị từ chối, disposition/error vẫn do core q
 2. Terminal event chỉ publish sau khi transaction commit (bus.publish post-commit).
 3. Model execution không chạy trong SQLite transaction.
 4. Recovery chỉ classify durable state (không replay tool, không gọi model).
-5. Facade chỉ gọi core/ports; mọi edge đảo chiều nằm trong composition.
+5. Facade chỉ gọi capability ports; mọi edge đảo chiều nằm trong composition.
 ```
 
 ## 4. Final state (P13)

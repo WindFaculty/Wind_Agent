@@ -27,12 +27,12 @@ const CASES: &[Case] = &[
     Case {
         id: "agent-no-terminate",
         prompt: "Agent không terminate sau khi đã có valid completion.",
-        primary: "core/agent",
+        primary: "capabilities/agent",
     },
     Case {
         id: "reasoning-stream-timeout",
         prompt: "Reasoning stream vẫn hoạt động nhưng gateway timeout.",
-        primary: "core/model",
+        primary: "services/router",
     },
     Case {
         id: "provider-parser-bug",
@@ -42,27 +42,27 @@ const CASES: &[Case] = &[
     Case {
         id: "session-recovery-bug",
         prompt: "Session recovery bug sau restart.",
-        primary: "core/session",
+        primary: "capabilities/agent/session",
     },
     Case {
         id: "protected-file-violation",
         prompt: "Tool gọi đúng nhưng protected file bị sửa.",
-        primary: "core/security",
+        primary: "capabilities/security",
     },
     Case {
         id: "wrong-context-history",
         prompt: "Sai context/history đưa vào model.",
-        primary: "core/context",
+        primary: "capabilities/intelligence/context",
     },
     Case {
         id: "cancelled-request-completed",
         prompt: "Cancelled request lại chuyển COMPLETED.",
-        primary: "core/agent",
+        primary: "capabilities/agent",
     },
     Case {
         id: "duplicate-tool-calls",
         prompt: "Agent gọi lặp cùng một tool.",
-        primary: "core/agent",
+        primary: "capabilities/agent",
     },
 ];
 
@@ -146,14 +146,18 @@ fn p14_cases_route_to_the_primary_capability() {
     assert_eq!(first.invariants(), second.invariants());
 
     // P18.4: the derived model carries real architecture, not just routing.
-    let agent = first.capability("core/agent").expect("core/agent");
+    let agent = first
+        .capability("capabilities/agent")
+        .expect("capabilities/agent");
     assert!(
-        agent.depends_on.contains(&"core/model".to_string()),
+        agent.depends_on.contains(&"services/router".to_string()),
         "wind-agent depends on wind-model: {:?}",
         agent.depends_on
     );
     assert!(first.flows().iter().any(|flow| {
-        flow.from == "core/agent" && flow.to == "core/model" && flow.kind == FlowKind::DependsOn
+        flow.from == "capabilities/agent"
+            && flow.to == "services/router"
+            && flow.kind == FlowKind::DependsOn
     }));
     assert!(
         first
@@ -167,7 +171,7 @@ fn p14_cases_route_to_the_primary_capability() {
         first
             .entry_points()
             .iter()
-            .any(|entry| entry.path == "core/agent/wind-agent/src/lib.rs"),
+            .any(|entry| entry.path == "capabilities/agent/wind-agent/src/lib.rs"),
         "crate entry points are part of the model"
     );
     assert!(
