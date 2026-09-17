@@ -2,6 +2,10 @@
 
 Tài liệu kiến trúc WindAgent, được phân loại từ [doc.md](../doc.md) thành các file theo chủ đề.
 
+## Kế hoạch kiến trúc đích v1 — WA00–WA10
+
+[Bắt đầu tại mục lục kế hoạch](development/target-v1/README.md): 11 kế hoạch triển khai theo phase, dựa trên [kiến trúc đích v1](../WindAgent_Target_Architecture_v1.md). Mỗi kế hoạch có đầu vào, bản đồ file/ownership, đầu việc, đầu ra, gate kiểm thử và rollback; mục lục chứa quy ước cho AI, mẫu bàn giao và truy vết 16 scenario nghiệm thu. Trạng thái hiện tại là kế hoạch, chưa phải báo cáo triển khai.
+
 ## Tài liệu kiến trúc nguồn
 
 | # | File | Nội dung |

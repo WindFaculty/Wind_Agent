@@ -1,0 +1,119 @@
+﻿{
+  "run_id": "20260917T144919Z-8bf74d5",
+  "plan_id": "WA00",
+  "phase_id": "WA00.P1",
+  "status": "IN_PROGRESS",
+  "source_revision": "8bf74d5a8f27dc57aa2b7ba1057a008e1f420bd9",
+  "branch": "main",
+  "dirty": true,
+  "dirty_state": [
+    "M docs/README.md",
+    "?? WindAgent_Target_Architecture_v1.md",
+    "?? WindAgent_Target_Architecture_v1.html",
+    "?? docs/development/target-v1/"
+  ],
+  "started_at_utc": "2026-09-17T14:49:19Z",
+  "finished_at_utc": "2026-09-17T15:05:00Z",
+  "environment": {
+    "os": "Microsoft Windows NT 10.0.26200.0",
+    "shell": "Windows PowerShell 5.1",
+    "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+    "cargo": "cargo 1.97.1 (c980f4866 2026-06-30)",
+    "workspace_root": "D:\\code_ca_nhan\\WindAgent"
+  },
+  "config_hash": null,
+  "config_hash_note": "chÆ°a resolve effective config trong P1; sáº½ ghi á»Ÿ WA00.P2.T1 (redacted)",
+  "commands": [
+    {
+      "command": "rtk cargo metadata --no-deps --format-version 1",
+      "cwd": "D:\\code_ca_nhan\\WindAgent",
+      "exit_code": 0,
+      "log_ref": "logs/cargo-metadata-nodeps.json"
+    },
+    {
+      "command": "git rev-parse HEAD; git status --porcelain",
+      "cwd": "D:\\code_ca_nhan\\WindAgent",
+      "exit_code": 0,
+      "log_ref": "manifest.json (dirty_state)"
+    },
+    {
+      "command": "extract cargo targets + dependency edges (PowerShell + ConvertFrom-Json)",
+      "cwd": "D:\\code_ca_nhan\\WindAgent",
+      "exit_code": 0,
+      "log_ref": "logs/cargo-targets.txt; logs/dependency-edges.txt"
+    },
+    {
+      "command": "extract CREATE TABLE from migrations/sqlite/*.sql",
+      "cwd": "D:\\code_ca_nhan\\WindAgent",
+      "exit_code": 0,
+      "log_ref": "logs/migration-tables.txt"
+    },
+    {
+      "command": "extract INSERT/UPDATE/DELETE table writers (adapters/core/platform/runtime/router/apps)",
+      "cwd": "D:\\code_ca_nhan\\WindAgent",
+      "exit_code": 0,
+      "log_ref": "logs/table-writers.txt"
+    },
+    {
+      "command": "extract env::var names",
+      "cwd": "D:\\code_ca_nhan\\WindAgent",
+      "exit_code": 0,
+      "log_ref": "logs/env-vars.txt"
+    }
+  ],
+  "test_results": [
+    {
+      "id": "WA00.P1.T1",
+      "expected": "Danh sÃ¡ch package/targets/features, binary entrypoints, dependency edges; Ä‘á»‘i chiáº¿u README",
+      "actual": "17 package/0 feature; 3 bin; edges Ä‘áº§y Ä‘á»§; README root stale (thiáº¿u wind-router + code-intelligence, phase P14); tests/README.md trá» 7 crate khÃ´ng tá»“n táº¡i",
+      "status": "PASS",
+      "evidence": ["logs/cargo-targets.txt", "logs/dependency-edges.txt", "docs/architecture/target-v1/inventory.md Â§1"]
+    },
+    {
+      "id": "WA00.P1.T2",
+      "expected": "Trace coding task CLI â†’ runtime â†’ agent â†’ model/router â†’ tool â†’ receipt â†’ verification â†’ terminal kÃ¨m file/symbol",
+      "actual": "19 bÆ°á»›c cÃ³ file:symbol; hai route model (GatewayModelPort máº·c Ä‘á»‹nh / RouterModelPort theo env); pipeline tool duy nháº¥t; verification qua cÃ¹ng pipeline",
+      "status": "PASS",
+      "evidence": ["docs/architecture/target-v1/contract-map.md Â§2"]
+    },
+    {
+      "id": "WA00.P1.T3",
+      "expected": "Inventory migrations/tables/writers, event sources, artifact store, config, secret refs; Ä‘áº¿m báº£ng tá»« schema tháº­t",
+      "actual": "26 báº£ng wind.db + schema_versions; 4 store phá»¥ (provider_health 1, router 4, intelligence 12, owner 1) = 45 báº£ng toÃ n há»‡ thá»‘ng; writers/events/artifacts/config/secrets Ä‘Ã£ map",
+      "status": "PASS",
+      "evidence": ["logs/migration-tables.txt", "logs/table-writers.txt", "logs/env-vars.txt", "docs/architecture/target-v1/inventory.md Â§2"]
+    },
+    {
+      "id": "WA00.P1.T4",
+      "expected": "Ghi implementation cáº¡nh tranh (gateway/router retry, provider health, verdict, recovery, path authority) vÃ  phÃ¢n loáº¡i",
+      "actual": "5 vÃ¹ng ghi nháº­n; retry hai táº§ng vÃ  health hai store active theo cáº¥u hÃ¬nh; verdict/recovery nhiá»u táº§ng theo scope; path authority phÃ¢n táº§ng há»£p lá»‡",
+      "status": "PASS",
+      "evidence": ["docs/architecture/target-v1/inventory.md Â§4"]
+    },
+    {
+      "id": "WA00.P2 (baseline build/test)",
+      "expected": "scripts/check.ps1 + scripted task",
+      "actual": "chÆ°a cháº¡y â€” thuá»™c WA00.P2",
+      "status": "NOT_RUN",
+      "evidence": []
+    }
+  ],
+  "artifacts": [
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T144919Z-8bf74d5/logs/cargo-metadata-nodeps.json", "sha256": "9bb3f76aea6002d05752fbefa932156c1141054ad56d3aeac07ac5d69c9ac4d9"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T144919Z-8bf74d5/logs/cargo-targets.txt", "sha256": "1b6fb8010602c2f16f4465696680b20a165a277ec3c0a43237d099c0f210feb5"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T144919Z-8bf74d5/logs/dependency-edges.txt", "sha256": "a2f3c53449855d7d633d037d5d28b93534373c1f125a9f85008248076d25408d"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T144919Z-8bf74d5/logs/migration-tables.txt", "sha256": "b7891ad3b59ce5b470819ff72d32c706933476b73d425b7e0e31d09701db170c"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T144919Z-8bf74d5/logs/table-writers.txt", "sha256": "7913064a9e31ee28b6f0651c5419e6981036a6958e60801c69faf88d8c965298"},
+    {"path": "artifacts/evidence/target-v1/WA00/20260917T144919Z-8bf74d5/logs/env-vars.txt", "sha256": "fa37d5b8f2c1c34108cbdaae6c1d0add3807a643c5dad04c13f73e66f8477c47"},
+    {"path": "docs/architecture/target-v1/inventory.md", "sha256": "fc5d27c1ad07d7f23305f8bc16f8326991a0f22c58ed7e353c1aa596e005dd8d"},
+    {"path": "docs/architecture/target-v1/contract-map.md", "sha256": "4b1f6b43c7440ea786dea810024c391c0b2364c86da74ca62aaf16703f786f41"},
+    {"path": "docs/architecture/target-v1/migration-map.md", "sha256": "cd500c081cad8d739603f39c8230e2f39c1e6aaa2bb94db29950dbd065918d19"}
+  ],
+  "unknowns": [
+    "tasks/agents/agent_runs/task_attempts chÆ°a cÃ³ production writer",
+    "TaskRepository.update_state khÃ´ng cÃ³ caller trong workspace",
+    "wind-router khÃ´ng cÃ³ graceful shutdown",
+    "suite cáº§n Windows/live chÆ°a phÃ¢n loáº¡i (P2)",
+    "docs/contracts/cli.md chÆ°a diff vá»›i CLI tháº­t (P2)"
+  ]
+}
