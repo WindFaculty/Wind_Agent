@@ -73,12 +73,20 @@ pub fn open_runtime(args: &RuntimeArgs) -> Result<WindRuntime, AppError> {
     let mut options = RuntimeOptions::new(args.workspace_root.clone());
     options.profile = args.profile.clone();
     options.logging_mode = LoggingMode::External;
+    // ADR-017 Phase 6: when a router service is configured, the runtime attaches
+    // this renderer to `RouterModelPort` and the user sees progress on stderr.
+    options.router_progress = Some(std::sync::Arc::new(
+        crate::commands::router_progress::CliProgressSink::new(args.json),
+    ));
     match WindRuntime::open(options) {
         Ok(runtime) => Ok(runtime),
         Err(AppError::Logging(_)) => {
             let mut options = RuntimeOptions::new(args.workspace_root.clone());
             options.profile = args.profile.clone();
             options.logging_mode = LoggingMode::External;
+            options.router_progress = Some(std::sync::Arc::new(
+                crate::commands::router_progress::CliProgressSink::new(args.json),
+            ));
             WindRuntime::open(options)
         }
         Err(error) => Err(error),

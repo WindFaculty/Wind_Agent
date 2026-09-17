@@ -18,6 +18,7 @@ pub(crate) mod core_modules;
 pub(crate) mod providers;
 pub(crate) mod recovery;
 pub(crate) mod repositories;
+pub(crate) mod router_service;
 pub(crate) mod runtime_builder;
 pub(crate) mod session_commands;
 pub(crate) mod tooling;

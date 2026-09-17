@@ -265,12 +265,27 @@ const POLICIES: &[Policy] = &[
             "wind-model",
             "wind-platform",
             "wind-protocol",
+            "wind-router",
             "wind-security",
             "wind-session",
             "wind-tooling",
             "wind-workspace",
         ],
         allowed_external: &["rusqlite"],
+    },
+    Policy {
+        name: "wind-router",
+        // Standalone ADR-017 service: owns the provider adapters it dispatches,
+        // its own SQLite request store, and the loopback REST/SSE transport (the
+        // only other owner of reqwest/tokio/axum besides wind-adapters).
+        allowed_internal: &[
+            "wind-adapters",
+            "wind-agent",
+            "wind-fixtures",
+            "wind-kernel",
+            "wind-model",
+        ],
+        allowed_external: &["axum", "reqwest", "tokio", "rusqlite"],
     },
     Policy {
         name: "wind-fixtures",

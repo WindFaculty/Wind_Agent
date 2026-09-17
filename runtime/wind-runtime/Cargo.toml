@@ -15,6 +15,7 @@ wind-kernel.workspace = true
 wind-model.workspace = true
 wind-platform.workspace = true
 wind-protocol.workspace = true
+wind-router.workspace = true
 wind-security.workspace = true
 wind-session.workspace = true
 wind-tooling.workspace = true

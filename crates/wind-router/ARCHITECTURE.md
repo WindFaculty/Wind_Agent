@@ -1,0 +1,126 @@
+# wind-router — architecture
+
+## Authority
+
+- Owns the **request lifecycle**: one logical request -> N physical attempts ->
+  exactly one committed outcome; queue, retry/fallback, deadline, cancellation,
+  durable persistence and restart recovery.
+- Owns the provider adapters and (later) the credential/quota pool. Provider
+  secrets never leave this process; the store keeps only a `credential_ref`.
+- Does **not** own the task lifecycle, tool execution, context assembly or
+  persistence of turns — those stay in Wind (`wind-agent`).
+
+## Layers
+
+```text
+protocol.rs     wire vocabulary (pure DTOs, no transport)
+pool.rs         CredentialPool: quota groups, cooldowns, concurrency, probe leases, audit
+dispatch.rs     DispatchPolicy, canonical failure table, session-fair transport gate
+persistence.rs  RequestStore (rusqlite, WAL): requests/attempts/events/ownership
+state.rs        RequestRegistry (state machine + event log + recovery sweep + Notify)
+router.rs       RouterService + RouterBackend seam + wait-based generation-fenced runner
+http.rs         axum adapter over RouterService (private router; only `serve` is public)
+client.rs       RouterClient (HTTP/SSE) + RouterModelPort (wind-agent ModelPort)
+```
+
+`RouterBackend` is the dispatch seam: production uses the `wind-model`
+`ModelGatewayService`; tests inject deterministic backends. `run_with_credential`
+adds the pool's `credential_id` for a credential-aware backend while defaulting
+to `run` so Phase 1/2 backends are unchanged. `wind-router` never filters
+provider errors itself — it stores and forwards the canonical `ProviderError` /
+`AttemptRecord` vocabulary, and feeds rate-limit/auth kinds back into the pool.
+
+## Invariants enforced here
+
+- One logical request has exactly one committed outcome (ROUTER-01). A restart
+  never produces a second final outcome (ROUTER-08).
+- Only the backend retries; the client only reconnects with `after_seq`
+  (ROUTER-02/ROUTER-05). Reconnect replays the authoritative log; it never
+  creates an attempt.
+- Cancel is idempotent, effective while queued or streaming, and durable across
+  restart (ROUTER-07): a cancelled request can never become `Succeeded`.
+- Post-commitment failures are terminal; no stream is replayed or stitched
+  (ROUTER-06). A crash mid-stream records the attempt as `UnknownOutcome` and
+  fails the request `InterruptedDuringExecution`.
+- Attempts from an older `owner_generation` can never append events or commit
+  results for a newer generation (fencing).
+- SSE payloads are the canonical `ModelStreamEvent` JSON verbatim, so CLI
+  renderers and crash helpers need no second dialect.
+- Credential selection is explainable and secret-free: only `credential_id` and
+  `quota_group` are recorded, in attempts, audit events and logs (ROUTER-03).
+- Waiting for a credential never opens an attempt, so it never consumes the
+  physical-attempt budget (ROUTER-09). The request parks in `WaitingRetry` with
+  `next_eligible_at_utc` and resumes automatically. A waiting request also
+  releases its transport turn, so "waiting" and "running" never share a slot.
+- A session-fair transport gate admits turns round-robin by `session_id`, so one
+  task cannot monopolize the pool, and a saturated bounded queue sheds new
+  logical requests (HTTP 503) instead of growing memory without bound.
+- A half-open probe is single-flight per key and quota group and its lease
+  carries an expiry, so a crashed probe or a restart cannot wedge the pool.
+
+## Wait-based dispatch (Phase 4)
+
+`router.rs::run_request` is one loop per logical request. It acquires a
+session-fair transport turn from `dispatch::DispatchScheduler`, selects a
+credential from the pool (excluding keys that already spent their per-key
+budget), opens exactly one physical attempt, dispatches on the blocking pool and
+classifies the outcome with `dispatch::classify_failure`:
+
+```text
+RateLimit        record cooldown (key + quota group), switch key, else wait
+Transient        exponential backoff + jitter (Retry-After is a floor)
+Authentication   quarantine the key, switch key, never retry the same key
+InvalidRequest   terminal `InvalidRequest`; no key cycling
+ContextOverflow  terminal; Wind compacts the context
+Cancelled        terminal `Cancelled`
+Committed        terminal `Interrupted`; never retried or stitched
+Fatal            terminal; another credential cannot fix it
+```
+
+Waiting for a cooldown/backoff **drops both the transport turn and the
+credential lease** before sleeping, so a parked request holds no provider slot
+(ROUTER-09). Waiting never opens an attempt (`begin_run_scoped` is the only
+budget-consuming call), is cancellable (`sleep_backoff`/`wait_for_pool_change`
+observe the `CancelToken`), and is bounded by the absolute request deadline. The
+dual budget caps total attempts and per-key attempts; a saturated bounded queue
+is shed at admission (`SubmitOutcome::Rejected` -> HTTP 503) before a runner is
+spawned.
+
+## Credential pool internals
+
+`CredentialPool` is an `Arc`-shared, `Mutex`-guarded map of per-key and
+per-quota-group state (`cooldown_until_utc`, `active_in_flight`, `recovering`,
+probe lease, auth quarantine). `acquire` is the seven-step selector; it returns a
+`CredentialLease` (RAII slot release), a `Wait { next_eligible_at_utc, reason }`
+or an `Unavailable { PoolError }`. The runner loops on `Wait`, parking the
+request, until the cooldown/slot frees or the deadline is exceeded (then a
+concrete `RateLimitExhausted`). State is in-memory for the single router
+instance; request-level wait state (`next_eligible_at_utc`) is durable in
+SQLite, so a restart resumes the wait.
+
+## Concurrency
+
+- `RequestStore` owns one `rusqlite::Connection` behind a `Mutex`; every method
+  is a short transaction and cross-process writers use WAL with a busy timeout.
+- `RequestRegistry` caches only live `CancelToken`s and a `tokio::sync::Notify`;
+  all mutations `notify_one`, and SSE readers replay the log then wait, so no
+  event is missed and no busy-poll happens.
+- The blocking gateway runs on `spawn_blocking` under its dispatch generation;
+  the runner records the single outcome when it returns. A supervisor timer maps
+  the time budget to a durable `Expired`.
+
+## Startup recovery
+
+`RouterService::open` -> `RequestRegistry::recover` bumps the ownership
+generation and sweeps `Running` -> `RecoveryRequired`, `WaitingRetry`, `Queued`
+as described in the README, then `RouterService::resume` dispatches the recovered
+work on the Tokio runtime.
+
+## Boundaries
+
+- `tokio`/`reqwest`/`axum`/`rusqlite` are owned by `wind-adapters`,
+  `wind-platform` and `wind-router` only (see
+  `tests/architecture/forbidden_imports.rs` and the `wind-router` policy in
+  `apps/cli/src/deps.rs`).
+- No infrastructure type appears in the public surface (`RequestStore` exposes
+  no rusqlite type).

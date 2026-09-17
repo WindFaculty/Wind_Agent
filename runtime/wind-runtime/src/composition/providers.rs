@@ -23,6 +23,7 @@ use wind_adapters::secrets::{
     EnvSecretStore, LayeredSecretStore, OsCredentialStore, SecretRef, SecretStore,
 };
 use wind_agent::{AgentConfig, AgentRuntime, ContextStrategy};
+use wind_agent::ports::model_port::ModelPort;
 use wind_kernel::{Clock, IdSource};
 use wind_model::application::{
     GatewayConfig, GatewayLimits, ModelGatewayService, ProviderInstanceConfig, RetryPolicy,
@@ -41,6 +42,46 @@ use wind_model::routing::{
 use wind_platform::configuration::{ConfigError, ProviderConfig};
 use wind_platform::database::Storage;
 use wind_platform::messaging::EventBus;
+use wind_router::{RouterModelPort, RouterProgressSink};
+
+/// Standalone-router selection for the composition root (ADR-017 Phase 6).
+///
+/// When present, the agent talks to the router service through
+/// [`RouterModelPort`] instead of the in-process gateway. Provider adapters and
+/// the secret resolver stay on the service side; Wind never holds a key.
+pub struct RouterSettings {
+    pub base_url: String,
+    pub token: Option<String>,
+    /// Optional secret-free progress observer (CLI renderer, diagnostics).
+    pub progress: Option<Arc<dyn RouterProgressSink>>,
+}
+
+/// Resolve the router endpoint from the environment.
+///
+/// `WIND_ROUTER_URL` (full base URL) wins over `WIND_ROUTER_ADDR`
+/// (`host:port`, expanded to `http://host:port`); `WIND_ROUTER_TOKEN` is the
+/// optional local auth token. Absent/blank values are ignored.
+pub fn resolve_router_endpoint(
+    env: &BTreeMap<String, String>,
+) -> Option<(String, Option<String>)> {
+    let base_url = env
+        .get("WIND_ROUTER_URL")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            env.get("WIND_ROUTER_ADDR")
+                .map(|value| value.trim())
+                .filter(|value| !value.is_empty())
+                .map(|value| format!("http://{value}"))
+        })?;
+    let token = env
+        .get("WIND_ROUTER_TOKEN")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    Some((base_url, token))
+}
 
 /// Composition-root adapter: resolves `wind-model` credential references over
 /// the concrete layered secret store. The resolved value never leaves the
@@ -90,6 +131,9 @@ pub struct ModelRuntime {
     /// OS credential store handle for `wind auth` (P25): CRUD keyed by
     /// `<prefix>/<provider>`. Values never cross the facade.
     os_secrets: OsCredentialStore,
+    /// ADR-017 Phase 6: base URL of the standalone router service when the agent
+    /// is router-backed; `None` keeps the legacy in-process gateway.
+    router_base_url: Option<String>,
 }
 
 impl ModelRuntime {
@@ -103,6 +147,7 @@ impl ModelRuntime {
         providers: ProviderConfig,
         env: BTreeMap<String, String>,
         context_planner: Option<Arc<IntelligencePlanner>>,
+        router: Option<RouterSettings>,
     ) -> Result<Self, AppError> {
         let catalog = Arc::new(StaticModelCatalog::builtin());
 
@@ -267,6 +312,26 @@ impl ModelRuntime {
             .with_health_store(health_store),
         );
 
+        // ADR-017 Phase 6: the router service is the single retry/fallback
+        // owner. When configured, the agent's ModelPort is the HTTP/SSE router
+        // client; the in-process gateway is still built so diagnostics and the
+        // legacy comparison path keep working, but it is not the agent's route.
+        let router_base_url = router.as_ref().map(|settings| settings.base_url.clone());
+        let model_port: Arc<dyn ModelPort> = match router {
+            Some(settings) => {
+                let mut port = RouterModelPort::new(settings.base_url, settings.token)
+                    .map_err(|error| AppError::Model(format!("router client: {error}")))?;
+                if let Some(progress) = settings.progress {
+                    port = port.with_progress_sink(progress);
+                }
+                Arc::new(port)
+            }
+            None => Arc::new(GatewayModelPort::new(
+                Arc::clone(&gateway),
+                Arc::clone(&catalog),
+            )),
+        };
+
         let model_id = providers
             .agent
             .model
@@ -305,10 +370,7 @@ impl ModelRuntime {
             )),
             Arc::new(StorageSessionReader::new(Arc::clone(&storage))),
             Arc::new(EventBusPublisher::new(bus)),
-            Arc::new(GatewayModelPort::new(
-                Arc::clone(&gateway),
-                Arc::clone(&catalog),
-            )),
+            model_port,
             Arc::new(ContextCorePort::new(context_planner)),
             ids,
             clock,
@@ -321,6 +383,7 @@ impl ModelRuntime {
             agent,
             providers,
             os_secrets,
+            router_base_url,
         })
     }
 
@@ -365,6 +428,17 @@ impl ModelRuntime {
     pub fn selected_model(&self) -> Option<&str> {
         let model = self.agent.config().model_id.as_str();
         (!model.is_empty()).then_some(model)
+    }
+
+    /// True when the agent dispatches through the standalone router service
+    /// instead of the in-process gateway (ADR-017 Phase 6).
+    pub fn router_backed(&self) -> bool {
+        self.router_base_url.is_some()
+    }
+
+    /// Base URL of the router service the agent is bound to, when router-backed.
+    pub fn router_base_url(&self) -> Option<&str> {
+        self.router_base_url.as_deref()
     }
 }
 

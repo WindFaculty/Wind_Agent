@@ -1,0 +1,43 @@
+[package]
+name = "wind-router"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Standalone model router service (ADR-017, Phase 1): REST + SSE logical-request lifecycle in front of the wind-model gateway, plus the RouterModelPort HTTP/SSE client."
+
+[lib]
+name = "wind_router"
+path = "src/lib.rs"
+
+[[bin]]
+name = "wind-router"
+path = "src/main.rs"
+
+[dependencies]
+wind-kernel.workspace = true
+wind-model.workspace = true
+wind-agent.workspace = true
+wind-adapters.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+sha2.workspace = true
+rusqlite.workspace = true
+axum.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+tokio = { workspace = true, features = [
+    "rt-multi-thread",
+    "net",
+    "time",
+    "sync",
+    "macros",
+] }
+
+[dev-dependencies]
+wind-fixtures.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

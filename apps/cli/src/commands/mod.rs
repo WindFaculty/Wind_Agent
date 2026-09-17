@@ -9,6 +9,8 @@ pub mod config;
 pub mod debug;
 pub mod deps;
 pub mod doctor;
+pub mod router;
+pub mod router_progress;
 pub mod schema;
 pub mod session;
 pub mod setup;

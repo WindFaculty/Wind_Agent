@@ -15,7 +15,7 @@ use crate::bootstrap::error::AppError;
 use crate::bootstrap::id_source::SystemIdSource;
 use crate::composition::chat_commands::ChatCommandHandler;
 use crate::composition::core_modules::{CommandDispatcher, RuntimeCore};
-use crate::composition::providers::ModelRuntime;
+use crate::composition::providers::{resolve_router_endpoint, ModelRuntime, RouterSettings};
 use crate::composition::recovery::{RecoveryCoordinator, RecoverySummary};
 use crate::composition::repositories;
 use crate::composition::session_commands::SessionCommandHandler;
@@ -60,6 +60,14 @@ pub struct RuntimeOptions {
     /// P21.2: mutation gate override (tests); production uses the
     /// code-intelligence planner when `mutation_gate = "auto"`.
     pub mutation_gate: Option<Arc<dyn wind_agent::MutationGatePort>>,
+    /// ADR-017 Phase 6: standalone router service base URL. When unset the
+    /// process environment is consulted (`WIND_ROUTER_URL` / `WIND_ROUTER_ADDR`).
+    pub router_url: Option<String>,
+    /// ADR-017 Phase 6: local router auth token (`WIND_ROUTER_TOKEN`).
+    pub router_token: Option<String>,
+    /// ADR-017 Phase 6: secret-free progress observer attached to the router
+    /// client (CLI renderer, diagnostics).
+    pub router_progress: Option<Arc<dyn wind_router::RouterProgressSink>>,
 }
 
 impl RuntimeOptions {
@@ -78,6 +86,9 @@ impl RuntimeOptions {
             verification_mode: None,
             verification_targets: None,
             mutation_gate: None,
+            router_url: None,
+            router_token: None,
+            router_progress: None,
         }
     }
 }
@@ -172,6 +183,24 @@ impl WindRuntime {
                 env: env_map.clone(),
             })?,
         };
+        // ADR-017 Phase 6: an explicit router URL wins over the environment
+        // (`WIND_ROUTER_URL`, else `WIND_ROUTER_ADDR` expanded to a base URL).
+        // When resolved, the composition root injects `RouterModelPort`.
+        let router = {
+            let env_endpoint = resolve_router_endpoint(&env_map);
+            let base_url = options
+                .router_url
+                .clone()
+                .or_else(|| env_endpoint.as_ref().map(|(url, _)| url.clone()));
+            base_url.map(|base_url| RouterSettings {
+                base_url,
+                token: options
+                    .router_token
+                    .clone()
+                    .or_else(|| env_endpoint.as_ref().and_then(|(_, token)| token.clone())),
+                progress: options.router_progress.clone(),
+            })
+        };
         // P21: one code-intelligence index for the whole composition (tools,
         // verification planner, context planner and mutation gate). A
         // workspace that cannot host an index keeps the pre-P21 behavior.
@@ -231,8 +260,9 @@ impl WindRuntime {
             Arc::clone(&ids),
             Arc::clone(&clock),
             providers.clone(),
-            env_map,
+            env_map.clone(),
             planner.clone(),
+            router,
         )?;
 
         let recovery = RecoveryCoordinator::run(

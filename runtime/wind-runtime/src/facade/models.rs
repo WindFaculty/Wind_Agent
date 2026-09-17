@@ -33,6 +33,17 @@ impl ModelFacade {
         self.core.model.selected_model()
     }
 
+    /// True when the agent dispatches through the standalone router service
+    /// (ADR-017 Phase 6) instead of the in-process gateway.
+    pub fn router_backed(&self) -> bool {
+        self.core.model.router_backed()
+    }
+
+    /// Base URL of the router service the agent is bound to, when router-backed.
+    pub fn router_base_url(&self) -> Option<&str> {
+        self.core.model.router_base_url()
+    }
+
     /// Provider instances resolved from configuration (redacted view).
     pub fn providers_config(&self) -> &ProviderConfig {
         &self.core.providers

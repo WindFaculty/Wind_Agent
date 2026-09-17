@@ -26,8 +26,11 @@ pub mod facade;
 
 // Composition root.
 pub use composition::adapters::{AgentWorkspace, DispatchAdapter};
-pub use composition::providers::{validate_provider_config, ModelRuntime};
+pub use composition::providers::{
+    resolve_router_endpoint, validate_provider_config, ModelRuntime, RouterSettings,
+};
 pub use composition::recovery::{RecoveryCoordinator, RecoverySummary};
+pub use composition::router_service::{start_scripted_router, ScriptedRouter};
 pub use composition::tooling::{
     AgentDefinition, AgentDefinitions, Tooling, ToolingConfig, ToolsConfig,
 };
@@ -110,7 +113,10 @@ pub use wind_kernel::{
     ArtifactId, CorrelationId, ErrorCode, OperationId, PrincipalId, SessionId, SnapshotId, TurnId,
     WorkspaceId,
 };
-pub use wind_model::domain::{CancelToken, ModelCapability, ModelStreamEvent, ProviderError};
+pub use wind_model::domain::{
+    CancelToken, ChatMessage, ChatRole, ContentBlock, GenerationOptions, ModelCapability,
+    ModelStreamEvent, ProviderError, RequestTimeouts, TokenBudget,
+};
 pub use wind_platform::configuration::{
     load as load_config, load_providers, validate_logging_file, validate_logging_file_semantically,
     validate_wind_file, validate_wind_file_semantically, AgentSettings, AuthorizedPaidModelSetting,
@@ -131,6 +137,14 @@ pub use wind_model::application::{
 };
 pub use wind_model::catalog::{ModelRecord, ProviderProtocol, StaticModelCatalog};
 pub use wind_model::domain::CostEstimate;
+
+// ADR-017 Phase 6: standalone router client surface. The CLI reaches the
+// router service through these owned types; it never imports reqwest/tokio.
+pub use wind_router::{
+    format_redacted_attempt_report, CreateRequest, ListRequestsResponse, RequestBudget,
+    RequestState, RequestStatusResponse, RouterAdmin, RouterClient, RouterClientError,
+    RouterModelPort, RouterProgress, RouterProgressSink, SseControl, StreamOutcome,
+};
 
 /// Initialize process logging for diagnostics with safe defaults. Repeated
 /// calls are harmless (an already-installed subscriber is left untouched).

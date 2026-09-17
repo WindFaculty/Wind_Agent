@@ -25,7 +25,6 @@ pub(crate) struct CliConsumer {
     json: bool,
     started: bool,
     saw_delta: bool,
-    reasoning_printed: bool,
 }
 
 impl CliConsumer {
@@ -34,7 +33,6 @@ impl CliConsumer {
             json,
             started: false,
             saw_delta: false,
-            reasoning_printed: false,
         }
     }
 }
@@ -53,12 +51,12 @@ impl GatewayConsumer for CliConsumer {
                     eprintln!("[model] {model_id} via {provider}");
                 }
             }
-            Event::ReasoningDelta { text } => {
+            Event::ReasoningDelta { .. } => {
+                // ADR-017 §8: raw reasoning content is never rendered for the
+                // user. Only the machine (`--json`) stream carries it; the human
+                // surface shows the router progress ("Đang nhận phản hồi").
                 if self.json {
                     print_json(true, &serde_json::to_value(event).unwrap_or(Value::Null));
-                } else if !self.reasoning_printed {
-                    eprintln!("[reasoning] {text}");
-                    self.reasoning_printed = true;
                 }
             }
             Event::TextDelta { text } => {

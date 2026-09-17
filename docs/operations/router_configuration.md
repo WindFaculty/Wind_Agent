@@ -1,0 +1,252 @@
+# Router service — Cấu hình
+
+Tài liệu này mô tả cấu hình của **standalone model router service**
+(`crates/wind-router`, ADR-017) và của **Wind client** nói chuyện với nó. Router
+sở hữu vòng đời *logical request* (queue, chọn key, quota, retry/fallback,
+deadline, persistence, recovery); Wind chỉ gửi request và theo dõi tiến độ.
+
+Nguồn: [ADR-017](../adr/ADR-017-standalone-router-service-and-request-lifecycle.md),
+[wind_agnet_v2.md](../../wind_agnet_v2.md) §5, `.tasks/phase7_task.md`.
+
+## 1. Nguyên tắc bắt buộc
+
+- **Secret không bao giờ đi qua Wind.** Credential resolver chỉ nằm phía router;
+  client chỉ biết `model_id`/`provider_id` và nhận sự kiện đã redacted.
+- **Fail-closed cost policy.** Mặc định `FreeOnly`; model paid chỉ dispatch khi có
+  authorization `(provider, model)` tường minh. Client **không thể** nâng quyền
+  paid bằng bất kỳ trường nào trong payload (ROUTER-04).
+- **Một tầng sở hữu retry.** Chỉ router service retry/fallback. Client chỉ
+  reconnect (`request_id` + `after_seq`) và gửi cancel.
+- **Không fallback ngầm sang gateway in-process.** Khi đã cấu hình router, agent
+  chỉ đi router; service lỗi thì báo lỗi rõ, không tự tạo request trùng.
+
+## 2. Biến môi trường của service
+
+Service là `wind-router.exe`; đọc cấu hình từ process environment.
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `WIND_ROUTER_ADDR` | `127.0.0.1:8099` | Địa chỉ bind `host:port`. Mặc định loopback. |
+| `WIND_ROUTER_TOKEN` | *(rỗng)* | Token local. Rỗng = không xác thực; **chỉ chấp nhận khi bind loopback**. |
+| `WIND_ROUTER_DB` | `.wind/router.db` | Đường dẫn SQLite (WAL). Thư mục cha được tạo tự động. |
+| `WIND_ROUTER_SCENARIO` | `text-basic` | Backend offline deterministic (smoke/test). |
+
+Chạy:
+
+```powershell
+$env:WIND_ROUTER_ADDR="127.0.0.1:8099"
+$env:WIND_ROUTER_TOKEN="local-secret"
+$env:WIND_ROUTER_DB=".wind/router.db"
+$env:WIND_ROUTER_SCENARIO="text-basic"
+cargo run -p wind-router
+```
+
+Ghi chú triển khai:
+
+- **Loopback và token.** Bind mặc định là loopback. Khi chạy container, cấu hình
+  địa chỉ và credential riêng; **không mở service ra mạng mặc định**. Khi đặt
+  token, mọi request `/v1/*` phải gửi `Authorization: Bearer <token>` (hoặc
+  header `x-wind-router-token`). `/health/live` và `/health/ready` không cần token.
+- **Không đặt `WIND_ROUTER_DB` trên filesystem chia sẻ/không ổn định.** Store là
+  SQLite một-writer; nhiều router cùng mở một DB có thể `database is locked`.
+- **Binary mặc định là backend scripted offline.** Việc nạp provider thật +
+  credential pool của production thuộc composition của service (mục 4), không
+  phải tham số dòng lệnh.
+
+## 3. Biến môi trường của Wind client
+
+Composition root của Wind (`resolve_router_endpoint`) đọc:
+
+| Biến | Ý nghĩa |
+|---|---|
+| `WIND_ROUTER_URL` | Base URL đầy đủ, ví dụ `http://127.0.0.1:8099`. **Ưu tiên cao nhất.** |
+| `WIND_ROUTER_ADDR` | `host:port`, được mở rộng thành `http://host:port`. Dùng khi không có `WIND_ROUTER_URL`. |
+| `WIND_ROUTER_TOKEN` | Token local gửi kèm mọi request `/v1/*`. |
+
+CLI `wind router …` nhận `--url`/`--token` và ghi đè env. Trong ứng dụng nhúng,
+`RuntimeOptions::{router_url, router_token}` ghi đè cả env.
+
+```powershell
+$env:WIND_ROUTER_URL="http://127.0.0.1:8099"
+$env:WIND_ROUTER_TOKEN="local-secret"
+wind router status
+```
+
+Nếu không có `WIND_ROUTER_URL`/`WIND_ROUTER_ADDR`, Wind dùng gateway in-process
+(đường legacy để đối chiếu). Đây là lựa chọn *cấu hình*, không phải fallback ngầm
+khi service lỗi.
+
+## 4. Credential pool và quota group
+
+Pool là tài nguyên dùng chung của service: nhiều key được chọn theo quota group,
+priority và concurrency; cooldown theo key **và** group; probe half-open có lease.
+Cấu hình pool là `Vec<CredentialConfig>` + một `QuotaPolicy`, được gắn vào service
+qua `RouterService::with_pool` (composition của service; xem ví dụ §4.4).
+
+### 4.1 `CredentialConfig`
+
+| Trường | Kiểu | Ý nghĩa |
+|---|---|---|
+| `credential_id` | string | ID ổn định dùng trong event/attempt/audit (ví dụ `cred_kira_01`). |
+| `secret_ref` | string | **Tham chiếu** secret (`env://NAME`, `secret://name` hoặc tên). Không bao giờ là giá trị. |
+| `provider_id` | string | `kira`, `google`, `openrouter`, `scripted`, … |
+| `quota_group` | string | Phạm vi quota chia sẻ (xem §4.2). |
+| `priority` | u32 | Số nhỏ = ưu tiên cao. Cùng priority → round-robin (least-in-flight). |
+| `concurrency_limit` | u32 | Số request đồng thời tối đa giữ key này. |
+| `allowed_models` | `Vec<String>` | Allow-list model (glob `*`/`?`). Rỗng = mọi model. |
+| `enabled` | bool | Bật/tắt key. |
+
+Constructor tiện dụng: `CredentialConfig::new(id, secret_ref, provider, group)`
+với `priority = 0`, `concurrency_limit = 1`, `enabled = true`, mọi model.
+
+### 4.2 Quota group
+
+`quota_group` quyết định phạm vi cooldown:
+
+- **Cùng group** (ví dụ nhiều key cùng một GCP project): một key bị `429` sẽ
+  **cool toàn group**; sibling không được thử trước `next_eligible_at`.
+- **Group độc lập** (ví dụ mỗi key KiraAI/OpenRouter một tài khoản riêng): lỗi
+  một key **không** khóa key khác; sibling độc lập được dùng ngay.
+
+Limit của group = tổng `concurrency_limit` của các key enabled trong group.
+
+> **Google:** phải khai báo group theo project/phạm vi giới hạn thực tế
+> (ví dụ `gcp:project_a`). **Không** mặc định mọi Google key dùng chung một quota.
+> Hai key cùng project → cùng group; hai project khác nhau → hai group khác nhau.
+
+### 4.3 `QuotaPolicy`
+
+| Trường | Mặc định | Ý nghĩa |
+|---|---|---|
+| `default_rate_limit_cooldown_ms` | `30000` | Cooldown khi `429` không có `Retry-After`. |
+| `max_rate_limit_cooldown_ms` | `300000` | Trần áp cho `Retry-After` (hint luôn được tôn trọng, không rút ngắn để thử sớm). |
+| `auth_quarantine_ms` | `300000` | Thời gian cách ly key sau `401/403`; `0` = cách ly đến khi operator gỡ. |
+| `probe_lease_ms` | `30000` | Lease của probe half-open; probe treo/restart tự thu hồi sau hạn. |
+
+Hành vi kèm theo:
+
+- **Auth isolation:** `401/403` chỉ quarantine **key lỗi**; provider và các key
+  cùng provider vẫn dùng được. Gỡ sớm bằng `CredentialPool::clear_quarantine`.
+- **Chờ không tiêu attempt budget:** khi pool bận/cooldown, request chuyển
+  `WaitingRetry` với `next_eligible_at_utc`, **không** mở physical attempt
+  (ROUTER-09); hết cooldown tự resume trong deadline.
+- **Audit không secret:** chỉ `credential_id`, `quota_group`, `provider_id` và
+  action (`selected`/`probe_selected`/`released`/`rate_limited`/
+  `auth_quarantined`/`recovered`) đi vào audit.
+
+### 4.4 Ví dụ cấu hình pool (composition của service)
+
+```rust
+use wind_router::{CredentialConfig, CredentialPool, QuotaPolicy, RouterService};
+
+fn production_pool() -> CredentialPool {
+    let creds = vec![
+        // KiraAI: mỗi key một tài khoản độc lập.
+        CredentialConfig::new("cred_kira_01", "env://KIRA_KEY_01", "kira", "kira:acct_01")
+            .with_priority(0)
+            .with_concurrency_limit(2),
+        CredentialConfig::new("cred_kira_02", "env://KIRA_KEY_02", "kira", "kira:acct_02")
+            .with_priority(1)
+            .with_concurrency_limit(2),
+
+        // OpenRouter: key độc lập, giới hạn model rõ ràng.
+        CredentialConfig::new("cred_or_01", "env://OPENROUTER_KEY_01", "openrouter", "openrouter:01")
+            .with_allowed_models(["openrouter/*".to_string()]),
+
+        // Google: hai key cùng một GCP project -> chung quota group.
+        CredentialConfig::new("cred_gcp_a1", "env://GCP_A_KEY_1", "google", "gcp:project_a"),
+        CredentialConfig::new("cred_gcp_a2", "env://GCP_A_KEY_2", "google", "gcp:project_a"),
+        // Key của project khác -> group độc lập, lỗi không lan.
+        CredentialConfig::new("cred_gcp_b1", "env://GCP_B_KEY_1", "google", "gcp:project_b"),
+    ];
+    CredentialPool::with_policy(
+        creds,
+        QuotaPolicy {
+            default_rate_limit_cooldown_ms: 30_000,
+            max_rate_limit_cooldown_ms: 300_000,
+            auth_quarantine_ms: 300_000,
+            probe_lease_ms: 30_000,
+        },
+    )
+}
+
+// Gắn pool vào service; runner sẽ chờ cooldown thay vì đốt attempt budget.
+let service = RouterService::open(backend, Some(token), db)?
+    .with_pool(production_pool());
+```
+
+`secret_ref` (`env://…`, `secret://…`) được resolve **phía service** qua
+credential resolver; giá trị không bao giờ vào payload, event, log hay attempt row.
+
+## 5. Timeout profile và dispatch policy
+
+Hai nhóm knob tinh chỉnh hành vi service (`with_timeout_profile`,
+`with_dispatch_policy`). Mọi giá trị `Copy`, mặc định an toàn cho production.
+
+### 5.1 `TimeoutProfile` (Phase 5)
+
+| Trường | Mặc định | `reasoning()` | Ý nghĩa |
+|---|---|---|---|
+| `attempt_timeout_ms` | `360000` | `360000` | Trần một physical attempt (luôn bị chặn bởi deadline logical). |
+| `first_meaningful_event_timeout_ms` | `45000` | `120000` | Chờ chunk hữu ích đầu tiên. |
+| `stream_idle_timeout_ms` | `30000` | `60000` | Khoảng lặng tối đa giữa hai chunk hữu ích. |
+| `transport_cleanup_grace_ms` | `4000` | `4000` | Thời gian dừng worker và thu hồi slot sau timeout. |
+| `min_viable_attempt_budget_ms` | `500` | `500` | Không mở attempt nếu còn ít hơn mức này trước deadline. |
+
+Request/task deadline: `RequestBudget::time_budget_ms` (deadline logical, bắt đầu
+khi service nhận và **không reset** khi retry — ROUTER-10) và
+`task_deadline_ms` (từ Wind, chặn cả task); deadline hiệu lực là giá trị sớm hơn.
+Timeout luôn trả về loại cụ thể (`queue`/`quota_wait`/`first_meaningful_event`/
+`stream_idle`/`attempt_duration`/`logical_deadline`) kèm telemetry, và timeout
+local **không** làm hỏng health của provider/credential.
+
+### 5.2 `DispatchPolicy` (Phase 4)
+
+| Trường | Mặc định | Ý nghĩa |
+|---|---|---|
+| `max_total_attempts` | `5` | Trần tổng physical attempt cho một logical request. |
+| `max_attempts_per_key` | `3` | Trần attempt trên một key (key "đốt" bị loại khỏi selection). |
+| `retry` (`RetryPolicy`) | `max 3 / base 200ms / max 5000ms` | Backoff + jitter cho lỗi transient; `Retry-After` là floor. |
+| `max_transport_slots` | `8` | Số worker transport chạy đồng thời qua fair gate. |
+| `max_pending_requests` | `256` | Trần hàng đợi; vượt trần `POST` trả `503 queue_full`. |
+
+Fair gate chia turn theo `session_id` (round-robin) nên một task/session không
+chiếm hết key; "đang chờ" tách khỏi "đang chạy" (slot transport chỉ giữ khi worker
+provider thực sự chạy).
+
+## 6. Health check và giám sát
+
+| Endpoint | Ý nghĩa |
+|---|---|
+| `GET /health/live` | Liveness: process còn phản hồi. |
+| `GET /health/ready` | Readiness: durable store truy cập được (sẵn sàng nhận request). Trả `503 store_unavailable` khi store lỗi. |
+
+```powershell
+wind router status                 # liveness + readiness
+wind router health                 # alias
+wind router requests --limit 50    # request gần đây, mới nhất trước
+wind router request <request_id>   # state, attempts, lỗi redacted
+wind router cancel <request_id>    # cancel idempotent
+```
+
+Định kỳ kiểm tra `/health/ready`; nếu không ready, **không** xóa DB hay restart
+mù — kiểm tra ổ đĩa/khoá file trước.
+
+## 7. Kiểm chứng (test)
+
+- `crates/wind-router/tests/router_phase7_integration.rs` — 12 kịch bản bắt buộc,
+  gồm quota group độc lập/chung, auth isolation, cancel, paid fail-closed, store
+  write failure, transport không dừng.
+- `crates/wind-router/tests/router_quota_pool.rs` — 7 bước chọn key, cooldown
+  group, probe lease, concurrency, audit sạch secret.
+- `crates/wind-router/tests/router_phase7_multiprocess.rs` — nhiều client đồng
+  thời, kill/restart router thật.
+- `crates/wind-router/tests/router_contract.rs` — local token gate, SSE reconnect.
+
+## 8. Tham chiếu
+
+- [router_migration_and_rollback.md](router_migration_and_rollback.md)
+- [ADR-017](../adr/ADR-017-standalone-router-service-and-request-lifecycle.md)
+- [ADR-015](../adr/ADR-015-provider-reliability-routing.md),
+  [ADR-016](../adr/ADR-016-model-cost-access-policy.md)
+- `crates/wind-router/README.md`

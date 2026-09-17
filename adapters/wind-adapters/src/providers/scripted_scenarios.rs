@@ -132,10 +132,11 @@ impl ScriptedScenario {
         "e4b88fd16d5c107df885ddb694f62f26f72154d9748532722c91ab5860284d7f";
 
     /// Built-in scenarios used by tests, the CLI demo and the fault matrix.
-    pub const IDS: [&'static str; 30] = [
+    pub const IDS: [&'static str; 31] = [
         "text-basic",
         "text-unicode",
         "text-empty",
+        "text-pause",
         "tool-call",
         "tool-call-fragmented",
         "usage-partial",
@@ -181,6 +182,23 @@ impl ScriptedScenario {
                 ScriptedStep::text("🌏 WindAgent"),
             ],
             "text-empty" => vec![],
+            "text-pause" => vec![
+                ScriptedStep::TextDelta {
+                    text: "A".to_string(),
+                    delay_ms: 0,
+                },
+                ScriptedStep::TextDelta {
+                    text: "B".to_string(),
+                    delay_ms: 600,
+                },
+                ScriptedStep::TextDelta {
+                    text: "C".to_string(),
+                    delay_ms: 0,
+                },
+                ScriptedStep::Finish {
+                    reason: "stop".to_string(),
+                },
+            ],
             "tool-call" => vec![
                 ScriptedStep::text("Let me check. "),
                 ScriptedStep::ToolCallStart {

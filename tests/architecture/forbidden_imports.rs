@@ -3,7 +3,7 @@
 //! Target owners:
 //!
 //! ```text
-//! SQLite   -> platform/database        (wind-storage until P10)
+//! SQLite   -> platform/database, adapters, wind-router (router request store)
 //! reqwest  -> adapters/providers       (wind-providers until P05)
 //! tokio    -> adapters/providers       (wind-providers until P05)
 //! Win32    -> platform/os/windows      (does not exist yet)
@@ -30,7 +30,7 @@ struct ImportRule {
 const RULES: &[ImportRule] = &[
     ImportRule {
         pattern: "rusqlite::",
-        owners: &["wind-platform", "wind-adapters"],
+        owners: &["wind-platform", "wind-adapters", "wind-router"],
     },
     ImportRule {
         pattern: "sqlx::",
@@ -38,11 +38,11 @@ const RULES: &[ImportRule] = &[
     },
     ImportRule {
         pattern: "reqwest::",
-        owners: &["wind-adapters"],
+        owners: &["wind-adapters", "wind-router"],
     },
     ImportRule {
         pattern: "tokio::",
-        owners: &["wind-adapters"],
+        owners: &["wind-adapters", "wind-router"],
     },
     ImportRule {
         pattern: "hyper::",
@@ -50,7 +50,7 @@ const RULES: &[ImportRule] = &[
     },
     ImportRule {
         pattern: "axum::",
-        owners: &[],
+        owners: &["wind-router"],
     },
     ImportRule {
         pattern: "ureq::",

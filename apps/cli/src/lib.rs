@@ -157,6 +157,17 @@ pub enum Command {
         #[arg(long, value_name = "SESSION_ID")]
         session: Option<String>,
     },
+    /// Standalone router service administration (ADR-017).
+    Router {
+        #[command(subcommand)]
+        command: commands::router::RouterCommand,
+        /// Router service base URL (default: WIND_ROUTER_URL / WIND_ROUTER_ADDR).
+        #[arg(long, value_name = "URL")]
+        url: Option<String>,
+        /// Local router auth token (default: WIND_ROUTER_TOKEN).
+        #[arg(long, value_name = "TOKEN")]
+        token: Option<String>,
+    },
     /// List tools enabled in the current profile (G04).
     Tools,
     /// List pending approval requests (G04).
@@ -592,6 +603,11 @@ pub fn run(cli: Cli) -> i32 {
             };
             commands::chat::usage(args, session)
         }
+        Command::Router {
+            command,
+            url,
+            token,
+        } => commands::router::run(cli.json, url, token, command),
         Command::Tools => {
             let args = runtime_support::RuntimeArgs {
                 json: cli.json,

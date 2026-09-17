@@ -14,6 +14,7 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "wind-model",
     "wind-platform",
     "wind-protocol",
+    "wind-router",
     "wind-security",
     "wind-session",
     "wind-tooling",

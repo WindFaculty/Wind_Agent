@@ -16,6 +16,7 @@ members = [
     "crates/wind-fixtures",
     "core/workspace/wind-workspace",
     "crates/wind-architecture-tests",
+    "crates/wind-router",
     "apps/cli",
 ]
 
@@ -47,6 +48,14 @@ reqwest = { version = "0.13", default-features = false, features = [
     "system-proxy",
 ] }
 tokio = { version = "1.53", features = ["rt", "net", "time", "sync", "macros"] }
+tokio-stream = "0.1"
+axum = { version = "0.8", default-features = false, features = [
+    "json",
+    "http1",
+    "tokio",
+    "query",
+] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 tree-sitter = "0.24"
 tree-sitter-python = "0.23"
 tree-sitter-rust = "0.23"
@@ -80,6 +89,7 @@ wind-protocol = { path = "protocol/wind-protocol" }
 wind-fixtures = { path = "crates/wind-fixtures" }
 wind-workspace = { path = "core/workspace/wind-workspace" }
 wind-cli = { path = "apps/cli" }
+wind-router = { path = "crates/wind-router" }
 
 [profile.release]
 lto = "thin"
