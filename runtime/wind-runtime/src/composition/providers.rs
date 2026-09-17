@@ -22,8 +22,8 @@ use wind_adapters::providers::{
 use wind_adapters::secrets::{
     EnvSecretStore, LayeredSecretStore, OsCredentialStore, SecretRef, SecretStore,
 };
-use wind_agent::{AgentConfig, AgentRuntime, ContextStrategy};
 use wind_agent::ports::model_port::ModelPort;
+use wind_agent::{AgentConfig, AgentRuntime, ContextStrategy};
 use wind_kernel::{Clock, IdSource};
 use wind_model::application::{
     GatewayConfig, GatewayLimits, ModelGatewayService, ProviderInstanceConfig, RetryPolicy,
@@ -61,9 +61,7 @@ pub struct RouterSettings {
 /// `WIND_ROUTER_URL` (full base URL) wins over `WIND_ROUTER_ADDR`
 /// (`host:port`, expanded to `http://host:port`); `WIND_ROUTER_TOKEN` is the
 /// optional local auth token. Absent/blank values are ignored.
-pub fn resolve_router_endpoint(
-    env: &BTreeMap<String, String>,
-) -> Option<(String, Option<String>)> {
+pub fn resolve_router_endpoint(env: &BTreeMap<String, String>) -> Option<(String, Option<String>)> {
     let base_url = env
         .get("WIND_ROUTER_URL")
         .map(|value| value.trim())

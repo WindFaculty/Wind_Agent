@@ -78,8 +78,9 @@ pub fn start_scripted_router(
         RouterService::open(gateway, Some(token.clone()), db_path)
             .map_err(|error| AppError::Model(format!("router store: {error}")))?,
     );
-    let spawned = wind_router::http::spawn(service, "127.0.0.1:0".parse().expect("loopback address"))
-        .map_err(|error| AppError::Model(format!("router bind: {error}")))?;
+    let spawned =
+        wind_router::http::spawn(service, "127.0.0.1:0".parse().expect("loopback address"))
+            .map_err(|error| AppError::Model(format!("router bind: {error}")))?;
     Ok(ScriptedRouter {
         base_url: format!("http://{}", spawned.addr),
         token,
