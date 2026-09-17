@@ -103,7 +103,7 @@ SQLite, so a restart resumes the wait.
 - `RequestStore` owns one `rusqlite::Connection` behind a `Mutex`; every method
   is a short transaction and cross-process writers use WAL with a busy timeout.
 - `RequestRegistry` caches only live `CancelToken`s and a `tokio::sync::Notify`;
-  all mutations `notify_one`, and SSE readers replay the log then wait, so no
+  all mutations `notify_waiters`, and SSE readers replay the log then wait, so no
   event is missed and no busy-poll happens.
 - The blocking gateway runs on `spawn_blocking` under its dispatch generation;
   the runner records the single outcome when it returns. A supervisor timer maps

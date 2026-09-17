@@ -1,21 +1,29 @@
-//! Standalone `wind-router` binary (ADR-017, Phase 1).
+//! Standalone `wind-router` binary (ADR-017).
 //!
-//! Phase 1 ships a deterministic offline backend so the service can be started
-//! and exercised without secrets, mirrors or provider uptime. Real provider
-//! configuration and the credential pool arrive with the credential phases.
+//! Two backends:
+//!
+//! * **Scripted (default)** — deterministic offline backend for smoke/tests;
+//!   no secrets, no provider uptime required.
+//! * **Production** — `WIND_ROUTER_CONFIG=<path.json>` loads provider
+//!   instances, the credential pool, cost/access policy and the
+//!   timeout/dispatch/retention profiles, and dispatches through the real
+//!   `wind-model` gateway.
 //!
 //! Environment:
 //!
 //! ```text
 //! WIND_ROUTER_ADDR       bind address            (default 127.0.0.1:8099)
 //! WIND_ROUTER_TOKEN      local auth token        (default: no token, loopback only)
-//! WIND_ROUTER_SCENARIO   scripted scenario id    (default text-basic)
 //! WIND_ROUTER_DB         SQLite database path    (default .wind/router.db)
+//! WIND_ROUTER_CONFIG     production JSON config  (default: scripted backend)
+//! WIND_ROUTER_SCENARIO   scripted scenario id    (default text-basic)
 //! ```
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use wind_adapters::providers::{ScriptedAdapter, ScriptedScenario};
 use wind_kernel::IdSource;
@@ -28,7 +36,8 @@ use wind_model::domain::{
 };
 use wind_model::ports::{CredentialResolver, ProviderPort};
 use wind_model::routing::{ModelAccessPolicy, ReliabilityPolicy};
-use wind_router::{RouterIdSource, RouterService};
+use wind_router::production::{self, RouterConfig};
+use wind_router::{RetentionPolicy, RouterIdSource, RouterService};
 
 const DEFAULT_ADDR: &str = "127.0.0.1:8099";
 const DEFAULT_DB: &str = ".wind/router.db";
@@ -36,23 +45,121 @@ const SCRIPTED_MODEL: &str = "scripted/main";
 
 fn main() -> std::io::Result<()> {
     let addr = bind_address()?;
-    let token = std::env::var("WIND_ROUTER_TOKEN")
+    let env_token = std::env::var("WIND_ROUTER_TOKEN")
         .ok()
         .filter(|value| !value.is_empty());
-    let scenario =
-        std::env::var("WIND_ROUTER_SCENARIO").unwrap_or_else(|_| "text-basic".to_string());
     let db_path = database_path()?;
-
-    let gateway = Arc::new(scripted_gateway(&scenario));
+    let config_path = std::env::var("WIND_ROUTER_CONFIG")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async move {
-        let service = Arc::new(RouterService::open(gateway, token, &db_path).map_err(store_io)?);
-        service.resume();
-        wind_router::http::serve(service, addr).await
+        match config_path {
+            Some(config_path) => {
+                serve_production(addr, env_token, &db_path, &config_path).await
+            }
+            None => serve_scripted(addr, env_token, &db_path).await,
+        }
     })
+}
+
+/// Production path: real providers + credential pool from the config file.
+async fn serve_production(
+    addr: SocketAddr,
+    env_token: Option<String>,
+    db_path: &Path,
+    config_path: &str,
+) -> std::io::Result<()> {
+    let config = RouterConfig::load(config_path).map_err(invalid_input)?;
+    let token = env_token.or_else(|| config.token().map(str::to_string));
+    wind_router::validate_bind_security(addr, token.as_deref()).map_err(invalid_input)?;
+    let env: BTreeMap<String, String> = std::env::vars().collect();
+    let summary = production::summarize(&config);
+    tracing::info!(
+        component = "wind-router",
+        event = "router.config_loaded",
+        config = config_path,
+        providers = summary.providers,
+        credentials = summary.credentials,
+        quota_groups = summary.quota_groups,
+        access_mode = %summary.access_mode,
+        retention_enabled = summary.retention_enabled,
+        "production router configuration loaded"
+    );
+    let service =
+        production::build_service(&config, &env, db_path, token).map_err(invalid_input)?;
+    service.resume();
+    start_retention(Arc::clone(&service), config.retention().prune_interval_ms);
+    wind_router::http::serve(service, addr).await
+}
+
+/// Deterministic offline path (no secrets required).
+async fn serve_scripted(
+    addr: SocketAddr,
+    token: Option<String>,
+    db_path: &Path,
+) -> std::io::Result<()> {
+    wind_router::validate_bind_security(addr, token.as_deref()).map_err(invalid_input)?;
+    let scenario =
+        std::env::var("WIND_ROUTER_SCENARIO").unwrap_or_else(|_| "text-basic".to_string());
+    let gateway = Arc::new(scripted_gateway(&scenario));
+    let service = Arc::new(
+        RouterService::open(gateway, token, db_path)
+            .map_err(|error| std::io::Error::other(error.to_string()))?
+            .with_retention(RetentionPolicy::default()),
+    );
+    service.resume();
+    start_retention(Arc::clone(&service), RetentionPolicy::default().prune_interval_ms);
+    wind_router::http::serve(service, addr).await
+}
+
+/// Prune once at startup, then on the configured cadence. Pruning never touches
+/// non-terminal requests, so this is safe while the service is live.
+fn start_retention(service: Arc<RouterService>, interval_ms: u64) {
+    if let Ok(deleted) = service.prune() {
+        if deleted > 0 {
+            tracing::info!(
+                component = "wind-router",
+                event = "router.retention_pruned",
+                deleted_requests = deleted,
+                "startup retention prune"
+            );
+        }
+    }
+    if interval_ms == 0 {
+        return;
+    }
+    tokio::spawn(async move {
+        let period = Duration::from_millis(interval_ms.max(1_000));
+        let mut ticker = tokio::time::interval(period);
+        ticker.tick().await;
+        loop {
+            ticker.tick().await;
+            match service.prune() {
+                Ok(deleted) if deleted > 0 => tracing::info!(
+                    component = "wind-router",
+                    event = "router.retention_pruned",
+                    deleted_requests = deleted,
+                    "periodic retention prune"
+                ),
+                Ok(_) => {}
+                Err(error) => tracing::warn!(
+                    component = "wind-router",
+                    event = "router.retention_failed",
+                    error = %error,
+                    "retention prune failed; terminal data will be pruned on the next pass"
+                ),
+            }
+        }
+    });
+}
+
+fn invalid_input(message: impl std::fmt::Display) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidInput, message.to_string())
 }
 
 fn bind_address() -> std::io::Result<SocketAddr> {
@@ -65,19 +172,15 @@ fn bind_address() -> std::io::Result<SocketAddr> {
     })
 }
 
-fn database_path() -> std::io::Result<PathBuf> {
+fn database_path() -> std::io::Result<std::path::PathBuf> {
     let raw = std::env::var("WIND_ROUTER_DB").unwrap_or_else(|_| DEFAULT_DB.to_string());
-    let path = PathBuf::from(raw);
+    let path = std::path::PathBuf::from(raw);
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
         }
     }
     Ok(path)
-}
-
-fn store_io(error: wind_router::StoreError) -> std::io::Error {
-    std::io::Error::other(error.to_string())
 }
 
 /// Offline standalone backend: one scripted provider instance serving

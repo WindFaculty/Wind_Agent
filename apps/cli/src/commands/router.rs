@@ -1,4 +1,5 @@
-//! `wind router status|health|requests|request|cancel` (ADR-017 Phase 6).
+//! `wind router status|health|requests|request|cancel|meta|metrics|prune`
+//! (ADR-017 Phase 6/7).
 //!
 //! Diagnostics for the standalone router service. The CLI is a thin client: it
 //! resolves the endpoint from flags or the environment and speaks the REST
@@ -34,6 +35,12 @@ pub enum RouterCommand {
         /// Logical request id (`mreq_…`).
         request_id: String,
     },
+    /// Show the service wire API and version (`GET /v1/meta`).
+    Meta,
+    /// Print the Prometheus metrics text (`GET /metrics`).
+    Metrics,
+    /// Run the service retention prune over terminal requests.
+    Prune,
 }
 
 /// Entry point for `wind router …`.
@@ -59,6 +66,9 @@ pub fn run(
         RouterCommand::Requests { limit } => requests(&admin, json, limit),
         RouterCommand::Request { request_id } => request(&admin, json, &request_id),
         RouterCommand::Cancel { request_id } => cancel(&admin, json, &request_id),
+        RouterCommand::Meta => meta(&admin, json),
+        RouterCommand::Metrics => metrics(&admin, json),
+        RouterCommand::Prune => prune(&admin, json),
     }
 }
 
@@ -78,6 +88,7 @@ fn status(admin: &RouterAdmin, json: bool) -> i32 {
     let live_ok = matches!(admin.health_live(), Ok(true));
     let ready_ok = matches!(admin.health_ready(), Ok(true));
     let healthy = live_ok && ready_ok;
+    let meta = admin.meta().ok();
     if json {
         print_json(
             true,
@@ -86,17 +97,66 @@ fn status(admin: &RouterAdmin, json: bool) -> i32 {
                 "liveness": if live_ok { "up" } else { "down" },
                 "readiness": if ready_ok { "ready" } else { "not_ready" },
                 "status": if healthy { "ok" } else { "unavailable" },
+                "api_version": meta.as_ref().map(|meta| meta.api_version),
+                "service_version": meta.as_ref().map(|meta| meta.service_version.clone()),
             }),
         );
     } else {
         println!("Router service : {}", admin.base_url());
         println!("  liveness  : {}", if live_ok { "UP" } else { "DOWN" });
         println!("  readiness : {}", if ready_ok { "READY" } else { "NOT_READY" });
+        if let Some(meta) = &meta {
+            println!("  api       : v{}", meta.api_version);
+            println!("  version   : {}", meta.service_version);
+        }
     }
     if healthy {
         exit::OK
     } else {
         exit::INTERNAL
+    }
+}
+
+fn meta(admin: &RouterAdmin, json: bool) -> i32 {
+    match admin.meta() {
+        Ok(meta) => {
+            if json {
+                print_json(true, &serde_json::to_value(&meta).unwrap_or(json!({})));
+            } else {
+                println!("API version    : {}", meta.api_version);
+                println!("Service version: {}", meta.service_version);
+            }
+            exit::OK
+        }
+        Err(error) => report_failure(json, &error),
+    }
+}
+
+fn metrics(admin: &RouterAdmin, json: bool) -> i32 {
+    match admin.metrics() {
+        Ok(text) => {
+            if json {
+                print_json(true, &json!({ "metrics": text }));
+            } else {
+                print!("{text}");
+            }
+            exit::OK
+        }
+        Err(error) => report_failure(json, &error),
+    }
+}
+
+fn prune(admin: &RouterAdmin, json: bool) -> i32 {
+    match admin.prune() {
+        Ok(deleted) => {
+            if json {
+                print_json(true, &json!({ "deleted_requests": deleted }));
+            } else {
+                println!("[prune] deleted {deleted} terminal request(s)");
+            }
+            exit::OK
+        }
+        Err(error) => report_failure(json, &error),
     }
 }
 
@@ -194,8 +254,10 @@ fn report_failure(json: bool, error: &RouterClientError) -> i32 {
     }
     match error {
         RouterClientError::NotFound => exit::INVALID,
-        RouterClientError::Conflict => exit::CONFLICT,
-        RouterClientError::InvalidUrl(_) | RouterClientError::Decode(_) => exit::INVALID,
+        RouterClientError::Conflict | RouterClientError::RetentionDisabled => exit::CONFLICT,
+        RouterClientError::InvalidUrl(_)
+        | RouterClientError::Decode(_)
+        | RouterClientError::ApiMismatch { .. } => exit::INVALID,
         _ => exit::INTERNAL,
     }
 }

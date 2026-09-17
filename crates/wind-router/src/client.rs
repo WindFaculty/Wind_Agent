@@ -23,8 +23,8 @@ use wind_model::domain::{
 
 use crate::progress::{RouterProgress, RouterProgressSink};
 use crate::protocol::{
-    decode_event, CreateRequest, ListRequestsResponse, RequestState, RequestStatusResponse,
-    MODEL_EVENT_NAME,
+    decode_event, CreateRequest, ListRequestsResponse, MetaResponse, RequestState,
+    RequestStatusResponse, API_VERSION, API_VERSION_HEADER, MODEL_EVENT_NAME,
 };
 use crate::timeout::is_meaningful_event;
 
@@ -71,6 +71,10 @@ pub enum RouterClientError {
     Conflict,
     #[error("event stream closed before the request reached a terminal state")]
     StreamClosed,
+    #[error("router service API version mismatch: expected {expected}, found {found}")]
+    ApiMismatch { expected: u32, found: String },
+    #[error("router service has no retention policy attached")]
+    RetentionDisabled,
     #[error("protocol decode failure: {0}")]
     Decode(String),
     #[error("invalid base URL: {0}")]
@@ -108,6 +112,16 @@ impl RouterClient {
         &self.base_url
     }
 
+    /// Attach the local token (when configured) and the client's wire API
+    /// version, so a version-skewed service can answer `426` precisely.
+    fn apply_headers(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        let request = request.header(API_VERSION_HEADER, API_VERSION.to_string());
+        match &self.token {
+            Some(token) => request.bearer_auth(token),
+            None => request,
+        }
+    }
+
     /// `POST /v1/model-requests`. Returns the admitted (or replayed) status;
     /// `Conflict` surfaces the 409 idempotency collision.
     pub async fn submit(
@@ -115,10 +129,7 @@ impl RouterClient {
         create: &CreateRequest,
     ) -> Result<RequestStatusResponse, RouterClientError> {
         let url = format!("{}/v1/model-requests", self.base_url);
-        let mut request = self.http.post(url).json(create);
-        if let Some(token) = &self.token {
-            request = request.bearer_auth(token);
-        }
+        let request = self.apply_headers(self.http.post(url).json(create));
         let response = request.send().await.map_err(transport)?;
         if response.status() == reqwest::StatusCode::CONFLICT {
             return Err(RouterClientError::Conflict);
@@ -132,10 +143,7 @@ impl RouterClient {
         request_id: &str,
     ) -> Result<RequestStatusResponse, RouterClientError> {
         let url = format!("{}/v1/model-requests/{}", self.base_url, request_id);
-        let mut request = self.http.get(url);
-        if let Some(token) = &self.token {
-            request = request.bearer_auth(token);
-        }
+        let request = self.apply_headers(self.http.get(url));
         read_status(request.send().await.map_err(transport)?).await
     }
 
@@ -145,11 +153,65 @@ impl RouterClient {
         request_id: &str,
     ) -> Result<RequestStatusResponse, RouterClientError> {
         let url = format!("{}/v1/model-requests/{}/cancel", self.base_url, request_id);
-        let mut request = self.http.post(url);
-        if let Some(token) = &self.token {
-            request = request.bearer_auth(token);
-        }
+        let request = self.apply_headers(self.http.post(url));
         read_status(request.send().await.map_err(transport)?).await
+    }
+
+    /// `GET /v1/meta`: wire API + service version handshake.
+    pub async fn meta(&self) -> Result<MetaResponse, RouterClientError> {
+        let url = format!("{}/v1/meta", self.base_url);
+        let request = self.apply_headers(self.http.get(url));
+        let response = request.send().await.map_err(transport)?;
+        let status = response.status();
+        if status == reqwest::StatusCode::UPGRADE_REQUIRED {
+            return Err(api_mismatch_error(response).await);
+        }
+        if !status.is_success() {
+            return Err(RouterClientError::HttpStatus(status.as_u16()));
+        }
+        let body = response.text().await.map_err(transport)?;
+        serde_json::from_str(&body).map_err(|error| RouterClientError::Decode(error.to_string()))
+    }
+
+    /// `GET /metrics`: Prometheus text exposition (requires the token when the
+    /// service has one configured).
+    pub async fn metrics_text(&self) -> Result<String, RouterClientError> {
+        let url = format!("{}/metrics", self.base_url);
+        let request = self.apply_headers(self.http.get(url));
+        let response = request.send().await.map_err(transport)?;
+        let status = response.status();
+        if status == reqwest::StatusCode::UPGRADE_REQUIRED {
+            return Err(api_mismatch_error(response).await);
+        }
+        if !status.is_success() {
+            return Err(RouterClientError::HttpStatus(status.as_u16()));
+        }
+        response.text().await.map_err(transport)
+    }
+
+    /// `POST /v1/admin/prune`: run the service's retention policy over terminal
+    /// requests. Returns the number of deleted logical requests.
+    pub async fn prune(&self) -> Result<u64, RouterClientError> {
+        let url = format!("{}/v1/admin/prune", self.base_url);
+        let request = self.apply_headers(self.http.post(url));
+        let response = request.send().await.map_err(transport)?;
+        let status = response.status();
+        if status == reqwest::StatusCode::CONFLICT {
+            return Err(RouterClientError::RetentionDisabled);
+        }
+        if status == reqwest::StatusCode::UPGRADE_REQUIRED {
+            return Err(api_mismatch_error(response).await);
+        }
+        if !status.is_success() {
+            return Err(RouterClientError::HttpStatus(status.as_u16()));
+        }
+        let body = response.text().await.map_err(transport)?;
+        let parsed: serde_json::Value = serde_json::from_str(&body)
+            .map_err(|error| RouterClientError::Decode(error.to_string()))?;
+        Ok(parsed
+            .get("deleted_requests")
+            .and_then(|value| value.as_u64())
+            .unwrap_or(0))
     }
 
     /// `GET /health/live`. Returns whether the service answered liveness.
@@ -175,12 +237,12 @@ impl RouterClient {
         limit: usize,
     ) -> Result<Vec<RequestStatusResponse>, RouterClientError> {
         let url = format!("{}/v1/model-requests?limit={}", self.base_url, limit);
-        let mut request = self.http.get(url);
-        if let Some(token) = &self.token {
-            request = request.bearer_auth(token);
-        }
+        let request = self.apply_headers(self.http.get(url));
         let response = request.send().await.map_err(transport)?;
         let status = response.status();
+        if status == reqwest::StatusCode::UPGRADE_REQUIRED {
+            return Err(api_mismatch_error(response).await);
+        }
         if !status.is_success() {
             return Err(RouterClientError::HttpStatus(status.as_u16()));
         }
@@ -196,20 +258,20 @@ impl RouterClient {
         &self,
         request_id: &str,
         after_seq: u64,
-        sink: &mut dyn FnMut(u64, &ModelStreamEvent) -> SseControl,
+        sink: &mut (dyn FnMut(u64, &ModelStreamEvent) -> SseControl + Send),
     ) -> Result<StreamOutcome, RouterClientError> {
         let url = format!(
             "{}/v1/model-requests/{}/events?after_seq={}",
             self.base_url, request_id, after_seq
         );
-        let mut request = self.http.get(url);
-        if let Some(token) = &self.token {
-            request = request.bearer_auth(token);
-        }
+        let request = self.apply_headers(self.http.get(url));
         let mut response = request.send().await.map_err(transport)?;
         let status = response.status();
         if status == reqwest::StatusCode::NOT_FOUND {
             return Err(RouterClientError::NotFound);
+        }
+        if status == reqwest::StatusCode::UPGRADE_REQUIRED {
+            return Err(api_mismatch_error(response).await);
         }
         if !status.is_success() {
             return Err(RouterClientError::HttpStatus(status.as_u16()));
@@ -251,7 +313,7 @@ impl RouterClient {
         &self,
         request_id: &str,
         after_seq: u64,
-        sink: &mut dyn FnMut(u64, &ModelStreamEvent) -> SseControl,
+        sink: &mut (dyn FnMut(u64, &ModelStreamEvent) -> SseControl + Send),
     ) -> Result<StreamOutcome, RouterClientError> {
         let mut cursor = after_seq;
         let mut reconnects = 0u32;
@@ -691,11 +753,27 @@ async fn read_status(
     if status == reqwest::StatusCode::NOT_FOUND {
         return Err(RouterClientError::NotFound);
     }
+    if status == reqwest::StatusCode::UPGRADE_REQUIRED {
+        return Err(api_mismatch_error(response).await);
+    }
     if !status.is_success() {
         return Err(RouterClientError::HttpStatus(status.as_u16()));
     }
     let body = response.text().await.map_err(transport)?;
     serde_json::from_str(&body).map_err(|error| RouterClientError::Decode(error.to_string()))
+}
+
+/// Build the typed `426` error from the service's JSON body.
+async fn api_mismatch_error(response: reqwest::Response) -> RouterClientError {
+    let body = response.text().await.unwrap_or_default();
+    let found = serde_json::from_str::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|value| value.get("found").map(|found| found.to_string()))
+        .unwrap_or_else(|| "unknown".to_string());
+    RouterClientError::ApiMismatch {
+        expected: API_VERSION,
+        found,
+    }
 }
 
 fn client_error_provider(error: RouterClientError) -> ProviderError {
@@ -704,6 +782,7 @@ fn client_error_provider(error: RouterClientError) -> ProviderError {
             ProviderErrorKind::InvalidRequest
         }
         RouterClientError::HttpStatus(_) => ProviderErrorKind::ProviderInternal,
+        RouterClientError::ApiMismatch { .. } => ProviderErrorKind::ProtocolViolation,
         RouterClientError::Decode(_) => ProviderErrorKind::MalformedResponse,
         _ => ProviderErrorKind::Connection,
     };

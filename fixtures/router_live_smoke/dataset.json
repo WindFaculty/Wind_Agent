@@ -1,0 +1,56 @@
+{
+  "dataset_id": "router-live-smoke-v1",
+  "provider": "openrouter",
+  "model": "openrouter/stealth/union-alpha",
+  "workers": 2,
+  "tasks": [
+    {
+      "id": "t01-short",
+      "category": "short",
+      "prompt": "Reply with exactly: smoke-ok",
+      "expect": "smoke-ok"
+    },
+    {
+      "id": "t02-arithmetic",
+      "category": "short",
+      "prompt": "What is 17 * 23? Reply with the number only.",
+      "expect": "391"
+    },
+    {
+      "id": "t03-reasoning",
+      "category": "reasoning",
+      "prompt": "A train travels 240 km in 3 hours. At the same speed, how far does it travel in 5 hours? Think step by step, then give the final number on the last line.",
+      "expect": "400"
+    },
+    {
+      "id": "t04-reasoning",
+      "category": "reasoning",
+      "prompt": "List the first five prime numbers greater than 30. Reason briefly, then give the list.",
+      "expect": "31"
+    },
+    {
+      "id": "t05-long",
+      "category": "long",
+      "prompt": "Write a 200-word explanation of why exponential backoff prevents retry storms.",
+      "expect": null
+    },
+    {
+      "id": "t06-structured",
+      "category": "structured",
+      "prompt": "Return only compact JSON: {\"status\":\"ok\",\"count\":3}",
+      "expect": "status"
+    },
+    {
+      "id": "t07-code",
+      "category": "code",
+      "prompt": "Write a Rust function `fn add(a: i32, b: i32) -> i32` and nothing else.",
+      "expect": "fn add"
+    },
+    {
+      "id": "t08-vietnamese",
+      "category": "short",
+      "prompt": "Tra loi ngan gon: thu do cua Viet Nam la gi?",
+      "expect": null
+    }
+  ]
+}

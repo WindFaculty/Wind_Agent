@@ -7,6 +7,9 @@
 //! GET  /v1/model-requests/{id}                status + committed outcome
 //! GET  /v1/model-requests/{id}/events         SSE, replayable from after_seq
 //! POST /v1/model-requests/{id}/cancel         idempotent cancel
+//! GET  /v1/meta                               wire API + service version
+//! POST /v1/admin/prune                        retention prune (terminal only)
+//! GET  /metrics                               Prometheus text exposition
 //! GET  /health/live, GET /health/ready        liveness / readiness
 //! ```
 //!
@@ -19,7 +22,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{Path, Query, Request, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -33,7 +36,8 @@ use wind_model::domain::ModelStreamEvent;
 
 use crate::persistence::StoreError;
 use crate::protocol::{
-    encode_event, CreateRequest, ListRequestsResponse, SubmitOutcome, MODEL_EVENT_NAME,
+    encode_event, service_version, CreateRequest, ListRequestsResponse, MetaResponse,
+    SubmitOutcome, API_VERSION, API_VERSION_HEADER, MODEL_EVENT_NAME,
 };
 use crate::router::RouterService;
 use crate::state::RequestRegistry;
@@ -58,6 +62,14 @@ pub async fn serve_listener(
     listener: tokio::net::TcpListener,
 ) -> std::io::Result<()> {
     let bound = listener.local_addr()?;
+    if let Err(message) =
+        crate::security::validate_bind_security(bound, service.auth_token())
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            message,
+        ));
+    }
     tracing::info!(
         component = "wind-router",
         event = "router.listening",
@@ -138,6 +150,9 @@ fn router(service: Arc<RouterService>) -> Router {
         .route("/v1/model-requests/{id}", get(get_request))
         .route("/v1/model-requests/{id}/events", get(stream_events))
         .route("/v1/model-requests/{id}/cancel", post(cancel_request))
+        .route("/v1/meta", get(meta))
+        .route("/v1/admin/prune", post(prune))
+        .route("/metrics", get(metrics))
         .layer(middleware::from_fn_with_state(state.clone(), require_token));
     Router::new()
         .route("/health/live", get(health_live))
@@ -146,9 +161,14 @@ fn router(service: Arc<RouterService>) -> Router {
         .with_state(state)
 }
 
-/// Local-token gate for `/v1/*`. Loopback binding is the default, but a token
-/// is still required whenever one is configured.
+/// Local-token gate for `/v1/*` and `/metrics`. Loopback binding is the default,
+/// but a token is still required whenever one is configured. An explicit
+/// mismatched `x-wind-router-api` header is rejected with `426` before auth so
+/// a version-skewed client gets a precise error.
 async fn require_token(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    if let Some(response) = reject_api_mismatch(request.headers()) {
+        return response;
+    }
     let Some(expected) = state.service.auth_token() else {
         return next.run(request).await;
     };
@@ -170,6 +190,37 @@ async fn require_token(State(state): State<AppState>, request: Request, next: Ne
         Json(json!({ "error": "unauthorized" })),
     )
         .into_response()
+}
+
+/// Reject a client that explicitly declares a different wire API version.
+/// Absent headers stay accepted (pre-handshake curl/ops traffic).
+fn reject_api_mismatch(headers: &HeaderMap) -> Option<Response> {
+    let raw = headers.get(API_VERSION_HEADER)?.to_str().ok()?;
+    match raw.trim().parse::<u32>() {
+        Ok(found) if found == API_VERSION => None,
+        Ok(found) => Some(
+            (
+                StatusCode::UPGRADE_REQUIRED,
+                Json(json!({
+                    "error": "api_version_mismatch",
+                    "expected": API_VERSION,
+                    "found": found,
+                })),
+            )
+                .into_response(),
+        ),
+        Err(_) => Some(
+            (
+                StatusCode::UPGRADE_REQUIRED,
+                Json(json!({
+                    "error": "api_version_invalid",
+                    "expected": API_VERSION,
+                    "found": raw,
+                })),
+            )
+                .into_response(),
+        ),
+    }
 }
 
 async fn create_request(
@@ -319,7 +370,8 @@ fn event_stream(
             if terminal {
                 return None;
             }
-            notified.await;
+            // Periodic wake-up so lost or coalesced notifications cannot stall an SSE client.
+            let _ = tokio::time::timeout(Duration::from_millis(500), notified).await;
         }
     })
 }
@@ -336,15 +388,74 @@ async fn health_live() -> StatusCode {
 }
 
 /// Readiness reflects the durable store: the service is ready to admit a
-/// logical request only while its store answers.
+/// logical request only while its store answers. The payload doubles as the
+/// version handshake for health probes.
 async fn health_ready(State(state): State<AppState>) -> Response {
     match state.service.registry().active_count() {
-        Ok(_) => (StatusCode::OK, Json(json!({ "status": "ready" }))).into_response(),
+        Ok(_) => (
+            StatusCode::OK,
+            Json(json!({
+                "status": "ready",
+                "version": service_version(),
+                "api_version": API_VERSION,
+            })),
+        )
+            .into_response(),
         Err(_) => (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({ "status": "store_unavailable" })),
         )
             .into_response(),
+    }
+}
+
+/// `GET /v1/meta`: wire API + service version for a separately deployed client.
+async fn meta() -> Response {
+    (
+        StatusCode::OK,
+        Json(MetaResponse {
+            api_version: API_VERSION,
+            service_version: service_version().to_string(),
+        }),
+    )
+        .into_response()
+}
+
+/// `POST /v1/admin/prune`: retention prune over terminal requests only.
+async fn prune(State(state): State<AppState>) -> Response {
+    if state.service.retention().is_none() {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "retention_disabled",
+                "message": "no retention policy is attached to this service",
+            })),
+        )
+            .into_response();
+    }
+    match state.service.prune() {
+        Ok(deleted) => (
+            StatusCode::OK,
+            Json(json!({ "deleted_requests": deleted })),
+        )
+            .into_response(),
+        Err(error) => store_error(error),
+    }
+}
+
+/// `GET /metrics`: Prometheus text exposition (counters + live gauges).
+async fn metrics(State(state): State<AppState>) -> Response {
+    match state.service.metrics_snapshot() {
+        Ok(snapshot) => (
+            StatusCode::OK,
+            [(
+                header::CONTENT_TYPE,
+                "text/plain; version=0.0.4; charset=utf-8",
+            )],
+            snapshot.to_prometheus(),
+        )
+            .into_response(),
+        Err(error) => store_error(error),
     }
 }
 

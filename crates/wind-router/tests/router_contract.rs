@@ -650,3 +650,64 @@ async fn local_token_is_required_for_v1_endpoints() {
         .await
         .expect("authorized submit");
 }
+
+// ---------------------------------------------------------------------------
+// Phase 7 hardening: version handshake + metrics surface
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn meta_and_metrics_expose_version_and_counters() {
+    let adapter = Arc::new(ScriptedAdapter::from_scenario_id("text-basic").unwrap());
+    let router = start_router(gateway(Arc::clone(&adapter)));
+    let client = RouterClient::new(router.base_url.clone(), Some(router.token.clone())).unwrap();
+
+    let meta = client.meta().await.expect("meta");
+    assert_eq!(meta.api_version, wind_router::API_VERSION);
+    assert!(!meta.service_version.is_empty());
+
+    let request = create_request("metrics-1", "hello");
+    let admitted = client.submit(&request).await.expect("submit");
+    let mut sink = |_seq: u64, _event: &ModelStreamEvent| SseControl::Continue;
+    client
+        .stream_until_terminal(&admitted.request_id, 0, &mut sink)
+        .await
+        .expect("terminal stream");
+
+    let text = client.metrics_text().await.expect("metrics");
+    assert!(
+        text.contains("wind_router_requests_total{outcome=\"submitted\"} 1"),
+        "{text}"
+    );
+    assert!(
+        text.contains("wind_router_requests_total{outcome=\"succeeded\"} 1"),
+        "{text}"
+    );
+    assert!(
+        text.contains("wind_router_attempts_total{outcome=\"opened\"} 1"),
+        "{text}"
+    );
+    assert!(text.contains("wind_router_transport_capacity"), "{text}");
+}
+
+#[tokio::test]
+async fn a_mismatched_api_version_is_rejected_with_426() {
+    let adapter = Arc::new(ScriptedAdapter::from_scenario_id("text-basic").unwrap());
+    let router = start_router(gateway(Arc::clone(&adapter)));
+
+    let response = reqwest::Client::new()
+        .post(format!("{}/v1/model-requests", router.base_url))
+        .bearer_auth(&router.token)
+        .header("x-wind-router-api", "99")
+        .json(&create_request("version-1", "hello"))
+        .send()
+        .await
+        .expect("raw response");
+    assert_eq!(response.status().as_u16(), 426);
+    let body = response.text().await.expect("body");
+    assert!(body.contains("api_version_mismatch"), "{body}");
+    assert_eq!(adapter.call_count(), 0, "no dispatch on version mismatch");
+
+    // The typed client declares the current version and is admitted.
+    let client = RouterClient::new(router.base_url.clone(), Some(router.token.clone())).unwrap();
+    client.meta().await.expect("matching version is accepted");
+}

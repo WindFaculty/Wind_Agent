@@ -59,12 +59,16 @@ pub mod client;
 pub mod dispatch;
 pub mod http;
 pub mod ids;
+pub mod metrics;
 pub mod persistence;
 pub mod pool;
+pub mod production;
 pub mod progress;
 pub mod protocol;
 pub mod report;
+pub mod retention;
 pub mod router;
+pub mod security;
 pub mod state;
 pub mod timeout;
 
@@ -77,18 +81,25 @@ pub use dispatch::{
     TurnGuard,
 };
 pub use ids::RouterIdSource;
+pub use metrics::{MetricsGauges, MetricsSnapshot, RouterMetrics};
 pub use persistence::{PersistedAttempt, RequestStore, ResumeEntry, StoreError, ATTEMPT_UNKNOWN};
 pub use pool::{
     AcquireOutcome, CredentialAction, CredentialAuditEvent, CredentialConfig, CredentialLease,
     CredentialPool, CredentialSnapshot, PoolError, PoolWaitReason, QuotaGroupSnapshot, QuotaPolicy,
 };
 pub use progress::{RouterProgress, RouterProgressSink};
+pub use production::{
+    build_pool, build_service, summarize, validate_config, PooledGatewayBackend, ProductionError,
+    RouterConfig,
+};
 pub use protocol::{
     CreateRequest, ListRequestsResponse, RequestBudget, RequestState, RequestStatusResponse,
-    SubmitOutcome,
+    SubmitOutcome, API_VERSION, API_VERSION_HEADER,
 };
 pub use report::format_redacted_attempt_report;
+pub use retention::RetentionPolicy;
 pub use router::{RouterBackend, RouterService};
+pub use security::validate_bind_security;
 pub use state::{RequestRegistry, RequestScope, RunInput};
 pub use timeout::{
     is_meaningful_event, viable_attempt_budget, AttemptProgress, RealClock, RouterClock,

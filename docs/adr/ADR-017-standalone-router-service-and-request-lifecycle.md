@@ -224,13 +224,37 @@ ROUTER-10 Request deadline starts at acceptance and never resets on retry.
 - Test suite giả định gateway in-process được liệt kê đầy đủ để đối chiếu ở
   Phase 1 và Phase 7.
 
-## 8. Điều kiện còn lại
+## 8. Trạng thái sau Phase 7
 
-- Phase 0 chỉ tạo contract + baseline; **chưa** có service executable, chưa có
-  HTTP/SSE server hay client, chưa đổi bất kỳ code sản phẩm nào.
-- Persistence schema (`requests`, `attempts`, `events`, `quota/health`,
-  `ownership`) và state machine `Queued/Running/WaitingRetry/…` được chốt ở
-  Phase 2.
-- Quota group thực tế của Google phải do operator khai báo theo project/phạm vi;
+Phase 0–7 đã triển khai. Bằng chứng và phạm vi:
+
+- Executable `wind-router` (REST + SSE, loopback, local token), persistence
+  SQLite WAL, recovery sweep, credential pool + quota group + probe lease,
+  wait-based dispatch, sáu mức timeout, `RouterModelPort` trong composition root
+  của Wind, lệnh `wind router status|health|requests|request|cancel` và tài liệu
+  cấu hình/migration/rollback.
+- Gate phase và bằng chứng từng phase:
+  [router-phase-gate-ledger.md](../development/router-phase-gate-ledger.md);
+  báo cáo phase: `docs/development/phase-01` … `phase-07`.
+- **Fail-closed bind:** non-loopback bind mà không có token bị từ chối
+  (`validate_bind_security`, Phase 7 hardening).
+- **Retention:** chính sách retention/prune cho request terminal được cấu hình và
+  thực thi qua store + `POST /v1/admin/prune` + `wind router prune`.
+- **Observability:** `GET /v1/meta` (api version, service version) và
+  `GET /metrics` (Prometheus text) bổ sung cho `/health/live|ready`.
+- Quota group thực tế của Google vẫn do operator khai báo theo project/phạm vi;
   không mặc định mọi Google key dùng chung một quota.
-- Half-open probe lease và fairness giữa session thuộc Phase 3/4.
+
+Giới hạn còn lại (không thuộc ADR này):
+
+- **Một router instance** (SQLite single-writer); "zero-downtime" là request sống
+  qua restart + client reconnect, không phải active-active. Đa instance + store
+  dùng chung nằm ngoài phạm vi.
+- Chuyển mặc định sang service là **thao tác cấu hình của operator**
+  (`WIND_ROUTER_URL`); không có fallback ngầm về gateway in-process.
+- Composition provider thật + credential pool của production được nạp qua
+  `WIND_ROUTER_CONFIG` (xem `docs/operations/router_configuration.md`); backend
+  scripted vẫn là mặc định khi không có config.
+- Live smoke/benchmark có harness riêng, chạy khi operator có credential
+  (`docs/operations/router_live_smoke.md`); không chạy trong CI (CI cấm
+  credential).

@@ -732,4 +732,60 @@ impl RequestStore {
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(StoreError::from)
     }
+
+    /// Retention prune (ADR-017 Phase 2 §4): delete **terminal** requests older
+    /// than `before` and/or beyond the newest `max_keep` terminal requests,
+    /// together with their attempt and event rows. Non-terminal requests are
+    /// never touched. Returns the number of requests deleted.
+    pub fn prune_terminal(
+        &self,
+        before: Option<Timestamp>,
+        max_keep: Option<usize>,
+    ) -> Result<u64, StoreError> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let mut ids: Vec<String> = Vec::new();
+        if let Some(before) = before {
+            let sql = format!(
+                "SELECT request_id FROM router_requests WHERE state IN {TERMINAL_STATES_SQL} \
+                 AND updated_at_utc < ?1"
+            );
+            let mut stmt = tx.prepare(&sql)?;
+            let rows = stmt.query_map(params![before.to_rfc3339_utc()], |row| {
+                row.get::<_, String>(0)
+            })?;
+            for row in rows {
+                ids.push(row?);
+            }
+        }
+        if let Some(max_keep) = max_keep {
+            let sql = format!(
+                "SELECT request_id FROM router_requests WHERE state IN {TERMINAL_STATES_SQL} \
+                 ORDER BY created_at_utc DESC, request_id DESC LIMIT -1 OFFSET ?1"
+            );
+            let mut stmt = tx.prepare(&sql)?;
+            let rows = stmt.query_map(params![max_keep as i64], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                ids.push(row?);
+            }
+        }
+        ids.sort();
+        ids.dedup();
+        for request_id in &ids {
+            tx.execute(
+                "DELETE FROM router_events WHERE request_id = ?1",
+                params![request_id],
+            )?;
+            tx.execute(
+                "DELETE FROM router_attempts WHERE request_id = ?1",
+                params![request_id],
+            )?;
+            tx.execute(
+                "DELETE FROM router_requests WHERE request_id = ?1",
+                params![request_id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(ids.len() as u64)
+    }
 }

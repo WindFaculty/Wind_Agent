@@ -20,6 +20,26 @@ use crate::timeout::TimeoutDiagnostics;
 /// SSE `event:` name for every canonical model stream event.
 pub const MODEL_EVENT_NAME: &str = "model_event";
 
+/// Wire API version. Bumped only for a breaking REST/SSE contract change; the
+/// client refuses to talk to a service with a different version, and the
+/// service rejects a mismatched client header with `426 Upgrade Required`.
+pub const API_VERSION: u32 = 1;
+
+/// Request header carrying the client's [`API_VERSION`].
+pub const API_VERSION_HEADER: &str = "x-wind-router-api";
+
+/// Service version reported by `GET /v1/meta` and `/health/ready`.
+pub fn service_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// `GET /v1/meta` response: version handshake for separately deployed clients.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MetaResponse {
+    pub api_version: u32,
+    pub service_version: String,
+}
+
 /// Time/attempt/token budget attached to one logical request.
 ///
 /// `time_budget_ms` is the logical request deadline: it starts at acceptance

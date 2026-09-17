@@ -24,9 +24,11 @@ use wind_model::domain::{
 use crate::dispatch::{
     classify_failure, transient_delay_ms, DispatchPolicy, DispatchScheduler, FailureClass,
 };
+use crate::metrics::{MetricsGauges, MetricsSnapshot};
 use crate::persistence::StoreError;
 use crate::pool::{AcquireOutcome, CredentialLease, CredentialPool, PoolError, PoolWaitReason};
 use crate::protocol::{CreateRequest, RequestStatusResponse, SubmitOutcome};
+use crate::retention::RetentionPolicy;
 use crate::state::{RequestRegistry, RunInput};
 use crate::timeout::{
     viable_attempt_budget, AttemptMonitor, AttemptProgress, RealClock, RouterClock, TimeoutDiagnostics,
@@ -111,6 +113,7 @@ pub struct RouterService {
     timeout: TimeoutProfile,
     clock: Arc<dyn RouterClock>,
     scheduler: Arc<DispatchScheduler>,
+    retention: Option<RetentionPolicy>,
 }
 
 impl RouterService {
@@ -126,6 +129,7 @@ impl RouterService {
             timeout: TimeoutProfile::default(),
             clock: Arc::new(RealClock),
             scheduler: Arc::new(DispatchScheduler::new(policy.max_transport_slots)),
+            retention: None,
         }
     }
 
@@ -172,6 +176,7 @@ impl RouterService {
             timeout: TimeoutProfile::default(),
             clock: Arc::new(RealClock),
             scheduler: Arc::new(DispatchScheduler::new(policy.max_transport_slots)),
+            retention: None,
         })
     }
 
@@ -203,6 +208,36 @@ impl RouterService {
 
     pub fn timeout_profile(&self) -> TimeoutProfile {
         self.timeout
+    }
+
+    /// Attach the durable-data retention policy (terminal requests only).
+    pub fn with_retention(mut self, retention: RetentionPolicy) -> Self {
+        self.retention = Some(retention);
+        self
+    }
+
+    pub fn retention(&self) -> Option<&RetentionPolicy> {
+        self.retention.as_ref()
+    }
+
+    /// Prune terminal requests according to the configured policy. Returns the
+    /// number of deleted logical requests; `0` when no policy is attached.
+    pub fn prune(&self) -> Result<u64, StoreError> {
+        match &self.retention {
+            Some(policy) => self.registry.prune(policy),
+            None => Ok(0),
+        }
+    }
+
+    /// Point-in-time counters + live gauges for `GET /metrics`.
+    pub fn metrics_snapshot(&self) -> Result<MetricsSnapshot, StoreError> {
+        let gauges = MetricsGauges {
+            transport_in_flight: self.scheduler.in_flight() as u64,
+            transport_waiters: self.scheduler.waiting() as u64,
+            transport_capacity: self.scheduler.capacity() as u64,
+            active_requests: self.registry.active_count()? as u64,
+        };
+        Ok(self.registry.metrics().snapshot(gauges))
     }
 
     /// Inject a time source. Production uses [`RealClock`]; a deterministic test
@@ -341,6 +376,7 @@ async fn run_request(
     // Commit a request-level (queue/quota/logical) timeout: these are local
     // bounds, so they must never touch provider or credential health.
     let boundary_stop = |kind: TimeoutKind| {
+        registry.metrics().timeout(kind);
         let elapsed = clock.monotonic_ms().saturating_sub(runner_started_monotonic);
         let diagnostics =
             TimeoutDiagnostics::boundary(kind, runner_started_at, elapsed, clock.now_utc());
@@ -524,7 +560,7 @@ async fn run_request(
         let dispatch_cancel = cancel.clone();
         let dispatch_credential = credential_ref.clone();
         let dispatch_progress = Arc::clone(&progress);
-        let mut handle = tokio::task::spawn_blocking(move || {
+        let handle = tokio::task::spawn_blocking(move || {
             let mut consumer = RegistryConsumer {
                 registry: dispatch_registry,
                 request_id: dispatch_id,
@@ -541,7 +577,7 @@ async fn run_request(
         });
 
         let completion = await_dispatch(
-            &mut handle,
+            handle,
             &progress,
             &cancel,
             Duration::from_millis(profile.transport_cleanup_grace_ms),
@@ -549,6 +585,36 @@ async fn run_request(
         .await;
         let timed_out = progress.timeout_kind();
         drop(monitor);
+
+        // A worker that ignored cancellation past the cleanup grace is
+        // abandoned: the request is finalized now, but the worker keeps its
+        // transport turn and credential lease until it actually returns. This
+        // is the hard bound that keeps physical provider concurrency at or
+        // below the configured ceilings even when a provider hangs (a truly
+        // stuck worker is only recovered by restarting the service).
+        if let DispatchCompletion::Abandoned(handle) = completion {
+            let abandoned_turn = turn;
+            let abandoned_lease = lease.take();
+            let metrics = Arc::clone(registry.metrics());
+            metrics.abandoned_worker_started();
+            tokio::spawn(async move {
+                let _ = handle.await;
+                drop(abandoned_lease);
+                drop(abandoned_turn);
+                metrics.abandoned_worker_retired();
+            });
+            let kind = timed_out.unwrap_or(TimeoutKind::AttemptDurationTimeout);
+            finalize_attempt_timeout(
+                &registry,
+                &request_id,
+                generation,
+                &progress,
+                kind,
+                &scope.model_id,
+                all_attempts,
+            );
+            return;
+        }
 
         // Feed the pool so a rate limit or auth failure changes future
         // selection, then release the transport turn (and lease) *before* any
@@ -568,7 +634,6 @@ async fn run_request(
         }
         drop(lease.take());
         drop(turn);
-
         match completion {
             DispatchCompletion::Finished(Ok(outcome)) => {
                 all_attempts.extend(outcome.attempts.iter().cloned());
@@ -661,21 +726,10 @@ async fn run_request(
                 );
                 return;
             }
-            DispatchCompletion::Abandoned => {
-                // The worker ignored cancellation past the cleanup grace. The
-                // transport turn and lease are already released; commit the
-                // typed timeout so a hung provider cannot trap the request.
-                let kind = timed_out.unwrap_or(TimeoutKind::AttemptDurationTimeout);
-                finalize_attempt_timeout(
-                    &registry,
-                    &request_id,
-                    generation,
-                    &progress,
-                    kind,
-                    &scope.model_id,
-                    all_attempts,
-                );
-                return;
+            DispatchCompletion::Abandoned(_) => {
+                // Handled above: the abandoned branch finalizes the request and
+                // returns before pool feedback, keeping the worker's slot.
+                unreachable!("abandoned completions are finalized before pool feedback");
             }
         }
     }
@@ -733,15 +787,17 @@ enum DispatchCompletion {
     /// The blocking worker panicked or was aborted.
     WorkerFailed(String),
     /// The watchdog fired but the worker ignored cancellation past the cleanup
-    /// grace; the request is committed without waiting for it any longer.
-    Abandoned,
+    /// grace. The handle is returned so the scheduler keeps the worker's
+    /// transport turn (and the runner keeps its credential lease) until it
+    /// actually returns — the request is finalized immediately, the slot is not.
+    Abandoned(tokio::task::JoinHandle<Result<GatewayOutcome, GatewayError>>),
 }
 
 /// Await the blocking dispatch while watching the progress tracker. Once a
 /// timeout fires the request token is cancelled and the worker is given the
 /// bounded transport cleanup grace to stop before it is abandoned.
 async fn await_dispatch(
-    handle: &mut tokio::task::JoinHandle<Result<GatewayOutcome, GatewayError>>,
+    handle: tokio::task::JoinHandle<Result<GatewayOutcome, GatewayError>>,
     progress: &AttemptProgress,
     cancel: &CancelToken,
     grace: Duration,
@@ -758,7 +814,7 @@ async fn await_dispatch(
             cancel.cancel();
             let started = *grace_started.get_or_insert_with(Instant::now);
             if started.elapsed() >= grace {
-                return DispatchCompletion::Abandoned;
+                return DispatchCompletion::Abandoned(handle);
             }
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -778,6 +834,7 @@ fn finalize_attempt_timeout(
     model_id: &str,
     attempts: Vec<AttemptRecord>,
 ) {
+    registry.metrics().timeout(kind);
     let diagnostics = progress.diagnostics(kind);
     let error = diagnostics.to_error(format!("router {} for {model_id}", kind.as_str()));
     if kind.is_deadline_exhaustion() {

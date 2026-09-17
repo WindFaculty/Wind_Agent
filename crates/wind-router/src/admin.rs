@@ -6,7 +6,7 @@
 //! [`RouterClient`], exactly like `RouterModelPort` does for the agent.
 
 use crate::client::{RouterClient, RouterClientError, SseControl, StreamOutcome};
-use crate::protocol::{CreateRequest, RequestStatusResponse};
+use crate::protocol::{CreateRequest, MetaResponse, RequestStatusResponse};
 use wind_model::domain::ModelStreamEvent;
 
 /// Blocking admin client for the router service.
@@ -67,7 +67,7 @@ impl RouterAdmin {
         mut sink: F,
     ) -> Result<StreamOutcome, RouterClientError>
     where
-        F: FnMut(u64, &ModelStreamEvent) -> SseControl,
+        F: FnMut(u64, &ModelStreamEvent) -> SseControl + Send,
     {
         self.runtime.block_on(self.client.stream_until_terminal(
             request_id,
@@ -84,5 +84,21 @@ impl RouterAdmin {
     /// Idempotent cancel of one logical request.
     pub fn cancel(&self, request_id: &str) -> Result<RequestStatusResponse, RouterClientError> {
         self.runtime.block_on(self.client.cancel(request_id))
+    }
+
+    /// `GET /v1/meta`: wire API + service version handshake.
+    pub fn meta(&self) -> Result<MetaResponse, RouterClientError> {
+        self.runtime.block_on(self.client.meta())
+    }
+
+    /// `GET /metrics`: Prometheus text exposition.
+    pub fn metrics(&self) -> Result<String, RouterClientError> {
+        self.runtime.block_on(self.client.metrics_text())
+    }
+
+    /// `POST /v1/admin/prune`: run the service retention policy over terminal
+    /// requests; returns the number of deleted logical requests.
+    pub fn prune(&self) -> Result<u64, RouterClientError> {
+        self.runtime.block_on(self.client.prune())
     }
 }

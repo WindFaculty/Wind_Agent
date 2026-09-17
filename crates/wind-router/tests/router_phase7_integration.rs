@@ -17,7 +17,8 @@
 //! 10. a paid route under `FreeOnly` receives no physical dispatch (fail-closed).
 //! 11. a database that cannot persist a write is never confirmed as accepted.
 //! 12. a transport worker that refuses to stop is abandoned after the cleanup
-//!     grace, the slot is reclaimed and the concurrency ceiling holds.
+//!     grace; it keeps its transport slot until it actually returns, so the
+//!     physical concurrency ceiling holds.
 //!
 //! Multi-process integration lives in `router_phase7_multiprocess.rs`.
 
@@ -1567,7 +1568,7 @@ async fn store_write_failure_is_never_confirmed_as_accepted() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_transport_that_refuses_to_stop_reclaims_the_slot_safely() {
+async fn a_transport_that_refuses_to_stop_holds_its_slot_until_retirement() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("router.db");
 
@@ -1585,7 +1586,7 @@ async fn a_transport_that_refuses_to_stop_reclaims_the_slot_safely() {
                     },
                 );
                 // Deliberately ignore the cancel token for well past the grace.
-                std::thread::sleep(Duration::from_millis(1_200));
+                std::thread::sleep(Duration::from_millis(2_500));
                 stubborn_running.store(false, Ordering::SeqCst);
                 return Err(failed(ProviderErrorKind::Cancelled, "late cancel", None));
             }
@@ -1660,7 +1661,20 @@ async fn a_transport_that_refuses_to_stop_reclaims_the_slot_safely() {
         "the provider worker is still running after abandonment"
     );
 
-    // A second request can use the reclaimed slot while the zombie runs.
+    // The abandoned worker keeps its transport slot (and credential lease)
+    // until it returns: the next request must wait for the physical worker
+    // instead of overlapping it. This is the hard bound behind S12.
+    let abandoned = service.metrics_snapshot().unwrap();
+    assert!(
+        abandoned.abandoned_workers_active >= 1,
+        "the abandoned worker must be tracked while it runs"
+    );
+    assert_eq!(
+        service.scheduler().in_flight(),
+        1,
+        "the abandoned worker still holds the only transport slot"
+    );
+
     service
         .submit(&create_request(
             "mreq_after_abandon",
@@ -1670,6 +1684,23 @@ async fn a_transport_that_refuses_to_stop_reclaims_the_slot_safely() {
             Some(8_000),
         ))
         .unwrap();
+    let mut queued = false;
+    for _ in 0..200 {
+        if service.scheduler().waiting() >= 1 {
+            queued = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(
+        queued,
+        "the second request must queue behind the abandoned worker's slot"
+    );
+    assert!(
+        stubborn_running.load(Ordering::SeqCst),
+        "the second request was queued while the zombie was still alive"
+    );
+
     let second = wait_for(&service, "mreq_after_abandon", |status| {
         status.state.is_terminal()
     })

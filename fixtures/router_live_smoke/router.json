@@ -1,0 +1,60 @@
+{
+  "service": {
+    "timeouts": {
+      "attempt_timeout_ms": 360000,
+      "first_meaningful_event_timeout_ms": 120000,
+      "stream_idle_timeout_ms": 60000,
+      "transport_cleanup_grace_ms": 4000,
+      "min_viable_attempt_budget_ms": 500
+    },
+    "dispatch": {
+      "max_total_attempts": 5,
+      "max_attempts_per_key": 3,
+      "max_transport_slots": 2,
+      "max_pending_requests": 64,
+      "retry_max_attempts": 3,
+      "retry_base_backoff_ms": 200,
+      "retry_max_backoff_ms": 5000
+    },
+    "retention": {
+      "terminal_retention_ms": 86400000,
+      "max_terminal_requests": 1000,
+      "prune_interval_ms": 3600000
+    }
+  },
+  "providers": [
+    {
+      "id": "openrouter-main",
+      "provider": "openrouter",
+      "protocol": "openrouter",
+      "endpoint": "https://openrouter.ai/api/v1",
+      "credential_ref": "env://OPENROUTER_API_KEY",
+      "model": "openrouter/stealth/union-alpha",
+      "connect_timeout_ms": 15000,
+      "first_token_timeout_ms": 120000,
+      "idle_timeout_ms": 60000,
+      "overall_timeout_ms": 360000,
+      "max_output_tokens": 8192
+    }
+  ],
+  "credentials": [
+    {
+      "credential_id": "cred_openrouter_01",
+      "secret_ref": "env://OPENROUTER_API_KEY",
+      "provider_id": "openrouter",
+      "quota_group": "openrouter:smoke",
+      "concurrency_limit": 2
+    }
+  ],
+  "quota": {
+    "default_rate_limit_cooldown_ms": 30000,
+    "max_rate_limit_cooldown_ms": 300000,
+    "auth_quarantine_ms": 300000,
+    "probe_lease_ms": 30000
+  },
+  "access": {
+    "mode": "free_only",
+    "unknown_model_policy": "deny",
+    "pricing_ttl_ms": 2592000000
+  }
+}
