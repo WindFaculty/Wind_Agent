@@ -6,6 +6,7 @@
 //! delegation are *not* part of the WA03 control API: the view marks them
 //! unavailable instead of inventing numbers.
 
+use crate::delegation::DelegationView;
 use crate::plane::ControlPlaneClient;
 use wind_runtime::control::{
     ControlClientError, ControlProjection, ProjectionError, SnapshotView, TaskView,
@@ -27,19 +28,13 @@ pub struct ToolUsageView {
     pub note: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkerDelegationView {
-    pub available: bool,
-    pub note: String,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunView {
     pub task: TaskView,
     pub current_step: Option<String>,
     pub events: Vec<EventRecord>,
     pub tool_usage: ToolUsageView,
-    pub worker_delegation: WorkerDelegationView,
+    pub worker_delegation: DelegationView,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +50,7 @@ pub struct RunTracker {
     task: TaskView,
     events: Vec<EventRecord>,
     seen: std::collections::BTreeSet<u64>,
+    delegation: DelegationView,
 }
 
 impl RunTracker {
@@ -74,11 +70,17 @@ impl RunTracker {
             task: snapshot.task,
             events: Vec::new(),
             seen: std::collections::BTreeSet::new(),
+            delegation: DelegationView::unavailable(),
         }
     }
 
     pub fn task(&self) -> &TaskView {
         &self.task
+    }
+
+    /// Attach delegation state fetched separately from the control plane.
+    pub fn set_delegation(&mut self, delegation: DelegationView) {
+        self.delegation = delegation;
     }
 
     pub fn watermark(&self) -> u64 {
@@ -125,10 +127,7 @@ impl RunTracker {
                 unknown: true,
                 note: "tool usage is not exposed by the WA03 control API".to_string(),
             },
-            worker_delegation: WorkerDelegationView {
-                available: false,
-                note: "worker delegation is not implemented yet (WA04)".to_string(),
-            },
+            worker_delegation: self.delegation.clone(),
         }
     }
 }

@@ -14,6 +14,10 @@ crates, so an agent change never opens a bridge crate.
 
 | IF YOU NEED TO CHANGE | Open |
 |---|---|
+| Task/assignment contracts + DAG validation (WA04) | `src/tasks/` |
+| Scheduler, lease fencing, worker occupancy (WA04) | `src/scheduler/` |
+| Parent-child budget ledger (WA04) | `src/budget/` |
+| Worker lifecycle registry (WA04) | `src/workers/` |
 | Execution loop (model -> tool -> model) | `src/execution/execution_loop.rs` |
 | One model request (TX1/TX2 + model port) | `src/execution/model_step.rs` |
 | Turn context / history / instructions | `src/execution/execution_context.rs` |

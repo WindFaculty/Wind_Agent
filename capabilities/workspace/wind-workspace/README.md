@@ -9,6 +9,8 @@ owns **how** bytes move.
 
 | IF YOU NEED TO CHANGE | Open |
 |---|---|
+| Canonical resource identity / leases / capacity admission (WA04) | `src/resources/` |
+| Isolated worktrees + integration/verify gate (WA04) | `src/worktrees/` |
 | Local principal derivation (`prn_<host user>`) | `src/lib.rs` (`local_principal_id`) |
 | Workspace registration / resolve / list | `src/lib.rs` (`WorkspaceService`) |
 | Canonical root authority (`ResolvedWorkspaceContext`) | `src/authority.rs` |

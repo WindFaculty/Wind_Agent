@@ -17,6 +17,7 @@
 //! moved `ApprovalState` + persistence rows/ports here.
 
 pub mod approval;
+pub mod grants;
 pub mod policy;
 pub mod ports;
 pub mod sandbox;
@@ -32,4 +33,10 @@ pub use policy::{
 pub use sandbox::{
     EnforcementMechanism, SandboxCapabilities, SandboxConfig, SandboxError, SandboxPlan,
     SandboxPreflight, SandboxProfile, SandboxService,
+};
+
+// WA04 — resource grants checked before dispatch and revalidated before effect.
+pub use grants::{
+    check as check_grant, revalidate as revalidate_grant, EffectAuthorization, GrantDecision,
+    GrantRequirement, GrantScope, GrantSet, ResourceGrant, Revalidation, RevocationReceipt,
 };

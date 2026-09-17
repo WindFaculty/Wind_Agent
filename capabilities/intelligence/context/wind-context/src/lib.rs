@@ -41,6 +41,7 @@ pub mod history;
 pub mod instruction;
 pub mod pack;
 pub mod planner;
+pub mod planning;
 pub mod working_set;
 
 pub use agent_phase::AgentPhase;
@@ -67,6 +68,9 @@ pub use planner::{
     ArchitectureFacts, ArchitectureInference, ArchitectureModel, CapabilityMatch, ClaimStatus,
     PlanRequest, PlanTarget, RetrievalPlan, RiskDimension, RiskLevel, RiskProfile, ScopeLevel,
     TaskAnalysis, TaskIntent, TaskRequest,
+};
+pub use planning::{
+    CompactionContract, InstructionItem, PlanProposal, ProposedEdge, ProposedTask,
 };
 pub use working_set::{
     FileState, Hypothesis, SymbolRef, TaskScope, WorkingSet, WorkingSetError,

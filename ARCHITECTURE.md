@@ -59,15 +59,44 @@ transition; an expired cursor forces a resnapshot; every mutating method
 requires an idempotency key; a bad peer/frame fails closed without stopping the
 host.
 
+## Delegation (WA04)
+
+A parent agent delegates durable child tasks; the Rust scheduler decides
+dispatch, lease and budget; a worker returns artifacts and evidence, and never
+writes the parent terminal state.
+
+- task graph: `wind-agent::tasks` (`TaskSpec`, `TaskEdge`, `Assignment`,
+  `WorkerResult`, explicit transition table) with a `DagValidator` that rejects
+  cycles, missing dependencies and depth overflow *before* scheduling;
+- scheduler: `wind-agent::scheduler` (bounded fair ready queue, bounded worker
+  pool, generation + CAS lease fencing, retry/replace/accept_partial/
+  skip_optional/escalate/fail_parent, restart reconciliation);
+- budget: `wind-agent::budget` (atomic parent -> child reservation, settle
+  actual, keep the reserve when usage is unknown, idempotent retry);
+- resources: `wind-workspace::resources` (canonical global identity, all-or-
+  nothing leases with a fencing token, acquisition order + deadlock detection,
+  capacity admission) and `wind-workspace::worktrees` (isolated worktree,
+  base/conflict/test/scope integration gate);
+- grants: `wind-security::grants` (checked at dispatch, revalidated before the
+  effect; revocation never claims the external process stopped);
+- context: `wind-context::planning` (proposal only; compaction preserves goal,
+  constraints, decisions, grants, budget and pins and never elevates an
+  untrusted instruction).
+
+Invariants: a late result from a superseded generation is fenced; an
+unconfirmed-dead worker keeps its occupancy until stopped; success is a claim
+until integration verification completes the parent; a retry never reserves
+budget twice; two writers on one canonical resource are serialized or conflict.
+
 ## Ownership (single writer per table group)
 
 | Capability | Owns (schema) | Test command |
 |---|---|---|
-| agent | sessions, turns, turn_messages, tasks, task_attempts, agents, agent_runs, snapshots, events, command_idempotency | `cargo test -p wind-agent -p wind-session --locked` |
+| agent | sessions, turns, turn_messages, tasks, task_attempts, task_specs, task_edges, task_assignments, worker_results, budget_reservations, agents, agent_runs, snapshots, events, command_idempotency | `cargo test -p wind-agent -p wind-session --locked` |
 | intelligence | working_sets | `cargo test -p wind-context -p wind-code-intelligence --locked` |
 | execution | tool_operations, tool_attempts, tool_results, process_registry, file_checkpoints, verification_runs | `cargo test -p wind-tooling --locked` |
-| workspace | workspaces, principals, artifacts, artifact_orphans | `cargo test -p wind-workspace --locked` |
-| security | approval_requests, approval_decisions | `cargo test -p wind-security --locked` |
+| workspace | workspaces, principals, artifacts, artifact_orphans, resource_leases | `cargo test -p wind-workspace --locked` |
+| security | approval_requests, approval_decisions, resource_grants | `cargo test -p wind-security --locked` |
 | router | model_requests, model_tool_calls, model_usage (router.db) | `cargo test -p wind-router -p wind-model --locked` |
 | platform | schema_versions (migration ledger) | `cargo test -p wind-platform --locked` |
 

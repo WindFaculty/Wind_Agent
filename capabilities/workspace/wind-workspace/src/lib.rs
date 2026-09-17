@@ -15,7 +15,9 @@ pub mod authority;
 pub mod error;
 pub mod path;
 pub mod ports;
+pub mod resources;
 pub mod rows;
+pub mod worktrees;
 
 pub use authority::{
     resolve_context, FilesystemScope, ResolvedWorkspaceContext, WorkspaceContextOptions,
@@ -25,7 +27,16 @@ pub use path::{
     hash_file, path_under, sha256_hex, FileIdentity, PathError, PathResolver, ResolvedPath,
 };
 pub use ports::WorkspaceStore;
+pub use resources::{
+    canonicalize, AdmissionError, CapacityLedger, LeaseGrant, LeaseHoldState, LeaseRequest,
+    ResourceArbiter, ResourceConflict, ResourceError, ResourceKey, ResourceKind, ResourceLease,
+    ResourceScope,
+};
 pub use rows::{PrincipalRow, WorkspaceRow};
+pub use worktrees::{
+    integrate, IntegrationDecision, IntegrationInput, IntegrationRejection, MergeConflict,
+    WorktreePlan,
+};
 
 use std::path::Path;
 use std::sync::Arc;

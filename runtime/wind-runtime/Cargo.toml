@@ -30,3 +30,24 @@ toml.workspace = true
 wind-fixtures.workspace = true
 tempfile.workspace = true
 rusqlite.workspace = true
+
+# WA04 delegation acceptance (gate matrix WA04-T01..T06).
+[[test]]
+name = "delegation_task_dag"
+path = "../../tests/system/delegation/task_dag.rs"
+
+[[test]]
+name = "delegation_worker_fencing"
+path = "../../tests/system/delegation/worker_fencing.rs"
+
+[[test]]
+name = "delegation_resource_arbitration"
+path = "../../tests/system/delegation/resource_arbitration.rs"
+
+[[test]]
+name = "delegation_budget"
+path = "../../tests/system/delegation/budget.rs"
+
+[[test]]
+name = "delegation_recovery_context"
+path = "../../tests/system/delegation/recovery_context.rs"

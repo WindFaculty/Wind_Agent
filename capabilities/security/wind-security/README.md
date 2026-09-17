@@ -6,6 +6,7 @@ Security capability (Core V2, P09): deterministic policy decisions, exact-operat
 
 | IF YOU NEED TO CHANGE | Open |
 |---|---|
+| Resource grants + revalidation before an effect (WA04) | `src/grants/` |
 | ALLOW / ASK / DENY evaluation, rule precedence | `src/policy/engine.rs` |
 | Policy rule/config shape, `tool_id` patterns | `src/policy/config.rs` |
 | Policy config validation error | `src/policy/error.rs` |

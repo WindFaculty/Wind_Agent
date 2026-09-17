@@ -26,6 +26,7 @@
 
 pub(crate) mod events;
 
+pub mod budget;
 pub mod cancellation;
 pub mod completion;
 pub mod domain;
@@ -34,8 +35,11 @@ pub mod execution;
 pub mod facade;
 pub mod ports;
 pub mod recovery;
+pub mod scheduler;
+pub mod tasks;
 pub mod termination;
 pub mod verification;
+pub mod workers;
 
 pub use domain::agent::{
     AgentConfig, ContextStrategy, DEFAULT_CODING_INSTRUCTION, DEFAULT_PRODUCT_INSTRUCTION,
@@ -91,3 +95,20 @@ pub use termination::loop_detector::{LoopDetector, LoopPattern, LoopSignal, Step
 pub use verification::{
     command_plan, request_from_targets, resolve_verification, VerificationRunner,
 };
+
+// WA04 — delegation: task DAG, scheduler/worker lifecycle, budget and recovery.
+pub use budget::{BudgetAmount, BudgetError, BudgetLedger, ReservationId, ReservationState};
+pub use recovery::delegation::DelegationRecovery;
+pub use scheduler::{
+    reconcile as reconcile_restart, AssignmentLease, AttemptReceipt, ChildObservation,
+    Completion as SchedulerCompletion, FenceError, LeaseError, LeaseTable, RestartAction,
+    RestartPlan, Scheduler, SchedulerConfig, SchedulerError,
+};
+pub use tasks::{
+    can_transition, transition, validate, OutputContract, InputRef, Assignment, AssignmentId,
+    DagError, DagLimits, EvidenceRef, InMemoryTaskGraphStore, RecoveryAction, RecoveryPolicy,
+    ResourceMode, ResourceRequirement, StoreError, TaskEdge, TaskGraphStore, TaskNode, TaskSpec,
+    TransitionError, ValidatedDag, VersionPin, WorkerOutput, WorkerResult, WorkerRole,
+    WorkerStatus,
+};
+pub use workers::{WorkerError, WorkerId, WorkerRegistry, WorkerState};

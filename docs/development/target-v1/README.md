@@ -1,6 +1,6 @@
 # Kế hoạch triển khai kiến trúc đích WindAgent v1
 
-Ngày lập: 17/09/2026. Trạng thái: **WA00 hoàn tất (17/09/2026), WA01 hoàn tất (18/09/2026), WA02 hoàn tất (18/09/2026), WA03 hoàn tất (18/09/2026)** — baseline khóa tại [baseline.md](../../architecture/target-v1/baseline.md); WA01 chốt kết quả B01–B09 tại [WA01-backlog.md](WA01-backlog.md); WA02 chốt layout capability tại [progress/WA02.md](progress/WA02.md) và [ARCHITECTURE.md](../../../ARCHITECTURE.md); WA03 chốt host/control plane tại [progress/WA03.md](progress/WA03.md). Kế tiếp: WA04; WA04–WA10 vẫn PLANNED.
+Ngày lập: 17/09/2026. Trạng thái: **WA00 hoàn tất (17/09/2026), WA01 hoàn tất (18/09/2026), WA02 hoàn tất (18/09/2026), WA03 hoàn tất (18/09/2026), WA04 hoàn tất (18/09/2026)** — baseline khóa tại [baseline.md](../../architecture/target-v1/baseline.md); WA01 chốt kết quả B01–B09 tại [WA01-backlog.md](WA01-backlog.md); WA02 chốt layout capability tại [progress/WA02.md](progress/WA02.md) và [ARCHITECTURE.md](../../../ARCHITECTURE.md); WA03 chốt host/control plane tại [progress/WA03.md](progress/WA03.md); WA04 chốt task DAG/worker/budget/lease tại [progress/WA04.md](progress/WA04.md). Kế tiếp: WA05; WA05–WA10 vẫn PLANNED.
 Nguồn yêu cầu: [WindAgent_Target_Architecture_v1.md](../../../WindAgent_Target_Architecture_v1.md). Các mã WA độc lập với G00–G04 và P00–P37 trước đây.
 
 ## 1. Đọc và thực hiện

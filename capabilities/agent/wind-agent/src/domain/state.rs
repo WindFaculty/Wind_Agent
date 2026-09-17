@@ -53,6 +53,7 @@ wind_kernel::string_enum!(
         WaitingApproval => "WAITING_APPROVAL",
         WaitingChildren => "WAITING_CHILDREN",
         Verifying => "VERIFYING",
+        Paused => "PAUSED",
         RetryPending => "RETRY_PENDING",
         Completed => "COMPLETED",
         Failed => "FAILED",

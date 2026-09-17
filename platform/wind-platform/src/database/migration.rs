@@ -43,6 +43,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0005_working_set",
         sql: include_str!("../../../../migrations/sqlite/0005_working_set.sql"),
     },
+    Migration {
+        version: 6,
+        name: "0006_delegation",
+        sql: include_str!("../../../../migrations/sqlite/0006_delegation.sql"),
+    },
 ];
 
 pub fn latest_version() -> u32 {
@@ -246,6 +251,77 @@ mod tests {
             .unwrap();
         let error = migrate(&mut connection, None).unwrap_err();
         assert!(matches!(error, StorageError::MigrationChecksum { .. }));
+    }
+
+    #[test]
+    fn delegation_tables_exist_at_head() {
+        let mut connection = memory();
+        migrate(&mut connection, None).unwrap();
+        for table in [
+            "task_specs",
+            "task_edges",
+            "task_assignments",
+            "worker_results",
+            "budget_reservations",
+            "resource_leases",
+            "resource_grants",
+        ] {
+            let count: i64 = connection
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                    rusqlite::params![table],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(count, 1, "missing delegation table {table}");
+        }
+    }
+
+    #[test]
+    fn delegation_migration_preserves_old_task_rows() {
+        let mut connection = memory();
+        migrate(&mut connection, Some(5)).unwrap();
+        connection
+            .execute(
+                "INSERT INTO principals(principal_id, kind, created_at)
+                 VALUES ('prn_1', 'local_user', '2026-09-18T00:00:00Z')",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO workspaces(workspace_id, principal_id, canonical_root, created_at)
+                 VALUES ('wsp_1', 'prn_1', 'c:/repo', '2026-09-18T00:00:00Z')",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO sessions(session_id, principal_id, workspace_id, state, created_at, updated_at)
+                 VALUES ('ses_1', 'prn_1', 'wsp_1', 'ACTIVE', '2026-09-18T00:00:00Z', '2026-09-18T00:00:00Z')",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO tasks(task_id, session_id, state, created_at, updated_at)
+                 VALUES ('tsk_1', 'ses_1', 'PENDING', '2026-09-18T00:00:00Z', '2026-09-18T00:00:00Z')",
+                [],
+            )
+            .unwrap();
+
+        migrate(&mut connection, None).unwrap();
+
+        let state: String = connection
+            .query_row(
+                "SELECT state FROM tasks WHERE task_id = 'tsk_1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(state, "PENDING", "old task rows survive the WA04 migration");
+        let applied = current_version(&connection).unwrap();
+        assert_eq!(applied, latest_version());
     }
 
     #[test]

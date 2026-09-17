@@ -9,6 +9,7 @@
 
 #![allow(clippy::result_large_err)]
 
+pub mod delegation;
 pub mod mission;
 pub mod plane;
 pub mod runs;
@@ -18,10 +19,14 @@ pub mod shell;
 #[cfg(test)]
 pub(crate) mod testing;
 
+pub use delegation::{
+    annotate_depth, DelegationView, ReservationSummary, TaskTreeNode, WaitReason,
+};
 pub use mission::{MissionCreateError, MissionDraft, MissionError};
 pub use plane::ControlPlaneClient;
-pub use runs::{
-    EventRecord, PollOutcome, RunTracker, RunView, ToolUsageView, WorkerDelegationView,
-};
+pub use runs::{EventRecord, PollOutcome, RunTracker, RunView, ToolUsageView};
+
+/// WA03 name retained for the delegation slot in the Runs view.
+pub type WorkerDelegationView = DelegationView;
 pub use settings::{PrivacyMode, SecretInput, SecretSink, SettingsError, SettingsModel};
 pub use shell::DesktopShell;

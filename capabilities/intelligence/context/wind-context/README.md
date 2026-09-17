@@ -19,6 +19,7 @@ an adapter-mapped `ArchitectureFacts` bundle and never touches the filesystem.
 
 | IF YOU NEED TO CHANGE | Open |
 |---|---|
+| Delegation proposals + compaction contract (WA04) | `src/planning/` |
 | Canonical message list / system-vs-history rules | `src/context_builder.rs` |
 | Truncation policy (reject vs drop oldest history) | `src/context_builder.rs` |
 | Token estimate (bytes/4) and input budget math | `src/budget/token_budget.rs` |
