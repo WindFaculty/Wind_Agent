@@ -63,6 +63,27 @@ impl TurnRepository {
         Ok(out)
     }
 
+    /// Every non-terminal turn across all sessions (startup recovery).
+    pub fn list_nonterminal(&self, conn: &ReadConn<'_>) -> Result<Vec<TurnRow>> {
+        let mut statement = conn
+            .raw()
+            .prepare(
+                "SELECT turn_id, session_id, ordinal, state, execution_phase, revision,
+                        created_at, updated_at
+                 FROM turns WHERE state IN ('CREATED','RUNNING')
+                 ORDER BY session_id, ordinal",
+            )
+            .map_err(StorageError::from)?;
+        let rows = statement
+            .query_map(rusqlite::params![], map_turn_row)
+            .map_err(StorageError::from)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(StorageError::from)??);
+        }
+        Ok(out)
+    }
+
     pub fn max_ordinal(&self, conn: &ReadConn<'_>, session: &SessionId) -> Result<u64> {
         let value: Option<i64> = conn
             .raw()

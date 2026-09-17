@@ -13,11 +13,14 @@ use crate::bootstrap::error::AppError;
 use std::sync::Arc;
 use std::time::Instant;
 use wind_adapters::filesystem::ArtifactStore;
+use wind_adapters::persistence::{ToolOperationRepository, TurnRepository as StorageTurns};
+use wind_agent::{AgentRuntime, TurnPhase, TurnState};
 use wind_kernel::Clock;
 use wind_kernel::CorrelationId;
 use wind_platform::database::Storage;
 use wind_session::recovery::SessionRecovery;
 use wind_session::{SessionService, SnapshotService};
+use wind_tooling::ToolOperationState;
 
 /// Structured recovery outcome surfaced to CLI/evidence.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -57,6 +60,77 @@ impl RecoverySummary {
             "duration_ms": self.duration_ms,
         })
     }
+}
+
+/// WA01 B03: outcome of classifying held turns at startup.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TurnRecoveryReport {
+    pub held_turns: u64,
+    /// Held turns with no unresolved effect: resumable by a same-key retry.
+    pub resumable_turns: u64,
+    /// Held turns finalized as FAILED because an effect may exist.
+    pub failed_turns: u64,
+}
+
+/// WA01 B03: a held turn must never stay non-terminal without a path forward.
+///
+/// At startup, after tool reconciliation, every held turn is classified:
+///
+/// * no operation may have an unresolved external effect -> the turn stays
+///   held and a same-key retry can resume it (WA01 B02);
+/// * an operation is `DISPATCHING`/`DISPATCHED`/`OUTCOME_UNKNOWN` -> the turn
+///   is finalized as `FAILED` with the unresolved operation named. The
+///   operation itself stays `OUTCOME_UNKNOWN` for reconciliation; nothing is
+///   replayed.
+pub(crate) fn classify_held_turns(
+    storage: &Arc<Storage>,
+    agent: &AgentRuntime,
+    correlation_id: &CorrelationId,
+) -> Result<TurnRecoveryReport, AppError> {
+    let turns = storage.read(|conn| StorageTurns.list_nonterminal(conn))?;
+    let mut report = TurnRecoveryReport::default();
+    for turn in turns {
+        if turn.execution_phase != Some(TurnPhase::RecoveryHold) {
+            continue;
+        }
+        report.held_turns += 1;
+        let id = turn.turn_id.clone();
+        let operations =
+            storage.read(move |conn| ToolOperationRepository.list_by_turn(conn, &id))?;
+        let blocker = operations
+            .iter()
+            .find(|operation| operation_blocks_resume(operation.state));
+        match blocker {
+            Some(operation) => {
+                let reason = format!(
+                    "recovery: unresolved external effect for operation {} ({}); replay forbidden",
+                    operation.operation_id,
+                    operation.state.as_str()
+                );
+                if agent.finalize_turn(
+                    &turn.turn_id,
+                    TurnState::Failed,
+                    Some(&reason),
+                    correlation_id,
+                )? {
+                    report.failed_turns += 1;
+                }
+            }
+            None => report.resumable_turns += 1,
+        }
+    }
+    Ok(report)
+}
+
+/// One authority for the states that block a resume: an operation that may
+/// have reached a side effect must never re-enter the model loop unreconciled.
+pub(crate) fn operation_blocks_resume(state: ToolOperationState) -> bool {
+    matches!(
+        state,
+        ToolOperationState::Dispatching
+            | ToolOperationState::Dispatched
+            | ToolOperationState::OutcomeUnknown
+    )
 }
 
 pub struct RecoveryCoordinator;

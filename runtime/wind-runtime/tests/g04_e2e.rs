@@ -576,6 +576,25 @@ fn e2e_07_crash_after_dispatch_is_reconciled_without_replay() {
         !dir.path().join("crash.txt").exists(),
         "no blind replay after restart"
     );
+
+    // WA01 B03: the held turn must not stay non-terminal once its effect is
+    // unresolved; it finalizes honestly and the session becomes completable.
+    let turn = read_pool(dir.path())
+        .with_connection({
+            let turn_id = turn_id.clone();
+            move |conn| TurnRepository.get(conn, &turn_id)
+        })
+        .expect("read turn")
+        .expect("turn exists");
+    assert_eq!(
+        turn.state,
+        TurnState::Failed,
+        "an unresolved effect must finalize the turn honestly"
+    );
+    assert_eq!(turn.execution_phase, None, "the hold must be cleared");
+    let mut payload = BTreeMap::new();
+    payload.insert("session_id", serde_json::json!(session.as_str()));
+    command(&reopened, CommandKind::SessionComplete, payload);
     reopened.shutdown().unwrap();
 }
 

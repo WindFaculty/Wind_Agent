@@ -1,0 +1,164 @@
+== wind-runtime g04_e2e (B03 assertion in e2e_07) ==
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+At C:\Users\Admin\AppData\Local\Temp\opencode\wa01\collect-b03-evidence.ps1:16 char:19
++ ... argeted += (cargo test -p wind-runtime --test g04_e2e --locked 2>&1 | ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.20s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\g04_e2e.rs (target\debug\deps\g04_e2e-62335b5bb5aeb04c.exe)
+
+running 10 tests
+test informational_turn_without_effects_completes ... ok
+test coding_task_with_effects_requires_a_verification_plan ... ok
+test e2e_02_approval_denied_never_executes ... ok
+test e2e_04_approval_tampering_invalidates ... ok
+test e2e_03_path_escape_is_denied ... ok
+test e2e_09_approved_resume_correlates_the_tool_result ... ok
+test e2e_07_crash_after_dispatch_is_reconciled_without_replay ... ok
+test e2e_01_fix_bug_completes_with_deterministic_verification ... ok
+test e2e_05_failed_verification_never_completes ... ok
+test e2e_06_cancel_terminates_a_running_process ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+
+
+== wind-runtime durable_runtime/g03_chat ==
+cargo :    Compiling wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+At C:\Users\Admin\AppData\Local\Temp\opencode\wa01\collect-b03-evidence.ps1:18 char:19
++ ... argeted += (cargo test -p wind-runtime --test durable_runtime --locke ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...e\wind-runtime):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.41s
+     Running tests\durable_runtime.rs (target\debug\deps\durable_runtime-b2fdf3b7fe42b07b.exe)
+
+running 17 tests
+test g02_vertical_slice_rejects_unknown_workspace ... ok
+test g02_second_runtime_for_same_root_is_busy ... ok
+test g02_command_idempotency_same_key_different_payload_conflicts ... ok
+test g02_expected_version_conflict_is_reported ... ok
+test g02_rejected_commands_do_not_persist_idempotency_records ... ok
+test g02_event_cursor_replay_and_dedup ... ok
+test g02_complete_requires_no_nonterminal_turn ... ok
+test g02_concurrent_duplicate_commands_create_one_mutation ... ok
+test g02_artifact_integrity_and_orphan_reconciliation ... ok
+test g02_scenario_01_durable_session_survives_restart ... ok
+test g02_shutdown_releases_ownership_for_next_runtime ... ok
+test g02_fork_creates_new_id_and_leaves_source_unchanged ... ok
+test g02_snapshot_accelerates_and_survives_corruption ... ok
+test g02_command_idempotency_same_key_same_payload ... ok
+test g02_session_lifecycle_matrix_and_invalid_transitions ... ok
+test g02_recovery_marks_nonterminal_work_and_preserves_state ... ok
+test g02_backup_restore_roundtrip ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+
+
+cargo :    Compiling wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+At C:\Users\Admin\AppData\Local\Temp\opencode\wa01\collect-b03-evidence.ps1:19 char:19
++ ... argeted += (cargo test -p wind-runtime --test g03_chat --locked 2>&1  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...e\wind-runtime):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.38s
+     Running tests\g03_chat.rs (target\debug\deps\g03_chat-b0caea824017c9b1.exe)
+
+running 11 tests
+test g03_gateway_is_the_only_model_path_and_exposes_metrics ... ok
+test g03_durable_turn_cancel_command_marks_turn_cancelled ... ok
+test g03_secret_isolation_no_plaintext_credential_in_db_or_events ... ok
+test g03_multiple_turns_share_history_in_context ... ok
+test g03_budget_rejection_happens_before_dispatch ... ok
+test g03_tool_calls_are_normalized_persisted_and_not_executed ... ok
+test g03_basic_chat_persists_history_usage_and_survives_restart ... ok
+test g03_recovery_interrupts_inflight_model_requests ... ok
+test g03_runtime_is_responsive_while_no_requests_are_active ... ok
+test g03_cancellation_stops_the_stream_and_leaves_a_usable_session ... ok
+test g03_timeout_terminates_without_hanging ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s
+
+
+== wind-adapters session_recovery/p21_acceptance ==
+cargo :    Compiling wind-adapters v0.1.0 (D:\code_ca_nhan\WindAgent\adapters\wind-adapters)
+At C:\Users\Admin\AppData\Local\Temp\opencode\wa01\collect-b03-evidence.ps1:21 char:19
++ ... argeted += (cargo test -p wind-adapters --test session_recovery --loc ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...\wind-adapters):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.44s
+     Running tests\session_recovery.rs (target\debug\deps\session_recovery-f1f3213b45d9a4b1.exe)
+
+running 3 tests
+test recovery_hold_resumes_once_and_keeps_the_turn_state ... ok
+test recovery_marks_nonterminal_turns_without_resetting_state ... ok
+test valid_snapshot_accelerates_and_corruption_rebuilds_from_authority ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+
+cargo :    Compiling wind-adapters v0.1.0 (D:\code_ca_nhan\WindAgent\adapters\wind-adapters)
+At C:\Users\Admin\AppData\Local\Temp\opencode\wa01\collect-b03-evidence.ps1:22 char:19
++ ... argeted += (cargo test -p wind-adapters --test p21_acceptance --locke ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...\wind-adapters):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.10s
+     Running tests\p21_acceptance.rs (target\debug\deps\p21_acceptance-b83e63a98c987ca7.exe)
+
+running 5 tests
+test internal_acceptance_corpus_is_complete ... ok
+test a_wrong_architecture_doc_never_overrides_source_truth ... ok
+test cross_capability_tasks_match_more_than_one_area ... ok
+test every_acceptance_task_plans_with_authoritative_evidence ... ok
+test acceptance_planning_is_deterministic ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 46.08s
+
+
+== wind-cli p29/p27 ==
+cargo :    Compiling wind-cli v0.1.0 (D:\code_ca_nhan\WindAgent\apps\cli)
+At C:\Users\Admin\AppData\Local\Temp\opencode\wa01\collect-b03-evidence.ps1:24 char:19
++ ... argeted += (cargo test -p wind-cli --test p29_session_recovery_ux --l ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...Agent\apps\cli):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.14s
+     Running tests\p29_session_recovery_ux.rs (target\debug\deps\p29_session_recovery_ux-8459964c4fecff1a.exe)
+
+running 6 tests
+test resume_prompt_accepts_yes_and_empty ... ok
+test resume_prompt_declines_no_and_eof ... ok
+test explicit_paused_session_still_requires_resume ... ok
+test recovery_summary_is_presented_in_human_mode ... ok
+test json_mode_never_prompts_and_stays_silent ... ok
+test non_interactive_chat_creates_fresh_session ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+
+
+cargo :    Compiling wind-cli v0.1.0 (D:\code_ca_nhan\WindAgent\apps\cli)
+At C:\Users\Admin\AppData\Local\Temp\opencode\wa01\collect-b03-evidence.ps1:25 char:19
++ ... argeted += (cargo test -p wind-cli --test p27_coding_ux --locked 2>&1 ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...Agent\apps\cli):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.54s
+     Running tests\p27_coding_ux.rs (target\debug\deps\p27_coding_ux-867461c2ca1b352b.exe)
+
+running 4 tests
+test p27_json_mode_waiting_approval_is_parseable ... ok
+test p27_non_interactive_approval_exits_without_hanging ... ok
+test p27_human_mode_renders_clean_steps ... ok
+test p27_json_mode_is_clean_and_parseable ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+
+

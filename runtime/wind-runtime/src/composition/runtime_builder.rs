@@ -16,7 +16,7 @@ use crate::bootstrap::id_source::SystemIdSource;
 use crate::composition::chat_commands::ChatCommandHandler;
 use crate::composition::core_modules::{CommandDispatcher, RuntimeCore};
 use crate::composition::providers::{resolve_router_endpoint, ModelRuntime, RouterSettings};
-use crate::composition::recovery::{RecoveryCoordinator, RecoverySummary};
+use crate::composition::recovery::{classify_held_turns, RecoveryCoordinator, RecoverySummary};
 use crate::composition::repositories;
 use crate::composition::session_commands::SessionCommandHandler;
 use crate::composition::tooling::Tooling;
@@ -303,6 +303,21 @@ impl WindRuntime {
                 unknown_operations = tool_reconcile.unknown_operations,
                 orphaned_processes = tool_reconcile.orphaned_processes,
                 "tool ledger reconciled after restart"
+            );
+        }
+
+        // WA01 B03: a held turn with an unresolved external effect cannot be
+        // resumed; finalize it honestly instead of leaving a non-terminal turn
+        // that blocks `session complete` forever. Resumable holds stay held.
+        let turn_recovery = classify_held_turns(&storage, model.agent(), &correlation_id)?;
+        if turn_recovery.failed_turns > 0 {
+            tracing::warn!(
+                component = "wind-app",
+                event = "turns.reconciled",
+                held_turns = turn_recovery.held_turns,
+                resumable_turns = turn_recovery.resumable_turns,
+                failed_turns = turn_recovery.failed_turns,
+                "held turns with unresolved effects were finalized"
             );
         }
 

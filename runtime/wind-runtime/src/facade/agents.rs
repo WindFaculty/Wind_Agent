@@ -7,6 +7,7 @@
 use crate::bootstrap::error::AppError;
 use crate::composition::adapters::AgentWorkspace;
 use crate::composition::core_modules::{map, RuntimeCore};
+use crate::composition::recovery::operation_blocks_resume;
 use serde_json::json;
 use std::path::Path;
 use std::sync::Arc;
@@ -71,12 +72,10 @@ impl AgentFacade {
         }
         for operation in &operations {
             let blocker = match operation.state {
-                ToolOperationState::Dispatching
-                | ToolOperationState::Dispatched
-                | ToolOperationState::OutcomeUnknown => Some(format!(
+                state if operation_blocks_resume(state) => Some(format!(
                     "operation {} may have an unresolved external effect ({})",
                     operation.operation_id,
-                    operation.state.as_str()
+                    state.as_str()
                 )),
                 ToolOperationState::WaitingApproval if block_on_pending_approval => Some(format!(
                     "operation {} is waiting for an approval decision",
