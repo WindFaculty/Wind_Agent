@@ -1,0 +1,30 @@
+{
+  "task_id": "WA08-SKILLS-01",
+  "oracle_kind": "independent_verifier",
+  "resolver_errors": {
+    "missing_tool": "carries_dependency_path",
+    "dependency_cycle": "carries_dependency_path",
+    "hash_mismatch": "carries_subject_hash",
+    "incompatible_version": "carries_required_available"
+  },
+  "permission_policy": {
+    "new_permission": "REQUIRES_USER_GRANT",
+    "denied_permission": "DENIED",
+    "auto_grant": false,
+    "effective_grant_unchanged": true
+  },
+  "staging": {
+    "generated_code": "AWAITING_ISOLATED_EXECUTION",
+    "clean_package": "VALIDATED_FOR_CURRENT_TOOLS",
+    "missing_tool": "BLOCKED"
+  },
+  "registry": {
+    "downgrade": "must_use_rollback",
+    "emergency_revoke": "overrides_running_pins",
+    "events": "append_only"
+  },
+  "notes": [
+    "A resolver failure always explains the dependency path.",
+    "A generated skill never widens the effective grant."
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "task_id": "WA08-MEMORY-01",
+  "oracle_kind": "independent_verifier",
+  "verdicts": {
+    "contradicted_source": "REVOKED",
+    "changed_revision": "DEPRECATED",
+    "out_of_scope": "OUT_OF_SCOPE"
+  },
+  "retrieval_policy": {
+    "scope_axes": ["user", "project", "app", "version", "channel"],
+    "checks": ["status_active", "not_expired", "confidence", "source_freshness"],
+    "reference_only": true,
+    "cross_project_leak": false
+  },
+  "collection_policy": {
+    "idempotent_key": ["run_id", "bundle_version"],
+    "missing_fields": "unknown",
+    "failure_runs_retained": true,
+    "private_chain_of_thought": "never_collected"
+  },
+  "notes": [
+    "A contradicting source revokes a lesson; a revision change deprecates it.",
+    "A lesson for project A is never returned for a project B query."
+  ]
+}

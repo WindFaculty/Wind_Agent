@@ -40,6 +40,8 @@ wind-code-intelligence.workspace = true
 wind-integration-unity.workspace = true
 wind-integration-unreal.workspace = true
 wind-integration-research.workspace = true
+wind-memory.workspace = true
+wind-skills.workspace = true
 
 # WA05 integration gate acceptance (WA05-T01..T06).
 [[test]]
@@ -71,6 +73,11 @@ path = "../../tests/system/recording/gates.rs"
 [[test]]
 name = "engine_recovery"
 path = "../../tests/system/engine_recovery/gates.rs"
+
+# WA08 memory/skills acceptance (WA08-T01..T06 + builtin conformance).
+[[test]]
+name = "memory_skills_gates"
+path = "../../tests/system/memory_skills/gates.rs"
 
 # WA04 delegation acceptance (gate matrix WA04-T01..T06).
 [[test]]

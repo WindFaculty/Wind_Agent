@@ -25,7 +25,10 @@ pub use delegation::{
     annotate_depth, DelegationView, ReservationSummary, TaskTreeNode, WaitReason,
 };
 pub use integrations::{IntegrationHealth, IntegrationStatus, IntegrationsView};
-pub use features::{RecordingState, RecordingView};
+pub use features::{
+    InstalledSkillView, LessonRowView, MemoryAction, MemoryView, RecordingState, RecordingView,
+    ResolverStatusView, SkillAction, SkillsView,
+};
 pub use mission::{MissionCreateError, MissionDraft, MissionError};
 pub use plane::ControlPlaneClient;
 pub use runs::{EventRecord, PollOutcome, RunTracker, RunView, ToolUsageView};

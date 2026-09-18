@@ -2448,6 +2448,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wind-memory"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "wind-kernel",
+]
+
+[[package]]
 name = "wind-model"
 version = "0.1.0"
 dependencies = [
@@ -2534,12 +2544,14 @@ dependencies = [
  "wind-integration-unity",
  "wind-integration-unreal",
  "wind-kernel",
+ "wind-memory",
  "wind-model",
  "wind-platform",
  "wind-protocol",
  "wind-router",
  "wind-security",
  "wind-session",
+ "wind-skills",
  "wind-tooling",
  "wind-workspace",
 ]
@@ -2575,6 +2587,18 @@ dependencies = [
  "wind-kernel",
  "wind-platform",
  "wind-protocol",
+]
+
+[[package]]
+name = "wind-skills"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "wind-kernel",
+ "wind-security",
 ]
 
 [[package]]

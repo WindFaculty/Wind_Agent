@@ -1,0 +1,11 @@
+{
+  "skill_id": "repo-tour",
+  "version": "1.0.0",
+  "source": "builtin",
+  "declared_trust": "VERIFIED",
+  "digest": "builtin:repo-tour@1.0.0",
+  "notes": [
+    "Shipped with the repository; reads the local code index only.",
+    "No network access, no generated executable."
+  ]
+}

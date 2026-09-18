@@ -8,6 +8,8 @@ members = [
     "capabilities/agent/session/wind-session",
     "capabilities/intelligence/context/wind-context",
     "capabilities/intelligence/wind-code-intelligence",
+    "capabilities/memory/wind-memory",
+    "capabilities/skills/wind-skills",
     "capabilities/security/wind-security",
     "platform/wind-platform",
     "adapters/wind-adapters",
@@ -94,6 +96,8 @@ wind-tooling = { path = "capabilities/execution/wind-tooling" }
 wind-session = { path = "capabilities/agent/session/wind-session" }
 wind-context = { path = "capabilities/intelligence/context/wind-context" }
 wind-code-intelligence = { path = "capabilities/intelligence/wind-code-intelligence" }
+wind-memory = { path = "capabilities/memory/wind-memory" }
+wind-skills = { path = "capabilities/skills/wind-skills" }
 wind-security = { path = "capabilities/security/wind-security" }
 wind-platform = { path = "platform/wind-platform" }
 wind-adapters = { path = "adapters/wind-adapters" }

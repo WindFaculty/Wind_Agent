@@ -89,7 +89,9 @@
       "manifest": "apps/desktop/CAPABILITY.toml",
       "owned_state_machines": [
         "desktop_control_view",
-        "integrations_view"
+        "integrations_view",
+        "memory_view",
+        "skills_view"
       ],
       "owned_tables": [],
       "public_entrypoints": [
@@ -256,6 +258,34 @@
     },
     {
       "crates": [
+        "capabilities/memory/wind-memory"
+      ],
+      "dependencies": [
+        "kernel"
+      ],
+      "id": "memory",
+      "manifest": "capabilities/memory/CAPABILITY.toml",
+      "owned_state_machines": [
+        "evidence_collection",
+        "lesson_lifecycle",
+        "memory_invalidation",
+        "memory_retrieval"
+      ],
+      "owned_tables": [
+        "evidence_links",
+        "memory_entries"
+      ],
+      "public_entrypoints": [
+        "wind-memory"
+      ],
+      "root": "capabilities/memory",
+      "test_commands": [
+        "cargo test -p wind-memory --locked",
+        "cargo test -p wind-runtime --test memory_skills_gates --locked"
+      ]
+    },
+    {
+      "crates": [
         "platform/wind-platform"
       ],
       "dependencies": [
@@ -392,6 +422,35 @@
     },
     {
       "crates": [
+        "capabilities/skills/wind-skills"
+      ],
+      "dependencies": [
+        "kernel",
+        "security"
+      ],
+      "id": "skills",
+      "manifest": "capabilities/skills/CAPABILITY.toml",
+      "owned_state_machines": [
+        "skill_generation",
+        "skill_installation",
+        "skill_manifest",
+        "skill_resolution"
+      ],
+      "owned_tables": [
+        "skill_installations",
+        "skill_versions"
+      ],
+      "public_entrypoints": [
+        "wind-skills"
+      ],
+      "root": "capabilities/skills",
+      "test_commands": [
+        "cargo test -p wind-runtime --test memory_skills_gates --locked",
+        "cargo test -p wind-skills --locked"
+      ]
+    },
+    {
+      "crates": [
         "apps/supervisor"
       ],
       "dependencies": [],
@@ -442,7 +501,7 @@
       ]
     }
   ],
-  "capability_count": 15,
+  "capability_count": 17,
   "generated_from": "CAPABILITY.toml manifests (entrypoints declared, not signature-parsed)",
   "schema_version": 1
 }

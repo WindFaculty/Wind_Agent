@@ -201,6 +201,21 @@ const POLICIES: &[Policy] = &[
         allowed_external: &[],
     },
     Policy {
+        name: "wind-memory",
+        // WA08 memory: run-evidence bundles, lessons, scoped retrieval and
+        // invalidation are domain records; persistence lives in adapters.
+        allowed_internal: &["wind-kernel"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-skills",
+        // WA08 skills: skill manifests, resolver, registry and generation.
+        // Permissions are checked against the security grant vocabulary and
+        // are never widened by a package.
+        allowed_internal: &["wind-kernel", "wind-security"],
+        allowed_external: &[],
+    },
+    Policy {
         name: "wind-session",
         allowed_internal: &[
             "wind-agent",
@@ -264,12 +279,14 @@ const POLICIES: &[Policy] = &[
             "wind-context",
             "wind-fixtures",
             "wind-kernel",
+            "wind-memory",
             "wind-model",
             "wind-platform",
             "wind-protocol",
             "wind-router",
             "wind-security",
             "wind-session",
+            "wind-skills",
             "wind-tooling",
             "wind-workspace",
             "wind-integration-sdk",

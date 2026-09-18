@@ -1,0 +1,22 @@
+# WA08 memory evaluation task (WA08-T01, WA08-T03, WA08-T06).
+schema_version = 1
+task_id = "WA08-MEMORY-01"
+title = "Sourced lesson invalidation and scoped retrieval"
+domain = "memory"
+gates = ["WA08-T01", "WA08-T03", "WA08-T06"]
+
+[fixture]
+crate = "wind-memory"
+oracle = "oracle.json"
+
+[scenarios]
+contradiction = { source_change = "report#section", expected = "REVOKED" }
+revision_change = { source = "src/lib.rs", from = "rev-1", to = "rev-2", expected = "DEPRECATED" }
+cross_project = { query = "B", lesson_scope = "A", expected = "OUT_OF_SCOPE" }
+idempotent_collection = true
+
+[invariants]
+memory_is_reference_only = true
+private_chain_of_thought = "excluded"
+missing_data = "unknown"
+pinned_references = "revalidate_before_mutate"

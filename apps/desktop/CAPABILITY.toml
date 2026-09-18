@@ -5,6 +5,6 @@ root = "apps"
 crates = ["apps/desktop"]
 public_entrypoints = ["wind-desktop", "wind_desktop::DesktopShell", "wind_desktop::IntegrationsView"]
 owned_tables = []
-owned_state_machines = ["desktop_control_view", "integrations_view"]
+owned_state_machines = ["desktop_control_view", "integrations_view", "memory_view", "skills_view"]
 dependencies = ["runtime"]
 test_commands = ["cargo test -p wind-desktop --locked"]

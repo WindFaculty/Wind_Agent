@@ -1,0 +1,25 @@
+# WA08 skills evaluation task (WA08-T02, WA08-T04, WA08-T06).
+schema_version = 1
+task_id = "WA08-SKILLS-01"
+title = "Resolver conformance, permission denial and registry rollback"
+domain = "skills"
+gates = ["WA08-T02", "WA08-T04", "WA08-T06"]
+
+[fixture]
+crate = "wind-skills"
+oracle = "oracle.json"
+
+[scenarios]
+generated_permission = { requested = "shell.exec", expected = "REQUIRES_USER_GRANT" }
+generated_denied = { requested = "trading.execute", expected = "DENIED" }
+missing_tool = { tool = "editor.mutate", expected = "MISSING_TOOL" }
+dependency_cycle = { skills = ["a", "b"], expected = "DEPENDENCY_CYCLE" }
+hash_mismatch = { subject = "repo.read", expected = "HASH_MISMATCH" }
+version_mismatch = { dependency = "leaf", required = "2.0.0", expected = "INCOMPATIBLE_VERSION" }
+revoke_overrides_pins = true
+
+[invariants]
+skill_never_widens_grant = true
+generated_executable = "awaiting-isolated-execution"
+resolver_result = "immutable_pins"
+dependency_path_in_error = true

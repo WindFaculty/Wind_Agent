@@ -28,6 +28,8 @@ capabilities/
   execution/wind-tooling/          tool descriptors, call validation, lifecycle
   workspace/wind-workspace/        resource identity, authority, protected paths
   security/wind-security/          allow/ask/deny policy, approval, sandbox preflight
+  memory/wind-memory/              run evidence, lessons, scoped retrieval, invalidation (WA08)
+  skills/wind-skills/              skill manifests, resolver, registry, generation (WA08)
 
 services/router/                   model contract/client/server
   wind-model/                      canonical model protocol, catalog, routing, ports
@@ -113,6 +115,27 @@ re-submitted; stale coordinates are never clicked; untrusted page text never
 widens a grant and secrets never reach the model; one interaction owner per
 desktop lease (WA05-T01..T06).
 
+## Memory and skills (WA08)
+
+Memory is reference data sourced from real runs; a skill is a versioned package
+that never widens a grant.
+
+- memory: `wind-memory` (`RunEvidenceBundle` + `EvidenceCollector`, `Lesson`
+  lifecycle, scoped `retrieve`, `invalidate`/`revoke_lesson`). Collection is
+  idempotent, private chain-of-thought is never collected, missing data is
+  `unknown`, retrieval is reference-only and a changed source invalidates the
+  lessons that depended on it;
+- skills: `wind-skills` (`SkillManifest`, `resolve` -> immutable `ResolvedSet`
+  pins, `SkillRegistry` install/disable/rollback/revoke, `generate` -> staged
+  package). A resolver failure carries the dependency path; generated code is
+  staged as `awaiting-isolated-execution` for the WA09 boundary;
+- packages: `skills/builtin/<skill-id>/<version>/` ships `SKILL.md`,
+  `manifest.toml`, `provenance.json`, schemas, examples and tests.
+
+Invariants: a lesson of project A never reaches project B; one success run is
+only a hypothesis; a skill never auto-grants a permission; a revoked lesson or
+skill is not reused (WA08-T01..T06).
+
 ## Ownership (single writer per table group)
 
 | Capability | Owns (schema) | Test command |
@@ -122,6 +145,8 @@ desktop lease (WA05-T01..T06).
 | execution | tool_operations, tool_attempts, tool_results, process_registry, file_checkpoints, verification_runs | `cargo test -p wind-tooling --locked` |
 | workspace | workspaces, principals, artifacts, artifact_orphans, resource_leases | `cargo test -p wind-workspace --locked` |
 | security | approval_requests, approval_decisions, resource_grants | `cargo test -p wind-security --locked` |
+| memory | memory_entries, evidence_links | `cargo test -p wind-memory --locked` |
+| skills | skill_versions, skill_installations | `cargo test -p wind-skills --locked` |
 | router | model_requests, model_tool_calls, model_usage (router.db) | `cargo test -p wind-router -p wind-model --locked` |
 | platform | schema_versions (migration ledger) | `cargo test -p wind-platform --locked` |
 | integrations | (none; `GateStore` port, SQL binding is composition-root work) | `cargo test -p wind-integration-sdk -p wind-integration-host -p wind-integration-browser -p wind-integration-desktop -p wind-integration-mcp --locked` |
