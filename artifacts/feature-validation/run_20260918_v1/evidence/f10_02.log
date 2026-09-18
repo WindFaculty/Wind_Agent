@@ -1,0 +1,15 @@
+=== cargo test -p wind-adapters --test approval_flow ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running tests\approval_flow.rs (target\debug\deps\approval_flow-15b7384c10b5c254.exe)
+
+running 6 tests
+test missing_approval_is_not_found ... ok
+test approved_exact_operation_passes_and_is_one_shot ... ok
+test tampered_arguments_and_identity_are_rejected ... ok
+test expired_approval_is_rejected ... ok
+test concurrent_decisions_only_one_wins ... ok
+test denied_approval_never_passes ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+[exit_code=0]

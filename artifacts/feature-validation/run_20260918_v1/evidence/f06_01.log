@@ -1,0 +1,85 @@
+﻿
+===== CMD: cargo test -p wind-runtime --test task_dag =====
+error: no test target named `task_dag` in `wind-runtime` package
+help: available test targets:
+    app_lifecycle
+    beta_isolation_gates
+    control_plane
+    delegation_budget
+    delegation_recovery_context
+    delegation_resource_arbitration
+    delegation_task_dag
+    delegation_worker_fencing
+    dependency_rules
+    durable_runtime
+    engine_recovery
+    g03_chat
+    g04_e2e
+    g04_stabilization
+    installation_gates
+    integration_gate
+    integration_gate_browser
+    integration_gate_conformance
+    integration_gate_desktop
+    integration_gate_mcp
+    memory_skills_gates
+    p15_optimization
+    p19_context_pack
+    p20_verification_auto
+    p21_closed_loop
+    promotion_gates
+    recording_gates
+    restore_gates
+    soak_gates
+    upgrade_gates
+----- EXIT: 101 -----
+
+===== CMD: cargo test -p wind-runtime --test delegation_task_dag =====
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+     Running ..\..\tests\system\delegation\task_dag.rs (target\debug\deps\delegation_task_dag-497e12c49b1db472.exe)
+
+running 6 tests
+test wa04_p1_terminal_task_cannot_be_resumed ... ok
+test wa04_t06_cycle_is_rejected_before_scheduling ... ok
+test wa04_p1_worker_result_is_only_a_claim ... ok
+test wa04_t06_cancelled_tree_is_bounded_and_terminal ... ok
+test wa04_t06_optional_missing_dependency_is_tolerated ... ok
+test wa04_t06_depth_overflow_is_rejected ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+----- EXIT: 0 -----
+
+===== CMD: cargo test -p wind-agent --lib scheduler::dispatch::tests::a_child_waits_for_its_dependency_to_complete =====
+   Compiling wind-agent v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\agent\wind-agent)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.40s
+     Running unittests src\lib.rs (target\debug\deps\wind_agent-5a3f9a0728f757e9.exe)
+
+running 1 test
+test scheduler::dispatch::tests::a_child_waits_for_its_dependency_to_complete ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 58 filtered out; finished in 0.00s
+
+----- EXIT: 0 -----
+
+===== CMD: cargo test -p wind-agent --lib scheduler::dispatch::tests::worker_count_is_bounded_by_config =====
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src\lib.rs (target\debug\deps\wind_agent-5a3f9a0728f757e9.exe)
+
+running 1 test
+test scheduler::dispatch::tests::worker_count_is_bounded_by_config ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 58 filtered out; finished in 0.00s
+
+----- EXIT: 0 -----
+
+===== CMD: cargo test -p wind-agent --lib scheduler::lifecycle::tests::success_goes_to_verifying_not_completed =====
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src\lib.rs (target\debug\deps\wind_agent-5a3f9a0728f757e9.exe)
+
+running 1 test
+test scheduler::lifecycle::tests::success_goes_to_verifying_not_completed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 58 filtered out; finished in 0.00s
+
+----- EXIT: 0 -----

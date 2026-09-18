@@ -1,0 +1,58 @@
+﻿=== F13-07 :: test -p wind-router --test router_stream_timeouts -- cancel ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+     Running tests\router_stream_timeouts.rs (target\debug\deps\router_stream_timeouts-1e13b01ea5682871.exe)
+
+running 1 test
+test a_worker_that_ignores_cancellation_is_abandoned_after_the_grace ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.61s
+
+EXIT=0
+
+=== F13-07 :: test -p wind-router --test router_phase7_integration -- cancel ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running tests\router_phase7_integration.rs (target\debug\deps\router_phase7_integration-31f52e35406c8745.exe)
+
+running 3 tests
+test completion_before_cancel_wins_and_cancel_is_idempotent ... ok
+test cancel_and_completion_stress_keeps_one_consistent_outcome ... ok
+test cancel_before_finalize_wins_cleanly ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.13s
+
+EXIT=0
+
+=== F13-07 :: test -p wind-router --test router_phase7_integration -- completion_before_cancel ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running tests\router_phase7_integration.rs (target\debug\deps\router_phase7_integration-31f52e35406c8745.exe)
+
+running 1 test
+test completion_before_cancel_wins_and_cancel_is_idempotent ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.03s
+
+EXIT=0
+
+=== F13-07 :: test -p wind-router --test router_contract -- cancel ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+     Running tests\router_contract.rs (target\debug\deps\router_contract-6f459b0c98d4f8a9.exe)
+
+running 2 tests
+test cancel_transitions_to_cancelled_and_ends_the_stream ... ok
+test router_model_port_forwards_cancellation_to_the_service ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.26s
+
+EXIT=0
+
+=== F13-07 :: test -p wind-router --test router_dispatch_wait -- cancel ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+     Running tests\router_dispatch_wait.rs (target\debug\deps\router_dispatch_wait-c43b8d155fd9001a.exe)
+
+running 1 test
+test cancel_interrupts_a_cooldown_wait_immediately ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.04s
+
+EXIT=0
+

@@ -1,0 +1,64 @@
+F03-03 malformed/oversized/truncated/unknown-version; fail before side effect
+
+=== SPECIFIED CMD: cargo test -p wind-platform --test ipc_pipe -- malformed ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running tests\ipc_pipe.rs (target\debug\deps\ipc_pipe-2357410bdc0e611c.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+
+--- exit_code=0 ---
+
+=== SUPPLEMENTAL: cargo test -p wind-platform --test ipc_pipe -- oversized_frame ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running tests\ipc_pipe.rs (target\debug\deps\ipc_pipe-2357410bdc0e611c.exe)
+
+running 1 test
+test oversized_frame_is_rejected_without_reading_the_body ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.01s
+
+
+--- exit_code=0 ---
+
+=== SUPPLEMENTAL: cargo test -p wind-platform --lib -- ipc::frame ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running unittests src\lib.rs (target\debug\deps\wind_platform-301dd2792faabfad.exe)
+
+running 4 tests
+test ipc::frame::tests::oversized_frame_is_rejected_before_reading_body ... ok
+test ipc::frame::tests::roundtrip_preserves_payload ... ok
+test ipc::frame::tests::write_then_read_over_a_stream ... ok
+test ipc::frame::tests::truncated_and_empty_frames_are_typed_errors ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 66 filtered out; finished in 0.00s
+
+
+--- exit_code=0 ---
+
+=== SUPPLEMENTAL: cargo test -p wind-runtime --test control_plane -- malformed_protocol ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+     Running tests\control_plane.rs (target\debug\deps\control_plane-59ad5cf48a7a096f.exe)
+
+running 1 test
+test malformed_protocol_fails_closed_and_host_keeps_serving ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.07s
+
+
+--- exit_code=0 ---
+
+=== SUPPLEMENTAL: cargo test -p wind-protocol --test contracts -- contract_006_unsupported_schema_version_rejected ===
+   Compiling wind-protocol v0.1.0 (D:\code_ca_nhan\WindAgent\protocol\wind-protocol)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.28s
+     Running tests\contracts.rs (target\debug\deps\contracts-6c64027711314f3d.exe)
+
+running 1 test
+test contract_006_unsupported_schema_version_rejected ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+
+--- exit_code=0 ---

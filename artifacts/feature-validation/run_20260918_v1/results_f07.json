@@ -1,0 +1,194 @@
+[
+  {
+    "case_id": "F07-01",
+    "feature_id": "F07",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Hai worker sua worktree rieng; integration kiem tra base revision, conflict khong lam mat dirty changes.",
+    "actual": "cargo test -p wind-workspace --test path_authority: 7/7 passed on Windows real FS (workspace_relative_file_passes, traversal_and_absolute_inputs_are_denied, missing_file_is_not_found_for_read_and_allowed_for_write, protected_paths_are_denied_for_write, hash_file_tracks_content_changes, junction_to_outside_is_denied, race_directory_replaced_by_junction_is_detected). Supplemental worktrees unit tests (cargo test -p wind-workspace --lib -- worktrees): 5/5 passed. The integrate() pipeline (capabilities/workspace/wind-workspace/src/worktrees/mod.rs) validates actual_base == expected_base before any merge (a_stale_base_is_rejected_before_any_merge), stores a MergeConflict with its diff as an artifact instead of force-overwriting (a_conflict_is_stored_not_overwritten - dirty changes are preserved), and blocks merges whose tests failed or whose paths fall outside the allowed scope.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f07_01.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-workspace --test path_authority",
+        "exit_code": 0,
+        "tests_run": 7,
+        "result": "ok. 7 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-workspace --lib -- worktrees",
+        "exit_code": 0,
+        "tests_run": 5,
+        "result": "ok. 5 passed; 0 failed (12 filtered out)"
+      }
+    ]
+  },
+  {
+    "case_id": "F07-02",
+    "feature_id": "F07",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Hai worker doi cung editor/project/binary asset; chi writer duoc cap lease thuc thi.",
+    "actual": "NOTE: the prescribed target 'cargo test -p wind-runtime --test resource_arbitration' does not exist (exit 101, no test target named resource_arbitration); the real target is delegation_resource_arbitration. cargo test -p wind-runtime --test delegation_resource_arbitration: 4/4 passed. wa04_t02_two_editors_are_serialized_without_data_loss: worker-a acquires the exclusive editor lease, worker-b receives ResourceConflict::HeldBy, and after release worker-b acquires it (no data loss). wa04_t02_a_path_alias_cannot_open_a_second_writer: 'c:/repo/src' and 'C:\\Repo\\.\\src\\' collapse to one global identity so the alias cannot open a second writer. wa04_p3_capacity_admission_refuses_a_disk_overrun and wa04_p3_a_grant_is_revalidated_before_the_effect additionally prove capacity admission and grant revalidation before the effect.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f07_02.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test resource_arbitration",
+        "exit_code": 101,
+        "tests_run": 0,
+        "result": "error: no test target named resource_arbitration in wind-runtime package (mis-specified selector)"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test delegation_resource_arbitration",
+        "exit_code": 0,
+        "tests_run": 4,
+        "result": "ok. 4 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F07-03",
+    "feature_id": "F07",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Hai worker can chuot/ban phim; mot interaction lease, khong click xen ke; user takeover duoc xu ly theo contract.",
+    "actual": "NOTE: the prescribed target 'cargo test -p wind-runtime --test resource_arbitration -- interaction' does not exist (exit 101); the interaction filter on the real target 'delegation_resource_arbitration -- interaction' matched 0 tests. Interaction lease coverage comes from the desktop gate. cargo test -p wind-runtime --test integration_gate_desktop: 2/2 passed. wa05_t06_two_workers_cannot_hold_the_desktop_interaction_lease: worker-1 holds an exclusive 'desktop:fixture-app' lease (retained_leases=true), worker-2 gets GateError::ResourceConflict, and only after host.release(op_watch1) does worker-2 succeed - a single interaction lease, no concurrent/interleaved holder. wa05_t04_a_changed_environment_reobserves_instead_of_clicking: a stale-environment click is refused with GateError::EnvironmentChanged and coordinate_clicks()==0, so no interleaved click is dispatched; a fresh observation then clicks exactly once. cargo test -p wind-integration-desktop --lib: 9/9 passed (guarded fallback reobserves on DPI/layout/focus change and aborts on window identity change or missing control). GAP: no explicit 'user takeover' contract or test was found in the repository (rg for takeover/user-interaction across capabilities/workspace, integrations/wind-integration-desktop and tests returned only the guarded-fallback path and an unrelated DB-ownership comment), so the user-takeover clause is not evidenced by an automated test; implementation_status is PARTIAL for that reason.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f07_03.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test resource_arbitration -- interaction",
+        "exit_code": 101,
+        "tests_run": 0,
+        "result": "error: no test target named resource_arbitration (mis-specified selector)"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test delegation_resource_arbitration -- interaction",
+        "exit_code": 0,
+        "tests_run": 0,
+        "result": "ok. 0 passed; 4 filtered out (filter matched no test)"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test integration_gate_desktop",
+        "exit_code": 0,
+        "tests_run": 2,
+        "result": "ok. 2 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-integration-desktop --lib",
+        "exit_code": 0,
+        "tests_run": 9,
+        "result": "ok. 9 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F07-04",
+    "feature_id": "F07",
+    "priority": "Normal",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Browser context/tab, GPU/encoder, disk quotas theo scope; khong cross-context effect.",
+    "actual": "cargo test -p wind-workspace: 24/24 passed (17 lib + 7 path_authority integration). The resources filter (cargo test -p wind-workspace --lib -- resources) ran 11/11: a_browser_tab_cannot_alias_its_context (BrowserContext and BrowserTab are distinct identities and case/separator aliases collapse to one key), desktop_is_a_singleton, path_aliases_collapse_to_one_key, escaping_the_anchor_is_rejected, disk_admission_uses_declared_capacity (a GPU/disk request that would overrun the advertised capacity is refused atomically), gpu_and_encoder_are_admitted_independently, two_writers_on_one_editor_are_serialized, opposite_acquisition_orders_are_granted_in_canonical_order, a_wait_for_cycle_is_reported_as_deadlock, an_expired_deadline_does_not_hold_a_resource_forever, revocation_invalidates_the_fencing_token. cargo test -p wind-runtime --test integration_gate_browser: 2/2 passed. Scope separation is declared per adapter (wind-integration-browser/src/adapter.rs: browser_context shared, browser_tab exclusive) and enforced by the shared ExecutionGate resource arbiter (GateError::ResourceConflict), so effects are confined to the granted scope. GAP: there is no dedicated test that runs two different browser contexts side by side to positively assert a shared context is not blocked; the assertion is currently by construction (distinct canonical keys + shared scope) rather than a direct end-to-end case.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f07_04.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-workspace",
+        "exit_code": 0,
+        "tests_run": 24,
+        "result": "ok. 17 passed (lib) + 7 passed (path_authority); 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-workspace --lib -- resources",
+        "exit_code": 0,
+        "tests_run": 11,
+        "result": "ok. 11 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test integration_gate_browser",
+        "exit_code": 0,
+        "tests_run": 2,
+        "result": "ok. 2 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F07-05",
+    "feature_id": "F07",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Worker treo chua dung thuc te; slot vat ly khong bi nha gia; late result khong commit duoc sau fencing.",
+    "actual": "NOTE: the prescribed target 'cargo test -p wind-runtime --test worker_fencing' does not exist (exit 101, no test target named worker_fencing); the real target is delegation_worker_fencing. cargo test -p wind-runtime --test delegation_worker_fencing: 2/2 passed. wa04_t01_late_result_is_fenced_and_the_winner_survives: after the lease TTL expires a replacement acquires a strictly higher generation; the late result from the old generation is rejected with error.generation == first.generation and recorded as a fenced receipt, while the winner's assignment and TaskState::Running are unchanged (only the winner can complete to Verifying). wa04_t05_hanging_process_keeps_occupancy_until_confirmed_stopped: past the TTL dispatch returns None, occupancy() stays 1, a late result is fenced (no fake slot opened), and only scheduler.confirm_worker_stopped(holder) drops occupancy to 0 before a new dispatch succeeds.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f07_05.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test worker_fencing",
+        "exit_code": 101,
+        "tests_run": 0,
+        "result": "error: no test target named worker_fencing in wind-runtime package (mis-specified selector)"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test delegation_worker_fencing",
+        "exit_code": 0,
+        "tests_run": 2,
+        "result": "ok. 2 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F07-06",
+    "feature_id": "F07",
+    "priority": "Critical",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "system-gate",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Workspace rename/delete/path traversal/symlink/junction/TOCTOU; resource identity dung, protected paths giu nguyen.",
+    "actual": "cargo test -p wind-workspace --test path_authority: 7/7 passed - traversal and absolute/rooted/UNC/device paths are denied (ParentTraversal / AbsoluteOrRooted), ADS names are denied, junctions pointing outside the workspace are denied for read and write (and no outside file is created), protected .wind paths are denied for write while normal src writes succeed, and a directory swapped for a junction after validation is detected (TOCTOU) so the write never reaches outside. cargo test -p wind-platform --test handle_relative: 4/4 passed - component validation rejects traversal/devices, handle-relative round trip and atomic replace work, and a junction swapped after validation is refused with no outside write. cargo test -p wind-adapters --test windows_sandbox: 7/7 passed on a real Windows AppContainer - writes are confined to the granted workspace (outside write fails), the read-only profile denies writes, network egress is denied, the token carries no capability SIDs, an unresolvable sandbox root aborts the launch instead of falling back to an unrestricted spawn, and profile reuse survives 12 concurrent launches. Resource identity is canonicalized by wind-workspace's identity rules (path aliases collapse to one key).",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f07_06.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-workspace --test path_authority",
+        "exit_code": 0,
+        "tests_run": 7,
+        "result": "ok. 7 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-platform --test handle_relative",
+        "exit_code": 0,
+        "tests_run": 4,
+        "result": "ok. 4 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-adapters --test windows_sandbox",
+        "exit_code": 0,
+        "tests_run": 7,
+        "result": "ok. 7 passed; 0 failed"
+      }
+    ]
+  }
+]

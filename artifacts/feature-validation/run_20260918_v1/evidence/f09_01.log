@@ -1,0 +1,45 @@
+﻿===== F09-01: cargo test -p wind-context --test context_pack =====
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+At line:3 char:1
++ cargo test -p wind-context --test context_pack 2>&1 | Out-File -Encod ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.08s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\context_pack.rs (target\debug\deps\context_pack-8e31acf9e075ab4d.exe)
+
+running 11 tests
+test file_state_stays_wire_stable_for_persistence ... ok
+test restart_revalidation_invalidates_stale_working_set_entries ... ok
+test duplicate_context_evidence_stays_below_five_percent ... ok
+test stale_evidence_can_never_be_packed_after_revalidation ... ok
+test tool_call_result_pairing_survives_compaction ... ok
+test working_set_state_and_hypotheses_are_preserved ... ok
+test locality_target_holds_without_a_plan ... ok
+test source_budget_is_not_eaten_by_history ... ok
+test wrong_context_never_enters_the_pack ... ok
+test pack_is_deterministic_for_the_same_facts ... ok
+test minimum_sufficient_context_respects_the_section_budget ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+EXIT_CODE=0
+===== F09-01: cargo test -p wind-runtime --test p19_context_pack =====
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+At line:6 char:1
++ cargo test -p wind-runtime --test p19_context_pack 2>&1 | Out-File -E ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.22s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\p19_context_pack.rs (target\debug\deps\p19_context_pack-00f0621f63c5e364.exe)
+
+running 4 tests
+test working_set_survives_a_restart_and_revalidates_on_load ... ok
+test completed_working_set_is_readable_through_the_repository ... ok
+test stale_working_set_entries_are_invalidated_after_a_restart ... ok
+test the_working_set_row_is_scoped_to_its_turn ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+EXIT_CODE=0

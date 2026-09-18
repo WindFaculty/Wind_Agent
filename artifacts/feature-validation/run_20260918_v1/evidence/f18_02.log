@@ -1,0 +1,42 @@
+﻿# CASE F18-02
+
+===== CMD: cargo test -p wind-runtime --test recording_gates -- wa06_t04_environment_changes_have_explicit_state_without_silent_switches =====
+
+running 1 test
+test wa06_t04_environment_changes_have_explicit_state_without_silent_switches ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+
+----- exit_code=0 -----
+
+===== CMD: cargo test -p wind-capture --lib -- a_lost_device_is_terminal_and_never_auto_switches =====
+
+running 1 test
+test audio::tests::a_lost_device_is_terminal_and_never_auto_switches ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+
+----- exit_code=0 -----
+
+===== CMD: cargo test -p wind-capture --lib -- an_ungranted_start_is_rejected =====
+
+running 1 test
+test adapter::tests::an_ungranted_start_is_rejected ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+
+----- exit_code=0 -----
+
+===== CMD: cargo test -p wind-capture --lib -- start_is_idempotent_and_requires_grants =====
+
+running 1 test
+test worker::tests::start_is_idempotent_and_requires_grants ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+
+----- exit_code=0 -----
+CASE F18-02: ALL_COMMANDS_EXIT_0

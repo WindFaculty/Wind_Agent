@@ -1,0 +1,55 @@
+=== F12-09: Usage missing/late/duplicate accounting ===
+  
+### cargo test -p wind-router --test router_retention  
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+     Running tests\router_retention.rs (target\debug\deps\router_retention-9a41a0c054ab9717.exe)
+
+running 3 tests
+test a_service_without_a_policy_prunes_nothing ... ok
+test age_policy_prunes_terminal_requests_and_keeps_active_ones ... ok
+test count_policy_keeps_only_the_newest_terminal_requests ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+  
+### cargo test -p wind-adapters --test gateway_pipeline -- usage  
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+     Running tests\gateway_pipeline.rs (target\debug\deps\gateway_pipeline-f02da9234e530fa3.exe)
+
+running 2 tests
+test partial_usage_is_never_zero_filled ... ok
+test success_path_commits_once_and_reconciles_usage ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s
+
+  
+### cargo test -p wind-model --lib -- usage  
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s
+     Running unittests src\lib.rs (target\debug\deps\wind_model-bc8b2d8fc919df06.exe)
+
+running 1 test
+test domain::response::tests::usage_never_invents_zero ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 89 filtered out; finished in 0.00s
+
+  
+### cargo test -p wind-model --lib -- price  
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s
+     Running unittests src\lib.rs (target\debug\deps\wind_model-bc8b2d8fc919df06.exe)
+
+running 2 tests
+test domain::pricing::tests::missing_price_is_unknown_not_zero ... ok
+test catalog::static_catalog::tests::unknown_price_is_unknown_not_zero ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 88 filtered out; finished in 0.00s
+
+  
+### cargo test -p wind-model --test model_contract -- usage_representation_never_invents_zero  
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s
+     Running tests\model_contract.rs (target\debug\deps\model_contract-0dd302a76d254c49.exe)
+
+running 1 test
+test usage_representation_never_invents_zero ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+

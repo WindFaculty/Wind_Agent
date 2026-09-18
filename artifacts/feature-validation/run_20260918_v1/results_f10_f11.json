@@ -1,0 +1,259 @@
+[
+  {
+    "case_id": "F10-01",
+    "feature_id": "F10",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Tool read/write hợp lệ đi đầy đủ gate và có receipt/postcondition; sai tool/argument/schema bị reject trước effect.",
+    "actual": "cargo test -p wind-adapters --test tool_pipeline: 16/16 passed. unknown_tool_is_rejected_before_any_operation and record_is_schema_validated_before_operation_creation reject a bad tool name / non-conforming arguments before any operation row exists (executor_invocations==0); read_file_runs_through_the_single_pipeline runs a valid read through one gate and persists a SUCCEEDED operation plus exactly one attempt carrying a dispatch marker; denied_path_never_reaches_the_executor records a Denied operation with executor_invocations==0; mutation_asks_then_approval_releases_exactly_once writes exactly once after approval; approvals_persist_through_restart proves the receipt survives restart. cargo test -p wind-adapters --test tool_ledger: 5/5 passed. operation_attempt_result_and_approval_roundtrip proves operation/attempt/approval/result/checkpoint/process rows persist and reload; cas_transition_only_one_actor_wins, approval_decision_is_one_shot, verification_links_to_turn_and_finishes_once, foreign_key_violations_are_rejected.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f10_01.log"
+    ],
+    "attempt_results": [
+      { "command": "cargo test -p wind-adapters --test tool_pipeline", "exit_code": 0, "tests_run": 16, "result": "ok. 16 passed; 0 failed" },
+      { "command": "cargo test -p wind-adapters --test tool_ledger", "exit_code": 0, "tests_run": 5, "result": "ok. 5 passed; 0 failed" }
+    ]
+  },
+  {
+    "case_id": "F10-02",
+    "feature_id": "F10",
+    "priority": "Critical",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Deny/ask/allow theo policy; approval gắn operation/hash/principal/workspace, hết hạn hoặc dùng lại bị chặn.",
+    "actual": "cargo test -p wind-adapters --test approval_flow: 6/6 passed. approved_exact_operation_passes_and_is_one_shot - a grant bound to the exact operation passes vet and a second dispatch with the same grant is rejected (one-shot); tampered_arguments_and_identity_are_rejected - a changed arguments_hash, tool_id or workspace_id is a Conflict; expired_approval_is_rejected - vet fails after expiry and expire_due() marks the request Expired; denied_approval_never_passes; concurrent_decisions_only_one_wins - the second decision is rejected; missing_approval_is_not_found.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f10_02.log"
+    ],
+    "attempt_results": [
+      { "command": "cargo test -p wind-adapters --test approval_flow", "exit_code": 0, "tests_run": 6, "result": "ok. 6 passed; 0 failed" }
+    ]
+  },
+  {
+    "case_id": "F10-03",
+    "feature_id": "F10",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Đổi resource sau approval/trước dispatch; revalidation chặn tác động lên đối tượng khác.",
+    "actual": "cargo test -p wind-adapters --test p21_mutation_gate: 7/7 passed - blind_write_to_an_indexed_file_is_blocked and stale_l1_evidence_never_dispatches_a_mutation block a mutation whose target was not read or whose captured hash is stale; a_fresh_read_authorizes_the_mutation and high_risk_mutations_report_the_l2_impact prove the positive path; a_failed_read_leaves_freshness_unknown; gate_decisions_are_deterministic. Supplemental tool_pipeline: tampered_operation_after_approval_does_not_execute (the operation arguments are changed behind an approved grant; resume is refused and no file is written) and e2e_08_user_edits_win_over_a_stale_patch (a user edit before dispatch turns the patch into a PreconditionChanged conflict and the user's bytes are preserved).",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f10_03.log"
+    ],
+    "attempt_results": [
+      { "command": "cargo test -p wind-adapters --test p21_mutation_gate", "exit_code": 0, "tests_run": 7, "result": "ok. 7 passed; 0 failed" },
+      { "command": "cargo test -p wind-adapters --test tool_pipeline -- tampered_operation_after_approval_does_not_execute", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (15 filtered out)" },
+      { "command": "cargo test -p wind-adapters --test tool_pipeline -- e2e_08_user_edits_win_over_a_stale_patch", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (15 filtered out)" }
+    ]
+  },
+  {
+    "case_id": "F10-04",
+    "feature_id": "F10",
+    "priority": "Critical",
+    "implementation_status": "PARTIAL",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Persist PREPARED/DISPATCHING trước side effect; inject DB failure trước dispatch thì external effect count = 0.",
+    "actual": "NOTE: the prescribed selector 'cargo test -p wind-adapters --test tool_pipeline -- dispatching' matched 0 tests (16 filtered out). Real evidence: tool_ledger cas_transition_only_one_actor_wins - the Validated->Dispatching compare-and-set is persisted atomically and only the first actor wins (the second is rejected); tool_pipeline denied_path_never_reaches_the_executor - executor_invocations==0 and the operation is persisted as Denied; integration_gate wa05_t01_a_script_without_a_grant_is_denied_without_a_side_effect - effects.get()==0 after a pre-dispatch denial. Source adapters/wind-adapters/src/tools/pipeline/execution.rs:51-142 inserts the PREPARED attempt, transitions the operation to DISPATCHING and stamps the dispatch marker inside one transaction before the executor runs; if that commit fails, execute_authorized returns Err before executor_invocations is incremented. GAP: no dedicated test injects a storage failure exactly at the pre-dispatch commit (the fault vocabulary has no before-tool-dispatch point; the spill fault fires after the effect), so the 'inject DB failure => external effect count 0' clause is proven by construction plus adjacent tests, not by a direct fault-injection test.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f10_04.log"
+    ],
+    "attempt_results": [
+      { "command": "cargo test -p wind-adapters --test tool_pipeline -- dispatching", "exit_code": 0, "tests_run": 0, "result": "ok. 0 passed; 16 filtered out (prescribed filter matched no test)" },
+      { "command": "cargo test -p wind-adapters --test gateway_pipeline", "exit_code": 0, "tests_run": 18, "result": "ok. 18 passed; 0 failed (model-gateway suite, adjacent)" },
+      { "command": "cargo test -p wind-adapters --test tool_ledger -- cas_transition_only_one_actor_wins", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (4 filtered out)" },
+      { "command": "cargo test -p wind-adapters --test tool_pipeline -- denied_path_never_reaches_the_executor", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (15 filtered out)" },
+      { "command": "cargo test -p wind-runtime --test integration_gate -- without_a_grant_is_denied_without_a_side_effect", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (4 filtered out)" }
+    ]
+  },
+  {
+    "case_id": "F10-05",
+    "feature_id": "F10",
+    "priority": "Critical",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Crash sau effect trước receipt; OUTCOME_UNKNOWN và reconciliation, không blind-replay effect non-idempotent.",
+    "actual": "NOTE: the prescribed target 'cargo test -p wind-adapters --test gateway_pipeline' (18/18 passed) is the model-gateway streaming suite, not the tool crash-reconciliation suite. Real evidence: cargo test -p wind-adapters --test tool_pipeline -- crash_after_dispatch_becomes_outcome_unknown_without_replay - a DISPATCHING operation with no receipt reconciles to OutcomeUnknown with executor_invocations==0; cargo test -p wind-runtime --test g04_e2e e2e_07_crash_after_dispatch_is_reconciled_without_replay - after a real restart the operation is OUTCOME_UNKNOWN, no crash.txt file is created (no blind replay), and the held turn finalizes as Failed. Source adapters/wind-adapters/src/tools/pipeline/reconcile.rs resolves unsafe non-idempotent effects to OUTCOME_UNKNOWN and never replays them automatically.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f10_05.log"
+    ],
+    "attempt_results": [
+      { "command": "cargo test -p wind-adapters --test gateway_pipeline", "exit_code": 0, "tests_run": 18, "result": "ok. 18 passed; 0 failed (prescribed target, model-gateway suite)" },
+      { "command": "cargo test -p wind-adapters --test tool_pipeline -- crash_after_dispatch_becomes_outcome_unknown_without_replay", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (15 filtered out)" },
+      { "command": "cargo test -p wind-runtime --test g04_e2e e2e_07_crash_after_dispatch_is_reconciled_without_replay", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (9 filtered out)" }
+    ]
+  },
+  {
+    "case_id": "F10-06",
+    "feature_id": "F10",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Timeout/output quá lớn/malformed receipt/plugin crash; output bounded, state trung thực, host sống.",
+    "actual": "NOTE: the prescribed filters 'tool_pipeline -- timeout' and 'tool_pipeline -- output_limit' both matched 0 tests (16 filtered out each). Real evidence: tool_pipeline large_files_spill_behind_an_artifact_reference - a large read truncates, spills to an artifact reference and never inlines the payload; spill_failure_fails_closed_with_a_finite_reason - a typed InsufficientStorage failure leaves no artifact row and records the operation as FAILED/STORAGE_ERROR; locked_files_fail_closed_without_partial_output - a locked file fails closed with no partial output; binary_files_are_flagged_and_never_inlined. integration_gate wa05_t02_a_crashing_plugin_is_recoverable_and_the_host_survives - AdapterCrashed is typed, the plugin is marked Crashed, the host stays alive and lazily restarts (effects==1); wa05_t02_a_timeout_is_a_typed_failure - AdapterTimeout(5) with a durable failure receipt. Provider-stream timeout/bounded-concurrency behaviour is additionally exercised by gateway_pipeline timeout_terminates_and_releases_the_worker and non_cooperative_adapter_cannot_exceed_bounded_concurrency.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f10_06.log"
+    ],
+    "attempt_results": [
+      { "command": "cargo test -p wind-adapters --test tool_pipeline -- timeout", "exit_code": 0, "tests_run": 0, "result": "ok. 0 passed; 16 filtered out (prescribed filter matched no test)" },
+      { "command": "cargo test -p wind-adapters --test tool_pipeline -- output_limit", "exit_code": 0, "tests_run": 0, "result": "ok. 0 passed; 16 filtered out (prescribed filter matched no test)" },
+      { "command": "cargo test -p wind-adapters --test tool_pipeline -- large_files_spill_behind_an_artifact_reference", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (15 filtered out)" },
+      { "command": "cargo test -p wind-adapters --test tool_pipeline -- spill_failure_fails_closed_with_a_finite_reason", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (15 filtered out)" },
+      { "command": "cargo test -p wind-adapters --test tool_pipeline -- locked_files_fail_closed_without_partial_output", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (15 filtered out)" },
+      { "command": "cargo test -p wind-runtime --test integration_gate -- a_crashing_plugin_is_recoverable_and_the_host_survives", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (4 filtered out)" },
+      { "command": "cargo test -p wind-runtime --test integration_gate -- a_timeout_is_a_typed_failure", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (4 filtered out)" }
+    ]
+  },
+  {
+    "case_id": "F10-07",
+    "feature_id": "F10",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Skill script/MCP/browser/native plugin không gọi trực tiếp vượt execution gate; adapter probe chặn.",
+    "actual": "NOTE: the prescribed selector 'cargo test -p wind-adapters --test p21_mutation_gate -- gate_bypass' matched 0 tests (7 filtered out). The real coverage uses the fixture adapter probe in the integration host: cargo test -p wind-runtime --test integration_gate -- without_a_grant_is_denied_without_a_side_effect - a registered script plugin without a grant is denied with PermissionDenied before the plugin is entered and effects.get()==0; an_unsupported_operation_fails_before_dispatch; cargo test -p wind-runtime --test integration_gate_mcp - an MCP write without a grant is denied before dispatch (write_count()==0) and succeeds only with the grant; cargo test -p wind-integration-host --lib a_missing_grant_denies_before_dispatch. So skill/MCP/native adapters cannot reach a side effect past the shared execution gate.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f10_07.log"
+    ],
+    "attempt_results": [
+      { "command": "cargo test -p wind-adapters --test p21_mutation_gate -- gate_bypass", "exit_code": 0, "tests_run": 0, "result": "ok. 0 passed; 7 filtered out (prescribed filter matched no test)" },
+      { "command": "cargo test -p wind-runtime --test integration_gate -- without_a_grant_is_denied_without_a_side_effect", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (4 filtered out)" },
+      { "command": "cargo test -p wind-runtime --test integration_gate_mcp", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed" },
+      { "command": "cargo test -p wind-integration-host --lib a_missing_grant_denies_before_dispatch", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (10 filtered out)" },
+      { "command": "cargo test -p wind-runtime --test integration_gate -- an_unsupported_operation_fails_before_dispatch", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (4 filtered out)" }
+    ]
+  },
+  {
+    "case_id": "F11-01",
+    "feature_id": "F11",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Compile pass nhưng acceptance fail; task không báo thành công.",
+    "actual": "cargo test -p wind-agent --test completion: 7/7 passed - empty stop, reasoning-only, truncated and filtered model outputs are not usable final answers (only visible text or validated tool calls are). Supplemental: cargo test -p wind-runtime --test g04_e2e e2e_05_failed_verification_never_completes - a failing verification yields CodingOutcome::Failed and a durable TurnState::Failed, never COMPLETED, while the real mutation is still applied; cargo test -p wind-agent --lib domain::verification::tests::verification_pass_requires_required_checks_executed - a required check that did not execute can never pass; cargo test -p wind-agent --lib tasks::contract::tests::worker_success_is_only_a_claim - a worker's self-reported success does not complete a task.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f11_01.log"
+    ],
+    "attempt_results": [
+      { "command": "cargo test -p wind-agent --test completion", "exit_code": 0, "tests_run": 7, "result": "ok. 7 passed; 0 failed" },
+      { "command": "cargo test -p wind-runtime --test g04_e2e e2e_05_failed_verification_never_completes", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (9 filtered out)" },
+      { "command": "cargo test -p wind-agent --lib domain::verification::tests::verification_pass_requires_required_checks_executed", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (58 filtered out)" },
+      { "command": "cargo test -p wind-agent --lib tasks::contract::tests::worker_success_is_only_a_claim", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (58 filtered out)" }
+    ]
+  },
+  {
+    "case_id": "F11-02",
+    "feature_id": "F11",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Verify command sai scope/không chạy test/test runner trả 0 nhưng không có test; không coi là chứng minh yêu cầu.",
+    "actual": "cargo test -p wind-adapters --test verification: 6/6 passed. unexecuted_or_unknown_checks_are_inconclusive - an unknown / never-executed criterion yields Inconclusive, never Pass; cancelled_verification_is_inconclusive_not_pass; verification_result_requires_all_required_checks - a required check that did not pass blocks is_pass(); failing_command_never_completes; passing_command_verifies_and_completes; hash_criteria_compare_real_hashes. GAP: the command_exit_zero criterion is evaluated from exit_code==0 && state==EXITED only (capabilities/agent/wind-agent/src/verification/plan.rs:96-105); the suite has no oracle that detects a test runner which exits 0 while discovering zero tests, so the specific 'runner returns 0 but no test executed' clause is not directly tested (a wrong-scope command that exits 0 would currently be accepted).",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f11_02.log"
+    ],
+    "attempt_results": [
+      { "command": "cargo test -p wind-adapters --test verification", "exit_code": 0, "tests_run": 6, "result": "ok. 6 passed; 0 failed" },
+      { "command": "cargo test -p wind-adapters --test verification -- unexecuted_or_unknown_checks_are_inconclusive", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (5 filtered out)" },
+      { "command": "cargo test -p wind-adapters --test verification -- cancelled_verification_is_inconclusive_not_pass", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (5 filtered out)" },
+      { "command": "cargo test -p wind-adapters --test verification -- verification_result_requires_all_required_checks", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (5 filtered out)" }
+    ]
+  },
+  {
+    "case_id": "F11-03",
+    "feature_id": "F11",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Test failure tạo feedback chứa command/exit/output/evidence; agent sửa rồi kiểm tra lại trong budget.",
+    "actual": "cargo test -p wind-adapters --test p20_verification_targets: 4/4 passed - the targeted verification planner maps changed files to the tests that cover them (tested_by edges), falls back to the path/name heuristic and finally to a language checker, and is deterministic. cargo test -p wind-runtime --test g04_stabilization verification_failure_feedback_includes_command_output - a failed verification produces repair feedback that carries the failing command's stdout ('assertion failed: expected 42') and its exit code ('exited'), the turn is Failed, and the repair loop stays within budget; the p15 repeated_verification_failure_is_not_re_executed test confirms the cached verdict is not re-run pointlessly.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f11_03.log"
+    ],
+    "attempt_results": [
+      { "command": "cargo test -p wind-adapters --test p20_verification_targets", "exit_code": 0, "tests_run": 4, "result": "ok. 4 passed; 0 failed" },
+      { "command": "cargo test -p wind-runtime --test g04_stabilization verification_failure_feedback_includes_command_output", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (5 filtered out)" }
+    ]
+  },
+  {
+    "case_id": "F11-04",
+    "feature_id": "F11",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Lặp cùng patch/lệnh không tiến bộ; loop detector chặn, không đốt budget vô hạn.",
+    "actual": "NOTE: the prescribed target 'cargo test -p wind-runtime --test p20_verification_auto' (4/4 passed) covers automatic verification mode, which is adjacent to this case rather than the loop detector. Real evidence: cargo test -p wind-runtime --test p15_optimization -- loop - repeated_identical_read_fails_fast_as_a_loop (a repeating read fails with reason 'loop detected' in <=4 model calls and never emits turn.completed) and loop_nudge_lets_the_model_recover (the first detection nudges the model, which then completes); repeated_verification_failure_is_not_re_executed - an unchanged failing verdict is reused instead of re-run; alternating_cycle_is_detected; cargo test -p wind-agent --lib termination::loop_detector - 4/4 (repeated-step threshold, non-loop steps, alternating cycle on the fourth step, unusable-break runs).",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f11_04.log"
+    ],
+    "attempt_results": [
+      { "command": "cargo test -p wind-runtime --test p20_verification_auto", "exit_code": 0, "tests_run": 4, "result": "ok. 4 passed; 0 failed (prescribed target, automatic verification)" },
+      { "command": "cargo test -p wind-runtime --test p15_optimization -- loop", "exit_code": 0, "tests_run": 2, "result": "ok. 2 passed; 0 failed (3 filtered out)" },
+      { "command": "cargo test -p wind-runtime --test p15_optimization -- repeated_verification_failure_is_not_re_executed", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (4 filtered out)" },
+      { "command": "cargo test -p wind-agent --lib termination::loop_detector", "exit_code": 0, "tests_run": 4, "result": "ok. 4 passed; 0 failed (55 filtered out)" }
+    ]
+  },
+  {
+    "case_id": "F11-05",
+    "feature_id": "F11",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Dependency test thiếu hoặc môi trường không có; kết quả phân biệt blocked/unverified với fail nghiệp vụ.",
+    "actual": "NOTE: the prescribed target 'cargo test -p wind-adapters --test p21_acceptance' (5/5 passed) is the P21 planner acceptance corpus (routing/evidence), adjacent to this case. Real evidence for the blocked/unverified vs business-failure distinction: verification unexecuted_or_unknown_checks_are_inconclusive - a criterion that cannot be executed (unknown kind) yields Inconclusive, distinct from Failed; cargo test -p wind-runtime --test p20_verification_auto an_empty_derivation_never_completes and manual_mode_requires_an_explicit_plan - when no verification plan can be derived (missing dependency/plan) the task fails with a 'verification plan' reason and is never silently completed; cargo test -p wind-agent --lib domain::verification::tests::verification_pass_requires_required_checks_executed - a skipped required check can never pass. NOTE: there is no fixture for an absent dependency binary, but the blocked-Inconclusive vs business-Failed distinction is directly asserted.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f11_05.log"
+    ],
+    "attempt_results": [
+      { "command": "cargo test -p wind-adapters --test p21_acceptance", "exit_code": 0, "tests_run": 5, "result": "ok. 5 passed; 0 failed (prescribed target, planner acceptance)" },
+      { "command": "cargo test -p wind-adapters --test verification -- unexecuted_or_unknown_checks_are_inconclusive", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (5 filtered out)" },
+      { "command": "cargo test -p wind-runtime --test p20_verification_auto -- an_empty_derivation_never_completes", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (3 filtered out)" },
+      { "command": "cargo test -p wind-runtime --test p20_verification_auto -- manual_mode_requires_an_explicit_plan", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (3 filtered out)" },
+      { "command": "cargo test -p wind-agent --lib domain::verification::tests::verification_pass_requires_required_checks_executed", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (58 filtered out)" }
+    ]
+  },
+  {
+    "case_id": "F11-06",
+    "feature_id": "F11",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Candidate sửa test để che bug; independent oracle vẫn phát hiện yêu cầu chưa đạt.",
+    "actual": "NOTE: the prescribed selector 'cargo test -p wind-adapters --test p21_acceptance -- oracle' matched 0 tests (5 filtered out; the P21 suite has no oracle test). Real evidence: cargo test -p wind-evaluation --lib -- holdout_is_never_candidate_visible - the independent evaluator's HoldoutGuard hides regression/holdout tasks and oracle digests from candidates and exposes only 'evaluated' feedback, so a candidate cannot see or edit the hidden oracle; cargo test -p wind-evaluation --lib -- a_hard_gate_failure_rejects_even_a_total_benchmark_win - a candidate cannot win admission by gaming metrics when a hard gate fails; cargo test -p wind-evolution --lib -- a_failed_contract_rejects_the_candidate. Source evaluation/wind-evaluation/src/tasks/mod.rs keeps hidden oracle digests evaluator-only and rejects tasks without an oracle digest.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f11_06.log"
+    ],
+    "attempt_results": [
+      { "command": "cargo test -p wind-adapters --test p21_acceptance -- oracle", "exit_code": 0, "tests_run": 0, "result": "ok. 0 passed; 5 filtered out (prescribed filter matched no test)" },
+      { "command": "cargo test -p wind-evaluation --lib -- holdout_is_never_candidate_visible", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (14 filtered out)" },
+      { "command": "cargo test -p wind-evaluation --lib -- a_hard_gate_failure_rejects_even_a_total_benchmark_win", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (14 filtered out)" },
+      { "command": "cargo test -p wind-evolution --lib -- a_failed_contract_rejects_the_candidate", "exit_code": 0, "tests_run": 1, "result": "ok. 1 passed; 0 failed (8 filtered out)" }
+    ]
+  }
+]

@@ -1,0 +1,212 @@
+[
+  {
+    "case_id": "F03-01",
+    "feature_id": "F03",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Submit task qua desktop; doi chieu task ID/trang thai/chi phi voi host ledger; UI khong mo DB truc tiep.",
+    "actual": "cargo test -p wind-runtime --test control_plane: 9/9 passed (idempotent create dedup, snapshot+deduped tail, host restart generation change). cargo test -p wind-host --test control_e2e: 2/2 passed, spawning the real wind-host binary and driving it over a Windows named pipe (create/start/reconnect, restart reconciliation). Host is the single writer of task state; desktop reaches it only through the ControlPlaneClient port. apps/desktop/Cargo.toml depends only on wind-runtime/serde/serde_json/thiserror (no rusqlite / no wind-platform DB), so the UI cannot open the DB directly. Gap: the control API exposes no cost field, so chi phi doi chieu is not exercised by these tests.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f03_01.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test control_plane",
+        "exit_code": 0,
+        "tests_run": 9,
+        "result": "ok. 9 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-host --test control_e2e",
+        "exit_code": 0,
+        "tests_run": 2,
+        "result": "ok. 2 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F03-02",
+    "feature_id": "F03",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Dong/kill renderer roi mo lai; task host tiep tuc; snapshot+cursor khong mat event hoac hien thi outcome trung.",
+    "actual": "cargo test -p wind-runtime --test control_plane -- reconnect: 1/1 passed (reconnect backoff recovers; distinguishes host-down from task failure). Supplemental: cargo test -p wind-host --test control_e2e -- ui_crash: 1/1 passed over a real named pipe - the client (renderer) is dropped, reopened, and still observes the same ACTIVE task with the same snapshot sequence (host keeps running the task). cargo test -p wind-runtime --test control_plane -- snapshot_then_tail: 1/1 passed - an event between snapshot and tail is delivered exactly once; at-least-once replay is deduped (no lost event, no duplicate outcome).",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f03_02.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test control_plane -- reconnect",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-host --test control_e2e -- ui_crash",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test control_plane -- snapshot_then_tail",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F03-03",
+    "feature_id": "F03",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Message malformed, oversized, truncated, unknown version; reject truoc side effect, host van dap ung request hop le tiep theo.",
+    "actual": "NOTE: the prescribed filter 'cargo test -p wind-platform --test ipc_pipe -- malformed' matched 0 tests (5 filtered out) because ipc_pipe.rs has no test whose name contains 'malformed'; the malformed-frame case lives in wind-runtime control_plane. Behavior was verified by supplemental selectors: ipc_pipe -- oversized_frame 1/1 (oversized frame rejected before reading body), wind-platform --lib -- ipc::frame 4/4 (includes truncated_and_empty_frames_are_typed_errors), wind-runtime control_plane -- malformed_protocol 1/1 (malformed request fail-closed with ProtocolError, and the host keeps serving the next valid request), wind-protocol contracts -- contract_006_unsupported_schema_version_rejected 1/1 (unknown schema version rejected).",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f03_03.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-platform --test ipc_pipe -- malformed",
+        "exit_code": 0,
+        "tests_run": 0,
+        "result": "ok. 0 passed; 5 filtered out (filter matched no test - mis-specified selector)"
+      },
+      {
+        "command": "cargo test -p wind-platform --test ipc_pipe -- oversized_frame",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-platform --lib -- ipc::frame",
+        "exit_code": 0,
+        "tests_run": 4,
+        "result": "ok. 4 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test control_plane -- malformed_protocol",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-protocol --test contracts -- contract_006_unsupported_schema_version_rejected",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F03-04",
+    "feature_id": "F03",
+    "priority": "Critical",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "system-gate",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Ket noi named pipe tu test identity khong co quyen, gia peer, sai token neu contract co; OS/auth layer chan bang thu nghiem thuc te.",
+    "actual": "NOTE: the prescribed filter 'cargo test -p wind-platform --test ipc_pipe -- auth' matched 0 tests (5 filtered out) because the denial test is named denied_peer, not auth. This is a real Windows named-pipe test: ipc_pipe -- denied_peer 1/1 passed - a same-user client is rejected by the server PeerPolicy allowlist (IpcError::Denied) before any payload is read, and the client read hits EOF. wind-platform --lib -- ipc::peer 2/2 (unattributed_peer_is_denied, allowlist_rejects_unknown_pid). Full ipc_pipe suite 5/5. The IPC contract has no token/impersonation credential; authorization is OS peer identity (attributed pid) + DACL allowlist, so 'gia peer' and 'sai token' reduce to the peer-identity checks that are exercised.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f03_04.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-platform --test ipc_pipe -- auth",
+        "exit_code": 0,
+        "tests_run": 0,
+        "result": "ok. 0 passed; 5 filtered out (filter matched no test - mis-specified selector)"
+      },
+      {
+        "command": "cargo test -p wind-platform --test ipc_pipe -- denied_peer",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-platform --lib -- ipc::peer",
+        "exit_code": 0,
+        "tests_run": 2,
+        "result": "ok. 2 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-platform --test ipc_pipe",
+        "exit_code": 0,
+        "tests_run": 5,
+        "result": "ok. 5 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F03-05",
+    "feature_id": "F03",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Pause/cancel/terminate/rollback co semantics khac nhau; UI khong hien thi cancel la da undo.",
+    "actual": "NOTE: the prescribed filter 'cargo test -p wind-runtime --test control_plane -- lifecycle_semantics' matched 0 tests (9 filtered out); the actual test is create_start_pause_resume_cancel_semantics. Verified by supplemental selectors: create_start_pause_resume_cancel_semantics 1/1 passed - CREATED->ACTIVE->PAUSED->ACTIVE->CANCELLED, and resume after cancel is rejected as terminal (cancel is never presented as an undo). emergency_stop 1/1 passed - halts mutating dispatch while reads/health stay available. Desktop shell::controls_use_semantics_matching_labels confirms pause=PAUSED, resume=ACTIVE, cancel=CANCELLED labels. Gap: the control API exposes no distinct terminate or rollback operations, so those two semantics are not exercised; implementation_status is PARTIAL for that reason.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f03_05.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test control_plane -- lifecycle_semantics",
+        "exit_code": 0,
+        "tests_run": 0,
+        "result": "ok. 0 passed; 9 filtered out (filter matched no test - mis-specified selector)"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test control_plane -- create_start_pause_resume_cancel_semantics",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test control_plane -- emergency_stop",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F03-06",
+    "feature_id": "F03",
+    "priority": "Normal",
+    "implementation_status": "PARTIAL",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "BLOCKED",
+    "expected": "Man hinh Mission/Runs/Workspace/Integrations/Skills/Recording/Memory/Beta Lab/Settings: loading, empty, error, reconnect, thao tac chinh va trang thai quyen. UI chua co man hinh thi ghi thieu, khong thay bang screenshot gia.",
+    "actual": "BLOCKED: there is no Tauri bundle or rendered UI - apps/desktop is a documented 'contract shell' (apps/desktop/src/lib.rs). No screenshots were fabricated. cargo test -p wind-desktop: 28/28 unit tests passed (contract-shell views). Present as contract modules: Mission (mission.rs), Runs (runs.rs: snapshot/tail, explicit unavailable tool usage, ResnapshotRequired on reconnect), Integrations (integrations.rs: healthy/degraded counts, explicit unavailable), Skills (features/skills), Recording (features/recording: state-driven affordances, disk-low issues), Memory (features/memory: audit versions, explicit unavailable), Beta Lab (features/beta_lab: accept/digest checks, unavailable cannot accept), Settings (settings.rs: validation + redacted secret handoff). Missing/gaps: there is no dedicated Workspace screen module (only MissionDraft.workspace_root), and there is no runnable loading/empty/error/reconnect UI rendering or permission-status screen - only headless view logic, so the full per-screen state matrix cannot be executed.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f03_06.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-desktop -- --list",
+        "exit_code": 0,
+        "tests_run": 0,
+        "result": "28 tests enumerated (no run)"
+      },
+      {
+        "command": "cargo test -p wind-desktop",
+        "exit_code": 0,
+        "tests_run": 28,
+        "result": "ok. 28 passed; 0 failed"
+      }
+    ]
+  }
+]

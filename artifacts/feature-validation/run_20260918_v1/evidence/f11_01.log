@@ -1,0 +1,46 @@
+=== cargo test -p wind-agent --test completion ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+     Running tests\completion.rs (target\debug\deps\completion-1f86f6be7a79bcf8.exe)
+
+running 7 tests
+test visible_text_is_usable ... ok
+test empty_stop_is_not_a_final_answer ... ok
+test filtered_output_is_not_a_final_answer ... ok
+test truncated_output_is_not_a_final_answer ... ok
+test tool_calls_are_usable ... ok
+test reasoning_only_is_not_a_final_answer ... ok
+test whitespace_only_text_is_empty_output ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[exit_code=0]
+=== cargo test -p wind-runtime --test g04_e2e e2e_05_failed_verification_never_completes ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running tests\g04_e2e.rs (target\debug\deps\g04_e2e-b6c6f90adcbfafcd.exe)
+
+running 1 test
+test e2e_05_failed_verification_never_completes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.14s
+
+[exit_code=0]
+=== cargo test -p wind-agent --lib domain::verification::tests::verification_pass_requires_required_checks_executed ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src\lib.rs (target\debug\deps\wind_agent-5a3f9a0728f757e9.exe)
+
+running 1 test
+test domain::verification::tests::verification_pass_requires_required_checks_executed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 58 filtered out; finished in 0.00s
+
+[exit_code=0]
+=== cargo test -p wind-agent --lib tasks::contract::tests::worker_success_is_only_a_claim ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+     Running unittests src\lib.rs (target\debug\deps\wind_agent-5a3f9a0728f757e9.exe)
+
+running 1 test
+test tasks::contract::tests::worker_success_is_only_a_claim ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 58 filtered out; finished in 0.00s
+
+[exit_code=0]

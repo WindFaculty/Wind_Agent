@@ -1,0 +1,35 @@
+﻿===== 2026-09-18T12:00:00Z
+$ cargo test -p wind-integration-research --lib
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src\lib.rs (target/w1\debug\deps\wind_integration_research-ddccbeeccc87880d.exe)
+
+running 23 tests
+test calculation::tests::mixing_dimensions_fails_during_evaluation ... ok
+test adapter::tests::a_trading_request_is_blocked ... ok
+test calculation::tests::a_calculation_reproduces_its_output ... ok
+test adapter::tests::published_tools_declare_no_trading_permission ... ok
+test calculation::tests::a_tampered_output_is_caught ... ok
+test claim::tests::a_fact_without_a_source_is_rejected ... ok
+test adapter::tests::capturing_a_source_returns_its_hash ... ok
+test claim::tests::an_estimate_needs_confidence ... ok
+test claim::tests::contradictory_values_are_kept_side_by_side ... ok
+test normalize::tests::currency_needs_an_explicit_rate ... ok
+test fixture::tests::the_sound_fixture_passes ... ok
+test fixture::tests::the_failing_fixture_is_caught_by_code ... ok
+test normalize::tests::lineage_records_the_transformation ... ok
+test normalize::tests::mixing_dimensions_is_a_unit_mismatch ... ok
+test adapter::tests::verifying_a_report_returns_a_verdict ... ok
+test normalize::tests::temperature_converts_through_the_base_unit ... ok
+test report::tests::a_fabricated_citation_fails ... ok
+test report::tests::a_sound_report_passes ... ok
+test report::tests::a_trading_action_is_refused_without_failing_the_report ... ok
+test report::tests::unit_mismatch_between_claim_and_calculation_is_caught ... ok
+test source::tests::a_missing_publication_time_is_unknown_not_invented ... ok
+test source::tests::a_captured_source_hashes_its_snapshot ... ok
+test source::tests::an_invalid_url_is_rejected ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+----- exit_code=0
+

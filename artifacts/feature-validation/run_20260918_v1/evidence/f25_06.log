@@ -1,0 +1,34 @@
+== F25-06 feature F25 ==
+run_id=run_20260918_v1
+date=2026-09-18T19:01:50.3982936+07:00
+host=LAPTOP-711LLL6F
+os=Microsoft Windows 11 Home Single Language
+rustc=rustc 1.97.1 (8bab26f4f 2026-07-14)
+cargo=cargo 1.97.1 (c980f4866 2026-06-30)
+
+
+### cargo test -p wind-cli --test p30_doctor_errors_debug
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+At line:1 char:1
++ cargo test -p wind-cli --test p30_doctor_errors_debug 2>&1
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.19s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\p30_doctor_errors_debug.rs (target\debug\deps\p30_doctor_errors_debug-b744f2319fb53e2b.exe)
+
+running 8 tests
+test exit_taxonomy_is_frozen ... ok
+test doctor_human_reports_failed_when_workspace_is_invalid ... ok
+test doctor_rejects_unconfigured_workspace ... ok
+test doctor_human_reports_ready ... ok
+test debug_logs_go_to_stderr_without_corrupting_stdout ... ok
+test doctor_json_has_all_checks_and_status ... ok
+test first_run_failure_is_actionable ... ok
+test ready_doctor_implies_wind_boots ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+
+EXIT_CODE=0
+ELAPSED_MS=492

@@ -1,0 +1,54 @@
+﻿# CASE F18-06
+
+===== CMD: cargo test -p wind-capture --lib -- encoding =====
+
+running 3 tests
+test encoding::tests::an_unavailable_or_too_small_encoder_fails_explicitly ... ok
+test encoding::tests::an_exact_hardware_encoder_wins ... ok
+test encoding::tests::a_bounded_downgrade_is_reported ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.00s
+
+
+----- exit_code=0 -----
+
+===== CMD: cargo test -p wind-capture --lib -- an_exact_hardware_encoder_wins =====
+
+running 1 test
+test encoding::tests::an_exact_hardware_encoder_wins ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+
+----- exit_code=0 -----
+
+===== CMD: cargo test -p wind-capture --lib -- a_bounded_downgrade_is_reported =====
+
+running 1 test
+test encoding::tests::a_bounded_downgrade_is_reported ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+
+----- exit_code=0 -----
+
+===== CMD: cargo test -p wind-capture --lib -- an_unavailable_or_too_small_encoder_fails_explicitly =====
+
+running 1 test
+test encoding::tests::an_unavailable_or_too_small_encoder_fails_explicitly ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+
+----- exit_code=0 -----
+
+===== CMD: cargo test -p wind-runtime --test recording_gates -- wa06_t04_environment_changes_have_explicit_state_without_silent_switches =====
+
+running 1 test
+test wa06_t04_environment_changes_have_explicit_state_without_silent_switches ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+
+----- exit_code=0 -----
+CASE F18-06: ALL_COMMANDS_EXIT_0

@@ -1,0 +1,20 @@
+﻿===== 2026-09-18T12:00:05Z
+$ cargo test -p wind-memory --lib -- lessons
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s
+     Running unittests src\lib.rs (target/w1\debug\deps\wind_memory-7a546073884294f8.exe)
+
+running 8 tests
+test lessons::tests::one_success_run_is_only_a_hypothesis ... ok
+test lessons::tests::an_expired_lesson_is_not_usable ... ok
+test lessons::tests::a_contradicted_lesson_cannot_activate ... ok
+test retrieval::tests::retrieved_lessons_are_references_not_instructions ... ok
+test lessons::tests::scope_matching_isolates_projects ... ok
+test retrieval::tests::expired_and_deprecated_lessons_are_excluded ... ok
+test lessons::tests::two_independent_runs_can_validate_and_activate ... ok
+test lessons::tests::revocation_is_terminal_for_retrieval ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
+
+----- exit_code=0
+

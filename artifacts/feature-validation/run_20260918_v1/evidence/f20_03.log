@@ -1,0 +1,33 @@
+﻿== F20-03 feature F20 ==
+run_id=run_20260918_v1
+date=2026-09-18T18:53:57.3861201+07:00
+host=LAPTOP-711LLL6F
+os=Microsoft Windows 11 Home Single Language
+rustc=rustc 1.97.1 (8bab26f4f 2026-07-14)
+cargo=cargo 1.97.1 (c980f4866 2026-06-30)
+
+
+### cargo test -p wind-integration-unreal --lib capability
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_unreal-5841119b879ad133.exe)
+
+running 2 tests
+test version::tests::an_old_engine_reports_a_capability_gap ... ok
+test adapter::tests::an_unprobed_bridge_is_a_capability_gap ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+
+EXIT_CODE=0
+
+### cargo test -p wind-runtime --test engine_recovery -- wa07_t05
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running ..\..\tests\system\engine_recovery\gates.rs (target\debug\deps\engine_recovery-ffb3a00b198afcf7.exe)
+
+running 1 test
+test wa07_t05_unprobed_engine_operations_report_capability_gaps ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+
+EXIT_CODE=0

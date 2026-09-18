@@ -1,0 +1,42 @@
+﻿== F20-01 feature F20 ==
+run_id=run_20260918_v1
+date=2026-09-18T18:53:57.3861201+07:00
+host=LAPTOP-711LLL6F
+os=Microsoft Windows 11 Home Single Language
+rustc=rustc 1.97.1 (8bab26f4f 2026-07-14)
+cargo=cargo 1.97.1 (c980f4866 2026-06-30)
+
+
+### cargo test -p wind-integration-unreal --lib
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_unreal-5841119b879ad133.exe)
+
+running 11 tests
+test version::tests::the_spike_records_a_bridge_and_reason_per_operation ... ok
+test bridge::tests::a_crash_advances_the_generation ... ok
+test adapter::tests::an_unprobed_bridge_is_a_capability_gap ... ok
+test resource::tests::the_ledger_diffs_against_the_recorded_checkpoint ... ok
+test fixture::tests::an_external_edit_is_visible_in_the_checkpoint_diff ... ok
+test resource::tests::a_semantic_diff_explains_the_change ... ok
+test adapter::tests::a_crash_becomes_a_reconcile ... ok
+test fixture::tests::an_import_crashes_after_commit_and_reconciles ... ok
+test fixture::tests::a_replayed_import_is_not_applied_twice ... ok
+test version::tests::an_old_engine_reports_a_capability_gap ... ok
+test adapter::tests::published_tools_are_valid ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+EXIT_CODE=0
+
+### cargo test -p wind-runtime --test engine_recovery -- wa07_t02
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running ..\..\tests\system\engine_recovery\gates.rs (target\debug\deps\engine_recovery-ffb3a00b198afcf7.exe)
+
+running 1 test
+test wa07_t02_unreal_crash_reopens_the_project_without_a_blind_replay ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+
+EXIT_CODE=0

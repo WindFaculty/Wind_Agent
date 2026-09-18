@@ -1,0 +1,59 @@
+== F05-01 session/turn lifecycle transitions + invalid-transition rejection (create/start/pause/resume/fork/archive) ==
+run_id=run_20260918_v1
+date=2026-09-18T18:11:50.6242682+07:00
+host=LAPTOP-711LLL6F
+os=Microsoft Windows 11 Home Single Language 10.0.26200
+rustc=rustc 1.97.1 (8bab26f4f 2026-07-14)
+cargo=cargo 1.97.1 (c980f4866 2026-06-30)
+
+### cargo test -p wind-agent --test turn_state_machine
+   Compiling wind-agent v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\agent\wind-agent)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.14s
+     Running tests\turn_state_machine.rs (target\debug\deps\turn_state_machine-beb14c365994a2dc.exe)
+
+running 6 tests
+test clear_turn_hold_requires_a_held_turn ... ok
+test finish_from_non_terminal_is_allowed_exactly_once ... ok
+test missing_turn_never_transitions ... ok
+test phase_update_requires_running ... ok
+test start_running_is_allowed_for_created_and_running ... ok
+test terminal_turn_is_never_resurrected ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+EXIT_CODE=0
+
+### cargo test -p wind-adapters --test session_lifecycle
+   Compiling wind-adapters v0.1.0 (D:\code_ca_nhan\WindAgent\adapters\wind-adapters)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.84s
+     Running tests\session_lifecycle.rs (target\debug\deps\session_lifecycle-d2d8553b21f70c6c.exe)
+
+running 6 tests
+test history_of_unknown_session_is_not_found ... ok
+test load_inside_transaction_matches_persisted_row ... ok
+test complete_is_rejected_while_a_nonterminal_turn_exists ... ok
+test invalid_transition_is_rejected_and_nothing_persists ... ok
+test fork_creates_new_session_and_never_mutates_the_source ... ok
+test full_lifecycle_transitions_and_events ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+
+EXIT_CODE=0
+
+### cargo test -p wind-runtime --test control_plane create_start_pause_resume_cancel_semantics
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running tests\control_plane.rs (target\debug\deps\control_plane-59ad5cf48a7a096f.exe)
+
+running 1 test
+test create_start_pause_resume_cancel_semantics ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.07s
+
+
+
+EXIT_CODE=0
+

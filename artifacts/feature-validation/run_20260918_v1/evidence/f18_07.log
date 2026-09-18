@@ -1,0 +1,60 @@
+﻿# CASE F18-07
+
+===== CMD: cargo test -p wind-runtime --test recording_gates -- wa06_t02_low_disk_finalizes_with_a_reason_and_never_truncates =====
+
+running 1 test
+test wa06_t02_low_disk_finalizes_with_a_reason_and_never_truncates ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+
+----- exit_code=0 -----
+
+===== CMD: cargo test -p wind-capture --lib -- writes_below_the_reserve_are_refused =====
+
+running 1 test
+test disk::tests::writes_below_the_reserve_are_refused ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+
+----- exit_code=0 -----
+
+===== CMD: cargo test -p wind-runtime --test recording_gates -- wa06_t05_a_long_burst_stays_bounded_and_is_scored_by_the_profile_oracle =====
+
+running 1 test
+test wa06_t05_a_long_burst_stays_bounded_and_is_scored_by_the_profile_oracle ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+
+----- exit_code=0 -----
+
+===== CMD: cargo test -p wind-capture --lib -- segments =====
+
+running 9 tests
+test segments::container::tests::a_container_roundtrips ... ok
+test segments::container::tests::concat_rejects_mixed_codecs ... ok
+test segments::container::tests::corrupt_containers_are_rejected ... ok
+test segments::tests::a_writing_segment_cannot_be_verified ... ok
+test segments::export::tests::export_refuses_a_recovery_required_source ... ok
+test segments::tests::a_segment_roundtrips_through_writing_finalized_verified ... ok
+test segments::export::tests::export_merges_finalized_segments_and_keeps_the_sources ... ok
+test segments::recovery::tests::a_crashed_tail_is_recovery_required_and_finalized_segments_survive ... ok
+test segments::recovery::tests::a_publish_failure_leaves_the_tail_unfinalized ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 0.00s
+
+
+----- exit_code=0 -----
+
+===== CMD: cargo test -p wind-runtime --test recording_gates -- wa06_t04_environment_changes_have_explicit_state_without_silent_switches =====
+
+running 1 test
+test wa06_t04_environment_changes_have_explicit_state_without_silent_switches ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+
+----- exit_code=0 -----
+CASE F18-07: ALL_COMMANDS_EXIT_0

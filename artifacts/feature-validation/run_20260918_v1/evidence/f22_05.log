@@ -1,0 +1,26 @@
+﻿===== 2026-09-18T12:00:05Z
+$ cargo test -p wind-runtime --test memory_skills_gates -- wa08_t02
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running ..\..\tests\system\memory_skills\gates.rs (target/w1\debug\deps\memory_skills_gates-446d6c9de2a2f20a.exe)
+
+running 1 test
+test wa08_t02_a_new_skill_permission_is_never_auto_granted ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+----- exit_code=0
+
+===== 2026-09-18T12:00:05Z
+$ cargo test -p wind-memory --lib -- one_success_run_is_only_a_hypothesis
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s
+     Running unittests src\lib.rs (target/w1\debug\deps\wind_memory-7a546073884294f8.exe)
+
+running 1 test
+test lessons::tests::one_success_run_is_only_a_hypothesis ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 0.00s
+
+----- exit_code=0
+

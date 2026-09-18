@@ -1,0 +1,45 @@
+﻿=== F13-05 :: test -p wind-router --test router_stream_timeouts -- heartbeat ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+     Running tests\router_stream_timeouts.rs (target\debug\deps\router_stream_timeouts-1e13b01ea5682871.exe)
+
+running 1 test
+test heartbeat_without_progress_triggers_first_meaningful_event_timeout ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.20s
+
+EXIT=0
+
+=== F13-05 :: test -p wind-router --test router_stream_timeouts -- reasoning ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running tests\router_stream_timeouts.rs (target\debug\deps\router_stream_timeouts-1e13b01ea5682871.exe)
+
+running 1 test
+test continuous_reasoning_past_the_legacy_120s_cap_completes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.36s
+
+EXIT=0
+
+=== F13-05 :: test -p wind-router --lib -- reasoning ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running unittests src\lib.rs (target\debug\deps\wind_router-389c9e176bdf607a.exe)
+
+running 1 test
+test timeout::tests::reasoning_deltas_are_progress_and_reset_the_idle_counter ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.00s
+
+EXIT=0
+
+=== F13-05 :: test -p wind-model --test stream_invariants -- reasoning ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s
+     Running tests\stream_invariants.rs (target\debug\deps\stream_invariants-86b5ef29e4066cb4.exe)
+
+running 2 tests
+test reasoning_only_response_stays_uncommitted ... ok
+test reasoning_deltas_count_as_stream_activity ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.08s
+
+EXIT=0
+

@@ -1,0 +1,30 @@
+﻿===== 2026-09-18T12:00:05Z
+$ cargo test -p wind-memory --lib -- retrieval
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s
+     Running unittests src\lib.rs (target/w1\debug\deps\wind_memory-7a546073884294f8.exe)
+
+running 5 tests
+test lessons::tests::revocation_is_terminal_for_retrieval ... ok
+test retrieval::tests::a_project_lesson_never_reaches_another_project ... ok
+test retrieval::tests::retrieved_lessons_are_references_not_instructions ... ok
+test retrieval::tests::expired_and_deprecated_lessons_are_excluded ... ok
+test retrieval::tests::a_stale_source_revision_blocks_retrieval ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.00s
+
+----- exit_code=0
+
+===== 2026-09-18T12:00:06Z
+$ cargo test -p wind-memory --lib -- collection_is_idempotent_and_never_double_counts_cost
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+     Running unittests src\lib.rs (target/w1\debug\deps\wind_memory-7a546073884294f8.exe)
+
+running 1 test
+test collection::tests::collection_is_idempotent_and_never_double_counts_cost ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 0.00s
+
+----- exit_code=0
+

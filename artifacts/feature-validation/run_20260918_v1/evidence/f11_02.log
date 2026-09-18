@@ -1,0 +1,45 @@
+=== cargo test -p wind-adapters --test verification ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running tests\verification.rs (target\debug\deps\verification-f313c223fd19e35a.exe)
+
+running 6 tests
+test verification_result_requires_all_required_checks ... ok
+test cancelled_verification_is_inconclusive_not_pass ... ok
+test unexecuted_or_unknown_checks_are_inconclusive ... ok
+test hash_criteria_compare_real_hashes ... ok
+test failing_command_never_completes ... ok
+test passing_command_verifies_and_completes ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+[exit_code=0]
+=== cargo test -p wind-adapters --test verification -- unexecuted_or_unknown_checks_are_inconclusive ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running tests\verification.rs (target\debug\deps\verification-f313c223fd19e35a.exe)
+
+running 1 test
+test unexecuted_or_unknown_checks_are_inconclusive ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.03s
+
+[exit_code=0]
+=== cargo test -p wind-adapters --test verification -- cancelled_verification_is_inconclusive_not_pass ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running tests\verification.rs (target\debug\deps\verification-f313c223fd19e35a.exe)
+
+running 1 test
+test cancelled_verification_is_inconclusive_not_pass ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.03s
+
+[exit_code=0]
+=== cargo test -p wind-adapters --test verification -- verification_result_requires_all_required_checks ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running tests\verification.rs (target\debug\deps\verification-f313c223fd19e35a.exe)
+
+running 1 test
+test verification_result_requires_all_required_checks ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+[exit_code=0]

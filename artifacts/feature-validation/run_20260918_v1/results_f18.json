@@ -1,0 +1,304 @@
+[
+  {
+    "case_id": "F18-01",
+    "feature_id": "F18",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "multiprocess-integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "start/pause/resume/stop đúng target; decode artifact, kiểm tra timestamps/duration/segments, không chỉ file tồn tại.",
+    "actual": "Contract tests PASS trên Windows thật (fixture data, không dùng GPU/WGC/WASAPI thật). cargo test -p wind-capture --lib chạy các ca: start_then_status_roundtrips_and_replays (adapter start/status roundtrip + replay request_id không áp dụng lại), start_is_idempotent_and_requires_grants (start cần grant, replay cùng request_id trả applied=false, không tạo recording thứ hai, target/recording identity giữ nguyên), control_markers_are_idempotent (marker idempotent, segment ledger không nhân bản), a_container_roundtrips (decode container: magic/version/codec/duration_ms/frame_count khớp), a_segment_roundtrips_through_writing_finalized_verified (segment đi qua writing -> finalized -> verified, decode được). Cùng với wind-runtime recording_gates::wa06_t04 (pause qua on_sleep và resume qua on_resume trên cùng recording, state Paused -> Recording). 6/6 test PASS, 0 fail. Lưu ý: không có test gọi trực tiếp CaptureWorker::pause()/resume()/stop() mà các đường đó được phủ qua event handler (sleep/resume, disk low, target changed, revoke), và artifact capture thật (WGC/WASAPI/hardware encoder) chỉ là CONTRACT — real Windows capture soak NOT_RUN.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f18_01.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-capture --lib -- start_then_status_roundtrips_and_replays",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 33 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- start_is_idempotent_and_requires_grants",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 33 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- control_markers_are_idempotent",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 33 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- a_container_roundtrips",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 33 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- a_segment_roundtrips_through_writing_finalized_verified",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 33 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test recording_gates -- wa06_t04_environment_changes_have_explicit_state_without_silent_switches",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 4 filtered out"
+      }
+    ]
+  },
+  {
+    "case_id": "F18-02",
+    "feature_id": "F18",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "window đóng/resize/minimize/capture denied; behavior theo contract, không ghi nhầm cửa sổ.",
+    "actual": "Contract tests PASS. wind-runtime recording_gates::wa06_t04 chứng minh target change không bị silent switch: target pinned monitor-1 giữ nguyên khi quan sát window-9, recording stop với StopReason::TargetChanged; audio device loss giữ nguyên route, stop DeviceLost; sleep/resume explicit. wind-capture audio::a_lost_device_is_terminal_and_never_auto_switches xác nhận route không tự đổi. adapter::an_ungranted_start_is_rejected xác nhận capture denied khi thiếu grant (target/window không được capture trái phép). start_is_idempotent_and_requires_grants xác nhận start thiếu grant -> Ungranted. 4/4 PASS. Giới hạn: contract không mô phỏng sự kiện Win32 window close/minimize/resize thật hay WGC access-denied; closed/resize/minimize chỉ được biểu diễn qua target identity + stop reason.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f18_02.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test recording_gates -- wa06_t04_environment_changes_have_explicit_state_without_silent_switches",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 4 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- a_lost_device_is_terminal_and_never_auto_switches",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 33 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- an_ungranted_start_is_rejected",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 33 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- start_is_idempotent_and_requires_grants",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 33 filtered out"
+      }
+    ]
+  },
+  {
+    "case_id": "F18-03",
+    "feature_id": "F18",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "kill UI/host khi capture còn chạy; segment tiếp tục theo policy, automation pause và marker gián đoạn được ghi.",
+    "actual": "wind-runtime recording_gates::wa06_t03_a_host_crash_keeps_recording_and_control_paths_still_reach_capture PASS. Test mô phỏng on_host_lost khi recording đang chạy: state vẫn Recording (capture không phụ thuộc UI/model loop), automation_paused=true, host_alive=false, interruption_marker label 'host_lost' được ghi nhận. Grant revocation và emergency stop vẫn tới được worker và finalize segment decode được. 1/1 PASS. Giới hạn: đây là mô phỏng host-loss bằng API contract, không kill tiến trình UI/host thật rồi đo tiến trình capture độc lập.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f18_03.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test recording_gates -- wa06_t03_a_host_crash_keeps_recording_and_control_paths_still_reach_capture",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 4 filtered out"
+      }
+    ]
+  },
+  {
+    "case_id": "F18-04",
+    "feature_id": "F18",
+    "priority": "Critical",
+    "implementation_status": "PARTIAL",
+    "test_level": "multiprocess-integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "kill capture giữa segment; segment finalized decode được, phần đang ghi có recovery status và mất mát được đo.",
+    "actual": "Contract tests PASS. wind-runtime recording_gates::wa06_t01_a_crash_keeps_finalized_segments_and_flags_the_tail: ingest frame -> drain finalize segment 1 -> mở segment 2 -> drop worker = crash; recovery báo finalized.len()==1 (segment 1 giữ nguyên), tails.len()==1 (segment 2 chưa xong), tails[0].recovery_required=true, recovery_required()=true; segment 1 decode độc lập được với duration_ms >= 500; tail không published. Bổ trợ: wind-capture segments::recovery::a_crashed_tail_is_recovery_required_and_finalized_segments_survive và a_publish_failure_leaves_the_tail_unfinalized (publish lỗi để tail chưa finalize, không giả finalized). 3/3 PASS. Giới hạn: crash mô phỏng bằng drop worker in-process + InMemorySegmentStore, không kill tiến trình capture ngoài và không đo mất mát trên file container thật trên đĩa.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f18_04.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test recording_gates -- wa06_t01_a_crash_keeps_finalized_segments_and_flags_the_tail",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 4 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- a_crashed_tail_is_recovery_required_and_finalized_segments_survive",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 33 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- a_publish_failure_leaves_the_tail_unfinalized",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 33 filtered out"
+      }
+    ]
+  },
+  {
+    "case_id": "F18-05",
+    "feature_id": "F18",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "microphone/system audio/both theo capability; synthetic tone/visual marker đo sync, drift, missing track.",
+    "actual": "Contract tests PASS. wind-capture audio::drift_is_signed_and_measured_against_the_monotonic_clock: samples 48k/1s -> drift 0, nửa giây mẫu trong một giây -> drift -500ms (drift signed, tính theo monotonic clock). audio::a_lost_device_is_terminal_and_never_auto_switches: route kind Microphone + SystemLoopback được biểu diễn (RouteKind), device loss terminal, switch không grant bị từ chối -> không auto-switch/không mất track âm thầm. AudioPipeline.drift_ms lấy max |drift| qua nhiều track nên missing/drift track bị phát hiện. 4/4 PASS (gồm `-- audio` chạy cả 2 ca). Giới hạn: không có test ingest tone/visual marker thật qua WASAPI/loopback; sync/drift/missing track được kiểm ở mức model contract.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f18_05.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-capture --lib -- audio",
+        "exit_code": 0,
+        "tests_run": 2,
+        "result": "ok. 2 passed; 0 failed; 33 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- drift_is_signed_and_measured_against_the_monotonic_clock",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 34 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- a_lost_device_is_terminal_and_never_auto_switches",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 34 filtered out"
+      }
+    ]
+  },
+  {
+    "case_id": "F18-06",
+    "feature_id": "F18",
+    "priority": "Normal",
+    "implementation_status": "PARTIAL",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "encoder unavailable/GPU pressure/reset simulation; policy fallback rõ, quality downgrade không bị giấu. Real GPU reset chỉ trên máy test được phép.",
+    "actual": "Contract tests PASS. wind-capture encoding::an_exact_hardware_encoder_wins (chọn encoder hardware khớp profile), a_bounded_downgrade_is_reported (fallback trong biên profile được báo cáo degraded, không im lặng), an_unavailable_or_too_small_encoder_fails_explicitly (encoder unavailable/độ phân giải quá nhỏ fail tường minh). wind-runtime recording_gates::wa06_t04 bao phần GPU reset: on_gpu_reset -> recording stop với StopReason::GpuReset (state explicit, không giả vờ tiếp tục). 7/7 PASS. Giới hạn: GPU pressure/reset chỉ mô phỏng ở mức state machine; real GPU reset/soak trên máy test được phép NOT_RUN (đúng như feature inventory ghi nhận).",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f18_06.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-capture --lib -- encoding",
+        "exit_code": 0,
+        "tests_run": 3,
+        "result": "ok. 3 passed; 0 failed; 33 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- an_exact_hardware_encoder_wins",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 35 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- a_bounded_downgrade_is_reported",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 35 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- an_unavailable_or_too_small_encoder_fails_explicitly",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 35 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test recording_gates -- wa06_t04_environment_changes_have_explicit_state_without_silent_switches",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 4 filtered out"
+      }
+    ]
+  },
+  {
+    "case_id": "F18-07",
+    "feature_id": "F18",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "disk low, sleep/resume, recording dài; bounded memory, không mất manifest. Dùng volume/quota fixture, không lấp đầy ổ máy thật.",
+    "actual": "Contract tests PASS, không lấp đầy ổ thật (dùng DiskReserve + InMemorySegmentStore fixture). wind-runtime recording_gates::wa06_t02: write vượt floor bị từ chối, on_disk_low finalize segment với finalize_reason 'low_disk', state Stopped, stop_reason LowDisk, byte_len>0 (không truncate âm thầm), segment decode được. wind-capture disk::writes_below_the_reserve_are_refused xác nhận ngưỡng reserve. recording_gates::wa06_t05: burst 1000 frame, peak queue <= 64 (bounded memory), dropped_frames>0 được đo, verify_finalized khớp finalized/verified, oracle profile pass; oracle âm tính (max_drop_ratio_ppm=0) reject đúng. 9 test segments PASS bao gồm manifest roundtrip/container/export/recovery; wa06_t04 phủ sleep (pause + marker) và resume trên cùng recording. Tổng 13/13 PASS. Giới hạn: sleep/resume là mô phỏng contract, không suspend OS thật; manifest dùng InMemorySegmentStore, chưa đo trên đĩa/volume thật.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f18_07.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test recording_gates -- wa06_t02_low_disk_finalizes_with_a_reason_and_never_truncates",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 4 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- writes_below_the_reserve_are_refused",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 33 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test recording_gates -- wa06_t05_a_long_burst_stays_bounded_and_is_scored_by_the_profile_oracle",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 4 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- segments",
+        "exit_code": 0,
+        "tests_run": 9,
+        "result": "ok. 9 passed; 0 failed; 25 filtered out"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test recording_gates -- wa06_t04_environment_changes_have_explicit_state_without_silent_switches",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 4 filtered out"
+      }
+    ]
+  },
+  {
+    "case_id": "F18-08",
+    "feature_id": "F18",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "task activate phiên bản capture mới giữa recording; session đang chạy giữ binary/version cũ.",
+    "actual": "Lệnh đề xuất `cargo test -p wind-runtime --test recording_gates -- version` chạy exit 0 nhưng filter khớp 0 test (5 filtered) — KHÔNG có test version-pin trong recording_gates. Dùng gate chuyên biệt: wind-runtime promotion_gates::wa09_t05_running_work_keeps_its_pinned_release_through_activation PASS. Test dựng PinnedWork gồm work_id 'capture-1' kind=WorkKind::Capture pinned_release_digest 'sha256:release-0'; activate candidate digest 'sha256:release-1' -> active_digest chuyển release-1 nhưng work đang chạy KHÔNG bị hot-patch: work == before, pin_report.hot_patch_free()=true, preserved.len()==2, pins_preserved() hot_patch_free. Đúng contract 'session đang chạy giữ version cũ'. 1/1 PASS (cộng 1 lệnh 0-match ghi nhận trung thực). Giới hạn: đây là system-gate mức release/activation với Capture là một PinnedWork kind, KHÔNG phải test binary capture-specific (pinned capture worker binary/version trong RecordingSpec chưa có field version); do đó implementation_status=PARTIAL, real multi-binary capture swap NOT_RUN.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f18_08.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test recording_gates -- version",
+        "exit_code": 0,
+        "tests_run": 0,
+        "result": "ok. 0 passed; 0 failed; 5 filtered out (filter 'version' không khớp test nào trong target này)"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test promotion_gates -- wa09_t05_running_work_keeps_its_pinned_release_through_activation",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed; 2 filtered out"
+      }
+    ]
+  }
+]

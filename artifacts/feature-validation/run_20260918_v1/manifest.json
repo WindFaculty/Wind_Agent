@@ -1,0 +1,27 @@
+{
+  "run_id": "run_20260918_v1",
+  "commit_sha": "219a36595d87756de6fb1951ce852e93ea990dcf",
+  "branch": "main",
+  "dirty_state": [
+    "D g00.md",
+    "D g01.md",
+    "D g02.md",
+    "D g03.md",
+    "D g04.md",
+    "?? WindAgent_Feature_Test_Prompt.md"
+  ],
+  "os": "Microsoft Windows NT 10.0.26200.0 (Windows 11)",
+  "cpu": "Intel(R) Core(TM) i7-14650HX (16 cores, 24 logical processors)",
+  "ram_gb": 31.6,
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+  "cargo": "cargo 1.97.1 (c980f4866 2026-06-30)",
+  "timestamp": "2026-09-18T11:00:09Z",
+  "test_plan_source": "WindAgent_Feature_Test_Prompt.md",
+  "architecture_source": "WindAgent_Target_Architecture_v1.md",
+  "feature_count": 26,
+  "test_case_count": 168,
+  "notes": [
+    "Baseline frozen from actual working tree; no production logic modified.",
+    "Maturity assessed from repository source evidence; native/live gaps recorded per feature."
+  ]
+}

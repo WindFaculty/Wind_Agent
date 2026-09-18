@@ -1,0 +1,51 @@
+F07-06: Workspace rename/delete/path traversal/symlink/junction/TOCTOU; resource identity correct, protected paths unchanged
+
+=== SPECIFIED CMD: cargo test -p wind-workspace --test path_authority ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running tests\path_authority.rs (target\debug\deps\path_authority-cf2c02f7b82f827c.exe)
+
+running 7 tests
+test workspace_relative_file_passes ... ok
+test missing_file_is_not_found_for_read_and_allowed_for_write ... ok
+test traversal_and_absolute_inputs_are_denied ... ok
+test hash_file_tracks_content_changes ... ok
+test protected_paths_are_denied_for_write ... ok
+test junction_to_outside_is_denied ... ok
+test race_directory_replaced_by_junction_is_detected ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+--- exit_code=0 ---
+
+=== SPECIFIED CMD: cargo test -p wind-platform --test handle_relative ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s
+     Running tests\handle_relative.rs (target\debug\deps\handle_relative-2967ad7f925c7653.exe)
+
+running 4 tests
+test relative_components_reject_traversal_and_devices ... ok
+test atomic_write_replaces_content ... ok
+test handle_relative_round_trip ... ok
+test handle_relative_write_refuses_a_junction_swapped_after_validation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+--- exit_code=0 ---
+
+=== SPECIFIED CMD: cargo test -p wind-adapters --test windows_sandbox ===
+   Compiling wind-adapters v0.1.0 (D:\code_ca_nhan\WindAgent\adapters\wind-adapters)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.66s
+     Running tests\windows_sandbox.rs (target\debug\deps\windows_sandbox-816587eaef7e97ac.exe)
+
+running 7 tests
+test appcontainer_child_launch ... ok
+test sandbox_plan_never_falls_back_to_unrestricted ... ok
+test appcontainer_token_has_no_network_capability_sids ... ok
+test appcontainer_profile_reuse_survives_concurrent_processes ... ok
+test appcontainer_confines_writes_to_the_workspace ... ok
+test read_only_profile_denies_workspace_writes ... ok
+test appcontainer_denies_network_egress ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+--- exit_code=0 ---
+

@@ -1,0 +1,79 @@
+F07-03: Two workers need mouse/keyboard; one interaction lease, no interleaved click; user takeover handled per contract
+
+=== SPECIFIED CMD: cargo test -p wind-runtime --test resource_arbitration -- interaction ===
+error: no test target named `resource_arbitration` in `wind-runtime` package
+help: available test targets:
+    app_lifecycle
+    beta_isolation_gates
+    control_plane
+    delegation_budget
+    delegation_recovery_context
+    delegation_resource_arbitration
+    delegation_task_dag
+    delegation_worker_fencing
+    dependency_rules
+    durable_runtime
+    engine_recovery
+    g03_chat
+    g04_e2e
+    g04_stabilization
+    installation_gates
+    integration_gate
+    integration_gate_browser
+    integration_gate_conformance
+    integration_gate_desktop
+    integration_gate_mcp
+    memory_skills_gates
+    p15_optimization
+    p19_context_pack
+    p20_verification_auto
+    p21_closed_loop
+    promotion_gates
+    recording_gates
+    restore_gates
+    soak_gates
+    upgrade_gates
+--- exit_code=101 ---
+
+=== SUPPLEMENTAL: cargo test -p wind-runtime --test delegation_resource_arbitration -- interaction ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running ..\..\tests\system\delegation\resource_arbitration.rs (target\debug\deps\delegation_resource_arbitration-3ad3c347dbde9766.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+--- exit_code=0 ---
+
+=== SUPPLEMENTAL: cargo test -p wind-runtime --test integration_gate_desktop ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running ..\..\tests\system\integration_gate\desktop.rs (target\debug\deps\integration_gate_desktop-11f1d825d4275f04.exe)
+
+running 2 tests
+test wa05_t06_two_workers_cannot_hold_the_desktop_interaction_lease ... ok
+test wa05_t04_a_changed_environment_reobserves_instead_of_clicking ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+--- exit_code=0 ---
+
+=== SUPPLEMENTAL: cargo test -p wind-integration-desktop --lib ===
+   Compiling wind-integration-desktop v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-desktop)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.57s
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_desktop-8be71fd0f2eafe62.exe)
+
+running 9 tests
+test fixture::tests::hung_closed_and_protected_fail_closed ... ok
+test fallback::tests::a_changed_window_identity_aborts ... ok
+test fallback::tests::dpi_layout_and_focus_changes_reobserve ... ok
+test fixture::tests::unknown_application_is_not_attached ... ok
+test fallback::tests::a_missing_control_aborts ... ok
+test fallback::tests::unchanged_state_allows_coordinates ... ok
+test fixture::tests::open_edit_save_reopen_flow ... ok
+test adapter::tests::click_coordinates_reobserves_on_a_changed_environment ... ok
+test adapter::tests::tools_declare_a_checkpoint_for_the_reversible_save ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+--- exit_code=0 ---
+

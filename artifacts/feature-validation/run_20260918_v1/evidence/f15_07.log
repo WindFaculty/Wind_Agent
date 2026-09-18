@@ -1,0 +1,20 @@
+﻿== F15-07 feature F15 ==
+run_id=run_20260918_v1
+date=2026-09-18T18:31:51.6904986+07:00
+host=LAPTOP-711LLL6F
+os=Microsoft Windows 11 Home Single Language
+rustc=rustc 1.97.1 (8bab26f4f 2026-07-14)
+cargo=cargo 1.97.1 (c980f4866 2026-06-30)
+
+
+### cargo test -p wind-runtime --test restore_gates -- wa10_t02
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running ..\..\tests\system\restore\gates.rs (target\debug\deps\restore_gates-0c56937150743359.exe)
+
+running 1 test
+test wa10_t02_restore_holds_an_unknown_external_effect_instead_of_replaying_it ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+EXIT_CODE=0

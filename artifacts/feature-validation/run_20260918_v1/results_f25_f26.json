@@ -1,0 +1,375 @@
+[
+  {
+    "case_id": "F25-01",
+    "feature_id": "F25",
+    "priority": "Critical",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "system-gate",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Secret sentinel qua error/URL/provider body/tool output; scan logs/events/artifacts/context theo classification, khong leak.",
+    "actual": "log_contract 7/7 pass: structured output parseable, correlation duoc giu, raw secret khong bao gio xuat hien trong log (log_003), debug mode van redact (log_004), wrapped error duoc redact (log_005), nested JSON duoc redact, text format cung duoc redact. Platform observability redact unit 3/3 pass: typed secret render [REDACTED], nested error details duoc redact, registered secret bi scrub moi noi. wind-runtime g03_secret_isolation_no_plaintext_credential_in_db_or_events 1/1 pass: fake key 'sk-test-secret-123' khong co trong events lan database. LUU Y TRUNG THUC: lenh prescribed 'cargo test -p wind-security --lib -- sanitization' khop 0 test (wind-security khong co test ten 'sanitization'); redaction thuc te nam o wind-platform observability + log_contract. Chua co scan artifact/context doc lap cho provider body that.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f25_01.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-platform --test log_contract",
+        "exit_code": 0,
+        "result": "7 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-security --lib -- sanitization",
+        "exit_code": 0,
+        "result": "0 tests matched (6 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-platform --lib -- redact",
+        "exit_code": 0,
+        "result": "3 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test g03_chat -- secret_isolation",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F25-02",
+    "feature_id": "F25",
+    "priority": "Critical",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "system-gate",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Grants het han/revoke/cross-task reuse; denial thuc te, khong chi UI an nut.",
+    "actual": "policy 7/7 pass: outside workspace hard deny, explicit deny thang broad allow, more-specific ask thang broad allow, sandbox unavailable fails closed, decision reproducible, toml roundtrip/validation. sandbox_preflight 7/7 pass: AppContainer la dieu kien isolation, full access khong bao gio la fallback, network-restricted fails closed. wind-security grants unit 5/5 pass gom an_expired_grant_is_denied, an_ungranted_resource_is_denied, an_exclusive_requirement_needs_an_exclusive_grant, revalidation_before_the_effect_catches_a_stale_lease, revocation_admits_the_external_effect_is_unknown. wind-capture grant 3/3 pass: an_ungranted_start_is_rejected, start idempotent va requires grants. wind-cli session_grants_never_cross_session_tool_or_arguments 1/1 pass: grant khong tai su dung qua session/tool/arguments khac. LUU Y: 'cargo test -p wind-security --lib -- approval' khop 0 test; approval expiry duoc cover boi suite approval_flow (task khac).",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f25_02.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-security --test policy",
+        "exit_code": 0,
+        "result": "7 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-security --test sandbox_preflight",
+        "exit_code": 0,
+        "result": "7 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-security --lib -- grants",
+        "exit_code": 0,
+        "result": "5 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-security --lib -- approval",
+        "exit_code": 0,
+        "result": "0 tests matched (6 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- grant",
+        "exit_code": 0,
+        "result": "3 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-cli --lib -- session_grants_never_cross_session_tool_or_arguments",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F25-03",
+    "feature_id": "F25",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "system-gate",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Session -> task -> worker -> request -> attempt/operation -> artifact -> verification truy vet day du; UNKNOWN khong bi ghi thanh cause da xac nhan.",
+    "actual": "platform observability lib 3/3 pass (redaction unit trong module observability). log_contract -- correlation 1/1 pass: log_002_correlation_is_preserved_across_components. wind-runtime app_lifecycle -- correlation 1/1 pass: bootstrap_logs_share_the_correlation_id (span/event bootstrap dung chung correlation id). LUU Y TRUNG THUC: 'cargo test -p wind-adapters --test event_sequence -- correlation' khop 0 test (helper ten 'correlation()' khong phai test); chuoi truy vet day du session->task->worker->request->attempt/operation->artifact->verification qua nhieu crate chua duoc kiem trong mot test truy vet duy nhat. Bat bien UNKNOWN-cause duoc cover o control_plane (task khac), khong chay lai o day.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f25_03.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-platform --lib -- observability",
+        "exit_code": 0,
+        "result": "3 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-platform --test log_contract -- correlation",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test app_lifecycle -- correlation",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-adapters --test event_sequence -- correlation",
+        "exit_code": 0,
+        "result": "0 tests matched (6 filtered out)"
+      }
+    ]
+  },
+  {
+    "case_id": "F25-04",
+    "feature_id": "F25",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "system-gate",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Tang tai den saturation; queue/output/memory bounded, backpressure hoat dong, cancellation con dap ung.",
+    "actual": "soak_gates wa10_t04_soak_stays_bounded_and_preserves_pins_grants_and_goals 1/1 pass: evaluate_soak voi ResourceCeiling bao cao peak queue/output/memory bounded, truong hop exhaustion tra reason huu han (khong treo), compaction giu pins/grants/goals. LUU Y TRUNG THUC: day la evaluator soak gate (mo phong trong wind-evaluation), KHONG phai live soak dai han do memory/queue that; backpressure va cancellation o muc runtime that chua duoc do bang so lieu saturation.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f25_04.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test soak_gates -- wa10_t04",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F25-05",
+    "feature_id": "F25",
+    "priority": "Normal",
+    "implementation_status": "PARTIAL",
+    "test_level": "system-gate",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Do cold/warm startup, retrieval, time-to-first-output, cancel acknowledgement, recovery va UI responsiveness; p50/p95 kem sample count.",
+    "actual": "p31_performance_pass 3/3 pass: warm_startup_reuses_persisted_index_and_is_fast (warm open < 1000ms va tai su dung index), warm_startup_does_not_rescan_the_workspace, debug_startup_reports_timings_and_reused_index (bao cao open_ms + indexed_files). LUU Y TRUNG THUC: day la phep do don (single run) voi nguong test 1000ms, KHONG phai p50/p95 kem sample count; chua do retrieval, time-to-first-output, cancel acknowledgement, recovery, UI responsiveness. Khong co SLO duoc phe duyet -> xem F25-06 (measured/no-approved-threshold).",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f25_05.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-cli --test p31_performance_pass",
+        "exit_code": 0,
+        "result": "3 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F25-06",
+    "feature_id": "F25",
+    "priority": "Normal",
+    "implementation_status": "PARTIAL",
+    "test_level": "system-gate",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Chua co SLO thi bao measured/no-approved-threshold, khong tu che nguong roi tuyen bo production PASS.",
+    "actual": "p30_doctor_errors_debug 8/8 pass: doctor_human_reports_ready, doctor_human_reports_failed_when_workspace_is_invalid, doctor_json_has_all_checks_and_status, ready_doctor_implies_wind_boots, doctor_rejects_unconfigured_workspace, debug_logs_go_to_stderr_without_corrupting_stdout, first_run_failure_is_actionable, exit_taxonomy_is_frozen. Repo khong co SLO production duoc phe duyet (khong co ngưỡng SLO trong docs/CI); p31 chi co nguong test warm-startup 1000ms. Ket luan trung thuc: measured/no-approved-threshold - khong tuyen bo production PASS dua tren nguong tu che.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f25_06.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-cli --test p30_doctor_errors_debug",
+        "exit_code": 0,
+        "result": "8 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F25-07",
+    "feature_id": "F25",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "system-gate",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Retention khong xoa artifacts/evidence con tham chieu; het quota thi bao/park dung, khong pha kha nang audit.",
+    "actual": "router_retention 3/3 pass: a_service_without_a_policy_prunes_nothing, age_policy_prunes_terminal_requests_and_keeps_active_ones, count_policy_keeps_only_the_newest_terminal_requests. wind-memory retention 2/2 pass: a_bundle_hold_keeps_the_artifact_alive, a_revoked_holder_releases_only_its_own_refs (artifact con duoc bundle/lesson/candidate tham chieu thi khong bi thu hoi). wind-capture retention 2/2 pass: a_fresh_artifact_is_kept_and_classes_have_distinct_ttls, a_reference_pins_an_expired_artifact (live reference thang age). LUU Y TRUNG THUC: 'cargo test -p wind-router --test router_production_config -- retention' khop 0 test; hanh vi 'het quota thi bao/park dung' chua co test rieng trong cac suite nay (chi co prune policy), nen chua ket luan day du.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f25_07.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-router --test router_retention",
+        "exit_code": 0,
+        "result": "3 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-router --test router_production_config -- retention",
+        "exit_code": 0,
+        "result": "0 tests matched (9 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-memory --lib -- retention",
+        "exit_code": 0,
+        "result": "2 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-capture --lib -- retention",
+        "exit_code": 0,
+        "result": "2 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F26-01",
+    "feature_id": "F26",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "e2e",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Build release tu dung SHA/lockfile; package co du binary/dependency cua enabled features, ke ca router/capture neu bat.",
+    "actual": "p32_release_packaging 3/3 pass va chay scripts/package.ps1 that: package_produces_release_artifacts (tao wind-windows-x64.zip, wind.exe, install.ps1, uninstall.ps1, SHA256SUMS), checksum_manifest_matches_artifacts (digest SHA256 cua zip va exe khop manifest), archive_unpacks_and_reports_release_version (giai nen zip va chay wind.exe --version bao 0.1.0). Package dung binary Cargo vua compile. LUU Y TRUNG THUC: chua xac minh doc lap 'dung SHA nguon/lockfile' (thuoc CI --locked, khong chay o day); package o default features, router/capture khi bat chua duoc dong goi kiem chung.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f26_01.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-cli --test p32_release_packaging",
+        "exit_code": 0,
+        "result": "3 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F26-02",
+    "feature_id": "F26",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "e2e",
+    "execution_environment": "windows-real",
+    "status": "BLOCKED",
+    "expected": "Install clean Windows profile/VM, launch desktop + CLI/doctor; duong dan Unicode/space va quyen user thuong.",
+    "actual": "installation_gates wa10_t01_clean_install_blocks_tampering_and_keeps_data_on_uninstall 1/1 pass (PASS mot phan): clean install verify pinned digests, artifact bi tamper bi refused tai bootstrap (IntegrityFailed), signature_required/present duoc kiem, uninstall giu data/backups, safe_diagnostics redact secret. LUU Y TRUNG THUC: day la gate model-level voi digest fixture, KHONG phai install that tren clean Windows profile/VM. Chua launch desktop, chua chay install.ps1 tren may that, chua test duong dan Unicode/space, chua test quyen user thuong -> BLOCKED cho live clean-profile acceptance. signature la co boolean, khong phai PKI that.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f26_02.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test installation_gates -- wa10_t01",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F26-03",
+    "feature_id": "F26",
+    "priority": "Critical",
+    "implementation_status": "PARTIAL",
+    "test_level": "e2e",
+    "execution_environment": "windows-real",
+    "status": "BLOCKED",
+    "expected": "Upgrade tu released fixture, giu data/config; signature/hash sai bi tu choi.",
+    "actual": "upgrade_gates wa10_t03_a_crash_at_any_upgrade_boundary_keeps_release_and_schema_consistent 1/1 pass (PASS mot phan): crash tai moi phase pre-commit (Download/Verify/Migrate/Activate/Health) khong commit, giu release stable sha256:cand-1 va schema 1; thieu backup / schema incompatible bi tu choi truoc mutation; clean upgrade commit atomically sang schema 2. LUU Y TRUNG THUC: day la gate fixture model-level (ReleaseManifest/ReleaseRegistry), KHONG phai upgrade tu mot released artifact that tren profile da cai; 'giu data/config' chua duoc xac minh tren du lieu that; signature chi la co boolean, khong co chu ky PKI that de tu choi -> signature/hash-sai acceptance BLOCKED.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f26_03.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test upgrade_gates -- wa10_t03",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F26-04",
+    "feature_id": "F26",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "e2e",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Uninstall theo contract khong xoa project/user data; rollback thuc hien duoc voi schema da kiem chung.",
+    "actual": "installation_gates -- uninstall 1/1 pass: uninstall_plan(DataPolicy::Keep,false) giu data va backups, uninstall_plan(DataPolicy::Remove,false) van khong xoa backups (chi explicit moi xoa); cung test nay assert tamper bi refused va diagnostics redact. wind-supervisor updates::tests::uninstall_never_silently_deletes_backups 1/1 pass. Rollback: upgrade_gates wa10_t03 xac nhan crash giua upgrade restore last-good release/schema (schema da kiem chung). LUU Y TRUNG THUC: uninstall.ps1/live uninstall chua chay that tren Windows profile; rollback runtime that (restart binary cu) chua chay -> live portion BLOCKED.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f26_04.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test installation_gates -- uninstall",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-supervisor --lib -- uninstall",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F26-05",
+    "feature_id": "F26",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "e2e",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "CI goi dung test suites va fail khi critical test fail; ignored/live/native suites duoc liet ke ro, khong xanh gia.",
+    "actual": "p33_windows_acceptance 14/14 pass (ac01 installation smoke/version, ac02 doctor, ac03 first-run UX, ac04 provider run loop, ac05 repo/intelligence, ac06 coding loop, ac07 approval enforcement, ac08 cancellation, ac09 session recovery/show, ac10 crash safety/idempotency, ac11 path safety/sandbox, ac12 deterministic JSON, ac13 cmd execution, ac14 powershell execution). CI inspection w3_ci_check.py exit 0: .github/workflows/ci.yml tham chieu cac suite blocking (cargo test --workspace --locked --all-features, -p wind-architecture-tests, -p wind-security, -p wind-platform --test log_contract) va khong co 'continue-on-error'. LUU Y TRUNG THUC: GitHub Actions CI that khong chay trong moi truong nay; tinh chat 'fail khi critical test fail' duoc suy ra tu job blocking + absence cua continue-on-error, chua duoc dong kinh nghiem bang mot lan CI do that. p33 la acceptance tren may that, khong phai CI.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f26_05.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-cli --test p33_windows_acceptance",
+        "exit_code": 0,
+        "result": "14 passed; 0 failed"
+      },
+      {
+        "command": "python artifacts/feature-validation/run_20260918_v1/repro/w3_ci_check.py",
+        "exit_code": 0,
+        "result": "ci.yml references required blocking suites; no continue-on-error"
+      }
+    ]
+  },
+  {
+    "case_id": "F26-06",
+    "feature_id": "F26",
+    "priority": "Normal",
+    "implementation_status": "PARTIAL",
+    "test_level": "e2e",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Product UI the hien maturity theo capability; engine experimental khong duoc gan production vi core pass.",
+    "actual": "generate-capability-catalog.py --check exit 0: '[catalog] up to date (19 capabilities)' (khong drift). wind-evaluation release 1/1 pass: a_capability_without_evidence_is_downgraded_and_recorded (capability thieu evidence bi downgrade va ghi vao report). soak_gates wa10_t06 1/1 pass: moi scenario in-scope co runner/evidence, capability thieu gate bi downgrade va named trong 'unsupported' (unreal), release_notes neu ten. wind-desktop beta_lab 3/3 pass: accepting_a_swapped_digest_is_refused, a_matching_accept_produces_the_intent, an_unavailable_lab_cannot_accept (UI khong cho accept khi maturity/digest khong dat). support-matrix.toml khai bao unity/unreal = EXPERIMENTAL, recording/browser/evolution = BETA, coding/desktop = STABLE. LUU Y TRUNG THUC: product UI maturity day du theo moi capability chua duoc render/kiem dong nhat; chi beta_lab + catalog duoc chay.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f26_06.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "python scripts/generate-capability-catalog.py --check",
+        "exit_code": 0,
+        "result": "up to date (19 capabilities)"
+      },
+      {
+        "command": "cargo test -p wind-evaluation --lib -- capability",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-evaluation --lib -- downgraded",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test soak_gates -- wa10_t06",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-desktop --lib -- beta_lab",
+        "exit_code": 0,
+        "result": "3 passed; 0 failed"
+      }
+    ]
+  }
+]

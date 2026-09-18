@@ -1,0 +1,68 @@
+=== cargo test -p wind-adapters --test tool_pipeline -- timeout ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running tests\tool_pipeline.rs (target\debug\deps\tool_pipeline-bcfef8ce0d77f488.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s
+
+[exit_code=0]
+=== cargo test -p wind-adapters --test tool_pipeline -- output_limit ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running tests\tool_pipeline.rs (target\debug\deps\tool_pipeline-bcfef8ce0d77f488.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s
+
+[exit_code=0]
+=== cargo test -p wind-adapters --test tool_pipeline -- large_files_spill_behind_an_artifact_reference ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running tests\tool_pipeline.rs (target\debug\deps\tool_pipeline-bcfef8ce0d77f488.exe)
+
+running 1 test
+test large_files_spill_behind_an_artifact_reference ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.05s
+
+[exit_code=0]
+=== cargo test -p wind-adapters --test tool_pipeline -- spill_failure_fails_closed_with_a_finite_reason ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running tests\tool_pipeline.rs (target\debug\deps\tool_pipeline-bcfef8ce0d77f488.exe)
+
+running 1 test
+test spill_failure_fails_closed_with_a_finite_reason ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.07s
+
+[exit_code=0]
+=== cargo test -p wind-adapters --test tool_pipeline -- locked_files_fail_closed_without_partial_output ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running tests\tool_pipeline.rs (target\debug\deps\tool_pipeline-bcfef8ce0d77f488.exe)
+
+running 1 test
+test locked_files_fail_closed_without_partial_output ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.03s
+
+[exit_code=0]
+=== cargo test -p wind-runtime --test integration_gate -- a_crashing_plugin_is_recoverable_and_the_host_survives ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running ..\..\tests\system\integration_gate\gate.rs (target\debug\deps\integration_gate-52ff6155990a0a0e.exe)
+
+running 1 test
+test wa05_t02_a_crashing_plugin_is_recoverable_and_the_host_survives ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+[exit_code=0]
+=== cargo test -p wind-runtime --test integration_gate -- a_timeout_is_a_typed_failure ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+     Running ..\..\tests\system\integration_gate\gate.rs (target\debug\deps\integration_gate-52ff6155990a0a0e.exe)
+
+running 1 test
+test wa05_t02_a_timeout_is_a_typed_failure ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+[exit_code=0]

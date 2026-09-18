@@ -1,0 +1,32 @@
+﻿== F14-04 feature F14 ==
+run_id=run_20260918_v1
+date=2026-09-18T18:31:35.3876788+07:00
+host=LAPTOP-711LLL6F
+os=Microsoft Windows 11 Home Single Language
+rustc=rustc 1.97.1 (8bab26f4f 2026-07-14)
+cargo=cargo 1.97.1 (c980f4866 2026-06-30)
+
+
+### cargo test -p wind-runtime --test durable_runtime g02_second_runtime_for_same_root_is_busy
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running tests\durable_runtime.rs (target\debug\deps\durable_runtime-7f1d40fea8e00dbe.exe)
+
+running 1 test
+test g02_second_runtime_for_same_root_is_busy ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.09s
+
+
+EXIT_CODE=0
+
+### cargo test -p wind-router --test router_persistence_and_recovery -- stale_generation
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running tests\router_persistence_and_recovery.rs (target\debug\deps\router_persistence_and_recovery-16ed7455009625a0.exe)
+
+running 1 test
+test stale_generation_cannot_write_events_or_commit ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.02s
+
+
+EXIT_CODE=0

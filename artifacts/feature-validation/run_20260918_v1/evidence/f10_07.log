@@ -1,0 +1,49 @@
+=== cargo test -p wind-adapters --test p21_mutation_gate -- gate_bypass ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+     Running tests\p21_mutation_gate.rs (target\debug\deps\p21_mutation_gate-8a8b13e776492a21.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+[exit_code=0]
+=== cargo test -p wind-runtime --test integration_gate -- without_a_grant_is_denied_without_a_side_effect ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running ..\..\tests\system\integration_gate\gate.rs (target\debug\deps\integration_gate-52ff6155990a0a0e.exe)
+
+running 1 test
+test wa05_t01_a_script_without_a_grant_is_denied_without_a_side_effect ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+[exit_code=0]
+=== cargo test -p wind-runtime --test integration_gate_mcp ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running ..\..\tests\system\integration_gate\mcp.rs (target\debug\deps\integration_gate_mcp-373aaefa9d1ed313.exe)
+
+running 1 test
+test wa05_t01_an_mcp_write_without_a_grant_is_denied ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[exit_code=0]
+=== cargo test -p wind-integration-host --lib a_missing_grant_denies_before_dispatch ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_host-8aadbd5eeb89f1e4.exe)
+
+running 1 test
+test gate::tests::a_missing_grant_denies_before_dispatch ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+[exit_code=0]
+=== cargo test -p wind-runtime --test integration_gate -- an_unsupported_operation_fails_before_dispatch ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running ..\..\tests\system\integration_gate\gate.rs (target\debug\deps\integration_gate-52ff6155990a0a0e.exe)
+
+running 1 test
+test wa05_t02_an_unsupported_operation_fails_before_dispatch ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+[exit_code=0]

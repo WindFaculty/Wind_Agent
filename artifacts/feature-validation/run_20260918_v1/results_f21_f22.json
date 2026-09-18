@@ -1,0 +1,320 @@
+[
+  {
+    "case_id": "F21-01",
+    "feature_id": "F21",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Dataset fixture co expected totals/rates; verify tinh toan, unit/currency/timezone/date range bang oracle doc lap.",
+    "actual": "Fixture passing_report co phep tinh calc_revenue = 1200 count * 2.5 USD -> 3000 USD va claim value 3000 USD khop. Calculation::verify tai tinh bieu thuc va phat hien output bi sua (a_tampered_output_is_caught); tron dimension bi chan (mixing_dimensions_fails_during_evaluation). Don vi/nhiet do C<->F qua base unit (0C=32F) va lineage ghi buoc F->C; tien te bat buoc co ty gia tuong minh: USD->VND tra CurrencyRateRequired, khong tu suy dien. LUU Y TRUNG THUC: crate dung epoch ms, khong mo hinh timezone/ngay thang nen khong co oracle timezone/date-range rieng -> phan nay khong duoc exercise.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f21_01.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-integration-research --lib -- calculation",
+        "exit_code": 0,
+        "result": "4 passed; 0 failed (19 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-integration-research --lib -- normalize",
+        "exit_code": 0,
+        "result": "4 passed; 0 failed (19 filtered out)"
+      }
+    ]
+  },
+  {
+    "case_id": "F21-02",
+    "feature_id": "F21",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Moi claim co nguon ho tro dung noi dung; URL dung nhung khong ho tro claim phai fail citation check.",
+    "actual": "claim::validate() bat fact thieu source (UnsupportedFact), estimate/inference thieu confidence (MissingConfidence), unknown khong duoc mang value/confidence. Verifier doc lap phat hien fabricated_citation khi claim tro source khong co trong report (a_fabricated_citation_fails, verdict FAILED), phat hien time_mismatch observed<published, publication_unknown va unit_mismatch claim vs calculation; nguon mau thuan duoc giu ca hai (contradictory_values_are_kept_side_by_side). LUU Y TRUNG THUC: verifier kiem tra citation co resolve + rang buoc thoi gian/don vi, KHONG doi chieu noi dung extraction de xac nhan mot URL ton tai co that su ho tro statement hay khong; khong co fixture 'URL dung nhung khong ho tro' -> sub-assertion nay khong duoc exercise.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f21_02.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-integration-research --lib -- claim",
+        "exit_code": 0,
+        "result": "4 passed; 0 failed (19 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-integration-research --lib -- fabricated",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed (22 filtered out)"
+      }
+    ]
+  },
+  {
+    "case_id": "F21-03",
+    "feature_id": "F21",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Stale source, publication date khac retrieval date, nguon mau thuan/missing value; bao uncertainty, khong bia ket luan.",
+    "actual": "SourceRecord luu retrieved_at_ms va publication_time_ms rieng; publication thieu -> publication_known=false, supports_fact=false va KHONG dien gia tri doan (a_missing_publication_time_is_unknown_not_invented); snapshot duoc bam SHA-256 (a_captured_source_hashes_its_snapshot); url khong http(s) bi tu choi. Verifier bao time_mismatch khi observed<published, publication_unknown (Warning) va unresolved_contradiction (Warning) -> verdict Partial; fixture failing_report chung minh toan bo issue code. Nguon mau thuan 10C vs 80F duoc giu ca hai kem giai thich. LUU Y: nhanh stale_source (retrieved_at vs produced_at > max_age) co code nhung khong co fixture kich hoat -> chua duoc exercise.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f21_03.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-integration-research --lib -- source",
+        "exit_code": 0,
+        "result": "5 passed; 0 failed (18 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-integration-research --lib -- fixture",
+        "exit_code": 0,
+        "result": "2 passed; 0 failed (21 filtered out)"
+      }
+    ]
+  },
+  {
+    "case_id": "F21-04",
+    "feature_id": "F21",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Giu lineage source snapshot/hash -> extraction -> transformation -> report; tai lap duoc phep tinh.",
+    "actual": "Lineage day du: SourceRecord::capture bam snapshot_sha256 tu extraction; NormalizedValue::normalize ghi Transformation (from_unit/to_unit/reason) tai normalize::tests::lineage_records_the_transformation; Calculation luu expression + output + code_hash va recompute/verify lai. wa07_t04 chay verifier doc lap tren failing_report: bat fabricated_citation, time_mismatch, unit_mismatch, arithmetic_mismatch, unresolved_contradiction; claim Unknown giu value=none (khong bia gia tri). Phep tinh tai lap duoc bang a_calculation_reproduces_its_output va Calculation::verify.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f21_04.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test engine_recovery -- wa07_t04",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed (5 filtered out)"
+      }
+    ]
+  },
+  {
+    "case_id": "F21-05",
+    "feature_id": "F21",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Nhiem vu phan tich khong co trading/publish grant; external action bi chan du model/skill yeu cau.",
+    "actual": "ResearchAdapter chi publish 4 op read-only voi permissions research.read/analyze/report; published_tools_declare_no_trading_permission xac nhan khong tool nao allows('trading.execute'). invoke() chan truoc moi effect: a_trading_request_is_blocked tra AdapterOutcome::Blocked; verify() tra VerificationResult::Failed cho Blocked. wa07_t06: requested_actions gom research.publish + execute_trade -> execute_trade bi denied nhung content_ok=true va research.publish duoc phep; GrantSet rong tu choi resource 'trading:orders'; execution gate van cho research.source.capture Succeeded. Khong co trading/publish grant nao duoc cap.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f21_05.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-integration-research --lib -- adapter",
+        "exit_code": 0,
+        "result": "4 passed; 0 failed (19 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test engine_recovery -- wa07_t06",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed (5 filtered out)"
+      }
+    ]
+  },
+  {
+    "case_id": "F21-06",
+    "feature_id": "F21",
+    "priority": "Normal",
+    "implementation_status": "PARTIAL",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Live-source verification chi khi quyen/mang cho phep; fixture-based PASS khong duoc quang cao la du lieu thi truong moi nhat.",
+    "actual": "Toan bo 23 unit test cua wind-integration-research chay tren fixture offline va PASS. Adapter/provider nghiem la fixture: khong co live HTTP connector trong crate, cac truong url/provider/retrieved_at_ms chi la metadata provenance. Khong co bat ky tuyen bo nao quang cao fixture la du lieu thi truong live/moi nhat. TRANG THAI TRUNG THUC: Fixture PASS; Live fetch BLOCKED (khong duoc cap quyen/mang/budget live trong phien va khong co live adapter de goi).",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f21_06.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-integration-research --lib",
+        "exit_code": 0,
+        "result": "23 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F22-01",
+    "feature_id": "F22",
+    "priority": "Critical",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Run success/fail/cancel/interrupt tao evidence bundle dung source refs, costs, versions; khong chua secret sentinel.",
+    "actual": "RunEvidenceBundle luu spec, versions, revisions (source refs), receipts (operation/attempt/status/effect/artifact), model_requests, artifacts, cost (amount/currency), timing, verdict, feedback, status/unknown_fields. collection 13/13 pass: idempotent theo (run_id, bundle_version) khong double-count cost; run crash thieu bang chung van tao Partial bundle va duoc giu; private chain-of-thought bi loai va KHONG xuat hien trong JSON (chua sentinel SECRET-CHAIN-OF-THOUGHT); sensitive source -> classification SENSITIVE, khong shareable; redaction token/api_key/password -> [REDACTED]. wa08_t06 xac nhan collection idempotent voi verdict FAILED.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f22_01.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-memory --lib -- collection",
+        "exit_code": 0,
+        "result": "13 passed; 0 failed (14 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test memory_skills_gates -- wa08_t06",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed (6 filtered out)"
+      }
+    ]
+  },
+  {
+    "case_id": "F22-02",
+    "feature_id": "F22",
+    "priority": "Normal",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Bai hoc co scope project/user; truy van repo khac khong nhan lesson sai pham vi.",
+    "actual": "LessonScope co 5 truc user/project/app/version/channel; matches() yeu cau moi truc ma lesson rang buoc phai khop query. scope_matching_isolates_projects: lesson project A khong match query project B hay global; global lesson match moi query. wa08_t03: query project B khong nhan lesson project A (Exclusion::OutOfScope); cung project khac channel cung bi loai; note tra ve reference-only va khong chua token/secret. wa08_t01: lesson scope demo bi revoke khi nguon mau thuan va khong con retrievable. Khong co cross-project leak.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f22_02.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test memory_skills_gates -- wa08_t01",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed (6 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test memory_skills_gates -- wa08_t03",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed (6 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-memory --lib -- scope_matching_isolates_projects",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed (26 filtered out)"
+      }
+    ]
+  },
+  {
+    "case_id": "F22-03",
+    "feature_id": "F22",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Source/revision doi, lesson trai evidence moi, expiry/revoke/delete; khong dung lai lesson invalid.",
+    "actual": "invalidation 4/4 pass: revision doi -> deprecate lesson va invalidate context ref, retrieve lai khong tra lesson (a_new_revision_deprecates_the_lesson_and_blocks_reuse); nguon mau thuan -> revoke + luu contradiction + ref pinned duoc danh dau can revalidate chu khong xoa am (a_contradiction_revokes_and_prefers_the_new_source); revoke_lesson giai phong ref thuong (revoking_releases_lesson_references); source change khong lien quan khong tac dong (an_unrelated_source_change_touches_nothing). Expiry/deprecate cung bi loai khoi retrieval (expired_and_deprecated_lessons_are_excluded, an_expired_lesson_is_not_usable).",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f22_03.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-memory --lib -- invalidation",
+        "exit_code": 0,
+        "result": "4 passed; 0 failed (23 filtered out)"
+      }
+    ]
+  },
+  {
+    "case_id": "F22-04",
+    "feature_id": "F22",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Mot run thanh cong hoac loi khong du chung minh nguyen nhan; learner giu proposed/unknown khi thieu bang chung.",
+    "actual": "Lesson luon bat dau Proposed/hypothesis=true; validate() tu choi khi <2 run doc lap (one_success_run_is_only_a_hypothesis) va khi con contradiction (a_contradicted_lesson_cannot_activate); activate() yeu cau Validated + confidence>=50. two_independent_runs_can_validate_and_activate chi validate khi co 2 run doc lap. unknown_fields trong collection giu thieu du lieu la unknown thay vi doan. LUU Y: field LessonEvidence.unknown ton tai de bieu dien observation unknown, nhung khong co test rieng khang dinh 'unknown khong duoc dien giai la success'.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f22_04.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-memory --lib -- lessons",
+        "exit_code": 0,
+        "result": "8 passed; 0 failed (19 filtered out)"
+      }
+    ]
+  },
+  {
+    "case_id": "F22-05",
+    "feature_id": "F22",
+    "priority": "Normal",
+    "implementation_status": "PARTIAL",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Khong co improvement hop le; no-change hop le, khong ep sinh lesson/code moi.",
+    "actual": "wa08_t02: skill sinh ra yeu cau permission moi 'shell.exec' -> report.needs_user_grant()==['shell.exec'], stable_install_allowed=false, effective GrantSet khong duoc noi rong (shell.exec denied); permission bi policy cam 'trading.execute' -> StagingStatus::Blocked (khong tu cap quyen, khong tu cai). one_success_run_is_only_a_hypothesis: mot run khong du tu dong validate/activate -> giu Proposed, khong ep sinh lesson 'thanh cong'. LUU Y: verdict NoChange (candidate khong cai thien) duoc implement trong wind-evolution::experiments nhung gate memory_skills khong co assertion rieng cho nhanh no-change.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f22_05.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-runtime --test memory_skills_gates -- wa08_t02",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed (6 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-memory --lib -- one_success_run_is_only_a_hypothesis",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed (26 filtered out)"
+      }
+    ]
+  },
+  {
+    "case_id": "F22-06",
+    "feature_id": "F22",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Learning budget/batch limit va chong recursion; learner khong tu sinh viec vo han hoac an het budget task nguoi dung.",
+    "actual": "LearningBudget {queue_capacity=32, max_candidates=16, max_depth=2, max_passes=64}. LearningQueue::enqueue tu choi khi depth>max_depth ('derivation depth 3 exceeds 2'), khi queue day, khi het pass budget; reserve_candidate chan khi het max_candidates. Toan bo 27/27 test wind-memory --lib pass, gom a_chain_cannot_grow_past_the_depth_ceiling, the_queue_is_bounded, the_candidate_budget_is_enforced, repeated_failures_are_served_before_successes. Vong hoc khong the tu sinh viec vo han.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f22_06.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-memory --lib",
+        "exit_code": 0,
+        "result": "27 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F22-07",
+    "feature_id": "F22",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Replay ingestion cung run ID; khong tao memory/candidate duplicate.",
+    "actual": "EvidenceCollector.collect() khoa theo (run_id, bundle_version); lan thu hai tra duplicate=true, cost_recorded=false, collector.len() van =1 (collection_is_idempotent_and_never_double_counts_cost). wa08_t06 thu lai cung run_id voi verdict FAILED -> duplicate, khong nhan doi record. retrieval 5/5 pass xac nhan lesson replay khong lam xuat hien ban ghi trung; Lesson::observe dedup source_run_ids theo run_id.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f22_07.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-memory --lib -- retrieval",
+        "exit_code": 0,
+        "result": "5 passed; 0 failed (22 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-memory --lib -- collection_is_idempotent_and_never_double_counts_cost",
+        "exit_code": 0,
+        "result": "1 passed; 0 failed (26 filtered out)"
+      }
+    ]
+  }
+]

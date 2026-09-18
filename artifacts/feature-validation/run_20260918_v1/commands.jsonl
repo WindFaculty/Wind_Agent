@@ -1,0 +1,451 @@
+{"command": "cargo check --workspace", "exit_code": 0, "timestamp": "2026-09-18T11:00:09Z"}
+{"command": "cargo test -p wind-architecture-tests --test cyclic_dependencies", "exit_code": 0, "timestamp": "2026-09-18T11:03:10Z"}
+{"command": "cargo test -p wind-architecture-tests --test forbidden_imports", "exit_code": 0, "timestamp": "2026-09-18T11:03:20Z"}
+{"command": "cargo test -p wind-architecture-tests --test dependency_direction", "exit_code": 0, "timestamp": "2026-09-18T11:03:25Z"}
+{"command": "cargo test -p wind-architecture-tests --test module_boundaries", "exit_code": 0, "timestamp": "2026-09-18T11:03:35Z"}
+{"command": "cargo test -p wind-architecture-tests --test forbidden_imports", "exit_code": 0, "timestamp": "2026-09-18T11:03:41Z"}
+{"command": "cargo test -p wind-architecture-tests --test public_surface", "exit_code": 0, "timestamp": "2026-09-18T11:03:50Z"}
+{"command": "python scripts/generate-capability-catalog.py --check", "exit_code": 0, "timestamp": "2026-09-18T11:03:55Z"}
+{"command": "cargo test -p wind-architecture-tests --test ai_navigation", "exit_code": 0, "timestamp": "2026-09-18T11:04:00Z"}
+{"command": "cargo test -p wind-platform --test config_contract", "exit_code": 0, "timestamp": "2026-09-18T11:04:20Z"}
+{"command": "cargo test -p wind-cli --test p25_first_run_and_auth", "exit_code": 0, "timestamp": "2026-09-18T11:04:35Z"}
+{"command": "cargo test -p wind-platform --test config_contract -- precedence", "exit_code": 0, "timestamp": "2026-09-18T11:04:40Z"}
+{"command": "cargo test -p wind-cli --test p25_first_run_and_auth -- auth", "exit_code": 0, "timestamp": "2026-09-18T11:04:44Z"}
+{"command": "cargo test -p wind-platform --test config_contract -- dynamic", "exit_code": 0, "timestamp": "2026-09-18T11:04:48Z", "note": "0 tests matched; filter 'dynamic' khop 0 test (15 filtered out)"}
+{"command": "cargo test -p wind-cli --test p22_cli_contract", "exit_code": 0, "timestamp": "2026-09-18T11:04:52Z"}
+{"command": "cargo test -p wind-cli --test p30_doctor_errors_debug", "exit_code": 0, "timestamp": "2026-09-18T11:04:58Z"}
+{"command":"cargo test -p wind-supervisor --test supervisor_lifecycle","exit_code":101,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3","note":"prescribed selector: no test target named supervisor_lifecycle"}
+{"command":"cargo test -p wind-integration-host --lib lazy_start_and_crash_recovery","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-integration-host --lib registration_validates_identity_and_protocol","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-capture --lib start_is_idempotent_and_requires_grants","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-capture --lib start_then_status_roundtrips_and_replays","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-supervisor --lib a_verified_artifact_starts_with_the_restart_ceiling","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-runtime --test app_lifecycle app_001_valid_bootstrap_reaches_ready","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-cli --test p31_performance_pass warm_startup_reuses_persisted_index_and_is_fast","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test --test gates -- test_supervisor_recovery","exit_code":101,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3","note":"prescribed selector: no test target named gates"}
+{"command":"cargo test -p wind-runtime --test control_plane host_restart_changes_generation_and_forces_resnapshot","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-runtime --test delegation_recovery_context wa04_t04_restart_blocks_new_assignments_while_a_child_runs","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-runtime --test g04_e2e e2e_07_crash_after_dispatch_is_reconciled_without_replay","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-supervisor --lib recovery_from_one_crash_restarts_with_a_new_generation","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-host --test control_e2e host_restart_keeps_the_task_and_changes_the_generation","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-supervisor -- crash_loop","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-supervisor --lib restarts_are_bounded_and_end_with_a_finite_reason","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-supervisor --lib backoff_grows_exponentially_and_is_capped","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-evolution --lib crash_loop","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-platform --lib os::windows::process","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3","note":"0 tests matched (module has no test cfg)"}
+{"command":"cargo test -p wind-platform --lib process::tests","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-platform --lib os::windows","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-runtime --test durable_runtime g02_artifact_integrity_and_orphan_reconciliation","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-runtime --test durable_runtime g02_second_runtime_for_same_root_is_busy","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-adapters --test artifacts dead_owner_temp_is_cleaned_and_ledgered","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-supervisor -- emergency_stop","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-runtime --test control_plane emergency_stop_halts_mutating_dispatch_and_keeps_reads_available","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-runtime --test soak_gates wa10_t05_emergency_stop_and_recovery_preserve_the_ledger","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-supervisor --lib a_stuck_unknown_effect_is_held_and_never_resumed","exit_code":0,"timestamp":"2026-09-18T11:07:43Z","feature":"F04","worker":"w3"}
+{"command":"cargo test -p wind-agent --test turn_state_machine","exit_code":0,"timestamp":"2026-09-18T11:11:55Z","feature":"F05","worker":"w1","case_id":"F05-01"}
+{"command":"cargo test -p wind-workspace --test path_authority","exit_code":0,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-01"}
+{"command":"cargo test -p wind-workspace --lib -- worktrees","exit_code":0,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-01"}
+{"command":"cargo test -p wind-runtime --test resource_arbitration","exit_code":101,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-02","note":"prescribed selector: no test target named resource_arbitration"}
+{"command":"cargo test -p wind-runtime --test delegation_resource_arbitration","exit_code":0,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-02"}
+{"command":"cargo test -p wind-runtime --test resource_arbitration -- interaction","exit_code":101,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-03","note":"prescribed selector: no test target named resource_arbitration"}
+{"command":"cargo test -p wind-runtime --test delegation_resource_arbitration -- interaction","exit_code":0,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-03","note":"filter matched 0 tests (4 filtered out)"}
+{"command":"cargo test -p wind-runtime --test integration_gate_desktop","exit_code":0,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-03"}
+{"command":"cargo test -p wind-integration-desktop --lib","exit_code":0,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-03"}
+{"command":"cargo test -p wind-workspace","exit_code":0,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-04"}
+{"command":"cargo test -p wind-workspace --lib -- resources","exit_code":0,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-04"}
+{"command":"cargo test -p wind-runtime --test integration_gate_browser","exit_code":0,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-04"}
+{"command":"cargo test -p wind-runtime --test worker_fencing","exit_code":101,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-05","note":"prescribed selector: no test target named worker_fencing"}
+{"command":"cargo test -p wind-runtime --test delegation_worker_fencing","exit_code":0,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-05"}
+{"command":"cargo test -p wind-workspace --test path_authority","exit_code":0,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-06"}
+{"command":"cargo test -p wind-platform --test handle_relative","exit_code":0,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-06"}
+{"command":"cargo test -p wind-adapters --test windows_sandbox","exit_code":0,"timestamp":"2026-09-18T11:12:00Z","feature":"F07","worker":"w3","case_id":"F07-06"}
+{"command":"cargo test -p wind-adapters --test session_lifecycle","exit_code":0,"timestamp":"2026-09-18T11:11:58Z","feature":"F05","worker":"w1","case_id":"F05-01"}
+{"command":"cargo test -p wind-runtime --test control_plane create_start_pause_resume_cancel_semantics","exit_code":0,"timestamp":"2026-09-18T11:11:58Z","feature":"F05","worker":"w1","case_id":"F05-01"}
+{"command":"cargo test -p wind-agent --test completion","exit_code":0,"timestamp":"2026-09-18T11:12:04Z","feature":"F05","worker":"w1","case_id":"F05-02"}
+{"command":"cargo test -p wind-adapters --test session_recovery","exit_code":0,"timestamp":"2026-09-18T11:12:07Z","feature":"F05","worker":"w1","case_id":"F05-02"}
+{"command":"cargo test -p wind-agent --lib scheduler::lifecycle","exit_code":0,"timestamp":"2026-09-18T11:12:07Z","feature":"F05","worker":"w1","case_id":"F05-02"}
+{"command":"cargo test -p wind-agent --lib scheduler::dispatch","exit_code":0,"timestamp":"2026-09-18T11:12:07Z","feature":"F05","worker":"w1","case_id":"F05-02"}
+{"command":"cargo test -p wind-agent --lib scheduler::lease","exit_code":0,"timestamp":"2026-09-18T11:12:07Z","feature":"F05","worker":"w1","case_id":"F05-02"}
+{"command":"cargo test -p wind-agent --lib tasks::contract::tests::terminal_tasks_cannot_resume","exit_code":0,"timestamp":"2026-09-18T11:12:08Z","feature":"F05","worker":"w1","case_id":"F05-02"}
+{"command":"cargo test -p wind-runtime --test task_dag","exit_code":101,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-runtime --test delegation_task_dag","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib scheduler::dispatch::tests::a_child_waits_for_its_dependency_to_complete","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib scheduler::dispatch::tests::worker_count_is_bounded_by_config","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib scheduler::lifecycle::tests::success_goes_to_verifying_not_completed","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-runtime --test task_dag -- policy","exit_code":101,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-runtime --test delegation_task_dag -- policy","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib scheduler::lifecycle::tests","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib scheduler::dispatch::tests::budget_and_attempt_receipts_are_recorded_on_failure","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib tasks::contract::tests::worker_success_is_only_a_claim","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-runtime --test worker_fencing","exit_code":101,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-runtime --test delegation_worker_fencing","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib scheduler::dispatch::tests::late_result_is_fenced_and_the_winner_is_not_overwritten","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib scheduler::dispatch::tests::a_hanging_process_keeps_its_occupancy","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib workers::tests::unconfirmed_dead_keeps_the_slot","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-runtime --test task_dag -- limits","exit_code":101,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-runtime --test delegation_task_dag -- limits","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-runtime --test delegation_task_dag -- depth","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib scheduler::dispatch::tests::worker_count_is_bounded_by_config","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib tasks::dag::tests::depth_overflow_is_rejected","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib scheduler::dispatch::tests::a_hanging_process_keeps_its_occupancy","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-desktop --lib delegation::tests","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib scheduler::dispatch::tests","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-runtime --test budget","exit_code":101,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-runtime --test delegation_budget","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib budget::ledger::tests","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-desktop --lib delegation::tests::reservation_summary_surfaces_unknown_usage","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-runtime --test delegation_recovery_context","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib recovery::delegation::tests","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-agent --lib scheduler::restart::tests","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-runtime --test control_plane host_restart_changes_generation_and_forces_resnapshot","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-runtime --test g04_e2e e2e_07_crash_after_dispatch_is_reconciled_without_replay","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-supervisor --lib recovery_from_one_crash_restarts_with_a_new_generation","exit_code":0,"timestamp":"2026-09-18T11:15:00Z","feature":"F06","worker":"w2"}
+{"command":"cargo test -p wind-runtime --test task_dag","exit_code":101,"timestamp":"2026-09-18T11:12:12Z","feature":"F05","worker":"w1","case_id":"F05-03"}
+{"command":"cargo test -p wind-runtime --test delegation_task_dag","exit_code":0,"timestamp":"2026-09-18T11:12:13Z","feature":"F05","worker":"w1","case_id":"F05-03"}
+{"command":"cargo test -p wind-agent --lib scheduler::dispatch::tests::a_child_waits_for_its_dependency_to_complete","exit_code":0,"timestamp":"2026-09-18T11:12:13Z","feature":"F05","worker":"w1","case_id":"F05-03"}
+{"command":"cargo test -p wind-agent --test completion -- criteria","exit_code":0,"timestamp":"2026-09-18T11:12:19Z","feature":"F05","worker":"w1","case_id":"F05-04"}
+{"command":"cargo test -p wind-agent --lib domain::verification::tests::verification_pass_requires_required_checks_executed","exit_code":0,"timestamp":"2026-09-18T11:12:20Z","feature":"F05","worker":"w1","case_id":"F05-04"}
+{"command":"cargo test -p wind-agent --lib tasks::contract::tests::worker_success_is_only_a_claim","exit_code":0,"timestamp":"2026-09-18T11:12:20Z","feature":"F05","worker":"w1","case_id":"F05-04"}
+{"command":"cargo test -p wind-adapters --test p21_acceptance","exit_code":0,"timestamp":"2026-09-18T11:13:59Z","feature":"F05","worker":"w1","case_id":"F05-04"}
+{"command":"cargo test -p wind-agent --lib scheduler::lifecycle::tests::success_goes_to_verifying_not_completed","exit_code":0,"timestamp":"2026-09-18T11:13:59Z","feature":"F05","worker":"w1","case_id":"F05-04"}
+{"command":"cargo test -p wind-agent -- review","exit_code":0,"timestamp":"2026-09-18T11:14:04Z","feature":"F05","worker":"w1","case_id":"F05-05"}
+{"command":"cargo test -p wind-runtime --test control_plane -- idemp","exit_code":0,"timestamp":"2026-09-18T11:14:06Z","feature":"F05","worker":"w1","case_id":"F05-06"}
+{"command":"cargo test -p wind-adapters --test approval_flow","exit_code":0,"timestamp":"2026-09-18T11:14:07Z","feature":"F05","worker":"w1","case_id":"F05-05"}
+{"command":"cargo test -p wind-agent --lib tasks::contract::tests::waiting_and_paused_and_verifying_are_wired","exit_code":0,"timestamp":"2026-09-18T11:14:08Z","feature":"F05","worker":"w1","case_id":"F05-05"}
+{"command":"cargo test -p wind-router --test router_dispatch_wait","exit_code":0,"timestamp":"2026-09-18T11:14:11Z","feature":"F05","worker":"w1","case_id":"F05-06"}
+{"command":"cargo test -p wind-adapters --test verification","exit_code":0,"timestamp":"2026-09-18T11:14:11Z","feature":"F05","worker":"w1","case_id":"F05-05"}
+{"command":"cargo test -p wind-runtime --test control_plane repeated_create_with_same_key_does_not_create_a_second_task","exit_code":0,"timestamp":"2026-09-18T11:14:11Z","feature":"F05","worker":"w1","case_id":"F05-06"}
+{"command":"cargo test -p wind-runtime --test durable_runtime g02_command_idempotency","exit_code":0,"timestamp":"2026-09-18T11:14:12Z","feature":"F05","worker":"w1","case_id":"F05-06"}
+{"command":"cargo test -p wind-agent --lib tasks::store::tests::identical_rewrite_is_idempotent_and_conflict_is_rejected","exit_code":0,"timestamp":"2026-09-18T11:14:12Z","feature":"F05","worker":"w1","case_id":"F05-06"}
+{"command":"cargo test -p wind-router --test router_contract idempotent_submit_replays_without_a_second_attempt","exit_code":0,"timestamp":"2026-09-18T11:14:14Z","feature":"F05","worker":"w1","case_id":"F05-06"}
+{"command":"cargo test -p wind-context --test context_pack","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-01"}
+{"command":"cargo test -p wind-runtime --test p19_context_pack","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-01"}
+{"command":"cargo test -p wind-context --test context_assembly","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-02"}
+{"command":"cargo test -p wind-context --test context_planner","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-02"}
+{"command":"cargo test -p wind-context --lib","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-02"}
+{"command":"cargo test -p wind-context --test evidence_foundation","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-03"}
+{"command":"cargo test -p wind-skills --lib","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-03"}
+{"command":"cargo test -p wind-integration-sdk --lib","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-03"}
+{"command":"cargo test -p wind-context -- instruction","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-04"}
+{"command":"cargo test -p wind-security --test policy","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-04"}
+{"command":"cargo test -p wind-skills --lib -- provenance","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-04"}
+{"command":"cargo test -p wind-integration-browser --lib -- security","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-04"}
+{"command":"cargo test -p wind-context -- planner","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-05"}
+{"command":"cargo test -p wind-tooling --lib -- discovery","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-05"}
+{"command":"cargo test -p wind-tooling --lib","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-05"}
+{"command":"cargo test -p wind-integration-sdk --lib -- catalog","exit_code":0,"timestamp":"2026-09-18T11:19:56Z","feature":"F09","worker":"w2","case_id":"F09-05"}
+{"command":"cargo test -p wind-adapters --test code_index_rust","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-01"}
+{"command":"cargo test -p wind-adapters --test code_index_python","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-01"}
+{"command":"cargo test -p wind-adapters --test p20_symbol_tools","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-02"}
+{"command":"cargo test -p wind-cli --test p28_intelligence_hardening","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-02"}
+{"command":"cargo test -p wind-adapters --test p21_acceptance -- cross_capability_tasks_match_more_than_one_area","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-02"}
+{"command":"cargo test -p wind-adapters --test context_evidence","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-03"}
+{"command":"cargo test -p wind-adapters --test p21_acceptance","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-03"}
+{"command":"cargo test -p wind-adapters --test code_index_incremental","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-04"}
+{"command":"cargo test -p wind-adapters --test p21_mutation_gate -- stale_l1","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-04"}
+{"command":"cargo test -p wind-adapters --test tool_pipeline -- e2e_08","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-04"}
+{"command":"cargo test -p wind-code-intelligence --lib domain::generic::retrieval","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-04"}
+{"command":"cargo test -p wind-adapters --test code_index_incremental -- watcher","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-05"}
+{"command":"cargo test -p wind-adapters --test code_index_incremental -- restart","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-05"}
+{"command":"cargo test -p wind-adapters --test code_index_incremental -- corrupt","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-05"}
+{"command":"cargo test -p wind-adapters --test code_index_incremental -- metadata","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-05"}
+{"command":"cargo test -p wind-adapters --test p21_mutation_gate -- a_failed_read_leaves_freshness_unknown","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-05"}
+{"command":"cargo test -p wind-adapters --test p20_symbol_tools -- fallback","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-06"}
+{"command":"cargo test -p wind-adapters --lib -- intelligence::parser","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-06"}
+{"command":"cargo test -p wind-code-intelligence --lib -- language::","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-06"}
+{"command":"cargo test -p wind-adapters --lib -- intelligence::workspace","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-06"}
+{"command":"cargo test -p wind-adapters --test code_index_rust -- workspace_scan_classifies_every_indexed_file","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-06"}
+{"command":"cargo test -p wind-adapters --test context_evidence -- provenance","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-07"}
+{"command":"cargo test -p wind-adapters --test p21_acceptance -- a_wrong_architecture_doc_never_overrides_source_truth","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-07"}
+{"command":"cargo test -p wind-adapters --test code_index_rust -- documentation_and_config_facts_have_lower_authority","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-07"}
+{"command":"cargo test -p wind-code-intelligence --lib domain::generic::facts","exit_code":0,"timestamp":"2026-09-18T11:25:04Z","feature":"F08","worker":"w1","case_id":"F08-07"}
+{"command":"cargo test -p wind-adapters --test tool_pipeline","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-01"}
+{"command":"cargo test -p wind-adapters --test tool_ledger","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-01"}
+{"command":"cargo test -p wind-adapters --test approval_flow","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-02"}
+{"command":"cargo test -p wind-adapters --test p21_mutation_gate","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-03"}
+{"command":"cargo test -p wind-adapters --test tool_pipeline -- tampered_operation_after_approval_does_not_execute","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-03"}
+{"command":"cargo test -p wind-adapters --test tool_pipeline -- e2e_08_user_edits_win_over_a_stale_patch","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-03"}
+{"command":"cargo test -p wind-adapters --test tool_pipeline -- dispatching","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-04","note":"prescribed selector: filter matched 0 tests (16 filtered out)"}
+{"command":"cargo test -p wind-adapters --test gateway_pipeline","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-04","note":"prescribed alternative (model-gateway suite)"}
+{"command":"cargo test -p wind-adapters --test tool_ledger -- cas_transition_only_one_actor_wins","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-04"}
+{"command":"cargo test -p wind-adapters --test tool_pipeline -- denied_path_never_reaches_the_executor","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-04"}
+{"command":"cargo test -p wind-runtime --test integration_gate -- without_a_grant_is_denied_without_a_side_effect","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-04"}
+{"command":"cargo test -p wind-adapters --test tool_pipeline -- crash_after_dispatch_becomes_outcome_unknown_without_replay","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-05"}
+{"command":"cargo test -p wind-runtime --test g04_e2e e2e_07_crash_after_dispatch_is_reconciled_without_replay","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-05"}
+{"command":"cargo test -p wind-adapters --test tool_pipeline -- timeout","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-06","note":"prescribed selector: filter matched 0 tests (16 filtered out)"}
+{"command":"cargo test -p wind-adapters --test tool_pipeline -- output_limit","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-06","note":"prescribed selector: filter matched 0 tests (16 filtered out)"}
+{"command":"cargo test -p wind-adapters --test tool_pipeline -- large_files_spill_behind_an_artifact_reference","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-06"}
+{"command":"cargo test -p wind-adapters --test tool_pipeline -- spill_failure_fails_closed_with_a_finite_reason","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-06"}
+{"command":"cargo test -p wind-adapters --test tool_pipeline -- locked_files_fail_closed_without_partial_output","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-06"}
+{"command":"cargo test -p wind-runtime --test integration_gate -- a_crashing_plugin_is_recoverable_and_the_host_survives","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-06"}
+{"command":"cargo test -p wind-runtime --test integration_gate -- a_timeout_is_a_typed_failure","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-06"}
+{"command":"cargo test -p wind-adapters --test p21_mutation_gate -- gate_bypass","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-07","note":"prescribed selector: filter matched 0 tests (7 filtered out)"}
+{"command":"cargo test -p wind-runtime --test integration_gate_mcp","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-07"}
+{"command":"cargo test -p wind-integration-host --lib a_missing_grant_denies_before_dispatch","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-07"}
+{"command":"cargo test -p wind-runtime --test integration_gate -- an_unsupported_operation_fails_before_dispatch","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F10","worker":"w3","case_id":"F10-07"}
+{"command":"cargo test -p wind-agent --test completion","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-01"}
+{"command":"cargo test -p wind-runtime --test g04_e2e e2e_05_failed_verification_never_completes","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-01"}
+{"command":"cargo test -p wind-agent --lib domain::verification::tests::verification_pass_requires_required_checks_executed","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-01"}
+{"command":"cargo test -p wind-agent --lib tasks::contract::tests::worker_success_is_only_a_claim","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-01"}
+{"command":"cargo test -p wind-adapters --test verification","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-02"}
+{"command":"cargo test -p wind-adapters --test verification -- unexecuted_or_unknown_checks_are_inconclusive","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-02"}
+{"command":"cargo test -p wind-adapters --test verification -- cancelled_verification_is_inconclusive_not_pass","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-02"}
+{"command":"cargo test -p wind-adapters --test verification -- verification_result_requires_all_required_checks","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-02"}
+{"command":"cargo test -p wind-adapters --test p20_verification_targets","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-03"}
+{"command":"cargo test -p wind-runtime --test g04_stabilization verification_failure_feedback_includes_command_output","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-03"}
+{"command":"cargo test -p wind-runtime --test p20_verification_auto","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-04","note":"prescribed target (automatic verification; adjacent)"}
+{"command":"cargo test -p wind-runtime --test p15_optimization -- loop","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-04"}
+{"command":"cargo test -p wind-runtime --test p15_optimization -- repeated_verification_failure_is_not_re_executed","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-04"}
+{"command":"cargo test -p wind-agent --lib termination::loop_detector","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-04"}
+{"command":"cargo test -p wind-adapters --test p21_acceptance","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-05","note":"prescribed target (planner acceptance; adjacent)"}
+{"command":"cargo test -p wind-runtime --test p20_verification_auto -- an_empty_derivation_never_completes","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-05"}
+{"command":"cargo test -p wind-runtime --test p20_verification_auto -- manual_mode_requires_an_explicit_plan","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-05"}
+{"command":"cargo test -p wind-adapters --test p21_acceptance -- oracle","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-06","note":"prescribed selector: filter matched 0 tests (5 filtered out)"}
+{"command":"cargo test -p wind-evaluation --lib -- holdout_is_never_candidate_visible","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-06"}
+{"command":"cargo test -p wind-evaluation --lib -- a_hard_gate_failure_rejects_even_a_total_benchmark_win","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-06"}
+{"command":"cargo test -p wind-evolution --lib -- a_failed_contract_rejects_the_candidate","exit_code":0,"timestamp":"2026-09-18T11:25:12Z","feature":"F11","worker":"w3","case_id":"F11-06"}
+{"command":"cargo test -p wind-platform --test migrations","exit_code":0,"timestamp":"2026-09-18T11:31:35Z","feature":"F14","worker":"w3","case_id":"F14-01"}
+{"command":"cargo test -p wind-platform --test transactions","exit_code":0,"timestamp":"2026-09-18T11:31:36Z","feature":"F14","worker":"w3","case_id":"F14-02"}
+{"command":"cargo test -p wind-adapters --test event_sequence","exit_code":0,"timestamp":"2026-09-18T11:31:37Z","feature":"F14","worker":"w3","case_id":"F14-02"}
+{"command":"cargo test -p wind-adapters --test event_sequence -- duplicate","exit_code":0,"timestamp":"2026-09-18T11:31:39Z","feature":"F14","worker":"w3","case_id":"F14-03"}
+{"command":"cargo test -p wind-runtime --test durable_runtime g02_event_cursor_replay_and_dedup","exit_code":0,"timestamp":"2026-09-18T11:31:40Z","feature":"F14","worker":"w3","case_id":"F14-03"}
+{"command":"cargo test -p wind-runtime --test durable_runtime g02_second_runtime_for_same_root_is_busy","exit_code":0,"timestamp":"2026-09-18T11:31:40Z","feature":"F14","worker":"w3","case_id":"F14-04"}
+{"command":"cargo test -p wind-router --test router_persistence_and_recovery -- stale_generation","exit_code":0,"timestamp":"2026-09-18T11:31:40Z","feature":"F14","worker":"w3","case_id":"F14-04"}
+{"command":"cargo test -p wind-adapters --test storage_handle","exit_code":0,"timestamp":"2026-09-18T11:31:41Z","feature":"F14","worker":"w3","case_id":"F14-05"}
+{"command":"cargo test -p wind-adapters --test sqlite_bootstrap -- writer","exit_code":0,"timestamp":"2026-09-18T11:31:43Z","feature":"F14","worker":"w3","case_id":"F14-05"}
+{"command":"cargo test -p wind-platform --test migrations -- rollback","exit_code":0,"timestamp":"2026-09-18T11:31:46Z","feature":"F14","worker":"w3","case_id":"F14-06"}
+{"command":"cargo test -p wind-platform --test migrations -- upgrade","exit_code":0,"timestamp":"2026-09-18T11:31:46Z","feature":"F14","worker":"w3","case_id":"F14-06"}
+{"command":"cargo test -p wind-platform --test migrations -- unknown","exit_code":0,"timestamp":"2026-09-18T11:31:46Z","feature":"F14","worker":"w3","case_id":"F14-06"}
+{"command":"cargo test -p wind-platform --test migrations -- checksum","exit_code":0,"timestamp":"2026-09-18T11:31:47Z","feature":"F14","worker":"w3","case_id":"F14-06"}
+{"command":"cargo test -p wind-adapters --test sqlite_bootstrap","exit_code":0,"timestamp":"2026-09-18T11:31:47Z","feature":"F14","worker":"w3","case_id":"F14-07"}
+{"command":"cargo test -p wind-router --test router_persistence_and_recovery -- idempotent","exit_code":0,"timestamp":"2026-09-18T11:31:51Z","feature":"F15","worker":"w3","case_id":"F15-01"}
+{"command":"cargo test -p wind-runtime --test durable_runtime g02_command_idempotency","exit_code":0,"timestamp":"2026-09-18T11:31:52Z","feature":"F15","worker":"w3","case_id":"F15-01"}
+{"command":"cargo test -p wind-runtime --test durable_runtime g02_concurrent_duplicate_commands_create_one_mutation","exit_code":0,"timestamp":"2026-09-18T11:31:52Z","feature":"F15","worker":"w3","case_id":"F15-01"}
+{"command":"cargo test -p wind-runtime --test durable_runtime","exit_code":0,"timestamp":"2026-09-18T11:31:52Z","feature":"F15","worker":"w3","case_id":"F15-02"}
+{"command":"cargo test -p wind-cli --test crash_recovery","exit_code":0,"timestamp":"2026-09-18T11:31:53Z","feature":"F15","worker":"w3","case_id":"F15-02"}
+{"command":"cargo test -p wind-router --test router_persistence_and_recovery -- recovery_pending","exit_code":0,"timestamp":"2026-09-18T11:32:02Z","feature":"F15","worker":"w3","case_id":"F15-03"}
+{"command":"cargo test -p wind-router --test router_persistence_and_recovery -- waiting","exit_code":0,"timestamp":"2026-09-18T11:32:02Z","feature":"F15","worker":"w3","case_id":"F15-03"}
+{"command":"cargo test -p wind-router --test router_persistence_and_recovery -- crash","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F15","worker":"w3","case_id":"F15-04"}
+{"command":"cargo test -p wind-router --test router_persistence_and_recovery","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F15","worker":"w3","case_id":"F15-04"}
+{"command":"cargo test -p wind-runtime --test restore_gates","exit_code":0,"timestamp":"2026-09-18T11:32:05Z","feature":"F15","worker":"w3","case_id":"F15-05"}
+{"command":"cargo test -p wind-runtime --test durable_runtime g02_backup_restore_roundtrip","exit_code":0,"timestamp":"2026-09-18T11:32:06Z","feature":"F15","worker":"w3","case_id":"F15-05"}
+{"command":"cargo test -p wind-runtime --test durable_runtime g02_artifact_integrity_and_orphan_reconciliation","exit_code":0,"timestamp":"2026-09-18T11:32:07Z","feature":"F15","worker":"w3","case_id":"F15-05"}
+{"command":"cargo test -p wind-cli --test session_cli -- cli_artifact_and_backup_roundtrip","exit_code":0,"timestamp":"2026-09-18T11:32:07Z","feature":"F15","worker":"w3","case_id":"F15-05"}
+{"command":"cargo test -p wind-runtime --test restore_gates -- corrupt","exit_code":0,"timestamp":"2026-09-18T11:32:08Z","feature":"F15","worker":"w3","case_id":"F15-06"}
+{"command":"cargo test -p wind-platform --lib -- restore","exit_code":0,"timestamp":"2026-09-18T11:32:08Z","feature":"F15","worker":"w3","case_id":"F15-06"}
+{"command":"cargo test -p wind-platform --lib -- backup","exit_code":0,"timestamp":"2026-09-18T11:32:08Z","feature":"F15","worker":"w3","case_id":"F15-06"}
+{"command":"cargo test -p wind-runtime --test restore_gates -- wa10_t02","exit_code":0,"timestamp":"2026-09-18T11:32:09Z","feature":"F15","worker":"w3","case_id":"F15-07"}
+{"command":"cargo test -p wind-router --test router_dispatch_wait","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-01"}
+{"command":"cargo test -p wind-router --test router_persistence_and_recovery","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-01"}
+{"command":"cargo test -p wind-router --test router_contract -- idempotent_submit_replays_without_a_second_attempt","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-01"}
+{"command":"cargo test -p wind-router --test router_contract -- same_key_different_payload_is_a_conflict","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-01"}
+{"command":"cargo test -p wind-router --test router_quota_pool","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-02"}
+{"command":"cargo test -p wind-router --test router_stream_timeouts -- quota_wait_without_viable_budget_expires_without_an_attempt","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-02"}
+{"command":"cargo test -p wind-router --test router_quota_pool -- quota","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-03"}
+{"command":"cargo test -p wind-router --test router_quota_pool -- rate_limited_key_switches_to_an_independent_key","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-03"}
+{"command":"cargo test -p wind-model --test provider_reliability","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-04"}
+{"command":"cargo test -p wind-model --test provider_reliability -- circuit_breaker","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-05"}
+{"command":"cargo test -p wind-model --test provider_reliability -- cooldown_expiry_is_reported_as_a_probe","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-05"}
+{"command":"cargo test -p wind-router --test router_quota_pool -- concurrency","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-06"}
+{"command":"cargo test -p wind-router --test router_dispatch_wait -- session_fairness_serves_a_late_session","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-06"}
+{"command":"cargo test -p wind-router --test router_dispatch_wait -- bounded_queue_rejects_when_saturated","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-06"}
+{"command":"cargo test -p wind-router --test router_dispatch_wait -- transport_slot_is_held_until_the_worker_cleans_up","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-06"}
+{"command":"cargo test -p wind-router --test router_quota_pool -- concurrent_requests_never_exceed_the_key_limit","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-06"}
+{"command":"cargo test -p wind-model --test model_contract","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-07"}
+{"command":"cargo test -p wind-router --test router_production_config -- router_backed_gateway_opens_exactly_the_router_attempt_budget","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-07"}
+{"command":"cargo test -p wind-router --test router_production_config -- validation_rejects_gateway_retry_knobs","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-07"}
+{"command":"cargo test -p wind-router --test router_production_config -- validation_rejects_gateway_fallback","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-07"}
+{"command":"cargo test -p wind-model --test model_access_policy","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-08"}
+{"command":"cargo test -p wind-router --test router_retention","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-09"}
+{"command":"cargo test -p wind-adapters --test gateway_pipeline -- usage","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-09"}
+{"command":"cargo test -p wind-model --lib -- usage","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-09"}
+{"command":"cargo test -p wind-model --lib -- price","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-09"}
+{"command":"cargo test -p wind-model --test model_contract -- usage_representation_never_invents_zero","exit_code":0,"timestamp":"2026-09-18T11:32:04Z","feature":"F12","worker":"w1","case_id":"F12-09"}
+{"command":"cargo test -p wind-model --test stream_invariants","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-01"}
+{"command":"cargo test -p wind-model --lib streaming::assembler","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-01"}
+{"command":"cargo test -p wind-router --test router_stream_timeouts -- reconnect","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-02","note":"prescribed selector matched 0 tests (11 filtered out); covered by router_contract reconnect + persistence cursor replay + CLI detached resume"}
+{"command":"cargo test -p wind-router --test router_contract -- reconnect","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-02"}
+{"command":"cargo test -p wind-router --test router_persistence_and_recovery -- cursor_replays","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-02"}
+{"command":"cargo test -p wind-router --test router_persistence_and_recovery -- http_client_replays","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-02"}
+{"command":"cargo test -p wind-cli --test router_cli_integration -- detached_client_resumes_and_reads_the_final_result","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-02"}
+{"command":"cargo test -p wind-model --test stream_invariants -- partial","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-03","note":"prescribed selector matched 0 tests (4 filtered out); covered by post_commitment + provider_reliability partial/interrupted + phase7 interrupted"}
+{"command":"cargo test -p wind-model --test stream_invariants -- post_commitment_failure_has_exactly_one_terminal_outcome","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-03"}
+{"command":"cargo test -p wind-model --test provider_reliability -- partial_output_failure_is_not_stitched","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-03"}
+{"command":"cargo test -p wind-model --test provider_reliability -- tool_call_emission_makes_stream_failure_terminal","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-03"}
+{"command":"cargo test -p wind-model --test provider_reliability -- terminal_failure_surfaces_exactly_one_error_event","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-03"}
+{"command":"cargo test -p wind-router --test router_phase7_integration -- interrupted","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-03"}
+{"command":"cargo test -p wind-router --test router_stream_timeouts","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-04"}
+{"command":"cargo test -p wind-router --lib timeout","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-04"}
+{"command":"cargo test -p wind-router --test router_stream_timeouts -- heartbeat","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-05"}
+{"command":"cargo test -p wind-router --test router_stream_timeouts -- reasoning","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-05"}
+{"command":"cargo test -p wind-router --lib -- reasoning","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-05"}
+{"command":"cargo test -p wind-model --test stream_invariants -- reasoning","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-05"}
+{"command":"cargo test -p wind-router --test router_retention","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-06"}
+{"command":"cargo test -p wind-router --test router_persistence_and_recovery -- generation","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-06"}
+{"command":"cargo test -p wind-router --test router_persistence_and_recovery -- cursor_replays","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-06"}
+{"command":"cargo test -p wind-runtime --lib projection","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-06"}
+{"command":"cargo test -p wind-router --test router_stream_timeouts -- cancel","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-07"}
+{"command":"cargo test -p wind-router --test router_phase7_integration -- cancel","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-07"}
+{"command":"cargo test -p wind-router --test router_phase7_integration -- completion_before_cancel","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-07"}
+{"command":"cargo test -p wind-router --test router_contract -- cancel","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-07"}
+{"command":"cargo test -p wind-router --test router_dispatch_wait -- cancel","exit_code":0,"timestamp":"2026-09-18T11:48:53Z","feature":"F13","worker":"w2","case_id":"F13-07"}
+{"exit_code":0,"timestamp":"2026-09-18T11:53:27Z","command":"cargo test -p wind-integration-sdk --lib -- schema","case_id":"F16-03","worker":"w1","feature":"F16"}
+{"exit_code":0,"timestamp":"2026-09-18T11:53:27Z","command":"cargo test -p wind-integration-host --lib -- registry","case_id":"F16-05","worker":"w1","feature":"F16"}
+{"exit_code":0,"timestamp":"2026-09-18T11:53:27Z","command":"cargo test -p wind-integration-browser --lib","case_id":"F17-02","worker":"w1","feature":"F17"}
+{"exit_code":0,"timestamp":"2026-09-18T11:53:27Z","command":"cargo test -p wind-integration-browser --lib -- security","case_id":"F17-04","worker":"w1","feature":"F17"}
+{"exit_code":0,"timestamp":"2026-09-18T11:53:27Z","command":"cargo test -p wind-integration-browser --lib -- profile","case_id":"F17-05","worker":"w1","feature":"F17"}
+{"exit_code":0,"timestamp":"2026-09-18T11:53:34Z","command":"cargo test -p wind-integration-host --lib","case_id":"F16-05","worker":"w1","feature":"F16"}
+{"exit_code":0,"timestamp":"2026-09-18T11:53:34Z","command":"cargo test -p wind-runtime --test integration_gate_mcp","case_id":"F16-01","worker":"w1","feature":"F16"}
+{"exit_code":0,"timestamp":"2026-09-18T11:53:34Z","command":"cargo test -p wind-runtime --test integration_gate_conformance","case_id":"F16-02","worker":"w1","feature":"F16"}
+{"exit_code":0,"timestamp":"2026-09-18T11:53:34Z","command":"cargo test -p wind-runtime --test integration_gate","case_id":"F16-04","worker":"w1","feature":"F16"}
+{"exit_code":0,"timestamp":"2026-09-18T11:53:34Z","command":"cargo test -p wind-runtime --test integration_gate -- unsupported","case_id":"F16-06","worker":"w1","feature":"F16"}
+{"command":"cargo test -p wind-integration-unity --lib","exit_code":0,"timestamp":"2026-09-18T11:53:57Z","feature":"F19","worker":"w3","case_id":"F19-01"}
+{"command":"cargo test -p wind-runtime --test engine_recovery -- wa07_t01","exit_code":0,"timestamp":"2026-09-18T11:53:57Z","feature":"F19","worker":"w3","case_id":"F19-01"}
+{"command":"cargo test -p wind-integration-unity --lib property_change_is_idempotent_and_auditable","exit_code":0,"timestamp":"2026-09-18T11:53:57Z","feature":"F19","worker":"w3","case_id":"F19-02"}
+{"command":"cargo test -p wind-integration-unity --lib reopened_projects_keep_their_identity","exit_code":0,"timestamp":"2026-09-18T11:53:58Z","feature":"F19","worker":"w3","case_id":"F19-02"}
+{"command":"cargo test -p wind-runtime --test engine_recovery -- wa07_t01","exit_code":0,"timestamp":"2026-09-18T11:53:58Z","feature":"F19","worker":"w3","case_id":"F19-02"}
+{"command":"cargo test -p wind-integration-unity --lib capability","exit_code":0,"timestamp":"2026-09-18T11:53:58Z","feature":"F19","worker":"w3","case_id":"F19-03"}
+{"command":"cargo test -p wind-runtime --test engine_recovery -- wa07_t05","exit_code":0,"timestamp":"2026-09-18T11:53:58Z","feature":"F19","worker":"w3","case_id":"F19-03"}
+{"command":"cargo test -p wind-integration-unity --lib domain_reload","exit_code":0,"timestamp":"2026-09-18T11:53:59Z","feature":"F19","worker":"w3","case_id":"F19-04"}
+{"command":"cargo test -p wind-runtime --test engine_recovery -- wa07_t01","exit_code":0,"timestamp":"2026-09-18T11:53:59Z","feature":"F19","worker":"w3","case_id":"F19-04"}
+{"command":"cargo test -p wind-integration-unity --lib resource","exit_code":0,"timestamp":"2026-09-18T11:53:59Z","feature":"F19","worker":"w3","case_id":"F19-05"}
+{"command":"cargo test -p wind-runtime --test engine_recovery -- wa07_t03","exit_code":0,"timestamp":"2026-09-18T11:53:59Z","feature":"F19","worker":"w3","case_id":"F19-05"}
+{"command":"cargo test -p wind-integration-unity --lib capability","exit_code":0,"timestamp":"2026-09-18T11:53:59Z","feature":"F19","worker":"w3","case_id":"F19-06"}
+{"command":"cargo test -p wind-integration-unity --lib old_engines_expose_capability_gaps_instead_of_guessing","exit_code":0,"timestamp":"2026-09-18T11:54:00Z","feature":"F19","worker":"w3","case_id":"F19-06"}
+{"command":"cargo test -p wind-integration-unreal --lib","exit_code":0,"timestamp":"2026-09-18T11:54:00Z","feature":"F20","worker":"w3","case_id":"F20-01"}
+{"command":"cargo test -p wind-runtime --test engine_recovery -- wa07_t02","exit_code":0,"timestamp":"2026-09-18T11:54:00Z","feature":"F20","worker":"w3","case_id":"F20-01"}
+{"command":"cargo test -p wind-integration-unreal --lib an_import_crashes_after_commit_and_reconciles","exit_code":0,"timestamp":"2026-09-18T11:54:00Z","feature":"F20","worker":"w3","case_id":"F20-02"}
+{"command":"cargo test -p wind-integration-unreal --lib a_replayed_import_is_not_applied_twice","exit_code":0,"timestamp":"2026-09-18T11:54:01Z","feature":"F20","worker":"w3","case_id":"F20-02"}
+{"command":"cargo test -p wind-integration-unreal --lib an_external_edit_is_visible_in_the_checkpoint_diff","exit_code":0,"timestamp":"2026-09-18T11:54:01Z","feature":"F20","worker":"w3","case_id":"F20-02"}
+{"command":"cargo test -p wind-runtime --test engine_recovery -- wa07_t02","exit_code":0,"timestamp":"2026-09-18T11:54:01Z","feature":"F20","worker":"w3","case_id":"F20-02"}
+{"command":"cargo test -p wind-integration-unreal --lib capability","exit_code":0,"timestamp":"2026-09-18T11:54:01Z","feature":"F20","worker":"w3","case_id":"F20-03"}
+{"command":"cargo test -p wind-runtime --test engine_recovery -- wa07_t05","exit_code":0,"timestamp":"2026-09-18T11:54:01Z","feature":"F20","worker":"w3","case_id":"F20-03"}
+{"command":"cargo test -p wind-integration-unreal --lib crash","exit_code":0,"timestamp":"2026-09-18T11:54:02Z","feature":"F20","worker":"w3","case_id":"F20-04"}
+{"command":"cargo test -p wind-runtime --test engine_recovery -- wa07_t02","exit_code":0,"timestamp":"2026-09-18T11:54:02Z","feature":"F20","worker":"w3","case_id":"F20-04"}
+{"command":"cargo test -p wind-integration-unreal --lib resource","exit_code":0,"timestamp":"2026-09-18T11:54:02Z","feature":"F20","worker":"w3","case_id":"F20-05"}
+{"command":"cargo test -p wind-integration-unreal --lib published_tools_are_valid","exit_code":0,"timestamp":"2026-09-18T11:54:02Z","feature":"F20","worker":"w3","case_id":"F20-05"}
+{"command":"cargo test -p wind-runtime --test engine_recovery -- wa07_t03","exit_code":0,"timestamp":"2026-09-18T11:54:03Z","feature":"F20","worker":"w3","case_id":"F20-05"}
+{"command":"cargo test -p wind-integration-unreal --lib version","exit_code":0,"timestamp":"2026-09-18T11:54:03Z","feature":"F20","worker":"w3","case_id":"F20-06"}
+{"command":"cargo test -p wind-runtime --test engine_recovery -- wa07_t05","exit_code":0,"timestamp":"2026-09-18T11:54:03Z","feature":"F20","worker":"w3","case_id":"F20-06"}
+{"command":"cargo test -p wind-capture --lib -- start_then_status_roundtrips_and_replays","exit_code":0,"timestamp":"2026-09-18T11:54:08Z","feature":"F18","worker":"w2","case_id":"F18-01"}
+{"command":"cargo test -p wind-capture --lib -- start_is_idempotent_and_requires_grants","exit_code":0,"timestamp":"2026-09-18T11:54:08Z","feature":"F18","worker":"w2","case_id":"F18-01"}
+{"command":"cargo test -p wind-capture --lib -- control_markers_are_idempotent","exit_code":0,"timestamp":"2026-09-18T11:54:08Z","feature":"F18","worker":"w2","case_id":"F18-01"}
+{"command":"cargo test -p wind-capture --lib -- a_container_roundtrips","exit_code":0,"timestamp":"2026-09-18T11:54:08Z","feature":"F18","worker":"w2","case_id":"F18-01"}
+{"command":"cargo test -p wind-capture --lib -- a_segment_roundtrips_through_writing_finalized_verified","exit_code":0,"timestamp":"2026-09-18T11:54:08Z","feature":"F18","worker":"w2","case_id":"F18-01"}
+{"command":"cargo test -p wind-runtime --test recording_gates -- wa06_t04_environment_changes_have_explicit_state_without_silent_switches","exit_code":0,"timestamp":"2026-09-18T11:54:08Z","feature":"F18","worker":"w2","case_id":"F18-01"}
+{"command":"cargo test -p wind-runtime --test recording_gates -- wa06_t04_environment_changes_have_explicit_state_without_silent_switches","exit_code":0,"timestamp":"2026-09-18T11:54:21Z","feature":"F18","worker":"w2","case_id":"F18-02"}
+{"command":"cargo test -p wind-capture --lib -- a_lost_device_is_terminal_and_never_auto_switches","exit_code":0,"timestamp":"2026-09-18T11:54:21Z","feature":"F18","worker":"w2","case_id":"F18-02"}
+{"command":"cargo test -p wind-capture --lib -- an_ungranted_start_is_rejected","exit_code":0,"timestamp":"2026-09-18T11:54:21Z","feature":"F18","worker":"w2","case_id":"F18-02"}
+{"command":"cargo test -p wind-capture --lib -- start_is_idempotent_and_requires_grants","exit_code":0,"timestamp":"2026-09-18T11:54:21Z","feature":"F18","worker":"w2","case_id":"F18-02"}
+{"exit_code":0,"timestamp":"2026-09-18T11:54:23Z","command":"cargo test -p wind-runtime --test integration_gate_browser","case_id":"F17-01","worker":"w1","feature":"F17"}
+{"exit_code":0,"timestamp":"2026-09-18T11:54:23Z","command":"cargo test -p wind-runtime --test integration_gate_desktop","case_id":"F17-03","worker":"w1","feature":"F17"}
+{"exit_code":0,"timestamp":"2026-09-18T11:54:23Z","command":"cargo test -p wind-runtime --test integration_gate_browser -- effect","case_id":"F17-06","worker":"w1","feature":"F17"}
+{"exit_code":0,"timestamp":"2026-09-18T11:54:23Z","command":"cargo test -p wind-runtime --test beta_isolation_gates","case_id":"F17-05","worker":"w1","feature":"F17"}
+{"exit_code":0,"timestamp":"2026-09-18T11:54:23Z","command":"cargo test -p wind-runtime --test installation_gates","case_id":"F16-05","worker":"w1","feature":"F16"}
+{"command":"cargo test -p wind-runtime --test recording_gates -- wa06_t03_a_host_crash_keeps_recording_and_control_paths_still_reach_capture","exit_code":0,"timestamp":"2026-09-18T11:54:29Z","feature":"F18","worker":"w2","case_id":"F18-03"}
+{"command":"cargo test -p wind-runtime --test recording_gates -- wa06_t01_a_crash_keeps_finalized_segments_and_flags_the_tail","exit_code":0,"timestamp":"2026-09-18T11:54:29Z","feature":"F18","worker":"w2","case_id":"F18-04"}
+{"command":"cargo test -p wind-capture --lib -- a_crashed_tail_is_recovery_required_and_finalized_segments_survive","exit_code":0,"timestamp":"2026-09-18T11:54:29Z","feature":"F18","worker":"w2","case_id":"F18-04"}
+{"command":"cargo test -p wind-capture --lib -- a_publish_failure_leaves_the_tail_unfinalized","exit_code":0,"timestamp":"2026-09-18T11:54:29Z","feature":"F18","worker":"w2","case_id":"F18-04"}
+{"exit_code":0,"timestamp":"2026-09-18T11:54:32Z","command":"cargo test -p wind-integration-sdk --lib -- handshake","case_id":"F16-01","worker":"w1","feature":"F16"}
+{"exit_code":0,"timestamp":"2026-09-18T11:54:32Z","command":"cargo test -p wind-integration-host --lib -- transport","case_id":"F16-02","worker":"w1","feature":"F16"}
+{"exit_code":0,"timestamp":"2026-09-18T11:54:32Z","command":"cargo test -p wind-runtime --test integration_gate -- crash","case_id":"F16-02","worker":"w1","feature":"F16"}
+{"exit_code":0,"timestamp":"2026-09-18T11:54:32Z","command":"cargo test -p wind-integration-host --lib -- invalid_manifests","case_id":"F16-06","worker":"w1","feature":"F16"}
+{"command":"cargo test -p wind-capture --lib -- audio","exit_code":0,"timestamp":"2026-09-18T11:54:34Z","feature":"F18","worker":"w2","case_id":"F18-05"}
+{"command":"cargo test -p wind-capture --lib -- drift_is_signed_and_measured_against_the_monotonic_clock","exit_code":0,"timestamp":"2026-09-18T11:54:34Z","feature":"F18","worker":"w2","case_id":"F18-05"}
+{"command":"cargo test -p wind-capture --lib -- a_lost_device_is_terminal_and_never_auto_switches","exit_code":0,"timestamp":"2026-09-18T11:54:34Z","feature":"F18","worker":"w2","case_id":"F18-05"}
+{"command":"cargo test -p wind-capture --lib -- encoding","exit_code":0,"timestamp":"2026-09-18T11:54:35Z","feature":"F18","worker":"w2","case_id":"F18-06"}
+{"command":"cargo test -p wind-capture --lib -- an_exact_hardware_encoder_wins","exit_code":0,"timestamp":"2026-09-18T11:54:35Z","feature":"F18","worker":"w2","case_id":"F18-06"}
+{"command":"cargo test -p wind-capture --lib -- a_bounded_downgrade_is_reported","exit_code":0,"timestamp":"2026-09-18T11:54:35Z","feature":"F18","worker":"w2","case_id":"F18-06"}
+{"command":"cargo test -p wind-capture --lib -- an_unavailable_or_too_small_encoder_fails_explicitly","exit_code":0,"timestamp":"2026-09-18T11:54:35Z","feature":"F18","worker":"w2","case_id":"F18-06"}
+{"command":"cargo test -p wind-runtime --test recording_gates -- wa06_t04_environment_changes_have_explicit_state_without_silent_switches","exit_code":0,"timestamp":"2026-09-18T11:54:35Z","feature":"F18","worker":"w2","case_id":"F18-06"}
+{"command":"cargo test -p wind-runtime --test recording_gates -- wa06_t02_low_disk_finalizes_with_a_reason_and_never_truncates","exit_code":0,"timestamp":"2026-09-18T11:54:40Z","feature":"F18","worker":"w2","case_id":"F18-07"}
+{"command":"cargo test -p wind-capture --lib -- writes_below_the_reserve_are_refused","exit_code":0,"timestamp":"2026-09-18T11:54:40Z","feature":"F18","worker":"w2","case_id":"F18-07"}
+{"command":"cargo test -p wind-runtime --test recording_gates -- wa06_t05_a_long_burst_stays_bounded_and_is_scored_by_the_profile_oracle","exit_code":0,"timestamp":"2026-09-18T11:54:40Z","feature":"F18","worker":"w2","case_id":"F18-07"}
+{"command":"cargo test -p wind-capture --lib -- segments","exit_code":0,"timestamp":"2026-09-18T11:54:40Z","feature":"F18","worker":"w2","case_id":"F18-07"}
+{"command":"cargo test -p wind-runtime --test recording_gates -- wa06_t04_environment_changes_have_explicit_state_without_silent_switches","exit_code":0,"timestamp":"2026-09-18T11:54:40Z","feature":"F18","worker":"w2","case_id":"F18-07"}
+{"command":"cargo test -p wind-runtime --test recording_gates -- version","exit_code":0,"timestamp":"2026-09-18T11:54:42Z","feature":"F18","worker":"w2","case_id":"F18-08"}
+{"exit_code":0,"timestamp":"2026-09-18T11:54:42Z","command":"cargo test -p wind-runtime --test integration_gate -- version_mismatch","case_id":"F16-03","worker":"w1","feature":"F16"}
+{"command":"cargo test -p wind-runtime --test promotion_gates -- wa09_t05_running_work_keeps_its_pinned_release_through_activation","exit_code":0,"timestamp":"2026-09-18T11:54:42Z","feature":"F18","worker":"w2","case_id":"F18-08"}
+{"command":"cargo test -p wind-integration-research --lib -- calculation","exit_code":0,"timestamp":"2026-09-18T11:58:53Z","feature":"F21","worker":"w1","case_id":"F21-01"}
+{"command":"cargo test -p wind-integration-research --lib -- normalize","exit_code":0,"timestamp":"2026-09-18T11:59:18Z","feature":"F21","worker":"w1","case_id":"F21-01"}
+{"command":"cargo test -p wind-integration-research --lib -- claim","exit_code":0,"timestamp":"2026-09-18T11:59:18Z","feature":"F21","worker":"w1","case_id":"F21-02"}
+{"command":"cargo test -p wind-integration-research --lib -- fabricated","exit_code":0,"timestamp":"2026-09-18T11:59:18Z","feature":"F21","worker":"w1","case_id":"F21-02"}
+{"command":"cargo test -p wind-integration-research --lib -- source","exit_code":0,"timestamp":"2026-09-18T11:59:19Z","feature":"F21","worker":"w1","case_id":"F21-03"}
+{"command":"cargo test -p wind-integration-research --lib -- fixture","exit_code":0,"timestamp":"2026-09-18T11:59:19Z","feature":"F21","worker":"w1","case_id":"F21-03"}
+{"command":"cargo test -p wind-runtime --test engine_recovery -- wa07_t04","exit_code":0,"timestamp":"2026-09-18T11:59:19Z","feature":"F21","worker":"w1","case_id":"F21-04"}
+{"command":"cargo test -p wind-integration-research --lib -- adapter","exit_code":0,"timestamp":"2026-09-18T12:00:00Z","feature":"F21","worker":"w1","case_id":"F21-05"}
+{"command":"cargo test -p wind-runtime --test engine_recovery -- wa07_t06","exit_code":0,"timestamp":"2026-09-18T12:00:00Z","feature":"F21","worker":"w1","case_id":"F21-05"}
+{"command":"cargo test -p wind-integration-research --lib","exit_code":0,"timestamp":"2026-09-18T12:00:00Z","feature":"F21","worker":"w1","case_id":"F21-06"}
+{"command":"cargo test -p wind-memory --lib -- collection","exit_code":0,"timestamp":"2026-09-18T12:00:01Z","feature":"F22","worker":"w1","case_id":"F22-01"}
+{"command":"cargo test -p wind-runtime --test memory_skills_gates -- wa08_t06","exit_code":0,"timestamp":"2026-09-18T12:00:02Z","feature":"F22","worker":"w1","case_id":"F22-01"}
+{"command":"cargo test -p wind-runtime --test memory_skills_gates -- wa08_t01","exit_code":0,"timestamp":"2026-09-18T12:00:04Z","feature":"F22","worker":"w1","case_id":"F22-02"}
+{"command":"cargo test -p wind-runtime --test memory_skills_gates -- wa08_t03","exit_code":0,"timestamp":"2026-09-18T12:00:04Z","feature":"F22","worker":"w1","case_id":"F22-02"}
+{"command":"cargo test -p wind-memory --lib -- scope_matching_isolates_projects","exit_code":0,"timestamp":"2026-09-18T12:00:04Z","feature":"F22","worker":"w1","case_id":"F22-02"}
+{"command":"cargo test -p wind-memory --lib -- invalidation","exit_code":0,"timestamp":"2026-09-18T12:00:05Z","feature":"F22","worker":"w1","case_id":"F22-03"}
+{"command":"cargo test -p wind-memory --lib -- lessons","exit_code":0,"timestamp":"2026-09-18T12:00:05Z","feature":"F22","worker":"w1","case_id":"F22-04"}
+{"command":"cargo test -p wind-runtime --test memory_skills_gates -- wa08_t02","exit_code":0,"timestamp":"2026-09-18T12:00:05Z","feature":"F22","worker":"w1","case_id":"F22-05"}
+{"command":"cargo test -p wind-memory --lib -- one_success_run_is_only_a_hypothesis","exit_code":0,"timestamp":"2026-09-18T12:00:05Z","feature":"F22","worker":"w1","case_id":"F22-05"}
+{"command":"cargo test -p wind-memory --lib","exit_code":0,"timestamp":"2026-09-18T12:00:05Z","feature":"F22","worker":"w1","case_id":"F22-06"}
+{"command":"cargo test -p wind-memory --lib -- retrieval","exit_code":0,"timestamp":"2026-09-18T12:00:05Z","feature":"F22","worker":"w1","case_id":"F22-07"}
+{"command":"cargo test -p wind-memory --lib -- collection_is_idempotent_and_never_double_counts_cost","exit_code":0,"timestamp":"2026-09-18T12:00:06Z","feature":"F22","worker":"w1","case_id":"F22-07"}
+{"command":"cargo test -p wind-platform --test log_contract","exit_code":0,"timestamp":"2026-09-18T12:01:34Z","feature":"F25","worker":"w3","case_id":"F25-01"}
+{"command":"cargo test -p wind-security --lib -- sanitization","exit_code":0,"timestamp":"2026-09-18T12:01:36Z","feature":"F25","worker":"w3","case_id":"F25-01","note":"prescribed filter; may match 0 tests"}
+{"command":"cargo test -p wind-platform --lib -- redact","exit_code":0,"timestamp":"2026-09-18T12:01:37Z","feature":"F25","worker":"w3","case_id":"F25-01","note":"adjacent: observability redaction unit tests"}
+{"command":"cargo test -p wind-runtime --test g03_chat -- secret_isolation","exit_code":0,"timestamp":"2026-09-18T12:01:38Z","feature":"F25","worker":"w3","case_id":"F25-01","note":"adjacent: no plaintext credential in db/events"}
+{"command":"cargo test -p wind-security --test policy","exit_code":0,"timestamp":"2026-09-18T12:01:44Z","feature":"F25","worker":"w3","case_id":"F25-02"}
+{"command":"cargo test -p wind-security --test sandbox_preflight","exit_code":0,"timestamp":"2026-09-18T12:01:45Z","feature":"F25","worker":"w3","case_id":"F25-02","note":"prescribed alternative suite"}
+{"command":"cargo test -p wind-security --lib -- grants","exit_code":0,"timestamp":"2026-09-18T12:01:46Z","feature":"F25","worker":"w3","case_id":"F25-02","note":"adjacent: grant expiry/scope denial"}
+{"command":"cargo test -p wind-security --lib -- approval","exit_code":0,"timestamp":"2026-09-18T12:01:46Z","feature":"F25","worker":"w3","case_id":"F25-02","note":"adjacent: approval expiry denial"}
+{"command":"cargo test -p wind-capture --lib -- grant","exit_code":0,"timestamp":"2026-09-18T12:01:46Z","feature":"F25","worker":"w3","case_id":"F25-02","note":"adjacent: ungranted start rejected"}
+{"command":"cargo test -p wind-cli --lib -- session_grants_never_cross_session_tool_or_arguments","exit_code":0,"timestamp":"2026-09-18T12:01:46Z","feature":"F25","worker":"w3","case_id":"F25-02","note":"adjacent: cross-session/task grant reuse denied"}
+{"command":"cargo test -p wind-platform --lib -- observability","exit_code":0,"timestamp":"2026-09-18T12:01:47Z","feature":"F25","worker":"w3","case_id":"F25-03"}
+{"command":"cargo test -p wind-platform --test log_contract -- correlation","exit_code":0,"timestamp":"2026-09-18T12:01:47Z","feature":"F25","worker":"w3","case_id":"F25-03","note":"prescribed alternative (log_contract)"}
+{"command":"cargo test -p wind-runtime --test app_lifecycle -- correlation","exit_code":0,"timestamp":"2026-09-18T12:01:47Z","feature":"F25","worker":"w3","case_id":"F25-03","note":"adjacent: bootstrap trace correlation id"}
+{"command":"cargo test -p wind-adapters --test event_sequence -- correlation","exit_code":0,"timestamp":"2026-09-18T12:01:49Z","feature":"F25","worker":"w3","case_id":"F25-03","note":"adjacent: event chain correlation"}
+{"command":"cargo test -p wind-cli --test p31_performance_pass","exit_code":0,"timestamp":"2026-09-18T12:01:50Z","feature":"F25","worker":"w3","case_id":"F25-05"}
+{"command":"cargo test -p wind-cli --test p30_doctor_errors_debug","exit_code":0,"timestamp":"2026-09-18T12:01:51Z","feature":"F25","worker":"w3","case_id":"F25-06"}
+{"command":"cargo test -p wind-router --test router_retention","exit_code":0,"timestamp":"2026-09-18T12:01:52Z","feature":"F25","worker":"w3","case_id":"F25-07"}
+{"command":"cargo test -p wind-router --test router_production_config -- retention","exit_code":0,"timestamp":"2026-09-18T12:01:52Z","feature":"F25","worker":"w3","case_id":"F25-07","note":"adjacent: configured retention policy"}
+{"command":"cargo test -p wind-memory --lib -- retention","exit_code":0,"timestamp":"2026-09-18T12:01:53Z","feature":"F25","worker":"w3","case_id":"F25-07","note":"adjacent: referenced artifacts pinned"}
+{"command":"cargo test -p wind-capture --lib -- retention","exit_code":0,"timestamp":"2026-09-18T12:01:53Z","feature":"F25","worker":"w3","case_id":"F25-07","note":"adjacent: live reference pins expired artifact"}
+{"command":"cargo test -p wind-runtime --test soak_gates -- wa10_t04","exit_code":0,"timestamp":"2026-09-18T12:01:58Z","feature":"F25","worker":"w3","case_id":"F25-04"}
+{"command":"cargo test -p wind-cli --test p32_release_packaging","exit_code":0,"timestamp":"2026-09-18T12:02:15Z","feature":"F26","worker":"w3","case_id":"F26-01"}
+{"command":"cargo test -p wind-skills --lib -- manifest","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-01"}
+{"command":"cargo test -p wind-runtime --test memory_skills_gates -- wa08_t03","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-01"}
+{"command":"cargo test -p wind-skills --lib -- generation","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-02"}
+{"command":"cargo test -p wind-skills --lib -- registry","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-03"}
+{"command":"cargo test -p wind-skills --lib -- resolver","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-04"}
+{"command":"cargo test -p wind-runtime --test memory_skills_gates -- wa08_t04","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-04"}
+{"command":"cargo test -p wind-skills --lib -- permissions","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-05"}
+{"command":"cargo test -p wind-skills --lib -- generation::tests::a_new_permission_needs_a_user_grant_and_is_not_auto_granted","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-05"}
+{"command":"cargo test -p wind-skills --lib -- generation::tests::a_denied_permission_blocks_the_package","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-05"}
+{"command":"cargo test -p wind-runtime --test memory_skills_gates -- wa08_t05","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-06"}
+{"command":"cargo test -p wind-runtime --test memory_skills_gates -- wa08_t06","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-07"}
+{"command":"cargo test -p wind-platform --lib -- isolation","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-07"}
+{"command":"cargo test -p wind-platform --lib -- secret","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-07"}
+{"command":"cargo test -p wind-workspace --test path_authority","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-07"}
+{"command":"cargo test -p wind-platform --test handle_relative","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-07"}
+{"command":"cargo test -p wind-security --test sandbox_preflight","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F23","worker":"w2","case_id":"F23-07"}
+{"command":"cargo test -p wind-runtime --test promotion_gates -- wa09_t01","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F24","worker":"w2","case_id":"F24-01"}
+{"command":"cargo test -p wind-evolution --lib","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F24","worker":"w2","case_id":"F24-01"}
+{"command":"cargo test -p wind-runtime --test promotion_gates -- wa09_t02","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F24","worker":"w2","case_id":"F24-02"}
+{"command":"cargo test -p wind-runtime --test beta_isolation_gates","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F24","worker":"w2","case_id":"F24-03"}
+{"command":"cargo test -p wind-runtime --test promotion_gates -- wa09_t03","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F24","worker":"w2","case_id":"F24-04"}
+{"command":"cargo test -p wind-runtime --test promotion_gates -- wa09_t04","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F24","worker":"w2","case_id":"F24-05"}
+{"command":"cargo test -p wind-runtime --test promotion_gates -- wa09_t05","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F24","worker":"w2","case_id":"F24-06"}
+{"command":"cargo test -p wind-runtime --test upgrade_gates","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F24","worker":"w2","case_id":"F24-06"}
+{"command":"cargo test -p wind-runtime --test promotion_gates -- wa09_t06","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F24","worker":"w2","case_id":"F24-07"}
+{"command":"cargo test -p wind-evaluation --lib","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F24","worker":"w2","case_id":"F24-08"}
+{"command":"cargo test -p wind-supervisor --lib -- promotion","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F24","worker":"w2","case_id":"F24-09"}
+{"command":"cargo test -p wind-supervisor --lib","exit_code":0,"timestamp":"2026-09-18T12:02:10Z","feature":"F24","worker":"w2","case_id":"F24-09"}
+{"command":"cargo test -p wind-runtime --test installation_gates -- wa10_t01","exit_code":0,"timestamp":"2026-09-18T12:02:19Z","feature":"F26","worker":"w3","case_id":"F26-02"}
+{"command":"cargo test -p wind-runtime --test upgrade_gates -- wa10_t03","exit_code":0,"timestamp":"2026-09-18T12:02:20Z","feature":"F26","worker":"w3","case_id":"F26-03"}
+{"command":"cargo test -p wind-runtime --test installation_gates -- uninstall","exit_code":0,"timestamp":"2026-09-18T12:02:21Z","feature":"F26","worker":"w3","case_id":"F26-04"}
+{"command":"cargo test -p wind-supervisor --lib -- uninstall","exit_code":0,"timestamp":"2026-09-18T12:02:21Z","feature":"F26","worker":"w3","case_id":"F26-04","note":"adjacent: uninstall plan never deletes backups"}
+{"command":"cargo test -p wind-cli --test p33_windows_acceptance","exit_code":0,"timestamp":"2026-09-18T12:02:29Z","feature":"F26","worker":"w3","case_id":"F26-05"}
+{"command":"python artifacts/feature-validation/run_20260918_v1/repro/w3_ci_check.py","exit_code":0,"timestamp":"2026-09-18T12:02:49Z","feature":"F26","worker":"w3","case_id":"F26-05","note":"inspection: CI references critical suites and no continue-on-error"}
+{"command":"python scripts/generate-capability-catalog.py --check","exit_code":0,"timestamp":"2026-09-18T12:03:05Z","feature":"F26","worker":"w3","case_id":"F26-06"}
+{"command":"cargo test -p wind-evaluation --lib -- capability","exit_code":0,"timestamp":"2026-09-18T12:03:05Z","feature":"F26","worker":"w3","case_id":"F26-06","note":"adjacent: maturity downgrade when evidence missing"}
+{"command":"cargo test -p wind-evaluation --lib -- downgraded","exit_code":0,"timestamp":"2026-09-18T12:03:05Z","feature":"F26","worker":"w3","case_id":"F26-06","note":"adjacent: capability without evidence downgraded"}
+{"command":"cargo test -p wind-runtime --test soak_gates -- wa10_t06","exit_code":0,"timestamp":"2026-09-18T12:03:06Z","feature":"F26","worker":"w3","case_id":"F26-06","note":"adjacent: unsupported capability named explicitly"}
+{"command":"cargo test -p wind-desktop --lib -- beta_lab","exit_code":0,"timestamp":"2026-09-18T12:03:06Z","feature":"F26","worker":"w3","case_id":"F26-06","note":"adjacent: product UI maturity surface"}

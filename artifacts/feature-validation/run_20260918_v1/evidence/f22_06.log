@@ -1,0 +1,39 @@
+﻿===== 2026-09-18T12:00:05Z
+$ cargo test -p wind-memory --lib
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+     Running unittests src\lib.rs (target/w1\debug\deps\wind_memory-7a546073884294f8.exe)
+
+running 27 tests
+test collection::privacy::tests::sensitive_is_not_shareable ... ok
+test collection::privacy::tests::merging_takes_the_strictest_classification ... ok
+test collection::privacy::tests::bearer_tokens_and_assignments_are_redacted ... ok
+test collection::queue::tests::a_chain_cannot_grow_past_the_depth_ceiling ... ok
+test collection::queue::tests::repeated_failures_are_served_before_successes ... ok
+test collection::queue::tests::the_queue_is_bounded ... ok
+test collection::tests::private_reasoning_is_excluded_and_never_serialized ... ok
+test invalidation::tests::revoking_releases_lesson_references ... ok
+test collection::retention::tests::a_bundle_hold_keeps_the_artifact_alive ... ok
+test collection::tests::a_crash_with_missing_evidence_still_yields_a_partial_bundle ... ok
+test collection::tests::a_sensitive_source_is_not_shareable ... ok
+test collection::tests::collection_is_idempotent_and_never_double_counts_cost ... ok
+test invalidation::tests::a_new_revision_deprecates_the_lesson_and_blocks_reuse ... ok
+test invalidation::tests::an_unrelated_source_change_touches_nothing ... ok
+test lessons::tests::a_contradicted_lesson_cannot_activate ... ok
+test lessons::tests::an_expired_lesson_is_not_usable ... ok
+test lessons::tests::one_success_run_is_only_a_hypothesis ... ok
+test lessons::tests::revocation_is_terminal_for_retrieval ... ok
+test collection::retention::tests::a_revoked_holder_releases_only_its_own_refs ... ok
+test lessons::tests::scope_matching_isolates_projects ... ok
+test retrieval::tests::a_project_lesson_never_reaches_another_project ... ok
+test collection::queue::tests::the_candidate_budget_is_enforced ... ok
+test retrieval::tests::expired_and_deprecated_lessons_are_excluded ... ok
+test invalidation::tests::a_contradiction_revokes_and_prefers_the_new_source ... ok
+test retrieval::tests::a_stale_source_revision_blocks_retrieval ... ok
+test lessons::tests::two_independent_runs_can_validate_and_activate ... ok
+test retrieval::tests::retrieved_lessons_are_references_not_instructions ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+----- exit_code=0
+

@@ -1,0 +1,27 @@
+== F25-04 feature F25 ==
+run_id=run_20260918_v1
+date=2026-09-18T19:01:57.7804689+07:00
+host=LAPTOP-711LLL6F
+os=Microsoft Windows 11 Home Single Language
+rustc=rustc 1.97.1 (8bab26f4f 2026-07-14)
+cargo=cargo 1.97.1 (c980f4866 2026-06-30)
+
+
+### cargo test -p wind-runtime --test soak_gates -- wa10_t04
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+At line:1 char:1
++ cargo test -p wind-runtime --test soak_gates -- wa10_t04 2>&1
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.20s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running ..\..\tests\system\soak\gates.rs (target\debug\deps\soak_gates-667739530d0d6f54.exe)
+
+running 1 test
+test wa10_t04_soak_stays_bounded_and_preserves_pins_grants_and_goals ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+
+EXIT_CODE=0
+ELAPSED_MS=425

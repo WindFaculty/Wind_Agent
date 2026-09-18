@@ -1,0 +1,32 @@
+=== F12-02: Fake provider 429 + Retry-After quota group wait/park ===
+  
+### cargo test -p wind-router --test router_quota_pool  
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+     Running tests\router_quota_pool.rs (target\debug\deps\router_quota_pool-bf428abe5e480ec5.exe)
+
+running 9 tests
+test concurrency_limit_parks_the_third_request_until_a_slot_frees ... ok
+test auth_failure_quarantines_one_key_and_uses_another ... ok
+test probe_lease_is_single_flight_and_auto_revokes ... ok
+test rate_limited_key_switches_to_an_independent_key ... ok
+test shared_quota_group_receives_a_common_cooldown ... ok
+test no_budget_for_cooldown_reports_rate_limit_exhausted ... ok
+test audit_trail_exposes_only_credential_id ... ok
+test concurrent_requests_never_exceed_the_key_limit ... ok
+test all_keys_cooling_wait_then_resume_successfully ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.04s
+
+  
+### cargo test -p wind-router --test router_stream_timeouts -- quota_wait_without_viable_budget_expires_without_an_attempt  
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.29s
+     Running tests\router_stream_timeouts.rs (target\debug\deps\router_stream_timeouts-1e13b01ea5682871.exe)
+
+running 1 test
+test quota_wait_without_viable_budget_expires_without_an_attempt ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.85s
+

@@ -1,0 +1,264 @@
+[
+  {
+    "case_id": "F08-01",
+    "feature_id": "F08",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Fixture repo co symbol/import/caller/test da biet; L1/L2 tra dung nguon, khong symbol/edge bia.",
+    "actual": "cargo test -p wind-adapters --test code_index_rust: 5/5 passed on a fixture corpus with known ground truth (rust_symbol_precision_meets_the_acceptance_corpus, definition_lookup_is_exact_on_the_acceptance_corpus, relation_queries_resolve_conservatively, documentation_and_config_facts_have_lower_authority, workspace_scan_classifies_every_indexed_file). cargo test -p wind-adapters --test code_index_python: 5/5 passed (python_files_are_parsed_not_skipped, python_symbols_and_tests_follow_the_schema, python_imports_resolve_relative_and_absolute, python_calls_and_pytest_mapping_resolve_conservatively, python_scan_classifies_every_indexed_file). L1 facts (symbols/imports/tests) and L2 relations (defines/calls/references) resolve against the fixed fixture corpus; relation queries are conservative (unresolved mentions are not emitted as edges) and documentation/config facts are recorded at lower authority, so no symbol or edge outside the fixture ground truth is fabricated.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f08_01.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-adapters --test code_index_rust",
+        "exit_code": 0,
+        "tests_run": 5,
+        "result": "ok. 5 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-adapters --test code_index_python",
+        "exit_code": 0,
+        "tests_run": 5,
+        "result": "ok. 5 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F08-02",
+    "feature_id": "F08",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Repo capability-based va repo phan tang/phan manh; task tuong duong tim duoc code lien quan o ca hai.",
+    "actual": "cargo test -p wind-adapters --test p20_symbol_tools: 8/8 passed on the flat fixture corpus (find_definition_accuracy_is_at_least_98_percent, references_precision_is_at_least_95_percent, read_symbol_returns_source_with_provenance, batch_reads_keep_request_order_deterministically, batch_reads_are_read_only_and_mutation_batches_are_rejected, call_graph_tests_and_paths_query_the_index, verification_tools_are_fixed_commands_not_a_shell, preview_patch_matches_apply_without_writing). cargo test -p wind-cli --test p28_intelligence_hardening: 3/3 passed on a second, differently laid-out hardened workspace (mixed root/src/config layout with .windignore and ignored directories): doctor_code_intelligence_check_excludes_noise, context_slash_command_reports_windignore, doctor_reports_index_status_after_build. Supplemental: cargo test -p wind-adapters --test p21_acceptance -- cross_capability_tasks_match_more_than_one_area passed against the real capability-based WindAgent workspace, so the same symbol/relation tooling locates related code in a capability-based repo and in layered/fragmented fixture layouts.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f08_02.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-adapters --test p20_symbol_tools",
+        "exit_code": 0,
+        "tests_run": 8,
+        "result": "ok. 8 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-cli --test p28_intelligence_hardening",
+        "exit_code": 0,
+        "tests_run": 3,
+        "result": "ok. 3 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-adapters --test p21_acceptance -- cross_capability_tasks_match_more_than_one_area",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed (4 filtered out)"
+      }
+    ]
+  },
+  {
+    "case_id": "F08-03",
+    "feature_id": "F08",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Task sua nho, doi interface, refactor lien module; retrieval mo rong phu hop, khong bat moi task quet L3 toan repo.",
+    "actual": "cargo test -p wind-adapters --test context_evidence: 5/5 passed (task_scoped_request_with_working_set_and_evidence_builds, authority_that_does_not_match_its_source_is_rejected, malformed_content_hashes_are_rejected, unknown_provenance_never_blocks_the_build, working_set_reaches_the_model_through_the_context_pack) - context packs are task-scoped to a working set plus typed evidence rather than a whole-repo dump. Supplemental: cargo test -p wind-adapters --test p21_acceptance: 5/5 passed (internal_acceptance_corpus_is_complete, every_acceptance_task_plans_with_authoritative_evidence, cross_capability_tasks_match_more_than_one_area, acceptance_planning_is_deterministic, a_wrong_architecture_doc_never_overrides_source_truth). The suite runs the 24-task corpus (local/multi-file bugs, new features, refactors, cross-capability, regression) and requires every task to resolve at least one retrieval target and stay inside its P14 locality budget, so retrieval expands to the task scope and is not forced to an L3 whole-repo scan.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f08_03.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-adapters --test context_evidence",
+        "exit_code": 0,
+        "tests_run": 5,
+        "result": "ok. 5 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-adapters --test p21_acceptance",
+        "exit_code": 0,
+        "tests_run": 5,
+        "result": "ok. 5 passed; 0 failed (finished in 94.40s against the real workspace index)"
+      }
+    ]
+  },
+  {
+    "case_id": "F08-04",
+    "feature_id": "F08",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "IDE sua file, Git checkout, formatter/generator sua ngoai Wind; evidence stale duoc invalidate/revalidate truoc mutation.",
+    "actual": "cargo test -p wind-adapters --test code_index_incremental: 8/8 passed (full_build_is_deterministic_across_discovery_order, touch_without_content_change_does_not_reparse, one_edit_reparses_exactly_one_file_and_reflects_dirty_source, symbol_rename_leaves_no_stale_symbol, restart_reuses_the_persisted_index, corrupt_index_rebuilds_deterministically, index_artifacts_directory_is_local_only, metadata_reports_generation_across_refreshes) - an external edit changes the content hash, exactly that file is reparsed, and a rename leaves no stale symbol. Supplemental: cargo test -p wind-adapters --test p21_mutation_gate -- stale_l1: 1/1 passed (stale_l1_evidence_never_dispatches_a_mutation - a captured hash that no longer matches the index blocks the mutation), cargo test -p wind-adapters --test tool_pipeline -- e2e_08: 1/1 passed (e2e_08_user_edits_win_over_a_stale_patch - an external user edit between read and patch wins and the stale patch conflicts), and cargo test -p wind-code-intelligence --lib domain::generic::retrieval: 2/2 passed (a_change_invalidates_evidence_for_that_subject, stale_evidence_never_revalidates - invalidation plus revalidation before acting; unknown facts are never valid).",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f08_04.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-adapters --test code_index_incremental",
+        "exit_code": 0,
+        "tests_run": 8,
+        "result": "ok. 8 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-adapters --test p21_mutation_gate -- stale_l1",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed (6 filtered out; 49.76s)"
+      },
+      {
+        "command": "cargo test -p wind-adapters --test tool_pipeline -- e2e_08",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed (15 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-code-intelligence --lib domain::generic::retrieval",
+        "exit_code": 0,
+        "tests_run": 2,
+        "result": "ok. 2 passed; 0 failed (18 filtered out)"
+      }
+    ]
+  },
+  {
+    "case_id": "F08-05",
+    "feature_id": "F08",
+    "priority": "High",
+    "implementation_status": "PARTIAL",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Ngat watcher, index loi/hong, restart voi index cu; doi soat hoac direct-read fallback co nhan degraded, khong dung facts cu nhu moi.",
+    "actual": "The prescribed selector 'cargo test -p wind-adapters --test code_index_incremental -- watcher' matched 0 tests (exit 0) because no watcher component exists: rg across capabilities/adapters/apps finds no watcher implementation (only an unrelated comment in wind-agent termination/loop_detector.rs). Available restart/failure behavior is real and passes: cargo test -p wind-adapters --test code_index_incremental -- restart: 1/1 (restart_reuses_the_persisted_index - a process restart reuses the persisted index), -- corrupt: 1/1 (corrupt_index_rebuilds_deterministically - a damaged index rebuilds deterministically instead of being trusted), -- metadata: 1/1 (metadata_reports_generation_across_refreshes - generation advances across refreshes). cargo test -p wind-adapters --test p21_mutation_gate -- a_failed_read_leaves_freshness_unknown: 1/1 (an unreadable file leaves freshness unknown rather than presenting old facts as new). GAP: there is no watcher to stop, and no explicit 'degraded' label on a direct-read fallback path (a failed read yields freshness=unknown/ParseStatus::Failed rather than a labeled degraded fact source), so the watcher/degraded-label clauses are not evidenced by an automated test; the anti-stale clause is.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f08_05.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-adapters --test code_index_incremental -- watcher",
+        "exit_code": 0,
+        "tests_run": 0,
+        "result": "ok. 0 passed; 0 failed; 8 filtered out (selector matched no test; no watcher implementation)"
+      },
+      {
+        "command": "cargo test -p wind-adapters --test code_index_incremental -- restart",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed (7 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-adapters --test code_index_incremental -- corrupt",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed (7 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-adapters --test code_index_incremental -- metadata",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed (7 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-adapters --test p21_mutation_gate -- a_failed_read_leaves_freshness_unknown",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed (6 filtered out; 53.60s)"
+      }
+    ]
+  },
+  {
+    "case_id": "F08-06",
+    "feature_id": "F08",
+    "priority": "Normal",
+    "implementation_status": "PARTIAL",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Ngon ngu/parser khong ho tro; file/text fallback hoat dong, bao gioi han; khong tuyen bo semantic understanding khong co.",
+    "actual": "The prescribed selector 'cargo test -p wind-adapters --test p20_symbol_tools -- fallback' matched 0 tests (exit 0). Supplemental coverage passes: cargo test -p wind-adapters --lib -- intelligence::parser: 15/15 (Rust/Python/markdown/manifest parsers produce symbols, imports, calls, tests; parse_source dispatches per language and LLMs never create L1 facts); cargo test -p wind-code-intelligence --lib -- language::: 3/3 (language_detection_uses_the_extension - unknown extensions return None; test_paths_are_per_language; documentation_kinds_are_classified); cargo test -p wind-adapters --lib -- intelligence::workspace: 6/6 (scan skips build/env/coverage/benchmark dirs, honors .windignore, git exclude once); cargo test -p wind-adapters --test code_index_rust -- workspace_scan_classifies_every_indexed_file: 1/1. Unsupported extensions are classified as None by language::language_for_path, parse_source returns None for a language without a parser (mapped to ParseStatus::Skipped), and the module doc states 'LLMs never create L1' with graph traversal explicitly non-semantic. GAP: there is no dedicated plain file/text fallback that still indexes unsupported files with an explicit limitation label; unsupported files are dropped by classify() rather than surfaced as limited text facts, so that specific clause is not directly evidenced. The no-false-semantic-understanding clause is evidenced.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f08_06.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-adapters --test p20_symbol_tools -- fallback",
+        "exit_code": 0,
+        "tests_run": 0,
+        "result": "ok. 0 passed; 0 failed; 8 filtered out (selector matched no test)"
+      },
+      {
+        "command": "cargo test -p wind-adapters --lib -- intelligence::parser",
+        "exit_code": 0,
+        "tests_run": 15,
+        "result": "ok. 15 passed; 0 failed (56 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-code-intelligence --lib -- language::",
+        "exit_code": 0,
+        "tests_run": 3,
+        "result": "ok. 3 passed; 0 failed (17 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-adapters --lib -- intelligence::workspace",
+        "exit_code": 0,
+        "tests_run": 6,
+        "result": "ok. 6 passed; 0 failed (65 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-adapters --test code_index_rust -- workspace_scan_classifies_every_indexed_file",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed (4 filtered out)"
+      }
+    ]
+  },
+  {
+    "case_id": "F08-07",
+    "feature_id": "F08",
+    "priority": "Normal",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "integration",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Source trai docs/architecture inference; provenance duoc giu va claim khong co bang chung bi ha confidence.",
+    "actual": "cargo test -p wind-adapters --test context_evidence -- provenance: 1/1 passed (unknown_provenance_never_blocks_the_build - unknown provenance is tolerated but never promoted). Supplemental: cargo test -p wind-adapters --test p21_acceptance -- a_wrong_architecture_doc_never_overrides_source_truth: 1/1 passed - an L3 ArchitectureInference is validated against authoritative evidence, then reconcile_claim returns ClaimStatus::Conflicted with the L1 anchor as winner, so the wrong architecture claim never overrides source truth. cargo test -p wind-adapters --test code_index_rust -- documentation_and_config_facts_have_lower_authority: 1/1 (documentation/config facts carry lower authority than source). cargo test -p wind-code-intelligence --lib domain::generic::facts: 2/2 (an_l3_inference_needs_provenance_and_confidence - an L3 fact with empty revision or zero confidence is rejected; confidence_is_bounded). Provenance is preserved on facts and an unproven/unprovenanced claim cannot outrank source evidence.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f08_07.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-adapters --test context_evidence -- provenance",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed (4 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-adapters --test p21_acceptance -- a_wrong_architecture_doc_never_overrides_source_truth",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed (4 filtered out; 51.44s)"
+      },
+      {
+        "command": "cargo test -p wind-adapters --test code_index_rust -- documentation_and_config_facts_have_lower_authority",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed (4 filtered out)"
+      },
+      {
+        "command": "cargo test -p wind-code-intelligence --lib domain::generic::facts",
+        "exit_code": 0,
+        "tests_run": 2,
+        "result": "ok. 2 passed; 0 failed (18 filtered out)"
+      }
+    ]
+  }
+]

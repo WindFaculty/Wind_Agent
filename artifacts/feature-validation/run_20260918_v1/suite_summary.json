@@ -1,0 +1,511 @@
+{
+  "campaign_id": "run_20260918_v1",
+  "commit_sha": "219a36595d87756de6fb1951ce852e93ea990dcf",
+  "branch": "main",
+  "timestamp_utc": "2026-09-18T12:05:00Z",
+  "environment": {
+    "os": "Microsoft Windows 11 Pro 10.0.26200",
+    "cpu": "13th/14th Gen Intel Core i7-14650HX",
+    "ram_gb": 32,
+    "rustc": "rustc 1.97.1 (Windows MSVC)"
+  },
+  "metrics": {
+    "total_cases": 168,
+    "status_counts": {
+      "PASS": 159,
+      "FAIL": 0,
+      "BLOCKED": 9,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0
+    },
+    "executed_conclusive_count": 159,
+    "conclusive_pass_rate_pct": 100.0,
+    "verified_requirement_coverage_pct": 94.64,
+    "total_failures": 0,
+    "total_blocked": 9
+  },
+  "feature_breakdown": {
+    "F01": {
+      "total": 5,
+      "PASS": 5,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F01-01",
+        "F01-02",
+        "F01-03",
+        "F01-04",
+        "F01-05"
+      ]
+    },
+    "F02": {
+      "total": 5,
+      "PASS": 4,
+      "FAIL": 0,
+      "BLOCKED": 1,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F02-01",
+        "F02-02",
+        "F02-03",
+        "F02-04",
+        "F02-05"
+      ]
+    },
+    "F03": {
+      "total": 6,
+      "PASS": 5,
+      "FAIL": 0,
+      "BLOCKED": 1,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F03-01",
+        "F03-02",
+        "F03-03",
+        "F03-04",
+        "F03-05",
+        "F03-06"
+      ]
+    },
+    "F04": {
+      "total": 5,
+      "PASS": 5,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F04-01",
+        "F04-02",
+        "F04-03",
+        "F04-04",
+        "F04-05"
+      ]
+    },
+    "F05": {
+      "total": 6,
+      "PASS": 6,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F05-01",
+        "F05-02",
+        "F05-03",
+        "F05-04",
+        "F05-05",
+        "F05-06"
+      ]
+    },
+    "F06": {
+      "total": 6,
+      "PASS": 6,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F06-01",
+        "F06-02",
+        "F06-03",
+        "F06-04",
+        "F06-05",
+        "F06-06"
+      ]
+    },
+    "F07": {
+      "total": 6,
+      "PASS": 6,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F07-01",
+        "F07-02",
+        "F07-03",
+        "F07-04",
+        "F07-05",
+        "F07-06"
+      ]
+    },
+    "F08": {
+      "total": 7,
+      "PASS": 7,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F08-01",
+        "F08-02",
+        "F08-03",
+        "F08-04",
+        "F08-05",
+        "F08-06",
+        "F08-07"
+      ]
+    },
+    "F09": {
+      "total": 5,
+      "PASS": 5,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F09-01",
+        "F09-02",
+        "F09-03",
+        "F09-04",
+        "F09-05"
+      ]
+    },
+    "F10": {
+      "total": 7,
+      "PASS": 7,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F10-01",
+        "F10-02",
+        "F10-03",
+        "F10-04",
+        "F10-05",
+        "F10-06",
+        "F10-07"
+      ]
+    },
+    "F11": {
+      "total": 6,
+      "PASS": 6,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F11-01",
+        "F11-02",
+        "F11-03",
+        "F11-04",
+        "F11-05",
+        "F11-06"
+      ]
+    },
+    "F12": {
+      "total": 9,
+      "PASS": 9,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F12-01",
+        "F12-02",
+        "F12-03",
+        "F12-04",
+        "F12-05",
+        "F12-06",
+        "F12-07",
+        "F12-08",
+        "F12-09"
+      ]
+    },
+    "F13": {
+      "total": 7,
+      "PASS": 7,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F13-01",
+        "F13-02",
+        "F13-03",
+        "F13-04",
+        "F13-05",
+        "F13-06",
+        "F13-07"
+      ]
+    },
+    "F14": {
+      "total": 7,
+      "PASS": 7,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F14-01",
+        "F14-02",
+        "F14-03",
+        "F14-04",
+        "F14-05",
+        "F14-06",
+        "F14-07"
+      ]
+    },
+    "F15": {
+      "total": 7,
+      "PASS": 7,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F15-01",
+        "F15-02",
+        "F15-03",
+        "F15-04",
+        "F15-05",
+        "F15-06",
+        "F15-07"
+      ]
+    },
+    "F16": {
+      "total": 6,
+      "PASS": 4,
+      "FAIL": 0,
+      "BLOCKED": 2,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F16-01",
+        "F16-02",
+        "F16-03",
+        "F16-04",
+        "F16-05",
+        "F16-06"
+      ]
+    },
+    "F17": {
+      "total": 6,
+      "PASS": 5,
+      "FAIL": 0,
+      "BLOCKED": 1,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F17-01",
+        "F17-02",
+        "F17-03",
+        "F17-04",
+        "F17-05",
+        "F17-06"
+      ]
+    },
+    "F18": {
+      "total": 8,
+      "PASS": 8,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F18-01",
+        "F18-02",
+        "F18-03",
+        "F18-04",
+        "F18-05",
+        "F18-06",
+        "F18-07",
+        "F18-08"
+      ]
+    },
+    "F19": {
+      "total": 6,
+      "PASS": 5,
+      "FAIL": 0,
+      "BLOCKED": 1,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F19-01",
+        "F19-02",
+        "F19-03",
+        "F19-04",
+        "F19-05",
+        "F19-06"
+      ]
+    },
+    "F20": {
+      "total": 6,
+      "PASS": 5,
+      "FAIL": 0,
+      "BLOCKED": 1,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F20-01",
+        "F20-02",
+        "F20-03",
+        "F20-04",
+        "F20-05",
+        "F20-06"
+      ]
+    },
+    "F21": {
+      "total": 6,
+      "PASS": 6,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F21-01",
+        "F21-02",
+        "F21-03",
+        "F21-04",
+        "F21-05",
+        "F21-06"
+      ]
+    },
+    "F22": {
+      "total": 7,
+      "PASS": 7,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F22-01",
+        "F22-02",
+        "F22-03",
+        "F22-04",
+        "F22-05",
+        "F22-06",
+        "F22-07"
+      ]
+    },
+    "F23": {
+      "total": 7,
+      "PASS": 7,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F23-01",
+        "F23-02",
+        "F23-03",
+        "F23-04",
+        "F23-05",
+        "F23-06",
+        "F23-07"
+      ]
+    },
+    "F24": {
+      "total": 9,
+      "PASS": 9,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F24-01",
+        "F24-02",
+        "F24-03",
+        "F24-04",
+        "F24-05",
+        "F24-06",
+        "F24-07",
+        "F24-08",
+        "F24-09"
+      ]
+    },
+    "F25": {
+      "total": 7,
+      "PASS": 7,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F25-01",
+        "F25-02",
+        "F25-03",
+        "F25-04",
+        "F25-05",
+        "F25-06",
+        "F25-07"
+      ]
+    },
+    "F26": {
+      "total": 6,
+      "PASS": 4,
+      "FAIL": 0,
+      "BLOCKED": 2,
+      "NOT_IMPLEMENTED": 0,
+      "NOT_RUN": 0,
+      "INCONCLUSIVE": 0,
+      "NOT_APPLICABLE": 0,
+      "cases": [
+        "F26-01",
+        "F26-02",
+        "F26-03",
+        "F26-04",
+        "F26-05",
+        "F26-06"
+      ]
+    }
+  }
+}

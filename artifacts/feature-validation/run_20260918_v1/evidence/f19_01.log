@@ -1,0 +1,45 @@
+﻿== F19-01 feature F19 ==
+run_id=run_20260918_v1
+date=2026-09-18T18:53:57.3861201+07:00
+host=LAPTOP-711LLL6F
+os=Microsoft Windows 11 Home Single Language
+rustc=rustc 1.97.1 (8bab26f4f 2026-07-14)
+cargo=cargo 1.97.1 (c980f4866 2026-06-30)
+
+
+### cargo test -p wind-integration-unity --lib
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_unity-61c4e03b8b18a7d7.exe)
+
+running 14 tests
+test bridge::tests::a_domain_reload_advances_the_generation_not_the_instance ... ok
+test resource::tests::only_one_writer_may_own_a_project ... ok
+test resource::tests::a_binary_asset_lock_is_exclusive_and_checkpointed ... ok
+test resource::tests::a_stale_revision_is_refused ... ok
+test resource::tests::reopened_projects_keep_their_identity ... ok
+test version::tests::old_engines_expose_capability_gaps_instead_of_guessing ... ok
+test fixture::tests::an_external_edit_makes_a_stale_write_fail ... ok
+test version::tests::pinned_versions_probe_supported_operations ... ok
+test adapter::tests::an_unprobed_operation_is_a_capability_gap_not_a_success ... ok
+test version::tests::versions_parse_and_compare ... ok
+test fixture::tests::property_change_is_idempotent_and_auditable ... ok
+test adapter::tests::a_domain_reload_becomes_a_reconcile_not_a_replay ... ok
+test adapter::tests::published_tools_are_valid ... ok
+test fixture::tests::a_domain_reload_loses_the_response_but_keeps_the_effect ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+EXIT_CODE=0
+
+### cargo test -p wind-runtime --test engine_recovery -- wa07_t01
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running ..\..\tests\system\engine_recovery\gates.rs (target\debug\deps\engine_recovery-ffb3a00b198afcf7.exe)
+
+running 1 test
+test wa07_t01_a_unity_domain_reload_reconciles_and_leaves_a_correct_scene ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+
+EXIT_CODE=0

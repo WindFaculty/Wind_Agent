@@ -1,0 +1,51 @@
+F07-02: Two workers claim the same editor/project/binary asset; only the writer is granted an execution lease
+
+=== SPECIFIED CMD: cargo test -p wind-runtime --test resource_arbitration ===
+error: no test target named `resource_arbitration` in `wind-runtime` package
+help: available test targets:
+    app_lifecycle
+    beta_isolation_gates
+    control_plane
+    delegation_budget
+    delegation_recovery_context
+    delegation_resource_arbitration
+    delegation_task_dag
+    delegation_worker_fencing
+    dependency_rules
+    durable_runtime
+    engine_recovery
+    g03_chat
+    g04_e2e
+    g04_stabilization
+    installation_gates
+    integration_gate
+    integration_gate_browser
+    integration_gate_conformance
+    integration_gate_desktop
+    integration_gate_mcp
+    memory_skills_gates
+    p15_optimization
+    p19_context_pack
+    p20_verification_auto
+    p21_closed_loop
+    promotion_gates
+    recording_gates
+    restore_gates
+    soak_gates
+    upgrade_gates
+--- exit_code=101 ---
+
+=== SUPPLEMENTAL: cargo test -p wind-runtime --test delegation_resource_arbitration ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+     Running ..\..\tests\system\delegation\resource_arbitration.rs (target\debug\deps\delegation_resource_arbitration-3ad3c347dbde9766.exe)
+
+running 4 tests
+test wa04_p3_a_grant_is_revalidated_before_the_effect ... ok
+test wa04_p3_capacity_admission_refuses_a_disk_overrun ... ok
+test wa04_t02_a_path_alias_cannot_open_a_second_writer ... ok
+test wa04_t02_two_editors_are_serialized_without_data_loss ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+--- exit_code=0 ---
+

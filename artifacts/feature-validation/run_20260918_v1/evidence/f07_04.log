@@ -1,0 +1,81 @@
+F07-04: Browser context/tab, GPU/encoder, disk quotas per scope; no cross-context effect
+
+=== SPECIFIED CMD: cargo test -p wind-workspace ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src\lib.rs (target\debug\deps\wind_workspace-470d95e71c8e1e4c.exe)
+
+running 17 tests
+test resources::identity::tests::a_browser_tab_cannot_alias_its_context ... ok
+test resources::lease::tests::an_expired_deadline_does_not_hold_a_resource_forever ... ok
+test worktrees::tests::a_clean_change_inside_scope_merges ... ok
+test resources::identity::tests::path_aliases_collapse_to_one_key ... ok
+test resources::lease::tests::revocation_invalidates_the_fencing_token ... ok
+test resources::admission::tests::gpu_and_encoder_are_admitted_independently ... ok
+test resources::admission::tests::disk_admission_uses_declared_capacity ... ok
+test resources::lease::tests::opposite_acquisition_orders_are_granted_in_canonical_order ... ok
+test resources::identity::tests::desktop_is_a_singleton ... ok
+test resources::lease::tests::a_wait_for_cycle_is_reported_as_deadlock ... ok
+test resources::lease::tests::two_writers_on_one_editor_are_serialized ... ok
+test resources::identity::tests::escaping_the_anchor_is_rejected ... ok
+test worktrees::tests::a_conflict_is_stored_not_overwritten ... ok
+test worktrees::tests::a_stale_base_is_rejected_before_any_merge ... ok
+test worktrees::tests::failing_tests_block_the_merge ... ok
+test worktrees::tests::out_of_scope_paths_are_rejected ... ok
+test authority::tests::context_protects_runtime_and_git_paths ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\path_authority.rs (target\debug\deps\path_authority-cf2c02f7b82f827c.exe)
+
+running 7 tests
+test traversal_and_absolute_inputs_are_denied ... ok
+test workspace_relative_file_passes ... ok
+test missing_file_is_not_found_for_read_and_allowed_for_write ... ok
+test protected_paths_are_denied_for_write ... ok
+test hash_file_tracks_content_changes ... ok
+test junction_to_outside_is_denied ... ok
+test race_directory_replaced_by_junction_is_detected ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+   Doc-tests wind_workspace
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+--- exit_code=0 ---
+
+=== SUPPLEMENTAL: cargo test -p wind-workspace --lib -- resources ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src\lib.rs (target\debug\deps\wind_workspace-470d95e71c8e1e4c.exe)
+
+running 11 tests
+test resources::identity::tests::a_browser_tab_cannot_alias_its_context ... ok
+test resources::admission::tests::disk_admission_uses_declared_capacity ... ok
+test resources::admission::tests::gpu_and_encoder_are_admitted_independently ... ok
+test resources::identity::tests::path_aliases_collapse_to_one_key ... ok
+test resources::identity::tests::escaping_the_anchor_is_rejected ... ok
+test resources::lease::tests::a_wait_for_cycle_is_reported_as_deadlock ... ok
+test resources::identity::tests::desktop_is_a_singleton ... ok
+test resources::lease::tests::an_expired_deadline_does_not_hold_a_resource_forever ... ok
+test resources::lease::tests::revocation_invalidates_the_fencing_token ... ok
+test resources::lease::tests::opposite_acquisition_orders_are_granted_in_canonical_order ... ok
+test resources::lease::tests::two_writers_on_one_editor_are_serialized ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+--- exit_code=0 ---
+
+=== SUPPLEMENTAL: cargo test -p wind-runtime --test integration_gate_browser ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running ..\..\tests\system\integration_gate\browser.rs (target\debug\deps\integration_gate_browser-f03068bb6c1c2306.exe)
+
+running 2 tests
+test wa05_t03_a_lost_submit_response_is_reconciled_without_a_duplicate ... ok
+test wa05_t05_page_instructions_do_not_open_rights_or_leak_secrets ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+--- exit_code=0 ---
+

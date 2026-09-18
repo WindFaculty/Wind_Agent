@@ -1,0 +1,282 @@
+[
+  {
+    "case_id": "F13-01",
+    "feature_id": "F13",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Fragmented text/tool arguments, nhiều tool calls xen kẽ, invalid JSON, duplicate IDs; assembler theo contract, chưa complete thì chưa dispatch.",
+    "actual": "Assembler theo contract được kiểm chứng trực tiếp: cargo test -p wind-model --lib streaming::assembler: 5/5 passed — commitment_happens_on_first_visible_text (commit đúng một lần khi có visible text), reasoning_does_not_commit_or_become_content (reasoning không commit, không thành content), fragmented_tool_arguments_are_validated_on_completion (arguments bị fragment qua nhiều delta chỉ được validate + emit ToolCallCompleted{Validated} khi Completed), invalid_tool_arguments_are_marked_invalid_not_dropped (JSON hỏng -> status Invalid, không bị drop), response_is_not_fabricated_without_completion (build_response lỗi khi chưa complete -> chưa dispatch/chưa dựng response). cargo test -p wind-model --test stream_invariants: 4/4 passed (terminal outcome đúng một lần, reasoning-only không commit). Không có test nào fail.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f13_01.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-model --test stream_invariants",
+        "exit_code": 0,
+        "tests_run": 4,
+        "result": "ok. 4 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-model --lib streaming::assembler",
+        "exit_code": 0,
+        "tests_run": 5,
+        "result": "ok. 5 passed; 0 failed; 85 filtered out"
+      }
+    ]
+  },
+  {
+    "case_id": "F13-02",
+    "feature_id": "F13",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Disconnect SSE rồi reconnect cursor; event replay không tạo attempt mới hoặc chạy tool trùng.",
+    "actual": "Lệnh chỉ định `cargo test -p wind-router --test router_stream_timeouts -- reconnect` chạy exit 0 nhưng filter khớp 0 test (11 filtered), nên dùng các target chuyên biệt: router_contract::reconnect_resumes_from_after_seq_without_a_new_attempt (reconnect từ after_seq không tạo physical attempt mới), router_persistence_and_recovery::event_cursor_replays_committed_history_after_restart (cursor replay đúng phần đã commit sau restart, không nhân bản event) và http_client_replays_events_after_router_restart (HTTP/SSE after_seq resume đúng từ cursor), và wind-cli router_cli_integration::detached_client_resumes_and_reads_the_final_result (client detach rồi resume đọc kết quả cuối, không dispatch lại). Tất cả PASS, không attempt/tool trùng.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f13_02.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-router --test router_stream_timeouts -- reconnect",
+        "exit_code": 0,
+        "tests_run": 0,
+        "result": "ok. 0 matched; 11 filtered out (không có test mang tên reconnect trong target này)"
+      },
+      {
+        "command": "cargo test -p wind-router --test router_contract -- reconnect",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-router --test router_persistence_and_recovery -- cursor_replays",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-router --test router_persistence_and_recovery -- http_client_replays",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-cli --test router_cli_integration -- detached_client_resumes_and_reads_the_final_result",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F13-03",
+    "feature_id": "F13",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Lỗi sau partial output/commit; không ghép response từ hai provider, báo partial/interrupted đúng.",
+    "actual": "Lệnh chỉ định `cargo test -p wind-model --test stream_invariants -- partial` exit 0 nhưng filter khớp 0 test (4 filtered). Các ca trực tiếp đều PASS: stream_invariants::post_commitment_failure_has_exactly_one_terminal_outcome (sau partial text, lỗi StreamInterrupted đánh dấu committed và chỉ một terminal Error, không Completed), provider_reliability::partial_output_failure_is_not_stitched (partial output không bị ghép với fallback provider thứ hai), tool_call_emission_makes_stream_failure_terminal và terminal_failure_surfaces_exactly_one_error_event (một error event duy nhất), router_phase7_integration::post_commitment_failure_is_terminal_interrupted + truncated_tool_call_stream_is_terminal_interrupted (router báo interrupted đúng sau commit/partial tool). Không có ghép response từ hai provider.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f13_03.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-model --test stream_invariants -- partial",
+        "exit_code": 0,
+        "tests_run": 0,
+        "result": "ok. 0 matched; 4 filtered out (không có test tên partial)"
+      },
+      {
+        "command": "cargo test -p wind-model --test stream_invariants -- post_commitment_failure_has_exactly_one_terminal_outcome",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-model --test provider_reliability -- partial_output_failure_is_not_stitched",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-model --test provider_reliability -- tool_call_emission_makes_stream_failure_terminal",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-model --test provider_reliability -- terminal_failure_surfaces_exactly_one_error_event",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-router --test router_phase7_integration -- interrupted",
+        "exit_code": 0,
+        "tests_run": 2,
+        "result": "ok. 2 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F13-04",
+    "feature_id": "F13",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "contract",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Queue/quota/first-meaningful/idle/attempt/logical deadline tại biên; ghi chính xác timer gây kết thúc.",
+    "actual": "cargo test -p wind-router --test router_stream_timeouts: 11/11 passed — queued_request_expires_with_a_queue_timeout (queue), quota_wait_without_viable_budget_expires_without_an_attempt (quota), heartbeat_without_progress_triggers_first_meaningful_event_timeout (first-meaningful), stalled_stream_triggers_stream_idle_timeout (idle), attempt_ceiling_stops_an_endlessly_progressing_stream (attempt), task_deadline_bounds_a_long_running_attempt + continuous_reasoning_past_the_legacy_120s_cap_completes (logical/absolute deadline), local_timeout_does_not_open_the_provider_circuit, timeouts_are_explained_by_kind_and_timestamps (ghi đúng loại timer + timestamp gây kết thúc), the_timeout_taxonomy_has_exactly_six_kinds, a_worker_that_ignores_cancellation_is_abandoned_after_the_grace. Supplemental cargo test -p wind-router --lib timeout: 9/9 passed (hierarchy_uses_the_earlier_task_deadline, logical_deadline_takes_precedence_over_stream_bounds, viable_budget_gate_refuses_a_hopeless_attempt, diagnostics_roundtrip_and_carry_telemetry, timeout_kinds_are_stable_and_serialize...).",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f13_04.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-router --test router_stream_timeouts",
+        "exit_code": 0,
+        "tests_run": 11,
+        "result": "ok. 11 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-router --lib timeout",
+        "exit_code": 0,
+        "tests_run": 9,
+        "result": "ok. 9 passed; 0 failed; 14 filtered out"
+      }
+    ]
+  },
+  {
+    "case_id": "F13-05",
+    "feature_id": "F13",
+    "priority": "Normal",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Reasoning-only/progress/heartbeat; phân biệt activity với meaningful output theo contract, không kéo dài absolute deadline.",
+    "actual": "cargo test -p wind-router --test router_stream_timeouts -- heartbeat: heartbeat_without_progress_triggers_first_meaningful_event_timeout PASS (heartbeat/activity không tính là meaningful output). reasoning: continuous_reasoning_past_the_legacy_120s_cap_completes PASS (reasoning liên tục qua cap cũ nhưng vẫn bị chặn bởi absolute/logical deadline, không kéo dài vô hạn). cargo test -p wind-router --lib -- reasoning: timeout::tests::reasoning_deltas_are_progress_and_reset_the_idle_counter PASS (reasoning là progress cho idle counter, tách biệt meaningful first-token). cargo test -p wind-model --test stream_invariants -- reasoning: 2/2 PASS (reasoning_deltas_count_as_stream_activity giữ stream sống; reasoning_only_response_stays_uncommitted không commit).",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f13_05.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-router --test router_stream_timeouts -- heartbeat",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-router --test router_stream_timeouts -- reasoning",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-router --lib -- reasoning",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-model --test stream_invariants -- reasoning",
+        "exit_code": 0,
+        "tests_run": 2,
+        "result": "ok. 2 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F13-06",
+    "feature_id": "F13",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Event retention gap/cursor cũ/wrong generation; gap signal hoặc recovery rõ, không dựng replay giả.",
+    "actual": "cargo test -p wind-router --test router_retention: 3/3 passed (age/count prune chỉ terminal, giữ active; service không policy thì prune nothing). Cursor/generation: router_persistence_and_recovery::stale_generation_cannot_write_events_or_commit PASS (generation cũ bị fence, không ghi event/commit), event_cursor_replays_committed_history_after_restart PASS (replay đúng cursor đã commit). Gap signal: cargo test -p wind-runtime --lib projection: 3/3 passed — control::projection::tests::a_gap_is_detected_not_papered_over (gap được phát hiện, không lấp giả), generation_change_and_expired_cursor_require_resnapshot (generation đổi / cursor hết hạn buộc resnapshot, không dựng replay giả), applies_new_events_without_loss_or_duplication.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f13_06.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-router --test router_retention",
+        "exit_code": 0,
+        "tests_run": 3,
+        "result": "ok. 3 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-router --test router_persistence_and_recovery -- generation",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-router --test router_persistence_and_recovery -- cursor_replays",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-runtime --lib projection",
+        "exit_code": 0,
+        "tests_run": 3,
+        "result": "ok. 3 passed; 0 failed; 2 filtered out"
+      }
+    ]
+  },
+  {
+    "case_id": "F13-07",
+    "feature_id": "F13",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Cancel đua với completion; một terminal winner theo điểm commit của contract; cancel đã thắng không thành success, cancel sau success không sửa outcome cũ.",
+    "actual": "cargo test -p wind-router --test router_phase7_integration -- cancel: 3/3 passed — cancel_before_finalize_wins_cleanly (cancel trước finalize thắng, không thành success), completion_before_cancel_wins_and_cancel_is_idempotent (completion thắng trước cancel; cancel sau success idempotent, không sửa outcome), cancel_and_completion_stress_keeps_one_consistent_outcome (đua cancel/completion dưới tải vẫn đúng một terminal winner). router_contract::cancel_transitions_to_cancelled_and_ends_the_stream + router_model_port_forwards_cancellation_to_the_service PASS. router_stream_timeouts -- cancel: a_worker_that_ignores_cancellation_is_abandoned_after_the_grace PASS. router_dispatch_wait::cancel_interrupts_a_cooldown_wait_immediately PASS.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f13_07.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-router --test router_stream_timeouts -- cancel",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-router --test router_phase7_integration -- cancel",
+        "exit_code": 0,
+        "tests_run": 3,
+        "result": "ok. 3 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-router --test router_phase7_integration -- completion_before_cancel",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-router --test router_contract -- cancel",
+        "exit_code": 0,
+        "tests_run": 2,
+        "result": "ok. 2 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-router --test router_dispatch_wait -- cancel",
+        "exit_code": 0,
+        "tests_run": 1,
+        "result": "ok. 1 passed; 0 failed"
+      }
+    ]
+  }
+]

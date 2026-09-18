@@ -1,0 +1,82 @@
+﻿
+===== CMD: cargo test -p wind-runtime --test task_dag -- policy =====
+error: no test target named `task_dag` in `wind-runtime` package
+help: available test targets:
+    app_lifecycle
+    beta_isolation_gates
+    control_plane
+    delegation_budget
+    delegation_recovery_context
+    delegation_resource_arbitration
+    delegation_task_dag
+    delegation_worker_fencing
+    dependency_rules
+    durable_runtime
+    engine_recovery
+    g03_chat
+    g04_e2e
+    g04_stabilization
+    installation_gates
+    integration_gate
+    integration_gate_browser
+    integration_gate_conformance
+    integration_gate_desktop
+    integration_gate_mcp
+    memory_skills_gates
+    p15_optimization
+    p19_context_pack
+    p20_verification_auto
+    p21_closed_loop
+    promotion_gates
+    recording_gates
+    restore_gates
+    soak_gates
+    upgrade_gates
+----- EXIT: 101 -----
+
+===== CMD: cargo test -p wind-runtime --test delegation_task_dag -- policy =====
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+     Running ..\..\tests\system\delegation\task_dag.rs (target\debug\deps\delegation_task_dag-497e12c49b1db472.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+----- EXIT: 0 -----
+
+===== CMD: cargo test -p wind-agent --lib scheduler::lifecycle::tests =====
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+     Running unittests src\lib.rs (target\debug\deps\wind_agent-5a3f9a0728f757e9.exe)
+
+running 5 tests
+test scheduler::lifecycle::tests::failed_optional_task_is_skipped_not_fatal ... ok
+test scheduler::lifecycle::tests::success_goes_to_verifying_not_completed ... ok
+test scheduler::lifecycle::tests::failure_retries_within_policy_then_fails ... ok
+test scheduler::lifecycle::tests::unknown_outcome_replaces_the_worker ... ok
+test scheduler::lifecycle::tests::worker_role_is_not_used_to_decide_terminal_state ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 54 filtered out; finished in 0.00s
+
+----- EXIT: 0 -----
+
+===== CMD: cargo test -p wind-agent --lib scheduler::dispatch::tests::budget_and_attempt_receipts_are_recorded_on_failure =====
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+     Running unittests src\lib.rs (target\debug\deps\wind_agent-5a3f9a0728f757e9.exe)
+
+running 1 test
+test scheduler::dispatch::tests::budget_and_attempt_receipts_are_recorded_on_failure ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 58 filtered out; finished in 0.00s
+
+----- EXIT: 0 -----
+
+===== CMD: cargo test -p wind-agent --lib tasks::contract::tests::worker_success_is_only_a_claim =====
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src\lib.rs (target\debug\deps\wind_agent-5a3f9a0728f757e9.exe)
+
+running 1 test
+test tasks::contract::tests::worker_success_is_only_a_claim ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 58 filtered out; finished in 0.00s
+
+----- EXIT: 0 -----

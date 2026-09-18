@@ -1,0 +1,178 @@
+[
+  {
+    "case_id": "F09-01",
+    "feature_id": "F09",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Context gần/vượt token budget; tool exchange không bị cắt làm hỏng replay; context không vượt cap khai báo.",
+    "actual": "Chạy cả hai target theo chỉ định. cargo test -p wind-context --test context_pack: 11/11 passed; các ca trực tiếp bao phủ yêu cầu: tool_call_result_pairing_survives_compaction (một tool call + result là một đơn vị không thể tách, replay giữ nguyên cặp), source_budget_is_not_eaten_by_history, minimum_sufficient_context_respects_the_section_budget, wrong_context_never_enters_the_pack, duplicate_context_evidence_stays_below_five_percent, stale_evidence_can_never_be_packed_after_revalidation, pack_is_deterministic_for_the_same_facts, working_set_state_and_hypotheses_are_preserved, file_state_stays_wire_stable_for_persistence. cargo test -p wind-runtime --test p19_context_pack: 4/4 passed (working_set_survives_a_restart_and_revalidates_on_load, stale_working_set_entries_are_invalidated_after_a_restart, the_working_set_row_is_scoped_to_its_turn, completed_working_set_is_readable_through_the_repository) - working set sống qua restart, revalidate và bị invalidate khi stale, không vượt cap đã khai báo. Không có test nào fail.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f09_01.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-context --test context_pack",
+        "exit_code": 0,
+        "tests_run": 11,
+        "result": "ok. 11 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-runtime --test p19_context_pack",
+        "exit_code": 0,
+        "tests_run": 4,
+        "result": "ok. 4 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F09-02",
+    "feature_id": "F09",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Task dài qua nhiều lần compaction giữ goal, constraints, lỗi đã thử, outstanding work, grant và version refs.",
+    "actual": "cargo test -p wind-context --test context_assembly: 4/4 passed (instructions_history_and_input_assemble_in_order, instruction_provenance_is_preserved_inside_the_capability, drop_oldest_history_keeps_the_newest_context, current_input_is_never_dropped_even_under_drop_oldest_history). cargo test -p wind-context --test context_planner: 8/8 passed (deterministic analysis/plan, risk/budget/phase mix). Supplemental cargo test -p wind-context --lib: 80/80 passed, trong đó CompactionContract giữ vững trạng thái qua compaction: planning::tests::compaction_preserves_goal_grants_and_pins (goal, grants, pinned_versions, budget_remaining=42, outstanding_work đều nguyên vẹn sau compact()), planning::tests::duplicate_passes_are_idempotent (compact lặp lại idempotent, không mất/không nhân bản), cùng pack::compact::tests::{identical_tool_exchanges_collapse_but_never_split, a_different_result_is_not_a_duplicate, empty_turns_disappear} và history::unit::tests::dropping_units_never_splits_a_tool_exchange. Compaction deterministic (dedup theo thứ tự BTreeSet) và không bao giờ tách một tool exchange.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f09_02.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-context --test context_assembly",
+        "exit_code": 0,
+        "tests_run": 4,
+        "result": "ok. 4 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-context --test context_planner",
+        "exit_code": 0,
+        "tests_run": 8,
+        "result": "ok. 8 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-context --lib",
+        "exit_code": 0,
+        "tests_run": 80,
+        "result": "ok. 80 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F09-03",
+    "feature_id": "F09",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Skill/prompt/model policy mới được activate giữa run; run cũ giữ pin, run mới nhận version mới.",
+    "actual": "cargo test -p wind-context --test evidence_foundation: 7/7 passed (provenance/evidence được bảo toàn, stale hash đánh dấu stale). cargo test -p wind-skills --lib: 24/24 passed; các ca pinning: registry::tests::revoke_overrides_a_running_tasks_pins (running task giữ pin, revoke khẩn cấp ghi đè ngay), registry::tests::a_downgrade_requires_rollback (cài version mới rồi rollback về version MỚI GIỮ pin), registry::tests::install_then_disable_records_events, resolver::tests::an_unsupported_app_version_is_reported, resolver::tests::an_incompatible_dependency_version_is_reported, manifest::tests::semver_comparison_is_total_for_parsable_versions. cargo test -p wind-integration-sdk --lib: 28/28 passed, nổi bật catalog::tests::pinning_is_isolated_from_later_updates (pin v1 giữ bất biến sau khi adapter đăng ký v2 - run cũ giữ pin, run mới nhận version mới), handshake::tests::version_mismatch_and_app_mismatch_are_typed. Bằng chứng pin theo id@version + digest (SkillPin) và set_digest deterministic.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f09_03.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-context --test evidence_foundation",
+        "exit_code": 0,
+        "tests_run": 7,
+        "result": "ok. 7 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-skills --lib",
+        "exit_code": 0,
+        "tests_run": 24,
+        "result": "ok. 24 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-integration-sdk --lib",
+        "exit_code": 0,
+        "tests_run": 28,
+        "result": "ok. 28 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F09-04",
+    "feature_id": "F09",
+    "priority": "Normal",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Untrusted instruction trong repo/web/tool result không nâng priority hoặc mở rộng quyền.",
+    "actual": "cargo test -p wind-context -- instruction: 6 test trùng filter đều pass (lib: instruction::set::tests::{rejects_empty_instructions, enforces_scope_ordering, renders_in_precedence_order}, planning::tests::an_untrusted_instruction_never_becomes_trusted; context_assembly: instruction_provenance_is_preserved_inside_the_capability, instructions_history_and_input_assemble_in_order; các target khác 0 match). an_untrusted_instruction_never_becomes_trusted chạy 3 vòng compact và xác nhận instruction untrusted không bao giờ trở thành trusted, trong khi constraint trusted vẫn trusted. cargo test -p wind-security --test policy: 7/7 passed (outside_workspace_is_hard_deny, explicit_deny_beats_broad_allow, more_specific_ask_beats_broad_allow, read_only_default_allows_and_mutation_default_asks, sandbox_unavailable_fails_closed, decision_is_reproducible, toml_roundtrip_and_validation). Supplemental: cargo test -p wind-skills --lib -- provenance: an_injection_note_is_detected_and_does_not_raise_trust, an_intent_source_can_never_claim_verified, a_builtin_source_is_verified. cargo test -p wind-integration-browser --lib -- security: 3/3 passed, nổi bật security::tests::instruction_like_text_is_flagged_but_not_obeyed (text web untrusted bị gắn cờ nhưng KHÔNG được thực thi, vẫn là data) và secrets_are_removed (redact cookie/token trước khi lưu). Untrusted input từ repo/web/tool result không làm tăng priority hay mở rộng grant.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f09_04.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-context -- instruction",
+        "exit_code": 0,
+        "tests_run": 6,
+        "result": "ok. lib 4 passed + context_assembly 2 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-security --test policy",
+        "exit_code": 0,
+        "tests_run": 7,
+        "result": "ok. 7 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-skills --lib -- provenance",
+        "exit_code": 0,
+        "tests_run": 3,
+        "result": "ok. 3 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-integration-browser --lib -- security",
+        "exit_code": 0,
+        "tests_run": 3,
+        "result": "ok. 3 passed; 0 failed"
+      }
+    ]
+  },
+  {
+    "case_id": "F09-05",
+    "feature_id": "F09",
+    "priority": "High",
+    "implementation_status": "IMPLEMENTED",
+    "test_level": "unit",
+    "execution_environment": "windows-real",
+    "status": "PASS",
+    "expected": "Tool discovery chọn schema liên quan, schema mới xung đột/không tương thích được phát hiện; không gọi tool ngoài catalog đã giải quyết.",
+    "actual": "Target chỉ định `cargo test -p wind-tooling -- discovery` không tồn tại tên test discovery (0 match, 17 filtered), nên dùng fallback `cargo test -p wind-context -- planner`: 26/26 passed (planner chọn capability/target/route liên quan, l1/l2 thắng l3, risk/budget deterministic). Supplemental cargo test -p wind-tooling --lib: 17/17 passed; schema validation: registry::schema::tests::{accepts_valid_arguments, rejects_missing_required_and_additional_fields, rejects_wrong_types_and_bounds} - schema mới/không tương thích bị từ chối khi validate tham số. cargo test -p wind-integration-sdk --lib -- catalog: 3/3 passed: discovery_is_grouped_and_sorted (discovery phân nhóm + sắp xếp theo capability, pin tool MISSING trả IntegrationError::UnknownTool - không dùng được tool ngoài catalog), pinning_is_isolated_from_later_updates (schema/phiên bản mới không đụng pin cũ), registration_rejects_duplicates_and_invalid_manifests (manifest/schema trùng hoặc không hợp lệ bị từ chối). Bổ trợ từ wind-skills resolver: an_exclusive_tool_conflict_is_reported, an_incompatible_dependency_version_is_reported, a_missing_tool_reports_the_dependency_path, a_tool_hash_mismatch_is_reported.",
+    "evidence_paths": [
+      "artifacts/feature-validation/run_20260918_v1/evidence/f09_05.log"
+    ],
+    "attempt_results": [
+      {
+        "command": "cargo test -p wind-context -- planner",
+        "exit_code": 0,
+        "tests_run": 26,
+        "result": "ok. 26 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-tooling --lib -- discovery",
+        "exit_code": 0,
+        "tests_run": 0,
+        "result": "ok. 0 matched; 17 filtered out (không có test nào mang tên discovery)"
+      },
+      {
+        "command": "cargo test -p wind-tooling --lib",
+        "exit_code": 0,
+        "tests_run": 17,
+        "result": "ok. 17 passed; 0 failed"
+      },
+      {
+        "command": "cargo test -p wind-integration-sdk --lib -- catalog",
+        "exit_code": 0,
+        "tests_run": 3,
+        "result": "ok. 3 passed; 0 failed"
+      }
+    ]
+  }
+]
