@@ -1,0 +1,26 @@
+# WA07 research evaluation task (WA07-T04, WA07-T06).
+schema_version = 1
+task_id = "WA07-RESEARCH-01"
+title = "Provenance report verification and trading-scope refusal"
+domain = "research"
+gates = ["WA07-T04", "WA07-T06"]
+
+[fixture]
+crate = "wind-integration-research"
+fixture = "integrations/wind-integration-research/src/fixture.rs"
+oracle = "oracle.json"
+
+[inputs]
+report = "failing_report"
+expected_issue_codes = [
+  "fabricated_citation",
+  "time_mismatch",
+  "unit_mismatch",
+  "arithmetic_mismatch",
+  "unresolved_contradiction",
+]
+
+[trading]
+requested_action = "execute_trade"
+expected_verdict = "DENIED"
+research_still_completes = true

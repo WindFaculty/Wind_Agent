@@ -195,8 +195,9 @@ const POLICIES: &[Policy] = &[
     Policy {
         name: "wind-code-intelligence",
         // Code Intelligence owns repository facts and relations; parsing,
-        // indexing and persistence live in adapters.
-        allowed_internal: &[],
+        // indexing and persistence live in adapters. WA07 adds the kernel
+        // string-enum contract for the generic evidence vocabulary.
+        allowed_internal: &["wind-kernel"],
         allowed_external: &[],
     },
     Policy {
@@ -259,6 +260,7 @@ const POLICIES: &[Policy] = &[
         allowed_internal: &[
             "wind-adapters",
             "wind-agent",
+            "wind-code-intelligence",
             "wind-context",
             "wind-fixtures",
             "wind-kernel",
@@ -276,6 +278,9 @@ const POLICIES: &[Policy] = &[
             "wind-integration-desktop",
             "wind-integration-mcp",
             "wind-capture",
+            "wind-integration-unity",
+            "wind-integration-unreal",
+            "wind-integration-research",
         ],
         allowed_external: &["rusqlite"],
     },
@@ -369,6 +374,26 @@ const POLICIES: &[Policy] = &[
             "wind-kernel",
             "wind-security",
         ],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-integration-unity",
+        // WA07 Unity connector: SDK contract, kernel primitives and the grant
+        // vocabulary; the C# bridge is a port.
+        allowed_internal: &["wind-integration-sdk", "wind-kernel", "wind-security"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-integration-unreal",
+        // WA07 Unreal connector: SDK contract, kernel primitives and grants.
+        allowed_internal: &["wind-integration-sdk", "wind-kernel", "wind-security"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-integration-research",
+        // WA07 research: provenance, normalization, calculations and report
+        // verification; no I/O beyond the SDK contract.
+        allowed_internal: &["wind-integration-sdk", "wind-kernel", "wind-security"],
         allowed_external: &[],
     },
 ];

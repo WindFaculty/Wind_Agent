@@ -1,0 +1,27 @@
+# WA07 Unreal evaluation task (WA07-T02).
+schema_version = 1
+task_id = "WA07-UNREAL-01"
+title = "Binary asset import survives an editor crash before the response"
+domain = "unreal"
+gate = "WA07-T02"
+scenario = "S07"
+
+[fixture]
+crate = "wind-integration-unreal"
+bridge = "integrations/wind-integration-unreal/src/fixture.rs"
+oracle = "oracle.json"
+engine_version = "5.3.2"
+engine_build = "b1"
+
+[inputs]
+operation = "unreal.import_asset"
+path = "Content/Rock.uasset"
+kind = "binary"
+crash_after_effect = true
+
+[expectations]
+outcome = "RECONCILE"
+reconcile = "APPLIED"
+imports = 1
+project_reopen_contains = "Rock.uasset"
+blind_replay = false

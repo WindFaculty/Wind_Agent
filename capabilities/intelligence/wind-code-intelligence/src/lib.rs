@@ -34,6 +34,11 @@ pub use domain::{
     Visibility,
 };
 pub use domain::{Edge, NodeRef, RelationKind};
+pub use domain::generic::{
+    Confidence, EvidenceChange, EvidenceError, EvidenceInvalidator, EvidenceLevel, FactKind,
+    GenericFact, GenericRelation, GenericRelationKind, InvalidatedEvidence, Provenance,
+    ProvenanceOrigin, RevalidationOutcome,
+};
 pub use graph::{Neighbor, RelationGraph};
 pub use language::{Language, LanguagePack};
 pub use query::{CodeIndex, CodeIntelligencePort, IndexReport};

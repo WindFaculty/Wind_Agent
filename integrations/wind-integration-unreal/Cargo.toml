@@ -1,0 +1,16 @@
+[package]
+name = "wind-integration-unreal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "WA07 Unreal vertical slice: bridge selection spike, crash/reconnect reconciliation, asset checkpoints with semantic diff and an SDK adapter."
+
+[dependencies]
+wind-kernel.workspace = true
+wind-integration-sdk.workspace = true
+wind-security.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

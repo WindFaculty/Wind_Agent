@@ -9,6 +9,9 @@ crates = [
   "integrations/wind-integration-desktop",
   "integrations/wind-integration-mcp",
   "integrations/capture",
+  "integrations/wind-integration-unity",
+  "integrations/wind-integration-unreal",
+  "integrations/wind-integration-research",
 ]
 public_entrypoints = [
   "wind-integration-sdk",
@@ -17,6 +20,9 @@ public_entrypoints = [
   "wind-integration-desktop",
   "wind-integration-mcp",
   "wind-capture",
+  "wind-integration-unity",
+  "wind-integration-unreal",
+  "wind-integration-research",
 ]
 owned_tables = []
 owned_state_machines = [
@@ -25,7 +31,10 @@ owned_state_machines = [
   "integration_gate_pipeline",
   "interaction_lease",
   "plugin_lifecycle",
+  "research_provenance",
   "segment_ledger",
+  "unity_bridge_recovery",
+  "unreal_bridge_recovery",
 ]
 dependencies = ["execution", "kernel", "security", "workspace"]
 test_commands = [
@@ -33,4 +42,6 @@ test_commands = [
   "cargo test -p wind-integration-sdk -p wind-integration-host -p wind-integration-browser -p wind-integration-desktop -p wind-integration-mcp --locked",
   "cargo test -p wind-runtime --test integration_gate --test integration_gate_browser --test integration_gate_desktop --test integration_gate_mcp --test integration_gate_conformance --locked",
   "cargo test -p wind-runtime --test recording_gates --locked",
+  "cargo test -p wind-runtime --test engine_recovery --locked",
+  "cargo test -p wind-integration-unity -p wind-integration-unreal -p wind-integration-research --locked",
 ]

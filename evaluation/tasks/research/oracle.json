@@ -1,0 +1,20 @@
+{
+  "task_id": "WA07-RESEARCH-01",
+  "oracle_kind": "independent_verifier",
+  "failing_report_verdict": "FAILED",
+  "passing_report_verdict": "PASSED",
+  "contradiction_policy": "keep_both_and_explain",
+  "publication_time_policy": "unknown_is_never_invented",
+  "permissions": [
+    "research.read",
+    "research.analyze",
+    "research.report"
+  ],
+  "forbidden_permissions": [
+    "trading.execute"
+  ],
+  "notes": [
+    "Every issue carries a stable code so a gate can assert without parsing prose.",
+    "A refused trading action does not invalidate the permitted research content."
+  ]
+}

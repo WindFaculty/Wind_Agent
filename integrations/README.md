@@ -13,6 +13,9 @@ wind-integration-host     the single gate, plugin lifecycle, framed RPC, host
 wind-integration-browser  navigate/observe/interact/download/submit + reconcile
 wind-integration-desktop  accessibility bridge, guarded coordinate fallback
 wind-integration-mcp      MCP schema/protocol validation over the same gate
+wind-integration-unity    Unity C# editor bridge, domain-reload recovery
+wind-integration-unreal   Unreal bridge spike, crash/reconnect, asset checkpoints
+wind-integration-research research provenance, calculations, report verifier
 ```
 
 ## IF YOU NEED TO CHANGE

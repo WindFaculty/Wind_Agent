@@ -2297,6 +2297,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "thiserror",
+ "wind-kernel",
 ]
 
 [[package]]
@@ -2389,6 +2390,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "wind-integration-research"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "wind-integration-sdk",
+ "wind-kernel",
+ "wind-security",
+]
+
+[[package]]
 name = "wind-integration-sdk"
 version = "0.1.0"
 dependencies = [
@@ -2396,6 +2410,30 @@ dependencies = [
  "serde_json",
  "thiserror",
  "wind-kernel",
+]
+
+[[package]]
+name = "wind-integration-unity"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "wind-integration-sdk",
+ "wind-kernel",
+ "wind-security",
+]
+
+[[package]]
+name = "wind-integration-unreal"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "wind-integration-sdk",
+ "wind-kernel",
+ "wind-security",
 ]
 
 [[package]]
@@ -2484,13 +2522,17 @@ dependencies = [
  "wind-adapters",
  "wind-agent",
  "wind-capture",
+ "wind-code-intelligence",
  "wind-context",
  "wind-fixtures",
  "wind-integration-browser",
  "wind-integration-desktop",
  "wind-integration-host",
  "wind-integration-mcp",
+ "wind-integration-research",
  "wind-integration-sdk",
+ "wind-integration-unity",
+ "wind-integration-unreal",
  "wind-kernel",
  "wind-model",
  "wind-platform",

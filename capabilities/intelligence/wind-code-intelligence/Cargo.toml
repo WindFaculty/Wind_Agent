@@ -12,5 +12,6 @@ name = "wind_code_intelligence"
 path = "src/lib.rs"
 
 [dependencies]
+wind-kernel.workspace = true
 serde.workspace = true
 thiserror.workspace = true

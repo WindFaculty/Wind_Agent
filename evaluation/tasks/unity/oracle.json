@@ -1,0 +1,21 @@
+{
+  "task_id": "WA07-UNITY-01",
+  "oracle_kind": "independent_scene_state",
+  "scene": "Main",
+  "properties": {
+    "Player.health": "75",
+    "WorldLight.intensity": "1.0"
+  },
+  "apply_count": 1,
+  "test_suite": {
+    "passed": true,
+    "minimum_tests": 3
+  },
+  "build": {
+    "succeeded": true
+  },
+  "notes": [
+    "The oracle is read from the serialized scene store, not from a screenshot.",
+    "The committed effect must be found by external operation id after the reload."
+  ]
+}

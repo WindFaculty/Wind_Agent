@@ -1,0 +1,17 @@
+[package]
+name = "wind-integration-research"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "WA07 research with provenance: source records, unit/currency/time normalization, deterministic calculations, claim evidence and report verification."
+
+[dependencies]
+wind-kernel.workspace = true
+wind-integration-sdk.workspace = true
+wind-security.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true

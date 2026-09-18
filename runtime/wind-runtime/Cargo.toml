@@ -36,6 +36,10 @@ wind-integration-browser.workspace = true
 wind-integration-desktop.workspace = true
 wind-integration-mcp.workspace = true
 wind-capture.workspace = true
+wind-code-intelligence.workspace = true
+wind-integration-unity.workspace = true
+wind-integration-unreal.workspace = true
+wind-integration-research.workspace = true
 
 # WA05 integration gate acceptance (WA05-T01..T06).
 [[test]]
@@ -62,6 +66,11 @@ path = "../../tests/system/integration_gate/conformance.rs"
 [[test]]
 name = "recording_gates"
 path = "../../tests/system/recording/gates.rs"
+
+# WA07 engine/research acceptance (WA07-T01..T06).
+[[test]]
+name = "engine_recovery"
+path = "../../tests/system/engine_recovery/gates.rs"
 
 # WA04 delegation acceptance (gate matrix WA04-T01..T06).
 [[test]]

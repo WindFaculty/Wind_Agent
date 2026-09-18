@@ -1,0 +1,32 @@
+# WA07 Unity evaluation task (WA07-T01).
+schema_version = 1
+task_id = "WA07-UNITY-01"
+title = "Serialized property change survives a Unity domain reload"
+domain = "unity"
+gate = "WA07-T01"
+scenario = "S07"
+
+[fixture]
+crate = "wind-integration-unity"
+bridge = "integrations/wind-integration-unity/src/fixture.rs"
+oracle = "oracle.json"
+engine_version = "2021.3.42f1"
+engine_build = "b42"
+
+[inputs]
+operation = "unity.set_property"
+scene = "Main"
+target = "Player"
+property = "health"
+value = 75
+expected_revision = 1
+domain_reload_after_effect = true
+
+[expectations]
+outcome = "RECONCILE"
+reconcile = "APPLIED"
+apply_count = 1
+scene_property = "75"
+run_tests_passed = true
+build_succeeded = true
+blind_replay = false

@@ -1,0 +1,36 @@
+# Unreal integration manifest (WA07.P3.T1).
+schema_version = 1
+integration_id = "unreal"
+capability = "unreal"
+protocol_version = 1
+engine = { version = "5.3.2", build = "b1" }
+
+operations = [
+  "unreal.inspect_world",
+  "unreal.list_assets",
+  "unreal.set_property",
+  "unreal.import_asset",
+  "unreal.validate",
+  "unreal.capture_viewport",
+]
+
+# Bridge choice per operation (see src/version.rs for reasons and limits).
+bridges = [
+  { operation = "unreal.inspect_world", bridge = "REMOTE_CONTROL", minimum_version = "4.27" },
+  { operation = "unreal.list_assets", bridge = "EDITOR_SCRIPTING", minimum_version = "4.26" },
+  { operation = "unreal.set_property", bridge = "EDITOR_SCRIPTING", minimum_version = "4.26" },
+  { operation = "unreal.import_asset", bridge = "EDITOR_SCRIPTING", minimum_version = "4.26" },
+  { operation = "unreal.validate", bridge = "NATIVE_PLUGIN", minimum_version = "5.0" },
+  { operation = "unreal.capture_viewport", bridge = "REMOTE_CONTROL", minimum_version = "4.27" },
+]
+
+reversible_operations = [
+  "unreal.set_property",
+  "unreal.import_asset",
+]
+
+resources = [
+  { kind = "editor", scope = "exclusive" },
+  { kind = "project", scope = "shared" },
+  { kind = "binary_asset", scope = "exclusive" },
+]

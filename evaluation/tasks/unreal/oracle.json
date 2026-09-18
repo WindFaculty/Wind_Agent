@@ -1,0 +1,21 @@
+{
+  "task_id": "WA07-UNREAL-01",
+  "oracle_kind": "independent_project_catalogue",
+  "assets": [
+    "Content/Hero.uasset",
+    "Content/Rock.uasset"
+  ],
+  "imports": 1,
+  "checkpoints": [
+    {
+      "asset": "Content/Rock.uasset",
+      "properties": {
+        "imported": "true"
+      }
+    }
+  ],
+  "notes": [
+    "Reopening the project is the oracle for the committed asset.",
+    "A replayed command must be found in the operation log, not re-imported."
+  ]
+}

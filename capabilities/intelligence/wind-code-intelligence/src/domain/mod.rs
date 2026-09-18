@@ -1,8 +1,15 @@
 //! Code Intelligence domain: L1 fact records, L2 relations and the fixed
 //! authority order (source > config > documentation).
 
+pub mod generic;
 mod records;
 mod relation;
+
+pub use generic::{
+    Confidence, EvidenceChange, EvidenceError, EvidenceInvalidator, EvidenceLevel, FactKind,
+    GenericFact, GenericRelation, GenericRelationKind, InvalidatedEvidence, Provenance,
+    ProvenanceOrigin, RevalidationOutcome,
+};
 
 pub use records::{
     ByteRange, ConfigKind, ConfigRecord, ContentHash, DocumentationKind, DocumentationRecord,
