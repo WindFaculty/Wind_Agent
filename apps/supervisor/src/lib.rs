@@ -12,8 +12,20 @@
 #![allow(clippy::result_large_err)]
 
 pub mod args;
+pub mod promotion;
+pub mod releases;
+pub mod rollback;
 
 pub use args::{ArgError, SupervisorArgs};
+pub use promotion::{
+    promote, Actor, ActorKind, PromotionDecision, PromotionRejection, PromotionRequest,
+    SchemaCompatibility, UserAcceptanceRecord,
+};
+pub use releases::{ReleaseChannel, ReleaseManifest, ReleaseRegistry};
+pub use rollback::{
+    attempt_activation, rehearse, rollback, ActivationAttempt, ActivationPhase, RehearsalReport,
+    RehearsalStep, RollbackFixture, RollbackPlan, RollbackReceipt, RollbackStep,
+};
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -79,6 +91,8 @@ pub enum SupervisorError {
     Spawn(String),
     #[error("host execution failed: {0}")]
     Wait(String),
+    #[error("release error: {reason}")]
+    Release { reason: String },
 }
 
 /// Drive one host (and its restarts) to a terminal outcome.

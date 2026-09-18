@@ -3,8 +3,14 @@ schema_version = 1
 id = "desktop"
 root = "apps"
 crates = ["apps/desktop"]
-public_entrypoints = ["wind-desktop", "wind_desktop::DesktopShell", "wind_desktop::IntegrationsView"]
+public_entrypoints = ["wind-desktop", "wind_desktop::DesktopShell", "wind_desktop::IntegrationsView", "wind_desktop::BetaLabView"]
 owned_tables = []
-owned_state_machines = ["desktop_control_view", "integrations_view", "memory_view", "skills_view"]
+owned_state_machines = [
+  "desktop_control_view",
+  "integrations_view",
+  "memory_view",
+  "skills_view",
+  "beta_lab_view",
+]
 dependencies = ["runtime"]
 test_commands = ["cargo test -p wind-desktop --locked"]

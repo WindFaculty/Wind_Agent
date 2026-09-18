@@ -26,6 +26,7 @@ pub use delegation::{
 };
 pub use integrations::{IntegrationHealth, IntegrationStatus, IntegrationsView};
 pub use features::{
+    AcceptanceIntent, BaselineComparisonView, BetaAction, BetaLabView, CandidateSummaryView,
     InstalledSkillView, LessonRowView, MemoryAction, MemoryView, RecordingState, RecordingView,
     ResolverStatusView, SkillAction, SkillsView,
 };

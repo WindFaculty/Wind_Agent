@@ -88,6 +88,7 @@
       "id": "desktop",
       "manifest": "apps/desktop/CAPABILITY.toml",
       "owned_state_machines": [
+        "beta_lab_view",
         "desktop_control_view",
         "integrations_view",
         "memory_view",
@@ -96,12 +97,62 @@
       "owned_tables": [],
       "public_entrypoints": [
         "wind-desktop",
+        "wind_desktop::BetaLabView",
         "wind_desktop::DesktopShell",
         "wind_desktop::IntegrationsView"
       ],
       "root": "apps",
       "test_commands": [
         "cargo test -p wind-desktop --locked"
+      ]
+    },
+    {
+      "crates": [
+        "evaluation/wind-evaluation"
+      ],
+      "dependencies": [
+        "kernel"
+      ],
+      "id": "evaluation",
+      "manifest": "evaluation/CAPABILITY.toml",
+      "owned_state_machines": [
+        "evaluation_runner",
+        "grading_verdict",
+        "regression_check"
+      ],
+      "owned_tables": [],
+      "public_entrypoints": [
+        "wind-evaluation"
+      ],
+      "root": "evaluation",
+      "test_commands": [
+        "cargo test -p wind-evaluation --locked",
+        "cargo test -p wind-runtime --test beta_isolation_gates --test promotion_gates --locked"
+      ]
+    },
+    {
+      "crates": [
+        "capabilities/evolution/wind-evolution"
+      ],
+      "dependencies": [
+        "kernel"
+      ],
+      "id": "evolution",
+      "manifest": "capabilities/evolution/CAPABILITY.toml",
+      "owned_state_machines": [
+        "beta_activation",
+        "candidate_lifecycle",
+        "experiment_lifecycle",
+        "proposal_lifecycle"
+      ],
+      "owned_tables": [],
+      "public_entrypoints": [
+        "wind-evolution"
+      ],
+      "root": "capabilities/evolution",
+      "test_commands": [
+        "cargo test -p wind-evolution --locked",
+        "cargo test -p wind-runtime --test beta_isolation_gates --test promotion_gates --locked"
       ]
     },
     {
@@ -453,19 +504,26 @@
       "crates": [
         "apps/supervisor"
       ],
-      "dependencies": [],
+      "dependencies": [
+        "evolution"
+      ],
       "id": "supervisor",
       "manifest": "apps/supervisor/CAPABILITY.toml",
       "owned_state_machines": [
+        "promotion_authority",
+        "release_selection",
+        "rollback",
         "supervisor_restart"
       ],
       "owned_tables": [],
       "public_entrypoints": [
         "wind-supervisor",
+        "wind_supervisor::promote",
         "wind_supervisor::supervise"
       ],
       "root": "apps",
       "test_commands": [
+        "cargo test -p wind-runtime --test promotion_gates --locked",
         "cargo test -p wind-supervisor --locked"
       ]
     },
@@ -501,7 +559,7 @@
       ]
     }
   ],
-  "capability_count": 17,
+  "capability_count": 19,
   "generated_from": "CAPABILITY.toml manifests (entrypoints declared, not signature-parsed)",
   "schema_version": 1
 }

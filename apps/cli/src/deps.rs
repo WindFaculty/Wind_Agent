@@ -216,6 +216,21 @@ const POLICIES: &[Policy] = &[
         allowed_external: &[],
     },
     Policy {
+        name: "wind-evolution",
+        // WA09 evolution: candidate lifecycle, experiments, beta activation and
+        // proposals. Domain only; OS isolation and promotion authority live in
+        // wind-platform and wind-supervisor.
+        allowed_internal: &["wind-kernel"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-evaluation",
+        // WA09 independent evaluator: task splits, runner, grading and
+        // regression. No candidate or release authority.
+        allowed_internal: &["wind-kernel"],
+        allowed_external: &[],
+    },
+    Policy {
         name: "wind-session",
         allowed_internal: &[
             "wind-agent",
@@ -277,6 +292,8 @@ const POLICIES: &[Policy] = &[
             "wind-agent",
             "wind-code-intelligence",
             "wind-context",
+            "wind-evaluation",
+            "wind-evolution",
             "wind-fixtures",
             "wind-kernel",
             "wind-memory",
@@ -287,6 +304,7 @@ const POLICIES: &[Policy] = &[
             "wind-security",
             "wind-session",
             "wind-skills",
+            "wind-supervisor",
             "wind-tooling",
             "wind-workspace",
             "wind-integration-sdk",
@@ -335,8 +353,9 @@ const POLICIES: &[Policy] = &[
     },
     Policy {
         name: "wind-supervisor",
-        // Process lifecycle management only; no runtime or platform coupling.
-        allowed_internal: &[],
+        // Process lifecycle plus WA09 release/promotion/rollback authority. It
+        // consumes the evolution domain types but owns the selection itself.
+        allowed_internal: &["wind-evolution", "wind-kernel"],
         allowed_external: &[],
     },
     Policy {

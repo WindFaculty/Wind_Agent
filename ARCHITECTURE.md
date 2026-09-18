@@ -10,8 +10,8 @@ machine / table group, mechanics in `platform/`.
 ```text
 apps/cli/                          thin CLI over the runtime facade
 apps/host/                         standalone host: owns the runtime, serves control IPC (WA03)
-apps/supervisor/                   host process lifecycle: bounded restart backoff (WA03)
-apps/desktop/                      desktop control-plane contract shell: missions/runs/settings (WA03)
+apps/supervisor/                   host lifecycle + release/promotion/rollback authority (WA03/WA09)
+apps/desktop/                      desktop control-plane contract shell: missions/runs/settings/beta lab (WA03/WA09)
 runtime/wind-runtime/              composition root + facades + control plane (contract/client/server)
 kernel/wind-kernel/                minimal primitives (IDs, errors, time, cancel)
 protocol/wind-protocol/            wire envelopes / versioned schema (command/event/control)
@@ -30,6 +30,9 @@ capabilities/
   security/wind-security/          allow/ask/deny policy, approval, sandbox preflight
   memory/wind-memory/              run evidence, lessons, scoped retrieval, invalidation (WA08)
   skills/wind-skills/              skill manifests, resolver, registry, generation (WA08)
+  evolution/wind-evolution/        candidate bundles, experiments, beta activation, proposals (WA09)
+
+evaluation/wind-evaluation/        independent runner, task splits, grading, regression (WA09)
 
 services/router/                   model contract/client/server
   wind-model/                      canonical model protocol, catalog, routing, ports
@@ -136,6 +139,35 @@ Invariants: a lesson of project A never reaches project B; one success run is
 only a hypothesis; a skill never auto-grants a permission; a revoked lesson or
 skill is not reused (WA08-T01..T06).
 
+## Evolution, evaluation and promotion (WA09)
+
+A candidate is built, graded and activated in a beta zone; only an authenticated
+user action, verified by the supervisor, moves a tested artifact to stable.
+
+- trust zones: `wind-platform::isolation` (`authorize` deny-by-default access
+  matrix, `ProtectedPathRegistry`, honest `IsolationProfile`, `CredentialBroker`
+  with scoped/budgeted/expiring grants and non-quota-multiplying key rotation);
+- candidate: `wind-evolution::candidates` (digest-addressed `CandidateBundle`,
+  lifecycle `Draft -> Built -> ContractPassed -> Evaluating -> BetaReady ->
+  BetaActive -> UserAccepted -> Stable` / `Rejected`), `experiments` (baseline
+  comparison under one condition set, settle-once budget), `activation`
+  (health-checked activation, crash-loop rollback to last-good, pinned work) and
+  `proposals` (capability gaps / integration candidates);
+- evaluator: `wind-evaluation` (`TaskSet` development/regression/holdout with a
+  `HoldoutGuard`, fixed-condition `run_suite`, ordered `grade` with hard
+  safety/correctness gates, tiered `check_regression`);
+- authority: `wind-supervisor::releases`/`promotion`/`rollback`
+  (`ReleaseRegistry` atomic selection, `promote` digest/identity/schema checks,
+  `attempt_activation` crash recovery, `rehearse`/`rollback` with RPO/data-loss);
+- UI: `wind-desktop::features::beta_lab` renders the exact artifact and turns an
+  explicit action into an acceptance intent.
+
+Invariants: a candidate can write neither stable, the grader, secrets nor
+promotion records; an accepted digest that does not match the artifact blocks
+promotion; a crash leaves a deterministic last-good release and schema; running
+work keeps its pin with no hot patch; a hard-gate violation rejects a benchmark
+winner (WA09-T01..T06). See `docs/architecture/beta-trust-boundaries.md`.
+
 ## Ownership (single writer per table group)
 
 | Capability | Owns (schema) | Test command |
@@ -147,6 +179,8 @@ skill is not reused (WA08-T01..T06).
 | security | approval_requests, approval_decisions, resource_grants | `cargo test -p wind-security --locked` |
 | memory | memory_entries, evidence_links | `cargo test -p wind-memory --locked` |
 | skills | skill_versions, skill_installations | `cargo test -p wind-skills --locked` |
+| evolution | (none; candidate/experiment/proposal state machines) | `cargo test -p wind-evolution --locked` |
+| evaluation | (none; independent task/grade/regression records) | `cargo test -p wind-evaluation --locked` |
 | router | model_requests, model_tool_calls, model_usage (router.db) | `cargo test -p wind-router -p wind-model --locked` |
 | platform | schema_versions (migration ledger) | `cargo test -p wind-platform --locked` |
 | integrations | (none; `GateStore` port, SQL binding is composition-root work) | `cargo test -p wind-integration-sdk -p wind-integration-host -p wind-integration-browser -p wind-integration-desktop -p wind-integration-mcp --locked` |

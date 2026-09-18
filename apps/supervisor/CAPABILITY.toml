@@ -1,10 +1,18 @@
-# CAPABILITY.toml — WA03 host supervisor
+# CAPABILITY.toml — WA03 host supervisor + WA09 promotion authority
 schema_version = 1
 id = "supervisor"
 root = "apps"
 crates = ["apps/supervisor"]
-public_entrypoints = ["wind-supervisor", "wind_supervisor::supervise"]
+public_entrypoints = ["wind-supervisor", "wind_supervisor::supervise", "wind_supervisor::promote"]
 owned_tables = []
-owned_state_machines = ["supervisor_restart"]
-dependencies = []
-test_commands = ["cargo test -p wind-supervisor --locked"]
+owned_state_machines = [
+  "supervisor_restart",
+  "release_selection",
+  "promotion_authority",
+  "rollback",
+]
+dependencies = ["evolution"]
+test_commands = [
+  "cargo test -p wind-supervisor --locked",
+  "cargo test -p wind-runtime --test promotion_gates --locked",
+]

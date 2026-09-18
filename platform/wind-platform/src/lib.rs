@@ -13,6 +13,7 @@ pub mod database;
 pub mod error;
 pub mod filesystem;
 pub mod ipc;
+pub mod isolation;
 pub mod messaging;
 pub mod observability;
 pub mod os;

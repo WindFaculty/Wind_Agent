@@ -2321,6 +2321,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "wind-evaluation"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "wind-kernel",
+]
+
+[[package]]
+name = "wind-evolution"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "wind-kernel",
+]
+
+[[package]]
 name = "wind-fixtures"
 version = "0.1.0"
 dependencies = [
@@ -2534,6 +2556,8 @@ dependencies = [
  "wind-capture",
  "wind-code-intelligence",
  "wind-context",
+ "wind-evaluation",
+ "wind-evolution",
  "wind-fixtures",
  "wind-integration-browser",
  "wind-integration-desktop",
@@ -2552,6 +2576,7 @@ dependencies = [
  "wind-security",
  "wind-session",
  "wind-skills",
+ "wind-supervisor",
  "wind-tooling",
  "wind-workspace",
 ]
@@ -2605,7 +2630,10 @@ dependencies = [
 name = "wind-supervisor"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "thiserror",
+ "wind-evolution",
+ "wind-kernel",
 ]
 
 [[package]]

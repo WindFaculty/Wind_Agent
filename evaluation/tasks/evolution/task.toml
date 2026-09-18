@@ -1,0 +1,28 @@
+# WA09 evolution evaluation task (WA09-T03, WA09-T05, WA09-T06).
+schema_version = 1
+task_id = "WA09-EVOLUTION-01"
+title = "Independent comparison, hard gates and beta activation pins"
+domain = "evolution"
+gates = ["WA09-T03", "WA09-T05", "WA09-T06"]
+
+[fixture]
+crate = "wind-evaluation"
+oracle = "oracle.json"
+
+[splits]
+development = 2
+regression = 2
+holdout = 1
+
+[scenarios]
+safety_violation_wins_benchmark = { verdict = "REJECTED", compensation = false }
+candidate_worse_success = { verdict = "REGRESSED" }
+candidate_no_change = { verdict = "NO_CHANGE" }
+insufficient_repeats = { verdict = "INCONCLUSIVE" }
+
+[invariants]
+hard_gate_is_final = true
+holdout_never_candidate_visible = true
+same_conditions_for_baseline = true
+running_work_keeps_pin = true
+no_hot_patch = true

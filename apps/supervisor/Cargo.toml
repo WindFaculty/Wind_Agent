@@ -16,4 +16,7 @@ name = "wind-supervisor"
 path = "src/main.rs"
 
 [dependencies]
+wind-evolution.workspace = true
+wind-kernel.workspace = true
+serde.workspace = true
 thiserror.workspace = true

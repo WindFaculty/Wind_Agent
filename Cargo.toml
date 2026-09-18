@@ -10,6 +10,8 @@ members = [
     "capabilities/intelligence/wind-code-intelligence",
     "capabilities/memory/wind-memory",
     "capabilities/skills/wind-skills",
+    "capabilities/evolution/wind-evolution",
+    "evaluation/wind-evaluation",
     "capabilities/security/wind-security",
     "platform/wind-platform",
     "adapters/wind-adapters",
@@ -98,6 +100,8 @@ wind-context = { path = "capabilities/intelligence/context/wind-context" }
 wind-code-intelligence = { path = "capabilities/intelligence/wind-code-intelligence" }
 wind-memory = { path = "capabilities/memory/wind-memory" }
 wind-skills = { path = "capabilities/skills/wind-skills" }
+wind-evolution = { path = "capabilities/evolution/wind-evolution" }
+wind-evaluation = { path = "evaluation/wind-evaluation" }
 wind-security = { path = "capabilities/security/wind-security" }
 wind-platform = { path = "platform/wind-platform" }
 wind-adapters = { path = "adapters/wind-adapters" }
