@@ -1,0 +1,50 @@
+# WA10 support matrix (target-v1). Nguồn logic: wind-evaluation::release::{Maturity, CapabilityMaturity}.
+# Chỉ STABLE là nhãn production (Maturity::is_production). Tài liệu cho operator:
+# docs/operations/target-v1/support-matrix.md.
+
+schema_version = 1
+
+[hardware]
+os = ["Windows 10 x64", "Windows 11 x64"]
+arch = ["x64"]
+admin_required = false
+python_required = false
+gpu_required_for = ["recording", "unreal"]
+
+[[capability]]
+id = "coding"
+maturity = "STABLE"
+gates = ["S01", "S02", "S06", "S09", "S15", "S16"]
+
+[[capability]]
+id = "desktop"
+maturity = "STABLE"
+gates = ["S03", "S05", "S12"]
+
+[[capability]]
+id = "recording"
+maturity = "BETA"
+gates = ["S08", "S15"]
+
+[[capability]]
+id = "unreal"
+maturity = "EXPERIMENTAL"
+gates = ["S07"]
+
+[[capability]]
+id = "unity"
+maturity = "EXPERIMENTAL"
+gates = ["S07"]
+
+[[capability]]
+id = "browser"
+maturity = "BETA"
+gates = ["S05", "S09"]
+
+[[capability]]
+id = "evolution"
+maturity = "BETA"
+gates = ["S12", "S13"]
+
+# Capability chưa đủ evidence trong run phát hành bị aggregate_release downgrade
+# và ghi vào ReleaseGateReport.unsupported; không được gắn nhãn production.

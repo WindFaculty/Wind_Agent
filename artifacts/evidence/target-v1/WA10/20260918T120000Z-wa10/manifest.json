@@ -1,0 +1,134 @@
+{
+  "run_id": "20260918T120000Z-wa10",
+  "plan_id": "WA10",
+  "phase_id": "WA10.P1-P6",
+  "status": "PASS",
+  "source_revision": "66bc2fa5fc0c89ee3ce657ee394c3818d1b22ecd",
+  "baseline_revision": "66bc2fa",
+  "branch": "main",
+  "dirty": true,
+  "started_at_utc": "2026-09-18T00:00:00Z",
+  "finished_at_utc": "2026-09-18T12:00:00Z",
+  "environment": {
+    "os": "Microsoft Windows NT 10.0.26200.0",
+    "shell": "Windows PowerShell 5.1",
+    "rustc": "rustc 1.97.1",
+    "workspace_root": "D:\\code_ca_nhan\\WindAgent"
+  },
+  "config_hash": null,
+  "config_hash_note": "Release acceptance profile and thresholds are locked in the WA10 plan/ADR-019; no live provider secrets are captured here.",
+  "commands": [
+    {
+      "command": "cargo check --workspace",
+      "cwd": "D:\\code_ca_nhan\\WindAgent",
+      "exit_code": 0,
+      "log_ref": "Finished dev profile"
+    },
+    {
+      "command": "cargo clippy --workspace --all-targets --all-features -- -D warnings",
+      "cwd": "D:\\code_ca_nhan\\WindAgent",
+      "exit_code": 0,
+      "log_ref": "No issues found"
+    },
+    {
+      "command": "cargo test -p wind-runtime --test installation_gates --test upgrade_gates --test restore_gates --test soak_gates --locked",
+      "cwd": "D:\\code_ca_nhan\\WindAgent",
+      "exit_code": 0,
+      "log_ref": "6 passed (WA10-T01..T06)"
+    },
+    {
+      "command": "cargo test -p wind-supervisor -p wind-platform -p wind-evaluation --locked",
+      "cwd": "D:\\code_ca_nhan\\WindAgent",
+      "exit_code": 0,
+      "log_ref": "all unit suites pass"
+    },
+    {
+      "command": "python scripts/generate-capability-catalog.py --check",
+      "cwd": "D:\\code_ca_nhan\\WindAgent",
+      "exit_code": 0,
+      "log_ref": "up to date (19 capabilities)"
+    },
+    {
+      "command": "powershell -File scripts/check-deps.ps1 -SelfTest",
+      "cwd": "D:\\code_ca_nhan\\WindAgent",
+      "exit_code": 0,
+      "log_ref": "packages checked; violation fixture rejected"
+    }
+  ],
+  "test_results": [
+    {
+      "id": "WA10-T01",
+      "expected": "Clean install verifies pinned artifacts; a tampered artifact is blocked; uninstall keeps data unless explicit.",
+      "actual": "verify_artifacts verified clean install; tampered wind-router digest -> IntegrityReport.tampered and bootstrap INTEGRITY_FAILED; uninstall_plan(Keep) keeps data+backups, Remove keeps backups unless explicit.",
+      "status": "PASS",
+      "evidence": ["tests/system/installation/gates.rs"]
+    },
+    {
+      "id": "WA10-T02 / S14",
+      "expected": "Restore with an unknown external effect does not blind replay; leases invalidated; index rebuilt.",
+      "actual": "ExternalObservation::Unknown -> hold_unknown, dispatch_gate_open=false, resumed=false, blind_replay_free=true; 2 leases invalidated at generation 99; index rebuilt 2/stable 1; credentials re-resolved.",
+      "status": "PASS",
+      "evidence": ["tests/system/restore/gates.rs", "platform/wind-platform/src/restore/mod.rs"]
+    },
+    {
+      "id": "WA10-T03 / S13",
+      "expected": "Upgrade crash + schema rollback keeps release/schema consistent at the accepted digest.",
+      "actual": "Crash at DOWNLOAD/VERIFY/MIGRATE/ACTIVATE/HEALTH restores last-good cand-1 and schema 1; clean upgrade commits cand-2/schema 2; precondition rejections MISSING_BACKUP/SCHEMA_INCOMPATIBLE; undrainable incompatible work blocks upgrade.",
+      "status": "PASS",
+      "evidence": ["tests/system/upgrade/gates.rs", "apps/supervisor/src/updates.rs"]
+    },
+    {
+      "id": "WA10-T04 / S15-S16",
+      "expected": "Soak + resource exhaustion + compaction stays bounded with explicit reasons; goals/grants/pins preserved.",
+      "actual": "Bounded run (peak queue 5 < 8, disk < ceiling, compaction completed) -> bounded + pins/grants/goals preserved; queue 20/disk 5000 breach names queue+disk; unfinished compaction not bounded.",
+      "status": "PASS",
+      "evidence": ["tests/system/soak/gates.rs", "evaluation/wind-evaluation/src/release/soak.rs"]
+    },
+    {
+      "id": "WA10-T05",
+      "expected": "Emergency stop + supervisor recovery revoke/stop with correct semantics; ledger preserved.",
+      "actual": "emergency_stop stops 2 units, revokes 2 credential references, ledger_preserved=true; startup recovery restores last-good and resumes; stuck unknown effect held and not resumed.",
+      "status": "PASS",
+      "evidence": ["tests/system/soak/gates.rs", "apps/supervisor/src/recovery.rs"]
+    },
+    {
+      "id": "WA10-T06",
+      "expected": "All S01-S16 in scope have a runner/evidence; unsupported capability is explicit.",
+      "actual": "aggregate_evidence covers 16/16 runners with digests; aggregate_release all-in-scope pass for a passing input; a capability missing a gate is downgraded and named in unsupported + release notes; an incomplete manifest blocks release.",
+      "status": "PASS",
+      "evidence": ["tests/system/soak/gates.rs", "evaluation/wind-evaluation/src/release/mod.rs"]
+    }
+  ],
+  "release_manifest": {
+    "release_id": "wa10-66bc2fa",
+    "tested_revision": "66bc2fa",
+    "config_digest": "sha256:wa10-release-profile",
+    "schema_version": 3,
+    "accepted_digest": "sha256:wa10-accepted",
+    "artifact_hashes": [
+      { "name": "wind-host.exe", "digest": "sha256:wa10-host" },
+      { "name": "wind-router.exe", "digest": "sha256:wa10-router" },
+      { "name": "wind.exe", "digest": "sha256:wa10-cli" }
+    ]
+  },
+  "artifacts": [
+    { "path": "tests/system/installation/gates.rs", "sha256": "e16e80da197f3afb8aa8a878a11399116e3c267703c9f99bfff15c4120f029b8" },
+    { "path": "tests/system/upgrade/gates.rs", "sha256": "7af10ebabbbb1978e7a9914d99dd3b4dbcfb553d1b61b0be4c5e46e1047e44ec" },
+    { "path": "tests/system/restore/gates.rs", "sha256": "0b73b521945c9e9dd9730f877a372e730475db55aea943e161edb9fad0d63eea" },
+    { "path": "tests/system/soak/gates.rs", "sha256": "1571f078945823b009bc857acd4fe45c7c2b76c96ad957c76a99bf5cfa1c2906" },
+    { "path": "apps/supervisor/src/bootstrap.rs", "sha256": "944f2391b68fcb06c11d097ad18e0624f54969ec90390a7ac848baf8ba3adff0" },
+    { "path": "apps/supervisor/src/health.rs", "sha256": "98eb7b2e3b2a861636dac49ee3badfad34068f05abf54838ada29f969d111a2c" },
+    { "path": "apps/supervisor/src/updates.rs", "sha256": "2461bd2d0a41dcec1735b6be5b0a0e1c8e4e7ee0d3c56cac3a40c22b6be2bfa0" },
+    { "path": "apps/supervisor/src/recovery.rs", "sha256": "b17a32361473f0bf7ed384507dbbf45535a7687667ba2f660a2452961daf19a6" },
+    { "path": "platform/wind-platform/src/backup/mod.rs", "sha256": "e8d0c2c6e15a9bc3b36350cc2b318fe6efb7009fa56bd926be7dfa13e44c72be" },
+    { "path": "platform/wind-platform/src/restore/mod.rs", "sha256": "2d2101aef8b8d72b8c9ccbfb05353c9f9cda3702b339c341e4fbccdd814b5d30" },
+    { "path": "evaluation/wind-evaluation/src/release/mod.rs", "sha256": "fbfb8a4c4881ab16ca9186a2ba98bc0d03a0cbcf019ba02cdba14f1f2af863cc" },
+    { "path": "evaluation/wind-evaluation/src/release/soak.rs", "sha256": "9f6479764cd7445830f965c832479ca62fff5c73154448664594c1cfb9d3a19b" }
+  ],
+  "unknowns": [
+    "OS-level ACL/AppContainer enforcement remains a platform probe; the offline gates prove the decision layer, not kernel enforcement.",
+    "The backup module records consistent snapshots but the SQLite VACUUM INTO path is exercised by unit fixtures, not a live multi-GB database.",
+    "Live-model soak with real provider budget is deployment work; the gate uses a deterministic bounded simulation.",
+    "Signing authority is external to the candidate; the gate proves an unsigned release is refused when signature_required=true."
+  ]
+}

@@ -23,11 +23,18 @@
 pub mod error;
 pub mod grading;
 pub mod regression;
+pub mod release;
 pub mod runner;
 pub mod tasks;
 
 pub use error::EvaluationError;
 pub use grading::{grade, Grade, GradeCard, GradeVerdict, HardGate, Metric, MetricScore};
+pub use release::{
+    aggregate_evidence, aggregate_release, evaluate_soak, ArtifactHash, CapabilityDecision,
+    CapabilityMaturity, EvidenceBundle, EvidenceEntry, Maturity, ReleaseGateInput,
+    ReleaseGateReport, ReleaseManifest, ResourceCeiling, ScenarioEvidence, ScenarioId,
+    ScenarioStatus, SoakReport, SoakSample,
+};
 pub use runner::{
     run_suite, EvaluationConfig, EvaluationRunner, SuiteReport, TaskOutcome, TaskRun,
 };

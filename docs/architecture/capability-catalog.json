@@ -510,19 +510,27 @@
       "id": "supervisor",
       "manifest": "apps/supervisor/CAPABILITY.toml",
       "owned_state_machines": [
+        "drain_or_pin",
+        "emergency_stop",
+        "incident_recovery",
         "promotion_authority",
         "release_selection",
         "rollback",
-        "supervisor_restart"
+        "supervisor_restart",
+        "update_lifecycle"
       ],
       "owned_tables": [],
       "public_entrypoints": [
         "wind-supervisor",
+        "wind_supervisor::bootstrap",
+        "wind_supervisor::check_preconditions",
         "wind_supervisor::promote",
+        "wind_supervisor::recover",
         "wind_supervisor::supervise"
       ],
       "root": "apps",
       "test_commands": [
+        "cargo test -p wind-runtime --test installation_gates --test upgrade_gates --test restore_gates --test soak_gates --locked",
         "cargo test -p wind-runtime --test promotion_gates --locked",
         "cargo test -p wind-supervisor --locked"
       ]

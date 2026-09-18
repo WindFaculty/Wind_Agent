@@ -92,6 +92,23 @@ path = "../../tests/system/beta_isolation/gates.rs"
 name = "promotion_gates"
 path = "../../tests/system/promotion/gates.rs"
 
+# WA10 production/release acceptance (WA10-T01..T06).
+[[test]]
+name = "installation_gates"
+path = "../../tests/system/installation/gates.rs"
+
+[[test]]
+name = "upgrade_gates"
+path = "../../tests/system/upgrade/gates.rs"
+
+[[test]]
+name = "restore_gates"
+path = "../../tests/system/restore/gates.rs"
+
+[[test]]
+name = "soak_gates"
+path = "../../tests/system/soak/gates.rs"
+
 # WA04 delegation acceptance (gate matrix WA04-T01..T06).
 [[test]]
 name = "delegation_task_dag"

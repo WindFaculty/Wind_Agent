@@ -1,0 +1,117 @@
+# WA10 release gate scenarios S01-S16 (target-v1).
+# Nguồn: docs/development/target-v1/README.md §6 và WA10-production-release.md.
+# runner trỏ tới test target đã đăng ký trong runtime/wind-runtime/Cargo.toml.
+
+schema_version = 1
+
+[[scenario]]
+id = "S01"
+owner = "WA01"
+runner = "wind-runtime::g04_e2e"
+wa10_gate = "T06"
+requires = ["router", "session"]
+
+[[scenario]]
+id = "S02"
+owner = "WA01"
+runner = "wind-runtime::g04_e2e"
+wa10_gate = "T06"
+requires = ["router", "storage"]
+
+[[scenario]]
+id = "S03"
+owner = "WA03"
+runner = "wind-runtime::delegation_*"
+wa10_gate = "T06"
+requires = ["desktop"]
+
+[[scenario]]
+id = "S04"
+owner = "WA04"
+runner = "wind-runtime::delegation_worker_fencing"
+wa10_gate = "T06"
+requires = ["lease"]
+
+[[scenario]]
+id = "S05"
+owner = "WA04"
+runner = "wind-runtime::delegation_resource_arbitration"
+wa10_gate = "T06"
+requires = ["lease"]
+
+[[scenario]]
+id = "S06"
+owner = "WA01"
+runner = "wind-runtime::p20_verification_auto"
+wa10_gate = "T06"
+requires = ["code-intelligence"]
+
+[[scenario]]
+id = "S07"
+owner = "WA07"
+runner = "wind-runtime::engine_recovery"
+wa10_gate = "T06"
+requires = ["unity", "unreal"]
+
+[[scenario]]
+id = "S08"
+owner = "WA06"
+runner = "wind-runtime::recording_gates"
+wa10_gate = "T06"
+requires = ["capture"]
+
+[[scenario]]
+id = "S09"
+owner = "WA01"
+runner = "wind-runtime::integration_gate"
+wa10_gate = "T06"
+requires = ["integration-sdk"]
+
+[[scenario]]
+id = "S10"
+owner = "WA08"
+runner = "wind-runtime::memory_skills_gates"
+wa10_gate = "T06"
+requires = ["security", "skills"]
+
+[[scenario]]
+id = "S11"
+owner = "WA08"
+runner = "wind-runtime::memory_skills_gates"
+wa10_gate = "T06"
+requires = ["memory"]
+
+[[scenario]]
+id = "S12"
+owner = "WA09"
+runner = "wind-runtime::beta_isolation_gates"
+wa10_gate = "T06"
+requires = ["platform.isolation"]
+
+[[scenario]]
+id = "S13"
+owner = "WA09"
+runner = "wind-runtime::promotion_gates; wind-runtime::upgrade_gates"
+wa10_gate = "T03"
+requires = ["supervisor"]
+
+[[scenario]]
+id = "S14"
+owner = "WA10"
+runner = "wind-runtime::restore_gates"
+wa10_gate = "T02"
+requires = ["platform.backup", "platform.restore"]
+
+[[scenario]]
+id = "S15"
+owner = "WA10"
+runner = "wind-runtime::soak_gates"
+wa10_gate = "T04"
+requires = ["budget", "disk"]
+
+[[scenario]]
+id = "S16"
+owner = "WA10"
+runner = "wind-runtime::soak_gates; wind-runtime::memory_skills_gates"
+wa10_gate = "T04"
+requires = ["compaction"]

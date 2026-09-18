@@ -12,19 +12,41 @@
 #![allow(clippy::result_large_err)]
 
 pub mod args;
+pub mod bootstrap;
+pub mod health;
 pub mod promotion;
+pub mod recovery;
 pub mod releases;
 pub mod rollback;
+pub mod updates;
 
 pub use args::{ArgError, SupervisorArgs};
+pub use bootstrap::{
+    bootstrap, safe_diagnostics, sanitize_detail, verify_artifacts, ArtifactCheck, ArtifactDigest,
+    BootstrapOutcome, BootstrapRejection, BootstrapRequest, DiagnosticEntry, DiagnosticReport,
+    DiagnosticStatus, IntegrityReport,
+};
+pub use health::{
+    evaluate as evaluate_health, evaluate_resources, slow_consumer, CrashLoopDetector, HealthProbe,
+    HealthSnapshot, HealthState, ProbeKind, ResourceLimits, ResourceReport, ResourceSample,
+};
 pub use promotion::{
     promote, Actor, ActorKind, PromotionDecision, PromotionRejection, PromotionRequest,
     SchemaCompatibility, UserAcceptanceRecord,
+};
+pub use recovery::{
+    emergency_stop, recover, EmergencyStopOutcome, EmergencyStopRequest, Incident, IncidentKind,
+    RecoveryContext, RecoveryOutcome, RecoveryStep, RecoveryStepStatus,
 };
 pub use releases::{ReleaseChannel, ReleaseManifest, ReleaseRegistry};
 pub use rollback::{
     attempt_activation, rehearse, rollback, ActivationAttempt, ActivationPhase, RehearsalReport,
     RehearsalStep, RollbackFixture, RollbackPlan, RollbackReceipt, RollbackStep,
+};
+pub use updates::{
+    apply_update, check_preconditions, drain_or_pin, uninstall_plan, DataPolicy, DrainMode,
+    DrainReport, RunningWork, UninstallPlan, UpdateCheck, UpdateOutcome, UpdatePhase,
+    UpdatePreconditions, UpdateRejection,
 };
 
 use std::path::PathBuf;
