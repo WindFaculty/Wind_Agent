@@ -75,6 +75,23 @@ pub enum CaptureError {
 
     #[error("capture worker is busy: {0}")]
     Busy(String),
+
+    // --- WP06 native media path (FND-05, AC12/AC14) ---
+
+    #[error("ffmpeg is not available: {0}")]
+    FFmpegUnavailable(String),
+
+    #[error("media command failed ({command}): {reason}")]
+    MediaCommandFailed { command: String, reason: String },
+
+    #[error("media probe failed for {path}: {reason}")]
+    MediaProbeFailed { path: String, reason: String },
+
+    #[error("media output does not meet the profile: {reason}")]
+    MediaProfileMismatch { reason: String },
+
+    #[error("segment store io error at {path}: {reason}")]
+    StoreIo { path: String, reason: String },
 }
 
 #[cfg(test)]

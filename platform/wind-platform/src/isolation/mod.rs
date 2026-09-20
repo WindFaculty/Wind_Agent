@@ -13,10 +13,12 @@
 //! policy the enforcement must satisfy.
 
 pub mod broker;
+pub mod channel;
 pub mod profile;
 pub mod trust;
 
 pub use broker::{BrokerDecision, CredentialBroker, CredentialGrant};
+pub use channel::{ChannelKind, ChannelLayout, ChannelSeparation, SharedLimits};
 pub use profile::{IsolationAdmission, IsolationProfile, IsolationStrength};
 pub use trust::{
     authorize, AccessDecision, AccessResource, ProtectedPath, ProtectedPathRegistry, TrustZone,

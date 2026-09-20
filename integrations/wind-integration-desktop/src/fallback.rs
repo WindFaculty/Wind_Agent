@@ -12,6 +12,10 @@ use crate::observation::DesktopObservation;
 pub struct ExpectedState {
     pub window_handle: String,
     pub process_id: u32,
+    /// Process start-time generation, when the caller pinned it (AC09).
+    pub process_generation: Option<u64>,
+    /// Target workspace, when the caller pinned it (AC09).
+    pub workspace: Option<String>,
     pub dpi: u32,
     pub revision: u64,
     pub layout_revision: u64,
@@ -45,6 +49,23 @@ pub fn plan_fallback(
     {
         return FallbackDecision::Abort {
             reason: "window identity changed; the original target may be gone".to_string(),
+        };
+    }
+    if expected
+        .process_generation
+        .is_some_and(|generation| current.identity.process_generation != generation)
+    {
+        return FallbackDecision::Abort {
+            reason: "the process restarted; the original target is stale".to_string(),
+        };
+    }
+    if expected
+        .workspace
+        .as_deref()
+        .is_some_and(|workspace| current.identity.workspace != workspace)
+    {
+        return FallbackDecision::Abort {
+            reason: "the target workspace changed; the original target is stale".to_string(),
         };
     }
     if current.identity.dpi != expected.dpi {
@@ -93,8 +114,10 @@ mod tests {
         DesktopObservation {
             identity: WindowIdentity {
                 process_id: 42,
+                process_generation: 1,
                 window_title: "WindPad".to_string(),
                 window_handle: "0xabc".to_string(),
+                workspace: "D:/windpad-workspace".to_string(),
                 dpi,
                 bounds,
             },
@@ -118,6 +141,8 @@ mod tests {
         ExpectedState {
             window_handle: observation.identity.window_handle.clone(),
             process_id: observation.identity.process_id,
+            process_generation: Some(observation.identity.process_generation),
+            workspace: Some(observation.identity.workspace.clone()),
             dpi: observation.identity.dpi,
             revision: observation.revision,
             layout_revision: observation.layout_revision,
@@ -159,6 +184,25 @@ mod tests {
         other.identity.window_handle = "0xdef".to_string();
         assert!(matches!(
             plan_fallback(&expected(&base), &other, "Body"),
+            FallbackDecision::Abort { .. }
+        ));
+    }
+
+    #[test]
+    fn a_restart_or_workspace_change_aborts_the_stale_target() {
+        let base = observation(96, 1, "Body");
+        let mut restarted = observation(96, 1, "Body");
+        restarted.identity.process_generation = 2;
+        restarted.identity.window_handle = "0xdef".to_string();
+        assert!(matches!(
+            plan_fallback(&expected(&base), &restarted, "Body"),
+            FallbackDecision::Abort { .. }
+        ));
+
+        let mut moved = observation(96, 1, "Body");
+        moved.identity.workspace = "D:/other-workspace".to_string();
+        assert!(matches!(
+            plan_fallback(&expected(&base), &moved, "Body"),
             FallbackDecision::Abort { .. }
         ));
     }

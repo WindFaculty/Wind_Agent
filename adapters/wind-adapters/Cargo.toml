@@ -19,6 +19,7 @@ wind-security.workspace = true
 wind-session.workspace = true
 wind-tooling.workspace = true
 wind-workspace.workspace = true
+wind-integration-meshy.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 thiserror.workspace = true

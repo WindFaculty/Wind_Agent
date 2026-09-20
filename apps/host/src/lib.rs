@@ -13,7 +13,7 @@ pub mod args;
 pub use args::{ArgError, HostArgs};
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use wind_platform::ipc::{
     IpcError, NamedPipeConnection, NamedPipeListener, PeerPolicy, PipeOptions,
@@ -21,11 +21,18 @@ use wind_platform::ipc::{
 use wind_runtime::control::{ControlServer, RuntimeControl};
 use wind_runtime::{AppError, LoggingMode, RuntimeOptions, WindRuntime};
 
+/// Default ceiling on control clients served at the same time. The host is a
+/// long-lived service: a held connection (a long task, a paused client) must
+/// never block a second client's health/cancel (WP03/AC03). The bound keeps a
+/// misbehaving client from exhausting host threads.
+pub const DEFAULT_MAX_CONCURRENT_CLIENTS: usize = 16;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostOptions {
     pub channel: String,
     pub workspace_root: std::path::PathBuf,
     pub max_connections: Option<u64>,
+    pub max_concurrent_clients: Option<usize>,
     pub offline: bool,
     pub generation: Option<u64>,
 }
@@ -36,6 +43,7 @@ impl HostOptions {
             channel: args.channel,
             workspace_root: args.workspace,
             max_connections: args.max_connections,
+            max_concurrent_clients: args.max_concurrent_clients,
             offline: args.offline,
             generation: args.generation,
         }
@@ -53,6 +61,12 @@ impl HostOptions {
 
     fn effective_generation(&self) -> u64 {
         self.generation.unwrap_or_else(Self::default_generation)
+    }
+
+    fn effective_max_clients(&self) -> usize {
+        self.max_concurrent_clients
+            .unwrap_or(DEFAULT_MAX_CONCURRENT_CLIENTS)
+            .max(1)
     }
 }
 
@@ -88,20 +102,23 @@ pub fn run(options: HostOptions) -> Result<HostReport, HostError> {
         options.workspace_root.clone(),
         generation,
     );
-    let server = ControlServer::new(control);
+    let server = Arc::new(ControlServer::new(control));
+    let gate = Arc::new(ConnectionGate::new(options.effective_max_clients()));
 
     let listener = NamedPipeListener::bind(
         &options.channel,
         PipeOptions::default().with_client_timeout(Duration::from_secs(2)),
     )?;
     eprintln!(
-        "wind-host ready channel={} pid={} generation={}",
+        "wind-host ready channel={} pid={} generation={} max_clients={}",
         options.channel,
         std::process::id(),
-        generation
+        generation,
+        gate.limit()
     );
 
     let mut served = 0u64;
+    let mut workers = Vec::new();
     loop {
         if let Some(max) = options.max_connections {
             if served >= max {
@@ -110,15 +127,34 @@ pub fn run(options: HostOptions) -> Result<HostReport, HostError> {
         }
         match listener.accept(&PeerPolicy::current_user_only()) {
             Ok(connection) => {
-                serve_connection(&server, connection);
+                // Acquire a bounded worker slot before spawning so at most
+                // `max_clients` connections are serviced concurrently.
+                gate.acquire();
+                let server = Arc::clone(&server);
+                let gate = Arc::clone(&gate);
+                workers.push(std::thread::spawn(move || {
+                    serve_connection(&server, connection);
+                    gate.release();
+                }));
                 served += 1;
             }
             Err(IpcError::Denied(reason)) => {
                 eprintln!("wind-host refused a peer: {reason}");
                 continue;
             }
-            Err(other) => return Err(HostError::Ipc(other)),
+            Err(other) => {
+                for worker in workers {
+                    let _ = worker.join();
+                }
+                return Err(HostError::Ipc(other));
+            }
         }
+    }
+
+    // The accept loop has stopped (connection ceiling reached). Wait for the
+    // in-flight workers so every response they were writing is flushed.
+    for worker in workers {
+        let _ = worker.join();
     }
 
     Ok(HostReport {
@@ -126,6 +162,46 @@ pub fn run(options: HostOptions) -> Result<HostReport, HostError> {
         generation,
         connections_served: served,
     })
+}
+
+/// Bounded concurrency gate: at most `limit` connections are serviced at once.
+/// The blocked accept loop applies backpressure instead of spawning unbounded
+/// threads.
+struct ConnectionGate {
+    active: Mutex<usize>,
+    available: Condvar,
+    limit: usize,
+}
+
+impl ConnectionGate {
+    fn new(limit: usize) -> Self {
+        Self {
+            active: Mutex::new(0),
+            available: Condvar::new(),
+            limit: limit.max(1),
+        }
+    }
+
+    fn limit(&self) -> usize {
+        self.limit
+    }
+
+    fn acquire(&self) {
+        let mut active = self.active.lock().unwrap_or_else(|error| error.into_inner());
+        while *active >= self.limit {
+            active = self
+                .available
+                .wait(active)
+                .unwrap_or_else(|error| error.into_inner());
+        }
+        *active += 1;
+    }
+
+    fn release(&self) {
+        let mut active = self.active.lock().unwrap_or_else(|error| error.into_inner());
+        *active = active.saturating_sub(1);
+        self.available.notify_one();
+    }
 }
 
 /// Serve one connection until the peer disconnects or breaks framing. A broken

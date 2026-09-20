@@ -29,6 +29,7 @@
       "enum": [
         "health",
         "task_create",
+        "task_execute",
         "task_get",
         "task_list",
         "task_start",
@@ -50,6 +51,7 @@
       "type": "array",
       "x-values": [
         "task_create",
+        "task_execute",
         "task_start",
         "task_pause",
         "task_resume",

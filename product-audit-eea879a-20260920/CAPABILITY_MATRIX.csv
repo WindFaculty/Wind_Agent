@@ -1,0 +1,37 @@
+capability,declared,implemented,wired_to_production,native_tested,workflow_tested,classification,fnd,evidence,notes
+Architecture/dependency gates,YES,YES,YES(crate wind-architecture-tests),PASS(system-gate),NO,statically_wired,,tests/architecture/*; old F01 5 PASS; rerun scope not audited per-case,gate tests run on windows-real; not a product runtime capability
+Config/setup/CLI/credential,YES,YES,YES(apps/cli),PASS(unit/contract),partial,statically_wired,,apps/cli/src/commands/{setup,config,auth,doctor}.rs; old F02 4 PASS 1 BLOCKED,secret store path not native-verified this audit
+Control plane session lifecycle,YES,YES,YES(apps/host,apps/desktop),PASS(9 control_plane+2 control_e2e),NO,runtime_observed,,TEST_EVIDENCE seq1-2; control_plane.rs,lifecycle + snapshot/tail proved; no goal dispatch
+Goal->CodingLoop execution,partial,YES(CLI),NO(not on control path),NO,NO,statically_wired(CLI only),FND-02,facade/agents.rs:213; chat.rs:483; handler.rs:117,desktop goal silently dropped; blocks AC01/M1
+Multi-client control service,YES,NO,NO,NO,NO,statically_wired(single-client),FND-03,apps/host/src/lib.rs:104-149,serve_connection blocks accept; no 2-live-client test
+Durable idempotency + payload digest,partial,partial(memory cache),partial,partial(same-key only),NO,partial,FND-04,control/handler.rs:57,31,no digest; cache in memory; no conflict test
+Integration host dispatch,partial,YES(fixture),NO(dev-dep only),PASS(fixture gate),NO,fixture_only,FND-01,integration_gate 5 PASS; Cargo.toml dev-deps,no production registration
+Plugin OS process lifecycle,YES,NO,NO,NO,NO,contract_only,FND-06,plugin.rs:220 ensure_running,no spawn/handshake/watchdog
+Browser backend (Edge/Playwright),YES,fixture,NO,NO,NO,fixture_only,FND-01,FND-07,backend.rs:82 interact no text; fixture only,Type has no content; download no receipt; no CDP
+Desktop UI Automation bridge,YES,fixture,NO,NO,NO,fixture_only,FND-01,desktop/bridge.rs + fixture.rs,no UIA COM; set_text unbacked
+Capture/recording video output,partial,partial(WSEG framing),NO,NO,NO,fixture_only,FND-05,container.rs MAGIC WSEG; encoding/mod.rs,no WGC/WASAPI/encoder/muxer; F18 8 cases all PARTIAL
+Audio capture (WASAPI loopback),partial,model only,NO,NO,NO,fixture_only,FND-05,capture/src/audio/mod.rs,drift/loss modeled; no device I/O
+Encoder selection/fallback,partial,YES(selection logic),NO,NO,NO,fixture_only,FND-05,encoding/mod.rs select_encoder,declarative probes only; no hardware encode
+Router multi-model/provider,partial,partial,partial,NO,NO,partial,FND-08,production.rs:355 duplicate provider,rejects multiple instances per provider; xKiro multi-model blocked
+Router/retry/quota owner,partial,partial,partial,partial(unit),NO,partial,,services/router/wind-router/*,physical retry owner not fully traced this audit
+Memory capability,YES,YES,NO(dev-dep only),PASS(gate),NO,statically_wired(contract),FND-01,capabilities/memory/wind-memory; memory_skills_gates,no production call site
+Skills capability,YES,YES,NO(dev-dep only),PASS(gate),NO,statically_wired(contract),FND-01,capabilities/skills/wind-skills; memory_skills_gates,no production call site
+Evolution/beta capability,YES,YES,NO(dev-dep only),PASS(gate),NO,statically_wired(contract),FND-01,capabilities/evolution/wind-evolution; beta_isolation_gates,no production call site
+Evaluation capability,YES,YES,NO(dev-dep only),PASS(gate),NO,statically_wired(contract),FND-01,evaluation/wind-evaluation; beta_isolation_gates,no production call site
+Supervisor release/promotion/rollback,YES,YES(contract),partial,partial(gates),NO,statically_wired,FND-01,apps/supervisor; promotion_gates,not line-traced; dev-dep for runtime
+Unreal integration,YES,fixture,NO,NO,NO,fixture_only,FND-01,FND-09,integrations/wind-integration-unreal/{bridge,fixture}.rs,no editor plugin; no Unreal installed
+Unity integration,YES,fixture,NO,NO,NO,fixture_only,FND-01,FND-09,integrations/wind-integration-unity/{bridge,fixture}.rs,no C# editor extension; no Unity installed
+MCP integration,partial,fixture,NO(dev-dep only),PASS(fixture gate),NO,fixture_only,FND-01,integration_gate_mcp target,no live MCP server
+Research integration,YES,fixture,NO,NO,NO,fixture_only,FND-01,integrations/wind-integration-research,no live research backend
+Meshy API integration,NO,NO,NO,NO,NO,not_found_in_search_scope,FND-09,rg -il meshy = plan doc only,PROPOSED; create in WP09
+Blender integration,NO,NO,NO,NO,NO,not_found_in_search_scope,FND-09,rg -il blender = plan doc only,PROPOSED; Blender 4.5 installed locally; create WP10
+VS Code integration,NO,NO,NO,NO,NO,not_found_in_search_scope,FND-09,rg -il vscode = plan+1 test string,VS Code 1.137.0 installed; create WP05
+Code intelligence / symbol tools,YES,YES,partial(via wind-adapters),PASS(unit/contract),NO,statically_wired,FND-01,capabilities/intelligence/*; adapters,indexed tool path present; watcher not implemented (F08-05 0-test)
+Tool pipeline / execution gate,YES,YES,YES(runtime tooling),PASS(unit/gate),NO,statically_wired,,adapters/tools + wind-runtime tooling.rs,no real external app dispatch
+Verification runner / mutation gate,YES,YES,YES(runtime tooling),PASS(gate),NO,statically_wired,,tooling.rs VerificationRunner,offline/scripted verification only
+Task DAG / delegation / worker pool,partial,YES(contract),NO production exec,partial(gates),NO,statically_wired(contract),FND-01,tests/system/delegation/*,child tasks are durable objects; no worker process execution traced
+Scheduler / scheduled jobs,NO,NO,NO,NO,NO,not_found_in_search_scope,,"no scheduler crate/target found in cargo metadata (33 pkgs)",planned WP08
+Budget / cost ledger,partial,partial,partial,partial,NO,partial,,services/router/wind-router budget primitives,budget enforcement not workflow-verified; no live provider
+Desktop app (Tauri UI),NO,contract shell only,NO,NO,NO,contract_only,,"apps/desktop/src/* control-plane shell; no Tauri/renderer found",WP04
+Recorder standalone process,NO,NO,NO,NO,NO,not_found_in_search_scope,FND-05,no recorder binary in cargo metadata,WP06
+Persistent segment store,NO,NO,NO,NO,NO,not_found_in_search_scope,FND-05,InMemorySegmentStore in tests only,WP06

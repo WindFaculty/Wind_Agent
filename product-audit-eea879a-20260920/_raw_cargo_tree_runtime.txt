@@ -1,0 +1,515 @@
+﻿wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+Γö£ΓöÇΓöÇ serde v1.0.229
+Γöé   Γö£ΓöÇΓöÇ serde_core v1.0.229
+Γöé   ΓööΓöÇΓöÇ serde_derive v1.0.229 (proc-macro)
+Γöé       Γö£ΓöÇΓöÇ proc-macro2 v1.0.107
+Γöé       Γöé   ΓööΓöÇΓöÇ unicode-ident v1.0.24
+Γöé       Γö£ΓöÇΓöÇ quote v1.0.47
+Γöé       Γöé   ΓööΓöÇΓöÇ proc-macro2 v1.0.107 (*)
+Γöé       ΓööΓöÇΓöÇ syn v3.0.5
+Γöé           Γö£ΓöÇΓöÇ proc-macro2 v1.0.107 (*)
+Γöé           Γö£ΓöÇΓöÇ quote v1.0.47 (*)
+Γöé           ΓööΓöÇΓöÇ unicode-ident v1.0.24
+Γö£ΓöÇΓöÇ serde_json v1.0.151
+Γöé   Γö£ΓöÇΓöÇ itoa v1.0.18
+Γöé   Γö£ΓöÇΓöÇ memchr v2.8.3
+Γöé   Γö£ΓöÇΓöÇ serde_core v1.0.229
+Γöé   ΓööΓöÇΓöÇ zmij v1.0.23
+Γö£ΓöÇΓöÇ thiserror v2.0.20
+Γöé   ΓööΓöÇΓöÇ thiserror-impl v2.0.20 (proc-macro)
+Γöé       Γö£ΓöÇΓöÇ proc-macro2 v1.0.107 (*)
+Γöé       Γö£ΓöÇΓöÇ quote v1.0.47 (*)
+Γöé       ΓööΓöÇΓöÇ syn v3.0.5 (*)
+Γö£ΓöÇΓöÇ toml v0.8.23
+Γöé   Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γö£ΓöÇΓöÇ serde_spanned v0.6.9
+Γöé   Γöé   ΓööΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γö£ΓöÇΓöÇ toml_datetime v0.6.11
+Γöé   Γöé   ΓööΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   ΓööΓöÇΓöÇ toml_edit v0.22.27
+Γöé       Γö£ΓöÇΓöÇ indexmap v2.14.2
+Γöé       Γöé   Γö£ΓöÇΓöÇ equivalent v1.0.2
+Γöé       Γöé   ΓööΓöÇΓöÇ hashbrown v0.17.1
+Γöé       Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé       Γö£ΓöÇΓöÇ serde_spanned v0.6.9 (*)
+Γöé       Γö£ΓöÇΓöÇ toml_datetime v0.6.11 (*)
+Γöé       Γö£ΓöÇΓöÇ toml_write v0.1.2
+Γöé       ΓööΓöÇΓöÇ winnow v0.7.15
+Γö£ΓöÇΓöÇ tracing v0.1.44
+Γöé   Γö£ΓöÇΓöÇ pin-project-lite v0.2.17
+Γöé   Γö£ΓöÇΓöÇ tracing-attributes v0.1.31 (proc-macro)
+Γöé   Γöé   Γö£ΓöÇΓöÇ proc-macro2 v1.0.107 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ quote v1.0.47 (*)
+Γöé   Γöé   ΓööΓöÇΓöÇ syn v2.0.119
+Γöé   Γöé       Γö£ΓöÇΓöÇ proc-macro2 v1.0.107 (*)
+Γöé   Γöé       Γö£ΓöÇΓöÇ quote v1.0.47 (*)
+Γöé   Γöé       ΓööΓöÇΓöÇ unicode-ident v1.0.24
+Γöé   ΓööΓöÇΓöÇ tracing-core v0.1.36
+Γöé       ΓööΓöÇΓöÇ once_cell v1.21.4
+Γö£ΓöÇΓöÇ wind-adapters v0.1.0 (D:\code_ca_nhan\WindAgent\adapters\wind-adapters)
+Γöé   Γö£ΓöÇΓöÇ reqwest v0.13.5
+Γöé   Γöé   Γö£ΓöÇΓöÇ base64 v0.23.1
+Γöé   Γöé   Γö£ΓöÇΓöÇ bytes v1.12.1
+Γöé   Γöé   Γö£ΓöÇΓöÇ encoding_rs v0.8.41
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ cfg-if v1.0.4
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ core_detect v1.0.0
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ multiversion v0.9.0
+Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ multiversion-macros v0.9.0 (proc-macro)
+Γöé   Γöé   Γöé   Γöé       Γö£ΓöÇΓöÇ proc-macro2 v1.0.107 (*)
+Γöé   Γöé   Γöé   Γöé       Γö£ΓöÇΓöÇ quote v1.0.47 (*)
+Γöé   Γöé   Γöé   Γöé       Γö£ΓöÇΓöÇ rustversion v1.0.23 (proc-macro)
+Γöé   Γöé   Γöé   Γöé       ΓööΓöÇΓöÇ syn v3.0.5 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ multiversion_no_op v1.0.0 (proc-macro)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ scopeguard v1.2.0
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ simdutf8 v0.1.5
+Γöé   Γöé   Γöé   [build-dependencies]
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ rustversion v1.0.23 (proc-macro)
+Γöé   Γöé   Γö£ΓöÇΓöÇ futures-core v0.3.34
+Γöé   Γöé   Γö£ΓöÇΓöÇ futures-util v0.3.34
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ futures-core v0.3.34
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ futures-task v0.3.34
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ pin-project-lite v0.2.17
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ slab v0.4.12
+Γöé   Γöé   Γö£ΓöÇΓöÇ http v1.5.0
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ bytes v1.12.1
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ itoa v1.0.18
+Γöé   Γöé   Γö£ΓöÇΓöÇ http-body v1.1.0
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ bytes v1.12.1
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ http v1.5.0 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ http-body-util v0.1.5
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ bytes v1.12.1
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ futures-core v0.3.34
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ http v1.5.0 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ http-body v1.1.0 (*)
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ pin-project-lite v0.2.17
+Γöé   Γöé   Γö£ΓöÇΓöÇ hyper v1.11.1
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ atomic-waker v1.1.2
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ bytes v1.12.1
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ futures-channel v0.3.34
+Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ futures-core v0.3.34
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ futures-core v0.3.34
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ http v1.5.0 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ http-body v1.1.0 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ httparse v1.10.1
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ httpdate v1.0.3
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ itoa v1.0.18
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ pin-project-lite v0.2.17
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ smallvec v1.16.1
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tokio v1.53.1
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ bytes v1.12.1
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ mio v1.2.3
+Γöé   Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ windows-sys v0.61.2
+Γöé   Γöé   Γöé   Γöé   Γöé       ΓööΓöÇΓöÇ windows-link v0.2.1
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ pin-project-lite v0.2.17
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ socket2 v0.6.5
+Γöé   Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ windows-sys v0.61.2 (*)
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tokio-macros v2.7.2 (proc-macro)
+Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ proc-macro2 v1.0.107 (*)
+Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ quote v1.0.47 (*)
+Γöé   Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ syn v3.0.5 (*)
+Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ windows-sys v0.61.2 (*)
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ want v0.3.1
+Γöé   Γöé   Γöé       ΓööΓöÇΓöÇ try-lock v0.2.5
+Γöé   Γöé   Γö£ΓöÇΓöÇ hyper-rustls v0.27.9
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ http v1.5.0 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ hyper v1.11.1 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ hyper-util v0.1.20
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ base64 v0.22.1
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ bytes v1.12.1
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ futures-channel v0.3.34 (*)
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ futures-util v0.3.34 (*)
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ http v1.5.0 (*)
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ http-body v1.1.0 (*)
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ hyper v1.11.1 (*)
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ ipnet v2.12.2
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ libc v0.2.189
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ percent-encoding v2.3.2
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ pin-project-lite v0.2.17
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ socket2 v0.6.5 (*)
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tokio v1.53.1 (*)
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tower-service v0.3.3
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tracing v0.1.44 (*)
+Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ windows-registry v0.6.1
+Γöé   Γöé   Γöé   Γöé       Γö£ΓöÇΓöÇ windows-link v0.2.1
+Γöé   Γöé   Γöé   Γöé       Γö£ΓöÇΓöÇ windows-result v0.4.1
+Γöé   Γöé   Γöé   Γöé       Γöé   ΓööΓöÇΓöÇ windows-link v0.2.1
+Γöé   Γöé   Γöé   Γöé       ΓööΓöÇΓöÇ windows-strings v0.5.1
+Γöé   Γöé   Γöé   Γöé           ΓööΓöÇΓöÇ windows-link v0.2.1
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ rustls v0.23.44
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ aws-lc-rs v1.18.1
+Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ aws-lc-sys v0.45.0
+Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   [build-dependencies]
+Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ cc v1.4.5
+Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ find-msvc-tools v0.1.12
+Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ jobserver v0.1.35
+Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ getrandom v0.4.3
+Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   Γöé       ΓööΓöÇΓöÇ cfg-if v1.0.4
+Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ shlex v2.0.1
+Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ cmake v0.1.58
+Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ cc v1.4.5 (*)
+Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ dunce v1.0.5
+Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ fs_extra v1.3.0
+Γöé   Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ zeroize v1.9.0
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ once_cell v1.21.4
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ rustls-pki-types v1.15.1
+Γöé   Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ zeroize v1.9.0
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ rustls-webpki v0.103.15
+Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ aws-lc-rs v1.18.1 (*)
+Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ rustls-pki-types v1.15.1 (*)
+Γöé   Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ untrusted v0.9.0
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ subtle v2.6.1
+Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ zeroize v1.9.0
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tokio v1.53.1 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tokio-rustls v0.26.5
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ rustls v0.23.44 (*)
+Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ tokio v1.53.1 (*)
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ tower-service v0.3.3
+Γöé   Γöé   Γö£ΓöÇΓöÇ hyper-util v0.1.20 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ log v0.4.34
+Γöé   Γöé   Γö£ΓöÇΓöÇ mime v0.3.17
+Γöé   Γöé   Γö£ΓöÇΓöÇ percent-encoding v2.3.2
+Γöé   Γöé   Γö£ΓöÇΓöÇ pin-project-lite v0.2.17
+Γöé   Γöé   Γö£ΓöÇΓöÇ rustls v0.23.44 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ rustls-pki-types v1.15.1 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ rustls-platform-verifier v0.7.0
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ log v0.4.34
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ rustls v0.23.44 (*)
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ windows-sys v0.61.2 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde_json v1.0.151 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ sync_wrapper v1.0.2
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ futures-core v0.3.34
+Γöé   Γöé   Γö£ΓöÇΓöÇ tokio v1.53.1 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ tokio-rustls v0.26.5 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ tokio-util v0.7.19
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ bytes v1.12.1
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ futures-core v0.3.34
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ futures-sink v0.3.34
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ pin-project-lite v0.2.17
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ tokio v1.53.1 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ tower v0.5.3
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ futures-core v0.3.34
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ futures-util v0.3.34 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ pin-project-lite v0.2.17
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ sync_wrapper v1.0.2 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tokio v1.53.1 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tower-layer v0.3.3
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ tower-service v0.3.3
+Γöé   Γöé   Γö£ΓöÇΓöÇ tower-http v0.6.11
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ bitflags v2.13.2
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ bytes v1.12.1
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ futures-util v0.3.34 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ http v1.5.0 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ http-body v1.1.0 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ pin-project-lite v0.2.17
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tower v0.5.3 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tower-layer v0.3.3
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tower-service v0.3.3
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ url v2.5.8
+Γöé   Γöé   Γöé       Γö£ΓöÇΓöÇ form_urlencoded v1.2.2
+Γöé   Γöé   Γöé       Γöé   ΓööΓöÇΓöÇ percent-encoding v2.3.2
+Γöé   Γöé   Γöé       Γö£ΓöÇΓöÇ idna v1.1.0
+Γöé   Γöé   Γöé       Γöé   Γö£ΓöÇΓöÇ idna_adapter v1.2.2
+Γöé   Γöé   Γöé       Γöé   Γöé   Γö£ΓöÇΓöÇ icu_normalizer v2.3.0
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ icu_collections v2.3.0
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ displaydoc v0.2.7 (proc-macro)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ proc-macro2 v1.0.107 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ quote v1.0.47 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ syn v3.0.5 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ potential_utf v0.1.6
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ zerovec v0.11.8
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γö£ΓöÇΓöÇ yoke v0.8.3
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γöé   Γö£ΓöÇΓöÇ stable_deref_trait v1.2.1
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γöé   Γö£ΓöÇΓöÇ yoke-derive v0.8.2 (proc-macro)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γöé   Γöé   Γö£ΓöÇΓöÇ proc-macro2 v1.0.107 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γöé   Γöé   Γö£ΓöÇΓöÇ quote v1.0.47 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γöé   Γöé   Γö£ΓöÇΓöÇ syn v2.0.119 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γöé   Γöé   ΓööΓöÇΓöÇ synstructure v0.13.2
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γöé   Γöé       Γö£ΓöÇΓöÇ proc-macro2 v1.0.107 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γöé   Γöé       Γö£ΓöÇΓöÇ quote v1.0.47 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γöé   Γöé       ΓööΓöÇΓöÇ syn v2.0.119 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γöé   ΓööΓöÇΓöÇ zerofrom v0.1.8
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γöé       ΓööΓöÇΓöÇ zerofrom-derive v0.1.7 (proc-macro)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γöé           Γö£ΓöÇΓöÇ proc-macro2 v1.0.107 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γöé           Γö£ΓöÇΓöÇ quote v1.0.47 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γöé           Γö£ΓöÇΓöÇ syn v2.0.119 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γöé           ΓööΓöÇΓöÇ synstructure v0.13.2 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       Γö£ΓöÇΓöÇ zerofrom v0.1.8 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé       ΓööΓöÇΓöÇ zerovec-derive v0.11.6 (proc-macro)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé           Γö£ΓöÇΓöÇ proc-macro2 v1.0.107 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé           Γö£ΓöÇΓöÇ quote v1.0.47 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé           ΓööΓöÇΓöÇ syn v3.0.5 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ utf8_iter v1.0.4
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ yoke v0.8.3 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ zerofrom v0.1.8 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ zerovec v0.11.8 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ icu_normalizer_data v2.3.0
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ icu_provider v2.3.1
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ displaydoc v0.2.7 (proc-macro) (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ icu_locale_core v2.3.0
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ displaydoc v0.2.7 (proc-macro) (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ litemap v0.8.3
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tinystr v0.8.4
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ displaydoc v0.2.7 (proc-macro) (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ zerovec v0.11.8 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ writeable v0.6.4
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ zerovec v0.11.8 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ writeable v0.6.4
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ yoke v0.8.3 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ zerofrom v0.1.8 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ zerotrie v0.2.5
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ displaydoc v0.2.7 (proc-macro) (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ yoke v0.8.3 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ zerofrom v0.1.8 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ zerovec v0.11.8 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ smallvec v1.16.1
+Γöé   Γöé   Γöé       Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ zerovec v0.11.8 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé   ΓööΓöÇΓöÇ icu_properties v2.3.0
+Γöé   Γöé   Γöé       Γöé   Γöé       Γö£ΓöÇΓöÇ displaydoc v0.2.7 (proc-macro) (*)
+Γöé   Γöé   Γöé       Γöé   Γöé       Γö£ΓöÇΓöÇ icu_collections v2.3.0 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé       Γö£ΓöÇΓöÇ icu_locale_core v2.3.0 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé       Γö£ΓöÇΓöÇ icu_properties_data v2.3.0
+Γöé   Γöé   Γöé       Γöé   Γöé       Γö£ΓöÇΓöÇ icu_provider v2.3.1 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé       Γö£ΓöÇΓöÇ zerotrie v0.2.5 (*)
+Γöé   Γöé   Γöé       Γöé   Γöé       ΓööΓöÇΓöÇ zerovec v0.11.8 (*)
+Γöé   Γöé   Γöé       Γöé   Γö£ΓöÇΓöÇ smallvec v1.16.1
+Γöé   Γöé   Γöé       Γöé   ΓööΓöÇΓöÇ utf8_iter v1.0.4
+Γöé   Γöé   Γöé       ΓööΓöÇΓöÇ percent-encoding v2.3.2
+Γöé   Γöé   Γö£ΓöÇΓöÇ tower-service v0.3.3
+Γöé   Γöé   ΓööΓöÇΓöÇ url v2.5.8 (*)
+Γöé   Γö£ΓöÇΓöÇ rusqlite v0.31.0
+Γöé   Γöé   Γö£ΓöÇΓöÇ bitflags v2.13.2
+Γöé   Γöé   Γö£ΓöÇΓöÇ fallible-iterator v0.3.0
+Γöé   Γöé   Γö£ΓöÇΓöÇ fallible-streaming-iterator v0.1.9
+Γöé   Γöé   Γö£ΓöÇΓöÇ hashlink v0.9.1
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ hashbrown v0.14.5
+Γöé   Γöé   Γöé       ΓööΓöÇΓöÇ ahash v0.8.12
+Γöé   Γöé   Γöé           Γö£ΓöÇΓöÇ cfg-if v1.0.4
+Γöé   Γöé   Γöé           Γö£ΓöÇΓöÇ once_cell v1.21.4
+Γöé   Γöé   Γöé           ΓööΓöÇΓöÇ zerocopy v0.8.57
+Γöé   Γöé   Γöé           [build-dependencies]
+Γöé   Γöé   Γöé           ΓööΓöÇΓöÇ version_check v0.9.5
+Γöé   Γöé   Γö£ΓöÇΓöÇ libsqlite3-sys v0.28.0
+Γöé   Γöé   Γöé   [build-dependencies]
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ cc v1.4.5 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ pkg-config v0.3.34
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ vcpkg v0.2.15
+Γöé   Γöé   ΓööΓöÇΓöÇ smallvec v1.16.1
+Γöé   Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γö£ΓöÇΓöÇ serde_json v1.0.151 (*)
+Γöé   Γö£ΓöÇΓöÇ sha2 v0.10.9
+Γöé   Γöé   Γö£ΓöÇΓöÇ cfg-if v1.0.4
+Γöé   Γöé   Γö£ΓöÇΓöÇ cpufeatures v0.2.17
+Γöé   Γöé   ΓööΓöÇΓöÇ digest v0.10.7
+Γöé   Γöé       Γö£ΓöÇΓöÇ block-buffer v0.10.4
+Γöé   Γöé       Γöé   ΓööΓöÇΓöÇ generic-array v0.14.7
+Γöé   Γöé       Γöé       ΓööΓöÇΓöÇ typenum v1.20.1
+Γöé   Γöé       Γöé       [build-dependencies]
+Γöé   Γöé       Γöé       ΓööΓöÇΓöÇ version_check v0.9.5
+Γöé   Γöé       ΓööΓöÇΓöÇ crypto-common v0.1.7
+Γöé   Γöé           Γö£ΓöÇΓöÇ generic-array v0.14.7 (*)
+Γöé   Γöé           ΓööΓöÇΓöÇ typenum v1.20.1
+Γöé   Γö£ΓöÇΓöÇ thiserror v2.0.20 (*)
+Γöé   Γö£ΓöÇΓöÇ tokio v1.53.1 (*)
+Γöé   Γö£ΓöÇΓöÇ toml v0.8.23 (*)
+Γöé   Γö£ΓöÇΓöÇ tracing v0.1.44 (*)
+Γöé   Γö£ΓöÇΓöÇ tree-sitter v0.24.7
+Γöé   Γöé   Γö£ΓöÇΓöÇ regex v1.13.1
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ aho-corasick v1.1.5
+Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ memchr v2.8.3
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ memchr v2.8.3
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ regex-automata v0.4.18
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ aho-corasick v1.1.5 (*)
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ memchr v2.8.3
+Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ regex-syntax v0.8.11
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ regex-syntax v0.8.11
+Γöé   Γöé   Γö£ΓöÇΓöÇ regex-syntax v0.8.11
+Γöé   Γöé   Γö£ΓöÇΓöÇ streaming-iterator v0.1.9
+Γöé   Γöé   ΓööΓöÇΓöÇ tree-sitter-language v0.1.8
+Γöé   Γöé   [build-dependencies]
+Γöé   Γöé   ΓööΓöÇΓöÇ cc v1.4.5 (*)
+Γöé   Γö£ΓöÇΓöÇ tree-sitter-python v0.23.6
+Γöé   Γöé   ΓööΓöÇΓöÇ tree-sitter-language v0.1.8
+Γöé   Γöé   [build-dependencies]
+Γöé   Γöé   ΓööΓöÇΓöÇ cc v1.4.5 (*)
+Γöé   Γö£ΓöÇΓöÇ tree-sitter-rust v0.23.3
+Γöé   Γöé   ΓööΓöÇΓöÇ tree-sitter-language v0.1.8
+Γöé   Γöé   [build-dependencies]
+Γöé   Γöé   ΓööΓöÇΓöÇ cc v1.4.5 (*)
+Γöé   Γö£ΓöÇΓöÇ wind-agent v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\agent\wind-agent)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde_json v1.0.151 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ thiserror v2.0.20 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ tracing v0.1.44 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ wind-kernel v0.1.0 (D:\code_ca_nhan\WindAgent\kernel\wind-kernel)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ serde_json v1.0.151 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ thiserror v2.0.20 (*)
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ time v0.3.55
+Γöé   Γöé   Γöé       Γö£ΓöÇΓöÇ deranged v0.5.8
+Γöé   Γöé   Γöé       Γöé   ΓööΓöÇΓöÇ serde_core v1.0.229
+Γöé   Γöé   Γöé       Γö£ΓöÇΓöÇ num-conv v0.2.2
+Γöé   Γöé   Γöé       Γö£ΓöÇΓöÇ powerfmt v0.2.0
+Γöé   Γöé   Γöé       Γö£ΓöÇΓöÇ serde_core v1.0.229
+Γöé   Γöé   Γöé       Γö£ΓöÇΓöÇ time-core v0.1.9
+Γöé   Γöé   Γöé       ΓööΓöÇΓöÇ time-macros v0.2.32 (proc-macro)
+Γöé   Γöé   Γöé           Γö£ΓöÇΓöÇ num-conv v0.2.2
+Γöé   Γöé   Γöé           ΓööΓöÇΓöÇ time-core v0.1.9
+Γöé   Γöé   Γö£ΓöÇΓöÇ wind-model v0.1.0 (D:\code_ca_nhan\WindAgent\services\router\wind-model)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ serde_json v1.0.151 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ thiserror v2.0.20 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tracing v0.1.44 (*)
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ wind-kernel v0.1.0 (D:\code_ca_nhan\WindAgent\kernel\wind-kernel) (*)
+Γöé   Γöé   ΓööΓöÇΓöÇ wind-tooling v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\execution\wind-tooling)
+Γöé   Γöé       Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé       Γö£ΓöÇΓöÇ serde_json v1.0.151 (*)
+Γöé   Γöé       Γö£ΓöÇΓöÇ sha2 v0.10.9 (*)
+Γöé   Γöé       Γö£ΓöÇΓöÇ thiserror v2.0.20 (*)
+Γöé   Γöé       ΓööΓöÇΓöÇ wind-kernel v0.1.0 (D:\code_ca_nhan\WindAgent\kernel\wind-kernel) (*)
+Γöé   Γö£ΓöÇΓöÇ wind-code-intelligence v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\intelligence\wind-code-intelligence)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ thiserror v2.0.20 (*)
+Γöé   Γöé   ΓööΓöÇΓöÇ wind-kernel v0.1.0 (D:\code_ca_nhan\WindAgent\kernel\wind-kernel) (*)
+Γöé   Γö£ΓöÇΓöÇ wind-context v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\intelligence\context\wind-context)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde_json v1.0.151 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ thiserror v2.0.20 (*)
+Γöé   Γöé   ΓööΓöÇΓöÇ wind-model v0.1.0 (D:\code_ca_nhan\WindAgent\services\router\wind-model) (*)
+Γöé   Γö£ΓöÇΓöÇ wind-kernel v0.1.0 (D:\code_ca_nhan\WindAgent\kernel\wind-kernel) (*)
+Γöé   Γö£ΓöÇΓöÇ wind-model v0.1.0 (D:\code_ca_nhan\WindAgent\services\router\wind-model) (*)
+Γöé   Γö£ΓöÇΓöÇ wind-platform v0.1.0 (D:\code_ca_nhan\WindAgent\platform\wind-platform)
+Γöé   Γöé   Γö£ΓöÇΓöÇ rusqlite v0.31.0 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde_json v1.0.151 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ sha2 v0.10.9 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ thiserror v2.0.20 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ toml v0.8.23 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ tracing v0.1.44 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ tracing-subscriber v0.3.23
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ matchers v0.2.0
+Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ regex-automata v0.4.18 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ nu-ansi-term v0.50.3
+Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ windows-sys v0.61.2 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ once_cell v1.21.4
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ regex-automata v0.4.18 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ serde_json v1.0.151 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ sharded-slab v0.1.7
+Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ lazy_static v1.5.0
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ smallvec v1.16.1
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ thread_local v1.1.10
+Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ cfg-if v1.0.4
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tracing v0.1.44 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tracing-core v0.1.36 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tracing-log v0.2.0
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ log v0.4.34
+Γöé   Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ once_cell v1.21.4
+Γöé   Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ tracing-core v0.1.36 (*)
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ tracing-serde v0.2.0
+Γöé   Γöé   Γöé       Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé   Γöé       ΓööΓöÇΓöÇ tracing-core v0.1.36 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ wind-kernel v0.1.0 (D:\code_ca_nhan\WindAgent\kernel\wind-kernel) (*)
+Γöé   Γöé   ΓööΓöÇΓöÇ windows-sys v0.59.0
+Γöé   Γöé       ΓööΓöÇΓöÇ windows-targets v0.52.6
+Γöé   Γöé           ΓööΓöÇΓöÇ windows_x86_64_msvc v0.52.6
+Γöé   Γö£ΓöÇΓöÇ wind-protocol v0.1.0 (D:\code_ca_nhan\WindAgent\protocol\wind-protocol)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde_json v1.0.151 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ thiserror v2.0.20 (*)
+Γöé   Γöé   ΓööΓöÇΓöÇ wind-kernel v0.1.0 (D:\code_ca_nhan\WindAgent\kernel\wind-kernel) (*)
+Γöé   Γö£ΓöÇΓöÇ wind-security v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\security\wind-security)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde_json v1.0.151 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ thiserror v2.0.20 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ toml v0.8.23 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ tracing v0.1.44 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ wind-kernel v0.1.0 (D:\code_ca_nhan\WindAgent\kernel\wind-kernel) (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ wind-platform v0.1.0 (D:\code_ca_nhan\WindAgent\platform\wind-platform) (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ wind-protocol v0.1.0 (D:\code_ca_nhan\WindAgent\protocol\wind-protocol) (*)
+Γöé   Γöé   ΓööΓöÇΓöÇ wind-tooling v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\execution\wind-tooling) (*)
+Γöé   Γö£ΓöÇΓöÇ wind-session v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\agent\session\wind-session)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde_json v1.0.151 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ thiserror v2.0.20 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ tracing v0.1.44 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ wind-agent v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\agent\wind-agent) (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ wind-kernel v0.1.0 (D:\code_ca_nhan\WindAgent\kernel\wind-kernel) (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ wind-platform v0.1.0 (D:\code_ca_nhan\WindAgent\platform\wind-platform) (*)
+Γöé   Γöé   ΓööΓöÇΓöÇ wind-protocol v0.1.0 (D:\code_ca_nhan\WindAgent\protocol\wind-protocol) (*)
+Γöé   Γö£ΓöÇΓöÇ wind-tooling v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\execution\wind-tooling) (*)
+Γöé   ΓööΓöÇΓöÇ wind-workspace v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\workspace\wind-workspace)
+Γöé       Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé       Γö£ΓöÇΓöÇ serde_json v1.0.151 (*)
+Γöé       Γö£ΓöÇΓöÇ sha2 v0.10.9 (*)
+Γöé       Γö£ΓöÇΓöÇ thiserror v2.0.20 (*)
+Γöé       Γö£ΓöÇΓöÇ tracing v0.1.44 (*)
+Γöé       Γö£ΓöÇΓöÇ wind-kernel v0.1.0 (D:\code_ca_nhan\WindAgent\kernel\wind-kernel) (*)
+Γöé       ΓööΓöÇΓöÇ wind-platform v0.1.0 (D:\code_ca_nhan\WindAgent\platform\wind-platform) (*)
+Γö£ΓöÇΓöÇ wind-agent v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\agent\wind-agent) (*)
+Γö£ΓöÇΓöÇ wind-context v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\intelligence\context\wind-context) (*)
+Γö£ΓöÇΓöÇ wind-kernel v0.1.0 (D:\code_ca_nhan\WindAgent\kernel\wind-kernel) (*)
+Γö£ΓöÇΓöÇ wind-model v0.1.0 (D:\code_ca_nhan\WindAgent\services\router\wind-model) (*)
+Γö£ΓöÇΓöÇ wind-platform v0.1.0 (D:\code_ca_nhan\WindAgent\platform\wind-platform) (*)
+Γö£ΓöÇΓöÇ wind-protocol v0.1.0 (D:\code_ca_nhan\WindAgent\protocol\wind-protocol) (*)
+Γö£ΓöÇΓöÇ wind-router v0.1.0 (D:\code_ca_nhan\WindAgent\services\router\wind-router)
+Γöé   Γö£ΓöÇΓöÇ axum v0.8.4
+Γöé   Γöé   Γö£ΓöÇΓöÇ axum-core v0.5.2
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ bytes v1.12.1
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ futures-core v0.3.34
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ http v1.5.0 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ http-body v1.1.0 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ http-body-util v0.1.5 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ mime v0.3.17
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ pin-project-lite v0.2.17
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ rustversion v1.0.23 (proc-macro)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ sync_wrapper v1.0.2 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ tower-layer v0.3.3
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ tower-service v0.3.3
+Γöé   Γöé   Γö£ΓöÇΓöÇ bytes v1.12.1
+Γöé   Γöé   Γö£ΓöÇΓöÇ form_urlencoded v1.2.2 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ futures-util v0.3.34 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ http v1.5.0 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ http-body v1.1.0 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ http-body-util v0.1.5 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ hyper v1.11.1 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ hyper-util v0.1.20 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ itoa v1.0.18
+Γöé   Γöé   Γö£ΓöÇΓöÇ matchit v0.8.4
+Γöé   Γöé   Γö£ΓöÇΓöÇ memchr v2.8.3
+Γöé   Γöé   Γö£ΓöÇΓöÇ mime v0.3.17
+Γöé   Γöé   Γö£ΓöÇΓöÇ percent-encoding v2.3.2
+Γöé   Γöé   Γö£ΓöÇΓöÇ pin-project-lite v0.2.17
+Γöé   Γöé   Γö£ΓöÇΓöÇ rustversion v1.0.23 (proc-macro)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde_json v1.0.151 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde_path_to_error v0.1.16
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ itoa v1.0.18
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ serde_urlencoded v0.7.1
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ form_urlencoded v1.2.2 (*)
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ itoa v1.0.18
+Γöé   Γöé   Γöé   Γö£ΓöÇΓöÇ ryu v1.0.18
+Γöé   Γöé   Γöé   ΓööΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ sync_wrapper v1.0.2 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ tokio v1.53.1 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ tower v0.5.3 (*)
+Γöé   Γöé   Γö£ΓöÇΓöÇ tower-layer v0.3.3
+Γöé   Γöé   ΓööΓöÇΓöÇ tower-service v0.3.3
+Γöé   Γö£ΓöÇΓöÇ futures-util v0.3.34 (*)
+Γöé   Γö£ΓöÇΓöÇ reqwest v0.13.5 (*)
+Γöé   Γö£ΓöÇΓöÇ rusqlite v0.31.0 (*)
+Γöé   Γö£ΓöÇΓöÇ serde v1.0.229 (*)
+Γöé   Γö£ΓöÇΓöÇ serde_json v1.0.151 (*)
+Γöé   Γö£ΓöÇΓöÇ sha2 v0.10.9 (*)
+Γöé   Γö£ΓöÇΓöÇ thiserror v2.0.20 (*)
+Γöé   Γö£ΓöÇΓöÇ tokio v1.53.1 (*)
+Γöé   Γö£ΓöÇΓöÇ tracing v0.1.44 (*)
+Γöé   Γö£ΓöÇΓöÇ wind-adapters v0.1.0 (D:\code_ca_nhan\WindAgent\adapters\wind-adapters) (*)
+Γöé   Γö£ΓöÇΓöÇ wind-agent v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\agent\wind-agent) (*)
+Γöé   Γö£ΓöÇΓöÇ wind-kernel v0.1.0 (D:\code_ca_nhan\WindAgent\kernel\wind-kernel) (*)
+Γöé   ΓööΓöÇΓöÇ wind-model v0.1.0 (D:\code_ca_nhan\WindAgent\services\router\wind-model) (*)
+Γö£ΓöÇΓöÇ wind-security v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\security\wind-security) (*)
+Γö£ΓöÇΓöÇ wind-session v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\agent\session\wind-session) (*)
+Γö£ΓöÇΓöÇ wind-tooling v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\execution\wind-tooling) (*)
+ΓööΓöÇΓöÇ wind-workspace v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\workspace\wind-workspace) (*)

@@ -9,6 +9,8 @@ pub struct HostArgs {
     pub workspace: PathBuf,
     /// Stop after this many served connections (`None` = run until killed).
     pub max_connections: Option<u64>,
+    /// Bounded ceiling on control clients served concurrently (WP03/AC03).
+    pub max_concurrent_clients: Option<usize>,
     /// Ignore the ambient environment (provider/config discovery) — used by the
     /// supervisor and tests on machines with unrelated global configuration.
     pub offline: bool,
@@ -34,6 +36,7 @@ impl HostArgs {
         let mut channel = None;
         let mut workspace = None;
         let mut max_connections = None;
+        let mut max_concurrent_clients = None;
         let mut offline = false;
         let mut generation = None;
 
@@ -56,6 +59,19 @@ impl HostArgs {
                         ArgError::Invalid("max-connections", error.to_string())
                     })?);
                 }
+                "--max-clients" => {
+                    let raw = iter.next().ok_or(ArgError::MissingValue("max-clients"))?;
+                    let parsed = raw
+                        .parse::<usize>()
+                        .map_err(|error| ArgError::Invalid("max-clients", error.to_string()))?;
+                    if parsed == 0 {
+                        return Err(ArgError::Invalid(
+                            "max-clients",
+                            "must be at least 1".to_string(),
+                        ));
+                    }
+                    max_concurrent_clients = Some(parsed);
+                }
                 "--generation" => {
                     let raw = iter.next().ok_or(ArgError::MissingValue("generation"))?;
                     generation = Some(
@@ -72,6 +88,7 @@ impl HostArgs {
             channel: channel.ok_or(ArgError::Missing("channel"))?,
             workspace: workspace.ok_or(ArgError::Missing("workspace"))?,
             max_connections,
+            max_concurrent_clients,
             offline,
             generation,
         })
@@ -117,6 +134,26 @@ mod tests {
         assert!(matches!(
             HostArgs::parse(args(&["--channel"])),
             Err(ArgError::MissingValue("channel"))
+        ));
+    }
+
+    #[test]
+    fn parses_bounded_concurrency_and_rejects_zero() {
+        let parsed = HostArgs::parse(args(&[
+            "--channel",
+            "default",
+            "--workspace",
+            "C:/ws",
+            "--max-clients",
+            "12",
+        ]))
+        .unwrap();
+        assert_eq!(parsed.max_concurrent_clients, Some(12));
+        assert!(matches!(
+            HostArgs::parse(args(&[
+                "--channel", "default", "--workspace", "C:/ws", "--max-clients", "0",
+            ])),
+            Err(ArgError::Invalid("max-clients", _))
         ));
     }
 }

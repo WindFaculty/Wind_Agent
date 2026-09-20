@@ -7,6 +7,7 @@
 //! unavailable instead of inventing numbers.
 
 use crate::delegation::DelegationView;
+use crate::deliverable::{DeliverableView, ToolHistoryView};
 use crate::plane::ControlPlaneClient;
 use wind_runtime::control::{
     ControlClientError, ControlProjection, ProjectionError, SnapshotView, TaskView,
@@ -35,6 +36,10 @@ pub struct RunView {
     pub events: Vec<EventRecord>,
     pub tool_usage: ToolUsageView,
     pub worker_delegation: DelegationView,
+    /// The projected deliverable, once a turn has produced one.
+    pub deliverable: Option<DeliverableView>,
+    /// Tool calls/receipts observed for this run.
+    pub tool_history: ToolHistoryView,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +56,8 @@ pub struct RunTracker {
     events: Vec<EventRecord>,
     seen: std::collections::BTreeSet<u64>,
     delegation: DelegationView,
+    deliverable: Option<DeliverableView>,
+    tool_history: ToolHistoryView,
 }
 
 impl RunTracker {
@@ -71,6 +78,8 @@ impl RunTracker {
             events: Vec::new(),
             seen: std::collections::BTreeSet::new(),
             delegation: DelegationView::unavailable(),
+            deliverable: None,
+            tool_history: ToolHistoryView::unavailable(),
         }
     }
 
@@ -81,6 +90,25 @@ impl RunTracker {
     /// Attach delegation state fetched separately from the control plane.
     pub fn set_delegation(&mut self, delegation: DelegationView) {
         self.delegation = delegation;
+    }
+
+    /// Attach the projected deliverable produced by a turn.
+    pub fn set_deliverable(&mut self, deliverable: DeliverableView) {
+        self.tool_history = deliverable.tool_history.clone();
+        self.deliverable = Some(deliverable);
+    }
+
+    /// Attach tool calls/receipts fetched separately from the control plane.
+    pub fn set_tool_history(&mut self, history: ToolHistoryView) {
+        self.tool_history = history;
+    }
+
+    pub fn deliverable(&self) -> Option<&DeliverableView> {
+        self.deliverable.as_ref()
+    }
+
+    pub fn tool_history(&self) -> &ToolHistoryView {
+        &self.tool_history
     }
 
     pub fn watermark(&self) -> u64 {
@@ -128,6 +156,8 @@ impl RunTracker {
                 note: "tool usage is not exposed by the WA03 control API".to_string(),
             },
             worker_delegation: self.delegation.clone(),
+            deliverable: self.deliverable.clone(),
+            tool_history: self.tool_history.clone(),
         }
     }
 }
@@ -150,5 +180,24 @@ mod tests {
         assert!(!view.tool_usage.available);
         assert!(view.tool_usage.unknown);
         assert!(!view.worker_delegation.available);
+        assert!(view.deliverable.is_none());
+        assert!(!view.tool_history.available);
+    }
+
+    #[test]
+    fn attaching_a_deliverable_updates_the_run_view() {
+        let mut plane = FakePlane::default();
+        let mut tracker = RunTracker::open(&mut plane, "ses_fake_1").unwrap();
+        let deliverable = DeliverableView::from_delivery(&serde_json::json!({
+            "state": "COMPLETED",
+            "verification": {"state": "PASSED", "results": []},
+            "patch": {"files": [{"path": "bug.txt", "change": "modified", "diff": "+fixed"}]},
+            "report": {"tool_calls": 2}
+        }));
+        tracker.set_deliverable(deliverable);
+        let view = tracker.view();
+        assert!(view.deliverable.unwrap().is_completed());
+        assert!(view.tool_history.available);
+        assert_eq!(view.tool_history.total_calls, 2);
     }
 }

@@ -195,12 +195,138 @@ impl AudioPipeline {
     }
 }
 
+/// One audio/video timecode pairing on the shared monotonic recording clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AvSyncSample {
+    pub at_ms: u64,
+    pub video_timecode_ms: i64,
+    pub audio_timecode_ms: i64,
+}
+
+impl AvSyncSample {
+    /// Signed A/V offset; positive means audio is ahead of video.
+    pub fn offset_ms(&self) -> i64 {
+        self.audio_timecode_ms - self.video_timecode_ms
+    }
+}
+
+/// Measures the A/V offset against the shared monotonic clock and records
+/// device loss. A lost route is never silently replaced; the monitor only
+/// reports the drift it actually measured.
+#[derive(Debug, Clone)]
+pub struct AvSyncMonitor {
+    tolerance_ms: i64,
+    samples: Vec<AvSyncSample>,
+    device_losses: Vec<String>,
+}
+
+impl AvSyncMonitor {
+    /// The WP06 acceptance bound: |A/V offset| <= 80 ms.
+    pub const DEFAULT_TOLERANCE_MS: i64 = 80;
+
+    pub fn new(tolerance_ms: i64) -> Self {
+        Self {
+            tolerance_ms: tolerance_ms.max(0),
+            samples: Vec::new(),
+            device_losses: Vec::new(),
+        }
+    }
+
+    pub fn with_default_tolerance() -> Self {
+        Self::new(Self::DEFAULT_TOLERANCE_MS)
+    }
+
+    pub fn tolerance_ms(&self) -> i64 {
+        self.tolerance_ms
+    }
+
+    pub fn samples(&self) -> &[AvSyncSample] {
+        &self.samples
+    }
+
+    /// Record one video/audio timecode pair, returning the signed offset.
+    pub fn observe(&mut self, at_ms: u64, video_timecode_ms: i64, audio_timecode_ms: i64) -> i64 {
+        let sample = AvSyncSample {
+            at_ms,
+            video_timecode_ms,
+            audio_timecode_ms,
+        };
+        let offset = sample.offset_ms();
+        self.samples.push(sample);
+        offset
+    }
+
+    pub fn max_abs_offset_ms(&self) -> i64 {
+        self.samples
+            .iter()
+            .map(|sample| sample.offset_ms())
+            .max_by_key(|offset| offset.unsigned_abs())
+            .map(|offset| offset.abs())
+            .unwrap_or(0)
+    }
+
+    pub fn latest_offset_ms(&self) -> Option<i64> {
+        self.samples.last().map(AvSyncSample::offset_ms)
+    }
+
+    pub fn drifted_samples(&self) -> usize {
+        self.samples
+            .iter()
+            .filter(|sample| sample.offset_ms().abs() > self.tolerance_ms)
+            .count()
+    }
+
+    /// True when every measured pair stays within the tolerance band.
+    pub fn within_tolerance(&self) -> bool {
+        self.max_abs_offset_ms() <= self.tolerance_ms
+    }
+
+    /// Record a device loss. The monitor never substitutes another device; it
+    /// only makes the loss explicit for the recording receipt.
+    pub fn on_device_loss(&mut self, device: &str) {
+        self.device_losses.push(device.to_string());
+    }
+
+    pub fn device_losses(&self) -> &[String] {
+        &self.device_losses
+    }
+
+    pub fn device_lost(&self) -> bool {
+        !self.device_losses.is_empty()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn mic() -> AudioRoute {
         AudioRoute::new("mic-1", RouteKind::Microphone, "rode-usb")
+    }
+
+    #[test]
+    fn av_offset_is_measured_against_the_declared_tolerance() {
+        let mut monitor = AvSyncMonitor::with_default_tolerance();
+        assert_eq!(monitor.observe(0, 1_000, 1_000), 0);
+        assert_eq!(monitor.observe(100, 1_100, 1_140), 40);
+        assert!(monitor.within_tolerance());
+        assert_eq!(monitor.max_abs_offset_ms(), 40);
+
+        // Audio falls 120 ms behind video: out of the 80 ms band.
+        assert_eq!(monitor.observe(200, 1_200, 1_080), -120);
+        assert!(!monitor.within_tolerance());
+        assert_eq!(monitor.drifted_samples(), 1);
+        assert_eq!(monitor.latest_offset_ms(), Some(-120));
+    }
+
+    #[test]
+    fn a_device_loss_is_explicit_and_never_swaps_the_route() {
+        let mut monitor = AvSyncMonitor::with_default_tolerance();
+        assert!(!monitor.device_lost());
+        monitor.on_device_loss("rode-usb");
+        assert!(monitor.device_lost());
+        assert_eq!(monitor.device_losses(), &["rode-usb".to_string()]);
     }
 
     #[test]

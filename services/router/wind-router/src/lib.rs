@@ -55,6 +55,7 @@
 #![allow(clippy::result_large_err)]
 
 pub mod admin;
+pub mod budget;
 pub mod client;
 pub mod dispatch;
 pub mod http;
@@ -68,11 +69,16 @@ pub mod protocol;
 pub mod report;
 pub mod retention;
 pub mod router;
+pub mod runner_support;
 pub mod security;
 pub mod state;
 pub mod timeout;
 
 pub use admin::RouterAdmin;
+pub use budget::{
+    BudgetError, BudgetLedger, BudgetPolicy, BudgetSnapshot, CatalogCostEstimator, CostEstimator,
+    Reservation, DEFAULT_BUDGET_CAP_USD, DEFAULT_MAX_INFLIGHT,
+};
 pub use client::{RouterClient, RouterClientError, RouterModelPort, SseControl, StreamOutcome};
 pub use dispatch::{
     classify_failure, transient_delay_ms, DispatchPolicy, DispatchScheduler, FailureClass,

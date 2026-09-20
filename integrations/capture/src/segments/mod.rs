@@ -6,9 +6,11 @@
 //! persisted incrementally, which is exactly what crash recovery reconciles.
 
 pub mod container;
+pub mod disk;
 pub mod export;
 pub mod recovery;
 
+pub use disk::{DiskSegmentStore, PublishReceipt, SegmentFormat};
 pub use export::ExportedArtifact;
 pub use recovery::RecoveryReport;
 

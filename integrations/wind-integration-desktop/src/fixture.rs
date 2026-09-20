@@ -13,7 +13,9 @@ use serde_json::{json, Value};
 use wind_integration_sdk::ArtifactRef;
 use wind_kernel::Timestamp;
 
-use crate::bridge::{AppStatus, Bounds, BridgeError, Control, DesktopBridge, WindowIdentity};
+use crate::bridge::{
+    AppIdentity, AppStatus, Bounds, BridgeError, Control, DesktopBridge, WindowIdentity,
+};
 use crate::observation::DesktopObservation;
 
 /// Fixed observation instant for deterministic tests.
@@ -26,7 +28,9 @@ pub struct FixtureDesktopBridge {
     app: Option<String>,
     status: AppStatus,
     process_id: u32,
+    process_generation: u64,
     window_handle: String,
+    workspace: String,
     dpi: u32,
     window_bounds: Bounds,
     document: String,
@@ -36,6 +40,7 @@ pub struct FixtureDesktopBridge {
     saved: BTreeMap<String, String>,
     coordinate_clicks: usize,
     set_text_count: usize,
+    user_takeover: bool,
 }
 
 impl Default for FixtureDesktopBridge {
@@ -50,7 +55,9 @@ impl FixtureDesktopBridge {
             app: None,
             status: AppStatus::Running,
             process_id: 4242,
+            process_generation: 1,
             window_handle: "0xwinpad".to_string(),
+            workspace: "D:/windpad-workspace".to_string(),
             dpi: 96,
             window_bounds: Bounds {
                 x: 100,
@@ -65,6 +72,7 @@ impl FixtureDesktopBridge {
             saved: BTreeMap::new(),
             coordinate_clicks: 0,
             set_text_count: 0,
+            user_takeover: false,
         }
     }
 
@@ -100,12 +108,39 @@ impl FixtureDesktopBridge {
         &self.window_handle
     }
 
+    pub fn process_generation(&self) -> u64 {
+        self.process_generation
+    }
+
+    pub fn workspace(&self) -> &str {
+        &self.workspace
+    }
+
+    /// The stable application identity (AC09).
+    pub fn app_identity(&self) -> AppIdentity {
+        AppIdentity::of(&self.identity())
+    }
+
     /// Simulate a focus/DPI/layout change (WA05-T04).
     pub fn mutate_environment(&mut self) {
         self.dpi += 24;
         self.layout_revision += 1;
         self.revision += 1;
         self.focused_control = Some("Title".to_string());
+    }
+
+    /// Simulate an application restart: a new PID, a new generation and a new
+    /// window handle for the same title (AC09).
+    pub fn restart_process(&mut self) {
+        self.process_id += 1_000;
+        self.process_generation += 1;
+        self.window_handle = format!("0xwinpad-{}", self.process_generation);
+        self.revision += 1;
+    }
+
+    /// Simulate the user grabbing the mouse/keyboard, which pauses automation.
+    pub fn set_user_takeover(&mut self, takeover: bool) {
+        self.user_takeover = takeover;
     }
 
     pub fn set_status(&mut self, status: AppStatus) {
@@ -115,8 +150,10 @@ impl FixtureDesktopBridge {
     fn identity(&self) -> WindowIdentity {
         WindowIdentity {
             process_id: self.process_id,
+            process_generation: self.process_generation,
             window_title: "WindPad".to_string(),
             window_handle: self.window_handle.clone(),
+            workspace: self.workspace.clone(),
             dpi: self.dpi,
             bounds: self.window_bounds,
         }
@@ -168,6 +205,9 @@ impl FixtureDesktopBridge {
     fn guard(&self) -> Result<(), BridgeError> {
         if self.app.is_none() {
             return Err(BridgeError::NotAttached);
+        }
+        if self.user_takeover {
+            return Err(BridgeError::UserTakeover);
         }
         match self.status {
             AppStatus::Running => Ok(()),
@@ -267,10 +307,21 @@ impl DesktopBridge for FixtureDesktopBridge {
         expected: &WindowIdentity,
     ) -> Result<(), BridgeError> {
         self.guard()?;
-        if expected.window_handle != self.window_handle || expected.process_id != self.process_id {
-            return Err(BridgeError::IdentityChanged {
-                expected: expected.window_handle.clone(),
-                found: self.window_handle.clone(),
+        if expected.window_handle != self.window_handle
+            || expected.process_id != self.process_id
+            || expected.process_generation != self.process_generation
+            || expected.workspace != self.workspace
+        {
+            return Err(BridgeError::StaleTarget {
+                reason: format!(
+                    "expected pid {} gen {} hwnd {:?}, found pid {} gen {} hwnd {:?}",
+                    expected.process_id,
+                    expected.process_generation,
+                    expected.window_handle,
+                    self.process_id,
+                    self.process_generation,
+                    self.window_handle,
+                ),
             });
         }
         let _ = (x, y);
@@ -366,5 +417,29 @@ mod tests {
             app.attach("Notepad"),
             Err(BridgeError::AppNotFound(_))
         ));
+    }
+
+    #[test]
+    fn a_restart_changes_the_application_identity() {
+        let mut app = FixtureDesktopBridge::seed();
+        app.attach("WindPad").unwrap();
+        let before = app.app_identity();
+        app.restart_process();
+        let after = app.app_identity();
+        assert_ne!(before, after);
+        assert!(!before.matches(&app.observe().unwrap().identity));
+    }
+
+    #[test]
+    fn user_takeover_pauses_automation() {
+        let mut app = FixtureDesktopBridge::seed();
+        app.attach("WindPad").unwrap();
+        app.set_user_takeover(true);
+        assert!(matches!(
+            app.set_text("Body", "x"),
+            Err(BridgeError::UserTakeover)
+        ));
+        app.set_user_takeover(false);
+        assert!(app.set_text("Body", "x").is_ok());
     }
 }

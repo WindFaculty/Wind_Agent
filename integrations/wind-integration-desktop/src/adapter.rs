@@ -108,7 +108,9 @@ fn map_bridge_error(error: BridgeError) -> Result<AdapterOutcome, AdapterError> 
         | BridgeError::WindowGone
         | BridgeError::Protected
         | BridgeError::AppNotFound(_)
-        | BridgeError::NotAttached => Ok(AdapterOutcome::Blocked {
+        | BridgeError::NotAttached
+        | BridgeError::StaleTarget { .. }
+        | BridgeError::UserTakeover => Ok(AdapterOutcome::Blocked {
             reason: error.to_string(),
         }),
         other => Err(AdapterError::Invalid(other.to_string())),
@@ -216,6 +218,8 @@ impl IntegrationAdapter for DesktopAdapter {
                         "expected_window_handle": {"type": "string"},
                         "expected_dpi": {"type": "integer"},
                         "expected_process_id": {"type": "integer"},
+                        "expected_process_generation": {"type": "integer"},
+                        "expected_workspace": {"type": "string"},
                         "expected_layout_revision": {"type": "integer"},
                         "expected_focus": {"type": "string"},
                     }),
@@ -299,6 +303,15 @@ impl IntegrationAdapter for DesktopAdapter {
                         .get("expected_process_id")
                         .and_then(Value::as_u64)
                         .unwrap_or(0) as u32,
+                    process_generation: call
+                        .arguments
+                        .get("expected_process_generation")
+                        .and_then(Value::as_u64),
+                    workspace: call
+                        .arguments
+                        .get("expected_workspace")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
                     dpi: required_u64(&call.arguments, "expected_dpi")? as u32,
                     revision: required_u64(&call.arguments, "expected_revision")?,
                     layout_revision: call

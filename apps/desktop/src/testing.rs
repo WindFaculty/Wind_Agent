@@ -12,9 +12,11 @@ use wind_runtime::SessionId;
 #[derive(Debug, Default)]
 pub struct FakePlane {
     pub created_goals: Vec<String>,
+    pub executed_goals: Vec<String>,
     pub lifecycle_calls: Vec<String>,
     pub stopped: bool,
     pub next_sequence: u64,
+    pub generation: u64,
     pub fail_next: Option<String>,
 }
 
@@ -39,6 +41,18 @@ impl FakePlane {
         }
     }
 
+    /// A deliverable shaped like the host's `delivery` object.
+    fn delivery() -> Value {
+        serde_json::json!({
+            "turn_id": "turn_fake_1",
+            "state": "COMPLETED",
+            "failure": null,
+            "verification": {"state": "PASSED", "results": [{"required": true, "passed": true, "detail": "ok"}]},
+            "patch": {"truncated": false, "files": [{"path": "bug.txt", "change": "modified", "diff": "-broken\n+fixed\n"}]},
+            "report": {"tool_calls": 2, "mutations": 1, "verification_runs": 1}
+        })
+    }
+
     fn guard(&mut self) -> Result<(), ControlClientError> {
         if let Some(message) = self.fail_next.take() {
             return Err(ControlClientError::Encoding(message));
@@ -53,7 +67,7 @@ impl ControlPlaneClient for FakePlane {
         Ok(HealthView {
             status: "READY".to_string(),
             pid: 1,
-            host_generation: 1,
+            host_generation: self.generation.max(1),
             protocol_version: 1,
             schema_version: 1,
             task_count: 1,
@@ -74,6 +88,55 @@ impl ControlPlaneClient for FakePlane {
             self.created_goals.push(goal.to_string());
         }
         Ok(Self::task("ses_fake_1", "CREATED"))
+    }
+
+    fn create_task_raw(
+        &mut self,
+        _mode: &str,
+        _workspace_root: Option<&str>,
+        goal: Option<&str>,
+        _verify: Option<(&str, &[&str])>,
+        _idempotency_key: &str,
+    ) -> Result<Value, ControlClientError> {
+        self.guard()?;
+        if let Some(goal) = goal {
+            self.created_goals.push(goal.to_string());
+        }
+        let mut task = serde_json::to_value(Self::task("ses_fake_1", "COMPLETED"))
+            .unwrap_or(Value::Null);
+        if let Value::Object(map) = &mut task {
+            map.insert("delivery".to_string(), Self::delivery());
+        }
+        Ok(task)
+    }
+
+    fn execute_task(
+        &mut self,
+        _task_id: &str,
+        goal: &str,
+        _verify: Option<(&str, &[&str])>,
+        _idempotency_key: &str,
+    ) -> Result<Value, ControlClientError> {
+        self.guard()?;
+        self.executed_goals.push(goal.to_string());
+        Ok(serde_json::json!({
+            "task_id": "ses_fake_1",
+            "delivery": Self::delivery(),
+        }))
+    }
+
+    fn emergency_stop(
+        &mut self,
+        _reason: Option<&str>,
+        _idempotency_key: &str,
+    ) -> Result<Value, ControlClientError> {
+        self.guard()?;
+        self.stopped = true;
+        Ok(serde_json::json!({
+            "emergency_stopped": true,
+            "already_stopped": false,
+            "revoked_approvals": 0,
+        }))
     }
 
     fn get_task(&mut self, task_id: &str) -> Result<TaskView, ControlClientError> {
@@ -138,7 +201,7 @@ impl ControlPlaneClient for FakePlane {
             watermark: SnapshotWatermark {
                 task_id: SessionId::new(task_id).expect("fake task id"),
                 sequence: self.next_sequence,
-                generation: 1,
+                generation: self.generation.max(1),
             },
         })
     }
@@ -154,7 +217,7 @@ impl ControlPlaneClient for FakePlane {
             watermark: SnapshotWatermark {
                 task_id: SessionId::new(task_id).expect("fake task id"),
                 sequence: self.next_sequence,
-                generation: 1,
+                generation: self.generation.max(1),
             },
             events: Vec::new(),
             has_more: false,

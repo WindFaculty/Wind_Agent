@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use thiserror::Error;
 
+use crate::launcher::{PluginLaunchSpec, PluginProcess, PluginProcessLauncher};
 use wind_integration_sdk::{IntegrationError, IntegrationHandshake, PROTOCOL_VERSION};
 
 /// Resource limits the trusted runtime applies to a plugin process.
@@ -119,6 +120,18 @@ pub enum PluginError {
     Unavailable(String),
     #[error("plugin {0} is crashed")]
     Crashed(String),
+    #[error("plugin launch spec rejected: {0}")]
+    LaunchSpecRejected(String),
+    #[error("plugin binary digest mismatch: expected {expected}, found {actual}")]
+    BinaryMismatch { expected: String, actual: String },
+    #[error("plugin launch failed: {0}")]
+    LaunchFailed(String),
+    #[error("plugin handshake failed: {0}")]
+    HandshakeFailed(String),
+    #[error("plugin version/protocol mismatch: {0}")]
+    VersionMismatch(String),
+    #[error("plugin {0} has no launch spec")]
+    NoLaunchSpec(String),
 }
 
 impl From<IntegrationError> for PluginError {
@@ -131,6 +144,11 @@ struct PluginEntry {
     spec: PluginSpec,
     capability: String,
     state: PluginState,
+    /// Trusted launch spec; `None` keeps the legacy contract-only behavior for
+    /// in-process fixture adapters.
+    launch_spec: Option<PluginLaunchSpec>,
+    /// The owned, live OS process while the plugin runs.
+    process: Option<PluginProcess>,
 }
 
 /// Registry of known plugins with lazy start by capability.
@@ -192,6 +210,8 @@ impl PluginRegistry {
                 spec,
                 capability,
                 state: PluginState::Stopped,
+                launch_spec: None,
+                process: None,
             },
         );
         Ok(())
@@ -232,12 +252,95 @@ impl PluginRegistry {
         }
     }
 
+    /// Pin the trusted launch spec for a plugin. The binary digest, version and
+    /// identity are validated before anything can be spawned.
+    pub fn set_launch_spec(
+        &mut self,
+        plugin_id: &str,
+        launch_spec: PluginLaunchSpec,
+    ) -> Result<(), PluginError> {
+        launch_spec.validate()?;
+        let entry = self
+            .entries
+            .get_mut(plugin_id)
+            .ok_or_else(|| PluginError::UnknownPlugin(plugin_id.to_string()))?;
+        entry.launch_spec = Some(launch_spec);
+        Ok(())
+    }
+
+    /// PID of the live plugin process, if one is running.
+    pub fn running_pid(&self, plugin_id: &str) -> Option<u32> {
+        self.entries
+            .get(plugin_id)
+            .and_then(|entry| entry.process.as_ref())
+            .map(|process| process.pid)
+    }
+
+    /// Non-destructive liveness probe. A `Running` plugin whose process exited
+    /// is marked `Crashed` (the host survives; the next start relaunches it).
+    pub fn check_liveness(&mut self, plugin_id: &str) -> Result<PluginState, PluginError> {
+        let entry = self
+            .entries
+            .get_mut(plugin_id)
+            .ok_or_else(|| PluginError::UnknownPlugin(plugin_id.to_string()))?;
+        if entry.state == PluginState::Running {
+            if let Some(process) = entry.process.as_mut() {
+                if process.has_crashed() {
+                    entry.process = None;
+                    entry.state = PluginState::Crashed;
+                }
+            }
+        }
+        Ok(entry.state)
+    }
+
+    /// Start the real OS process for a plugin through the concrete launcher.
+    /// Unlike the legacy [`PluginRegistry::ensure_running`], this refuses to
+    /// report `Running` without a verified binary, a live child and a matching
+    /// handshake (AC07). A crashed plugin is restarted with a new launch id.
+    pub fn ensure_running_process(
+        &mut self,
+        plugin_id: &str,
+        launcher: &mut PluginProcessLauncher,
+    ) -> Result<PluginState, PluginError> {
+        let entry = self
+            .entries
+            .get_mut(plugin_id)
+            .ok_or_else(|| PluginError::UnknownPlugin(plugin_id.to_string()))?;
+        match entry.state {
+            PluginState::Unavailable => return Err(PluginError::Unavailable(plugin_id.to_string())),
+            PluginState::Running => {
+                if let Some(process) = entry.process.as_mut() {
+                    if process.is_alive() {
+                        return Ok(PluginState::Running);
+                    }
+                }
+                // A stale "Running" with no live process is a crash.
+                entry.process = None;
+                entry.state = PluginState::Crashed;
+            }
+            PluginState::Stopped | PluginState::Crashed => {}
+        }
+        let spec = entry
+            .launch_spec
+            .clone()
+            .ok_or_else(|| PluginError::NoLaunchSpec(plugin_id.to_string()))?;
+        let process = launcher.launch(&spec)?;
+        entry.process = Some(process);
+        entry.state = PluginState::Running;
+        Ok(PluginState::Running)
+    }
+
     /// Record a crash: the host survives and the next dispatch restarts lazily.
     pub fn mark_crashed(&mut self, plugin_id: &str) -> Result<(), PluginError> {
         let entry = self
             .entries
             .get_mut(plugin_id)
             .ok_or_else(|| PluginError::UnknownPlugin(plugin_id.to_string()))?;
+        if let Some(process) = entry.process.as_mut() {
+            let _ = process.stop();
+        }
+        entry.process = None;
         entry.state = PluginState::Crashed;
         Ok(())
     }
@@ -247,6 +350,10 @@ impl PluginRegistry {
             .entries
             .get_mut(plugin_id)
             .ok_or_else(|| PluginError::UnknownPlugin(plugin_id.to_string()))?;
+        if let Some(process) = entry.process.as_mut() {
+            let _ = process.stop();
+        }
+        entry.process = None;
         entry.state = PluginState::Unavailable;
         Ok(())
     }
@@ -256,6 +363,10 @@ impl PluginRegistry {
             .entries
             .get_mut(plugin_id)
             .ok_or_else(|| PluginError::UnknownPlugin(plugin_id.to_string()))?;
+        if let Some(process) = entry.process.as_mut() {
+            process.stop()?;
+        }
+        entry.process = None;
         entry.state = PluginState::Stopped;
         Ok(())
     }

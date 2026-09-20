@@ -202,6 +202,13 @@ impl ModelRuntime {
                         scenario,
                     )));
                 }
+                ProviderProtocol::Google => {
+                    return Err(AppError::Model(format!(
+                        "instance {} uses protocol \"google\": the Google wire path is not \
+                         implemented yet",
+                        instance.id
+                    )));
+                }
             }
         }
 

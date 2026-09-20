@@ -17,16 +17,25 @@ use super::error::CatalogError;
 pub enum ProviderProtocol {
     OpenRouter,
     Scripted,
+    /// Google's own protocol. Declared so Google-profile models can carry an
+    /// honest protocol identity instead of pretending the Google API is
+    /// OpenRouter-compatible (WP02 plan §3). The native/compatible wire path is
+    /// not implemented yet: dispatch is rejected until a probe locks it down.
+    Google,
 }
 
 impl ProviderProtocol {
-    pub const ALL: [ProviderProtocol; 2] =
-        [ProviderProtocol::OpenRouter, ProviderProtocol::Scripted];
+    pub const ALL: [ProviderProtocol; 3] = [
+        ProviderProtocol::OpenRouter,
+        ProviderProtocol::Scripted,
+        ProviderProtocol::Google,
+    ];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             ProviderProtocol::OpenRouter => "openrouter",
             ProviderProtocol::Scripted => "scripted",
+            ProviderProtocol::Google => "google",
         }
     }
 
@@ -164,6 +173,10 @@ impl StaticModelCatalog {
             display_name: "KiraAI (Chat Completions)".to_string(),
             default_endpoint: Some("https://kiraai.vn/api/v1".to_string()),
         };
+        // WP02: xKiro and Google provider identities (see `target_models`).
+        // xKiro hosts several role models; Google keeps its own protocol.
+        let xkiro = super::target_models::xkiro_provider();
+        let google = super::target_models::google_provider();
 
         let observed = Timestamp::parse("2026-09-11T00:00:00Z")
             .expect("catalog observation timestamp is canonical");
@@ -549,8 +562,13 @@ impl StaticModelCatalog {
             },
         ];
 
+        // WP02 target role models (see `target_models`); appended so the
+        // existing catalog order is unchanged.
+        let mut models = models;
+        models.extend(super::target_models::target_model_records());
+
         Self {
-            providers: vec![openrouter, scripted, kira],
+            providers: vec![openrouter, scripted, kira, xkiro, google],
             models,
         }
     }
@@ -561,6 +579,32 @@ impl StaticModelCatalog {
 
     pub fn models(&self) -> &[ModelRecord] {
         &self.models
+    }
+
+    /// WP02 checklist: every target role model present in this catalog, in
+    /// `TARGET_MODEL_IDS` order. Missing entries are skipped; use
+    /// [`StaticModelCatalog::target_model_checklist`] to detect gaps.
+    pub fn target_models(&self) -> Vec<&ModelRecord> {
+        super::target_models::TARGET_MODEL_IDS
+            .iter()
+            .filter_map(|model_id| self.model(model_id))
+            .collect()
+    }
+
+    /// WP02 checklist as `(model_id, present, capability_set)` triples, so a
+    /// caller can report both gaps and the fail-closed capability status.
+    pub fn target_model_checklist(&self) -> Vec<(&'static str, bool, Option<ModelCapabilitySet>)> {
+        super::target_models::TARGET_MODEL_IDS
+            .iter()
+            .map(|model_id| {
+                let record = self.model(model_id);
+                (
+                    *model_id,
+                    record.is_some(),
+                    record.map(|record| record.capabilities.clone()),
+                )
+            })
+            .collect()
     }
 
     pub fn provider(&self, provider_id: &str) -> Option<&ProviderRecord> {

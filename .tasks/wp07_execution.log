@@ -1,0 +1,868 @@
+[0m
+> build · deepseek-v4.1-flash
+[0m
+[0m→ [0mRead .
+I'll start by exploring the repository structure and understanding the existing patterns before implementing WP07.
+[0m
+[0m$ [0mrtk git log --oneline -5; echo "---"; rtk git status --short
+eea879a test(validation): complete full feature testing campaign F01-F26 and acceptance scenarios
+219a365 feat(wa10): implement production release, lifecycle operations and aggregate acceptance gates
+66bc2fa feat(wa09): implement evolution beta, independent evaluator and promotion boundaries
+edacb05 feat(wa08): implement sourced memory and versioned skill package capabilities
+f9684e5 feat(wa07): implement unity, unreal and research adapters with provenance
+---
+ M Cargo.lock
+ M Cargo.toml
+ D WindAgent_Target_Architecture_v1.html
+ D WindAgent_Target_Architecture_v1.md
+ M apps/cli/src/deps.rs
+ M apps/desktop/Cargo.toml
+ M apps/desktop/src/lib.rs
+ M apps/desktop/src/mission.rs
+ M apps/desktop/src/plane.rs
+ M apps/desktop/src/runs.rs
+ M apps/desktop/src/shell.rs
+ M apps/desktop/src/testing.rs
+ M apps/host/Cargo.toml
+ M apps/host/src/args.rs
+ M apps/host/src/lib.rs
+ M apps/supervisor/Cargo.toml
+ M apps/supervisor/src/lib.rs
+ M integrations/capture/ARCHITECTURE.md
+ M integrations/capture/Cargo.toml
+ M integrations/capture/README.md
+ M integrations/capture/compatibility.md
+ M integrations/capture/src/audio/mod.rs
+ M integrations/capture/src/error.rs
+ M integrations/capture/src/lib.rs
+ M integrations/capture/src/segments/mod.rs
+ M integrations/wind-integration-browser/Cargo.toml
+ M integrations/wind-integration-browser/src/adapter.rs
+ M integrations/wind-integration-browser/src/backend.rs
+ M integrations/wind-integration-browser/src/fixture.rs
+ M integrations/wind-integration-browser/src/lib.rs
+ M integrations/wind-integration-desktop/src/adapter.rs
+ M integrations/wind-integration-desktop/src/bridge.rs
+ M integrations/wind-integration-desktop/src/fallback.rs
+ M integrations/wind-integration-desktop/src/fixture.rs
+ M integrations/wind-integration-desktop/src/lib.rs
+ M integrations/wind-integration-host/Cargo.toml
+ M integrations/wind-integration-host/src/lib.rs
+ M integrations/wind-integration-host/src/plugin.rs
+ M platform/wind-platform/src/isolation/mod.rs
+ M platform/wind-platform/src/lib.rs
+ M protocol/wind-protocol/src/control.rs
+ M runtime/wind-runtime/Cargo.toml
+ M runtime/wind-runtime/src/composition/providers.rs
+ M runtime/wind-runtime/src/control/client.rs
+ M runtime/wind-runtime/src/control/handler.rs
+ M runtime/wind-runtime/src/control/mod.rs
+ M runtime/wind-runtime/tests/dependency_rules.rs
+ M schemas/control-envelope.schema.json
+ M services/router/wind-model/src/catalog/mod.rs
+ M services/router/wind-model/src/catalog/static_catalog.rs
+ M services/router/wind-router/Cargo.toml
+ M services/router/wind-router/src/lib.rs
+ M services/router/wind-router/src/production.rs
+ M services/router/wind-router/src/router.rs
+ M services/router/wind-router/src/state.rs
+ D wind+agent_v3.md
+ D wind_agent_v4.md
+ D wind_agnet_v2.md
+ D windagent_architecture_comparison_report.md
+ D windagent_development_plan.md
+ D windagent_target_architecture.md
+?? .cargo/
+?? .tasks/dispatch_task.py
+?? .tasks/wp00_execution.log
+?? .tasks/wp00_task.md
+?? .tasks/wp01_execution.log
+?? .tasks/wp01_handover.md
+?? .tasks/wp01_task.md
+?? .tasks/wp02_execution.log
+?? .tasks/wp02_handover.md
+?? .tasks/wp02_task.md
+?? .tasks/wp03_execution.log
+?? .tasks/wp03_handover.md
+?? .tasks/wp03_task.md
+?? .tasks/wp04_execution.log
+?? .tasks/wp04_handover.md
+?? .tasks/wp04_task.md
+?? .tasks/wp05_execution.log
+?? .tasks/wp05_fix1_execution.log
+?? .tasks/wp05_fix1_task.md
+?? .tasks/wp05_handover.md
+?? .tasks/wp05_task.md
+?? .tasks/wp06_execution.log
+?? .tasks/wp06_handover.md
+?? .tasks/wp06_task.md
+?? .tasks/wp07_execution.log
+?? .tasks/wp07_task.md
+?? WindAgent_Product_Plan_eea879a_v1.md
+?? apps/desktop/src/deliverable.rs
+?? apps/desktop/src/main.rs
+?? apps/desktop/src/onboarding.rs
+?? apps/desktop/src/reconnect.rs
+?? apps/supervisor/src/baseline.rs
+?? integrations/capture/src/media/
+?? integrations/capture/src/native/
+?? integrations/capture/src/segments/disk.rs
+?? integrations/wind-integration-browser/src/download.rs
+?? integrations/wind-integration-browser/src/profile.rs
+?? integrations/wind-integration-host/src/launcher.rs
+?? integrations/wind-integration-vscode/
+?? platform/wind-platform/src/isolation/channel.rs
+?? platform/wind-platform/src/launch/
+?? product-audit-eea879a-20260920/
+?? runtime/wind-runtime/src/control/deliverable.rs
+?? services/router/wind-model/src/catalog/target_models.rs
+?? services/router/wind-router/src/budget.rs
+?? services/router/wind-router/src/runner_support.rs
+?? tests/system/wp01_foundation.rs
+?? tests/system/wp02_provider_cost.rs
+?? tests/system/wp03_goal_deliverable.rs
+?? tests/system/wp04_desktop_app.rs
+?? tests/system/wp05_native_bridges.rs
+?? tests/system/wp06_recording.rs
+[0m
+[0m→ [0mRead .tasks/wp06_handover.md
+[0m→ [0mRead .tasks/wp04_handover.md
+[0m→ [0mRead integrations/capture/src/lib.rs
+The workspace has substantial uncommitted WP00-WP06 work. Let me examine the existing patterns, especially WP06 (capture) and the desktop crate, plus prior system tests.
+[0m→ [0mRead integrations/capture/src/media/mod.rs
+[0m→ [0mRead integrations/capture/src/native/mod.rs
+[0m→ [0mRead integrations/capture/src/segments/disk.rs
+[0m→ [0mRead tests/system/wp06_recording.rs
+[0m→ [0mRead runtime/wind-runtime/Cargo.toml
+[0m→ [0mRead apps/desktop/Cargo.toml
+[0m→ [0mRead Cargo.toml
+[0m→ [0mRead apps/desktop/src/lib.rs
+[0m→ [0mRead crates/wind-architecture-tests/src/lib.rs
+[0m
+[0m$ [0mGet-Content -LiteralPath "D:\code_ca_nhan\WindAgent\WindAgent_Product_Plan_eea879a_v1.md" | Select-Object -Skip 480 -First 40
+3. Thay fixture-only store b���ng persistent segment store, atomic publish/checksum, disk reserve, retention gi��_ referenced artifacts; WSEG gi��_ cho test n���u c��n nh��ng khA'ng �`��a vA�o path production media.
+4. Recorder executable/process th��-t do supervisor qu���n, direct stop/control �`��Tc l��-p host/model; bounded queues/preview khA'ng ch���n encode.
+5. Mic + system audio track khi �`�����c b��-t; mute/no-device/device loss, audio timestamp vA� clock drift cA3 handling.
+6. Pause/resume/stop/marker/take boundary; host loss ti���p t���c media theo spec vA� d���ng input automation, recorder loss finalize/recover ph��n cA�n l���i.
+7. Export b���ng mux/remux �`A�ng timebase/keyframe/audio; decode toA�n file, khA'ng n��`i bytes tA1y A�.
+
+**Owner:** integrations/capture, platform Windows/process, supervisor, recording UI; concrete encoder/backend cA3 th��� thA�m d����>i owner capture.
+
+**Gate:** 5 phA�t r��"i 30 phA�t 1080p60 v��>i VS Code ho���t �`��Tng; kill renderer/host/recorder �`�����c ki���m �`��Tc l��-p; decode segments/master; disk limit b���ng test volume/fault injection, khA'ng l���p �� th��-t. Audio drift test b���ng marker th��-t n���u b��-t.
+
+### WP07 �?" DA�y chuy��?n bA�i gi���ng hoA�n ch��%nh
+
+**M���c tiA�u:** COURSE-ACCEPT-01 tr��Y thA�nh ch��cc n��ng ng����?i dA1ng ch���y t��� app.
+
+1. Episode/chapter schema, script revision, code snapshot tr����>c/sau, expected test result vA� display step.
+2. Prepare: agent xA�y bA�i vA� test th��-t tr����>c quay, gi��_ failure cA3 ch�� �`A-ch n���u ph���c v��� gi���ng d���y; Khoa xem outline vA� style.
+3. Rehearsal: ch���y trA�nh di��.n trA�n worktree riA�ng, �`o th��?i l�����ng vA� UI readability; bA�o b����>c c��n s��-a tr����>c khi t��`n th��?i gian quay dA�i.
+4. Record: chapter marker, reveal/type/apply code cA3 nh��<p, terminal th��-t; model lA�m planning/repair, khA'ng �`i��?u khi���n t���ng frame.
+5. Pause/rewrite ph��n ch��a quay, retake chapter thA�nh take m��>i, ch��?n take vA� assemble output; khA'ng s��-a l��<ch s��- clip c�c.
+6. Export master/MP4 + script + chapters + code bundle + evidence; visual/text review vA� independent tests.
+7. ThA�m profile 2560A-1600/60; ch���y l���i quality/performance gate riA�ng, khA'ng suy t��� 1080p60. Quay tutorial 16:9 theo l���a ch��?n ��Y A7.
+
+**Owner:** skills builtin/course workflow, agent/workspace/artifact schemas, desktop timeline, capture/VS Code bridge. KhA'ng t���o framework orchestrator th��c hai.
+
+**Gate:** m��Tt bA�i 10�?"15 phA�t �`��y �`��; s��-a l���i m��Tt chapter khA'ng quay toA�n bA�i; video/code �`A�ng nhau; 30 phA�t soak native profile tr����>c khi cA'ng b��`. 2 gi��? soak ��Y milestone dA1ng dA�i, ch��% trA�n c���u hA�nh �`A� ��n.
+
+### WP08 �?" T��� ch���y theo l��<ch vA� ph���c h��"i nhi���m v��� dA�i
+
+**M���c tiA�u:** giao nhi���m v��� r��"i r��?i kh��?i app; h��� th��`ng ch��? �`A�ng �`i��?u ki���n, khA'ng t��� h��?ng vA� sleep/quota.
+
+1. Durable schedule/occurrence/missed-run policy theo A5; UI t���o/s��-a/t��_t l��<ch vA� xem next run.
+2. Checkpoint sau chapter/asset/shot/tool receipt; task khA'ng gi��_ slot GPU/GUI trong lA�c ch��? model/quota n���u khA'ng c��n.
+3. Resume sau reboot, m���t m���ng, provider daily exhausted, expired login, project b��< Khoa s��-a; stale context/assets ph���i revalidate.
+4. Job lo���i headless/interactive/GPU cA3 eligibility khA�c nhau; locked session park GUI, render headless ch��% ch���y n���u app/backend h��- tr��� �`A� probe.
+5. Global limits 2�?"3 task/3�?"5 workers, fairness stable/beta, no overlap project, deadlines vA� human attention queue.
+6. K��� ho���ch pre-grant �`�� scope �`��� khA'ng h��?i t���ng b����>c; hA�nh �`��Tng ngoA�i scope ho���c cost ch��a xA�c minh ph���i d���ng cA3 lA� do.
+
+**Gate:** l��<ch test ch���y �`A�ng m��Tt occurrence; restart/sleep/missed trigger khA'ng duplicate; 3 task cA3 task waiting khA'ng treo c��� queue; m��Tt run 2 gi��? �`i qua checkpoint/compaction v��>i deliverable �`A�ng. KhA'ng c��n g��?i API tr��� phA- liA�n t���c �`��� test clock/scheduler.
+
+### WP09 �?" Meshy API vA� qu���n lA� asset
+[0m
+[0m$ [0mGet-ChildItem -Path "tests\architecture" -Recurse -File | Select-Object FullName; echo "---"; Get-ChildItem -Path "integrations\wind-integration-vscode\src" -Recurse -File | Select-Object Name; echo "--- workspace ---"; Get-ChildItem -Path "capabilities\workspace\wind-workspace\src" -Recurse -File | Select-Object Name
+FullName                                                            
+--------                                                            
+D:\code_ca_nhan\WindAgent\tests\architecture\ai_navigation.rs       
+D:\code_ca_nhan\WindAgent\tests\architecture\cyclic_dependencies.rs 
+D:\code_ca_nhan\WindAgent\tests\architecture\dependency_direction.rs
+D:\code_ca_nhan\WindAgent\tests\architecture\file_size.rs           
+D:\code_ca_nhan\WindAgent\tests\architecture\forbidden_imports.rs   
+D:\code_ca_nhan\WindAgent\tests\architecture\metadata.valid.json    
+D:\code_ca_nhan\WindAgent\tests\architecture\metadata.violation.json
+D:\code_ca_nhan\WindAgent\tests\architecture\module_boundaries.rs   
+D:\code_ca_nhan\WindAgent\tests\architecture\public_surface.rs      
+D:\code_ca_nhan\WindAgent\tests\architecture\README.md              
+---
+                                                                    
+                                                                    
+                                                                    
+                                                                    
+--- workspace ---
+[0m
+[0m✱ [0mGlob "integrations/wind-integration-vscode/src/**/*.rs"[90m 4 matches[0m
+[0m→ [0mRead tests/architecture/file_size.rs
+[0m→ [0mRead tests/architecture/dependency_direction.rs
+[0m✱ [0mGlob "capabilities/workspace/wind-workspace/src/**/*.rs"[90m 12 matches[0m
+[0m→ [0mRead tests/architecture/forbidden_imports.rs
+[0m→ [0mRead tests/architecture/module_boundaries.rs
+[0m→ [0mRead tests/architecture/public_surface.rs
+[0m→ [0mRead integrations/capture/Cargo.toml
+[0m→ [0mRead apps/cli/src/deps.rs
+[0m→ [0mRead integrations/wind-integration-vscode/src/bridge.rs
+[0m→ [0mRead integrations/wind-integration-vscode/src/lib.rs
+[0m→ [0mRead capabilities/workspace/wind-workspace/src/worktrees/mod.rs
+[0m→ [0mRead integrations/wind-integration-vscode/src/fixture.rs
+[0m→ [0mRead runtime/wind-runtime/src/lib.rs
+[0m→ [0mRead apps/desktop/src/deliverable.rs
+[0m→ [0mRead integrations/capture/src/segments/mod.rs
+[0m→ [0mRead tests/system/wp05_native_bridges.rs
+[0m→ [0mRead integrations/capture/src/error.rs
+[0m
+[0m$ [0m& ffmpeg -version 2>&1 | Select-Object -First 1; echo "---ffprobe---"; & ffprobe -version 2>&1 | Select-Object -First 1; echo "---env---"; echo "WIND_FFMPEG=$env:WIND_FFMPEG"; echo "WIND_FFPROBE=$env:WIND_FFPROBE"
+ffmpeg version 8.1.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers
+---ffprobe---
+ffprobe version 8.1.2-full_build-www.gyan.dev Copyright (c) 2007-2026 the FFmpeg developers
+---env---
+WIND_FFMPEG=
+WIND_FFPROBE=
+[0m
+[0m# [0mTodos
+[•] Implement course schema module (Episode/Chapter/Take/Script/CodeSnapshot/DisplayStep/Profile/Manifest)
+[ ] Implement worktree runner (materialize + real command execution)
+[ ] Implement 5-stage pipeline (prepare/rehearsal/record/retake/export)
+[ ] Wire course module + add wind-capture dependency to wind-runtime
+[ ] Write tests/system/wp07_course_pilot.rs and register target
+[ ] Run cargo check --workspace --locked and cargo test iteratively
+[ ] Write .tasks/wp07_handover.md
+[0m
+This is a substantial task. Let me set up a plan and begin implementing.
+[0m← [0mWrite runtime/wind-runtime/src/course/error.rs
+Wrote file successfully.
+[0m
+[0m← [0mWrite runtime/wind-runtime/src/course/schema.rs
+Wrote file successfully.
+[0m
+[0m← [0mWrite runtime/wind-runtime/src/course/runner.rs
+Wrote file successfully.
+[0m
+[0m← [0mWrite runtime/wind-runtime/src/course/pipeline.rs
+Wrote file successfully.
+[0m
+[0m← [0mWrite runtime/wind-runtime/src/course/mod.rs
+Wrote file successfully.
+[0m
+[0m← [0mEdit runtime/wind-runtime/src/lib.rs
+Index: D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\lib.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\lib.rs
++++ D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\lib.rs
+@@ -21,8 +21,9 @@
+ 
+ pub mod bootstrap;
+ pub(crate) mod composition;
+ pub mod control;
++pub mod course;
+ pub mod diagnostics;
+ pub mod facade;
+ 
+ // Composition root.
+
+[0m
+Now wire the module into lib.rs and add the wind-capture dependency.
+[0m← [0mEdit runtime/wind-runtime/Cargo.toml
+Index: D:\code_ca_nhan\WindAgent\runtime\wind-runtime\Cargo.toml
+===================================================================
+--- D:\code_ca_nhan\WindAgent\runtime\wind-runtime\Cargo.toml
++++ D:\code_ca_nhan\WindAgent\runtime\wind-runtime\Cargo.toml
+@@ -19,8 +19,9 @@
+ wind-security.workspace = true
+ wind-session.workspace = true
+ wind-tooling.workspace = true
+ wind-workspace.workspace = true
++wind-capture.workspace = true
+ serde.workspace = true
+ serde_json.workspace = true
+ sha2.workspace = true
+ thiserror.workspace = true
+
+[0m
+[0m← [0mEdit runtime/wind-runtime/Cargo.toml
+Index: D:\code_ca_nhan\WindAgent\runtime\wind-runtime\Cargo.toml
+===================================================================
+--- D:\code_ca_nhan\WindAgent\runtime\wind-runtime\Cargo.toml
++++ D:\code_ca_nhan\WindAgent\runtime\wind-runtime\Cargo.toml
+@@ -37,9 +37,8 @@
+ wind-integration-browser.workspace = true
+ wind-integration-desktop.workspace = true
+ wind-integration-vscode.workspace = true
+ wind-integration-mcp.workspace = true
+-wind-capture.workspace = true
+ wind-code-intelligence.workspace = true
+ wind-integration-unity.workspace = true
+ wind-integration-unreal.workspace = true
+ wind-integration-research.workspace = true
+
+[0m
+[0m← [0mEdit runtime/wind-runtime/src/course/pipeline.rs
+Index: D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\course\pipeline.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\course\pipeline.rs
++++ D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\course\pipeline.rs
+@@ -100,9 +100,10 @@
+     pub retake: bool,
+ }
+ 
+ /// A take chosen for the master, in chapter order.
+-#[derive(Debug, Clone, PartialEq, Eq)]
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(deny_unknown_fields)]
+ pub struct SelectedTake {
+     pub chapter_id: String,
+     pub ordinal: u32,
+     pub take_id: String,
+
+[0m
+[0m← [0mEdit runtime/wind-runtime/src/course/pipeline.rs
+Index: D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\course\pipeline.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\course\pipeline.rs
++++ D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\course\pipeline.rs
+@@ -536,15 +536,15 @@
+ bundle_files.push("code/snapshots.json".to_string());
+ 
+ // Test evidence: prepare outcomes, take integrity and the decode report.
+ let evidence = serde_json::json!({
+-    "episode_id": self.episode.episode_id,
++    "episode_id": self.episode.episode_id.clone(),
+     "profile": self.episode.profile,
+-    "prepare": self.prepare,
+-    "selected_takes": selected,
++    "prepare": self.prepare.clone(),
++    "selected_takes": selected.clone(),
+     "decode_oracle_exit_code": decode.exit_code,
+     "decode_oracle_ok": decode.ok(),
+-    "master_sha256": master_sha256,
++    "master_sha256": master_sha256.clone(),
+     "master_duration_ms": master_info.duration_ms,
+ });
+ let evidence_path = bundle_dir.join("evidence").join("test_evidence.json");
+ if let Some(parent) = evidence_path.parent() {
+
+[0m
+[0m$ [0mcargo check -p wind-runtime --lib --locked 2>&1 | Select-Object -Last 60
+cargo :     Checking wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+At line:1 char:1
++ cargo check -p wind-runtime --lib --locked 2>&1 | Select-Object -Last ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Checking wi...e\wind-runtime):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.62s
+[0m
+[0m← [0mWrite tests/system/wp07_course_pilot.rs
+Wrote file successfully.
+[0m
+Now the system test suite. Let me write it.
+[0m← [0mEdit tests/system/wp07_course_pilot.rs
+Index: D:\code_ca_nhan\WindAgent\tests\system\wp07_course_pilot.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\tests\system\wp07_course_pilot.rs
++++ D:\code_ca_nhan\WindAgent\tests\system\wp07_course_pilot.rs
+@@ -383,25 +383,19 @@
+ let rewritten = pipeline.rewrite_script("ch-2", 5_000).unwrap();
+ assert_eq!(rewritten.revision, 2);
+ 
+ // Make the new take meaningfully longer so the assembly is distinguishable.
+-pipeline
+-    .episode_mut()
+-    .chapter_index("ch-2")
+-    .and_then(|index| {
+-        pipeline.episode_mut().chapters[index]
+-            .display_steps
+-            .push(DisplayStep::new(
+-                3,
+-                DisplayStepKind::Reveal,
+-                Some("bug.txt".to_string()),
+-                "ship the fix",
+-                0,
+-                1_000,
+-            ));
+-        Ok(index)
+-    })
+-    .unwrap();
++let chapter_two_index = pipeline.episode().chapter_index("ch-2").unwrap();
++pipeline.episode_mut().chapters[chapter_two_index]
++    .display_steps
++    .push(DisplayStep::new(
++        3,
++        DisplayStepKind::Reveal,
++        Some("bug.txt".to_string()),
++        "ship the fix",
++        0,
++        1_000,
++    ));
+ 
+ let retake = pipeline.retake_chapter("ch-2", 6_000).unwrap();
+ assert!(retake.retake);
+ assert_eq!(retake.take.take_id, "ch-2-take-2");
+
+[0m
+[0m← [0mEdit runtime/wind-runtime/Cargo.toml
+Index: D:\code_ca_nhan\WindAgent\runtime\wind-runtime\Cargo.toml
+===================================================================
+--- D:\code_ca_nhan\WindAgent\runtime\wind-runtime\Cargo.toml
++++ D:\code_ca_nhan\WindAgent\runtime\wind-runtime\Cargo.toml
+@@ -125,8 +125,13 @@
+ [[test]]
+ name = "wp06_recording"
+ path = "../../tests/system/wp06_recording.rs"
+ 
++# WP07 complete course pipeline (COURSE-ACCEPT-01, AC13, AC17).
++[[test]]
++name = "wp07_course_pilot"
++path = "../../tests/system/wp07_course_pilot.rs"
++
+ # WA04 delegation acceptance (gate matrix WA04-T01..T06).
+ [[test]]
+ name = "delegation_task_dag"
+ path = "../../tests/system/delegation/task_dag.rs"
+
+[0m
+[0m$ [0mcargo test -p wind-runtime --test wp07_course_pilot --no-run --locked 2>&1 | Select-Object -Last 80
+cargo :    Compiling wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+At line:1 char:1
++ cargo test -p wind-runtime --test wp07_course_pilot --no-run --locked ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...e\wind-runtime):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.13s
+  Executable ..\..\tests\system\wp07_course_pilot.rs (target\debug\deps\wp07_course_pilot-da260d76fca2bbd0.exe)
+[0m
+[0m$ [0mcargo test -p wind-runtime --test wp07_course_pilot --locked 2>&1 | Select-Object -Last 120
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+
+running 6 tests
+test test_course_schema_and_script_revisions ... FAILED
+test test_prepare_and_rehearsal_isolated_worktree ... FAILED
+test test_course_export_bundle_contains_all_deliverables ... FAILED
+test test_ac13_native_1600p60_profile_independent_aspect ... ok
+test test_record_with_chapter_markers_and_vscode_actions ... ok
+test test_ac17_retake_single_chapter_preserves_history_and_assembles_selected_take ... ok
+
+failures:
+
+---- test_course_schema_and_script_revisions stdout ----
+
+thread 'test_course_schema_and_script_revisions' (35268) panicked at runtime\wind-runtime\..\..\tests\system\wp07_course_pilot.rs:216:5:
+assertion `left == right` failed
+  left: 1
+ right: 3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- test_prepare_and_rehearsal_isolated_worktree stdout ----
+
+thread 'test_prepare_and_rehearsal_isolated_worktree' (18284) panicked at runtime\wind-runtime\..\..\tests\system\wp07_course_pilot.rs:239:38:
+called `Result::unwrap()` on an `Err` value: IntentionalFailurePassed { chapter: "ch-2" }
+
+---- test_course_export_bundle_contains_all_deliverables stdout ----
+
+thread 'test_course_export_bundle_contains_all_deliverables' (39656) panicked at runtime\wind-runtime\..\..\tests\system\wp07_course_pilot.rs:462:24:
+called `Result::unwrap()` on an `Err` value: IntentionalFailurePassed { chapter: "ch-2" }
+
+
+failures:
+    test_course_export_bundle_contains_all_deliverables
+    test_course_schema_and_script_revisions
+    test_prepare_and_rehearsal_isolated_worktree
+
+test result: FAILED. 3 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.43s
+
+At line:1 char:1
++ cargo test -p wind-runtime --test wp07_course_pilot --locked 2>&1 | S ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.20s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running ..\..\tests\system\wp07_course_pilot.rs (target\debug\deps\wp07_course_pilot-da260d76fca2bbd0.exe)
+error: test failed, to rerun pass `-p wind-runtime --test wp07_course_pilot`
+[0m
+[0m→ [0mRead tests/system/wp07_course_pilot.rs[90m [offset=205, limit=20][0m
+[0m
+[0m$ [0m$dir = Join-Path $env:TEMP "windtest1"; New-Item -ItemType Directory -Force -Path $dir | Out-Null; Set-Content -LiteralPath (Join-Path $dir "bug.txt") -Value "status=FIXME" -NoNewline; $cmd = 'powershell -NoProfile -Command "if (Select-String -Quiet -Path ''bug.txt'' -Pattern ''status=FIXED'') { exit 0 } else { exit 1 }"'; & cmd /C $cmd; Write-Output "direct exit=$LASTEXITCODE"; Set-Content -LiteralPath (Join-Path $dir "__wind_test.cmd") -Value ("@echo off`r`n" + $cmd + "`r`n"); & cmd /C (Join-Path $dir "__wind_test.cmd"); Write-Output "script exit=$LASTEXITCODE"
+Select-String : Cannot find path 'D:\code_ca_nhan\WindAgent\bug.txt' because it does not exist.
+At line:1 char:5
++ if (Select-String -Quiet -Path 'bug.txt' -Pattern 'status=FIXED') { e ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : ObjectNotFound: (D:\code_ca_nhan\WindAgent\bug.txt:String) [Select-String], ItemNotFound 
+   Exception
+    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.SelectStringCommand
+ 
+direct exit=1
+Select-String : Cannot find path 'D:\code_ca_nhan\WindAgent\bug.txt' because it does not exist.
+At line:1 char:5
++ if (Select-String -Quiet -Path 'bug.txt' -Pattern 'status=FIXED') { e ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : ObjectNotFound: (D:\code_ca_nhan\WindAgent\bug.txt:String) [Select-String], ItemNotFound 
+   Exception
+    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.SelectStringCommand
+ 
+script exit=1
+[0m
+[0m← [0mEdit runtime/wind-runtime/src/course/runner.rs
+Index: D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\course\runner.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\course\runner.rs
++++ D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\course\runner.rs
+@@ -68,27 +68,41 @@
+     Ok(written)
+ }
+ 
+ /// Run a real command in `cwd` through the platform shell.
++///
++/// The command is written to a throwaway script and executed from there: a
++/// shell string that itself contains quotes (a PowerShell `-Command`) survives
++/// intact, unlike a doubly-quoted `cmd /C "<string>"` invocation.
+ pub fn run_command(command: &str, cwd: &Path) -> Result<CommandOutcome, CourseError> {
+     let started = Instant::now();
+     #[cfg(windows)]
+     let output = {
++        let script = cwd.join("__wind_chapter_test.cmd");
++        let contents = format!("@echo off\r\n{command}\r\n");
++        std::fs::write(&script, contents).map_err(|error| CourseError::io(&script, error))?;
+         let mut process = Command::new("cmd");
+-        process.arg("/C").arg(command);
+-        process
++        process.arg("/C").arg(&script);
++        let result = process
+             .current_dir(cwd)
+             .output()
+-            .map_err(|error| CourseError::Command(error.to_string()))?
++            .map_err(|error| CourseError::Command(error.to_string()));
++        let _ = std::fs::remove_file(&script);
++        result?
+     };
+     #[cfg(not(windows))]
+     let output = {
++        let script = cwd.join("__wind_chapter_test.sh");
++        let contents = format!("#!/bin/sh\n{command}\n");
++        std::fs::write(&script, contents).map_err(|error| CourseError::io(&script, error))?;
+         let mut process = Command::new("sh");
+-        process.arg("-c").arg(command);
+-        process
++        process.arg(&script);
++        let result = process
+             .current_dir(cwd)
+             .output()
+-            .map_err(|error| CourseError::Command(error.to_string()))?
++            .map_err(|error| CourseError::Command(error.to_string()));
++        let _ = std::fs::remove_file(&script);
++        result?
+     };
+     Ok(CommandOutcome {
+         command: command.to_string(),
+         exit_code: output.status.code().unwrap_or(-1),
+
+[0m
+The nested quoting through `cmd /C` is mangling the PowerShell commands. Let me make the runner robust by executing a temporary script file instead.
+[0m← [0mEdit tests/system/wp07_course_pilot.rs
+Index: D:\code_ca_nhan\WindAgent\tests\system\wp07_course_pilot.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\tests\system\wp07_course_pilot.rs
++++ D:\code_ca_nhan\WindAgent\tests\system\wp07_course_pilot.rs
+@@ -137,9 +137,9 @@
+             500,
+         ),
+     ],
+ ));
+-episode.add_chapter(chapter(
++let mut coding = chapter(
+     "ch-3",
+     3,
+     ChapterKind::CodingFeature,
+     "Ship the Feature",
+@@ -153,9 +153,11 @@
+         "fn fixed() { 1 }",
+         100,
+         0,
+     )],
+-));
++);
++coding.script_revision = 3;
++episode.add_chapter(coding);
+ 
+ episode.add_revision(ScriptRevision::new(
+     "ch-1",
+     1,
+
+[0m
+[0m$ [0mcargo test -p wind-runtime --test wp07_course_pilot --locked 2>&1 | Select-Object -Last 80
+cargo :    Compiling wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+
+running 6 tests
+test test_course_schema_and_script_revisions ... ok
+test test_prepare_and_rehearsal_isolated_worktree ... ok
+test test_ac13_native_1600p60_profile_independent_aspect ... ok
+test test_record_with_chapter_markers_and_vscode_actions ... ok
+test test_course_export_bundle_contains_all_deliverables ... ok
+test test_ac17_retake_single_chapter_preserves_history_and_assembles_selected_take ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.18s
+
+At line:1 char:1
++ cargo test -p wind-runtime --test wp07_course_pilot --locked 2>&1 | S ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...e\wind-runtime):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.59s
+     Running ..\..\tests\system\wp07_course_pilot.rs (target\debug\deps\wp07_course_pilot-da260d76fca2bbd0.exe)
+[0m
+All 6 pass. Let me run the course unit tests and then the workspace check.
+[0m$ [0mcargo test -p wind-runtime --lib --locked course:: 2>&1 | Select-Object -Last 40
+cargo :    Compiling wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+At line:1 char:1
++ cargo test -p wind-runtime --lib --locked course:: 2>&1 | Select-Obje ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...e\wind-runtime):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.75s
+
+running 6 tests
+test course::schema::tests::profiles_reduce_to_their_true_aspect_ratio ... ok
+test course::runner::tests::snapshot_paths_cannot_escape_the_worktree ... ok
+test course::schema::tests::intentional_failure_only_accepts_a_nonzero_exit ... ok
+test course::schema::tests::snapshots_hash_ordered_files ... ok
+test course::schema::tests::a_stretched_frame_is_rejected_even_at_the_right_resolution ... ok
+test course::runner::tests::a_real_command_reports_its_exit_code ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.34s
+
+     Running unittests src\lib.rs (target\debug\deps\wind_runtime-bc81fbdc7626d1d0.exe)
+[0m
+[0m# [0mTodos
+[✓] Implement course schema module (Episode/Chapter/Take/Script/CodeSnapshot/DisplayStep/Profile/Manifest)
+[✓] Implement worktree runner (materialize + real command execution)
+[✓] Implement 5-stage pipeline (prepare/rehearsal/record/retake/export)
+[✓] Wire course module + add wind-capture dependency to wind-runtime
+[✓] Write tests/system/wp07_course_pilot.rs and register target
+[•] Run cargo check --workspace --locked and cargo test iteratively
+[ ] Write .tasks/wp07_handover.md
+[0m
+[0m$ [0mcargo check --workspace --locked 2>&1 | Select-Object -Last 50
+cargo :     Checking wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+At line:1 char:1
++ cargo check --workspace --locked 2>&1 | Select-Object -Last 50
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Checking wi...e\wind-runtime):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Checking wind-cli v0.1.0 (D:\code_ca_nhan\WindAgent\apps\cli)
+    Checking wind-desktop v0.1.0 (D:\code_ca_nhan\WindAgent\apps\desktop)
+    Checking wind-host v0.1.0 (D:\code_ca_nhan\WindAgent\apps\host)
+    Checking wind-architecture-tests v0.1.0 (D:\code_ca_nhan\WindAgent\crates\wind-architecture-tests)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.70s
+[0m
+[0m$ [0mcargo test -p wind-architecture-tests --locked 2>&1 | Select-Object -Last 60
+test capability_docs_expose_routing_table ... ok
+test acceptance_cases_fit_navigation_budget ... ok
+test acceptance_cases_route_from_capability_readme ... ok
+test routing_targets_resolve ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running ..\..\tests\architecture\cyclic_dependencies.rs 
+(target\debug\deps\cyclic_dependencies-195b50c463526990.exe)
+
+running 2 tests
+test synthetic_cycle_is_detected ... ok
+test workspace_has_no_dependency_cycles ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+running 2 tests
+test no_new_dependency_violations_beyond_recorded_debt ... ok
+test dependency_debt_has_no_stale_entries ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+running 1 test
+test production_file_sizes_respect_policy ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+running 2 tests
+test forbidden_import_debt_has_no_stale_entries ... ok
+test capability_crates_do_not_import_foreign_infrastructure ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running ..\..\tests\architecture\dependency_direction.rs 
+(target\debug\deps\dependency_direction-1cf7878dd878ffd1.exe)
+     Running ..\..\tests\architecture\file_size.rs (target\debug\deps\file_size-e7e521ca708c341d.exe)
+     Running ..\..\tests\architecture\forbidden_imports.rs (target\debug\deps\forbidden_imports-188e377806fbbb6d.exe)
+     Running ..\..\tests\architecture\module_boundaries.rs (target\debug\deps\module_boundaries-178a3d5887f8e34d.exe)
+     Running ..\..\tests\architecture\public_surface.rs (target\debug\deps\public_surface-9978b3e0517c07dc.exe)
+   Doc-tests wind_architecture_tests
+
+running 2 tests
+test forbidden_module_names_are_recorded_as_debt ... ok
+test adopted_capability_layers_do_not_import_outer_layers ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 2 tests
+test public_surface_debt_has_no_stale_entries ... ok
+test public_surface_has_no_new_leaks ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[0m
+[0m$ [0mcargo test -p wind-architecture-tests --locked 2>&1 | Select-String -Pattern "test result:"
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[0m
+[0m→ [0mRead crates/wind-architecture-tests/Cargo.toml
+All architecture suites pass. Let me confirm file sizes and run the related WP06 suite to ensure no regression.
+[0m
+[0m$ [0mGet-ChildItem -Path "runtime\wind-runtime\src\course" -File | ForEach-Object { "{0}: {1} LOC" -f $_.Name, (Get-Content -LiteralPath $_.FullName | Measure-Object -Line).Lines }; "--- test ---"; "{0}: {1} LOC" -f "wp07_course_pilot.rs", (Get-Content -LiteralPath "tests\system\wp07_course_pilot.rs" | Measure-Object -Line).Lines
+error.rs: 60 LOC
+mod.rs: 22 LOC
+pipeline.rs: 632 LOC
+runner.rs: 135 LOC
+schema.rs: 633 LOC
+--- test ---
+wp07_course_pilot.rs: 522 LOC
+[0m
+[0m$ [0mcargo test -p wind-runtime --test wp06_recording --locked 2>&1 | Select-String -Pattern "test result:|FAILED|error\["
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.73s
+[0m
+[0m$ [0mcargo test -p wind-cli --test dependency_rules --locked 2>&1 | Select-String -Pattern "test result:|running"
+Running tests\dependency_rules.rs (target\debug\deps\dependency_rules-23e410f987a9a5e3.exe)
+running 4 tests
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+[0m
+[0m← [0mWrite .tasks/wp07_handover.md
+Wrote file successfully.
+[0m
+All green. Now let me write the handover document.
+[0m$ [0mrtk git status --short -- runtime/wind-runtime tests/system apps/desktop .tasks/wp07_handover.md; echo "--- Cargo.toml diff ---"; rtk git diff -- runtime/wind-runtime/Cargo.toml
+M apps/desktop/Cargo.toml
+ M apps/desktop/src/lib.rs
+ M apps/desktop/src/mission.rs
+ M apps/desktop/src/plane.rs
+ M apps/desktop/src/runs.rs
+ M apps/desktop/src/shell.rs
+ M apps/desktop/src/testing.rs
+ M runtime/wind-runtime/Cargo.toml
+ M runtime/wind-runtime/src/composition/providers.rs
+ M runtime/wind-runtime/src/control/client.rs
+ M runtime/wind-runtime/src/control/handler.rs
+ M runtime/wind-runtime/src/control/mod.rs
+ M runtime/wind-runtime/src/lib.rs
+ M runtime/wind-runtime/tests/dependency_rules.rs
+?? .tasks/wp07_handover.md
+?? apps/desktop/src/deliverable.rs
+?? apps/desktop/src/main.rs
+?? apps/desktop/src/onboarding.rs
+?? apps/desktop/src/reconnect.rs
+?? runtime/wind-runtime/src/control/deliverable.rs
+?? runtime/wind-runtime/src/course/
+?? tests/system/wp01_foundation.rs
+?? tests/system/wp02_provider_cost.rs
+?? tests/system/wp03_goal_deliverable.rs
+?? tests/system/wp04_desktop_app.rs
+?? tests/system/wp05_native_bridges.rs
+?? tests/system/wp06_recording.rs
+?? tests/system/wp07_course_pilot.rs--- Cargo.toml diff ---
+runtime/wind-runtime/Cargo.toml | 24 +++++++++++++++++++++++-
+ 1 file changed, 23 insertions(+), 1 deletion(-)
+
+Changes:
+
+runtime/wind-runtime/Cargo.toml
+  @@ -20,8 +20,10 @@ wind-security.workspace = true
+  +wind-capture.workspace = true
+   serde.workspace = true
+   serde_json.workspace = true
+  +sha2.workspace = true
+   thiserror.workspace = true
+   tracing.workspace = true
+   toml.workspace = true
+  @@ -34,8 +36,8 @@ wind-integration-sdk.workspace = true
+  +wind-integration-vscode.workspace = true
+   wind-integration-mcp.workspace = true
+  -wind-capture.workspace = true
+   wind-code-intelligence.workspace = true
+   wind-integration-unity.workspace = true
+   wind-integration-unreal.workspace = true
+  @@ -109,6 +111,26 @@ path = "../../tests/system/restore/gates.rs"
+  +# WP01 stable/beta foundation and artifact trust.
+  +[[test]]
+  +name = "wp01_foundation"
+  +path = "../../tests/system/wp01_foundation.rs"
+  +
+  +# WP05 VS Code/Edge/desktop native bridges (AC08, AC09, AC10, FND-07).
+  +[[test]]
+  +name = "wp05_native_bridges"
+  +path = "../../tests/system/wp05_native_bridges.rs"
+  +
+  +# WP06 native 1080p60 recorder (AC12, AC14, AC15, FND-05).
+  +[[test]]
+  +name = "wp06_recording"
+  +path = "../../tests/system/wp06_recording.rs"
+  +
+  +# WP07 complete course pipeline (COURSE-ACCEPT-01, AC13, AC17).
+  +[[test]]
+  +name = "wp07_course_pilot"
+  +path = "../../tests/system/wp07_course_pilot.rs"
+  +
+   # WA04 delegation acceptance (gate matrix WA04-T01..T06).
+   [[test]]
+   name = "delegation_task_dag"
+  +23 -1
+[0m
+[0m# [0mTodos
+[✓] Implement course schema module (Episode/Chapter/Take/Script/CodeSnapshot/DisplayStep/Profile/Manifest)
+[✓] Implement worktree runner (materialize + real command execution)
+[✓] Implement 5-stage pipeline (prepare/rehearsal/record/retake/export)
+[✓] Wire course module + add wind-capture dependency to wind-runtime
+[✓] Write tests/system/wp07_course_pilot.rs and register target
+[✓] Run cargo check --workspace --locked and cargo test iteratively
+[✓] Write .tasks/wp07_handover.md
+[0m
+WP07 hoàn tất. Tóm tắt:
+
+**Code production** — `runtime/wind-runtime/src/course/`:
+- `schema.rs`: `Episode`, `Chapter`/`ChapterKind`, `ScriptRevision`/`ScriptLine`, `CodeSnapshot`/`CodeFile`, `ExpectedTestResult`, `DisplayStep`, `ChapterTake`, `ChapterMarker`, `CourseManifest`, `CourseProfile` (1080p60 + 2560x1600/60, kiểm tỷ lệ khung độc lập).
+- `pipeline.rs`: 5 giai đoạn `prepare()` → `rehearsal()` → `record_chapter()` → `retake_chapter()`/`rewrite_script()`/`select_take()` → `export_deliverables()`.
+- `runner.rs`: worktree cô lập (chặn path escape) + chạy test thật qua script tạm.
+- `error.rs`: lỗi typed.
+
+**Tích hợp**: `wind-capture` chuyển sang dependency production; `pub mod course;`; test target `wp07_course_pilot` đăng ký trong `wind-runtime/Cargo.toml`.
+
+**Kết quả đo được** (FFmpeg 8.1.2 ngoài làm oracle):
+- `cargo check --workspace --locked` — clean
+- `cargo test -p wind-runtime --test wp07_course_pilot --locked` — **6/6 PASS** (5 test bắt buộc + 1 gate AC13)
+- `cargo test -p wind-runtime --test wp06_recording --locked` — 5/5 (không hồi quy)
+- `cargo test -p wind-architecture-tests --locked` — toàn bộ PASS
+
+AC17 chứng minh: retake chapter 2 tạo take-2 dài hơn, take-1 giữ nguyên sha256 trên đĩa; master dài ≥5.5s khớp đúng tổ hợp take-1 + take-2 + take-1. Biên bản bàn giao tại `.tasks/wp07_handover.md`.

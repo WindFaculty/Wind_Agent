@@ -11,17 +11,23 @@ description = "Composition root: wires capability cores, adapters and platform s
 wind-adapters.workspace = true
 wind-agent.workspace = true
 wind-context.workspace = true
+wind-evaluation.workspace = true
+wind-evolution.workspace = true
 wind-kernel.workspace = true
+wind-memory.workspace = true
 wind-model.workspace = true
 wind-platform.workspace = true
 wind-protocol.workspace = true
 wind-router.workspace = true
 wind-security.workspace = true
 wind-session.workspace = true
+wind-skills.workspace = true
 wind-tooling.workspace = true
 wind-workspace.workspace = true
+wind-capture.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 toml.workspace = true
@@ -34,16 +40,14 @@ wind-integration-sdk.workspace = true
 wind-integration-host.workspace = true
 wind-integration-browser.workspace = true
 wind-integration-desktop.workspace = true
+wind-integration-vscode.workspace = true
 wind-integration-mcp.workspace = true
-wind-capture.workspace = true
 wind-code-intelligence.workspace = true
 wind-integration-unity.workspace = true
 wind-integration-unreal.workspace = true
 wind-integration-research.workspace = true
-wind-memory.workspace = true
-wind-skills.workspace = true
-wind-evolution.workspace = true
-wind-evaluation.workspace = true
+wind-integration-meshy.workspace = true
+wind-integration-blender.workspace = true
 wind-supervisor.workspace = true
 
 # WA05 integration gate acceptance (WA05-T01..T06).
@@ -108,6 +112,61 @@ path = "../../tests/system/restore/gates.rs"
 [[test]]
 name = "soak_gates"
 path = "../../tests/system/soak/gates.rs"
+
+# WP01 stable/beta foundation and artifact trust.
+[[test]]
+name = "wp01_foundation"
+path = "../../tests/system/wp01_foundation.rs"
+
+# WP05 VS Code/Edge/desktop native bridges (AC08, AC09, AC10, FND-07).
+[[test]]
+name = "wp05_native_bridges"
+path = "../../tests/system/wp05_native_bridges.rs"
+
+# WP06 native 1080p60 recorder (AC12, AC14, AC15, FND-05).
+[[test]]
+name = "wp06_recording"
+path = "../../tests/system/wp06_recording.rs"
+
+# WP07 complete course pipeline (COURSE-ACCEPT-01, AC13, AC17).
+[[test]]
+name = "wp07_course_pilot"
+path = "../../tests/system/wp07_course_pilot.rs"
+
+# WP08 durable schedule & long-task recovery (AC06, AC18).
+[[test]]
+name = "wp08_schedule_recovery"
+path = "../../tests/system/wp08_schedule_recovery.rs"
+
+# WP09 Meshy API & asset management (AC19).
+[[test]]
+name = "wp09_meshy_asset"
+path = "../../tests/system/wp09_meshy_asset.rs"
+
+# WP10 Blender native & asset interchange (AC20).
+[[test]]
+name = "wp10_blender_interchange"
+path = "../../tests/system/wp10_blender_interchange.rs"
+
+# WP11 Unreal cinematic & FILM pipeline (FILM-ACCEPT-01, AC21).
+[[test]]
+name = "wp11_unreal_cinematic"
+path = "../../tests/system/wp11_unreal_cinematic.rs"
+
+# WP12 memory/skill/beta evolution (AC22, AC23 / Milestone M5).
+[[test]]
+name = "wp12_evolution_memory"
+path = "../../tests/system/wp12_evolution_memory.rs"
+
+# WP13 Unity native slice (WP13-T01..T05 / Milestone WP13).
+[[test]]
+name = "wp13_unity_slice"
+path = "../../tests/system/wp13_unity_slice.rs"
+
+# WP14 private release v1, installer, upgrade/rollback, runbook and holdout (Milestone M6).
+[[test]]
+name = "wp14_release_v1"
+path = "../../tests/system/wp14_release_v1.rs"
 
 # WA04 delegation acceptance (gate matrix WA04-T01..T06).
 [[test]]

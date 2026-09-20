@@ -281,6 +281,7 @@ const POLICIES: &[Policy] = &[
             "wind-session",
             "wind-tooling",
             "wind-workspace",
+            "wind-integration-meshy",
         ],
         allowed_external: &["rusqlite", "reqwest", "tokio"],
     },
@@ -311,11 +312,14 @@ const POLICIES: &[Policy] = &[
             "wind-integration-host",
             "wind-integration-browser",
             "wind-integration-desktop",
+            "wind-integration-vscode",
             "wind-integration-mcp",
             "wind-capture",
             "wind-integration-unity",
             "wind-integration-unreal",
             "wind-integration-research",
+            "wind-integration-meshy",
+            "wind-integration-blender",
         ],
         allowed_external: &["rusqlite"],
     },
@@ -347,8 +351,20 @@ const POLICIES: &[Policy] = &[
     },
     Policy {
         name: "wind-host",
-        // The standalone host owns the runtime and serves the control pipe.
-        allowed_internal: &["wind-platform", "wind-runtime"],
+        // The standalone host owns the runtime and serves the control pipe. The
+        // extra internal crates are test-only dev-dependencies used by the
+        // system acceptance suites (`wp03`, `wp04`); they never enter the host
+        // production graph, but `cargo metadata` lists dev-deps alongside
+        // normal ones, so the policy must name them here.
+        allowed_internal: &[
+            "wind-agent",
+            "wind-integration-host",
+            "wind-integration-sdk",
+            "wind-kernel",
+            "wind-platform",
+            "wind-protocol",
+            "wind-runtime",
+        ],
         allowed_external: &[],
     },
     Policy {
@@ -397,6 +413,13 @@ const POLICIES: &[Policy] = &[
         allowed_external: &[],
     },
     Policy {
+        name: "wind-integration-vscode",
+        // WP05 VS Code bridge: extension command allowlist and buffer-revision
+        // conflict guard; the editor transport is a port.
+        allowed_internal: &["wind-integration-sdk", "wind-kernel"],
+        allowed_external: &[],
+    },
+    Policy {
         name: "wind-integration-mcp",
         allowed_internal: &["wind-integration-sdk", "wind-kernel"],
         allowed_external: &[],
@@ -414,15 +437,31 @@ const POLICIES: &[Policy] = &[
     },
     Policy {
         name: "wind-integration-unity",
-        // WA07 Unity connector: SDK contract, kernel primitives and the grant
-        // vocabulary; the C# bridge is a port.
-        allowed_internal: &["wind-integration-sdk", "wind-kernel", "wind-security"],
+        // WA07 Unity connector + WP13 native slice. WP13 ingests the WP10
+        // `BlenderAssetManifest` and the WP09 Meshy `AssetManifest`, so the two
+        // upstream integration domains are explicit, acyclic dependencies; the
+        // C# bridge remains a port.
+        allowed_internal: &[
+            "wind-integration-blender",
+            "wind-integration-meshy",
+            "wind-integration-sdk",
+            "wind-kernel",
+            "wind-security",
+        ],
         allowed_external: &[],
     },
     Policy {
         name: "wind-integration-unreal",
-        // WA07 Unreal connector: SDK contract, kernel primitives and grants.
-        allowed_internal: &["wind-integration-sdk", "wind-kernel", "wind-security"],
+        // WA07 Unreal connector + WP11 cinematic/FILM pipeline. WP11 ingests the
+        // WP10 `BlenderAssetManifest` and the WP09 Meshy `AssetManifest`, so the
+        // two upstream integration domains are explicit, acyclic dependencies.
+        allowed_internal: &[
+            "wind-integration-blender",
+            "wind-integration-meshy",
+            "wind-integration-sdk",
+            "wind-kernel",
+            "wind-security",
+        ],
         allowed_external: &[],
     },
     Policy {
@@ -430,6 +469,23 @@ const POLICIES: &[Policy] = &[
         // WA07 research: provenance, normalization, calculations and report
         // verification; no I/O beyond the SDK contract.
         allowed_internal: &["wind-integration-sdk", "wind-kernel", "wind-security"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-integration-meshy",
+        // WP09 Meshy asset domain: task lifecycle, AC19 reconcile, manifest,
+        // download/URL refresh, cache and an isolated credit budget. The live
+        // reqwest transport is implemented by wind-adapters behind the ports.
+        allowed_internal: &["wind-integration-sdk", "wind-kernel", "wind-security"],
+        allowed_external: &[],
+    },
+    Policy {
+        name: "wind-integration-blender",
+        // WP10 Blender native domain: version-locked discovery, headless bpy
+        // scripting, AC20 scene/effect validation, .blend operation locking and
+        // the interchange manifest. Process mechanics use std::process; no HTTP
+        // client, no tokio, no SQLite.
+        allowed_internal: &["wind-integration-sdk"],
         allowed_external: &[],
     },
 ];

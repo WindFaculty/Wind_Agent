@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use wind_model::application::{
     AttemptRecord, ConsumeOutcome, GatewayConsumer, GatewayError, GatewayOutcome,
@@ -22,12 +22,17 @@ use wind_model::domain::{
     Timestamp,
 };
 
+use crate::budget::{reserve_budget, BudgetLedger, CostEstimator};
+use crate::runner_support::{
+    await_dispatch, budget_exhausted_error, finalize_attempt_timeout, is_terminal, pool_error,
+    quota_wait_error, record_pool_failure, sleep_backoff, wait_for_pool_change, DispatchCompletion,
+};
 use crate::dispatch::{
     classify_failure, transient_delay_ms, DispatchPolicy, DispatchScheduler, FailureClass,
 };
 use crate::metrics::{MetricsGauges, MetricsSnapshot};
 use crate::persistence::StoreError;
-use crate::pool::{AcquireOutcome, CredentialLease, CredentialPool, PoolError, PoolWaitReason};
+use crate::pool::{AcquireOutcome, CredentialLease, CredentialPool};
 use crate::protocol::{CreateRequest, RequestStatusResponse, SubmitOutcome};
 use crate::retention::RetentionPolicy;
 use crate::state::{RequestRegistry, RunInput};
@@ -115,6 +120,8 @@ pub struct RouterService {
     clock: Arc<dyn RouterClock>,
     scheduler: Arc<DispatchScheduler>,
     retention: Option<RetentionPolicy>,
+    budget: Option<Arc<BudgetLedger>>,
+    estimator: Option<Arc<dyn CostEstimator>>,
 }
 
 impl RouterService {
@@ -131,6 +138,8 @@ impl RouterService {
             clock: Arc::new(RealClock),
             scheduler: Arc::new(DispatchScheduler::new(policy.max_transport_slots)),
             retention: None,
+            budget: None,
+            estimator: None,
         }
     }
 
@@ -178,6 +187,8 @@ impl RouterService {
             clock: Arc::new(RealClock),
             scheduler: Arc::new(DispatchScheduler::new(policy.max_transport_slots)),
             retention: None,
+            budget: None,
+            estimator: None,
         })
     }
 
@@ -219,6 +230,26 @@ impl RouterService {
 
     pub fn retention(&self) -> Option<&RetentionPolicy> {
         self.retention.as_ref()
+    }
+
+    /// Attach the WP02 cost/budget ledger. Before a runner opens any physical
+    /// attempt it reserves the estimated cost (`input + max_output` tokens
+    /// against verified pricing) plus an optional retry cushion; a reservation
+    /// that would cross the shared cap fails the logical request immediately.
+    /// The estimator resolves a catalog model to verified USD; unknown pricing
+    /// reserves zero and never invents a price.
+    pub fn with_budget(
+        mut self,
+        ledger: Arc<BudgetLedger>,
+        estimator: Arc<dyn CostEstimator>,
+    ) -> Self {
+        self.budget = Some(ledger);
+        self.estimator = Some(estimator);
+        self
+    }
+
+    pub fn budget(&self) -> Option<&Arc<BudgetLedger>> {
+        self.budget.as_ref()
     }
 
     /// Prune terminal requests according to the configured policy. Returns the
@@ -289,6 +320,8 @@ impl RouterService {
                         service.policy,
                         service.timeout,
                         Arc::clone(&service.clock),
+                        service.budget.clone(),
+                        service.estimator.clone(),
                         entry.request_id,
                     )
                     .await;
@@ -312,9 +345,12 @@ impl RouterService {
             let policy = self.policy;
             let timeout = self.timeout;
             let clock = Arc::clone(&self.clock);
+            let budget = self.budget.clone();
+            let estimator = self.estimator.clone();
             let request_id = create.request_id.clone();
             tokio::spawn(run_request(
-                registry, backend, pool, scheduler, policy, timeout, clock, request_id,
+                registry, backend, pool, scheduler, policy, timeout, clock, budget, estimator,
+                request_id,
             ));
         }
         Ok(outcome)
@@ -360,6 +396,8 @@ async fn run_request(
     policy: DispatchPolicy,
     profile: TimeoutProfile,
     clock: Arc<dyn RouterClock>,
+    budget: Option<Arc<BudgetLedger>>,
+    estimator: Option<Arc<dyn CostEstimator>>,
     request_id: String,
 ) {
     let Some(scope) = registry.scope(&request_id).unwrap_or(None) else {
@@ -373,6 +411,25 @@ async fn run_request(
     let mut per_key: HashMap<String, u32> = HashMap::new();
     let mut all_attempts: Vec<AttemptRecord> = Vec::new();
     let mut last_error: Option<ProviderError> = None;
+
+    // WP02: reserve before any dispatch. The hold lives for the whole logical
+    // request so a bounded retry stays covered by the retry cushion. It settles
+    // exactly once: with the observed usage on success, or with the reserved
+    // upper bound (conservative) if the runner stops early for any reason.
+    let mut budget_hold = match reserve_budget(&budget, &estimator, &scope, &request_id, policy) {
+        Ok(hold) => hold,
+        Err(error) => {
+            let _ = registry.finish_failure(
+                &request_id,
+                registry.generation(),
+                error,
+                Vec::new(),
+                false,
+                None,
+            );
+            return;
+        }
+    };
 
     // Commit a request-level (queue/quota/logical) timeout: these are local
     // bounds, so they must never touch provider or credential health.
@@ -649,6 +706,10 @@ async fn run_request(
                     CommitmentState::Committed { reason, .. } => Some(*reason),
                     CommitmentState::Uncommitted => None,
                 };
+                // Settle the budget with the provider-reported cost when present;
+                // otherwise keep the reserved upper bound (never under-count a
+                // successful, potentially billable call).
+                budget_hold.settle(outcome.response.usage.cost_usd);
                 let _ = registry.finish_success(
                     &request_id,
                     generation,
@@ -787,175 +848,3 @@ async fn sleep_until_deadline(deadline_utc: Timestamp, cancel: &CancelToken) {
     }
 }
 
-/// How one blocking dispatch finished (Phase 5).
-#[allow(clippy::large_enum_variant)]
-enum DispatchCompletion {
-    /// The backend returned an outcome (success or canonical failure).
-    Finished(Result<GatewayOutcome, GatewayError>),
-    /// The blocking worker panicked or was aborted.
-    WorkerFailed(String),
-    /// The watchdog fired but the worker ignored cancellation past the cleanup
-    /// grace. The handle is returned so the scheduler keeps the worker's
-    /// transport turn (and the runner keeps its credential lease) until it
-    /// actually returns — the request is finalized immediately, the slot is not.
-    Abandoned(tokio::task::JoinHandle<Result<GatewayOutcome, GatewayError>>),
-}
-
-/// Await the blocking dispatch while watching the progress tracker. Once a
-/// timeout fires the request token is cancelled and the worker is given the
-/// bounded transport cleanup grace to stop before it is abandoned.
-async fn await_dispatch(
-    handle: tokio::task::JoinHandle<Result<GatewayOutcome, GatewayError>>,
-    progress: &AttemptProgress,
-    cancel: &CancelToken,
-    grace: Duration,
-) -> DispatchCompletion {
-    let mut grace_started: Option<Instant> = None;
-    loop {
-        if handle.is_finished() {
-            return match handle.await {
-                Ok(result) => DispatchCompletion::Finished(result),
-                Err(join) => DispatchCompletion::WorkerFailed(join.to_string()),
-            };
-        }
-        if progress.timeout_kind().is_some() {
-            cancel.cancel();
-            let started = *grace_started.get_or_insert_with(Instant::now);
-            if started.elapsed() >= grace {
-                return DispatchCompletion::Abandoned(handle);
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-}
-
-/// Commit a first-event / idle / attempt timeout. Deadline-exhaustion kinds end
-/// as durable `Expired`; stream/attempt bounds end as `Failed` (terminal, never
-/// retried and never recorded against provider health).
-#[allow(clippy::too_many_arguments)]
-fn finalize_attempt_timeout(
-    registry: &RequestRegistry,
-    request_id: &str,
-    generation: u64,
-    progress: &AttemptProgress,
-    kind: TimeoutKind,
-    model_id: &str,
-    attempts: Vec<AttemptRecord>,
-) {
-    registry.metrics().timeout(kind);
-    let diagnostics = progress.diagnostics(kind);
-    let error = diagnostics.to_error(format!("router {} for {model_id}", kind.as_str()));
-    if kind.is_deadline_exhaustion() {
-        let _ = registry.expire_with(request_id, generation, error);
-    } else {
-        let _ = registry.finish_failure(request_id, generation, error, attempts, false, None);
-    }
-}
-
-/// Bounded, cancellable wait for a credential slot to free (wake-up) or a
-/// cooldown to elapse. Always yields at least one slice so a concurrency wait
-/// with `target <= now` cannot busy-spin, and a sleeping request holds no
-/// transport turn.
-async fn wait_for_pool_change(pool: &CredentialPool, target: Timestamp, cancel: &CancelToken) {
-    loop {
-        if cancel.is_cancelled() {
-            return;
-        }
-        let notify = pool.notify_handle();
-        tokio::select! {
-            _ = notify.notified() => {}
-            _ = tokio::time::sleep(Duration::from_millis(25)) => {}
-        }
-        if Timestamp::now_utc() >= target {
-            return;
-        }
-    }
-}
-
-/// Cancellable exponential-backoff sleep for transient failures.
-async fn sleep_backoff(target: Timestamp, cancel: &CancelToken) {
-    loop {
-        if cancel.is_cancelled() {
-            return;
-        }
-        if Timestamp::now_utc() >= target {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-}
-
-fn is_terminal(registry: &RequestRegistry, request_id: &str) -> bool {
-    registry
-        .status(request_id)
-        .ok()
-        .flatten()
-        .is_some_and(|status| status.state.is_terminal())
-}
-
-fn budget_exhausted_error(
-    last_error: Option<&ProviderError>,
-    model_id: &str,
-    reason: &str,
-) -> ProviderError {
-    match last_error {
-        Some(error) => ProviderError::new(
-            error.kind,
-            format!(
-                "{reason} for {model_id}; last failure: {}",
-                error.message_safe
-            ),
-        ),
-        None => ProviderError::new(
-            ProviderErrorKind::ServiceUnavailable,
-            format!("{reason} for {model_id}"),
-        ),
-    }
-}
-
-fn record_pool_failure(pool: &CredentialPool, lease: &CredentialLease, error: &ProviderError) {
-    let now = Timestamp::now_utc();
-    match error.kind {
-        ProviderErrorKind::RateLimit | ProviderErrorKind::Quota | ProviderErrorKind::Overloaded => {
-            pool.record_rate_limit(lease.credential_id(), error.retry_after_ms, now);
-        }
-        ProviderErrorKind::Authentication | ProviderErrorKind::Permission => {
-            pool.record_auth_failure(lease.credential_id(), now);
-        }
-        _ => {}
-    }
-}
-
-fn pool_error(error: &PoolError, model_id: &str) -> ProviderError {
-    match error {
-        PoolError::RateLimitExhausted {
-            next_eligible_at_utc,
-        } => CredentialPool::exhausted_error(*next_eligible_at_utc, model_id),
-        PoolError::NoEligibleCredential {
-            model_id,
-            provider_id,
-        } => ProviderError::new(
-            ProviderErrorKind::ModelAccessDenied,
-            format!("no credential available for model {model_id} (provider {provider_id:?})"),
-        ),
-    }
-}
-
-fn quota_wait_error(
-    next_eligible_at_utc: &Timestamp,
-    reason: PoolWaitReason,
-    model_id: &str,
-) -> ProviderError {
-    let reason = match reason {
-        PoolWaitReason::Cooldown => "cooldown",
-        PoolWaitReason::ProbeLease => "half-open probe lease held",
-        PoolWaitReason::Concurrency => "concurrency limit reached",
-    };
-    ProviderError::new(
-        ProviderErrorKind::RateLimit,
-        format!(
-            "waiting for a credential to serve {model_id}: {reason}; \
-             next eligible at {next_eligible_at_utc}"
-        ),
-    )
-}

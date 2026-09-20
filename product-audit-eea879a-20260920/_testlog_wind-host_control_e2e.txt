@@ -1,0 +1,15 @@
+﻿cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 2.21s
+At line:12 char:10
++   $out = cargo test -p $x.p --test $x.t --locked 2>&1
++          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 2.21s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\control_e2e.rs (target\debug\deps\control_e2e-2d763520f7de2b1a.exe)
+
+running 2 tests
+test ui_crash_does_not_end_the_task_and_reopen_sees_the_same_outcome ... ok
+test host_restart_keeps_the_task_and_changes_the_generation ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.01s
+

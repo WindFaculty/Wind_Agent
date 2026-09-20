@@ -6,9 +6,13 @@
 //! release; it is never hot-patched, and a crash at any boundary recovers to a
 //! consistent release/schema pair.
 
+use std::fs;
+use std::path::{Path, PathBuf};
+
 use serde::{Deserialize, Serialize};
 use wind_kernel::string_enum;
 
+use crate::bundle::{copy_tree, list_files, InstalledState, INSTALL_STATE_FILE};
 use crate::releases::{ReleaseManifest, ReleaseRegistry};
 use crate::rollback::{attempt_activation, ActivationPhase};
 
@@ -303,6 +307,186 @@ pub fn uninstall_plan(policy: DataPolicy, explicit_backup_removal: bool) -> Unin
     }
 }
 
+string_enum!(
+    /// Health verdict taken after a new bundle version is activated.
+    UpgradeHealth {
+        Healthy => "HEALTHY",
+        Failed => "FAILED",
+    }
+);
+
+/// An automatic pre-upgrade snapshot of the user's bundle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BackupSnapshot {
+    pub backup_id: String,
+    pub from_version: String,
+    pub from_schema: u64,
+    pub root: String,
+    pub files: Vec<String>,
+}
+
+/// One real bundle upgrade: v1 → v2 with a snapshot, schema migration and a
+/// crash/health failure that must roll back to the last-good version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BundleUpgradeRequest {
+    pub from_version: String,
+    pub to_version: String,
+    pub from_schema: u64,
+    pub to_schema: u64,
+    /// Crash after the snapshot but before the new version is activated.
+    pub crash_during_activation: bool,
+    /// Health observed after activation; `Failed` triggers a rollback.
+    pub health: UpgradeHealth,
+}
+
+/// Observable result of a bundle upgrade.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BundleUpgradeOutcome {
+    pub committed: bool,
+    pub rolled_back: bool,
+    pub active_version: String,
+    pub active_schema: u64,
+    pub backup: BackupSnapshot,
+    pub user_data_preserved: bool,
+    pub note: String,
+}
+
+/// The schema file the migration rewrites; restored byte-for-byte on rollback.
+const SCHEMA_FILE: &str = "data/schema.json";
+/// The directory that never participates in its own snapshot.
+const BACKUPS_DIR: &str = "backups";
+
+/// Upgrade an installed bundle in place. A snapshot is always taken first; a
+/// crash during activation or a post-activation health failure rolls the bundle
+/// back to the previous version and schema without losing user data.
+pub fn upgrade_bundle(
+    root: &Path,
+    request: &BundleUpgradeRequest,
+) -> std::io::Result<BundleUpgradeOutcome> {
+    let backup_id = format!("upgrade-{}-to-{}", request.from_version, request.to_version);
+    let snapshot_root = root.join(BACKUPS_DIR).join(&backup_id).join("snapshot");
+    snapshot(root, &snapshot_root, &[BACKUPS_DIR])?;
+    let files = list_files(&snapshot_root)?;
+    let backup = BackupSnapshot {
+        backup_id: backup_id.clone(),
+        from_version: request.from_version.clone(),
+        from_schema: request.from_schema,
+        root: snapshot_root.to_string_lossy().to_string(),
+        files,
+    };
+
+    let mut rolled_back = false;
+    let mut committed = false;
+    let note;
+
+    if request.crash_during_activation {
+        restore(root, &snapshot_root)?;
+        rolled_back = true;
+        note = "crashed during activation; last-good version and schema restored".to_string();
+    } else {
+        migrate_schema(root, request.to_schema)?;
+        InstalledState::new(&request.to_version, request.to_schema).write_to(root)?;
+        match request.health {
+            UpgradeHealth::Failed => {
+                restore(root, &snapshot_root)?;
+                rolled_back = true;
+                note = "activation failed health; rolled back to last-good release".to_string();
+            }
+            UpgradeHealth::Healthy => {
+                committed = true;
+                note = "activated new version and migrated schema".to_string();
+            }
+        }
+    }
+
+    let (active_version, active_schema) = if committed {
+        (request.to_version.clone(), request.to_schema)
+    } else {
+        (request.from_version.clone(), request.from_schema)
+    };
+    let user_data_preserved = backup.files.iter().all(|file| {
+        root.join(file.replace('/', std::path::MAIN_SEPARATOR_STR))
+            .is_file()
+    });
+
+    Ok(BundleUpgradeOutcome {
+        committed,
+        rolled_back,
+        active_version,
+        active_schema,
+        backup,
+        user_data_preserved,
+        note,
+    })
+}
+
+/// Copy a tree, skipping the named top-level entries.
+fn snapshot(from: &Path, to: &Path, exclude: &[&str]) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if exclude.contains(&name.as_str()) {
+            continue;
+        }
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else if entry.file_type()?.is_file() {
+            fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Replace the bundle contents with the snapshot, preserving the backups
+/// directory so the snapshot itself is not destroyed mid-restore.
+fn restore(root: &Path, snapshot_root: &Path) -> std::io::Result<()> {
+    if root.is_dir() {
+        for entry in fs::read_dir(root)? {
+            let entry = entry?;
+            if entry.file_name().to_string_lossy() == BACKUPS_DIR {
+                continue;
+            }
+            if entry.file_type()?.is_dir() {
+                fs::remove_dir_all(entry.path())?;
+            } else {
+                fs::remove_file(entry.path())?;
+            }
+        }
+    } else {
+        fs::create_dir_all(root)?;
+    }
+    copy_tree(snapshot_root, root)?;
+    Ok(())
+}
+
+/// Persist the migrated schema marker.
+fn migrate_schema(root: &Path, schema: u64) -> std::io::Result<()> {
+    let path = root.join(SCHEMA_FILE);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, format!("{{\"schema_version\":{schema}}}\n"))
+}
+
+/// Read the installed state, or `None` when the bundle has never been installed.
+pub fn installed_state(root: &Path) -> std::io::Result<Option<InstalledState>> {
+    match InstalledState::read_from(root) {
+        Ok(state) => Ok(Some(state)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// The absolute path of the install-state file (diagnostics helper).
+pub fn install_state_path(root: &Path) -> PathBuf {
+    root.join(INSTALL_STATE_FILE)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -434,5 +618,70 @@ mod tests {
         assert!(!aggressive.remove_backups);
         let explicit = uninstall_plan(DataPolicy::Remove, true);
         assert!(explicit.remove_backups);
+    }
+
+    fn upgrade_request(health: UpgradeHealth) -> BundleUpgradeRequest {
+        BundleUpgradeRequest {
+            from_version: "1.0.0".to_string(),
+            to_version: "1.1.0".to_string(),
+            from_schema: 1,
+            to_schema: 2,
+            crash_during_activation: false,
+            health,
+        }
+    }
+
+    fn installed_v1(root: &Path) {
+        fs::create_dir_all(root.join("data")).unwrap();
+        fs::create_dir_all(root.join("projects")).unwrap();
+        fs::write(root.join("data/schema.json"), b"{\"schema_version\":1}\n").unwrap();
+        fs::write(root.join("projects/hero.wind"), b"project-bytes").unwrap();
+        InstalledState::new("1.0.0", 1).write_to(root).unwrap();
+    }
+
+    #[test]
+    fn a_failed_health_check_rolls_back_version_schema_and_data() {
+        let dir = tempfile::tempdir().unwrap();
+        installed_v1(dir.path());
+        let outcome =
+            upgrade_bundle(dir.path(), &upgrade_request(UpgradeHealth::Failed)).unwrap();
+        assert!(!outcome.committed);
+        assert!(outcome.rolled_back);
+        assert_eq!(outcome.active_version, "1.0.0");
+        assert_eq!(outcome.active_schema, 1);
+        assert!(outcome.user_data_preserved);
+        assert!(dir.path().join("projects/hero.wind").is_file());
+        let schema = fs::read_to_string(dir.path().join(SCHEMA_FILE)).unwrap();
+        assert!(schema.contains("\"schema_version\":1"), "{schema}");
+        let state = InstalledState::read_from(dir.path()).unwrap();
+        assert_eq!((state.version.as_str(), state.schema_version), ("1.0.0", 1));
+        assert!(outcome.backup.files.iter().any(|file| file == "projects/hero.wind"));
+    }
+
+    #[test]
+    fn a_healthy_upgrade_commits_and_migrates_the_schema() {
+        let dir = tempfile::tempdir().unwrap();
+        installed_v1(dir.path());
+        let outcome =
+            upgrade_bundle(dir.path(), &upgrade_request(UpgradeHealth::Healthy)).unwrap();
+        assert!(outcome.committed);
+        assert!(!outcome.rolled_back);
+        assert_eq!(outcome.active_schema, 2);
+        let schema = fs::read_to_string(dir.path().join(SCHEMA_FILE)).unwrap();
+        assert!(schema.contains("\"schema_version\":2"), "{schema}");
+        assert!(dir.path().join("projects/hero.wind").is_file());
+    }
+
+    #[test]
+    fn a_crash_during_activation_restores_the_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        installed_v1(dir.path());
+        let mut request = upgrade_request(UpgradeHealth::Healthy);
+        request.crash_during_activation = true;
+        let outcome = upgrade_bundle(dir.path(), &request).unwrap();
+        assert!(!outcome.committed);
+        assert!(outcome.rolled_back);
+        assert_eq!(outcome.active_version, "1.0.0");
+        assert!(dir.path().join("projects/hero.wind").is_file());
     }
 }

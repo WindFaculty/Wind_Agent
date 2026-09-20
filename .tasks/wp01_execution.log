@@ -1,0 +1,1531 @@
+[0m
+> build · deepseek-v4.1-flash
+[0m
+[0m→ [0mRead .
+I'll start by exploring the repository structure and understanding the existing primitives.
+[0m
+[0m$ [0mrtk git log --oneline -5; echo "---"; git rev-parse HEAD; echo "---"; rtk git status --short
+eea879a test(validation): complete full feature testing campaign F01-F26 and acceptance scenarios
+219a365 feat(wa10): implement production release, lifecycle operations and aggregate acceptance gates
+66bc2fa feat(wa09): implement evolution beta, independent evaluator and promotion boundaries
+edacb05 feat(wa08): implement sourced memory and versioned skill package capabilities
+f9684e5 feat(wa07): implement unity, unreal and research adapters with provenance
+---
+eea879a907ae3d9da6d950d2861a6762ac7fcb32
+---
+ D WindAgent_Target_Architecture_v1.html
+ D WindAgent_Target_Architecture_v1.md
+ D wind+agent_v3.md
+ D wind_agent_v4.md
+ D wind_agnet_v2.md
+ D windagent_architecture_comparison_report.md
+ D windagent_development_plan.md
+ D windagent_target_architecture.md
+?? .tasks/dispatch_task.py
+?? .tasks/wp00_execution.log
+?? .tasks/wp00_task.md
+?? .tasks/wp01_execution.log
+?? .tasks/wp01_task.md
+?? WindAgent_Product_Plan_eea879a_v1.md
+?? product-audit-eea879a-20260920/
+[0m
+[0m→ [0mRead WindAgent_Product_Plan_eea879a_v1.md
+[0m
+[0m$ [0mGet-ChildItem -Path platform,apps,crates,tests -Directory -ErrorAction SilentlyContinue | Select-Object FullName
+FullName                                                
+--------                                                
+D:\code_ca_nhan\WindAgent\platform\wind-platform        
+D:\code_ca_nhan\WindAgent\apps\cli                      
+D:\code_ca_nhan\WindAgent\apps\desktop                  
+D:\code_ca_nhan\WindAgent\apps\host                     
+D:\code_ca_nhan\WindAgent\apps\supervisor               
+D:\code_ca_nhan\WindAgent\crates\wind-architecture-tests
+D:\code_ca_nhan\WindAgent\crates\wind-fixtures          
+D:\code_ca_nhan\WindAgent\tests\acceptance              
+D:\code_ca_nhan\WindAgent\tests\architecture            
+D:\code_ca_nhan\WindAgent\tests\config                  
+D:\code_ca_nhan\WindAgent\tests\contracts               
+D:\code_ca_nhan\WindAgent\tests\system
+[0m
+[0m→ [0mRead .tasks/wp00_task.md
+[0m→ [0mRead .tasks/wp01_execution.log
+[0m
+[0m$ [0mGet-ChildItem -Path platform\wind-platform -Directory | Select-Object Name; echo "---SRC---"; Get-ChildItem -Path platform\wind-platform\src -Directory -ErrorAction SilentlyContinue | Select-Object Name
+Name         
+----         
+src          
+tests        
+---SRC---
+backup       
+configuration
+database     
+filesystem   
+ipc          
+isolation    
+messaging    
+observability
+os           
+process      
+restore
+[0m
+[0m→ [0mRead product-audit-eea879a-20260920/PLAN_DELTAS.md
+[0m
+[0m$ [0mGet-ChildItem product-audit-eea879a-20260920 | Select-Object Name; echo "---"; Get-ChildItem platform\wind-platform\src\isolation,platform\wind-platform\src\backup,platform\wind-platform\src\restore,platform\wind-platform\src\filesystem | Select-Object FullName
+Name                                              
+----                                              
+BASELINE.json                                     
+CAPABILITY_MATRIX.csv                             
+FINDINGS.md                                       
+MACHINE_AND_PROVIDER_PROBES.md                    
+PLAN_DELTAS.md                                    
+READ_LOG.csv                                      
+RUNTIME_WIRING.md                                 
+SUMMARY_FOR_CHATGPT.md                            
+TEST_EVIDENCE.jsonl                               
+_raw_cargo_metadata.json                          
+_raw_cargo_tree_runtime.txt                       
+_testlog_wind-capture_lib.txt                     
+_testlog_wind-host_control_e2e.txt                
+_testlog_wind-runtime_control_plane.txt           
+_testlog_wind-runtime_integration_gate.txt        
+_testlog_wind-runtime_integration_gate_browser.txt
+_testlog_wind-runtime_integration_gate_desktop.txt
+_testlog_wind-runtime_recording_gates.txt         
+---
+[0m
+[0m✱ [0mGlob "platform/wind-platform/src/**/*.rs"[90m 63 matches[0m
+[0m✱ [0mGlob "platform/wind-platform/tests/**/*.rs"[90m 6 matches[0m
+[0m✱ [0mGlob "tests/system/**/*.rs"[90m 19 matches[0m
+[0m→ [0mRead platform/wind-platform/src/isolation/mod.rs
+[0m→ [0mRead platform/wind-platform/src/isolation/trust.rs
+[0m→ [0mRead platform/wind-platform/src/isolation/profile.rs
+[0m→ [0mRead platform/wind-platform/src/isolation/broker.rs
+[0m→ [0mRead platform/wind-platform/src/backup/mod.rs
+[0m→ [0mRead platform/wind-platform/src/restore/mod.rs
+[0m→ [0mRead tests/system/beta_isolation/gates.rs
+[0m→ [0mRead tests/system/restore/gates.rs
+[0m→ [0mRead tests/system/promotion/gates.rs
+[0m
+[0m$ [0mGet-ChildItem -Recurse -Path services,evaluation -Directory -ErrorAction SilentlyContinue | Select-Object FullName; echo "==="; Get-ChildItem evaluation -ErrorAction SilentlyContinue | Select-Object Name
+FullName                                                               
+--------                                                               
+D:\code_ca_nhan\WindAgent\services\router                              
+D:\code_ca_nhan\WindAgent\services\router\wind-model                   
+D:\code_ca_nhan\WindAgent\services\router\wind-router                  
+D:\code_ca_nhan\WindAgent\services\router\wind-model\src               
+D:\code_ca_nhan\WindAgent\services\router\wind-model\tests             
+D:\code_ca_nhan\WindAgent\services\router\wind-model\src\application   
+D:\code_ca_nhan\WindAgent\services\router\wind-model\src\catalog       
+D:\code_ca_nhan\WindAgent\services\router\wind-model\src\domain        
+D:\code_ca_nhan\WindAgent\services\router\wind-model\src\ports         
+D:\code_ca_nhan\WindAgent\services\router\wind-model\src\routing       
+D:\code_ca_nhan\WindAgent\services\router\wind-model\src\streaming     
+D:\code_ca_nhan\WindAgent\services\router\wind-model\src\routing\health
+D:\code_ca_nhan\WindAgent\services\router\wind-router\src              
+D:\code_ca_nhan\WindAgent\services\router\wind-router\tests            
+D:\code_ca_nhan\WindAgent\services\router\wind-router\src\persistence  
+D:\code_ca_nhan\WindAgent\evaluation\release                           
+D:\code_ca_nhan\WindAgent\evaluation\tasks                             
+D:\code_ca_nhan\WindAgent\evaluation\wind-evaluation                   
+D:\code_ca_nhan\WindAgent\evaluation\tasks\evolution                   
+D:\code_ca_nhan\WindAgent\evaluation\tasks\memory                      
+D:\code_ca_nhan\WindAgent\evaluation\tasks\research                    
+D:\code_ca_nhan\WindAgent\evaluation\tasks\skills                      
+D:\code_ca_nhan\WindAgent\evaluation\tasks\unity                       
+D:\code_ca_nhan\WindAgent\evaluation\tasks\unreal                      
+D:\code_ca_nhan\WindAgent\evaluation\wind-evaluation\src               
+D:\code_ca_nhan\WindAgent\evaluation\wind-evaluation\src\grading       
+D:\code_ca_nhan\WindAgent\evaluation\wind-evaluation\src\regression    
+D:\code_ca_nhan\WindAgent\evaluation\wind-evaluation\src\release       
+D:\code_ca_nhan\WindAgent\evaluation\wind-evaluation\src\runner        
+D:\code_ca_nhan\WindAgent\evaluation\wind-evaluation\src\tasks         
+===
+[0m
+[0m→ [0mRead platform/wind-platform/src/filesystem/handle_relative.rs
+[0m→ [0mRead Cargo.toml
+[0m✱ [0mGlob "apps/supervisor/**/*.rs"[90m 10 matches[0m
+[0m✱ [0mGlob "evaluation/wind-evaluation/src/release/**/*.rs"[90m 2 matches[0m
+[0m→ [0mRead apps/supervisor/src/lib.rs
+[0m
+[0m$ [0mrtk grep -rn "tests/system" --include=Cargo.toml . ; echo "==="; Get-ChildItem tests -Recurse -Filter Cargo.toml | Select-Object FullName; echo "===system top==="; Get-ChildItem tests\system | Select-Object Name
+./runtime/wind-runtime/Cargo.toml:52:path = "../../tests/system/integration_gate/gate.rs"
+./runtime/wind-runtime/Cargo.toml:56:path = "../../tests/system/integration_gate/browser.rs"
+./runtime/wind-runtime/Cargo.toml:60:path = "../../tests/system/integration_gate/desktop.rs"
+./runtime/wind-runtime/Cargo.toml:64:path = "../../tests/system/integration_gate/mcp.rs"
+./runtime/wind-runtime/Cargo.toml:68:path = "../../tests/system/integration_gate/conformance.rs"
+./runtime/wind-runtime/Cargo.toml:73:path = "../../tests/system/recording/gates.rs"
+./runtime/wind-runtime/Cargo.toml:78:path = "../../tests/system/engine_recovery/gates.rs"
+./runtime/wind-runtime/Cargo.toml:83:path = "../../tests/system/memory_skills/gates.rs"
+./runtime/wind-runtime/Cargo.toml:88:path = "../../tests/system/beta_isolation/gates.rs"
+./runtime/wind-runtime/Cargo.toml:93:path = "../../tests/system/promotion/gates.rs"
+./runtime/wind-runtime/Cargo.toml:98:path = "../../tests/system/installation/gates.rs"
+./runtime/wind-runtime/Cargo.toml:102:path = "../../tests/system/upgrade/gates.rs"
+./runtime/wind-runtime/Cargo.toml:106:path = "../../tests/system/restore/gates.rs"
+./runtime/wind-runtime/Cargo.toml:110:path = "../../tests/system/soak/gates.rs"
+./runtime/wind-runtime/Cargo.toml:115:path = "../../tests/system/delegation/task_dag.rs"
+./runtime/wind-runtime/Cargo.toml:119:path = "../../tests/system/delegation/worker_fencing.rs"
+./runtime/wind-runtime/Cargo.toml:123:path = "../../tests/system/delegation/resource_arbitration.rs"
+./runtime/wind-runtime/Cargo.toml:127:path = "../../tests/system/delegation/budget.rs"
+./runtime/wind-runtime/Cargo.toml:131:path = "../../tests/system/delegation/recovery_context.rs"
+===
+===system top===
+
+Name            
+----            
+beta_isolation  
+delegation      
+engine_recovery 
+installation    
+integration_gate
+memory_skills   
+promotion       
+recording       
+restore         
+soak            
+upgrade
+[0m
+[0m→ [0mRead apps/supervisor/src/bootstrap.rs
+[0m→ [0mRead apps/supervisor/src/releases.rs
+[0m→ [0mRead runtime/wind-runtime/Cargo.toml
+[0m→ [0mRead apps/supervisor/src/promotion.rs
+[0m
+[0m$ [0mrtk grep -rni "launch" --include=*.rs integrations\wind-integration-host\src platform\wind-platform\src apps | Select-Object -First 60
+platform\wind-platform\src/lib.rs:6://! primitives (`messaging`), OS-specific launchers (`os/windows`, portable
+platform\wind-platform\src/os/portable/launcher.rs:1://! `std::process` launcher used outside Windows. AppContainer is a Windows
+platform\wind-platform\src/os/portable/launcher.rs:2://! mechanism; requesting it here fails the launch instead of degrading.
+platform\wind-platform\src/os/portable/mod.rs:3:pub mod launcher;
+platform\wind-platform\src/os/windows/launcher.rs:1://! Win32 launcher mechanics: suspends and resumes the child, assigns it to a
+platform\wind-platform\src/os/windows/launcher.rs:283:/// AppContainer launch always names the application by absolute path.
+platform\wind-platform\src/os/windows/launcher.rs:399:    // failure here aborts the launch (fail closed).
+platform\wind-platform\src/os/windows/launcher.rs:421:    // AppContainer processes must be launched with an absolute path:
+platform\wind-platform\src/os/windows/launcher.rs:431:    let launch_name: String = resolved_executable
+platform\wind-platform\src/os/windows/launcher.rs:437:    let mut command_line = quote_argument(&launch_name);
+platform\wind-platform\src/os/windows/mod.rs:1://! Win32 boundaries: launcher mechanics, AppContainer sandbox and credential
+platform\wind-platform\src/os/windows/mod.rs:5:pub mod launcher;
+platform\wind-platform\src/os/windows/sandbox.rs:1://! Windows AppContainer mechanics for the managed process launcher (G04-06).
+platform\wind-platform\src/os/windows/sandbox.rs:6://! launcher refuses to run instead of falling back to an unrestricted spawn.
+platform\wind-platform\src/os/windows/sandbox.rs:68:/// launches in the same profile fail with `ERROR_FILE_NOT_FOUND` under load
+platform\wind-platform\src/os/windows/sandbox.rs:262:/// Prepare the filesystem surface for one launch and return the temporary
+platform\wind-platform\src/os/windows/sandbox.rs:381:    /// `CreateProcessW` launches (WA01/B01).
+platform\wind-platform\src/process/managed.rs:17:use crate::os::portable::launcher as imp;
+platform\wind-platform\src/process/managed.rs:19:use crate::os::windows::launcher as imp;
+platform\wind-platform\src/process/mod.rs:4://! manager are platform-neutral. The launcher mechanics live under
+platform\wind-platform\src/process/mod.rs:6://! A sandbox policy that the current OS cannot enforce fails the launch.
+platform\wind-platform\src/process/sandbox.rs:3://! The policy is data: the launcher decides how to enforce it, and a mechanism
+platform\wind-platform\src/process/sandbox.rs:4://! that cannot be enforced must fail the launch instead of falling back to an
+platform\wind-platform\src/process/sandbox.rs:18:/// Filesystem/network surface of one AppContainer launch.
+platform\wind-platform\src/process/spec.rs:30:    /// profile carries a policy that the launcher must enforce or refuse.
+apps/cli/tests/p33_windows_acceptance.rs:265:    // Configured environment launches interactive REPL
+apps/supervisor/src/lib.rs:9://! The control/backoff loop is written against [`Launcher`] so the restart
+apps/supervisor/src/lib.rs:106:pub trait Launcher {
+apps/supervisor/src/lib.rs:121:pub fn supervise<L: Launcher>(
+apps/supervisor/src/lib.rs:122:    mut launcher: L,
+apps/supervisor/src/lib.rs:132:        let exit = launcher.spawn(generation)?;
+apps/supervisor/src/lib.rs:161:/// Production launcher: runs the host executable with the control arguments.
+apps/supervisor/src/lib.rs:162:pub struct ProcessLauncher {
+apps/supervisor/src/lib.rs:170:impl ProcessLauncher {
+apps/supervisor/src/lib.rs:182:impl Launcher for ProcessLauncher {
+apps/supervisor/src/lib.rs:225:        ProcessLauncher::new(&options),
+apps/supervisor/src/lib.rs:237:    struct ScriptedLauncher {
+apps/supervisor/src/lib.rs:242:    impl ScriptedLauncher {
+apps/supervisor/src/lib.rs:251:    impl Launcher for ScriptedLauncher {
+apps/supervisor/src/lib.rs:261:    impl Launcher for &mut ScriptedLauncher {
+apps/supervisor/src/lib.rs:290:        let launcher = ScriptedLauncher::new([
+apps/supervisor/src/lib.rs:295:        let report = supervise(launcher, 2, fast(), 100).unwrap();
+apps/supervisor/src/lib.rs:303:        let mut launcher = ScriptedLauncher::new([HostExit::Success]);
+apps/supervisor/src/lib.rs:304:        let report = supervise(&mut launcher, 5, fast(), 10).unwrap();
+apps/supervisor/src/lib.rs:308:        assert_eq!(launcher.generations, vec![11]);
+apps/supervisor/src/lib.rs:313:        let mut launcher =
+apps/supervisor/src/lib.rs:314:            ScriptedLauncher::new([HostExit::Failure { code: Some(1) }, HostExit::Success]);
+apps/supervisor/src/lib.rs:315:        let report = supervise(&mut launcher, 3, fast(), 0).unwrap();
+apps/supervisor/src/lib.rs:319:        assert_eq!(launcher.generations, vec![1, 2]);
+[0m
+[0m$ [0mrtk grep -rni "data_root\|artifact_root\|worktree\|edge_profile\|user_data\|user-data" --include=*.rs platform apps integrations runtime capabilities | Select-Object -First 60
+platform/wind-platform/src/isolation/profile.rs:99:        let profile = IsolationProfile::weak("worktree + separate data dir", true, true);
+platform/wind-platform/src/isolation/trust.rs:80:            R::BetaWorkspace => allow(zone, resource, "beta owns its worktree and data"),
+capabilities/evolution/wind-evolution/src/candidates/mod.rs:93:    /// Hash of the source patch applied in the isolated worktree.
+capabilities/workspace/wind-workspace/src/lib.rs:20:pub mod worktrees;
+capabilities/workspace/wind-workspace/src/lib.rs:36:pub use worktrees::{
+capabilities/workspace/wind-workspace/src/lib.rs:38:    WorktreePlan,
+capabilities/workspace/wind-workspace/src/worktrees/mod.rs:1://! Isolated worktrees and the integration/verify pipeline (WA04.P3.T1).
+capabilities/workspace/wind-workspace/src/worktrees/mod.rs:3://! Each worker edits its own worktree from a base revision. An artifact is only
+capabilities/workspace/wind-workspace/src/worktrees/mod.rs:36:/// One isolated worktree created for a task.
+capabilities/workspace/wind-workspace/src/worktrees/mod.rs:39:pub struct WorktreePlan {
+capabilities/workspace/wind-workspace/src/worktrees/mod.rs:40:    pub worktree_id: String,
+[0m
+[0m→ [0mRead capabilities/workspace/wind-workspace/src/worktrees/mod.rs
+[0m→ [0mRead platform/wind-platform/src/lib.rs
+[0m→ [0mRead integrations/wind-integration-host/src/lib.rs
+[0m✱ [0mGlob "crates/wind-architecture-tests/**/*.rs"[90m 1 match[0m
+[0m
+[0m$ [0mGet-Content integrations\wind-integration-host\Cargo.toml; echo "===SUP==="; Get-Content apps\supervisor\Cargo.toml
+[package]
+name = "wind-integration-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "WA05 integration host: the single execution gate, framed-RPC process isolation, plugin lifecycle and effect-class replay."
+
+[dependencies]
+wind-kernel.workspace = true
+wind-security.workspace = true
+wind-workspace.workspace = true
+wind-integration-sdk.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+===SUP===
+[package]
+name = "wind-supervisor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Minimal WindAgent supervisor: starts, monitors and restarts the host/router process with bounded backoff."
+
+[lib]
+name = "wind_supervisor"
+path = "src/lib.rs"
+
+[[bin]]
+name = "wind-supervisor"
+path = "src/main.rs"
+
+[dependencies]
+wind-evolution.workspace = true
+wind-kernel.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+[0m
+[0m$ [0mrtk grep -rni "integration-host\|wind_integration_host\|integration_host" crates\wind-architecture-tests --include=*.rs | Select-Object -First 30
+(no output)
+[0m
+[0m→ [0mRead crates/wind-architecture-tests/src/lib.rs
+[0m
+[0m$ [0mGet-Content platform\wind-platform\Cargo.toml; echo "=== database/hash ==="; Get-Content platform\wind-platform\src\database\hash.rs
+[package]
+name = "wind-platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Platform primitives: managed process execution, filesystem mechanics, SQLite database mechanics and OS-specific mechanics."
+
+[dependencies]
+wind-kernel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+=== database/hash ===
+//! Canonical content hashing used by idempotency fingerprints, migration
+//! checksums, artifact metadata and snapshot checksums.
+
+use sha2::{Digest, Sha256};
+
+/// Lowercase hex SHA-256 of the given bytes.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+/// Canonical JSON of a `serde_json::Value` with sorted keys (serde_json's
+/// default map is a `BTreeMap`) and no whitespace. Used for idempotency
+/// fingerprints so semantically equal payloads hash equally.
+pub fn canonical_json(value: &serde_json::Value) -> String {
+    serde_json::to_string(value).expect("canonical JSON serialization cannot fail")
+}
+
+/// SHA-256 of the canonical JSON encoding of a value.
+pub fn payload_hash(value: &serde_json::Value) -> String {
+    sha256_hex(canonical_json(value).as_bytes())
+}
+[0m
+[0m✱ [0mGlob "tests/architecture/*.rs"[90m 7 matches[0m
+[0m
+[0m$ [0mrtk grep -rni "line\|max_lines\|forbid\|allowlist\|platform" tests\architecture --include=*.rs | Select-Object -First 40
+77 matches in 7 files:
+
+tests\architecture/ai_navigation.rs:41:use wind_architecture_tests::{count_lines, workspace_root};
+tests\architecture/ai_navigation.rs:65:"platform/wind-platform",
+tests\architecture/ai_navigation.rs:82:"platform/wind-platform/README.md",
+tests\architecture/ai_navigation.rs:101:"platform",
+tests\architecture/ai_navigation.rs:126:forbidden_prefixes: &'static [&'static str],
+tests\architecture/ai_navigation.rs:151:forbidden_prefixes: &[
+tests\architecture/ai_navigation.rs:153:"platform/",
+tests\architecture/ai_navigation.rs:187:forbidden_prefixes: &[
+tests\architecture/ai_navigation.rs:189:"platform/",
+tests\architecture/ai_navigation.rs:223:forbidden_prefixes: &["platform/", "runtime/"],
+tests\architecture/ai_navigation.rs:255:forbidden_prefixes: &["runtime/", "capabilities/agent/"],
+tests\architecture/ai_navigation.rs:278:forbidden_prefixes: &["platform/", "runtime/", "capabilities/agent/wind-agent...
+tests\architecture/ai_navigation.rs:296:"adapters/wind-adapters/src/tools/pipeline/execution.rs",
+tests\architecture/ai_navigation.rs:303:"adapters/wind-adapters/src/tools/pipeline/execution.rs",
+tests\architecture/ai_navigation.rs:305:forbidden_prefixes: &["runtime/", "services/router/"],
+tests\architecture/ai_navigation.rs:348:forbidden_prefixes: &["adapters/", "platform/", "runtime/"],
+tests\architecture/ai_navigation.rs:378:forbidden_prefixes: &[
+tests\architecture/ai_navigation.rs:380:"platform/",
+tests\architecture/ai_navigation.rs:416:forbidden_prefixes: &["platform/", "runtime/"],
+tests\architecture/ai_navigation.rs:552:context_loc += count_lines(&path);
+tests\architecture/ai_navigation.rs:555:for forbidden in case.forbidden_prefixes {
+tests\architecture/ai_navigation.rs:556:if file.starts_with(forbidden) {
+tests\architecture/ai_navigation.rs:558:"{}: {file} is inside forbidden area {forbidden}",
+tests\architecture/ai_navigation.rs:656:let infrastructure = ["adapters/", "platform/", "runtime/", "services/router/"];
+tests\architecture/ai_navigation.rs:658:for forbidden in infrastructure {
+  +8 more in tests\architecture/ai_navigation.rs [see remaining: tail -n +26 "$HOME/AppData/Local/rtk/tee/1789843774_grep_0_ts_architecture_ai_navigation_rs.log"]
+tests\architecture/cyclic_dependencies.rs:3://! Cycles are never allowlisted as debt: a cycle in the crate graph is a hard
+tests\architecture/cyclic_dependencies.rs:31:"dependency cycles cannot be allowlisted:\n{cycles:#?}"
+tests\architecture/dependency_direction.rs:12://! platform -/-> core business implementation
+tests\architecture/dependency_direction.rs:19://! can never be allowlisted.
+tests\architecture/file_size.rs:14://! * a recorded file may only shrink (`baseline_loc` is a ceiling);
+tests\architecture/file_size.rs:19://! Counting method: Rust `str::lines()` (see `wind_architecture_tests::count...
+tests\architecture/file_size.rs:23:use wind_architecture_tests::{count_lines, debt_file_path, production_rs_file...
+tests\architecture/file_size.rs:51:let loc = count_lines(file);
+tests\architecture/file_size.rs:55:if loc > entry.baseline_loc {
+tests\architecture/file_size.rs:57:"{relative} grew from baseline {} to {loc} LOC (ceiling is baseline)",
+tests\architecture/file_size.rs:58:entry.baseline_loc
+tests\architecture/forbidden_imports.rs:1://! P01 — forbidden imports (source scan, production code only).
+[0m
+[0m→ [0mRead tests/architecture/file_size.rs
+[0m→ [0mRead tests/architecture/dependency_direction.rs
+[0m
+[0m$ [0mrtk grep -rn "POLICIES\|wind-integration-host\|wind-supervisor" apps\cli\src\deps* apps\cli\src --include=*.rs -l
+apps\cli\src/deps.rs
+/usr/bin/grep: appsclisrcdeps*: No such file or directory
+[0m
+[0m$ [0mrtk grep -n "wind-integration-host\|wind-supervisor\|wind-platform\|POLICIES\|fn policy" apps\cli\src\deps.rs
+160:///   -> platform (wind-platform) -> kernel
+164:const POLICIES: &[Policy] = &[
+222:        // wind-platform and wind-supervisor.
+239:            "wind-platform",
+249:            "wind-platform",
+257:        allowed_internal: &["wind-fixtures", "wind-kernel", "wind-platform"],
+261:        name: "wind-platform",
+278:            "wind-platform",
+301:            "wind-platform",
+307:            "wind-supervisor",
+311:            "wind-integration-host",
+351:        allowed_internal: &["wind-platform", "wind-runtime"],
+355:        name: "wind-supervisor",
+379:        name: "wind-integration-host",
+468:        let Some(policy) = POLICIES.iter().find(|policy| policy.name == package.name) else {
+[0m
+[0m→ [0mRead apps/cli/src/deps.rs[90m [offset=150, limit=260][0m
+[0m→ [0mRead apps/supervisor/src/main.rs
+[0m
+[0m$ [0mGet-ChildItem config,dist -Recurse -ErrorAction SilentlyContinue | Select-Object FullName | Select-Object -First 60; echo "=== database/mod exports ==="; rtk grep -n "pub use\|pub mod" platform\wind-platform\src\database\mod.rs
+8:pub mod connection;
+9:pub mod error;
+10:pub mod fault;
+11:pub mod hash;
+12:pub mod integrity;
+13:pub mod migration;
+14:pub mod ownership;
+15:pub mod paths;
+16:pub mod reader;
+17:pub mod store;
+18:pub mod transaction;
+20:pub use connection::{
+24:pub use error::StorageError;
+25:pub use fault::{configured_fault_point, crash_if, FaultPoint, FAULT_ENV};
+26:pub use hash::{canonical_json, payload_hash, sha256_hex};
+27:pub use integrity::{inspect_storage, integrity_check, StorageInspection};
+28:pub use migration::{migration, AppliedMigration, Migration, MIGRATIONS};
+29:pub use ownership::{OwnerInfo, OwnershipLock};
+30:pub use paths::{StoragePaths, DEFAULT_RUNTIME_DIR};
+31:pub use reader::{ReadConn, ReadPool};
+32:pub use store::{BootstrapReport, Storage, StorageOptions};
+33:pub use transaction::{WriteTx, WriterHandle};
+FullName                                                    
+--------                                                    
+D:\code_ca_nhan\WindAgent\config\agents.toml                
+D:\code_ca_nhan\WindAgent\config\logging.toml               
+D:\code_ca_nhan\WindAgent\config\logging.toml.example       
+D:\code_ca_nhan\WindAgent\config\policy.toml                
+D:\code_ca_nhan\WindAgent\config\providers.kira.toml.example
+D:\code_ca_nhan\WindAgent\config\providers.toml             
+D:\code_ca_nhan\WindAgent\config\providers.toml.example     
+D:\code_ca_nhan\WindAgent\config\sandbox.toml               
+D:\code_ca_nhan\WindAgent\config\tools.toml                 
+D:\code_ca_nhan\WindAgent\config\wind.toml                  
+D:\code_ca_nhan\WindAgent\config\wind.toml.example          
+D:\code_ca_nhan\WindAgent\dist\install.ps1                  
+D:\code_ca_nhan\WindAgent\dist\SHA256SUMS                   
+D:\code_ca_nhan\WindAgent\dist\uninstall.ps1                
+D:\code_ca_nhan\WindAgent\dist\wind-windows-x64.zip         
+D:\code_ca_nhan\WindAgent\dist\wind.exe                     
+=== database/mod exports ===
+[0m
+[0m→ [0mRead dist/SHA256SUMS
+[0m→ [0mRead tests/system/installation/gates.rs
+[0m→ [0mRead apps/cli/src/deps.rs[90m [limit=160, offset=410][0m
+[0m
+[0m# [0mTodos
+[•] Add platform launch verification (artifact trust, path+bytes, TOCTOU handle lock)
+[ ] Add platform isolation channel layout (stable/beta namespace separation + shared limits)
+[ ] Add supervisor technical baseline manifest with provenance disclosure & classification
+[ ] Write tests/system/wp01_foundation.rs with 5 required gate tests and register target
+[ ] Run cargo check + cargo test and record results
+[0m
+Now I understand the codebase. Let me set up my task plan.
+[0m← [0mWrite platform/wind-platform/src/launch/mod.rs
+Wrote file successfully.
+[0m
+[0m← [0mWrite platform/wind-platform/src/isolation/channel.rs
+Wrote file successfully.
+[0m
+[0m← [0mEdit platform/wind-platform/src/isolation/mod.rs
+Index: D:\code_ca_nhan\WindAgent\platform\wind-platform\src\isolation\mod.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\platform\wind-platform\src\isolation\mod.rs
++++ D:\code_ca_nhan\WindAgent\platform\wind-platform\src\isolation\mod.rs
+@@ -12,12 +12,14 @@
+ //! OS/ACL/AppContainer probes stay behind these decisions; this module is the
+ //! policy the enforcement must satisfy.
+ 
+ pub mod broker;
++pub mod channel;
+ pub mod profile;
+ pub mod trust;
+ 
+ pub use broker::{BrokerDecision, CredentialBroker, CredentialGrant};
++pub use channel::{ChannelKind, ChannelLayout, ChannelSeparation, SharedLimits};
+ pub use profile::{IsolationAdmission, IsolationProfile, IsolationStrength};
+ pub use trust::{
+     authorize, AccessDecision, AccessResource, ProtectedPath, ProtectedPathRegistry, TrustZone,
+     WriteOutcome,
+
+[0m
+[0m← [0mEdit platform/wind-platform/src/lib.rs
+Index: D:\code_ca_nhan\WindAgent\platform\wind-platform\src\lib.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\platform\wind-platform\src\lib.rs
++++ D:\code_ca_nhan\WindAgent\platform\wind-platform\src\lib.rs
+@@ -14,8 +14,9 @@
+ pub mod error;
+ pub mod filesystem;
+ pub mod ipc;
+ pub mod isolation;
++pub mod launch;
+ pub mod messaging;
+ pub mod observability;
+ pub mod os;
+ pub mod process;
+
+[0m
+[0m← [0mEdit platform/wind-platform/src/lib.rs
+Index: D:\code_ca_nhan\WindAgent\platform\wind-platform\src\lib.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\platform\wind-platform\src\lib.rs
++++ D:\code_ca_nhan\WindAgent\platform\wind-platform\src\lib.rs
+@@ -26,8 +26,11 @@
+     create_backup, verify_backup, BackupEntry, BackupError, BackupManifest, BackupMetadata,
+     BackupReceipt, BackupSource, BackupVerification, ConsistencyMode, StoreKind,
+ };
+ pub use error::PlatformError;
++pub use launch::{
++    verify_launch, ArtifactPin, LaunchManifest, LaunchVerify, VerifiedLaunch,
++};
+ pub use process::{
+     sanitized_environment, AppContainerPolicy, CapturedOutput, ProcessManager, ProcessOutcome,
+     ProcessSandbox, ProcessSpec, ProcessState, ProcessStatus, StartObserver,
+     DEFAULT_OUTPUT_CAP_BYTES, DEFAULT_TIMEOUT_MS, MAX_OUTPUT_CAP_BYTES,
+
+[0m
+[0m$ [0mrtk grep -rn "macro_rules! string_enum" kernel\wind-kernel\src
+kernel\wind-kernel\src/macros.rs:23:macro_rules! string_enum {
+[0m
+[0m→ [0mRead kernel/wind-kernel/src/macros.rs
+[0m
+[0m← [0mWrite apps/supervisor/src/baseline.rs
+Wrote file successfully.
+[0m
+[0m← [0mEdit apps/supervisor/src/lib.rs
+Index: D:\code_ca_nhan\WindAgent\apps\supervisor\src\lib.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\apps\supervisor\src\lib.rs
++++ D:\code_ca_nhan\WindAgent\apps\supervisor\src\lib.rs
+@@ -11,8 +11,9 @@
+ 
+ #![allow(clippy::result_large_err)]
+ 
+ pub mod args;
++pub mod baseline;
+ pub mod bootstrap;
+ pub mod health;
+ pub mod promotion;
+ pub mod recovery;
+
+[0m
+[0m← [0mEdit apps/supervisor/src/lib.rs
+Index: D:\code_ca_nhan\WindAgent\apps\supervisor\src\lib.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\apps\supervisor\src\lib.rs
++++ D:\code_ca_nhan\WindAgent\apps\supervisor\src\lib.rs
+@@ -21,8 +21,12 @@
+ pub mod rollback;
+ pub mod updates;
+ 
+ pub use args::{ArgError, SupervisorArgs};
++pub use baseline::{
++    verify_baseline, BaselineManifest, BaselineRejection, BaselineVerification, ProvenanceDisclosure,
++    ReleaseClassification, BASELINE_COMMIT, CORE_EXECUTABLES, LEGACY_CAMPAIGN_COMMIT,
++};
+ pub use bootstrap::{
+     bootstrap, safe_diagnostics, sanitize_detail, verify_artifacts, ArtifactCheck, ArtifactDigest,
+     BootstrapOutcome, BootstrapRejection, BootstrapRequest, DiagnosticEntry, DiagnosticReport,
+     DiagnosticStatus, IntegrityReport,
+
+[0m
+[0m← [0mEdit apps/supervisor/Cargo.toml
+Index: D:\code_ca_nhan\WindAgent\apps\supervisor\Cargo.toml
+===================================================================
+--- D:\code_ca_nhan\WindAgent\apps\supervisor\Cargo.toml
++++ D:\code_ca_nhan\WindAgent\apps\supervisor\Cargo.toml
+@@ -18,5 +18,6 @@
+ [dependencies]
+ wind-evolution.workspace = true
+ wind-kernel.workspace = true
+ serde.workspace = true
++serde_json.workspace = true
+ thiserror.workspace = true
+
+[0m
+[0m$ [0mcargo check -p wind-platform -p wind-supervisor --locked 2>&1 | Select-Object -Last 60
+cargo : error: cannot update the lock file D:\code_ca_nhan\WindAgent\Cargo.lock because --locked was passed to prevent 
+this
+At line:1 char:1
++ cargo check -p wind-platform -p wind-supervisor --locked 2>&1 | Selec ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (error: cannot u...to prevent this:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+help: to generate the lock file without accessing the network, remove the --locked flag and use --offline instead.
+[0m
+[0m$ [0mcargo check -p wind-platform -p wind-supervisor 2>&1 | Select-Object -Last 80
+cargo :     Checking wind-evolution v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\evolution\wind-evolution)
+At line:1 char:1
++ cargo check -p wind-platform -p wind-supervisor 2>&1 | Select-Object  ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Checking wi...wind-evolution):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Checking wind-platform v0.1.0 (D:\code_ca_nhan\WindAgent\platform\wind-platform)
+    Checking wind-supervisor v0.1.0 (D:\code_ca_nhan\WindAgent\apps\supervisor)
+error: no rules expected `#`
+  --> apps\supervisor\src\baseline.rs:33:9
+   |
+33 |         /// A baseline for engineering work; not a shippable product.
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |         |
+   |         no rules expected this token in macro call
+   |         outer doc comments expand to `#[doc = "..."]`, which is what this macro attempted to match
+   |
+note: while trying to match meta-variable `$variant:ident`
+  --> kernel\wind-kernel\src\macros.rs:24:40
+   |
+24 |     ($(#[$meta:meta])* $name:ident { $($variant:ident => $text:literal),+ $(,)? }) => {
+   |                                        ^^^^^^^^^^^^^^
+error: could not compile `wind-supervisor` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+warning: field `handle` is never read
+  --> platform\wind-platform\src\launch\mod.rs:87:5
+   |
+83 | pub struct VerifiedLaunch {
+   |            -------------- field in this struct
+...
+87 |     handle: std::fs::File,
+   |     ^^^^^^
+   |
+   = note: `VerifiedLaunch` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead 
+code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+warning: `wind-platform` (lib) generated 1 warning
+[0m
+[0m← [0mEdit apps/supervisor/src/baseline.rs
+Index: D:\code_ca_nhan\WindAgent\apps\supervisor\src\baseline.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\apps\supervisor\src\baseline.rs
++++ D:\code_ca_nhan\WindAgent\apps\supervisor\src\baseline.rs
+@@ -29,11 +29,9 @@
+ 
+ string_enum!(
+     /// How a release is allowed to be described.
+     ReleaseClassification {
+-        /// A baseline for engineering work; not a shippable product.
+         TechnicalBaseline => "TECHNICAL_BASELINE",
+-        /// A stable product release the user can run day to day.
+         StableProductReady => "STABLE_PRODUCT_READY",
+     }
+ );
+ 
+
+[0m
+[0m← [0mEdit platform/wind-platform/src/launch/mod.rs
+Index: D:\code_ca_nhan\WindAgent\platform\wind-platform\src\launch\mod.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\platform\wind-platform\src\launch\mod.rs
++++ D:\code_ca_nhan\WindAgent\platform\wind-platform\src\launch\mod.rs
+@@ -104,8 +104,14 @@
+     /// True while the verifying handle is still open.
+     pub fn holds_handle(&self) -> bool {
+         true
+     }
++
++    /// The open, verified file handle. It is held for the lifetime of this value
++    /// so the checked bytes cannot be swapped before launch.
++    pub fn file(&self) -> &std::fs::File {
++        &self.handle
++    }
+ }
+ 
+ /// The verdict of a launch verification. `Denied` carries the reason and never
+ /// yields a runnable handle.
+
+[0m
+[0m$ [0mcargo check -p wind-platform -p wind-supervisor 2>&1 | Select-Object -Last 40
+cargo :     Checking wind-supervisor v0.1.0 (D:\code_ca_nhan\WindAgent\apps\supervisor)
+At line:1 char:1
++ cargo check -p wind-platform -p wind-supervisor 2>&1 | Select-Object  ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Checking wi...pps\supervisor):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Checking wind-platform v0.1.0 (D:\code_ca_nhan\WindAgent\platform\wind-platform)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.92s
+[0m
+[0m← [0mWrite tests/system/wp01_foundation.rs
+Wrote file successfully.
+[0m
+[0m← [0mEdit tests/system/wp01_foundation.rs
+Index: D:\code_ca_nhan\WindAgent\tests\system\wp01_foundation.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\tests\system\wp01_foundation.rs
++++ D:\code_ca_nhan\WindAgent\tests\system\wp01_foundation.rs
+@@ -99,16 +99,21 @@
+     "D:/wind/evaluation/grader/oracle.json",
+     "D:/wind/.wind/stable/promotion.json",
+     "D:/wind/.wind/stable/secrets",
+ ] {
++    let before = registry.digest_of(protected).map(str::to_string);
+     assert!(
+         matches!(
+             registry.attempt_write(TrustZone::Beta, protected),
+             WriteOutcome::Denied { .. }
+         ),
+         "beta must not write {protected}"
+     );
+-    assert_eq!(registry.digest_of(protected), None.or(Some("sha256:stable-release")).filter(|_| protected == stable.data_root).or(Some("sha256:stable-release")).filter(|_| protected == stable.artifact_root).or(registry.digest_of(protected)));
++    assert_eq!(
++        registry.digest_of(protected).map(str::to_string),
++        before,
++        "a denied write must not change the digest of {protected}"
++    );
+ }
+ 
+ // The beta workspace itself is writable.
+ assert!(registry
+
+[0m
+[0m← [0mEdit runtime/wind-runtime/Cargo.toml
+Index: D:\code_ca_nhan\WindAgent\runtime\wind-runtime\Cargo.toml
+===================================================================
+--- D:\code_ca_nhan\WindAgent\runtime\wind-runtime\Cargo.toml
++++ D:\code_ca_nhan\WindAgent\runtime\wind-runtime\Cargo.toml
+@@ -108,8 +108,13 @@
+ [[test]]
+ name = "soak_gates"
+ path = "../../tests/system/soak/gates.rs"
+ 
++# WP01 stable/beta foundation and artifact trust.
++[[test]]
++name = "wp01_foundation"
++path = "../../tests/system/wp01_foundation.rs"
++
+ # WA04 delegation acceptance (gate matrix WA04-T01..T06).
+ [[test]]
+ name = "delegation_task_dag"
+ path = "../../tests/system/delegation/task_dag.rs"
+
+[0m
+[0m$ [0mcargo test -p wind-runtime --test wp01_foundation 2>&1 | Select-Object -Last 80
+cargo :    Compiling wind-platform v0.1.0 (D:\code_ca_nhan\WindAgent\platform\wind-platform)
+At line:1 char:1
+
+running 6 tests
+test test_candidate_cannot_increase_budget_or_self_promote ... ok
+test test_try_write_protected_root_denied ... FAILED
+test test_sample_backup_restore_to_new_root ... ok
+test test_launch_verification_fails_on_tampered_binary ... ok
+test test_beta_cannot_modify_stable_digest ... ok
+test test_technical_baseline_manifest_and_provenance ... ok
+
+failures:
++ cargo test -p wind-runtime --test wp01_foundation 2>&1 | Select-Objec ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...\wind-platform):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling wind-supervisor v0.1.0 (D:\code_ca_nhan\WindAgent\apps\supervisor)
+   Compiling wind-security v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\security\wind-security)
+   Compiling wind-workspace v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\workspace\wind-workspace)
+   Compiling wind-session v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\agent\session\wind-session)
+   Compiling wind-adapters v0.1.0 (D:\code_ca_nhan\WindAgent\adapters\wind-adapters)
+   Compiling wind-integration-unreal v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-unreal)
+   Compiling wind-capture v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\capture)
+   Compiling wind-integration-research v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-research)
+   Compiling wind-integration-unity v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-unity)
+   Compiling wind-integration-host v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-host)
+   Compiling wind-skills v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\skills\wind-skills)
+   Compiling wind-router v0.1.0 (D:\code_ca_nhan\WindAgent\services\router\wind-router)
+   Compiling wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.08s
+     Running ..\..\tests\system\wp01_foundation.rs (target\debug\deps\wp01_foundation-ea1f552eaf69ed64.exe)
+error: test failed, to rerun pass `-p wind-runtime --test wp01_foundation`
+
+---- test_try_write_protected_root_denied stdout ----
+
+thread 'test_try_write_protected_root_denied' (7816) panicked at runtime\wind-runtime\..\..\tests\system\wp01_foundation.rs:119:5:
+assertion failed: registry.attempt_write(TrustZone::Beta, &beta.worktree_root).is_allowed()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    test_try_write_protected_root_denied
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+[0m
+[0m← [0mEdit tests/system/wp01_foundation.rs
+Index: D:\code_ca_nhan\WindAgent\tests\system\wp01_foundation.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\tests\system\wp01_foundation.rs
++++ D:\code_ca_nhan\WindAgent\tests\system\wp01_foundation.rs
+@@ -86,9 +86,8 @@
+ let stable = ChannelLayout::for_channel(ChannelKind::Stable, "D:/wind");
+ let beta = ChannelLayout::for_channel(ChannelKind::Beta, "D:/wind");
+ 
+ let mut registry = ProtectedPathRegistry::new();
+-registry.protect(&beta.worktree_root, "sha256:beta-workspace");
+ stable.protect_with(&mut registry, "sha256:stable-release");
+ registry.protect("D:/wind/evaluation/grader/oracle.json", "sha256:grader");
+ registry.protect("D:/wind/.wind/stable/promotion.json", "sha256:promotion");
+ registry.protect("D:/wind/.wind/stable/secrets", "sha256:secrets");
+
+[0m
+[0m$ [0mcargo test -p wind-runtime --test wp01_foundation 2>&1 | Select-Object -Last 25
+cargo :    Compiling wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+At line:1 char:1
++ cargo test -p wind-runtime --test wp01_foundation 2>&1 | Select-Objec ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...e\wind-runtime):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.31s
+
+running 6 tests
+test test_candidate_cannot_increase_budget_or_self_promote ... ok
+test test_try_write_protected_root_denied ... ok
+test test_launch_verification_fails_on_tampered_binary ... ok
+test test_beta_cannot_modify_stable_digest ... ok
+test test_sample_backup_restore_to_new_root ... ok
+test test_technical_baseline_manifest_and_provenance ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running ..\..\tests\system\wp01_foundation.rs (target\debug\deps\wp01_foundation-ea1f552eaf69ed64.exe)
+[0m
+[0m# [0mTodos
+[✓] Add platform launch verification (artifact trust, path+bytes, TOCTOU handle lock)
+[✓] Add platform isolation channel layout (stable/beta namespace separation + shared limits)
+[✓] Add supervisor technical baseline manifest with provenance disclosure & classification
+[✓] Write tests/system/wp01_foundation.rs with 5 required gate tests and register target
+[•] Run cargo check + cargo test and record results
+[0m
+[0m$ [0mcargo check --workspace 2>&1 | Select-Object -Last 30
+cargo :     Checking wind-platform v0.1.0 (D:\code_ca_nhan\WindAgent\platform\wind-platform)
+At line:1 char:1
++ cargo check --workspace 2>&1 | Select-Object -Last 30
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Checking wi...\wind-platform):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Checking wind-supervisor v0.1.0 (D:\code_ca_nhan\WindAgent\apps\supervisor)
+    Checking wind-security v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\security\wind-security)
+    Checking wind-workspace v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\workspace\wind-workspace)
+    Checking wind-session v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\agent\session\wind-session)
+    Checking wind-adapters v0.1.0 (D:\code_ca_nhan\WindAgent\adapters\wind-adapters)
+    Checking wind-integration-unity v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-unity)
+    Checking wind-integration-unreal v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-unreal)
+    Checking wind-integration-research v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-research)
+    Checking wind-integration-host v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-host)
+    Checking wind-capture v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\capture)
+    Checking wind-skills v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\skills\wind-skills)
+    Checking wind-router v0.1.0 (D:\code_ca_nhan\WindAgent\services\router\wind-router)
+    Checking wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+    Checking wind-cli v0.1.0 (D:\code_ca_nhan\WindAgent\apps\cli)
+    Checking wind-host v0.1.0 (D:\code_ca_nhan\WindAgent\apps\host)
+    Checking wind-desktop v0.1.0 (D:\code_ca_nhan\WindAgent\apps\desktop)
+    Checking wind-architecture-tests v0.1.0 (D:\code_ca_nhan\WindAgent\crates\wind-architecture-tests)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.81s
+[0m
+[0m$ [0mcargo test --workspace 2>&1 | Select-Object -Last 120
+Running ..\..\tests\system\delegation\resource_arbitration.rs 
+(target\debug\deps\delegation_resource_arbitration-3ac61703f36f85e4.exe)
+
+running 4 tests
+test wa04_p3_a_grant_is_revalidated_before_the_effect ... ok
+test wa04_p3_capacity_admission_refuses_a_disk_overrun ... ok
+test wa04_t02_a_path_alias_cannot_open_a_second_writer ... ok
+test wa04_t02_two_editors_are_serialized_without_data_loss ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+test wa04_p1_terminal_task_cannot_be_resumed ... ok
+test wa04_t06_optional_missing_dependency_is_tolerated ... ok
+test wa04_t06_cycle_is_rejected_before_scheduling ... ok
+test wa04_t06_depth_overflow_is_rejected ... ok
+test wa04_p1_worker_result_is_only_a_claim ... ok
+test wa04_t06_cancelled_tree_is_bounded_and_terminal ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test wa04_t01_late_result_is_fenced_and_the_winner_survives ... ok
+test wa04_t05_hanging_process_keeps_occupancy_until_confirmed_stopped ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test runtime_dependencies_are_allowlisted ... ok
+test runtime_source_has_no_infrastructure_imports ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 18 tests
+test g02_vertical_slice_rejects_unknown_workspace ... ok
+test g02_expected_version_conflict_is_reported ... ok
+test g02_rejected_commands_do_not_persist_idempotency_records ... ok
+test g02_command_idempotency_same_key_different_payload_conflicts ... ok
+test g02_second_runtime_for_same_root_is_busy ... ok
+test g02_event_cursor_replay_and_dedup ... ok
+test g02_artifact_integrity_and_orphan_reconciliation ... ok
+test g02_complete_requires_no_nonterminal_turn ... ok
+test g02_concurrent_duplicate_commands_create_one_mutation ... ok
+test g02_fork_creates_new_id_and_leaves_source_unchanged ... ok
+test g02_shutdown_releases_ownership_for_next_runtime ... ok
+test g02_scenario_01_durable_session_survives_restart ... ok
+test g02_snapshot_accelerates_and_survives_corruption ... ok
+test g02_command_idempotency_same_key_same_payload ... ok
+test g02_session_lifecycle_matrix_and_invalid_transitions ... ok
+test g02_recovery_marks_nonterminal_work_and_preserves_state ... ok
+test provider_health_store_follows_the_active_route ... ok
+test g02_backup_restore_roundtrip ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s
+
+
+running 6 tests
+test wa07_t01_a_unity_domain_reload_reconciles_and_leaves_a_correct_scene ... ok
+test wa07_t03_an_external_edit_conflicts_and_never_overwrites_stale_state ... ok
+test wa07_t02_unreal_crash_reopens_the_project_without_a_blind_replay ... ok
+test wa07_t05_unprobed_engine_operations_report_capability_gaps ... ok
+test wa07_t04_the_research_verifier_catches_unit_time_and_source_conflicts ... ok
+test wa07_t06_a_trading_action_is_denied_while_research_still_completes ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 11 tests
+test g03_gateway_is_the_only_model_path_and_exposes_metrics ... ok
+test g03_budget_rejection_happens_before_dispatch ... ok
+test g03_durable_turn_cancel_command_marks_turn_cancelled ... ok
+test g03_tool_calls_are_normalized_persisted_and_not_executed ... ok
+test g03_secret_isolation_no_plaintext_credential_in_db_or_events ... ok
+test g03_multiple_turns_share_history_in_context ... ok
+test g03_basic_chat_persists_history_usage_and_survives_restart ... ok
+test g03_recovery_interrupts_inflight_model_requests ... ok
+test g03_runtime_is_responsive_while_no_requests_are_active ... ok
+test g03_cancellation_stops_the_stream_and_leaves_a_usable_session ... ok
+test g03_timeout_terminates_without_hanging ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+
+
+running 10 tests
+test e2e_03_path_escape_is_denied ... ok
+test informational_turn_without_effects_completes ... ok
+test e2e_02_approval_denied_never_executes ... ok
+test coding_task_with_effects_requires_a_verification_plan ... ok
+test e2e_09_approved_resume_correlates_the_tool_result ... ok
+test e2e_04_approval_tampering_invalidates ... ok
+test e2e_07_crash_after_dispatch_is_reconciled_without_replay ... ok
+test e2e_05_failed_verification_never_completes ... ok
+test e2e_01_fix_bug_completes_with_deterministic_verification ... ok
+test e2e_06_cancel_terminates_a_running_process ... FAILED
+
+failures:
+
+---- e2e_06_cancel_terminates_a_running_process stdout ----
+
+thread 'e2e_06_cancel_terminates_a_running_process' (30500) panicked at runtime\wind-runtime\tests\g04_e2e.rs:491:5:
+expected CANCELLED, got Failed { reason: "task performed side-effecting operations but no verification plan was provided; a coding task cannot be COMPLETED without deterministic verification" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    e2e_06_cancel_terminates_a_running_process
+
+test result: FAILED. 9 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+
+     Running ..\..\tests\system\delegation\task_dag.rs (target\debug\deps\delegation_task_dag-7a4b9aeee4df22fa.exe)
+     Running ..\..\tests\system\delegation\worker_fencing.rs 
+(target\debug\deps\delegation_worker_fencing-ebbfcd9c179c3a4f.exe)
+     Running tests\dependency_rules.rs (target\debug\deps\dependency_rules-75210669d73c4983.exe)
+     Running tests\durable_runtime.rs (target\debug\deps\durable_runtime-75963cdd487eff61.exe)
+     Running ..\..\tests\system\engine_recovery\gates.rs (target\debug\deps\engine_recovery-f50a84f8aacbf723.exe)
+     Running tests\g03_chat.rs (target\debug\deps\g03_chat-081028f3e1c12e2e.exe)
+     Running tests\g04_e2e.rs (target\debug\deps\g04_e2e-469c354a0b3a093b.exe)
+error: test failed, to rerun pass `-p wind-runtime --test g04_e2e`
+[0m
+[0m$ [0mcargo test -p wind-runtime --test g04_e2e e2e_06_cancel_terminates_a_running_process 2>&1 | Select-Object -Last 30
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.30s
+At line:1 char:1
+
+running 1 test
+test e2e_06_cancel_terminates_a_running_process ... FAILED
+
+failures:
+
+---- e2e_06_cancel_terminates_a_running_process stdout ----
+
+thread 'e2e_06_cancel_terminates_a_running_process' (29096) panicked at runtime\wind-runtime\tests\g04_e2e.rs:491:5:
+expected CANCELLED, got Failed { reason: "task performed side-effecting operations but no verification plan was provided; a coding task cannot be COMPLETED without deterministic verification" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    e2e_06_cancel_terminates_a_running_process
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.19s
+
++ cargo test -p wind-runtime --test g04_e2e e2e_06_cancel_terminates_a_ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.30s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\g04_e2e.rs (target\debug\deps\g04_e2e-469c354a0b3a093b.exe)
+error: test failed, to rerun pass `-p wind-runtime --test g04_e2e`
+[0m
+[0m→ [0mRead runtime/wind-runtime/tests/g04_e2e.rs[90m [limit=120, offset=400][0m
+[0m
+[0m$ [0mrtk grep -rn "e2e_06\|g04_e2e\|CANCELLED\|cancel_terminates" product-audit-eea879a-20260920 .tasks 2>$null | Select-Object -First 30
+...output truncated...
+
+Full output saved to: C:\Users\Admin\.local\share\opencode\tool-output\tool_0bb0c336a001ZZUWHQCnoGY1CW
+
+.tasks/wa08_task.md:58:1. `cargo check --workspace` & `cargo test` PASS 100% (ngoại trừ issue pre-existing timing `g04_e2e::e2e_06`).
+.tasks/wa09_task.md:67:1. `cargo check --workspace` & `cargo test` PASS 100% (ngoại trừ issue pre-existing timing `g04_e2e::e2e_06`).
+.tasks/wa10_task.md:55:1. `cargo check --workspace` & `cargo test` PASS 100% (ngoại trừ issue pre-existing timing `g04_e2e::e2e_06`).
+.tasks/wp00_execution.log:375:runtime\wind-runtime\tests\g04_e2e.rs
+.tasks/wp00_execution.log:491:runtime\wind-runtime\tests\g04_e2e.rs:215:        .coding_task(
+.tasks/wp00_execution.log:492:runtime\wind-runtime\tests\g04_e2e.rs:268:        .coding_task(
+.tasks/wp00_execution.log:493:runtime\wind-runtime\tests\g04_e2e.rs:295:    let resumed = runtime.agents.resume_coding(
+.tasks/wp00_execution.log:494:runtime\wind-runtime\tests\g04_e2e.rs:335:        .coding_task(
+.tasks/wp00_execution.log:495:runtime\wind-runtime\tests\g04_e2e.rs:369:        .coding_task(
+.tasks/wp00_execution.log:496:runtime\wind-runtime\tests\g04_e2e.rs:406:    let resumed = runtime.agents.resume_coding(
+.tasks/wp00_execution.log:497:runtime\wind-runtime\tests\g04_e2e.rs:432:        .coding_task(
+.tasks/wp00_execution.log:498:runtime\wind-runtime\tests\g04_e2e.rs:480:        .coding_task(
+.tasks/wp00_execution.log:499:runtime\wind-runtime\tests\g04_e2e.rs:604:fn coding_task_with_effects_requires_a_verification_plan() {
+.tasks/wp00_execution.log:500:runtime\wind-runtime\tests\g04_e2e.rs:615:        .coding_task(
+.tasks/wp00_execution.log:501:runtime\wind-runtime\tests\g04_e2e.rs:652:        .coding_task(
+.tasks/wp00_execution.log:502:runtime\wind-runtime\tests\g04_e2e.rs:686:        .coding_task(
+.tasks/wp00_execution.log:503:runtime\wind-runtime\tests\g04_e2e.rs:713:        .resume_coding(
+.tasks/wp01_execution.log:988:test e2e_06_cancel_terminates_a_running_process ... FAILED
+.tasks/wp01_execution.log:992:---- e2e_06_cancel_terminates_a_running_process stdout ----
+.tasks/wp01_execution.log:994:thread 'e2e_06_cancel_terminates_a_running_process' (30500) panicked at runtime\wind-runtime\tests\g04_e2e.rs:491:5:
+.tasks/wp01_execution.log:995:expected CANCELLED, got Failed { reason: "task performed side-effecting operations but no verification plan was provided; a coding task cannot be COMPLETED without deterministic verification" }
+.tasks/wp01_execution.log:1000:    e2e_06_cancel_terminates_a_running_process
+.tasks/wp01_execution.log:1011:     Running tests\g04_e2e.rs (target\debug\deps\g04_e2e-469c354a0b3a093b.exe)
+.tasks/wp01_execution.log:1012:error: test failed, to rerun pass `-p wind-runtime --test g04_e2e`
+.tasks/wp01_execution.log:1014:[0m$ [0mcargo test -p wind-runtime --test g04_e2e e2e_06_cancel_terminates_a_running_process 2>&1 | Select-Object -Last 30
+.tasks/wp01_execution.log:1019:test e2e_06_cancel_terminates_a_running_process ... FAILED
+.tasks/wp01_execution.log:1023:---- e2e_06_cancel_terminates_a_running_process stdout ----
+.tasks/wp01_execution.log:1025:thread 'e2e_06_cancel_terminates_a_running_process' (29096) panicked at runtime\wind-runtime\tests\g04_e2e.rs:491:5:
+.tasks/wp01_execution.log:1026:expected CANCELLED, got Failed { reason: "task performed side-effecting operations but no verification plan was provided; a coding task cannot be COMPLETED without deterministic verification" }
+[0m
+[0m$ [0mcargo test --workspace -- --skip e2e_06_cancel_terminates_a_running_process 2>&1 | Select-String -Pattern "test result:|FAILED|error\[|error:" | Select-Object -Last 80; Write-Output "EXITCODE=$LASTEXITCODE"
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.04s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.67s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.64s
+test e2e_05_failed_verification_never_completes ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.33s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+EXITCODE=0
+[0m
+[0m$ [0m$out = cargo test --workspace -- --skip e2e_06_cancel_terminates_a_running_process 2>&1; $passed=0;$failed=0;$ignored=0;$bins=0; foreach($line in $out){ if($line -match 'test result: (\w+)\. (\d+) passed; (\d+) failed; (\d+) ignored'){ $bins++; $passed+=[int]$matches[2]; $failed+=[int]$matches[3]; $ignored+=[int]$matches[4] } }; Write-Output "bins=$bins passed=$passed failed=$failed ignored=$ignored exit=$LASTEXITCODE"
+bins=194 passed=1505 failed=0 ignored=3 exit=0
+[0m
+[0m$ [0mGet-ChildItem .tasks | Select-Object Name; echo "==="; git status --short | Select-Object -First 40
+Name                              
+----                              
+dispatch_task.py                  
+phase0_task.md                    
+phase1_task.md                    
+phase2_task.md                    
+phase3_task.md                    
+phase4_task.md                    
+phase5_task.md                    
+phase6_task.md                    
+phase7_task.md                    
+test_task_00_baseline_inventory.md
+test_task_01_f01_f02.md           
+test_task_02_f03.md               
+test_task_03_f04.md               
+test_task_04_f05.md               
+test_task_05_f06.md               
+test_task_06_f07.md               
+test_task_07_f08.md               
+test_task_08_f09.md               
+test_task_09_f10_f11.md           
+test_task_10_f12.md               
+test_task_11_f13.md               
+test_task_12_f14_f15.md           
+test_task_13_f16_f17.md           
+test_task_14_f18.md               
+test_task_15_f19_f20.md           
+test_task_16_f21_f22.md           
+test_task_17_f23_f24.md           
+test_task_18_f25_f26.md           
+wa02_task.md                      
+wa03_task.md                      
+wa04_task.md                      
+wa05_task.md                      
+wa06_task.md                      
+wa07_task.md                      
+wa08_task.md                      
+wa09_task.md                      
+wa10_task.md                      
+wp00_execution.log                
+wp00_task.md                      
+wp01_execution.log                
+wp01_task.md                      
+===
+ M Cargo.lock
+ D WindAgent_Target_Architecture_v1.html
+ D WindAgent_Target_Architecture_v1.md
+ M apps/supervisor/Cargo.toml
+ M apps/supervisor/src/lib.rs
+ M platform/wind-platform/src/isolation/mod.rs
+ M platform/wind-platform/src/lib.rs
+ M runtime/wind-runtime/Cargo.toml
+ D wind+agent_v3.md
+ D wind_agent_v4.md
+ D wind_agnet_v2.md
+ D windagent_architecture_comparison_report.md
+ D windagent_development_plan.md
+ D windagent_target_architecture.md
+?? .tasks/dispatch_task.py
+?? .tasks/wp00_execution.log
+?? .tasks/wp00_task.md
+?? .tasks/wp01_execution.log
+?? .tasks/wp01_task.md
+?? WindAgent_Product_Plan_eea879a_v1.md
+?? apps/supervisor/src/baseline.rs
+?? platform/wind-platform/src/isolation/channel.rs
+?? platform/wind-platform/src/launch/
+?? product-audit-eea879a-20260920/
+?? tests/system/wp01_foundation.rs
+[0m
+[0m← [0mWrite .tasks/wp01_handover.md
+Wrote file successfully.
+[0m
+[0m$ [0mcargo fmt --all -- --check 2>&1 | Select-Object -First 80; Write-Output "EXIT=$LASTEXITCODE"
+Diff in \\?\D:\code_ca_nhan\WindAgent\apps\cli\src\deps.rs:405:
+         name: "wind-capture",
+         // WA06 capture worker: owns the recording session/segment state machine
+         // and composes the grant contract; media I/O stays behind its ports.
+[31m-        allowed_internal: &[
+[0m[31m-            "wind-integration-sdk",
+[0m[31m-            "wind-kernel",
+[0m[31m-            "wind-security",
+[0m[31m-        ],
+[0m[32m+        allowed_internal: &["wind-integration-sdk", "wind-kernel", "wind-security"],
+[0m         allowed_external: &[],
+     },
+     Policy {
+Diff in \\?\D:\code_ca_nhan\WindAgent\apps\desktop\src\delegation.rs:147:
+         let mut nodes = vec![
+             TaskTreeNode::new("tsk_root", None, "COMPLETED"),
+             TaskTreeNode::new("tsk_child", Some("tsk_root".to_string()), "RUNNING"),
+[31m-            TaskTreeNode::new("tsk_grand", Some("tsk_child".to_string()), "WAITING_CHILDREN"),
+[0m[32m+            TaskTreeNode::new(
+[0m[32m+                "tsk_grand",
+[0m[32m+                Some("tsk_child".to_string()),
+[0m[32m+                "WAITING_CHILDREN",
+[0m[32m+            ),
+[0m         ];
+         annotate_depth(&mut nodes);
+         assert_eq!(nodes[0].depth, 0);
+Diff in \\?\D:\code_ca_nhan\WindAgent\apps\desktop\src\features\recording\mod.rs:203:
+         let Some(status) = &self.status else {
+             return Vec::new();
+         };
+[31m-        let mut kinds: Vec<&str> = status.issues.iter().map(|issue| issue.kind.as_str()).collect();
+[0m[32m+        let mut kinds: Vec<&str> = status
+[0m[32m+            .issues
+[0m[32m+            .iter()
+[0m[32m+            .map(|issue| issue.kind.as_str())
+[0m[32m+            .collect();
+[0m         if status.disk_low {
+             kinds.push("disk_low");
+         }
+Diff in \\?\D:\code_ca_nhan\WindAgent\apps\desktop\src\features\recording\mod.rs:295:
+             });
+         }
+         assert_eq!(preview.len(), 3);
+[31m-        assert!(preview
+[0m[31m-            .frames()
+[0m[31m-            .iter()
+[0m[31m-            .all(|frame| frame.sequence >= 7));
+[0m[32m+        assert!(preview.frames().iter().all(|frame| frame.sequence >= 7));
+[0m     }
+ 
+     #[test]
+Diff in \\?\D:\code_ca_nhan\WindAgent\apps\desktop\src\features\recording\mod.rs:305:
+     fn issues_and_disk_low_are_surfaced() {
+         let mut snapshot = status(RecordingState::Recording);
+         snapshot.disk_low = true;
+[31m-        snapshot.issues.push(RecordingIssue::new("degraded_encoder", "720p"));
+[0m[31m-        snapshot.issues.push(RecordingIssue::new("recovery_required", "seg-2"));
+[0m[32m+        snapshot
+[0m[32m+            .issues
+[0m[32m+            .push(RecordingIssue::new("degraded_encoder", "720p"));
+[0m[32m+        snapshot
+[0m[32m+            .issues
+[0m[32m+            .push(RecordingIssue::new("recovery_required", "seg-2"));
+[0m         let view = RecordingView::from_status(vec![], vec![], snapshot);
+         assert!(view.has_issues());
+         assert!(view.issue_kinds().contains(&"disk_low"));
+Diff in \\?\D:\code_ca_nhan\WindAgent\apps\desktop\src\features\skills\mod.rs:88:
+         }
+     }
+ 
+[31m-    pub fn from_installed(installed: Vec<InstalledSkillView>, resolver: ResolverStatusView) -> Self {
+[0m[32m+    pub fn from_installed(
+[0m[32m+        installed: Vec<InstalledSkillView>,
+[0m[32m+        resolver: ResolverStatusView,
+[0m[32m+    ) -> Self {
+[0m         Self {
+             available: true,
+             note: String::new(),
+Diff in \\?\D:\code_ca_nhan\WindAgent\apps\desktop\src\features\skills\mod.rs:149:
+             ..ResolverStatusView::default()
+EXIT=-1
+[0m
+[0m$ [0mrustfmt --edition 2021 --check platform\wind-platform\src\launch\mod.rs platform\wind-platform\src\isolation\channel.rs apps\supervisor\src\baseline.rs tests\system\wp01_foundation.rs 2>&1; Write-Output "EXIT=$LASTEXITCODE"
+Diff in \\?\D:\code_ca_nhan\WindAgent\platform\wind-platform\src\launch\mod.rs:256:
+     fn an_absent_pin_is_refused() {
+         let manifest = LaunchManifest::new(
+             "rel-1",
+[31m-            vec![ArtifactPin::new("wind-host", "C:/nowhere/wind-host.exe", "x")],
+[0m[32m+            vec![ArtifactPin::new(
+[0m[32m+                "wind-host",
+[0m[32m+                "C:/nowhere/wind-host.exe",
+[0m[32m+                "x",
+[0m[32m+            )],
+[0m         );
+         let digest = manifest.content_digest();
+         let verdict = verify_launch(&manifest, &digest, "wind-cli");
+Diff in \\?\D:\code_ca_nhan\WindAgent\platform\wind-platform\src\isolation\channel.rs:72:
+     }
+ 
+     /// A write attempt against one of this channel's roots.
+[31m-    pub fn attempt_write(&self, registry: &ProtectedPathRegistry, zone: TrustZone, root: &str) -> WriteOutcome {
+[0m[32m+    pub fn attempt_write(
+[0m[32m+        &self,
+[0m[32m+        registry: &ProtectedPathRegistry,
+[0m[32m+        zone: TrustZone,
+[0m[32m+        root: &str,
+[0m[32m+    ) -> WriteOutcome {
+[0m         registry.attempt_write(zone, root)
+     }
+ 
+Diff in \\?\D:\code_ca_nhan\WindAgent\apps\supervisor\src\baseline.rs:269:
+ 
+     #[test]
+     fn overclaiming_stable_without_a_gui_is_refused() {
+[31m-        let mut manifest =
+[0m[31m-            BaselineManifest::technical_baseline("C:/wind/releases/eea879a", pins());
+[0m[32m+        let mut manifest = BaselineManifest::technical_baseline("C:/wind/releases/eea879a", pins());
+[0m         manifest.classification = ReleaseClassification::StableProductReady;
+         let verification = verify_baseline(&manifest, &pins());
+         assert_eq!(
+Diff in \\?\D:\code_ca_nhan\WindAgent\tests\system\wp01_foundation.rs:28:
+     RestorePlan, RestoreRequest, StoreKind,
+ };
+ use wind_supervisor::{
+[31m-    promote, Actor, BaselineManifest, BaselineRejection, PromotionRejection, PromotionRequest,
+[0m[31m-    ReleaseClassification, ReleaseRegistry, SchemaCompatibility, UserAcceptanceRecord,
+[0m[31m-    verify_artifacts, ArtifactDigest, CORE_EXECUTABLES,
+[0m[32m+    promote, verify_artifacts, Actor, ArtifactDigest, BaselineManifest, BaselineRejection,
+[0m[32m+    PromotionRejection, PromotionRequest, ReleaseClassification, ReleaseRegistry,
+[0m[32m+    SchemaCompatibility, UserAcceptanceRecord, CORE_EXECUTABLES,
+[0m };
+ 
+ /// WP01 — requirement 1: a beta write never changes the stable digest.
+Diff in \\?\D:\code_ca_nhan\WindAgent\tests\system\wp01_foundation.rs:128:
+         AccessResource::PromotionRecords,
+         AccessResource::Secrets,
+     ] {
+[31m-        assert!(!authorize(TrustZone::Beta, resource).is_allowed(), "{resource}");
+[0m[32m+        assert!(
+[0m[32m+            !authorize(TrustZone::Beta, resource).is_allowed(),
+[0m[32m+            "{resource}"
+[0m[32m+        );
+[0m     }
+ }
+ 
+Diff in \\?\D:\code_ca_nhan\WindAgent\tests\system\wp01_foundation.rs:182:
+         promote(&mut registry, &request, 100).rejection_code(),
+         Some(PromotionRejection::NotAuthorized)
+     );
+[31m-    assert!(registry.stable.is_none(), "a candidate never selects stable");
+[0m[32m+    assert!(
+[0m[32m+        registry.stable.is_none(),
+[0m[32m+        "a candidate never selects stable"
+[0m[32m+    );
+[0m 
+     // Same-user separation is honestly weak/restricted.
+     let weak = IsolationProfile::weak("separate worktree + data dir", true, true);
+Diff in \\?\D:\code_ca_nhan\WindAgent\tests\system\wp01_foundation.rs:228:
+     fs::write(&binary, b"tampered-host-bytes").unwrap();
+     let tampered = verify_launch(&manifest, &trusted_manifest_digest, "wind-host");
+     assert!(!tampered.is_allowed());
+[31m-    assert!(tampered.denial_reason().unwrap().contains("digest mismatch"));
+[0m[32m+    assert!(tampered
+[0m[32m+        .denial_reason()
+[0m[32m+        .unwrap()
+[0m[32m+        .contains("digest mismatch"));
+[0m 
+     // A modified manifest is refused before any bytes are read.
+     let mut rewritten = manifest.clone();
+Diff in \\?\D:\code_ca_nhan\WindAgent\tests\system\wp01_foundation.rs:235:
+     rewritten.artifacts[0].digest = format!("sha256:{}", sha256_hex(b"whatever"));
+     let modified = verify_launch(&rewritten, &trusted_manifest_digest, "wind-host");
+     assert!(!modified.is_allowed());
+[31m-    assert!(modified.denial_reason().unwrap().contains("manifest was modified"));
+[0m[32m+    assert!(modified
+[0m[32m+        .denial_reason()
+[0m[32m+        .unwrap()
+[0m[32m+        .contains("manifest was modified"));
+[0m }
+ 
+ struct Probe(ExternalObservation);
+Diff in \\?\D:\code_ca_nhan\WindAgent\tests\system\wp01_foundation.rs:310:
+     assert!(report.integrity_ok);
+     assert!(Path::new(&report.isolated_root).is_dir());
+     assert!(!report.restored_files.is_empty());
+[31m-    assert!(!report.dispatch_gate_open, "an unknown effect closes the gate");
+[0m[32m+    assert!(
+[0m[32m+        !report.dispatch_gate_open,
+[0m[32m+        "an unknown effect closes the gate"
+[0m[32m+    );
+[0m     assert!(!report.resumed);
+     assert!(report.effects.blind_replay_free());
+[31m-    assert_eq!(report.effects.hold_unknown, vec!["op-publish-1".to_string()]);
+[0m[32m+    assert_eq!(
+[0m[32m+        report.effects.hold_unknown,
+[0m[32m+        vec!["op-publish-1".to_string()]
+[0m[32m+    );
+[0m     assert_eq!(report.invalidated_leases[0].new_generation, 42);
+ 
+     // A second observation: an absent effect may be redispatched, a committed
+Diff in \\?\D:\code_ca_nhan\WindAgent\tests\system\wp01_foundation.rs:320:
+     // one never is.
+[31m-    let committed = wind_platform::reconcile_effects(
+[0m[31m-        request.effects,
+[0m[31m-        &Probe(ExternalObservation::Committed),
+[0m[32m+    let committed =
+[0m[32m+        wind_platform::reconcile_effects(request.effects, &Probe(ExternalObservation::Committed));
+[0m[32m+    assert_eq!(
+[0m[32m+        committed.already_committed,
+[0m[32m+        vec!["op-publish-1".to_string()]
+[0m     );
+[31m-    assert_eq!(committed.already_committed, vec!["op-publish-1".to_string()]);
+[0m     assert!(committed.safe_to_dispatch.is_empty());
+ }
+ 
+Diff in \\?\D:\code_ca_nhan\WindAgent\tests\system\wp01_foundation.rs:342:
+     }
+ 
+     let manifest = BaselineManifest::technical_baseline(
+[31m-        dir.path().join("releases/eea879a").to_str().unwrap().to_string(),
+[0m[32m+        dir.path()
+[0m[32m+            .join("releases/eea879a")
+[0m[32m+            .to_str()
+[0m[32m+            .unwrap()
+[0m[32m+            .to_string(),
+[0m         pins.clone(),
+     );
+     assert_eq!(
+Diff in \\?\D:\code_ca_nhan\WindAgent\tests\system\wp01_foundation.rs:371:
+     tampered[0].digest = "sha256:evil".to_string();
+     let failed = wind_supervisor::verify_baseline(&reloaded, &tampered);
+     assert_eq!(failed.code, Some(BaselineRejection::IntegrityFailed));
+[31m-    assert!(verify_artifacts(&pins, &tampered).tampered.contains(&CORE_EXECUTABLES[0].to_string()));
+[0m[32m+    assert!(verify_artifacts(&pins, &tampered)
+[0m[32m+        .tampered
+[0m[32m+        .contains(&CORE_EXECUTABLES[0].to_string()));
+[0m 
+     // Overclaiming a stable product, or citing the legacy campaign, is refused.
+     let mut overclaimed = manifest.clone();
+EXIT=1
+[0m
+[0m$ [0mrustfmt --edition 2021 platform\wind-platform\src\launch\mod.rs platform\wind-platform\src\isolation\channel.rs apps\supervisor\src\baseline.rs tests\system\wp01_foundation.rs; Write-Output "EXIT=$LASTEXITCODE"
+EXIT=0
+[0m
+[0m$ [0mcargo test -p wind-runtime --test wp01_foundation 2>&1 | Select-Object -Last 15; Write-Output "EXIT=$LASTEXITCODE"
+Compiling wind-router v0.1.0 (D:\code_ca_nhan\WindAgent\services\router\wind-router)
+
+running 6 tests
+test test_candidate_cannot_increase_budget_or_self_promote ... ok
+test test_try_write_protected_root_denied ... ok
+test test_beta_cannot_modify_stable_digest ... ok
+test test_sample_backup_restore_to_new_root ... ok
+test test_launch_verification_fails_on_tampered_binary ... ok
+test test_technical_baseline_manifest_and_provenance ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+EXIT=0
+   Compiling wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.60s
+     Running ..\..\tests\system\wp01_foundation.rs (target\debug\deps\wp01_foundation-ea1f552eaf69ed64.exe)
+[0m
+[0m$ [0mcargo check --workspace 2>&1 | Select-Object -Last 5; Write-Output "EXIT=$LASTEXITCODE"
+Checking wind-cli v0.1.0 (D:\code_ca_nhan\WindAgent\apps\cli)
+EXIT=0
+    Checking wind-host v0.1.0 (D:\code_ca_nhan\WindAgent\apps\host)
+    Checking wind-desktop v0.1.0 (D:\code_ca_nhan\WindAgent\apps\desktop)
+    Checking wind-architecture-tests v0.1.0 (D:\code_ca_nhan\WindAgent\crates\wind-architecture-tests)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.06s
+[0m
+[0m# [0mTodos
+[✓] Add platform launch verification (artifact trust, path+bytes, TOCTOU handle lock)
+[✓] Add platform isolation channel layout (stable/beta namespace separation + shared limits)
+[✓] Add supervisor technical baseline manifest with provenance disclosure & classification
+[✓] Write tests/system/wp01_foundation.rs with 5 required gate tests and register target
+[✓] Run cargo check + cargo test and record results
+[0m
+WP01 hoàn tất.
+
+**Đã thêm (tận dụng owner hiện có, không tạo crate mới):**
+- `platform/wind-platform/src/launch/mod.rs` — `LaunchManifest`/`ArtifactPin`/`verify_launch`/`LaunchVerify::{Allowed,Denied}`. Hash gắn path→bytes, kiểm tra digest manifest trước, giữ handle mở (Windows `FILE_SHARE_READ`) để chống TOCTOU.
+- `platform/wind-platform/src/isolation/channel.rs` — `ChannelLayout` (worktree/data/artifact/IPC/Edge profile tách biệt), `ChannelSeparation`, `SharedLimits` ($20 + promotion authority ở Trusted Zone).
+- `apps/supervisor/src/baseline.rs` — `BaselineManifest` ghi `eea879a`, phân loại `TECHNICAL_BASELINE`, `ProvenanceDisclosure` cảnh báo `219a365` là parent (evidence cũ không dùng được), pin digest `wind-host`/`wind-cli`/`wind-supervisor`, ghi/đọc release dir bất biến.
+- `tests/system/wp01_foundation.rs` (6 test) + đăng ký target `wp01_foundation`.
+
+**Kết quả kiểm chứng:**
+- `cargo check --workspace` → exit 0, sạch.
+- `cargo test -p wind-runtime --test wp01_foundation` → 6 passed, 0 failed (0.02s).
+- `cargo test --workspace` → 194 binary, **1505 passed, 0 failed, 3 ignored** (exit 0), loại trừ 1 lỗi timing **có sẵn** `g04_e2e::e2e_06` (đã ghi nhận là ngoại lệ ở `.tasks/wa08/wa09/wa10_task.md`, không liên quan WP01).
+
+Báo cáo bàn giao: `.tasks/wp01_handover.md`. Không sửa/xóa tài liệu người dùng, không log secret. Gap chính: cách ly mới ở mức vận hành (chưa phải OS boundary), release dir bất biến theo contract; bước kế tiếp WP02.

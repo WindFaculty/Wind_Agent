@@ -1,0 +1,73 @@
+{
+  "audit_id": "product-audit-eea879a-20260920",
+  "audit_task": "WP00-AUDIT-M0",
+  "generated_at_utc": "2026-09-19T18:40:00Z",
+  "generated_at_local": "2026-09-20T01:40:00+07:00",
+  "baseline": {
+    "declared_baseline_sha": "eea879a907ae3d9da6d950d2861a6762ac7fcb32",
+    "baseline_sha_full": "eea879a907ae3d9da6d950d2861a6762ac7fcb32",
+    "baseline_commit_author": "Tran Xuan Khoa <tranxuankhoa777@gmail.com>",
+    "baseline_commit_author_date": "Fri Sep 18 21:25:03 2026 +0700",
+    "baseline_commit_subject": "test(validation): complete full feature testing campaign F01-F26 and acceptance scenarios",
+    "repo_toplevel": "D:/code_ca_nhan/WindAgent",
+    "branch": "main",
+    "head_sha": "eea879a907ae3d9da6d950d2861a6762ac7fcb32",
+    "head_equals_baseline": true,
+    "baseline_is_ancestor_of_head": true,
+    "head_is_ancestor_of_baseline": true,
+    "remote_origin_url_redacted": "https://github.com/WindFaculty/Wind_Agent.git",
+    "note_no_secrets": "No credential present in remote URL; verified during audit."
+  },
+  "dirty_state": {
+    "porcelain_v1": [
+      " D WindAgent_Target_Architecture_v1.html",
+      " D WindAgent_Target_Architecture_v1.md",
+      " D wind+agent_v3.md",
+      " D wind_agent_v4.md",
+      " D wind_agnet_v2.md",
+      " D windagent_architecture_comparison_report.md",
+      " D windagent_development_plan.md",
+      " D windagent_target_architecture.md",
+      "?? .tasks/dispatch_task.py",
+      "?? .tasks/wp00_execution.log",
+      "?? .tasks/wp00_task.md",
+      "?? WindAgent_Product_Plan_eea879a_v1.md"
+    ],
+    "entry_count": 12,
+    "user_local_changes_only": true,
+    "production_code_modified_by_audit": false,
+    "deleted_tracked_docs_note": "8 deleted .md/.html tracked docs are pre-existing user working-tree changes, not produced by this audit; left untouched.",
+    "untracked_note": "The plan document and .tasks files are pre-existing user artifacts; left untouched."
+  },
+  "environment": {
+    "os_caption": "Microsoft Windows 11 Home Single Language",
+    "os_version": "10.0.26200",
+    "os_build": "26200",
+    "os_arch": "64-bit",
+    "hostname": "LAPTOP-711LLL6F",
+    "username": "Admin",
+    "cpu": "Intel(R) Core(TM) i7-14650HX (16 cores, 24 logical processors)",
+    "ram_gb": 31.6,
+    "gpu": [
+      "Intel(R) UHD Graphics (driver 32.0.101.7076)",
+      "NVIDIA GeForce RTX 5060 Laptop GPU (driver 32.0.16.1074, native mode 2560x1600)"
+    ],
+    "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+    "cargo": "cargo 1.97.1 (c980f4866 2026-06-30)",
+    "git": "git version 2.55.0.windows.2"
+  },
+  "audit_scope": {
+    "production_code_modified": false,
+    "git_reset_clean_stash_checkout_used": false,
+    "paid_live_requests_made": false,
+    "secrets_logged": false,
+    "offline_first": true
+  },
+  "old_campaign_provenance_gap": {
+    "observed_campaign_commit_sha": "219a36595d87756de6fb1951ce852e93ea990dcf",
+    "campaign_commit_sha_equals_baseline": false,
+    "relationship": "eea879a is a CHILD of 219a365 (219a365 is ancestor of eea879a); eea879a is NOT an ancestor of 219a365",
+    "implication": "The 168-case campaign artifacts were generated at commit 219a365, which is one commit BEFORE the declared baseline eea879a. Evidence is not bound to the frozen baseline SHA.",
+    "source": "artifacts/feature-validation/run_20260918_v1/manifest.json + suite_summary.json"
+  }
+}

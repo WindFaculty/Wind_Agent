@@ -28,12 +28,35 @@ impl Selector {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A concrete interaction. `Type` carries the text it must enter: without the
+/// content the action could not express what to type (FND-07).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InteractAction {
     Click,
     Focus,
-    Type,
+    /// Focus the element and type exactly this content.
+    Type(String),
     Submit,
+}
+
+impl InteractAction {
+    /// The typed content, when this is a `Type` action.
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            InteractAction::Type(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
+/// The result of a completed download: the artifact plus the facts needed to
+/// build a real receipt (destination path, byte count and content digest).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Download {
+    pub artifact: ArtifactRef,
+    pub dest: String,
+    pub bytes: u64,
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,9 +105,12 @@ pub trait BrowserBackend {
     fn interact(
         &mut self,
         selector: &Selector,
-        action: InteractAction,
+        action: &InteractAction,
     ) -> Result<crate::observation::Observation, BrowserError>;
-    fn download(&mut self, url: &str, dest: &str) -> Result<ArtifactRef, BrowserError>;
+
+    /// Download `url` to the already policy-validated `dest` and report the
+    /// bytes and digest so the adapter can emit a real receipt.
+    fn download(&mut self, url: &str, dest: &str) -> Result<Download, BrowserError>;
 
     /// Submit a form. A backend may commit the submit and then lose the
     /// response; the caller must reconcile by `external_operation_id`.

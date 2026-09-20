@@ -7,16 +7,93 @@
 //! reversible, cancel is terminal, and the view never presents an unknown
 //! effect as finished.
 
-use crate::mission::{MissionCreateError, MissionDraft};
+use crate::deliverable::{DeliverableView, ToolHistoryView};
+use crate::mission::{
+    MissionCreateError, MissionDraft, MissionExecuteError, MissionSubmission,
+};
 use crate::plane::ControlPlaneClient;
+use crate::reconnect::{Reconnector, ResyncOutcome};
 use crate::runs::{PollOutcome, RunTracker};
 use crate::settings::{SecretInput, SecretSink, SettingsError, SettingsModel};
 use serde_json::Value;
 use wind_runtime::control::{ControlClientError, HealthView, TaskView};
 
+/// The mutating controls the shell exposes. Each has distinct semantics:
+/// pause is reversible, cancel is terminal, and emergency stop halts all
+/// mutation (reads only) until the host is restarted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskControl {
+    Pause,
+    Resume,
+    Cancel,
+    EmergencyStop,
+}
+
+impl TaskControl {
+    pub const ALL: [TaskControl; 4] = [
+        TaskControl::Pause,
+        TaskControl::Resume,
+        TaskControl::Cancel,
+        TaskControl::EmergencyStop,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            TaskControl::Pause => "Pause",
+            TaskControl::Resume => "Resume",
+            TaskControl::Cancel => "Cancel",
+            TaskControl::EmergencyStop => "Emergency Stop",
+        }
+    }
+
+    /// A terminal control cannot be undone; the UI must never present it as an
+    /// undo.
+    pub const fn is_terminal(self) -> bool {
+        matches!(self, TaskControl::Cancel | TaskControl::EmergencyStop)
+    }
+
+    pub const fn is_reversible(self) -> bool {
+        matches!(self, TaskControl::Pause)
+    }
+
+    /// Cancel is not an undo affordance; this is always false by design.
+    pub const fn is_undo(self) -> bool {
+        false
+    }
+
+    /// Emergency stop stops every mutation, not one task.
+    pub const fn stops_all_mutation(self) -> bool {
+        matches!(self, TaskControl::EmergencyStop)
+    }
+
+    pub const fn requires_confirmation(self) -> bool {
+        matches!(self, TaskControl::Cancel | TaskControl::EmergencyStop)
+    }
+}
+
+/// The result of applying a control.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ControlOutcome {
+    Task(TaskView),
+    EmergencyStop {
+        already_stopped: bool,
+        revoked_approvals: u64,
+    },
+}
+
+impl ControlOutcome {
+    pub fn task_state(&self) -> Option<&str> {
+        match self {
+            ControlOutcome::Task(task) => Some(task.state.as_str()),
+            ControlOutcome::EmergencyStop { .. } => None,
+        }
+    }
+}
+
 pub struct DesktopShell<C: ControlPlaneClient> {
     client: C,
     settings: SettingsModel,
+    reconnector: Reconnector,
 }
 
 impl<C: ControlPlaneClient> DesktopShell<C> {
@@ -24,6 +101,7 @@ impl<C: ControlPlaneClient> DesktopShell<C> {
         Self {
             client,
             settings: SettingsModel::default(),
+            reconnector: Reconnector::new(),
         }
     }
 
@@ -53,6 +131,26 @@ impl<C: ControlPlaneClient> DesktopShell<C> {
         draft.create(&mut self.client, idempotency_key)
     }
 
+    /// Submit a mission and project the deliverable the host returns in the
+    /// same round trip (typed goal submission, WP03).
+    pub fn submit_mission_full(
+        &mut self,
+        draft: &MissionDraft,
+        idempotency_key: &str,
+    ) -> Result<MissionSubmission, MissionCreateError> {
+        draft.submit(&mut self.client, idempotency_key)
+    }
+
+    /// Execute a mission's typed goal against an existing task.
+    pub fn execute_mission(
+        &mut self,
+        draft: &MissionDraft,
+        task_id: &str,
+        idempotency_key: &str,
+    ) -> Result<DeliverableView, MissionExecuteError> {
+        draft.execute(&mut self.client, task_id, idempotency_key)
+    }
+
     pub fn list_tasks(&mut self, include_archived: bool) -> Result<Vec<Value>, ControlClientError> {
         self.client.list_tasks(include_archived).map(|tasks| {
             tasks
@@ -62,8 +160,34 @@ impl<C: ControlPlaneClient> DesktopShell<C> {
         })
     }
 
+    /// Open a run and record its host generation so a later reconnect can
+    /// detect a host restart.
     pub fn open_run(&mut self, task_id: &str) -> Result<RunTracker, ControlClientError> {
-        RunTracker::open(&mut self.client, task_id)
+        self.reconnector.observe(&mut self.client, task_id)
+    }
+
+    /// Reconnect: validate the host generation, then fold the event tail.
+    pub fn resync(&mut self, run: &mut RunTracker) -> Result<ResyncOutcome, ControlClientError> {
+        self.reconnector.resync(&mut self.client, run)
+    }
+
+    /// Reopen a run after a resnapshot requirement.
+    pub fn resnapshot(&mut self, task_id: &str) -> Result<RunTracker, ControlClientError> {
+        self.reconnector.resnapshot(&mut self.client, task_id)
+    }
+
+    pub fn host_generation(&self) -> Option<u64> {
+        self.reconnector.generation()
+    }
+
+    /// Fold a projected deliverable (and its tool summary) into the run view.
+    pub fn apply_delivery(&self, run: &mut RunTracker, deliverable: DeliverableView) {
+        run.set_deliverable(deliverable);
+    }
+
+    /// Attach tool calls/receipts fetched separately from the control plane.
+    pub fn apply_tool_history(&self, run: &mut RunTracker, history: ToolHistoryView) {
+        run.set_tool_history(history);
     }
 
     pub fn refresh_run(
@@ -105,6 +229,47 @@ impl<C: ControlPlaneClient> DesktopShell<C> {
         idempotency_key: &str,
     ) -> Result<TaskView, ControlClientError> {
         self.client.cancel_task(task_id, idempotency_key)
+    }
+
+    /// Emergency stop: halt mutating dispatch and revoke pending approvals. It
+    /// requires an idempotency key like every mutating control.
+    pub fn emergency_stop(
+        &mut self,
+        reason: Option<&str>,
+        idempotency_key: &str,
+    ) -> Result<ControlOutcome, ControlClientError> {
+        let value = self.client.emergency_stop(reason, idempotency_key)?;
+        Ok(ControlOutcome::EmergencyStop {
+            already_stopped: value
+                .get("already_stopped")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            revoked_approvals: value
+                .get("revoked_approvals")
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
+        })
+    }
+
+    /// Apply one labelled control with its exact semantics.
+    pub fn apply_control(
+        &mut self,
+        task_id: &str,
+        control: TaskControl,
+        idempotency_key: &str,
+    ) -> Result<ControlOutcome, ControlClientError> {
+        match control {
+            TaskControl::Pause => self
+                .pause_task(task_id, idempotency_key)
+                .map(ControlOutcome::Task),
+            TaskControl::Resume => self
+                .resume_task(task_id, idempotency_key)
+                .map(ControlOutcome::Task),
+            TaskControl::Cancel => self
+                .cancel_task(task_id, idempotency_key)
+                .map(ControlOutcome::Task),
+            TaskControl::EmergencyStop => self.emergency_stop(None, idempotency_key),
+        }
     }
 
     pub fn settings(&mut self) -> Result<Value, ControlClientError> {
@@ -195,5 +360,42 @@ mod tests {
             ..FakePlane::default()
         });
         assert!(shell.health().is_err());
+    }
+
+    #[test]
+    fn control_labels_match_their_semantics() {
+        assert!(TaskControl::Pause.is_reversible());
+        assert!(!TaskControl::Pause.is_terminal());
+        assert!(TaskControl::Cancel.is_terminal());
+        assert!(!TaskControl::Cancel.is_undo());
+        assert!(TaskControl::EmergencyStop.stops_all_mutation());
+        assert!(TaskControl::EmergencyStop.requires_confirmation());
+    }
+
+    #[test]
+    fn apply_control_dispatches_each_semantic() {
+        let mut shell = DesktopShell::new(FakePlane::default());
+        let paused = shell
+            .apply_control("ses_x", TaskControl::Pause, "P1")
+            .unwrap();
+        assert_eq!(paused.task_state(), Some("PAUSED"));
+        let resumed = shell
+            .apply_control("ses_x", TaskControl::Resume, "R1")
+            .unwrap();
+        assert_eq!(resumed.task_state(), Some("ACTIVE"));
+        let cancelled = shell
+            .apply_control("ses_x", TaskControl::Cancel, "C1")
+            .unwrap();
+        assert_eq!(cancelled.task_state(), Some("CANCELLED"));
+        let stopped = shell
+            .apply_control("ses_x", TaskControl::EmergencyStop, "E1")
+            .unwrap();
+        assert_eq!(
+            stopped,
+            ControlOutcome::EmergencyStop {
+                already_stopped: false,
+                revoked_approvals: 0,
+            }
+        );
     }
 }

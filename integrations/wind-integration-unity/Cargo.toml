@@ -5,12 +5,18 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "WA07 Unity vertical slice: C# editor bridge contract, resource identity/lease, domain-reload recovery and an SDK adapter."
+description = "WA07 Unity vertical slice + WP13 native slice: Hub/editor discovery, asset ingest with deterministic .meta GUIDs, scene mutation/checkpoint, domain-reload recovery and an SDK adapter."
 
 [dependencies]
 wind-kernel.workspace = true
 wind-integration-sdk.workspace = true
+wind-integration-blender.workspace = true
+wind-integration-meshy.workspace = true
 wind-security.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

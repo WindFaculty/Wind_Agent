@@ -1,0 +1,16 @@
+﻿cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+At line:12 char:10
++   $out = cargo test -p $x.p --test $x.t --locked 2>&1
++          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.20s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running ..\..\tests\system\integration_gate\desktop.rs 
+(target\debug\deps\integration_gate_desktop-11f1d825d4275f04.exe)
+
+running 2 tests
+test wa05_t06_two_workers_cannot_hold_the_desktop_interaction_lease ... ok
+test wa05_t04_a_changed_environment_reobserves_instead_of_clicking ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

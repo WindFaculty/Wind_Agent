@@ -2,6 +2,7 @@
 
 pub mod gate;
 pub mod host;
+pub mod launcher;
 pub mod plugin;
 pub mod store;
 pub mod transport;
@@ -10,6 +11,9 @@ pub use gate::{
     ExecutionGate, GateContext, GateError, GateOutcome, GatePhase, GateRequest,
 };
 pub use host::{HostError, IntegrationHost};
+pub use launcher::{
+    PluginHandshake, PluginLaunchSpec, PluginProcess, PluginProcessLauncher,
+};
 pub use plugin::{PluginError, PluginManifest, PluginRegistry, PluginSpec, PluginState, ResourceLimits};
 pub use store::{GateStore, MemoryGateStore, OperationRecord};
 pub use transport::{

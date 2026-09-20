@@ -21,4 +21,15 @@ wind-platform.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+wind-agent.workspace = true
+wind-integration-host.workspace = true
+wind-integration-sdk.workspace = true
+wind-kernel.workspace = true
+wind-protocol.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
+
+# WP03 goal -> deliverable acceptance (AC01/AC02/AC03/AC07 + fair queue).
+[[test]]
+name = "wp03_goal_deliverable"
+path = "../../tests/system/wp03_goal_deliverable.rs"

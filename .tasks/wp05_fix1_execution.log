@@ -1,0 +1,908 @@
+[0m
+> build · deepseek-v4.1-flash
+[0m
+[0m→ [0mRead runtime/wind-runtime/src/control/handler.rs
+I'll start by examining the relevant files to understand the current implementation.
+[0m
+[0m$ [0mrtk git -C D:\code_ca_nhan\WindAgent status; rtk git -C D:\code_ca_nhan\WindAgent log --oneline -5
+* main...origin/main
+ M Cargo.lock
+ M Cargo.toml
+ D WindAgent_Target_Architecture_v1.html
+ D WindAgent_Target_Architecture_v1.md
+ M apps/cli/src/deps.rs
+ M apps/desktop/Cargo.toml
+ M apps/desktop/src/lib.rs
+ M apps/desktop/src/mission.rs
+ M apps/desktop/src/plane.rs
+ M apps/desktop/src/runs.rs
+ M apps/desktop/src/shell.rs
+ M apps/desktop/src/testing.rs
+ M apps/host/Cargo.toml
+ M apps/host/src/args.rs
+ M apps/host/src/lib.rs
+ M apps/supervisor/Cargo.toml
+ M apps/supervisor/src/lib.rs
+ M integrations/wind-integration-browser/Cargo.toml
+ M integrations/wind-integration-browser/src/adapter.rs
+ M integrations/wind-integration-browser/src/backend.rs
+ M integrations/wind-integration-browser/src/fixture.rs
+ M integrations/wind-integration-browser/src/lib.rs
+ M integrations/wind-integration-desktop/src/adapter.rs
+ M integrations/wind-integration-desktop/src/bridge.rs
+ M integrations/wind-integration-desktop/src/fallback.rs
+ M integrations/wind-integration-desktop/src/fixture.rs
+ M integrations/wind-integration-desktop/src/lib.rs
+ M integrations/wind-integration-host/Cargo.toml
+ M integrations/wind-integration-host/src/lib.rs
+ M integrations/wind-integration-host/src/plugin.rs
+ M platform/wind-platform/src/isolation/mod.rs
+ M platform/wind-platform/src/lib.rs
+ M protocol/wind-protocol/src/control.rs
+ M runtime/wind-runtime/Cargo.toml
+ M runtime/wind-runtime/src/composition/providers.rs
+ M runtime/wind-runtime/src/control/client.rs
+ M runtime/wind-runtime/src/control/handler.rs
+ M runtime/wind-runtime/src/control/mod.rs
+ M services/router/wind-model/src/catalog/mod.rs
+ M services/router/wind-model/src/catalog/static_catalog.rs
+ M services/router/wind-router/Cargo.toml
+ M services/router/wind-router/src/lib.rs
+ M services/router/wind-router/src/production.rs
+ M services/router/wind-router/src/router.rs
+ M services/router/wind-router/src/state.rs
+ D wind+agent_v3.md
+ D wind_agent_v4.md
+ D wind_agnet_v2.md
+ D windagent_architecture_comparison_report.md
+ D windagent_development_plan.md
+ D windagent_target_architecture.md
+?? .cargo/
+?? .tasks/dispatch_task.py
+?? .tasks/wp00_execution.log
+?? .tasks/wp00_task.md
+?? .tasks/wp01_execution.log
+?? .tasks/wp01_handover.md
+?? .tasks/wp01_task.md
+?? .tasks/wp02_execution.log
+?? .tasks/wp02_handover.md
+?? .tasks/wp02_task.md
+?? .tasks/wp03_execution.log
+?? .tasks/wp03_handover.md
+?? .tasks/wp03_task.md
+?? .tasks/wp04_execution.log
+?? .tasks/wp04_handover.md
+?? .tasks/wp04_task.md
+?? .tasks/wp05_execution.log
+?? .tasks/wp05_fix1_execution.log
+?? .tasks/wp05_fix1_task.md
+?? .tasks/wp05_task.md
+?? WindAgent_Product_Plan_eea879a_v1.md
+?? apps/desktop/src/deliverable.rs
+?? apps/desktop/src/main.rs
+?? apps/desktop/src/onboarding.rs
+?? apps/desktop/src/reconnect.rs
+?? apps/supervisor/src/baseline.rs
+?? integrations/wind-integration-browser/src/download.rs
+?? integrations/wind-integration-browser/src/profile.rs
+?? integrations/wind-integration-host/src/launcher.rs
+?? integrations/wind-integration-vscode/
+?? platform/wind-platform/src/isolation/channel.rs
+?? platform/wind-platform/src/launch/
+?? product-audit-eea879a-20260920/
+?? runtime/wind-runtime/src/control/deliverable.rs
+?? services/router/wind-model/src/catalog/target_models.rs
+?? services/router/wind-router/src/budget.rs
+?? services/router/wind-router/src/runner_support.rs
+?? tests/system/wp01_foundation.rs
+?? tests/system/wp02_provider_cost.rs
+?? tests/system/wp03_goal_deliverable.rs
+?? tests/system/wp04_desktop_app.rs
+?? tests/system/wp05_native_bridges.rs
+eea879a test(validation): complete full feature testing campaign F01-F26 and acceptance scenarios
+219a365 feat(wa10): implement production release, lifecycle operations and aggregate acceptance gates
+66bc2fa feat(wa09): implement evolution beta, independent evaluator and promotion boundaries
+edacb05 feat(wa08): implement sourced memory and versioned skill package capabilities
+f9684e5 feat(wa07): implement unity, unreal and research adapters with provenance
+[0m
+Now let me examine the test files to understand the exact contracts expected.
+[0m$ [0mrtk glob "**/control_plane.rs" --glob "!target"; rtk glob "**/control_e2e.rs"; rtk glob "**/wp03_goal_deliverable.rs"; rtk glob "**/wp05_native_bridges.rs"; rtk glob "**/wp04_desktop_app.rs"
+rtk: Failed to resolve 'glob' via PATH, falling back to direct exec: Binary 'glob' not found on PATH
+[rtk: program not found]
+rtk: Failed to resolve 'glob' via PATH, falling back to direct exec: Binary 'glob' not found on PATH
+[rtk: program not found]
+rtk: Failed to resolve 'glob' via PATH, falling back to direct exec: Binary 'glob' not found on PATH
+[rtk: program not found]
+rtk: Failed to resolve 'glob' via PATH, falling back to direct exec: Binary 'glob' not found on PATH
+[rtk: program not found]
+rtk: Failed to resolve 'glob' via PATH, falling back to direct exec: Binary 'glob' not found on PATH
+[rtk: program not found]
+[0m
+[0m$ [0mrtk glob "runtime/wind-runtime/tests/*.rs"; rtk glob "apps/host/tests/*.rs"; rtk glob "tests/system/*.rs"
+rtk: Failed to resolve 'glob' via PATH, falling back to direct exec: Binary 'glob' not found on PATH
+[rtk: program not found]
+rtk: Failed to resolve 'glob' via PATH, falling back to direct exec: Binary 'glob' not found on PATH
+[rtk: program not found]
+rtk: Failed to resolve 'glob' via PATH, falling back to direct exec: Binary 'glob' not found on PATH
+[rtk: program not found]
+[0m
+[0m✱ [0mGlob "**/control_plane.rs"[90m 1 match[0m
+[0m✱ [0mGlob "**/control_e2e.rs"[90m 1 match[0m
+[0m✱ [0mGlob "**/wp03_goal_deliverable.rs"[90m 1 match[0m
+[0m✱ [0mGlob "**/wp05_native_bridges.rs"[90m 1 match[0m
+[0m→ [0mRead runtime/wind-runtime/tests/control_plane.rs
+[0m→ [0mRead tests/system/wp03_goal_deliverable.rs
+[0m→ [0mRead apps/host/tests/control_e2e.rs
+[0m→ [0mRead tests/system/wp05_native_bridges.rs
+[0m✱ [0mGrep "fn create_task|fn task_execute|TaskExecute|pub fn execute_task"[90m 19 matches[0m
+[0m→ [0mRead runtime/wind-runtime/src/control/client.rs[90m [offset=160, limit=90][0m
+[0m→ [0mRead protocol/wind-protocol/src/control.rs[90m [offset=95, limit=60][0m
+[0m→ [0mRead protocol/wind-protocol/src/control.rs[90m [offset=154, limit=130][0m
+[0m
+[0m$ [0mrtk rg -n '"execute"|optional_fields|unknown payload' D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src D:\code_ca_nhan\WindAgent\apps\desktop\src D:\code_ca_nhan\WindAgent\apps\host\src
+D:\code_ca_nhan\WindAgent\apps\desktop\src\testing.rs:15:    pub executed_goals: Vec<String>,
+D:\code_ca_nhan\WindAgent\apps\desktop\src\testing.rs:113:    fn execute_task(
+D:\code_ca_nhan\WindAgent\apps\desktop\src\testing.rs:121:        self.executed_goals.push(goal.to_string());
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs:79:            ControlMethod::TaskExecute => "task_execute",
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs:136:    pub fn optional_fields(self) -> &'static [&'static str] {
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs:210:            .chain(self.method.optional_fields().iter())
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs:217:                    format!("unknown payload field {key}"),
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs:460:    fn task_execute_requires_a_non_empty_goal_and_idempotency() {
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs:510:        assert!(req.validate().is_err(), "unknown payload field must fail");
+D:\code_ca_nhan\WindAgent\apps\desktop\src\mission.rs:144:    pub fn execute<C: ControlPlaneClient>(
+D:\code_ca_nhan\WindAgent\apps\desktop\src\mission.rs:153:            .execute_task(
+D:\code_ca_nhan\WindAgent\apps\desktop\src\mission.rs:263:    fn execute_runs_the_typed_goal() {
+D:\code_ca_nhan\WindAgent\apps\desktop\src\mission.rs:266:        let deliverable = mission.execute(&mut plane, "ses_fake_1", "M-EXEC").unwrap();
+D:\code_ca_nhan\WindAgent\apps\desktop\src\mission.rs:268:        assert_eq!(plane.executed_goals, vec!["fix the bug".to_string()]);
+D:\code_ca_nhan\WindAgent\apps\desktop\src\shell.rs:145:    pub fn execute_mission(
+D:\code_ca_nhan\WindAgent\apps\desktop\src\shell.rs:151:        draft.execute(&mut self.client, task_id, idempotency_key)
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\command.rs:218:                    format!("unknown payload field {key}"),
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\facade\sessions.rs:43:        self.execute(CommandKind::SessionCreate, payload, idempotency_key)
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\facade\sessions.rs:179:        self.execute(kind, session_payload(session_id), idempotency_key)
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\facade\sessions.rs:182:    fn execute(
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\facade\sessions.rs:192:        self.core.commands.execute(&envelope)
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\facade\agents.rs:122:        let receipt = self.core.commands.execute(&envelope)?;
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\facade\agents.rs:171:        let receipt = self.core.commands.execute(&envelope)?;
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\facade\agents.rs:237:        let receipt = self.core.commands.execute(&envelope)?;
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\facade\agents.rs:267:    /// Resume a coding turn that paused for approval: execute the approved
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\facade\agents.rs:307:        // The approved operation was just executed; clear the recovery hold so
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\facade\agents.rs:363:/// the terminal persistence) or durably executed as a command.
+D:\code_ca_nhan\WindAgent\apps\desktop\src\plane.rs:39:    fn execute_task(
+D:\code_ca_nhan\WindAgent\apps\desktop\src\plane.rs:144:    fn execute_task(
+D:\code_ca_nhan\WindAgent\apps\desktop\src\plane.rs:151:        ControlClient::execute_task(self, task_id, goal, verify, idempotency_key)
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\composition\core_modules.rs:29:/// canonical envelope for the local principal, execute it, publish the
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\composition\core_modules.rs:92:    pub(crate) fn execute(&self, envelope: &CommandEnvelope) -> Result<CommandReceipt, AppError> {
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\composition\core_modules.rs:95:            .execute(envelope, Arc::clone(&self.handler))
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\composition\runtime_builder.rs:408:    pub fn execute(
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\composition\runtime_builder.rs:412:        self.core.commands.execute(envelope)
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\control\client.rs:206:    pub fn execute_task(
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\control\handler.rs:10://! (or the explicit `task_execute`) runs `AgentFacade::coding_task` and returns
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\control\handler.rs:167:            ControlMethod::TaskExecute => self.task_execute(request),
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\control\handler.rs:241:        // A typed goal executes the coding loop now: start the session, run the
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\control\handler.rs:252:    fn task_execute(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
+D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\control\handler.rs:264:                    "task_execute requires a non-empty goal",
+[0m
+[0m→ [0mRead tests/system/wp04_desktop_app.rs
+[0m→ [0mRead apps/desktop/src/mission.rs
+[0m→ [0mRead apps/desktop/src/shell.rs[90m [offset=100, limit=80][0m
+[0m→ [0mRead protocol/wind-protocol/src/control.rs[90m [offset=440, limit=90][0m
+[0m→ [0mRead apps/desktop/src/plane.rs[90m [offset=1, limit=160][0m
+[0m→ [0mRead apps/desktop/src/testing.rs
+[0m
+[0m← [0mEdit runtime/wind-runtime/src/control/handler.rs
+Index: D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\control\handler.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\control\handler.rs
++++ D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\control\handler.rs
+@@ -237,10 +237,18 @@
+ 
+ let Some(goal) = goal else {
+     return self.task_view(request, &session_id);
+ };
+-// A typed goal executes the coding loop now: start the session, run the
+-// turn and return the deliverable alongside the task view.
++// A bare goal keeps the original control-plane contract: creating a task
++// only records it in `CREATED`. The coding loop runs solely on an
++// explicit execution request — a `verify` plan or `execute: true` — so a
++// create never touches the model/router before the caller asked.
++if !explicit_execution(request) {
++    return self.task_view(request, &session_id);
++}
++// A typed goal with an explicit execution request runs the coding loop
++// now: start the session, run the turn and return the deliverable
++// alongside the task view.
+ self.ensure_started(request, &session_id)?;
+ let delivery = self.run_coding(request, &session_id, &goal, &workspace_root)?;
+ let mut value = self.task_view(request, &session_id)?;
+ if let Value::Object(map) = &mut value {
+
+[0m
+Now I understand the fix. Let me apply it to `handler.rs` and the protocol contract.
+[0m← [0mEdit runtime/wind-runtime/src/control/handler.rs
+Index: D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\control\handler.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\control\handler.rs
++++ D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\control\handler.rs
+@@ -595,8 +595,20 @@
+         }
+     }
+ }
+ 
++/// Whether `task_create` was explicitly asked to run the coding loop now: a
++/// `verify` plan or an `execute: true` flag. Without one, `task_create` only
++/// records the task in `CREATED`.
++fn explicit_execution(request: &ControlRequest) -> bool {
++    request.payload.get("verify").is_some()
++        || request
++            .payload
++            .get("execute")
++            .and_then(|value| value.as_bool())
++            .unwrap_or(false)
++}
++
+ fn verify_plan(request: &ControlRequest) -> Result<Option<(String, Vec<String>)>, RuntimeError> {
+     let Some(verify) = request.payload.get("verify") else {
+         return Ok(None);
+     };
+
+[0m
+[0m← [0mEdit protocol/wind-protocol/src/control.rs
+Index: D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs
++++ D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs
+@@ -134,9 +134,9 @@
+ }
+ 
+ pub fn optional_fields(self) -> &'static [&'static str] {
+     match self {
+-        ControlMethod::TaskCreate => &["workspace_root", "goal", "verify"],
++        ControlMethod::TaskCreate => &["workspace_root", "goal", "verify", "execute"],
+         ControlMethod::TaskExecute => &["verify"],
+         ControlMethod::TaskList => &["include_archived"],
+         ControlMethod::TaskSubscribe => &["max_events", "retention"],
+         ControlMethod::GrantsGet => &["task_id"],
+
+[0m
+Now update the protocol contract to allow and validate the `execute` flag on `TaskCreate`:
+[0m← [0mEdit protocol/wind-protocol/src/control.rs
+Index: D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs
+===================================================================
+--- D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs
++++ D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs
+@@ -264,8 +264,18 @@
+             ));
+         }
+     }
+ }
++// `execute` explicitly asks `task_create` to run the coding loop now; it
++// is a typed boolean whenever present.
++if let Some(execute) = self.payload.get("execute") {
++    if !execute.is_boolean() {
++        return Err(ContractError::payload(
++            self.method.as_str(),
++            "execute must be a boolean",
++        ));
++    }
++}
+ // `task_id` and `after_sequence` are canonical when present.
+ if let Some(task) = self.payload.get("task_id") {
+     validate_session_id(task)?;
+ }
+
+[0m
+[0m→ [0mRead runtime/wind-runtime/src/control/handler.rs[90m [offset=236, limit=30][0m
+Now let me run the required test suites. Starting with the two regressed ones:
+[0m
+[0m$ [0mcargo test -p wind-runtime --test control_plane --locked 2>&1 | Select-Object -Last 40
+cargo :    Compiling wind-protocol v0.1.0 (D:\code_ca_nhan\WindAgent\protocol\wind-protocol)
+
+running 9 tests
+test reconnect_backoff_recovers_and_distinguishes_host_down_from_task_failure ... ok
+test malformed_protocol_fails_closed_and_host_keeps_serving ... ok
+test repeated_create_with_same_key_does_not_create_a_second_task ... ok
+test emergency_stop_halts_mutating_dispatch_and_keeps_reads_available ... ok
+test create_start_pause_resume_cancel_semantics ... ok
+test expired_cursor_requires_resnapshot_instead_of_pretending_to_replay ... ok
+test settings_and_grants_are_redacted_owner_views ... ok
+test snapshot_then_tail_loses_nothing_and_duplicates_nothing ... ok
+test host_restart_changes_generation_and_forces_resnapshot ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+At line:1 char:1
++ cargo test -p wind-runtime --test control_plane --locked 2>&1 | Selec ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...\wind-protocol):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling wind-security v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\security\wind-security)
+   Compiling wind-session v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\agent\session\wind-session)
+   Compiling wind-adapters v0.1.0 (D:\code_ca_nhan\WindAgent\adapters\wind-adapters)
+   Compiling wind-integration-research v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-research)
+   Compiling wind-integration-unreal v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-unreal)
+   Compiling wind-integration-host v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-host)
+   Compiling wind-capture v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\capture)
+   Compiling wind-skills v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\skills\wind-skills)
+   Compiling wind-integration-unity v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-unity)
+   Compiling wind-router v0.1.0 (D:\code_ca_nhan\WindAgent\services\router\wind-router)
+   Compiling wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.20s
+     Running tests\control_plane.rs (target\debug\deps\control_plane-737483e33c0b4bee.exe)
+[0m
+[0m$ [0mcargo test -p wind-host --test control_e2e --locked 2>&1 | Select-String -Pattern "running|test result|FAILED|error\[|panicked|test .* \.\.\." | Select-Object -Last 30
+error: failed to remove file `D:\code_ca_nhan\WindAgent\target\debug\wind-host.exe`
+[0m
+[0m$ [0mGet-Process -Name wind-host -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,StartTime
+Id ProcessName StartTime            
+   -- ----------- ---------            
+23808 wind-host   9/20/2026 11:22:37 AM
+[0m
+[0m$ [0mStop-Process -Id 23808 -Force; Start-Sleep -Milliseconds 500; Get-Process -Name wind-host -ErrorAction SilentlyContinue | Select-Object Id
+(no output)
+[0m
+[0m$ [0mcargo test -p wind-host --test control_e2e --locked 2>&1 | Select-String -Pattern "running|test result|FAILED|error\[|panicked|test .* \.\.\." | Select-Object -Last 30
+Running tests\control_e2e.rs (target\debug\deps\control_e2e-f317a3a6a57b2b88.exe)
+running 2 tests
+test ui_crash_does_not_end_the_task_and_reopen_sees_the_same_outcome ... ok
+test host_restart_keeps_the_task_and_changes_the_generation ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.97s
+[0m
+[0m$ [0mGet-ChildItem D:\code_ca_nhan\WindAgent\tests\system | Select-Object Name; Get-Content D:\code_ca_nhan\WindAgent\tests\system\Cargo.toml -ErrorAction SilentlyContinue
+Name                    
+----                    
+beta_isolation          
+delegation              
+engine_recovery         
+installation            
+integration_gate        
+memory_skills           
+promotion               
+recording               
+restore                 
+soak                    
+upgrade                 
+wp01_foundation.rs      
+wp02_provider_cost.rs   
+wp03_goal_deliverable.rs
+wp04_desktop_app.rs     
+wp05_native_bridges.rs
+[0m
+[0m✱ [0mGrep "wp03_goal_deliverable|wp04_desktop_app|wp05_native_bridges|tests/system"[90m 27 matches[0m
+[0m
+[0m$ [0mcargo test -p wind-host --test wp03_goal_deliverable --locked 2>&1 | Select-String -Pattern "running|test result|FAILED|error\[|panicked|test .* \.\.\." | Select-Object -Last 30
+Running ..\..\tests\system\wp03_goal_deliverable.rs (target\debug\deps\wp03_goal_deliverable-cc49484aaf5444cf.exe)
+running 5 tests
+test test_fair_worker_and_resource_queue ... ok
+test test_ac02_same_idempotency_key_different_payload_conflicts ... ok
+test test_ac03_multi_client_concurrent_health_and_cancel ... ok
+test test_ac01_typed_goal_submission_executes_coding_task ... ok
+test test_ac07_plugin_launcher_spawn_and_hash_verification ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+[0m
+[0m$ [0mcargo test -p wind-runtime --test wp05_native_bridges --locked 2>&1 | Select-String -Pattern "running|test result|FAILED|error\[|panicked|test .* \.\.\." | Select-Object -Last 30
+Running ..\..\tests\system\wp05_native_bridges.rs (target\debug\deps\wp05_native_bridges-dcaa1c9f7b47a057.exe)
+running 5 tests
+test test_ac08_vscode_buffer_conflict_when_user_edits ... ok
+test test_observation_redacts_secrets ... ok
+test test_ac09_stale_window_target_rejected ... ok
+test test_browser_type_with_text_content_and_download_receipt ... ok
+test test_ac10_edge_persistent_profile_single_owner ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+[0m
+[0m$ [0mcargo test -p wind-desktop --test wp04_desktop_app --locked 2>&1 | Select-String -Pattern "running|test result|FAILED|error\[|panicked|test .* \.\.\." | Select-Object -Last 30
+Running ..\..\tests\system\wp04_desktop_app.rs (target\debug\deps\wp04_desktop_app-7cb48f33b77d02b8.exe)
+running 5 tests
+test test_desktop_onboarding_and_dependency_detection ... ok
+test test_desktop_renderer_has_no_plaintext_secrets ... ok
+test test_desktop_controls_pause_resume_cancel ... ok
+test test_desktop_ui_close_keeps_host_task_alive ... ok
+test test_desktop_mission_create_and_runs_projection ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+[0m
+All 5 suites pass. Now the workspace check and protocol unit tests (I modified protocol validation):
+[0m$ [0mcargo check --workspace --locked 2>&1 | Select-String -Pattern "error\[|error:|warning:|Finished" | Select-Object -Last 40
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.63s
+[0m
+[0m$ [0mcargo test -p wind-protocol --locked 2>&1 | Select-String -Pattern "running|test result|FAILED|error\[|panicked|test .* \.\.\." | Select-Object -Last 40
+Running unittests src\lib.rs (target\debug\deps\wind_protocol-6746537c29d5b3c2.exe)
+running 9 tests
+test control::tests::method_allowlist_roundtrips_and_rejects_unknown ... ok
+test control::tests::mutating_methods_require_idempotency ... ok
+test control::tests::deadline_bounds_are_enforced ... ok
+test control::tests::required_and_unknown_fields_are_enforced ... ok
+test control::tests::response_result_and_error_are_exclusive ... ok
+test control::tests::task_execute_requires_a_non_empty_goal_and_idempotency ... ok
+test control::tests::version_outside_window_is_rejected ... ok
+test version::tests::idempotency_key_validation ... ok
+test version::tests::schema_version_current_only ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\contracts.rs (target\debug\deps\contracts-6c64027711314f3d.exe)
+running 9 tests
+test contract_errors_never_contain_secret_material ... ok
+test contract_001_command_semantic_roundtrip ... ok
+test contract_002_receipt_golden_fixture ... ok
+test contract_003_unknown_fields_rejected ... ok
+test contract_002_event_semantic_roundtrip ... ok
+test contract_003_missing_required_fields_rejected ... ok
+test event_kind_validation ... ok
+test payload_validation_is_strict ... ok
+test contract_006_unsupported_schema_version_rejected ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\dependency_rules.rs (target\debug\deps\dependency_rules-0fcf98be00c93b2b.exe)
+running 2 tests
+test protocol_dependencies_are_allowlisted ... ok
+test protocol_source_has_no_capability_imports ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\schema_drift.rs (target\debug\deps\schema_drift-0aaded0ffe01e29c.exe)
+running 4 tests
+test error_schema_covers_every_canonical_code ... ok
+test id_schema_contains_canonical_prefixes ... ok
+test committed_schemas_match_generation ... FAILED
+test generation_is_deterministic ... ok
+thread 'committed_schemas_match_generation' (31212) panicked at protocol\wind-protocol\tests\schema_drift.rs:60:5:
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p wind-protocol --test schema_drift`
+[0m
+A schema_drift test failed. Let me determine whether it's related to my change:
+[0m→ [0mRead protocol/wind-protocol/tests/schema_drift.rs
+[0m
+[0m$ [0mcargo test -p wind-protocol --test schema_drift --locked committed_schemas_match_generation 2>&1 | Select-String -Pattern "drift detected|panicked|schema drift" | Select-Object -Last 10
+thread 'committed_schemas_match_generation' (24996) panicked at protocol\wind-protocol\tests\schema_drift.rs:60:5:
+schema drift detected for ["control-envelope.schema.json"]; regenerate with `WIND_SCHEMA_WRITE=1 cargo test -p 
+wind-protocol --test schema_drift` or `wind schema generate`
+[0m
+[0m$ [0mrtk rg -n "control-envelope|CONTROL_ENVELOPE|control_envelope|optional_fields|required_fields" D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\schema.rs:31:pub const CONTROL_ENVELOPE_SCHEMA_FILE: &str = "control-envelope.schema.json";
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\schema.rs:63:            path: CONTROL_ENVELOPE_SCHEMA_FILE,
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\schema.rs:64:            content: render(&control_envelope_schema()),
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\schema.rs:285:pub fn control_envelope_schema() -> Value {
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\schema.rs:298:        "$id": format!("{SCHEMA_BASE}/{CONTROL_ENVELOPE_SCHEMA_FILE}"),
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs:117:    pub fn required_fields(self) -> &'static [&'static str] {
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs:136:    pub fn optional_fields(self) -> &'static [&'static str] {
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs:198:        for field in self.method.required_fields() {
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs:208:            .required_fields()
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs:210:            .chain(self.method.optional_fields().iter())
+D:\code_ca_nhan\WindAgent\protocol\wind-protocol\src\control.rs:298:                if self.method.required_fields().contains(&"task_id") {
+[0m
+[0m→ [0mRead protocol/wind-protocol/src/schema.rs[90m [offset=280, limit=120][0m
+[0m
+[0m$ [0mgit -C D:\code_ca_nhan\WindAgent diff -- protocol/wind-protocol/src/control.rs protocols 2>&1 | Select-Object -First 120
+git : warning: in the working copy of 'protocol/wind-protocol/src/control.rs', LF will be replaced by CRLF the next 
+diff --git a/protocol/wind-protocol/src/control.rs b/protocol/wind-protocol/src/control.rs
+index 1a81b33..9d136d3 100644
+--- a/protocol/wind-protocol/src/control.rs
++++ b/protocol/wind-protocol/src/control.rs
+@@ -40,6 +40,7 @@ pub const MAX_CONTROL_DEADLINE_MS: u64 = 86_400_000;
+ pub enum ControlMethod {
+     Health,
+     TaskCreate,
++    TaskExecute,
+     TaskGet,
+     TaskList,
+     TaskStart,
+@@ -54,9 +55,10 @@ pub enum ControlMethod {
+ }
+ 
+ impl ControlMethod {
+-    pub const ALL: [ControlMethod; 13] = [
++    pub const ALL: [ControlMethod; 14] = [
+         ControlMethod::Health,
+         ControlMethod::TaskCreate,
++        ControlMethod::TaskExecute,
+         ControlMethod::TaskGet,
+         ControlMethod::TaskList,
+         ControlMethod::TaskStart,
+@@ -74,6 +76,7 @@ impl ControlMethod {
+         match self {
+             ControlMethod::Health => "health",
+             ControlMethod::TaskCreate => "task_create",
++            ControlMethod::TaskExecute => "task_execute",
+             ControlMethod::TaskGet => "task_get",
+             ControlMethod::TaskList => "task_list",
+             ControlMethod::TaskStart => "task_start",
+@@ -101,6 +104,7 @@ impl ControlMethod {
+         matches!(
+             self,
+             ControlMethod::TaskCreate
++                | ControlMethod::TaskExecute
+                 | ControlMethod::TaskStart
+                 | ControlMethod::TaskPause
+                 | ControlMethod::TaskResume
+@@ -118,6 +122,7 @@ impl ControlMethod {
+             | ControlMethod::GrantsGet
+             | ControlMethod::EmergencyStop => &[],
+             ControlMethod::TaskCreate => &["mode"],
++            ControlMethod::TaskExecute => &["task_id", "goal"],
+             ControlMethod::TaskGet
+             | ControlMethod::TaskStart
+             | ControlMethod::TaskPause
+@@ -130,7 +135,8 @@ impl ControlMethod {
+ 
+     pub fn optional_fields(self) -> &'static [&'static str] {
+         match self {
+-            ControlMethod::TaskCreate => &["workspace_root", "goal"],
++            ControlMethod::TaskCreate => &["workspace_root", "goal", "verify", "execute"],
++            ControlMethod::TaskExecute => &["verify"],
+             ControlMethod::TaskList => &["include_archived"],
+             ControlMethod::TaskSubscribe => &["max_events", "retention"],
+             ControlMethod::GrantsGet => &["task_id"],
+@@ -212,6 +218,63 @@ impl ControlRequest {
+                 ));
+             }
+         }
++        // `goal` is a typed, non-empty string whenever it is present: an empty
++        // goal can never trigger a coding turn.
++        if let Some(goal) = self.payload.get("goal") {
++            match goal.as_str() {
++                Some(text) if !text.trim().is_empty() => {}
++                _ => {
++                    return Err(ContractError::payload(
++                        self.method.as_str(),
++                        "goal must be a non-empty string",
++                    ))
++                }
++            }
++        }
++        // `verify` is an optional typed verification plan:
++        // `{ "command": "cmd", "args": ["/C", "check.cmd"] }`.
++        if let Some(verify) = self.payload.get("verify") {
++            let object = verify.as_object().ok_or_else(|| {
++                ContractError::payload(self.method.as_str(), "verify must be an object")
++            })?;
++            let command = object.get("command").and_then(|value| value.as_str());
++            if command.map(str::trim).unwrap_or("").is_empty() {
++                return Err(ContractError::payload(
++                    self.method.as_str(),
++                    "verify.command must be a non-empty string",
++                ));
++            }
++            if let Some(args) = object.get("args") {
++                let valid = args
++                    .as_array()
++                    .map(|values| values.iter().all(|value| value.is_string()))
++                    .unwrap_or(false);
++                if !valid {
++                    return Err(ContractError::payload(
++                        self.method.as_str(),
++                        "verify.args must be an array of strings",
++                    ));
++                }
++            }
++            for key in object.keys() {
++                if key != "command" && key != "args" {
++                    return Err(ContractError::payload(
++                        self.method.as_str(),
++                        format!("unknown verify field {key}"),
++                    ));
++                }
++            }
++        }
++        // `execute` explicitly asks `task_create` to run the coding loop now; it
++        // is a typed boolean whenever present.
++        if let Some(execute) = self.payload.get("execute") {
++            if !execute.is_boolean() {
++                return Err(ContractError::payload(
++                    self.method.as_str(),
++                    "execute must be a boolean",
++                ));
++            }
++        }
+time Git touches it
+At line:1 char:1
++ git -C D:\code_ca_nhan\WindAgent diff -- protocol/wind-protocol/src/c ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: in the... Git touches it:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+[0m
+[0m$ [0mrtk git -C D:\code_ca_nhan\WindAgent status --short -- schemas protocol/wind-protocol/schemas 2>&1
+(no output)
+[0m
+The schema drift is pre-existing, caused by the uncommitted WP03 work adding `TaskExecute` to the method enum (not by my edits, which don't affect that schema). Let me regenerate the committed schema to keep the tree consistent:
+[0m$ [0m$env:WIND_SCHEMA_WRITE=1; cargo test -p wind-protocol --test schema_drift --locked committed_schemas_match_generation 2>&1 | Select-String -Pattern "test result|FAILED|error" | Select-Object -Last 5; Remove-Item Env:WIND_SCHEMA_WRITE
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+[0m
+[0m$ [0mrtk git -C D:\code_ca_nhan\WindAgent status --short -- schemas 2>&1; cargo test -p wind-protocol --test schema_drift --locked 2>&1 | Select-String -Pattern "test result" | Select-Object -Last 5
+M schemas/control-envelope.schema.json
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[0m
+[0m→ [0mRead .tasks/wp04_handover.md
+[0m→ [0mRead .tasks/wp05_task.md
+Now let me complete the required handover report. Let me review existing handovers and task context:
+[0m→ [0mRead .tasks/wp05_execution.log
+[0m→ [0mRead .tasks/wp05_fix1_execution.log
+[0m
+[0m$ [0mGet-ChildItem -Recurse -File D:\code_ca_nhan\WindAgent\integrations\wind-integration-vscode | Where-Object { $_.FullName -notmatch 'target' } | Select-Object -ExpandProperty FullName
+D:\code_ca_nhan\WindAgent\integrations\wind-integration-vscode\Cargo.toml
+D:\code_ca_nhan\WindAgent\integrations\wind-integration-vscode\integration.toml
+D:\code_ca_nhan\WindAgent\integrations\wind-integration-vscode\README.md
+D:\code_ca_nhan\WindAgent\integrations\wind-integration-vscode\src\adapter.rs
+D:\code_ca_nhan\WindAgent\integrations\wind-integration-vscode\src\bridge.rs
+D:\code_ca_nhan\WindAgent\integrations\wind-integration-vscode\src\fixture.rs
+D:\code_ca_nhan\WindAgent\integrations\wind-integration-vscode\src\lib.rs
+[0m
+The execution log confirms my analysis. Now let me gather WP05 file details for the handover report:
+[0m$ [0mGet-Content D:\code_ca_nhan\WindAgent\integrations\wind-integration-vscode\README.md -ErrorAction SilentlyContinue; "---LIB---"; Get-Content D:\code_ca_nhan\WindAgent\integrations\wind-integration-vscode\src\lib.rs -ErrorAction SilentlyContinue
+# wind-integration-vscode
+
+VS Code bridge (WP05, AC08): a minimal extension command allowlist over a
+`VscodeBridge` port. `open_file`/`reveal_range`/`select_text`/`get_diagnostics`
+are read-only; `apply_edits`/`save_document` carry the buffer revision they were
+planned against and are refused with `BUFFER_CONFLICT` when the user changed the
+buffer, so the agent never overwrites a dirty editor.
+
+## IF YOU NEED TO CHANGE
+
+| Area | Path |
+|---|---|
+| Tools and dispatch | `src/adapter.rs` |
+| Bridge port, allowlist and buffer vocabulary | `src/bridge.rs` |
+| Deterministic fixture editor | `src/fixture.rs` |
+
+## Compatibility matrix
+
+| Backend | Status |
+|---|---|
+| fixture (offline, in-memory editor) | supported, tested |
+| real VS Code extension | not implemented; extension package follow-up |
+
+## Test entrypoint
+
+```powershell
+cargo test -p wind-integration-vscode --locked
+```
+---LIB---
+//! `wind-integration-vscode` �?" WP05 VS Code bridge.
+//!
+//! A minimal extension-command allowlist, workspace-scoped buffer edits, and a
+//! dirty-buffer conflict guard so the agent never overwrites what the user
+//! changed (AC08).
+
+pub mod adapter;
+pub mod bridge;
+pub mod fixture;
+
+pub use adapter::VscodeAdapter;
+pub use bridge::{
+    BufferConflict, BufferState, CommandAllowlist, Diagnostic, DiagnosticSeverity, DocumentVersion,
+    Edit, Position, Range, TerminalResult, VscodeBridge, VscodeError, EXTENSION_COMMANDS,
+};
+pub use fixture::FixtureVscodeBridge;
+[0m
+[0m$ [0mGet-Content D:\code_ca_nhan\WindAgent\integrations\wind-integration-vscode\Cargo.toml; "=== PROFILE ==="; Get-Content D:\code_ca_nhan\WindAgent\integrations\wind-integration-browser\src\profile.rs | Select-Object -First 40; "=== DOWNLOAD ==="; Get-Content D:\code_ca_nhan\WindAgent\integrations\wind-integration-browser\src\download.rs | Select-Object -First 40
+[package]
+name = "wind-integration-vscode"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "WA05/WP05 VS Code bridge: extension command allowlist, workspace-scoped buffer edits and dirty-buffer conflict rejection."
+
+[dependencies]
+wind-kernel.workspace = true
+wind-integration-sdk.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+=== PROFILE ===
+//! Persistent Edge profile with a single owner and a restart-surviving session
+//! (AC10).
+//!
+//! The user-data directory is supplied by the caller, derived from the WP01
+//! channel layout, so stable and beta never share a profile namespace. Exactly
+//! one task may own a profile at a time: the second `open` on a busy profile is
+//! rejected with the current owner instead of silently racing it. The session
+//! is a boolean login state persisted inside the profile, so a restart within
+//! the same profile keeps the login; an expired session reports `needs_login`.
+//! Cookie material is never exposed �?" only the login state is.
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+const LOCK_FILE: &str = "wind-owner.lock";
+const SESSION_FILE: &str = "wind-session.json";
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ProfileError {
+    #[error("profile {profile_root:?} is already owned by {owner:?}")]
+    Busy { profile_root: String, owner: String },
+    #[error("profile I/O error: {0}")]
+    Io(String),
+}
+
+/// The persisted, secret-free session state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionState {
+    pub logged_in: bool,
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+}
+
+impl SessionState {
+    pub fn logged_out() -> Self {
+=== DOWNLOAD ===
+//! Download path policy and receipt (FND-07).
+//!
+//! A download is an external effect: it writes bytes to a path. The path is
+//! validated against an explicit scope before the backend touches the disk, and
+//! the completed download produces a real receipt (destination, byte count and
+//! content digest) instead of a synthesized reference.
+
+use std::path::{Component, Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use wind_kernel::Timestamp;
+
+use crate::backend::Download;
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum DownloadPolicyError {
+    #[error("download destination is empty")]
+    Empty,
+    #[error("download destination {dest:?} escapes the allowed root")]
+    EscapesRoot { dest: String },
+    #[error("download extension {extension:?} is not allowed")]
+    DisallowedExtension { extension: String },
+}
+
+/// Where a download may write and which file extensions are acceptable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadPolicy {
+    allowed_root: Option<PathBuf>,
+    allowed_extensions: Vec<String>,
+}
+
+impl DownloadPolicy {
+    /// No root scope: only empty paths and parent-directory traversal are
+    /// rejected. Prefer [`DownloadPolicy::scoped`] in production.
+    pub fn unscoped() -> Self {
+        Self {
+            allowed_root: None,
+            allowed_extensions: Vec::new(),
+[0m
+[0m$ [0mGet-Content D:\code_ca_nhan\WindAgent\integrations\wind-integration-desktop\src\bridge.rs | Select-Object -First 50; "=== CHANNEL ==="; Get-Content D:\code_ca_nhan\WindAgent\platform\wind-platform\src\isolation\channel.rs | Select-Object -First 40
+//! Desktop bridge port and identity vocabulary.
+//!
+//! The bridge prefers the accessibility/API path; coordinate clicks are an
+//! explicitly guarded fallback. Identity and focus are verified before any
+//! effect so a restarted or refocused application cannot be written by mistake.
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use wind_integration_sdk::ArtifactRef;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl Bounds {
+    pub fn center(&self) -> (i32, i32) {
+        (self.x + self.width / 2, self.y + self.height / 2)
+    }
+}
+
+/// Identity of the window an effect targets. A title alone is not enough: the
+/// process id, its start-time generation, the window handle and the target
+/// workspace must all match (AC09).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowIdentity {
+    pub process_id: u32,
+    /// Process start time / restart generation. A restarted process keeps the
+    /// same image name but gets a new generation.
+    pub process_generation: u64,
+    pub window_title: String,
+    pub window_handle: String,
+    pub workspace: String,
+    pub dpi: u32,
+    pub bounds: Bounds,
+}
+
+/// The stable identity of an application window: PID + generation + HWND +
+/// workspace target. The display-only fields (DPI, bounds) are intentionally
+/// excluded because they are re-checked separately.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppIdentity {
+    pub process_id: u32,
+=== CHANNEL ===
+//! Stable/beta operating-channel separation (WP01).
+//!
+//! Stable and beta run side by side, so every ambient namespace �?" source
+//! worktrees, data roots, artifact roots, IPC endpoints and the Edge user-data
+//! profile �?" is split per channel. Two channels must not share a namespace:
+//! beta must not be able to read or write stable state, and the shared budget
+//! and promotion authority must live in the trusted zone, outside the candidate.
+//!
+//! This is an *operational* separation. A same-user second directory is not an
+//! OS security boundary (see [`crate::isolation::profile`]); the honest profile
+//! is reported separately and autonomous arbitrary code stays restricted until a
+//! real boundary exists.
+
+use serde::{Deserialize, Serialize};
+use wind_kernel::string_enum;
+
+use super::trust::{AccessResource, ProtectedPathRegistry, TrustZone, WriteOutcome};
+
+string_enum!(
+    /// The two operating channels.
+    ChannelKind {
+        Stable => "STABLE",
+        Beta => "BETA",
+    }
+);
+
+/// The namespaced roots that belong to one channel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChannelLayout {
+    pub channel: ChannelKind,
+    pub worktree_root: String,
+    pub data_root: String,
+    pub artifact_root: String,
+    pub ipc_endpoint: String,
+    pub browser_profile_root: String,
+}
+
+impl ChannelLayout {
+    /// Derive every channel namespace from one base directory. The channel name
+[0m
+[0m$ [0mcargo test -p wind-integration-vscode -p wind-integration-browser -p wind-integration-desktop --locked 2>&1 | Select-String -Pattern "Running|test result|FAILED" | Select-Object -Last 30
+Running unittests src\lib.rs (target\debug\deps\wind_integration_browser-e03533974f65c6a8.exe)
+running 14 tests
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_desktop-8be71fd0f2eafe62.exe)
+running 12 tests
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_vscode-3ad54f8289ace5c1.exe)
+running 6 tests
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[0m
+[0m← [0mWrite .tasks/wp05_handover.md
+Wrote file successfully.
+[0m
+All checks pass. Now let me write the required handover report:
+[0m$ [0mGet-Process -Name wind-host -ErrorAction SilentlyContinue | Stop-Process -Force; cargo test -p wind-runtime --test control_plane --locked 2>&1 | Select-String -Pattern "test result"; cargo test -p wind-host --test control_e2e --locked 2>&1 | Select-String -Pattern "test result"; Get-Process -Name wind-host -ErrorAction SilentlyContinue | Stop-Process -Force
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+[0m
+Fix complete. All required gates pass.
+
+**Changes**
+- `runtime/wind-runtime/src/control/handler.rs` — `task_create` now runs the coding loop only when `explicit_execution(request)` is true (payload has `verify` OR `execute: true`). A bare goal just records the task in `CREATED`, preserving the control-plane contract.
+- `protocol/wind-protocol/src/control.rs` — allow and type-check the `execute` boolean on `TaskCreate`.
+- `schemas/control-envelope.schema.json` — regenerated (pre-existing drift from WP03's `TaskExecute`, unrelated to the fix).
+- `.tasks/wp05_handover.md` — completed report.
+
+**Verification**
+| Suite | Result |
+|---|---|
+| `control_plane` | 9 passed |
+| `control_e2e` | 2 passed |
+| `wp03_goal_deliverable` | 5 passed |
+| `wp04_desktop_app` | 5 passed |
+| `wp05_native_bridges` | 5 passed |
+| `cargo check --workspace --locked` | clean |
+
+Also confirmed `wind-protocol` unit/contract tests pass after the schema regeneration.

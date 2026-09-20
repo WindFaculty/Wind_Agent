@@ -15,6 +15,7 @@ pub mod error;
 pub mod filesystem;
 pub mod ipc;
 pub mod isolation;
+pub mod launch;
 pub mod messaging;
 pub mod observability;
 pub mod os;
@@ -26,6 +27,9 @@ pub use backup::{
     BackupReceipt, BackupSource, BackupVerification, ConsistencyMode, StoreKind,
 };
 pub use error::PlatformError;
+pub use launch::{
+    verify_launch, ArtifactPin, LaunchManifest, LaunchVerify, VerifiedLaunch,
+};
 pub use process::{
     sanitized_environment, AppContainerPolicy, CapturedOutput, ProcessManager, ProcessOutcome,
     ProcessSandbox, ProcessSpec, ProcessState, ProcessStatus, StartObserver,

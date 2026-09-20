@@ -40,6 +40,7 @@ pub const MAX_CONTROL_DEADLINE_MS: u64 = 86_400_000;
 pub enum ControlMethod {
     Health,
     TaskCreate,
+    TaskExecute,
     TaskGet,
     TaskList,
     TaskStart,
@@ -54,9 +55,10 @@ pub enum ControlMethod {
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 13] = [
+    pub const ALL: [ControlMethod; 14] = [
         ControlMethod::Health,
         ControlMethod::TaskCreate,
+        ControlMethod::TaskExecute,
         ControlMethod::TaskGet,
         ControlMethod::TaskList,
         ControlMethod::TaskStart,
@@ -74,6 +76,7 @@ impl ControlMethod {
         match self {
             ControlMethod::Health => "health",
             ControlMethod::TaskCreate => "task_create",
+            ControlMethod::TaskExecute => "task_execute",
             ControlMethod::TaskGet => "task_get",
             ControlMethod::TaskList => "task_list",
             ControlMethod::TaskStart => "task_start",
@@ -101,6 +104,7 @@ impl ControlMethod {
         matches!(
             self,
             ControlMethod::TaskCreate
+                | ControlMethod::TaskExecute
                 | ControlMethod::TaskStart
                 | ControlMethod::TaskPause
                 | ControlMethod::TaskResume
@@ -118,6 +122,7 @@ impl ControlMethod {
             | ControlMethod::GrantsGet
             | ControlMethod::EmergencyStop => &[],
             ControlMethod::TaskCreate => &["mode"],
+            ControlMethod::TaskExecute => &["task_id", "goal"],
             ControlMethod::TaskGet
             | ControlMethod::TaskStart
             | ControlMethod::TaskPause
@@ -130,7 +135,8 @@ impl ControlMethod {
 
     pub fn optional_fields(self) -> &'static [&'static str] {
         match self {
-            ControlMethod::TaskCreate => &["workspace_root", "goal"],
+            ControlMethod::TaskCreate => &["workspace_root", "goal", "verify", "execute"],
+            ControlMethod::TaskExecute => &["verify"],
             ControlMethod::TaskList => &["include_archived"],
             ControlMethod::TaskSubscribe => &["max_events", "retention"],
             ControlMethod::GrantsGet => &["task_id"],
@@ -209,6 +215,63 @@ impl ControlRequest {
                 return Err(ContractError::payload(
                     self.method.as_str(),
                     format!("unknown payload field {key}"),
+                ));
+            }
+        }
+        // `goal` is a typed, non-empty string whenever it is present: an empty
+        // goal can never trigger a coding turn.
+        if let Some(goal) = self.payload.get("goal") {
+            match goal.as_str() {
+                Some(text) if !text.trim().is_empty() => {}
+                _ => {
+                    return Err(ContractError::payload(
+                        self.method.as_str(),
+                        "goal must be a non-empty string",
+                    ))
+                }
+            }
+        }
+        // `verify` is an optional typed verification plan:
+        // `{ "command": "cmd", "args": ["/C", "check.cmd"] }`.
+        if let Some(verify) = self.payload.get("verify") {
+            let object = verify.as_object().ok_or_else(|| {
+                ContractError::payload(self.method.as_str(), "verify must be an object")
+            })?;
+            let command = object.get("command").and_then(|value| value.as_str());
+            if command.map(str::trim).unwrap_or("").is_empty() {
+                return Err(ContractError::payload(
+                    self.method.as_str(),
+                    "verify.command must be a non-empty string",
+                ));
+            }
+            if let Some(args) = object.get("args") {
+                let valid = args
+                    .as_array()
+                    .map(|values| values.iter().all(|value| value.is_string()))
+                    .unwrap_or(false);
+                if !valid {
+                    return Err(ContractError::payload(
+                        self.method.as_str(),
+                        "verify.args must be an array of strings",
+                    ));
+                }
+            }
+            for key in object.keys() {
+                if key != "command" && key != "args" {
+                    return Err(ContractError::payload(
+                        self.method.as_str(),
+                        format!("unknown verify field {key}"),
+                    ));
+                }
+            }
+        }
+        // `execute` explicitly asks `task_create` to run the coding loop now; it
+        // is a typed boolean whenever present.
+        if let Some(execute) = self.payload.get("execute") {
+            if !execute.is_boolean() {
+                return Err(ContractError::payload(
+                    self.method.as_str(),
+                    "execute must be a boolean",
                 ));
             }
         }
@@ -401,6 +464,37 @@ mod tests {
         assert!(req.validate().is_ok());
         // Read methods never require a key.
         assert!(request(ControlMethod::Health, None).validate().is_ok());
+    }
+
+    #[test]
+    fn task_execute_requires_a_non_empty_goal_and_idempotency() {
+        let mut req = request(ControlMethod::TaskExecute, None);
+        req.payload
+            .insert("task_id".into(), serde_json::json!("ses_abc"));
+        // Missing goal and key: refused.
+        assert!(req.validate().is_err());
+        req.idempotency_key = Some(IdempotencyKey::new("idem_exec").unwrap());
+        req.payload
+            .insert("goal".into(), serde_json::json!("   "));
+        assert!(req.validate().is_err(), "a blank goal is refused");
+        req.payload
+            .insert("goal".into(), serde_json::json!("fix the bug"));
+        assert!(req.validate().is_ok());
+        // A malformed verify plan is refused; a typed one passes.
+        req.payload
+            .insert("verify".into(), serde_json::json!({"command": ""}));
+        assert!(req.validate().is_err());
+        req.payload.insert(
+            "verify".into(),
+            serde_json::json!({"command": "cmd", "args": ["/C", "check.cmd"]}),
+        );
+        assert!(req.validate().is_ok());
+        // TaskCreate accepts an optional goal but never a blank one.
+        let mut create = request(ControlMethod::TaskCreate, None);
+        create.payload.insert("mode".into(), serde_json::json!("new"));
+        create.idempotency_key = Some(IdempotencyKey::new("idem_create").unwrap());
+        create.payload.insert("goal".into(), serde_json::json!(""));
+        assert!(create.validate().is_err());
     }
 
     #[test]

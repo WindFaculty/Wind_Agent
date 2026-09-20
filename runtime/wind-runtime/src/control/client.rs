@@ -201,6 +201,26 @@ impl<T: ControlTransport> ControlClient<T> {
         self.parse(value)
     }
 
+    /// Execute a typed goal against an existing task and return the raw
+    /// deliverable view (`turn_id`, `state`, `verification`, `patch`, ...).
+    pub fn execute_task(
+        &mut self,
+        task_id: &str,
+        goal: &str,
+        verify: Option<(&str, &[&str])>,
+        idempotency_key: &str,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = task_payload(task_id);
+        payload.insert("goal".into(), Value::String(goal.to_string()));
+        if let Some((command, args)) = verify {
+            payload.insert(
+                "verify".into(),
+                serde_json::json!({ "command": command, "args": args }),
+            );
+        }
+        self.request(ControlMethod::TaskExecute, payload, Some(idempotency_key))
+    }
+
     pub fn list_tasks(
         &mut self,
         include_archived: bool,

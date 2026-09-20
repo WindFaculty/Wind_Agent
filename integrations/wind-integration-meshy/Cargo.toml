@@ -1,0 +1,15 @@
+[package]
+name = "wind-integration-meshy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "WP09 Meshy v2 text-to-3d integration: task lifecycle, AC19 reconcile/keep external id, asset manifest with sha256, expired-URL refresh, cache/reuse and an isolated Meshy credit budget."
+
+[dependencies]
+wind-integration-sdk.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true

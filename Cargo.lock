@@ -2234,6 +2234,7 @@ dependencies = [
  "wind-code-intelligence",
  "wind-context",
  "wind-fixtures",
+ "wind-integration-meshy",
  "wind-kernel",
  "wind-model",
  "wind-platform",
@@ -2272,6 +2273,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
  "thiserror",
  "wind-integration-sdk",
  "wind-kernel",
@@ -2316,6 +2318,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
  "wind-runtime",
 ]
@@ -2359,10 +2362,27 @@ dependencies = [
 name = "wind-host"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "tempfile",
  "thiserror",
+ "wind-agent",
+ "wind-integration-host",
+ "wind-integration-sdk",
+ "wind-kernel",
  "wind-platform",
+ "wind-protocol",
  "wind-runtime",
+]
+
+[[package]]
+name = "wind-integration-blender"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "wind-integration-sdk",
 ]
 
 [[package]]
@@ -2371,6 +2391,8 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
  "thiserror",
  "wind-integration-sdk",
  "wind-kernel",
@@ -2393,6 +2415,8 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
  "thiserror",
  "wind-integration-sdk",
  "wind-kernel",
@@ -2409,6 +2433,17 @@ dependencies = [
  "thiserror",
  "wind-integration-sdk",
  "wind-kernel",
+]
+
+[[package]]
+name = "wind-integration-meshy"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "wind-integration-sdk",
 ]
 
 [[package]]
@@ -2440,7 +2475,11 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
  "thiserror",
+ "wind-integration-blender",
+ "wind-integration-meshy",
  "wind-integration-sdk",
  "wind-kernel",
  "wind-security",
@@ -2452,10 +2491,26 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
  "thiserror",
+ "wind-integration-blender",
+ "wind-integration-meshy",
  "wind-integration-sdk",
  "wind-kernel",
  "wind-security",
+]
+
+[[package]]
+name = "wind-integration-vscode"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "wind-integration-sdk",
+ "wind-kernel",
 ]
 
 [[package]]
@@ -2547,6 +2602,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
  "toml",
@@ -2559,14 +2615,17 @@ dependencies = [
  "wind-evaluation",
  "wind-evolution",
  "wind-fixtures",
+ "wind-integration-blender",
  "wind-integration-browser",
  "wind-integration-desktop",
  "wind-integration-host",
  "wind-integration-mcp",
+ "wind-integration-meshy",
  "wind-integration-research",
  "wind-integration-sdk",
  "wind-integration-unity",
  "wind-integration-unreal",
+ "wind-integration-vscode",
  "wind-kernel",
  "wind-memory",
  "wind-model",
@@ -2631,6 +2690,8 @@ name = "wind-supervisor"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
+ "tempfile",
  "thiserror",
  "wind-evolution",
  "wind-kernel",

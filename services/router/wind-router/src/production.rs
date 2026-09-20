@@ -40,6 +40,7 @@ use wind_model::routing::{InMemoryProviderHealthStore, ModelAccessPolicy, Reliab
 use crate::dispatch::DispatchPolicy;
 use crate::ids::RouterIdSource;
 use crate::pool::{CredentialConfig, CredentialPool, QuotaPolicy};
+use crate::budget::{BudgetLedger, BudgetPolicy, CatalogCostEstimator, DEFAULT_BUDGET_CAP_USD, DEFAULT_MAX_INFLIGHT};
 use crate::retention::RetentionPolicy;
 use crate::router::{RouterBackend, RouterService};
 use crate::timeout::TimeoutProfile;
@@ -71,6 +72,7 @@ pub struct RouterConfig {
     pub quota: QuotaLayer,
     pub access: AccessLayer,
     pub gateway: GatewayLayer,
+    pub budget: BudgetLayer,
 }
 
 /// Service-level knobs: token, retention, timeout and dispatch profiles.
@@ -172,6 +174,14 @@ pub struct QuotaLayer {
     pub max_rate_limit_cooldown_ms: Option<u64>,
     pub auth_quarantine_ms: Option<u64>,
     pub probe_lease_ms: Option<u64>,
+}
+
+/// WP02 cost/budget knobs. Defaults to the $20 cap and 2 in-flight requests.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct BudgetLayer {
+    pub cap_usd: Option<f64>,
+    pub max_inflight: Option<usize>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -339,7 +349,14 @@ pub fn validate_config(config: &RouterConfig) -> Result<(), ProductionError> {
             "at least one provider instance is required".to_string(),
         ));
     }
-    let mut provider_ids = BTreeMap::new();
+    // FND-08: provider identity and provider-instance identity are separate
+    // axes. Many instances (one per model) may share one provider identity
+    // (`xkiro`, `openrouter`, ...) and its credential/quota group; only the
+    // instance `id` must be unique. Keying the duplicate check on
+    // `provider.provider` rejected the multi-model-per-provider configuration
+    // the role routing needs.
+    let mut instance_ids = BTreeMap::new();
+    let mut provider_identities = BTreeMap::new();
     for provider in &config.providers {
         if provider.id.trim().is_empty() || provider.provider.trim().is_empty() {
             return Err(ProductionError::Validation(
@@ -352,12 +369,13 @@ pub fn validate_config(config: &RouterConfig) -> Result<(), ProductionError> {
                 provider.id
             )));
         }
-        if provider_ids.insert(provider.provider.clone(), ()).is_some() {
+        if instance_ids.insert(provider.id.clone(), ()).is_some() {
             return Err(ProductionError::Validation(format!(
-                "duplicate provider {}: pool selection needs one instance set per provider",
-                provider.provider
+                "duplicate provider instance id {}",
+                provider.id
             )));
         }
+        provider_identities.insert(provider.provider.clone(), ());
         protocol_of(provider)?;
     }
     let mut credential_ids = BTreeMap::new();
@@ -376,7 +394,7 @@ pub fn validate_config(config: &RouterConfig) -> Result<(), ProductionError> {
                 credential.credential_id
             )));
         }
-        if !provider_ids.contains_key(&credential.provider_id) {
+        if !provider_identities.contains_key(&credential.provider_id) {
             return Err(ProductionError::Validation(format!(
                 "credential {} references provider {} with no declared instance",
                 credential.credential_id, credential.provider_id
@@ -553,6 +571,15 @@ pub fn build_service(
     if !config.credentials.is_empty() {
         service = service.with_pool(build_pool(config)?);
     }
+    // WP02: the shared budget ledger is always attached in production. The
+    // scripted/free models estimate to zero, so this never blocks offline work;
+    // a paid model whose verified pricing exceeds the cap is refused before the
+    // first physical attempt.
+    let ledger = BudgetLedger::new(BudgetPolicy {
+        cap_usd: config.budget.cap_usd.unwrap_or(DEFAULT_BUDGET_CAP_USD),
+        max_inflight: config.budget.max_inflight.unwrap_or(DEFAULT_MAX_INFLIGHT),
+    });
+    service = service.with_budget(Arc::new(ledger), Arc::new(CatalogCostEstimator::new(catalog)));
     Ok(Arc::new(service))
 }
 
@@ -653,6 +680,17 @@ fn build_gateway(
                 adapters.push(Arc::new(ScriptedAdapter::new(
                     provider.provider.clone(),
                     scenario,
+                )));
+            }
+            ProviderProtocol::Google => {
+                // WP02: the Google wire path (native vs compatible) is not
+                // probed/implemented yet. An offline metadata-only catalog
+                // entry must not be dispatched through another protocol's
+                // adapter just because the config parsed.
+                return Err(ProductionError::Validation(format!(
+                    "provider instance {} uses protocol \"google\": the Google wire path is not \
+                     implemented; keep it as offline catalog metadata until WP02 probes it",
+                    provider.id
                 )));
             }
         }
@@ -768,11 +806,16 @@ fn access_policy(layer: &AccessLayer) -> ModelAccessPolicy {
 /// Safe summary for startup logs: no secrets, no endpoints.
 #[derive(Debug, Clone, Serialize)]
 pub struct ConfigSummary {
+    /// Configured provider *instances* (one per model).
     pub providers: usize,
+    /// Distinct provider *identities* (FND-08: many instances may share one).
+    pub provider_identities: usize,
     pub credentials: usize,
     pub quota_groups: usize,
     pub access_mode: String,
     pub retention_enabled: bool,
+    pub budget_cap_usd: f64,
+    pub budget_max_inflight: usize,
 }
 
 pub fn summarize(config: &RouterConfig) -> ConfigSummary {
@@ -781,8 +824,14 @@ pub fn summarize(config: &RouterConfig) -> ConfigSummary {
         .iter()
         .map(|credential| credential.quota_group.as_str())
         .collect();
+    let identities: std::collections::BTreeSet<&str> = config
+        .providers
+        .iter()
+        .map(|provider| provider.provider.as_str())
+        .collect();
     ConfigSummary {
         providers: config.providers.len(),
+        provider_identities: identities.len(),
         credentials: config.credentials.len(),
         quota_groups: groups.len(),
         access_mode: config
@@ -791,5 +840,7 @@ pub fn summarize(config: &RouterConfig) -> ConfigSummary {
             .clone()
             .unwrap_or_else(|| "free_only".to_string()),
         retention_enabled: config.retention().is_enabled(),
+        budget_cap_usd: config.budget.cap_usd.unwrap_or(DEFAULT_BUDGET_CAP_USD),
+        budget_max_inflight: config.budget.max_inflight.unwrap_or(DEFAULT_MAX_INFLIGHT),
     }
 }

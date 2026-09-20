@@ -22,8 +22,11 @@
 pub mod bootstrap;
 pub(crate) mod composition;
 pub mod control;
+pub mod course;
 pub mod diagnostics;
+pub mod evolution;
 pub mod facade;
+pub mod schedule;
 
 // Composition root.
 pub use composition::adapters::{AgentWorkspace, DispatchAdapter};

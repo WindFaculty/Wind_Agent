@@ -11,8 +11,21 @@ description = "Desktop control plane contract shell: Missions, Runs and Settings
 name = "wind_desktop"
 path = "src/lib.rs"
 
+[[bin]]
+name = "wind-desktop"
+path = "src/main.rs"
+
 [dependencies]
 wind-runtime.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# WP04 desktop daily-use gate matrix (onboarding, mission projection, controls,
+# reconnect and renderer secret isolation).
+[[test]]
+name = "wp04_desktop_app"
+path = "../../tests/system/wp04_desktop_app.rs"

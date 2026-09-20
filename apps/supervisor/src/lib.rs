@@ -12,23 +12,42 @@
 #![allow(clippy::result_large_err)]
 
 pub mod args;
+pub mod baseline;
 pub mod bootstrap;
+pub mod bundle;
 pub mod health;
+pub mod holdout;
 pub mod promotion;
 pub mod recovery;
 pub mod releases;
 pub mod rollback;
+pub mod runbook;
 pub mod updates;
 
 pub use args::{ArgError, SupervisorArgs};
+pub use baseline::{
+    verify_baseline, BaselineManifest, BaselineRejection, BaselineVerification, ProvenanceDisclosure,
+    ReleaseClassification, BASELINE_COMMIT, CORE_EXECUTABLES, LEGACY_CAMPAIGN_COMMIT,
+};
 pub use bootstrap::{
     bootstrap, safe_diagnostics, sanitize_detail, verify_artifacts, ArtifactCheck, ArtifactDigest,
     BootstrapOutcome, BootstrapRejection, BootstrapRequest, DiagnosticEntry, DiagnosticReport,
     DiagnosticStatus, IntegrityReport,
 };
+pub use bundle::{
+    copy_tree, default_user_scope_root, list_files, BundleFile, DependencyDetector,
+    DependencyFinding, DependencyKind, DependencyReport, InstallReceipt, InstallRequest,
+    InstallationManager, InstalledState, PrivateReleaseManifest, SignaturePolicy,
+    UninstallDataPolicy, UninstallReceipt, UserScopeBundle, BUNDLE_EXECUTABLES,
+    BUNDLE_SUBDIRECTORIES, BUNDLE_DIR_NAME, PRIVATE_RELEASE_VERSION,
+};
 pub use health::{
     evaluate as evaluate_health, evaluate_resources, slow_consumer, CrashLoopDetector, HealthProbe,
     HealthSnapshot, HealthState, ProbeKind, ResourceLimits, ResourceReport, ResourceSample,
+};
+pub use holdout::{
+    CodingHoldoutSuite, GraderBoundary, HoldoutEvaluationReport, PilotCategory, PilotGrade,
+    PilotGrader, PilotSubmission, PilotTask, SubmissionMetrics, MIN_PASS_RATE,
 };
 pub use promotion::{
     promote, Actor, ActorKind, PromotionDecision, PromotionRejection, PromotionRequest,
@@ -43,10 +62,16 @@ pub use rollback::{
     attempt_activation, rehearse, rollback, ActivationAttempt, ActivationPhase, RehearsalReport,
     RehearsalStep, RollbackFixture, RollbackPlan, RollbackReceipt, RollbackStep,
 };
+pub use runbook::{
+    protocol_compatible, redact, DiagnosticExporter, DiagnosticInput, IncidentResolution,
+    OperationalRunbook, RunbookAction, RunbookContext, RunbookIncident, SystemDiagnostics,
+    MIN_FREE_DISK_BYTES,
+};
 pub use updates::{
-    apply_update, check_preconditions, drain_or_pin, uninstall_plan, DataPolicy, DrainMode,
-    DrainReport, RunningWork, UninstallPlan, UpdateCheck, UpdateOutcome, UpdatePhase,
-    UpdatePreconditions, UpdateRejection,
+    apply_update, check_preconditions, drain_or_pin, install_state_path, installed_state,
+    uninstall_plan, upgrade_bundle, BackupSnapshot, BundleUpgradeOutcome, BundleUpgradeRequest,
+    DataPolicy, DrainMode, DrainReport, RunningWork, UninstallPlan, UpdateCheck, UpdateOutcome,
+    UpdatePhase, UpdatePreconditions, UpdateRejection, UpgradeHealth,
 };
 
 use std::path::PathBuf;

@@ -6,8 +6,13 @@
 
 pub mod error;
 pub mod static_catalog;
+pub mod target_models;
 
 pub use error::CatalogError;
 pub use static_catalog::{
     ModelRecord, ProviderProtocol, ProviderRecord, ResolvedModel, StaticModelCatalog,
+};
+pub use target_models::{
+    google_provider, target_model_records, unverified_role_capabilities, xkiro_provider,
+    TARGET_MODEL_IDS,
 };

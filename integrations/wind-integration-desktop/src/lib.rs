@@ -7,7 +7,9 @@ pub mod fixture;
 pub mod observation;
 
 pub use adapter::DesktopAdapter;
-pub use bridge::{Bounds, BridgeError, Control, DesktopBridge, WindowIdentity};
+pub use bridge::{
+    require_fresh_target, AppIdentity, Bounds, BridgeError, Control, DesktopBridge, WindowIdentity,
+};
 pub use fallback::{plan_fallback, FallbackDecision};
 pub use fixture::{FixtureDesktopBridge, SharedDesktop};
 pub use observation::{DesktopObservation, VisualFallback};

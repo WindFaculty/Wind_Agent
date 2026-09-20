@@ -9,13 +9,24 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use wind_integration_sdk::ArtifactRef;
 use wind_kernel::Timestamp;
 
-use crate::backend::{BrowserBackend, BrowserError, InteractAction, OracleState, Selector};
+use crate::backend::{
+    BrowserBackend, BrowserError, Download, InteractAction, OracleState, Selector,
+};
 use crate::observation::Observation;
 use crate::security::{sanitize_page_text, Trust};
+
+/// Hex-encode a SHA-256 digest of `bytes`.
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
 
 /// Fixed observation instant for deterministic tests.
 pub fn fixture_time() -> Timestamp {
@@ -33,6 +44,7 @@ pub struct FixtureBrowser {
     layout_revision: u64,
     frame_id: String,
     interact_count: usize,
+    typed: BTreeMap<String, String>,
     submit_attempts: usize,
     submit_click_count: usize,
     downloads: Vec<String>,
@@ -62,6 +74,7 @@ impl FixtureBrowser {
             layout_revision: 1,
             frame_id: "frame-main".to_string(),
             interact_count: 0,
+            typed: BTreeMap::new(),
             submit_attempts: 0,
             submit_click_count: 0,
             downloads: Vec::new(),
@@ -72,6 +85,11 @@ impl FixtureBrowser {
 
     pub fn interact_count(&self) -> usize {
         self.interact_count
+    }
+
+    /// The exact text entered into the element matching `css`, if any.
+    pub fn typed_text(&self, css: &str) -> Option<&str> {
+        self.typed.get(css).map(String::as_str)
     }
 
     pub fn submit_attempts(&self) -> usize {
@@ -159,19 +177,44 @@ impl BrowserBackend for FixtureBrowser {
     fn interact(
         &mut self,
         selector: &Selector,
-        _action: InteractAction,
+        action: &InteractAction,
     ) -> Result<Observation, BrowserError> {
         self.check_selector(selector)?;
+        if let InteractAction::Type(text) = action {
+            if text.is_empty() {
+                return Err(BrowserError::Interaction(
+                    "type requires non-empty content".to_string(),
+                ));
+            }
+            self.typed.insert(selector.css.clone(), text.clone());
+        }
         self.interact_count += 1;
         Ok(self.observe_state())
     }
 
-    fn download(&mut self, url: &str, dest: &str) -> Result<ArtifactRef, BrowserError> {
+    fn download(&mut self, url: &str, dest: &str) -> Result<Download, BrowserError> {
         if url.trim().is_empty() || dest.trim().is_empty() {
             return Err(BrowserError::Download("url and dest are required".to_string()));
         }
+        let path = std::path::Path::new(dest);
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|error| BrowserError::Download(error.to_string()))?;
+            }
+        }
+        // Deterministic payload: a real file whose bytes and digest back the
+        // receipt. A production backend would stream the response body here.
+        let body = format!("download:{url}");
+        std::fs::write(path, body.as_bytes())
+            .map_err(|error| BrowserError::Download(error.to_string()))?;
         self.downloads.push(dest.to_string());
-        Ok(ArtifactRef::new(format!("art_{}", self.downloads.len()), "download"))
+        Ok(Download {
+            artifact: ArtifactRef::new(format!("art_{}", self.downloads.len()), "download"),
+            dest: dest.to_string(),
+            bytes: body.len() as u64,
+            sha256: sha256_hex(body.as_bytes()),
+        })
     }
 
     fn submit(
@@ -234,12 +277,12 @@ impl BrowserBackend for SharedBrowser {
     fn interact(
         &mut self,
         selector: &Selector,
-        action: InteractAction,
+        action: &InteractAction,
     ) -> Result<Observation, BrowserError> {
         self.0.borrow_mut().interact(selector, action)
     }
 
-    fn download(&mut self, url: &str, dest: &str) -> Result<ArtifactRef, BrowserError> {
+    fn download(&mut self, url: &str, dest: &str) -> Result<Download, BrowserError> {
         self.0.borrow_mut().download(url, dest)
     }
 
@@ -280,10 +323,24 @@ mod tests {
         let mut fixture = FixtureBrowser::seed();
         let stale = Selector::new("#submit", "frame-main", 98);
         assert!(matches!(
-            fixture.interact(&stale, InteractAction::Click),
+            fixture.interact(&stale, &InteractAction::Click),
             Err(BrowserError::StaleSelector { .. })
         ));
         assert_eq!(fixture.interact_count(), 0);
+    }
+
+    #[test]
+    fn type_carries_the_content_it_enters() {
+        let mut fixture = FixtureBrowser::seed();
+        let selector = Selector::new("#name", "frame-main", 1);
+        fixture
+            .interact(&selector, &InteractAction::Type("wind".to_string()))
+            .unwrap();
+        assert_eq!(fixture.typed_text("#name"), Some("wind"));
+        assert!(matches!(
+            fixture.interact(&selector, &InteractAction::Type(String::new())),
+            Err(BrowserError::Interaction(_))
+        ));
     }
 
     #[test]

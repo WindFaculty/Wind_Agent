@@ -1,0 +1,11 @@
+id = "vscode"
+protocol_version = 1
+integration_version = "1.0.0"
+
+[[application]]
+name = "visual-studio-code"
+supported_versions = ["*"]
+backend = "fixture"
+
+[limitations]
+notes = "The deterministic fixture bridge ships in WP05; the real extension handshake is a follow-up. Only the extension command allowlist is exposed, every edit carries a buffer revision, and a dirty buffer is refused with BUFFER_CONFLICT instead of being overwritten."

@@ -10,7 +10,13 @@ description = "WA07 Unreal vertical slice: bridge selection spike, crash/reconne
 [dependencies]
 wind-kernel.workspace = true
 wind-integration-sdk.workspace = true
+wind-integration-blender.workspace = true
+wind-integration-meshy.workspace = true
 wind-security.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

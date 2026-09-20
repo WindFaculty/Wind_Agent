@@ -15,6 +15,7 @@
 
 pub mod client;
 pub mod contract;
+pub mod deliverable;
 pub mod handler;
 pub mod pipe_transport;
 pub mod projection;

@@ -11,12 +11,14 @@ use wind_integration_sdk::{
 use wind_kernel::Timestamp;
 
 use crate::backend::{BrowserBackend, BrowserError, InteractAction, OracleState, Selector};
+use crate::download::{DownloadPolicy, DownloadReceipt};
 use crate::observation::Observation;
 
 /// The browser integration adapter.
 pub struct BrowserAdapter {
     backend: Box<dyn BrowserBackend>,
     handshake: IntegrationHandshake,
+    download_policy: DownloadPolicy,
 }
 
 impl BrowserAdapter {
@@ -33,7 +35,14 @@ impl BrowserAdapter {
                     "browser.submit",
                 ],
             ),
+            download_policy: DownloadPolicy::default(),
         }
+    }
+
+    /// Scope downloads to a root directory (and optional extensions).
+    pub fn with_download_policy(mut self, policy: DownloadPolicy) -> Self {
+        self.download_policy = policy;
+        self
     }
 
     pub fn handshake_mut(&mut self) -> &mut IntegrationHandshake {
@@ -147,6 +156,7 @@ impl IntegrationAdapter for BrowserAdapter {
                         "frame_id": {"type": "string"},
                         "document_revision": {"type": "integer"},
                         "action": {"type": "string", "enum": ["click", "focus", "type"]},
+                        "text": {"type": "string"},
                     }),
                 ),
                 EffectClass::IdempotentWrite,
@@ -211,14 +221,23 @@ impl IntegrationAdapter for BrowserAdapter {
                 let action = match call.arguments.get("action").and_then(Value::as_str) {
                     Some("click") => InteractAction::Click,
                     Some("focus") => InteractAction::Focus,
-                    Some("type") => InteractAction::Type,
+                    Some("type") => {
+                        let text = call
+                            .arguments
+                            .get("text")
+                            .and_then(Value::as_str)
+                            .ok_or_else(|| {
+                                AdapterError::Invalid("text is required for a type action".to_string())
+                            })?;
+                        InteractAction::Type(text.to_string())
+                    }
                     other => {
                         return Err(AdapterError::Invalid(format!(
                             "unsupported action {other:?}"
                         )))
                     }
                 };
-                match self.backend.interact(&selector, action) {
+                match self.backend.interact(&selector, &action) {
                     Ok(observation) => Ok(Self::completed(observation, None)),
                     Err(BrowserError::StaleSelector { .. }) => {
                         let observation = self.backend.observe().map_err(map_browser_error)?;
@@ -245,11 +264,28 @@ impl IntegrationAdapter for BrowserAdapter {
                     .get("dest")
                     .and_then(Value::as_str)
                     .ok_or_else(|| AdapterError::Invalid("dest is required".to_string()))?;
-                let artifact = self.backend.download(url, dest).map_err(map_browser_error)?;
+                // The path is validated against the policy before any write.
+                let resolved = self
+                    .download_policy
+                    .validate(dest)
+                    .map_err(|error| AdapterError::Invalid(error.to_string()))?;
+                let resolved = resolved.to_string_lossy().to_string();
+                let download = self
+                    .backend
+                    .download(url, &resolved)
+                    .map_err(map_browser_error)?;
                 let observation = self.backend.observe().map_err(map_browser_error)?;
+                let receipt =
+                    DownloadReceipt::from_download(url, &download, observation.observed_at);
                 let mut outcome = Self::completed(observation, None);
                 if let AdapterOutcome::Completed { observation } = &mut outcome {
-                    observation.artifacts.push(artifact);
+                    observation.artifacts.push(download.artifact);
+                    if let Some(object) = observation.payload.as_object_mut() {
+                        object.insert(
+                            "download_receipt".to_string(),
+                            serde_json::to_value(&receipt).unwrap_or(Value::Null),
+                        );
+                    }
                 }
                 Ok(outcome)
             }

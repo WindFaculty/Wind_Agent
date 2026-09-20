@@ -29,11 +29,14 @@ members = [
     "integrations/wind-integration-host",
     "integrations/wind-integration-browser",
     "integrations/wind-integration-desktop",
+    "integrations/wind-integration-vscode",
     "integrations/wind-integration-mcp",
     "integrations/capture",
     "integrations/wind-integration-unity",
     "integrations/wind-integration-unreal",
     "integrations/wind-integration-research",
+    "integrations/wind-integration-meshy",
+    "integrations/wind-integration-blender",
 ]
 
 [workspace.package]
@@ -118,11 +121,14 @@ wind-integration-sdk = { path = "integrations/wind-integration-sdk" }
 wind-integration-host = { path = "integrations/wind-integration-host" }
 wind-integration-browser = { path = "integrations/wind-integration-browser" }
 wind-integration-desktop = { path = "integrations/wind-integration-desktop" }
+wind-integration-vscode = { path = "integrations/wind-integration-vscode" }
 wind-integration-mcp = { path = "integrations/wind-integration-mcp" }
 wind-capture = { path = "integrations/capture" }
 wind-integration-unity = { path = "integrations/wind-integration-unity" }
 wind-integration-unreal = { path = "integrations/wind-integration-unreal" }
 wind-integration-research = { path = "integrations/wind-integration-research" }
+wind-integration-meshy = { path = "integrations/wind-integration-meshy" }
+wind-integration-blender = { path = "integrations/wind-integration-blender" }
 
 [profile.release]
 lto = "thin"

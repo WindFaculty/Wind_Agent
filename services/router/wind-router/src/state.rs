@@ -21,7 +21,7 @@ use tokio::sync::Notify;
 use wind_model::application::AttemptRecord;
 use wind_model::domain::{
     CancelToken, CommitmentReason, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
-    ProviderErrorKind, Timestamp,
+    ProviderErrorKind, Timestamp, TokenBudget,
 };
 
 use crate::metrics::RouterMetrics;
@@ -59,6 +59,9 @@ pub struct RequestScope {
     pub task_deadline_utc: Option<Timestamp>,
     /// Original time budget, used to arm the expiry supervisor.
     pub time_budget_ms: Option<u64>,
+    /// Token budget of the request; the budget ledger reserves against
+    /// `max_input_tokens`/`max_output_tokens` before dispatch (WP02).
+    pub token_budget: TokenBudget,
 }
 
 impl RequestScope {
@@ -311,6 +314,7 @@ impl RequestRegistry {
             deadline_utc: stored.deadline_utc,
             task_deadline_utc,
             time_budget_ms: create.budget.time_budget_ms,
+            token_budget: create.budget.token_budget,
         }))
     }
 

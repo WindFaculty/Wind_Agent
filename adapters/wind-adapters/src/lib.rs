@@ -10,6 +10,7 @@ pub mod agent;
 pub mod filesystem;
 pub mod intelligence;
 pub mod messaging;
+pub mod meshy;
 pub mod persistence;
 pub mod providers;
 pub mod secrets;

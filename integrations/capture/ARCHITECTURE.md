@@ -28,3 +28,11 @@ media buffers never travel through the event JSON.
 8. A lost host does not stop capture: recording continues under the still-valid
    grant, an interruption marker is added and automation pauses. Revocation and
    emergency stop remain control paths that reach the worker.
+9. The native media path is not the internal framing container. Production
+   segments and the exported master are real H.264/MP4 bytes produced by the
+   pinned external FFmpeg; `ffprobe` and `ffmpeg -f null -` are the only
+   accepted oracle. A `.wseg` file is never reported as a decodable video.
+10. The persistent disk store publishes by atomic rename from `.part`; every
+    published segment carries a sha256 and the manifest is persisted
+    atomically. Disk admission is a hard reserve floor backed by a virtual
+    free-space limit in tests, never by filling the real volume.
