@@ -265,7 +265,16 @@ impl ModelGatewayService {
                 phase,
             }),
             Some(error) => {
-                if !consumer_stopped && committed {
+                if error.kind == ProviderErrorKind::Cancelled {
+                    // Cancellation is a clean terminal outcome: surface exactly
+                    // one `Cancelled` event (never an Error, never a fabricated
+                    // completion). If a `Completed` event was already forwarded
+                    // we add nothing, so a race with cancellation still yields
+                    // exactly one terminal event.
+                    if !assembler.saw_completed() {
+                        let _ = consumer.on_event(&ModelStreamEvent::Cancelled);
+                    }
+                } else if !consumer_stopped && committed {
                     // After commitment the stream cannot be retried or
                     // stitched, so the consumer learns about the terminal
                     // failure exactly once here. Uncommitted failures are

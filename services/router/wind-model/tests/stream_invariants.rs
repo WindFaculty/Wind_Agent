@@ -17,7 +17,7 @@ use wind_model::catalog::{ProviderProtocol, StaticModelCatalog};
 use wind_model::domain::{
     CancelToken, ChatMessage, ChatRole, CredentialError, CredentialMaterial, CredentialReference,
     FinishReason, ModelRequest, ModelStreamEvent, ProviderError, ProviderErrorKind,
-    ProviderInstanceId, RequestTimeouts, Usage,
+    ProviderInstanceId, RequestTimeouts, ToolCallStatus, Usage,
 };
 use wind_model::ports::{AdapterRequest, CredentialResolver, ProviderPort, StreamSink};
 
@@ -45,8 +45,18 @@ impl IdSource for FixedIds {
 enum Step {
     Reasoning(String),
     Text(String),
+    ToolStart {
+        index: u32,
+        provider_call_id: Option<String>,
+        name: String,
+    },
+    ToolDelta {
+        index: u32,
+        delta: String,
+    },
     Fail(ProviderError),
     Complete,
+    CompleteWithUsage(Usage),
 }
 
 struct InvariantPort {
@@ -88,11 +98,35 @@ impl ProviderPort for InvariantPort {
                 Step::Text(text) => {
                     sink.emit(ModelStreamEvent::TextDelta { text: text.clone() })?;
                 }
+                Step::ToolStart {
+                    index,
+                    provider_call_id,
+                    name,
+                } => {
+                    sink.emit(ModelStreamEvent::ToolCallStarted {
+                        index: *index,
+                        provider_call_id: provider_call_id.clone(),
+                        tool_name: Some(name.clone()),
+                    })?;
+                }
+                Step::ToolDelta { index, delta } => {
+                    sink.emit(ModelStreamEvent::ToolCallArgumentsDelta {
+                        index: *index,
+                        arguments_delta: delta.clone(),
+                    })?;
+                }
                 Step::Fail(error) => return Err(error.clone()),
                 Step::Complete => {
                     sink.emit(ModelStreamEvent::Completed {
                         finish_reason: FinishReason::Stop,
                         usage: Usage::default(),
+                        provider_request_id: Some("invariant".to_string()),
+                    })?;
+                }
+                Step::CompleteWithUsage(usage) => {
+                    sink.emit(ModelStreamEvent::Completed {
+                        finish_reason: FinishReason::Stop,
+                        usage: usage.clone(),
                         provider_request_id: Some("invariant".to_string()),
                     })?;
                 }
@@ -305,4 +339,182 @@ fn reasoning_only_response_stays_uncommitted() {
     assert!(outcome.response.text.is_empty());
     assert_eq!(outcome.response.reasoning, "only thinking");
     assert_eq!(collector.terminal_count(), 1);
+}
+
+/// Multi-tool streaming invariant: fragmented arguments for two distinct tool
+/// calls are assembled per index without losing events or fabricating the
+/// missing arguments of either call.
+#[test]
+fn multi_tool_calls_streaming_assembled_and_not_lost() {
+    let port = Arc::new(InvariantPort {
+        steps: vec![
+            Step::ToolStart {
+                index: 0,
+                provider_call_id: Some("call_read".to_string()),
+                name: "read_file".to_string(),
+            },
+            Step::ToolDelta {
+                index: 0,
+                delta: "{\"path\":\"src/".to_string(),
+            },
+            Step::ToolDelta {
+                index: 0,
+                delta: "main.rs\"}".to_string(),
+            },
+            Step::ToolStart {
+                index: 1,
+                provider_call_id: Some("call_write".to_string()),
+                name: "write_file".to_string(),
+            },
+            Step::ToolDelta {
+                index: 1,
+                delta: "{\"path\":\"out.txt\",".to_string(),
+            },
+            Step::ToolDelta {
+                index: 1,
+                delta: "\"contents\":\"hello\"}".to_string(),
+            },
+            Step::CompleteWithUsage(Usage::default()),
+        ],
+    });
+    let service = gateway(port);
+    let mut collector = Collector::default();
+    let outcome = service
+        .stream(
+            &request(RequestTimeouts::default()),
+            &mut collector,
+            &CancelToken::new(),
+        )
+        .expect("both tool calls are assembled");
+
+    assert_eq!(
+        outcome.response.tool_calls.len(),
+        2,
+        "both distinct tool calls must survive assembly"
+    );
+    let read = &outcome.response.tool_calls[0];
+    assert_eq!(read.tool_name, "read_file");
+    assert_eq!(read.provider_call_id.as_deref(), Some("call_read"));
+    assert_eq!(read.status, ToolCallStatus::Validated);
+    assert_eq!(read.arguments["path"], "src/main.rs");
+
+    let write = &outcome.response.tool_calls[1];
+    assert_eq!(write.tool_name, "write_file");
+    assert_eq!(write.provider_call_id.as_deref(), Some("call_write"));
+    assert_eq!(write.status, ToolCallStatus::Validated);
+    assert_eq!(write.arguments["path"], "out.txt");
+    assert_eq!(write.arguments["contents"], "hello");
+
+    let completed = collector
+        .events
+        .iter()
+        .filter(|event| matches!(event, ModelStreamEvent::ToolCallCompleted { .. }))
+        .count();
+    assert_eq!(
+        completed, 2,
+        "each tool call surfaces exactly one completion"
+    );
+    assert_eq!(collector.terminal_count(), 1);
+}
+
+/// Usage reconciliation invariant: non-zero token usage (input, output,
+/// reasoning, cache read) is preserved verbatim on the response and the
+/// terminal event, and an unknown field (cache write) stays UNKNOWN rather
+/// than being zero-filled.
+#[test]
+fn usage_reconciliation_preserves_tokens_without_zero_fill() {
+    let usage = Usage {
+        input_tokens: Some(150),
+        output_tokens: Some(42),
+        cache_read_tokens: Some(25),
+        cache_write_tokens: None,
+        reasoning_tokens: Some(80),
+        total_tokens: Some(272),
+        cost_usd: None,
+        cost_source: None,
+    };
+    let port = Arc::new(InvariantPort {
+        steps: vec![
+            Step::Text("answered".to_string()),
+            Step::CompleteWithUsage(usage.clone()),
+        ],
+    });
+    let service = gateway(port);
+    let mut collector = Collector::default();
+    let outcome = service
+        .stream(
+            &request(RequestTimeouts::default()),
+            &mut collector,
+            &CancelToken::new(),
+        )
+        .expect("usage is preserved");
+
+    assert_eq!(outcome.response.usage, usage);
+    assert_eq!(outcome.response.usage.cache_write_tokens, None);
+    assert_eq!(outcome.response.usage.total_tokens, Some(272));
+
+    let completed = collector
+        .events
+        .iter()
+        .find_map(|event| match event {
+            ModelStreamEvent::Completed { usage, .. } => Some(usage.clone()),
+            _ => None,
+        })
+        .expect("exactly one Completed event");
+    assert_eq!(completed, usage);
+    assert_eq!(completed.cache_write_tokens, None);
+    assert_eq!(completed.reasoning_tokens, Some(80));
+}
+
+/// Graceful cancel invariant: cancelling the token mid-stream stops the
+/// dispatch with a `Cancelled` provider error and surfaces exactly one
+/// terminal `ModelStreamEvent::Cancelled` — never a spurious completion.
+#[test]
+fn graceful_stream_cancel_yields_cancelled_event() {
+    let port = Arc::new(InvariantPort {
+        steps: (0..20)
+            .map(|step| Step::Reasoning(format!("thinking {step}")))
+            .collect(),
+    });
+    let service = gateway(port);
+    let cancel = CancelToken::new();
+    let trigger = cancel.clone();
+    let handle = std::thread::spawn(move || {
+        let mut collector = Collector::default();
+        let result = service.stream(
+            &request(RequestTimeouts::default()),
+            &mut collector,
+            &cancel,
+        );
+        (result, collector)
+    });
+    std::thread::sleep(Duration::from_millis(60));
+    trigger.cancel();
+    let (result, collector) = handle.join().expect("gateway thread does not panic");
+
+    let error = result.expect_err("cancelled stream returns an error");
+    assert_eq!(error.error.kind, ProviderErrorKind::Cancelled);
+    assert_eq!(
+        collector.terminal_count(),
+        1,
+        "cancellation is exactly one terminal outcome"
+    );
+    assert_eq!(
+        collector
+            .events
+            .iter()
+            .filter(|event| matches!(event, ModelStreamEvent::Cancelled))
+            .count(),
+        1,
+        "exactly one Cancelled event is emitted"
+    );
+    assert_eq!(
+        collector
+            .events
+            .iter()
+            .filter(|event| matches!(event, ModelStreamEvent::Completed { .. }))
+            .count(),
+        0,
+        "cancellation must not surface a spurious completion"
+    );
 }

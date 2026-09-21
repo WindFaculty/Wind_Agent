@@ -295,7 +295,20 @@ impl BudgetLedger {
             .accounts
             .get_mut(&parent)
             .ok_or_else(|| BudgetError::UnknownTask(parent.clone()))?;
-        account.reserved = account.reserved.saturating_sub(reserved);
+
+        // Undo this reservation's current contribution before applying the new
+        // figure. Streaming progress is usually superseded by the final
+        // completion, so re-settling replaces the earlier amount instead of
+        // charging the parent twice for a single operation.
+        match record.state {
+            ReservationState::Active | ReservationState::UsageUnknown => {
+                account.reserved = account.reserved.saturating_sub(reserved);
+            }
+            ReservationState::Settled => {
+                account.settled = account.settled.saturating_sub(record.settled);
+            }
+            ReservationState::Released => {}
+        }
 
         if usage_unknown {
             account.reserved = account.reserved.add(reserved);
@@ -319,6 +332,17 @@ impl BudgetLedger {
             });
         }
         Ok(())
+    }
+
+    /// Lock a reservation to `USAGE_UNKNOWN`: the reserved amount stays held so
+    /// the parent cannot re-spend budget whose real cost is still unconfirmed.
+    /// This is the fail-closed choice; the hold is only returned once the
+    /// operator resolves the usage.
+    pub fn mark_usage_unknown(
+        &mut self,
+        reservation: &ReservationId,
+    ) -> Result<(), BudgetError> {
+        self.settle(reservation, BudgetAmount::ZERO, true)
     }
 
     /// Release an unused reservation (parent cancelled before dispatch).
