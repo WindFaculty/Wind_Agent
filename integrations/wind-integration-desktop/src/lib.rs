@@ -4,6 +4,7 @@ pub mod adapter;
 pub mod bridge;
 pub mod fallback;
 pub mod fixture;
+pub mod lease;
 pub mod observation;
 
 pub use adapter::DesktopAdapter;
@@ -12,4 +13,5 @@ pub use bridge::{
 };
 pub use fallback::{plan_fallback, FallbackDecision};
 pub use fixture::{FixtureDesktopBridge, SharedDesktop};
+pub use lease::{InteractionLease, LeaseError, SingleInteractionLeaseManager};
 pub use observation::{DesktopObservation, VisualFallback};

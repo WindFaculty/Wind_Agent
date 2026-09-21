@@ -7,6 +7,7 @@
 pub mod adapter;
 pub mod bridge;
 pub mod fixture;
+pub mod presentation;
 
 pub use adapter::VscodeAdapter;
 pub use bridge::{
@@ -14,3 +15,7 @@ pub use bridge::{
     Edit, Position, Range, TerminalResult, VscodeBridge, VscodeError, EXTENSION_COMMANDS,
 };
 pub use fixture::FixtureVscodeBridge;
+pub use presentation::{
+    sha256_hex, PresentationError, PresentationWorktree, RehearsalProgress, RehearsalRunner,
+    RehearsalStep,
+};

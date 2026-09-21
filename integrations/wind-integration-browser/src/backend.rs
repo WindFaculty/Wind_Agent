@@ -88,6 +88,8 @@ pub enum BrowserError {
         expected: u64,
         found: u64,
     },
+    #[error("selector {selector:?} was not found in the current document")]
+    SelectorNotFound { selector: String },
     #[error("interaction failed: {0}")]
     Interaction(String),
     #[error("download failed: {0}")]

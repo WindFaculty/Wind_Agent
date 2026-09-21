@@ -38,7 +38,7 @@ pub use contract::{
 pub use effect::{plan_replay, EffectClass, ReplayDecision, ReplayRule};
 pub use error::IntegrationError;
 pub use handshake::{
-    Health, HandshakeRequirements, IntegrationHandshake, PROTOCOL_VERSION,
+    Health, HandshakeError, HandshakeRequirements, IntegrationHandshake, PROTOCOL_VERSION,
 };
 pub use receipt::{
     ArtifactRef, EffectStatus, Receipt, ReceiptStatus, SafeDiagnostics,

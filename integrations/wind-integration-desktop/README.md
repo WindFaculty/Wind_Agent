@@ -13,6 +13,7 @@ states (hung, closed, protected/UAC).
 | Bridge port and window identity | `src/bridge.rs` |
 | Deterministic fixture app | `src/fixture.rs` |
 | Guarded coordinate fallback | `src/fallback.rs` |
+| Single interaction lease & takeover | `src/lease.rs` |
 | Observations and payloads | `src/observation.rs` |
 
 ## Compatibility matrix

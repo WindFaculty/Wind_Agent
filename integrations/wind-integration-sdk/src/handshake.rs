@@ -13,6 +13,17 @@ use crate::error::IntegrationError;
 /// Protocol version this SDK speaks.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// Typed error returned by handshake negotiation.
+///
+/// Negotiation failures reuse the SDK's typed [`IntegrationError`] vocabulary:
+/// `VersionMismatch` for a protocol mismatch, `UnsupportedApplication` for an
+/// application-version mismatch, `UnsupportedOperation` for a capability the
+/// integration does not advertise, `HandshakeRejected` for an unhealthy
+/// integration and `InvalidManifest` for a malformed identity. This alias names
+/// that contract at the handshake boundary so callers and tests can match the
+/// variants directly.
+pub type HandshakeError = IntegrationError;
+
 wind_kernel::string_enum!(
     /// Integration health as reported by the integration itself.
     Health {

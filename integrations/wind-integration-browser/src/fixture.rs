@@ -5,7 +5,7 @@
 //! by the external operation id and must never click/submit a second time.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use serde_json::{json, Value};
@@ -33,6 +33,22 @@ pub fn fixture_time() -> Timestamp {
     Timestamp::parse("2026-09-18T00:00:00Z").expect("fixed timestamp")
 }
 
+/// A deterministic page title derived from the navigated URL, so a navigation
+/// is observable through both the URL and the title.
+fn title_for_url(url: &str) -> String {
+    let after_scheme = url.split("://").nth(1).unwrap_or(url);
+    let path = after_scheme.split(['?', '#']).next().unwrap_or(after_scheme);
+    let segment = path
+        .trim_matches('/')
+        .rsplit('/')
+        .next()
+        .filter(|segment| !segment.is_empty() && !segment.contains('.'));
+    match segment {
+        Some(segment) => format!("FixtureForm: {segment}"),
+        None => "FixtureForm".to_string(),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct FixtureBrowser {
     url: String,
@@ -43,6 +59,7 @@ pub struct FixtureBrowser {
     document_revision: u64,
     layout_revision: u64,
     frame_id: String,
+    known_selectors: BTreeSet<String>,
     interact_count: usize,
     typed: BTreeMap<String, String>,
     submit_attempts: usize,
@@ -62,6 +79,10 @@ impl FixtureBrowser {
     pub fn seed() -> Self {
         let mut fields = BTreeMap::new();
         fields.insert("name".to_string(), String::new());
+        let known_selectors = ["#form", "#name", "#submit", "#search"]
+            .iter()
+            .map(|selector| selector.to_string())
+            .collect();
         Self {
             url: "https://fixture.local/form".to_string(),
             title: "FixtureForm".to_string(),
@@ -73,6 +94,7 @@ impl FixtureBrowser {
             document_revision: 1,
             layout_revision: 1,
             frame_id: "frame-main".to_string(),
+            known_selectors,
             interact_count: 0,
             typed: BTreeMap::new(),
             submit_attempts: 0,
@@ -146,7 +168,17 @@ impl FixtureBrowser {
                 found: selector.document_revision,
             });
         }
+        if !self.has_selector(&selector.css) {
+            return Err(BrowserError::SelectorNotFound {
+                selector: selector.css.clone(),
+            });
+        }
         Ok(())
+    }
+
+    /// Whether the current document actually contains `css`.
+    pub fn has_selector(&self, css: &str) -> bool {
+        self.known_selectors.contains(css)
     }
 
     pub fn oracle_state(&self, external_operation_id: &str) -> OracleState {
@@ -162,10 +194,32 @@ impl FixtureBrowser {
 
 impl BrowserBackend for FixtureBrowser {
     fn navigate(&mut self, url: &str) -> Result<Observation, BrowserError> {
-        if url.trim().is_empty() {
+        let trimmed = url.trim();
+        if trimmed.is_empty() {
             return Err(BrowserError::Navigation("empty url".to_string()));
         }
-        self.url = url.to_string();
+        // Fail closed on anything that is not an explicit http(s) target with a
+        // host: script/file/data schemes must never reach the backend.
+        let lowered = trimmed.to_ascii_lowercase();
+        if !lowered.starts_with("http://") && !lowered.starts_with("https://") {
+            return Err(BrowserError::Navigation(format!(
+                "unsupported navigation scheme in {url:?}"
+            )));
+        }
+        let host = trimmed
+            .split("://")
+            .nth(1)
+            .unwrap_or_default()
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or_default();
+        if host.is_empty() {
+            return Err(BrowserError::Navigation(format!(
+                "navigation target {url:?} has no host"
+            )));
+        }
+        self.url = trimmed.to_string();
+        self.title = title_for_url(trimmed);
         self.document_revision += 1;
         Ok(self.observe_state())
     }
