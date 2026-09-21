@@ -7,6 +7,7 @@
 pub mod agent;
 pub mod artifacts;
 pub mod backup;
+pub mod control;
 pub mod events;
 pub mod identity;
 pub mod model;
@@ -21,6 +22,7 @@ mod rows;
 pub use agent::*;
 pub use artifacts::*;
 pub use backup::*;
+pub use control::*;
 pub use events::*;
 pub use identity::*;
 pub use model::*;

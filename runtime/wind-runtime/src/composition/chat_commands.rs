@@ -11,7 +11,9 @@ use std::sync::Arc;
 use wind_adapters::agent::caller_tx::StorageTurnTx;
 use wind_adapters::agent::events::to_event_pointer;
 use wind_adapters::messaging::{CommandHandler, CommandOutcome, CommandScope, EventStore};
-use wind_adapters::persistence::{SessionRepository, TurnRepository};
+use wind_adapters::persistence::{
+    ControlExecutionInsert, ControlExecutionRepository, SessionRepository, TurnRepository,
+};
 use wind_agent::{AgentError, AgentRuntime, TurnInput, TurnState};
 use wind_kernel::{ErrorCode, RuntimeError, SessionId, TurnId};
 use wind_platform::database::{Storage, WriteTx};
@@ -264,26 +266,20 @@ impl CommandHandler for ChatCommandHandler {
                             )
                         })?;
                     let verify_json = execution.get("verify").map(Value::to_string);
-                    tx.raw()
-                        .execute(
-                            "INSERT INTO control_executions(
-                           operation_id, scope, idempotency_key, payload_hash,
-                           session_id, turn_id, workspace_root, goal, verify_json,
-                           state, accepted_at, updated_at)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'QUEUED',
-                                 strftime('%Y-%m-%dT%H:%M:%fZ','now'),
-                                 strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
-                            rusqlite::params![
-                                operation_id,
-                                envelope.principal.principal_id.as_str(),
-                                envelope.idempotency_key.as_str(),
-                                payload_hash,
-                                session_id.as_str(),
-                                creation.turn_id.as_str(),
-                                workspace_root,
-                                input.text,
+                    ControlExecutionRepository
+                        .insert(
+                            tx,
+                            &ControlExecutionInsert {
+                                operation_id: operation_id.to_string(),
+                                scope: envelope.principal.principal_id.as_str().to_string(),
+                                idempotency_key: envelope.idempotency_key.as_str().to_string(),
+                                payload_hash: payload_hash.to_string(),
+                                session_id: session_id.as_str().to_string(),
+                                turn_id: creation.turn_id.as_str().to_string(),
+                                workspace_root: workspace_root.to_string(),
+                                goal: input.text.clone(),
                                 verify_json,
-                            ],
+                            },
                         )
                         .map_err(|error| {
                             Self::error(

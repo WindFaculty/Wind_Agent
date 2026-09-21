@@ -8,13 +8,13 @@ use crate::bootstrap::error::AppError;
 use crate::composition::adapters::AgentWorkspace;
 use crate::composition::core_modules::{map, RuntimeCore};
 use crate::composition::recovery::operation_blocks_resume;
-use rusqlite::OptionalExtension;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use wind_adapters::persistence::{
-    ModelRequestRepository, ModelToolCallRow, ToolOperationRepository, TurnMessageRow,
+    ControlExecutionRepository, ModelRequestRepository, ModelToolCallRow, ToolOperationRepository,
+    TurnMessageRow,
 };
 use wind_agent::{
     command_plan, CodingReport, ModelStreamConsumer as GatewayConsumer, TurnPhase, TurnRunReport,
@@ -347,47 +347,20 @@ impl AgentFacade {
         self.core
             .storage
             .commit(move |tx| {
-                let changed = tx
-                    .raw()
-                    .execute(
-                        "UPDATE control_executions
-                 SET state='RUNNING', claim_owner=?2,
-                     claim_generation=claim_generation+1,
-                     lease_expires_at=datetime('now', '+' || ?3 || ' seconds'),
-                     heartbeat_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
-                     started_at=COALESCE(started_at,strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-                     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                 WHERE operation_id=?1 AND state='QUEUED'",
-                        rusqlite::params![operation_id, owner, lease_seconds as i64],
-                    )
-                    .map_err(wind_platform::database::StorageError::from)?;
-                if changed != 1 {
+                let Some(row) =
+                    ControlExecutionRepository.claim(tx, &operation_id, &owner, lease_seconds)?
+                else {
                     return Ok(None);
-                }
-                tx.raw()
-                    .query_row(
-                        "SELECT operation_id, session_id, turn_id, workspace_root, goal,
-                        verify_json, claim_generation
-                 FROM control_executions WHERE operation_id=?1",
-                        rusqlite::params![operation_id],
-                        |row| {
-                            Ok(CodingExecutionClaim {
-                                operation_id: row.get(0)?,
-                                session_id: SessionId::new(row.get::<_, String>(1)?)
-                                    .map_err(|_| rusqlite::Error::InvalidQuery)?,
-                                turn_id: TurnId::new(row.get::<_, String>(2)?)
-                                    .map_err(|_| rusqlite::Error::InvalidQuery)?,
-                                workspace_root: PathBuf::from(row.get::<_, String>(3)?),
-                                goal: row.get(4)?,
-                                verify_command: row
-                                    .get::<_, Option<String>>(5)?
-                                    .and_then(|raw| parse_verify(&raw)),
-                                generation: row.get::<_, i64>(6)? as u64,
-                            })
-                        },
-                    )
-                    .map(Some)
-                    .map_err(wind_platform::database::StorageError::from)
+                };
+                Ok(Some(CodingExecutionClaim {
+                    operation_id: row.operation_id,
+                    session_id: parse_session_id(row.session_id)?,
+                    turn_id: parse_turn_id(row.turn_id)?,
+                    workspace_root: PathBuf::from(row.workspace_root),
+                    goal: row.goal,
+                    verify_command: row.verify_json.as_deref().and_then(parse_verify),
+                    generation: row.generation,
+                }))
             })
             .map_err(AppError::from)
     }
@@ -446,26 +419,14 @@ impl AgentFacade {
         self.core
             .storage
             .commit(move |tx| {
-                let changed = tx
-                    .raw()
-                    .execute(
-                        "UPDATE control_executions
-                 SET state=?3, result_json=?4, failure_safe=?5,
-                     completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
-                     lease_expires_at=NULL,
-                     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                 WHERE operation_id=?1 AND claim_generation=?2
-                   AND state IN ('RUNNING','CANCEL_REQUESTED')",
-                        rusqlite::params![
-                            operation_id,
-                            generation as i64,
-                            state,
-                            result_json,
-                            failure_safe
-                        ],
-                    )
-                    .map_err(wind_platform::database::StorageError::from)?;
-                Ok(changed == 1)
+                ControlExecutionRepository.finish(
+                    tx,
+                    &operation_id,
+                    generation,
+                    &state,
+                    result_json.as_deref(),
+                    failure_safe.as_deref(),
+                )
             })
             .map_err(AppError::from)
     }
@@ -480,19 +441,7 @@ impl AgentFacade {
         self.core
             .storage
             .commit(move |tx| {
-                let changed = tx
-                    .raw()
-                    .execute(
-                        "UPDATE control_executions
-                 SET lease_expires_at=datetime('now', '+' || ?3 || ' seconds'),
-                     heartbeat_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
-                     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                 WHERE operation_id=?1 AND claim_generation=?2
-                   AND state IN ('RUNNING','CANCEL_REQUESTED')",
-                        rusqlite::params![operation_id, generation as i64, lease_seconds as i64],
-                    )
-                    .map_err(wind_platform::database::StorageError::from)?;
-                Ok(changed == 1)
+                ControlExecutionRepository.heartbeat(tx, &operation_id, generation, lease_seconds)
             })
             .map_err(AppError::from)
     }
@@ -505,30 +454,20 @@ impl AgentFacade {
         self.core
             .storage
             .read(move |conn| {
-                conn.raw()
-                    .query_row(
-                        "SELECT operation_id, session_id, turn_id, state, claim_generation,
-                        result_json, failure_safe, accepted_at, updated_at
-                 FROM control_executions WHERE operation_id=?1",
-                        rusqlite::params![operation_id],
-                        |row| {
-                            Ok(CodingExecutionView {
-                                operation_id: row.get(0)?,
-                                session_id: row.get(1)?,
-                                turn_id: row.get(2)?,
-                                state: row.get(3)?,
-                                claim_generation: row.get::<_, i64>(4)? as u64,
-                                result: row
-                                    .get::<_, Option<String>>(5)?
-                                    .and_then(|raw| serde_json::from_str(&raw).ok()),
-                                failure: row.get(6)?,
-                                accepted_at: row.get(7)?,
-                                updated_at: row.get(8)?,
-                            })
-                        },
-                    )
-                    .optional()
-                    .map_err(wind_platform::database::StorageError::from)
+                let row = ControlExecutionRepository.get(conn, &operation_id)?;
+                Ok(row.map(|row| CodingExecutionView {
+                    operation_id: row.operation_id,
+                    session_id: row.session_id,
+                    turn_id: row.turn_id,
+                    state: row.state,
+                    claim_generation: row.claim_generation,
+                    result: row
+                        .result_json
+                        .and_then(|raw| serde_json::from_str(&raw).ok()),
+                    failure: row.failure_safe,
+                    accepted_at: row.accepted_at,
+                    updated_at: row.updated_at,
+                }))
             })
             .map_err(AppError::from)
     }
@@ -539,33 +478,7 @@ impl AgentFacade {
     pub fn recover_control_executions(&self) -> Result<Vec<String>, AppError> {
         self.core
             .storage
-            .commit(move |tx| {
-                tx.raw()
-                    .execute(
-                        "UPDATE control_executions
-                 SET state='NEEDS_RECONCILIATION', lease_expires_at=NULL,
-                     failure_safe='host restarted while execution may have had external effects',
-                     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                 WHERE state IN ('RUNNING','CANCEL_REQUESTED')",
-                        [],
-                    )
-                    .map_err(wind_platform::database::StorageError::from)?;
-                let mut statement = tx
-                    .raw()
-                    .prepare(
-                        "SELECT operation_id FROM control_executions
-                 WHERE state='QUEUED' ORDER BY accepted_at, operation_id",
-                    )
-                    .map_err(wind_platform::database::StorageError::from)?;
-                let rows = statement
-                    .query_map([], |row| row.get::<_, String>(0))
-                    .map_err(wind_platform::database::StorageError::from)?;
-                let mut ids = Vec::new();
-                for row in rows {
-                    ids.push(row.map_err(wind_platform::database::StorageError::from)?);
-                }
-                Ok(ids)
-            })
+            .commit(move |tx| ControlExecutionRepository.recover(tx))
             .map_err(AppError::from)
     }
 
@@ -701,6 +614,22 @@ pub struct CodingExecutionView {
     pub failure: Option<String>,
     pub accepted_at: String,
     pub updated_at: String,
+}
+
+fn parse_session_id(raw: String) -> Result<SessionId, wind_platform::database::StorageError> {
+    SessionId::new(raw.clone()).map_err(|_| {
+        wind_platform::database::StorageError::Corrupt(format!(
+            "invalid session id in control_executions: {raw}"
+        ))
+    })
+}
+
+fn parse_turn_id(raw: String) -> Result<TurnId, wind_platform::database::StorageError> {
+    TurnId::new(raw.clone()).map_err(|_| {
+        wind_platform::database::StorageError::Corrupt(format!(
+            "invalid turn id in control_executions: {raw}"
+        ))
+    })
 }
 
 fn parse_verify(raw: &str) -> Option<(String, Vec<String>)> {
