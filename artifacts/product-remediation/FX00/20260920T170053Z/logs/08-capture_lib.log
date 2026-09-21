@@ -1,0 +1,74 @@
+
+running 34 tests
+test control::recording::tests::a_replay_receipt_is_marked_not_applied ... ok
+test audio::tests::a_lost_device_is_terminal_and_never_auto_switches ... ok
+test profile::tests::invalid_profiles_are_rejected ... ok
+test audio::tests::drift_is_signed_and_measured_against_the_monotonic_clock ... ok
+test retention::tests::a_fresh_artifact_is_kept_and_classes_have_distinct_ttls ... ok
+test segments::container::tests::a_container_roundtrips ... ok
+test control::recording::tests::a_spec_validates_its_identity_and_profile ... ok
+test encoding::tests::an_exact_hardware_encoder_wins ... ok
+test encoding::tests::an_unavailable_or_too_small_encoder_fails_explicitly ... ok
+test fixture::tests::the_fixture_grant_covers_the_spec_resources ... ok
+test adapter::tests::an_ungranted_start_is_rejected ... ok
+test fixture::tests::the_frame_stream_is_deterministic ... ok
+test profile::tests::presets_are_valid_and_ordered ... ok
+test adapter::tests::the_adapter_publishes_the_capture_operations ... ok
+test retention::tests::a_reference_pins_an_expired_artifact ... ok
+test control::tests::an_empty_request_id_is_rejected_for_mutating_commands ... ok
+test segments::container::tests::concat_rejects_mixed_codecs ... ok
+test profile::tests::thresholds_flag_excess_drop_drift_and_coverage ... ok
+test adapter::tests::start_then_status_roundtrips_and_replays ... ok
+test disk::tests::writes_below_the_reserve_are_refused ... ok
+test control::tests::a_replayed_request_returns_the_first_receipt ... ok
+test segments::container::tests::corrupt_containers_are_rejected ... ok
+test encoding::tests::a_bounded_downgrade_is_reported ... ok
+test error::tests::errors_are_typed_and_distinct ... ok
+test segments::export::tests::export_merges_finalized_segments_and_keeps_the_sources ... ok
+test segments::export::tests::export_refuses_a_recovery_required_source ... ok
+test segments::recovery::tests::a_crashed_tail_is_recovery_required_and_finalized_segments_survive ... ok
+test segments::recovery::tests::a_publish_failure_leaves_the_tail_unfinalized ... ok
+test segments::tests::a_segment_roundtrips_through_writing_finalized_verified ... ok
+test segments::tests::a_writing_segment_cannot_be_verified ... ok
+test video::tests::drop_newest_keeps_the_existing_frames ... ok
+test video::tests::the_queue_is_bounded_and_counts_drops ... ok
+test worker::tests::control_markers_are_idempotent ... ok
+test worker::tests::start_is_idempotent_and_requires_grants ... ok
+
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Compiling serde_json v1.0.151
+   Compiling memchr v2.8.3
+   Compiling cc v1.4.5
+   Compiling regex-syntax v0.8.11
+   Compiling smallvec v1.16.1
+   Compiling windows-sys v0.61.2
+   Compiling syn v3.0.5
+   Compiling syn v2.0.119
+   Compiling nu-ansi-term v0.50.3
+   Compiling regex-automata v0.4.18
+   Compiling libsqlite3-sys v0.28.0
+   Compiling serde_derive v1.0.229
+   Compiling thiserror-impl v2.0.20
+   Compiling matchers v0.2.0
+   Compiling thiserror v2.0.20
+   Compiling tracing-attributes v0.1.31
+   Compiling serde v1.0.229
+   Compiling rusqlite v0.31.0
+   Compiling tracing v0.1.44
+   Compiling wind-kernel v0.1.0 (D:\code_ca_nhan\WindAgent-product-course-film-v1\kernel\wind-kernel)
+   Compiling toml_datetime v0.6.11
+   Compiling serde_spanned v0.6.9
+   Compiling tracing-serde v0.2.0
+   Compiling toml_edit v0.22.27
+   Compiling tracing-subscriber v0.3.23
+   Compiling wind-protocol v0.1.0 (D:\code_ca_nhan\WindAgent-product-course-film-v1\protocol\wind-protocol)
+   Compiling wind-tooling v0.1.0 (D:\code_ca_nhan\WindAgent-product-course-film-v1\capabilities\execution\wind-tooling)
+   Compiling wind-integration-sdk v0.1.0 (D:\code_ca_nhan\WindAgent-product-course-film-v1\integrations\wind-integration-sdk)
+   Compiling toml v0.8.23
+   Compiling wind-platform v0.1.0 (D:\code_ca_nhan\WindAgent-product-course-film-v1\platform\wind-platform)
+   Compiling wind-security v0.1.0 (D:\code_ca_nhan\WindAgent-product-course-film-v1\capabilities\security\wind-security)
+   Compiling wind-capture v0.1.0 (D:\code_ca_nhan\WindAgent-product-course-film-v1\integrations\capture)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.93s
+     Running unittests src\lib.rs (target\debug\deps\wind_capture-52201cef325f9e8d.exe)
+

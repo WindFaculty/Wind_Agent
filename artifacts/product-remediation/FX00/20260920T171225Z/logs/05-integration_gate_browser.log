@@ -1,0 +1,9 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+     Running ..\..\tests\system\integration_gate\browser.rs (target\debug\deps\integration_gate_browser-f03068bb6c1c2306.exe)
+
+running 2 tests
+test wa05_t03_a_lost_submit_response_is_reconciled_without_a_duplicate ... ok
+test wa05_t05_page_instructions_do_not_open_rights_or_leak_secrets ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,7 +1,7 @@
 {
-  "dataset_id": "router-live-smoke-v1",
+  "dataset_id": "router-live-smoke-nex-n2.5-pro-v1",
   "provider": "openrouter",
-  "model": "openrouter/stealth/union-alpha",
+  "model": "nex-agi/nex-n2.5-pro:free",
   "workers": 2,
   "tasks": [
     {
