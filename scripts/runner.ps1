@@ -121,9 +121,10 @@ function Get-Status([string]$runDir, [switch]$RefreshHeartbeat) {
 
     $exitCodePath = Join-Path $runDir 'exitcode.txt'
     $now = (Get-Date).ToUniversalTime().ToString('o')
-    if (Test-Path -LiteralPath $exitCodePath) {
+    $exitRaw = if (Test-Path -LiteralPath $exitCodePath) { Get-Content -LiteralPath $exitCodePath -Raw } else { $null }
+    if ($null -ne $exitRaw -and -not [string]::IsNullOrWhiteSpace($exitRaw)) {
         if ($state.status -eq 'RUNNING') {
-            $raw = (Get-Content -LiteralPath $exitCodePath -Raw).Trim()
+            $raw = $exitRaw.Trim()
             $code = 0
             if ([int]::TryParse($raw, [ref]$code)) {
                 $state.exit_code = $code
@@ -207,9 +208,9 @@ switch ($Action) {
         $invoke = @(
             '@echo off',
             "cd /d `"$WorkDir`"",
-            "$Command > `"$runDir\stdout.log`" 2> `"$runDir\stderr.log`"",
+            "cmd /c $Command > `"$runDir\stdout.log`" 2> `"$runDir\stderr.log`"",
             'set RC=%ERRORLEVEL%',
-            "echo %RC%> `"$runDir\exitcode.txt`"",
+            "echo %RC% > `"$runDir\exitcode.txt`"",
             'exit /b %RC%'
         ) -join "`r`n"
         [System.IO.File]::WriteAllText($invokePath, $invoke, [System.Text.ASCIIEncoding]::new())
