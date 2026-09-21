@@ -180,7 +180,16 @@ pub fn redact_text(input: &str) -> String {
                 result.push(bytes[probe] as char);
                 probe += 1;
             }
-            if probe < bytes.len() && (bytes[probe] == b'=' || bytes[probe] == b':') {
+            // A sensitive keyword followed by `://` is a credential reference
+            // scheme (e.g. `secret://openrouter`), not a `key: value` pair.
+            let is_scheme_reference = probe < bytes.len()
+                && bytes[probe] == b':'
+                && probe + 2 < bytes.len()
+                && bytes[probe + 1] == b'/'
+                && bytes[probe + 2] == b'/';
+            if probe < bytes.len()
+                && (bytes[probe] == b'=' || (bytes[probe] == b':' && !is_scheme_reference))
+            {
                 result.push(bytes[probe] as char);
                 probe += 1;
                 while probe < bytes.len() && bytes[probe] == b' ' {
@@ -277,6 +286,22 @@ mod tests {
         assert_eq!(format!("{secret:?}"), REDACTED);
         assert_eq!(format!("{secret}"), REDACTED);
         assert_eq!(secret.expose(), "sk-test-secret-value");
+        clear_registered_secrets();
+    }
+
+    #[test]
+    fn scheme_references_are_preserved() {
+        clear_registered_secrets();
+        let text = "resolving secret://openrouter and env://OPENROUTER_API_KEY";
+        let out = redact_text(text);
+        assert!(out.contains("secret://openrouter"), "got: {out}");
+        assert!(out.contains("env://OPENROUTER_API_KEY"), "got: {out}");
+        assert!(!out.contains(REDACTED));
+
+        // A real credential assignment is still redacted.
+        let assigned = redact_text("api_key=sk-test-secret-value");
+        assert!(!assigned.contains("sk-test-secret-value"));
+        assert!(assigned.contains(REDACTED));
         clear_registered_secrets();
     }
 

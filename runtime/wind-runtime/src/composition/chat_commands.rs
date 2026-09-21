@@ -224,14 +224,90 @@ impl CommandHandler for ChatCommandHandler {
                     .agent
                     .create_turn(&mut port, &session_id, &input, &envelope.correlation_id)
                     .map_err(|error| Self::map_agent_error(error, envelope))?;
+                // FX01 durable acceptance: a control coding submission embeds
+                // its queue record in turn.submit.  Both rows therefore commit
+                // with command idempotency in one SQLite transaction, before a
+                // worker is allowed to execute any model/tool effect.
+                let execution_operation_id = if let Some(execution) = envelope
+                    .payload
+                    .get("control_execution")
+                    .and_then(Value::as_object)
+                {
+                    let operation_id = execution
+                        .get("operation_id")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| {
+                            Self::error(
+                                ErrorCode::InvalidCommand,
+                                "control_execution.operation_id must be a string",
+                                envelope,
+                            )
+                        })?;
+                    let payload_hash = execution
+                        .get("payload_hash")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| {
+                            Self::error(
+                                ErrorCode::InvalidCommand,
+                                "control_execution.payload_hash must be a string",
+                                envelope,
+                            )
+                        })?;
+                    let workspace_root = execution
+                        .get("workspace_root")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| {
+                            Self::error(
+                                ErrorCode::InvalidCommand,
+                                "control_execution.workspace_root must be a string",
+                                envelope,
+                            )
+                        })?;
+                    let verify_json = execution.get("verify").map(Value::to_string);
+                    tx.raw()
+                        .execute(
+                            "INSERT INTO control_executions(
+                           operation_id, scope, idempotency_key, payload_hash,
+                           session_id, turn_id, workspace_root, goal, verify_json,
+                           state, accepted_at, updated_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'QUEUED',
+                                 strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                                 strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+                            rusqlite::params![
+                                operation_id,
+                                envelope.principal.principal_id.as_str(),
+                                envelope.idempotency_key.as_str(),
+                                payload_hash,
+                                session_id.as_str(),
+                                creation.turn_id.as_str(),
+                                workspace_root,
+                                input.text,
+                                verify_json,
+                            ],
+                        )
+                        .map_err(|error| {
+                            Self::error(
+                                ErrorCode::Internal,
+                                format!("durable execution acceptance failed: {error}"),
+                                envelope,
+                            )
+                        })?;
+                    Some(operation_id.to_string())
+                } else {
+                    None
+                };
                 let event = to_event_pointer(&creation.event);
-                let result = json!({
+                let mut result = json!({
                     "session_id": session_id.as_str(),
                     "turn_id": creation.turn_id.as_str(),
                     "ordinal": creation.ordinal,
                     "message_id": creation.message_id,
                     "state": TurnState::Created.as_str(),
                 });
+                if let Some(operation_id) = execution_operation_id {
+                    result["operation_id"] = json!(operation_id);
+                    result["execution_state"] = json!("QUEUED");
+                }
                 Ok(CommandOutcome {
                     result,
                     committed_version: 0,
