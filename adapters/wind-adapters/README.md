@@ -36,8 +36,8 @@ boundaries: `Core decides validity, adapter guarantees atomicity`.
 | Backup / restore manifest + verification | `src/persistence/backup.rs` |
 | Row decoding helpers | `src/persistence/rows.rs` |
 | Session/approval/workspace persistence ports (impl) | `src/persistence/session/store.rs`, `src/persistence/security/approval.rs`, `src/persistence/workspace.rs` |
-| Provider clients (OpenRouter, SSE, scripted) | `src/providers/` |
-| Tool execution pipeline + concrete tools | `src/tools/` |
+| Provider clients (OpenRouter, SSE, scripted) + response/tool-call normalization | `src/providers/` |
+| Tool execution pipeline, artifact spill + concrete tools | `src/tools/` |
 | Intelligence tools (symbols, call graph, tests, grep, batch reads) | `src/tools/concrete/{symbols,query,batch}.rs` |
 | Verification tools + Auto/Ask/Manual planning | `src/tools/concrete/verify*.rs`, `src/agent/verification_targets.rs` |
 | Closed-loop planner: plan + evidence + mutation gate (P21) | `src/agent/planner.rs` |
