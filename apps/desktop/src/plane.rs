@@ -10,6 +10,7 @@ use wind_runtime::control::{
     ControlClient, ControlClientError, ControlMethod, ControlTransport, EventTail, HealthView,
     SnapshotView, TaskSummaryView, TaskView,
 };
+use wind_runtime::CodingExecutionView;
 
 pub trait ControlPlaneClient {
     fn health(&mut self) -> Result<HealthView, ControlClientError>;
@@ -43,6 +44,11 @@ pub trait ControlPlaneClient {
         verify: Option<(&str, &[&str])>,
         idempotency_key: &str,
     ) -> Result<Value, ControlClientError>;
+
+    fn get_execution(
+        &mut self,
+        operation_id: &str,
+    ) -> Result<CodingExecutionView, ControlClientError>;
 
     /// Emergency stop: halt mutating dispatch and revoke pending approvals.
     fn emergency_stop(
@@ -149,6 +155,13 @@ impl<T: ControlTransport> ControlPlaneClient for ControlClient<T> {
         idempotency_key: &str,
     ) -> Result<Value, ControlClientError> {
         ControlClient::execute_task(self, task_id, goal, verify, idempotency_key)
+    }
+
+    fn get_execution(
+        &mut self,
+        operation_id: &str,
+    ) -> Result<CodingExecutionView, ControlClientError> {
+        ControlClient::get_execution(self, operation_id)
     }
 
     fn emergency_stop(

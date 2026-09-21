@@ -6,6 +6,7 @@ use wind_runtime::control::{
     ControlClientError, EventTail, HealthView, SnapshotView, SnapshotWatermark, TaskSummaryView,
     TaskView,
 };
+use wind_runtime::CodingExecutionView;
 use wind_runtime::SessionId;
 
 /// In-memory control plane used by the desktop unit tests.
@@ -23,8 +24,12 @@ pub struct FakePlane {
 impl FakePlane {
     pub fn task(task_id: &str, state: &str) -> TaskView {
         TaskView {
+            session_id: task_id.to_string(),
+            session_state: state.to_string(),
             task_id: task_id.to_string(),
             state: state.to_string(),
+            domain_task_id: None,
+            domain_task_state: None,
             revision: 1,
             workspace_id: "wsp_test".to_string(),
             mode: "new".to_string(),
@@ -102,10 +107,15 @@ impl ControlPlaneClient for FakePlane {
         if let Some(goal) = goal {
             self.created_goals.push(goal.to_string());
         }
-        let mut task = serde_json::to_value(Self::task("ses_fake_1", "COMPLETED"))
-            .unwrap_or(Value::Null);
+        let mut task =
+            serde_json::to_value(Self::task("ses_fake_1", "ACTIVE")).unwrap_or(Value::Null);
         if let Value::Object(map) = &mut task {
-            map.insert("delivery".to_string(), Self::delivery());
+            map.insert(
+                "execution".to_string(),
+                serde_json::json!({
+                    "operation_id": "cex_fake_1", "execution_state": "QUEUED"
+                }),
+            );
         }
         Ok(task)
     }
@@ -120,9 +130,28 @@ impl ControlPlaneClient for FakePlane {
         self.guard()?;
         self.executed_goals.push(goal.to_string());
         Ok(serde_json::json!({
-            "task_id": "ses_fake_1",
-            "delivery": Self::delivery(),
+            "session_id": "ses_fake_1",
+            "operation_id": "cex_fake_1",
+            "execution_state": "QUEUED",
         }))
+    }
+
+    fn get_execution(
+        &mut self,
+        _operation_id: &str,
+    ) -> Result<CodingExecutionView, ControlClientError> {
+        self.guard()?;
+        Ok(CodingExecutionView {
+            operation_id: "cex_fake_1".to_string(),
+            session_id: "ses_fake_1".to_string(),
+            turn_id: "trn_fake_1".to_string(),
+            state: "COMPLETED".to_string(),
+            claim_generation: 1,
+            result: Some(Self::delivery()),
+            failure: None,
+            accepted_at: "2026-09-18T00:00:00Z".to_string(),
+            updated_at: "2026-09-18T00:00:01Z".to_string(),
+        })
     }
 
     fn emergency_stop(

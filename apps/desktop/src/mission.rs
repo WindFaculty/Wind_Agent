@@ -6,6 +6,7 @@
 
 use crate::deliverable::DeliverableView;
 use crate::plane::ControlPlaneClient;
+use std::time::{Duration, Instant};
 use wind_runtime::control::{ControlClientError, TaskView};
 
 /// A deterministic verification plan attached to a mission.
@@ -135,7 +136,12 @@ impl MissionDraft {
             .map_err(MissionCreateError::Client)?;
         let task: TaskView = serde_json::from_value(value.clone())
             .map_err(|error| MissionCreateError::Projection(error.to_string()))?;
-        let deliverable = value.get("delivery").map(DeliverableView::from_delivery);
+        let deliverable = value
+            .get("execution")
+            .and_then(|execution| execution.get("operation_id"))
+            .and_then(|value| value.as_str())
+            .map(|operation_id| wait_for_delivery(client, operation_id))
+            .transpose()?;
         Ok(MissionSubmission { task, deliverable })
     }
 
@@ -159,7 +165,18 @@ impl MissionDraft {
                 idempotency_key,
             )
             .map_err(MissionExecuteError::Client)?;
-        Ok(DeliverableView::from_delivery(&value))
+        let operation_id = value
+            .get("operation_id")
+            .and_then(|value| value.as_str())
+            .ok_or_else(|| {
+                MissionExecuteError::Projection(
+                    "accepted execution is missing operation_id".to_string(),
+                )
+            })?;
+        wait_for_delivery(client, operation_id).map_err(|error| match error {
+            MissionCreateError::Client(error) => MissionExecuteError::Client(error),
+            other => MissionExecuteError::Projection(other.to_string()),
+        })
     }
 }
 
@@ -198,6 +215,39 @@ pub enum MissionExecuteError {
     Validation(#[from] MissionError),
     #[error(transparent)]
     Client(#[from] ControlClientError),
+    #[error("host returned a malformed execution: {0}")]
+    Projection(String),
+}
+
+fn wait_for_delivery<C: ControlPlaneClient>(
+    client: &mut C,
+    operation_id: &str,
+) -> Result<DeliverableView, MissionCreateError> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let execution = client
+            .get_execution(operation_id)
+            .map_err(MissionCreateError::Client)?;
+        if matches!(
+            execution.state.as_str(),
+            "COMPLETED" | "FAILED" | "CANCELLED" | "NEEDS_RECONCILIATION"
+        ) {
+            let result = execution.result.ok_or_else(|| {
+                MissionCreateError::Projection(
+                    execution
+                        .failure
+                        .unwrap_or_else(|| "terminal execution has no delivery".to_string()),
+                )
+            })?;
+            return Ok(DeliverableView::from_delivery(&result));
+        }
+        if Instant::now() >= deadline {
+            return Err(MissionCreateError::Projection(
+                "timed out waiting for accepted execution".to_string(),
+            ));
+        }
+        std::thread::yield_now();
+    }
 }
 
 #[cfg(test)]
@@ -253,7 +303,7 @@ mod tests {
             .with_verification("cmd", &["/C", "check.cmd"])
             .with_acceptance_criterion("check exits 0");
         let submission = mission.submit(&mut plane, "M-SUBMIT").unwrap();
-        assert_eq!(submission.task.state, "COMPLETED");
+        assert_eq!(submission.task.session_state, "ACTIVE");
         let deliverable = submission.deliverable.unwrap();
         assert!(deliverable.is_completed());
         assert!(deliverable.verification.is_some());
