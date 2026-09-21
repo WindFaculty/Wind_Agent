@@ -30,11 +30,13 @@
         "health",
         "task_create",
         "task_execute",
+        "execution_get",
         "task_get",
         "task_list",
         "task_start",
         "task_pause",
         "task_resume",
+        "task_complete",
         "task_cancel",
         "task_snapshot",
         "task_subscribe",
@@ -55,6 +57,7 @@
         "task_start",
         "task_pause",
         "task_resume",
+        "task_complete",
         "task_cancel",
         "emergency_stop"
       ]
@@ -83,7 +86,7 @@
           "type": "object"
         },
         "protocol_version": {
-          "const": 1
+          "const": 2
         },
         "request_id": {
           "minLength": 1,
@@ -115,7 +118,7 @@
           "type": "boolean"
         },
         "protocol_version": {
-          "const": 1
+          "const": 2
         },
         "request_id": {
           "minLength": 1,

@@ -28,6 +28,7 @@ wind-capture.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+rusqlite.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 toml.workspace = true
@@ -35,7 +36,6 @@ toml.workspace = true
 [dev-dependencies]
 wind-fixtures.workspace = true
 tempfile.workspace = true
-rusqlite.workspace = true
 wind-integration-sdk.workspace = true
 wind-integration-host.workspace = true
 wind-integration-browser.workspace = true

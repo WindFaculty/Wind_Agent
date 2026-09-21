@@ -23,7 +23,7 @@ use serde_json::{Map, Value};
 use wind_kernel::{RequestId, RuntimeError, SessionId};
 
 /// Control protocol version negotiated at connect time.
-pub const CURRENT_CONTROL_PROTOCOL_VERSION: u32 = 1;
+pub const CURRENT_CONTROL_PROTOCOL_VERSION: u32 = 2;
 /// Oldest control protocol version this build still accepts (compatibility
 /// window). Requests outside the window fail closed before dispatch.
 pub const MIN_CONTROL_PROTOCOL_VERSION: u32 = 1;
@@ -41,11 +41,13 @@ pub enum ControlMethod {
     Health,
     TaskCreate,
     TaskExecute,
+    ExecutionGet,
     TaskGet,
     TaskList,
     TaskStart,
     TaskPause,
     TaskResume,
+    TaskComplete,
     TaskCancel,
     TaskSnapshot,
     TaskSubscribe,
@@ -55,15 +57,17 @@ pub enum ControlMethod {
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 14] = [
+    pub const ALL: [ControlMethod; 16] = [
         ControlMethod::Health,
         ControlMethod::TaskCreate,
         ControlMethod::TaskExecute,
+        ControlMethod::ExecutionGet,
         ControlMethod::TaskGet,
         ControlMethod::TaskList,
         ControlMethod::TaskStart,
         ControlMethod::TaskPause,
         ControlMethod::TaskResume,
+        ControlMethod::TaskComplete,
         ControlMethod::TaskCancel,
         ControlMethod::TaskSnapshot,
         ControlMethod::TaskSubscribe,
@@ -77,11 +81,13 @@ impl ControlMethod {
             ControlMethod::Health => "health",
             ControlMethod::TaskCreate => "task_create",
             ControlMethod::TaskExecute => "task_execute",
+            ControlMethod::ExecutionGet => "execution_get",
             ControlMethod::TaskGet => "task_get",
             ControlMethod::TaskList => "task_list",
             ControlMethod::TaskStart => "task_start",
             ControlMethod::TaskPause => "task_pause",
             ControlMethod::TaskResume => "task_resume",
+            ControlMethod::TaskComplete => "task_complete",
             ControlMethod::TaskCancel => "task_cancel",
             ControlMethod::TaskSnapshot => "task_snapshot",
             ControlMethod::TaskSubscribe => "task_subscribe",
@@ -108,6 +114,7 @@ impl ControlMethod {
                 | ControlMethod::TaskStart
                 | ControlMethod::TaskPause
                 | ControlMethod::TaskResume
+                | ControlMethod::TaskComplete
                 | ControlMethod::TaskCancel
                 | ControlMethod::EmergencyStop
         )
@@ -123,10 +130,12 @@ impl ControlMethod {
             | ControlMethod::EmergencyStop => &[],
             ControlMethod::TaskCreate => &["mode"],
             ControlMethod::TaskExecute => &["task_id", "goal"],
+            ControlMethod::ExecutionGet => &["operation_id"],
             ControlMethod::TaskGet
             | ControlMethod::TaskStart
             | ControlMethod::TaskPause
             | ControlMethod::TaskResume
+            | ControlMethod::TaskComplete
             | ControlMethod::TaskCancel
             | ControlMethod::TaskSnapshot => &["task_id"],
             ControlMethod::TaskSubscribe => &["task_id", "after_sequence"],
@@ -474,8 +483,7 @@ mod tests {
         // Missing goal and key: refused.
         assert!(req.validate().is_err());
         req.idempotency_key = Some(IdempotencyKey::new("idem_exec").unwrap());
-        req.payload
-            .insert("goal".into(), serde_json::json!("   "));
+        req.payload.insert("goal".into(), serde_json::json!("   "));
         assert!(req.validate().is_err(), "a blank goal is refused");
         req.payload
             .insert("goal".into(), serde_json::json!("fix the bug"));
@@ -491,7 +499,9 @@ mod tests {
         assert!(req.validate().is_ok());
         // TaskCreate accepts an optional goal but never a blank one.
         let mut create = request(ControlMethod::TaskCreate, None);
-        create.payload.insert("mode".into(), serde_json::json!("new"));
+        create
+            .payload
+            .insert("mode".into(), serde_json::json!("new"));
         create.idempotency_key = Some(IdempotencyKey::new("idem_create").unwrap());
         create.payload.insert("goal".into(), serde_json::json!(""));
         assert!(create.validate().is_err());

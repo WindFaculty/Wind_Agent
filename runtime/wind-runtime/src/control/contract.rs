@@ -46,11 +46,21 @@ pub struct HealthView {
     pub recovery: Value,
 }
 
-/// Stable JSON view of one durable task (session).
+/// Stable JSON view of one durable session and its optional latest domain task.
+/// A session is never presented as a task outcome.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskView {
+    pub session_id: String,
+    pub session_state: String,
+    /// Protocol-v1 compatibility alias for `session_id`. It is a navigation
+    /// handle only and must never be interpreted as a domain task identity.
     pub task_id: String,
+    /// Protocol-v1 compatibility alias for `session_state`.
     pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain_task_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain_task_state: Option<String>,
     pub revision: u64,
     pub workspace_id: String,
     pub mode: String,
@@ -69,8 +79,12 @@ pub struct TaskView {
 impl TaskView {
     pub fn from_session(view: &SessionView) -> Self {
         Self {
+            session_id: view.session_id.as_str().to_string(),
+            session_state: view.state.as_str().to_string(),
             task_id: view.session_id.as_str().to_string(),
             state: view.state.as_str().to_string(),
+            domain_task_id: None,
+            domain_task_state: None,
             revision: view.revision,
             workspace_id: view.workspace_id.as_str().to_string(),
             mode: view.mode.as_str().to_string(),
@@ -97,8 +111,8 @@ impl TaskView {
 /// Compact list entry for `task_list`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskSummaryView {
-    pub task_id: String,
-    pub state: String,
+    pub session_id: String,
+    pub session_state: String,
     pub revision: u64,
     pub workspace_id: String,
     pub archived: bool,

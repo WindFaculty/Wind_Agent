@@ -3,6 +3,7 @@
 - Trạng thái: **accepted**
 - Owner: session runtime + agent runtime + task runtime
 - Ngày: 2026-09-11
+- Cập nhật FX01: 2026-09-21
 - Giai đoạn sử dụng: G02–G04
 - Nguồn: [turn execution](../02-turn-execution.md), [agent/task model](../03-agent-and-task-model.md), [G00 §6.1](../development/phase-01/g00-architecture-and-contracts.md)
 
@@ -31,6 +32,14 @@ Cần chốt ranh giới hoàn tất logic, thời điểm commit, và quy tắc
 6. Session hoàn thành một turn **không tự** chuyển COMPLETED.
 7. `execution_phase` phục vụ hiển thị/recovery; state chính vẫn là bảng riêng.
 8. Claim/attempt rõ ràng ngay cả khi chạy đơn (MVP): task có attempt ID, không suy ra từ agent trong bộ nhớ.
+9. Control protocol v2 tách receipt chấp nhận (`QUEUED`) khỏi kết quả execution. Acceptance
+   tạo turn và control-execution row trong cùng transaction; worker claim bằng generation
+   fence, rồi commit terminal result chỉ khi generation còn hiệu lực.
+10. Lease hết hạn không cho phép takeover một execution `RUNNING`: process/side effect cũ
+    có thể vẫn sống. Restart chuyển trạng thái mơ hồ sang `NEEDS_RECONCILIATION`; chỉ
+    `QUEUED` được tự động khởi động lại.
+11. Execution terminal không tự đóng session. Đóng session là transition riêng và submit
+    sau terminal session bị từ chối.
 
 ## 4. Phương án đã cân nhắc
 

@@ -1,4 +1,4 @@
-# Lifecycle Contracts v1
+# Lifecycle Contracts v2
 
 Trạng thái: chốt ở G00 (G00-03). Đây là nguồn duy nhất cho transition table của session/turn/task/agent/tool attempt. Thay đổi phải cập nhật file này + ADR-002 trước khi implement.
 
@@ -136,6 +136,35 @@ Python failure khi WAITING_INTELLIGENCE → RECOVERING → fallback deterministi
 7. Cancel propagation cha → con (trừ detached được khai báo); session cancel dừng process tree sở hữu.
 8. Archive không xóa DB/artifact; chỉ session đã dừng an toàn.
 9. Resume không mở lại terminal; turn RECOVERY_HOLD xử lý UNKNOWN trước khi chạy tiếp.
+
+## 7.1. Control execution (protocol v2)
+
+Control `task.execute` là một lệnh **chấp nhận công việc**, không phải một lời hứa rằng
+công việc đã hoàn tất. Receipt đồng bộ trả `session_id`, `turn_id`, `operation_id`, và
+`execution_state=QUEUED`. Kết quả được đọc bằng `execution.get`.
+
+State của control execution: `QUEUED`, `RUNNING`, `CANCEL_REQUESTED`, `COMPLETED`,
+`FAILED`, `CANCELLED`, `NEEDS_RECONCILIATION`.
+
+| Từ | Trigger | Đến | Quy tắc |
+|---|---|---|---|
+| — | accept | QUEUED | `turn.submit`, command idempotency receipt, và queue row commit cùng transaction |
+| QUEUED | worker claim | RUNNING | compare-and-swap; tăng `claim_generation`; một claimant thắng |
+| RUNNING | heartbeat | RUNNING | chỉ owner generation hiện hành được gia hạn lease |
+| RUNNING | verifier PASS | COMPLETED | result + verifier evidence commit có fencing token |
+| RUNNING | verifier/error | FAILED | không phát delivery COMPLETED |
+| RUNNING | host restart/lease ambiguity | NEEDS_RECONCILIATION | không tự claim/replay vì worker hoặc side effect cũ có thể còn tồn tại |
+
+`claim_generation` fence mọi heartbeat và terminal write. Lease hết hạn không đủ chứng
+minh mutator cũ đã dừng, vì vậy implementation không takeover một row `RUNNING`.
+`QUEUED` có thể resume sau restart; `RUNNING`/`CANCEL_REQUESTED` chuyển sang
+`NEEDS_RECONCILIATION` và cần bằng chứng/tool-ledger reconciliation trước khi chạy lại.
+
+Session và execution là hai lifecycle độc lập: execution/turn terminal không tự đóng
+session. `task.complete` (protocol compatibility name) thực hiện explicit session close;
+sau khi session terminal, submit mới bị từ chối. Trong protocol v2, `session_id` và
+`session_state` là field authoritative; `task_id`/`state` chỉ là alias tương thích v1,
+không khẳng định rằng domain task record đã được tạo.
 
 ## 8. Event catalog
 

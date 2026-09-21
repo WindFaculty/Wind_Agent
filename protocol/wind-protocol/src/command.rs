@@ -112,6 +112,7 @@ impl CommandKind {
 
     fn optional_payload_fields(self) -> &'static [&'static str] {
         match self {
+            CommandKind::TurnSubmit => &["control_execution"],
             CommandKind::TurnCancel => &["reason"],
             CommandKind::SessionFork => &["at_turn_id"],
             _ => &[],

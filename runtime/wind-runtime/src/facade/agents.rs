@@ -8,8 +8,10 @@ use crate::bootstrap::error::AppError;
 use crate::composition::adapters::AgentWorkspace;
 use crate::composition::core_modules::{map, RuntimeCore};
 use crate::composition::recovery::operation_blocks_resume;
+use rusqlite::OptionalExtension;
 use serde_json::json;
-use std::path::Path;
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use wind_adapters::persistence::{
     ModelRequestRepository, ModelToolCallRow, ToolOperationRepository, TurnMessageRow,
@@ -264,6 +266,309 @@ impl AgentFacade {
         })
     }
 
+    /// Persist a coding execution and its turn before returning acceptance.
+    /// The queue row is inserted by `ChatCommandHandler` in the very same
+    /// transaction as `turn.submit` and command idempotency.
+    pub fn accept_coding_execution(
+        &self,
+        session_id: &SessionId,
+        text: &str,
+        workspace_root: &Path,
+        verify_command: Option<(String, Vec<String>)>,
+        idempotency_key: &str,
+    ) -> Result<AcceptedCodingExecution, AppError> {
+        // Validate/resolve before acceptance; execution re-resolves it after a
+        // restart and never trusts a path kept only in memory.
+        self.core.resolve_workspace_context(workspace_root)?;
+        let semantic = json!({
+            "session_id": session_id.as_str(),
+            "goal": text,
+            "workspace_root": workspace_root.to_string_lossy(),
+            "verify": verify_command.as_ref().map(|(command, args)| json!({
+                "command": command,
+                "args": args,
+            })),
+        });
+        let digest = Sha256::digest(serde_json::to_vec(&semantic).unwrap_or_default());
+        let payload_hash = hex_digest(&digest);
+        let operation_id = format!("cex_{}", &payload_hash[..24]);
+        let payload = map([
+            ("session_id", json!(session_id.as_str())),
+            ("input", json!({"kind": "text", "text": text})),
+            (
+                "control_execution",
+                json!({
+                    "operation_id": operation_id,
+                    "payload_hash": payload_hash,
+                    "workspace_root": workspace_root.to_string_lossy(),
+                    "verify": verify_command.as_ref().map(|(command, args)| json!({
+                        "command": command,
+                        "args": args,
+                    })),
+                }),
+            ),
+        ]);
+        let envelope = self.core.commands.build_command(
+            CommandKind::TurnSubmit,
+            payload,
+            Some(idempotency_key),
+        )?;
+        let receipt = self.core.commands.execute(&envelope)?;
+        let turn_id = turn_id_from_receipt(&receipt)?;
+        let operation_id = receipt
+            .result
+            .as_ref()
+            .and_then(|value| value.get("operation_id"))
+            .and_then(|value| value.as_str())
+            .ok_or_else(|| {
+                AppError::Internal("turn.submit receipt is missing operation_id".to_string())
+            })?
+            .to_string();
+        Ok(AcceptedCodingExecution {
+            operation_id,
+            session_id: session_id.clone(),
+            turn_id,
+            state: "QUEUED".to_string(),
+            receipt,
+        })
+    }
+
+    /// Atomically claim a queued execution. A RUNNING execution is never
+    /// reclaimed: an expired lease cannot prove the prior mutator stopped.
+    /// Startup recovery moves such rows to NEEDS_RECONCILIATION instead.
+    pub fn claim_coding_execution(
+        &self,
+        operation_id: &str,
+        owner: &str,
+        lease_seconds: u64,
+    ) -> Result<Option<CodingExecutionClaim>, AppError> {
+        let operation_id = operation_id.to_string();
+        let owner = owner.to_string();
+        self.core
+            .storage
+            .commit(move |tx| {
+                let changed = tx
+                    .raw()
+                    .execute(
+                        "UPDATE control_executions
+                 SET state='RUNNING', claim_owner=?2,
+                     claim_generation=claim_generation+1,
+                     lease_expires_at=datetime('now', '+' || ?3 || ' seconds'),
+                     heartbeat_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                     started_at=COALESCE(started_at,strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+                     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                 WHERE operation_id=?1 AND state='QUEUED'",
+                        rusqlite::params![operation_id, owner, lease_seconds as i64],
+                    )
+                    .map_err(wind_platform::database::StorageError::from)?;
+                if changed != 1 {
+                    return Ok(None);
+                }
+                tx.raw()
+                    .query_row(
+                        "SELECT operation_id, session_id, turn_id, workspace_root, goal,
+                        verify_json, claim_generation
+                 FROM control_executions WHERE operation_id=?1",
+                        rusqlite::params![operation_id],
+                        |row| {
+                            Ok(CodingExecutionClaim {
+                                operation_id: row.get(0)?,
+                                session_id: SessionId::new(row.get::<_, String>(1)?)
+                                    .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                                turn_id: TurnId::new(row.get::<_, String>(2)?)
+                                    .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                                workspace_root: PathBuf::from(row.get::<_, String>(3)?),
+                                goal: row.get(4)?,
+                                verify_command: row
+                                    .get::<_, Option<String>>(5)?
+                                    .and_then(|raw| parse_verify(&raw)),
+                                generation: row.get::<_, i64>(6)? as u64,
+                            })
+                        },
+                    )
+                    .map(Some)
+                    .map_err(wind_platform::database::StorageError::from)
+            })
+            .map_err(AppError::from)
+    }
+
+    /// Execute a previously accepted turn. No new turn or idempotency record is
+    /// created here; the worker only runs the identity it successfully claimed.
+    pub fn run_accepted_coding(
+        &self,
+        claim: &CodingExecutionClaim,
+        consumer: &mut dyn GatewayConsumer,
+        cancel: &CancelToken,
+    ) -> Result<CodingExecutionOutcome, AppError> {
+        let workspace = self.core.resolve_workspace_context(&claim.workspace_root)?;
+        self.core
+            .tooling
+            .pipeline
+            .refresh_for_task()
+            .map_err(|error| AppError::Internal(error.to_string()))?;
+        self.resume_held_if_safe(&claim.turn_id, true)?;
+        let plan = claim.verify_command.as_ref().map(|(executable, args)| {
+            command_plan(
+                format!("ver_{}", claim.turn_id.as_str()),
+                claim.session_id.clone(),
+                claim.turn_id.clone(),
+                (
+                    executable.as_str(),
+                    args.iter().map(String::as_str).collect(),
+                ),
+            )
+        });
+        let report = self.core.tooling.coding.run(
+            &claim.turn_id,
+            &claim.session_id,
+            &AgentWorkspace::new(workspace.clone()),
+            &self.core.correlation_id,
+            consumer,
+            cancel,
+            plan.as_ref(),
+        )?;
+        Ok(CodingExecutionOutcome { report, workspace })
+    }
+
+    /// Fenced terminal commit. Returns false when cancellation/takeover already
+    /// won or the caller's generation is stale.
+    pub fn finish_coding_execution(
+        &self,
+        operation_id: &str,
+        generation: u64,
+        state: &str,
+        result: Option<serde_json::Value>,
+        failure_safe: Option<String>,
+    ) -> Result<bool, AppError> {
+        let operation_id = operation_id.to_string();
+        let state = state.to_string();
+        let result_json = result.map(|value| value.to_string());
+        self.core
+            .storage
+            .commit(move |tx| {
+                let changed = tx
+                    .raw()
+                    .execute(
+                        "UPDATE control_executions
+                 SET state=?3, result_json=?4, failure_safe=?5,
+                     completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                     lease_expires_at=NULL,
+                     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                 WHERE operation_id=?1 AND claim_generation=?2
+                   AND state IN ('RUNNING','CANCEL_REQUESTED')",
+                        rusqlite::params![
+                            operation_id,
+                            generation as i64,
+                            state,
+                            result_json,
+                            failure_safe
+                        ],
+                    )
+                    .map_err(wind_platform::database::StorageError::from)?;
+                Ok(changed == 1)
+            })
+            .map_err(AppError::from)
+    }
+
+    pub fn heartbeat_coding_execution(
+        &self,
+        operation_id: &str,
+        generation: u64,
+        lease_seconds: u64,
+    ) -> Result<bool, AppError> {
+        let operation_id = operation_id.to_string();
+        self.core
+            .storage
+            .commit(move |tx| {
+                let changed = tx
+                    .raw()
+                    .execute(
+                        "UPDATE control_executions
+                 SET lease_expires_at=datetime('now', '+' || ?3 || ' seconds'),
+                     heartbeat_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                 WHERE operation_id=?1 AND claim_generation=?2
+                   AND state IN ('RUNNING','CANCEL_REQUESTED')",
+                        rusqlite::params![operation_id, generation as i64, lease_seconds as i64],
+                    )
+                    .map_err(wind_platform::database::StorageError::from)?;
+                Ok(changed == 1)
+            })
+            .map_err(AppError::from)
+    }
+
+    pub fn coding_execution(
+        &self,
+        operation_id: &str,
+    ) -> Result<Option<CodingExecutionView>, AppError> {
+        let operation_id = operation_id.to_string();
+        self.core
+            .storage
+            .read(move |conn| {
+                conn.raw()
+                    .query_row(
+                        "SELECT operation_id, session_id, turn_id, state, claim_generation,
+                        result_json, failure_safe, accepted_at, updated_at
+                 FROM control_executions WHERE operation_id=?1",
+                        rusqlite::params![operation_id],
+                        |row| {
+                            Ok(CodingExecutionView {
+                                operation_id: row.get(0)?,
+                                session_id: row.get(1)?,
+                                turn_id: row.get(2)?,
+                                state: row.get(3)?,
+                                claim_generation: row.get::<_, i64>(4)? as u64,
+                                result: row
+                                    .get::<_, Option<String>>(5)?
+                                    .and_then(|raw| serde_json::from_str(&raw).ok()),
+                                failure: row.get(6)?,
+                                accepted_at: row.get(7)?,
+                                updated_at: row.get(8)?,
+                            })
+                        },
+                    )
+                    .optional()
+                    .map_err(wind_platform::database::StorageError::from)
+            })
+            .map_err(AppError::from)
+    }
+
+    /// Startup recovery: queued work is safe to claim; work that was RUNNING
+    /// is not blindly replayed because an arbitrary tool may already have
+    /// produced an effect without a durable result.
+    pub fn recover_control_executions(&self) -> Result<Vec<String>, AppError> {
+        self.core
+            .storage
+            .commit(move |tx| {
+                tx.raw()
+                    .execute(
+                        "UPDATE control_executions
+                 SET state='NEEDS_RECONCILIATION', lease_expires_at=NULL,
+                     failure_safe='host restarted while execution may have had external effects',
+                     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                 WHERE state IN ('RUNNING','CANCEL_REQUESTED')",
+                        [],
+                    )
+                    .map_err(wind_platform::database::StorageError::from)?;
+                let mut statement = tx
+                    .raw()
+                    .prepare(
+                        "SELECT operation_id FROM control_executions
+                 WHERE state='QUEUED' ORDER BY accepted_at, operation_id",
+                    )
+                    .map_err(wind_platform::database::StorageError::from)?;
+                let rows = statement
+                    .query_map([], |row| row.get::<_, String>(0))
+                    .map_err(wind_platform::database::StorageError::from)?;
+                let mut ids = Vec::new();
+                for row in rows {
+                    ids.push(row.map_err(wind_platform::database::StorageError::from)?);
+                }
+                Ok(ids)
+            })
+            .map_err(AppError::from)
+    }
+
     /// Resume a coding turn that paused for approval: execute the approved
     /// operation, persist its result and continue the loop.
     #[allow(clippy::too_many_arguments)]
@@ -357,6 +662,70 @@ pub struct CodingTaskOutcome {
     pub turn_id: TurnId,
     pub report: CodingReport,
     pub workspace: ResolvedWorkspaceContext,
+}
+
+#[derive(Debug, Clone)]
+pub struct AcceptedCodingExecution {
+    pub operation_id: String,
+    pub session_id: SessionId,
+    pub turn_id: TurnId,
+    pub state: String,
+    pub receipt: CommandReceipt,
+}
+
+#[derive(Debug, Clone)]
+pub struct CodingExecutionClaim {
+    pub operation_id: String,
+    pub session_id: SessionId,
+    pub turn_id: TurnId,
+    pub workspace_root: PathBuf,
+    pub goal: String,
+    pub verify_command: Option<(String, Vec<String>)>,
+    pub generation: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct CodingExecutionOutcome {
+    pub report: CodingReport,
+    pub workspace: ResolvedWorkspaceContext,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct CodingExecutionView {
+    pub operation_id: String,
+    pub session_id: String,
+    pub turn_id: String,
+    pub state: String,
+    pub claim_generation: u64,
+    pub result: Option<serde_json::Value>,
+    pub failure: Option<String>,
+    pub accepted_at: String,
+    pub updated_at: String,
+}
+
+fn parse_verify(raw: &str) -> Option<(String, Vec<String>)> {
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let command = value.get("command")?.as_str()?.to_string();
+    let args = value
+        .get("args")
+        .and_then(|value| value.as_array())
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(|value| value.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    Some((command, args))
+}
+
+fn hex_digest(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    out
 }
 
 /// Cancellation outcome: either signalled to an in-process runner (which owns

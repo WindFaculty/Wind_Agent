@@ -161,6 +161,28 @@ fn ok(response: &ControlResponse) -> serde_json::Value {
     response.result.clone().expect("success carries a result")
 }
 
+fn wait_execution(control: &RuntimeControl, operation_id: &str) -> serde_json::Value {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let response = control.handle(&request(
+            ControlMethod::ExecutionGet,
+            payload(&[("operation_id", serde_json::json!(operation_id))]),
+            None,
+        ));
+        let view = ok(&response);
+        match view["state"].as_str() {
+            Some("COMPLETED" | "FAILED" | "CANCELLED" | "NEEDS_RECONCILIATION") => return view,
+            _ => {
+                assert!(
+                    Instant::now() < deadline,
+                    "execution {operation_id} timed out: {view}"
+                );
+                std::thread::yield_now();
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // AC01 — typed goal submission executes a coding turn with a real patch
 // ---------------------------------------------------------------------------
@@ -171,12 +193,14 @@ fn test_ac01_typed_goal_submission_executes_coding_task() {
     write_fixture(dir.path());
     write_policy(dir.path());
     let runtime = open_runtime(dir.path(), "g04-fix-bug");
-    let control =
-        RuntimeControl::new(Arc::clone(&runtime), dir.path().to_path_buf(), 7);
+    let control = RuntimeControl::new(Arc::clone(&runtime), dir.path().to_path_buf(), 7);
 
     let request_payload = payload(&[
         ("mode", serde_json::json!("new")),
-        ("workspace_root", serde_json::json!(dir.path().display().to_string())),
+        (
+            "workspace_root",
+            serde_json::json!(dir.path().display().to_string()),
+        ),
         ("goal", serde_json::json!("Fix the failing check")),
         (
             "verify",
@@ -193,12 +217,19 @@ fn test_ac01_typed_goal_submission_executes_coding_task() {
 
     // A durable task exists and is no longer merely "CREATED".
     assert!(
-        result.get("task_id").and_then(|value| value.as_str()).is_some(),
+        result
+            .get("task_id")
+            .and_then(|value| value.as_str())
+            .is_some(),
         "the submission returns its session: {result}"
     );
-    let delivery = result
-        .get("delivery")
-        .expect("a typed goal returns a deliverable");
+    let accepted = result.get("execution").expect("goal is durably accepted");
+    assert_eq!(accepted["execution_state"], "QUEUED");
+    let operation_id = accepted["operation_id"].as_str().unwrap();
+    let execution = wait_execution(&control, operation_id);
+    let delivery = execution
+        .get("result")
+        .expect("terminal execution returns a delivery");
 
     assert_eq!(
         delivery["state"], "COMPLETED",
@@ -209,7 +240,10 @@ fn test_ac01_typed_goal_submission_executes_coding_task() {
         "completion requires a deterministic verification result: {delivery}"
     );
     assert!(
-        delivery["report"]["verification_runs"].as_u64().unwrap_or(0) >= 1,
+        delivery["report"]["verification_runs"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
         "at least one independent verification executed: {delivery}"
     );
 
@@ -234,14 +268,17 @@ fn test_ac01_typed_goal_submission_executes_coding_task() {
 
     // Single state, not a fake success: the session is ACTIVE and the command
     // was durable.
-    assert_eq!(result["state"], "ACTIVE");
+    assert_eq!(result["session_state"], "ACTIVE");
 
     // Negative case: a blank goal is rejected with a typed client error.
     let blank = control.handle(&request(
         ControlMethod::TaskCreate,
         payload(&[
             ("mode", serde_json::json!("new")),
-            ("workspace_root", serde_json::json!(dir.path().display().to_string())),
+            (
+                "workspace_root",
+                serde_json::json!(dir.path().display().to_string()),
+            ),
             ("goal", serde_json::json!("   ")),
         ]),
         Some("K-AC01-BLANK"),
@@ -288,7 +325,10 @@ fn test_ac02_same_idempotency_key_different_payload_conflicts() {
         payload(&[("mode", serde_json::json!("existing"))]),
         Some("K-CONFLICT"),
     ));
-    assert!(!different.ok, "a different payload must not replay a success");
+    assert!(
+        !different.ok,
+        "a different payload must not replay a success"
+    );
     assert_eq!(
         different.error.unwrap().code,
         ErrorCode::IdempotencyPayloadMismatch
@@ -397,7 +437,9 @@ fn test_ac03_multi_client_concurrent_health_and_cancel() {
     // within the SLO instead of waiting for A to disconnect.
     let mut client_b = client(&name);
     let started = Instant::now();
-    let health = client_b.health().expect("B health must not be blocked by A");
+    let health = client_b
+        .health()
+        .expect("B health must not be blocked by A");
     assert!(health.pid > 0);
     let cancelled = client_b
         .cancel_task(&task_id, "K-AC03-B")
@@ -413,6 +455,623 @@ fn test_ac03_multi_client_concurrent_health_and_cancel() {
     drop(client_b);
     let _ = host.kill();
     let _ = host.wait();
+}
+
+#[test]
+fn fx01_concurrent_acceptance_is_single_and_terminal_write_is_fenced() {
+    let dir = tempfile::tempdir().unwrap();
+    write_policy(dir.path());
+    let runtime = open_runtime(dir.path(), "text-basic");
+    let receipt = runtime
+        .sessions
+        .create_for_workspace(dir.path(), "new", Some("FX01-S"))
+        .unwrap();
+    let session = wind_runtime::SessionId::new(
+        receipt.result.as_ref().unwrap()["session_id"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    runtime
+        .sessions
+        .start(&session, Some("FX01-START"))
+        .unwrap();
+
+    let mut threads = Vec::new();
+    for _ in 0..2 {
+        let runtime = Arc::clone(&runtime);
+        let session = session.clone();
+        let root = dir.path().to_path_buf();
+        threads.push(std::thread::spawn(move || {
+            runtime
+                .agents
+                .accept_coding_execution(&session, "same semantic goal", &root, None, "FX01-SAME")
+                .unwrap()
+        }));
+    }
+    let first = threads.remove(0).join().unwrap();
+    let second = threads.remove(0).join().unwrap();
+    assert_eq!(first.operation_id, second.operation_id);
+    assert_eq!(first.turn_id, second.turn_id);
+
+    let claim = runtime
+        .agents
+        .claim_coding_execution(&first.operation_id, "worker-a", 60)
+        .unwrap()
+        .expect("one worker claims the accepted operation");
+    assert!(
+        runtime
+            .agents
+            .claim_coding_execution(&first.operation_id, "worker-b", 60)
+            .unwrap()
+            .is_none(),
+        "a live lease prevents duplicate execution"
+    );
+    assert!(
+        !runtime
+            .agents
+            .finish_coding_execution(
+                &first.operation_id,
+                claim.generation + 1,
+                "COMPLETED",
+                Some(serde_json::json!({"bad": true})),
+                None,
+            )
+            .unwrap(),
+        "stale generation cannot commit a delivery"
+    );
+    assert_eq!(
+        runtime
+            .agents
+            .coding_execution(&first.operation_id)
+            .unwrap()
+            .unwrap()
+            .state,
+        "RUNNING"
+    );
+    assert!(runtime
+        .agents
+        .finish_coding_execution(
+            &first.operation_id,
+            claim.generation,
+            "FAILED",
+            None,
+            Some("test terminal".to_string()),
+        )
+        .unwrap());
+}
+
+// ---------------------------------------------------------------------------
+// FX01 — executable/named-pipe coding + verifier + durable replay
+// ---------------------------------------------------------------------------
+
+#[cfg(windows)]
+#[test]
+fn fx01_process_path_executes_and_recovers_verified_delivery() {
+    use std::io::Read;
+    use std::process::{Child, Command, Stdio};
+    use wind_runtime::control::{Backoff, ControlClient, PipeOptions, PipeTransport};
+
+    fn channel(label: &str) -> String {
+        format!(
+            "fx01-{label}-{}-{}",
+            std::process::id(),
+            REQUEST_COUNTER.fetch_add(1, Ordering::SeqCst)
+        )
+    }
+    fn connect(name: &str) -> ControlClient<PipeTransport> {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            match PipeTransport::connect(
+                name,
+                PipeOptions::default().with_client_timeout(Duration::from_secs(3)),
+            ) {
+                Ok(transport) => {
+                    return ControlClient::new(transport).with_backoff(Backoff {
+                        base: Duration::from_millis(20),
+                        max: Duration::from_millis(200),
+                        max_attempts: 5,
+                    })
+                }
+                Err(error) => {
+                    assert!(Instant::now() < deadline, "host readiness timeout: {error}");
+                    std::thread::yield_now();
+                }
+            }
+        }
+    }
+    fn spawn_host(channel: &str, workspace: &Path, canary: &str) -> Child {
+        Command::new(env!("CARGO_BIN_EXE_wind-host"))
+            .arg("--channel")
+            .arg(channel)
+            .arg("--workspace")
+            .arg(workspace)
+            .arg("--offline")
+            .env("FX01_SECRET_CANARY", canary)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn production wind-host executable")
+    }
+    fn wait_terminal(
+        client: &mut ControlClient<PipeTransport>,
+        operation_id: &str,
+    ) -> wind_runtime::CodingExecutionView {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let view = client
+                .get_execution(operation_id)
+                .expect("poll durable execution");
+            if matches!(
+                view.state.as_str(),
+                "COMPLETED" | "FAILED" | "CANCELLED" | "NEEDS_RECONCILIATION"
+            ) {
+                return view;
+            }
+            assert!(Instant::now() < deadline, "execution timed out: {view:?}");
+            std::thread::yield_now();
+        }
+    }
+
+    let workspace = tempfile::tempdir().unwrap();
+    write_fixture(workspace.path());
+    write_policy(workspace.path());
+    std::fs::write(
+        workspace.path().join("config/providers.toml"),
+        r#"config_version = 1
+default_instance = "scripted-main"
+[[instance]]
+id = "scripted-main"
+provider = "scripted"
+protocol = "scripted"
+model = "scripted/main"
+scenario = "g04-fix-bug"
+"#,
+    )
+    .unwrap();
+    let canary = "FX01_CANARY_MUST_NOT_APPEAR_7f3d";
+    let pipe = channel("production");
+    let mut host = spawn_host(&pipe, workspace.path(), canary);
+    let mut client = connect(&pipe);
+
+    let session = client
+        .create_task(
+            "new",
+            Some(&workspace.path().display().to_string()),
+            None,
+            "FX01-CREATE",
+        )
+        .expect("create session through pipe");
+    let accepted = client
+        .execute_task(
+            &session.session_id,
+            "Fix the failing check",
+            Some(("cmd", &["/C", "check.cmd"])),
+            "FX01-EXECUTE",
+        )
+        .expect("durable acceptance through production pipe");
+    assert_eq!(accepted["accepted"], true);
+    assert_eq!(accepted["session_state"], "ACTIVE");
+    let operation_id = accepted["operation_id"].as_str().unwrap().to_string();
+    let turn_id = accepted["turn_id"].as_str().unwrap().to_string();
+    let terminal = wait_terminal(&mut client, &operation_id);
+    assert_eq!(terminal.state, "COMPLETED", "{terminal:?}");
+    assert_eq!(terminal.turn_id, turn_id);
+    assert_eq!(
+        terminal.claim_generation, 1,
+        "exactly one worker claimed the effect path"
+    );
+    let delivery = terminal
+        .result
+        .as_ref()
+        .expect("completed delivery is durable");
+    assert_eq!(delivery["verification"]["state"], "PASSED");
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join("bug.txt")).unwrap(),
+        "fixed\n"
+    );
+
+    // Replay after completion returns the same accepted identity and cannot
+    // acquire a second worker claim.
+    let replay = client
+        .execute_task(
+            &session.session_id,
+            "Fix the failing check",
+            Some(("cmd", &["/C", "check.cmd"])),
+            "FX01-EXECUTE",
+        )
+        .expect("idempotent replay");
+    assert_eq!(replay["operation_id"], operation_id);
+    assert_eq!(replay["turn_id"], turn_id);
+    assert_eq!(
+        client
+            .get_execution(&operation_id)
+            .unwrap()
+            .claim_generation,
+        1
+    );
+    let closed = client
+        .complete_task(&session.session_id, "FX01-CLOSE")
+        .expect("explicit session close after terminal turn");
+    assert_eq!(closed.session_state, "COMPLETED");
+    let refused = client
+        .execute_task(
+            &session.session_id,
+            "must not run after explicit close",
+            None,
+            "FX01-AFTER-CLOSE",
+        )
+        .expect_err("terminal session refuses a new turn");
+    assert!(matches!(
+        refused,
+        wind_runtime::control::ControlClientError::Rejected(_)
+    ));
+
+    // A real verifier process returning non-zero must never produce a
+    // successful delivery, even though the filesystem mutation occurred.
+    std::fs::write(workspace.path().join("bug.txt"), "broken\n").unwrap();
+    let failed_session = client
+        .create_task(
+            "existing",
+            Some(&workspace.path().display().to_string()),
+            None,
+            "FX01-CREATE-FAIL",
+        )
+        .expect("create verifier-failure session");
+    let failed_accept = client
+        .execute_task(
+            &failed_session.session_id,
+            "Fix the file but require a failing verifier",
+            Some(("cmd", &["/C", "exit", "/B", "1"])),
+            "FX01-EXECUTE-FAIL",
+        )
+        .expect("accept verifier-failure execution");
+    let failed_id = failed_accept["operation_id"].as_str().unwrap();
+    let failed = wait_terminal(&mut client, failed_id);
+    assert_eq!(
+        failed.state, "FAILED",
+        "non-zero verifier cannot complete: {failed:?}"
+    );
+    assert_ne!(
+        failed.result.as_ref().map(|value| &value["state"]),
+        Some(&serde_json::json!("COMPLETED"))
+    );
+
+    drop(client);
+    let _ = host.kill();
+    let _ = host.wait();
+    let mut output = String::new();
+    if let Some(mut stderr) = host.stderr.take() {
+        let _ = stderr.read_to_string(&mut output);
+    }
+    if let Some(mut stdout) = host.stdout.take() {
+        let _ = stdout.read_to_string(&mut output);
+    }
+    assert!(
+        !output.contains(canary),
+        "secret canary leaked from host output"
+    );
+
+    // A fresh executable/process reads the same terminal receipt from SQLite.
+    let restart_pipe = channel("restart");
+    let mut restarted = spawn_host(&restart_pipe, workspace.path(), canary);
+    let mut restarted_client = connect(&restart_pipe);
+    let recovered = restarted_client
+        .get_execution(&operation_id)
+        .expect("receipt survives restart");
+    assert_eq!(recovered.state, "COMPLETED");
+    assert_eq!(recovered.turn_id, turn_id);
+    drop(restarted_client);
+    let _ = restarted.kill();
+    let _ = restarted.wait();
+}
+
+// ---------------------------------------------------------------------------
+// FX01 — restart while an execution is RUNNING quarantines it (fail closed)
+// ---------------------------------------------------------------------------
+
+#[cfg(windows)]
+#[test]
+fn fx01_restart_with_running_execution_quarantines_as_needs_reconciliation() {
+    use std::process::{Child, Command, Stdio};
+    use wind_platform::database::{open_writer, ConnectionSettings, Durability};
+    use wind_runtime::control::{Backoff, ControlClient, PipeOptions, PipeTransport};
+
+    fn channel(label: &str) -> String {
+        format!(
+            "fx01-{label}-{}-{}",
+            std::process::id(),
+            REQUEST_COUNTER.fetch_add(1, Ordering::SeqCst)
+        )
+    }
+    fn connect(name: &str) -> ControlClient<PipeTransport> {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            match PipeTransport::connect(
+                name,
+                PipeOptions::default().with_client_timeout(Duration::from_secs(3)),
+            ) {
+                Ok(transport) => {
+                    return ControlClient::new(transport).with_backoff(Backoff {
+                        base: Duration::from_millis(20),
+                        max: Duration::from_millis(200),
+                        max_attempts: 5,
+                    })
+                }
+                Err(error) => {
+                    assert!(Instant::now() < deadline, "host readiness timeout: {error}");
+                    std::thread::yield_now();
+                }
+            }
+        }
+    }
+    fn spawn_host(channel: &str, workspace: &Path) -> Child {
+        Command::new(env!("CARGO_BIN_EXE_wind-host"))
+            .arg("--channel")
+            .arg(channel)
+            .arg("--workspace")
+            .arg(workspace)
+            .arg("--offline")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn production wind-host executable")
+    }
+
+    let workspace = tempfile::tempdir().unwrap();
+    write_fixture(workspace.path());
+    write_policy(workspace.path());
+    std::fs::write(
+        workspace.path().join("config/providers.toml"),
+        r#"config_version = 1
+default_instance = "scripted-main"
+[[instance]]
+id = "scripted-main"
+provider = "scripted"
+protocol = "scripted"
+model = "scripted/main"
+scenario = "g04-fix-bug"
+"#,
+    )
+    .unwrap();
+
+    // A first host durably accepts a coding execution.
+    let pipe = channel("rec-1");
+    let mut host = spawn_host(&pipe, workspace.path());
+    let mut client = connect(&pipe);
+    let session = client
+        .create_task(
+            "new",
+            Some(&workspace.path().display().to_string()),
+            None,
+            "REC-CREATE",
+        )
+        .expect("create session through pipe");
+    let accepted = client
+        .execute_task(
+            &session.session_id,
+            "Fix the failing check",
+            Some(("cmd", &["/C", "check.cmd"])),
+            "REC-EXEC",
+        )
+        .expect("durably accept a coding execution");
+    let operation_id = accepted["operation_id"].as_str().unwrap().to_string();
+
+    // Crash: the control client goes away and the host process is terminated
+    // while the accepted operation may still be RUNNING.
+    drop(client);
+    let _ = host.kill();
+    let _ = host.wait();
+
+    // Reproduce the durable row a crash-in-flight leaves behind: the execution
+    // is RUNNING with a live lease and no terminal result.
+    let db_path = workspace.path().join(".wind").join("state").join("wind.db");
+    let (connection, _pragma) = open_writer(
+        &db_path,
+        ConnectionSettings {
+            durability: Durability::Normal,
+            busy_timeout_ms: 5_000,
+        },
+    )
+    .expect("open wind.db directly");
+    let running = connection
+        .execute(
+            "UPDATE control_executions
+             SET state = 'RUNNING', lease_expires_at = datetime('now', '+60 seconds')
+             WHERE operation_id = ?1",
+            (operation_id.clone(),),
+        )
+        .expect("force RUNNING state");
+    assert_eq!(running, 1, "the accepted execution must be RUNNING");
+    drop(connection);
+
+    // A brand-new host process must not re-claim or replay the in-flight work.
+    // Startup recovery quarantines it as reconciliation-only with a reason.
+    let restart_pipe = channel("rec-2");
+    let mut restarted_host = spawn_host(&restart_pipe, workspace.path());
+    let mut restarted_client = connect(&restart_pipe);
+    let quarantined = restarted_client
+        .get_execution(&operation_id)
+        .expect("read execution after restart");
+    assert_eq!(
+        quarantined.state, "NEEDS_RECONCILIATION",
+        "a crash while RUNNING must fail closed: {quarantined:?}"
+    );
+    assert!(
+        quarantined
+            .failure
+            .as_deref()
+            .unwrap_or("")
+            .contains("host restarted"),
+        "unexpected failure note: {:?}",
+        quarantined.failure
+    );
+
+    drop(restarted_client);
+    let _ = restarted_host.kill();
+    let _ = restarted_host.wait();
+}
+
+// ---------------------------------------------------------------------------
+// FX01 live — real OpenRouter model through wind-host/control/verifier
+// ---------------------------------------------------------------------------
+
+#[cfg(windows)]
+#[test]
+#[ignore = "live production coding test: requires OPENROUTER_API_KEY and network"]
+fn fx01_live_host_model_edits_workspace_and_passes_verifier() {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use wind_runtime::control::{Backoff, ControlClient, PipeOptions, PipeTransport};
+
+    let key = std::env::var("OPENROUTER_API_KEY")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .expect("BLOCKED: OPENROUTER_API_KEY is not set");
+    let model = std::env::var("WIND_LIVE_MODEL")
+        .unwrap_or_else(|_| "nex-agi/nex-n2.5-mini:free".to_string());
+
+    let workspace = tempfile::tempdir().unwrap();
+    write_fixture(workspace.path());
+    write_policy(workspace.path());
+    std::fs::write(
+        workspace.path().join("config/providers.toml"),
+        format!(
+            r#"config_version = 1
+
+[gateway]
+max_concurrent_requests = 1
+max_request_duration_ms = 120000
+max_input_tokens = 8000
+max_output_tokens = 1024
+retry_max_attempts = 2
+fallback_enabled = false
+buffer_events = 64
+
+[agent]
+model = "{model}"
+reserved_output_tokens = 1024
+safety_reserve_tokens = 64
+context_strategy = "reject"
+
+[[instance]]
+id = "openrouter-live"
+provider = "openrouter"
+protocol = "openrouter"
+endpoint = "https://openrouter.ai/api/v1"
+credential_ref = "env://OPENROUTER_API_KEY"
+model = "{model}"
+connect_timeout_ms = 15000
+first_token_timeout_ms = 60000
+idle_timeout_ms = 120000
+overall_timeout_ms = 120000
+"#
+        ),
+    )
+    .unwrap();
+
+    let pipe = format!(
+        "fx01-live-{}-{}",
+        std::process::id(),
+        REQUEST_COUNTER.fetch_add(1, Ordering::SeqCst)
+    );
+    let mut host = Command::new(env!("CARGO_BIN_EXE_wind-host"))
+        .arg("--channel")
+        .arg(&pipe)
+        .arg("--workspace")
+        .arg(workspace.path())
+        .arg("--max-clients")
+        .arg("4")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn live production wind-host");
+
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut client = loop {
+            match PipeTransport::connect(
+                &pipe,
+                PipeOptions::default().with_client_timeout(Duration::from_secs(3)),
+            ) {
+                Ok(transport) => {
+                    break ControlClient::new(transport).with_backoff(Backoff {
+                        base: Duration::from_millis(20),
+                        max: Duration::from_millis(200),
+                        max_attempts: 5,
+                    });
+                }
+                Err(error) => {
+                    assert!(Instant::now() < deadline, "host readiness timeout: {error}");
+                    std::thread::yield_now();
+                }
+            }
+        };
+
+        let session = client
+            .create_task(
+                "new",
+                Some(&workspace.path().display().to_string()),
+                None,
+                "FX01-LIVE-CREATE",
+            )
+            .expect("create live session through production pipe");
+        let accepted = client
+            .execute_task(
+                &session.session_id,
+                "Use the filesystem tools to replace the exact contents of bug.txt from broken to fixed. Do not only explain the change. Finish only after the file has been edited.",
+                Some(("cmd", &["/C", "check.cmd"])),
+                "FX01-LIVE-EXECUTE",
+            )
+            .expect("durably accept live coding execution");
+        assert_eq!(accepted["execution_state"], "QUEUED");
+        let operation_id = accepted["operation_id"].as_str().unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(180);
+        let terminal = loop {
+            let view = client
+                .get_execution(operation_id)
+                .expect("poll live durable execution");
+            if matches!(
+                view.state.as_str(),
+                "COMPLETED" | "FAILED" | "CANCELLED" | "NEEDS_RECONCILIATION"
+            ) {
+                break view;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "live execution timed out: {view:?}"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        };
+
+        assert_eq!(terminal.state, "COMPLETED", "{terminal:?}");
+        let delivery = terminal.result.expect("live terminal delivery");
+        assert_eq!(delivery["verification"]["state"], "PASSED");
+        assert_eq!(
+            std::fs::read_to_string(workspace.path().join("bug.txt")).unwrap(),
+            "fixed\n"
+        );
+    }));
+
+    let _ = host.kill();
+    let _ = host.wait();
+    let mut output = String::new();
+    if let Some(mut stderr) = host.stderr.take() {
+        let _ = stderr.read_to_string(&mut output);
+    }
+    if let Some(mut stdout) = host.stdout.take() {
+        let _ = stdout.read_to_string(&mut output);
+    }
+    assert!(
+        !output.contains(&key),
+        "credential leaked from wind-host output"
+    );
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+
+    eprintln!("FX01 live production coding PASS: model={model}");
 }
 
 // ---------------------------------------------------------------------------
@@ -474,8 +1133,7 @@ fn browser_registry() -> PluginRegistry {
 fn test_ac07_plugin_launcher_spawn_and_hash_verification() {
     let executable = cmd_executable();
     let digest = PluginProcessLauncher::verify_binary(&executable).unwrap();
-    let handshake_line =
-        r#"{"version":"1.0.0","protocol_version":1,"capabilities":["browser"],"identity":"ins_browser"}"#;
+    let handshake_line = r#"{"version":"1.0.0","protocol_version":1,"capabilities":["browser"],"identity":"ins_browser"}"#;
     let dir = tempfile::tempdir().unwrap();
     let keep_alive = dir.path().join("keepalive.cmd");
     std::fs::write(
@@ -506,7 +1164,10 @@ fn test_ac07_plugin_launcher_spawn_and_hash_verification() {
         .ensure_running_process("browser", &mut launcher)
         .expect("registry launches the process");
     assert_eq!(state, PluginState::Running);
-    assert!(registry.running_pid("browser").is_some(), "a PID is tracked");
+    assert!(
+        registry.running_pid("browser").is_some(),
+        "a PID is tracked"
+    );
     registry.stop("browser").expect("stop cleans up");
     assert_eq!(registry.state_of("browser"), Some(PluginState::Stopped));
     assert!(
@@ -574,7 +1235,10 @@ fn test_fair_worker_and_resource_queue() {
     for id in ids {
         queue.push(TaskId::new(id).unwrap()).unwrap();
     }
-    assert!(queue.push(TaskId::new("tsk_4").unwrap()).is_err(), "bounded");
+    assert!(
+        queue.push(TaskId::new("tsk_4").unwrap()).is_err(),
+        "bounded"
+    );
     let first_pass: Vec<String> = (0..3)
         .map(|_| queue.pop().unwrap().as_str().to_string())
         .collect();
@@ -589,12 +1253,13 @@ fn test_fair_worker_and_resource_queue() {
     );
 
     // The worker pool is bounded and an unconfirmed dead worker keeps its slot.
-    let mut workers = WorkerRegistry::with_workers(
-        [WorkerId::new("w1"), WorkerId::new("w2")],
-        2,
-    );
-    workers.occupy(&WorkerId::new("w1"), TaskId::new("tsk_1").unwrap()).unwrap();
-    workers.occupy(&WorkerId::new("w2"), TaskId::new("tsk_2").unwrap()).unwrap();
+    let mut workers = WorkerRegistry::with_workers([WorkerId::new("w1"), WorkerId::new("w2")], 2);
+    workers
+        .occupy(&WorkerId::new("w1"), TaskId::new("tsk_1").unwrap())
+        .unwrap();
+    workers
+        .occupy(&WorkerId::new("w2"), TaskId::new("tsk_2").unwrap())
+        .unwrap();
     assert!(!workers.has_capacity(), "two slots are occupied");
     workers.mark_unconfirmed_dead(&WorkerId::new("w1")).unwrap();
     assert!(

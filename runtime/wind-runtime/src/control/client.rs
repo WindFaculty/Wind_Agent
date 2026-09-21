@@ -10,6 +10,7 @@
 
 use crate::control::contract::{HealthView, SnapshotView, TaskSummaryView, TaskView};
 use crate::control::transport::{ControlTransport, TransportError};
+use crate::CodingExecutionView;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use std::time::Duration;
@@ -221,6 +222,21 @@ impl<T: ControlTransport> ControlClient<T> {
         self.request(ControlMethod::TaskExecute, payload, Some(idempotency_key))
     }
 
+    /// Read the durable execution accepted by `execute_task`. Client timeout or
+    /// disconnect never changes the execution lifecycle.
+    pub fn get_execution(
+        &mut self,
+        operation_id: &str,
+    ) -> Result<CodingExecutionView, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert(
+            "operation_id".into(),
+            Value::String(operation_id.to_string()),
+        );
+        let value = self.request(ControlMethod::ExecutionGet, payload, None)?;
+        self.parse(value)
+    }
+
     pub fn list_tasks(
         &mut self,
         include_archived: bool,
@@ -253,6 +269,19 @@ impl<T: ControlTransport> ControlClient<T> {
         idempotency_key: &str,
     ) -> Result<TaskView, ControlClientError> {
         self.lifecycle(ControlMethod::TaskResume, task_id, idempotency_key)
+    }
+
+    pub fn complete_task(
+        &mut self,
+        task_id: &str,
+        idempotency_key: &str,
+    ) -> Result<TaskView, ControlClientError> {
+        let value = self.request(
+            ControlMethod::TaskComplete,
+            task_payload(task_id),
+            Some(idempotency_key),
+        )?;
+        self.parse(value)
     }
 
     pub fn cancel_task(

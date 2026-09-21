@@ -291,3 +291,21 @@ Quy tắc: stdout chỉ protocol, log ra stderr; message ≤1 MiB; timeout bound
 - [Authority boundaries](authority-boundaries.md)
 - [ADR-003](../adr/ADR-003-state-event-idempotency.md), [ADR-008](../adr/ADR-008-stream-commitment-and-budget.md), [ADR-009](../adr/ADR-009-rust-python-protocol.md)
 - [MVP acceptance](../operations/mvp-acceptance.md)
+
+## 17. Control protocol v2 addendum (FX01)
+
+Control protocol v2 thêm `execution.get` và phân biệt rõ hai thời điểm:
+
+1. `task.execute`/explicit `task.create` trả receipt sau khi durable acceptance đã commit:
+   `accepted=true`, `operation_id`, `turn_id`, `execution_state=QUEUED`.
+2. Client poll `execution.get(operation_id)` để nhận state và terminal result.
+
+Response task v2 dùng `session_id`/`session_state` làm định danh và state authoritative.
+`task_id`/`state` được giữ làm alias tương thích với client v1. Nếu coding path chưa tạo
+domain task record, `domain_task_id` và `domain_task_state` là `null`; server không dựng
+một task giả từ session.
+
+Server nhận protocol v1–v2 trong giai đoạn chuyển tiếp. Field mới là additive; client v2
+không được dùng acceptance receipt như delivery result. Idempotency của execution dựa
+trên scope + key + canonical payload digest và trả lại cùng `operation_id`/`turn_id` khi
+replay cùng payload.

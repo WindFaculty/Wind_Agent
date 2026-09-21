@@ -42,8 +42,9 @@ pub use composition::{ChatCommandHandler, RuntimeOptions, SessionCommandHandler,
 
 // Public facades.
 pub use facade::{
-    AgentFacade, ArtifactFacade, CancelTurnOutcome, ChatOutcome, CodingTaskOutcome, ModelFacade,
-    SessionFacade, ToolFacade, ToolLedgerSummary,
+    AcceptedCodingExecution, AgentFacade, ArtifactFacade, CancelTurnOutcome, ChatOutcome,
+    CodingExecutionClaim, CodingExecutionOutcome, CodingExecutionView, CodingTaskOutcome,
+    ModelFacade, SessionFacade, ToolFacade, ToolLedgerSummary,
 };
 
 // Bootstrap / diagnostics.

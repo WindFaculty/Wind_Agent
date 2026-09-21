@@ -65,7 +65,7 @@ impl RuntimeControl {
         // replays the original outcome, same key + a different payload is a
         // conflict (AC02).
         let cache = load_idempotency(&idempotency_path);
-        Self {
+        let control = Self {
             runtime,
             workspace_root,
             generation,
@@ -73,7 +73,19 @@ impl RuntimeControl {
             cache: Mutex::new(cache),
             idempotency_path,
             workspaces: Mutex::new(BTreeMap::new()),
+        };
+        // A host restart drains submissions that were durably QUEUED. Work
+        // observed RUNNING is classified by the facade as reconciliation-only
+        // and is never blindly re-executed.
+        if let Ok(queued) = control.runtime.agents.recover_control_executions() {
+            for operation_id in queued {
+                let runtime = Arc::clone(&control.runtime);
+                let _ = std::thread::Builder::new()
+                    .name(format!("wind-recover-{operation_id}"))
+                    .spawn(move || run_execution_worker(runtime, operation_id));
+            }
         }
+        control
     }
 
     pub fn generation(&self) -> u64 {
@@ -165,11 +177,13 @@ impl RuntimeControl {
             ControlMethod::Health => self.health(request),
             ControlMethod::TaskCreate => self.task_create(request),
             ControlMethod::TaskExecute => self.task_execute(request),
+            ControlMethod::ExecutionGet => self.execution_get(request),
             ControlMethod::TaskGet => self.task_get(request),
             ControlMethod::TaskList => self.task_list(request),
             ControlMethod::TaskStart
             | ControlMethod::TaskPause
             | ControlMethod::TaskResume
+            | ControlMethod::TaskComplete
             | ControlMethod::TaskCancel => self.task_lifecycle(request),
             ControlMethod::TaskSnapshot => self.task_snapshot(request),
             ControlMethod::TaskSubscribe => self.task_subscribe(request),
@@ -245,14 +259,14 @@ impl RuntimeControl {
         if !explicit_execution(request) {
             return self.task_view(request, &session_id);
         }
-        // A typed goal with an explicit execution request runs the coding loop
-        // now: start the session, run the turn and return the deliverable
-        // alongside the task view.
+        // Compatibility wrapper: explicit execution now durably accepts work
+        // and returns its identity. Execution is owned by a background worker,
+        // never by this IPC request.
         self.ensure_started(request, &session_id)?;
-        let delivery = self.run_coding(request, &session_id, &goal, &workspace_root)?;
+        let accepted = self.submit_coding(request, &session_id, &goal, &workspace_root)?;
         let mut value = self.task_view(request, &session_id)?;
         if let Value::Object(map) = &mut value {
-            map.insert("delivery".to_string(), delivery);
+            map.insert("execution".to_string(), accepted);
         }
         Ok(value)
     }
@@ -275,15 +289,11 @@ impl RuntimeControl {
             .to_string();
         let workspace_root = self.workspace_for(&session_id);
         self.ensure_started(request, &session_id)?;
-        let delivery = self.run_coding(request, &session_id, &goal, &workspace_root)?;
-        Ok(json!({
-            "task_id": session_id.as_str(),
-            "delivery": delivery,
-        }))
+        self.submit_coding(request, &session_id, &goal, &workspace_root)
     }
 
-    /// Run one coding turn and build the deliverable view.
-    fn run_coding(
+    /// Commit acceptance, then schedule an independently-lived worker.
+    fn submit_coding(
         &self,
         request: &ControlRequest,
         session_id: &SessionId,
@@ -291,34 +301,65 @@ impl RuntimeControl {
         workspace_root: &Path,
     ) -> Result<Value, RuntimeError> {
         let verify = verify_plan(request)?;
-        let before = WorkspaceSnapshot::capture(workspace_root);
-        let mut consumer = NullConsumer;
-        let cancel = CancelToken::new();
-        let key = request.idempotency_key.as_ref().map(|key| key.as_str());
-        let outcome = self
+        let key = request
+            .idempotency_key
+            .as_ref()
+            .map(|key| key.as_str())
+            .ok_or_else(|| {
+                error(
+                    request,
+                    ErrorCode::InvalidCommand,
+                    "task_execute requires idempotency_key",
+                )
+            })?;
+        let accepted = self
             .runtime
             .agents
-            .coding_task(
-                session_id,
-                goal,
-                workspace_root,
-                verify,
-                key,
-                &mut consumer,
-                &cancel,
-            )
+            .accept_coding_execution(session_id, goal, workspace_root, verify, key)
             .map_err(|app| map_app(request, app))?;
-        let after = WorkspaceSnapshot::capture(workspace_root);
-        let patch = deliverable::diff(&before, &after);
-        let (state, verification, failure) = summarize_outcome(&outcome.report.outcome);
+        let operation_id = accepted.operation_id.clone();
+        let runtime = Arc::clone(&self.runtime);
+        std::thread::Builder::new()
+            .name(format!("wind-exec-{operation_id}"))
+            .spawn(move || run_execution_worker(runtime, operation_id))
+            .map_err(|spawn| {
+                error(
+                    request,
+                    ErrorCode::Internal,
+                    format!("worker spawn failed after durable acceptance: {spawn}"),
+                )
+            })?;
         Ok(json!({
-            "turn_id": outcome.turn_id.as_str(),
-            "state": state,
-            "failure": failure,
-            "verification": verification,
-            "patch": patch,
-            "report": serde_json::to_value(&outcome.report).unwrap_or(Value::Null),
+            "session_id": accepted.session_id.as_str(),
+            "session_state": "ACTIVE",
+            "task_id": Value::Null,
+            "task_state": Value::Null,
+            "operation_id": accepted.operation_id,
+            "turn_id": accepted.turn_id.as_str(),
+            "execution_state": accepted.state,
+            "accepted": true,
         }))
+    }
+
+    fn execution_get(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
+        let operation_id = request
+            .payload
+            .get("operation_id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| malformed(request, "operation_id must be a string"))?;
+        let view = self
+            .runtime
+            .agents
+            .coding_execution(operation_id)
+            .map_err(|app| map_app(request, app))?
+            .ok_or_else(|| {
+                error(
+                    request,
+                    ErrorCode::NotFound,
+                    format!("execution {operation_id} was not found"),
+                )
+            })?;
+        to_value(request, &view)
     }
 
     /// Transition CREATED -> ACTIVE, tolerating an already-active session.
@@ -359,8 +400,8 @@ impl RuntimeControl {
         let views: Vec<TaskSummaryView> = sessions
             .iter()
             .map(|summary| TaskSummaryView {
-                task_id: summary.session_id.as_str().to_string(),
-                state: summary.state.as_str().to_string(),
+                session_id: summary.session_id.as_str().to_string(),
+                session_state: summary.state.as_str().to_string(),
                 revision: summary.revision,
                 workspace_id: summary.workspace_id.as_str().to_string(),
                 archived: summary.archived_at.is_some(),
@@ -379,6 +420,7 @@ impl RuntimeControl {
             ControlMethod::TaskStart => self.runtime.sessions.start(&session_id, key),
             ControlMethod::TaskPause => self.runtime.sessions.pause(&session_id, key),
             ControlMethod::TaskResume => self.runtime.sessions.resume(&session_id, key),
+            ControlMethod::TaskComplete => self.runtime.sessions.complete(&session_id, key),
             ControlMethod::TaskCancel => self.runtime.sessions.cancel(&session_id, key),
             _ => unreachable!("task_lifecycle only handles lifecycle methods"),
         }
@@ -567,7 +609,7 @@ impl ControlService for RuntimeControl {
                 ),
             );
         }
-        if request.method.is_mutating() {
+        if request.method.is_mutating() && request.method != ControlMethod::TaskExecute {
             match self.lookup(request) {
                 IdempotencyLookup::Replay(response) => return response,
                 IdempotencyLookup::Conflict => {
@@ -586,7 +628,7 @@ impl ControlService for RuntimeControl {
         match self.dispatch(request) {
             Ok(value) => {
                 let response = success(request, value);
-                if request.method.is_mutating() {
+                if request.method.is_mutating() && request.method != ControlMethod::TaskExecute {
                     self.remember(request, &response);
                 }
                 response
@@ -636,9 +678,7 @@ fn verify_plan(request: &ControlRequest) -> Result<Option<(String, Vec<String>)>
     Ok(Some((command.to_string(), args)))
 }
 
-fn summarize_outcome(
-    outcome: &CodingOutcome,
-) -> (&'static str, Option<Value>, Option<String>) {
+fn summarize_outcome(outcome: &CodingOutcome) -> (&'static str, Option<Value>, Option<String>) {
     match outcome {
         CodingOutcome::Completed { verification, .. } => (
             "COMPLETED",
@@ -651,6 +691,91 @@ fn summarize_outcome(
         CodingOutcome::WaitingApproval { .. } => ("WAITING_APPROVAL", None, None),
         CodingOutcome::Cancelled => ("CANCELLED", None, None),
     }
+}
+
+/// One independently-lived production worker. Claim CAS prevents duplicate
+/// execution when concurrent/replayed requests spawn competing workers; the
+/// generation also fences its terminal commit after a takeover.
+fn run_execution_worker(runtime: Arc<WindRuntime>, operation_id: String) {
+    let owner = format!("host-{}-{operation_id}", std::process::id());
+    let claim = match runtime
+        .agents
+        .claim_coding_execution(&operation_id, &owner, 120)
+    {
+        Ok(Some(claim)) => claim,
+        Ok(None) | Err(_) => return,
+    };
+    let before = WorkspaceSnapshot::capture(&claim.workspace_root);
+    let heartbeat_stop = Arc::new(AtomicBool::new(false));
+    let heartbeat = {
+        let runtime = Arc::clone(&runtime);
+        let operation_id = claim.operation_id.clone();
+        let generation = claim.generation;
+        let stop = Arc::clone(&heartbeat_stop);
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                std::thread::park_timeout(std::time::Duration::from_secs(10));
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                if !matches!(
+                    runtime
+                        .agents
+                        .heartbeat_coding_execution(&operation_id, generation, 120),
+                    Ok(true)
+                ) {
+                    break;
+                }
+            }
+        })
+    };
+    let mut consumer = NullConsumer;
+    let cancel = CancelToken::new();
+    let execution = runtime
+        .agents
+        .run_accepted_coding(&claim, &mut consumer, &cancel);
+    heartbeat_stop.store(true, Ordering::SeqCst);
+    heartbeat.thread().unpark();
+    match execution {
+        Ok(outcome) => {
+            let after = WorkspaceSnapshot::capture(&claim.workspace_root);
+            let patch = deliverable::diff(&before, &after);
+            let (state, verification, failure) = summarize_outcome(&outcome.report.outcome);
+            let terminal = match state {
+                "COMPLETED" => "COMPLETED",
+                "CANCELLED" => "CANCELLED",
+                _ => "FAILED",
+            };
+            let delivery = json!({
+                "session_id": claim.session_id.as_str(),
+                "turn_id": claim.turn_id.as_str(),
+                "state": state,
+                "failure": failure,
+                "verification": verification,
+                "patch": patch,
+                "report": serde_json::to_value(&outcome.report).unwrap_or(Value::Null),
+            });
+            let _ = runtime.agents.finish_coding_execution(
+                &claim.operation_id,
+                claim.generation,
+                terminal,
+                Some(delivery),
+                failure,
+            );
+        }
+        Err(_) => {
+            // Error text can originate in provider/tool layers; keep the
+            // durable control receipt deliberately redacted.
+            let _ = runtime.agents.finish_coding_execution(
+                &claim.operation_id,
+                claim.generation,
+                "FAILED",
+                None,
+                Some("execution failed before a terminal delivery was committed".to_string()),
+            );
+        }
+    }
+    let _ = heartbeat.join();
 }
 
 fn to_value<T: serde::Serialize>(

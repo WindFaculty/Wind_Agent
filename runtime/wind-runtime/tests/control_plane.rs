@@ -325,3 +325,102 @@ fn settings_and_grants_are_redacted_owner_views() {
         .map(|task| SessionId::new(task.task_id).unwrap())
         .unwrap();
 }
+
+#[test]
+fn cancel_vs_complete_terminal_invariants() {
+    // FX01: a terminal task is immutable — neither undoing a completion by
+    // cancelling nor undoing a cancellation by completing is allowed.
+    let harness = Harness::new();
+    let mut client = pipeline(&harness);
+
+    // Path 1: COMPLETED is terminal.
+    let task = client
+        .create_task("new", None, Some("finish the task"), "TC-1")
+        .unwrap();
+    let started = client.start_task(&task.task_id, "TC-2").unwrap();
+    assert_eq!(started.state, "ACTIVE");
+
+    let completed = client.complete_task(&task.task_id, "CMP-1").unwrap();
+    assert_eq!(completed.state, "COMPLETED");
+
+    assert!(
+        client.cancel_task(&task.task_id, "CNC-1").is_err(),
+        "a COMPLETED task must never be cancellable"
+    );
+    assert!(
+        client.resume_task(&task.task_id, "RSM-1").is_err(),
+        "a COMPLETED task must never be resumable"
+    );
+    assert_eq!(
+        client.get_task(&task.task_id).unwrap().state,
+        "COMPLETED",
+        "failed cancel/resume attempts must not mutate the task"
+    );
+
+    // Path 2: CANCELLED is terminal.
+    let task2 = client
+        .create_task("new", None, Some("abandon the task"), "TC-3")
+        .unwrap();
+    let started2 = client.start_task(&task2.task_id, "TC-4").unwrap();
+    assert_eq!(started2.state, "ACTIVE");
+
+    let cancelled = client.cancel_task(&task2.task_id, "CNC-2").unwrap();
+    assert_eq!(cancelled.state, "CANCELLED");
+
+    assert!(
+        client.complete_task(&task2.task_id, "CMP-2").is_err(),
+        "a CANCELLED task must never be completable"
+    );
+    assert!(
+        client.resume_task(&task2.task_id, "RSM-2").is_err(),
+        "a CANCELLED task must never be resumable"
+    );
+    assert_eq!(
+        client.get_task(&task2.task_id).unwrap().state,
+        "CANCELLED",
+        "failed complete/resume attempts must not mutate the task"
+    );
+}
+
+#[test]
+fn close_vs_submit_rejects_subsequent_executions() {
+    // FX01: once a task is closed via complete_task, no later mutation may
+    // reopen it or drive new executions against it.
+    let harness = Harness::new();
+    let mut client = pipeline(&harness);
+
+    let task = client
+        .create_task("new", None, Some("close the task"), "CV-1")
+        .unwrap();
+    client.start_task(&task.task_id, "CV-2").unwrap();
+    let closed = client.complete_task(&task.task_id, "C-CLOSE-1").unwrap();
+    assert_eq!(closed.state, "COMPLETED");
+
+    let execute_error = client
+        .execute_task(&task.task_id, "new goal", None, "EXEC-1")
+        .expect_err("execute on a closed task must be rejected");
+    assert!(
+        matches!(
+            execute_error,
+            wind_runtime::control::ControlClientError::Rejected(_)
+        ),
+        "expected a typed rejection, got {execute_error}"
+    );
+
+    let start_error = client
+        .start_task(&task.task_id, "START-1")
+        .expect_err("start on a closed task must be rejected");
+    assert!(
+        matches!(
+            start_error,
+            wind_runtime::control::ControlClientError::Rejected(_)
+        ),
+        "expected a typed rejection, got {start_error}"
+    );
+
+    assert_eq!(
+        client.get_task(&task.task_id).unwrap().state,
+        "COMPLETED",
+        "rejected submissions must not reopen or mutate the closed task"
+    );
+}

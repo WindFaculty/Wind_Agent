@@ -10,7 +10,10 @@ pub mod models;
 pub mod sessions;
 pub mod tools;
 
-pub use agents::{AgentFacade, CancelTurnOutcome, ChatOutcome, CodingTaskOutcome};
+pub use agents::{
+    AcceptedCodingExecution, AgentFacade, CancelTurnOutcome, ChatOutcome, CodingExecutionClaim,
+    CodingExecutionOutcome, CodingExecutionView, CodingTaskOutcome,
+};
 pub use artifacts::ArtifactFacade;
 pub use models::ModelFacade;
 pub use sessions::SessionFacade;

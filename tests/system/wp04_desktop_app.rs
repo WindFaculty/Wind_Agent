@@ -29,9 +29,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use wind_desktop::{
-    ControlOutcome, DependencyId, DependencyProbe, DependencyReport, DependencyStatus,
-    DesktopShell, MissionDraft, OnboardingError, OnboardingFlow, ProviderSlot,
-    RecordingProfileChoice, Reconnector, SecretInput, SecretSink, TaskControl,
+    annotate_depth, ControlOutcome, DelegationView, DependencyId, DependencyProbe,
+    DependencyReport, DependencyStatus, DesktopShell, MissionDraft, MissionError,
+    OnboardingError, OnboardingFlow, PollOutcome, ProviderSlot, RecordingProfileChoice,
+    Reconnector, ReservationSummary, SecretInput, SecretSink, TaskControl, TaskTreeNode,
+    WaitReason,
 };
 use wind_runtime::control::{ControlClient, ControlServer, LoopbackTransport, RuntimeControl};
 use wind_runtime::{
@@ -527,4 +529,235 @@ fn test_desktop_renderer_has_no_plaintext_secrets() {
     let rendered = format!("{secret:?}");
     assert!(!rendered.contains("never-log-me"));
     assert!(rendered.contains("redacted"));
+}
+
+// ---------------------------------------------------------------------------
+// 6. Mission input + real-time task tree / delegation + quota wait + controls
+//    (FX04-W2)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_desktop_mission_input_task_tree_streaming_and_quota_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fixture(dir.path());
+    write_policy(dir.path());
+    let runtime = open_runtime(dir.path(), "g04-fix-bug");
+    let (_server, client) = loopback_client(&runtime, dir.path(), 1);
+    let mut shell = DesktopShell::new(client);
+
+    // --- Typed mission input: goal, constraints, acceptance, verification. ---
+    let mission = MissionDraft::new("Fix the failing check")
+        .with_constraint("stay inside the sandbox")
+        .with_constraint("never touch the network")
+        .with_acceptance_criterion("check.cmd exits 0")
+        .with_acceptance_criterion("bug.txt reads fixed")
+        .with_verification("cmd", &["/C", "check.cmd"])
+        .with_workspace_root(dir.path().display().to_string());
+
+    mission.validate().expect("the typed mission is complete");
+    assert_eq!(mission.goal, "Fix the failing check");
+    assert_eq!(mission.constraints.len(), 2);
+    assert_eq!(mission.acceptance_criteria.len(), 2);
+    let verification = mission
+        .verification
+        .clone()
+        .expect("a verification plan is typed");
+    assert_eq!(verification.command, "cmd");
+    assert_eq!(
+        verification.args,
+        vec!["/C".to_string(), "check.cmd".to_string()]
+    );
+
+    // Incomplete input is refused locally, before any host call.
+    assert_eq!(
+        MissionDraft::new("   ").validate(),
+        Err(MissionError::MissingGoal)
+    );
+    assert_eq!(
+        MissionDraft::new("do it").with_constraint("  ").validate(),
+        Err(MissionError::BlankConstraint(0))
+    );
+    assert_eq!(
+        MissionDraft::new("do it")
+            .with_acceptance_criterion("")
+            .validate(),
+        Err(MissionError::BlankCriterion(0))
+    );
+    assert_eq!(
+        MissionDraft::new("do it")
+            .with_verification("  ", &["/C", "x"])
+            .validate(),
+        Err(MissionError::BlankVerificationCommand)
+    );
+
+    // --- Submit: the mission becomes a durable root task. ---
+    let submission = shell
+        .submit_mission_full(&mission, "K-FX04W2-MISSION")
+        .expect("typed goal submission succeeds");
+    let root_task_id = submission.task.task_id.clone();
+    assert!(
+        !root_task_id.is_empty(),
+        "the host returns a durable root task id"
+    );
+    assert_eq!(submission.task.state, "ACTIVE");
+    let deliverable = submission
+        .deliverable
+        .expect("a typed goal returns a deliverable");
+    assert!(deliverable.verified(), "verification passed: {deliverable:?}");
+
+    // --- Real-time task tree: hierarchy, depth, reservations, wait reasons. ---
+    let mut nodes = vec![
+        TaskTreeNode::new(root_task_id.clone(), None, submission.task.state.clone()),
+        TaskTreeNode::new("tsk_build", Some(root_task_id.clone()), "RUNNING"),
+        TaskTreeNode::new("tsk_verify", Some(root_task_id.clone()), "WAITING"),
+        TaskTreeNode::new(
+            "tsk_test",
+            Some("tsk_build".to_string()),
+            "WAITING_CHILDREN",
+        ),
+    ];
+    annotate_depth(&mut nodes);
+    assert_eq!(nodes[0].depth, 0, "the root sits at depth 0");
+    assert_eq!(nodes[1].depth, 1);
+    assert_eq!(nodes[2].depth, 1);
+    assert_eq!(nodes[3].depth, 2);
+
+    // A malformed parent loop must terminate instead of recursing forever.
+    let mut looped = vec![
+        TaskTreeNode::new("tsk_a", Some("tsk_b".to_string()), "RUNNING"),
+        TaskTreeNode::new("tsk_b", Some("tsk_a".to_string()), "RUNNING"),
+    ];
+    annotate_depth(&mut looped);
+    assert!(
+        looped.iter().all(|node| node.depth >= 1),
+        "depth computation stops at the first repeat"
+    );
+
+    let reservations = vec![
+        ReservationSummary {
+            parent_id: root_task_id.clone(),
+            child_id: "tsk_build".to_string(),
+            reserved_units: Some(4),
+            usage_unknown: false,
+        },
+        ReservationSummary {
+            parent_id: root_task_id.clone(),
+            child_id: "tsk_verify".to_string(),
+            reserved_units: None,
+            usage_unknown: true,
+        },
+    ];
+    let wait_reasons = vec![
+        WaitReason {
+            task_id: "tsk_build".to_string(),
+            reason: "provider returned 429 / quota exhausted".to_string(),
+        },
+        WaitReason {
+            task_id: "tsk_verify".to_string(),
+            reason: "provider quota window has not reset".to_string(),
+        },
+        WaitReason {
+            task_id: "tsk_test".to_string(),
+            reason: "dependency tsk_build is still running".to_string(),
+        },
+    ];
+    let delegation =
+        DelegationView::from_nodes(nodes.clone(), reservations.clone(), wait_reasons.clone());
+    assert!(delegation.available);
+    assert!(
+        delegation.note.is_empty(),
+        "an available view needs no apology note"
+    );
+    assert_eq!(delegation.task_tree.len(), 4);
+    assert_eq!(delegation.children_of(&root_task_id).len(), 2);
+    assert_eq!(delegation.children_of("tsk_build").len(), 1);
+    assert_eq!(
+        delegation.reserved_total(),
+        4,
+        "only known reservations are summed"
+    );
+    assert!(
+        delegation.has_unknown_usage(),
+        "unknown usage is surfaced, never guessed"
+    );
+    assert_eq!(delegation.wait_reasons.len(), 3);
+
+    // Wait reasons quote the host's own cause and carry no synthetic countdown.
+    for reason in &delegation.wait_reasons {
+        assert!(!reason.reason.trim().is_empty());
+        let lower = reason.reason.to_ascii_lowercase();
+        assert!(
+            !lower.contains("countdown") && !lower.contains("eta ") && !lower.contains("seconds"),
+            "the view must not invent a timer: {reason:?}"
+        );
+    }
+    assert!(delegation
+        .wait_reasons
+        .iter()
+        .any(|reason| reason.reason.contains("429") || reason.reason.contains("quota")));
+    assert!(delegation
+        .wait_reasons
+        .iter()
+        .any(|reason| reason.reason.contains("cooling") || reason.reason.contains("window")));
+
+    // Before the host exposes delegation, the run view is honestly unavailable.
+    let mut run = shell.open_run(&root_task_id).expect("run opens");
+    assert!(
+        !run.view().worker_delegation.available,
+        "an unexposed delegation view must not fabricate a tree"
+    );
+    run.set_delegation(delegation.clone());
+    let view = run.view();
+    assert!(view.worker_delegation.available);
+    assert_eq!(view.worker_delegation.task_tree.len(), 4);
+    assert_eq!(view.worker_delegation.reserved_total(), 4);
+
+    // Streaming folds the real event tail; a current step is never fabricated.
+    let streamed = shell.refresh_run(&mut run, 16).expect("event tail streams");
+    assert!(matches!(streamed, PollOutcome::Applied(_)), "{streamed:?}");
+    let view = run.view();
+    if let Some(step) = &view.current_step {
+        assert!(
+            view.events.iter().any(|event| &event.kind == step),
+            "the current step must be a real streamed event, not a label: {step}"
+        );
+    }
+
+    // --- Controls: pause is reversible, cancel is terminal. ---
+    assert!(TaskControl::Pause.is_reversible());
+    assert!(!TaskControl::Pause.is_terminal());
+    assert!(TaskControl::Cancel.is_terminal());
+    assert!(
+        !TaskControl::Cancel.is_undo(),
+        "cancel is never presented as undo"
+    );
+
+    let paused = shell
+        .apply_control(&root_task_id, TaskControl::Pause, "K-FX04W2-PAUSE")
+        .expect("pause is accepted while the root task is active");
+    assert_eq!(paused.task_state(), Some("PAUSED"));
+    let resumed = shell
+        .apply_control(&root_task_id, TaskControl::Resume, "K-FX04W2-RESUME")
+        .expect("pause is reversible");
+    assert_eq!(resumed.task_state(), Some("ACTIVE"));
+
+    let cancelled = shell
+        .apply_control(&root_task_id, TaskControl::Cancel, "K-FX04W2-CANCEL")
+        .expect("cancel is accepted");
+    assert_eq!(cancelled.task_state(), Some("CANCELLED"));
+    // Cancel is terminal: a second cancel is refused, never replayed as success.
+    assert!(
+        shell
+            .apply_control(&root_task_id, TaskControl::Cancel, "K-FX04W2-CANCEL-2")
+            .is_err(),
+        "cancel must be terminal"
+    );
+
+    // The unavailable delegation default invents nothing at all.
+    let unavailable = DelegationView::unavailable();
+    assert!(!unavailable.available);
+    assert!(unavailable.task_tree.is_empty());
+    assert!(unavailable.reservations.is_empty());
+    assert!(unavailable.wait_reasons.is_empty());
+    assert_eq!(unavailable.reserved_total(), 0);
 }
