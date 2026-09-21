@@ -29,7 +29,7 @@ an adapter-mapped `ArchitectureFacts` bundle and never touches the filesystem.
 | Provenance / content hash / freshness (P16.2) | `src/evidence/provenance.rs` |
 | Evidence unit, conflict resolution, deterministic order (P16.1/P16.2) | `src/evidence/evidence.rs` |
 | Working set contract (P16.4) | `src/working_set/mod.rs` |
-| Working-set snapshot / restore / restart revalidation (P19.3) | `src/working_set/snapshot.rs` |
+| Incremental working-set delta / snapshot / restore / restart revalidation (P19.3) | `src/working_set/snapshot.rs` |
 | Context Pack sections / rendering (P19.1) | `src/pack/mod.rs`, `src/pack/render.rs` |
 | Section budget split / history cap (P19.2) | `src/pack/budget.rs` |
 | Minimum sufficient context scoring / selection (P19.2) | `src/pack/candidate.rs` |
