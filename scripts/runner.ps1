@@ -277,14 +277,25 @@ switch ($Action) {
     'ignored' {
         $runDir = Get-RunDir $Name
         New-Item -ItemType Directory -Force -Path $runDir | Out-Null
-        $output = & cargo test --workspace --locked --all-features -- --ignored --list 2>&1
+        $previousEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        Push-Location $WorkDir
+        try {
+            $output = & cargo test --workspace --locked --all-features -- --ignored --list 2>&1
+            $code = $LASTEXITCODE
+        }
+        finally {
+            Pop-Location
+            $ErrorActionPreference = $previousEap
+        }
         $path = Join-Path $runDir 'ignored-tests.txt'
         $output | Out-File -Encoding utf8 $path
         $tests = @($output | Where-Object { $_ -match ': test$' })
         [ordered]@{
-            path  = $path
-            count = $tests.Count
-            tests = $tests
+            path       = $path
+            exit_code  = $code
+            count      = $tests.Count
+            tests      = $tests
         } | ConvertTo-Json -Depth 4
     }
 }
