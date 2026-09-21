@@ -1,3 +1,8 @@
 # Canonical schema artifacts are byte-compared by `wind schema check` and
 # `wind doctor`; force LF so Windows checkouts match canonical generation.
 schemas/*.json text eol=lf
+
+# Migration SQL is embedded with include_str! and hashed as migration identity;
+# force LF so a Windows checkout cannot produce a different checksum than the
+# released database (P00 baseline).
+migrations/*.sql text eol=lf

@@ -63,8 +63,22 @@ pub fn migration(version: u32) -> Option<&'static Migration> {
     MIGRATIONS.iter().find(|m| m.version == version)
 }
 
+/// Migration identity is line-ending independent.
+///
+/// `include_str!` embeds the checkout's bytes, and with `core.autocrlf=true` a
+/// fresh Windows checkout embeds CRLF while the released database recorded LF.
+/// Hashing the LF-normalized SQL gives one checksum per migration on every
+/// platform and keeps already-released databases openable (P00 baseline).
 pub fn checksum(sql: &str) -> String {
-    sha256_hex(sql.as_bytes())
+    sha256_hex(normalize_line_endings(sql).as_bytes())
+}
+
+fn normalize_line_endings(sql: &str) -> String {
+    if sql.contains('\r') {
+        sql.replace("\r\n", "\n")
+    } else {
+        sql.to_string()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,6 +237,18 @@ mod tests {
             .pragma_update(None, "foreign_keys", "ON")
             .unwrap();
         connection
+    }
+
+    #[test]
+    fn checksum_is_line_ending_independent() {
+        // Regression for the P00 baseline finding: a fresh Windows checkout
+        // embeds CRLF while the released database recorded LF; the checksum
+        // must not depend on the checkout's line endings.
+        assert_eq!(
+            checksum("CREATE TABLE t(a TEXT);\r\nCREATE INDEX i ON t(a);\r\n"),
+            checksum("CREATE TABLE t(a TEXT);\nCREATE INDEX i ON t(a);\n")
+        );
+        assert_ne!(checksum("a\n"), checksum("b\n"));
     }
 
     #[test]
