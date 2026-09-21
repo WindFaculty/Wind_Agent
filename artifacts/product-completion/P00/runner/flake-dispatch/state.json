@@ -1,0 +1,15 @@
+{
+    "name":  "flake-dispatch",
+    "command":  "D:\\code_ca_nhan\\WindAgent\\artifacts\\product-completion\\P00\\20260921T164636Z-ed8f01f\\outputs\\dispatch-wait-repeat.cmd",
+    "work_dir":  "D:\\code_ca_nhan\\WindAgent-p00-candidate",
+    "category":  "unit",
+    "stage":  "running",
+    "pid":  6520,
+    "started_utc":  "2026-09-21T18:32:10.0865846Z",
+    "deadline_utc":  "2026-09-21T18:52:10.0865846Z",
+    "timeout_seconds":  1200,
+    "heartbeat_utc":  "2026-09-21T18:32:35.5171030Z",
+    "status":  "PASS",
+    "exit_code":  0,
+    "finished_utc":  "2026-09-21T18:32:40.5259487Z"
+}

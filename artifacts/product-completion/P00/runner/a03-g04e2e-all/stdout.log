@@ -1,0 +1,15 @@
+
+running 10 tests
+test coding_task_with_effects_requires_a_verification_plan ... ok
+test e2e_01_fix_bug_completes_with_deterministic_verification ... ok
+test e2e_02_approval_denied_never_executes ... ok
+test e2e_03_path_escape_is_denied ... ok
+test e2e_04_approval_tampering_invalidates ... ok
+test e2e_05_failed_verification_never_completes ... ok
+test e2e_06_cancel_terminates_a_running_process ... ok
+test e2e_07_crash_after_dispatch_is_reconciled_without_replay ... ok
+test e2e_09_approved_resume_correlates_the_tool_result ... ok
+test informational_turn_without_effects_completes ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.20s
+

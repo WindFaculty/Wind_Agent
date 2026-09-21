@@ -1,0 +1,142 @@
+   Compiling aws-lc-sys v0.45.0
+   Compiling fallible-iterator v0.3.0
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling tracing-subscriber v0.3.23
+   Compiling toml v0.8.23
+   Compiling windows-sys v0.59.0
+   Compiling wind-tooling v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\capabilities\execution\wind-tooling)
+   Compiling rusqlite v0.31.0
+   Compiling mio v1.2.3
+   Compiling socket2 v0.6.5
+   Compiling tokio-macros v2.7.2
+   Compiling rustversion v1.0.23
+   Compiling wind-platform v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\platform\wind-platform)
+   Compiling tinystr v0.8.4
+   Compiling http v1.5.0
+   Compiling tokio v1.53.1
+   Compiling aws-lc-rs v1.18.1
+   Compiling litemap v0.8.3
+   Compiling writeable v0.6.4
+   Compiling icu_locale_core v2.3.0
+   Compiling http-body v1.1.0
+   Compiling zerotrie v0.2.5
+   Compiling potential_utf v0.1.6
+   Compiling wind-protocol v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\protocol\wind-protocol)
+   Compiling percent-encoding v2.3.2
+   Compiling icu_properties_data v2.3.0
+   Compiling zeroize v1.9.0
+   Compiling utf8_iter v1.0.4
+   Compiling icu_normalizer_data v2.3.0
+   Compiling tree-sitter-language v0.1.8
+   Compiling icu_collections v2.3.0
+   Compiling icu_provider v2.3.1
+   Compiling httparse v1.10.1
+   Compiling slab v0.4.12
+   Compiling tower-service v0.3.3
+   Compiling futures-task v0.3.34
+   Compiling futures-util v0.3.34
+   Compiling rustls-pki-types v1.15.1
+   Compiling wind-security v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\capabilities\security\wind-security)
+   Compiling libc v0.2.189
+   Compiling rustls v0.23.44
+   Compiling try-lock v0.2.5
+   Compiling untrusted v0.9.0
+   Compiling want v0.3.1
+   Compiling icu_normalizer v2.3.0
+   Compiling icu_properties v2.3.0
+   Compiling form_urlencoded v1.2.2
+   Compiling futures-channel v0.3.34
+   Compiling sync_wrapper v1.0.2
+   Compiling windows-result v0.4.1
+   Compiling windows-strings v0.5.1
+   Compiling tower-layer v0.3.3
+   Compiling subtle v2.6.1
+   Compiling httpdate v1.0.3
+   Compiling atomic-waker v1.1.2
+   Compiling hyper v1.11.1
+   Compiling windows-registry v0.6.1
+   Compiling idna_adapter v1.2.2
+   Compiling wind-model v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\services\router\wind-model)
+   Compiling ipnet v2.12.2
+   Compiling base64 v0.22.1
+   Compiling idna v1.1.0
+   Compiling hyper-util v0.1.20
+   Compiling tower v0.5.3
+   Compiling encoding_rs v0.8.41
+   Compiling multiversion-macros v0.9.0
+   Compiling http-body-util v0.1.5
+   Compiling mime v0.3.17
+   Compiling url v2.5.8
+   Compiling wind-integration-meshy v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\integrations\wind-integration-meshy)
+   Compiling tree-sitter v0.24.7
+   Compiling tree-sitter-rust v0.23.3
+   Compiling tree-sitter-python v0.23.6
+   Compiling multiversion v0.9.0
+   Compiling simdutf8 v0.1.5
+   Compiling multiversion_no_op v1.0.0
+   Compiling futures-sink v0.3.34
+   Compiling scopeguard v1.2.0
+   Compiling core_detect v1.0.0
+   Compiling tokio-util v0.7.19
+   Compiling tower-http v0.6.11
+   Compiling wind-agent v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\capabilities\agent\wind-agent)
+   Compiling wind-workspace v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\capabilities\workspace\wind-workspace)
+   Compiling regex v1.13.1
+   Compiling ryu v1.0.18
+   Compiling streaming-iterator v0.1.9
+   Compiling base64 v0.23.1
+   Compiling wind-session v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\capabilities\agent\session\wind-session)
+   Compiling serde_urlencoded v0.7.1
+   Compiling axum-core v0.5.2
+   Compiling wind-context v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\capabilities\intelligence\context\wind-context)
+   Compiling wind-code-intelligence v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\capabilities\intelligence\wind-code-intelligence)
+   Compiling serde_path_to_error v0.1.16
+   Compiling matchit v0.8.4
+   Compiling wind-evolution v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\capabilities\evolution\wind-evolution)
+   Compiling wind-skills v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\capabilities\skills\wind-skills)
+   Compiling wind-capture v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\integrations\capture)
+   Compiling wind-evaluation v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\evaluation\wind-evaluation)
+   Compiling wind-memory v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\capabilities\memory\wind-memory)
+   Compiling axum v0.8.4
+   Compiling anstyle v1.0.14
+   Compiling once_cell_polyfill v1.70.2
+   Compiling utf8parse v0.2.2
+   Compiling anstyle-parse v1.0.0
+   Compiling anstyle-wincon v3.0.11
+   Compiling anstyle-query v1.1.5
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling colorchoice v1.0.5
+   Compiling clap_lex v1.1.0
+   Compiling strsim v0.11.1
+   Compiling anstream v1.0.0
+   Compiling heck v0.5.0
+   Compiling getrandom v0.4.3
+   Compiling clap_derive v4.6.4
+   Compiling clap_builder v4.6.6
+   Compiling wind-integration-blender v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\integrations\wind-integration-blender)
+   Compiling fastrand v2.5.0
+   Compiling tempfile v3.27.0
+   Compiling wind-supervisor v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\apps\supervisor)
+   Compiling wind-fixtures v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\crates\wind-fixtures)
+   Compiling wind-integration-unreal v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\integrations\wind-integration-unreal)
+   Compiling wind-integration-unity v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\integrations\wind-integration-unity)
+   Compiling clap v4.6.6
+   Compiling wind-integration-host v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\integrations\wind-integration-host)
+   Compiling wind-integration-research v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\integrations\wind-integration-research)
+   Compiling wind-integration-vscode v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\integrations\wind-integration-vscode)
+   Compiling wind-integration-browser v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\integrations\wind-integration-browser)
+   Compiling wind-integration-mcp v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\integrations\wind-integration-mcp)
+   Compiling wind-integration-desktop v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\integrations\wind-integration-desktop)
+   Compiling rustls-webpki v0.103.15
+   Compiling tokio-rustls v0.26.5
+   Compiling rustls-platform-verifier v0.7.0
+   Compiling hyper-rustls v0.27.9
+   Compiling reqwest v0.13.5
+   Compiling wind-adapters v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\adapters\wind-adapters)
+   Compiling wind-router v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\services\router\wind-router)
+   Compiling wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\runtime\wind-runtime)
+   Compiling wind-cli v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\apps\cli)
+   Compiling wind-host v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\apps\host)
+   Compiling wind-desktop v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\apps\desktop)
+   Compiling wind-architecture-tests v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\crates\wind-architecture-tests)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 43.15s

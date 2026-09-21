@@ -1,0 +1,11 @@
+{
+  "note": "A04 oracle detail: every fixture row survived the v5->v7 upgrade. The only normalized field is principals.display_name, which WorkspaceService::ensure_principal upserts to NULL by design; principal_id, kind and created_at are preserved.",
+  "principals": [
+    [
+      "prn_Admin",
+      "local_user",
+      null,
+      "2026-09-21T00:00:00Z"
+    ]
+  ]
+}

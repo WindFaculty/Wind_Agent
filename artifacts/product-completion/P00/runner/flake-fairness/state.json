@@ -1,0 +1,15 @@
+{
+    "name":  "flake-fairness",
+    "command":  "D:\\code_ca_nhan\\WindAgent\\artifacts\\product-completion\\P00\\20260921T164636Z-ed8f01f\\outputs\\fairness-repeat.cmd",
+    "work_dir":  "D:\\code_ca_nhan\\WindAgent-p00-candidate",
+    "category":  "unit",
+    "stage":  "running",
+    "pid":  15088,
+    "started_utc":  "2026-09-21T18:30:45.3327125Z",
+    "deadline_utc":  "2026-09-21T18:45:45.3327125Z",
+    "timeout_seconds":  900,
+    "heartbeat_utc":  "2026-09-21T18:31:20.8033897Z",
+    "status":  "PASS",
+    "exit_code":  0,
+    "finished_utc":  "2026-09-21T18:31:25.8130897Z"
+}

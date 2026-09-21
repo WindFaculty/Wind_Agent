@@ -1,0 +1,17 @@
+{
+    "name":  "a04-upgrade-host",
+    "command":  "D:\\code_ca_nhan\\WindAgent-p00-candidate\\target\\debug\\wind-host.exe --channel p00-upgrade --workspace C:\\Users\\Admin\\AppData\\Local\\Temp\\opencode\\p00-a04\\upgrade --offline --max-clients 4",
+    "work_dir":  "C:\\Users\\Admin\\AppData\\Local\\Temp\\opencode\\p00-a04\\upgrade",
+    "category":  "process",
+    "stage":  "host serving",
+    "pid":  10712,
+    "started_utc":  "2026-09-21T18:24:00.4042116Z",
+    "deadline_utc":  "2026-09-21T18:54:00.4042116Z",
+    "timeout_seconds":  1800,
+    "heartbeat_utc":  "2026-09-21T18:24:00.4042116Z",
+    "status":  "STOPPED",
+    "exit_code":  null,
+    "finished_utc":  "2026-09-21T18:24:02.1270995Z",
+    "failure_reason":  "stopped by request",
+    "process_tree":  "D:\\code_ca_nhan\\WindAgent\\artifacts\\product-completion\\P00\\runner\\a04-upgrade-host\\process-tree.txt"
+}

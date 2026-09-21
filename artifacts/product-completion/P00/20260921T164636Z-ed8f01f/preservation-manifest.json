@@ -1,0 +1,134 @@
+{
+  "phase": "P00",
+  "run_id": "20260921T164636Z-ed8f01f",
+  "base_sha": "ed8f01f07102d49e8f99c20b63dec6104814cfb0",
+  "integration_branch": "integration/p00-baseline",
+  "candidate_sha": "3823f147660c62ef1082d5d52b0f1096f1e288cf",
+  "dirty_state_at_capture": "38 tracked modified + 22 untracked files (lists below)",
+  "backup_dir": "C:\\Users\\Admin\\AppData\\Local\\Temp\\opencode\\WindAgent-P00-backup-20260921T164636Z",
+  "backup_patch_bytes": 157687,
+  "commits": [
+    {
+      "sha": "3823f147660c62ef1082d5d52b0f1096f1e288cf",
+      "subject": "fix(scripts): make runner ignored-list honor workdir and stderr"
+    },
+    {
+      "sha": "68b33c94f7bb1109db486cf5eb428c26bf338dda",
+      "subject": "docs: downgrade readiness claims to the P00 evidence level"
+    },
+    {
+      "sha": "84f47b2d881169b4dab0bc9a2b3052c43ce41507",
+      "subject": "fix(architecture): move control execution SQL into adapters persistence (P00)"
+    },
+    {
+      "sha": "ce82f80ac7fbf5f33052c0762ad134533f132254",
+      "subject": "fix(scripts): invoke runner command through nested cmd so exit codes survive (P00)"
+    },
+    {
+      "sha": "0c0a2b14d2deb3d2715621fae71d6a78e16f72d8",
+      "subject": "fix(platform): make migration checksums line-ending independent (P00)"
+    },
+    {
+      "sha": "410180e103d010126f915ee9679e662ea1ad5d2b",
+      "subject": "feat(scripts): add background suite runner with per-category deadlines (P00)"
+    },
+    {
+      "sha": "585d76321e3d95df57cbd18a7870cbb9e1a84db2",
+      "subject": "feat(control): commit durable execution acceptance with turn submit"
+    },
+    {
+      "sha": "f891738753bca54fc5189f2a0824df55bbd8eaad",
+      "subject": "docs: add remediation plans, assessment report and worker notes"
+    },
+    {
+      "sha": "2c8d386f363e145d186ad6336cbeffd9b6e779b3",
+      "subject": "fix(adapters): route integrations capability area and artifact spill (P21)"
+    },
+    {
+      "sha": "74e04d06b60ebfe5f04f26ae5b9cb12f40380a20",
+      "subject": "test(runtime): cover schedule job and occurrence contracts"
+    },
+    {
+      "sha": "7d7d364a8939f044ca405afd6fa03fb1923cf04f",
+      "subject": "feat(desktop): read coding delivery through the execution view"
+    },
+    {
+      "sha": "dd71883710f74f1523052e92a7906053f0640ad7",
+      "subject": "feat(integrations): handshake errors, browser selectors, desktop lease and vscode presentation"
+    },
+    {
+      "sha": "e6ce7c7c4df164ef35121332e6848102fd7e5393",
+      "subject": "feat(router): google quota scope, stream invariants and budget ledger tests"
+    },
+    {
+      "sha": "43e2819d034ffd77f8a8ada3f4edb8df8f8cd753",
+      "subject": "feat(control): durable control execution with fenced workers and process E2E"
+    }
+  ],
+  "tracked_modified_files_with_hashes": [
+    "8803CE29596986FBB676499828AA50BD8612EE91E9201A467E6608A9DA27817F  .worker/codex-plan.md",
+    "CDFFD5949AD312032B7FF279B1B52A5EBB4648986B08E359E19855FCDD664A9A  adapters/wind-adapters/README.md",
+    "24EF9ED960BEA57F24D2E3C9EA59C226187A54E280B6EA0606472AE9C2DDD0ED  adapters/wind-adapters/src/intelligence/architecture.rs",
+    "ED9FFFAC70BEBBA8FD9269A47767F654A2112CF89C73D3B82B6EEE8A2F0CF2B0  apps/desktop/src/mission.rs",
+    "7EA92CA22F1F0C760426FF0117536B1C438E317FFFA1D6AE4A829CB51B9A082A  apps/desktop/src/plane.rs",
+    "F692F8D44A87BD88C33B9FB6B2A70381E2AB196E5EF67E01C7EE97AFA5A87C28  apps/desktop/src/testing.rs",
+    "30AA31ED8B9F763CA6A694E9ED7C29DCF48191288EFFB958FE2D6195D22D967B  capabilities/agent/wind-agent/src/budget/ledger.rs",
+    "2C4336072A2DC5F466002C6079387056F1B0389610E1E1CDDA4F2F8D1ADEF07F  capabilities/intelligence/context/wind-context/README.md",
+    "A03BEFB6EF5C94455A454F302D243314A59BBCED6130836BA44761CBD063E8F5  docs/adr/ADR-002-session-turn-task-agent-lifecycle.md",
+    "A84F50CE57C113405B7A7BB1AAFF5147BBC42C48F22E2E1C8225AAC715632FC2  docs/architecture/lifecycle-contracts.md",
+    "B7000879EC99BB3A4FB3939868FAF1840FD5B71A2BB67F04C4BEFFE5E67E9A2F  docs/architecture/protocol-v1.md",
+    "96071C2F3EAD51DE96E19D87C0111A791FB92A1C8DA1692B477B5722109FE5CB  integrations/wind-integration-browser/src/backend.rs",
+    "03F26328755632A78B4737A2C63ACDFA3A685FAA0B16EFE9B1B13B926A49F7A5  integrations/wind-integration-browser/src/fixture.rs",
+    "BFA62C28F43D6CC1FD38D8C5424C6A36921CBCDE7E2A8237B5FDE9C570D90153  integrations/wind-integration-desktop/README.md",
+    "E14B6314E8C2D830B9C63AC2CD955DF8A6ABED98B1DD89E770811C5EC630F95C  integrations/wind-integration-desktop/src/lib.rs",
+    "F8965C4966640B0C0DD8C308977C7246C6B31E368D5413F7755C15EC4AAD185C  integrations/wind-integration-sdk/src/handshake.rs",
+    "5CECE9B2A7E2A86EA0BE0168F47EF621877265BA21E8A0038F4BD3435FFEBD40  integrations/wind-integration-sdk/src/lib.rs",
+    "C92A0D708459F187979195C5A1AA6020C03A94323BF0AAF8F97DA053AE9E1A56  integrations/wind-integration-vscode/src/lib.rs",
+    "AADFA7D58EC2CE646FB5408EF27BD7596F12B89B59822358866DA57F31A7FC18  platform/wind-platform/src/database/migration.rs",
+    "0A8BCD594E4A4B05636257D44B227066F964FF4B0315B74A9AE8F4EC89A9F1C8  platform/wind-platform/src/observability/redact.rs",
+    "2CC69DC4F458EC1E01D8C338B087486C92CF6BD12EDD9A27484DC034DAC9768A  protocol/wind-protocol/src/command.rs",
+    "EFD31AE551813605A74114732E40D65686E02F8546A186CD3D61373FD2DC52D0  protocol/wind-protocol/src/control.rs",
+    "70F5E7D3DD3D8DA4A6601C7468BD49E31F47EFA165EDAEDC3C898B351F681B73  runtime/wind-runtime/Cargo.toml",
+    "2A0827DC4330A1B770586B8A7806BF50E60270AB710EA3455A0C02ED70136270  runtime/wind-runtime/src/composition/chat_commands.rs",
+    "8F91970281B59E68679BE1E7F8D14FD4FAEE741EDB413E3A3E17F1B8EBF8F042  runtime/wind-runtime/src/control/client.rs",
+    "E9FFF31C205B365900C7E6D288CC9BA5EE556D22E09616347788D23ED17AEB24  runtime/wind-runtime/src/control/contract.rs",
+    "087F29031CB7235DFF94EB3ADC991B15DFA453AB9777D158F2B94DB3DAE83873  runtime/wind-runtime/src/control/handler.rs",
+    "547AB3F609D37DE28E111E6CF7357CCB0CBD20B3B3B8B1A4A8BDF54468EF3F4F  runtime/wind-runtime/src/facade/agents.rs",
+    "0CB7C4BE7574AA2ACAECF72CC300150D4F051B34DCCFCA1C537AA3B4C4608A12  runtime/wind-runtime/src/facade/mod.rs",
+    "FF9697E256102987B6D89EB085584462DA9D55F676E5C712E692BA9E0188FD48  runtime/wind-runtime/src/lib.rs",
+    "D9DD7BFF45706B07A7308B1FA348A4FCCC458D6B4DEB7152F06D060BC43F482D  runtime/wind-runtime/src/schedule/mod.rs",
+    "CEFF75B8872C0097FD3CBCDE583949AA1F8574E18AEB2538A07190B1F0F76959  runtime/wind-runtime/tests/control_plane.rs",
+    "D30B49B5E28E813A41EBFEA3997F40C4512F27F017E1C1227FCF7F52DD01DBAF  schemas/control-envelope.schema.json",
+    "34AE0AE9C756F2D5356F65985813FD5D44CE6BB35E8D6ECC4DF005C69543C858  services/router/wind-model/src/application/attempt.rs",
+    "0F87C7A8CDA4A1D70B6A0968ABF5CA60F11A980CEEAD03750D1B38EAC3787638  services/router/wind-model/src/catalog/mod.rs",
+    "B36344080D02B96E5965370CBEC0936719D2BE602B2D81DA3FE3B70DE3F21C57  services/router/wind-model/tests/stream_invariants.rs",
+    "B9CF985AFF555245F3E2591EC7E7045AA6760D1D5F54E396D5F9B62F162FB010  tests/system/wp03_goal_deliverable.rs",
+    "96D0AEF0098D1738481A9B525DEA0606AB6CBA80DF363BD22898764DD2D2ACA6  tests/system/wp04_desktop_app.rs"
+  ],
+  "untracked_files_with_hashes": [
+    "9ECFEBC700D5F06725D70E7C6DA105A625DEB40F82BEA174FABEFDE9AE3D2647  untracked/FX_Remediation_Assessment_Report.html",
+    "430E255E552802B5DB69A167999CC4CE1297BDA342FC507D3B34F5B9D35639F2  untracked/WindAgent_Completion_Plan_Real_Acceptance_v3.md",
+    "D79CBD78FA0F455A3B871DFBD9F5FB837FEFD8FECFFA8A79FE850B9FD205D814  untracked/WindAgent_Feature_Remediation_Plan_eea879a_v2 (1).md",
+    "5DFED31BFC3324DEF789520DE309801F79D6984983B44FB5270ED236D1AB02F5  untracked/WindAgent_Feature_Remediation_Plan_eea879a_v2.md",
+    "BB9530BF654D47A00DDB130F79CC1E684117F7812EB5A1A3CBF9D1A0FD272FC1  untracked/.worker/smoke_test_report.md",
+    "9890F7032E968F2638A9109DD8D88073F309D99604E61BDC1C020B5E0E465F07  untracked/capabilities/agent/wind-agent/tests/budget_tests.rs",
+    "B2357C51CE8744E51BD2FF1FA2DFB6F869AD0ED53134682432B457D2D74249C8  untracked/capabilities/execution/wind-tooling/tests/intent_reconciliation_tests.rs",
+    "187CD4D7507F4C4B78D35E965589D23B106719B16D90F2D2662F20AB86263336  untracked/capabilities/security/wind-security/tests/credential_masking.rs",
+    "6A9B72ABDA7F7D4602285B4BA285BBD193C9579BA6F244A6B48A4CFE4CDA7FA1  untracked/docs/reports/FX01_Completion_Report.md",
+    "2EBCD22935C0F4529987279DBB3D4A763235978EA1658AF9A7F2907D27A7E88B  untracked/integrations/wind-integration-browser/tests/browser_actions_tests.rs",
+    "73DC9D72F61BA8C7D2C233F48B676DD60687F325649EE07013D2DE197760B50E  untracked/integrations/wind-integration-desktop/src/lease.rs",
+    "22AE1E00DCCD0FDED82A2F87D9D29EA2CD100AED8C2959973920C5C3492A33FE  untracked/integrations/wind-integration-desktop/tests/lease_tests.rs",
+    "00E4D40569FCF57E61DC884B8AC6A616270B35F899649C446CE8EBD2E394A095  untracked/integrations/wind-integration-host/tests/host_tests.rs",
+    "A65FA5B4FDEF94EE18BE0E5F45E3BD06D1F793E64DAD2BCBA5ADB6D25BDCFCAF  untracked/integrations/wind-integration-sdk/tests/rpc_tests.rs",
+    "13B8B45CAF64BA3174D6A98998C8B539766164B805520D90222DF2792B56785B  untracked/integrations/wind-integration-vscode/src/presentation.rs",
+    "E96172B72094C2D929B7B9AACDF9861BFC06E7BDF3F720F866DE3B7791BE035D  untracked/integrations/wind-integration-vscode/tests/presentation_tests.rs",
+    "215248F672DF03355D228EC7D02B321F639B154F574E8A0C1B08A64BFD7ABD24  untracked/migrations/sqlite/0007_control_execution.sql",
+    "E2D514443703385ED12C21812FF7DB3F0E49EF272C069DE4050C653A75E722CB  untracked/services/router/wind-model/data/google-quota-2026-09-21.json",
+    "30F607BE761EC898B671FCEFB97D0A496CFBEEBF4A90F1256B85747B117E3F82  untracked/services/router/wind-model/src/catalog/google_quota.rs",
+    "2629E03776A9A1854851AA4C67FFA10003AF321A6DF4EF4E88622264577A94BA  untracked/services/router/wind-model/tests/catalog_tests.rs",
+    "DA460919D6E49119146B317472D5F03696BEA6C60D891C4190CE2128B6124F95  untracked/services/router/wind-model/tests/limiter_tests.rs",
+    "1A3A5A279DE50C40185A74983367247AC1DFE3BDF3007222A16857DB964FC8E1  untracked/services/router/wind-model/tests/router_tests.rs"
+  ],
+  "hash_reverification": "0 mismatches (worktree vs backup) after commits",
+  "evidence_dir": "artifacts/product-completion/P00/20260921T164636Z-ed8f01f"
+}

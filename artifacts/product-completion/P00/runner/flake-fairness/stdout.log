@@ -1,0 +1,141 @@
+=== iteration 1 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.60s
+
+=== iteration 2 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.59s
+
+=== iteration 3 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.61s
+
+=== iteration 4 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.59s
+
+=== iteration 5 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.60s
+
+=== iteration 6 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.58s
+
+=== iteration 7 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.62s
+
+=== iteration 8 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.61s
+
+=== iteration 9 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.58s
+
+=== iteration 10 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.62s
+
+=== iteration 11 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.58s
+
+=== iteration 12 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.60s
+
+=== iteration 13 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.61s
+
+=== iteration 14 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.60s
+
+=== iteration 15 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.58s
+
+=== iteration 16 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.59s
+
+=== iteration 17 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.61s
+
+=== iteration 18 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.58s
+
+=== iteration 19 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.58s
+
+=== iteration 20 ===
+
+running 1 test
+test session_fairness_serves_a_late_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.58s
+
+fairness_failures=0

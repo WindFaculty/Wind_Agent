@@ -1,0 +1,476 @@
+﻿cargo.exe :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.27s
+At D:\code_ca_nhan\WindAgent\scripts\runner.ps1:284 char:23
++ ...   $output = & cargo test --workspace --locked --all-features -- --ign ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.27s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running unittests src\lib.rs (target\debug\deps\wind_adapters-21c78baa35dceeb9.exe)
+0 tests, 0 benchmarks
+     Running tests\agent_cas.rs (target\debug\deps\agent_cas-0521e8950d3597b8.exe)
+0 tests, 0 benchmarks
+     Running tests\approval_flow.rs (target\debug\deps\approval_flow-92b25f614c9c4457.exe)
+0 tests, 0 benchmarks
+     Running tests\artifacts.rs (target\debug\deps\artifacts-2cd8602dadc0db8b.exe)
+0 tests, 0 benchmarks
+     Running tests\code_index_incremental.rs (target\debug\deps\code_index_incremental-6ec7ce0f146bcd9d.exe)
+0 tests, 0 benchmarks
+     Running tests\code_index_python.rs (target\debug\deps\code_index_python-660ec91cc473083e.exe)
+0 tests, 0 benchmarks
+     Running tests\code_index_rust.rs (target\debug\deps\code_index_rust-4a494b84abd82c8f.exe)
+0 tests, 0 benchmarks
+     Running tests\context_evidence.rs (target\debug\deps\context_evidence-ba079d4ade2d0d6e.exe)
+0 tests, 0 benchmarks
+     Running tests\event_sequence.rs (target\debug\deps\event_sequence-deb718eda6652643.exe)
+0 tests, 0 benchmarks
+     Running tests\gateway_pipeline.rs (target\debug\deps\gateway_pipeline-cb408f3240e8ae22.exe)
+0 tests, 0 benchmarks
+     Running tests\p20_symbol_tools.rs (target\debug\deps\p20_symbol_tools-88ca26078e5d281d.exe)
+0 tests, 0 benchmarks
+     Running tests\p20_verification_targets.rs (target\debug\deps\p20_verification_targets-2f683b31d795fdfa.exe)
+0 tests, 0 benchmarks
+     Running tests\p21_acceptance.rs (target\debug\deps\p21_acceptance-045d06a1034f492a.exe)
+0 tests, 0 benchmarks
+     Running tests\p21_closed_loop.rs (target\debug\deps\p21_closed_loop-8c105cd293469e43.exe)
+0 tests, 0 benchmarks
+     Running tests\p21_mutation_gate.rs (target\debug\deps\p21_mutation_gate-319afb9cf88ba79d.exe)
+0 tests, 0 benchmarks
+     Running tests\planner_routing.rs (target\debug\deps\planner_routing-4444ebb456db9701.exe)
+0 tests, 0 benchmarks
+     Running tests\provider_fault_matrix.rs (target\debug\deps\provider_fault_matrix-fb29c46877ccd01a.exe)
+0 tests, 0 benchmarks
+     Running tests\provider_health_store.rs (target\debug\deps\provider_health_store-7ef6b7ec83dc24b0.exe)
+0 tests, 0 benchmarks
+     Running tests\scripted_matrix.rs (target\debug\deps\scripted_matrix-9b81c6b2a900d311.exe)
+0 tests, 0 benchmarks
+     Running tests\session_lifecycle.rs (target\debug\deps\session_lifecycle-5bc51ae0c07ee359.exe)
+0 tests, 0 benchmarks
+     Running tests\session_recovery.rs (target\debug\deps\session_recovery-cebde11a49aac5d3.exe)
+0 tests, 0 benchmarks
+     Running tests\sqlite_bootstrap.rs (target\debug\deps\sqlite_bootstrap-308f3cf8f6fb261f.exe)
+0 tests, 0 benchmarks
+     Running tests\storage_handle.rs (target\debug\deps\storage_handle-89e16a86d583c5ff.exe)
+0 tests, 0 benchmarks
+     Running tests\tool_ledger.rs (target\debug\deps\tool_ledger-365b1b163ae49b91.exe)
+0 tests, 0 benchmarks
+     Running tests\tool_pipeline.rs (target\debug\deps\tool_pipeline-f329711ff4df68fa.exe)
+0 tests, 0 benchmarks
+     Running tests\verification.rs (target\debug\deps\verification-90e9668516639440.exe)
+0 tests, 0 benchmarks
+     Running tests\windows_sandbox.rs (target\debug\deps\windows_sandbox-745dbfd53ce5e0b4.exe)
+0 tests, 0 benchmarks
+     Running tests\working_set_store.rs (target\debug\deps\working_set_store-f111133255cdb1e0.exe)
+0 tests, 0 benchmarks
+     Running tests\workspace_registry.rs (target\debug\deps\workspace_registry-8891bd923afa131f.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_agent-62ceaf874fe7b245.exe)
+0 tests, 0 benchmarks
+     Running tests\budget_tests.rs (target\debug\deps\budget_tests-ca4a96403ba6d44f.exe)
+0 tests, 0 benchmarks
+     Running tests\completion.rs (target\debug\deps\completion-5be7971c957ee1f0.exe)
+0 tests, 0 benchmarks
+     Running tests\turn_state_machine.rs (target\debug\deps\turn_state_machine-82beee4bf9931f86.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_architecture_tests-cc7e36d96e1db86e.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\architecture\ai_navigation.rs (target\debug\deps\ai_navigation-1995689903444eae.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\architecture\cyclic_dependencies.rs 
+(target\debug\deps\cyclic_dependencies-f193ecac69f025d0.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\architecture\dependency_direction.rs 
+(target\debug\deps\dependency_direction-fbb16faeb5803fa5.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\architecture\file_size.rs (target\debug\deps\file_size-e21c32a8da9bdbba.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\architecture\forbidden_imports.rs (target\debug\deps\forbidden_imports-5f446d478a23be0c.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\architecture\module_boundaries.rs (target\debug\deps\module_boundaries-f6ee804cfb2821a7.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\architecture\public_surface.rs (target\debug\deps\public_surface-1b7650dac213a7c4.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_capture-b738bf5231a097a1.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_cli-f7a1f2f30a7b9b16.exe)
+0 tests, 0 benchmarks
+     Running unittests src\main.rs (target\debug\deps\wind-91efa9710696d8f1.exe)
+0 tests, 0 benchmarks
+     Running unittests src\bin\wind-crash-helper.rs (target\debug\deps\wind_crash_helper-3607dc30e781882f.exe)
+0 tests, 0 benchmarks
+     Running tests\cli_contract.rs (target\debug\deps\cli_contract-a0a2807690324c98.exe)
+0 tests, 0 benchmarks
+     Running tests\crash_recovery.rs (target\debug\deps\crash_recovery-2fbccbceee90e97a.exe)
+0 tests, 0 benchmarks
+     Running tests\dependency_rules.rs (target\debug\deps\dependency_rules-59af7505f55a3bb2.exe)
+0 tests, 0 benchmarks
+     Running tests\g03_cli.rs (target\debug\deps\g03_cli-664a5085839fc4a5.exe)
+0 tests, 0 benchmarks
+     Running tests\g03_live_smoke.rs (target\debug\deps\g03_live_smoke-41149010aca9658c.exe)
+g03_live_openrouter_smoke: test
+
+1 test, 0 benchmarks
+     Running tests\g04_cli.rs (target\debug\deps\g04_cli-155be974890c8257.exe)
+0 tests, 0 benchmarks
+     Running tests\p22_cli_contract.rs (target\debug\deps\p22_cli_contract-8433439c0ee377be.exe)
+0 tests, 0 benchmarks
+     Running tests\p24_workspace_bootstrap.rs (target\debug\deps\p24_workspace_bootstrap-1983e8f727875e71.exe)
+0 tests, 0 benchmarks
+     Running tests\p25_first_run_and_auth.rs (target\debug\deps\p25_first_run_and_auth-91b4929b18394ee9.exe)
+0 tests, 0 benchmarks
+     Running tests\p26_interactive_ux.rs (target\debug\deps\p26_interactive_ux-2a60b0840735e9a0.exe)
+0 tests, 0 benchmarks
+     Running tests\p27_coding_ux.rs (target\debug\deps\p27_coding_ux-9c9ad42a31728453.exe)
+0 tests, 0 benchmarks
+     Running tests\p28_intelligence_hardening.rs (target\debug\deps\p28_intelligence_hardening-4fde85623315986a.exe)
+0 tests, 0 benchmarks
+     Running tests\p29_session_recovery_ux.rs (target\debug\deps\p29_session_recovery_ux-2ca209e9d300ce70.exe)
+0 tests, 0 benchmarks
+     Running tests\p30_doctor_errors_debug.rs (target\debug\deps\p30_doctor_errors_debug-c65e3cf0f7960fae.exe)
+0 tests, 0 benchmarks
+     Running tests\p31_performance_pass.rs (target\debug\deps\p31_performance_pass-2541799c36aed24d.exe)
+0 tests, 0 benchmarks
+     Running tests\p32_release_packaging.rs (target\debug\deps\p32_release_packaging-3f44f65edb8a79fe.exe)
+0 tests, 0 benchmarks
+     Running tests\p33_windows_acceptance.rs (target\debug\deps\p33_windows_acceptance-d143e9ec5c9f179c.exe)
+0 tests, 0 benchmarks
+     Running tests\router_cli_integration.rs (target\debug\deps\router_cli_integration-f704f909b363fa15.exe)
+0 tests, 0 benchmarks
+     Running tests\session_cli.rs (target\debug\deps\session_cli-5749659827f35c62.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_code_intelligence-d2bbada292a52aa5.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_context-e1da58688d00dd5c.exe)
+0 tests, 0 benchmarks
+     Running tests\context_assembly.rs (target\debug\deps\context_assembly-a8793eae7fab92f5.exe)
+0 tests, 0 benchmarks
+     Running tests\context_pack.rs (target\debug\deps\context_pack-2bf0a84f85348483.exe)
+0 tests, 0 benchmarks
+     Running tests\context_planner.rs (target\debug\deps\context_planner-f070c6e3ecf034ab.exe)
+0 tests, 0 benchmarks
+     Running tests\evidence_foundation.rs (target\debug\deps\evidence_foundation-f9840774094e1eff.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_desktop-bf1420c68d8eb0aa.exe)
+0 tests, 0 benchmarks
+     Running unittests src\main.rs (target\debug\deps\wind_desktop-b45cf59507adee7e.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\wp04_desktop_app.rs (target\debug\deps\wp04_desktop_app-75c74f1f2bbf1353.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_evaluation-86aa0ecfbdfa9b29.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_evolution-e0f03cf03901b536.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_fixtures-0f3616170c6421e7.exe)
+0 tests, 0 benchmarks
+     Running tests\fixtures.rs (target\debug\deps\fixtures-232408911d1373c4.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_host-5306572c5e0db382.exe)
+0 tests, 0 benchmarks
+     Running unittests src\main.rs (target\debug\deps\wind_host-f2a53cfd34ff3192.exe)
+0 tests, 0 benchmarks
+     Running tests\control_e2e.rs (target\debug\deps\control_e2e-d0a020b8e60ddade.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\wp03_goal_deliverable.rs (target\debug\deps\wp03_goal_deliverable-4ec30c27ec749955.exe)
+fx01_live_host_model_edits_workspace_and_passes_verifier: test
+
+1 test, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_blender-fdee03b84ba9fff0.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_browser-9be257f0fb442f8a.exe)
+0 tests, 0 benchmarks
+     Running tests\browser_actions_tests.rs (target\debug\deps\browser_actions_tests-bd6e673722e46bc7.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_desktop-bdaeb47f450404a6.exe)
+0 tests, 0 benchmarks
+     Running tests\lease_tests.rs (target\debug\deps\lease_tests-f356c74243e1231e.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_host-e51ec268231e8306.exe)
+0 tests, 0 benchmarks
+     Running tests\host_tests.rs (target\debug\deps\host_tests-9f82e4343f9033a4.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_mcp-90963732950bc67d.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_meshy-ee4df9a2ecbff0f0.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_research-26ba4ab5633ffed8.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_sdk-6385e87a625c0ced.exe)
+0 tests, 0 benchmarks
+     Running tests\rpc_tests.rs (target\debug\deps\rpc_tests-926f702e15bbbb76.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_unity-bbc0369d105b3663.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_unreal-e21da4d048a62445.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_integration_vscode-414d348033c46bf6.exe)
+0 tests, 0 benchmarks
+     Running tests\presentation_tests.rs (target\debug\deps\presentation_tests-c13d08e40ca4f076.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_kernel-ad64b0e877162220.exe)
+0 tests, 0 benchmarks
+     Running tests\domain_contract.rs (target\debug\deps\domain_contract-de93acb8fdbea44c.exe)
+0 tests, 0 benchmarks
+     Running tests\kernel_purity.rs (target\debug\deps\kernel_purity-e93e3cfe9ed173d8.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_memory-16d9b820d08991c0.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_model-cb434dbe510dd5da.exe)
+0 tests, 0 benchmarks
+     Running tests\catalog_tests.rs (target\debug\deps\catalog_tests-b8630176e01d59ec.exe)
+0 tests, 0 benchmarks
+     Running tests\limiter_tests.rs (target\debug\deps\limiter_tests-92807073b10da437.exe)
+0 tests, 0 benchmarks
+     Running tests\model_access_policy.rs (target\debug\deps\model_access_policy-0a3f8fc42730b6cd.exe)
+0 tests, 0 benchmarks
+     Running tests\model_contract.rs (target\debug\deps\model_contract-7b8d5c9f4d4e8a89.exe)
+0 tests, 0 benchmarks
+     Running tests\model_schema_drift.rs (target\debug\deps\model_schema_drift-e965108d610a1e74.exe)
+0 tests, 0 benchmarks
+     Running tests\provider_reliability.rs (target\debug\deps\provider_reliability-1ad4aab77f780d5a.exe)
+0 tests, 0 benchmarks
+     Running tests\router_tests.rs (target\debug\deps\router_tests-7367ab019031b6e7.exe)
+0 tests, 0 benchmarks
+     Running tests\stream_invariants.rs (target\debug\deps\stream_invariants-3e28cee9dd2e1c7d.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_platform-b2dbc7bd08ee6d01.exe)
+0 tests, 0 benchmarks
+     Running tests\config_contract.rs (target\debug\deps\config_contract-c621a4f1c57c610a.exe)
+0 tests, 0 benchmarks
+     Running tests\handle_relative.rs (target\debug\deps\handle_relative-ad12767e1f03d7e1.exe)
+0 tests, 0 benchmarks
+     Running tests\ipc_pipe.rs (target\debug\deps\ipc_pipe-973a812ef3093996.exe)
+0 tests, 0 benchmarks
+     Running tests\log_contract.rs (target\debug\deps\log_contract-b9936f8c41d5a01f.exe)
+0 tests, 0 benchmarks
+     Running tests\migrations.rs (target\debug\deps\migrations-0509bc6493992712.exe)
+0 tests, 0 benchmarks
+     Running tests\transactions.rs (target\debug\deps\transactions-2628a53293def213.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_protocol-935ad826d4b0e9d2.exe)
+0 tests, 0 benchmarks
+     Running tests\contracts.rs (target\debug\deps\contracts-410e9343439042ee.exe)
+0 tests, 0 benchmarks
+     Running tests\dependency_rules.rs (target\debug\deps\dependency_rules-5c6950240ff89a48.exe)
+0 tests, 0 benchmarks
+     Running tests\schema_drift.rs (target\debug\deps\schema_drift-ea63c8b033cfd622.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_router-aefb234773ce8058.exe)
+0 tests, 0 benchmarks
+     Running unittests src\main.rs (target\debug\deps\wind_router-83a3b761ac02b35d.exe)
+0 tests, 0 benchmarks
+     Running tests\router_binary_baseline.rs (target\debug\deps\router_binary_baseline-69c31daf52f0e45c.exe)
+0 tests, 0 benchmarks
+     Running tests\router_contract.rs (target\debug\deps\router_contract-d30e2a5f31a7b96a.exe)
+0 tests, 0 benchmarks
+     Running tests\router_dispatch_wait.rs (target\debug\deps\router_dispatch_wait-d15b29f1ba3f44d4.exe)
+0 tests, 0 benchmarks
+     Running tests\router_live_smoke.rs (target\debug\deps\router_live_smoke-c1420f603ca47264.exe)
+live_smoke_against_the_router_binary: test
+
+1 test, 0 benchmarks
+     Running tests\router_persistence_and_recovery.rs 
+(target\debug\deps\router_persistence_and_recovery-4772d10ff28e213e.exe)
+0 tests, 0 benchmarks
+     Running tests\router_phase7_integration.rs (target\debug\deps\router_phase7_integration-6f02861968bdf6fb.exe)
+0 tests, 0 benchmarks
+     Running tests\router_phase7_multiprocess.rs (target\debug\deps\router_phase7_multiprocess-c81c7079df71544f.exe)
+0 tests, 0 benchmarks
+     Running tests\router_production_config.rs (target\debug\deps\router_production_config-903cba64e40d67d1.exe)
+0 tests, 0 benchmarks
+     Running tests\router_quota_pool.rs (target\debug\deps\router_quota_pool-f3d520eb7fb0d6c0.exe)
+0 tests, 0 benchmarks
+     Running tests\router_retention.rs (target\debug\deps\router_retention-0ef624d9b990eeac.exe)
+0 tests, 0 benchmarks
+     Running tests\router_stream_timeouts.rs (target\debug\deps\router_stream_timeouts-2b2a516bb4254c9c.exe)
+0 tests, 0 benchmarks
+     Running ..\..\..\tests\system\wp02_provider_cost.rs (target\debug\deps\wp02_provider_cost-85cd6ecabc4db15a.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_runtime-443c76370d083eee.exe)
+0 tests, 0 benchmarks
+     Running tests\app_lifecycle.rs (target\debug\deps\app_lifecycle-147664b68911bafd.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\beta_isolation\gates.rs (target\debug\deps\beta_isolation_gates-03a9b3de3f9e1df9.exe)
+0 tests, 0 benchmarks
+     Running tests\control_plane.rs (target\debug\deps\control_plane-bd6b02e637ed229f.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\delegation\budget.rs (target\debug\deps\delegation_budget-aa4ec281b332b4c1.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\delegation\recovery_context.rs 
+(target\debug\deps\delegation_recovery_context-b5a5c725842be06f.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\delegation\resource_arbitration.rs 
+(target\debug\deps\delegation_resource_arbitration-88c446a2eb175290.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\delegation\task_dag.rs (target\debug\deps\delegation_task_dag-ba35e0af367aec59.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\delegation\worker_fencing.rs 
+(target\debug\deps\delegation_worker_fencing-069bf29633b49b19.exe)
+0 tests, 0 benchmarks
+     Running tests\dependency_rules.rs (target\debug\deps\dependency_rules-4ce9d96b04ea9217.exe)
+0 tests, 0 benchmarks
+     Running tests\durable_runtime.rs (target\debug\deps\durable_runtime-bb5bc0b9fddd0700.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\engine_recovery\gates.rs (target\debug\deps\engine_recovery-9c877ea35d2e6f7c.exe)
+0 tests, 0 benchmarks
+     Running tests\g03_chat.rs (target\debug\deps\g03_chat-b77c371b9ecdd3b3.exe)
+0 tests, 0 benchmarks
+     Running tests\g04_e2e.rs (target\debug\deps\g04_e2e-246278861e2f5abf.exe)
+0 tests, 0 benchmarks
+     Running tests\g04_stabilization.rs (target\debug\deps\g04_stabilization-11ca57cf5820905a.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\installation\gates.rs (target\debug\deps\installation_gates-4e847db19c044152.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\integration_gate\gate.rs (target\debug\deps\integration_gate-b3f4c8781b878ecc.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\integration_gate\browser.rs 
+(target\debug\deps\integration_gate_browser-b31229b4da315789.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\integration_gate\conformance.rs 
+(target\debug\deps\integration_gate_conformance-2470199652dc0665.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\integration_gate\desktop.rs 
+(target\debug\deps\integration_gate_desktop-04cb50387fe52a80.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\integration_gate\mcp.rs (target\debug\deps\integration_gate_mcp-0c464e309ae90553.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\memory_skills\gates.rs (target\debug\deps\memory_skills_gates-7419ba4f79927f60.exe)
+0 tests, 0 benchmarks
+     Running tests\p15_optimization.rs (target\debug\deps\p15_optimization-15d141889f608e5c.exe)
+0 tests, 0 benchmarks
+     Running tests\p19_context_pack.rs (target\debug\deps\p19_context_pack-bd1b9c87f777aa74.exe)
+0 tests, 0 benchmarks
+     Running tests\p20_verification_auto.rs (target\debug\deps\p20_verification_auto-b91179c563173ab0.exe)
+0 tests, 0 benchmarks
+     Running tests\p21_closed_loop.rs (target\debug\deps\p21_closed_loop-15ca2fed4e3e2159.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\promotion\gates.rs (target\debug\deps\promotion_gates-87d609e71018bf58.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\recording\gates.rs (target\debug\deps\recording_gates-d2a6f3311caba274.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\restore\gates.rs (target\debug\deps\restore_gates-b4c12261df6b83b4.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\soak\gates.rs (target\debug\deps\soak_gates-bffea2a11240146f.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\upgrade\gates.rs (target\debug\deps\upgrade_gates-30855fba50ed6dc2.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\wp01_foundation.rs (target\debug\deps\wp01_foundation-8e07fa154831b029.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\wp05_native_bridges.rs (target\debug\deps\wp05_native_bridges-3d590e63396ea755.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\wp06_recording.rs (target\debug\deps\wp06_recording-914896853b497683.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\wp07_course_pilot.rs (target\debug\deps\wp07_course_pilot-b4e142c4be790ad1.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\wp08_schedule_recovery.rs 
+(target\debug\deps\wp08_schedule_recovery-3dbc73056a7aabd9.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\wp09_meshy_asset.rs (target\debug\deps\wp09_meshy_asset-3cbc7759e2af8e96.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\wp10_blender_interchange.rs 
+(target\debug\deps\wp10_blender_interchange-68760f67c2387612.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\wp11_unreal_cinematic.rs (target\debug\deps\wp11_unreal_cinematic-a47199f74a64ca44.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\wp12_evolution_memory.rs (target\debug\deps\wp12_evolution_memory-3a11b412b4d18472.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\wp13_unity_slice.rs (target\debug\deps\wp13_unity_slice-ec7989edc7c22e73.exe)
+0 tests, 0 benchmarks
+     Running ..\..\tests\system\wp14_release_v1.rs (target\debug\deps\wp14_release_v1-69f8106590b17570.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_security-632c4114088c63e3.exe)
+0 tests, 0 benchmarks
+     Running tests\credential_masking.rs (target\debug\deps\credential_masking-9500f87c7f25a38d.exe)
+0 tests, 0 benchmarks
+     Running tests\policy.rs (target\debug\deps\policy-606a9b245639274b.exe)
+0 tests, 0 benchmarks
+     Running tests\sandbox_preflight.rs (target\debug\deps\sandbox_preflight-d073585fca40b815.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_session-923889da7dce8efc.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_skills-0e8253362b0b3ef7.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_supervisor-def32ace807e5cf8.exe)
+0 tests, 0 benchmarks
+     Running unittests src\main.rs (target\debug\deps\wind_supervisor-12c3707e7da0b275.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_tooling-6caef2101fd0cd04.exe)
+0 tests, 0 benchmarks
+     Running tests\intent_reconciliation_tests.rs (target\debug\deps\intent_reconciliation_tests-6f391531ccec694c.exe)
+0 tests, 0 benchmarks
+     Running unittests src\lib.rs (target\debug\deps\wind_workspace-c6d50d9d622187b2.exe)
+0 tests, 0 benchmarks
+     Running tests\path_authority.rs (target\debug\deps\path_authority-5f4b5c5718d55606.exe)
+0 tests, 0 benchmarks
+   Doc-tests wind_adapters
+0 tests, 0 benchmarks
+   Doc-tests wind_agent
+0 tests, 0 benchmarks
+   Doc-tests wind_architecture_tests
+0 tests, 0 benchmarks
+   Doc-tests wind_capture
+0 tests, 0 benchmarks
+   Doc-tests wind_cli
+0 tests, 0 benchmarks
+   Doc-tests wind_code_intelligence
+0 tests, 0 benchmarks
+   Doc-tests wind_context
+0 tests, 0 benchmarks
+   Doc-tests wind_desktop
+0 tests, 0 benchmarks
+   Doc-tests wind_evaluation
+0 tests, 0 benchmarks
+   Doc-tests wind_evolution
+0 tests, 0 benchmarks
+   Doc-tests wind_fixtures
+0 tests, 0 benchmarks
+   Doc-tests wind_host
+0 tests, 0 benchmarks
+   Doc-tests wind_integration_blender
+0 tests, 0 benchmarks
+   Doc-tests wind_integration_browser
+0 tests, 0 benchmarks
+   Doc-tests wind_integration_desktop
+0 tests, 0 benchmarks
+   Doc-tests wind_integration_host
+0 tests, 0 benchmarks
+   Doc-tests wind_integration_mcp
+0 tests, 0 benchmarks
+   Doc-tests wind_integration_meshy
+0 tests, 0 benchmarks
+   Doc-tests wind_integration_research
+0 tests, 0 benchmarks
+   Doc-tests wind_integration_sdk
+0 tests, 0 benchmarks
+   Doc-tests wind_integration_unity
+0 tests, 0 benchmarks
+   Doc-tests wind_integration_unreal
+0 tests, 0 benchmarks
+   Doc-tests wind_integration_vscode
+0 tests, 0 benchmarks
+   Doc-tests wind_kernel
+kernel\wind-kernel\src\macros.rs - macros::string_enum (line 13): test
+
+1 test, 0 benchmarks
+   Doc-tests wind_memory
+0 tests, 0 benchmarks
+   Doc-tests wind_model
+0 tests, 0 benchmarks
+   Doc-tests wind_platform
+0 tests, 0 benchmarks
+   Doc-tests wind_protocol
+0 tests, 0 benchmarks
+   Doc-tests wind_router
+0 tests, 0 benchmarks
+   Doc-tests wind_runtime
+0 tests, 0 benchmarks
+   Doc-tests wind_security
+0 tests, 0 benchmarks
+   Doc-tests wind_session
+0 tests, 0 benchmarks
+   Doc-tests wind_skills
+0 tests, 0 benchmarks
+   Doc-tests wind_supervisor
+0 tests, 0 benchmarks
+   Doc-tests wind_tooling
+0 tests, 0 benchmarks
+   Doc-tests wind_workspace
+0 tests, 0 benchmarks

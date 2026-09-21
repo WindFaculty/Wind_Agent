@@ -1,0 +1,17 @@
+{
+    "name":  "a05-hung",
+    "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File D:\\code_ca_nhan\\WindAgent\\artifacts\\product-completion\\P00\\20260921T164636Z-ed8f01f\\outputs\\hung-test.ps1",
+    "work_dir":  "D:\\code_ca_nhan\\WindAgent",
+    "category":  "e2e",
+    "stage":  "running",
+    "pid":  23308,
+    "started_utc":  "2026-09-21T18:22:25.2252114Z",
+    "deadline_utc":  "2026-09-21T18:22:40.2252114Z",
+    "timeout_seconds":  15,
+    "heartbeat_utc":  "2026-09-21T18:22:45.6160987Z",
+    "status":  "TIMEOUT",
+    "exit_code":  null,
+    "finished_utc":  "2026-09-21T18:22:46.8182961Z",
+    "failure_reason":  "deadline reached; process tree terminated",
+    "process_tree":  "D:\\code_ca_nhan\\WindAgent\\artifacts\\product-completion\\P00\\runner\\a05-hung\\process-tree.txt"
+}

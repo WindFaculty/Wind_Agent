@@ -1,0 +1,9 @@
+﻿captured_utc=2026-09-21T18:22:46.0721736Z
+root_pid=23308
+pid=23308 parent=15308 name=cmd.exe cmd=cmd.exe /c "D:\code_ca_nhan\WindAgent\artifacts\product-completion\P00\runner\a05-hung\invoke.cmd"
+pid=23512 parent=23308 name=AsusOSD.exe cmd=
+pid=23732 parent=23308 name=conhost.exe cmd=\??\C:\Windows\system32\conhost.exe 0x4
+pid=12172 parent=23308 name=cmd.exe cmd=cmd  /c powershell -NoProfile -ExecutionPolicy Bypass -File D:\code_ca_nhan\WindAgent\artifacts\product-completion\P00\20260921T164636Z-ed8f01f\outputs\hung-test.ps1 
+pid=2256 parent=12172 name=powershell.exe cmd=powershell  -NoProfile -ExecutionPolicy Bypass -File D:\code_ca_nhan\WindAgent\artifacts\product-completion\P00\20260921T164636Z-ed8f01f\outputs\hung-test.ps1 
+pid=25640 parent=2256 name=powershell.exe cmd="C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command Start-Sleep -Seconds 600 
+pid=30640 parent=25640 name=conhost.exe cmd=\??\C:\Windows\system32\conhost.exe 0x4
