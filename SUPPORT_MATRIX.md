@@ -1,16 +1,25 @@
 # SUPPORT MATRIX — WindAgent v1 (Private Release)
 
 - **Product version**: `1.0.0`
-- **Baseline commit**: `eea879a907ae3d9da6d950d2861a6762ac7fcb32`
-- **Classification**: `STABLE_PRODUCT_READY` (WP00..WP13 complete)
+- **Baseline commit of the historical claim**: `eea879a907ae3d9da6d950d2861a6762ac7fcb32`
+- **Classification**: `DEVELOPMENT_BASELINE` — **not accepted as a product release**.
+  P00 (baseline freeze) is in progress and no phase gate has been closed under the
+  real-acceptance plan (`WindAgent_Completion_Plan_Real_Acceptance_v3.md`).
 - **Signature policy**: `UNSIGNED_PRIVATE_V1` — this is a private personal build.
   It is **not** Authenticode-signed and must never be presented as a signed
   commercial publisher release.
 
-This matrix states what has actually been accepted on the reference machine and
-what has not. A capability that is only proven against fixtures is marked
-`MOCK-VALIDATED`, never `STABLE`. The rule from the product plan (§WP14 gate)
-applies: a capability that does not pass does not carry the stable label.
+This matrix states what has been accepted on the reference machine and what has
+not. The statuses below are **historical WP00..WP13 claims kept for
+traceability**; they are not re-verified by P00. The authoritative,
+evidence-linked matrix is
+`artifacts/product-completion/P00/<run-id>/capability-matrix.md`. A capability
+whose production call path does not exist at the current candidate, or whose
+test is fixture-only, is not "stable" regardless of the historical label.
+
+A capability that is only proven against fixtures is marked `MOCK_VALIDATED`,
+never `STABLE`. A capability whose evidence predates the current candidate and
+has not been re-run under its phase gate is `NOT_REVERIFIED`.
 
 ## Reference machine (Khoa)
 
@@ -28,19 +37,30 @@ applies: a capability that does not pass does not carry the stable label.
 
 ## Capability matrix
 
-| Capability | Status | Tested version / target | Evidence | Notes |
+| Capability | Status | Evidence level | Gate that must re-accept it | Notes |
 |---|---|---|---|---|
-| Coding | STABLE | WindAgent 1.0.0, holdout pilot | `wp14_release_v1` design + `holdout` suite | 12-task pilot, independent grader, pass rate >= 80%, zero false success |
-| VS Code | STABLE | Microsoft VS Code, command allowlist | WP05 native bridges | Buffer-revision conflict guard; no silent overwrite |
-| Edge | STABLE | Microsoft Edge, persistent profile | WP05 native bridges | One profile owner; expired login requests re-login, never dumps cookies |
-| Record 1080p60 | STABLE | 1920x1080 @ 60 FPS | WP06 native recorder | Decode-verified segments, independent counters |
-| Record 1600p60 | MOCK-VALIDATED | 1600x1200 @ 60 FPS | WP06 separate soak design | Requires the matching display; never stretched to 16:9 |
-| Blender | STABLE | Blender 4.5.12 LTS | WP10 Blender interchange | Save/reopen, scene report, effect unsupported reported clearly |
-| Unreal | STABLE | Unreal Engine 5.8.2 | WP11 cinematic pipeline | Frame manifest/checkpoint recovery, no paid-asset recreation |
-| Unity | PARTIAL | Unity Hub present; Editor optional | WP13 Unity native slice | Discovery/version/batchmode contracts proven; live batchmode blocked without Editor |
-| Evolution | STABLE | WindAgent 1.0.0 beta channel | WP12 evolution/memory | Independent evaluator, promotion boundary, sourced memory |
-| Installer / upgrade | STABLE | user-scope bundle 1.0.0 -> 1.1.0 | `wp14_release_v1` | Snapshot backup, schema migration, health-failure rollback |
-| Diagnostics / runbook | STABLE | export + 6 incidents | `wp14_release_v1` | 100% secret redaction; hung task, 429, expired login, low disk, version skew, provider outage |
+| Coding | `PILOT_ONLY` | 12-task pilot on `eea879a`; full campaign not run | P14A | P00 baseline fixed the migration checksum; no parity claim |
+| VS Code | `NOT_REVERIFIED` | dev-dependency only at current candidate; no production call site | P05 | `wind-integration-vscode` is not in the `wind-host` dependency closure |
+| Edge | `NOT_REVERIFIED` | dev-dependency only; no production call site | P06 | `wind-integration-browser` backend is fixture-only in production terms |
+| Record 1080p60 | `NOT_REVERIFIED` | capture crate linked but not called from a shipped path | P07, P08 | Requires WGC/WASAPI native acceptance and 120-minute soak |
+| Record 1600p60 | `MOCK_VALIDATED` | separate soak design only | P08 | Requires the matching display; never stretched to 16:9 |
+| Blender | `NOT_REVERIFIED` | dev-dependency only | P10 | Needs native process acceptance through the host |
+| Unreal | `NOT_REVERIFIED` | dev-dependency only | P10, P11 | Needs real editor render and project reopen |
+| Unity | `PARTIAL` | discovery/version/batchmode contracts proven | P13A | Live `-batchmode` blocked until an Editor is installed |
+| Evolution | `NOT_REVERIFIED` | linked but no shipped call site | P13B | Promotion remains a Khoa decision |
+| Installer / upgrade | `NOT_REVERIFIED` | isolated-root flow on the reference machine only | P14B | P00 verified DB migration compatibility (v5→v7) and fresh DB, not packaging |
+| Diagnostics / runbook | `NOT_REVERIFIED` | WP14 design | P14B | Redaction proven for the tested paths only |
+
+## P00 baseline findings (this run)
+
+- Migration checksums were checkout-line-ending dependent; a fresh Windows
+  worktree could not open a released database. Fixed in `0c0a2b1`
+  (`migration::checksum` normalizes CRLF→LF, `migrations/*.sql` pinned to LF).
+- The `g04_e2e::e2e_06_cancel_terminates_a_running_process` test, excluded from
+  full-suite runs since WA02, passes 5/5 plus the full `g04_e2e` target on the
+  P00 candidate; no orphan child processes remain.
+- Full workspace suite on the P00 candidate: 1807 passed, 0 failed, 4 ignored
+  (3 live-provider tests without a key, 1 ignored doctest).
 
 ## Install & data policy
 
@@ -63,10 +83,14 @@ applies: a capability that does not pass does not carry the stable label.
 
 ## Not yet proven (honest gaps)
 
-- A clean Windows install on a **separate clean profile / VM** was not executed
-  in this release; the install/uninstall/upgrade flow is exercised on the
-  reference machine in an isolated temporary root.
+- A clean Windows install on a **separate clean profile / VM** has not been
+  executed; the install/uninstall/upgrade flow is exercised on the reference
+  machine in an isolated temporary root.
 - The public Authenticode signature and the marketplace listing are out of
   scope for the private v1.
 - Unity live `-batchmode` is blocked until a supported Editor binary is
   installed (see WP13 handover).
+- The supervisor release code still carries the historical
+  `StableProductReady` classification (`apps/supervisor/src/baseline.rs`); the
+  release decision is deferred to P14B and must not be read as an accepted
+  product claim.
