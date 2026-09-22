@@ -1,0 +1,15 @@
+{
+    "name":  "p03-full-regression-final",
+    "command":  "rtk proxy cargo test --workspace --locked --all-features",
+    "work_dir":  "D:\\code_ca_nhan\\WindAgent",
+    "category":  "unit",
+    "stage":  "p03-full-regression-final",
+    "pid":  20080,
+    "started_utc":  "2026-09-22T16:54:08.2096454Z",
+    "deadline_utc":  "2026-09-22T17:24:08.2096454Z",
+    "timeout_seconds":  1800,
+    "heartbeat_utc":  "2026-09-22T17:03:42.7387485Z",
+    "status":  "PASS",
+    "exit_code":  0,
+    "finished_utc":  "2026-09-22T17:03:47.7538682Z"
+}

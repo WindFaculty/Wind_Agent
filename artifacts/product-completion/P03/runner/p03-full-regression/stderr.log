@@ -1,0 +1,61 @@
+   Compiling wind-integration-browser v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-browser)
+   Compiling wind-platform v0.1.0 (D:\code_ca_nhan\WindAgent\platform\wind-platform)
+   Compiling wind-workspace v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\workspace\wind-workspace)
+   Compiling wind-integration-vscode v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-vscode)
+   Compiling wind-integration-blender v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-blender)
+   Compiling wind-integration-unreal v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-unreal)
+   Compiling wind-integration-research v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-research)
+   Compiling wind-integration-unity v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-unity)
+   Compiling wind-security v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\security\wind-security)
+   Compiling wind-integration-host v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-host)
+   Compiling wind-skills v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\skills\wind-skills)
+   Compiling wind-capture v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\capture)
+   Compiling wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+   Compiling wind-router v0.1.0 (D:\code_ca_nhan\WindAgent\services\router\wind-router)
+warning: unused import: `serde_json::json`
+  --> services\router\wind-router\tests\p02_provider_process.rs:22:5
+   |
+22 | use serde_json::json;
+   |     ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+   Compiling wind-adapters v0.1.0 (D:\code_ca_nhan\WindAgent\adapters\wind-adapters)
+warning: `wind-router` (test "p02_provider_process") generated 1 warning (run `cargo fix --test "p02_provider_process" -p wind-router` to apply 1 suggestion)
+   Compiling wind-cli v0.1.0 (D:\code_ca_nhan\WindAgent\apps\cli)
+   Compiling wind-host v0.1.0 (D:\code_ca_nhan\WindAgent\apps\host)
+   Compiling wind-desktop v0.1.0 (D:\code_ca_nhan\WindAgent\apps\desktop)
+   Compiling wind-integration-desktop v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-desktop)
+   Compiling wind-session v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\agent\session\wind-session)
+   Compiling wind-protocol v0.1.0 (D:\code_ca_nhan\WindAgent\protocol\wind-protocol)
+   Compiling wind-integration-meshy v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-meshy)
+   Compiling wind-integration-mcp v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-mcp)
+   Compiling wind-integration-sdk v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-sdk)
+   Compiling wind-architecture-tests v0.1.0 (D:\code_ca_nhan\WindAgent\crates\wind-architecture-tests)
+warning: variable does not need to be mutable
+   --> apps\host\..\..\tests\system\p03_integration_dispatch.rs:376:9
+    |
+376 |     let mut host = spawn_host(&pipe, workspace.path(), &[]);
+    |         ----^^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `wind-host` (test "p03_integration_dispatch") generated 1 warning (run `cargo fix --test "p03_integration_dispatch" -p wind-host` to apply 1 suggestion)
+error[E0063]: missing fields `handshake_max_bytes` and `stderr_cap_bytes` in initializer of `PluginLaunchSpec`
+    --> apps\host\..\..\tests\system\wp03_goal_deliverable.rs:1088:5
+     |
+1088 |     PluginLaunchSpec {
+     |     ^^^^^^^^^^^^^^^^ missing `handshake_max_bytes` and `stderr_cap_bytes`
+
+For more information about this error, try `rustc --explain E0063`.
+error: could not compile `wind-host` (test "wp03_goal_deliverable") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error[E0063]: missing fields `cancel_requested`, `effect_state`, `reconcile` and 1 other field in initializer of `CodingExecutionView`
+   --> apps\desktop\src\testing.rs:144:12
+    |
+144 |         Ok(CodingExecutionView {
+    |            ^^^^^^^^^^^^^^^^^^^ missing `cancel_requested`, `effect_state`, `reconcile` and 1 other field
+
+error: could not compile `wind-desktop` (lib test) due to 1 previous error

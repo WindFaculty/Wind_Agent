@@ -1,0 +1,71 @@
+{
+  "phase": "P03",
+  "run_id": "20260922T164235Z-bb07246",
+  "candidate_sha": "bb07246ff5d4e62d58cdb9ee46d6ee718046ce67",
+  "results": [
+    {
+      "id": "P03-A01",
+      "attribute": ["PROCESS", "NATIVE"],
+      "expected": "Production host dispatches a Blender import/export operation: real plugin process, real Blender, durable operation and receipt.",
+      "actual": "wind-host accepted blender.inspect_scene/normalize/export over the pipe; plugin handshake HEALTHY with application_version 4.5; operation and receipt persisted in integration_dispatch tables.",
+      "verdict": "PASS",
+      "evidence": "runner/p03-native-acceptance/stdout.log (test p03_a01_host_dispatches_blender_import_and_export)"
+    },
+    {
+      "id": "P03-A02",
+      "attribute": ["PROCESS"],
+      "expected": "Kill the integration after the effect but before the receipt; restart the host and reconcile by output/hash without replaying an unknown effect.",
+      "actual": "Restart reconciled the durable intent against the on-disk output; no blind replay, no duplicate effect.",
+      "verdict": "PASS",
+      "evidence": "runner/p03-native-acceptance/stdout.log (test p03_a02_effect_without_receipt_is_reconciled_not_replayed)"
+    },
+    {
+      "id": "P03-A03",
+      "attribute": ["PROCESS"],
+      "expected": "Wrong digest, wrong protocol, oversize or malformed plugin responses are rejected clearly; host stays healthy and memory bounded.",
+      "actual": "All four fault classes rejected with typed UNAVAILABLE details (digest mismatch, protocol 999 vs pinned 1, 262144-byte handshake limit, invalid handshake JSON); host continued serving.",
+      "verdict": "PASS",
+      "evidence": "runner/p03-native-acceptance/stdout.log (test p03_a03_bad_plugin_is_rejected_and_host_stays_healthy)"
+    },
+    {
+      "id": "P03-A04",
+      "attribute": ["PROCESS"],
+      "expected": "A hung child with a grandchild is cleaned up on cancel/timeout; the receipt never records success.",
+      "actual": "Adapter timed out after 3000 ms with EFFECT_UNKNOWN_REQUIRES_RECONCILE; the process tree was terminated and no success receipt was written.",
+      "verdict": "PASS",
+      "evidence": "runner/p03-native-acceptance/stdout.log (test p03_a04_hung_child_tree_is_cleaned_up_without_success)"
+    },
+    {
+      "id": "P03-A05",
+      "attribute": ["PROCESS"],
+      "expected": "Two tasks writing the same project: one writer; a stale owner returning later is fenced.",
+      "actual": "Lease/generation fencing rejected the stale owner and kept a single writer.",
+      "verdict": "PASS",
+      "evidence": "runner/p03-native-acceptance/stdout.log (test p03_a05_single_writer_and_stale_owner_fence)"
+    },
+    {
+      "id": "P03-A06",
+      "attribute": ["PROCESS"],
+      "expected": "Removing the integration executable makes the capability unavailable and the tool call fail clearly, with no fixture fallback.",
+      "actual": "Capability reported UNAVAILABLE for the removed plugin; the call failed with a typed error and no fixture substitution.",
+      "verdict": "PASS",
+      "evidence": "runner/p03-native-acceptance/stdout.log (test p03_a06_removed_plugin_is_unavailable_without_fixture_fallback)"
+    },
+    {
+      "id": "P03-REG-FULL",
+      "attribute": ["PROCESS"],
+      "expected": "Full workspace regression on the candidate has a clean verdict.",
+      "actual": "cargo test --workspace --locked --all-features: 1861 passed, 0 failed, 7 ignored (6 live-provider tests requiring OPENROUTER_API_KEY, 1 doctest).",
+      "verdict": "PASS",
+      "evidence": "runner/p03-full-regression-final/{stdout.log,stderr.log,state.json,exitcode.txt}"
+    }
+  ],
+  "totals": {
+    "acceptance_passed": 7,
+    "acceptance_failed": 0,
+    "acceptance_blocked": 0,
+    "ignored_explained": 7,
+    "timeouts": 0
+  },
+  "verdict": "PASS"
+}

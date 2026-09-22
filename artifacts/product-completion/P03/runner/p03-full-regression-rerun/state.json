@@ -1,0 +1,15 @@
+{
+    "name":  "p03-full-regression-rerun",
+    "command":  "rtk proxy cargo test --workspace --locked --all-features",
+    "work_dir":  "D:\\code_ca_nhan\\WindAgent",
+    "category":  "unit",
+    "stage":  "p03-full-regression-rerun",
+    "pid":  11516,
+    "started_utc":  "2026-09-22T16:45:30.8444571Z",
+    "deadline_utc":  "2026-09-22T17:15:30.8444571Z",
+    "timeout_seconds":  1800,
+    "heartbeat_utc":  "2026-09-22T16:53:24.7612631Z",
+    "status":  "FAIL",
+    "exit_code":  101,
+    "finished_utc":  "2026-09-22T16:53:29.4453616Z"
+}
