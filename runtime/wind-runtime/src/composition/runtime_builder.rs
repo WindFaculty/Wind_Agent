@@ -13,6 +13,7 @@
 use crate::bootstrap::app::{App, AppDependencies, AppOptions, LoggingMode};
 use crate::bootstrap::error::AppError;
 use crate::bootstrap::id_source::SystemIdSource;
+use crate::composition::integrations::IntegrationRuntime;
 use crate::composition::chat_commands::ChatCommandHandler;
 use crate::composition::core_modules::{CommandDispatcher, RuntimeCore};
 use crate::composition::providers::{resolve_router_endpoint, ModelRuntime, RouterSettings};
@@ -68,6 +69,9 @@ pub struct RuntimeOptions {
     /// ADR-017 Phase 6: secret-free progress observer attached to the router
     /// client (CLI renderer, diagnostics).
     pub router_progress: Option<Arc<dyn wind_router::RouterProgressSink>>,
+    /// P03: integration plugin deployment override (tests); production reads
+    /// `config/integrations.toml`, falling back to the packaged plugin.
+    pub integrations: Option<crate::composition::IntegrationsConfig>,
 }
 
 impl RuntimeOptions {
@@ -89,6 +93,7 @@ impl RuntimeOptions {
             router_url: None,
             router_token: None,
             router_progress: None,
+            integrations: None,
         }
     }
 }
@@ -102,6 +107,8 @@ pub struct WindRuntime {
     pub models: ModelFacade,
     pub tools: ToolFacade,
     pub artifacts: ArtifactFacade,
+    /// P03: production integration dispatch (plugin processes, durable gate).
+    pub integrations: IntegrationRuntime,
     pub(crate) core: Arc<RuntimeCore>,
     app: App,
     recovery: RecoverySummary,
@@ -308,6 +315,25 @@ impl WindRuntime {
             );
         }
 
+        // WA05/P03: integration plugins are real processes registered behind
+        // the single execution gate. A missing backend is unavailable; no
+        // fixture adapter is ever substituted. Interrupted operations are
+        // reconciled from durable evidence inside `open`.
+        let integrations = IntegrationRuntime::open_with(
+            &options.workspace_root,
+            Arc::clone(&storage),
+            1,
+            options.integrations.clone(),
+        )?;
+        if !integrations.capabilities().is_empty() {
+            for capability in integrations.capabilities() {
+                eprintln!(
+                    "wind-runtime integration capability={} state={} detail={}",
+                    capability.capability, capability.state, capability.detail
+                );
+            }
+        }
+
         // WA01 B03: a held turn with an unresolved external effect cannot be
         // resumed; finalize it honestly instead of leaving a non-terminal turn
         // that blocks `session complete` forever. Resumable holds stay held.
@@ -374,6 +400,7 @@ impl WindRuntime {
             models: ModelFacade::new(Arc::clone(&core)),
             tools: ToolFacade::new(Arc::clone(&core)),
             artifacts: ArtifactFacade::new(Arc::clone(&core)),
+            integrations,
             core,
             app,
             recovery,

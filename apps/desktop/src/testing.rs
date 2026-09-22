@@ -151,6 +151,10 @@ impl ControlPlaneClient for FakePlane {
             failure: None,
             accepted_at: "2026-09-18T00:00:00Z".to_string(),
             updated_at: "2026-09-18T00:00:01Z".to_string(),
+            cancel_requested: false,
+            effect_state: "COMPLETED".to_string(),
+            reconciled_at: None,
+            reconcile: None,
         })
     }
 

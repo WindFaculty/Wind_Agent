@@ -14,8 +14,8 @@
 //! 6. `test_malformed_tool_definition_rejects_registration` — an invalid tool
 //!    definition never reaches the catalog.
 
-use std::cell::Cell;
-use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 use serde_json::json;
 
@@ -63,7 +63,7 @@ struct CountingAdapter {
     handshake: IntegrationHandshake,
     capability: String,
     tools: Vec<ToolDefinition>,
-    invocations: Rc<Cell<usize>>,
+    invocations: Arc<AtomicUsize>,
 }
 
 impl CountingAdapter {
@@ -71,7 +71,7 @@ impl CountingAdapter {
         capability: &str,
         operations: &[&str],
         tools: Vec<ToolDefinition>,
-        invocations: Rc<Cell<usize>>,
+        invocations: Arc<AtomicUsize>,
     ) -> Self {
         Self {
             handshake: fixtures::healthy_handshake(capability, operations),
@@ -96,7 +96,7 @@ impl IntegrationAdapter for CountingAdapter {
     }
 
     fn invoke(&mut self, _call: &AdapterCall) -> Result<AdapterOutcome, AdapterError> {
-        self.invocations.set(self.invocations.get() + 1);
+        self.invocations.fetch_add(1, Ordering::SeqCst);
         Ok(AdapterOutcome::NoEffect {
             observed_at: fixtures::fixed_time(),
         })
@@ -116,7 +116,7 @@ fn test_tool_schema_registration_and_version_pinning() {
             "browser",
             &["browser.observe"],
             vec![fixtures::read_only_tool()],
-            Rc::new(Cell::new(0)),
+            Arc::new(AtomicUsize::new(0)),
         )),
     )
     .unwrap();
@@ -186,7 +186,7 @@ fn test_uninstalled_plugin_blocks_tool_promotion_and_dispatch() {
             "desktop",
             &["desktop.observe"],
             vec![fixtures::idempotent_tool()],
-            Rc::new(Cell::new(0)),
+            Arc::new(AtomicUsize::new(0)),
         )),
     )
     .unwrap();
@@ -209,7 +209,7 @@ fn test_uninstalled_plugin_blocks_tool_promotion_and_dispatch() {
 
 #[test]
 fn test_missing_grant_denies_before_adapter_execution() {
-    let invocations = Rc::new(Cell::new(0));
+    let invocations = Arc::new(AtomicUsize::new(0));
     let mut host = IntegrationHost::new();
     host.register_adapter(
         manifest_for("browser", "browser"),
@@ -239,7 +239,7 @@ fn test_missing_grant_denies_before_adapter_execution() {
         HostError::Gate(GateError::PermissionDenied { .. })
     ));
     assert_eq!(
-        invocations.get(),
+        invocations.load(Ordering::SeqCst),
         0,
         "denied work must never reach the adapter"
     );
@@ -255,7 +255,7 @@ fn test_missing_grant_denies_before_adapter_execution() {
 
 #[test]
 fn test_settled_operation_idempotency() {
-    let invocations = Rc::new(Cell::new(0));
+    let invocations = Arc::new(AtomicUsize::new(0));
     let mut host = IntegrationHost::new();
     host.register_adapter(
         manifest_for("browser", "browser"),
@@ -285,7 +285,7 @@ fn test_settled_operation_idempotency() {
         .unwrap();
     assert_eq!(first.receipt.status, ReceiptStatus::Succeeded);
     assert!(!first.deduplicated);
-    assert_eq!(invocations.get(), 1);
+    assert_eq!(invocations.load(Ordering::SeqCst), 1);
 
     // Re-dispatching the same settled operation returns its receipt verbatim.
     let replay = host
@@ -302,7 +302,7 @@ fn test_settled_operation_idempotency() {
     assert_eq!(replay.receipt.status, ReceiptStatus::Succeeded);
     assert_eq!(replay.receipt.operation_id, "op_settled");
     assert_eq!(
-        invocations.get(),
+        invocations.load(Ordering::SeqCst),
         1,
         "the adapter is invoked exactly once"
     );
@@ -322,7 +322,7 @@ fn test_manifest_capability_mismatch_rejects_registration() {
                 "browser",
                 &["browser.observe"],
                 vec![fixtures::read_only_tool()],
-                Rc::new(Cell::new(0)),
+                Arc::new(AtomicUsize::new(0)),
             )),
         )
         .unwrap_err();
@@ -344,7 +344,7 @@ fn test_malformed_tool_definition_rejects_registration() {
                 "browser",
                 &["browser.observe"],
                 vec![fixtures::invalid_tool()],
-                Rc::new(Cell::new(0)),
+                Arc::new(AtomicUsize::new(0)),
             )),
         )
         .unwrap_err();

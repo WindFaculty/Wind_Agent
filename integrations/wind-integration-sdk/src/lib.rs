@@ -20,6 +20,7 @@ pub mod error;
 pub mod fixtures;
 pub mod handshake;
 pub mod receipt;
+pub mod rpc;
 pub mod schema;
 
 pub use adapter::{
@@ -42,5 +43,9 @@ pub use handshake::{
 };
 pub use receipt::{
     ArtifactRef, EffectStatus, Receipt, ReceiptStatus, SafeDiagnostics,
+};
+pub use rpc::{
+    decode_message, decode_reply, encode_message, now_utc, safe_diagnostic, RpcContractError,
+    RpcError, RpcMessage, RpcReply, MAX_RPC_PAYLOAD_BYTES, RPC_SCHEMA_VERSION,
 };
 pub use schema::{is_usable_schema, validate_arguments};

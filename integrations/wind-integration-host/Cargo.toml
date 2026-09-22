@@ -9,6 +9,7 @@ description = "WA05 integration host: the single execution gate, framed-RPC proc
 
 [dependencies]
 wind-kernel.workspace = true
+wind-platform.workspace = true
 wind-security.workspace = true
 wind-workspace.workspace = true
 wind-integration-sdk.workspace = true

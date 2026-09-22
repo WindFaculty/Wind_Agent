@@ -55,7 +55,10 @@ pub use manifest::{
 pub use operations::{
     BlendLease, BlendLock, CheckpointStore, OperationGuard, OperationState,
 };
-pub use pipeline::{export_blend, import_and_normalize, inspect_blend, thumbnail_render};
+pub use pipeline::{
+    export_blend, import_and_normalize, import_normalize_and_save, inspect_blend,
+    thumbnail_render,
+};
 pub use scene::{
     is_metric_scale, validate_scene, EffectObservation, FindingSeverity, MaterialMetadata,
     NormalizationRecord, ObjectMetadata, OriginPolicy, SceneInspectionReport, SceneValidation,

@@ -132,6 +132,16 @@ pub enum PluginError {
     VersionMismatch(String),
     #[error("plugin {0} has no launch spec")]
     NoLaunchSpec(String),
+    #[error("plugin call timed out after {ms} ms; the process tree was cleaned up")]
+    CallTimedOut { ms: u64 },
+    #[error("plugin call was cancelled; the process tree was cleaned up")]
+    CallCancelled,
+    #[error("plugin transport closed: {0}")]
+    TransportClosed(String),
+    #[error("plugin reply rejected: {0}")]
+    Protocol(String),
+    #[error("capability {0} is unavailable")]
+    CapabilityUnavailable(String),
 }
 
 impl From<IntegrationError> for PluginError {

@@ -59,10 +59,14 @@ pub enum ControlMethod {
     CredentialStatus,
     CredentialDelete,
     EmergencyStop,
+    IntegrationStatus,
+    IntegrationDispatch,
+    IntegrationGet,
+    IntegrationReconcile,
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 21] = [
+    pub const ALL: [ControlMethod; 25] = [
         ControlMethod::Health,
         ControlMethod::TaskCreate,
         ControlMethod::TaskExecute,
@@ -84,6 +88,10 @@ impl ControlMethod {
         ControlMethod::CredentialStatus,
         ControlMethod::CredentialDelete,
         ControlMethod::EmergencyStop,
+        ControlMethod::IntegrationStatus,
+        ControlMethod::IntegrationDispatch,
+        ControlMethod::IntegrationGet,
+        ControlMethod::IntegrationReconcile,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -109,6 +117,10 @@ impl ControlMethod {
             ControlMethod::CredentialStatus => "credential_status",
             ControlMethod::CredentialDelete => "credential_delete",
             ControlMethod::EmergencyStop => "emergency_stop",
+            ControlMethod::IntegrationStatus => "integration_status",
+            ControlMethod::IntegrationDispatch => "integration_dispatch",
+            ControlMethod::IntegrationGet => "integration_get",
+            ControlMethod::IntegrationReconcile => "integration_reconcile",
         }
     }
 
@@ -136,6 +148,8 @@ impl ControlMethod {
                 | ControlMethod::CredentialPut
                 | ControlMethod::CredentialDelete
                 | ControlMethod::EmergencyStop
+                | ControlMethod::IntegrationDispatch
+                | ControlMethod::IntegrationReconcile
         )
     }
 
@@ -146,13 +160,18 @@ impl ControlMethod {
             | ControlMethod::TaskList
             | ControlMethod::SettingsGet
             | ControlMethod::GrantsGet
-            | ControlMethod::EmergencyStop => &[],
+            | ControlMethod::EmergencyStop
+            | ControlMethod::IntegrationStatus => &[],
             ControlMethod::CredentialPut => &["provider", "secret"],
             ControlMethod::CredentialStatus | ControlMethod::CredentialDelete => &["provider"],
             ControlMethod::TaskCreate => &["mode"],
             ControlMethod::TaskExecute => &["task_id", "goal"],
             ControlMethod::ExecutionGet => &["operation_id"],
-            ControlMethod::ExecutionCancel | ControlMethod::ExecutionReconcile => &["operation_id"],
+            ControlMethod::ExecutionCancel
+            | ControlMethod::ExecutionReconcile
+            | ControlMethod::IntegrationGet
+            | ControlMethod::IntegrationReconcile => &["operation_id"],
+            ControlMethod::IntegrationDispatch => &["tool", "arguments"],
             ControlMethod::TaskGet
             | ControlMethod::TaskStart
             | ControlMethod::TaskPause
@@ -173,6 +192,16 @@ impl ControlMethod {
             ControlMethod::TaskSubscribe => &["max_events", "retention"],
             ControlMethod::GrantsGet => &["task_id"],
             ControlMethod::EmergencyStop => &["reason"],
+            ControlMethod::IntegrationStatus => &["integration_id"],
+            ControlMethod::IntegrationDispatch => &[
+                "version",
+                "operation_id",
+                "attempt_id",
+                "generation",
+                "holder",
+                "integration_id",
+            ],
+            ControlMethod::IntegrationReconcile => &["reason"],
             _ => &[],
         }
     }

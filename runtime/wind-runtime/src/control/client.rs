@@ -423,6 +423,78 @@ impl<T: ControlTransport> ControlClient<T> {
         }
         self.request(ControlMethod::EmergencyStop, payload, Some(idempotency_key))
     }
+
+    /// Configured integration capabilities and their real health state.
+    pub fn integration_status(
+        &mut self,
+        integration_id: Option<&str>,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        if let Some(integration_id) = integration_id {
+            payload.insert(
+                "integration_id".into(),
+                Value::String(integration_id.to_string()),
+            );
+        }
+        self.request(ControlMethod::IntegrationStatus, payload, None)
+    }
+
+    /// Dispatch one integration tool through the production gate.
+    #[allow(clippy::too_many_arguments)]
+    pub fn integration_dispatch(
+        &mut self,
+        tool: &str,
+        arguments: Value,
+        generation: Option<u64>,
+        operation_id: Option<&str>,
+        idempotency_key: &str,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert("tool".into(), Value::String(tool.to_string()));
+        payload.insert("arguments".into(), arguments);
+        if let Some(generation) = generation {
+            payload.insert("generation".into(), Value::from(generation));
+        }
+        if let Some(operation_id) = operation_id {
+            payload.insert(
+                "operation_id".into(),
+                Value::String(operation_id.to_string()),
+            );
+        }
+        self.request(
+            ControlMethod::IntegrationDispatch,
+            payload,
+            Some(idempotency_key),
+        )
+    }
+
+    /// Durable operation + receipt read-back.
+    pub fn integration_get(&mut self, operation_id: &str) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert(
+            "operation_id".into(),
+            Value::String(operation_id.to_string()),
+        );
+        self.request(ControlMethod::IntegrationGet, payload, None)
+    }
+
+    /// Resolve an interrupted integration operation from durable evidence.
+    pub fn integration_reconcile(
+        &mut self,
+        operation_id: &str,
+        idempotency_key: &str,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert(
+            "operation_id".into(),
+            Value::String(operation_id.to_string()),
+        );
+        self.request(
+            ControlMethod::IntegrationReconcile,
+            payload,
+            Some(idempotency_key),
+        )
+    }
 }
 
 fn task_payload(task_id: &str) -> Map<String, Value> {

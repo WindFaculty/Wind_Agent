@@ -31,6 +31,7 @@ use wind_integration_host::{
     PluginError, PluginLaunchSpec, PluginManifest, PluginProcessLauncher, PluginRegistry,
     PluginSpec, PluginState, ResourceLimits,
 };
+use wind_integration_host::launcher::{DEFAULT_HANDSHAKE_MAX_BYTES, DEFAULT_STDERR_CAP_BYTES};
 use wind_integration_sdk::{fixtures, PROTOCOL_VERSION};
 use wind_kernel::{ErrorCode, PrincipalId, RequestId, TaskAttemptId, TaskId};
 use wind_protocol::control::{
@@ -1095,6 +1096,8 @@ fn plugin_spec(
         expected_protocol_version: PROTOCOL_VERSION,
         identity: "ins_browser".to_string(),
         handshake_deadline: Duration::from_secs(5),
+        handshake_max_bytes: DEFAULT_HANDSHAKE_MAX_BYTES,
+        stderr_cap_bytes: DEFAULT_STDERR_CAP_BYTES,
     }
 }
 

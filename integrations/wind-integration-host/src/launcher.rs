@@ -1,4 +1,4 @@
-//! Concrete plugin process launcher (WP03, AC07 / FND-06).
+//! Concrete plugin process launcher (WP03, AC07 / FND-06; P03).
 //!
 //! Earlier the registry only flipped a state enum: "Running" was bookkeeping
 //! and no bridge process existed. This module makes the lifecycle real:
@@ -7,9 +7,14 @@
 //!   when it does not match the manifest;
 //! * a real OS process is spawned with bounded argument/environment;
 //! * a handshake line is exchanged (version + protocol + capability) within a
-//!   deadline, and a mismatch kills the child immediately;
+//!   deadline, and a mismatch kills the child immediately. The handshake read is
+//!   byte-bounded so a plugin cannot exhaust host memory with a huge line;
 //! * the live child is owned by a [`PluginProcess`] handle that reports
-//!   liveness and cleans the process up on stop/drop (crash isolation).
+//!   liveness, streams bounded stderr for diagnostics (redacted) and cleans the
+//!   whole process tree up on stop/drop (crash isolation);
+//! * framed replies are read by one reader thread with a bounded frame size and
+//!   a per-call deadline plus cancellation, so a hung plugin is terminated
+//!   instead of blocking the host.
 //!
 //! The launcher never trusts the manifest: every value it acts on is also
 //! present in the runtime-assigned [`PluginLaunchSpec`].
@@ -17,11 +22,20 @@
 use crate::plugin::PluginError;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
-use std::time::Duration;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use wind_platform::os::ProcessJob;
+
+/// Default cap on the handshake line (64 KiB).
+pub const DEFAULT_HANDSHAKE_MAX_BYTES: usize = 64 * 1024;
+/// Default cap on retained plugin stderr for diagnostics (8 KiB).
+pub const DEFAULT_STDERR_CAP_BYTES: usize = 8 * 1024;
 
 /// Everything the trusted runtime must pin before a plugin process may start.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +52,10 @@ pub struct PluginLaunchSpec {
     pub expected_protocol_version: u32,
     pub identity: String,
     pub handshake_deadline: Duration,
+    /// Maximum accepted handshake line length before the plugin is rejected.
+    pub handshake_max_bytes: usize,
+    /// Maximum retained stderr bytes for diagnostics (never echoed verbatim).
+    pub stderr_cap_bytes: usize,
 }
 
 impl PluginLaunchSpec {
@@ -67,6 +85,11 @@ impl PluginLaunchSpec {
                 "identity must be assigned by the trusted runtime".to_string(),
             ));
         }
+        if self.handshake_max_bytes < 64 {
+            return Err(PluginError::LaunchSpecRejected(
+                "handshake_max_bytes must be at least 64".to_string(),
+            ));
+        }
         Ok(())
     }
 }
@@ -84,10 +107,20 @@ pub struct PluginHandshake {
     pub identity: String,
 }
 
+enum ReaderMessage {
+    Handshake(Result<PluginHandshake, String>),
+    Frame(Vec<u8>),
+    Closed(String),
+}
+
 /// A live, owned plugin process.
 #[derive(Debug)]
 pub struct PluginProcess {
     child: Child,
+    stdin: Option<ChildStdin>,
+    frames: Receiver<ReaderMessage>,
+    stderr_tail: Arc<Mutex<Vec<u8>>>,
+    job: Option<ProcessJob>,
     pub pid: u32,
     /// Monotonic launch identity (PID reuse cannot be mistaken for the same
     /// running instance).
@@ -109,20 +142,98 @@ impl PluginProcess {
         !self.is_alive()
     }
 
-    /// Idempotent cleanup: terminate the child if it is still running.
+    /// Bounded, redacted tail of the plugin's stderr for diagnostics.
+    pub fn stderr_diagnostic(&self) -> String {
+        let tail = self
+            .stderr_tail
+            .lock()
+            .map(|bytes| String::from_utf8_lossy(&bytes).to_string())
+            .unwrap_or_default();
+        wind_integration_sdk::safe_diagnostic(&tail, 2048)
+    }
+
+    /// Write one frame to the plugin. Never blocks unboundedly: the OS pipe
+    /// buffer bounds a misbehaving plugin through its own reader thread.
+    pub fn send_frame(&mut self, bytes: &[u8]) -> Result<(), PluginError> {
+        let stdin = self
+            .stdin
+            .as_mut()
+            .ok_or_else(|| PluginError::TransportClosed("plugin stdin is closed".to_string()))?;
+        stdin
+            .write_all(bytes)
+            .and_then(|_| stdin.flush())
+            .map_err(|error| PluginError::TransportClosed(error.to_string()))
+    }
+
+    /// Receive one framed reply within `deadline`, honoring a cancellation
+    /// flag. A timeout or cancellation terminates the whole process tree: a
+    /// hung plugin is never left running.
+    pub fn recv_frame(
+        &mut self,
+        deadline: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<Vec<u8>, PluginError> {
+        let limit = Instant::now() + deadline;
+        loop {
+            if cancel.load(Ordering::SeqCst) {
+                self.stop()?;
+                return Err(PluginError::CallCancelled);
+            }
+            let remaining = limit.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                self.stop()?;
+                return Err(PluginError::CallTimedOut {
+                    ms: deadline.as_millis() as u64,
+                });
+            }
+            let poll = remaining.min(Duration::from_millis(25));
+            match self.frames.recv_timeout(poll) {
+                Ok(ReaderMessage::Frame(bytes)) => return Ok(bytes),
+                Ok(ReaderMessage::Handshake(_)) => continue,
+                Ok(ReaderMessage::Closed(reason)) => {
+                    self.stop()?;
+                    return Err(PluginError::TransportClosed(reason));
+                }
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => {
+                    self.stop()?;
+                    return Err(PluginError::TransportClosed(
+                        "plugin stdout reached EOF".to_string(),
+                    ));
+                }
+            }
+        }
+    }
+
+    /// Wait for the process to exit on its own within `timeout`.
+    pub fn wait_for_exit(&mut self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(_)) => return true,
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(10))
+                }
+                _ => return false,
+            }
+        }
+    }
+
+    /// Idempotent cleanup: terminate the child *tree* if it is still running.
     pub fn stop(&mut self) -> Result<(), PluginError> {
         if self.stopped {
             return Ok(());
         }
         self.stopped = true;
-        match self.child.try_wait() {
-            Ok(Some(_)) => Ok(()),
-            _ => {
-                let _ = self.child.kill();
-                let _ = self.child.wait();
-                Ok(())
-            }
+        if let Some(job) = self.job.take() {
+            job.terminate();
         }
+        #[cfg(windows)]
+        terminate_process_tree(self.pid);
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        self.stdin = None;
+        Ok(())
     }
 }
 
@@ -170,9 +281,9 @@ impl PluginProcessLauncher {
             .args(&spec.arguments)
             .env("WIND_PLUGIN_IDENTITY", &spec.identity)
             .env("WIND_PLUGIN_ID", &spec.plugin_id)
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         if let Some(working_directory) = &spec.working_directory {
             command.current_dir(working_directory);
         }
@@ -181,6 +292,10 @@ impl PluginProcessLauncher {
         })?;
 
         let pid = child.id();
+        // Own the process tree before any RPC: a plugin that spawns
+        // grandchildren can never escape cleanup.
+        let job = ProcessJob::assign(pid);
+
         let stdout = match child.stdout.take() {
             Some(stdout) => stdout,
             None => {
@@ -191,12 +306,45 @@ impl PluginProcessLauncher {
                 ));
             }
         };
-        let handshake = match read_handshake(stdout, spec.handshake_deadline) {
-            Ok(handshake) => handshake,
-            Err(error) => {
+        let stderr_tail = Arc::new(Mutex::new(Vec::new()));
+        if let Some(stderr) = child.stderr.take() {
+            spawn_stderr_reader(stderr, Arc::clone(&stderr_tail), spec.stderr_cap_bytes);
+        }
+        let stdin = child.stdin.take();
+        let (sender, frames) = mpsc::channel();
+        spawn_stdout_reader(stdout, spec.handshake_max_bytes, sender);
+        let handshake = match frames.recv_timeout(spec.handshake_deadline) {
+            Ok(ReaderMessage::Handshake(Ok(handshake))) => handshake,
+            Ok(ReaderMessage::Handshake(Err(reason))) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(error);
+                return Err(PluginError::HandshakeFailed(reason));
+            }
+            Ok(ReaderMessage::Frame(_)) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(PluginError::HandshakeFailed(
+                    "plugin sent a frame before its handshake".to_string(),
+                ));
+            }
+            Ok(ReaderMessage::Closed(reason)) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(PluginError::HandshakeFailed(reason));
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(PluginError::HandshakeFailed(
+                    "plugin did not handshake before the deadline".to_string(),
+                ));
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(PluginError::HandshakeFailed(
+                    "plugin closed without a handshake".to_string(),
+                ));
             }
         };
         if let Err(error) = check_handshake(spec, &handshake) {
@@ -208,6 +356,10 @@ impl PluginProcessLauncher {
         self.launches += 1;
         Ok(PluginProcess {
             child,
+            stdin,
+            frames,
+            stderr_tail,
+            job,
             pid,
             launch_id: self.launches,
             executable_digest: digest,
@@ -241,38 +393,117 @@ fn check_handshake(
     Ok(())
 }
 
-fn read_handshake(
-    stdout: impl std::io::Read + Send + 'static,
-    deadline: Duration,
-) -> Result<PluginHandshake, PluginError> {
-    let (sender, receiver) = mpsc::channel();
+/// Reader thread: handshake line first, then bounded frames for the process
+/// lifetime. Bounding happens here so a hostile plugin cannot grow host memory.
+fn spawn_stdout_reader(
+    stdout: impl Read + Send + 'static,
+    handshake_max_bytes: usize,
+    sender: mpsc::Sender<ReaderMessage>,
+) {
     std::thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
-        let mut line = String::new();
-        let result = reader.read_line(&mut line).map(|_| line);
-        let _ = sender.send(result);
+        let line = match read_handshake_line(&mut reader, handshake_max_bytes) {
+            Ok(line) => line,
+            Err(reason) => {
+                let _ = sender.send(ReaderMessage::Handshake(Err(reason)));
+                return;
+            }
+        };
+        if line.is_empty() {
+            let _ = sender.send(ReaderMessage::Handshake(Err(
+                "plugin closed without a handshake".to_string(),
+            )));
+            return;
+        }
+        let trimmed = line.trim();
+        let parsed = match serde_json::from_str::<PluginHandshake>(trimmed) {
+            Ok(handshake) => handshake,
+            Err(error) => {
+                let _ = sender.send(ReaderMessage::Handshake(Err(format!(
+                    "invalid handshake JSON: {error}"
+                ))));
+                return;
+            }
+        };
+        if sender
+            .send(ReaderMessage::Handshake(Ok(parsed)))
+            .is_err()
+        {
+            return;
+        }
+        loop {
+            match read_frame_bytes(&mut reader, 64 * 1024) {
+                Ok(bytes) => {
+                    if sender.send(ReaderMessage::Frame(bytes)).is_err() {
+                        return;
+                    }
+                }
+                Err(reason) => {
+                    let _ = sender.send(ReaderMessage::Closed(reason));
+                    return;
+                }
+            }
+        }
     });
-    let line = match receiver.recv_timeout(deadline) {
-        Ok(Ok(line)) => line,
-        Ok(Err(error)) => {
-            return Err(PluginError::HandshakeFailed(format!(
-                "cannot read handshake: {error}"
-            )))
-        }
-        Err(_) => {
-            return Err(PluginError::HandshakeFailed(
-                "plugin did not handshake before the deadline".to_string(),
-            ))
-        }
-    };
-    let trimmed = line.trim();
-    if trimmed.is_empty() {
-        return Err(PluginError::HandshakeFailed(
-            "plugin closed without a handshake".to_string(),
+}
+
+fn read_handshake_line(reader: &mut impl BufRead, max_bytes: usize) -> Result<String, String> {
+    let mut line: Vec<u8> = Vec::new();
+    let mut limited = reader.by_ref().take((max_bytes + 1) as u64);
+    limited
+        .read_until(b'\n', &mut line)
+        .map_err(|error| format!("cannot read handshake: {error}"))?;
+    if line.len() > max_bytes {
+        return Err(format!(
+            "handshake exceeded the {max_bytes}-byte limit"
         ));
     }
-    serde_json::from_str(trimmed)
-        .map_err(|error| PluginError::HandshakeFailed(format!("invalid handshake JSON: {error}")))
+    Ok(String::from_utf8_lossy(&line).to_string())
+}
+
+fn read_frame_bytes(reader: &mut impl BufRead, max_frame_bytes: usize) -> Result<Vec<u8>, String> {
+    let mut prefix = [0u8; 4];
+    reader
+        .read_exact(&mut prefix)
+        .map_err(|error| format!("plugin stdout closed: {error}"))?;
+    let size = u32::from_le_bytes(prefix) as usize;
+    if size > max_frame_bytes {
+        return Err(format!(
+            "plugin frame of {size} bytes exceeds the {max_frame_bytes}-byte limit"
+        ));
+    }
+    let mut body = vec![0u8; size];
+    reader
+        .read_exact(&mut body)
+        .map_err(|error| format!("truncated plugin frame: {error}"))?;
+    let mut bytes = prefix.to_vec();
+    bytes.extend_from_slice(&body);
+    Ok(bytes)
+}
+
+fn spawn_stderr_reader(
+    mut stderr: impl Read + Send + 'static,
+    tail: Arc<Mutex<Vec<u8>>>,
+    cap: usize,
+) {
+    std::thread::spawn(move || {
+        let cap = cap.max(1);
+        let mut buffer = [0u8; 1024];
+        loop {
+            match stderr.read(&mut buffer) {
+                Ok(0) | Err(_) => return,
+                Ok(read) => {
+                    if let Ok(mut tail) = tail.lock() {
+                        tail.extend_from_slice(&buffer[..read]);
+                        if tail.len() > cap {
+                            let excess = tail.len() - cap;
+                            tail.drain(..excess);
+                        }
+                    }
+                }
+            }
+        }
+    });
 }
 
 fn is_sha256_hex(value: &str) -> bool {
@@ -287,23 +518,40 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 
+/// Terminate a process and all of its children (Windows `taskkill /T`). Used as
+/// the fallback when a job object could not be assigned.
+#[cfg(windows)]
+fn terminate_process_tree(pid: u32) {
+    let _ = Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn spec_validation_rejects_unpinned_values() {
-        let mut spec = PluginLaunchSpec {
+    fn spec(executable: PathBuf, digest: String) -> PluginLaunchSpec {
+        PluginLaunchSpec {
             plugin_id: "browser".to_string(),
-            executable: PathBuf::from("plugin.exe"),
+            executable,
             arguments: Vec::new(),
             working_directory: None,
-            expected_sha256: "a".repeat(64),
+            expected_sha256: digest,
             expected_version: "1.0.0".to_string(),
             expected_protocol_version: 1,
             identity: "ins_browser".to_string(),
-            handshake_deadline: Duration::from_secs(1),
-        };
+            handshake_deadline: Duration::from_secs(5),
+            handshake_max_bytes: DEFAULT_HANDSHAKE_MAX_BYTES,
+            stderr_cap_bytes: DEFAULT_STDERR_CAP_BYTES,
+        }
+    }
+
+    #[test]
+    fn spec_validation_rejects_unpinned_values() {
+        let mut spec = spec(PathBuf::from("plugin.exe"), "a".repeat(64));
         spec.validate().unwrap();
         spec.expected_sha256 = "not-a-digest".to_string();
         assert!(matches!(
@@ -321,20 +569,74 @@ mod tests {
         assert_eq!(digest.len(), 64);
 
         let mut launcher = PluginProcessLauncher::new();
-        let spec = PluginLaunchSpec {
-            plugin_id: "browser".to_string(),
-            executable: path,
-            arguments: Vec::new(),
-            working_directory: None,
-            expected_sha256: "0".repeat(64),
-            expected_version: "1.0.0".to_string(),
-            expected_protocol_version: 1,
-            identity: "ins_browser".to_string(),
-            handshake_deadline: Duration::from_secs(1),
-        };
+        let spec = spec(path, "0".repeat(64));
         assert!(matches!(
             launcher.launch(&spec),
             Err(PluginError::BinaryMismatch { .. })
         ));
+    }
+
+    #[cfg(windows)]
+    fn powershell() -> PathBuf {
+        PathBuf::from(
+            std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string()),
+        )
+        .join("System32/WindowsPowerShell/v1.0/powershell.exe")
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_wrong_protocol_handshake_is_rejected_and_cleaned_up() {
+        let exe = powershell();
+        let digest = PluginProcessLauncher::verify_binary(&exe).unwrap();
+        let mut launcher = PluginProcessLauncher::new();
+        let mut launch = spec(exe, digest);
+        launch.arguments = vec![
+            "-NoProfile".to_string(),
+            "-Command".to_string(),
+            "Write-Output '{\"version\":\"1.0.0\",\"protocol_version\":999,\"capabilities\":[\"browser\"],\"identity\":\"ins_browser\"}'"
+                .to_string(),
+        ];
+        let error = launcher.launch(&launch).unwrap_err();
+        assert!(matches!(error, PluginError::VersionMismatch(_)), "{error}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_oversized_handshake_is_rejected_without_unbounded_memory() {
+        let exe = powershell();
+        let digest = PluginProcessLauncher::verify_binary(&exe).unwrap();
+        let mut launcher = PluginProcessLauncher::new();
+        let mut launch = spec(exe, digest);
+        // A 4 KiB handshake against a 512-byte limit.
+        launch.handshake_max_bytes = 512;
+        launch.arguments = vec![
+            "-NoProfile".to_string(),
+            "-Command".to_string(),
+            "Write-Output ('x' * 4096)".to_string(),
+        ];
+        let error = launcher.launch(&launch).unwrap_err();
+        match error {
+            PluginError::HandshakeFailed(reason) => {
+                assert!(reason.contains("limit"), "{reason}");
+            }
+            other => panic!("expected an oversize handshake rejection, got {other}"),
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_malformed_handshake_is_rejected() {
+        let exe = powershell();
+        let digest = PluginProcessLauncher::verify_binary(&exe).unwrap();
+        let mut launcher = PluginProcessLauncher::new();
+        let mut launch = spec(exe, digest);
+        launch.arguments = vec![
+            "-NoProfile".to_string(),
+            "-Command".to_string(),
+            "Write-Output 'not-a-handshake'".to_string(),
+        ];
+        let error = launcher.launch(&launch).unwrap_err();
+        assert!(matches!(error, PluginError::HandshakeFailed(_)), "{error}");
     }
 }

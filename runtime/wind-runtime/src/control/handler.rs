@@ -1,4 +1,4 @@
-//! Runtime-backed control service (WA03.P1.T3, P2.T4; WP03).
+﻿//! Runtime-backed control service (WA03.P1.T3, P2.T4; WP03).
 //!
 //! [`RuntimeControl`] is the only place that turns a control request into
 //! runtime facade calls. It owns the command allowlist, the durable idempotency
@@ -8,8 +8,8 @@
 //!
 //! WP03 connects a typed goal to the coding loop: `task_create` with a `goal`
 //! (or the explicit `task_execute`) runs `AgentFacade::coding_task` and returns
-//! the real deliverable — changed files, a bounded patch and the deterministic
-//! verification result — not just a session state.
+//! the real deliverable â€” changed files, a bounded patch and the deterministic
+//! verification result â€” not just a session state.
 
 use crate::bootstrap::error::AppError;
 use crate::control::contract::{
@@ -195,6 +195,10 @@ impl RuntimeControl {
             ControlMethod::CredentialStatus => self.credential_status(request),
             ControlMethod::CredentialDelete => self.credential_delete(request),
             ControlMethod::EmergencyStop => self.emergency_stop(request),
+            ControlMethod::IntegrationStatus => self.integration_status(request),
+            ControlMethod::IntegrationDispatch => self.integration_dispatch(request),
+            ControlMethod::IntegrationGet => self.integration_get(request),
+            ControlMethod::IntegrationReconcile => self.integration_reconcile(request),
         }
     }
 
@@ -259,7 +263,7 @@ impl RuntimeControl {
         };
         // A bare goal keeps the original control-plane contract: creating a task
         // only records it in `CREATED`. The coding loop runs solely on an
-        // explicit execution request — a `verify` plan or `execute: true` — so a
+        // explicit execution request â€” a `verify` plan or `execute: true` â€” so a
         // create never touches the model/router before the caller asked.
         if !explicit_execution(request) {
             return self.task_view(request, &session_id);
@@ -708,6 +712,22 @@ impl RuntimeControl {
             "revoked_approvals": revoked,
             "in_flight_effects": "unknown",
         }))
+    }
+
+    fn integration_status(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
+        crate::control::integration::status(&self.runtime, self.generation, request)
+    }
+
+    fn integration_dispatch(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
+        crate::control::integration::dispatch(&self.runtime, self.generation, request)
+    }
+
+    fn integration_get(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
+        crate::control::integration::get(&self.runtime, request)
+    }
+
+    fn integration_reconcile(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
+        crate::control::integration::reconcile(&self.runtime, request)
     }
 
     fn task_view(

@@ -282,6 +282,10 @@ const POLICIES: &[Policy] = &[
             "wind-tooling",
             "wind-workspace",
             "wind-integration-meshy",
+            // P03: the durable integration gate store implements the
+            // `wind-integration-host` GateStore port (SQL stays in adapters).
+            "wind-integration-host",
+            "wind-integration-sdk",
         ],
         allowed_external: &["rusqlite", "reqwest", "tokio"],
     },
@@ -394,10 +398,12 @@ const POLICIES: &[Policy] = &[
     },
     Policy {
         name: "wind-integration-host",
-        // The single gate composes the grant and resource-lease owners.
+        // The single gate composes the grant and resource-lease owners. P03
+        // adds the platform process/job mechanics for plugin containment.
         allowed_internal: &[
             "wind-integration-sdk",
             "wind-kernel",
+            "wind-platform",
             "wind-security",
             "wind-workspace",
         ],

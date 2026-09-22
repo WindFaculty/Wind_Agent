@@ -39,6 +39,10 @@ pub use composition::tooling::{
     AgentDefinition, AgentDefinitions, Tooling, ToolingConfig, ToolsConfig,
 };
 pub use composition::{ChatCommandHandler, RuntimeOptions, SessionCommandHandler, WindRuntime};
+pub use composition::{
+    CapabilityView, DispatchCommand, DispatchOutcomeView, IntegrationRuntime,
+    IntegrationRuntimeError, IntegrationsConfig, OperationView, PluginConfig,
+};
 
 // Public facades.
 pub use facade::{

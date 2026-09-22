@@ -15,6 +15,7 @@
 pub(crate) mod adapters;
 pub(crate) mod chat_commands;
 pub(crate) mod core_modules;
+pub(crate) mod integrations;
 pub(crate) mod providers;
 pub(crate) mod recovery;
 pub(crate) mod repositories;
@@ -24,5 +25,9 @@ pub(crate) mod session_commands;
 pub(crate) mod tooling;
 
 pub use chat_commands::ChatCommandHandler;
+pub use integrations::{
+    CapabilityView, DispatchCommand, DispatchOutcomeView, IntegrationRuntime,
+    IntegrationRuntimeError, IntegrationsConfig, OperationView, PluginConfig,
+};
 pub use runtime_builder::{RuntimeOptions, WindRuntime};
 pub use session_commands::SessionCommandHandler;

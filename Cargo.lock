@@ -2234,7 +2234,9 @@ dependencies = [
  "wind-code-intelligence",
  "wind-context",
  "wind-fixtures",
+ "wind-integration-host",
  "wind-integration-meshy",
+ "wind-integration-sdk",
  "wind-kernel",
  "wind-model",
  "wind-platform",
@@ -2421,6 +2423,7 @@ dependencies = [
  "thiserror",
  "wind-integration-sdk",
  "wind-kernel",
+ "wind-platform",
  "wind-security",
  "wind-workspace",
 ]

@@ -24,6 +24,10 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "wind-skills",
     "wind-tooling",
     "wind-workspace",
+    // P03: the composition root composes the integration gate and its SDK
+    // contracts (real plugin processes behind the single execution gate).
+    "wind-integration-host",
+    "wind-integration-sdk",
     // Composition-only utilities.
     "serde",
     "serde_json",

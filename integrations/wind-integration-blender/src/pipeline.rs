@@ -163,9 +163,37 @@ payload = _wind_report()
     crate::scripting::BpyScript::new(wrap(&body))
 }
 
-/// Reopen a `.blend` in this (fresh) process and report its scene.
-pub fn inspect_blend(blend: &std::path::Path) -> crate::scripting::BpyScript {
+/// Import an asset, normalize to metric/Z-up and the origin policy, then save
+/// the `.blend` revision. This is the write path P03 dispatches through the
+/// production host; the saved file is what a later process reopens.
+pub fn import_normalize_and_save(
+    source: &std::path::Path,
+    origin: OriginPolicy,
+    blend: &std::path::Path,
+) -> crate::scripting::BpyScript {
     let body = format!(
+        r#"
+_WIND_ORIGIN = "{origin}"
+_WIND_SOURCE = {source:?}
+_WIND_BLEND = {blend:?}
+bpy.ops.wm.read_factory_settings(use_empty=True)
+_wind_import_source()
+scene = bpy.context.scene
+scene.unit_settings.system = "METRIC"
+scene.unit_settings.scale_length = 1.0
+_wind_apply_origin()
+bpy.ops.wm.save_as_mainfile(filepath=_WIND_BLEND)
+payload = _wind_report()
+"#,
+        source = source.to_string_lossy(),
+        blend = blend.to_string_lossy(),
+        origin = origin_python(origin),
+    );
+    crate::scripting::BpyScript::new(wrap(&body))
+}
+
+/// Reopen a `.blend` in this (fresh) process and report its scene.
+pub fn inspect_blend(blend: &std::path::Path) -> crate::scripting::BpyScript {    let body = format!(
         r#"
 _WIND_ORIGIN = "{origin}"
 bpy.ops.wm.open_mainfile(filepath={blend:?})

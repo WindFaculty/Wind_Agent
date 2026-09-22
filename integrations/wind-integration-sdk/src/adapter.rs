@@ -11,7 +11,7 @@ use thiserror::Error;
 use wind_kernel::Timestamp;
 
 use crate::contract::{ToolDefinition, VerificationSpec};
-use crate::handshake::IntegrationHandshake;
+use crate::handshake::{Health, IntegrationHandshake};
 use crate::receipt::ArtifactRef;
 
 /// One invocation handed to an adapter by the gate.
@@ -128,6 +128,18 @@ pub trait IntegrationAdapter {
     /// Execute one call. Called only by the execution gate.
     fn invoke(&mut self, call: &AdapterCall) -> Result<AdapterOutcome, AdapterError>;
 
+    /// Ensure the integration can accept a call (lazy process start or
+    /// reconnect). The host calls this before the gate opens; a failure means
+    /// the capability is unavailable right now, not that the tool is unknown.
+    fn ensure_ready(&mut self) -> Result<(), AdapterError> {
+        Ok(())
+    }
+
+    /// Liveness/health probe. It must never change external state.
+    fn health_check(&mut self) -> Result<Health, AdapterError> {
+        Ok(Health::Healthy)
+    }
+
     /// Verify the tool's postcondition against the observed outcome.
     fn verify(&self, spec: &VerificationSpec, outcome: &AdapterOutcome) -> VerificationResult;
 
@@ -135,6 +147,18 @@ pub trait IntegrationAdapter {
     fn reconcile(&mut self, external_operation_id: &str) -> Result<AdapterOutcome, AdapterError> {
         Err(AdapterError::Unsupported(format!(
             "reconcile is not implemented for {external_operation_id}"
+        )))
+    }
+
+    /// Reconcile a call that was interrupted before its receipt was durable
+    /// (host crash or lost plugin). The adapter inspects the external state the
+    /// call would have produced — it must not re-run the effect. An adapter
+    /// that cannot prove the effect state returns `Unsupported`; the host then
+    /// keeps the outcome UNKNOWN instead of guessing.
+    fn reconcile_crash(&mut self, call: &AdapterCall) -> Result<AdapterOutcome, AdapterError> {
+        Err(AdapterError::Unsupported(format!(
+            "crash reconciliation is not implemented for {}",
+            call.tool
         )))
     }
 }

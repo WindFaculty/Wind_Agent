@@ -44,3 +44,8 @@ path = "../../tests/system/p01_execution_lifecycle.rs"
 [[test]]
 name = "p02_credential_durability"
 path = "../../tests/system/p02_credential_durability.rs"
+
+# P03 production integration dispatch and durable receipts (real Blender).
+[[test]]
+name = "p03_integration_dispatch"
+path = "../../tests/system/p03_integration_dispatch.rs"

@@ -47,7 +47,11 @@
         "credential_put",
         "credential_status",
         "credential_delete",
-        "emergency_stop"
+        "emergency_stop",
+        "integration_status",
+        "integration_dispatch",
+        "integration_get",
+        "integration_reconcile"
       ],
       "type": "string"
     },
@@ -68,7 +72,9 @@
         "task_cancel",
         "credential_put",
         "credential_delete",
-        "emergency_stop"
+        "emergency_stop",
+        "integration_dispatch",
+        "integration_reconcile"
       ]
     },
     "request": {

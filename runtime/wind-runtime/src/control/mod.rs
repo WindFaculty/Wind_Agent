@@ -18,6 +18,7 @@ pub mod contract;
 pub mod deliverable;
 pub mod execution;
 pub mod handler;
+pub mod integration;
 pub mod pipe_transport;
 pub mod projection;
 pub mod server;
