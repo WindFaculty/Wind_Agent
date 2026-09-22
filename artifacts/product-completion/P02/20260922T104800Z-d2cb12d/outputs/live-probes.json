@@ -1,0 +1,84 @@
+{
+  "endpoint": "https://openrouter.ai/api/v1",
+  "models": [
+    {
+      "catalog_present": true,
+      "model_id": "openrouter/nex-agi/nex-n2.5-pro:free",
+      "probes": [
+        {
+          "capability": "text",
+          "evidence": {
+            "attempts": [
+              {
+                "access_skip_reason": null,
+                "attempt": 1,
+                "committed": false,
+                "cost_class": "free",
+                "elapsed_ms": 538,
+                "error": {
+                  "details_safe": null,
+                  "http_status": 401,
+                  "kind": "AUTHENTICATION",
+                  "message_safe": "API key expired.",
+                  "provider_code": "401",
+                  "retry_after_ms": null,
+                  "retryable": false
+                },
+                "fallback": false,
+                "instance_id": "openrouter-live",
+                "model_id": "openrouter/nex-agi/nex-n2.5-pro:free",
+                "phase": "request_sent",
+                "provider_id": "openrouter",
+                "skipped": false
+              }
+            ],
+            "error": {
+              "details_safe": null,
+              "http_status": null,
+              "kind": "MODEL_ACCESS_DENIED",
+              "message_safe": "no credential available for model openrouter/nex-agi/nex-n2.5-pro:free (provider None)",
+              "provider_code": null,
+              "retry_after_ms": null,
+              "retryable": false
+            },
+            "state": "Failed"
+          },
+          "verdict": "unavailable"
+        },
+        {
+          "capability": "streaming",
+          "evidence": {
+            "reason": "the text probe did not complete"
+          },
+          "verdict": "unknown"
+        },
+        {
+          "capability": "tools",
+          "evidence": {
+            "error": {
+              "details_safe": null,
+              "http_status": null,
+              "kind": "MODEL_ACCESS_DENIED",
+              "message_safe": "no credential available for model openrouter/nex-agi/nex-n2.5-pro:free (provider None)",
+              "provider_code": null,
+              "retry_after_ms": null,
+              "retryable": false
+            },
+            "state": "Failed"
+          },
+          "verdict": "unavailable"
+        },
+        {
+          "capability": "vision",
+          "evidence": {
+            "catalog_support": "Unknown",
+            "note": "a vision claim needs a real image probe before it is advertised"
+          },
+          "verdict": "not_advertised"
+        }
+      ]
+    }
+  ],
+  "phase": "P02-A09",
+  "verdict": "BLOCKED_EXTERNAL"
+}

@@ -1,0 +1,76 @@
+{
+  "phase": "P02",
+  "run_id": "20260922T144018Z-d2cb12d",
+  "source_base_sha": "d2cb12d50e1a2dba784e107e2aa3542f85239af5",
+  "candidate": "466df5e",
+  "candidate_branch": "integration/p00-baseline",
+  "dirty_state": "clean source candidate 466df5e; this evidence is published separately",
+  "executables": [
+    {
+      "path": "target/debug/wind-router.exe",
+      "sha256": "796d394572e6c170c73785786f7071a0c683deff8e7a75034262801af7a91db9",
+      "profile": "debug"
+    },
+    {
+      "path": "target/debug/wind-host.exe",
+      "sha256": "233b446ba05ef526f66502533674e19b716647af217723351bae79d907e40fa9",
+      "profile": "debug"
+    }
+  ],
+  "environment": {
+    "os_version": "Microsoft Windows 11 Home Single Language 10.0.26200",
+    "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+    "cargo": "cargo 1.97.1 (c980f4866 2026-06-30)",
+    "target": "x86_64-pc-windows-msvc"
+  },
+  "backends": {
+    "provider_live": "OpenRouter (endpoint identity redacted: openrouter.ai/api/v1), model openrouter/nex-agi/nex-n2.5-pro:free (free tier, catalog record)",
+    "provider_process": "local fault SSE server (test harness only) behind the real wind-router binary",
+    "coding_runtime": "real wind-host process + named pipe + durable SQLite + filesystem tools + cmd verifier",
+    "credentials": "Windows Credential Manager (windows-credential-manager backend); secret refs never plaintext",
+    "budget": "router SQLite journal (router_budget_reservations); shared ledger path for stable/beta"
+  },
+  "provider_evidence": {
+    "endpoint_identity": "openrouter.ai",
+    "model_ids": ["openrouter/nex-agi/nex-n2.5-pro:free"],
+    "free_model_daily_requests_remaining": 1000,
+    "request_attempt_ids": "wind-router request/attempt records in artifacts/product-completion/P02/runner/p02-evidence-router-suite and the live logs",
+    "usage": "provider-reported usage present; cost_usd 0.0 for the free model",
+    "cost_status": "cost known (0.0) for probed requests; no paid model was dispatched",
+    "key_policy": "OPENROUTER_API_KEY loaded from the process environment only; never written to config, logs or evidence"
+  },
+  "config_revision": {
+    "initial": 1,
+    "after_reload_test": 2,
+    "note": "policy revision pinned per admission (router_request_policy); reload applies to future admissions only"
+  },
+  "test_ids": [
+    "P02-A01",
+    "P02-A02",
+    "P02-A03",
+    "P02-A04",
+    "P02-A05",
+    "P02-A06",
+    "P02-A07",
+    "P02-A08",
+    "P02-A09"
+  ],
+  "started_utc": "2026-09-22T14:40:18Z",
+  "finished_utc": "2026-09-22T15:05:00Z",
+  "exit_code": 0,
+  "timeout_cancel_status": "none",
+  "artifact_hashes": {
+    "outputs/live-probes.json": "sha256:cb0fe4500ae0789bde3f0babed7f28d49ee0a1ec01ad83273f0cec3fb3389158",
+    "outputs/captured-stream-live.sse": "sha256:7b72f93158e88cbc6f0924fed5c8d88debae3bf0753838d3d16603b7ebea952a",
+    "fixtures/p02/captured-stream.sse": "sha256:7b72f93158e88cbc6f0924fed5c8d88debae3bf0753838d3d16603b7ebea952a",
+    "acceptance-results.json": "sha256:60c13cc05260f6e53490af850ca11af2390279cfbf5fffb0a9b551e1abad4acb"
+  },
+  "verdict": "PASS",
+  "blocked_reason": null,
+  "known_risks": [
+    "Google wire path remains unimplemented and Google models are not part of the supported matrix (scope decision).",
+    "Vision is not advertised for the probed model; no vision claim is made.",
+    "One free-tier capture attempt hit an upstream 525 and another hit a mid-stream 504; the capture harness retries and only accepts a clean [DONE] stream.",
+    "The paid fallback model xiaomi/mimo-v2.6-flash is authorized in probe configs but was not dispatched."
+  ]
+}

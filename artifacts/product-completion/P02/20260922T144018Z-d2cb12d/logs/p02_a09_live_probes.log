@@ -1,0 +1,82 @@
+﻿cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+At line:1 char:386
++ ... bes.json"; (cargo test -p wind-router --test p02_live_probes --locked ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.19s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\p02_live_probes.rs (target\debug\deps\p02_live_probes-96fcd871d7c1f21b.exe)
+
+running 1 test
+P02 A09 probe report written to 
+D:\code_ca_nhan\WindAgent\artifacts\product-completion\P02\20260922T144018Z-d2cb12d\outputs\live-probes.json
+{
+  "endpoint": "https://openrouter.ai/api/v1",
+  "models": [
+    {
+      "catalog_present": true,
+      "model_id": "openrouter/nex-agi/nex-n2.5-pro:free",
+      "probes": [
+        {
+          "capability": "text",
+          "evidence": {
+            "attempts": 1,
+            "finish_reason": "stop",
+            "text": "pong",
+            "usage": {
+              "cache_read_tokens": 0,
+              "cache_write_tokens": null,
+              "cost_source": "openrouter-usage",
+              "cost_usd": 0.0,
+              "input_tokens": 16,
+              "output_tokens": 5,
+              "reasoning_tokens": 1,
+              "total_tokens": 21
+            }
+          },
+          "verdict": "supported"
+        },
+        {
+          "capability": "streaming",
+          "evidence": {
+            "text_deltas_observed": true
+          },
+          "verdict": "supported"
+        },
+        {
+          "capability": "tools",
+          "evidence": {
+            "text": "",
+            "tool_calls": [
+              {
+                "arguments": {
+                  "path": "src/lib.rs"
+                },
+                "call_id": "tl_1",
+                "provider_call_id": "call_2bee7dd2d2414840988a2cb8",
+                "status": "validated",
+                "tool_name": "read_file"
+              }
+            ]
+          },
+          "verdict": "supported"
+        },
+        {
+          "capability": "vision",
+          "evidence": {
+            "catalog_support": "Unknown",
+            "note": "a vision claim needs a real image probe before it is advertised"
+          },
+          "verdict": "not_advertised"
+        }
+      ]
+    }
+  ],
+  "phase": "P02-A09",
+  "verdict": "SUPPORTED_MATRIX_VERIFIED"
+}
+test p02_a09_live_capability_probes_write_a_report ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.98s
+
+

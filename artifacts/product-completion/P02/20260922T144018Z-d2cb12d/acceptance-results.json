@@ -1,0 +1,197 @@
+{
+  "phase": "P02",
+  "run_id": "20260922T144018Z-d2cb12d",
+  "candidate": "466df5e",
+  "verdict": "PASS",
+  "suites": [
+    {
+      "command": "cargo test -p wind-router --locked",
+      "attribute": "PROCESS/CONTRACT",
+      "summary": { "passed": 143, "failed": 0, "ignored": 3, "duration_seconds": null },
+      "evidence": "logs/router-suite.stdout.log",
+      "note": "3 ignored are the opt-in live capture/probe tests, run separately"
+    },
+    {
+      "command": "cargo test -p wind-host --test p01_execution_lifecycle --locked -- --test-threads=1",
+      "attribute": "PROCESS",
+      "summary": { "passed": 11, "failed": 0, "ignored": 0, "duration_seconds": 26.43 },
+      "evidence": "logs/p01_execution_lifecycle.log",
+      "note": "P01 regression after P02 changes"
+    },
+    {
+      "command": "cargo test -p wind-model --locked",
+      "attribute": "CONTRACT",
+      "summary": { "passed": 169, "failed": 0, "ignored": 0, "duration_seconds": null },
+      "evidence": "logs/wind-model.log",
+      "note": "stream parser, access policy, reliability regression"
+    },
+    {
+      "command": "cargo test -p wind-adapters --locked",
+      "attribute": "CONTRACT/NATIVE",
+      "summary": { "passed": 239, "failed": 0, "ignored": 0, "duration_seconds": null },
+      "evidence": "logs/wind-adapters.log",
+      "note": "provider adapters and secret store regression"
+    },
+    {
+      "command": "cargo test -p wind-runtime --locked",
+      "attribute": "PROCESS/CONTRACT",
+      "summary": { "passed": 119, "failed": 0, "ignored": 0, "duration_seconds": null },
+      "evidence": "logs/wind-runtime.log",
+      "note": "control plane, g04 stabilization (empty-completion taxonomy) regression"
+    },
+    {
+      "command": "cargo test -p wind-protocol --locked",
+      "attribute": "CONTRACT",
+      "summary": { "passed": 24, "failed": 0, "ignored": 0, "duration_seconds": null },
+      "evidence": "logs/wind-protocol.log",
+      "note": "control envelope schema drift after credential methods"
+    },
+    {
+      "command": "cargo test -p wind-architecture-tests --locked",
+      "attribute": "CONTRACT",
+      "summary": { "passed": 16, "failed": 0, "ignored": 0, "duration_seconds": null },
+      "evidence": "logs/architecture.log",
+      "note": "dependency direction, file size and boundary guards"
+    },
+    {
+      "command": "cargo test -p wind-cli --lib --locked && cargo test -p wind-cli --test router_cli_integration --locked",
+      "attribute": "CONTRACT/PROCESS",
+      "summary": { "passed": 11, "failed": 0, "ignored": 0, "duration_seconds": null },
+      "evidence": ["logs/wind-cli-lib.log", "logs/wind-cli-router.log"]
+    },
+    {
+      "command": "cargo test -p wind-host --test p02_credential_durability --locked",
+      "attribute": "PROCESS",
+      "summary": { "passed": 1, "failed": 0, "ignored": 1, "duration_seconds": 0.20 },
+      "evidence": "logs/p02_credential_offline.log"
+    },
+    {
+      "command": "cargo test -p wind-router --test p02_budget_durability --test p02_budget_crash --test p02_provider_process --test p02_quota_scope --locked",
+      "attribute": "PROCESS/CONTRACT",
+      "summary": { "passed": 19, "failed": 0, "ignored": 0, "duration_seconds": null },
+      "evidence": "logs/p02_router_acceptance.log"
+    }
+  ],
+  "acceptance": [
+    {
+      "id": "P02-A01",
+      "attribute": "LIVE",
+      "verdict": "PASS",
+      "test": "fx01_live_host_model_edits_workspace_and_passes_verifier",
+      "command": "cargo test -p wind-host --test wp03_goal_deliverable --locked -- --ignored --exact fx01_live_host_model_edits_workspace_and_passes_verifier --nocapture",
+      "expected": "Host calls the live model, fixes bug.txt, real verifier passes",
+      "actual": "COMPLETED with verification.state=PASSED; bug.txt == fixed; model openrouter/nex-agi/nex-n2.5-pro:free; 51.66s",
+      "evidence": ["logs/p02_a01_live_host_coding.log"]
+    },
+    {
+      "id": "P02-A02",
+      "attribute": "PROCESS+LIVE",
+      "verdict": "PASS",
+      "tests": [
+        "p02_a02_credential_survives_host_restart_and_never_lands_in_files",
+        "p02_a02_live_task_uses_os_store_credential_across_restart"
+      ],
+      "expected": "credential_put through the production control plane persists across host restart; a live task runs without re-entering the key; no plaintext in config/logs/workspace",
+      "actual": "Credential stored in Windows Credential Manager over the named-pipe control plane, survived restart, live coding task PASSED after restart, credential deleted at the end; no plaintext found; 63.35s live",
+      "evidence": [
+        "logs/p02_credential_offline.log",
+        "logs/p02_a02_live_credential.log"
+      ]
+    },
+    {
+      "id": "P02-A03",
+      "attribute": "PROCESS",
+      "verdict": "PASS",
+      "tests": [
+        "p02_a03_captured_stream_replays_through_the_real_adapter",
+        "p02_a03_cancelled_stream_terminates_without_a_fabricated_completion"
+      ],
+      "expected": "A captured (redacted) live stream replays through the real adapter: reasoning stays out of the answer, fragmented tool arguments reassemble into validated JSON; a cancelled stream ends without a Completed event",
+      "actual": "Live capture (7,357 bytes, reasoning + tool_calls, clean [DONE]) replayed through wind-router + OpenRouterAdapter; reasoning and tool arguments match the fixture expectations derived independently; cancelled stream terminates Cancelled without Completed; cost 0.0",
+      "evidence": [
+        "outputs/captured-stream-live.sse",
+        "fixtures/p02/captured-stream.sse",
+        "logs/p02_router_acceptance.log"
+      ]
+    },
+    {
+      "id": "P02-A04",
+      "attribute": "PROCESS",
+      "verdict": "PASS",
+      "tests": [
+        "p02_a04_rate_limit_then_success_retries_within_policy",
+        "p02_a04_cancel_while_waiting_for_quota_ends_promptly"
+      ],
+      "expected": "429 then 200 retries within policy; cancel while waiting for quota ends promptly with no further attempt",
+      "actual": "Exactly two physical attempts (429 then success); cancel during the 60s cooldown terminated in <5s with exactly one provider hit",
+      "evidence": ["logs/p02_router_acceptance.log"]
+    },
+    {
+      "id": "P02-A05",
+      "attribute": "PROCESS",
+      "verdict": "PASS",
+      "tests": [
+        "p02_a05_auth_failure_quarantines_without_looping",
+        "p02_a05_permission_failure_is_quarantined_without_looping",
+        "p02_a05_bad_request_is_terminal_after_one_attempt",
+        "p02_a05_empty_completion_is_not_a_fabricated_answer",
+        "wind-runtime g04_stabilization (empty-completion taxonomy regression)"
+      ],
+      "expected": "401/403/400 and empty completion are classified, never looped, and never reported as a fabricated completed task",
+      "actual": "401/403 quarantine after one hit; 400 terminal after one attempt; empty completion returns no invented text with the unknown finish reason preserved and exactly one attempt; host-level empty/reasoning-only/truncated taxonomy covered by the g04_stabilization regression",
+      "evidence": ["logs/p02_router_acceptance.log", "logs/router-suite.stdout.log"]
+    },
+    {
+      "id": "P02-A06",
+      "attribute": "PROCESS",
+      "verdict": "PASS",
+      "tests": [
+        "p02_a06_crash_after_reserve_keeps_the_hold_and_blocks_overspend",
+        "p02_a06_crash_after_provider_before_settlement_does_not_free_budget",
+        "p02_a06_crash_after_settlement_recovers_the_cost_exactly_once"
+      ],
+      "expected": "kill after reserve / after dispatch before settle / mid-settlement; restart must not over-allocate the cap, double-settle or free an unknown hold",
+      "actual": "Fault points abort a real wind-router at each window; the journal keeps the hold (Unknown upper bound), the next request is refused at the cap, the potentially paid attempt is never replayed, and a settled cost is recovered exactly once",
+      "evidence": ["logs/p02_router_acceptance.log"]
+    },
+    {
+      "id": "P02-A07",
+      "attribute": "PROCESS",
+      "verdict": "PASS",
+      "tests": [
+        "p02_a07_two_routers_sharing_one_ledger_respect_the_shared_cap",
+        "two_ledgers_sharing_one_journal_enforce_the_shared_cap"
+      ],
+      "expected": "stable and beta near the cap enforce one shared reservation/spend ceiling",
+      "actual": "Two router processes over one shared ledger: the second admission is refused while the first holds the cap; one settlement recorded; committed upper bound never exceeds the cap from either process",
+      "evidence": ["logs/p02_router_acceptance.log"]
+    },
+    {
+      "id": "P02-A08",
+      "attribute": "PROCESS",
+      "verdict": "PASS",
+      "tests": [
+        "p02_a08_same_scope_shares_the_limiter_and_reload_pins_revisions",
+        "quota_scope_parses_dimensions_and_shares_by_identity"
+      ],
+      "expected": "two keys in one quota scope share the limiter; an independent scope keeps working; a config reload applies to new admissions while already-admitted requests keep their pinned revision",
+      "actual": "A sibling key in the same scope never dodged the cooldown while the independent scope dispatched; meta revision 1 -> 2 after POST /v1/admin/reload; the old request stayed at revision 1 and the new admission carried revision 2",
+      "evidence": ["logs/p02_router_acceptance.log"]
+    },
+    {
+      "id": "P02-A09",
+      "attribute": "LIVE",
+      "verdict": "PASS",
+      "test": "p02_a09_live_capability_probes_write_a_report",
+      "expected": "live probes report supported/unsupported/unknown per advertised capability, with evidence; the catalog is not inferred from names",
+      "actual": "openrouter/nex-agi/nex-n2.5-pro:free: text=supported, streaming=supported, tools=supported, vision=not_advertised (catalog Unknown); provider-reported usage and cost 0.0 recorded; verdict SUPPORTED_MATRIX_VERIFIED",
+      "evidence": ["outputs/live-probes.json", "logs/p02_a09_live_probes.log"]
+    }
+  ],
+  "totals": {
+    "acceptance_pass": 9,
+    "acceptance_fail": 0,
+    "acceptance_blocked_external": 0,
+    "acceptance_not_run": 0
+  }
+}

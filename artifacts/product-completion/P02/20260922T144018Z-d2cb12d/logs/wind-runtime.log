@@ -1,0 +1,206 @@
+﻿cargo :    Compiling wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+At line:1 char:401
++ ... og" -Encoding UTF8; (cargo test -p wind-runtime --locked 2>&1 | Out-S ...
++                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...e\wind-runtime):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.09s
+     Running unittests src\lib.rs (target\debug\deps\wind_runtime-9d2deb17397cb473.exe)
+
+running 35 tests
+test bootstrap::lifecycle::tests::transition_matrix_is_enforced ... ok
+test evolution::grader::tests::an_accepted_outcome_maps_to_an_evolution_evaluation_pass ... ok
+test bootstrap::id_source::tests::generated_ids_are_canonical_and_unique ... ok
+test course::runner::tests::snapshot_paths_cannot_escape_the_worktree ... ok
+test evolution::grader::tests::a_stable_target_and_a_non_beta_channel_are_both_refused ... ok
+test course::schema::tests::intentional_failure_only_accepts_a_nonzero_exit ... ok
+test evolution::grader::tests::a_beta_only_patch_passes_the_boundary ... ok
+test course::schema::tests::snapshots_hash_ordered_files ... ok
+test evolution::redaction::tests::assignments_keep_the_marker_but_lose_the_value ... ok
+test control::projection::tests::a_gap_is_detected_not_papered_over ... ok
+test control::projection::tests::applies_new_events_without_loss_or_duplication ... ok
+test evolution::grader::tests::a_patch_touching_the_grader_is_refused ... ok
+test evolution::redaction::tests::bearer_headers_and_wrapped_tokens_are_redacted ... ok
+test control::projection::tests::generation_change_and_expired_cursor_require_resnapshot ... ok
+test evolution::memory::tests::a_failed_run_becomes_a_redacted_lesson ... ok
+test evolution::evolution_loop::tests::the_loop_learns_evaluates_and_activates ... ok
+test evolution::memory::tests::identical_lessons_are_deduped_into_one ... ok
+test evolution::redaction::tests::a_bare_provider_key_is_redacted ... ok
+test course::schema::tests::profiles_reduce_to_their_true_aspect_ratio ... ok
+test evolution::memory::tests::a_stale_lesson_expires_and_a_contradicted_one_is_deprecated ... ok
+test course::schema::tests::a_stretched_frame_is_rejected_even_at_the_right_resolution ... ok
+test evolution::redaction::tests::clean_diagnostics_are_untouched ... ok
+test evolution::rollback::tests::a_failed_activation_restores_last_good ... ok
+test evolution::rollback::tests::a_stable_target_is_refused ... ok
+test evolution::skills::tests::a_failed_or_empty_trajectory_is_refused ... ok
+test evolution::rollback::tests::a_passing_smoke_test_commits_and_keeps_the_previous_as_last_good ... ok
+test evolution::skills::tests::a_successful_trajectory_yields_a_staged_candidate ... ok
+test evolution::skills::tests::staging_never_activates_on_the_host ... ok
+test schedule::tests::test_engine_interval_scan_and_dispatch ... ok
+test schedule::tests::test_job_spec_and_deterministic_task_id ... ok
+test schedule::tests::test_occurrence_record_transitions_and_metadata ... ok
+test control::deliverable::tests::runtime_directories_are_ignored ... ok
+test control::deliverable::tests::detects_added_modified_and_removed_files ... ok
+test schedule::tests::test_ledger_occurrence_deduplication ... ok
+test course::runner::tests::a_real_command_reports_its_exit_code ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
+     Running tests\app_lifecycle.rs (target\debug\deps\app_lifecycle-b552b089146e3f74.exe)
+
+running 11 tests
+test app_002_config_failure_stops_before_runtime_services ... ok
+test app_005_graceful_shutdown_has_clean_lifecycle ... ok
+test bootstrap_logs_share_the_correlation_id ... ok
+test app_001_valid_bootstrap_reaches_ready ... ok
+test app_004_double_bootstrap_is_deterministic ... ok
+test app_003_dependencies_are_injected_not_constructed_by_clients ... ok
+test doctor_json_output_is_parseable_and_secret_free ... ok
+test doctor_reports_invalid_config_with_location ... ok
+test doctor_reports_low_disk_against_the_configured_floor ... ok
+test doctor_reports_read_only_runtime_root_clearly ... ok
+test doctor_valid_environment_passes ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests\control_plane.rs (target\debug\deps\control_plane-ac875396fb1e364a.exe)
+
+running 11 tests
+test malformed_protocol_fails_closed_and_host_keeps_serving ... ok
+test close_vs_submit_rejects_subsequent_executions ... ok
+test repeated_create_with_same_key_does_not_create_a_second_task ... ok
+test reconnect_backoff_recovers_and_distinguishes_host_down_from_task_failure ... ok
+test create_start_pause_resume_cancel_semantics ... ok
+test settings_and_grants_are_redacted_owner_views ... ok
+test snapshot_then_tail_loses_nothing_and_duplicates_nothing ... ok
+test emergency_stop_halts_mutating_dispatch_and_keeps_reads_available ... ok
+test expired_cursor_requires_resnapshot_instead_of_pretending_to_replay ... ok
+test cancel_vs_complete_terminal_invariants ... ok
+test host_restart_changes_generation_and_forces_resnapshot ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+
+     Running tests\dependency_rules.rs (target\debug\deps\dependency_rules-798b94df6df66222.exe)
+
+running 2 tests
+test runtime_dependencies_are_allowlisted ... ok
+test runtime_source_has_no_infrastructure_imports ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\durable_runtime.rs (target\debug\deps\durable_runtime-dee43f92ddb1c28e.exe)
+
+running 18 tests
+test g02_second_runtime_for_same_root_is_busy ... ok
+test g02_concurrent_duplicate_commands_create_one_mutation ... ok
+test g02_event_cursor_replay_and_dedup ... ok
+test g02_expected_version_conflict_is_reported ... ok
+test g02_artifact_integrity_and_orphan_reconciliation ... ok
+test g02_vertical_slice_rejects_unknown_workspace ... ok
+test g02_complete_requires_no_nonterminal_turn ... ok
+test g02_fork_creates_new_id_and_leaves_source_unchanged ... ok
+test g02_scenario_01_durable_session_survives_restart ... ok
+test g02_shutdown_releases_ownership_for_next_runtime ... ok
+test g02_rejected_commands_do_not_persist_idempotency_records ... ok
+test g02_command_idempotency_same_key_different_payload_conflicts ... ok
+test provider_health_store_follows_the_active_route ... ok
+test g02_session_lifecycle_matrix_and_invalid_transitions ... ok
+test g02_snapshot_accelerates_and_survives_corruption ... ok
+test g02_command_idempotency_same_key_same_payload ... ok
+test g02_recovery_marks_nonterminal_work_and_preserves_state ... ok
+test g02_backup_restore_roundtrip ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+
+     Running tests\g03_chat.rs (target\debug\deps\g03_chat-7138e061c3ec7540.exe)
+
+running 11 tests
+test g03_durable_turn_cancel_command_marks_turn_cancelled ... ok
+test g03_budget_rejection_happens_before_dispatch ... ok
+test g03_gateway_is_the_only_model_path_and_exposes_metrics ... ok
+test g03_secret_isolation_no_plaintext_credential_in_db_or_events ... ok
+test g03_tool_calls_are_normalized_persisted_and_not_executed ... ok
+test g03_multiple_turns_share_history_in_context ... ok
+test g03_basic_chat_persists_history_usage_and_survives_restart ... ok
+test g03_recovery_interrupts_inflight_model_requests ... ok
+test g03_runtime_is_responsive_while_no_requests_are_active ... ok
+test g03_cancellation_stops_the_stream_and_leaves_a_usable_session ... ok
+test g03_timeout_terminates_without_hanging ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.56s
+
+     Running tests\g04_e2e.rs (target\debug\deps\g04_e2e-77baa985129644cf.exe)
+
+running 10 tests
+test e2e_02_approval_denied_never_executes ... ok
+test e2e_03_path_escape_is_denied ... ok
+test e2e_04_approval_tampering_invalidates ... ok
+test informational_turn_without_effects_completes ... ok
+test e2e_09_approved_resume_correlates_the_tool_result ... ok
+test coding_task_with_effects_requires_a_verification_plan ... ok
+test e2e_01_fix_bug_completes_with_deterministic_verification ... ok
+test e2e_07_crash_after_dispatch_is_reconciled_without_replay ... ok
+test e2e_06_cancel_terminates_a_running_process ... ok
+test e2e_05_failed_verification_never_completes ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+     Running tests\g04_stabilization.rs (target\debug\deps\g04_stabilization-aab74a8792e7800a.exe)
+
+running 6 tests
+test empty_completion_never_silently_completes ... ok
+test invalid_tool_call_is_never_dispatched ... ok
+test verification_failure_feedback_includes_command_output ... ok
+test empty_completion_is_recovered_by_a_nudge ... ok
+test truncated_completion_is_not_treated_as_final_answer ... ok
+test coding_turn_emits_turn_completed_once_after_verification ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests\p15_optimization.rs (target\debug\deps\p15_optimization-48705898117162bb.exe)
+
+running 5 tests
+test repeated_identical_read_fails_fast_as_a_loop ... ok
+test loop_nudge_lets_the_model_recover ... ok
+test repeated_verification_failure_is_not_re_executed ... ok
+test duplicate_read_is_suppressed_and_reported ... ok
+test alternating_cycle_is_detected ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests\p19_context_pack.rs (target\debug\deps\p19_context_pack-c0550bf4df8e091a.exe)
+
+running 4 tests
+test completed_working_set_is_readable_through_the_repository ... ok
+test working_set_survives_a_restart_and_revalidates_on_load ... ok
+test stale_working_set_entries_are_invalidated_after_a_restart ... ok
+test the_working_set_row_is_scoped_to_its_turn ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests\p20_verification_auto.rs (target\debug\deps\p20_verification_auto-426f0fea2945ca38.exe)
+
+running 4 tests
+test an_empty_derivation_never_completes ... ok
+test manual_mode_requires_an_explicit_plan ... ok
+test explicit_plans_keep_working_in_manual_mode ... ok
+test auto_mode_verifies_a_mutation_without_an_explicit_plan ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests\p21_closed_loop.rs (target\debug\deps\p21_closed_loop-4cc6e68866d028f9.exe)
+
+running 2 tests
+test the_coding_context_is_measured_and_the_turn_closes ... ok
+test a_blind_mutation_is_blocked_and_a_read_authorizes_the_retry ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+   Doc-tests wind_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+

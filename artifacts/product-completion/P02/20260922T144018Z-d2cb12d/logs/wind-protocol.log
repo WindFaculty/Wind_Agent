@@ -1,0 +1,62 @@
+﻿cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+At line:1 char:516
++ ... g" -Encoding UTF8; (cargo test -p wind-protocol --locked 2>&1 | Out-S ...
++                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.15s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running unittests src\lib.rs (target\debug\deps\wind_protocol-a5e87ea4cde23a5c.exe)
+
+running 9 tests
+test control::tests::deadline_bounds_are_enforced ... ok
+test control::tests::response_result_and_error_are_exclusive ... ok
+test version::tests::idempotency_key_validation ... ok
+test control::tests::task_execute_requires_a_non_empty_goal_and_idempotency ... ok
+test version::tests::schema_version_current_only ... ok
+test control::tests::mutating_methods_require_idempotency ... ok
+test control::tests::version_outside_window_is_rejected ... ok
+test control::tests::method_allowlist_roundtrips_and_rejects_unknown ... ok
+test control::tests::required_and_unknown_fields_are_enforced ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\contracts.rs (target\debug\deps\contracts-181a0070a33074b5.exe)
+
+running 9 tests
+test contract_errors_never_contain_secret_material ... ok
+test payload_validation_is_strict ... ok
+test contract_002_receipt_golden_fixture ... ok
+test contract_002_event_semantic_roundtrip ... ok
+test event_kind_validation ... ok
+test contract_003_unknown_fields_rejected ... ok
+test contract_001_command_semantic_roundtrip ... ok
+test contract_006_unsupported_schema_version_rejected ... ok
+test contract_003_missing_required_fields_rejected ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\dependency_rules.rs (target\debug\deps\dependency_rules-e50132bbcad43104.exe)
+
+running 2 tests
+test protocol_dependencies_are_allowlisted ... ok
+test protocol_source_has_no_capability_imports ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\schema_drift.rs (target\debug\deps\schema_drift-4cf7632a31629006.exe)
+
+running 4 tests
+test id_schema_contains_canonical_prefixes ... ok
+test error_schema_covers_every_canonical_code ... ok
+test generation_is_deterministic ... ok
+test committed_schemas_match_generation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+   Doc-tests wind_protocol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
