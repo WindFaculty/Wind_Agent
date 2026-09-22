@@ -55,11 +55,14 @@ pub enum ControlMethod {
     TaskSubscribe,
     SettingsGet,
     GrantsGet,
+    CredentialPut,
+    CredentialStatus,
+    CredentialDelete,
     EmergencyStop,
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 18] = [
+    pub const ALL: [ControlMethod; 21] = [
         ControlMethod::Health,
         ControlMethod::TaskCreate,
         ControlMethod::TaskExecute,
@@ -77,6 +80,9 @@ impl ControlMethod {
         ControlMethod::TaskSubscribe,
         ControlMethod::SettingsGet,
         ControlMethod::GrantsGet,
+        ControlMethod::CredentialPut,
+        ControlMethod::CredentialStatus,
+        ControlMethod::CredentialDelete,
         ControlMethod::EmergencyStop,
     ];
 
@@ -99,6 +105,9 @@ impl ControlMethod {
             ControlMethod::TaskSubscribe => "task_subscribe",
             ControlMethod::SettingsGet => "settings_get",
             ControlMethod::GrantsGet => "grants_get",
+            ControlMethod::CredentialPut => "credential_put",
+            ControlMethod::CredentialStatus => "credential_status",
+            ControlMethod::CredentialDelete => "credential_delete",
             ControlMethod::EmergencyStop => "emergency_stop",
         }
     }
@@ -124,6 +133,8 @@ impl ControlMethod {
                 | ControlMethod::TaskResume
                 | ControlMethod::TaskComplete
                 | ControlMethod::TaskCancel
+                | ControlMethod::CredentialPut
+                | ControlMethod::CredentialDelete
                 | ControlMethod::EmergencyStop
         )
     }
@@ -136,6 +147,8 @@ impl ControlMethod {
             | ControlMethod::SettingsGet
             | ControlMethod::GrantsGet
             | ControlMethod::EmergencyStop => &[],
+            ControlMethod::CredentialPut => &["provider", "secret"],
+            ControlMethod::CredentialStatus | ControlMethod::CredentialDelete => &["provider"],
             ControlMethod::TaskCreate => &["mode"],
             ControlMethod::TaskExecute => &["task_id", "goal"],
             ControlMethod::ExecutionGet => &["operation_id"],

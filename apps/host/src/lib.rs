@@ -96,6 +96,31 @@ pub fn run(options: HostOptions) -> Result<HostReport, HostError> {
         runtime_options.env = Some(BTreeMap::new());
     }
     let runtime = WindRuntime::open(runtime_options)?;
+    // P02 item 9: resolve every configured credential reference at startup so a
+    // missing OS-store entry is visible before the first dispatch. Only the
+    // instance id and the reference scheme are printed; the value is never
+    // resolved into the log.
+    for instance in &runtime.models.providers_config().instances {
+        let Some(reference) = instance.credential_ref.as_deref() else {
+            continue;
+        };
+        let scheme = reference
+            .split_once("://")
+            .map(|(scheme, _)| scheme)
+            .unwrap_or("secret");
+        match runtime.models.credential_present(&instance.id) {
+            Some(true) => eprintln!(
+                "wind-host credential ready instance={} scheme={scheme}",
+                instance.id
+            ),
+            Some(false) => eprintln!(
+                "wind-host credential MISSING instance={} scheme={scheme} \
+                 (use credential_put over the control plane or `wind auth set`)",
+                instance.id
+            ),
+            None => {}
+        }
+    }
     let generation = options.effective_generation();
     let control = RuntimeControl::new(
         Arc::new(runtime),

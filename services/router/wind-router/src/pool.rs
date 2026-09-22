@@ -1,4 +1,4 @@
-//! Credential pool and centralized quota coordination (ADR-017 Phase 3).
+﻿//! Credential pool and centralized quota coordination (ADR-017 Phase 3).
 //!
 //! Many API keys are managed as one shared resource of the router service. Each
 //! [`CredentialConfig`] names a secret reference (never the secret itself), a
@@ -12,7 +12,7 @@
 //! per quota group cooldown_until_utc, active_in_flight, probe lease
 //! ```
 //!
-//! Selection is the seven-step algorithm from `wind_agnet_v2.md` §5:
+//! Selection is the seven-step algorithm from `wind_agnet_v2.md` Â§5:
 //!
 //! 1. filter by provider/model constraint and `allowed_models`
 //! 2. drop keys that are disabled or auth-quarantined
@@ -25,7 +25,7 @@
 //! A key (or quota group) that just left a cooldown hands out exactly one
 //! **half-open probe lease**; the lease carries `probe_lease_expires_at_utc`, so
 //! a probe that crashes or a router that restarts cannot stay "in flight"
-//! forever — after the timeout a new probe is granted.
+//! forever â€” after the timeout a new probe is granted.
 //!
 //! Security: the pool only ever logs/records `credential_id` and `quota_group`.
 //! The `secret_ref` and any resolved credential never enter an audit event.
@@ -38,99 +38,8 @@ use tokio::sync::Notify;
 
 use wind_model::domain::{ProviderError, ProviderErrorKind, Timestamp};
 
-/// One pooled credential. `secret_ref` is a reference (`env://NAME`,
-/// `secret://name` or a bare name); the value is resolved elsewhere and is never
-/// stored here.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CredentialConfig {
-    /// Stable identifier used in events, attempts and logs (for example
-    /// `cred_kira_01`).
-    pub credential_id: String,
-    /// Environment variable name or secret reference (never the secret value).
-    pub secret_ref: String,
-    /// `kira`, `google`, `openrouter`, `scripted`, ...
-    pub provider_id: String,
-    /// Shared quota scope. Keys in one group receive a common cooldown; distinct
-    /// groups are independent (`kira:shared`, `gcp:project_a`, ...).
-    pub quota_group: String,
-    /// Lower number = higher priority.
-    pub priority: u32,
-    /// Maximum concurrent requests that may hold this key.
-    pub concurrency_limit: u32,
-    /// Model allow-list. Empty means "every model"; entries support `*`/`?`
-    /// globs (for example `gpt-*`).
-    pub allowed_models: Vec<String>,
-    pub enabled: bool,
-}
-
-impl CredentialConfig {
-    /// Convenience constructor for the common case (enabled, single limit).
-    pub fn new(
-        credential_id: impl Into<String>,
-        secret_ref: impl Into<String>,
-        provider_id: impl Into<String>,
-        quota_group: impl Into<String>,
-    ) -> Self {
-        Self {
-            credential_id: credential_id.into(),
-            secret_ref: secret_ref.into(),
-            provider_id: provider_id.into(),
-            quota_group: quota_group.into(),
-            priority: 0,
-            concurrency_limit: 1,
-            allowed_models: Vec::new(),
-            enabled: true,
-        }
-    }
-
-    pub fn with_priority(mut self, priority: u32) -> Self {
-        self.priority = priority;
-        self
-    }
-
-    pub fn with_concurrency_limit(mut self, limit: u32) -> Self {
-        self.concurrency_limit = limit;
-        self
-    }
-
-    pub fn with_allowed_models(
-        mut self,
-        models: impl IntoIterator<Item = impl Into<String>>,
-    ) -> Self {
-        self.allowed_models = models.into_iter().map(Into::into).collect();
-        self
-    }
-
-    pub fn with_enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-}
-
-/// Cooldown / lease / quarantine knobs. One policy per pool.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct QuotaPolicy {
-    /// Cooldown after a rate limit that carries no `Retry-After` hint.
-    pub default_rate_limit_cooldown_ms: u64,
-    /// Upper bound applied to a provider `Retry-After` hint.
-    pub max_rate_limit_cooldown_ms: u64,
-    /// How long an auth-failed key stays quarantined; `0` means "until cleared".
-    pub auth_quarantine_ms: u64,
-    /// Lifetime of a half-open probe lease. A crashed probe is auto-revoked
-    /// after this timeout.
-    pub probe_lease_ms: u64,
-}
-
-impl Default for QuotaPolicy {
-    fn default() -> Self {
-        Self {
-            default_rate_limit_cooldown_ms: 30_000,
-            max_rate_limit_cooldown_ms: 300_000,
-            auth_quarantine_ms: 300_000,
-            probe_lease_ms: 30_000,
-        }
-    }
-}
+pub use crate::credential_config::{CredentialConfig, QuotaPolicy};
+pub use crate::quota_scope::{QuotaScope, QuotaScopeError};
 
 /// Why a credential could not be handed out right now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -312,7 +221,11 @@ struct PoolState {
 #[derive(Debug)]
 struct PoolInner {
     configs: Vec<CredentialConfig>,
-    policy: QuotaPolicy,
+    /// Reloadable quota knobs (P02 item 8): a config reload replaces the
+    /// policy for future rate-limit observations; existing cooldown deadlines
+    /// are untouched, so an in-flight request keeps the policy revision it
+    /// started under.
+    policy: Mutex<QuotaPolicy>,
     state: Mutex<PoolState>,
     audit: Mutex<Vec<CredentialAuditEvent>>,
     notify: Arc<Notify>,
@@ -406,7 +319,7 @@ impl CredentialPool {
         Self {
             inner: Arc::new(PoolInner {
                 configs,
-                policy,
+                policy: Mutex::new(policy),
                 state: Mutex::new(PoolState::default()),
                 audit: Mutex::new(Vec::new()),
                 notify: Arc::new(Notify::new()),
@@ -416,7 +329,23 @@ impl CredentialPool {
     }
 
     pub fn policy(&self) -> QuotaPolicy {
-        self.inner.policy
+        *self
+            .inner
+            .policy
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Replace the quota policy for future observations (config reload). The
+    /// scope identities themselves are fixed at construction: reloading never
+    /// splits or merges an existing quota scope underneath a live request.
+    pub fn apply_policy(&self, policy: QuotaPolicy) {
+        *self
+            .inner
+            .policy
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = policy;
+        self.inner.notify.notify_waiters();
     }
 
     pub fn configs(&self) -> &[CredentialConfig] {
@@ -463,7 +392,11 @@ impl CredentialPool {
     ) -> AcquireOutcome {
         let mut state = self.inner.lock_state();
         let configs = &self.inner.configs;
-        let policy = self.inner.policy;
+        let policy = *self
+            .inner
+            .policy
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let group_limits = group_limits(configs);
 
         let mut waiting: Option<(Timestamp, PoolWaitReason)> = None;
@@ -618,7 +551,11 @@ impl CredentialPool {
         retry_after_ms: Option<u64>,
         now: Timestamp,
     ) {
-        let policy = self.inner.policy;
+        let policy = *self
+            .inner
+            .policy
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let cooldown_ms = match retry_after_ms {
             Some(hint) => hint.clamp(1, policy.max_rate_limit_cooldown_ms.max(1)),
             None => policy.default_rate_limit_cooldown_ms.max(1),
@@ -656,7 +593,11 @@ impl CredentialPool {
     /// Quarantine a key after an auth failure (401/403). Only the key is
     /// isolated; the provider and every other key stay usable.
     pub fn record_auth_failure(&self, credential_id: &str, now: Timestamp) {
-        let policy = self.inner.policy;
+        let policy = *self
+            .inner
+            .policy
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let Some(quota_group) = self.inner.group_of(credential_id).map(str::to_string) else {
             return;
         };

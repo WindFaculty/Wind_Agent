@@ -19,6 +19,14 @@
 //! verified estimates to `None`, which reserves zero. The access policy is
 //! responsible for denying paid-unknown models before they reach the ledger;
 //! the ledger never invents a price.
+//!
+//! P02 item 5: the ledger can be backed by a [`BudgetJournal`]. Reserving is
+//! then an atomic durable transaction (so a crash before dispatch cannot lose
+//! the hold), settling is idempotent (a repeated settlement never adds twice)
+//! and a reservation whose outcome cannot be priced stays `Unknown` with its
+//! conservative upper bound still counting against the cap. Two processes that
+//! share one journal (stable/beta) compute admission from that journal, so the
+//! shared cap authority is the database, not either process's memory.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -32,7 +40,7 @@ pub const DEFAULT_MAX_INFLIGHT: usize = 2;
 
 /// Numeric tolerance so an exactly-at-cap reservation is not rejected by
 /// floating point drift.
-const USD_EPSILON: f64 = 1e-9;
+pub(crate) const USD_EPSILON: f64 = 1e-9;
 
 /// Budget knobs for one router service.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -62,7 +70,7 @@ impl BudgetPolicy {
         }
     }
 
-    fn effective_cap(&self) -> f64 {
+    pub(crate) fn effective_cap(&self) -> f64 {
         if self.cap_usd.is_finite() && self.cap_usd > 0.0 {
             self.cap_usd
         } else {
@@ -70,7 +78,7 @@ impl BudgetPolicy {
         }
     }
 
-    fn effective_inflight(&self) -> usize {
+    pub(crate) fn effective_inflight(&self) -> usize {
         self.max_inflight.max(1)
     }
 }
@@ -91,6 +99,78 @@ pub enum BudgetError {
     },
     #[error("a reservation already exists for logical request {0}")]
     DuplicateReservation(String),
+    #[error("budget journal backend failed: {0}")]
+    Journal(String),
+}
+
+/// Failures of a durable budget journal. Messages never contain secrets.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum BudgetJournalError {
+    #[error("budget journal backend failed: {0}")]
+    Backend(String),
+}
+
+/// One durable reservation to persist before any dispatch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BudgetReservationEntry<'a> {
+    /// Unique reservation id. The logical request id doubles as the reservation
+    /// id: one logical request holds exactly one reservation.
+    pub reservation_id: &'a str,
+    pub request_id: &'a str,
+    pub reserved_usd: f64,
+    pub retry_usd: f64,
+    /// Router ownership generation at admission time.
+    pub generation: u64,
+}
+
+/// Durable ledger state loaded at startup.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BudgetJournalState {
+    /// Costs already observed and settled across all previous processes.
+    pub settled_usd: f64,
+    /// Reservations whose outcome was never priced (`Unknown`), as
+    /// `(reservation_id, conservative_upper_bound_usd)`.
+    pub unresolved: Vec<(String, f64)>,
+}
+
+/// Durable budget ledger port (P02 item 5).
+///
+/// Implementations must make [`BudgetJournal::reserve`] an atomic
+/// cap/in-flight admission decision computed from durable state, so two
+/// processes sharing a journal cannot overspend; settlement must be
+/// idempotent; and a reservation whose outcome is not priced must remain
+/// `Unknown` (its upper bound still counting) rather than being recorded as a
+/// settlement.
+pub trait BudgetJournal: Send + Sync {
+    fn reserve(
+        &self,
+        entry: &BudgetReservationEntry<'_>,
+        policy: BudgetPolicy,
+    ) -> Result<(), BudgetError>;
+
+    /// Record the observed cost. Idempotent: settling an already settled
+    /// reservation is a no-op, never a second charge.
+    fn settle(
+        &self,
+        reservation_id: &str,
+        actual_usd: f64,
+        now: wind_model::domain::Timestamp,
+    ) -> Result<(), BudgetJournalError>;
+
+    /// Abandon a held reservation with an unresolved upper bound.
+    fn mark_unknown(
+        &self,
+        reservation_id: &str,
+        upper_bound_usd: f64,
+        now: wind_model::domain::Timestamp,
+    ) -> Result<(), BudgetJournalError>;
+
+    /// Current committed totals, computed from durable state.
+    fn snapshot(&self, policy: BudgetPolicy) -> Result<BudgetSnapshot, BudgetJournalError>;
+
+    /// Load the durable totals, converting reservations left `Held` by a dead
+    /// process into `Unknown` upper bounds.
+    fn load(&self) -> Result<BudgetJournalState, BudgetJournalError>;
 }
 
 /// Point-in-time view of the ledger. Serialisable for diagnostics; contains no
@@ -167,28 +247,85 @@ pub struct BudgetLedger {
     inner: Arc<LedgerInner>,
 }
 
-#[derive(Debug)]
 struct LedgerInner {
-    policy: BudgetPolicy,
+    /// Reloadable policy (P02 item 8). Already-admitted reservations keep their
+    /// admitted amounts; the new cap governs the next admission.
+    policy: Mutex<BudgetPolicy>,
     state: Mutex<LedgerState>,
+    /// Optional durable backing. When present, admission and reporting are
+    /// computed by the journal so several processes sharing it enforce one cap.
+    journal: Option<Arc<dyn BudgetJournal>>,
+}
+
+impl std::fmt::Debug for LedgerInner {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("LedgerInner")
+            .field("policy", &self.lock_policy())
+            .field("durable", &self.journal.is_some())
+            .finish()
+    }
+}
+
+impl LedgerInner {
+    fn lock_policy(&self) -> MutexGuard<'_, BudgetPolicy> {
+        self.policy
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 }
 
 impl BudgetLedger {
     pub fn new(policy: BudgetPolicy) -> Self {
         Self {
             inner: Arc::new(LedgerInner {
-                policy,
+                policy: Mutex::new(policy),
                 state: Mutex::new(LedgerState::default()),
+                journal: None,
             }),
         }
+    }
+
+    /// Open a ledger over a durable journal, recovering prior settled spend and
+    /// converting reservations left in flight by a crashed process into
+    /// conservative `Unknown` upper bounds.
+    pub fn with_journal(
+        policy: BudgetPolicy,
+        journal: Arc<dyn BudgetJournal>,
+    ) -> Result<Self, BudgetJournalError> {
+        let recovered = journal.load()?;
+        let state = LedgerState {
+            settled_usd: recovered.settled_usd,
+            holds: BTreeMap::new(),
+            unresolved: recovered.unresolved.into_iter().collect(),
+        };
+        Ok(Self {
+            inner: Arc::new(LedgerInner {
+                policy: Mutex::new(policy),
+                state: Mutex::new(state),
+                journal: Some(journal),
+            }),
+        })
     }
 
     pub fn with_default_cap() -> Self {
         Self::new(BudgetPolicy::default())
     }
 
+    /// Whether this ledger is durably backed.
+    pub fn is_durable(&self) -> bool {
+        self.inner.journal.is_some()
+    }
+
     pub fn policy(&self) -> BudgetPolicy {
-        self.inner.policy
+        *self.inner.lock_policy()
+    }
+
+    /// Replace the budget policy (config reload, P02 item 8). Reservations
+    /// already admitted are untouched; the new cap and in-flight ceiling govern
+    /// the next admission.
+    pub fn set_policy(&self, policy: BudgetPolicy) {
+        *self.inner.lock_policy() = policy;
     }
 
     fn lock(&self) -> MutexGuard<'_, LedgerState> {
@@ -199,15 +336,27 @@ impl BudgetLedger {
     }
 
     pub fn snapshot(&self) -> BudgetSnapshot {
+        let policy = self.policy();
+        if let Some(journal) = &self.inner.journal {
+            match journal.snapshot(policy) {
+                Ok(snapshot) => return snapshot,
+                Err(error) => {
+                    // Reporting is diagnostics; admission below still fails
+                    // closed on the journal. Never silently report a lower
+                    // committed total than the durable state holds.
+                    eprintln!("wind-router: budget journal snapshot failed: {error}");
+                }
+            }
+        }
         let state = self.lock();
         BudgetSnapshot {
-            cap_usd: self.inner.policy.effective_cap(),
+            cap_usd: policy.effective_cap(),
             settled_usd: state.settled_usd,
             reserved_inflight_usd: state.reserved_inflight_usd(),
             reserved_retry_usd: state.reserved_retry_usd(),
             unresolved_upper_bound_usd: state.unresolved_upper_bound_usd(),
             inflight: state.holds.len(),
-            max_inflight: self.inner.policy.effective_inflight(),
+            max_inflight: policy.effective_inflight(),
         }
     }
 
@@ -227,19 +376,70 @@ impl BudgetLedger {
         estimated_usd: f64,
         retry_reserve_usd: f64,
     ) -> Result<Reservation, BudgetError> {
+        self.reserve_with_generation(logical_request_id, estimated_usd, retry_reserve_usd, 0)
+    }
+
+    /// [`BudgetLedger::reserve`] carrying the router ownership generation for
+    /// the durable journal.
+    pub fn reserve_with_generation(
+        &self,
+        logical_request_id: impl Into<String>,
+        estimated_usd: f64,
+        retry_reserve_usd: f64,
+        generation: u64,
+    ) -> Result<Reservation, BudgetError> {
         let logical_request_id = logical_request_id.into();
         let requested = sanitize_usd(estimated_usd);
         let retry = sanitize_usd(retry_reserve_usd);
+        let policy = self.policy();
+
+        // Durable admission first: a crash after this point keeps the hold, and
+        // a second process sharing the journal cannot overspend the cap.
+        if let Some(journal) = &self.inner.journal {
+            journal.reserve(
+                &BudgetReservationEntry {
+                    reservation_id: &logical_request_id,
+                    request_id: &logical_request_id,
+                    reserved_usd: requested,
+                    retry_usd: retry,
+                    generation,
+                },
+                policy,
+            )?;
+            // P02 A06: the reservation is durable and the provider has not been
+            // called yet. A crash here must keep the hold after restart.
+            crate::fault::crash_if(crate::fault::RouterFaultPoint::BudgetAfterReserve);
+        }
+
         let mut state = self.lock();
 
-        if state.holds.contains_key(&logical_request_id) {
+        if self.inner.journal.is_none() && state.holds.contains_key(&logical_request_id) {
             return Err(BudgetError::DuplicateReservation(logical_request_id));
         }
-        let max_inflight = self.inner.policy.effective_inflight();
+        if self.inner.journal.is_some() {
+            // The journal already enforced both ceilings; mirror locally for
+            // diagnostics only.
+            state.unresolved.remove(&logical_request_id);
+            state.holds.insert(
+                logical_request_id.clone(),
+                Hold {
+                    reserved_usd: requested,
+                    retry_usd: retry,
+                },
+            );
+            return Ok(Reservation {
+                ledger: Arc::clone(&self.inner),
+                logical_request_id,
+                reserved_usd: requested,
+                retry_usd: retry,
+                settled: false,
+            });
+        }
+        let max_inflight = policy.effective_inflight();
         if state.holds.len() >= max_inflight {
             return Err(BudgetError::ConcurrencyLimit { max_inflight });
         }
-        let cap = self.inner.policy.effective_cap();
+        let cap = policy.effective_cap();
         let committed = state.committed_upper_bound_usd();
         // A request already accounted as unresolved (abandoned reservation)
         // may be re-reserved without double-counting it.
@@ -296,12 +496,31 @@ impl Reservation {
 
     /// Record the observed cost and release the reservation. The actual cost is
     /// added to `settled`; the unused reservation remainder is released.
+    /// Durable settlement is idempotent, so a retried settlement of the same
+    /// reservation never charges twice.
     pub fn settle(mut self, actual_usd: f64) {
         if self.settled {
             return;
         }
         self.settled = true;
         let actual = sanitize_usd(actual_usd);
+        if let Some(journal) = &self.ledger.journal {
+            // P02 A06: the provider call finished but the observed cost is not
+            // durable yet; a crash here must leave the reservation Held, which
+            // recovery turns into a conservative Unknown upper bound.
+            crate::fault::crash_if(crate::fault::RouterFaultPoint::BudgetBeforeSettle);
+            if let Err(error) =
+                journal.settle(&self.logical_request_id, actual, wind_model::domain::Timestamp::now_utc())
+            {
+                // Fail closed: the durable state keeps the reservation's upper
+                // bound, so the cap is never silently freed by a failed write.
+                eprintln!("wind-router: budget settle journal failed: {error}");
+                return;
+            }
+            // P02 A06: the durable settlement is committed; a crash now must
+            // recover the settled amount, never settle the same attempt twice.
+            crate::fault::crash_if(crate::fault::RouterFaultPoint::BudgetAfterSettle);
+        }
         let mut state = self
             .ledger
             .state
@@ -309,6 +528,36 @@ impl Reservation {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         state.holds.remove(&self.logical_request_id);
         state.settled_usd += actual;
+    }
+
+    /// Abandon the reservation without a price: the conservative upper bound
+    /// keeps counting and the durable state records `Unknown` rather than a
+    /// settlement. Used when the provider returns no cost (P02 item 5).
+    pub fn mark_unknown(mut self) {
+        if self.settled {
+            return;
+        }
+        self.settled = true;
+        let upper = self.reserved_usd + self.retry_usd;
+        if let Some(journal) = &self.ledger.journal {
+            if let Err(error) = journal.mark_unknown(
+                &self.logical_request_id,
+                upper,
+                wind_model::domain::Timestamp::now_utc(),
+            ) {
+                eprintln!("wind-router: budget unknown journal failed: {error}");
+            }
+        }
+        let mut state = self
+            .ledger
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.holds.remove(&self.logical_request_id);
+        *state
+            .unresolved
+            .entry(self.logical_request_id.clone())
+            .or_insert(0.0) += upper;
     }
 }
 
@@ -319,6 +568,16 @@ impl Drop for Reservation {
         }
         // Abandoned: keep the conservative upper bound so a crash/timeout after
         // upstream acceptance cannot silently free potentially spent budget.
+        let upper = self.reserved_usd + self.retry_usd;
+        if let Some(journal) = &self.ledger.journal {
+            if let Err(error) = journal.mark_unknown(
+                &self.logical_request_id,
+                upper,
+                wind_model::domain::Timestamp::now_utc(),
+            ) {
+                eprintln!("wind-router: budget unknown journal failed: {error}");
+            }
+        }
         let mut state = self
             .ledger
             .state
@@ -395,6 +654,14 @@ impl BudgetHold {
         }
     }
 
+    /// Wrap an already held reservation (production path: `reserve_budget`).
+    pub fn held(reservation: Reservation) -> Self {
+        Self {
+            reservation: Some(reservation),
+            settled_actual_usd: None,
+        }
+    }
+
     /// Record the observed usage for the final `settle` in `Drop`.
     pub fn settle(&mut self, actual_usd: Option<f64>) {
         if actual_usd.is_some() {
@@ -406,8 +673,14 @@ impl BudgetHold {
 impl Drop for BudgetHold {
     fn drop(&mut self) {
         if let Some(hold) = self.reservation.take() {
-            let actual = self.settled_actual_usd.unwrap_or_else(|| hold.reserved_usd());
-            hold.settle(actual);
+            match self.settled_actual_usd {
+                // Provider reported a cost: settle with the observed amount.
+                Some(actual) => hold.settle(actual),
+                // No price was reported: keep the reservation as Unknown with
+                // its conservative upper bound instead of recording a number
+                // the provider never gave (P02 item 5).
+                None => hold.mark_unknown(),
+            }
         }
     }
 }
@@ -421,6 +694,7 @@ pub(crate) fn reserve_budget(
     scope: &crate::state::RequestScope,
     request_id: &str,
     policy: crate::dispatch::DispatchPolicy,
+    generation: u64,
 ) -> Result<BudgetHold, wind_model::domain::ProviderError> {
     let Some(ledger) = budget else {
         return Ok(BudgetHold::empty());
@@ -435,7 +709,12 @@ pub(crate) fn reserve_budget(
         _ => 0.0,
     };
     let reservation = ledger
-        .reserve(request_id, estimate.unwrap_or(0.0), retry_reserve)
+        .reserve_with_generation(
+            request_id,
+            estimate.unwrap_or(0.0),
+            retry_reserve,
+            generation,
+        )
         .map_err(|error| budget_error(&error, &scope.model_id))?;
     Ok(BudgetHold {
         reservation: Some(reservation),
@@ -449,7 +728,9 @@ fn budget_error(error: &BudgetError, model_id: &str) -> wind_model::domain::Prov
     let kind = match error {
         BudgetError::CapExceeded { .. } => ProviderErrorKind::Quota,
         BudgetError::ConcurrencyLimit { .. } => ProviderErrorKind::RateLimit,
-        BudgetError::DuplicateReservation(_) => ProviderErrorKind::ProviderInternal,
+        BudgetError::DuplicateReservation(_) | BudgetError::Journal(_) => {
+            ProviderErrorKind::ProviderInternal
+        }
     };
     ProviderError::new(
         kind,

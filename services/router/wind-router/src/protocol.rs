@@ -38,6 +38,9 @@ pub fn service_version() -> &'static str {
 pub struct MetaResponse {
     pub api_version: u32,
     pub service_version: String,
+    /// Effective policy revision new admissions are pinned to (P02 item 8).
+    #[serde(default)]
+    pub config_revision: u64,
 }
 
 /// Time/attempt/token budget attached to one logical request.
@@ -297,6 +300,11 @@ pub struct RequestStatusResponse {
     /// retry (quota cooldown or a freed concurrency slot). Phase 3.
     #[serde(default)]
     pub next_eligible_at_utc: Option<Timestamp>,
+    /// Effective policy revision pinned when the request was admitted (P02 item
+    /// 8). A config reload bumps the service revision; already-admitted
+    /// requests keep the revision they started under.
+    #[serde(default)]
+    pub policy_revision: Option<u64>,
 }
 
 impl RequestStatusResponse {

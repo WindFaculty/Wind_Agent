@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -109,6 +110,14 @@ impl GatewayConsumer for RegistryConsumer {
     }
 }
 
+/// Reload hook for the effective policy (P02 item 8). The production
+/// implementation re-reads the router configuration file, revalidates it and
+/// applies the quota/budget knobs for future admissions; it returns the new
+/// revision. In-flight requests keep the revision they were admitted under.
+pub trait PolicyReload: Send + Sync {
+    fn reload(&self) -> Result<u64, String>;
+}
+
 /// The router service. Cheap to clone-share behind an `Arc`.
 pub struct RouterService {
     registry: Arc<RequestRegistry>,
@@ -122,6 +131,8 @@ pub struct RouterService {
     retention: Option<RetentionPolicy>,
     budget: Option<Arc<BudgetLedger>>,
     estimator: Option<Arc<dyn CostEstimator>>,
+    config_revision: Arc<AtomicU64>,
+    reload: Option<Arc<dyn PolicyReload>>,
 }
 
 impl RouterService {
@@ -140,6 +151,8 @@ impl RouterService {
             retention: None,
             budget: None,
             estimator: None,
+            config_revision: Arc::new(AtomicU64::new(1)),
+            reload: None,
         }
     }
 
@@ -189,6 +202,8 @@ impl RouterService {
             retention: None,
             budget: None,
             estimator: None,
+            config_revision: Arc::new(AtomicU64::new(1)),
+            reload: None,
         })
     }
 
@@ -246,6 +261,36 @@ impl RouterService {
         self.budget = Some(ledger);
         self.estimator = Some(estimator);
         self
+    }
+
+    /// The effective policy revision new admissions are pinned to.
+    pub fn config_revision(&self) -> u64 {
+        self.config_revision.load(Ordering::SeqCst)
+    }
+
+    /// Attach the reload hook and the starting revision (production build).
+    pub fn with_reload(
+        mut self,
+        revision: u64,
+        reload: Arc<dyn PolicyReload>,
+    ) -> Self {
+        self.config_revision = Arc::new(AtomicU64::new(revision.max(1)));
+        self.reload = Some(reload);
+        self
+    }
+
+    /// Reload the effective policy from the source configuration. Returns the
+    /// new revision; `None` when no reload hook is attached (in-memory/unit
+    /// services).
+    pub fn reload(&self) -> Result<Option<u64>, String> {
+        match &self.reload {
+            Some(reload) => {
+                let revision = reload.reload()?;
+                self.config_revision.store(revision.max(1), Ordering::SeqCst);
+                Ok(Some(revision))
+            }
+            None => Ok(None),
+        }
     }
 
     pub fn budget(&self) -> Option<&Arc<BudgetLedger>> {
@@ -338,6 +383,11 @@ impl RouterService {
             .registry
             .submit_bounded(create, Some(self.policy.max_pending_requests))?;
         if matches!(outcome, SubmitOutcome::Created(_)) {
+            // P02 item 8: pin the effective policy revision at admission so the
+            // audit trail records which policy an attempt ran under.
+            let _ = self
+                .registry
+                .record_policy_revision(&create.request_id, self.config_revision());
             let registry = Arc::clone(&self.registry);
             let backend = Arc::clone(&self.backend);
             let pool = self.pool.clone();
@@ -416,7 +466,14 @@ async fn run_request(
     // request so a bounded retry stays covered by the retry cushion. It settles
     // exactly once: with the observed usage on success, or with the reserved
     // upper bound (conservative) if the runner stops early for any reason.
-    let mut budget_hold = match reserve_budget(&budget, &estimator, &scope, &request_id, policy) {
+    let mut budget_hold = match reserve_budget(
+        &budget,
+        &estimator,
+        &scope,
+        &request_id,
+        policy,
+        registry.generation(),
+    ) {
         Ok(hold) => hold,
         Err(error) => {
             let _ = registry.finish_failure(

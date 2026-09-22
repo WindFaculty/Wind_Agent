@@ -191,6 +191,9 @@ impl RuntimeControl {
             ControlMethod::TaskSubscribe => self.task_subscribe(request),
             ControlMethod::SettingsGet => self.settings_get(request),
             ControlMethod::GrantsGet => self.grants_get(request),
+            ControlMethod::CredentialPut => self.credential_put(request),
+            ControlMethod::CredentialStatus => self.credential_status(request),
+            ControlMethod::CredentialDelete => self.credential_delete(request),
             ControlMethod::EmergencyStop => self.emergency_stop(request),
         }
     }
@@ -604,6 +607,84 @@ impl RuntimeControl {
         Ok(value)
     }
 
+    /// `credential_put`: store a provider credential in the OS credential
+    /// manager (P02 item 9 / A02). The plaintext value is never echoed, never
+    /// logged and never written to the workspace.
+    fn credential_put(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
+        let provider = credential_provider(request)?;
+        let secret = request
+            .payload
+            .get("secret")
+            .and_then(|value| value.as_str())
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| {
+                error(
+                    request,
+                    ErrorCode::InvalidCommand,
+                    "credential_put requires a non-empty secret",
+                )
+            })?;
+        self.runtime
+            .models
+            .set_credential(&provider, secret)
+            .map_err(|app| map_app(request, app))?;
+        Ok(json!({
+            "provider": provider,
+            "present": true,
+            "backend": self.runtime.models.credential_backend(),
+        }))
+    }
+
+    /// `credential_status`: presence and backend only; never the value.
+    fn credential_status(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
+        let provider = credential_provider(request)?;
+        let present = self
+            .runtime
+            .models
+            .has_credential(&provider)
+            .map_err(|app| map_app(request, app))?;
+        let instances: Vec<Value> = self
+            .runtime
+            .models
+            .providers_config()
+            .instances
+            .iter()
+            .filter(|instance| {
+                instance
+                    .credential_ref
+                    .as_deref()
+                    .map(|reference| credential_reference_name(reference) == provider)
+                    .unwrap_or(false)
+            })
+            .map(|instance| {
+                json!({
+                    "instance_id": instance.id,
+                    "credential_present": self.runtime.models.credential_present(&instance.id),
+                })
+            })
+            .collect();
+        Ok(json!({
+            "provider": provider,
+            "present": present,
+            "backend": self.runtime.models.credential_backend(),
+            "instances": instances,
+        }))
+    }
+
+    /// `credential_delete`: remove the credential (idempotent).
+    fn credential_delete(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
+        let provider = credential_provider(request)?;
+        self.runtime
+            .models
+            .delete_credential(&provider)
+            .map_err(|app| map_app(request, app))?;
+        Ok(json!({
+            "provider": provider,
+            "present": false,
+            "backend": self.runtime.models.credential_backend(),
+        }))
+    }
+
     fn emergency_stop(&self, _request: &ControlRequest) -> Result<Value, RuntimeError> {
         let already = self.emergency_stopped.swap(true, Ordering::SeqCst);
         // Revoke pending approval grants through the security owner so nothing
@@ -693,6 +774,49 @@ impl ControlService for RuntimeControl {
             Err(error) => failure(request, error),
         }
     }
+}
+
+/// The credential namespace a `credential_*` method addresses. The name is
+/// used verbatim as the OS-store entry name, so it must satisfy the secret
+/// reference character set before anything is written.
+fn credential_provider(request: &ControlRequest) -> Result<String, RuntimeError> {
+    let provider = request
+        .payload
+        .get("provider")
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            error(
+                request,
+                ErrorCode::InvalidCommand,
+                "credential method requires a non-empty provider",
+            )
+        })?;
+    let valid = provider.len() <= 128
+        && provider
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
+    if !valid {
+        return Err(error(
+            request,
+            ErrorCode::InvalidCommand,
+            "provider must be at most 128 characters of [A-Za-z0-9._-]",
+        ));
+    }
+    Ok(provider.to_string())
+}
+
+/// The OS-store name a configured reference points at: `secret://name` or a
+/// bare name (the default scheme). `env://` references have no OS entry.
+fn credential_reference_name(reference: &str) -> String {
+    if reference.starts_with("env://") {
+        return String::new();
+    }
+    reference
+        .strip_prefix("secret://")
+        .unwrap_or(reference)
+        .to_string()
 }
 
 /// Whether `task_create` was explicitly asked to run the coding loop now: a

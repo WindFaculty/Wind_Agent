@@ -39,3 +39,8 @@ path = "../../tests/system/wp03_goal_deliverable.rs"
 [[test]]
 name = "p01_execution_lifecycle"
 path = "../../tests/system/p01_execution_lifecycle.rs"
+
+# P02 credential durability through the production OS credential store.
+[[test]]
+name = "p02_credential_durability"
+path = "../../tests/system/p02_credential_durability.rs"

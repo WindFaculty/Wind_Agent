@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -60,6 +61,8 @@ pub enum ProductionError {
     Validation(String),
     #[error("router store: {0}")]
     Store(#[from] crate::persistence::StoreError),
+    #[error("budget journal: {0}")]
+    Budget(#[from] crate::budget::BudgetJournalError),
 }
 
 /// Declarative production configuration (`WIND_ROUTER_CONFIG`).
@@ -182,6 +185,10 @@ pub struct QuotaLayer {
 pub struct BudgetLayer {
     pub cap_usd: Option<f64>,
     pub max_inflight: Option<usize>,
+    /// Optional shared durable ledger path (P02 item 5/A07). Stable and beta
+    /// point at the same file so one cap authority covers both channels; when
+    /// absent the router database itself carries the durable ledger.
+    pub shared_ledger_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -400,6 +407,16 @@ pub fn validate_config(config: &RouterConfig) -> Result<(), ProductionError> {
                 credential.credential_id, credential.provider_id
             )));
         }
+        // P02 item 6: the quota scope is explicit configuration, so a malformed
+        // or empty scope is rejected before anything is built. Two keys with
+        // the same canonical scope share one limiter; different scopes are only
+        // independent because the configuration says so.
+        crate::pool::QuotaScope::parse(&credential.quota_group).map_err(|error| {
+            ProductionError::Validation(format!(
+                "credential {} has an invalid quota_group {:?}: {error}",
+                credential.credential_id, credential.quota_group
+            ))
+        })?;
     }
     if let Some(mode) = &config.access.mode {
         CostRoutingMode::from_str(mode)
@@ -505,6 +522,18 @@ pub fn build_service(
     db_path: &Path,
     token: Option<String>,
 ) -> Result<Arc<RouterService>, ProductionError> {
+    build_service_with_config_path(config, env, db_path, token, None)
+}
+
+/// [`build_service`] with the source configuration path attached so the
+/// `POST /v1/admin/reload` endpoint can re-read it (P02 item 8).
+pub fn build_service_with_config_path(
+    config: &RouterConfig,
+    env: &BTreeMap<String, String>,
+    db_path: &Path,
+    token: Option<String>,
+    config_path: Option<&Path>,
+) -> Result<Arc<RouterService>, ProductionError> {
     validate_config(config)?;
 
     let catalog = Arc::new(StaticModelCatalog::builtin());
@@ -568,19 +597,86 @@ pub fn build_service(
         .with_timeout_profile(config.timeout_profile())
         .with_dispatch_policy(config.dispatch_policy())
         .with_retention(config.retention());
-    if !config.credentials.is_empty() {
-        service = service.with_pool(build_pool(config)?);
+    let pool = if config.credentials.is_empty() {
+        None
+    } else {
+        Some(build_pool(config)?)
+    };
+    if let Some(pool) = &pool {
+        service = service.with_pool(pool.clone());
     }
     // WP02: the shared budget ledger is always attached in production. The
     // scripted/free models estimate to zero, so this never blocks offline work;
     // a paid model whose verified pricing exceeds the cap is refused before the
     // first physical attempt.
-    let ledger = BudgetLedger::new(BudgetPolicy {
+    //
+    // P02 item 5: the ledger is durable. `budget.shared_ledger_path` (or
+    // `WIND_ROUTER_BUDGET_DB`) is the shared cap authority when stable and beta
+    // point at the same file; otherwise the router database carries it, so a
+    // restart still recovers settled spend and unresolved holds.
+    let policy = budget_policy_of(config);
+    let ledger_path = config
+        .budget
+        .shared_ledger_path
+        .clone()
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            env.get("WIND_ROUTER_BUDGET_DB")
+                .map(|value| value.trim())
+                .filter(|value| !value.is_empty())
+                .map(std::path::PathBuf::from)
+        })
+        .unwrap_or_else(|| db_path.to_path_buf());
+    let journal = Arc::new(crate::budget_journal::SqliteBudgetJournal::open(&ledger_path)?);
+    let ledger = Arc::new(BudgetLedger::with_journal(policy, journal)?);
+    service = service.with_budget(
+        Arc::clone(&ledger),
+        Arc::new(CatalogCostEstimator::new(catalog)),
+    );
+    if let Some(config_path) = config_path {
+        service = service.with_reload(
+            1,
+            Arc::new(ConfigReloader {
+                path: config_path.to_path_buf(),
+                pool,
+                ledger: Some(ledger),
+                revision: AtomicU64::new(1),
+            }),
+        );
+    }
+    Ok(Arc::new(service))
+}
+
+/// Effective budget policy from the config layers.
+fn budget_policy_of(config: &RouterConfig) -> BudgetPolicy {
+    BudgetPolicy {
         cap_usd: config.budget.cap_usd.unwrap_or(DEFAULT_BUDGET_CAP_USD),
         max_inflight: config.budget.max_inflight.unwrap_or(DEFAULT_MAX_INFLIGHT),
-    });
-    service = service.with_budget(Arc::new(ledger), Arc::new(CatalogCostEstimator::new(catalog)));
-    Ok(Arc::new(service))
+    }
+}
+
+/// Production reload hook: re-read the configuration file, revalidate it and
+/// apply the quota/budget policy for future admissions (P02 item 8). Already
+/// admitted reservations and cooldowns are untouched.
+struct ConfigReloader {
+    path: std::path::PathBuf,
+    pool: Option<CredentialPool>,
+    ledger: Option<Arc<BudgetLedger>>,
+    revision: AtomicU64,
+}
+
+impl crate::router::PolicyReload for ConfigReloader {
+    fn reload(&self) -> Result<u64, String> {
+        let config = RouterConfig::load(&self.path).map_err(|error| error.to_string())?;
+        validate_config(&config).map_err(|error| error.to_string())?;
+        if let Some(pool) = &self.pool {
+            pool.apply_policy(quota_policy_of(&config));
+        }
+        if let Some(ledger) = &self.ledger {
+            ledger.set_policy(budget_policy_of(&config));
+        }
+        Ok(self.revision.fetch_add(1, Ordering::SeqCst) + 1)
+    }
 }
 
 /// Build the credential pool from the config layers.
@@ -599,8 +695,17 @@ pub fn build_pool(config: &RouterConfig) -> Result<CredentialPool, ProductionErr
             enabled: credential.enabled,
         })
         .collect::<Vec<_>>();
+    Ok(CredentialPool::with_policy(
+        credentials,
+        quota_policy_of(config),
+    ))
+}
+
+/// Effective quota policy from the config layers (single authority for the
+/// pool and the embedded gateway route cooldowns).
+fn quota_policy_of(config: &RouterConfig) -> QuotaPolicy {
     let quota_defaults = QuotaPolicy::default();
-    let policy = QuotaPolicy {
+    QuotaPolicy {
         default_rate_limit_cooldown_ms: config
             .quota
             .default_rate_limit_cooldown_ms
@@ -617,8 +722,7 @@ pub fn build_pool(config: &RouterConfig) -> Result<CredentialPool, ProductionErr
             .quota
             .probe_lease_ms
             .unwrap_or(quota_defaults.probe_lease_ms),
-    };
-    Ok(CredentialPool::with_policy(credentials, policy))
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -710,7 +814,7 @@ fn build_gateway(
         },
         fallback_enabled: false,
         buffer_events: config.gateway.buffer_events.unwrap_or(64),
-        reliability: reliability_policy(&config.gateway),
+        reliability: reliability_policy(config),
         access: access_policy(&config.access),
     };
     Ok(
@@ -748,7 +852,8 @@ fn gateway_limits(layer: &GatewayLayer) -> GatewayLimits {
     }
 }
 
-fn reliability_policy(layer: &GatewayLayer) -> ReliabilityPolicy {
+fn reliability_policy(config: &RouterConfig) -> ReliabilityPolicy {
+    let layer = &config.gateway;
     let mut policy = ReliabilityPolicy::default();
     if let Some(value) = layer.circuit_breaker_enabled {
         policy.health.circuit_breaker_enabled = value;
@@ -773,6 +878,22 @@ fn reliability_policy(layer: &GatewayLayer) -> ReliabilityPolicy {
     }
     if let Some(value) = layer.router_max_model_switches {
         policy.budget.max_model_switches = value;
+    }
+
+    // ADR-018: the router owns retry and provider admission. The embedded
+    // gateway must not hold a second, longer route cooldown than the credential
+    // pool: when the pool says a key is eligible again, the gateway route must
+    // be eligible too. The quota layer is therefore the single cooldown
+    // authority; the gateway knobs remain the fallback when it is absent.
+    if let Some(value) = config.quota.default_rate_limit_cooldown_ms {
+        policy.health.rate_limit_cooldown_ms = value;
+    }
+    if let Some(value) = config.quota.max_rate_limit_cooldown_ms {
+        policy.health.rate_limit_cooldown_max_ms =
+            value.max(policy.health.rate_limit_cooldown_ms);
+    }
+    if let Some(value) = config.quota.auth_quarantine_ms {
+        policy.health.auth_cooldown_ms = value;
     }
     policy
 }

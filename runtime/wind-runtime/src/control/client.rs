@@ -380,6 +380,38 @@ impl<T: ControlTransport> ControlClient<T> {
         self.request(ControlMethod::GrantsGet, Map::new(), None)
     }
 
+    /// Store a provider credential in the OS credential manager. The value is
+    /// write-only: the response never contains it.
+    pub fn credential_put(
+        &mut self,
+        provider: &str,
+        secret: &str,
+        idempotency_key: &str,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert("provider".into(), Value::String(provider.to_string()));
+        payload.insert("secret".into(), Value::String(secret.to_string()));
+        self.request(ControlMethod::CredentialPut, payload, Some(idempotency_key))
+    }
+
+    /// Presence/backend of a provider credential (never the value).
+    pub fn credential_status(&mut self, provider: &str) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert("provider".into(), Value::String(provider.to_string()));
+        self.request(ControlMethod::CredentialStatus, payload, None)
+    }
+
+    /// Remove a provider credential (idempotent).
+    pub fn credential_delete(
+        &mut self,
+        provider: &str,
+        idempotency_key: &str,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert("provider".into(), Value::String(provider.to_string()));
+        self.request(ControlMethod::CredentialDelete, payload, Some(idempotency_key))
+    }
+
     pub fn emergency_stop(
         &mut self,
         reason: Option<&str>,

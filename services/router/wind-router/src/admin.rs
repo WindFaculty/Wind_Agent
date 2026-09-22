@@ -85,6 +85,12 @@ impl RouterAdmin {
         self.runtime.block_on(self.client.cancel(request_id))
     }
 
+    /// `POST /v1/admin/reload`: apply the source configuration to future
+    /// admissions; returns the new effective policy revision.
+    pub fn reload(&self) -> Result<u64, RouterClientError> {
+        self.runtime.block_on(self.client.reload())
+    }
+
     /// `GET /v1/meta`: wire API + service version handshake.
     pub fn meta(&self) -> Result<MetaResponse, RouterClientError> {
         self.runtime.block_on(self.client.meta())

@@ -59,6 +59,12 @@ CREATE TABLE IF NOT EXISTS router_ownership (
     owner_generation     INTEGER NOT NULL,
     lease_expires_at_utc TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS router_request_policy (
+    request_id       TEXT PRIMARY KEY,
+    policy_revision  INTEGER NOT NULL,
+    pinned_at_utc    TEXT NOT NULL
+);
 "#;
 
 /// Attempt outcome vocabulary.

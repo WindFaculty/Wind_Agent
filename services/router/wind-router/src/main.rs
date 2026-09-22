@@ -88,8 +88,14 @@ async fn serve_production(
         retention_enabled = summary.retention_enabled,
         "production router configuration loaded"
     );
-    let service =
-        production::build_service(&config, &env, db_path, token).map_err(invalid_input)?;
+    let service = production::build_service_with_config_path(
+        &config,
+        &env,
+        db_path,
+        token,
+        Some(std::path::Path::new(config_path)),
+    )
+    .map_err(invalid_input)?;
     service.resume();
     start_retention(Arc::clone(&service), config.retention().prune_interval_ms);
     wind_router::http::serve(service, addr).await

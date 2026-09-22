@@ -177,28 +177,22 @@ impl SecretStore for EnvSecretStore {
     }
 }
 
-/// Production store: OS credential store first, then an explicit environment
-/// fallback so local/CI smoke jobs work without writing to the credential
-/// manager. `env://` references bypass the OS store entirely.
+/// Production store: `env://` references resolve from the captured environment;
+/// every other reference (including bare names) resolves **only** from the OS
+/// credential store.
+///
+/// P02 item 9: there is deliberately no name-based environment fallback. A
+/// `secret://name` reference must never silently resolve from an ambient
+/// variable, otherwise a durable OS-store guarantee (A02) would be
+/// unverifiable. CI/smoke jobs name the environment explicitly with `env://`.
 pub struct LayeredSecretStore {
     os: OsCredentialStore,
     env: EnvSecretStore,
-    allow_env_fallback: bool,
 }
 
 impl LayeredSecretStore {
     pub fn new(os: OsCredentialStore, env: EnvSecretStore) -> Self {
-        Self {
-            os,
-            env,
-            allow_env_fallback: true,
-        }
-    }
-
-    /// Disable the environment fallback (production hardening).
-    pub fn without_env_fallback(mut self) -> Self {
-        self.allow_env_fallback = false;
-        self
+        Self { os, env }
     }
 
     pub fn os_store(&self) -> &OsCredentialStore {
@@ -218,14 +212,7 @@ impl SecretStore for LayeredSecretStore {
     fn resolve(&self, reference: &SecretRef) -> Result<SecretValue, SecretError> {
         match reference.scheme() {
             SecretScheme::Env => self.env.resolve(reference),
-            SecretScheme::Secret => match self.os.resolve(reference) {
-                Ok(value) => Ok(value),
-                Err(SecretError::NotFound(_)) if self.allow_env_fallback => self
-                    .env
-                    .resolve_name(reference.name())
-                    .ok_or_else(|| SecretError::NotFound(reference.as_string())),
-                Err(error) => Err(error),
-            },
+            SecretScheme::Secret => self.os.resolve(reference),
         }
     }
 
@@ -234,15 +221,7 @@ impl SecretStore for LayeredSecretStore {
     }
 
     fn metadata(&self, name: &str) -> Result<Option<SecretMetadata>, SecretError> {
-        match self.os.metadata(name)? {
-            Some(metadata) if metadata.present => Ok(Some(metadata)),
-            _ if self.allow_env_fallback => Ok(Some(SecretMetadata {
-                name: name.to_string(),
-                backend: self.env.backend().to_string(),
-                present: self.env.resolve_name(name).is_some(),
-            })),
-            other => Ok(other),
-        }
+        self.os.metadata(name)
     }
 
     fn backend(&self) -> &'static str {
@@ -266,6 +245,29 @@ mod tests {
             .is_err());
         store.delete("openrouter").unwrap();
         assert!(store.resolve(&reference).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn secret_refs_never_fall_back_to_the_environment() {
+        let mut env = BTreeMap::new();
+        env.insert("P02_PROVIDER".to_string(), "ambient".to_string());
+        let store = LayeredSecretStore::new(
+            OsCredentialStore::new("P02TestNamespace"),
+            EnvSecretStore::from_map(env),
+        );
+        // `env://` still resolves from the environment.
+        let value = store
+            .resolve(&SecretRef::parse("env://P02_PROVIDER").unwrap())
+            .unwrap();
+        assert_eq!(value.expose(), "ambient");
+        // `secret://` and bare names must not silently resolve from env.
+        for reference in ["secret://P02_PROVIDER", "P02_PROVIDER"] {
+            match store.resolve(&SecretRef::parse(reference).unwrap()) {
+                Err(SecretError::NotFound(_)) => {}
+                other => panic!("{reference} must not resolve from env: {other:?}"),
+            }
+        }
     }
 
     #[test]

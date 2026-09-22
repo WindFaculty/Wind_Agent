@@ -75,6 +75,10 @@ pub enum RouterClientError {
     ApiMismatch { expected: u32, found: String },
     #[error("router service has no retention policy attached")]
     RetentionDisabled,
+    #[error("router service has no configuration path attached for reload")]
+    ReloadDisabled,
+    #[error("router service rejected the reload: {0}")]
+    ReloadRejected(String),
     #[error("protocol decode failure: {0}")]
     Decode(String),
     #[error("invalid base URL: {0}")]
@@ -210,6 +214,32 @@ impl RouterClient {
             .map_err(|error| RouterClientError::Decode(error.to_string()))?;
         Ok(parsed
             .get("deleted_requests")
+            .and_then(|value| value.as_u64())
+            .unwrap_or(0))
+    }
+
+    /// `POST /v1/admin/reload`: apply the source configuration to future
+    /// admissions and return the new effective policy revision.
+    pub async fn reload(&self) -> Result<u64, RouterClientError> {
+        let url = format!("{}/v1/admin/reload", self.base_url);
+        let request = self.apply_headers(self.http.post(url));
+        let response = request.send().await.map_err(transport)?;
+        let status = response.status();
+        if status == reqwest::StatusCode::CONFLICT {
+            return Err(RouterClientError::ReloadDisabled);
+        }
+        if status == reqwest::StatusCode::UPGRADE_REQUIRED {
+            return Err(api_mismatch_error(response).await);
+        }
+        if !status.is_success() {
+            let body = response.text().await.unwrap_or_default();
+            return Err(RouterClientError::ReloadRejected(body));
+        }
+        let body = response.text().await.map_err(transport)?;
+        let parsed: serde_json::Value = serde_json::from_str(&body)
+            .map_err(|error| RouterClientError::Decode(error.to_string()))?;
+        Ok(parsed
+            .get("config_revision")
             .and_then(|value| value.as_u64())
             .unwrap_or(0))
     }

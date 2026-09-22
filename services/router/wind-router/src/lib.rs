@@ -56,8 +56,11 @@
 
 pub mod admin;
 pub mod budget;
+pub mod budget_journal;
 pub mod client;
+pub mod credential_config;
 pub mod dispatch;
+pub mod fault;
 pub mod http;
 pub mod ids;
 pub mod metrics;
@@ -65,6 +68,7 @@ pub mod persistence;
 pub mod pool;
 pub mod production;
 pub mod progress;
+pub mod quota_scope;
 pub mod protocol;
 pub mod report;
 pub mod retention;
@@ -76,8 +80,12 @@ pub mod timeout;
 
 pub use admin::RouterAdmin;
 pub use budget::{
-    BudgetError, BudgetLedger, BudgetPolicy, BudgetSnapshot, CatalogCostEstimator, CostEstimator,
+    BudgetError, BudgetHold, BudgetJournal, BudgetJournalError, BudgetJournalState, BudgetLedger,
+    BudgetPolicy, BudgetReservationEntry, BudgetSnapshot, CatalogCostEstimator, CostEstimator,
     Reservation, DEFAULT_BUDGET_CAP_USD, DEFAULT_MAX_INFLIGHT,
+};
+pub use budget_journal::{
+    SqliteBudgetJournal, BUDGET_STATE_HELD, BUDGET_STATE_SETTLED, BUDGET_STATE_UNKNOWN,
 };
 pub use client::{RouterClient, RouterClientError, RouterModelPort, SseControl, StreamOutcome};
 pub use dispatch::{
@@ -87,10 +95,12 @@ pub use dispatch::{
 pub use ids::RouterIdSource;
 pub use metrics::{MetricsGauges, MetricsSnapshot, RouterMetrics};
 pub use persistence::{PersistedAttempt, RequestStore, ResumeEntry, StoreError, ATTEMPT_UNKNOWN};
+pub use credential_config::{CredentialConfig, QuotaPolicy};
 pub use pool::{
-    AcquireOutcome, CredentialAction, CredentialAuditEvent, CredentialConfig, CredentialLease,
-    CredentialPool, CredentialSnapshot, PoolError, PoolWaitReason, QuotaGroupSnapshot, QuotaPolicy,
+    AcquireOutcome, CredentialAction, CredentialAuditEvent, CredentialLease, CredentialPool,
+    CredentialSnapshot, PoolError, PoolWaitReason, QuotaGroupSnapshot,
 };
+pub use quota_scope::{QuotaScope, QuotaScopeError};
 pub use production::{
     build_pool, build_service, summarize, validate_config, PooledGatewayBackend, ProductionError,
     RouterConfig,
@@ -102,7 +112,7 @@ pub use protocol::{
 };
 pub use report::format_redacted_attempt_report;
 pub use retention::RetentionPolicy;
-pub use router::{RouterBackend, RouterService};
+pub use router::{PolicyReload, RouterBackend, RouterService};
 pub use security::validate_bind_security;
 pub use state::{RequestRegistry, RequestScope, RunInput};
 pub use timeout::{

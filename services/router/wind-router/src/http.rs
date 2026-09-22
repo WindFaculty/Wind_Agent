@@ -153,6 +153,7 @@ fn router(service: Arc<RouterService>) -> Router {
         .route("/v1/model-requests/{id}/cancel", post(cancel_request))
         .route("/v1/meta", get(meta))
         .route("/v1/admin/prune", post(prune))
+        .route("/v1/admin/reload", post(reload))
         .route("/metrics", get(metrics))
         .layer(middleware::from_fn_with_state(state.clone(), require_token));
     Router::new()
@@ -411,15 +412,49 @@ async fn health_ready(State(state): State<AppState>) -> Response {
 }
 
 /// `GET /v1/meta`: wire API + service version for a separately deployed client.
-async fn meta() -> Response {
+async fn meta(State(state): State<AppState>) -> Response {
     (
         StatusCode::OK,
         Json(MetaResponse {
             api_version: API_VERSION,
             service_version: service_version().to_string(),
+            config_revision: state.service.config_revision(),
         }),
     )
         .into_response()
+}
+
+/// `POST /v1/admin/reload`: re-read the router configuration and apply the
+/// quota/budget policy to future admissions (P02 item 8). Requests admitted
+/// before the reload keep their pinned revision; the response carries the new
+/// one. A service built without a configuration path reports `reload_disabled`.
+async fn reload(State(state): State<AppState>) -> Response {
+    match state.service.reload() {
+        Ok(Some(revision)) => (
+            StatusCode::OK,
+            Json(json!({
+                "config_revision": revision,
+                "applies_to": "future admissions",
+            })),
+        )
+            .into_response(),
+        Ok(None) => (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "reload_disabled",
+                "message": "this service has no configuration path attached",
+            })),
+        )
+            .into_response(),
+        Err(error) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "error": "reload_rejected",
+                "message": error,
+            })),
+        )
+            .into_response(),
+    }
 }
 
 /// `POST /v1/admin/prune`: retention prune over terminal requests only.

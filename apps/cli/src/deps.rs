@@ -353,11 +353,12 @@ const POLICIES: &[Policy] = &[
         name: "wind-host",
         // The standalone host owns the runtime and serves the control pipe. The
         // extra internal crates are test-only dev-dependencies used by the
-        // system acceptance suites (`wp03`, `wp04`); they never enter the host
-        // production graph, but `cargo metadata` lists dev-deps alongside
-        // normal ones, so the policy must name them here.
+        // system acceptance suites (`wp03`, `wp04`, `p01`, `p02`); they never
+        // enter the host production graph, but `cargo metadata` lists dev-deps
+        // alongside normal ones, so the policy must name them here.
         allowed_internal: &[
             "wind-agent",
+            "wind-fixtures",
             "wind-integration-host",
             "wind-integration-sdk",
             "wind-kernel",

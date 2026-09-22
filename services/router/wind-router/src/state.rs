@@ -228,6 +228,15 @@ impl RequestRegistry {
         }
     }
 
+    /// Pin the effective policy revision at admission (P02 item 8).
+    pub fn record_policy_revision(
+        &self,
+        request_id: &str,
+        revision: u64,
+    ) -> Result<(), StoreError> {
+        self.store.set_policy_revision(request_id, revision)
+    }
+
     /// Move a freshly accepted request to `Running`, open its attempt row and
     /// hand the runner its dispatch input. Fenced by the current generation.
     pub fn begin_run(&self, request_id: &str) -> Result<Option<RunInput>, StoreError> {
@@ -697,6 +706,7 @@ impl RequestRegistry {
             instance_id: stored.instance_id.clone(),
             last_seq: self.last_seq(&stored.request_id)?,
             next_eligible_at_utc: stored.next_eligible_at_utc,
+            policy_revision: self.store.policy_revision(&stored.request_id)?,
         })
     }
 

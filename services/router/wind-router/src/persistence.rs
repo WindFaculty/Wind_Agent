@@ -92,6 +92,39 @@ impl RequestStore {
         Ok(())
     }
 
+    /// Pin the effective policy revision at admission (P02 item 8). Re-pinning
+    /// an existing request is a no-op: a request keeps the revision it was
+    /// admitted under even across recovery.
+    pub fn set_policy_revision(
+        &self,
+        request_id: &str,
+        revision: u64,
+    ) -> Result<(), StoreError> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT OR IGNORE INTO router_request_policy (request_id, policy_revision, \
+             pinned_at_utc) VALUES (?1, ?2, ?3)",
+            params![
+                request_id,
+                revision as i64,
+                Timestamp::now_utc().to_rfc3339_utc()
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn policy_revision(&self, request_id: &str) -> Result<Option<u64>, StoreError> {
+        let conn = self.lock();
+        let revision: Option<i64> = conn
+            .query_row(
+                "SELECT policy_revision FROM router_request_policy WHERE request_id = ?1",
+                params![request_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(revision.map(|value| value.max(0) as u64))
+    }
+
     pub fn get_request(&self, request_id: &str) -> Result<Option<StoredRequest>, StoreError> {
         let conn = self.lock();
         let sql = format!("SELECT {REQUEST_COLUMNS} FROM router_requests WHERE request_id = ?1");
