@@ -53,6 +53,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0007_control_execution",
         sql: include_str!("../../../../migrations/sqlite/0007_control_execution.sql"),
     },
+    Migration {
+        version: 8,
+        name: "0008_control_execution_lifecycle",
+        sql: include_str!("../../../../migrations/sqlite/0008_control_execution_lifecycle.sql"),
+    },
 ];
 
 pub fn latest_version() -> u32 {

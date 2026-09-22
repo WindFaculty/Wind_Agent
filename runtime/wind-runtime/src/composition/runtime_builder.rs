@@ -355,6 +355,7 @@ impl WindRuntime {
         let core = Arc::new(RuntimeCore {
             storage,
             bus,
+            events,
             principal_id,
             correlation_id,
             workspace,

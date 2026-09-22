@@ -44,6 +44,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: cargo clippy
@@ -54,6 +57,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: cargo build --locked
@@ -64,6 +70,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: cargo test --locked --all-features
@@ -89,6 +98,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: Schema drift check
@@ -99,6 +111,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: Dependency direction check (existing debt allowlisted in P01)
@@ -121,6 +136,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: Architecture guardrails (P01)
@@ -131,6 +149,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: Configuration suite
@@ -143,6 +164,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: Observability redaction suite
@@ -153,6 +177,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: wind --version
@@ -180,6 +207,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: Storage bootstrap/migrations/transactions
@@ -192,16 +222,24 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
+      - name: Durable runtime system gates
+        run: cargo test --locked -p wind-runtime --features system-gates
       - name: Durable runtime integration
-        run: cargo test --locked -p wind-runtime -p wind-session -p wind-adapters -p wind-workspace
+        run: cargo test --locked -p wind-session -p wind-adapters -p wind-workspace
 
   ci-g02-artifacts:
     name: ci-g02-artifacts
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: Artifact atomic write/integrity/orphans
@@ -212,6 +250,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: CLI lifecycle/artifact/backup end-to-end
@@ -224,6 +265,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: Crash/concurrency/recovery suite
@@ -238,6 +282,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: Contracts + tool ledger storage
@@ -250,6 +297,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: Tool operation/attempt/approval/verification persistence
@@ -262,6 +312,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: Policy precedence + approval binding + sandbox preflight
@@ -273,6 +326,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: Registry, mutation, process executor and single pipeline
@@ -283,6 +339,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: Deterministic verification
@@ -297,6 +356,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: No blind side-effect replay after restart
@@ -309,6 +371,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: Path authority (junction/symlink/traversal/TOCTOU)
@@ -348,6 +413,9 @@ jobs:
     # CI-008: provider credentials must be absent and the foundation must pass.
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
       - name: Assert no provider credentials are configured

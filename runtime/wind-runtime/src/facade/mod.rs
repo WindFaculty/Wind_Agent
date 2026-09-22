@@ -6,6 +6,7 @@
 
 pub mod agents;
 pub mod artifacts;
+pub mod executions;
 pub mod models;
 pub mod sessions;
 pub mod tools;
@@ -15,6 +16,7 @@ pub use agents::{
     CodingExecutionOutcome, CodingExecutionView, CodingTaskOutcome,
 };
 pub use artifacts::ArtifactFacade;
+pub use executions::{CodingExecutionCancelAck, CodingExecutionReconcileView};
 pub use models::ModelFacade;
 pub use sessions::SessionFacade;
 pub use tools::{ToolFacade, ToolLedgerSummary};

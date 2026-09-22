@@ -13,14 +13,15 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use wind_adapters::persistence::{
-    ControlExecutionRepository, ModelRequestRepository, ModelToolCallRow, ToolOperationRepository,
-    TurnMessageRow,
+    ControlExecutionRepository, ControlExecutionViewRow, ModelRequestRepository, ModelToolCallRow,
+    ToolOperationRepository, TurnMessageRow,
 };
 use wind_agent::{
     command_plan, CodingReport, ModelStreamConsumer as GatewayConsumer, TurnPhase, TurnRunReport,
 };
 use wind_kernel::{ErrorCode, OperationId, RuntimeError, SessionId, TurnId};
 use wind_model::domain::CancelToken;
+use wind_platform::database::{crash_if, FaultPoint, StorageError};
 use wind_protocol::{CommandKind, CommandReceipt};
 use wind_tooling::ToolOperationState;
 
@@ -28,7 +29,7 @@ use wind_workspace::ResolvedWorkspaceContext;
 
 /// Runtime facade for agent work: chat, turns and coding tasks.
 pub struct AgentFacade {
-    core: Arc<RuntimeCore>,
+    pub(crate) core: Arc<RuntimeCore>,
 }
 
 impl AgentFacade {
@@ -313,7 +314,13 @@ impl AgentFacade {
             payload,
             Some(idempotency_key),
         )?;
+        // P01 failpoint: abort before the acceptance transaction commits, so a
+        // restart must not observe any phantom accepted task.
+        crash_if(FaultPoint::BeforeAcceptCommit);
         let receipt = self.core.commands.execute(&envelope)?;
+        // P01 failpoint: the acceptance row, turn and idempotency record are
+        // committed; abort before the client receives its ACK.
+        crash_if(FaultPoint::AfterAcceptCommit);
         let turn_id = turn_id_from_receipt(&receipt)?;
         let operation_id = receipt
             .result
@@ -344,6 +351,8 @@ impl AgentFacade {
     ) -> Result<Option<CodingExecutionClaim>, AppError> {
         let operation_id = operation_id.to_string();
         let owner = owner.to_string();
+        let events = self.core.events.clone();
+        let correlation = self.core.correlation_id.clone();
         self.core
             .storage
             .commit(move |tx| {
@@ -352,10 +361,24 @@ impl AgentFacade {
                 else {
                     return Ok(None);
                 };
+                let session_id = parse_session_id(row.session_id.clone())?;
+                let turn_id = parse_turn_id(row.turn_id.clone())?;
+                append_execution_event(
+                    &events,
+                    tx,
+                    "control.execution.started",
+                    &session_id,
+                    &correlation,
+                    event_payload(&[
+                        ("operation_id", json!(row.operation_id)),
+                        ("turn_id", json!(turn_id.as_str())),
+                        ("claim_generation", json!(row.generation)),
+                    ]),
+                )?;
                 Ok(Some(CodingExecutionClaim {
                     operation_id: row.operation_id,
-                    session_id: parse_session_id(row.session_id)?,
-                    turn_id: parse_turn_id(row.turn_id)?,
+                    session_id,
+                    turn_id,
                     workspace_root: PathBuf::from(row.workspace_root),
                     goal: row.goal,
                     verify_command: row.verify_json.as_deref().and_then(parse_verify),
@@ -413,20 +436,44 @@ impl AgentFacade {
         result: Option<serde_json::Value>,
         failure_safe: Option<String>,
     ) -> Result<bool, AppError> {
+        let view = self.coding_execution(operation_id)?;
         let operation_id = operation_id.to_string();
         let state = state.to_string();
         let result_json = result.map(|value| value.to_string());
+        let events = self.core.events.clone();
+        let correlation = self.core.correlation_id.clone();
+        let session_id = view
+            .as_ref()
+            .and_then(|view| SessionId::new(view.session_id.clone()).ok());
+        let turn_id = view.map(|view| view.turn_id);
         self.core
             .storage
             .commit(move |tx| {
-                ControlExecutionRepository.finish(
+                let changed = ControlExecutionRepository.finish(
                     tx,
                     &operation_id,
                     generation,
                     &state,
                     result_json.as_deref(),
                     failure_safe.as_deref(),
-                )
+                )?;
+                if changed {
+                    if let (Some(session_id), Some(turn_id)) = (&session_id, &turn_id) {
+                        append_execution_event(
+                            &events,
+                            tx,
+                            "control.execution.finished",
+                            session_id,
+                            &correlation,
+                            event_payload(&[
+                                ("operation_id", json!(operation_id)),
+                                ("turn_id", json!(turn_id)),
+                                ("state", json!(state)),
+                            ]),
+                        )?;
+                    }
+                }
+                Ok(changed)
             })
             .map_err(AppError::from)
     }
@@ -455,19 +502,7 @@ impl AgentFacade {
             .storage
             .read(move |conn| {
                 let row = ControlExecutionRepository.get(conn, &operation_id)?;
-                Ok(row.map(|row| CodingExecutionView {
-                    operation_id: row.operation_id,
-                    session_id: row.session_id,
-                    turn_id: row.turn_id,
-                    state: row.state,
-                    claim_generation: row.claim_generation,
-                    result: row
-                        .result_json
-                        .and_then(|raw| serde_json::from_str(&raw).ok()),
-                    failure: row.failure_safe,
-                    accepted_at: row.accepted_at,
-                    updated_at: row.updated_at,
-                }))
+                Ok(row.map(CodingExecutionView::from_row))
             })
             .map_err(AppError::from)
     }
@@ -539,6 +574,12 @@ impl AgentFacade {
 }
 
 fn turn_id_from_receipt(receipt: &CommandReceipt) -> Result<TurnId, AppError> {
+    // CommandRuntime represents domain rejection as a typed receipt so the
+    // transaction outcome can still be audited. Do not collapse that typed
+    // conflict into an INTERNAL "missing turn_id" error at the facade.
+    if let Some(error) = &receipt.error {
+        return Err(AppError::Rejected(error.clone()));
+    }
     let raw = receipt
         .result
         .as_ref()
@@ -614,6 +655,87 @@ pub struct CodingExecutionView {
     pub failure: Option<String>,
     pub accepted_at: String,
     pub updated_at: String,
+    /// A cancel request is durably recorded. This is never evidence that the
+    /// underlying effect stopped.
+    #[serde(default)]
+    pub cancel_requested: bool,
+    /// Honest effect-stop state: `NOT_STARTED`, `IN_FLIGHT`, `STOPPING`,
+    /// `STOPPED`, `COMPLETED`, `FAILED` or `UNKNOWN`.
+    #[serde(default)]
+    pub effect_state: String,
+    #[serde(default)]
+    pub reconciled_at: Option<String>,
+    #[serde(default)]
+    pub reconcile: Option<serde_json::Value>,
+}
+
+impl CodingExecutionView {
+    pub(crate) fn from_row(row: ControlExecutionViewRow) -> Self {
+        let cancel_requested = row.cancel_requested_at.is_some() || row.state == "CANCEL_REQUESTED";
+        let effect_state = effect_state(&row.state).to_string();
+        Self {
+            operation_id: row.operation_id,
+            session_id: row.session_id,
+            turn_id: row.turn_id,
+            state: row.state,
+            claim_generation: row.claim_generation,
+            result: row
+                .result_json
+                .and_then(|raw| serde_json::from_str(&raw).ok()),
+            failure: row.failure_safe,
+            accepted_at: row.accepted_at,
+            updated_at: row.updated_at,
+            cancel_requested,
+            effect_state,
+            reconciled_at: row.reconciled_at,
+            reconcile: row
+                .reconcile_json
+                .and_then(|raw| serde_json::from_str(&raw).ok()),
+        }
+    }
+}
+
+/// Honest effect-stop projection for an execution state. A cancel request only
+/// ever reaches `STOPPING`; `STOPPED` requires the worker's terminal write.
+pub(crate) fn effect_state(state: &str) -> &'static str {
+    match state {
+        "QUEUED" => "NOT_STARTED",
+        "RUNNING" => "IN_FLIGHT",
+        "CANCEL_REQUESTED" => "STOPPING",
+        "CANCELLED" => "STOPPED",
+        "COMPLETED" => "COMPLETED",
+        "FAILED" => "FAILED",
+        _ => "UNKNOWN",
+    }
+}
+
+/// Build a canonical JSON payload map for a control-execution event.
+pub(crate) fn event_payload(
+    entries: &[(&str, serde_json::Value)],
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut map = serde_json::Map::new();
+    for (key, value) in entries {
+        map.insert((*key).to_string(), value.clone());
+    }
+    map
+}
+
+/// Append one durable control-execution event inside the caller's unit of work.
+pub(crate) fn append_execution_event(
+    events: &wind_adapters::messaging::EventStore,
+    tx: &wind_platform::database::WriteTx<'_>,
+    kind: &str,
+    session_id: &SessionId,
+    correlation_id: &wind_kernel::CorrelationId,
+    payload: serde_json::Map<String, serde_json::Value>,
+) -> Result<(), StorageError> {
+    let draft = events
+        .draft(kind, session_id, correlation_id, payload)
+        .map_err(|error| StorageError::Invariant(error.to_string()))?;
+    events
+        .append(tx, draft)
+        .map_err(|error| StorageError::Invariant(error.to_string()))?;
+    Ok(())
 }
 
 fn parse_session_id(raw: String) -> Result<SessionId, wind_platform::database::StorageError> {

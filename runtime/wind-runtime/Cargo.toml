@@ -7,6 +7,9 @@ license.workspace = true
 publish.workspace = true
 description = "Composition root: wires capability cores, adapters and platform services into one facade-only runtime."
 
+[features]
+system-gates = []
+
 [dependencies]
 wind-adapters.workspace = true
 wind-agent.workspace = true
@@ -54,137 +57,167 @@ wind-supervisor.workspace = true
 [[test]]
 name = "integration_gate"
 path = "../../tests/system/integration_gate/gate.rs"
+required-features = ["system-gates"]
 
 [[test]]
 name = "integration_gate_browser"
 path = "../../tests/system/integration_gate/browser.rs"
+required-features = ["system-gates"]
 
 [[test]]
 name = "integration_gate_desktop"
 path = "../../tests/system/integration_gate/desktop.rs"
+required-features = ["system-gates"]
 
 [[test]]
 name = "integration_gate_mcp"
 path = "../../tests/system/integration_gate/mcp.rs"
+required-features = ["system-gates"]
 
 [[test]]
 name = "integration_gate_conformance"
 path = "../../tests/system/integration_gate/conformance.rs"
+required-features = ["system-gates"]
 
 # WA06 recording gate acceptance (WA06-T01..T05).
 [[test]]
 name = "recording_gates"
 path = "../../tests/system/recording/gates.rs"
+required-features = ["system-gates"]
 
 # WA07 engine/research acceptance (WA07-T01..T06).
 [[test]]
 name = "engine_recovery"
 path = "../../tests/system/engine_recovery/gates.rs"
+required-features = ["system-gates"]
 
 # WA08 memory/skills acceptance (WA08-T01..T06 + builtin conformance).
 [[test]]
 name = "memory_skills_gates"
 path = "../../tests/system/memory_skills/gates.rs"
+required-features = ["system-gates"]
 
 # WA09 beta isolation/evaluator acceptance (WA09-T01, T04, T06).
 [[test]]
 name = "beta_isolation_gates"
 path = "../../tests/system/beta_isolation/gates.rs"
+required-features = ["system-gates"]
 
 # WA09 promotion/rollback/activation acceptance (WA09-T02, T03, T05).
 [[test]]
 name = "promotion_gates"
 path = "../../tests/system/promotion/gates.rs"
+required-features = ["system-gates"]
 
 # WA10 production/release acceptance (WA10-T01..T06).
 [[test]]
 name = "installation_gates"
 path = "../../tests/system/installation/gates.rs"
+required-features = ["system-gates"]
 
 [[test]]
 name = "upgrade_gates"
 path = "../../tests/system/upgrade/gates.rs"
+required-features = ["system-gates"]
 
 [[test]]
 name = "restore_gates"
 path = "../../tests/system/restore/gates.rs"
+required-features = ["system-gates"]
 
 [[test]]
 name = "soak_gates"
 path = "../../tests/system/soak/gates.rs"
+required-features = ["system-gates"]
 
 # WP01 stable/beta foundation and artifact trust.
 [[test]]
 name = "wp01_foundation"
 path = "../../tests/system/wp01_foundation.rs"
+required-features = ["system-gates"]
 
 # WP05 VS Code/Edge/desktop native bridges (AC08, AC09, AC10, FND-07).
 [[test]]
 name = "wp05_native_bridges"
 path = "../../tests/system/wp05_native_bridges.rs"
+required-features = ["system-gates"]
 
 # WP06 native 1080p60 recorder (AC12, AC14, AC15, FND-05).
 [[test]]
 name = "wp06_recording"
 path = "../../tests/system/wp06_recording.rs"
+required-features = ["system-gates"]
 
 # WP07 complete course pipeline (COURSE-ACCEPT-01, AC13, AC17).
 [[test]]
 name = "wp07_course_pilot"
 path = "../../tests/system/wp07_course_pilot.rs"
+required-features = ["system-gates"]
 
 # WP08 durable schedule & long-task recovery (AC06, AC18).
 [[test]]
 name = "wp08_schedule_recovery"
 path = "../../tests/system/wp08_schedule_recovery.rs"
+required-features = ["system-gates"]
 
 # WP09 Meshy API & asset management (AC19).
 [[test]]
 name = "wp09_meshy_asset"
 path = "../../tests/system/wp09_meshy_asset.rs"
+required-features = ["system-gates"]
 
 # WP10 Blender native & asset interchange (AC20).
 [[test]]
 name = "wp10_blender_interchange"
 path = "../../tests/system/wp10_blender_interchange.rs"
+required-features = ["system-gates"]
 
 # WP11 Unreal cinematic & FILM pipeline (FILM-ACCEPT-01, AC21).
 [[test]]
 name = "wp11_unreal_cinematic"
 path = "../../tests/system/wp11_unreal_cinematic.rs"
+required-features = ["system-gates"]
 
 # WP12 memory/skill/beta evolution (AC22, AC23 / Milestone M5).
 [[test]]
 name = "wp12_evolution_memory"
 path = "../../tests/system/wp12_evolution_memory.rs"
+required-features = ["system-gates"]
 
 # WP13 Unity native slice (WP13-T01..T05 / Milestone WP13).
 [[test]]
 name = "wp13_unity_slice"
 path = "../../tests/system/wp13_unity_slice.rs"
+required-features = ["system-gates"]
 
 # WP14 private release v1, installer, upgrade/rollback, runbook and holdout (Milestone M6).
 [[test]]
 name = "wp14_release_v1"
 path = "../../tests/system/wp14_release_v1.rs"
+required-features = ["system-gates"]
 
 # WA04 delegation acceptance (gate matrix WA04-T01..T06).
 [[test]]
 name = "delegation_task_dag"
 path = "../../tests/system/delegation/task_dag.rs"
+required-features = ["system-gates"]
 
 [[test]]
 name = "delegation_worker_fencing"
 path = "../../tests/system/delegation/worker_fencing.rs"
+required-features = ["system-gates"]
 
 [[test]]
 name = "delegation_resource_arbitration"
 path = "../../tests/system/delegation/resource_arbitration.rs"
+required-features = ["system-gates"]
 
 [[test]]
 name = "delegation_budget"
 path = "../../tests/system/delegation/budget.rs"
+required-features = ["system-gates"]
 
 [[test]]
 name = "delegation_recovery_context"
 path = "../../tests/system/delegation/recovery_context.rs"
+required-features = ["system-gates"]

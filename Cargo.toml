@@ -130,6 +130,12 @@ wind-integration-research = { path = "integrations/wind-integration-research" }
 wind-integration-meshy = { path = "integrations/wind-integration-meshy" }
 wind-integration-blender = { path = "integrations/wind-integration-blender" }
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

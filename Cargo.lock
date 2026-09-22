@@ -2366,6 +2366,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "wind-agent",
+ "wind-fixtures",
  "wind-integration-host",
  "wind-integration-sdk",
  "wind-kernel",

@@ -29,6 +29,14 @@ pub enum FaultPoint {
     AfterProviderCompleted,
     /// Tool side effect returned, before the durable result receipt.
     AfterToolEffect,
+    /// P01: control execution accepted in memory, before the acceptance
+    /// transaction commits (no queue row exists yet).
+    BeforeAcceptCommit,
+    /// P01: acceptance transaction committed, before the client ACK.
+    AfterAcceptCommit,
+    /// P01: coding turn finished (verifier ran), before the execution's
+    /// terminal delivery commits.
+    AfterVerifyBeforeTerminal,
 }
 
 impl FaultPoint {
@@ -45,6 +53,9 @@ impl FaultPoint {
             FaultPoint::AfterFirstModelToken => "after_first_model_token",
             FaultPoint::AfterProviderCompleted => "after_provider_completed",
             FaultPoint::AfterToolEffect => "after_tool_effect",
+            FaultPoint::BeforeAcceptCommit => "before_accept_commit",
+            FaultPoint::AfterAcceptCommit => "after_accept_commit",
+            FaultPoint::AfterVerifyBeforeTerminal => "after_verify_before_terminal",
         }
     }
 }

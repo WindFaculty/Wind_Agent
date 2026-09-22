@@ -1,4 +1,4 @@
-//! Control execution queue (FX01 durable acceptance).
+//! Control execution queue (FX01 durable acceptance, P01 lifecycle).
 //!
 //! Rows of `control_executions` belong to the control-plane capability, but the
 //! SQL lives here: the composition root must not import SQLite directly
@@ -50,6 +50,38 @@ pub struct ControlExecutionViewRow {
     pub failure_safe: Option<String>,
     pub accepted_at: String,
     pub updated_at: String,
+    pub cancel_requested_at: Option<String>,
+    pub reconciled_at: Option<String>,
+    pub reconcile_json: Option<String>,
+}
+
+/// What a `cancel` request durably recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ControlCancelOutcome {
+    /// Queued work cancelled before any worker claimed it: no effect started.
+    CancelledBeforeStart,
+    /// A running worker was asked to stop. This is a request, never proof the
+    /// effect stopped.
+    Requested,
+    /// The cancel request was already durably recorded.
+    AlreadyRequested,
+    /// Terminal or reconciliation-only state: nothing was changed.
+    NotCancellable { state: String },
+}
+
+/// What a `reconcile` decision did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ControlReconcileOutcome {
+    /// No unresolved effect: the row is QUEUED again for a new generation.
+    Requeued,
+    /// A previously requested cancel is honoured without replaying anything.
+    Cancelled,
+    /// Durable turn evidence resolved the execution terminally.
+    Resolved { state: String },
+    /// Ambiguous external effect: the row stays quarantined for a human.
+    NeedsAttention { reason: String },
+    /// The row was already reconciled; the previous decision is reported.
+    AlreadyReconciled { decision: String, state: String },
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -185,6 +217,173 @@ impl ControlExecutionRepository {
         Ok(changed == 1)
     }
 
+    /// Durable cancel request.
+    ///
+    /// * `QUEUED` becomes `CANCELLED` because no effect can have started;
+    /// * `RUNNING` becomes `CANCEL_REQUESTED` — an acknowledgement that a
+    ///   request was recorded, not evidence the worker stopped;
+    /// * `CANCEL_REQUESTED` is idempotent;
+    /// * terminal and quarantined rows are left untouched.
+    pub fn request_cancel(
+        &self,
+        tx: &WriteTx<'_>,
+        operation_id: &str,
+    ) -> Result<ControlCancelOutcome> {
+        let state = self.state(tx, operation_id)?;
+        let Some(state) = state else {
+            return Ok(ControlCancelOutcome::NotCancellable {
+                state: "NOT_FOUND".to_string(),
+            });
+        };
+        match state.as_str() {
+            "QUEUED" => {
+                self.transition(
+                    tx,
+                    operation_id,
+                    "UPDATE control_executions
+                     SET state='CANCELLED',
+                         cancel_requested_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                         completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                         lease_expires_at=NULL,
+                         updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                     WHERE operation_id=?1 AND state='QUEUED'",
+                )?;
+                Ok(ControlCancelOutcome::CancelledBeforeStart)
+            }
+            "RUNNING" => {
+                let changed = self.transition(
+                    tx,
+                    operation_id,
+                    "UPDATE control_executions
+                     SET state='CANCEL_REQUESTED',
+                         cancel_requested_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                         updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                     WHERE operation_id=?1 AND state='RUNNING'",
+                )?;
+                if changed {
+                    Ok(ControlCancelOutcome::Requested)
+                } else {
+                    // The worker committed a terminal result in the race.
+                    let state = self.state(tx, operation_id)?.unwrap_or_default();
+                    Ok(ControlCancelOutcome::NotCancellable { state })
+                }
+            }
+            "CANCEL_REQUESTED" => Ok(ControlCancelOutcome::AlreadyRequested),
+            other => Ok(ControlCancelOutcome::NotCancellable {
+                state: other.to_string(),
+            }),
+        }
+    }
+
+    /// Reconcile decision: no unresolved effect, queue the row again so a new
+    /// worker generation can resume the accepted turn. The claim generation
+    /// still fences the old worker's late terminal write.
+    pub fn reconcile_requeue(
+        &self,
+        tx: &WriteTx<'_>,
+        operation_id: &str,
+        decision_json: &str,
+    ) -> Result<bool> {
+        let changed = tx
+            .raw()
+            .execute(
+                "UPDATE control_executions
+                 SET state='QUEUED', claim_owner=NULL, lease_expires_at=NULL,
+                     reconciled_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                     reconcile_json=?2,
+                     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                 WHERE operation_id=?1 AND state='NEEDS_RECONCILIATION'
+                   AND reconciled_at IS NULL",
+                rusqlite::params![operation_id, decision_json],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed == 1)
+    }
+
+    /// Reconcile decision: honour a cancel that was requested before the crash
+    /// and for which no unresolved effect exists.
+    pub fn reconcile_cancelled(
+        &self,
+        tx: &WriteTx<'_>,
+        operation_id: &str,
+        decision_json: &str,
+    ) -> Result<bool> {
+        let changed = tx
+            .raw()
+            .execute(
+                "UPDATE control_executions
+                 SET state='CANCELLED',
+                     completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                     lease_expires_at=NULL,
+                     reconciled_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                     reconcile_json=?2,
+                     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                 WHERE operation_id=?1 AND state='NEEDS_RECONCILIATION'
+                   AND reconciled_at IS NULL",
+                rusqlite::params![operation_id, decision_json],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed == 1)
+    }
+
+    /// Reconcile decision: durable turn/verification evidence resolves the
+    /// execution terminally without replaying any effect.
+    pub fn reconcile_resolved(
+        &self,
+        tx: &WriteTx<'_>,
+        operation_id: &str,
+        state: &str,
+        result_json: Option<&str>,
+        failure_safe: Option<&str>,
+        decision_json: &str,
+    ) -> Result<bool> {
+        let changed = tx
+            .raw()
+            .execute(
+                "UPDATE control_executions
+                 SET state=?2, result_json=?3, failure_safe=?4,
+                     completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                     lease_expires_at=NULL,
+                     reconciled_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                     reconcile_json=?5,
+                     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                 WHERE operation_id=?1 AND state='NEEDS_RECONCILIATION'
+                   AND reconciled_at IS NULL",
+                rusqlite::params![
+                    operation_id,
+                    state,
+                    result_json,
+                    failure_safe,
+                    decision_json
+                ],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed == 1)
+    }
+
+    /// Reconcile decision: an unresolved external effect may exist. The row
+    /// stays quarantined and records why a human must decide.
+    pub fn reconcile_needs_attention(
+        &self,
+        tx: &WriteTx<'_>,
+        operation_id: &str,
+        decision_json: &str,
+    ) -> Result<bool> {
+        let changed = tx
+            .raw()
+            .execute(
+                "UPDATE control_executions
+                 SET reconciled_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                     reconcile_json=?2,
+                     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                 WHERE operation_id=?1 AND state='NEEDS_RECONCILIATION'
+                   AND reconciled_at IS NULL",
+                rusqlite::params![operation_id, decision_json],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed == 1)
+    }
+
     pub fn get(
         &self,
         conn: &ReadConn<'_>,
@@ -193,7 +392,8 @@ impl ControlExecutionRepository {
         conn.raw()
             .query_row(
                 "SELECT operation_id, session_id, turn_id, state, claim_generation,
-                        result_json, failure_safe, accepted_at, updated_at
+                        result_json, failure_safe, accepted_at, updated_at,
+                        cancel_requested_at, reconciled_at, reconcile_json
                  FROM control_executions WHERE operation_id=?1",
                 rusqlite::params![operation_id],
                 |row| {
@@ -207,6 +407,9 @@ impl ControlExecutionRepository {
                         failure_safe: row.get(6)?,
                         accepted_at: row.get(7)?,
                         updated_at: row.get(8)?,
+                        cancel_requested_at: row.get(9)?,
+                        reconciled_at: row.get(10)?,
+                        reconcile_json: row.get(11)?,
                     })
                 },
             )
@@ -243,5 +446,24 @@ impl ControlExecutionRepository {
             ids.push(row.map_err(StorageError::from)?);
         }
         Ok(ids)
+    }
+
+    fn state(&self, tx: &WriteTx<'_>, operation_id: &str) -> Result<Option<String>> {
+        tx.raw()
+            .query_row(
+                "SELECT state FROM control_executions WHERE operation_id=?1",
+                rusqlite::params![operation_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(StorageError::from)
+    }
+
+    fn transition(&self, tx: &WriteTx<'_>, operation_id: &str, sql: &str) -> Result<bool> {
+        let changed = tx
+            .raw()
+            .execute(sql, rusqlite::params![operation_id])
+            .map_err(StorageError::from)?;
+        Ok(changed == 1)
     }
 }

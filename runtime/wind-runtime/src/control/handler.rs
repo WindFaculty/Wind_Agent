@@ -16,7 +16,7 @@ use crate::control::contract::{
     error, failure, malformed, success, ControlService, HealthView, SnapshotView, TaskSummaryView,
     TaskView, DEFAULT_TAIL_BATCH, DEFAULT_TAIL_RETENTION, MAX_TAIL_BATCH,
 };
-use crate::control::deliverable::{self, WorkspaceSnapshot};
+use crate::control::execution::{spawn_execution_worker, ExecutionCancels};
 use crate::WindRuntime;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -25,9 +25,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use wind_agent::{CodingOutcome, NullConsumer};
 use wind_kernel::{ErrorCode, RuntimeError, SessionId};
-use wind_model::domain::CancelToken;
 use wind_protocol::control::{
     ControlEvent, ControlMethod, ControlRequest, ControlResponse, EventTail, SnapshotWatermark,
 };
@@ -56,6 +54,7 @@ pub struct RuntimeControl {
     cache: Mutex<BTreeMap<String, IdempotencyRecord>>,
     idempotency_path: PathBuf,
     workspaces: Mutex<BTreeMap<String, PathBuf>>,
+    cancels: Arc<ExecutionCancels>,
 }
 
 impl RuntimeControl {
@@ -65,6 +64,7 @@ impl RuntimeControl {
         // replays the original outcome, same key + a different payload is a
         // conflict (AC02).
         let cache = load_idempotency(&idempotency_path);
+        let cancels = Arc::new(ExecutionCancels::default());
         let control = Self {
             runtime,
             workspace_root,
@@ -73,6 +73,7 @@ impl RuntimeControl {
             cache: Mutex::new(cache),
             idempotency_path,
             workspaces: Mutex::new(BTreeMap::new()),
+            cancels: Arc::clone(&cancels),
         };
         // A host restart drains submissions that were durably QUEUED. Work
         // observed RUNNING is classified by the facade as reconciliation-only
@@ -80,9 +81,8 @@ impl RuntimeControl {
         if let Ok(queued) = control.runtime.agents.recover_control_executions() {
             for operation_id in queued {
                 let runtime = Arc::clone(&control.runtime);
-                let _ = std::thread::Builder::new()
-                    .name(format!("wind-recover-{operation_id}"))
-                    .spawn(move || run_execution_worker(runtime, operation_id));
+                let cancels = Arc::clone(&cancels);
+                let _ = spawn_execution_worker(runtime, cancels, operation_id);
             }
         }
         control
@@ -178,6 +178,8 @@ impl RuntimeControl {
             ControlMethod::TaskCreate => self.task_create(request),
             ControlMethod::TaskExecute => self.task_execute(request),
             ControlMethod::ExecutionGet => self.execution_get(request),
+            ControlMethod::ExecutionCancel => self.execution_cancel(request),
+            ControlMethod::ExecutionReconcile => self.execution_reconcile(request),
             ControlMethod::TaskGet => self.task_get(request),
             ControlMethod::TaskList => self.task_list(request),
             ControlMethod::TaskStart
@@ -319,16 +321,14 @@ impl RuntimeControl {
             .map_err(|app| map_app(request, app))?;
         let operation_id = accepted.operation_id.clone();
         let runtime = Arc::clone(&self.runtime);
-        std::thread::Builder::new()
-            .name(format!("wind-exec-{operation_id}"))
-            .spawn(move || run_execution_worker(runtime, operation_id))
-            .map_err(|spawn| {
-                error(
-                    request,
-                    ErrorCode::Internal,
-                    format!("worker spawn failed after durable acceptance: {spawn}"),
-                )
-            })?;
+        let cancels = Arc::clone(&self.cancels);
+        spawn_execution_worker(runtime, cancels, operation_id).map_err(|spawn| {
+            error(
+                request,
+                ErrorCode::Internal,
+                format!("worker spawn failed after durable acceptance: {spawn}"),
+            )
+        })?;
         Ok(json!({
             "session_id": accepted.session_id.as_str(),
             "session_state": "ACTIVE",
@@ -359,6 +359,63 @@ impl RuntimeControl {
                     format!("execution {operation_id} was not found"),
                 )
             })?;
+        to_value(request, &view)
+    }
+
+    /// Durable cancel request. The ACK records the request; it never claims the
+    /// effect stopped. A running worker is signalled after the durable write.
+    fn execution_cancel(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
+        let operation_id = request
+            .payload
+            .get("operation_id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| malformed(request, "operation_id must be a string"))?;
+        let reason = request.payload.get("reason").and_then(Value::as_str);
+        let ack = self
+            .runtime
+            .agents
+            .cancel_coding_execution(operation_id, reason)
+            .map_err(|app| map_app(request, app))?;
+        let signalled = if ack.signal_required {
+            self.cancels.signal(operation_id)
+        } else {
+            false
+        };
+        let mut value = to_value(request, &ack.execution)?;
+        if let Value::Object(map) = &mut value {
+            map.insert("signal_required".to_string(), json!(ack.signal_required));
+            map.insert("worker_signalled".to_string(), json!(signalled));
+        }
+        Ok(value)
+    }
+
+    /// Resolve a quarantined execution from durable evidence. The decision is
+    /// persisted; a second call reports the recorded decision.
+    fn execution_reconcile(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
+        let operation_id = request
+            .payload
+            .get("operation_id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| malformed(request, "operation_id must be a string"))?;
+        let view = self
+            .runtime
+            .agents
+            .reconcile_coding_execution(operation_id)
+            .map_err(|app| map_app(request, app))?;
+        // A requeued execution is ready work: the control plane owns worker
+        // spawn, exactly as it does for durable acceptance.
+        if view.decision == "requeued" {
+            let runtime = Arc::clone(&self.runtime);
+            let cancels = Arc::clone(&self.cancels);
+            let operation_id = view.operation_id.clone();
+            spawn_execution_worker(runtime, cancels, operation_id).map_err(|spawn| {
+                error(
+                    request,
+                    ErrorCode::Internal,
+                    format!("worker spawn failed after reconciliation: {spawn}"),
+                )
+            })?;
+        }
         to_value(request, &view)
     }
 
@@ -676,106 +733,6 @@ fn verify_plan(request: &ControlRequest) -> Result<Option<(String, Vec<String>)>
         })
         .unwrap_or_default();
     Ok(Some((command.to_string(), args)))
-}
-
-fn summarize_outcome(outcome: &CodingOutcome) -> (&'static str, Option<Value>, Option<String>) {
-    match outcome {
-        CodingOutcome::Completed { verification, .. } => (
-            "COMPLETED",
-            verification
-                .as_ref()
-                .map(|result| serde_json::to_value(result).unwrap_or(Value::Null)),
-            None,
-        ),
-        CodingOutcome::Failed { reason } => ("FAILED", None, Some(reason.clone())),
-        CodingOutcome::WaitingApproval { .. } => ("WAITING_APPROVAL", None, None),
-        CodingOutcome::Cancelled => ("CANCELLED", None, None),
-    }
-}
-
-/// One independently-lived production worker. Claim CAS prevents duplicate
-/// execution when concurrent/replayed requests spawn competing workers; the
-/// generation also fences its terminal commit after a takeover.
-fn run_execution_worker(runtime: Arc<WindRuntime>, operation_id: String) {
-    let owner = format!("host-{}-{operation_id}", std::process::id());
-    let claim = match runtime
-        .agents
-        .claim_coding_execution(&operation_id, &owner, 120)
-    {
-        Ok(Some(claim)) => claim,
-        Ok(None) | Err(_) => return,
-    };
-    let before = WorkspaceSnapshot::capture(&claim.workspace_root);
-    let heartbeat_stop = Arc::new(AtomicBool::new(false));
-    let heartbeat = {
-        let runtime = Arc::clone(&runtime);
-        let operation_id = claim.operation_id.clone();
-        let generation = claim.generation;
-        let stop = Arc::clone(&heartbeat_stop);
-        std::thread::spawn(move || {
-            while !stop.load(Ordering::SeqCst) {
-                std::thread::park_timeout(std::time::Duration::from_secs(10));
-                if stop.load(Ordering::SeqCst) {
-                    break;
-                }
-                if !matches!(
-                    runtime
-                        .agents
-                        .heartbeat_coding_execution(&operation_id, generation, 120),
-                    Ok(true)
-                ) {
-                    break;
-                }
-            }
-        })
-    };
-    let mut consumer = NullConsumer;
-    let cancel = CancelToken::new();
-    let execution = runtime
-        .agents
-        .run_accepted_coding(&claim, &mut consumer, &cancel);
-    heartbeat_stop.store(true, Ordering::SeqCst);
-    heartbeat.thread().unpark();
-    match execution {
-        Ok(outcome) => {
-            let after = WorkspaceSnapshot::capture(&claim.workspace_root);
-            let patch = deliverable::diff(&before, &after);
-            let (state, verification, failure) = summarize_outcome(&outcome.report.outcome);
-            let terminal = match state {
-                "COMPLETED" => "COMPLETED",
-                "CANCELLED" => "CANCELLED",
-                _ => "FAILED",
-            };
-            let delivery = json!({
-                "session_id": claim.session_id.as_str(),
-                "turn_id": claim.turn_id.as_str(),
-                "state": state,
-                "failure": failure,
-                "verification": verification,
-                "patch": patch,
-                "report": serde_json::to_value(&outcome.report).unwrap_or(Value::Null),
-            });
-            let _ = runtime.agents.finish_coding_execution(
-                &claim.operation_id,
-                claim.generation,
-                terminal,
-                Some(delivery),
-                failure,
-            );
-        }
-        Err(_) => {
-            // Error text can originate in provider/tool layers; keep the
-            // durable control receipt deliberately redacted.
-            let _ = runtime.agents.finish_coding_execution(
-                &claim.operation_id,
-                claim.generation,
-                "FAILED",
-                None,
-                Some("execution failed before a terminal delivery was committed".to_string()),
-            );
-        }
-    }
-    let _ = heartbeat.join();
 }
 
 fn to_value<T: serde::Serialize>(

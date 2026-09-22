@@ -10,6 +10,7 @@
 
 use crate::control::contract::{HealthView, SnapshotView, TaskSummaryView, TaskView};
 use crate::control::transport::{ControlTransport, TransportError};
+use crate::CodingExecutionReconcileView;
 use crate::CodingExecutionView;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -234,6 +235,51 @@ impl<T: ControlTransport> ControlClient<T> {
             Value::String(operation_id.to_string()),
         );
         let value = self.request(ControlMethod::ExecutionGet, payload, None)?;
+        self.parse(value)
+    }
+
+    /// Request durable cancellation of an accepted execution. The response is
+    /// an acknowledgement, never proof that the effect stopped; poll
+    /// `get_execution` for the terminal result.
+    pub fn cancel_execution(
+        &mut self,
+        operation_id: &str,
+        reason: Option<&str>,
+        idempotency_key: &str,
+    ) -> Result<CodingExecutionView, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert(
+            "operation_id".into(),
+            Value::String(operation_id.to_string()),
+        );
+        if let Some(reason) = reason {
+            payload.insert("reason".into(), Value::String(reason.to_string()));
+        }
+        let value = self.request(
+            ControlMethod::ExecutionCancel,
+            payload,
+            Some(idempotency_key),
+        )?;
+        self.parse(value)
+    }
+
+    /// Ask the host to reconcile a quarantined execution (`NEEDS_RECONCILIATION`)
+    /// from durable evidence. The decision is recorded durably.
+    pub fn reconcile_execution(
+        &mut self,
+        operation_id: &str,
+        idempotency_key: &str,
+    ) -> Result<CodingExecutionReconcileView, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert(
+            "operation_id".into(),
+            Value::String(operation_id.to_string()),
+        );
+        let value = self.request(
+            ControlMethod::ExecutionReconcile,
+            payload,
+            Some(idempotency_key),
+        )?;
         self.parse(value)
     }
 

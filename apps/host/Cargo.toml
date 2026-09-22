@@ -22,6 +22,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 wind-agent.workspace = true
+wind-fixtures.workspace = true
 wind-integration-host.workspace = true
 wind-integration-sdk.workspace = true
 wind-kernel.workspace = true
@@ -33,3 +34,8 @@ tempfile.workspace = true
 [[test]]
 name = "wp03_goal_deliverable"
 path = "../../tests/system/wp03_goal_deliverable.rs"
+
+# P01 durable execution lifecycle: crash windows, cancel and reconciliation.
+[[test]]
+name = "p01_execution_lifecycle"
+path = "../../tests/system/p01_execution_lifecycle.rs"

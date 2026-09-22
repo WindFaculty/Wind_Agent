@@ -42,6 +42,8 @@ pub enum ControlMethod {
     TaskCreate,
     TaskExecute,
     ExecutionGet,
+    ExecutionCancel,
+    ExecutionReconcile,
     TaskGet,
     TaskList,
     TaskStart,
@@ -57,11 +59,13 @@ pub enum ControlMethod {
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 16] = [
+    pub const ALL: [ControlMethod; 18] = [
         ControlMethod::Health,
         ControlMethod::TaskCreate,
         ControlMethod::TaskExecute,
         ControlMethod::ExecutionGet,
+        ControlMethod::ExecutionCancel,
+        ControlMethod::ExecutionReconcile,
         ControlMethod::TaskGet,
         ControlMethod::TaskList,
         ControlMethod::TaskStart,
@@ -82,6 +86,8 @@ impl ControlMethod {
             ControlMethod::TaskCreate => "task_create",
             ControlMethod::TaskExecute => "task_execute",
             ControlMethod::ExecutionGet => "execution_get",
+            ControlMethod::ExecutionCancel => "execution_cancel",
+            ControlMethod::ExecutionReconcile => "execution_reconcile",
             ControlMethod::TaskGet => "task_get",
             ControlMethod::TaskList => "task_list",
             ControlMethod::TaskStart => "task_start",
@@ -111,6 +117,8 @@ impl ControlMethod {
             self,
             ControlMethod::TaskCreate
                 | ControlMethod::TaskExecute
+                | ControlMethod::ExecutionCancel
+                | ControlMethod::ExecutionReconcile
                 | ControlMethod::TaskStart
                 | ControlMethod::TaskPause
                 | ControlMethod::TaskResume
@@ -131,6 +139,7 @@ impl ControlMethod {
             ControlMethod::TaskCreate => &["mode"],
             ControlMethod::TaskExecute => &["task_id", "goal"],
             ControlMethod::ExecutionGet => &["operation_id"],
+            ControlMethod::ExecutionCancel | ControlMethod::ExecutionReconcile => &["operation_id"],
             ControlMethod::TaskGet
             | ControlMethod::TaskStart
             | ControlMethod::TaskPause
@@ -146,6 +155,7 @@ impl ControlMethod {
         match self {
             ControlMethod::TaskCreate => &["workspace_root", "goal", "verify", "execute"],
             ControlMethod::TaskExecute => &["verify"],
+            ControlMethod::ExecutionCancel => &["reason"],
             ControlMethod::TaskList => &["include_archived"],
             ControlMethod::TaskSubscribe => &["max_events", "retention"],
             ControlMethod::GrantsGet => &["task_id"],

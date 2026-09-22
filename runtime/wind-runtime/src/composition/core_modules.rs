@@ -12,7 +12,7 @@ use serde_json::{json, Map};
 use std::path::Path;
 use std::sync::Arc;
 use wind_adapters::filesystem::ArtifactStore;
-use wind_adapters::messaging::{CommandHandler, CommandRuntime};
+use wind_adapters::messaging::{CommandHandler, CommandRuntime, EventStore};
 use wind_kernel::{CommandId, CorrelationId, PrincipalId, SessionId};
 use wind_kernel::{IdKind, IdSource};
 use wind_platform::configuration::ProviderConfig;
@@ -106,6 +106,7 @@ impl CommandDispatcher {
 pub(crate) struct RuntimeCore {
     pub(crate) storage: Arc<Storage>,
     pub(crate) bus: Arc<EventBus>,
+    pub(crate) events: EventStore,
     pub(crate) principal_id: PrincipalId,
     pub(crate) correlation_id: CorrelationId,
     pub(crate) workspace: WorkspaceService,
