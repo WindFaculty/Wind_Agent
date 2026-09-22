@@ -165,7 +165,10 @@ impl DependencyReport {
     }
 
     pub fn detected(&self) -> Vec<&DependencyStatus> {
-        self.statuses.iter().filter(|status| status.detected).collect()
+        self.statuses
+            .iter()
+            .filter(|status| status.detected)
+            .collect()
     }
 
     pub fn missing(&self) -> Vec<&DependencyStatus> {
@@ -255,11 +258,9 @@ impl DependencyProbe for LocalDependencyProbe {
                         .find_map(|name| self.which(name, &path))
                 });
             statuses.push(match found {
-                Some(path) => DependencyStatus::detected(
-                    id,
-                    path.display().to_string(),
-                    read_version(&path),
-                ),
+                Some(path) => {
+                    DependencyStatus::detected(id, path.display().to_string(), read_version(&path))
+                }
                 None => DependencyStatus::missing(id),
             });
         }
@@ -289,22 +290,42 @@ fn expand_env(template: &str) -> Option<String> {
     Some(out)
 }
 
-/// Best-effort version string (first non-empty output line, bounded). A tool
-/// that refuses `--version` simply reports no version.
+/// Best-effort version probe with a strict deadline. Tool output is discarded
+/// intentionally: launcher-style executables (notably VS Code) can leave a
+/// descendant holding inherited output handles after the launcher exits.
+/// Capturing those handles with `Command::output` can therefore hang the
+/// onboarding probe indefinitely. A tool that refuses, outlives, or cannot run
+/// `--version` simply reports no version.
 fn read_version(path: &Path) -> Option<String> {
-    use std::process::Command;
-    let mut command = Command::new(path);
-    command.arg("--version");
-    let output = command.output().ok()?;
-    let text = if output.stdout.is_empty() {
-        String::from_utf8_lossy(&output.stderr).to_string()
-    } else {
-        String::from_utf8_lossy(&output.stdout).to_string()
+    use std::{
+        process::{Command, Stdio},
+        thread,
+        time::{Duration, Instant},
     };
-    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
-    let mut version = line.to_string();
-    version.truncate(80);
-    Some(version)
+
+    const VERSION_TIMEOUT: Duration = Duration::from_secs(2);
+    const POLL_INTERVAL: Duration = Duration::from_millis(25);
+
+    let mut command = Command::new(path);
+    command
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut child = command.spawn().ok()?;
+    let deadline = Instant::now() + VERSION_TIMEOUT;
+
+    loop {
+        if child.try_wait().ok()?.is_some() {
+            return None;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
 }
 
 /// Providers the first-run screen configures.
@@ -465,7 +486,10 @@ pub struct OnboardingView {
 
 impl OnboardingView {
     pub fn configured_providers(&self) -> usize {
-        self.providers.iter().filter(|entry| entry.configured).count()
+        self.providers
+            .iter()
+            .filter(|entry| entry.configured)
+            .count()
     }
 }
 
@@ -625,7 +649,9 @@ mod tests {
             DependencyId::ALL
                 .into_iter()
                 .filter(|id| *id != DependencyId::Unreal)
-                .map(|id| DependencyStatus::detected(id, format!("C:/tools/{}.exe", id.as_str()), None))
+                .map(|id| {
+                    DependencyStatus::detected(id, format!("C:/tools/{}.exe", id.as_str()), None)
+                })
                 .chain(std::iter::once(DependencyStatus::missing(
                     DependencyId::Unreal,
                 )))

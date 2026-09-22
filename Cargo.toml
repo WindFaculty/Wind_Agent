@@ -25,6 +25,7 @@ members = [
     "apps/host",
     "apps/supervisor",
     "apps/desktop",
+    "apps/desktop-app",
     "integrations/wind-integration-sdk",
     "integrations/wind-integration-host",
     "integrations/wind-integration-browser",
@@ -117,6 +118,7 @@ wind-router = { path = "services/router/wind-router" }
 wind-host = { path = "apps/host" }
 wind-supervisor = { path = "apps/supervisor" }
 wind-desktop = { path = "apps/desktop" }
+wind-desktop-app = { path = "apps/desktop-app" }
 wind-integration-sdk = { path = "integrations/wind-integration-sdk" }
 wind-integration-host = { path = "integrations/wind-integration-host" }
 wind-integration-browser = { path = "integrations/wind-integration-browser" }

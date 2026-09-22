@@ -1,0 +1,15 @@
+{
+    "name":  "p04-app-tests-fixed-probe",
+    "command":  "cargo test -p wind-desktop-app --test p04_desktop_alpha -- --test-threads=1 --nocapture",
+    "work_dir":  "D:\\code_ca_nhan\\WindAgent",
+    "category":  "process",
+    "stage":  "running",
+    "pid":  32312,
+    "started_utc":  "2026-09-22T18:10:18.9386468Z",
+    "deadline_utc":  "2026-09-22T18:25:18.9386468Z",
+    "timeout_seconds":  900,
+    "heartbeat_utc":  "2026-09-22T18:12:14.0595512Z",
+    "status":  "FAIL",
+    "exit_code":  101,
+    "finished_utc":  "2026-09-22T18:12:19.0775891Z"
+}

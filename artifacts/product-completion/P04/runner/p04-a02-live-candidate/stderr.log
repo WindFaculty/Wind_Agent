@@ -1,0 +1,9 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.38s
+     Running ..\..\tests\system\p04_desktop_alpha.rs (target\debug\deps\p04_desktop_alpha-94baad63ec39ae8f.exe)
+
+thread 'p04_a02_live_model_fixes_the_bug_through_the_app_core' (8228) panicked at apps\desktop-app\..\..\tests\system\p04_desktop_alpha.rs:542:5:
+assertion `left == right` failed: failure: Some("User not found.")
+  left: "FAILED"
+ right: "COMPLETED"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p wind-desktop-app --test p04_desktop_alpha`

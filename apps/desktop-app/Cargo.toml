@@ -1,0 +1,29 @@
+[package]
+name = "wind-desktop-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "WindAgent desktop application shell (Tauri v2): onboarding, missions, runs and settings over the shared control client. The renderer holds no database, scheduler or provider key."
+
+[build-dependencies]
+tauri-build = { version = "2.6.3", features = [] }
+
+[dependencies]
+tauri = { version = "2.11.5", features = [] }
+wind-desktop.workspace = true
+wind-runtime.workspace = true
+wind-platform.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# P04 desktop coding alpha acceptance (real host process over the app core).
+[[test]]
+name = "p04_desktop_alpha"
+path = "../../tests/system/p04_desktop_alpha.rs"

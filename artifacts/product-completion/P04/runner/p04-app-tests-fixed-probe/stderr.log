@@ -1,0 +1,16 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.38s
+     Running ..\..\tests\system\p04_desktop_alpha.rs (target\debug\deps\p04_desktop_alpha-94baad63ec39ae8f.exe)
+
+thread 'p04_a01_onboarding_probes_the_machine_and_writes_a_credential_reference' (5772) panicked at apps\desktop-app\..\..\tests\system\p04_desktop_alpha.rs:221:5:
+assertion failed: text.contains("nex-agi/nex-n2.5-mini:free")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'p04_a03_renderer_death_keeps_the_task_and_reopen_does_not_duplicate_it' (12824) panicked at apps\desktop-app\..\..\tests\system\p04_desktop_alpha.rs:261:10:
+called `Result::unwrap()` on an `Err` value: HostUnavailable("host did not become ready within 30s: host unavailable: named pipe I/O error: CreateFileW failed (win32 2)")
+
+thread 'p04_a04_host_restart_changes_the_generation_and_forces_a_resnapshot' (3240) panicked at apps\desktop-app\..\..\tests\system\p04_desktop_alpha.rs:340:10:
+called `Result::unwrap()` on an `Err` value: HostUnavailable("host did not become ready within 30s: host unavailable: named pipe I/O error: CreateFileW failed (win32 2)")
+
+thread 'p04_a05_quota_wait_stays_cancellable_from_the_app' (26784) panicked at apps\desktop-app\..\..\tests\system\p04_desktop_alpha.rs:399:10:
+called `Result::unwrap()` on an `Err` value: HostUnavailable("host did not become ready within 30s: host unavailable: named pipe I/O error: CreateFileW failed (win32 2)")
+error: test failed, to rerun pass `-p wind-desktop-app --test p04_desktop_alpha`

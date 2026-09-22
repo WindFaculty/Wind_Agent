@@ -1,0 +1,11 @@
+
+running 1 test
+test p04_a02_live_model_fixes_the_bug_through_the_app_core ... FAILED
+
+failures:
+
+failures:
+    p04_a02_live_model_fixes_the_bug_through_the_app_core
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 4.05s
+

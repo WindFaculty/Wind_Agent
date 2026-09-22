@@ -1,0 +1,3 @@
+   Compiling wind-desktop-app v0.1.0 (D:\code_ca_nhan\WindAgent\apps\desktop-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.02s
+     Running ..\..\tests\system\p04_desktop_alpha.rs (target\debug\deps\p04_desktop_alpha-94baad63ec39ae8f.exe)

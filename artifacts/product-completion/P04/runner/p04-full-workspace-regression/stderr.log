@@ -1,0 +1,32 @@
+   Compiling wind-fixtures v0.1.0 (D:\code_ca_nhan\WindAgent\crates\wind-fixtures)
+   Compiling anstyle-query v1.1.5
+   Compiling anstyle-wincon v3.0.11
+   Compiling clap_derive v4.6.4
+   Compiling wind-integration-blender v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-blender)
+   Compiling wind-supervisor v0.1.0 (D:\code_ca_nhan\WindAgent\apps\supervisor)
+   Compiling wind-integration-browser v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-browser)
+   Compiling wind-integration-vscode v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-vscode)
+   Compiling wind-integration-desktop v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-desktop)
+   Compiling wind-integration-research v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-research)
+   Compiling wind-integration-mcp v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-mcp)
+   Compiling wind-host v0.1.0 (D:\code_ca_nhan\WindAgent\apps\host)
+   Compiling wind-desktop v0.1.0 (D:\code_ca_nhan\WindAgent\apps\desktop)
+   Compiling wind-router v0.1.0 (D:\code_ca_nhan\WindAgent\services\router\wind-router)
+   Compiling wind-integration-host v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-host)
+   Compiling wind-capture v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\capture)
+   Compiling wind-skills v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\skills\wind-skills)
+   Compiling wind-desktop-app v0.1.0 (D:\code_ca_nhan\WindAgent\apps\desktop-app)
+   Compiling anstream v1.0.0
+   Compiling clap_builder v4.6.6
+   Compiling wind-platform v0.1.0 (D:\code_ca_nhan\WindAgent\platform\wind-platform)
+   Compiling wind-integration-unity v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-unity)
+   Compiling wind-integration-unreal v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-unreal)
+   Compiling wind-security v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\security\wind-security)
+   Compiling wind-adapters v0.1.0 (D:\code_ca_nhan\WindAgent\adapters\wind-adapters)
+   Compiling clap v4.6.6
+   Compiling wind-cli v0.1.0 (D:\code_ca_nhan\WindAgent\apps\cli)
+error: failed to remove file `D:\code_ca_nhan\WindAgent\target\debug\wind-host.exe`
+
+Caused by:
+  Access is denied. (os error 5)
+warning: build failed, waiting for other jobs to finish...

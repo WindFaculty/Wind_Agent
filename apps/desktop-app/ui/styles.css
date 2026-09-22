@@ -1,0 +1,127 @@
+/* WindAgent desktop shell — minimal dark theme, no framework. */
+
+:root {
+  --bg: #0f1117;
+  --panel: #171a23;
+  --panel-2: #1e2230;
+  --line: #2b3040;
+  --text: #e6e9f0;
+  --muted: #8b93a7;
+  --accent: #38bdf8;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  font-size: 14px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.brand { display: flex; gap: 12px; align-items: center; }
+.brand h1 { margin: 0; font-size: 18px; }
+.logo {
+  display: grid;
+  place-items: center;
+  width: 34px; height: 34px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #38bdf8, #6366f1);
+  color: #0b1020; font-weight: 700;
+}
+
+.header-status { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+.muted { color: var(--muted); font-size: 12px; margin: 0; }
+.mono { font-family: Consolas, monospace; }
+
+.badge {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  background: var(--panel-2);
+}
+.badge.ok { border-color: var(--ok); color: var(--ok); }
+.badge.warn { border-color: var(--warn); color: var(--warn); }
+.badge.bad { border-color: var(--bad); color: var(--bad); }
+
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); }
+.dot.ok { background: var(--ok); }
+
+nav { display: flex; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid var(--line); }
+.tab {
+  background: transparent; color: var(--muted);
+  border: 1px solid transparent; border-bottom: none;
+  padding: 8px 16px; border-radius: 8px 8px 0 0; cursor: pointer; font-size: 13px;
+}
+.tab.active { color: var(--text); background: var(--panel); border-color: var(--line); }
+
+main { flex: 1; overflow: auto; padding: 16px 18px 40px; }
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+
+h2 { font-size: 15px; margin: 18px 0 8px; }
+h3 { font-size: 13px; margin: 16px 0 6px; color: var(--muted); }
+
+.row { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.row label { color: var(--muted); font-size: 12px; min-width: 90px; }
+
+input, textarea, button {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-family: inherit;
+}
+input { flex: 1; min-width: 160px; }
+input.narrow { flex: 0 0 110px; min-width: 90px; }
+textarea { width: 100%; resize: vertical; }
+
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.danger { border-color: #6b2733; color: #fda4af; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12.5px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 500; }
+td.mono { font-family: Consolas, monospace; }
+
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 14px; }
+.panel-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.panel-head h2 { margin: 0; }
+.hidden { display: none; }
+
+.events { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow: auto; }
+.events li { padding: 3px 0; border-bottom: 1px dashed var(--line); font-family: Consolas, monospace; font-size: 12px; }
+
+dl { display: grid; grid-template-columns: 220px 1fr; gap: 6px 14px; margin: 8px 0 0; font-size: 12.5px; }
+dt { color: var(--muted); }
+dd { margin: 0; font-family: Consolas, monospace; word-break: break-all; }
+
+.patch { border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; padding: 8px; background: #12141c; }
+.patch summary { cursor: pointer; font-family: Consolas, monospace; font-size: 12px; }
+.patch pre { margin: 6px 0 0; white-space: pre-wrap; font-size: 12px; color: #cbd5e1; }
+
+.verification.passed { border-left: 3px solid var(--ok); padding-left: 10px; }
+.verification.failed { border-left: 3px solid var(--bad); padding-left: 10px; }

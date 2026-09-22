@@ -1,0 +1,547 @@
+
+running 72 tests
+test agent::verification_targets::tests::packages_are_matched_by_longest_root ... ok
+test intelligence::architecture::tests::test_paths_never_route ... ok
+test intelligence::index::resolver::tests::module_declarations_resolve_to_sibling_files ... ok
+test intelligence::index::resolver::tests::snapshot_resolution_orders_are_deterministic ... ok
+test intelligence::parser::markdown::tests::extracts_invariant_list_items ... ok
+test intelligence::architecture::tests::capability_areas_follow_the_workspace_layout ... ok
+test intelligence::parser::markdown::tests::extracts_headings_and_routing_targets ... ok
+test intelligence::index::resolver::tests::crate_relative_imports_resolve_to_files ... ok
+test intelligence::parser::python::tests::calls_capture_the_last_callee_segment ... ok
+test intelligence::parser::python::tests::annotations_and_base_classes_are_references ... ok
+test intelligence::architecture::tests::workspace_members_are_parsed_with_globs ... ok
+test intelligence::parser::python::tests::class_and_methods_become_qualified_symbols ... ok
+test intelligence::parser::python::tests::imports_are_recorded_with_relative_targets ... ok
+test intelligence::parser::python::tests::pytest_tests_are_mapped_by_name_and_path ... ok
+test intelligence::parser::tests::python_parser_is_wired ... ok
+test intelligence::parser::python::tests::module_constants_are_facts ... ok
+test intelligence::parser::manifest::tests::virtual_workspace_manifest_has_no_package ... ok
+test intelligence::parser::manifest::tests::extracts_package_and_dependencies ... ok
+test intelligence::parser::tests::rust_parser_reports_symbols_and_imports ... ok
+test intelligence::workspace::tests::windignore_parse_drops_comments_and_blanks ... ok
+test intelligence::workspace::tests::windignore_path_and_name_rules_match_relative_paths ... ok
+test intelligence::parser::rust::tests::extracts_symbols_with_kinds_and_visibility ... ok
+test intelligence::parser::rust::tests::extracts_calls_references_and_impls ... ok
+test intelligence::parser::rust::tests::extracts_imports_tests_and_module_declarations ... ok
+test providers::normalize::tests::ambiguous_401_with_auth_and_transient_wording_prefers_auth ... ok
+test providers::normalize::tests::kira_401_temporary_outage_is_not_authentication ... ok
+test providers::normalize::tests::kira_rate_limit_vietnamese_message_is_rate_limited ... ok
+test providers::normalize::tests::openrouter_status_matrix ... ok
+test providers::normalize::tests::provider_codes_are_authoritative ... ok
+test providers::normalize::tests::model_and_content_markers_are_classified ... ok
+test providers::normalize::tests::real_401_credential_failure_stays_authentication ... ok
+test providers::normalize::tests::retry_after_parsing_is_bounded ... ok
+test providers::normalize::tests::stream_errors_normalize_without_a_status ... ok
+test providers::normalize::tests::unaccented_rate_limit_marker_is_recognized ... ok
+test providers::normalize::tests::unknown_wording_falls_back_to_status_defaults ... ok
+test providers::normalize::tests::upstream_wrapper_400_is_transient_not_a_request_error ... ok
+test providers::health_store::tests::update_is_atomic_and_deletes_on_none ... ok
+test providers::openrouter_body::tests::body_contains_pinned_model_and_streaming_usage ... ok
+test providers::health_store::tests::records_roundtrip_through_sqlite ... ok
+test providers::openrouter_body::tests::tool_result_messages_carry_the_provider_call_id ... ok
+test providers::openrouter_body::tests::unknown_provider_option_is_rejected_in_body_builder ... ok
+test providers::openrouter_parse::tests::adapter_without_credential_fails_before_network ... ok
+test intelligence::workspace::tests::git_exclude_is_added_once ... ok
+test providers::openrouter_parse::tests::empty_completion_has_no_events_and_no_activity ... ok
+test providers::openrouter_parse::tests::http_errors_map_to_canonical_kinds ... ok
+test providers::openrouter_parse::tests::kira_semantic_errors_normalize_before_the_router ... ok
+test providers::openrouter_parse::tests::reasoning_content_alias_is_forwarded_and_counts_as_activity ... ok
+test providers::openrouter_parse::tests::reasoning_details_is_the_fallback_shape ... ok
+test providers::openrouter_parse::tests::usage_maps_reasoning_and_cache ... ok
+test providers::openrouter_parse::tests::reasoning_is_not_duplicated_when_details_repeat_it ... ok
+test providers::scripted::tests::text_scenario_streams_deterministic_chunks ... ok
+test providers::sse::tests::buffers_lines_split_across_reads ... ok
+test providers::sse::tests::finish_flushes_unterminated_line ... ok
+test providers::sse::tests::ignores_comments_and_other_fields ... ok
+test secrets::reference::tests::parses_schemes_and_bare_names ... ok
+test secrets::reference::tests::rejects_invalid_references ... ok
+test secrets::store::tests::env_store_resolves_only_env_refs ... ok
+test secrets::store::tests::memory_store_roundtrip ... ok
+test secrets::value::tests::value_renders_redacted_and_registers_for_scrubbing ... ok
+test tools::concrete::batch::tests::line_slices_are_one_based ... ok
+test intelligence::workspace::tests::scan_is_sorted_and_skips_build_output ... ok
+test tools::concrete::process_tools::tests::exec_cwd_dot_is_the_workspace_root_not_a_path ... ok
+test tools::concrete::query::tests::skipped_directories_stay_conventional ... ok
+test tools::concrete::read::tests::glob_patterns ... ok
+test tools::concrete::read::tests::line_slice_starts_at_requested_line ... ok
+test tools::concrete::read_symbol::tests::context_lines_expand_without_leaving_the_file ... ok
+test tools::concrete::verify_targeted::tests::porcelain_lines_parse_renames_and_untracked_files ... ok
+test secrets::store::tests::secret_refs_never_fall_back_to_the_environment ... ok
+test intelligence::workspace::tests::scan_skips_environment_coverage_and_benchmark_directories ... ok
+test tools::pipeline::execution::tests::path_candidates_cover_single_batch_and_path_list_arguments ... ok
+test intelligence::workspace::tests::windignore_rules_are_honored ... ok
+test providers::scripted::tests::cancellation_interrupts_slow_stream ... ok
+
+test result: ok. 72 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+
+running 2 tests
+test terminal_turn_cannot_be_resurrected ... ok
+test cancelled_request_cannot_complete ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+running 6 tests
+test missing_approval_is_not_found ... ok
+test expired_approval_is_rejected ... ok
+test denied_approval_never_passes ... ok
+test tampered_arguments_and_identity_are_rejected ... ok
+test concurrent_decisions_only_one_wins ... ok
+test approved_exact_operation_passes_and_is_one_shot ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+
+running 7 tests
+test dead_owner_temp_is_cleaned_and_ledgered ... ok
+test full_volume_is_rejected_without_partial_state ... ok
+test scanner_protects_an_active_finalize ... ok
+test normal_write_finalizes_with_verified_hash ... ok
+test unmeasurable_volume_is_not_treated_as_full ... ok
+test missing_file_for_metadata_is_not_reported_healthy ... ok
+test corrupted_content_is_an_integrity_error ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+
+running 8 tests
+test touch_without_content_change_does_not_reparse ... ok
+test restart_reuses_the_persisted_index ... ok
+test one_edit_reparses_exactly_one_file_and_reflects_dirty_source ... ok
+test index_artifacts_directory_is_local_only ... ok
+test metadata_reports_generation_across_refreshes ... ok
+test symbol_rename_leaves_no_stale_symbol ... ok
+test full_build_is_deterministic_across_discovery_order ... ok
+test corrupt_index_rebuilds_deterministically ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+
+running 5 tests
+test python_calls_and_pytest_mapping_resolve_conservatively ... ok
+test python_files_are_parsed_not_skipped ... ok
+test python_imports_resolve_relative_and_absolute ... ok
+test python_symbols_and_tests_follow_the_schema ... ok
+test python_scan_classifies_every_indexed_file ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 5 tests
+test rust_symbol_precision_meets_the_acceptance_corpus ... ok
+test documentation_and_config_facts_have_lower_authority ... ok
+test relation_queries_resolve_conservatively ... ok
+test definition_lookup_is_exact_on_the_acceptance_corpus ... ok
+test workspace_scan_classifies_every_indexed_file ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+running 5 tests
+test authority_that_does_not_match_its_source_is_rejected ... ok
+test malformed_content_hashes_are_rejected ... ok
+test unknown_provenance_never_blocks_the_build ... ok
+test task_scoped_request_with_working_set_and_evidence_builds ... ok
+test working_set_reaches_the_model_through_the_context_pack ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+test duplicate_delivery_is_tolerated_by_a_cursor_consumer ... ok
+test slow_subscriber_lags_instead_of_blocking_publisher ... ok
+test parallel_appends_never_duplicate_a_sequence ... ok
+test cursor_replay_returns_only_missed_events ... ok
+test sequence_is_monotonic_without_duplicates ... ok
+test subscriber_failure_cannot_rollback_a_commit ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 18 tests
+test gateway_error_details_do_not_contain_credentials ... ok
+test capability_rejection_happens_before_any_provider_call ... ok
+test output_budget_is_rejected_before_dispatch ... ok
+test unknown_model_is_rejected_before_dispatch ... ok
+test finish_reason_unknown_is_preserved_end_to_end ... ok
+test fallback_with_mismatched_provider_options_is_rejected ... ok
+test failure_after_commitment_is_not_stitched_with_a_fallback ... ok
+test tool_calls_are_normalized_and_not_dispatched ... ok
+test partial_usage_is_never_zero_filled ... ok
+test success_path_commits_once_and_reconciles_usage ... ok
+test unknown_provider_option_is_rejected_before_dispatch ... ok
+test fallback_before_commitment_uses_candidate_once ... ok
+test retry_before_commitment_is_bounded_and_can_succeed ... ok
+test bounded_buffers_do_not_lose_events_with_a_slow_consumer ... ok
+test cancellation_aborts_the_provider_stream ... ok
+test concurrency_limit_does_not_spawn_unbounded_requests ... ok
+test timeout_terminates_and_releases_the_worker ... ok
+test non_cooperative_adapter_cannot_exceed_bounded_concurrency ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.87s
+
+
+running 8 tests
+test batch_reads_are_read_only_and_mutation_batches_are_rejected ... ok
+test verification_tools_are_fixed_commands_not_a_shell ... ok
+test batch_reads_keep_request_order_deterministically ... ok
+test references_precision_is_at_least_95_percent ... ok
+test read_symbol_returns_source_with_provenance ... ok
+test call_graph_tests_and_paths_query_the_index ... ok
+test find_definition_accuracy_is_at_least_98_percent ... ok
+test preview_patch_matches_apply_without_writing ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+
+running 4 tests
+test targeted_test_recall_meets_the_acceptance_gate ... ok
+test path_heuristic_and_language_fallback_cover_unmapped_files ... ok
+test planning_is_deterministic ... ok
+test tested_by_edges_produce_cargo_and_pytest_commands ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 5 tests
+test internal_acceptance_corpus_is_complete ... ok
+test a_wrong_architecture_doc_never_overrides_source_truth has been running for over 60 seconds
+test acceptance_planning_is_deterministic has been running for over 60 seconds
+test cross_capability_tasks_match_more_than_one_area has been running for over 60 seconds
+test every_acceptance_task_plans_with_authoritative_evidence has been running for over 60 seconds
+test a_wrong_architecture_doc_never_overrides_source_truth ... ok
+test cross_capability_tasks_match_more_than_one_area ... ok
+test every_acceptance_task_plans_with_authoritative_evidence ... ok
+test acceptance_planning_is_deterministic ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 150.58s
+
+
+running 5 tests
+test a_cache_loss_rebuilds_the_same_context has been running for over 60 seconds
+test a_failing_verification_produces_the_repair_context has been running for over 60 seconds
+test resolved_evidence_and_external_evidence_merge_with_authority_rules has been running for over 60 seconds
+test the_closed_loop_context_keeps_the_canonical_shape has been running for over 60 seconds
+test the_planner_reaches_the_model_as_gathered_context has been running for over 60 seconds
+test the_closed_loop_context_keeps_the_canonical_shape ... ok
+test the_planner_reaches_the_model_as_gathered_context ... ok
+test a_failing_verification_produces_the_repair_context ... ok
+test resolved_evidence_and_external_evidence_merge_with_authority_rules ... ok
+test a_cache_loss_rebuilds_the_same_context ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 80.05s
+
+
+running 7 tests
+test a_failed_read_leaves_freshness_unknown has been running for over 60 seconds
+test a_fresh_read_authorizes_the_mutation has been running for over 60 seconds
+test blind_write_to_an_indexed_file_is_blocked has been running for over 60 seconds
+test creating_an_unindexed_path_is_allowed has been running for over 60 seconds
+test gate_decisions_are_deterministic has been running for over 60 seconds
+test high_risk_mutations_report_the_l2_impact has been running for over 60 seconds
+test stale_l1_evidence_never_dispatches_a_mutation has been running for over 60 seconds
+test a_failed_read_leaves_freshness_unknown ... ok
+test blind_write_to_an_indexed_file_is_blocked ... ok
+test high_risk_mutations_report_the_l2_impact ... ok
+test creating_an_unindexed_path_is_allowed ... ok
+test a_fresh_read_authorizes_the_mutation ... ok
+test stale_l1_evidence_never_dispatches_a_mutation ... ok
+test gate_decisions_are_deterministic ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 76.63s
+
+
+running 1 test
+test p14_cases_route_to_the_primary_capability has been running for over 60 seconds
+test p14_cases_route_to_the_primary_capability ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 70.50s
+
+
+running 6 tests
+test authentication_failure_never_retries ... ok
+test context_overflow_does_not_degrade_provider_health ... ok
+test tool_call_then_stream_failure_is_never_retried ... ok
+test service_unavailable_burst_opens_the_circuit ... ok
+test retry_after_rate_limit_cools_the_provider_down ... ok
+test fault_matrix_drives_retry_and_termination ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 2 tests
+test two_opens_of_the_same_file_share_a_429_cooldown ... ok
+test cooldown_survives_a_store_restart ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 7 tests
+test every_builtin_scenario_is_available ... ok
+test error_mapping_matrix ... ok
+test duplicate_chunks_are_delivered_as_sent ... ok
+test text_simple_multiple_chunks_unicode_and_empty ... ok
+test tool_call_fragments_and_usage ... ok
+test scenario_steps_are_declarative_and_serializable ... ok
+test cancellation_stops_a_slow_stream ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 6 tests
+test history_of_unknown_session_is_not_found ... ok
+test full_lifecycle_transitions_and_events ... ok
+test invalid_transition_is_rejected_and_nothing_persists ... ok
+test fork_creates_new_session_and_never_mutates_the_source ... ok
+test load_inside_transaction_matches_persisted_row ... ok
+test complete_is_rejected_while_a_nonterminal_turn_exists ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+
+running 3 tests
+test recovery_hold_resumes_once_and_keeps_the_turn_state ... ok
+test recovery_marks_nonterminal_turns_without_resetting_state ... ok
+test valid_snapshot_accelerates_and_corruption_rebuilds_from_authority ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+
+running 8 tests
+test t07_invalid_root_fails_closed ... ok
+test t03_foreign_key_violations_are_blocked ... ok
+test t01_storage_root_does_not_exist_is_created ... ok
+test t08_durability_profile_is_applied_explicitly ... ok
+test t05_concurrent_writers_serialize_without_deadlock ... ok
+test t02_fresh_bootstrap_and_reopen_keep_state ... ok
+test t04_concurrent_readers_observe_committed_state_only ... ok
+test t06_second_writer_is_busy_then_recovers_after_release ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+
+running 3 tests
+test foreign_key_violation_is_blocked ... ok
+test open_bootstraps_and_reopens_without_data_loss ... ok
+test second_writer_is_busy ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+
+running 5 tests
+test foreign_key_violations_are_rejected ... ok
+test approval_decision_is_one_shot ... ok
+test verification_links_to_turn_and_finishes_once ... ok
+test operation_attempt_result_and_approval_roundtrip ... ok
+test cas_transition_only_one_actor_wins ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+
+running 16 tests
+test unknown_tool_is_rejected_before_any_operation ... ok
+test cancelled_token_stops_dispatch ... ok
+test denied_path_never_reaches_the_executor ... ok
+test unicode_workspace_filenames_are_readable ... ok
+test binary_files_are_flagged_and_never_inlined ... ok
+test mutation_asks_then_approval_releases_exactly_once ... ok
+test approvals_persist_through_restart ... ok
+test crash_after_dispatch_becomes_outcome_unknown_without_replay ... ok
+test record_is_schema_validated_before_operation_creation ... ok
+test stale_tool_transition_does_not_publish_a_second_terminal_event ... ok
+test locked_files_fail_closed_without_partial_output ... ok
+test tampered_operation_after_approval_does_not_execute ... ok
+test large_files_spill_behind_an_artifact_reference ... ok
+test spill_failure_fails_closed_with_a_finite_reason ... ok
+test read_file_runs_through_the_single_pipeline ... ok
+test e2e_08_user_edits_win_over_a_stale_patch ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
+
+running 6 tests
+test verification_result_requires_all_required_checks ... ok
+test cancelled_verification_is_inconclusive_not_pass ... ok
+test failing_command_never_completes ... ok
+test unexecuted_or_unknown_checks_are_inconclusive ... ok
+test passing_command_verifies_and_completes ... ok
+test hash_criteria_compare_real_hashes ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+
+running 7 tests
+test appcontainer_child_launch ... ok
+test sandbox_plan_never_falls_back_to_unrestricted ... ok
+test appcontainer_token_has_no_network_capability_sids ... ok
+test appcontainer_profile_reuse_survives_concurrent_processes ... ok
+test appcontainer_confines_writes_to_the_workspace ... ok
+test read_only_profile_denies_workspace_writes ... ok
+test appcontainer_denies_network_egress ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+
+running 4 tests
+test a_snapshot_version_from_the_future_is_rejected ... ok
+test corrupt_payload_is_reported_not_guessed ... ok
+test saved_working_set_round_trips ... ok
+test revalidation_invalidates_files_that_moved_while_suspended ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+
+running 2 tests
+test unknown_workspace_id_is_not_found ... ok
+test workspace_registration_is_idempotent_and_principal_scoped ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 59 tests
+test domain::state::tests::turn_state_terminal_classification ... ok
+test domain::verification::tests::verification_pass_requires_required_checks_executed ... ok
+test budget::ledger::tests::exhaustion_is_reported_with_the_shortfall ... ok
+test budget::ledger::tests::parent_reserves_before_dispatch_and_settles_actual ... ok
+test budget::ledger::tests::a_child_retry_does_not_reserve_twice ... ok
+test execution::duplicate_calls::tests::window_suppresses_only_known_calls_and_invalidates ... ok
+test execution::working_set_tracker::tests::a_failed_call_never_captures_a_hash ... ok
+test execution::duplicate_calls::tests::content_strings_are_not_path_normalized ... ok
+test execution::duplicate_calls::tests::canonical_arguments_ignore_key_order_and_path_shape ... ok
+test execution::duplicate_calls::tests::failed_calls_are_retried_not_suppressed ... ok
+test execution::execution_loop::tests::next_phase_follows_the_run_state ... ok
+test execution::working_set_tracker::tests::batch_reads_contribute_one_observation_per_member ... ok
+test execution::working_set_tracker::tests::a_passing_verification_clears_the_failure ... ok
+test domain::state::tests::state_strings_roundtrip ... ok
+test execution::working_set_tracker::tests::disabled_tracker_never_contributes ... ok
+test execution::working_set_tracker::tests::failed_verification_detail_reaches_the_working_set ... ok
+test execution::working_set_tracker::tests::latest_action_per_file_wins_and_keeps_its_hash ... ok
+test execution::working_set_tracker::tests::restored_tracker_continues_the_suspended_turn ... ok
+test recovery::delegation::tests::recovery_gates_dispatch_on_reconciliation ... ok
+test execution::duplicate_calls::tests::different_arguments_are_different_fingerprints ... ok
+test scheduler::dispatch::tests::a_hanging_process_keeps_its_occupancy ... ok
+test scheduler::dispatch::tests::a_child_waits_for_its_dependency_to_complete ... ok
+test execution::duplicate_calls::tests::disabled_policy_never_suppresses ... ok
+test budget::ledger::tests::unknown_usage_keeps_the_reservation_held ... ok
+test scheduler::dispatch::tests::budget_and_attempt_receipts_are_recorded_on_failure ... ok
+test scheduler::dispatch::tests::cancellation_propagates_and_terminates ... ok
+test scheduler::dispatch::tests::late_result_is_fenced_and_the_winner_is_not_overwritten ... ok
+test scheduler::lease::tests::a_live_lease_cannot_be_stolen ... ok
+test scheduler::dispatch::tests::worker_count_is_bounded_by_config ... ok
+test scheduler::lease::tests::completion_after_expiry_without_replacement_is_refused ... ok
+test scheduler::lease::tests::late_result_after_expiry_is_fenced_and_winner_survives ... ok
+test scheduler::lifecycle::tests::failed_optional_task_is_skipped_not_fatal ... ok
+test scheduler::lifecycle::tests::failure_retries_within_policy_then_fails ... ok
+test scheduler::lifecycle::tests::success_goes_to_verifying_not_completed ... ok
+test scheduler::lifecycle::tests::unknown_outcome_replaces_the_worker ... ok
+test scheduler::lifecycle::tests::worker_role_is_not_used_to_decide_terminal_state ... ok
+test scheduler::ready_queue::tests::bounded_queue_rejects_overflow_and_duplicates ... ok
+test scheduler::ready_queue::tests::pop_is_fifo_so_no_task_starves ... ok
+test scheduler::restart::tests::a_running_child_blocks_new_assignments_until_observed ... ok
+test scheduler::restart::tests::stopped_and_missing_children_are_recovered_on_fresh_generations ... ok
+test tasks::contract::tests::terminal_tasks_cannot_resume ... ok
+test tasks::contract::tests::waiting_and_paused_and_verifying_are_wired ... ok
+test tasks::contract::tests::worker_success_is_only_a_claim ... ok
+test tasks::dag::tests::cycle_is_rejected ... ok
+test tasks::dag::tests::missing_dependency_is_rejected_but_optional_is_tolerated ... ok
+test tasks::dag::tests::parent_loop_is_rejected ... ok
+test tasks::dag::tests::depth_overflow_is_rejected ... ok
+test tasks::dag::tests::valid_chain_has_order_and_depth ... ok
+test tasks::store::tests::edges_require_known_endpoints ... ok
+test tasks::store::tests::identical_rewrite_is_idempotent_and_conflict_is_rejected ... ok
+test termination::loop_detector::tests::alternating_cycle_signals_on_the_fourth_step ... ok
+test termination::loop_detector::tests::different_steps_are_not_a_loop ... ok
+test termination::loop_detector::tests::final_text_and_unusable_break_runs ... ok
+test termination::loop_detector::tests::repeated_identical_step_signals_at_threshold ... ok
+test verification::targeted::tests::an_empty_derivation_stays_none ... ok
+test verification::targeted::tests::auto_mode_derives_deterministically_and_dedupes ... ok
+test verification::targeted::tests::explicit_plans_always_win ... ok
+test verification::targeted::tests::manual_mode_never_derives ... ok
+test workers::tests::unconfirmed_dead_keeps_the_slot ... ok
+
+test result: ok. 59 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test test_budget_ceiling_exhaustion_blocks_further_reservation ... ok
+test test_settlement_does_not_double_count_streaming_and_final ... ok
+test test_idempotent_child_retry_never_doubles_reservation ... ok
+test test_unknown_usage_holds_reserve_fail_closed ... ok
+test test_parent_reserves_before_dispatch_and_settles_actual ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 7 tests
+test empty_stop_is_not_a_final_answer ... ok
+test filtered_output_is_not_a_final_answer ... ok
+test reasoning_only_is_not_a_final_answer ... ok
+test tool_calls_are_usable ... ok
+test truncated_output_is_not_a_final_answer ... ok
+test visible_text_is_usable ... ok
+test whitespace_only_text_is_empty_output ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+test clear_turn_hold_requires_a_held_turn ... ok
+test finish_from_non_terminal_is_allowed_exactly_once ... ok
+test terminal_turn_is_never_resurrected ... ok
+test missing_turn_never_transitions ... ok
+test start_running_is_allowed_for_created_and_running ... ok
+test phase_update_requires_running ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test agent_completion_case_never_needs_infrastructure ... ok
+test capability_docs_expose_routing_table ... ok
+test acceptance_cases_fit_navigation_budget ... ok
+test acceptance_cases_route_from_capability_readme ... ok
+test routing_targets_resolve ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 2 tests
+test synthetic_cycle_is_detected ... ok
+test workspace_has_no_dependency_cycles ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 2 tests
+test dependency_debt_has_no_stale_entries ... ok
+test no_new_dependency_violations_beyond_recorded_debt ... FAILED
+
+failures:
+
+---- no_new_dependency_violations_beyond_recorded_debt stdout ----
+
+thread 'no_new_dependency_violations_beyond_recorded_debt' (22120) panicked at crates\wind-architecture-tests\..\..\tests\architecture\dependency_direction.rs:47:5:
+new dependency violations; add an entry to architecture-debt.toml only with a remove_by_phase:
+[
+    Violation {
+        kind: MissingPolicy,
+        package: "wind-desktop-app",
+        dependency: "",
+        message: "wind-desktop-app has no dependency policy; add it before merging",
+    },
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    no_new_dependency_violations_beyond_recorded_debt
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+

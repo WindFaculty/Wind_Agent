@@ -1,0 +1,2 @@
+﻿    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.67s
+     Running ..\..\tests\system\p04_desktop_alpha.rs (target\debug\deps\p04_desktop_alpha-94baad63ec39ae8f.exe)

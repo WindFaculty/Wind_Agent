@@ -9,11 +9,12 @@
 use crate::delegation::DelegationView;
 use crate::deliverable::{DeliverableView, ToolHistoryView};
 use crate::plane::ControlPlaneClient;
+use serde::Serialize;
 use wind_runtime::control::{
     ControlClientError, ControlProjection, ProjectionError, SnapshotView, TaskView,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct EventRecord {
     pub sequence: u64,
     pub kind: String,
