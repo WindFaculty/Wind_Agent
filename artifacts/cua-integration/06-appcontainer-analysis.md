@@ -16,6 +16,10 @@ The router refuses requests for capabilities not offered by AppContainer, includ
 
 The same command under the restricted `codexsandboxoffline` tool account produced **1 passed, 5 failed, 1 ignored**. Profile creation returned `0x80070002`; the outbound network control was also unavailable. The account's SID differed from the interactive profile reported in the shell environment. The unrestricted result establishes implementation conformance on this host; the restricted result is an execution-environment limitation. No production AppContainer failure was fixed or hidden.
 
-## Remaining probe work
+## Structured startup probe
 
-`wind-platform::os::detect_sandbox_capabilities` currently creates/deletes a temporary AppContainer profile once at composition startup and returns a boolean. It does not return the requested structured token SID, session, profile and Windows API diagnostics. This remains open for CUA-02C. It should not perform profile creation on every routing decision.
+`wind-platform::os::detect_sandbox_capabilities` now returns `AppContainerProbe` alongside the capability boolean. It collects Windows version, token user SID, session ID, `USERPROFILE`, profile path and hive-file presence, profile hive loaded state, read-only registration state of the product profile, temporary profile API result and cleanup result. Availability requires successful profile creation and cleanup plus an interactive session, existing profile path and loaded user hive. The probe runs once at composition startup; routing reads the captured facts and does not create/destroy profiles on each decision. The runtime logs only non-sensitive status fields and numeric API results, never the SID or profile path.
+
+The Windows launcher still independently prepares the real product profile and workspace ACLs at spawn. A successful startup probe is therefore a prerequisite, not a promise that every later launch will succeed. Launcher failure remains fail closed.
+
+After this change: `cargo check --workspace --locked` passed; `cargo test -p wind-platform --locked` passed 119 tests across 8 suites with Windows profile access; `cargo test -p wind-security --locked` passed 29 tests; and `cargo test -p wind-runtime --test g04_e2e --locked` passed 10 real runtime tests. The full workspace post-probe regression remains to run at the final regression gate.

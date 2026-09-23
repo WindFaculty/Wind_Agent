@@ -165,6 +165,30 @@ fn profile_registered(name: &str, sid: PSID) -> Result<bool, String> {
     }
 }
 
+/// Cheap, read-only registration check for startup diagnostics.
+pub(crate) fn probe_registration() -> Result<bool, String> {
+    let wide: Vec<u16> = PROFILE_NAME
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        let mut sid: PSID = std::ptr::null_mut();
+        let derived = DeriveAppContainerSidFromAppContainerName(wide.as_ptr(), &mut sid);
+        if derived < 0 || sid.is_null() {
+            if !sid.is_null() {
+                FreeSid(sid);
+            }
+            return Err(format!(
+                "profile SID derivation failed (hr=0x{:08x})",
+                derived as u32
+            ));
+        }
+        let result = profile_registered(PROFILE_NAME, sid);
+        FreeSid(sid);
+        result
+    }
+}
+
 /// Grant the AppContainer SID access to one directory tree. The ACE is
 /// merged into the existing DACL (never replacing it) and inherited by
 /// child objects.
