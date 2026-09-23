@@ -5179,6 +5179,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "wind-integration-cua"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "wind-integration-desktop",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "wind-integration-desktop"
 version = "0.1.0"
 dependencies = [
