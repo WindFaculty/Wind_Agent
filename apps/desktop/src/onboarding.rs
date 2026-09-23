@@ -258,9 +258,7 @@ impl DependencyProbe for LocalDependencyProbe {
                         .find_map(|name| self.which(name, &path))
                 });
             statuses.push(match found {
-                Some(path) => {
-                    DependencyStatus::detected(id, path.display().to_string(), read_version(&path))
-                }
+                Some(path) => DependencyStatus::detected(id, path.display().to_string(), None),
                 None => DependencyStatus::missing(id),
             });
         }
@@ -290,43 +288,12 @@ fn expand_env(template: &str) -> Option<String> {
     Some(out)
 }
 
-/// Best-effort version probe with a strict deadline. Tool output is discarded
-/// intentionally: launcher-style executables (notably VS Code) can leave a
-/// descendant holding inherited output handles after the launcher exits.
-/// Capturing those handles with `Command::output` can therefore hang the
-/// onboarding probe indefinitely. A tool that refuses, outlives, or cannot run
-/// `--version` simply reports no version.
-fn read_version(path: &Path) -> Option<String> {
-    use std::{
-        process::{Command, Stdio},
-        thread,
-        time::{Duration, Instant},
-    };
-
-    const VERSION_TIMEOUT: Duration = Duration::from_secs(2);
-    const POLL_INTERVAL: Duration = Duration::from_millis(25);
-
-    let mut command = Command::new(path);
-    command
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let mut child = command.spawn().ok()?;
-    let deadline = Instant::now() + VERSION_TIMEOUT;
-
-    loop {
-        if child.try_wait().ok()?.is_some() {
-            return None;
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return None;
-        }
-        thread::sleep(POLL_INTERVAL);
-    }
-}
+// No version is probed. Spawning a detected tool with `--version` is not safe:
+// GUI launchers (notably Edge and VS Code) treat the unknown flag as a launch
+// request and open a window, and a launcher can also outlive the probe while
+// holding inherited handles. A filesystem probe must never start an
+// application the user did not ask for. Report a version only once a
+// non-launching probe exists (e.g. PE file version info).
 
 /// Providers the first-run screen configures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
