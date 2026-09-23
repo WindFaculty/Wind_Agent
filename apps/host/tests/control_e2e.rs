@@ -72,9 +72,7 @@ fn ui_crash_does_not_end_the_task_and_reopen_sees_the_same_outcome() {
 
     let (task_id, started_sequence) = {
         let mut first = client(&channel);
-        let task = first
-            .create_task("new", None, Some("durable task"), "K-CREATE")
-            .expect("create");
+        let task = first.create_task("new", None, "K-CREATE").expect("create");
         let started = first.start_task(&task.task_id, "K-START").expect("start");
         assert_eq!(started.state, "ACTIVE");
         (task.task_id, started.last_sequence)
@@ -101,9 +99,7 @@ fn host_restart_keeps_the_task_and_changes_the_generation() {
     let mut first_host = spawn_host(workspace.path(), &channel, 1);
     let (task_id, first_generation) = {
         let mut host_client = client(&channel);
-        let task = host_client
-            .create_task("new", None, None, "K-CREATE")
-            .unwrap();
+        let task = host_client.create_task("new", None, "K-CREATE").unwrap();
         let snapshot = host_client.snapshot(&task.task_id).unwrap();
         (task.task_id, snapshot.watermark.generation)
     };

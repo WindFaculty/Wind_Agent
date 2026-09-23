@@ -1,7 +1,9 @@
 # Mission API contract
 
-**Owner:** Wind Host / Runtime. **Client:** Wind Desktop. **Status:** target
-contract for P01; current desktop submission is not yet conformant.
+**Owner:** Wind Host / Runtime. **Client:** Wind Desktop. **Status:**
+`mission_submit` is implemented and is the desktop's only submission path
+(P01). The read/cancel names below remain the target; until a mission-specific
+projection is needed they are served by `task_get` and `execution_cancel`.
 
 The Mission API is the desktop's only supported way to start, inspect, and
 control an agent mission. It hides task rows, queue leases, worker heartbeats,
@@ -16,8 +18,10 @@ mission_cancel(MissionId)     -> MissionView | MissionRejected
 ```
 
 `task_create` remains an internal lifecycle operation and does not imply
-execution. `task_execute` remains an explicit internal operation for an
-existing task. Neither is the desktop's submission contract.
+execution: it accepts `mode` and `workspace_root` only, and it never carries a
+`goal`, a `verify` plan, or a hidden `execute` flag. `task_execute` remains an
+explicit internal operation for an existing task. Neither is the desktop's
+submission contract.
 
 ## Submit request
 
@@ -92,10 +96,24 @@ claim operations, or declare successful completion on its own. Completion is
 reported only after the runtime's verification and terminal-delivery
 commitment have succeeded; an unverified outcome is explicit.
 
-## Current state and conformance gate
+## P01 implementation status
 
-At P00, the host exposes `task_create` and `task_execute`, and the audit found
-that a bare desktop goal follows create-only behavior. P01 must route the
-desktop through `mission_submit` and prove a host-backed flow from submit to a
-worker-claimed `operation_id`. See the [P00 baseline](desktop-runtime.md).
+The desktop routes every submission through `mission_submit`; `task_create` is
+lifecycle only and the hidden `execute` flag is gone. Acceptance persists the
+task, turn and dispatchable queue row before `MissionAccepted` returns, and a
+worker claims the operation through the durable queue. The acceptance view is:
+
+```rust
+struct MissionAccepted {
+    session_id: SessionId,
+    task_id: TaskId,        // protocol-v1 alias for session_id
+    operation_id: OperationId,
+    state: MissionState,    // QUEUED at acceptance
+}
+```
+
+Evidence: `tests/system/p01_mission_contract.rs` (create/execute split,
+idempotent submit, and a bare goal over the real named pipe) and
+`tests/system/p01_desktop_mission.rs` (the real app core submits a bare goal and
+a worker claims and executes it). See the [P00 baseline](desktop-runtime.md).
 

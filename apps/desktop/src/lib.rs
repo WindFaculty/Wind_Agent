@@ -37,8 +37,7 @@ pub use features::{
 };
 pub use integrations::{IntegrationHealth, IntegrationStatus, IntegrationsView};
 pub use mission::{
-    MissionCreateError, MissionDraft, MissionError, MissionExecuteError, MissionSubmission,
-    VerificationPlan,
+    MissionAccepted, MissionCreateError, MissionDraft, MissionError, VerificationPlan,
 };
 pub use onboarding::{
     DependencyId, DependencyProbe, DependencyReport, DependencyStatus, LocalDependencyProbe,

@@ -12,7 +12,9 @@ use wind_runtime::SessionId;
 /// In-memory control plane used by the desktop unit tests.
 #[derive(Debug, Default)]
 pub struct FakePlane {
-    pub created_goals: Vec<String>,
+    /// Goals durably accepted through `mission_submit`.
+    pub submitted_goals: Vec<String>,
+    /// Goals accepted through `task_execute` against an existing task.
     pub executed_goals: Vec<String>,
     pub lifecycle_calls: Vec<String>,
     pub stopped: bool,
@@ -87,39 +89,30 @@ impl ControlPlaneClient for FakePlane {
         &mut self,
         _mode: &str,
         _workspace_root: Option<&str>,
-        goal: Option<&str>,
         _idempotency_key: &str,
     ) -> Result<TaskView, ControlClientError> {
         self.guard()?;
-        if let Some(goal) = goal {
-            self.created_goals.push(goal.to_string());
-        }
+        // Lifecycle only: like the host, a create never accepts an execution.
         Ok(Self::task("ses_fake_1", "CREATED"))
     }
 
-    fn create_task_raw(
+    fn mission_submit(
         &mut self,
-        _mode: &str,
         _workspace_root: Option<&str>,
-        goal: Option<&str>,
+        goal: &str,
         _verify: Option<(&str, &[&str])>,
         _idempotency_key: &str,
     ) -> Result<Value, ControlClientError> {
         self.guard()?;
-        if let Some(goal) = goal {
-            self.created_goals.push(goal.to_string());
-        }
-        let mut task =
-            serde_json::to_value(Self::task("ses_fake_1", "ACTIVE")).unwrap_or(Value::Null);
-        if let Value::Object(map) = &mut task {
-            map.insert(
-                "execution".to_string(),
-                serde_json::json!({
-                    "operation_id": "cex_fake_1", "execution_state": "QUEUED"
-                }),
-            );
-        }
-        Ok(task)
+        self.submitted_goals.push(goal.to_string());
+        Ok(serde_json::json!({
+            "session_id": "ses_fake_1",
+            "task_id": "ses_fake_1",
+            "operation_id": "cex_fake_1",
+            "turn_id": "trn_fake_1",
+            "state": "QUEUED",
+            "accepted": true,
+        }))
     }
 
     fn execute_task(

@@ -40,6 +40,11 @@ path = "../../tests/system/wp03_goal_deliverable.rs"
 name = "p01_execution_lifecycle"
 path = "../../tests/system/p01_execution_lifecycle.rs"
 
+# P01 desktop mission contract: create/execute split and atomic mission_submit.
+[[test]]
+name = "p01_mission_contract"
+path = "../../tests/system/p01_mission_contract.rs"
+
 # P02 credential durability through the production OS credential store.
 [[test]]
 name = "p02_credential_durability"

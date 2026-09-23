@@ -197,7 +197,6 @@ fn test_ac01_typed_goal_submission_executes_coding_task() {
     let control = RuntimeControl::new(Arc::clone(&runtime), dir.path().to_path_buf(), 7);
 
     let request_payload = payload(&[
-        ("mode", serde_json::json!("new")),
         (
             "workspace_root",
             serde_json::json!(dir.path().display().to_string()),
@@ -209,8 +208,10 @@ fn test_ac01_typed_goal_submission_executes_coding_task() {
         ),
     ]);
 
+    // P01: a typed goal is submitted through the mission contract, which
+    // creates the task and durably accepts its execution in one operation.
     let response = control.handle(&request(
-        ControlMethod::TaskCreate,
+        ControlMethod::MissionSubmit,
         request_payload,
         Some("K-AC01"),
     ));
@@ -222,11 +223,12 @@ fn test_ac01_typed_goal_submission_executes_coding_task() {
             .get("task_id")
             .and_then(|value| value.as_str())
             .is_some(),
-        "the submission returns its session: {result}"
+        "the submission returns its task: {result}"
     );
-    let accepted = result.get("execution").expect("goal is durably accepted");
-    assert_eq!(accepted["execution_state"], "QUEUED");
-    let operation_id = accepted["operation_id"].as_str().unwrap();
+    assert_eq!(result["state"], "QUEUED");
+    let operation_id = result["operation_id"]
+        .as_str()
+        .expect("the mission is durably accepted");
     let execution = wait_execution(&control, operation_id);
     let delivery = execution
         .get("result")
@@ -267,15 +269,22 @@ fn test_ac01_typed_goal_submission_executes_coding_task() {
         "the sandbox was actually modified"
     );
 
-    // Single state, not a fake success: the session is ACTIVE and the command
+    // Single state, not a fake success: the task is started and the command
     // was durable.
-    assert_eq!(result["session_state"], "ACTIVE");
+    let task = ok(&control.handle(&request(
+        ControlMethod::TaskGet,
+        payload(&[(
+            "task_id",
+            serde_json::json!(result["task_id"].as_str().unwrap()),
+        )]),
+        None,
+    )));
+    assert_eq!(task["session_state"], "ACTIVE");
 
     // Negative case: a blank goal is rejected with a typed client error.
     let blank = control.handle(&request(
-        ControlMethod::TaskCreate,
+        ControlMethod::MissionSubmit,
         payload(&[
-            ("mode", serde_json::json!("new")),
             (
                 "workspace_root",
                 serde_json::json!(dir.path().display().to_string()),
@@ -427,7 +436,7 @@ fn test_ac03_multi_client_concurrent_health_and_cancel() {
     // Client A connects and holds its connection open with a live task.
     let mut client_a = client(&name);
     let task = client_a
-        .create_task("new", None, None, "K-AC03-A")
+        .create_task("new", None, "K-AC03-A")
         .expect("A creates a task");
     let task_id = task.task_id.clone();
     client_a
@@ -639,7 +648,6 @@ scenario = "g04-fix-bug"
         .create_task(
             "new",
             Some(&workspace.path().display().to_string()),
-            None,
             "FX01-CREATE",
         )
         .expect("create session through pipe");
@@ -715,7 +723,6 @@ scenario = "g04-fix-bug"
         .create_task(
             "existing",
             Some(&workspace.path().display().to_string()),
-            None,
             "FX01-CREATE-FAIL",
         )
         .expect("create verifier-failure session");
@@ -844,7 +851,6 @@ scenario = "g04-fix-bug"
         .create_task(
             "new",
             Some(&workspace.path().display().to_string()),
-            None,
             "REC-CREATE",
         )
         .expect("create session through pipe");
@@ -1013,7 +1019,6 @@ overall_timeout_ms = 120000
             .create_task(
                 "new",
                 Some(&workspace.path().display().to_string()),
-                None,
                 "FX01-LIVE-CREATE",
             )
             .expect("create live session through production pipe");

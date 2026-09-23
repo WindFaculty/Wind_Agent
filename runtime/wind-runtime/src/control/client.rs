@@ -179,11 +179,14 @@ impl<T: ControlTransport> ControlClient<T> {
         self.parse(value)
     }
 
+    /// Create a durable task. This is lifecycle only: the task is recorded in
+    /// `CREATED` and no coding execution is accepted. Use [`Self::mission_submit`]
+    /// to create and execute in one operation, or [`Self::execute_task`] to run
+    /// an existing task.
     pub fn create_task(
         &mut self,
         mode: &str,
         workspace_root: Option<&str>,
-        goal: Option<&str>,
         idempotency_key: &str,
     ) -> Result<TaskView, ControlClientError> {
         let mut payload = Map::new();
@@ -191,11 +194,32 @@ impl<T: ControlTransport> ControlClient<T> {
         if let Some(root) = workspace_root {
             payload.insert("workspace_root".into(), Value::String(root.to_string()));
         }
-        if let Some(goal) = goal {
-            payload.insert("goal".into(), Value::String(goal.to_string()));
-        }
         let value = self.request(ControlMethod::TaskCreate, payload, Some(idempotency_key))?;
         self.parse(value)
+    }
+
+    /// Create a task and durably accept its coding execution as one operation.
+    /// The raw acceptance view carries `session_id`, `task_id`, `operation_id`,
+    /// `turn_id` and `state`.
+    pub fn mission_submit(
+        &mut self,
+        workspace_root: Option<&str>,
+        goal: &str,
+        verify: Option<(&str, &[&str])>,
+        idempotency_key: &str,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert("goal".into(), Value::String(goal.to_string()));
+        if let Some(root) = workspace_root {
+            payload.insert("workspace_root".into(), Value::String(root.to_string()));
+        }
+        if let Some((command, args)) = verify {
+            payload.insert(
+                "verify".into(),
+                serde_json::json!({ "command": command, "args": args }),
+            );
+        }
+        self.request(ControlMethod::MissionSubmit, payload, Some(idempotency_key))
     }
 
     pub fn get_task(&mut self, task_id: &str) -> Result<TaskView, ControlClientError> {

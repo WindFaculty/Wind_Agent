@@ -43,18 +43,6 @@ pub(super) fn credential_reference_name(reference: &str) -> String {
         .to_string()
 }
 
-/// Whether `task_create` was explicitly asked to run the coding loop now: a
-/// `verify` plan or an `execute: true` flag. Without one, `task_create` only
-/// records the task in `CREATED`.
-pub(super) fn explicit_execution(request: &ControlRequest) -> bool {
-    request.payload.get("verify").is_some()
-        || request
-            .payload
-            .get("execute")
-            .and_then(|value| value.as_bool())
-            .unwrap_or(false)
-}
-
 pub(super) fn verify_plan(
     request: &ControlRequest,
 ) -> Result<Option<(String, Vec<String>)>, RuntimeError> {

@@ -39,6 +39,7 @@ pub const MAX_CONTROL_DEADLINE_MS: u64 = 86_400_000;
 #[serde(rename_all = "snake_case")]
 pub enum ControlMethod {
     Health,
+    MissionSubmit,
     TaskCreate,
     TaskExecute,
     ExecutionGet,
@@ -66,8 +67,9 @@ pub enum ControlMethod {
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 25] = [
+    pub const ALL: [ControlMethod; 26] = [
         ControlMethod::Health,
+        ControlMethod::MissionSubmit,
         ControlMethod::TaskCreate,
         ControlMethod::TaskExecute,
         ControlMethod::ExecutionGet,
@@ -97,6 +99,7 @@ impl ControlMethod {
     pub const fn as_str(self) -> &'static str {
         match self {
             ControlMethod::Health => "health",
+            ControlMethod::MissionSubmit => "mission_submit",
             ControlMethod::TaskCreate => "task_create",
             ControlMethod::TaskExecute => "task_execute",
             ControlMethod::ExecutionGet => "execution_get",
@@ -136,7 +139,8 @@ impl ControlMethod {
     pub const fn is_mutating(self) -> bool {
         matches!(
             self,
-            ControlMethod::TaskCreate
+            ControlMethod::MissionSubmit
+                | ControlMethod::TaskCreate
                 | ControlMethod::TaskExecute
                 | ControlMethod::ExecutionCancel
                 | ControlMethod::ExecutionReconcile
@@ -164,6 +168,7 @@ impl ControlMethod {
             | ControlMethod::IntegrationStatus => &[],
             ControlMethod::CredentialPut => &["provider", "secret"],
             ControlMethod::CredentialStatus | ControlMethod::CredentialDelete => &["provider"],
+            ControlMethod::MissionSubmit => &["goal"],
             ControlMethod::TaskCreate => &["mode"],
             ControlMethod::TaskExecute => &["task_id", "goal"],
             ControlMethod::ExecutionGet => &["operation_id"],
@@ -185,7 +190,8 @@ impl ControlMethod {
 
     pub fn optional_fields(self) -> &'static [&'static str] {
         match self {
-            ControlMethod::TaskCreate => &["workspace_root", "goal", "verify", "execute"],
+            ControlMethod::MissionSubmit => &["workspace_root", "verify"],
+            ControlMethod::TaskCreate => &["workspace_root"],
             ControlMethod::TaskExecute => &["verify"],
             ControlMethod::ExecutionCancel => &["reason"],
             ControlMethod::TaskList => &["include_archived"],
@@ -324,16 +330,6 @@ impl ControlRequest {
                         format!("unknown verify field {key}"),
                     ));
                 }
-            }
-        }
-        // `execute` explicitly asks `task_create` to run the coding loop now; it
-        // is a typed boolean whenever present.
-        if let Some(execute) = self.payload.get("execute") {
-            if !execute.is_boolean() {
-                return Err(ContractError::payload(
-                    self.method.as_str(),
-                    "execute must be a boolean",
-                ));
             }
         }
         // `task_id` and `after_sequence` are canonical when present.
@@ -549,14 +545,52 @@ mod tests {
             serde_json::json!({"command": "cmd", "args": ["/C", "check.cmd"]}),
         );
         assert!(req.validate().is_ok());
-        // TaskCreate accepts an optional goal but never a blank one.
+        // TaskCreate is lifecycle only: it never accepts a goal or a hidden
+        // execution flag.
         let mut create = request(ControlMethod::TaskCreate, None);
         create
             .payload
             .insert("mode".into(), serde_json::json!("new"));
         create.idempotency_key = Some(IdempotencyKey::new("idem_create").unwrap());
-        create.payload.insert("goal".into(), serde_json::json!(""));
-        assert!(create.validate().is_err());
+        assert!(create.validate().is_ok());
+        create
+            .payload
+            .insert("goal".into(), serde_json::json!("run it"));
+        assert!(create.validate().is_err(), "task_create takes no goal");
+        create.payload.remove("goal");
+        create
+            .payload
+            .insert("execute".into(), serde_json::json!(true));
+        assert!(
+            create.validate().is_err(),
+            "the hidden execute flag is gone"
+        );
+    }
+
+    #[test]
+    fn mission_submit_requires_a_non_empty_goal_and_idempotency() {
+        let mut submit = request(ControlMethod::MissionSubmit, None);
+        // A mutating method without a key is refused.
+        assert!(submit.validate().is_err());
+        submit.idempotency_key = Some(IdempotencyKey::new("idem_mission").unwrap());
+        submit
+            .payload
+            .insert("goal".into(), serde_json::json!("  "));
+        assert!(submit.validate().is_err(), "a blank goal is refused");
+        submit
+            .payload
+            .insert("goal".into(), serde_json::json!("fix the bug"));
+        assert!(submit.validate().is_ok());
+        // An optional verification plan is typed exactly like task_execute's.
+        submit.payload.insert(
+            "verify".into(),
+            serde_json::json!({"command": "cmd", "args": ["/C", "check.cmd"]}),
+        );
+        assert!(submit.validate().is_ok());
+        submit
+            .payload
+            .insert("verify".into(), serde_json::json!({"command": ""}));
+        assert!(submit.validate().is_err());
     }
 
     #[test]

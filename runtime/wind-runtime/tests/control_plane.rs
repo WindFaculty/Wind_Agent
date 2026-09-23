@@ -69,9 +69,7 @@ fn create_start_pause_resume_cancel_semantics() {
     let harness = Harness::new();
     let mut client = pipeline(&harness);
 
-    let created = client
-        .create_task("new", None, Some("fix bug"), "C1")
-        .unwrap();
+    let created = client.create_task("new", None, "C1").unwrap();
     assert_eq!(created.state, "CREATED");
 
     let started = client.start_task(&created.task_id, "C2").unwrap();
@@ -101,8 +99,8 @@ fn repeated_create_with_same_key_does_not_create_a_second_task() {
     let harness = Harness::new();
     let mut client = pipeline(&harness);
 
-    let first = client.create_task("new", None, None, "IDEM-1").unwrap();
-    let second = client.create_task("new", None, None, "IDEM-1").unwrap();
+    let first = client.create_task("new", None, "IDEM-1").unwrap();
+    let second = client.create_task("new", None, "IDEM-1").unwrap();
     assert_eq!(first.task_id, second.task_id);
 
     let tasks = client.list_tasks(true).unwrap();
@@ -115,7 +113,7 @@ fn snapshot_then_tail_loses_nothing_and_duplicates_nothing() {
     // double-applied.
     let harness = Harness::new();
     let mut client = pipeline(&harness);
-    let task = client.create_task("new", None, None, "T1").unwrap();
+    let task = client.create_task("new", None, "T1").unwrap();
     let started = client.start_task(&task.task_id, "T2").unwrap();
 
     let snapshot = client.snapshot(&task.task_id).unwrap();
@@ -150,7 +148,7 @@ fn snapshot_then_tail_loses_nothing_and_duplicates_nothing() {
 fn expired_cursor_requires_resnapshot_instead_of_pretending_to_replay() {
     let harness = Harness::new();
     let mut client = pipeline(&harness);
-    let task = client.create_task("new", None, None, "R1").unwrap();
+    let task = client.create_task("new", None, "R1").unwrap();
     client.start_task(&task.task_id, "R2").unwrap();
     client.pause_task(&task.task_id, "R3").unwrap();
     client.resume_task(&task.task_id, "R4").unwrap();
@@ -239,14 +237,14 @@ fn malformed_protocol_fails_closed_and_host_keeps_serving() {
 fn emergency_stop_halts_mutating_dispatch_and_keeps_reads_available() {
     let harness = Harness::new();
     let mut client = pipeline(&harness);
-    let task = client.create_task("new", None, None, "E1").unwrap();
+    let task = client.create_task("new", None, "E1").unwrap();
     client.start_task(&task.task_id, "E2").unwrap();
 
     let stopped = client.emergency_stop(Some("drill"), "E3").unwrap();
     assert_eq!(stopped["emergency_stopped"], serde_json::json!(true));
 
     let error = client
-        .create_task("new", None, None, "E4")
+        .create_task("new", None, "E4")
         .expect_err("mutating dispatch must stop");
     match error {
         wind_runtime::control::ControlClientError::Rejected(runtime_error) => {
@@ -269,7 +267,7 @@ fn host_restart_changes_generation_and_forces_resnapshot() {
         let runtime = harness.runtime();
         let server = harness.server(Arc::clone(&runtime));
         let mut first = Harness::client(server);
-        let task = first.create_task("new", None, None, "G1").unwrap();
+        let task = first.create_task("new", None, "G1").unwrap();
         let snapshot = first.snapshot(&task.task_id).unwrap();
         drop(first);
         let runtime =
@@ -321,7 +319,7 @@ fn settings_and_grants_are_redacted_owner_views() {
         wind_runtime::control::ControlClientError::Rejected(_)
     ));
     let _: SessionId = client
-        .create_task("new", None, None, "S1")
+        .create_task("new", None, "S1")
         .map(|task| SessionId::new(task.task_id).unwrap())
         .unwrap();
 }
@@ -334,9 +332,7 @@ fn cancel_vs_complete_terminal_invariants() {
     let mut client = pipeline(&harness);
 
     // Path 1: COMPLETED is terminal.
-    let task = client
-        .create_task("new", None, Some("finish the task"), "TC-1")
-        .unwrap();
+    let task = client.create_task("new", None, "TC-1").unwrap();
     let started = client.start_task(&task.task_id, "TC-2").unwrap();
     assert_eq!(started.state, "ACTIVE");
 
@@ -358,9 +354,7 @@ fn cancel_vs_complete_terminal_invariants() {
     );
 
     // Path 2: CANCELLED is terminal.
-    let task2 = client
-        .create_task("new", None, Some("abandon the task"), "TC-3")
-        .unwrap();
+    let task2 = client.create_task("new", None, "TC-3").unwrap();
     let started2 = client.start_task(&task2.task_id, "TC-4").unwrap();
     assert_eq!(started2.state, "ACTIVE");
 
@@ -389,9 +383,7 @@ fn close_vs_submit_rejects_subsequent_executions() {
     let harness = Harness::new();
     let mut client = pipeline(&harness);
 
-    let task = client
-        .create_task("new", None, Some("close the task"), "CV-1")
-        .unwrap();
+    let task = client.create_task("new", None, "CV-1").unwrap();
     client.start_task(&task.task_id, "CV-2").unwrap();
     let closed = client.complete_task(&task.task_id, "C-CLOSE-1").unwrap();
     assert_eq!(closed.state, "COMPLETED");

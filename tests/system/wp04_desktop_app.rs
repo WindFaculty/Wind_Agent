@@ -29,10 +29,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use wind_desktop::{
-    annotate_depth, ControlOutcome, DelegationView, DependencyId, DependencyProbe,
-    DependencyReport, DependencyStatus, DesktopShell, MissionDraft, MissionError, OnboardingError,
-    OnboardingFlow, PollOutcome, ProviderSlot, Reconnector, RecordingProfileChoice,
-    ReservationSummary, SecretInput, SecretSink, TaskControl, TaskTreeNode, WaitReason,
+    annotate_depth, ControlOutcome, ControlPlaneClient, DelegationView, DeliverableView,
+    DependencyId, DependencyProbe, DependencyReport, DependencyStatus, DesktopShell, MissionDraft,
+    MissionError, OnboardingError, OnboardingFlow, PollOutcome, ProviderSlot, Reconnector,
+    RecordingProfileChoice, ReservationSummary, SecretInput, SecretSink, TaskControl, TaskTreeNode,
+    WaitReason,
 };
 use wind_runtime::control::{ControlClient, ControlServer, LoopbackTransport, RuntimeControl};
 use wind_runtime::{
@@ -139,6 +140,37 @@ fn loopback_client(
     let server = Arc::new(ControlServer::new(control));
     let client = ControlClient::new(LoopbackTransport::new(Arc::clone(&server)));
     (server, client)
+}
+
+/// Poll an accepted operation to its terminal delivery (P01: submission
+/// returns the acceptance, the deliverable arrives later).
+fn wait_for_deliverable<C: ControlPlaneClient>(
+    client: &mut C,
+    operation_id: &str,
+) -> DeliverableView {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let execution = client
+            .get_execution(operation_id)
+            .expect("poll accepted execution");
+        if matches!(
+            execution.state.as_str(),
+            "COMPLETED" | "FAILED" | "CANCELLED" | "NEEDS_RECONCILIATION"
+        ) {
+            let delivery = execution.result.unwrap_or_else(|| {
+                panic!(
+                    "terminal execution has no delivery: {}",
+                    execution.failure.unwrap_or_default()
+                )
+            });
+            return DeliverableView::from_delivery(&delivery);
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "execution timed out: {execution:?}"
+        );
+        std::thread::yield_now();
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -292,14 +324,16 @@ fn test_desktop_mission_create_and_runs_projection() {
         .with_verification("cmd", &["/C", "check.cmd"])
         .with_workspace_root(dir.path().display().to_string());
 
-    let submission = shell
-        .submit_mission_full(&mission, "K-WP04-MISSION")
-        .expect("typed goal submission succeeds");
-    let task_id = submission.task.task_id.clone();
+    let accepted = shell
+        .submit_mission(&mission, "K-WP04-MISSION")
+        .expect("mission submission succeeds");
+    let task_id = accepted.task_id.clone();
     assert!(!task_id.is_empty(), "the host returns a durable task id");
-    let deliverable = submission
-        .deliverable
-        .expect("a typed goal returns a deliverable");
+    assert_eq!(
+        accepted.state, "QUEUED",
+        "acceptance is durable, not claimed"
+    );
+    let deliverable = wait_for_deliverable(shell.client_mut(), &accepted.operation_id);
     assert!(deliverable.is_completed(), "{deliverable:?}");
     assert!(
         deliverable.verified(),
@@ -366,7 +400,7 @@ fn test_desktop_controls_pause_resume_cancel() {
     let workspace = dir.path().display().to_string();
     let task = shell
         .client_mut()
-        .create_task("new", Some(&workspace), None, "K-WP04-CREATE")
+        .create_task("new", Some(&workspace), "K-WP04-CREATE")
         .expect("task created");
     let task_id = task.task_id.clone();
     assert_eq!(task.state, "CREATED");
@@ -432,7 +466,7 @@ fn test_desktop_ui_close_keeps_host_task_alive() {
     let mut shell_a = DesktopShell::new(client1);
     let task = shell_a
         .client_mut()
-        .create_task("new", Some(&workspace_arg), None, "K-WP04-ALIVE")
+        .create_task("new", Some(&workspace_arg), "K-WP04-ALIVE")
         .unwrap();
     let task_id = task.task_id.clone();
     shell_a.start_task(&task_id, "K-WP04-ALIVE-START").unwrap();
@@ -598,27 +632,31 @@ fn test_desktop_mission_input_task_tree_streaming_and_quota_wait() {
         Err(MissionError::BlankVerificationCommand)
     );
 
-    // --- Submit: the mission becomes a durable root task. ---
-    let submission = shell
-        .submit_mission_full(&mission, "K-FX04W2-MISSION")
-        .expect("typed goal submission succeeds");
-    let root_task_id = submission.task.task_id.clone();
+    // --- Submit: the mission becomes a durable root task + accepted operation. ---
+    let accepted = shell
+        .submit_mission(&mission, "K-FX04W2-MISSION")
+        .expect("mission submission succeeds");
+    let root_task_id = accepted.task_id.clone();
     assert!(
         !root_task_id.is_empty(),
         "the host returns a durable root task id"
     );
-    assert_eq!(submission.task.state, "ACTIVE");
-    let deliverable = submission
-        .deliverable
-        .expect("a typed goal returns a deliverable");
+    assert_eq!(accepted.state, "QUEUED");
+    let deliverable = wait_for_deliverable(shell.client_mut(), &accepted.operation_id);
     assert!(
         deliverable.verified(),
         "verification passed: {deliverable:?}"
     );
+    let root_state = shell
+        .client_mut()
+        .get_task(&root_task_id)
+        .expect("root task read")
+        .state;
+    assert_eq!(root_state, "ACTIVE");
 
     // --- Real-time task tree: hierarchy, depth, reservations, wait reasons. ---
     let mut nodes = vec![
-        TaskTreeNode::new(root_task_id.clone(), None, submission.task.state.clone()),
+        TaskTreeNode::new(root_task_id.clone(), None, root_state),
         TaskTreeNode::new("tsk_build", Some(root_task_id.clone()), "RUNNING"),
         TaskTreeNode::new("tsk_verify", Some(root_task_id.clone()), "WAITING"),
         TaskTreeNode::new(

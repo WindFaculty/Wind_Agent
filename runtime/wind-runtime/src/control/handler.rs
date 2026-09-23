@@ -191,6 +191,7 @@ impl RuntimeControl {
     fn dispatch(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
         match request.method {
             ControlMethod::Health => self.health(request),
+            ControlMethod::MissionSubmit => self.mission_submit(request),
             ControlMethod::TaskCreate => self.task_create(request),
             ControlMethod::TaskExecute => self.task_execute(request),
             ControlMethod::ExecutionGet => self.execution_get(request),
@@ -237,6 +238,9 @@ impl RuntimeControl {
         to_value(request, &view)
     }
 
+    /// `task_create` is lifecycle only: it records a durable task in `CREATED`
+    /// and never starts a coding turn. Execution is accepted by
+    /// `mission_submit` (create + execute) or `task_execute` (existing task).
     fn task_create(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
         let mode = match request.payload.get("mode").and_then(|value| value.as_str()) {
             Some(mode @ ("new" | "existing")) => mode,
@@ -247,17 +251,6 @@ impl RuntimeControl {
                     "task_create mode must be \"new\" or \"existing\"",
                 ))
             }
-        };
-        // Fail closed on a malformed goal before creating any durable state.
-        let goal = match request.payload.get("goal").and_then(|value| value.as_str()) {
-            Some(goal) if goal.trim().is_empty() => {
-                return Err(error(
-                    request,
-                    ErrorCode::InvalidCommand,
-                    "task_create goal must not be empty",
-                ))
-            }
-            other => other.map(str::to_string),
         };
         let workspace_root = request
             .payload
@@ -273,27 +266,64 @@ impl RuntimeControl {
             .map_err(|app| map_app(request, app))?;
         let session_id = session_id_from_receipt(request, &receipt)?;
         self.remember_workspace(&session_id, &workspace_root);
+        self.task_view(request, &session_id)
+    }
 
-        let Some(goal) = goal else {
-            return self.task_view(request, &session_id);
-        };
-        // A bare goal keeps the original control-plane contract: creating a task
-        // only records it in `CREATED`. The coding loop runs solely on an
-        // explicit execution request â€” a `verify` plan or `execute: true` â€” so a
-        // create never touches the model/router before the caller asked.
-        if !explicit_execution(request) {
-            return self.task_view(request, &session_id);
-        }
-        // Compatibility wrapper: explicit execution now durably accepts work
-        // and returns its identity. Execution is owned by a background worker,
-        // never by this IPC request.
+    /// `mission_submit` creates the task and durably accepts its coding
+    /// execution as one logical operation. The task, turn and dispatchable
+    /// queue row are persisted before `MissionAccepted` returns; if acceptance
+    /// cannot be persisted the caller gets an explicit error and no running
+    /// mission. Execution itself is owned by a background worker, never by
+    /// this IPC request.
+    fn mission_submit(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
+        let goal = request
+            .payload
+            .get("goal")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|goal| !goal.is_empty())
+            .ok_or_else(|| {
+                error(
+                    request,
+                    ErrorCode::InvalidCommand,
+                    "mission_submit requires a non-empty goal",
+                )
+            })?
+            .to_string();
+        let workspace_root = request
+            .payload
+            .get("workspace_root")
+            .and_then(|value| value.as_str())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.workspace_root.clone());
+        let key = request
+            .idempotency_key
+            .as_ref()
+            .map(|key| key.as_str())
+            .ok_or_else(|| {
+                error(
+                    request,
+                    ErrorCode::InvalidCommand,
+                    "mission_submit requires idempotency_key",
+                )
+            })?;
+        let receipt = self
+            .runtime
+            .sessions
+            .create_for_workspace(&workspace_root, "new", Some(key))
+            .map_err(|app| map_app(request, app))?;
+        let session_id = session_id_from_receipt(request, &receipt)?;
+        self.remember_workspace(&session_id, &workspace_root);
         self.ensure_started(request, &session_id)?;
         let accepted = self.submit_coding(request, &session_id, &goal, &workspace_root)?;
-        let mut value = self.task_view(request, &session_id)?;
-        if let Value::Object(map) = &mut value {
-            map.insert("execution".to_string(), accepted);
-        }
-        Ok(value)
+        Ok(json!({
+            "session_id": session_id.as_str(),
+            "task_id": session_id.as_str(),
+            "operation_id": accepted.operation_id,
+            "turn_id": accepted.turn_id.as_str(),
+            "state": accepted.state,
+            "accepted": true,
+        }))
     }
 
     fn task_execute(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
@@ -314,7 +344,17 @@ impl RuntimeControl {
             .to_string();
         let workspace_root = self.workspace_for(&session_id);
         self.ensure_started(request, &session_id)?;
-        self.submit_coding(request, &session_id, &goal, &workspace_root)
+        let accepted = self.submit_coding(request, &session_id, &goal, &workspace_root)?;
+        Ok(json!({
+            "session_id": accepted.session_id.as_str(),
+            "session_state": "ACTIVE",
+            "task_id": Value::Null,
+            "task_state": Value::Null,
+            "operation_id": accepted.operation_id,
+            "turn_id": accepted.turn_id.as_str(),
+            "execution_state": accepted.state,
+            "accepted": true,
+        }))
     }
 
     /// Commit acceptance, then schedule an independently-lived worker.
@@ -324,7 +364,7 @@ impl RuntimeControl {
         session_id: &SessionId,
         goal: &str,
         workspace_root: &Path,
-    ) -> Result<Value, RuntimeError> {
+    ) -> Result<crate::AcceptedCodingExecution, RuntimeError> {
         let verify = verify_plan(request)?;
         let key = request
             .idempotency_key
@@ -334,7 +374,7 @@ impl RuntimeControl {
                 error(
                     request,
                     ErrorCode::InvalidCommand,
-                    "task_execute requires idempotency_key",
+                    "coding execution requires idempotency_key",
                 )
             })?;
         let accepted = self
@@ -352,16 +392,7 @@ impl RuntimeControl {
                 format!("worker spawn failed after durable acceptance: {spawn}"),
             )
         })?;
-        Ok(json!({
-            "session_id": accepted.session_id.as_str(),
-            "session_state": "ACTIVE",
-            "task_id": Value::Null,
-            "task_state": Value::Null,
-            "operation_id": accepted.operation_id,
-            "turn_id": accepted.turn_id.as_str(),
-            "execution_state": accepted.state,
-            "accepted": true,
-        }))
+        Ok(accepted)
     }
 
     fn execution_get(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
@@ -791,7 +822,16 @@ impl ControlService for RuntimeControl {
                 ),
             );
         }
-        if request.method.is_mutating() && request.method != ControlMethod::TaskExecute {
+        // Mission/execution acceptance keeps its idempotency in the durable
+        // command layer, so a retry re-runs the acceptance path (which replays
+        // the same operation) instead of returning a cached response that
+        // might leave queued work without a worker.
+        if request.method.is_mutating()
+            && !matches!(
+                request.method,
+                ControlMethod::TaskExecute | ControlMethod::MissionSubmit
+            )
+        {
             match self.lookup(request) {
                 IdempotencyLookup::Replay(response) => return response,
                 IdempotencyLookup::Conflict => {
@@ -810,7 +850,12 @@ impl ControlService for RuntimeControl {
         match self.dispatch(request) {
             Ok(value) => {
                 let response = success(request, value);
-                if request.method.is_mutating() && request.method != ControlMethod::TaskExecute {
+                if request.method.is_mutating()
+                    && !matches!(
+                        request.method,
+                        ControlMethod::TaskExecute | ControlMethod::MissionSubmit
+                    )
+                {
                     self.remember(request, &response);
                 }
                 response

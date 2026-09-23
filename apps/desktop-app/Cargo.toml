@@ -27,3 +27,8 @@ tempfile.workspace = true
 [[test]]
 name = "p04_desktop_alpha"
 path = "../../tests/system/p04_desktop_alpha.rs"
+
+# P01 desktop mission contract acceptance (bare goal -> operation -> worker).
+[[test]]
+name = "p01_desktop_mission"
+path = "../../tests/system/p01_desktop_mission.rs"

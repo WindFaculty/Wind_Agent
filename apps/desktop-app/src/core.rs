@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use wind_desktop::ControlOutcome;
 use wind_desktop::{
-    ControlPlaneClient, DeliverableView, DependencyProbe, DependencyReport, LocalDependencyProbe,
-    MissionDraft, RunTracker, TaskControl,
+    DeliverableView, DependencyProbe, DependencyReport, LocalDependencyProbe, MissionDraft,
+    RunTracker, TaskControl,
 };
 use wind_platform::isolation::{ChannelKind, ChannelLayout};
 use wind_runtime::control::{
@@ -55,6 +55,15 @@ pub enum AppError {
     Io(#[from] std::io::Error),
     #[error("host returned an unexpected payload: {0}")]
     Projection(String),
+}
+
+impl From<wind_desktop::MissionCreateError> for AppError {
+    fn from(error: wind_desktop::MissionCreateError) -> Self {
+        match error {
+            wind_desktop::MissionCreateError::Client(client) => AppError::Control(client),
+            other => AppError::State(other.to_string()),
+        }
+    }
 }
 
 /// App-local settings. This file holds no secret: only the workspace choice,
@@ -130,10 +139,14 @@ pub struct OnboardingSnapshot {
     pub note: String,
 }
 
+/// The host's `MissionAccepted`: the durable task identity plus the accepted
+/// operation. Acceptance does not mean a worker has claimed the operation.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MissionAcceptance {
-    pub task: TaskView,
-    pub operation_id: Option<String>,
+    pub session_id: String,
+    pub task_id: String,
+    pub operation_id: String,
+    pub state: String,
     pub idempotency_key: String,
 }
 
@@ -523,8 +536,9 @@ overall_timeout_ms = 300000
 
     // -- missions and runs -------------------------------------------------
 
-    /// Submit a coding goal. The response carries the durable task and, when
-    /// the host accepted a coding execution, its operation id.
+    /// Submit a coding goal. The host creates the task and durably accepts its
+    /// execution in one operation, so a bare goal always reaches the coding
+    /// loop (P01).
     pub fn accept_mission(
         &mut self,
         goal: &str,
@@ -535,7 +549,7 @@ overall_timeout_ms = 300000
 
     /// Submit a mission with explicit constraints and acceptance criteria.
     /// These are included in the prompt sent to the host because the current
-    /// control-plane task contract accepts a typed goal string only.
+    /// control-plane mission contract accepts a typed goal string only.
     pub fn accept_mission_with_requirements(
         &mut self,
         goal: &str,
@@ -553,35 +567,29 @@ overall_timeout_ms = 300000
         if let Some((command, args)) = verify {
             draft = draft.with_verification(command, args);
         }
-        draft
-            .validate()
-            .map_err(|error| AppError::State(error.to_string()))?;
-        let submitted_goal = mission_prompt(&draft);
-        let workspace = self.workspace_root()?;
+        // Constraints and acceptance criteria travel inside the typed goal
+        // string; the mission contract itself accepts a goal and a verification
+        // plan only.
+        draft.goal = mission_prompt(&draft);
+        // Pin the workspace the user selected; the host resolves it durably and
+        // never substitutes its own fallback root.
+        draft.workspace_root = Some(self.workspace_root()?);
         self.ensure_host()?;
         let key = self.next_key("mission");
         let client = self
             .client
             .as_mut()
             .ok_or_else(|| AppError::State("host client is not connected".to_string()))?;
-        let value =
-            client.create_task_raw("new", Some(&workspace), Some(&submitted_goal), verify, &key)?;
-        let task: TaskView = serde_json::from_value(value.clone())
-            .map_err(|error| AppError::Projection(error.to_string()))?;
-        let operation_id = value
-            .get("execution")
-            .and_then(|execution| execution.get("operation_id"))
-            .and_then(|value| value.as_str())
-            .map(str::to_string);
-        if let Some(operation) = &operation_id {
-            self.settings
-                .submissions
-                .insert(task.session_id.clone(), operation.clone());
-            let _ = self.save_settings();
-        }
+        let accepted = draft.submit(client, &key)?;
+        self.settings
+            .submissions
+            .insert(accepted.session_id.clone(), accepted.operation_id.clone());
+        self.save_settings()?;
         Ok(MissionAcceptance {
-            task,
-            operation_id,
+            session_id: accepted.session_id,
+            task_id: accepted.task_id,
+            operation_id: accepted.operation_id,
+            state: accepted.state,
             idempotency_key: key,
         })
     }

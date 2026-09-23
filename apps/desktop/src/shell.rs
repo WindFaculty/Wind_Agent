@@ -8,7 +8,7 @@
 //! effect as finished.
 
 use crate::deliverable::{DeliverableView, ToolHistoryView};
-use crate::mission::{MissionCreateError, MissionDraft, MissionExecuteError, MissionSubmission};
+use crate::mission::{MissionAccepted, MissionCreateError, MissionDraft};
 use crate::plane::ControlPlaneClient;
 use crate::reconnect::{Reconnector, ResyncOutcome};
 use crate::runs::{PollOutcome, RunTracker};
@@ -119,34 +119,15 @@ impl<C: ControlPlaneClient> DesktopShell<C> {
         self.client.health()
     }
 
-    /// Submit a validated mission. Reusing the key on a retry never creates a
-    /// second task (the host deduplicates).
+    /// Submit a validated mission: the host creates the task and durably
+    /// accepts its execution in one operation (P01). Reusing the key on a retry
+    /// never creates a second mission (the host deduplicates durably).
     pub fn submit_mission(
         &mut self,
         draft: &MissionDraft,
         idempotency_key: &str,
-    ) -> Result<TaskView, MissionCreateError> {
-        draft.create(&mut self.client, idempotency_key)
-    }
-
-    /// Submit a mission and project the deliverable the host returns in the
-    /// same round trip (typed goal submission, WP03).
-    pub fn submit_mission_full(
-        &mut self,
-        draft: &MissionDraft,
-        idempotency_key: &str,
-    ) -> Result<MissionSubmission, MissionCreateError> {
+    ) -> Result<MissionAccepted, MissionCreateError> {
         draft.submit(&mut self.client, idempotency_key)
-    }
-
-    /// Execute a mission's typed goal against an existing task.
-    pub fn execute_mission(
-        &mut self,
-        draft: &MissionDraft,
-        task_id: &str,
-        idempotency_key: &str,
-    ) -> Result<DeliverableView, MissionExecuteError> {
-        draft.execute(&mut self.client, task_id, idempotency_key)
     }
 
     pub fn list_tasks(&mut self, include_archived: bool) -> Result<Vec<Value>, ControlClientError> {

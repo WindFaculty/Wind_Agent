@@ -270,7 +270,6 @@ fn p01_a01_process_coding_delivery_is_durable() {
         .create_task(
             "new",
             Some(&workspace.path().display().to_string()),
-            None,
             "P01-A01-CREATE",
         )
         .expect("create session through the production pipe");
@@ -328,7 +327,6 @@ fn p01_a02_process_duplicate_acceptance_and_payload_conflict() {
         .create_task(
             "new",
             Some(&workspace.path().display().to_string()),
-            None,
             "P01-A02-CREATE",
         )
         .expect("create session");
@@ -387,7 +385,6 @@ fn p01_a03_crash_before_acceptance_commit_leaves_no_accepted_task() {
         .create_task(
             "new",
             Some(&workspace.path().display().to_string()),
-            None,
             "P01-A03-CREATE",
         )
         .expect("create session before the crash window");
@@ -446,7 +443,6 @@ fn p01_a04_crash_after_acceptance_commit_returns_same_execution() {
         .create_task(
             "new",
             Some(&workspace.path().display().to_string()),
-            None,
             "P01-A04-CREATE",
         )
         .expect("create session");
@@ -502,7 +498,6 @@ fn p01_a05_crash_after_tool_effect_quarantines_without_replay() {
         .create_task(
             "new",
             Some(&workspace.path().display().to_string()),
-            None,
             "P01-A05-CREATE",
         )
         .expect("create session");
@@ -584,7 +579,6 @@ fn p01_a06_crash_after_verifier_resolves_from_evidence() {
         .create_task(
             "new",
             Some(&workspace.path().display().to_string()),
-            None,
             "P01-A06-CREATE",
         )
         .expect("create session");
@@ -654,7 +648,6 @@ fn p01_a07_takeover_requeues_and_fences_the_stale_generation() {
         .create_task(
             "new",
             Some(&workspace.path().display().to_string()),
-            None,
             "P01-A07-CREATE",
         )
         .expect("create session");
@@ -748,7 +741,6 @@ fn p01_a08_process_cancel_ack_is_a_request_and_one_terminal_wins() {
         .create_task(
             "new",
             Some(&workspace.path().display().to_string()),
-            None,
             "P01-A08-CREATE",
         )
         .expect("create session");
@@ -796,7 +788,6 @@ fn p01_a08_process_cancel_ack_is_a_request_and_one_terminal_wins() {
         .create_task(
             "existing",
             Some(&workspace.path().display().to_string()),
-            None,
             "P01-A08-DONE-CREATE",
         )
         .expect("create completed session");
@@ -922,7 +913,6 @@ fn p01_a09_long_task_multiclient_snapshot_and_tail() {
         .create_task(
             "new",
             Some(&workspace.path().display().to_string()),
-            None,
             "P01-A09-CREATE",
         )
         .expect("create session");
@@ -1007,7 +997,6 @@ fn p01_a10_verifier_failure_delivers_cause_and_session_survives() {
         .create_task(
             "new",
             Some(&workspace.path().display().to_string()),
-            None,
             "P01-A10-CREATE",
         )
         .expect("create session");

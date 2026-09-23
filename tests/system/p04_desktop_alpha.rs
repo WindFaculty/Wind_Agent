@@ -342,11 +342,12 @@ fn p04_a03_renderer_death_keeps_the_task_and_reopen_does_not_duplicate_it() {
             Some(("cmd", &["/C", "check.cmd"])),
         )
         .unwrap();
-    let operation = acceptance
-        .operation_id
-        .clone()
-        .expect("a coding goal must be durably accepted");
-    let task_id = acceptance.task.session_id.clone();
+    let operation = acceptance.operation_id.clone();
+    assert!(
+        !operation.is_empty(),
+        "a coding goal must be durably accepted"
+    );
+    let task_id = acceptance.session_id.clone();
 
     // The renderer dies here. The host is an independent process and must keep
     // the accepted execution.
@@ -421,8 +422,8 @@ fn p04_a04_host_restart_changes_the_generation_and_forces_a_resnapshot() {
             Some(("cmd", &["/C", "check.cmd"])),
         )
         .unwrap();
-    let task_id = acceptance.task.session_id.clone();
-    let operation = acceptance.operation_id.clone().unwrap();
+    let task_id = acceptance.session_id.clone();
+    let operation = acceptance.operation_id.clone();
 
     let first = core.open_run(&task_id).unwrap();
     assert_eq!(first.task.session_id, task_id);
@@ -487,7 +488,7 @@ fn p04_a05_quota_wait_stays_cancellable_from_the_app() {
             Some(("cmd", &["/C", "check.cmd"])),
         )
         .unwrap();
-    let operation = acceptance.operation_id.clone().unwrap();
+    let operation = acceptance.operation_id.clone();
 
     // Observe an actual provider request before claiming that quota recovery
     // has been exercised. A nonterminal operation alone is not evidence of a
@@ -600,7 +601,7 @@ fn p04_a06_an_unresolvable_credential_fails_without_a_false_completion() {
             Some(("cmd", &["/C", "check.cmd"])),
         )
         .unwrap();
-    let operation = acceptance.operation_id.clone().unwrap();
+    let operation = acceptance.operation_id.clone();
 
     let terminal = wait_until(Duration::from_secs(60), || {
         core.poll_operation(&operation)
@@ -671,7 +672,7 @@ fn p04_a02_live_model_fixes_the_bug_through_the_app_core() {
             Some(("cmd", &["/C", "check.cmd"])),
         )
         .unwrap();
-    let operation = acceptance.operation_id.clone().unwrap();
+    let operation = acceptance.operation_id.clone();
     let terminal = wait_until(Duration::from_secs(300), || {
         core.poll_operation(&operation)
             .map(|view| view.terminal)

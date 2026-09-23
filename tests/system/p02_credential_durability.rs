@@ -293,7 +293,6 @@ fn p02_a02_live_task_uses_os_store_credential_across_restart() {
             .create_task(
                 "new",
                 Some(&workspace.path().display().to_string()),
-                None,
                 &format!("P02-A02-LIVE-CREATE-{key_suffix}"),
             )
             .expect("create live session through the production pipe");

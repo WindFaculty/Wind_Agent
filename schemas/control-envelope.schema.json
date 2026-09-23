@@ -28,6 +28,7 @@
     "method": {
       "enum": [
         "health",
+        "mission_submit",
         "task_create",
         "task_execute",
         "execution_get",
@@ -61,6 +62,7 @@
       },
       "type": "array",
       "x-values": [
+        "mission_submit",
         "task_create",
         "task_execute",
         "execution_cancel",

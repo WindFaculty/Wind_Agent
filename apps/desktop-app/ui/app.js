@@ -431,12 +431,10 @@ $("mission-submit").addEventListener("click", async () => {
     });
     text(
       "mission-note",
-      `accepted ${acceptance.task.session_id} (key ${acceptance.idempotency_key})`
+      `accepted ${acceptance.session_id} -> ${acceptance.operation_id} (${acceptance.state}, key ${acceptance.idempotency_key})`
     );
-    state.openTaskId = acceptance.task.session_id;
-    if (acceptance.operation_id) {
-      renderOperation(await call("poll_operation", { operationId: acceptance.operation_id }));
-    }
+    state.openTaskId = acceptance.session_id;
+    renderOperation(await call("poll_operation", { operationId: acceptance.operation_id }));
     startPolling();
     await refreshTasks();
   } catch (error) {

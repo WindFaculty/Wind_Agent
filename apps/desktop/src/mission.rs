@@ -1,12 +1,19 @@
-//! Missions: validated goal + constraints + acceptance criteria (WA03.P4.T1).
+//! Missions: validated goal + constraints + acceptance criteria (WA03.P4.T1, P01).
 //!
 //! A mission never derives a budget from an old account/profile: budget is an
 //! explicit Settings value. The draft validates the required fields before any
 //! host call, so the UI fails locally instead of creating a half-formed task.
+//!
+//! P01 splits the contract in three:
+//!
+//! * `create` is lifecycle only and records a `CREATED` task;
+//! * `execute` runs a goal against an existing task;
+//! * `submit` creates the task and accepts its execution atomically, returning
+//!   the durable [`MissionAccepted`] identity. The desktop product path uses
+//!   `submit` only, and a bare goal always reaches the coding loop.
 
-use crate::deliverable::DeliverableView;
 use crate::plane::ControlPlaneClient;
-use std::time::{Duration, Instant};
+use serde_json::Value;
 use wind_runtime::control::{ControlClientError, TaskView};
 
 /// A deterministic verification plan attached to a mission.
@@ -95,8 +102,9 @@ impl MissionDraft {
         Ok(())
     }
 
-    /// Create the durable task for this mission. The caller supplies the
-    /// idempotency key so a retried submit never creates two tasks.
+    /// Create the durable task for this mission. Lifecycle only: the task is
+    /// recorded in `CREATED` and no execution is accepted. The caller supplies
+    /// the idempotency key so a retried create never creates two tasks.
     pub fn create<C: ControlPlaneClient>(
         &self,
         client: &mut C,
@@ -104,87 +112,64 @@ impl MissionDraft {
     ) -> Result<TaskView, MissionCreateError> {
         self.validate()?;
         client
-            .create_task(
-                "new",
-                self.workspace_root.as_deref(),
-                Some(self.goal.trim()),
-                idempotency_key,
-            )
+            .create_task("new", self.workspace_root.as_deref(), idempotency_key)
             .map_err(MissionCreateError::Client)
     }
 
-    /// Submit the mission as a typed goal and project the host's deliverable in
-    /// one round trip. The response carries both the durable task and, when the
-    /// host ran a coding turn, the patch/verification projection.
+    /// Submit the mission: create the task and durably accept its coding
+    /// execution as one operation. A rejection is explicit; the caller never
+    /// receives a task that is presented as running without an operation.
     pub fn submit<C: ControlPlaneClient>(
         &self,
         client: &mut C,
         idempotency_key: &str,
-    ) -> Result<MissionSubmission, MissionCreateError> {
+    ) -> Result<MissionAccepted, MissionCreateError> {
         self.validate()?;
         let verification = self.verification.as_ref().map(VerificationPlan::as_pair);
         let value = client
-            .create_task_raw(
-                "new",
+            .mission_submit(
                 self.workspace_root.as_deref(),
-                Some(self.goal.trim()),
-                verification
-                    .as_ref()
-                    .map(|(command, args)| (*command, args.as_slice())),
-                idempotency_key,
-            )
-            .map_err(MissionCreateError::Client)?;
-        let task: TaskView = serde_json::from_value(value.clone())
-            .map_err(|error| MissionCreateError::Projection(error.to_string()))?;
-        let deliverable = value
-            .get("execution")
-            .and_then(|execution| execution.get("operation_id"))
-            .and_then(|value| value.as_str())
-            .map(|operation_id| wait_for_delivery(client, operation_id))
-            .transpose()?;
-        Ok(MissionSubmission { task, deliverable })
-    }
-
-    /// Execute the mission's typed goal against an existing task and project
-    /// the resulting deliverable.
-    pub fn execute<C: ControlPlaneClient>(
-        &self,
-        client: &mut C,
-        task_id: &str,
-        idempotency_key: &str,
-    ) -> Result<DeliverableView, MissionExecuteError> {
-        self.validate()?;
-        let verification = self.verification.as_ref().map(VerificationPlan::as_pair);
-        let value = client
-            .execute_task(
-                task_id,
                 self.goal.trim(),
                 verification
                     .as_ref()
                     .map(|(command, args)| (*command, args.as_slice())),
                 idempotency_key,
             )
-            .map_err(MissionExecuteError::Client)?;
-        let operation_id = value
-            .get("operation_id")
-            .and_then(|value| value.as_str())
-            .ok_or_else(|| {
-                MissionExecuteError::Projection(
-                    "accepted execution is missing operation_id".to_string(),
-                )
-            })?;
-        wait_for_delivery(client, operation_id).map_err(|error| match error {
-            MissionCreateError::Client(error) => MissionExecuteError::Client(error),
-            other => MissionExecuteError::Projection(other.to_string()),
-        })
+            .map_err(MissionCreateError::Client)?;
+        MissionAccepted::from_value(&value).map_err(MissionCreateError::Projection)
     }
 }
 
-/// A submitted mission: the durable task plus the projected deliverable.
-#[derive(Debug, Clone, PartialEq)]
-pub struct MissionSubmission {
-    pub task: TaskView,
-    pub deliverable: Option<DeliverableView>,
+/// The durable identity of an accepted mission. The operation may still be
+/// `QUEUED`: acceptance means the host persisted the task, turn and queue row,
+/// not that a worker has claimed it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissionAccepted {
+    pub session_id: String,
+    /// Protocol-v1 compatibility alias for `session_id`.
+    pub task_id: String,
+    pub operation_id: String,
+    pub state: String,
+}
+
+impl MissionAccepted {
+    /// Project the host's acceptance view. Missing identity is a projection
+    /// failure, never a fabricated operation.
+    fn from_value(value: &Value) -> Result<Self, String> {
+        let field = |name: &str| value.get(name).and_then(Value::as_str).map(str::to_string);
+        let session_id = field("session_id")
+            .ok_or_else(|| "accepted mission is missing session_id".to_string())?;
+        let operation_id = field("operation_id")
+            .ok_or_else(|| "accepted mission is missing operation_id".to_string())?;
+        let state =
+            field("state").ok_or_else(|| "accepted mission is missing state".to_string())?;
+        Ok(Self {
+            task_id: field("task_id").unwrap_or_else(|| session_id.clone()),
+            session_id,
+            operation_id,
+            state,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -205,49 +190,8 @@ pub enum MissionCreateError {
     Validation(#[from] MissionError),
     #[error(transparent)]
     Client(#[from] ControlClientError),
-    #[error("host returned a malformed task view: {0}")]
+    #[error("host returned a malformed mission acceptance: {0}")]
     Projection(String),
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum MissionExecuteError {
-    #[error(transparent)]
-    Validation(#[from] MissionError),
-    #[error(transparent)]
-    Client(#[from] ControlClientError),
-    #[error("host returned a malformed execution: {0}")]
-    Projection(String),
-}
-
-fn wait_for_delivery<C: ControlPlaneClient>(
-    client: &mut C,
-    operation_id: &str,
-) -> Result<DeliverableView, MissionCreateError> {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        let execution = client
-            .get_execution(operation_id)
-            .map_err(MissionCreateError::Client)?;
-        if matches!(
-            execution.state.as_str(),
-            "COMPLETED" | "FAILED" | "CANCELLED" | "NEEDS_RECONCILIATION"
-        ) {
-            let result = execution.result.ok_or_else(|| {
-                MissionCreateError::Projection(
-                    execution
-                        .failure
-                        .unwrap_or_else(|| "terminal execution has no delivery".to_string()),
-                )
-            })?;
-            return Ok(DeliverableView::from_delivery(&result));
-        }
-        if Instant::now() >= deadline {
-            return Err(MissionCreateError::Projection(
-                "timed out waiting for accepted execution".to_string(),
-            ));
-        }
-        std::thread::yield_now();
-    }
 }
 
 #[cfg(test)]
@@ -279,12 +223,15 @@ mod tests {
     }
 
     #[test]
-    fn a_valid_mission_creates_one_task() {
+    fn create_and_execute_are_separate_operations() {
         let mut plane = FakePlane::default();
         let mission = MissionDraft::new("ship the feature").with_acceptance_criterion("tests pass");
         let task = mission.create(&mut plane, "M-1").unwrap();
         assert_eq!(task.state, "CREATED");
-        assert_eq!(plane.created_goals, vec!["ship the feature".to_string()]);
+        assert!(
+            plane.submitted_goals.is_empty(),
+            "a lifecycle create must not accept an execution"
+        );
     }
 
     #[test]
@@ -297,24 +244,22 @@ mod tests {
     }
 
     #[test]
-    fn submit_projects_the_host_deliverable() {
+    fn submit_creates_and_executes_the_mission() {
         let mut plane = FakePlane::default();
         let mission = MissionDraft::new("fix the bug")
             .with_verification("cmd", &["/C", "check.cmd"])
             .with_acceptance_criterion("check exits 0");
-        let submission = mission.submit(&mut plane, "M-SUBMIT").unwrap();
-        assert_eq!(submission.task.session_state, "ACTIVE");
-        let deliverable = submission.deliverable.unwrap();
-        assert!(deliverable.is_completed());
-        assert!(deliverable.verification.is_some());
+        let accepted = mission.submit(&mut plane, "M-SUBMIT").unwrap();
+        assert_eq!(accepted.session_id, "ses_fake_1");
+        assert_eq!(accepted.task_id, "ses_fake_1");
+        assert_eq!(accepted.operation_id, "cex_fake_1");
+        assert_eq!(accepted.state, "QUEUED");
+        assert_eq!(plane.submitted_goals, vec!["fix the bug".to_string()]);
     }
 
     #[test]
-    fn execute_runs_the_typed_goal() {
-        let mut plane = FakePlane::default();
-        let mission = MissionDraft::new("fix the bug");
-        let deliverable = mission.execute(&mut plane, "ses_fake_1", "M-EXEC").unwrap();
-        assert!(deliverable.available);
-        assert_eq!(plane.executed_goals, vec!["fix the bug".to_string()]);
+    fn a_malformed_acceptance_is_never_projected_as_a_running_mission() {
+        let value = serde_json::json!({"session_id": "ses_1", "state": "QUEUED"});
+        assert!(MissionAccepted::from_value(&value).is_err());
     }
 }

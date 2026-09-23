@@ -15,12 +15,10 @@ use wind_runtime::control::{
 pub enum ControlCommand {
     /// Host health, generation and recovery summary.
     Health,
-    /// Create a durable task on the host.
+    /// Create a durable task on the host (lifecycle only; no execution).
     Create {
         #[arg(long, default_value = "new")]
         mode: String,
-        #[arg(long)]
-        goal: Option<String>,
         #[arg(long, value_name = "KEY")]
         idempotency_key: String,
     },
@@ -95,10 +93,9 @@ pub fn run(json: bool, workspace_root: &Path, channel: &str, command: ControlCom
             .map(|health| serde_json::to_value(health).unwrap_or(serde_json::Value::Null)),
         ControlCommand::Create {
             mode,
-            goal,
             idempotency_key,
         } => client
-            .create_task(&mode, Some(&workspace), goal.as_deref(), &idempotency_key)
+            .create_task(&mode, Some(&workspace), &idempotency_key)
             .map(task_value),
         ControlCommand::List { all } => client
             .list_tasks(all)
