@@ -11,10 +11,10 @@ pub mod dag;
 pub mod store;
 
 pub use contract::{
-    can_transition, transition, OutputContract, InputRef, Assignment, AssignmentId,
-    AttemptState, EvidenceRef, LeaseState, RecoveryAction, RecoveryPolicy, ResourceMode,
-    ResourceRequirement, TaskEdge, TaskSpec, TransitionError, VersionPin, WorkerOutput,
-    WorkerResult, WorkerRole, WorkerStatus, MAX_TASK_DEPTH,
+    can_transition, transition, Assignment, AssignmentId, AttemptState, EvidenceRef, InputRef,
+    LeaseState, OutputContract, RecoveryAction, RecoveryPolicy, ResourceMode, ResourceRequirement,
+    TaskEdge, TaskSpec, TransitionError, VersionPin, WorkerOutput, WorkerResult, WorkerRole,
+    WorkerStatus, MAX_TASK_DEPTH,
 };
 pub use dag::{validate, DagError, DagLimits, TaskNode, ValidatedDag};
 pub use store::{InMemoryTaskGraphStore, StoreError, TaskGraphStore};

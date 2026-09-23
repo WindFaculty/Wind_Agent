@@ -321,7 +321,10 @@ fn p02_a02_live_task_uses_os_store_credential_across_restart() {
                 assert_eq!(delivery["verification"]["state"], "PASSED");
                 return;
             }
-            assert!(Instant::now() < deadline, "live execution timed out: {view:?}");
+            assert!(
+                Instant::now() < deadline,
+                "live execution timed out: {view:?}"
+            );
             std::thread::sleep(Duration::from_millis(100));
         }
     };

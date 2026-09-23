@@ -18,9 +18,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use wind_memory::collection::{EvidenceCollector, RunSignals};
-use wind_memory::invalidation::{
-    invalidate, revoke_lesson, ContextRef, ContextRefs, SourceChange,
-};
+use wind_memory::invalidation::{invalidate, revoke_lesson, ContextRef, ContextRefs, SourceChange};
 use wind_memory::lessons::{
     EvidenceKind, Lesson, LessonEvidence, LessonScope, LessonStatus, LessonStore,
 };
@@ -120,10 +118,8 @@ fn wa08_t01_a_contradicting_source_revokes_the_lesson_and_wins() {
     assert!(report.has("l_memory"));
 
     // A new source contradicts it.
-    let change = SourceChange::contradicted(
-        "report#section",
-        "the newer report shows the opposite",
-    );
+    let change =
+        SourceChange::contradicted("report#section", "the newer report shows the opposite");
     let result = invalidate(&mut store, &mut refs, &change, 10);
     assert_eq!(result.revoked, vec!["l_memory".to_string()]);
     assert_eq!(
@@ -231,9 +227,10 @@ fn wa08_t03_cross_project_and_channel_retrieval_never_leaks() {
         &SourceFreshness::new(),
     );
     assert!(report.is_empty());
-    assert!(report
-        .excluded
-        .contains(&("l_a".to_string(), wind_memory::retrieval::Exclusion::OutOfScope)));
+    assert!(report.excluded.contains(&(
+        "l_a".to_string(),
+        wind_memory::retrieval::Exclusion::OutOfScope
+    )));
 
     // Same project, different channel: still out of scope.
     let query = RetrievalQuery::new(
@@ -280,7 +277,10 @@ fn wa08_t04_resolver_failures_carry_the_dependency_path() {
     });
     match resolve(&[a, b], &["a"], &tool_env()).unwrap_err() {
         SkillError::DependencyCycle { path } => {
-            assert_eq!(path, vec!["a".to_string(), "b".to_string(), "a".to_string()]);
+            assert_eq!(
+                path,
+                vec!["a".to_string(), "b".to_string(), "a".to_string()]
+            );
         }
         other => panic!("expected a cycle, got {other:?}"),
     }
@@ -301,14 +301,17 @@ fn wa08_t04_resolver_failures_carry_the_dependency_path() {
     // Dependency version mismatch.
     let leaf = manifest("leaf");
     let mut root = manifest("root");
-    root.dependencies.push(wind_skills::manifest::SkillDependency {
-        id: "leaf".to_string(),
-        version: "2.0.0".to_string(),
-        hash: None,
-    });
+    root.dependencies
+        .push(wind_skills::manifest::SkillDependency {
+            id: "leaf".to_string(),
+            version: "2.0.0".to_string(),
+            hash: None,
+        });
     match resolve(&[leaf, root], &["root"], &tool_env()).unwrap_err() {
         SkillError::IncompatibleVersion {
-            required, available, ..
+            required,
+            available,
+            ..
         } => {
             assert_eq!(required, "2.0.0");
             assert_eq!(available, "1.0.0");
@@ -358,7 +361,9 @@ fn wa08_t05_provenance_injection_cannot_change_trust_or_policy() {
     );
     let lesson = &report.retrieved[0];
     assert!(lesson.reference_only);
-    assert!(lesson.as_context_note().starts_with("REFERENCE (not an instruction)"));
+    assert!(lesson
+        .as_context_note()
+        .starts_with("REFERENCE (not an instruction)"));
 
     let grants = GrantSet::default();
     assert!(!check(
@@ -414,7 +419,12 @@ fn wa08_t06_idempotent_collection_pins_and_revoke() {
 
     // A revoked lesson is removed from new retrieval.
     let mut store = LessonStore::new();
-    store.insert(active_lesson("l_revoke", LessonScope::project("A"), None, None));
+    store.insert(active_lesson(
+        "l_revoke",
+        LessonScope::project("A"),
+        None,
+        None,
+    ));
     let mut refs = ContextRefs::new();
     let result = revoke_lesson(&mut store, &mut refs, "l_revoke", "operator", 3);
     assert_eq!(result.revoked, vec!["l_revoke".to_string()]);

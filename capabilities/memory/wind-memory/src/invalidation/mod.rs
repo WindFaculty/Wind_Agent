@@ -77,10 +77,7 @@ pub struct SourceChange {
 }
 
 impl SourceChange {
-    pub fn revision_changed(
-        subject: impl Into<String>,
-        new_revision: impl Into<String>,
-    ) -> Self {
+    pub fn revision_changed(subject: impl Into<String>, new_revision: impl Into<String>) -> Self {
         Self {
             subject: subject.into(),
             new_revision: new_revision.into(),
@@ -304,7 +301,8 @@ mod tests {
             pinned: true,
         });
 
-        let change = SourceChange::contradicted("report#section", "the new report shows the opposite");
+        let change =
+            SourceChange::contradicted("report#section", "the new report shows the opposite");
         let result = invalidate(&mut store, &mut refs, &change, 10);
         assert_eq!(result.revoked, vec!["l1".to_string()]);
         assert_eq!(

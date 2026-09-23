@@ -208,7 +208,9 @@ mod tests {
         );
 
         // A resnapshot reopens cleanly on the new generation.
-        let reopened = reconnector.resnapshot(&mut restarted, "ses_fake_1").unwrap();
+        let reopened = reconnector
+            .resnapshot(&mut restarted, "ses_fake_1")
+            .unwrap();
         assert_eq!(reconnector.generation(), Some(2));
         assert_eq!(reopened.task().state, "ACTIVE");
     }

@@ -200,7 +200,10 @@ impl SceneInspectionReport {
 
     /// Mesh objects only.
     pub fn mesh_objects(&self) -> Vec<&ObjectMetadata> {
-        self.objects.iter().filter(|object| object.is_mesh()).collect()
+        self.objects
+            .iter()
+            .filter(|object| object.is_mesh())
+            .collect()
     }
 
     /// Union of every mesh bounding box in meters, if any are present.

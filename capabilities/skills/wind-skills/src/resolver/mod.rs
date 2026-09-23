@@ -146,13 +146,7 @@ pub fn resolve(
     let mut visited: Vec<String> = Vec::new();
 
     for root in roots {
-        visit(
-            root,
-            &manifests,
-            &mut visiting,
-            &mut visited,
-            &mut order,
-        )?;
+        visit(root, &manifests, &mut visiting, &mut visited, &mut order)?;
     }
 
     let mut digests: BTreeMap<String, String> = BTreeMap::new();
@@ -175,14 +169,15 @@ pub fn resolve(
         }
 
         for dependency in &manifest.dependencies {
-            let dep = manifests
-                .get(&dependency.id)
-                .copied()
-                .ok_or_else(|| SkillError::MissingTool {
-                    skill: manifest.id.clone(),
-                    tool: dependency.id.clone(),
-                    path: dependency_path(&manifests, roots, &manifest.id),
-                })?;
+            let dep =
+                manifests
+                    .get(&dependency.id)
+                    .copied()
+                    .ok_or_else(|| SkillError::MissingTool {
+                        skill: manifest.id.clone(),
+                        tool: dependency.id.clone(),
+                        path: dependency_path(&manifests, roots, &manifest.id),
+                    })?;
             if dep.version != dependency.version {
                 return Err(SkillError::IncompatibleVersion {
                     skill: manifest.id.clone(),
@@ -364,7 +359,8 @@ mod tests {
 
     fn env() -> ResolverEnvironment {
         let mut env = ResolverEnvironment::new("1.0.0");
-        env.tools.insert(AvailableTool::new("repo.read", 1, "hash-read"));
+        env.tools
+            .insert(AvailableTool::new("repo.read", 1, "hash-read"));
         env
     }
 
@@ -402,7 +398,10 @@ mod tests {
         let error = resolve(&[a, b], &["a"], &env()).unwrap_err();
         match error {
             SkillError::DependencyCycle { path } => {
-                assert_eq!(path, vec!["a".to_string(), "b".to_string(), "a".to_string()]);
+                assert_eq!(
+                    path,
+                    vec!["a".to_string(), "b".to_string(), "a".to_string()]
+                );
             }
             other => panic!("expected a cycle, got {other:?}"),
         }
@@ -460,7 +459,9 @@ mod tests {
         let mut b = base_manifest("b");
         b.required_tools = vec![ToolRequirement::new("editor.mutate", 1).exclusive()];
         let mut toolenv = env();
-        toolenv.tools.insert(AvailableTool::new("editor.mutate", 1, "h"));
+        toolenv
+            .tools
+            .insert(AvailableTool::new("editor.mutate", 1, "h"));
         let error = resolve(&[a, b], &["a", "b"], &toolenv).unwrap_err();
         assert!(matches!(error, SkillError::Conflict { .. }));
     }

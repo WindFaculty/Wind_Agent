@@ -19,7 +19,11 @@ pub struct Selector {
 }
 
 impl Selector {
-    pub fn new(css: impl Into<String>, frame_id: impl Into<String>, document_revision: u64) -> Self {
+    pub fn new(
+        css: impl Into<String>,
+        frame_id: impl Into<String>,
+        document_revision: u64,
+    ) -> Self {
         Self {
             css: css.into(),
             frame_id: frame_id.into(),

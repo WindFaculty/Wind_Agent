@@ -88,7 +88,10 @@ impl SkillsView {
         }
     }
 
-    pub fn from_installed(installed: Vec<InstalledSkillView>, resolver: ResolverStatusView) -> Self {
+    pub fn from_installed(
+        installed: Vec<InstalledSkillView>,
+        resolver: ResolverStatusView,
+    ) -> Self {
         Self {
             available: true,
             note: String::new(),
@@ -149,7 +152,8 @@ mod tests {
             ..ResolverStatusView::default()
         };
         assert!(!resolver.is_healthy());
-        let view = SkillsView::from_installed(vec![installed("repo-tour", "INSTALLED", true)], resolver);
+        let view =
+            SkillsView::from_installed(vec![installed("repo-tour", "INSTALLED", true)], resolver);
         assert_eq!(view.pinned_count(), 1);
         assert!(view.summary().contains("blocked"));
     }

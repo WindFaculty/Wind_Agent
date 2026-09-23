@@ -69,8 +69,15 @@ fn test_unreal_engine_discovery_and_headless_probe() {
 
     match discover() {
         UnrealDiscovery::Found(install) => {
-            assert!(!install.is_mock(), "a real install must not report as a mock");
-            assert!(install.satisfies_lock(), "discovered {}", install.version_label());
+            assert!(
+                !install.is_mock(),
+                "a real install must not report as a mock"
+            );
+            assert!(
+                install.satisfies_lock(),
+                "discovered {}",
+                install.version_label()
+            );
             assert_eq!((install.major(), install.minor()), (5, 8));
             assert!(install.executable().is_file());
             assert!(install.root().join("Engine/Build/Build.version").is_file());
@@ -104,7 +111,12 @@ fn test_unreal_engine_discovery_and_headless_probe() {
     let mut runner = FixtureHeadlessRunner::new();
     runner.push(json!({"status": "ok"}));
     let outcome = runner
-        .run(&install, &project, MRQ_COMMANDLET, &["-LevelSequence=/Game/Seq".to_string()])
+        .run(
+            &install,
+            &project,
+            MRQ_COMMANDLET,
+            &["-LevelSequence=/Game/Seq".to_string()],
+        )
         .unwrap();
     assert!(outcome.succeeded());
     assert_eq!(outcome.result.unwrap()["status"], "ok");
@@ -218,8 +230,13 @@ fn meshy_manifest() -> AssetManifest {
 #[test]
 fn test_asset_ingest_from_blender_manifest() {
     let imported: ShotAssetImport =
-        ingest_shot_from_blender("shot_01", &blender_manifest(true), CINEMATIC_CONTENT_ROOT).unwrap();
-    assert!(imported.complete, "healthy ingest defects: {:?}", imported.defects);
+        ingest_shot_from_blender("shot_01", &blender_manifest(true), CINEMATIC_CONTENT_ROOT)
+            .unwrap();
+    assert!(
+        imported.complete,
+        "healthy ingest defects: {:?}",
+        imported.defects
+    );
     assert_eq!(imported.interchange, "glb");
     assert_eq!(imported.assets_of(UnrealAssetKind::StaticMesh).len(), 1);
     assert_eq!(imported.assets_of(UnrealAssetKind::Texture).len(), 1);
@@ -231,20 +248,28 @@ fn test_asset_ingest_from_blender_manifest() {
         .all(|path| path.starts_with("/Game/Cinematics/Shots/shot_01/")));
 
     let hashes = blender_file_hashes(&blender_manifest(true));
-    assert!(hashes.contains(&"b".repeat(64)), "the export hash is provenance");
+    assert!(
+        hashes.contains(&"b".repeat(64)),
+        "the export hash is provenance"
+    );
 
     // A missing texture is refused, never reported complete.
     let missing =
-        ingest_shot_from_blender("shot_01", &blender_manifest(false), CINEMATIC_CONTENT_ROOT).unwrap();
+        ingest_shot_from_blender("shot_01", &blender_manifest(false), CINEMATIC_CONTENT_ROOT)
+            .unwrap();
     assert!(!missing.complete);
-    assert!(missing.defects.iter().any(|d| d.contains("MISSING_TEXTURE")));
+    assert!(missing
+        .defects
+        .iter()
+        .any(|d| d.contains("MISSING_TEXTURE")));
     assert_eq!(
         missing.require_complete().unwrap_err().code(),
         "UNREAL_INCOMPLETE_ASSET"
     );
 
     // The WP09 Meshy manifest ingests through the same layout.
-    let meshy = ingest_shot_from_meshy("shot_01", &meshy_manifest(), CINEMATIC_CONTENT_ROOT).unwrap();
+    let meshy =
+        ingest_shot_from_meshy("shot_01", &meshy_manifest(), CINEMATIC_CONTENT_ROOT).unwrap();
     assert!(meshy.complete);
     assert_eq!(meshy.provider, "meshy");
     assert_eq!(meshy.assets_of(UnrealAssetKind::StaticMesh).len(), 1);
@@ -264,8 +289,20 @@ fn three_shot_revision() -> LevelSequenceRevision {
             vec!["/Game/Cinematics/Shots/shot_01/Meshes/HeroBody".to_string()],
         )
         .unwrap(),
-        ShotDefinition::new("shot_02", camera(1, "CamB", 31, 75, 50.0), CINEMATIC_FPS, vec![]).unwrap(),
-        ShotDefinition::new("shot_03", camera(2, "CamC", 76, 105, 24.0), CINEMATIC_FPS, vec![]).unwrap(),
+        ShotDefinition::new(
+            "shot_02",
+            camera(1, "CamB", 31, 75, 50.0),
+            CINEMATIC_FPS,
+            vec![],
+        )
+        .unwrap(),
+        ShotDefinition::new(
+            "shot_03",
+            camera(2, "CamC", 76, 105, 24.0),
+            CINEMATIC_FPS,
+            vec![],
+        )
+        .unwrap(),
     ];
     LevelSequenceRevision::new(
         "seq_film_pilot",
@@ -310,12 +347,29 @@ fn test_level_sequence_revision_and_shot_definitions() {
     assert_eq!(child, parent + 1);
     assert_eq!(sequence.pinned_revision(), child);
     assert_eq!(sequence.pinned().parent_revision, Some(parent));
-    assert_eq!(sequence.revision(parent).unwrap().sha256().unwrap(), original_hash);
     assert_eq!(
-        sequence.revision(parent).unwrap().shot("shot_02").unwrap().camera.focal_length_mm,
+        sequence.revision(parent).unwrap().sha256().unwrap(),
+        original_hash
+    );
+    assert_eq!(
+        sequence
+            .revision(parent)
+            .unwrap()
+            .shot("shot_02")
+            .unwrap()
+            .camera
+            .focal_length_mm,
         50.0
     );
-    assert_eq!(sequence.pinned().shot("shot_02").unwrap().camera.focal_length_mm, 85.0);
+    assert_eq!(
+        sequence
+            .pinned()
+            .shot("shot_02")
+            .unwrap()
+            .camera
+            .focal_length_mm,
+        85.0
+    );
 
     // An in-place edit of a pinned revision is refused.
     let mut frozen = LevelSequence::new(three_shot_revision()).unwrap();
@@ -362,9 +416,15 @@ fn test_ac21_crash_render_resumes_missing_frame_range_without_recreating_assets(
     );
     assert_eq!(report.resumed_from, Some(35));
     assert_eq!(report.rendered, (35..=60).collect::<Vec<u32>>());
-    assert_eq!(report.asset_creations, 0, "no paid Meshy/Blender asset may be recreated");
+    assert_eq!(
+        report.asset_creations, 0,
+        "no paid Meshy/Blender asset may be recreated"
+    );
     assert!(resuming.rendered_frames().iter().all(|frame| *frame >= 35));
-    assert!(plan.missing_ranges().unwrap().is_empty(), "all 60 frames now exist");
+    assert!(
+        plan.missing_ranges().unwrap().is_empty(),
+        "all 60 frames now exist"
+    );
 
     // Frame files are real, distinct bytes keyed by frame.
     let first = std::fs::read(plan.frame_file(1)).unwrap();
@@ -395,7 +455,11 @@ fn test_ac21_per_shot_dirty_rebuild_and_master_export() {
 
     let settings = RenderSettings::hd1080p60();
     let mut timeline = ShotTimeline::new("film_pilot", settings.clone()).unwrap();
-    let ranges = [("shot_01", 1u32, 30u32), ("shot_02", 31, 75), ("shot_03", 76, 105)];
+    let ranges = [
+        ("shot_01", 1u32, 30u32),
+        ("shot_02", 31, 75),
+        ("shot_03", 76, 105),
+    ];
     for (shot_id, start, end) in ranges {
         timeline
             .add_shot(ShotTimelineEntry::new(
@@ -419,8 +483,18 @@ fn test_ac21_per_shot_dirty_rebuild_and_master_export() {
         let path = PathBuf::from(&clip.path);
         assert!(path.is_file() && std::fs::metadata(&path).unwrap().len() > 0);
     }
-    let shot_01_sha = timeline.shot("shot_01").unwrap().clip_sha256.clone().unwrap();
-    let shot_03_sha = timeline.shot("shot_03").unwrap().clip_sha256.clone().unwrap();
+    let shot_01_sha = timeline
+        .shot("shot_01")
+        .unwrap()
+        .clip_sha256
+        .clone()
+        .unwrap();
+    let shot_03_sha = timeline
+        .shot("shot_03")
+        .unwrap()
+        .clip_sha256
+        .clone()
+        .unwrap();
 
     // Changing shot 2's asset marks only shot 2 dirty.
     timeline.mark_asset_changed("shot_02").unwrap();
@@ -433,11 +507,21 @@ fn test_ac21_per_shot_dirty_rebuild_and_master_export() {
         vec!["shot_01".to_string(), "shot_03".to_string()],
         "clean shots must reuse their cached clips"
     );
-    assert_eq!(timeline.shot("shot_01").unwrap().clip_sha256.as_deref(), Some(shot_01_sha.as_str()));
-    assert_eq!(timeline.shot("shot_03").unwrap().clip_sha256.as_deref(), Some(shot_03_sha.as_str()));
+    assert_eq!(
+        timeline.shot("shot_01").unwrap().clip_sha256.as_deref(),
+        Some(shot_01_sha.as_str())
+    );
+    assert_eq!(
+        timeline.shot("shot_03").unwrap().clip_sha256.as_deref(),
+        Some(shot_03_sha.as_str())
+    );
 
     // Remux the three clips into the master and verify with the decode oracle.
-    let sources: Vec<PathBuf> = timeline.shots().iter().map(|shot| shot.clip_path.clone()).collect();
+    let sources: Vec<PathBuf> = timeline
+        .shots()
+        .iter()
+        .map(|shot| shot.clip_path.clone())
+        .collect();
     let list_file = dir.path().join("concat.txt");
     let master = dir.path().join("master.mp4");
     encoder.concat_copy(&sources, &list_file, &master).unwrap();
@@ -448,7 +532,11 @@ fn test_ac21_per_shot_dirty_rebuild_and_master_export() {
         .require_hd1080p60(&info)
         .unwrap_or_else(|error| panic!("master is not 1080p60 h264: {error}"));
     let decode = tool.decode_oracle(&master).expect("run the decode oracle");
-    assert!(decode.ok(), "ffmpeg could not fully decode the master: {}", decode.stderr);
+    assert!(
+        decode.ok(),
+        "ffmpeg could not fully decode the master: {}",
+        decode.stderr
+    );
     let measured = encoder.probe_duration_ms(&master).unwrap();
     assert!(
         (measured as i64 - expected_ms as i64).abs() <= 300,
@@ -469,7 +557,12 @@ fn test_ac21_per_shot_dirty_rebuild_and_master_export() {
             frame_start: shot.frame_range.start,
             frame_end: shot.frame_range.end,
             duration_frames: shot.frame_range.len(),
-            clip_path: shot.clip_path.file_name().unwrap().to_string_lossy().to_string(),
+            clip_path: shot
+                .clip_path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .to_string(),
             clip_sha256: shot.clip_sha256.clone().unwrap(),
         })
         .collect();

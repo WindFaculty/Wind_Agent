@@ -13,7 +13,9 @@ pub enum MeshyError {
     Unauthorized,
 
     /// HTTP 402 — the account has no credits. Submitting must stop.
-    #[error("meshy account has insufficient credits (402); no further billable submit is attempted")]
+    #[error(
+        "meshy account has insufficient credits (402); no further billable submit is attempted"
+    )]
     InsufficientCredits,
 
     /// HTTP 429 — throttled. `retry_after_secs` is the provider hint, if any.
@@ -42,11 +44,15 @@ pub enum MeshyError {
     TaskFailed { task_id: String, reason: String },
 
     /// A poll budget elapsed while the task was still running.
-    #[error("meshy task {task_id} did not settle within {max_polls} polls; marked needs_attention")]
+    #[error(
+        "meshy task {task_id} did not settle within {max_polls} polls; marked needs_attention"
+    )]
     PollBudgetExhausted { task_id: String, max_polls: usize },
 
     /// The Meshy credit budget would be exceeded.
-    #[error("meshy budget exceeded: spent {spent} + requested {requested} > limit {limit} credits")]
+    #[error(
+        "meshy budget exceeded: spent {spent} + requested {requested} > limit {limit} credits"
+    )]
     BudgetExceeded {
         spent: u32,
         requested: u32,
@@ -83,7 +89,11 @@ impl MeshyError {
     }
 
     /// Map an HTTP status (and optional `Retry-After`) to a typed error.
-    pub fn from_http_status(status: u16, message: impl Into<String>, retry_after: Option<u64>) -> Self {
+    pub fn from_http_status(
+        status: u16,
+        message: impl Into<String>,
+        retry_after: Option<u64>,
+    ) -> Self {
         match status {
             401 | 403 => MeshyError::Unauthorized,
             402 => MeshyError::InsufficientCredits,

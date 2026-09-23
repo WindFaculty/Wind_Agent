@@ -5,12 +5,12 @@
 //! key, which is exactly the AC19 guarantee: the same brief can never fan out
 //! into a second paid task.
 
+use serde_json::json;
 use wind_integration_sdk::{
     check_definition, ConformanceIssue, EffectClass, Health, IdempotencySpec, IntegrationError,
     IntegrationHandshake, PermissionSpec, ToolDefinition, VerificationKind, VerificationSpec,
     PROTOCOL_VERSION,
 };
-use serde_json::json;
 
 /// Qualified operation name.
 pub const MESHY_TOOL_NAME: &str = "meshy.text_to_3d";

@@ -128,14 +128,7 @@ fn standard_episode(now_ms: u64) -> Episode {
                 0,
                 700,
             ),
-            DisplayStep::new(
-                2,
-                DisplayStepKind::TerminalRun,
-                None,
-                "cargo test",
-                0,
-                500,
-            ),
+            DisplayStep::new(2, DisplayStepKind::TerminalRun, None, "cargo test", 0, 500),
         ],
     ));
     let mut coding = chapter(
@@ -260,7 +253,10 @@ fn test_prepare_and_rehearsal_isolated_worktree() {
         "intro setup ready"
     );
     assert!(
-        !Path::new(&prepare.worktree_root).join("ch-1").join("after").exists(),
+        !Path::new(&prepare.worktree_root)
+            .join("ch-1")
+            .join("after")
+            .exists(),
         "prepare only materializes the before state"
     );
     assert!(Path::new(&prepare.outline_path).exists());
@@ -314,7 +310,10 @@ fn test_record_with_chapter_markers_and_vscode_actions() {
 
         let mut previous_at = report.marker.start_ms;
         for action in &report.actions {
-            assert!(action.at_ms >= previous_at, "action timestamps are monotonic");
+            assert!(
+                action.at_ms >= previous_at,
+                "action timestamps are monotonic"
+            );
             assert!(action.at_ms <= report.marker.end_ms + 1);
             previous_at = action.at_ms;
             match action.kind {
@@ -411,13 +410,20 @@ fn test_ac17_retake_single_chapter_preserves_history_and_assembles_selected_take
     assert_eq!(chapter_two.takes[1].take_id, "ch-2-take-2");
     assert_eq!(chapter_two.selected_take.as_deref(), Some("ch-2-take-2"));
     assert!(first_path.exists(), "take 1 media is never deleted");
-    assert_eq!(sha256_hex(&first_bytes), first_take.sha256, "take 1 is intact");
+    assert_eq!(
+        sha256_hex(&first_bytes),
+        first_take.sha256,
+        "take 1 is intact"
+    );
     assert_ne!(retake.take.sha256, first_take.sha256);
     assert!(retake.take.duration_ms > first_take.duration_ms);
 
     // No other chapter was re-recorded.
     for chapter_id in ["ch-1", "ch-3"] {
-        assert_eq!(pipeline.episode().chapter(chapter_id).unwrap().takes.len(), 1);
+        assert_eq!(
+            pipeline.episode().chapter(chapter_id).unwrap().takes.len(),
+            1
+        );
     }
 
     // Explicitly select take 2 for chapter 2 and assemble the master.

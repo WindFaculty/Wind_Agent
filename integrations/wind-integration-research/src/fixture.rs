@@ -4,7 +4,7 @@
 
 use crate::calculation::{Calculation, Expr};
 use crate::claim::{Claim, ClaimKind, SourceRef};
-use crate::normalize::{Unit, Quantity};
+use crate::normalize::{Quantity, Unit};
 use crate::report::Report;
 use crate::source::SourceRecord;
 
@@ -41,11 +41,16 @@ pub fn passing_report() -> Report {
         Expr::multiply(Expr::literal(1_200.0, "count"), Expr::literal(2.5, "USD")),
     )
     .expect("valid calculation");
-    let claim = Claim::new("c_revenue", ClaimKind::Fact, "revenue", "revenue is 3000 USD")
-        .with_value(Quantity::new(3_000.0, Unit::usd()))
-        .with_calculation("calc_revenue")
-        .with_source(SourceRef::new("src_a", "row 1", 1))
-        .with_observed_at_ms(2_000);
+    let claim = Claim::new(
+        "c_revenue",
+        ClaimKind::Fact,
+        "revenue",
+        "revenue is 3000 USD",
+    )
+    .with_value(Quantity::new(3_000.0, Unit::usd()))
+    .with_calculation("calc_revenue")
+    .with_source(SourceRef::new("src_a", "row 1", 1))
+    .with_observed_at_ms(2_000);
     Report {
         report_id: "report_ok".to_string(),
         scope: "market_research".to_string(),
@@ -72,9 +77,14 @@ pub fn failing_report() -> Report {
     let fact_ok = Claim::new("c_fact_ok", ClaimKind::Fact, "ok", "a supported fact")
         .with_source(SourceRef::new("src_a", "row 1", 1))
         .with_observed_at_ms(2_000);
-    let fabricated = Claim::new("c_fabricated", ClaimKind::Fact, "fab", "cites a missing source")
-        .with_source(SourceRef::new("src_missing", "row 2", 1))
-        .with_observed_at_ms(2_000);
+    let fabricated = Claim::new(
+        "c_fabricated",
+        ClaimKind::Fact,
+        "fab",
+        "cites a missing source",
+    )
+    .with_source(SourceRef::new("src_missing", "row 2", 1))
+    .with_observed_at_ms(2_000);
     let time_mismatch = Claim::new("c_time", ClaimKind::Fact, "when", "observed too early")
         .with_source(SourceRef::new("src_a", "row 3", 1))
         .with_observed_at_ms(500);
@@ -86,11 +96,16 @@ pub fn failing_report() -> Report {
         .with_value(Quantity::new(80.0, Unit::fahrenheit()))
         .with_source(SourceRef::new("src_b", "row 5", 1))
         .with_observed_at_ms(2_000);
-    let unit_mismatch = Claim::new("c_unit", ClaimKind::Fact, "units", "meters from a mass calc")
-        .with_value(Quantity::new(1.0, Unit::meter()))
-        .with_calculation("calc_mass")
-        .with_source(SourceRef::new("src_a", "row 6", 1))
-        .with_observed_at_ms(2_000);
+    let unit_mismatch = Claim::new(
+        "c_unit",
+        ClaimKind::Fact,
+        "units",
+        "meters from a mass calc",
+    )
+    .with_value(Quantity::new(1.0, Unit::meter()))
+    .with_calculation("calc_mass")
+    .with_source(SourceRef::new("src_a", "row 6", 1))
+    .with_observed_at_ms(2_000);
 
     Report {
         report_id: "report_bad".to_string(),

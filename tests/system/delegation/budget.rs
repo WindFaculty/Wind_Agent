@@ -46,7 +46,9 @@ fn wa04_t03_unknown_usage_keeps_the_budget_held() {
     let reservation = ledger
         .reserve(&parent, &child, BudgetAmount::new(3, 3, 300))
         .unwrap();
-    ledger.settle(&reservation, BudgetAmount::ZERO, true).unwrap();
+    ledger
+        .settle(&reservation, BudgetAmount::ZERO, true)
+        .unwrap();
 
     let account = ledger.account(&parent).unwrap();
     assert!(account.usage_unknown);
@@ -63,7 +65,10 @@ fn wa04_t03_a_child_cannot_exceed_the_parent_policy() {
         .reserve(&parent, &child, BudgetAmount::new(2, 1, 100))
         .unwrap_err();
     assert!(matches!(error, BudgetError::Exhausted { .. }));
-    assert_eq!(ledger.account(&parent).unwrap().available(), BudgetAmount::new(1, 1, 100));
+    assert_eq!(
+        ledger.account(&parent).unwrap().available(),
+        BudgetAmount::new(1, 1, 100)
+    );
 }
 
 #[test]

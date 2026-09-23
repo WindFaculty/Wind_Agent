@@ -134,10 +134,7 @@ pub(crate) fn dispatch(
 }
 
 /// `integration_get`: durable operation + receipt read-back.
-pub(crate) fn get(
-    runtime: &WindRuntime,
-    request: &ControlRequest,
-) -> Result<Value, RuntimeError> {
+pub(crate) fn get(runtime: &WindRuntime, request: &ControlRequest) -> Result<Value, RuntimeError> {
     let operation_id = request
         .payload
         .get("operation_id")

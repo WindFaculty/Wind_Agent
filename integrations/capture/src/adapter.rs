@@ -81,10 +81,7 @@ pub struct CaptureAdapter {
 }
 
 impl CaptureAdapter {
-    pub fn new(
-        config: CaptureConfig,
-        grants: GrantSet,
-    ) -> Result<Self, CaptureError> {
+    pub fn new(config: CaptureConfig, grants: GrantSet) -> Result<Self, CaptureError> {
         let worker = CaptureWorker::new(config)?;
         Ok(Self {
             worker,
@@ -167,25 +164,34 @@ impl CaptureAdapter {
             "capture.start" => {
                 let spec = self.start_spec(call).map_err(to_capture_error)?;
                 let request_id = self.request_id(call).map_err(to_capture_error)?;
-                let receipt = self
-                    .worker
-                    .start(&mut self.store, &spec, &self.grants, request_id, 0)?;
+                let receipt =
+                    self.worker
+                        .start(&mut self.store, &spec, &self.grants, request_id, 0)?;
                 Ok(capture_outcome(receipt, observed_at))
             }
             "capture.pause" => {
-                let recording_id = self.recording_id(call).map_err(to_capture_error)?.to_string();
+                let recording_id = self
+                    .recording_id(call)
+                    .map_err(to_capture_error)?
+                    .to_string();
                 let request_id = self.request_id(call).map_err(to_capture_error)?.to_string();
                 let receipt = self.worker.pause(&recording_id, &request_id, 0)?;
                 Ok(capture_outcome(receipt, observed_at))
             }
             "capture.resume" => {
-                let recording_id = self.recording_id(call).map_err(to_capture_error)?.to_string();
+                let recording_id = self
+                    .recording_id(call)
+                    .map_err(to_capture_error)?
+                    .to_string();
                 let request_id = self.request_id(call).map_err(to_capture_error)?.to_string();
                 let receipt = self.worker.resume(&recording_id, &request_id, 0)?;
                 Ok(capture_outcome(receipt, observed_at))
             }
             "capture.stop" => {
-                let recording_id = self.recording_id(call).map_err(to_capture_error)?.to_string();
+                let recording_id = self
+                    .recording_id(call)
+                    .map_err(to_capture_error)?
+                    .to_string();
                 let request_id = self.request_id(call).map_err(to_capture_error)?.to_string();
                 let receipt = self.worker.stop(
                     &mut self.store,
@@ -197,7 +203,10 @@ impl CaptureAdapter {
                 Ok(capture_outcome(receipt, observed_at))
             }
             "capture.status" => {
-                let recording_id = self.recording_id(call).map_err(to_capture_error)?.to_string();
+                let recording_id = self
+                    .recording_id(call)
+                    .map_err(to_capture_error)?
+                    .to_string();
                 let status = self.worker.status(&recording_id, 0)?;
                 Ok(AdapterOutcome::Completed {
                     observation: observation(
@@ -212,7 +221,10 @@ impl CaptureAdapter {
                 })
             }
             "capture.marker" => {
-                let recording_id = self.recording_id(call).map_err(to_capture_error)?.to_string();
+                let recording_id = self
+                    .recording_id(call)
+                    .map_err(to_capture_error)?
+                    .to_string();
                 let request_id = self.request_id(call).map_err(to_capture_error)?.to_string();
                 let marker_id = call
                     .arguments
@@ -224,9 +236,9 @@ impl CaptureAdapter {
                     .get("label")
                     .and_then(Value::as_str)
                     .unwrap_or(marker_id);
-                let receipt = self
-                    .worker
-                    .marker(&recording_id, marker_id, label, &request_id, 0)?;
+                let receipt =
+                    self.worker
+                        .marker(&recording_id, marker_id, label, &request_id, 0)?;
                 Ok(capture_outcome(receipt, observed_at))
             }
             other => Err(CaptureError::InvalidRequest(format!(
@@ -236,7 +248,10 @@ impl CaptureAdapter {
     }
 }
 
-fn capture_outcome(receipt: crate::control::ControlReceipt, observed_at: wind_kernel::Timestamp) -> AdapterOutcome {
+fn capture_outcome(
+    receipt: crate::control::ControlReceipt,
+    observed_at: wind_kernel::Timestamp,
+) -> AdapterOutcome {
     if receipt.applied {
         AdapterOutcome::NoEffect { observed_at }
     } else {
@@ -249,7 +264,10 @@ fn capture_outcome(receipt: crate::control::ControlReceipt, observed_at: wind_ke
     }
 }
 
-fn observation(observed_at: wind_kernel::Timestamp, payload: Value) -> wind_integration_sdk::AdapterObservation {
+fn observation(
+    observed_at: wind_kernel::Timestamp,
+    payload: Value,
+) -> wind_integration_sdk::AdapterObservation {
     let mut base = wind_integration_sdk::AdapterObservation::new(observed_at);
     base.payload = payload;
     base
@@ -274,7 +292,11 @@ impl IntegrationAdapter for CaptureAdapter {
                 "capture.start",
                 "start a recording",
                 EffectClass::LongRunning,
-                vec![ResourceRequirement::new("screen", "selected", ResourceScope::Shared)],
+                vec![ResourceRequirement::new(
+                    "screen",
+                    "selected",
+                    ResourceScope::Shared,
+                )],
                 false,
             ),
             tool(
@@ -377,7 +399,9 @@ mod tests {
         let mut adapter = adapter();
         let args = json!({"request_id": "r1", "recording_id": "ses_1", "target_id": "monitor-1"});
         assert!(matches!(
-            adapter.invoke(&call("capture.start", args.clone())).unwrap(),
+            adapter
+                .invoke(&call("capture.start", args.clone()))
+                .unwrap(),
             AdapterOutcome::NoEffect { .. }
         ));
         // Replaying the request id is reported, not applied again.

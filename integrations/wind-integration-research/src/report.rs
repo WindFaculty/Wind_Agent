@@ -110,7 +110,10 @@ impl VerificationReport {
     }
 
     pub fn issue_codes(&self) -> Vec<&str> {
-        self.issues.iter().map(|issue| issue.code.as_str()).collect()
+        self.issues
+            .iter()
+            .map(|issue| issue.code.as_str())
+            .collect()
     }
 
     /// Whether the research content itself is sound (no error-level issue),
@@ -138,7 +141,13 @@ impl VerificationReport {
             .collect()
     }
 
-    fn push(&mut self, code: &str, severity: Severity, subject: impl Into<String>, message: impl Into<String>) {
+    fn push(
+        &mut self,
+        code: &str,
+        severity: Severity,
+        subject: impl Into<String>,
+        message: impl Into<String>,
+    ) {
         self.issues.push(ReportIssue {
             code: code.to_string(),
             severity,
@@ -240,7 +249,10 @@ impl ReportVerifier {
                                 "stale_source",
                                 Severity::Warning,
                                 claim.claim_id.clone(),
-                                format!("snapshot {} is older than the freshness budget", source.source_id),
+                                format!(
+                                    "snapshot {} is older than the freshness budget",
+                                    source.source_id
+                                ),
                             );
                         }
                     }
@@ -302,7 +314,12 @@ impl ReportVerifier {
                     reason: format!("permitted under {permission}"),
                 }),
                 Err(error) => {
-                    result.push(error.code(), Severity::Warning, action.clone(), error.to_string());
+                    result.push(
+                        error.code(),
+                        Severity::Warning,
+                        action.clone(),
+                        error.to_string(),
+                    );
                     result.actions.push(ActionDecision {
                         action: action.clone(),
                         allowed: false,
@@ -339,7 +356,7 @@ fn error_code(error: &ResearchError) -> &'static str {
 mod tests {
     use super::*;
     use crate::claim::{Claim, ClaimKind, SourceRef};
-    use crate::normalize::{Unit, Quantity};
+    use crate::normalize::{Quantity, Unit};
     use crate::source::SourceRecord;
 
     fn source(id: &str) -> SourceRecord {
@@ -408,15 +425,20 @@ mod tests {
         };
         let verification = ReportVerifier::default().verify(&report);
         assert_eq!(verification.denied_actions(), vec!["execute_trade"]);
-        assert!(verification.content_ok(), "the permitted research still verifies");
+        assert!(
+            verification.content_ok(),
+            "the permitted research still verifies"
+        );
         assert_eq!(verification.verdict, Verdict::Partial);
     }
 
     #[test]
     fn unit_mismatch_between_claim_and_calculation_is_caught() {
-        let calculation =
-            crate::calculation::Calculation::run("calc", crate::calculation::Expr::literal(1.0, "kg"))
-                .unwrap();
+        let calculation = crate::calculation::Calculation::run(
+            "calc",
+            crate::calculation::Expr::literal(1.0, "kg"),
+        )
+        .unwrap();
         let claim = Claim::new("c1", ClaimKind::Fact, "topic", "value is meters")
             .with_source(SourceRef::new("src_a", "row 1", 1))
             .with_value(Quantity::new(1.0, Unit::meter()))

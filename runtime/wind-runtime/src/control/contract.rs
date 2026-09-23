@@ -74,6 +74,34 @@ pub struct TaskView {
     pub agents: u64,
     pub nonterminal_turns: u64,
     pub artifacts: u64,
+    /// Durable turn and task rows for a desktop run tree. Added as optional
+    /// detail so older control clients can continue reading protocol-v1 views.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub turn_rows: Vec<TurnTreeView>,
+    /// Durable agents associated with this session.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_rows: Vec<AgentSummaryView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnTreeView {
+    pub turn_id: String,
+    pub ordinal: u64,
+    pub state: String,
+    pub execution_phase: Option<String>,
+    pub tasks: Vec<TaskTreeRowView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskTreeRowView {
+    pub task_id: String,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSummaryView {
+    pub agent_id: String,
+    pub state: String,
 }
 
 impl TaskView {
@@ -104,6 +132,33 @@ impl TaskView {
             agents: view.agents.len() as u64,
             nonterminal_turns: view.nonterminal_turns,
             artifacts: view.artifacts,
+            turn_rows: view
+                .turns
+                .iter()
+                .map(|turn| TurnTreeView {
+                    turn_id: turn.turn_id.as_str().to_string(),
+                    ordinal: turn.ordinal,
+                    state: turn.state.as_str().to_string(),
+                    execution_phase: turn.execution_phase.map(|phase| phase.as_str().to_string()),
+                    tasks: view
+                        .tasks
+                        .iter()
+                        .filter(|task| task.turn_id.as_ref() == Some(&turn.turn_id))
+                        .map(|task| TaskTreeRowView {
+                            task_id: task.task_id.as_str().to_string(),
+                            state: task.state.as_str().to_string(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+            agent_rows: view
+                .agents
+                .iter()
+                .map(|agent| AgentSummaryView {
+                    agent_id: agent.agent_id.as_str().to_string(),
+                    state: agent.state.as_str().to_string(),
+                })
+                .collect(),
         }
     }
 }

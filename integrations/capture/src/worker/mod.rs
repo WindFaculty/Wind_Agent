@@ -38,7 +38,10 @@ pub struct CaptureConfig {
 }
 
 impl CaptureConfig {
-    pub fn new(profile: QualityProfile, profile_floor: QualityProfile) -> Result<Self, CaptureError> {
+    pub fn new(
+        profile: QualityProfile,
+        profile_floor: QualityProfile,
+    ) -> Result<Self, CaptureError> {
         profile.validate()?;
         let buffers = BufferLimits::default();
         buffers.validate()?;
@@ -177,7 +180,8 @@ impl CaptureWorker {
         recording.grants = grants.clone();
         recording.begin_segment(store, now_ms)?;
         self.recordings.insert(spec.recording_id.clone(), recording);
-        let receipt = ControlReceipt::new(&spec.recording_id, "start", RecordingState::Recording, true);
+        let receipt =
+            ControlReceipt::new(&spec.recording_id, "start", RecordingState::Recording, true);
         self.idempotency.record(request_id, receipt.clone())?;
         Ok(receipt)
     }
@@ -427,7 +431,8 @@ impl CaptureWorker {
         if recording.state != RecordingState::Stopped {
             recording.stop(store, now_ms, StopReason::TargetChanged)?;
         }
-        let mut receipt = ControlReceipt::new(recording_id, "target_changed", recording.state, true);
+        let mut receipt =
+            ControlReceipt::new(recording_id, "target_changed", recording.state, true);
         receipt.detail = Some(format!("kept target {}", pinned.target_id));
         Ok(receipt)
     }
@@ -484,7 +489,11 @@ impl CaptureWorker {
         ))
     }
 
-    pub fn on_sleep(&mut self, recording_id: &str, now_ms: u64) -> Result<ControlReceipt, CaptureError> {
+    pub fn on_sleep(
+        &mut self,
+        recording_id: &str,
+        now_ms: u64,
+    ) -> Result<ControlReceipt, CaptureError> {
         let recording = self
             .recordings
             .get_mut(recording_id)
@@ -497,10 +506,19 @@ impl CaptureWorker {
             label: "sleep".to_string(),
             at_ms: now_ms,
         });
-        Ok(ControlReceipt::new(recording_id, "sleep", recording.state, true))
+        Ok(ControlReceipt::new(
+            recording_id,
+            "sleep",
+            recording.state,
+            true,
+        ))
     }
 
-    pub fn on_resume(&mut self, recording_id: &str, _now_ms: u64) -> Result<ControlReceipt, CaptureError> {
+    pub fn on_resume(
+        &mut self,
+        recording_id: &str,
+        _now_ms: u64,
+    ) -> Result<ControlReceipt, CaptureError> {
         let recording = self
             .recordings
             .get_mut(recording_id)
@@ -561,7 +579,10 @@ impl CaptureWorker {
             )));
         };
         let resource = grant.resource.clone();
-        recording.grants.grants.retain(|grant| grant.grant_id != grant_id);
+        recording
+            .grants
+            .grants
+            .retain(|grant| grant.grant_id != grant_id);
         let needed = resource == recording.spec.target.resource()
             || recording
                 .spec
@@ -593,9 +614,7 @@ impl CaptureWorker {
             .ledger
             .records()
             .iter()
-            .filter(|record| {
-                record.state == SegmentState::Finalized && !record.recovery_required
-            })
+            .filter(|record| record.state == SegmentState::Finalized && !record.recovery_required)
             .map(|record| record.segment_id.clone())
             .collect();
         let mut verified = Vec::new();
@@ -615,7 +634,9 @@ impl CaptureWorker {
 
     /// The chosen encoder for a completed start, exposed for discovery.
     pub fn encoder_selection(&self, recording_id: &str) -> Option<&EncoderSelection> {
-        self.recordings.get(recording_id).map(|recording| &recording.encoder)
+        self.recordings
+            .get(recording_id)
+            .map(|recording| &recording.encoder)
     }
 }
 
@@ -679,14 +700,20 @@ mod tests {
         ));
 
         let grants = grant("screen:monitor-1");
-        let first = worker.start(&mut store, &spec(), &grants, "req_2", 0).unwrap();
+        let first = worker
+            .start(&mut store, &spec(), &grants, "req_2", 0)
+            .unwrap();
         assert!(first.applied);
-        let replay = worker.start(&mut store, &spec(), &grants, "req_2", 0).unwrap();
+        let replay = worker
+            .start(&mut store, &spec(), &grants, "req_2", 0)
+            .unwrap();
         assert!(!replay.applied, "same request id is a replay");
         assert_eq!(worker.recordings().count(), 1);
 
         // A different request id against an active recording is not a duplicate.
-        let again = worker.start(&mut store, &spec(), &grants, "req_3", 1).unwrap();
+        let again = worker
+            .start(&mut store, &spec(), &grants, "req_3", 1)
+            .unwrap();
         assert!(!again.applied);
         assert_eq!(worker.recordings().count(), 1);
     }
@@ -696,10 +723,22 @@ mod tests {
         let mut store = InMemorySegmentStore::new();
         let mut worker = CaptureWorker::new(config()).unwrap();
         let grants = grant("screen:monitor-1");
-        worker.start(&mut store, &spec(), &grants, "req_1", 0).unwrap();
+        worker
+            .start(&mut store, &spec(), &grants, "req_1", 0)
+            .unwrap();
 
-        assert!(worker.marker("ses_1", "m1", "focus", "mk_1", 10).unwrap().applied);
-        assert!(!worker.marker("ses_1", "m1", "focus", "mk_2", 20).unwrap().applied);
+        assert!(
+            worker
+                .marker("ses_1", "m1", "focus", "mk_1", 10)
+                .unwrap()
+                .applied
+        );
+        assert!(
+            !worker
+                .marker("ses_1", "m1", "focus", "mk_2", 20)
+                .unwrap()
+                .applied
+        );
         assert_eq!(worker.status("ses_1", 20).unwrap().segments.len(), 1);
     }
 }

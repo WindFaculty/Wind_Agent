@@ -3,10 +3,9 @@
 use serde_json::{json, Value};
 
 use wind_integration_sdk::{
-    AdapterCall, AdapterError, AdapterObservation, AdapterOutcome, CompensationSpec,
-    EffectClass, IdempotencySpec, IntegrationAdapter, IntegrationHandshake, PermissionSpec,
-    ResourceRequirement, ResourceScope, ToolDefinition, VerificationKind, VerificationResult,
-    VerificationSpec,
+    AdapterCall, AdapterError, AdapterObservation, AdapterOutcome, CompensationSpec, EffectClass,
+    IdempotencySpec, IntegrationAdapter, IntegrationHandshake, PermissionSpec, ResourceRequirement,
+    ResourceScope, ToolDefinition, VerificationKind, VerificationResult, VerificationSpec,
 };
 use wind_kernel::Timestamp;
 
@@ -56,7 +55,10 @@ impl BrowserAdapter {
         Some(Selector::new(css, frame_id, document_revision))
     }
 
-    fn completed(observation: Observation, external_operation_id: Option<String>) -> AdapterOutcome {
+    fn completed(
+        observation: Observation,
+        external_operation_id: Option<String>,
+    ) -> AdapterOutcome {
         AdapterOutcome::Completed {
             observation: AdapterObservation {
                 external_operation_id,
@@ -149,7 +151,13 @@ impl IntegrationAdapter for BrowserAdapter {
                 "browser.interact",
                 "interact with an element in a scoped frame",
                 object_schema(
-                    &["request_id", "selector", "frame_id", "document_revision", "action"],
+                    &[
+                        "request_id",
+                        "selector",
+                        "frame_id",
+                        "document_revision",
+                        "action",
+                    ],
                     json!({
                         "request_id": {"type": "string"},
                         "selector": {"type": "string"},
@@ -180,7 +188,13 @@ impl IntegrationAdapter for BrowserAdapter {
                 "browser.submit",
                 "submit a form and reconcile the result",
                 object_schema(
-                    &["request_id", "selector", "frame_id", "document_revision", "fields"],
+                    &[
+                        "request_id",
+                        "selector",
+                        "frame_id",
+                        "document_revision",
+                        "fields",
+                    ],
                     json!({
                         "request_id": {"type": "string"},
                         "selector": {"type": "string"},
@@ -205,10 +219,7 @@ impl IntegrationAdapter for BrowserAdapter {
                     .get("url")
                     .and_then(Value::as_str)
                     .ok_or_else(|| AdapterError::Invalid("url is required".to_string()))?;
-                let observation = self
-                    .backend
-                    .navigate(url)
-                    .map_err(map_browser_error)?;
+                let observation = self.backend.navigate(url).map_err(map_browser_error)?;
                 Ok(Self::completed(observation, None))
             }
             "browser.observe" => {
@@ -216,8 +227,9 @@ impl IntegrationAdapter for BrowserAdapter {
                 Ok(Self::completed(observation, None))
             }
             "browser.interact" => {
-                let selector = Self::selector(&call.arguments)
-                    .ok_or_else(|| AdapterError::Invalid("selector scope is required".to_string()))?;
+                let selector = Self::selector(&call.arguments).ok_or_else(|| {
+                    AdapterError::Invalid("selector scope is required".to_string())
+                })?;
                 let action = match call.arguments.get("action").and_then(Value::as_str) {
                     Some("click") => InteractAction::Click,
                     Some("focus") => InteractAction::Focus,
@@ -227,7 +239,9 @@ impl IntegrationAdapter for BrowserAdapter {
                             .get("text")
                             .and_then(Value::as_str)
                             .ok_or_else(|| {
-                                AdapterError::Invalid("text is required for a type action".to_string())
+                                AdapterError::Invalid(
+                                    "text is required for a type action".to_string(),
+                                )
                             })?;
                         InteractAction::Type(text.to_string())
                     }
@@ -290,8 +304,9 @@ impl IntegrationAdapter for BrowserAdapter {
                 Ok(outcome)
             }
             "browser.submit" => {
-                let selector = Self::selector(&call.arguments)
-                    .ok_or_else(|| AdapterError::Invalid("selector scope is required".to_string()))?;
+                let selector = Self::selector(&call.arguments).ok_or_else(|| {
+                    AdapterError::Invalid("selector scope is required".to_string())
+                })?;
                 let request_id = call
                     .arguments
                     .get("request_id")

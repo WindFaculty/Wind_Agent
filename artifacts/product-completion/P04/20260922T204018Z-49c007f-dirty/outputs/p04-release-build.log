@@ -1,0 +1,10 @@
+Command: rtk cargo build --locked --release -p wind-desktop-app -p wind-host -p wind-router
+Exit code: 0
+Profile: release
+Result: Finished successfully in 1m 48s.
+
+wind-desktop-app.exe  11,892,736 bytes  SHA-256 035dad79c4f967067fca0ac315ed363fe5d852a998587cf947899365164d3f1d
+wind-host.exe         16,456,192 bytes  SHA-256 2020baea1cd47967af24aaeb7996b1165f90f83abc7d1163228d87281094fc35
+wind-router.exe        8,742,912 bytes  SHA-256 3dde61137f7be6a46b7e181f07999eacb9a923904f3836abecfd088dd2e9539a
+
+The Tauri executable was not launched. Installer/shortcut packaging was not run because cargo-tauri is unavailable.

@@ -253,10 +253,7 @@ impl BudgetLedger {
 
     /// Re-arm a reservation for a retry: the amount is held for the new attempt
     /// without reserving a second time or resetting the parent's totals.
-    pub fn retry(
-        &mut self,
-        reservation: &ReservationId,
-    ) -> Result<ReservationRecord, BudgetError> {
+    pub fn retry(&mut self, reservation: &ReservationId) -> Result<ReservationRecord, BudgetError> {
         let record = self
             .reservations
             .get_mut(reservation)
@@ -338,10 +335,7 @@ impl BudgetLedger {
     /// the parent cannot re-spend budget whose real cost is still unconfirmed.
     /// This is the fail-closed choice; the hold is only returned once the
     /// operator resolves the usage.
-    pub fn mark_usage_unknown(
-        &mut self,
-        reservation: &ReservationId,
-    ) -> Result<(), BudgetError> {
+    pub fn mark_usage_unknown(&mut self, reservation: &ReservationId) -> Result<(), BudgetError> {
         self.settle(reservation, BudgetAmount::ZERO, true)
     }
 

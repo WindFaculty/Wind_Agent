@@ -8,11 +8,11 @@ use std::collections::BTreeMap;
 
 use wind_security::grants::GrantSet;
 
-use crate::audio::{AudioPipeline, AudioTrack, AudioRoute};
+use crate::audio::{AudioPipeline, AudioRoute, AudioTrack};
 use crate::control::{CaptureTarget, Marker, RecordingSpec, RecordingState, StopReason};
 use crate::encoding::EncoderSelection;
 use crate::error::CaptureError;
-use crate::profile::{RunMetrics, QualityProfile};
+use crate::profile::{QualityProfile, RunMetrics};
 use crate::segments::{SegmentId, SegmentLedger, SegmentRecord, SegmentState, SegmentStore};
 use crate::video::{DropPolicy, Frame, FrameQueue, PushOutcome};
 
@@ -155,12 +155,8 @@ impl CaptureRecording {
             encoded += 1;
         }
         if encoded > 0 {
-            let id = self
-                .current_segment
-                .clone()
-                .expect("segment ensured above");
-            self.ledger
-                .append(store, &id, &bytes, encoded as u32, 0)?;
+            let id = self.current_segment.clone().expect("segment ensured above");
+            self.ledger.append(store, &id, &bytes, encoded as u32, 0)?;
         }
         Ok(encoded)
     }

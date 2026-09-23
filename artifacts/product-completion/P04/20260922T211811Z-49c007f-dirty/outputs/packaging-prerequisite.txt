@@ -1,0 +1,7 @@
+Tauri: Cargo.toml tauri 2.11.5 requirement; Cargo.lock tauri 2.11.6; Tauri schema v2; NSIS target configured.
+cargo-tauri on PATH: absent.
+Command: cargo install tauri-cli --version '^2' --locked
+Exit code: 1; download of config.json failed because index.crates.io:443 could not be reached.
+Cached tauri-cli source: absent. makensis.exe on PATH: absent.
+NSIS installer/shortcut/checksum: not produced. Packaged GUI acceptance: not run.
+Network probe: Test-NetConnection api.openrouter.ai -Port 443 -InformationLevel Quiet returned False due to DNS resolution failure.

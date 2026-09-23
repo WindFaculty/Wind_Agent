@@ -31,9 +31,16 @@ impl AssignmentLease {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LeaseError {
-    Occupied { task: TaskId, holder: WorkerId },
+    Occupied {
+        task: TaskId,
+        holder: WorkerId,
+    },
     UnknownTask(TaskId),
-    StaleGeneration { task: TaskId, presented: u64, current: u64 },
+    StaleGeneration {
+        task: TaskId,
+        presented: u64,
+        current: u64,
+    },
     NoActiveLease(TaskId),
 }
 
@@ -116,9 +123,10 @@ impl LeaseTable {
         now_ms: u64,
         ttl_ms: u64,
     ) -> Result<(), LeaseError> {
-        let lease = self.leases.get_mut(task).ok_or_else(|| {
-            LeaseError::UnknownTask(task.clone())
-        })?;
+        let lease = self
+            .leases
+            .get_mut(task)
+            .ok_or_else(|| LeaseError::UnknownTask(task.clone()))?;
         if lease.generation != generation || lease.state != LeaseState::Active {
             return Err(LeaseError::StaleGeneration {
                 task: task.clone(),
@@ -150,9 +158,10 @@ impl LeaseTable {
         generation: u64,
         now_ms: u64,
     ) -> Result<AssignmentLease, LeaseError> {
-        let lease = self.leases.get_mut(task).ok_or_else(|| {
-            LeaseError::UnknownTask(task.clone())
-        })?;
+        let lease = self
+            .leases
+            .get_mut(task)
+            .ok_or_else(|| LeaseError::UnknownTask(task.clone()))?;
         if lease.generation != generation {
             return Err(LeaseError::StaleGeneration {
                 task: task.clone(),
@@ -171,9 +180,10 @@ impl LeaseTable {
     /// Explicitly fence a live lease (e.g. operator replacement); the next
     /// acquisition gets a new generation.
     pub fn fence(&mut self, task: &TaskId) -> Result<AssignmentLease, LeaseError> {
-        let lease = self.leases.get_mut(task).ok_or_else(|| {
-            LeaseError::UnknownTask(task.clone())
-        })?;
+        let lease = self
+            .leases
+            .get_mut(task)
+            .ok_or_else(|| LeaseError::UnknownTask(task.clone()))?;
         lease.state = LeaseState::Fenced;
         Ok(lease.clone())
     }

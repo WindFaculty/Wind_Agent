@@ -173,7 +173,11 @@ impl ResourceLedger {
     }
 
     pub fn release_writer(&mut self, holder: &str) {
-        if self.writer.as_ref().is_some_and(|lease| lease.holder == holder) {
+        if self
+            .writer
+            .as_ref()
+            .is_some_and(|lease| lease.holder == holder)
+        {
             self.writer = None;
         }
     }
@@ -234,11 +238,7 @@ impl ResourceLedger {
 
     /// Refuse a mutation whose base revision is stale (an external editor
     /// changed the resource).
-    pub fn ensure_fresh(
-        &self,
-        resource: &str,
-        expected: Revision,
-    ) -> Result<(), UnityError> {
+    pub fn ensure_fresh(&self, resource: &str, expected: Revision) -> Result<(), UnityError> {
         let found = self.revision(resource);
         if found != expected {
             return Err(UnityError::StaleRevision {
@@ -269,9 +269,7 @@ mod tests {
     fn a_stale_revision_is_refused() {
         let mut registry = ResourceLedger::new();
         registry.record_revision("scene-a", Revision::new(4));
-        assert!(registry
-            .ensure_fresh("scene-a", Revision::new(4))
-            .is_ok());
+        assert!(registry.ensure_fresh("scene-a", Revision::new(4)).is_ok());
         assert!(matches!(
             registry.ensure_fresh("scene-a", Revision::new(3)),
             Err(UnityError::StaleRevision { .. })

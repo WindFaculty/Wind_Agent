@@ -333,7 +333,11 @@ fn test_error_classification_network_auth_quota_5xx() {
         assert_eq!(error.kind, kind, "HTTP {status} kind");
         assert_eq!(error.http_status, Some(status), "HTTP {status} status");
         assert_eq!(error.scope(), scope, "HTTP {status} scope");
-        assert_eq!(error.retry_directive(), directive, "HTTP {status} directive");
+        assert_eq!(
+            error.retry_directive(),
+            directive,
+            "HTTP {status} directive"
+        );
         assert_eq!(
             error.kind.counts_toward_circuit_breaker(),
             counts,
@@ -349,13 +353,19 @@ fn test_error_classification_network_auth_quota_5xx() {
             directive.same_provider_other_model,
             "HTTP {status} may switch model"
         );
-        assert!(directive.other_provider, "HTTP {status} may switch provider");
+        assert!(
+            directive.other_provider,
+            "HTTP {status} may switch provider"
+        );
         assert!(ProviderError::from_http_status(status, None).retryable);
     }
 
     // 429 switches provider without retrying the same route or provider pool.
     let rate = ProviderError::from_http_status(429, None).retry_directive();
-    assert!(!rate.same_route, "a rate limit never retries the same route");
+    assert!(
+        !rate.same_route,
+        "a rate limit never retries the same route"
+    );
     assert!(
         !rate.same_provider_other_model,
         "the provider shares one rate-limit pool"
@@ -435,11 +445,7 @@ fn test_auth_failure_quarantines_only_affected_provider() {
         .expect("healthy provider B admits dispatch");
     assert_eq!(warm.instance_id, "or-main");
     assert_eq!(
-        service
-            .health()
-            .snapshot(&key_b, now_ms())
-            .unwrap()
-            .state,
+        service.health().snapshot(&key_b, now_ms()).unwrap().state,
         HealthState::Healthy
     );
 
@@ -467,19 +473,11 @@ fn test_auth_failure_quarantines_only_affected_provider() {
 
     // Only provider A is quarantined.
     assert_eq!(
-        service
-            .health()
-            .snapshot(&key_a, now_ms())
-            .unwrap()
-            .state,
+        service.health().snapshot(&key_a, now_ms()).unwrap().state,
         HealthState::AuthFailed
     );
     assert_eq!(
-        service
-            .health()
-            .snapshot(&key_b, now_ms())
-            .unwrap()
-            .state,
+        service.health().snapshot(&key_b, now_ms()).unwrap().state,
         HealthState::Healthy
     );
     assert_eq!(
@@ -505,19 +503,11 @@ fn test_auth_failure_quarantines_only_affected_provider() {
 
     // A stays auth-failed; B stays healthy.
     assert_eq!(
-        service
-            .health()
-            .snapshot(&key_a, now_ms())
-            .unwrap()
-            .state,
+        service.health().snapshot(&key_a, now_ms()).unwrap().state,
         HealthState::AuthFailed
     );
     assert_eq!(
-        service
-            .health()
-            .snapshot(&key_b, now_ms())
-            .unwrap()
-            .state,
+        service.health().snapshot(&key_b, now_ms()).unwrap().state,
         HealthState::Healthy
     );
 }

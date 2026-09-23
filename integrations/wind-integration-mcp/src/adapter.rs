@@ -25,9 +25,12 @@ impl McpAdapter {
         instance_id: &str,
     ) -> Result<Self, McpError> {
         manifest.validate()?;
-        let operations: Vec<&str> = manifest.tools.iter().map(|tool| tool.name.as_str()).collect();
-        let mut handshake =
-            wind_integration_sdk::fixtures::healthy_handshake("mcp", &operations);
+        let operations: Vec<&str> = manifest
+            .tools
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect();
+        let mut handshake = wind_integration_sdk::fixtures::healthy_handshake("mcp", &operations);
         handshake.instance_id = instance_id.to_string();
         Ok(Self {
             server,

@@ -36,7 +36,10 @@ pub fn configured_fault_point() -> Option<String> {
 /// Abort the process when the configured fault point matches.
 pub fn crash_if(point: IntegrationFaultPoint) {
     if configured_fault_point().as_deref() == Some(point.name()) {
-        eprintln!("wind integration fault injection: aborting at {}", point.name());
+        eprintln!(
+            "wind integration fault injection: aborting at {}",
+            point.name()
+        );
         std::process::abort();
     }
 }

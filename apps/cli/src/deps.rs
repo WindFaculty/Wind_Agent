@@ -386,6 +386,13 @@ const POLICIES: &[Policy] = &[
         allowed_external: &[],
     },
     Policy {
+        name: "wind-desktop-app",
+        // Tauri application shell over the shared desktop, runtime and
+        // platform APIs. Tauri is allowed only at this executable boundary.
+        allowed_internal: &["wind-desktop", "wind-platform", "wind-runtime"],
+        allowed_external: &["tauri"],
+    },
+    Policy {
         name: "wind-architecture-tests",
         allowed_internal: &["wind-cli"],
         allowed_external: &[],
@@ -435,11 +442,7 @@ const POLICIES: &[Policy] = &[
         name: "wind-capture",
         // WA06 capture worker: owns the recording session/segment state machine
         // and composes the grant contract; media I/O stays behind its ports.
-        allowed_internal: &[
-            "wind-integration-sdk",
-            "wind-kernel",
-            "wind-security",
-        ],
+        allowed_internal: &["wind-integration-sdk", "wind-kernel", "wind-security"],
         allowed_external: &[],
     },
     Policy {

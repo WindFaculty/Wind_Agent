@@ -134,7 +134,10 @@ impl FFmpegTool {
             "-f".to_string(),
             "lavfi".to_string(),
             "-i".to_string(),
-            format!("testsrc2=size={}x{}:rate={}", spec.width, spec.height, spec.fps),
+            format!(
+                "testsrc2=size={}x{}:rate={}",
+                spec.width, spec.height, spec.fps
+            ),
         ];
         if spec.audio {
             args.extend([
@@ -249,7 +252,10 @@ impl FFmpegTool {
         }
         let mut list = String::new();
         for source in sources {
-            let normalized = source.to_string_lossy().replace('\\', "/").replace('\'', "'\\''");
+            let normalized = source
+                .to_string_lossy()
+                .replace('\\', "/")
+                .replace('\'', "'\\''");
             list.push_str(&format!("file '{normalized}'\n"));
         }
         std::fs::write(list_file, list).map_err(|error| CaptureError::StoreIo {
@@ -430,7 +436,10 @@ impl MediaSpec {
         }
         if info.fps_num != self.fps || info.fps_den != 1 {
             return Err(CaptureError::MediaProfileMismatch {
-                reason: format!("fps is {}/{} not {}/1", info.fps_num, info.fps_den, self.fps),
+                reason: format!(
+                    "fps is {}/{} not {}/1",
+                    info.fps_num, info.fps_den, self.fps
+                ),
             });
         }
         Ok(())

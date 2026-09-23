@@ -73,13 +73,13 @@ fn wa04_t01_late_result_is_fenced_and_the_winner_survives() {
     let active = scheduler.assignment_of(&task("tsk_1")).unwrap();
     assert_eq!(active.generation, winner.generation);
     assert_eq!(active.assignment_id, winner.assignment_id);
-    assert_eq!(
-        scheduler.state_of(&task("tsk_1")),
-        Some(TaskState::Running)
-    );
+    assert_eq!(scheduler.state_of(&task("tsk_1")), Some(TaskState::Running));
 
     scheduler
-        .complete(&result(&winner, WorkerStatus::Succeeded, "hash_winner"), 161)
+        .complete(
+            &result(&winner, WorkerStatus::Succeeded, "hash_winner"),
+            161,
+        )
         .unwrap();
     assert_eq!(
         scheduler.state_of(&task("tsk_1")),

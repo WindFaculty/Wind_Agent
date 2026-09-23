@@ -109,7 +109,9 @@ impl UnityImporterKind {
 /// Classify a file extension into an importer.
 pub fn importer_for_extension(extension: &str) -> UnityImporterKind {
     match extension.to_ascii_lowercase().as_str() {
-        "fbx" | "glb" | "gltf" | "obj" | "dae" | "blend" | "3ds" | "max" => UnityImporterKind::Model,
+        "fbx" | "glb" | "gltf" | "obj" | "dae" | "blend" | "3ds" | "max" => {
+            UnityImporterKind::Model
+        }
         "png" | "jpg" | "jpeg" | "tga" | "exr" | "hdr" | "psd" | "bmp" | "tif" | "tiff" => {
             UnityImporterKind::Texture
         }

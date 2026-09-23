@@ -264,7 +264,10 @@ mod tests {
             lease_id: Some("lse_g1".to_string()),
             fencing_token: Some(1),
         };
-        assert_eq!(revalidate(&set, &authorization, 0, true), Revalidation::Valid);
+        assert_eq!(
+            revalidate(&set, &authorization, 0, true),
+            Revalidation::Valid
+        );
         assert!(matches!(
             revalidate(&set, &authorization, 0, false),
             Revalidation::Revoked { .. }

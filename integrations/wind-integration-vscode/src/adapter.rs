@@ -197,7 +197,13 @@ impl IntegrationAdapter for VscodeAdapter {
                 "vscode.reveal_range",
                 "reveal and scroll to a range in an open document",
                 object_schema(
-                    &["path", "start_line", "start_character", "end_line", "end_character"],
+                    &[
+                        "path",
+                        "start_line",
+                        "start_character",
+                        "end_line",
+                        "end_character",
+                    ],
                     json!({
                         "path": {"type": "string"},
                         "start_line": {"type": "integer"},
@@ -215,7 +221,13 @@ impl IntegrationAdapter for VscodeAdapter {
                 "vscode.select_text",
                 "select a range in an open document",
                 object_schema(
-                    &["path", "start_line", "start_character", "end_line", "end_character"],
+                    &[
+                        "path",
+                        "start_line",
+                        "start_character",
+                        "end_line",
+                        "end_character",
+                    ],
                     json!({
                         "path": {"type": "string"},
                         "start_line": {"type": "integer"},

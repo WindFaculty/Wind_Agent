@@ -13,12 +13,13 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use wind_desktop::{
-    DesktopShell, LocalDependencyProbe, OnboardingFlow, SecretInput, SecretSink,
+use wind_desktop::{DesktopShell, LocalDependencyProbe, OnboardingFlow, SecretInput, SecretSink};
+use wind_runtime::control::{
+    Backoff, ControlClient, ControlClientError, PipeOptions, PipeTransport,
 };
-use wind_runtime::control::{Backoff, ControlClient, ControlClientError, PipeOptions, PipeTransport};
 
-const USAGE: &str = "usage: wind-desktop [--channel <name>] [--workspace <dir>] [--probe] [--json] [--list]";
+const USAGE: &str =
+    "usage: wind-desktop [--channel <name>] [--workspace <dir>] [--probe] [--json] [--list]";
 
 #[derive(Debug)]
 struct Args {

@@ -69,9 +69,7 @@ pub use planner::{
     PlanRequest, PlanTarget, RetrievalPlan, RiskDimension, RiskLevel, RiskProfile, ScopeLevel,
     TaskAnalysis, TaskIntent, TaskRequest,
 };
-pub use planning::{
-    CompactionContract, InstructionItem, PlanProposal, ProposedEdge, ProposedTask,
-};
+pub use planning::{CompactionContract, InstructionItem, PlanProposal, ProposedEdge, ProposedTask};
 pub use working_set::{
     FileState, Hypothesis, SymbolRef, TaskScope, WorkingSet, WorkingSetError,
     WorkingSetInvalidation, WorkingSetParts, WorkingSetSnapshot, WORKING_SET_SCHEMA_VERSION,

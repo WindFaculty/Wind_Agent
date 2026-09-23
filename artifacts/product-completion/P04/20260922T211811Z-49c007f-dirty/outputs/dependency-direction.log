@@ -1,0 +1,28 @@
+﻿rtk.exe :    Compiling wind-platform v0.1.0 (D:\code_ca_nhan\WindAgent\platform\wind-platform)
+At D:\code_ca_nhan\WindAgent\scripts\run-p04-gates.ps1:17 char:5
++     & rtk proxy cargo @($gate.args) 2>&1 | Out-File -LiteralPath $log ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...\wind-platform):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling wind-security v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\security\wind-security)
+   Compiling wind-workspace v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\workspace\wind-workspace)
+   Compiling wind-session v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\agent\session\wind-session)
+   Compiling wind-integration-host v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\wind-integration-host)
+   Compiling wind-skills v0.1.0 (D:\code_ca_nhan\WindAgent\capabilities\skills\wind-skills)
+   Compiling wind-capture v0.1.0 (D:\code_ca_nhan\WindAgent\integrations\capture)
+   Compiling wind-adapters v0.1.0 (D:\code_ca_nhan\WindAgent\adapters\wind-adapters)
+   Compiling wind-router v0.1.0 (D:\code_ca_nhan\WindAgent\services\router\wind-router)
+   Compiling wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+   Compiling wind-cli v0.1.0 (D:\code_ca_nhan\WindAgent\apps\cli)
+   Compiling wind-architecture-tests v0.1.0 (D:\code_ca_nhan\WindAgent\crates\wind-architecture-tests)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.49s
+     Running ..\..\tests\architecture\dependency_direction.rs 
+(target\debug\deps\dependency_direction-c8060094d7df4e3f.exe)
+
+running 2 tests
+test no_new_dependency_violations_beyond_recorded_debt ... ok
+test dependency_debt_has_no_stale_entries ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+

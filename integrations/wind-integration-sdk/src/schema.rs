@@ -81,7 +81,12 @@ pub fn validate_arguments(
     Ok(())
 }
 
-fn validate_value(tool: &str, key: &str, schema: &Value, value: &Value) -> Result<(), IntegrationError> {
+fn validate_value(
+    tool: &str,
+    key: &str,
+    schema: &Value,
+    value: &Value,
+) -> Result<(), IntegrationError> {
     let Some(object) = schema.as_object() else {
         return Ok(());
     };

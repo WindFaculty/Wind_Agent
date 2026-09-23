@@ -18,9 +18,7 @@ mod facts;
 mod relations;
 mod retrieval;
 
-pub use facts::{
-    Confidence, EvidenceLevel, FactKind, GenericFact, Provenance, ProvenanceOrigin,
-};
+pub use facts::{Confidence, EvidenceLevel, FactKind, GenericFact, Provenance, ProvenanceOrigin};
 pub use relations::{GenericRelation, GenericRelationKind};
 pub use retrieval::{
     EvidenceChange, EvidenceInvalidator, InvalidatedEvidence, RevalidationOutcome,

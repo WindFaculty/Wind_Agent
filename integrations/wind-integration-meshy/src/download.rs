@@ -143,7 +143,9 @@ fn extension_of(url: &str) -> String {
 
 fn describe(error: &FetchError) -> String {
     match error {
-        FetchError::Expired { status } => format!("URL still expired after refresh (HTTP {status})"),
+        FetchError::Expired { status } => {
+            format!("URL still expired after refresh (HTTP {status})")
+        }
         FetchError::NotFound => "object not found (HTTP 404)".to_string(),
         FetchError::Transport { message } => message.clone(),
     }

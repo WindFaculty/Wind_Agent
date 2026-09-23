@@ -77,7 +77,6 @@ pub enum CaptureError {
     Busy(String),
 
     // --- WP06 native media path (FND-05, AC12/AC14) ---
-
     #[error("ffmpeg is not available: {0}")]
     FFmpegUnavailable(String),
 

@@ -105,8 +105,8 @@ pub use scheduler::{
     RestartPlan, Scheduler, SchedulerConfig, SchedulerError,
 };
 pub use tasks::{
-    can_transition, transition, validate, OutputContract, InputRef, Assignment, AssignmentId,
-    DagError, DagLimits, EvidenceRef, InMemoryTaskGraphStore, RecoveryAction, RecoveryPolicy,
+    can_transition, transition, validate, Assignment, AssignmentId, DagError, DagLimits,
+    EvidenceRef, InMemoryTaskGraphStore, InputRef, OutputContract, RecoveryAction, RecoveryPolicy,
     ResourceMode, ResourceRequirement, StoreError, TaskEdge, TaskGraphStore, TaskNode, TaskSpec,
     TransitionError, ValidatedDag, VersionPin, WorkerOutput, WorkerResult, WorkerRole,
     WorkerStatus,

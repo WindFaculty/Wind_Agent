@@ -19,7 +19,9 @@ mod support;
 use std::path::Path;
 use std::time::Duration;
 
-use support::{create_request, wait_until, write_router_config, ChildRouter, FaultMode, FaultServer};
+use support::{
+    create_request, wait_until, write_router_config, ChildRouter, FaultMode, FaultServer,
+};
 use wind_model::domain::ProviderErrorKind;
 use wind_router::budget_journal::SqliteBudgetJournal;
 use wind_router::{BudgetJournal, BudgetPolicy, RequestState};
@@ -107,7 +109,11 @@ fn p02_a06_crash_after_reserve_keeps_the_hold_and_blocks_overspend() {
         .wait_for_exit(Duration::from_secs(30))
         .expect("the router aborts at the reserve window");
     assert!(!exit.success(), "the fault point aborts the process");
-    assert_eq!(server.hits(), 0, "no provider call happened before the crash");
+    assert_eq!(
+        server.hits(),
+        0,
+        "no provider call happened before the crash"
+    );
 
     // The durable journal kept the hold. Reading it now converts the dead
     // process's Held row into an Unknown upper bound.
@@ -236,10 +242,7 @@ fn p02_a06_crash_after_settlement_recovers_the_cost_exactly_once() {
     let mut crashed = ChildRouter::spawn_raw(
         &db,
         &config,
-        &[(
-            "WIND_ROUTER_FAULT_POINT",
-            "budget_after_settle".to_string(),
-        )],
+        &[("WIND_ROUTER_FAULT_POINT", "budget_after_settle".to_string())],
     );
     crashed.wait_healthy().expect("crashed router was healthy");
     crashed

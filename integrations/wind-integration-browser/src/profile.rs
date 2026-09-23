@@ -146,7 +146,8 @@ impl EdgeProfile {
     }
 
     fn write_session(&self, state: &SessionState) -> Result<(), ProfileError> {
-        let raw = serde_json::to_string_pretty(state).map_err(|error| ProfileError::Io(error.to_string()))?;
+        let raw = serde_json::to_string_pretty(state)
+            .map_err(|error| ProfileError::Io(error.to_string()))?;
         fs::write(self.session_path(), raw).map_err(io_error)
     }
 

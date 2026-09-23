@@ -1,0 +1,18 @@
+{
+    "profile_name":  "WindAgent.Sandbox.Diagnostic.20260922211858",
+    "display_name":  "WindAgent.Sandbox.Diagnostic.20260922211858",
+    "description":  "WindAgent.Sandbox.Diagnostic.20260922211858",
+    "capability_count":  0,
+    "parameter_limits_valid":  true,
+    "user_sid":  "S-1-5-21-2207964373-2532131680-3497652986-1004",
+    "token_impersonation_level":  "None",
+    "token_elevated_role":  false,
+    "localappdata":  "C:\\Users\\Admin\\AppData\\Local",
+    "localappdata_exists":  true,
+    "packages_exists":  true,
+    "derive_hr":  "0x00000000",
+    "appcontainer_sid":  "S-1-15-2-3834009398-2432018160-1835187933-889347576-2865399289-3434753906-1366607451",
+    "folder_before_hr":  "0x80070002",
+    "create_hr":  "0x80070002",
+    "folder_after_hr":  "0x80070002"
+}

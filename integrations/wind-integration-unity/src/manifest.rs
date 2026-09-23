@@ -94,10 +94,9 @@ impl UnityProjectManifest {
     pub fn upsert_assets(&mut self, assets: &[UnityAssetEntry]) -> usize {
         let mut added = 0;
         for asset in assets {
-            let known = self
-                .assets
-                .iter()
-                .any(|existing| existing.guid == asset.guid || existing.project_path == asset.project_path);
+            let known = self.assets.iter().any(|existing| {
+                existing.guid == asset.guid || existing.project_path == asset.project_path
+            });
             if !known {
                 self.assets.push(asset.clone());
                 added += 1;
@@ -107,7 +106,8 @@ impl UnityProjectManifest {
     }
 
     pub fn record_scene(&mut self, scene: UnitySceneEntry) {
-        self.scenes.retain(|existing| existing.scene_id != scene.scene_id);
+        self.scenes
+            .retain(|existing| existing.scene_id != scene.scene_id);
         self.scenes.push(scene);
     }
 
@@ -116,7 +116,9 @@ impl UnityProjectManifest {
     }
 
     pub fn asset_by_path(&self, project_path: &str) -> Option<&UnityAssetEntry> {
-        self.assets.iter().find(|asset| asset.project_path == project_path)
+        self.assets
+            .iter()
+            .find(|asset| asset.project_path == project_path)
     }
 
     pub fn asset_count(&self) -> usize {
@@ -158,8 +160,9 @@ impl UnityProjectManifest {
     }
 
     pub fn from_json(raw: &str) -> Result<Self, UnityError> {
-        serde_json::from_str(raw)
-            .map_err(|error| UnityError::ProbeUnusable(format!("invalid project manifest: {error}")))
+        serde_json::from_str(raw).map_err(|error| {
+            UnityError::ProbeUnusable(format!("invalid project manifest: {error}"))
+        })
     }
 }
 
@@ -182,8 +185,14 @@ mod tests {
     #[test]
     fn re_importing_the_same_asset_never_duplicates_the_inventory() {
         let mut manifest = UnityProjectManifest::new("PilotProject", "2021.3.42f1");
-        assert_eq!(manifest.upsert_assets(&[entry("Assets/WindImported/Models/hero.glb", "abc")]), 1);
-        assert_eq!(manifest.upsert_assets(&[entry("Assets/WindImported/Models/hero.glb", "abc")]), 0);
+        assert_eq!(
+            manifest.upsert_assets(&[entry("Assets/WindImported/Models/hero.glb", "abc")]),
+            1
+        );
+        assert_eq!(
+            manifest.upsert_assets(&[entry("Assets/WindImported/Models/hero.glb", "abc")]),
+            0
+        );
         assert_eq!(manifest.asset_count(), 1);
         manifest.verify_unique().unwrap();
     }

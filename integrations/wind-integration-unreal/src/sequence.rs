@@ -78,7 +78,9 @@ impl CameraCut {
 
     pub fn validate(&self) -> Result<(), UnrealError> {
         if self.camera_name.trim().is_empty() {
-            return Err(UnrealError::Invalid("camera cut has no camera name".to_string()));
+            return Err(UnrealError::Invalid(
+                "camera cut has no camera name".to_string(),
+            ));
         }
         if self.focal_length_mm <= 0.0 {
             return Err(UnrealError::Invalid(format!(
@@ -148,7 +150,10 @@ impl ShotDefinition {
             return Err(UnrealError::Invalid("shot has no id".to_string()));
         }
         if self.fps == 0 {
-            return Err(UnrealError::Invalid(format!("shot {} has zero fps", self.shot_id)));
+            return Err(UnrealError::Invalid(format!(
+                "shot {} has zero fps",
+                self.shot_id
+            )));
         }
         self.camera.validate()
     }
@@ -209,7 +214,9 @@ impl LevelSequenceRevision {
             return Err(UnrealError::Invalid("sequence has no id".to_string()));
         }
         if self.revision == 0 {
-            return Err(UnrealError::Invalid("sequence revision must be >= 1".to_string()));
+            return Err(UnrealError::Invalid(
+                "sequence revision must be >= 1".to_string(),
+            ));
         }
         if self.fps == 0 {
             return Err(UnrealError::Invalid("sequence has zero fps".to_string()));
@@ -246,12 +253,16 @@ impl LevelSequenceRevision {
     }
 
     pub fn total_duration_seconds(&self) -> f64 {
-        self.shots.iter().map(ShotDefinition::duration_seconds).sum()
+        self.shots
+            .iter()
+            .map(ShotDefinition::duration_seconds)
+            .sum()
     }
 
     /// Stable identity of the exact revision (canonical JSON SHA-256).
     pub fn sha256(&self) -> Result<String, UnrealError> {
-        let json = serde_json::to_string(self).map_err(|error| UnrealError::Invalid(error.to_string()))?;
+        let json =
+            serde_json::to_string(self).map_err(|error| UnrealError::Invalid(error.to_string()))?;
         Ok(sha256_hex(json.as_bytes()))
     }
 
@@ -414,15 +425,34 @@ mod tests {
             .unwrap();
         assert_eq!(number, 2);
         assert_eq!(sequence.revision(1).unwrap().sha256().unwrap(), before);
-        assert_eq!(sequence.revision(1).unwrap().shot("shot_03").unwrap().camera.focal_length_mm, 24.0);
-        assert_eq!(sequence.pinned().shot("shot_03").unwrap().camera.focal_length_mm, 85.0);
+        assert_eq!(
+            sequence
+                .revision(1)
+                .unwrap()
+                .shot("shot_03")
+                .unwrap()
+                .camera
+                .focal_length_mm,
+            24.0
+        );
+        assert_eq!(
+            sequence
+                .pinned()
+                .shot("shot_03")
+                .unwrap()
+                .camera
+                .focal_length_mm,
+            85.0
+        );
         assert_eq!(sequence.pinned().parent_revision, Some(1));
     }
 
     #[test]
     fn an_in_place_edit_of_a_pinned_revision_is_refused() {
         let mut sequence = LevelSequence::new(three_shot_revision()).unwrap();
-        let error = sequence.mutate_pinned(|revision| revision.fps = 24).unwrap_err();
+        let error = sequence
+            .mutate_pinned(|revision| revision.fps = 24)
+            .unwrap_err();
         assert_eq!(error.code(), "UNREAL_FROZEN_REVISION");
         assert_eq!(sequence.pinned().fps, 60);
     }

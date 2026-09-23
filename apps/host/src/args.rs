@@ -151,7 +151,12 @@ mod tests {
         assert_eq!(parsed.max_concurrent_clients, Some(12));
         assert!(matches!(
             HostArgs::parse(args(&[
-                "--channel", "default", "--workspace", "C:/ws", "--max-clients", "0",
+                "--channel",
+                "default",
+                "--workspace",
+                "C:/ws",
+                "--max-clients",
+                "0",
             ])),
             Err(ArgError::Invalid("max-clients", _))
         ));

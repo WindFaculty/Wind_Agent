@@ -73,8 +73,9 @@ impl DownloadPolicy {
         } else {
             base.join(candidate)
         };
-        let resolved = normalize(&joined)
-            .ok_or_else(|| DownloadPolicyError::EscapesRoot { dest: dest.to_string() })?;
+        let resolved = normalize(&joined).ok_or_else(|| DownloadPolicyError::EscapesRoot {
+            dest: dest.to_string(),
+        })?;
 
         if let Some(root) = &self.allowed_root {
             let root = normalize(root).unwrap_or_else(|| root.clone());

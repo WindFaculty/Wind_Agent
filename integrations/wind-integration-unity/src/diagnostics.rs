@@ -104,7 +104,11 @@ pub fn parse_compile_output(raw: &str) -> Vec<CompileDiagnostic> {
         }
         let code = format!("CS{}", &after[..digits_end]);
         let rest = after[digits_end..].trim_start();
-        let message = rest.strip_prefix(':').map(str::trim).unwrap_or(rest).to_string();
+        let message = rest
+            .strip_prefix(':')
+            .map(str::trim)
+            .unwrap_or(rest)
+            .to_string();
         let (file, line_number, column) = parse_location(&line[..index]);
         diagnostics.push(CompileDiagnostic {
             code,
@@ -180,7 +184,11 @@ pub fn parse_test_runner_json(raw: &str) -> Result<TestRunReport, UnityError> {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string(),
-                duration_ms: result.get("duration").and_then(Value::as_f64).unwrap_or(0.0) * 1000.0,
+                duration_ms: result
+                    .get("duration")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0)
+                    * 1000.0,
             });
         }
     }
@@ -360,7 +368,10 @@ mod tests {
     #[test]
     fn a_compile_error_never_succeeds() {
         let outcome = classify_unity_run(1, "Assets/A.cs(1,1): error CS1002: bad", "");
-        assert!(matches!(outcome, UnityOperationOutcome::CompileFailed { .. }));
+        assert!(matches!(
+            outcome,
+            UnityOperationOutcome::CompileFailed { .. }
+        ));
         assert!(!outcome.succeeded());
     }
 

@@ -26,9 +26,10 @@ pub mod transport;
 
 pub use client::{Backoff, ControlClient, ControlClientError};
 pub use contract::{
-    ControlService, HealthView, SnapshotView, TaskSummaryView, TaskView, DEFAULT_TAIL_BATCH,
-    DEFAULT_TAIL_RETENTION, MAX_TAIL_BATCH,
+    AgentSummaryView, ControlService, HealthView, SnapshotView, TaskSummaryView, TaskTreeRowView,
+    TaskView, TurnTreeView, DEFAULT_TAIL_BATCH, DEFAULT_TAIL_RETENTION, MAX_TAIL_BATCH,
 };
+pub use execution::RouterProgressStore;
 pub use handler::RuntimeControl;
 pub use pipe_transport::PipeTransport;
 pub use projection::{AppliedBatch, ControlProjection, ProjectionError};

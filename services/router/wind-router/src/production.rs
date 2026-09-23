@@ -38,10 +38,12 @@ use wind_model::domain::{
 use wind_model::ports::CredentialResolver;
 use wind_model::routing::{InMemoryProviderHealthStore, ModelAccessPolicy, ReliabilityPolicy};
 
+use crate::budget::{
+    BudgetLedger, BudgetPolicy, CatalogCostEstimator, DEFAULT_BUDGET_CAP_USD, DEFAULT_MAX_INFLIGHT,
+};
 use crate::dispatch::DispatchPolicy;
 use crate::ids::RouterIdSource;
 use crate::pool::{CredentialConfig, CredentialPool, QuotaPolicy};
-use crate::budget::{BudgetLedger, BudgetPolicy, CatalogCostEstimator, DEFAULT_BUDGET_CAP_USD, DEFAULT_MAX_INFLIGHT};
 use crate::retention::RetentionPolicy;
 use crate::router::{RouterBackend, RouterService};
 use crate::timeout::TimeoutProfile;
@@ -627,7 +629,9 @@ pub fn build_service_with_config_path(
                 .map(std::path::PathBuf::from)
         })
         .unwrap_or_else(|| db_path.to_path_buf());
-    let journal = Arc::new(crate::budget_journal::SqliteBudgetJournal::open(&ledger_path)?);
+    let journal = Arc::new(crate::budget_journal::SqliteBudgetJournal::open(
+        &ledger_path,
+    )?);
     let ledger = Arc::new(BudgetLedger::with_journal(policy, journal)?);
     service = service.with_budget(
         Arc::clone(&ledger),
@@ -889,8 +893,7 @@ fn reliability_policy(config: &RouterConfig) -> ReliabilityPolicy {
         policy.health.rate_limit_cooldown_ms = value;
     }
     if let Some(value) = config.quota.max_rate_limit_cooldown_ms {
-        policy.health.rate_limit_cooldown_max_ms =
-            value.max(policy.health.rate_limit_cooldown_ms);
+        policy.health.rate_limit_cooldown_max_ms = value.max(policy.health.rate_limit_cooldown_ms);
     }
     if let Some(value) = config.quota.auth_quarantine_ms {
         policy.health.auth_cooldown_ms = value;

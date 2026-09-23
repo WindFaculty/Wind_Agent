@@ -20,6 +20,4 @@ pub use dispatch::{
 pub use lease::{AssignmentLease, LeaseError, LeaseTable};
 pub use lifecycle::{decide, LifecycleDecision};
 pub use ready_queue::{QueueError, ReadyQueue};
-pub use restart::{
-    reconcile, ChildObservation, RestartAction, RestartDecision, RestartPlan,
-};
+pub use restart::{reconcile, ChildObservation, RestartAction, RestartDecision, RestartPlan};

@@ -13,6 +13,7 @@ const state = {
   onboarding: null,
   activeOperation: null,
   openTaskId: null,
+  currentTask: null,
   pollTimer: null,
 };
 
@@ -82,23 +83,32 @@ function renderOnboarding(snapshot) {
   text("host-line", snapshot.host.reachable ? `host: pid ${snapshot.host.pid}` : "host: offline");
 
   const body = $("deps-table").querySelector("tbody");
-  body.innerHTML = "";
+  body.replaceChildren();
   for (const dependency of snapshot.dependencies.statuses) {
     const row = document.createElement("tr");
-    row.innerHTML = `
-      <td>${dependency.name}</td>
-      <td class="${dependency.detected ? "" : "muted"}">${dependency.detected ? "detected" : "missing"}</td>
-      <td class="mono">${dependency.path || ""}</td>
-      <td class="mono">${dependency.version || ""}</td>`;
+    const values = [
+      dependency.name,
+      dependency.detected ? "detected" : "missing",
+      dependency.path || "",
+      dependency.version || "",
+    ];
+    values.forEach((value, index) => {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      if (index === 1 && !dependency.detected) cell.className = "muted";
+      if (index >= 2) cell.className = "mono";
+      row.appendChild(cell);
+    });
     body.appendChild(row);
   }
+  updateControlAvailability(state.currentTask);
 }
 
 function renderVerification(verification) {
   if (!verification) return "";
   const cls = verification.passed ? "passed" : "failed";
   return `<div class="verification ${cls}">
-    <strong>verification: ${verification.state}</strong>
+    <strong>verification: ${escapeHtml(verification.state)}</strong>
     <span class="muted"> (${verification.passed_checks}/${verification.required_checks} required checks passed${
       verification.failed_checks ? `, ${verification.failed_checks} failed` : ""
     })</span>
@@ -126,7 +136,7 @@ function renderDeliverable(targetId, deliverable) {
     return;
   }
   node.innerHTML = `
-    <p><span class="badge ${badgeClass(deliverable.state)}">${deliverable.state}</span>
+    <p><span class="badge ${badgeClass(deliverable.state)}">${escapeHtml(deliverable.state)}</span>
     <span class="muted"> ${escapeHtml(deliverable.note || "")}</span></p>
     ${deliverable.failure ? `<p class="muted">failure: ${escapeHtml(deliverable.failure)}</p>` : ""}
     ${renderVerification(deliverable.verification)}
@@ -148,20 +158,68 @@ function renderOperation(view) {
   badge.textContent = view.state;
   badge.className = `badge ${badgeClass(view.state)}`;
   text("op-effect", `effect: ${view.effect_state}`);
-  text("op-note", `${view.note}${view.cancel_requested ? " (cancel requested)" : ""}`);
+  const route = view.router_progress
+    ? ` · ${view.router_progress.state} (${view.router_progress.model_id})`
+    : "";
+  text("op-note", `${view.note}${route}${view.cancel_requested ? " (cancel requested)" : ""}`);
   $("op-cancel").disabled = view.terminal || view.cancel_requested;
   renderDeliverable("op-deliverable", view.deliverable);
 }
 
 function renderRun(poll) {
+  state.currentTask = poll.task;
   $("run-panel").classList.remove("hidden");
   text("run-title", poll.task.session_id);
   const badge = $("run-state");
   badge.textContent = poll.task.session_state;
   badge.className = `badge ${badgeClass(poll.task.session_state)}`;
   text("run-step", poll.current_step ? `last event: ${poll.current_step}` : "");
+  text(
+    "run-tree-summary",
+    `Durable snapshot: ${poll.task.turn_rows.length} turn(s), ${poll.task.tasks} task(s), ${poll.task.agent_rows.length} agent(s).`
+  );
   text("run-note", poll.resnapshot_required ? `resnapshot: ${poll.note}` : poll.note);
+  updateControlAvailability(poll.task);
   renderDeliverable("run-deliverable", poll.deliverable);
+  const tree = $("run-task-tree");
+  tree.replaceChildren();
+  for (const turn of poll.task.turn_rows) {
+    const turnNode = document.createElement("li");
+    const phase = turn.execution_phase ? ` · ${turn.execution_phase}` : "";
+    turnNode.textContent = `Turn ${turn.ordinal} · ${turn.state}${phase} · ${turn.turn_id}`;
+    const taskList = document.createElement("ul");
+    for (const task of turn.tasks) {
+      const taskNode = document.createElement("li");
+      taskNode.textContent = `Task · ${task.state} · ${task.task_id}`;
+      taskList.appendChild(taskNode);
+    }
+    if (turn.tasks.length === 0) {
+      const empty = document.createElement("li");
+      empty.className = "muted";
+      empty.textContent = "No task rows for this turn";
+      taskList.appendChild(empty);
+    }
+    turnNode.appendChild(taskList);
+    tree.appendChild(turnNode);
+  }
+  if (poll.task.agent_rows.length > 0) {
+    const agents = document.createElement("li");
+    agents.textContent = "Agents";
+    const agentList = document.createElement("ul");
+    for (const agent of poll.task.agent_rows) {
+      const agentNode = document.createElement("li");
+      agentNode.textContent = `${agent.state} · ${agent.agent_id}`;
+      agentList.appendChild(agentNode);
+    }
+    agents.appendChild(agentList);
+    tree.appendChild(agents);
+  }
+  if (tree.childElementCount === 0) {
+    const empty = document.createElement("li");
+    empty.className = "muted";
+    empty.textContent = "No durable turn or task rows yet";
+    tree.appendChild(empty);
+  }
   const events = $("run-events");
   events.innerHTML = "";
   for (const event of poll.events.slice(-80)) {
@@ -169,6 +227,24 @@ function renderRun(poll) {
     item.textContent = `#${event.sequence} ${event.kind}`;
     events.appendChild(item);
   }
+}
+
+function updateControlAvailability(task) {
+  if (!task) return;
+  const taskState = task.session_state;
+  const terminal = ["COMPLETED", "FAILED", "CANCELLED", "ARCHIVED"].includes(taskState);
+  const stopped = Boolean(state.onboarding && state.onboarding.host.emergency_stopped);
+  const controls = {
+    pause: [taskState === "ACTIVE", "Pause is available while the session is active."],
+    resume: [taskState === "PAUSED", "Resume is available while the session is paused."],
+    cancel: [!terminal, "This session is already terminal."],
+    emergency_stop: [!stopped, "The host is already emergency-stopped."],
+  };
+  document.querySelectorAll("button[data-control]").forEach((button) => {
+    const [enabled, reason] = controls[button.dataset.control] || [false, "Unsupported control."];
+    button.disabled = !enabled;
+    button.title = enabled ? "" : reason;
+  });
 }
 
 /* ------------------------------------------------------------ commands -- */
@@ -193,15 +269,28 @@ async function refreshTasks() {
   try {
     const tasks = await call("list_tasks");
     const body = $("tasks-table").querySelector("tbody");
-    body.innerHTML = "";
+    body.replaceChildren();
     for (const task of tasks) {
       const row = document.createElement("tr");
-      row.innerHTML = `
-        <td class="mono">${escapeHtml(task.session_id)}</td>
-        <td><span class="badge ${badgeClass(task.session_state)}">${task.session_state}</span></td>
-        <td>${task.revision}</td>
-        <td class="mono">${escapeHtml(task.updated_at)}</td>
-        <td><button data-open="${escapeHtml(task.session_id)}">Open</button></td>`;
+      const session = document.createElement("td");
+      session.className = "mono";
+      session.textContent = task.session_id;
+      const statusCell = document.createElement("td");
+      const badge = document.createElement("span");
+      badge.className = `badge ${badgeClass(task.session_state)}`;
+      badge.textContent = task.session_state;
+      statusCell.appendChild(badge);
+      const revision = document.createElement("td");
+      revision.textContent = task.revision;
+      const updated = document.createElement("td");
+      updated.className = "mono";
+      updated.textContent = task.updated_at;
+      const action = document.createElement("td");
+      const open = document.createElement("button");
+      open.dataset.open = task.session_id;
+      open.textContent = "Open";
+      action.appendChild(open);
+      row.append(session, statusCell, revision, updated, action);
       body.appendChild(row);
     }
     body.querySelectorAll("button[data-open]").forEach((button) => {
@@ -328,10 +417,15 @@ $("profile-write").addEventListener("click", async () => {
 });
 
 $("mission-submit").addEventListener("click", async () => {
+  const submit = $("mission-submit");
+  if (submit.disabled) return;
+  submit.disabled = true;
   try {
     text("mission-note", "submitting...");
     const acceptance = await call("accept_mission", {
       goal: $("goal-input").value,
+      constraints: $("constraints-input").value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean),
+      acceptanceCriteria: $("criteria-input").value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean),
       verifyCommand: $("verify-command").value || null,
       verifyArgs: ($("verify-args").value || "").split(" ").filter(Boolean),
     });
@@ -348,6 +442,8 @@ $("mission-submit").addEventListener("click", async () => {
   } catch (error) {
     showError("mission", error);
     text("mission-note", `mission failed: ${error && error.message ? error.message : error}`);
+  } finally {
+    submit.disabled = false;
   }
 });
 

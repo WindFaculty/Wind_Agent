@@ -68,6 +68,10 @@
       <section id="tab-mission" class="tab-panel">
         <label for="goal-input">Goal</label>
         <textarea id="goal-input" rows="4" placeholder="Use the filesystem tools to fix the bug in bug.txt ..."></textarea>
+        <label for="constraints-input">Constraints (one per line)</label>
+        <textarea id="constraints-input" rows="3" placeholder="Keep the public API stable"></textarea>
+        <label for="criteria-input">Acceptance criteria (one per line)</label>
+        <textarea id="criteria-input" rows="3" placeholder="The regression test passes"></textarea>
         <div class="row">
           <label for="verify-command">Verify command</label>
           <input id="verify-command" type="text" placeholder="cmd" class="narrow" />
@@ -111,7 +115,9 @@
             <button data-control="emergency_stop" class="danger">Emergency stop</button>
             <span class="muted" id="control-note"></span>
           </div>
+          <p class="muted" id="run-tree-summary"></p>
           <p class="muted" id="run-note"></p>
+          <ul id="run-task-tree" class="events tree"></ul>
           <div id="run-deliverable"></div>
           <h3>Events</h3>
           <ul id="run-events" class="events"></ul>

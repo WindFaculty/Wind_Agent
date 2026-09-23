@@ -44,14 +44,8 @@ impl EngineVersion {
 
     pub fn parsed(&self) -> (u32, u32) {
         let mut parts = self.version.split('.');
-        let major = parts
-            .next()
-            .and_then(|part| part.parse().ok())
-            .unwrap_or(0);
-        let minor = parts
-            .next()
-            .and_then(|part| part.parse().ok())
-            .unwrap_or(0);
+        let major = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
+        let minor = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
         (major, minor)
     }
 
@@ -87,15 +81,18 @@ impl BridgeSpike {
                 "unreal.inspect_world" => BridgeDecision {
                     operation: operation.to_string(),
                     bridge: BridgeKind::RemoteControl,
-                    reason: "the world outliner and property endpoints expose the world graph".to_string(),
+                    reason: "the world outliner and property endpoints expose the world graph"
+                        .to_string(),
                     minimum_version: "4.27".to_string(),
-                    runtime_limit: "remote-control endpoint must be enabled in the editor".to_string(),
+                    runtime_limit: "remote-control endpoint must be enabled in the editor"
+                        .to_string(),
                 },
                 "unreal.list_assets" | "unreal.set_property" | "unreal.import_asset" => {
                     BridgeDecision {
                         operation: operation.to_string(),
                         bridge: BridgeKind::EditorScripting,
-                        reason: "asset registry and property changes are editor-scripting APIs".to_string(),
+                        reason: "asset registry and property changes are editor-scripting APIs"
+                            .to_string(),
                         minimum_version: "4.26".to_string(),
                         runtime_limit: "editor-only; does not run in a packaged game".to_string(),
                     }
@@ -103,16 +100,19 @@ impl BridgeSpike {
                 "unreal.validate" => BridgeDecision {
                     operation: operation.to_string(),
                     bridge: BridgeKind::NativePlugin,
-                    reason: "deep asset validation needs engine internals exposed by the plugin".to_string(),
+                    reason: "deep asset validation needs engine internals exposed by the plugin"
+                        .to_string(),
                     minimum_version: "5.0".to_string(),
                     runtime_limit: "plugin must be compiled against the project engine".to_string(),
                 },
                 other => BridgeDecision {
                     operation: other.to_string(),
                     bridge: BridgeKind::RemoteControl,
-                    reason: "viewport capture is streamed through the remote-control endpoint".to_string(),
+                    reason: "viewport capture is streamed through the remote-control endpoint"
+                        .to_string(),
                     minimum_version: "4.27".to_string(),
-                    runtime_limit: "requires a rendering RHI; headless mode has no viewport".to_string(),
+                    runtime_limit: "requires a rendering RHI; headless mode has no viewport"
+                        .to_string(),
                 },
             };
             decisions.push(decision);

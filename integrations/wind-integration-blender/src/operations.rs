@@ -305,7 +305,10 @@ mod tests {
     use std::sync::Arc;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("wind-blender-ops-{name}-{}", crate::manifest::now_ms()));
+        let dir = std::env::temp_dir().join(format!(
+            "wind-blender-ops-{name}-{}",
+            crate::manifest::now_ms()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -350,7 +353,9 @@ mod tests {
         let checkpoints = CheckpointStore::new(dir.join("checkpoints"));
         let guard = OperationGuard::open(lock.clone(), &blend, "op_1", checkpoints).unwrap();
         std::fs::write(&blend, b"corrupted").unwrap();
-        guard.rollback(&BlenderError::Timeout { timeout_ms: 1 }).unwrap();
+        guard
+            .rollback(&BlenderError::Timeout { timeout_ms: 1 })
+            .unwrap();
         assert_eq!(std::fs::read(&blend).unwrap(), b"original");
         assert!(!lock.is_locked(&blend));
         std::fs::remove_dir_all(dir).ok();

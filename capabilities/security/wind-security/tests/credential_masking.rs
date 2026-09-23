@@ -53,7 +53,10 @@ fn test_canary_secret_scrubbing_and_masking() {
     let typed = Secret::from_sensitive(CANARY.to_string());
     assert_eq!(typed.expose(), CANARY);
     let sanitized = redact_text(&format!("inline {typed}"));
-    assert!(!sanitized.contains(CANARY), "typed secret leaked: {sanitized}");
+    assert!(
+        !sanitized.contains(CANARY),
+        "typed secret leaked: {sanitized}"
+    );
 
     clear_registered_secrets();
 }
@@ -121,9 +124,7 @@ fn test_credential_references_preserved_while_embedded_secrets_scrubbed() {
     clear_registered_secrets();
     register_secret(CANARY);
 
-    let log_line = format!(
-        "resolving {CREDENTIAL_REF} with {ENV_REF}; raw value {CANARY} present"
-    );
+    let log_line = format!("resolving {CREDENTIAL_REF} with {ENV_REF}; raw value {CANARY} present");
     let sanitized = redact_text(&log_line);
 
     assert!(

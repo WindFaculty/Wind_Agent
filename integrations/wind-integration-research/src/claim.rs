@@ -63,7 +63,12 @@ pub struct Claim {
 }
 
 impl Claim {
-    pub fn new(claim_id: impl Into<String>, kind: ClaimKind, topic: impl Into<String>, statement: impl Into<String>) -> Self {
+    pub fn new(
+        claim_id: impl Into<String>,
+        kind: ClaimKind,
+        topic: impl Into<String>,
+        statement: impl Into<String>,
+    ) -> Self {
         Self {
             claim_id: claim_id.into(),
             kind,

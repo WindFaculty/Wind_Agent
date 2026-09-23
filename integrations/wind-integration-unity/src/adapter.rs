@@ -65,7 +65,10 @@ impl UnityAdapter {
     fn execute(&mut self, call: &AdapterCall) -> Result<AdapterOutcome, AdapterError> {
         let support = self.bridge.support();
         if let Some(gap) = support.gap(&call.tool) {
-            let reason = gap.reason.clone().unwrap_or_else(|| "not probed".to_string());
+            let reason = gap
+                .reason
+                .clone()
+                .unwrap_or_else(|| "not probed".to_string());
             return Ok(AdapterOutcome::Blocked {
                 reason: format!("capability gap for {}: {reason}", gap.operation),
             });
@@ -330,7 +333,10 @@ mod tests {
             }
             other => panic!("unexpected outcome {other:?}"),
         }
-        assert_eq!(adapter.bridge().query_operation("missing"), OperationQuery::Absent);
+        assert_eq!(
+            adapter.bridge().query_operation("missing"),
+            OperationQuery::Absent
+        );
     }
 
     #[test]

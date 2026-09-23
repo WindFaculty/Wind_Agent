@@ -96,11 +96,9 @@ impl fmt::Display for ResourceConflict {
             ResourceConflict::HeldBy { key, holder } => {
                 write!(f, "resource {key} is held by {holder}")
             }
-            ResourceConflict::Deadlock { holder, cycle } => write!(
-                f,
-                "deadlock for {holder}: {}",
-                cycle.join(" -> ")
-            ),
+            ResourceConflict::Deadlock { holder, cycle } => {
+                write!(f, "deadlock for {holder}: {}", cycle.join(" -> "))
+            }
             ResourceConflict::Timeout { key } => write!(f, "timed out waiting for {key}"),
             ResourceConflict::UnknownResource(key) => write!(f, "unknown resource {key}"),
         }
@@ -130,9 +128,7 @@ impl ResourceArbiter {
     pub fn leases_of(&self, holder: &str) -> Vec<&ResourceLease> {
         self.leases
             .values()
-            .filter(|lease| {
-                lease.holder == holder && lease.state == LeaseHoldState::Active
-            })
+            .filter(|lease| lease.holder == holder && lease.state == LeaseHoldState::Active)
             .collect()
     }
 
@@ -196,10 +192,7 @@ impl ResourceArbiter {
                 .unwrap_or_else(|| (requests[0].key.clone(), String::new()));
             // Keep the wait-for edge so a later request from the blocker can
             // complete the cycle and be reported as a deadlock.
-            return Err(ResourceConflict::HeldBy {
-                key,
-                holder: other,
-            });
+            return Err(ResourceConflict::HeldBy { key, holder: other });
         }
 
         let mut grants = Vec::new();
@@ -395,10 +388,22 @@ mod tests {
         let a = key(ResourceKind::Project, "c:/a");
         let b = key(ResourceKind::Project, "c:/b");
         arbiter
-            .acquire("w1", vec![LeaseRequest::exclusive(a.clone())], 0, 1000, None)
+            .acquire(
+                "w1",
+                vec![LeaseRequest::exclusive(a.clone())],
+                0,
+                1000,
+                None,
+            )
             .unwrap();
         arbiter
-            .acquire("w2", vec![LeaseRequest::exclusive(b.clone())], 0, 1000, None)
+            .acquire(
+                "w2",
+                vec![LeaseRequest::exclusive(b.clone())],
+                0,
+                1000,
+                None,
+            )
             .unwrap();
         // w1 waits on b (held by w2)
         assert!(matches!(
@@ -419,7 +424,13 @@ mod tests {
         let mut arbiter = ResourceArbiter::new();
         let gpu = key(ResourceKind::Gpu, "gpu0");
         let conflict = arbiter
-            .acquire("w1", vec![LeaseRequest::exclusive(gpu)], 500, 1000, Some(100))
+            .acquire(
+                "w1",
+                vec![LeaseRequest::exclusive(gpu)],
+                500,
+                1000,
+                Some(100),
+            )
             .unwrap_err();
         assert!(matches!(conflict, ResourceConflict::Timeout { .. }));
     }

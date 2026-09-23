@@ -186,12 +186,18 @@ impl Quantity {
 
     pub fn add(&self, other: &Quantity) -> Result<Quantity, ResearchError> {
         let converted = other.convert_to(&self.unit)?;
-        Ok(Quantity::new(self.value + converted.value, self.unit.clone()))
+        Ok(Quantity::new(
+            self.value + converted.value,
+            self.unit.clone(),
+        ))
     }
 
     pub fn subtract(&self, other: &Quantity) -> Result<Quantity, ResearchError> {
         let converted = other.convert_to(&self.unit)?;
-        Ok(Quantity::new(self.value - converted.value, self.unit.clone()))
+        Ok(Quantity::new(
+            self.value - converted.value,
+            self.unit.clone(),
+        ))
     }
 
     pub fn multiply(&self, other: &Quantity) -> Result<Quantity, ResearchError> {
@@ -217,7 +223,9 @@ impl Quantity {
             (_, Dimension::Ratio | Dimension::Count) => {
                 Ok(Quantity::new(self.value / other.value, self.unit.clone()))
             }
-            (left, right) if left == right => Ok(Quantity::new(self.value / other.value, Unit::ratio())),
+            (left, right) if left == right => {
+                Ok(Quantity::new(self.value / other.value, Unit::ratio()))
+            }
             _ => Err(ResearchError::UnitMismatch {
                 left: self.unit.code.clone(),
                 right: other.unit.code.clone(),
@@ -242,7 +250,11 @@ pub struct NormalizedValue {
 }
 
 impl NormalizedValue {
-    pub fn normalize(quantity: &Quantity, target: &Unit, reason: impl Into<String>) -> Result<Self, ResearchError> {
+    pub fn normalize(
+        quantity: &Quantity,
+        target: &Unit,
+        reason: impl Into<String>,
+    ) -> Result<Self, ResearchError> {
         let converted = quantity.convert_to(target)?;
         let mut lineage = Lineage::default();
         lineage.record(&quantity.unit, target, reason);
@@ -283,9 +295,12 @@ mod tests {
 
     #[test]
     fn lineage_records_the_transformation() {
-        let normalized =
-            NormalizedValue::normalize(&Quantity::new(100.0, Unit::fahrenheit()), &Unit::celsius(), "report base")
-                .unwrap();
+        let normalized = NormalizedValue::normalize(
+            &Quantity::new(100.0, Unit::fahrenheit()),
+            &Unit::celsius(),
+            "report base",
+        )
+        .unwrap();
         assert_eq!(normalized.lineage.steps.len(), 1);
         assert_eq!(normalized.lineage.steps[0].from_unit, "F");
         assert_eq!(normalized.lineage.steps[0].to_unit, "C");

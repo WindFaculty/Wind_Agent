@@ -1,0 +1,7 @@
+Read-only environment observations from 2026-09-22 UTC:
+
+- Windows User Profile Service (ProfSvc): Running, Automatic.
+- Current user's LOCALAPPDATA directory: exists. The path is intentionally omitted.
+- LOCALAPPDATA\Packages directory: exists. The path is intentionally omitted.
+
+These observations rule out a stopped ProfSvc and missing base directories. They do not establish why CreateAppContainerProfile returned HRESULT 0x80070002; the failing path/resource or profile-store condition remains unidentified.

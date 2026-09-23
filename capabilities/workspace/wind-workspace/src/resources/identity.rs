@@ -50,7 +50,10 @@ impl ResourceKind {
     }
 
     const fn is_scope_like(self) -> bool {
-        matches!(self, ResourceKind::BrowserContext | ResourceKind::BrowserTab)
+        matches!(
+            self,
+            ResourceKind::BrowserContext | ResourceKind::BrowserTab
+        )
     }
 }
 

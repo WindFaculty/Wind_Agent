@@ -180,7 +180,9 @@ mod tests {
     #[test]
     fn out_of_scope_paths_are_rejected() {
         let mut candidate = input();
-        candidate.changed_paths.push("config/secret.toml".to_string());
+        candidate
+            .changed_paths
+            .push("config/secret.toml".to_string());
         match integrate(&candidate) {
             IntegrationDecision::Rejected {
                 rejection: IntegrationRejection::OutOfScope { paths },

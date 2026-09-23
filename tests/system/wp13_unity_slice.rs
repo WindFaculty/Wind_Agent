@@ -38,10 +38,11 @@ use wind_integration_meshy::{
 use wind_integration_sdk::{AdapterCall, AdapterOutcome, IntegrationAdapter};
 use wind_integration_unity::{
     classify_unity_run, discover, guid_from_content_hash, ingest_from_blender, ingest_from_meshy,
-    parse_compile_output, parse_test_runner_json, sha256_hex, FixtureUnityBridge, FixtureUnityRunner,
-    Revision, SceneEditor, SceneNode, SharedUnityBridge, UnityAdapter, UnityComponent, UnityDiscovery,
-    UnityHeadlessRunner, UnityImporterKind, UnityInstall, UnityMetaFile, UnityOperationOutcome,
-    UnityProjectManifest, UnityScene, UnityVersion, BLOCKED_EXTERNAL, UNITY_ASSET_ROOT,
+    parse_compile_output, parse_test_runner_json, sha256_hex, FixtureUnityBridge,
+    FixtureUnityRunner, Revision, SceneEditor, SceneNode, SharedUnityBridge, UnityAdapter,
+    UnityComponent, UnityDiscovery, UnityHeadlessRunner, UnityImporterKind, UnityInstall,
+    UnityMetaFile, UnityOperationOutcome, UnityProjectManifest, UnityScene, UnityVersion,
+    BLOCKED_EXTERNAL, UNITY_ASSET_ROOT,
 };
 
 fn temp_dir(name: &str) -> tempfile::TempDir {
@@ -68,12 +69,18 @@ fn write_file(root: &Path, relative: &str, bytes: &[u8]) -> PathBuf {
 fn test_unity_hub_and_editor_discovery_probe() {
     // Version parsing is exact: anything before 2021.3 is refused.
     let supported = UnityVersion::parse("2021.3.42f1").unwrap();
-    assert_eq!((supported.major, supported.minor, supported.patch), (2021, 3, 42));
+    assert_eq!(
+        (supported.major, supported.minor, supported.patch),
+        (2021, 3, 42)
+    );
     assert!(supported.satisfies_minimum());
     let old = UnityVersion::parse("2020.3.10f1").unwrap();
     assert!(!old.satisfies_minimum());
     assert_eq!(
-        UnityInstall::mock("2020.3.10f1").require_minimum().unwrap_err().code(),
+        UnityInstall::mock("2020.3.10f1")
+            .require_minimum()
+            .unwrap_err()
+            .code(),
         "UNITY_VERSION_LOCKED"
     );
     UnityInstall::mock_supported().require_minimum().unwrap();
@@ -86,7 +93,10 @@ fn test_unity_hub_and_editor_discovery_probe() {
     assert!(command.iter().any(|arg| arg == "-quit"));
     assert!(command.iter().any(|arg| arg == "-nographics"));
     assert_eq!(
-        command.windows(2).find(|pair| pair[0] == "-projectPath").unwrap()[1],
+        command
+            .windows(2)
+            .find(|pair| pair[0] == "-projectPath")
+            .unwrap()[1],
         "C:/pilot/UnityProject"
     );
     assert_eq!(
@@ -109,7 +119,11 @@ fn test_unity_hub_and_editor_discovery_probe() {
     match discover() {
         UnityDiscovery::Found(editor) => {
             assert!(!editor.is_mock(), "a real editor must not report as a mock");
-            assert!(editor.satisfies_minimum(), "discovered {}", editor.version_label());
+            assert!(
+                editor.satisfies_minimum(),
+                "discovered {}",
+                editor.version_label()
+            );
             assert!(editor.executable().is_file());
             println!(
                 "[WP13] discovered Unity {} at {}",
@@ -142,7 +156,10 @@ fn test_unity_hub_and_editor_discovery_probe() {
     assert!(outcome.succeeded());
     assert_eq!(outcome.result.unwrap()["status"], "ok");
     assert_eq!(runner.call_count(), 1);
-    assert_eq!(runner.calls()[0].execute_method, "WindAgent.Editor.RunTests");
+    assert_eq!(
+        runner.calls()[0].execute_method,
+        "WindAgent.Editor.RunTests"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -246,22 +263,19 @@ fn test_asset_import_from_blender_meshy_with_meta_preservation() {
     write_file(source.path(), "hero.glb", b"HERO-GLB-BYTES");
 
     let manifest = blender_manifest(source.path());
-    let first = ingest_from_blender(
-        project.path(),
-        source.path(),
-        &manifest,
-        UNITY_ASSET_ROOT,
-    )
-    .unwrap();
+    let first =
+        ingest_from_blender(project.path(), source.path(), &manifest, UNITY_ASSET_ROOT).unwrap();
     assert!(first.complete, "ingest defects: {:?}", first.defects);
     assert_eq!(first.assets_of(UnityImporterKind::Model).len(), 1);
     assert_eq!(first.assets_of(UnityImporterKind::Texture).len(), 1);
 
     for asset in &first.assets {
         assert!(asset.project_path.starts_with("Assets/WindImported/"));
-        let absolute = project
-            .path()
-            .join(asset.project_path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let absolute = project.path().join(
+            asset
+                .project_path
+                .replace('/', std::path::MAIN_SEPARATOR_STR),
+        );
         assert!(absolute.is_file(), "asset missing: {}", absolute.display());
         let meta = absolute.with_extension(format!(
             "{}meta",
@@ -278,31 +292,34 @@ fn test_asset_import_from_blender_meshy_with_meta_preservation() {
     // The GUID is derived from the asset's SHA-256 content hash.
     let model = &first.assets_of(UnityImporterKind::Model)[0];
     assert_eq!(model.guid, guid_from_content_hash(&model.sha256));
-    let meta_text = std::fs::read_to_string(
-        project
-            .path()
-            .join(format!("{}.meta", model.project_path).replace('/', std::path::MAIN_SEPARATOR_STR)),
-    )
-    .unwrap();
+    let meta_text =
+        std::fs::read_to_string(project.path().join(
+            format!("{}.meta", model.project_path).replace('/', std::path::MAIN_SEPARATOR_STR),
+        ))
+        .unwrap();
     let parsed_meta = UnityMetaFile::parse(&meta_text).unwrap();
     assert_eq!(parsed_meta.guid, model.guid);
     assert_eq!(parsed_meta.importer, UnityImporterKind::Model);
 
     // Re-import preserves every GUID and adds no duplicate inventory row.
-    let second = ingest_from_blender(
-        project.path(),
-        source.path(),
-        &manifest,
-        UNITY_ASSET_ROOT,
-    )
-    .unwrap();
+    let second =
+        ingest_from_blender(project.path(), source.path(), &manifest, UNITY_ASSET_ROOT).unwrap();
     assert!(second.assets.iter().all(|asset| asset.preserved));
     assert_eq!(
-        second.assets.iter().map(|asset| asset.guid.clone()).collect::<Vec<_>>(),
-        first.assets.iter().map(|asset| asset.guid.clone()).collect::<Vec<_>>()
+        second
+            .assets
+            .iter()
+            .map(|asset| asset.guid.clone())
+            .collect::<Vec<_>>(),
+        first
+            .assets
+            .iter()
+            .map(|asset| asset.guid.clone())
+            .collect::<Vec<_>>()
     );
 
-    let mut inventory = UnityProjectManifest::from_ingest("PilotProject", "2021.3.42f1", &first.assets);
+    let mut inventory =
+        UnityProjectManifest::from_ingest("PilotProject", "2021.3.42f1", &first.assets);
     assert_eq!(inventory.asset_count(), 2);
     let added = inventory.upsert_assets(&second.assets);
     assert_eq!(added, 0, "a reload must not duplicate assets");
@@ -313,14 +330,13 @@ fn test_asset_import_from_blender_meshy_with_meta_preservation() {
 
     // The WP09 Meshy manifest ingests through the same layout.
     let meshy = meshy_manifest(source.path());
-    let meshy_ingest = ingest_from_meshy(
-        project.path(),
-        source.path(),
-        &meshy,
-        UNITY_ASSET_ROOT,
-    )
-    .unwrap();
-    assert!(meshy_ingest.complete, "meshy defects: {:?}", meshy_ingest.defects);
+    let meshy_ingest =
+        ingest_from_meshy(project.path(), source.path(), &meshy, UNITY_ASSET_ROOT).unwrap();
+    assert!(
+        meshy_ingest.complete,
+        "meshy defects: {:?}",
+        meshy_ingest.defects
+    );
     assert_eq!(meshy_ingest.assets_of(UnityImporterKind::Model).len(), 1);
     assert_eq!(meshy_ingest.assets_of(UnityImporterKind::Texture).len(), 1);
     let meshy_added = inventory.upsert_assets(&meshy_ingest.assets);
@@ -332,15 +348,13 @@ fn test_asset_import_from_blender_meshy_with_meta_preservation() {
     let mut broken = manifest.clone();
     broken.artifacts.clear();
     broken.source.relative_path = "does-not-exist.glb".to_string();
-    let missing = ingest_from_blender(
-        project.path(),
-        source.path(),
-        &broken,
-        UNITY_ASSET_ROOT,
-    )
-    .unwrap();
+    let missing =
+        ingest_from_blender(project.path(), source.path(), &broken, UNITY_ASSET_ROOT).unwrap();
     assert!(!missing.complete);
-    assert!(missing.defects.iter().any(|defect| defect.contains("MISSING_EXPORT")));
+    assert!(missing
+        .defects
+        .iter()
+        .any(|defect| defect.contains("MISSING_EXPORT")));
     assert_eq!(
         missing.require_complete().unwrap_err().code(),
         "UNITY_INGEST_INCOMPLETE"
@@ -374,7 +388,11 @@ fn test_scene_inspection_property_mutation_and_checkpoint() {
     assert_eq!(hierarchy.scene_id, "Main");
     assert_eq!(hierarchy.revision, 1);
     assert_eq!(hierarchy.nodes.len(), 2);
-    let player = hierarchy.nodes.iter().find(|node| node.id == "Player").unwrap();
+    let player = hierarchy
+        .nodes
+        .iter()
+        .find(|node| node.id == "Player")
+        .unwrap();
     assert!(player.components.contains(&"Transform".to_string()));
     assert!(player.components.contains(&"HealthBehaviour".to_string()));
 
@@ -403,10 +421,7 @@ fn test_scene_inspection_property_mutation_and_checkpoint() {
     assert_eq!(editor.inspect().revision, initial + 1);
 
     // The ledger tracks the mutation revision.
-    assert_eq!(
-        editor.ledger().revision("scene:Main").value,
-        initial + 1
-    );
+    assert_eq!(editor.ledger().revision("scene:Main").value, initial + 1);
 
     // Rollback restores the checkpointed state and revision.
     editor.rollback(&checkpoint.checkpoint_id).unwrap();
@@ -451,7 +466,11 @@ fn test_domain_reload_recovery_via_operation_id() {
     // The domain reload drops the response after the effect committed.
     let outcome = adapter.invoke(&call).unwrap();
     assert!(matches!(outcome, AdapterOutcome::Reconcile { .. }));
-    assert_eq!(fixture.borrow().apply_count(), 1, "the effect committed once");
+    assert_eq!(
+        fixture.borrow().apply_count(),
+        1,
+        "the effect committed once"
+    );
     assert_eq!(
         fixture.borrow().scene_property("Main", "Player", "health"),
         Some("75")
@@ -463,7 +482,10 @@ fn test_domain_reload_recovery_via_operation_id() {
         .expect("the committed operation is found by external id");
     match reconciled {
         AdapterOutcome::Completed { observation } => {
-            assert_eq!(observation.external_operation_id.as_deref(), Some("op_wp13_set_health"));
+            assert_eq!(
+                observation.external_operation_id.as_deref(),
+                Some("op_wp13_set_health")
+            );
             assert_eq!(observation.payload["reconciled"], true);
         }
         other => panic!("unexpected outcome {other:?}"),
@@ -501,7 +523,10 @@ fn test_negative_outcomes_compile_error_and_test_failure() {
         }
         other => panic!("expected a compile failure, got {other:?}"),
     }
-    assert!(!compile_outcome.succeeded(), "a compile error is never success");
+    assert!(
+        !compile_outcome.succeeded(),
+        "a compile error is never success"
+    );
 
     let json_report = r#"{"testCount":4,"testPassCount":3,"testFailCount":1,"testSkipCount":0,
         "results":[{"name":"WindAgent.Tests.PlayerTests.HealthClamps","result":"Failed",
@@ -520,14 +545,21 @@ fn test_negative_outcomes_compile_error_and_test_failure() {
     match &test_outcome {
         UnityOperationOutcome::TestsFailed { report } => {
             assert_eq!(report.failed, 1);
-            assert_eq!(report.failures[0].test_name, "WindAgent.Tests.PlayerTests.HealthClamps");
+            assert_eq!(
+                report.failures[0].test_name,
+                "WindAgent.Tests.PlayerTests.HealthClamps"
+            );
         }
         other => panic!("expected a test failure, got {other:?}"),
     }
     assert!(!test_outcome.succeeded(), "a failing test is never success");
 
     // Only a provably clean run reports success.
-    let clean = classify_unity_run(0, r#"{"testCount":3,"testPassCount":3,"testFailCount":0}"#, "");
+    let clean = classify_unity_run(
+        0,
+        r#"{"testCount":3,"testPassCount":3,"testFailCount":0}"#,
+        "",
+    );
     assert!(matches!(clean, UnityOperationOutcome::Succeeded { .. }));
     assert!(clean.succeeded());
 }

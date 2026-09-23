@@ -27,11 +27,22 @@ use crate::bootstrap::{verify_artifacts, ArtifactDigest, IntegrityReport};
 /// The private product version built at the WP14 baseline.
 pub const PRIVATE_RELEASE_VERSION: &str = "1.0.0";
 /// The executables the user-scope bundle installs under `bin/`.
-pub const BUNDLE_EXECUTABLES: &[&str] =
-    &["wind-desktop.exe", "wind-host.exe", "wind-router.exe", "wind-supervisor.exe"];
+pub const BUNDLE_EXECUTABLES: &[&str] = &[
+    "wind-desktop.exe",
+    "wind-host.exe",
+    "wind-router.exe",
+    "wind-supervisor.exe",
+];
 /// The standard subdirectories of a user-scope bundle.
-pub const BUNDLE_SUBDIRECTORIES: &[&str] =
-    &["bin", "config", "data", "logs", "backups", "recordings", "projects"];
+pub const BUNDLE_SUBDIRECTORIES: &[&str] = &[
+    "bin",
+    "config",
+    "data",
+    "logs",
+    "backups",
+    "recordings",
+    "projects",
+];
 /// Directory created under `%LOCALAPPDATA%`.
 pub const BUNDLE_DIR_NAME: &str = "WindAgent";
 /// File holding the installed version/schema.
@@ -65,7 +76,10 @@ impl UserScopeBundle {
     pub fn at(root: impl Into<PathBuf>) -> Self {
         Self {
             root: root.into(),
-            executables: BUNDLE_EXECUTABLES.iter().map(|name| (*name).to_string()).collect(),
+            executables: BUNDLE_EXECUTABLES
+                .iter()
+                .map(|name| (*name).to_string())
+                .collect(),
             subdirectories: BUNDLE_SUBDIRECTORIES
                 .iter()
                 .map(|name| (*name).to_string())
@@ -128,7 +142,10 @@ impl PrivateReleaseManifest {
             baseline_commit: BASELINE_COMMIT.to_string(),
             classification: ReleaseClassification::StableProductReady,
             signature_policy: SignaturePolicy::UnsignedPrivateV1,
-            executables: BUNDLE_EXECUTABLES.iter().map(|name| (*name).to_string()).collect(),
+            executables: BUNDLE_EXECUTABLES
+                .iter()
+                .map(|name| (*name).to_string())
+                .collect(),
             artifacts,
         }
     }
@@ -303,7 +320,10 @@ impl DependencyDetector {
             false,
             &candidates(&[
                 ("PROGRAMFILES", r"Microsoft\Edge\Application\msedge.exe"),
-                ("PROGRAMFILES(X86)", r"Microsoft\Edge\Application\msedge.exe"),
+                (
+                    "PROGRAMFILES(X86)",
+                    r"Microsoft\Edge\Application\msedge.exe",
+                ),
                 ("PROGRAMW6432", r"Microsoft\Edge\Application\msedge.exe"),
             ]),
             None,
@@ -322,7 +342,12 @@ impl DependencyDetector {
             DependencyKind::Blender,
             "Blender",
             false,
-            &scan_for(&["PROGRAMFILES"], r"Blender Foundation", "Blender ", r"blender.exe"),
+            &scan_for(
+                &["PROGRAMFILES"],
+                r"Blender Foundation",
+                "Blender ",
+                r"blender.exe",
+            ),
             None,
         ));
         findings.push(probe_tool(
@@ -353,7 +378,11 @@ impl DependencyDetector {
         ));
 
         DependencyReport {
-            os: if windows { "Windows".to_string() } else { std::env::consts::OS.to_string() },
+            os: if windows {
+                "Windows".to_string()
+            } else {
+                std::env::consts::OS.to_string()
+            },
             os_version,
             windows,
             windows_11,
@@ -605,10 +634,10 @@ impl InstallationManager {
         self.bundle.ensure_layout()?;
         let mut installed = Vec::new();
         for file in &request.files {
-            let target = self
-                .bundle
-                .root
-                .join(file.relative_path.replace('/', std::path::MAIN_SEPARATOR_STR));
+            let target = self.bundle.root.join(
+                file.relative_path
+                    .replace('/', std::path::MAIN_SEPARATOR_STR),
+            );
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
             }
@@ -761,7 +790,10 @@ mod tests {
             ReleaseClassification::StableProductReady
         );
         assert!(manifest.is_unsigned_private());
-        assert_eq!(manifest.signature_policy, SignaturePolicy::UnsignedPrivateV1);
+        assert_eq!(
+            manifest.signature_policy,
+            SignaturePolicy::UnsignedPrivateV1
+        );
     }
 
     #[test]
@@ -779,16 +811,39 @@ mod tests {
         assert_eq!(receipt.version, PRIVATE_RELEASE_VERSION);
         assert!(manager.bundle().is_provisioned());
 
-        fs::write(manager.bundle().subdir("projects").join("p1.wind"), b"project").unwrap();
-        fs::write(manager.bundle().subdir("recordings").join("r1.mp4"), b"video").unwrap();
+        fs::write(
+            manager.bundle().subdir("projects").join("p1.wind"),
+            b"project",
+        )
+        .unwrap();
+        fs::write(
+            manager.bundle().subdir("recordings").join("r1.mp4"),
+            b"video",
+        )
+        .unwrap();
 
-        let keep = manager.uninstall(UninstallDataPolicy::KeepUserData).unwrap();
+        let keep = manager
+            .uninstall(UninstallDataPolicy::KeepUserData)
+            .unwrap();
         assert!(!keep.removed_all);
-        assert!(manager.bundle().subdir("projects").join("p1.wind").is_file());
-        assert!(manager.bundle().subdir("recordings").join("r1.mp4").is_file());
-        assert!(fs::read_dir(manager.bundle().subdir("bin")).unwrap().next().is_none());
+        assert!(manager
+            .bundle()
+            .subdir("projects")
+            .join("p1.wind")
+            .is_file());
+        assert!(manager
+            .bundle()
+            .subdir("recordings")
+            .join("r1.mp4")
+            .is_file());
+        assert!(fs::read_dir(manager.bundle().subdir("bin"))
+            .unwrap()
+            .next()
+            .is_none());
 
-        let purge = manager.uninstall(UninstallDataPolicy::PurgeAllData).unwrap();
+        let purge = manager
+            .uninstall(UninstallDataPolicy::PurgeAllData)
+            .unwrap();
         assert!(purge.removed_all);
         assert!(!manager.bundle().root.exists());
     }
@@ -820,6 +875,9 @@ mod tests {
             parse_build("Microsoft Windows [Version 10.0.26100.1742]"),
             Some(26100)
         );
-        assert_eq!(parse_build("CurrentBuildNumber    REG_SZ    26200"), Some(26200));
+        assert_eq!(
+            parse_build("CurrentBuildNumber    REG_SZ    26200"),
+            Some(26200)
+        );
     }
 }

@@ -122,7 +122,9 @@ pub enum BlenderDiscovery {
 impl BlenderDiscovery {
     pub fn install(&self) -> Option<&BlenderInstall> {
         match self {
-            BlenderDiscovery::Found(install) | BlenderDiscovery::Locked { install } => Some(install),
+            BlenderDiscovery::Found(install) | BlenderDiscovery::Locked { install } => {
+                Some(install)
+            }
             BlenderDiscovery::Absent => None,
         }
     }
@@ -237,9 +239,10 @@ pub fn parse_probe(raw: &str, executable: PathBuf) -> Result<BlenderInstall, Ble
         .unwrap_or(line)
         .trim()
         .to_string();
-    let (major, minor, patch) = parse_components(&version).ok_or_else(|| BlenderError::ProbeUnusable {
-        raw: raw.trim().to_string(),
-    })?;
+    let (major, minor, patch) =
+        parse_components(&version).ok_or_else(|| BlenderError::ProbeUnusable {
+            raw: raw.trim().to_string(),
+        })?;
     Ok(BlenderInstall {
         executable,
         version,

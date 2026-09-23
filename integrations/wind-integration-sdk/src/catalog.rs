@@ -86,8 +86,9 @@ impl ToolCatalog {
             tool,
             schema_version: TOOL_SCHEMA_VERSION,
         });
-        self.entries
-            .sort_by(|a, b| (&a.capability, a.qualified_id()).cmp(&(&b.capability, b.qualified_id())));
+        self.entries.sort_by(|a, b| {
+            (&a.capability, a.qualified_id()).cmp(&(&b.capability, b.qualified_id()))
+        });
         Ok(())
     }
 

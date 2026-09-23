@@ -97,7 +97,10 @@ mod tests {
         ledger.record("req_1", receipt.clone()).unwrap();
         // A second record keeps the first receipt.
         ledger
-            .record("req_1", ControlReceipt::new("ses_1", "start", RecordingState::Recording, true))
+            .record(
+                "req_1",
+                ControlReceipt::new("ses_1", "start", RecordingState::Recording, true),
+            )
             .unwrap();
         assert_eq!(ledger.lookup("req_1"), Some(receipt));
         assert_eq!(ledger.len(), 1);

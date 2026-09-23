@@ -4,7 +4,7 @@
 
 use wind_security::{
     check_grant, revalidate_grant, EffectAuthorization, GrantRequirement, GrantScope, GrantSet,
-    Revalidation, RevocationReceipt, ResourceGrant,
+    ResourceGrant, Revalidation, RevocationReceipt,
 };
 use wind_workspace::{
     canonicalize, CapacityLedger, LeaseRequest, ResourceArbiter, ResourceConflict, ResourceKind,

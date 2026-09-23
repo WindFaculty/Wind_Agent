@@ -91,11 +91,17 @@ impl ShotAssetImport {
     }
 
     pub fn assets_of(&self, kind: UnrealAssetKind) -> Vec<&UnrealAssetRef> {
-        self.assets.iter().filter(|asset| asset.kind == kind).collect()
+        self.assets
+            .iter()
+            .filter(|asset| asset.kind == kind)
+            .collect()
     }
 
     pub fn unreal_paths(&self) -> Vec<String> {
-        self.assets.iter().map(|asset| asset.unreal_path.clone()).collect()
+        self.assets
+            .iter()
+            .map(|asset| asset.unreal_path.clone())
+            .collect()
     }
 }
 
@@ -164,7 +170,10 @@ pub fn ingest_shot_from_blender(
                 asset.kind == UnrealAssetKind::Texture && asset.source_asset_id == *texture
             });
             if !present {
-                defects.push(format!("MISSING_MATERIAL_TEXTURE: {}.{texture}", material.name));
+                defects.push(format!(
+                    "MISSING_MATERIAL_TEXTURE: {}.{texture}",
+                    material.name
+                ));
             }
         }
         materials.push(MaterialBinding {
@@ -328,7 +337,9 @@ mod tests {
 
     #[test]
     fn a_healthy_blender_manifest_maps_every_asset() {
-        let imported = ingest_shot_from_blender("shot_01", &manifest_with(true), CINEMATIC_CONTENT_ROOT).unwrap();
+        let imported =
+            ingest_shot_from_blender("shot_01", &manifest_with(true), CINEMATIC_CONTENT_ROOT)
+                .unwrap();
         assert!(imported.complete);
         assert_eq!(imported.assets_of(UnrealAssetKind::StaticMesh).len(), 1);
         assert_eq!(imported.assets_of(UnrealAssetKind::Texture).len(), 1);
@@ -341,9 +352,14 @@ mod tests {
 
     #[test]
     fn a_missing_texture_refuses_completion() {
-        let imported = ingest_shot_from_blender("shot_01", &manifest_with(false), CINEMATIC_CONTENT_ROOT).unwrap();
+        let imported =
+            ingest_shot_from_blender("shot_01", &manifest_with(false), CINEMATIC_CONTENT_ROOT)
+                .unwrap();
         assert!(!imported.complete);
-        assert!(imported.defects.iter().any(|d| d.contains("MISSING_TEXTURE")));
+        assert!(imported
+            .defects
+            .iter()
+            .any(|d| d.contains("MISSING_TEXTURE")));
         assert_eq!(
             imported.require_complete().unwrap_err().code(),
             "UNREAL_INCOMPLETE_ASSET"

@@ -164,7 +164,9 @@ async fn chat(State(state): State<Arc<FaultState>>, headers: axum::http::HeaderM
             .into_response(),
         FaultMode::Forbidden => (
             StatusCode::FORBIDDEN,
-            axum::Json(json!({"error": {"message": "model not permitted for this key", "code": 403}})),
+            axum::Json(
+                json!({"error": {"message": "model not permitted for this key", "code": 403}}),
+            ),
         )
             .into_response(),
         FaultMode::BadRequest => (
@@ -450,8 +452,8 @@ pub fn wait_until<T>(
 // ---------------------------------------------------------------------------
 
 use wind_kernel::{SessionId, TurnId};
-use wind_model::domain::{ChatMessage, ChatRole, ContentBlock, GenerationOptions};
 use wind_model::domain::TokenBudget;
+use wind_model::domain::{ChatMessage, ChatRole, ContentBlock, GenerationOptions};
 use wind_router::{CreateRequest, RequestBudget};
 
 /// One synthetic logical request; `payload_hash` stays empty so the server

@@ -54,9 +54,15 @@ fn test_idempotent_child_retry_never_doubles_reservation() {
         .reserve(&parent, &child, BudgetAmount::new(5, 5, 500))
         .expect("retry of an active pair");
 
-    assert_eq!(first, again, "an active pair reuses the existing reservation");
     assert_eq!(
-        ledger.account(&parent).expect("registered account").reserved,
+        first, again,
+        "an active pair reuses the existing reservation"
+    );
+    assert_eq!(
+        ledger
+            .account(&parent)
+            .expect("registered account")
+            .reserved,
         BudgetAmount::new(5, 5, 500),
         "the retry must not reserve a second time"
     );
@@ -65,7 +71,10 @@ fn test_idempotent_child_retry_never_doubles_reservation() {
     let retried = ledger.retry(&first).expect("retry re-arms the reservation");
     assert_eq!(retried.attempt, 2);
     assert_eq!(
-        ledger.account(&parent).expect("registered account").reserved,
+        ledger
+            .account(&parent)
+            .expect("registered account")
+            .reserved,
         BudgetAmount::new(5, 5, 500),
         "retry neither doubles the reserve nor resets accumulated cost"
     );
@@ -89,7 +98,11 @@ fn test_budget_ceiling_exhaustion_blocks_further_reservation() {
         .reserve(&parent, &second, BudgetAmount::new(8, 0, 0))
         .expect("8/20 fits");
     assert_eq!(
-        ledger.account(&parent).expect("registered account").available().model_calls,
+        ledger
+            .account(&parent)
+            .expect("registered account")
+            .available()
+            .model_calls,
         0
     );
 
@@ -99,7 +112,11 @@ fn test_budget_ceiling_exhaustion_blocks_further_reservation() {
         .expect_err("the ceiling is saturated");
     assert!(matches!(error, BudgetError::Exhausted { .. }));
     assert_eq!(
-        ledger.account(&parent).expect("registered account").reserved.model_calls,
+        ledger
+            .account(&parent)
+            .expect("registered account")
+            .reserved
+            .model_calls,
         20,
         "a rejected reservation leaves the held amount untouched"
     );
@@ -160,7 +177,10 @@ fn test_unknown_usage_holds_reserve_fail_closed() {
         .expect("marking usage unknown");
 
     let account = ledger.account(&parent).expect("registered account");
-    assert!(account.usage_unknown, "the account records unconfirmed usage");
+    assert!(
+        account.usage_unknown,
+        "the account records unconfirmed usage"
+    );
     assert_eq!(
         account.reserved,
         BudgetAmount::new(6, 6, 600),

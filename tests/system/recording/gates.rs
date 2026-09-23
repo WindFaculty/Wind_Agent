@@ -11,11 +11,15 @@ use wind_capture::segments::container;
 use wind_capture::segments::recovery;
 use wind_capture::{
     AcceptanceThresholds, BufferLimits, CaptureConfig, CaptureWorker, DiskReserve,
-    InMemorySegmentStore, QualityProfile, SegmentId, SegmentState, SegmentStore, RecordingState,
+    InMemorySegmentStore, QualityProfile, RecordingState, SegmentId, SegmentState, SegmentStore,
     StopReason,
 };
 
-fn config(buffers: BufferLimits, disk: DiskReserve, thresholds: AcceptanceThresholds) -> CaptureConfig {
+fn config(
+    buffers: BufferLimits,
+    disk: DiskReserve,
+    thresholds: AcceptanceThresholds,
+) -> CaptureConfig {
     CaptureConfig::new(QualityProfile::efficient(), QualityProfile::efficient())
         .unwrap()
         .with_probes(fixture::probes())
@@ -37,7 +41,9 @@ fn wa06_t01_a_crash_keeps_finalized_segments_and_flags_the_tail() {
     .unwrap();
     let grants = fixture::grant();
     let spec = fixture::spec("ses_t01", false).with_segment_limits(500, 8 * 1024 * 1024);
-    worker.start(&mut store, &spec, &grants, "req_start", 0).unwrap();
+    worker
+        .start(&mut store, &spec, &grants, "req_start", 0)
+        .unwrap();
 
     for frame in fixture::frame_stream(30, 0, 30) {
         worker.ingest_frame("ses_t01", frame).unwrap();
@@ -83,7 +89,9 @@ fn wa06_t02_low_disk_finalizes_with_a_reason_and_never_truncates() {
     .unwrap();
     let grants = fixture::grant();
     let spec = fixture::spec("ses_t02", false);
-    worker.start(&mut store, &spec, &grants, "req_start", 0).unwrap();
+    worker
+        .start(&mut store, &spec, &grants, "req_start", 0)
+        .unwrap();
     for frame in fixture::frame_stream(30, 0, 45) {
         worker.ingest_frame("ses_t02", frame).unwrap();
     }
@@ -93,7 +101,9 @@ fn wa06_t02_low_disk_finalizes_with_a_reason_and_never_truncates() {
     assert!(worker.admit_write(1_050, 100).is_err());
     assert!(worker.admit_write(10_000, 100).is_ok());
 
-    let receipt = worker.on_disk_low(&mut store, "ses_t02", 500, 2_000).unwrap();
+    let receipt = worker
+        .on_disk_low(&mut store, "ses_t02", 500, 2_000)
+        .unwrap();
     assert!(receipt.applied);
 
     let status = worker.status("ses_t02", 2_000).unwrap();
@@ -104,7 +114,10 @@ fn wa06_t02_low_disk_finalizes_with_a_reason_and_never_truncates() {
     let last = status.segments.last().expect("one finalized segment");
     assert_eq!(last.state, SegmentState::Finalized);
     assert_eq!(last.finalize_reason.as_deref(), Some("low_disk"));
-    assert!(last.byte_len > 0, "registered length, not a silent truncation");
+    assert!(
+        last.byte_len > 0,
+        "registered length, not a silent truncation"
+    );
     let bytes = store.published(&last.segment_id).expect("published");
     assert!(container::decode(&bytes).is_ok());
 }
@@ -122,7 +135,9 @@ fn wa06_t03_a_host_crash_keeps_recording_and_control_paths_still_reach_capture()
     .unwrap();
     let grants = fixture::grant();
     let spec = fixture::spec("ses_t03", true);
-    worker.start(&mut store, &spec, &grants, "req_start", 0).unwrap();
+    worker
+        .start(&mut store, &spec, &grants, "req_start", 0)
+        .unwrap();
 
     for frame in fixture::frame_stream(30, 0, 15) {
         worker.ingest_frame("ses_t03", frame).unwrap();
@@ -133,7 +148,11 @@ fn wa06_t03_a_host_crash_keeps_recording_and_control_paths_still_reach_capture()
     assert!(receipt.applied);
 
     let mut status = worker.status("ses_t03", 600).unwrap();
-    assert_eq!(status.state, RecordingState::Recording, "recording continues");
+    assert_eq!(
+        status.state,
+        RecordingState::Recording,
+        "recording continues"
+    );
     assert!(status.automation_paused, "automation pauses");
     assert!(!status.host_alive);
     let recording = worker.recording("ses_t03").unwrap();
@@ -157,7 +176,9 @@ fn wa06_t03_a_host_crash_keeps_recording_and_control_paths_still_reach_capture()
     assert!(container::decode(&store.published(&finalized.segment_id).unwrap()).is_ok());
 
     // Emergency stop is a second, independent control path.
-    worker.start(&mut store, &spec, &grants, "req_start_2", 800).unwrap();
+    worker
+        .start(&mut store, &spec, &grants, "req_start_2", 800)
+        .unwrap();
     worker.emergency_stop(&mut store, "ses_t03", 900).unwrap();
     let status = worker.status("ses_t03", 900).unwrap();
     assert_eq!(status.stop_reason, Some(StopReason::EmergencyStop));
@@ -178,12 +199,11 @@ fn wa06_t04_environment_changes_have_explicit_state_without_silent_switches() {
 
     // Target change: the pinned target is preserved, the recording stops.
     let spec = fixture::spec("ses_target", false);
-    worker.start(&mut store, &spec, &grants, "req_t", 0).unwrap();
-    let observed = wind_capture::CaptureTarget::new(
-        "window-9",
-        wind_capture::TargetKind::Window,
-        "Other",
-    );
+    worker
+        .start(&mut store, &spec, &grants, "req_t", 0)
+        .unwrap();
+    let observed =
+        wind_capture::CaptureTarget::new("window-9", wind_capture::TargetKind::Window, "Other");
     worker
         .on_target_changed(&mut store, "ses_target", &observed, 100)
         .unwrap();
@@ -203,11 +223,16 @@ fn wa06_t04_environment_changes_have_explicit_state_without_silent_switches() {
     let status = worker.status("ses_audio", 300).unwrap();
     assert_eq!(status.state, RecordingState::Stopped);
     assert_eq!(status.stop_reason, Some(StopReason::DeviceLost));
-    assert_eq!(status.audio_routes[0].device, "rode-usb", "no silent switch");
+    assert_eq!(
+        status.audio_routes[0].device, "rode-usb",
+        "no silent switch"
+    );
 
     // GPU reset: explicit recovery state.
     let gpu_spec = fixture::spec("ses_gpu", false);
-    worker.start(&mut store, &gpu_spec, &grants, "req_g", 400).unwrap();
+    worker
+        .start(&mut store, &gpu_spec, &grants, "req_g", 400)
+        .unwrap();
     worker.on_gpu_reset(&mut store, "ses_gpu", 500).unwrap();
     assert_eq!(
         worker.status("ses_gpu", 500).unwrap().stop_reason,
@@ -247,12 +272,7 @@ fn wa06_t05_a_long_burst_stays_bounded_and_is_scored_by_the_profile_oracle() {
         min_decode_coverage_ppm: 1_000_000,
     };
     let mut store = InMemorySegmentStore::new();
-    let mut worker = CaptureWorker::new(config(
-        buffers,
-        DiskReserve::new(0),
-        thresholds,
-    ))
-    .unwrap();
+    let mut worker = CaptureWorker::new(config(buffers, DiskReserve::new(0), thresholds)).unwrap();
     let grants = fixture::grant();
     let spec = fixture::spec("ses_t05", false).with_segment_limits(200, 8 * 1024 * 1024);
     worker.start(&mut store, &spec, &grants, "req", 0).unwrap();

@@ -37,7 +37,9 @@ pub const FAULT_ENV: &str = "WIND_ROUTER_FAULT_POINT";
 
 /// Return the configured fault point, if any.
 pub fn configured_fault_point() -> Option<String> {
-    std::env::var(FAULT_ENV).ok().filter(|value| !value.is_empty())
+    std::env::var(FAULT_ENV)
+        .ok()
+        .filter(|value| !value.is_empty())
 }
 
 /// Abort the process when the configured fault point matches.

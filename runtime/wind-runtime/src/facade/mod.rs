@@ -13,7 +13,7 @@ pub mod tools;
 
 pub use agents::{
     AcceptedCodingExecution, AgentFacade, CancelTurnOutcome, ChatOutcome, CodingExecutionClaim,
-    CodingExecutionOutcome, CodingExecutionView, CodingTaskOutcome,
+    CodingExecutionOutcome, CodingExecutionView, CodingTaskOutcome, RouterProgressView,
 };
 pub use artifacts::ArtifactFacade;
 pub use executions::{CodingExecutionCancelAck, CodingExecutionReconcileView};

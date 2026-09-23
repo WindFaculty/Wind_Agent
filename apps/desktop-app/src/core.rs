@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use wind_desktop::ControlOutcome;
 use wind_desktop::{
     ControlPlaneClient, DeliverableView, DependencyProbe, DependencyReport, LocalDependencyProbe,
-    RunTracker, TaskControl,
+    MissionDraft, RunTracker, TaskControl,
 };
 use wind_platform::isolation::{ChannelKind, ChannelLayout};
 use wind_runtime::control::{
@@ -147,10 +147,13 @@ pub struct OperationView {
     pub cancel_requested: bool,
     pub failure: Option<String>,
     pub deliverable: Option<DeliverableView>,
-    /// The execution is accepted but has not reached a terminal state.
+    /// True only while the host reports the operation as queued.
     pub waiting: bool,
+    /// True while the operation has not reached a terminal state.
+    pub active: bool,
     pub terminal: bool,
     pub note: String,
+    pub router_progress: Option<wind_runtime::facade::RouterProgressView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -360,267 +363,6 @@ impl AppCore {
         format!("desktop-{}-{}-{}", std::process::id(), label, self.counter)
     }
 
-    // -- process lifecycle -------------------------------------------------
-
-    /// Ensure a host is reachable: reuse a live host, else spawn one from the
-    /// sibling binary and wait for readiness with a deadline.
-    pub fn ensure_host(&mut self) -> Result<HostStatus, AppError> {
-        if let Some(status) = self.live_status() {
-            return Ok(status);
-        }
-        let workspace = self.workspace_root()?;
-        self.spawn_router(&workspace)?;
-        self.spawn_host(&workspace)?;
-        self.wait_for_host(HOST_READY_TIMEOUT)
-    }
-
-    /// Status without spawning anything.
-    pub fn host_status(&mut self) -> HostStatus {
-        self.live_status().unwrap_or_else(|| HostStatus {
-            reachable: false,
-            pid: self.settings.host_pid,
-            generation: None,
-            schema_version: None,
-            emergency_stopped: false,
-            spawned_by_app: self.host.is_some(),
-            note: "host is not reachable on this channel".to_string(),
-        })
-    }
-
-    fn live_status(&mut self) -> Option<HostStatus> {
-        let health = self.health().ok()?;
-        Some(self.status_from_health(health))
-    }
-
-    fn status_from_health(&mut self, health: HealthView) -> HostStatus {
-        self.host_generation = Some(health.host_generation);
-        HostStatus {
-            reachable: true,
-            pid: Some(health.pid),
-            generation: Some(health.host_generation),
-            schema_version: Some(health.schema_version),
-            emergency_stopped: health.emergency_stopped,
-            spawned_by_app: self.host.is_some(),
-            note: format!(
-                "host ready (pid {}, generation {}, schema v{})",
-                health.pid, health.host_generation, health.schema_version
-            ),
-        }
-    }
-
-    pub fn health(&mut self) -> Result<HealthView, AppError> {
-        let channel = self.pipe_name();
-        if let Some(client) = self.client.as_mut() {
-            if let Ok(health) = client.health() {
-                self.host_generation = Some(health.host_generation);
-                return Ok(health);
-            }
-        }
-        match PipeTransport::connect(&channel, Self::pipe_options()) {
-            Ok(transport) => {
-                let mut client = Self::build_client(transport);
-                let health = client.health()?;
-                self.host_generation = Some(health.host_generation);
-                self.client = Some(client);
-                Ok(health)
-            }
-            Err(error) => Err(AppError::HostUnavailable(error.to_string())),
-        }
-    }
-
-    fn spawn_host(&mut self, workspace: &str) -> Result<(), AppError> {
-        let executable = locate_binary("wind-host", "WIND_HOST_BIN")?;
-        let log_dir = self.app_data_dir.join("logs");
-        fs::create_dir_all(&log_dir)?;
-        let stdout = fs::File::create(log_dir.join("wind-host.out.log"))?;
-        let stderr = fs::File::create(log_dir.join("wind-host.err.log"))?;
-        let mut command = Command::new(&executable);
-        command
-            .arg("--channel")
-            .arg(self.pipe_name())
-            .arg("--workspace")
-            .arg(workspace)
-            .arg("--max-clients")
-            .arg("16")
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(stdout))
-            .stderr(Stdio::from(stderr));
-        if let Some(endpoint) = &self.router_endpoint {
-            command.env("WIND_ROUTER_URL", endpoint);
-        }
-        detach(&mut command);
-        let child = command.spawn().map_err(|error| {
-            AppError::HostUnavailable(format!("spawn {} failed: {error}", executable.display()))
-        })?;
-        self.settings.host_pid = Some(child.id());
-        let _ = self.save_settings();
-        self.host = Some(child);
-        Ok(())
-    }
-
-    fn wait_for_host(&mut self, timeout: Duration) -> Result<HostStatus, AppError> {
-        let channel = self.pipe_name();
-        let deadline = Instant::now() + timeout;
-        loop {
-            match PipeTransport::connect(&channel, Self::pipe_options()) {
-                Ok(transport) => {
-                    let mut client = Self::build_client(transport);
-                    match client.health() {
-                        Ok(health) => {
-                            let status = self.status_from_health(health);
-                            self.client = Some(client);
-                            return Ok(status);
-                        }
-                        Err(error) => {
-                            if Instant::now() >= deadline {
-                                let diagnostic = self.host_failure_diagnostic();
-                                return Err(AppError::HostUnavailable(format!(
-                                    "host accepted the pipe but health failed: {error}{diagnostic}"
-                                )));
-                            }
-                        }
-                    }
-                }
-                Err(error) => {
-                    if Instant::now() >= deadline {
-                        let diagnostic = self.host_failure_diagnostic();
-                        return Err(AppError::HostUnavailable(format!(
-                            "host did not become ready within {}s: {error}{diagnostic}",
-                            timeout.as_secs(),
-                        )));
-                    }
-                }
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
-
-    /// Add bounded host-exit and log context to a readiness failure. This is
-    /// deliberately renderer-safe: diagnostics are redacted before exposure.
-    fn host_failure_diagnostic(&mut self) -> String {
-        let exit = self
-            .host
-            .as_mut()
-            .and_then(|child| child.try_wait().ok().flatten())
-            .map(|status| format!("; host exited with {status}"))
-            .unwrap_or_default();
-        let stderr = read_log_tail(&self.app_data_dir.join("logs").join("wind-host.err.log"));
-        if stderr.is_empty() {
-            exit
-        } else {
-            let (redacted, _) = redact(&stderr.join(" | "));
-            format!("{exit}; host stderr: {redacted}")
-        }
-    }
-
-    /// Stop the host *this app instance spawned*. A host from an earlier
-    /// session is never killed by pid guessing.
-    pub fn stop_host(&mut self) -> Result<bool, AppError> {
-        match self.host.take() {
-            Some(mut child) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                self.client = None;
-                self.settings.host_pid = None;
-                self.runs.clear();
-                let _ = self.save_settings();
-                Ok(true)
-            }
-            None => Ok(false),
-        }
-    }
-
-    /// A router is started only when the workspace (or the environment) has a
-    /// production router config; otherwise the host uses its in-process
-    /// gateway and the UI reports the router as not configured.
-    pub fn router_status(&self) -> RouterStatus {
-        let configured = self.router_config_path().is_some();
-        if !configured {
-            return RouterStatus {
-                configured: false,
-                reachable: false,
-                endpoint: None,
-                pid: None,
-                note: "no router config (config/router.json or WIND_ROUTER_CONFIG); \
-                       the host uses its in-process provider gateway"
-                    .to_string(),
-            };
-        }
-        let endpoint = self.router_endpoint.clone();
-        let reachable = endpoint
-            .as_deref()
-            .is_some_and(|url| tcp_reachable(url).unwrap_or(false));
-        RouterStatus {
-            configured: true,
-            reachable,
-            endpoint,
-            pid: self.router.as_ref().map(Child::id),
-            note: if reachable {
-                "router process is serving".to_string()
-            } else {
-                "router config present but the router is not reachable".to_string()
-            },
-        }
-    }
-
-    fn router_config_path(&self) -> Option<PathBuf> {
-        if let Ok(explicit) = std::env::var("WIND_ROUTER_CONFIG") {
-            let path = PathBuf::from(explicit);
-            if path.is_file() {
-                return Some(path);
-            }
-        }
-        let workspace = self.settings.workspace_root.as_ref()?;
-        let candidate = Path::new(workspace).join("config").join("router.json");
-        candidate.is_file().then_some(candidate)
-    }
-
-    fn spawn_router(&mut self, workspace: &str) -> Result<(), AppError> {
-        if self.router_endpoint.is_some() || self.router.is_some() {
-            return Ok(());
-        }
-        let Some(config) = self.router_config_path() else {
-            return Ok(());
-        };
-        let address = std::env::var("WIND_ROUTER_ADDR")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| "127.0.0.1:8099".to_string());
-        let endpoint = format!("http://{address}");
-        let executable = locate_binary("wind-router", "WIND_ROUTER_BIN")?;
-        let log_dir = self.app_data_dir.join("logs");
-        fs::create_dir_all(&log_dir)?;
-        let stdout = fs::File::create(log_dir.join("wind-router.out.log"))?;
-        let stderr = fs::File::create(log_dir.join("wind-router.err.log"))?;
-        let mut command = Command::new(&executable);
-        command
-            .env("WIND_ROUTER_CONFIG", &config)
-            .env("WIND_ROUTER_ADDR", &address)
-            .env(
-                "WIND_ROUTER_DB",
-                Path::new(workspace).join(".wind").join("router.db"),
-            )
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(stdout))
-            .stderr(Stdio::from(stderr));
-        detach(&mut command);
-        let child = command.spawn().map_err(|error| {
-            AppError::HostUnavailable(format!("spawn {} failed: {error}", executable.display()))
-        })?;
-        self.router = Some(child);
-        self.router_endpoint = Some(endpoint.clone());
-        let deadline = Instant::now() + ROUTER_READY_TIMEOUT;
-        while Instant::now() < deadline {
-            if tcp_reachable(&endpoint).unwrap_or(false) {
-                return Ok(());
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        // Keep the endpoint (the host may still connect later); the status
-        // reports the router as unreachable instead of pretending.
-        Ok(())
-    }
-
     // -- onboarding --------------------------------------------------------
 
     pub fn probe_dependencies(&self) -> Result<DependencyReport, AppError> {
@@ -788,9 +530,33 @@ overall_timeout_ms = 300000
         goal: &str,
         verify: Option<(&str, &[&str])>,
     ) -> Result<MissionAcceptance, AppError> {
-        if goal.trim().is_empty() {
-            return Err(AppError::State("a mission requires a goal".to_string()));
+        self.accept_mission_with_requirements(goal, &[], &[], verify)
+    }
+
+    /// Submit a mission with explicit constraints and acceptance criteria.
+    /// These are included in the prompt sent to the host because the current
+    /// control-plane task contract accepts a typed goal string only.
+    pub fn accept_mission_with_requirements(
+        &mut self,
+        goal: &str,
+        constraints: &[String],
+        acceptance_criteria: &[String],
+        verify: Option<(&str, &[&str])>,
+    ) -> Result<MissionAcceptance, AppError> {
+        let mut draft = MissionDraft::new(goal);
+        for constraint in constraints {
+            draft = draft.with_constraint(constraint);
         }
+        for criterion in acceptance_criteria {
+            draft = draft.with_acceptance_criterion(criterion);
+        }
+        if let Some((command, args)) = verify {
+            draft = draft.with_verification(command, args);
+        }
+        draft
+            .validate()
+            .map_err(|error| AppError::State(error.to_string()))?;
+        let submitted_goal = mission_prompt(&draft);
         let workspace = self.workspace_root()?;
         self.ensure_host()?;
         let key = self.next_key("mission");
@@ -799,7 +565,7 @@ overall_timeout_ms = 300000
             .as_mut()
             .ok_or_else(|| AppError::State("host client is not connected".to_string()))?;
         let value =
-            client.create_task_raw("new", Some(&workspace), Some(goal.trim()), verify, &key)?;
+            client.create_task_raw("new", Some(&workspace), Some(&submitted_goal), verify, &key)?;
         let task: TaskView = serde_json::from_value(value.clone())
             .map_err(|error| AppError::Projection(error.to_string()))?;
         let operation_id = value
@@ -834,11 +600,27 @@ overall_timeout_ms = 300000
                 .failure
                 .clone()
                 .unwrap_or_else(|| format!("execution finished: {}", execution.state))
+        } else if execution.state == "QUEUED" {
+            "execution is queued on the host and waiting for dispatch".to_string()
+        } else if execution.state == "CANCEL_REQUESTED" {
+            "cancellation was recorded; waiting for the host to confirm the effect stopped"
+                .to_string()
+        } else if let Some(progress) = execution.router_progress.as_ref() {
+            if progress.state == "COOLING_DOWN" {
+                let retry = progress
+                    .retry_after_ms
+                    .map(|millis| format!("; last retry estimate was about {millis} ms"))
+                    .unwrap_or_default();
+                format!("{}{}", progress.note, retry)
+            } else {
+                progress.note.clone()
+            }
         } else {
-            "execution is accepted and running; the model provider has not returned a \
-             terminal result yet (quota/rate-limit waits are retried by the provider path)"
+            "execution is active; the provider result is pending and no router wait state is \
+             currently reported"
                 .to_string()
         };
+        let waiting = execution.state == "QUEUED";
         OperationView {
             operation_id: execution.operation_id,
             session_id: execution.session_id,
@@ -848,9 +630,11 @@ overall_timeout_ms = 300000
             cancel_requested: execution.cancel_requested,
             failure: execution.failure,
             deliverable,
-            waiting: !terminal,
+            waiting,
+            active: !terminal,
             terminal,
             note,
+            router_progress: execution.router_progress,
         }
     }
 
@@ -1102,190 +886,14 @@ overall_timeout_ms = 300000
     }
 }
 
-fn emergency_outcome(value: serde_json::Value) -> ControlOutcome {
-    ControlOutcome::EmergencyStop {
-        already_stopped: value
-            .get("already_stopped")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false),
-        revoked_approvals: value
-            .get("revoked_approvals")
-            .and_then(serde_json::Value::as_u64)
-            .unwrap_or(0),
-    }
-}
+mod host;
+mod settings_diagnostics;
 
-fn run_poll(tracker: &RunTracker, resnapshot: bool, note: &str) -> RunPoll {
-    let view = tracker.view();
-    RunPoll {
-        task: view.task,
-        current_step: view.current_step,
-        events: view.events,
-        deliverable: view.deliverable,
-        resnapshot_required: resnapshot,
-        note: note.to_string(),
-    }
-}
-
-/// Load app settings; a corrupt file is preserved as `.corrupt-<ts>` and
-/// defaults are used instead of failing to start.
-fn load_settings(path: &Path) -> Result<DesktopSettings, AppError> {
-    if !path.is_file() {
-        return Ok(DesktopSettings::default());
-    }
-    let text = fs::read_to_string(path)?;
-    match serde_json::from_str(&text) {
-        Ok(settings) => Ok(settings),
-        Err(_) => {
-            let backup =
-                path.with_extension(format!("corrupt-{}", utc_timestamp().replace(':', "-")));
-            let _ = fs::rename(path, backup);
-            Ok(DesktopSettings::default())
-        }
-    }
-}
-
-/// `%LOCALAPPDATA%\WindAgent`, falling back to the temp dir.
-fn default_base_dir() -> PathBuf {
-    std::env::var("LOCALAPPDATA")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .map(|value| PathBuf::from(value).join("WindAgent"))
-        .unwrap_or_else(std::env::temp_dir)
-}
-
-/// Find a sibling product binary: env override, sibling of this executable,
-/// then the cargo target dir (tests run from `target/<profile>/deps`).
-fn locate_binary(name: &str, env_var: &str) -> Result<PathBuf, AppError> {
-    let file_name = if cfg!(windows) {
-        format!("{name}.exe")
-    } else {
-        name.to_string()
-    };
-    if let Ok(explicit) = std::env::var(env_var) {
-        let path = PathBuf::from(explicit);
-        if path.is_file() {
-            return Ok(path);
-        }
-    }
-    if let Ok(current) = std::env::current_exe() {
-        if let Some(dir) = current.parent() {
-            let sibling = dir.join(&file_name);
-            if sibling.is_file() {
-                return Ok(sibling);
-            }
-            if let Some(target_dir) = dir.parent() {
-                let in_target = target_dir.join(&file_name);
-                if in_target.is_file() {
-                    return Ok(in_target);
-                }
-            }
-        }
-    }
-    Err(AppError::HostUnavailable(format!(
-        "{file_name} was not found next to this executable; set {env_var} to its path"
-    )))
-}
-
-fn detach(command: &mut Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        command.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = command;
-    }
-}
-
-fn tcp_reachable(endpoint: &str) -> std::io::Result<bool> {
-    use std::net::{TcpStream, ToSocketAddrs};
-    let authority = endpoint
-        .trim_start_matches("http://")
-        .trim_start_matches("https://")
-        .trim_end_matches('/');
-    let Some(address) = authority.to_socket_addrs()?.next() else {
-        return Ok(false);
-    };
-    Ok(TcpStream::connect_timeout(&address, Duration::from_millis(250)).is_ok())
-}
-
-fn build_digest() -> String {
-    let Ok(current) = std::env::current_exe() else {
-        return "unknown".to_string();
-    };
-    match fs::read(&current) {
-        Ok(bytes) => {
-            let digest = Sha256::digest(&bytes);
-            format!("sha256:{}", hex(&digest))
-        }
-        Err(_) => "unknown".to_string(),
-    }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
-}
-
-fn utc_timestamp() -> String {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default();
-    format!("{}", now.as_secs())
-}
-
-/// Read the tail of a log file with a bounded byte and line budget.
-fn read_log_tail(path: &Path) -> Vec<String> {
-    let Ok(text) = fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    let mut bytes = text.as_bytes();
-    if bytes.len() as u64 > MAX_LOG_TAIL_BYTES {
-        let start = bytes.len() - MAX_LOG_TAIL_BYTES as usize;
-        bytes = &bytes[start..];
-    }
-    let text = String::from_utf8_lossy(bytes);
-    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-    if lines.len() > MAX_LOG_TAIL_LINES {
-        lines = lines.split_off(lines.len() - MAX_LOG_TAIL_LINES);
-    }
-    lines
-}
-
-/// Redact key-like tokens. Returns the redacted text and how many tokens were
-/// replaced. Bounded and dependency-free: no secret value is ever resolved.
-pub fn redact(text: &str) -> (String, u64) {
-    let mut count = 0u64;
-    let mut out = String::with_capacity(text.len());
-    for token in text.split_inclusive(char::is_whitespace) {
-        let (word, trailing) = match token.find(|c: char| c.is_whitespace()) {
-            Some(index) => (&token[..index], &token[index..]),
-            None => (token, ""),
-        };
-        let looks_secret = word.starts_with("sk-")
-            || word.starts_with("sk_")
-            || word.starts_with("Bearer")
-            || (word.len() >= 40
-                && word
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
-        if looks_secret {
-            count += 1;
-            out.push_str("<redacted>");
-        } else {
-            out.push_str(word);
-        }
-        out.push_str(trailing);
-    }
-    (out, count)
-}
+pub use settings_diagnostics::redact;
+use settings_diagnostics::{
+    build_digest, default_base_dir, detach, emergency_outcome, hex, load_settings, locate_binary,
+    mission_prompt, read_log_tail, run_poll, tcp_reachable, utc_timestamp,
+};
 
 #[cfg(test)]
 mod tests {
@@ -1320,7 +928,7 @@ mod tests {
     #[test]
     fn redaction_replaces_key_like_tokens() {
         let (text, count) = redact("key=sk-or-v1-abcdef0123456789 done");
-        assert!(text.contains("<redacted>"));
+        assert!(text.contains(wind_platform::observability::REDACTED));
         assert!(!text.contains("sk-or-v1-abcdef0123456789"));
         assert_eq!(count, 1);
     }
@@ -1335,6 +943,25 @@ mod tests {
         assert!(text.contains("secret://openrouter"));
         assert!(!text.contains("sk-"));
         assert!(text.contains("nex-agi/nex-n2.5-mini:free"));
+    }
+
+    #[test]
+    fn mission_prompt_includes_constraints_and_acceptance_criteria() {
+        let draft = MissionDraft::new("Fix the login bug")
+            .with_constraint("Keep the public API stable")
+            .with_constraint("Do not add dependencies")
+            .with_acceptance_criterion("Existing tests pass")
+            .with_acceptance_criterion("The regression is covered");
+        assert_eq!(
+            mission_prompt(&draft),
+            "Fix the login bug\n\nConstraints (must follow):\n- Keep the public API stable\n- Do not add dependencies\n\nAcceptance criteria:\n- Existing tests pass\n- The regression is covered"
+        );
+    }
+
+    #[test]
+    fn mission_prompt_preserves_legacy_goal_when_optional_fields_are_empty() {
+        let draft = MissionDraft::new("  Fix the login bug  ");
+        assert_eq!(mission_prompt(&draft), "Fix the login bug");
     }
 
     #[test]

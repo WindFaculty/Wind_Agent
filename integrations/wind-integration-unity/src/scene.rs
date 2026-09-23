@@ -109,10 +109,7 @@ impl SceneNode {
             .iter_mut()
             .find(|entry| entry.type_name == component)
             .ok_or_else(|| {
-                UnityError::Scene(format!(
-                    "{} has no component {component:?}",
-                    self.id
-                ))
+                UnityError::Scene(format!("{} has no component {component:?}", self.id))
             })?;
         let previous = entry.properties.insert(property.to_string(), value.clone());
         Ok(PropertyChange {
@@ -332,7 +329,9 @@ impl SceneEditor {
         let resource = resource_of(&self.scene.scene_id);
         self.ledger
             .ensure_fresh(&resource, Revision::new(self.scene.revision))?;
-        let change = self.scene.set_property(target, component, property, value)?;
+        let change = self
+            .scene
+            .set_property(target, component, property, value)?;
         self.ledger
             .record_revision(&resource, Revision::new(self.scene.revision));
         Ok(change)
@@ -340,14 +339,15 @@ impl SceneEditor {
 
     /// Restore the scene to a previously captured checkpoint.
     pub fn rollback(&mut self, checkpoint_id: &str) -> Result<(), UnityError> {
-        let snapshot = self
-            .snapshots
-            .get(checkpoint_id)
-            .cloned()
-            .ok_or_else(|| UnityError::Scene(format!("unknown checkpoint {checkpoint_id:?}")))?;
+        let snapshot =
+            self.snapshots.get(checkpoint_id).cloned().ok_or_else(|| {
+                UnityError::Scene(format!("unknown checkpoint {checkpoint_id:?}"))
+            })?;
         self.scene = snapshot;
-        self.ledger
-            .record_revision(&resource_of(&self.scene.scene_id), Revision::new(self.scene.revision));
+        self.ledger.record_revision(
+            &resource_of(&self.scene.scene_id),
+            Revision::new(self.scene.revision),
+        );
         Ok(())
     }
 
@@ -383,12 +383,18 @@ mod tests {
     #[test]
     fn a_property_change_advances_the_revision() {
         let mut editor = SceneEditor::new(scene(), "agent", "PilotProject").unwrap();
-        assert_eq!(editor.property("Player", "HealthBehaviour", "health"), Some("100"));
+        assert_eq!(
+            editor.property("Player", "HealthBehaviour", "health"),
+            Some("100")
+        );
         let change = editor
             .set_property("Player", "HealthBehaviour", "health", "75")
             .unwrap();
         assert_eq!(change.previous.as_deref(), Some("100"));
-        assert_eq!(editor.property("Player", "HealthBehaviour", "health"), Some("75"));
+        assert_eq!(
+            editor.property("Player", "HealthBehaviour", "health"),
+            Some("75")
+        );
         assert_eq!(editor.scene().revision, 2);
     }
 
@@ -399,9 +405,15 @@ mod tests {
         editor
             .set_property("Player", "HealthBehaviour", "health", "10")
             .unwrap();
-        assert_eq!(editor.property("Player", "HealthBehaviour", "health"), Some("10"));
+        assert_eq!(
+            editor.property("Player", "HealthBehaviour", "health"),
+            Some("10")
+        );
         editor.rollback(&checkpoint.checkpoint_id).unwrap();
-        assert_eq!(editor.property("Player", "HealthBehaviour", "health"), Some("100"));
+        assert_eq!(
+            editor.property("Player", "HealthBehaviour", "health"),
+            Some("100")
+        );
         assert_eq!(editor.scene().revision, 1);
     }
 
@@ -412,8 +424,14 @@ mod tests {
         editor
             .lock_scene_asset("Assets/Scenes/Main.unity", Revision::new(1))
             .unwrap();
-        assert!(editor.ledger().binary_lock("Assets/Scenes/Main.unity").is_some());
+        assert!(editor
+            .ledger()
+            .binary_lock("Assets/Scenes/Main.unity")
+            .is_some());
         editor.release_scene_asset("Assets/Scenes/Main.unity");
-        assert!(editor.ledger().binary_lock("Assets/Scenes/Main.unity").is_none());
+        assert!(editor
+            .ledger()
+            .binary_lock("Assets/Scenes/Main.unity")
+            .is_none());
     }
 }

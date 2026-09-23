@@ -79,7 +79,11 @@ pub fn check_receipt(receipt: &Receipt) -> Vec<ConformanceIssue> {
     }
     if receipt.adapter_version.trim().is_empty() {
         issues.push(
-            issue("receipt.adapter_version", "adapter version must not be empty").unwrap(),
+            issue(
+                "receipt.adapter_version",
+                "adapter version must not be empty",
+            )
+            .unwrap(),
         );
     }
     if receipt.diagnostics.summary.len() > 4_096 {
@@ -126,7 +130,10 @@ pub fn check_schema_roundtrip(
 }
 
 /// Fault vocabulary: a recoverable adapter fault must be recognized as such.
-pub fn check_fault_vocabulary(recoverable: bool, fault: &crate::adapter::AdapterError) -> Vec<ConformanceIssue> {
+pub fn check_fault_vocabulary(
+    recoverable: bool,
+    fault: &crate::adapter::AdapterError,
+) -> Vec<ConformanceIssue> {
     let mut issues = Vec::new();
     if recoverable != fault.is_recoverable() {
         issues.push(

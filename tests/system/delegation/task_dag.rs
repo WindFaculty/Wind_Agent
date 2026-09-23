@@ -5,7 +5,7 @@
 //! These tests operate on the capability contracts only; no database, no HTTP.
 
 use wind_agent::{
-    can_transition, transition, OutputContract, DagError, DagLimits, Scheduler, SchedulerConfig,
+    can_transition, transition, DagError, DagLimits, OutputContract, Scheduler, SchedulerConfig,
     TaskEdge, TaskNode, TaskState, WorkerStatus,
 };
 use wind_kernel::TaskId;
@@ -37,7 +37,9 @@ fn wa04_t06_cycle_is_rejected_before_scheduling() {
     let nodes = vec![TaskNode::new(task("tsk_a")), TaskNode::new(task("tsk_b"))];
     let edges = vec![edge("tsk_a", "tsk_b", false), edge("tsk_b", "tsk_a", false)];
     let errors = wind_agent::validate(&nodes, &edges, DagLimits::default()).unwrap_err();
-    assert!(errors.iter().any(|error| matches!(error, DagError::Cycle(_))));
+    assert!(errors
+        .iter()
+        .any(|error| matches!(error, DagError::Cycle(_))));
 }
 
 #[test]
@@ -75,7 +77,11 @@ fn wa04_t06_optional_missing_dependency_is_tolerated() {
 
 #[test]
 fn wa04_p1_terminal_task_cannot_be_resumed() {
-    for terminal in [TaskState::Completed, TaskState::Failed, TaskState::Cancelled] {
+    for terminal in [
+        TaskState::Completed,
+        TaskState::Failed,
+        TaskState::Cancelled,
+    ] {
         assert!(!can_transition(terminal, TaskState::Running));
         assert!(transition(terminal, TaskState::Running).is_err());
     }

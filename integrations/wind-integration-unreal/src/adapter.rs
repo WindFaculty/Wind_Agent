@@ -143,7 +143,9 @@ fn map_unreal_error(error: &UnrealError) -> AdapterError {
         UnrealError::CapabilityGap { .. } | UnrealError::Unsupported(_) => {
             AdapterError::Unsupported(error.to_string())
         }
-        UnrealError::Crash(_) | UnrealError::Protocol(_) => AdapterError::Protocol(error.to_string()),
+        UnrealError::Crash(_) | UnrealError::Protocol(_) => {
+            AdapterError::Protocol(error.to_string())
+        }
         _ => AdapterError::Invalid(error.to_string()),
     }
 }

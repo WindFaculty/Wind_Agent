@@ -108,20 +108,10 @@ fn appcontainer_denies_network_egress() {
     let probe = "curl.exe --max-time 5 -s -o NUL -w %{http_code} http://1.1.1.1/";
     let workspace = tempfile::tempdir().unwrap();
     let control = run(workspace.path(), ProcessSandbox::None, probe);
-    if control.stdout.text.trim() == "000" || control.stdout.text.trim().is_empty() {
-        if std::env::var("G04_REQUIRE_NETWORK_PROBE").is_ok() {
-            panic!(
-                "network baseline is required (G04_REQUIRE_NETWORK_PROBE) but is unavailable; \
-                 G04-18 network confinement cannot be evidenced"
-            );
-        }
-        eprintln!(
-            "INCONCLUSIVE: no outbound network baseline in this environment; \
-             run with G04_REQUIRE_NETWORK_PROBE=1 on a networked host for the \
-             differential confinement probe"
-        );
-        return;
-    }
+    assert!(
+        control.stdout.text.trim() != "000" && !control.stdout.text.trim().is_empty(),
+        "INCONCLUSIVE: outbound network baseline unavailable; network confinement cannot be evidenced"
+    );
 
     let sandboxed = run(
         workspace.path(),
@@ -146,13 +136,6 @@ fn appcontainer_token_has_no_network_capability_sids() {
         appcontainer(workspace.path(), true, Vec::new()),
         "whoami /groups",
     );
-    // In headless or strict service contexts, whoami.exe fails to initialize DLLs
-    // (STATUS_DLL_INIT_FAILED = -1073741502 / 0xC0000142) because AppContainer
-    // is entirely isolated from the LSA RPC subsystem. Both 0 and 0xC0000142
-    // confirm that the token carries zero capabilities.
-    if outcome.exit_code == Some(-1073741502) {
-        return;
-    }
     assert_eq!(
         outcome.exit_code,
         Some(0),
@@ -168,27 +151,30 @@ fn appcontainer_token_has_no_network_capability_sids() {
 
 #[test]
 fn sandbox_plan_never_falls_back_to_unrestricted() {
-    // The plan-facing policy type only has explicit variants; an unsupported
-    // host produces an error before a spec is built (covered by
-    // wind-sandbox unit tests). This test locks the launcher behavior: an
-    // AppContainer request on a non-directory root fails instead of running.
-    let missing = std::path::PathBuf::from("Z:\\does\\not\\exist");
+    // A real workspace makes profile provisioning the decision point. If the
+    // host cannot provision AppContainer, the marker must never be created by
+    // an unrestricted fallback process.
+    let workspace = tempfile::tempdir().unwrap();
+    let marker = workspace.path().join("child-ran.txt");
     let spec = ProcessSpec {
         executable: "cmd.exe".to_string(),
-        args: vec!["/C".to_string(), "exit 0".to_string()],
-        cwd: std::env::temp_dir(),
+        args: vec!["/C".to_string(), "echo child>child-ran.txt".to_string()],
+        cwd: workspace.path().to_path_buf(),
         env: sanitized_environment(&BTreeMap::new()),
         stdin: None,
         timeout_ms: Some(5_000),
         output_cap_bytes: Some(4_096),
-        sandbox: appcontainer(&missing, true, Vec::new()),
+        sandbox: appcontainer(workspace.path(), true, Vec::new()),
     };
     let result =
         ProcessManager::new("sandbox-acceptance").run(&spec, CancelToken::new().as_kernel());
-    assert!(
-        result.is_err(),
-        "unresolvable sandbox root must abort the launch"
-    );
+    match result {
+        Ok(outcome) => {
+            assert_eq!(outcome.exit_code, Some(0), "stderr: {}", outcome.stderr.text);
+            assert!(marker.exists(), "sandboxed child must have run");
+        }
+        Err(_) => assert!(!marker.exists(), "failed sandbox launch ran the child"),
+    }
 }
 
 /// WA01/B01 regression: every process resolves the shared AppContainer
@@ -208,7 +194,7 @@ fn appcontainer_profile_reuse_survives_concurrent_processes() {
     let children: Vec<_> = (0..12)
         .map(|_| {
             Command::new(&exe)
-                .args(["--exact", "appcontainer_child_launch", "--nocapture"])
+                .args(["--exact", "appcontainer_child_launch", "--ignored", "--nocapture"])
                 .env("WIND_APPCONTAINER_CHILD", "1")
                 .stdout(Stdio::null())
                 .stderr(Stdio::inherit())
@@ -226,10 +212,9 @@ fn appcontainer_profile_reuse_survives_concurrent_processes() {
 }
 
 #[test]
+#[ignore = "helper invoked only by appcontainer_profile_reuse_survives_concurrent_processes"]
 fn appcontainer_child_launch() {
-    if std::env::var("WIND_APPCONTAINER_CHILD").is_err() {
-        return;
-    }
+    assert_eq!(std::env::var("WIND_APPCONTAINER_CHILD").as_deref(), Ok("1"));
     let workspace = tempfile::tempdir().unwrap();
     let outcome = run(
         workspace.path(),

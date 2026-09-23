@@ -86,7 +86,11 @@ fn tool(
         input_schema,
         output_schema: json!({"type": "object", "properties": {}}),
         effect_class,
-        resources: vec![ResourceRequirement::new("desktop", "fixture-app", resource_scope)],
+        resources: vec![ResourceRequirement::new(
+            "desktop",
+            "fixture-app",
+            resource_scope,
+        )],
         timeout_ms: 15_000,
         cancelable: true,
         idempotency,
@@ -283,14 +287,20 @@ impl IntegrationAdapter for DesktopAdapter {
                     Err(error) => return map_bridge_error(error),
                 };
                 match self.backend.observe() {
-                    Ok(observation) => {
-                        Ok(completed(&observation, Vec::new(), json!({"reopened": reopened})))
-                    }
+                    Ok(observation) => Ok(completed(
+                        &observation,
+                        Vec::new(),
+                        json!({"reopened": reopened}),
+                    )),
                     Err(error) => map_bridge_error(error),
                 }
             }
             "desktop.watch_document" => match self.backend.observe() {
-                Ok(observation) => Ok(completed(&observation, Vec::new(), json!({"watching": true}))),
+                Ok(observation) => Ok(completed(
+                    &observation,
+                    Vec::new(),
+                    json!({"watching": true}),
+                )),
                 Err(error) => map_bridge_error(error),
             },
             "desktop.click_coordinates" => {
@@ -318,7 +328,9 @@ impl IntegrationAdapter for DesktopAdapter {
                         .arguments
                         .get("expected_layout_revision")
                         .and_then(Value::as_u64)
-                        .unwrap_or_else(|| required_u64(&call.arguments, "expected_revision").unwrap_or(0)),
+                        .unwrap_or_else(|| {
+                            required_u64(&call.arguments, "expected_revision").unwrap_or(0)
+                        }),
                     focused_control: call
                         .arguments
                         .get("expected_focus")
@@ -363,9 +375,7 @@ impl IntegrationAdapter for DesktopAdapter {
                             payload: current.to_payload(),
                         },
                     }),
-                    FallbackDecision::Abort { reason } => {
-                        Ok(AdapterOutcome::Blocked { reason })
-                    }
+                    FallbackDecision::Abort { reason } => Ok(AdapterOutcome::Blocked { reason }),
                 }
             }
             other => Err(AdapterError::Unsupported(other.to_string())),
@@ -437,7 +447,10 @@ mod tests {
             other => panic!("unexpected {other:?}"),
         };
         let revision = payload["revision"].as_u64().unwrap();
-        let handle = payload["window"]["window_handle"].as_str().unwrap().to_string();
+        let handle = payload["window"]["window_handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
         // A hung app blocks instead of clicking.
         let outcome = adapter
             .invoke(&AdapterCall {

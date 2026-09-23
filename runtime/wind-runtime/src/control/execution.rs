@@ -7,14 +7,107 @@
 //! in-process token registry as a *request*, never as proof the effect stopped.
 
 use crate::control::deliverable::{self, WorkspaceSnapshot};
+use crate::facade::RouterProgressView;
 use crate::WindRuntime;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use wind_agent::{CodingOutcome, NullConsumer};
 use wind_model::domain::CancelToken;
 use wind_platform::database::{crash_if, FaultPoint};
+use wind_router::{RouterProgress, RouterProgressSink};
+
+const ROUTER_PROGRESS_CAPACITY: usize = 1_024;
+
+#[derive(Default, Clone)]
+pub struct RouterProgressStore {
+    entries: Arc<Mutex<RouterProgressEntries>>,
+}
+
+#[derive(Default)]
+struct RouterProgressEntries {
+    latest: BTreeMap<String, RouterProgressView>,
+    insertion_order: VecDeque<String>,
+}
+
+impl RouterProgressStore {
+    pub fn get(&self, request_id: &str) -> Option<RouterProgressView> {
+        self.entries
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .latest
+            .get(request_id)
+            .cloned()
+    }
+}
+
+impl RouterProgressSink for RouterProgressStore {
+    fn on_progress(&self, _progress: RouterProgress) {}
+
+    fn on_request_progress(&self, request_id: &str, progress: RouterProgress) {
+        let view = match progress {
+            RouterProgress::Calling {
+                model_id,
+                provider_id,
+            } => RouterProgressView {
+                state: "CALLING".to_string(),
+                model_id,
+                provider_id,
+                retry_after_ms: None,
+                note: "router is dispatching the model request".to_string(),
+            },
+            RouterProgress::SwitchingKey {
+                model_id,
+                provider_id,
+            } => RouterProgressView {
+                state: "SWITCHING_ROUTE".to_string(),
+                model_id,
+                provider_id,
+                retry_after_ms: None,
+                note: "router is trying another eligible provider route".to_string(),
+            },
+            RouterProgress::CoolingDown {
+                model_id,
+                retry_after_ms,
+            } => RouterProgressView {
+                state: "COOLING_DOWN".to_string(),
+                model_id,
+                provider_id: None,
+                retry_after_ms,
+                note: "router is waiting for provider availability".to_string(),
+            },
+            RouterProgress::Receiving { model_id } => RouterProgressView {
+                state: "RECEIVING".to_string(),
+                model_id,
+                provider_id: None,
+                retry_after_ms: None,
+                note: "provider response is streaming".to_string(),
+            },
+            RouterProgress::Completed { model_id, .. } => RouterProgressView {
+                state: "COMPLETED".to_string(),
+                model_id,
+                provider_id: None,
+                retry_after_ms: None,
+                note: "router request reached a terminal state".to_string(),
+            },
+        };
+
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if !entries.latest.contains_key(request_id) {
+            entries.insertion_order.push_back(request_id.to_string());
+        }
+        entries.latest.insert(request_id.to_string(), view);
+        while entries.insertion_order.len() > ROUTER_PROGRESS_CAPACITY {
+            if let Some(expired) = entries.insertion_order.pop_front() {
+                entries.latest.remove(&expired);
+            }
+        }
+    }
+}
 
 /// Live cancellation tokens of claimed executions (one host process).
 #[derive(Default)]
@@ -161,15 +254,24 @@ fn run_execution_worker(
                 failure,
             );
         }
-        Err(_) => {
-            // Error text can originate in provider/tool layers; keep the
-            // durable control receipt deliberately redacted.
+        Err(error) => {
+            // Error text can originate in provider/tool layers. Preserve a
+            // bounded, centrally redacted cause so the desktop can distinguish
+            // offline/auth/tool failures without putting credential material
+            // into the durable execution receipt.
+            let detail = wind_platform::observability::redact_text(&error.to_string());
+            let detail: String = detail.chars().take(384).collect();
+            let failure = if detail.trim().is_empty() {
+                "execution failed before a terminal delivery was committed".to_string()
+            } else {
+                format!("execution failed before a terminal delivery was committed: {detail}")
+            };
             let _ = runtime.agents.finish_coding_execution(
                 &claim.operation_id,
                 claim.generation,
                 "FAILED",
                 None,
-                Some("execution failed before a terminal delivery was committed".to_string()),
+                Some(failure),
             );
         }
     }

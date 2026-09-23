@@ -36,7 +36,10 @@ pub fn unverified_role_capabilities() -> ModelCapabilitySet {
         .with(ModelCapability::Streaming, CapabilitySupport::Unknown)
         .with(ModelCapability::Tools, CapabilitySupport::Unknown)
         .with(ModelCapability::Vision, CapabilitySupport::Unknown)
-        .with(ModelCapability::StructuredOutput, CapabilitySupport::Unknown)
+        .with(
+            ModelCapability::StructuredOutput,
+            CapabilitySupport::Unknown,
+        )
 }
 
 /// The xKiro provider identity. Its endpoint is left unset: no live endpoint is
@@ -63,7 +66,11 @@ pub fn google_provider() -> ProviderRecord {
 
 /// The five target role-model records appended to the builtin catalog.
 pub fn target_model_records() -> Vec<ModelRecord> {
-    let record = |model_id: &str, provider_id: &str, provider_model_id: &str, display_name: &str, alias: &str| {
+    let record = |model_id: &str,
+                  provider_id: &str,
+                  provider_model_id: &str,
+                  display_name: &str,
+                  alias: &str| {
         ModelRecord {
             model_id: model_id.to_string(),
             provider_id: provider_id.to_string(),

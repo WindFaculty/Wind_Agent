@@ -16,7 +16,7 @@ use crate::bridge::{
     EditorGeneration, OperationQuery, UnrealBridge, WorldCommand, WorldObservation,
 };
 use crate::error::UnrealError;
-use crate::resource::{AssetCheckpoint, CheckpointLedger, AssetDiff};
+use crate::resource::{AssetCheckpoint, AssetDiff, CheckpointLedger};
 use crate::version::{BridgeSpike, EngineVersion};
 
 /// One asset in the fixture project.

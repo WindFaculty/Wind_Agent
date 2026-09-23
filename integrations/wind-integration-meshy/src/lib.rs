@@ -60,6 +60,5 @@ pub use tool::{
     MESHY_TOOL_NAME, MESHY_TOOL_VERSION,
 };
 pub use transport::{
-    AssetFetcher, AssetUrl, FetchError, MeshyTransport, RemoteTaskState, SubmitReceipt,
-    TaskStatus,
+    AssetFetcher, AssetUrl, FetchError, MeshyTransport, RemoteTaskState, SubmitReceipt, TaskStatus,
 };

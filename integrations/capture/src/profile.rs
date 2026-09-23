@@ -185,8 +185,8 @@ impl AcceptanceThresholds {
         let coverage_ppm = if metrics.finalized_segments == 0 {
             1_000_000
         } else {
-            ((metrics.verified_segments as u128 * 1_000_000)
-                / metrics.finalized_segments as u128) as u32
+            ((metrics.verified_segments as u128 * 1_000_000) / metrics.finalized_segments as u128)
+                as u32
         };
         if coverage_ppm < self.min_decode_coverage_ppm {
             return Err(CaptureError::InvalidRequest(format!(

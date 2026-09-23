@@ -1,0 +1,14 @@
+Command: rtk proxy cargo test --locked -p wind-desktop-app -- --test-threads=1
+Exit code: 0
+
+wind-desktop-app unit tests: 7 passed, 0 failed, 0 ignored.
+P04 process acceptance: 5 passed, 0 failed, 1 ignored, 0 measured.
+  PASS p04_a01_onboarding_probes_the_machine_and_writes_a_credential_reference
+  IGNORED p04_a02_live_model_fixes_the_bug_through_the_app_core (requires OPENROUTER_API_KEY and network)
+  PASS p04_a03_renderer_death_keeps_the_task_and_reopen_does_not_duplicate_it
+  PASS p04_a04_host_restart_changes_the_generation_and_forces_a_resnapshot
+  PASS p04_a05_quota_wait_stays_cancellable_from_the_app
+  PASS p04_a06_an_unresolvable_credential_fails_without_a_false_completion
+Doc tests: 0 passed, 0 failed, 0 ignored.
+
+A05 used real wind-host and wind-router processes over the local control path. The provider boundary was a local HTTP server returning 429 with Retry-After. The observed operation view reported COOLING_DOWN and a retry estimate; health remained responsive and cancellation reached CANCELLED.

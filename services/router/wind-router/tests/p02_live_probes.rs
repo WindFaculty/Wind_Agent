@@ -145,7 +145,10 @@ fn run_probe(
         if status.state.is_terminal() {
             break status;
         }
-        assert!(Instant::now() < deadline, "probe {id} timed out: {status:?}");
+        assert!(
+            Instant::now() < deadline,
+            "probe {id} timed out: {status:?}"
+        );
         std::thread::sleep(Duration::from_millis(200));
     };
     let _ = watcher.join();

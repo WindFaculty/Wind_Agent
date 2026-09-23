@@ -30,7 +30,9 @@ fn inspect_definition() -> ToolDefinition {
     ToolDefinition {
         name: BLENDER_INSPECT_TOOL_NAME.to_string(),
         version: BLENDER_TOOL_VERSION,
-        description: "Reopen a .blend headlessly and report objects, meshes, materials and textures.".to_string(),
+        description:
+            "Reopen a .blend headlessly and report objects, meshes, materials and textures."
+                .to_string(),
         input_schema: json!({
             "type": "object",
             "required": ["blend_path"],
@@ -51,7 +53,10 @@ fn inspect_definition() -> ToolDefinition {
         timeout_ms: 120_000,
         cancelable: true,
         idempotency: IdempotencySpec::none(),
-        verification: VerificationSpec::new(VerificationKind::ArtifactReopen, "scene_inspection_json"),
+        verification: VerificationSpec::new(
+            VerificationKind::ArtifactReopen,
+            "scene_inspection_json",
+        ),
         compensation: None,
         permissions: PermissionSpec::new(&[BLENDER_READ_PERMISSION]),
     }
@@ -103,7 +108,8 @@ fn export_definition() -> ToolDefinition {
     ToolDefinition {
         name: BLENDER_EXPORT_TOOL_NAME.to_string(),
         version: BLENDER_TOOL_VERSION,
-        description: "Export a .blend revision to GLB/FBX for Unreal and report effect support.".to_string(),
+        description: "Export a .blend revision to GLB/FBX for Unreal and report effect support."
+            .to_string(),
         input_schema: json!({
             "type": "object",
             "required": ["asset_revision", "blend_path", "target_path", "format"],
@@ -140,7 +146,11 @@ fn export_definition() -> ToolDefinition {
 
 /// Every tool this integration publishes.
 pub fn tool_definitions() -> Vec<ToolDefinition> {
-    vec![inspect_definition(), normalize_definition(), export_definition()]
+    vec![
+        inspect_definition(),
+        normalize_definition(),
+        export_definition(),
+    ]
 }
 
 /// Validate every definition against the SDK contract.
@@ -205,6 +215,9 @@ mod tests {
             .find(|definition| definition.name == BLENDER_EXPORT_TOOL_NAME)
             .unwrap();
         assert_eq!(export.effect_class, EffectClass::IdempotentWrite);
-        assert_eq!(export.idempotency.key_field.as_deref(), Some("asset_revision"));
+        assert_eq!(
+            export.idempotency.key_field.as_deref(),
+            Some("asset_revision")
+        );
     }
 }

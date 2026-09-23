@@ -299,7 +299,8 @@ fn placeholder_pixels(frame: u32) -> Vec<u8> {
 fn placeholder_png(frame: u32) -> Vec<u8> {
     let pixels = placeholder_pixels(frame);
     let stride = (PLACEHOLDER_WIDTH * 3) as usize;
-    let mut raw = Vec::with_capacity(stride * PLACEHOLDER_HEIGHT as usize + PLACEHOLDER_HEIGHT as usize);
+    let mut raw =
+        Vec::with_capacity(stride * PLACEHOLDER_HEIGHT as usize + PLACEHOLDER_HEIGHT as usize);
     for row in pixels.chunks(stride) {
         raw.push(0);
         raw.extend_from_slice(row);
@@ -455,7 +456,10 @@ mod tests {
         let missing = range().missing(&holed);
         assert_eq!(
             missing,
-            vec![FrameRange { start: 11, end: 14 }, FrameRange { start: 16, end: 60 }]
+            vec![
+                FrameRange { start: 11, end: 14 },
+                FrameRange { start: 16, end: 60 }
+            ]
         );
     }
 

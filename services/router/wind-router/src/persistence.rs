@@ -95,11 +95,7 @@ impl RequestStore {
     /// Pin the effective policy revision at admission (P02 item 8). Re-pinning
     /// an existing request is a no-op: a request keeps the revision it was
     /// admitted under even across recovery.
-    pub fn set_policy_revision(
-        &self,
-        request_id: &str,
-        revision: u64,
-    ) -> Result<(), StoreError> {
+    pub fn set_policy_revision(&self, request_id: &str, revision: u64) -> Result<(), StoreError> {
         let conn = self.lock();
         conn.execute(
             "INSERT OR IGNORE INTO router_request_policy (request_id, policy_revision, \

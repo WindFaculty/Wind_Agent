@@ -1,0 +1,509 @@
+rtk :    Compiling wind-router v0.1.0 (D:\code_ca_nhan\WindAgent\services\router\wind-router)
+At line:2 char:1
++ rtk proxy cargo test --workspace --locked -- --test-threads=1 *> arti ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling wi...er\wind-router):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling wind-cli v0.1.0 (D:\code_ca_nhan\WindAgent\apps\cli)
+   Compiling wind-host v0.1.0 (D:\code_ca_nhan\WindAgent\apps\host)
+   Compiling wind-desktop v0.1.0 (D:\code_ca_nhan\WindAgent\apps\desktop)
+   Compiling wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent\runtime\wind-runtime)
+warning: unused import: `serde_json::json`
+  --> services\router\wind-router\tests\p02_provider_process.rs:22:5
+   |
+22 | use serde_json::json;
+   |     ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+   Compiling wind-architecture-tests v0.1.0 (D:\code_ca_nhan\WindAgent\crates\wind-architecture-tests)
+warning: `wind-router` (test "p02_provider_process") generated 1 warning (run `cargo fix --test "p02_provider_process" 
+-p wind-router` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.75s
+     Running unittests src\lib.rs (target\debug\deps\wind_adapters-78e7dfe236f34224.exe)
+
+running 72 tests
+test agent::verification_targets::tests::packages_are_matched_by_longest_root ... ok
+test intelligence::architecture::tests::capability_areas_follow_the_workspace_layout ... ok
+test intelligence::architecture::tests::test_paths_never_route ... ok
+test intelligence::architecture::tests::workspace_members_are_parsed_with_globs ... ok
+test intelligence::index::resolver::tests::crate_relative_imports_resolve_to_files ... ok
+test intelligence::index::resolver::tests::module_declarations_resolve_to_sibling_files ... ok
+test intelligence::index::resolver::tests::snapshot_resolution_orders_are_deterministic ... ok
+test intelligence::parser::manifest::tests::extracts_package_and_dependencies ... ok
+test intelligence::parser::manifest::tests::virtual_workspace_manifest_has_no_package ... ok
+test intelligence::parser::markdown::tests::extracts_headings_and_routing_targets ... ok
+test intelligence::parser::markdown::tests::extracts_invariant_list_items ... ok
+test intelligence::parser::python::tests::annotations_and_base_classes_are_references ... ok
+test intelligence::parser::python::tests::calls_capture_the_last_callee_segment ... ok
+test intelligence::parser::python::tests::class_and_methods_become_qualified_symbols ... ok
+test intelligence::parser::python::tests::imports_are_recorded_with_relative_targets ... ok
+test intelligence::parser::python::tests::module_constants_are_facts ... ok
+test intelligence::parser::python::tests::pytest_tests_are_mapped_by_name_and_path ... ok
+test intelligence::parser::rust::tests::extracts_calls_references_and_impls ... ok
+test intelligence::parser::rust::tests::extracts_imports_tests_and_module_declarations ... ok
+test intelligence::parser::rust::tests::extracts_symbols_with_kinds_and_visibility ... ok
+test intelligence::parser::tests::python_parser_is_wired ... ok
+test intelligence::parser::tests::rust_parser_reports_symbols_and_imports ... ok
+test intelligence::workspace::tests::git_exclude_is_added_once ... ok
+test intelligence::workspace::tests::scan_is_sorted_and_skips_build_output ... ok
+test intelligence::workspace::tests::scan_skips_environment_coverage_and_benchmark_directories ... ok
+test intelligence::workspace::tests::windignore_parse_drops_comments_and_blanks ... ok
+test intelligence::workspace::tests::windignore_path_and_name_rules_match_relative_paths ... ok
+test intelligence::workspace::tests::windignore_rules_are_honored ... ok
+test providers::health_store::tests::records_roundtrip_through_sqlite ... ok
+test providers::health_store::tests::update_is_atomic_and_deletes_on_none ... ok
+test providers::normalize::tests::ambiguous_401_with_auth_and_transient_wording_prefers_auth ... ok
+test providers::normalize::tests::kira_401_temporary_outage_is_not_authentication ... ok
+test providers::normalize::tests::kira_rate_limit_vietnamese_message_is_rate_limited ... ok
+test providers::normalize::tests::model_and_content_markers_are_classified ... ok
+test providers::normalize::tests::openrouter_status_matrix ... ok
+test providers::normalize::tests::provider_codes_are_authoritative ... ok
+test providers::normalize::tests::real_401_credential_failure_stays_authentication ... ok
+test providers::normalize::tests::retry_after_parsing_is_bounded ... ok
+test providers::normalize::tests::stream_errors_normalize_without_a_status ... ok
+test providers::normalize::tests::unaccented_rate_limit_marker_is_recognized ... ok
+test providers::normalize::tests::unknown_wording_falls_back_to_status_defaults ... ok
+test providers::normalize::tests::upstream_wrapper_400_is_transient_not_a_request_error ... ok
+test providers::openrouter_body::tests::body_contains_pinned_model_and_streaming_usage ... ok
+test providers::openrouter_body::tests::tool_result_messages_carry_the_provider_call_id ... ok
+test providers::openrouter_body::tests::unknown_provider_option_is_rejected_in_body_builder ... ok
+test providers::openrouter_parse::tests::adapter_without_credential_fails_before_network ... ok
+test providers::openrouter_parse::tests::empty_completion_has_no_events_and_no_activity ... ok
+test providers::openrouter_parse::tests::http_errors_map_to_canonical_kinds ... ok
+test providers::openrouter_parse::tests::kira_semantic_errors_normalize_before_the_router ... ok
+test providers::openrouter_parse::tests::reasoning_content_alias_is_forwarded_and_counts_as_activity ... ok
+test providers::openrouter_parse::tests::reasoning_details_is_the_fallback_shape ... ok
+test providers::openrouter_parse::tests::reasoning_is_not_duplicated_when_details_repeat_it ... ok
+test providers::openrouter_parse::tests::usage_maps_reasoning_and_cache ... ok
+test providers::scripted::tests::cancellation_interrupts_slow_stream ... ok
+test providers::scripted::tests::text_scenario_streams_deterministic_chunks ... ok
+test providers::sse::tests::buffers_lines_split_across_reads ... ok
+test providers::sse::tests::finish_flushes_unterminated_line ... ok
+test providers::sse::tests::ignores_comments_and_other_fields ... ok
+test secrets::reference::tests::parses_schemes_and_bare_names ... ok
+test secrets::reference::tests::rejects_invalid_references ... ok
+test secrets::store::tests::env_store_resolves_only_env_refs ... ok
+test secrets::store::tests::memory_store_roundtrip ... ok
+test secrets::store::tests::secret_refs_never_fall_back_to_the_environment ... ok
+test secrets::value::tests::value_renders_redacted_and_registers_for_scrubbing ... ok
+test tools::concrete::batch::tests::line_slices_are_one_based ... ok
+test tools::concrete::process_tools::tests::exec_cwd_dot_is_the_workspace_root_not_a_path ... ok
+test tools::concrete::query::tests::skipped_directories_stay_conventional ... ok
+test tools::concrete::read::tests::glob_patterns ... ok
+test tools::concrete::read::tests::line_slice_starts_at_requested_line ... ok
+test tools::concrete::read_symbol::tests::context_lines_expand_without_leaving_the_file ... ok
+test tools::concrete::verify_targeted::tests::porcelain_lines_parse_renames_and_untracked_files ... ok
+test tools::pipeline::execution::tests::path_candidates_cover_single_batch_and_path_list_arguments ... ok
+
+test result: ok. 72 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests\agent_cas.rs (target\debug\deps\agent_cas-5af0d214421378c9.exe)
+
+running 2 tests
+test cancelled_request_cannot_complete ... ok
+test terminal_turn_cannot_be_resurrected ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests\approval_flow.rs (target\debug\deps\approval_flow-e44ac3bbf1985469.exe)
+
+running 6 tests
+test approved_exact_operation_passes_and_is_one_shot ... ok
+test concurrent_decisions_only_one_wins ... ok
+test denied_approval_never_passes ... ok
+test expired_approval_is_rejected ... ok
+test missing_approval_is_not_found ... ok
+test tampered_arguments_and_identity_are_rejected ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests\artifacts.rs (target\debug\deps\artifacts-f6b8712908060d55.exe)
+
+running 7 tests
+test corrupted_content_is_an_integrity_error ... ok
+test dead_owner_temp_is_cleaned_and_ledgered ... ok
+test full_volume_is_rejected_without_partial_state ... ok
+test missing_file_for_metadata_is_not_reported_healthy ... ok
+test normal_write_finalizes_with_verified_hash ... ok
+test scanner_protects_an_active_finalize ... ok
+test unmeasurable_volume_is_not_treated_as_full ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+     Running tests\code_index_incremental.rs (target\debug\deps\code_index_incremental-460c0badb0f88863.exe)
+
+running 8 tests
+test corrupt_index_rebuilds_deterministically ... ok
+test full_build_is_deterministic_across_discovery_order ... ok
+test index_artifacts_directory_is_local_only ... ok
+test metadata_reports_generation_across_refreshes ... ok
+test one_edit_reparses_exactly_one_file_and_reflects_dirty_source ... ok
+test restart_reuses_the_persisted_index ... ok
+test symbol_rename_leaves_no_stale_symbol ... ok
+test touch_without_content_change_does_not_reparse ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+     Running tests\code_index_python.rs (target\debug\deps\code_index_python-a08e43e2f1bb9a20.exe)
+
+running 5 tests
+test python_calls_and_pytest_mapping_resolve_conservatively ... ok
+test python_files_are_parsed_not_skipped ... ok
+test python_imports_resolve_relative_and_absolute ... ok
+test python_scan_classifies_every_indexed_file ... ok
+test python_symbols_and_tests_follow_the_schema ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+     Running tests\code_index_rust.rs (target\debug\deps\code_index_rust-474ee3a247cf95d7.exe)
+
+running 5 tests
+test definition_lookup_is_exact_on_the_acceptance_corpus ... ok
+test documentation_and_config_facts_have_lower_authority ... ok
+test relation_queries_resolve_conservatively ... ok
+test rust_symbol_precision_meets_the_acceptance_corpus ... ok
+test workspace_scan_classifies_every_indexed_file ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests\context_evidence.rs (target\debug\deps\context_evidence-ca26b57a21a2bd01.exe)
+
+running 5 tests
+test authority_that_does_not_match_its_source_is_rejected ... ok
+test malformed_content_hashes_are_rejected ... ok
+test task_scoped_request_with_working_set_and_evidence_builds ... ok
+test unknown_provenance_never_blocks_the_build ... ok
+test working_set_reaches_the_model_through_the_context_pack ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\event_sequence.rs (target\debug\deps\event_sequence-b2bb8797361398d8.exe)
+
+running 6 tests
+test cursor_replay_returns_only_missed_events ... ok
+test duplicate_delivery_is_tolerated_by_a_cursor_consumer ... ok
+test parallel_appends_never_duplicate_a_sequence ... ok
+test sequence_is_monotonic_without_duplicates ... ok
+test slow_subscriber_lags_instead_of_blocking_publisher ... ok
+test subscriber_failure_cannot_rollback_a_commit ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests\gateway_pipeline.rs (target\debug\deps\gateway_pipeline-45eb6e9c0e67fbf1.exe)
+
+running 18 tests
+test bounded_buffers_do_not_lose_events_with_a_slow_consumer ... ok
+test cancellation_aborts_the_provider_stream ... ok
+test capability_rejection_happens_before_any_provider_call ... ok
+test concurrency_limit_does_not_spawn_unbounded_requests ... ok
+test failure_after_commitment_is_not_stitched_with_a_fallback ... ok
+test fallback_before_commitment_uses_candidate_once ... ok
+test fallback_with_mismatched_provider_options_is_rejected ... ok
+test finish_reason_unknown_is_preserved_end_to_end ... ok
+test gateway_error_details_do_not_contain_credentials ... ok
+test non_cooperative_adapter_cannot_exceed_bounded_concurrency ... ok
+test output_budget_is_rejected_before_dispatch ... ok
+test partial_usage_is_never_zero_filled ... ok
+test retry_before_commitment_is_bounded_and_can_succeed ... ok
+test success_path_commits_once_and_reconciles_usage ... ok
+test timeout_terminates_and_releases_the_worker ... ok
+test tool_calls_are_normalized_and_not_dispatched ... ok
+test unknown_model_is_rejected_before_dispatch ... ok
+test unknown_provider_option_is_rejected_before_dispatch ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.48s
+
+     Running tests\p20_symbol_tools.rs (target\debug\deps\p20_symbol_tools-de213ffed6a35f25.exe)
+
+running 8 tests
+test batch_reads_are_read_only_and_mutation_batches_are_rejected ... ok
+test batch_reads_keep_request_order_deterministically ... ok
+test call_graph_tests_and_paths_query_the_index ... ok
+test find_definition_accuracy_is_at_least_98_percent ... ok
+test preview_patch_matches_apply_without_writing ... ok
+test read_symbol_returns_source_with_provenance ... ok
+test references_precision_is_at_least_95_percent ... ok
+test verification_tools_are_fixed_commands_not_a_shell ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s
+
+     Running tests\p20_verification_targets.rs (target\debug\deps\p20_verification_targets-0d90ffd55790c777.exe)
+
+running 4 tests
+test path_heuristic_and_language_fallback_cover_unmapped_files ... ok
+test planning_is_deterministic ... ok
+test targeted_test_recall_meets_the_acceptance_gate ... ok
+test tested_by_edges_produce_cargo_and_pytest_commands ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests\p21_acceptance.rs (target\debug\deps\p21_acceptance-5696ee65f4eeca1d.exe)
+
+running 5 tests
+test a_wrong_architecture_doc_never_overrides_source_truth ... ok
+test acceptance_planning_is_deterministic ... ok
+test cross_capability_tasks_match_more_than_one_area ... ok
+test every_acceptance_task_plans_with_authoritative_evidence ... ok
+test internal_acceptance_corpus_is_complete ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 128.62s
+
+     Running tests\p21_closed_loop.rs (target\debug\deps\p21_closed_loop-95203d40b5b247f6.exe)
+
+running 5 tests
+test a_cache_loss_rebuilds_the_same_context ... ok
+test a_failing_verification_produces_the_repair_context ... ok
+test resolved_evidence_and_external_evidence_merge_with_authority_rules ... ok
+test the_closed_loop_context_keeps_the_canonical_shape ... ok
+test the_planner_reaches_the_model_as_gathered_context ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 59.74s
+
+     Running tests\p21_mutation_gate.rs (target\debug\deps\p21_mutation_gate-686db59186a2105d.exe)
+
+running 7 tests
+test a_failed_read_leaves_freshness_unknown ... ok
+test a_fresh_read_authorizes_the_mutation ... ok
+test blind_write_to_an_indexed_file_is_blocked ... ok
+test creating_an_unindexed_path_is_allowed ... ok
+test gate_decisions_are_deterministic ... ok
+test high_risk_mutations_report_the_l2_impact ... ok
+test stale_l1_evidence_never_dispatches_a_mutation ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 60.43s
+
+     Running tests\planner_routing.rs (target\debug\deps\planner_routing-1a65ab90d6aab6d4.exe)
+
+running 1 test
+test p14_cases_route_to_the_primary_capability ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 59.18s
+
+     Running tests\provider_fault_matrix.rs (target\debug\deps\provider_fault_matrix-286758d30d28b330.exe)
+
+running 6 tests
+test authentication_failure_never_retries ... ok
+test context_overflow_does_not_degrade_provider_health ... ok
+test fault_matrix_drives_retry_and_termination ... ok
+test retry_after_rate_limit_cools_the_provider_down ... ok
+test service_unavailable_burst_opens_the_circuit ... ok
+test tool_call_then_stream_failure_is_never_retried ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\provider_health_store.rs (target\debug\deps\provider_health_store-2331b18e62d045ef.exe)
+
+running 2 tests
+test cooldown_survives_a_store_restart ... ok
+test two_opens_of_the_same_file_share_a_429_cooldown ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\scripted_matrix.rs (target\debug\deps\scripted_matrix-2138470a673da9ab.exe)
+
+running 7 tests
+test cancellation_stops_a_slow_stream ... ok
+test duplicate_chunks_are_delivered_as_sent ... ok
+test error_mapping_matrix ... ok
+test every_builtin_scenario_is_available ... ok
+test scenario_steps_are_declarative_and_serializable ... ok
+test text_simple_multiple_chunks_unicode_and_empty ... ok
+test tool_call_fragments_and_usage ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\session_lifecycle.rs (target\debug\deps\session_lifecycle-86f37226d0937c4c.exe)
+
+running 6 tests
+test complete_is_rejected_while_a_nonterminal_turn_exists ... ok
+test fork_creates_new_session_and_never_mutates_the_source ... ok
+test full_lifecycle_transitions_and_events ... ok
+test history_of_unknown_session_is_not_found ... ok
+test invalid_transition_is_rejected_and_nothing_persists ... ok
+test load_inside_transaction_matches_persisted_row ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests\session_recovery.rs (target\debug\deps\session_recovery-c448425fddd12c8f.exe)
+
+running 3 tests
+test recovery_hold_resumes_once_and_keeps_the_turn_state ... ok
+test recovery_marks_nonterminal_turns_without_resetting_state ... ok
+test valid_snapshot_accelerates_and_corruption_rebuilds_from_authority ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests\sqlite_bootstrap.rs (target\debug\deps\sqlite_bootstrap-dd15b6f482facaca.exe)
+
+running 8 tests
+test t01_storage_root_does_not_exist_is_created ... ok
+test t02_fresh_bootstrap_and_reopen_keep_state ... ok
+test t03_foreign_key_violations_are_blocked ... ok
+test t04_concurrent_readers_observe_committed_state_only ... ok
+test t05_concurrent_writers_serialize_without_deadlock ... ok
+test t06_second_writer_is_busy_then_recovers_after_release ... ok
+test t07_invalid_root_fails_closed ... ok
+test t08_durability_profile_is_applied_explicitly ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+     Running tests\storage_handle.rs (target\debug\deps\storage_handle-0adec7db734ed001.exe)
+
+running 3 tests
+test foreign_key_violation_is_blocked ... ok
+test open_bootstraps_and_reopens_without_data_loss ... ok
+test second_writer_is_busy ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests\tool_ledger.rs (target\debug\deps\tool_ledger-afe387b134920696.exe)
+
+running 5 tests
+test approval_decision_is_one_shot ... ok
+test cas_transition_only_one_actor_wins ... ok
+test foreign_key_violations_are_rejected ... ok
+test operation_attempt_result_and_approval_roundtrip ... ok
+test verification_links_to_turn_and_finishes_once ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests\tool_pipeline.rs (target\debug\deps\tool_pipeline-95945b74d35e230c.exe)
+
+running 16 tests
+test approvals_persist_through_restart ... ok
+test binary_files_are_flagged_and_never_inlined ... ok
+test cancelled_token_stops_dispatch ... ok
+test crash_after_dispatch_becomes_outcome_unknown_without_replay ... ok
+test denied_path_never_reaches_the_executor ... ok
+test e2e_08_user_edits_win_over_a_stale_patch ... ok
+test large_files_spill_behind_an_artifact_reference ... ok
+test locked_files_fail_closed_without_partial_output ... ok
+test mutation_asks_then_approval_releases_exactly_once ... ok
+test read_file_runs_through_the_single_pipeline ... ok
+test record_is_schema_validated_before_operation_creation ... ok
+test spill_failure_fails_closed_with_a_finite_reason ... ok
+test stale_tool_transition_does_not_publish_a_second_terminal_event ... ok
+test tampered_operation_after_approval_does_not_execute ... ok
+test unicode_workspace_filenames_are_readable ... ok
+test unknown_tool_is_rejected_before_any_operation ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.66s
+
+     Running tests\verification.rs (target\debug\deps\verification-fc811723c368f0f3.exe)
+
+running 6 tests
+test cancelled_verification_is_inconclusive_not_pass ... ok
+test failing_command_never_completes ... ok
+test hash_criteria_compare_real_hashes ... ok
+test passing_command_verifies_and_completes ... ok
+test unexecuted_or_unknown_checks_are_inconclusive ... ok
+test verification_result_requires_all_required_checks ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests\windows_sandbox.rs (target\debug\deps\windows_sandbox-87cf38bf41fb12ab.exe)
+
+running 7 tests
+test appcontainer_child_launch ... ok
+test appcontainer_confines_writes_to_the_workspace ... FAILED
+test appcontainer_denies_network_egress ... ok
+
+thread 'appcontainer_child_launch' (6556) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:42:10:
+process launch must not fail when the sandbox is enforceable: SandboxUnsupported("AppContainer profile 
+WindAgent.Sandbox is unavailable (create hr=0x80070002, derive hr=0x00000000)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'appcontainer_child_launch' (26244) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:42:10:
+process launch must not fail when the sandbox is enforceable: SandboxUnsupported("AppContainer profile 
+WindAgent.Sandbox is unavailable (create hr=0x80070002, derive hr=0x00000000)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'appcontainer_child_launch' (27484) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:42:10:
+process launch must not fail when the sandbox is enforceable: SandboxUnsupported("AppContainer profile 
+WindAgent.Sandbox is unavailable (create hr=0x80070002, derive hr=0x00000000)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'appcontainer_child_launch' (23588) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:42:10:
+process launch must not fail when the sandbox is enforceable: SandboxUnsupported("AppContainer profile 
+WindAgent.Sandbox is unavailable (create hr=0x80070002, derive hr=0x00000000)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'appcontainer_child_launch' (33496) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:42:10:
+process launch must not fail when the sandbox is enforceable: SandboxUnsupported("AppContainer profile 
+WindAgent.Sandbox is unavailable (create hr=0x80070002, derive hr=0x00000000)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'appcontainer_child_launch' (19664) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:42:10:
+process launch must not fail when the sandbox is enforceable: SandboxUnsupported("AppContainer profile 
+WindAgent.Sandbox is unavailable (create hr=0x80070002, derive hr=0x00000000)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'appcontainer_child_launch' (19120) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:42:10:
+process launch must not fail when the sandbox is enforceable: SandboxUnsupported("AppContainer profile 
+WindAgent.Sandbox is unavailable (create hr=0x80070002, derive hr=0x00000000)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test appcontainer_profile_reuse_survives_concurrent_processes ... FAILED
+test appcontainer_token_has_no_network_capability_sids ... FAILED
+
+thread 'appcontainer_child_launch' (21288) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:42:10:
+process launch must not fail when the sandbox is enforceable: SandboxUnsupported("AppContainer profile 
+WindAgent.Sandbox is unavailable (create hr=0x80070002, derive hr=0x00000000)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test read_only_profile_denies_workspace_writes ... FAILED
+test sandbox_plan_never_falls_back_to_unrestricted ... ok
+
+failures:
+
+---- appcontainer_confines_writes_to_the_workspace stdout ----
+
+thread 'appcontainer_confines_writes_to_the_workspace' (33200) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:42:10:
+process launch must not fail when the sandbox is enforceable: SandboxUnsupported("AppContainer profile WindAgent.Sandbox is unavailable (create hr=0x80070002, derive hr=0x00000000)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- appcontainer_profile_reuse_survives_concurrent_processes stdout ----
+
+thread 'appcontainer_profile_reuse_survives_concurrent_processes' (19128) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:221:9:
+a concurrent AppContainer launch failed: exit code: 101
+
+---- appcontainer_token_has_no_network_capability_sids stdout ----
+
+thread 'appcontainer_token_has_no_network_capability_sids' (28056) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:42:10:
+process launch must not fail when the sandbox is enforceable: SandboxUnsupported("AppContainer profile WindAgent.Sandbox is unavailable (create hr=0x80070002, derive hr=0x00000000)")
+
+---- read_only_profile_denies_workspace_writes stdout ----
+
+thread 'read_only_profile_denies_workspace_writes' (36020) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:42:10:
+process launch must not fail when the sandbox is enforceable: SandboxUnsupported("AppContainer profile WindAgent.Sandbox is unavailable (create hr=0x80070002, derive hr=0x00000000)")
+
+
+failures:
+    appcontainer_confines_writes_to_the_workspace
+    appcontainer_profile_reuse_survives_concurrent_processes
+    appcontainer_token_has_no_network_capability_sids
+    read_only_profile_denies_workspace_writes
+
+test result: FAILED. 3 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+
+thread 'appcontainer_child_launch' (22036) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:42:10:
+process launch must not fail when the sandbox is enforceable: SandboxUnsupported("AppContainer profile 
+WindAgent.Sandbox is unavailable (create hr=0x80070002, derive hr=0x00000000)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'appcontainer_child_launch' (30240) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:42:10:
+process launch must not fail when the sandbox is enforceable: SandboxUnsupported("AppContainer profile 
+WindAgent.Sandbox is unavailable (create hr=0x80070002, derive hr=0x00000000)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'appcontainer_child_launch' (31952) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:42:10:
+process launch must not fail when the sandbox is enforceable: SandboxUnsupported("AppContainer profile 
+WindAgent.Sandbox is unavailable (create hr=0x80070002, derive hr=0x00000000)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'appcontainer_child_launch' (7268) panicked at adapters\wind-adapters\tests\windows_sandbox.rs:42:10:
+process launch must not fail when the sandbox is enforceable: SandboxUnsupported("AppContainer profile 
+WindAgent.Sandbox is unavailable (create hr=0x80070002, derive hr=0x00000000)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p wind-adapters --test windows_sandbox`

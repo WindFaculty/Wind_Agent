@@ -27,11 +27,11 @@ use std::time::{Duration, Instant};
 
 use wind_agent::scheduler::ReadyQueue;
 use wind_agent::{LeaseError, LeaseTable, WorkerId, WorkerRegistry};
+use wind_integration_host::launcher::{DEFAULT_HANDSHAKE_MAX_BYTES, DEFAULT_STDERR_CAP_BYTES};
 use wind_integration_host::{
     PluginError, PluginLaunchSpec, PluginManifest, PluginProcessLauncher, PluginRegistry,
     PluginSpec, PluginState, ResourceLimits,
 };
-use wind_integration_host::launcher::{DEFAULT_HANDSHAKE_MAX_BYTES, DEFAULT_STDERR_CAP_BYTES};
 use wind_integration_sdk::{fixtures, PROTOCOL_VERSION};
 use wind_kernel::{ErrorCode, PrincipalId, RequestId, TaskAttemptId, TaskId};
 use wind_protocol::control::{

@@ -78,7 +78,10 @@ pub fn redact(text: &str) -> Redaction {
                 output.push_str(newline);
                 changed += 1;
             }
-            LineSecret::Assignment { value_start, value_end } => {
+            LineSecret::Assignment {
+                value_start,
+                value_end,
+            } => {
                 output.push_str(&line[..value_start]);
                 output.push_str("[REDACTED]");
                 output.push_str(&line[value_end..]);
@@ -98,9 +101,14 @@ pub fn redact(text: &str) -> Redaction {
 enum LineSecret {
     None,
     /// A marker token starts a secret; the line tail is redacted.
-    Marker { prefix_len: usize },
+    Marker {
+        prefix_len: usize,
+    },
     /// A `marker=value`/`marker: value` token; only the value is redacted.
-    Assignment { value_start: usize, value_end: usize },
+    Assignment {
+        value_start: usize,
+        value_end: usize,
+    },
 }
 
 fn classify_line(line: &str) -> LineSecret {

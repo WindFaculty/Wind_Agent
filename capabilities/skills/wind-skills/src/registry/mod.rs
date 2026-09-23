@@ -143,9 +143,10 @@ impl SkillRegistry {
                     detail: "a revoked skill must be re-enabled by an operator".to_string(),
                 });
             }
-            if let (Some(old), Some(new)) =
-                (parse_version(&existing.version), parse_version(&manifest.version))
-            {
+            if let (Some(old), Some(new)) = (
+                parse_version(&existing.version),
+                parse_version(&manifest.version),
+            ) {
                 if new < old {
                     return Err(SkillError::IllegalState {
                         skill: manifest.id.clone(),

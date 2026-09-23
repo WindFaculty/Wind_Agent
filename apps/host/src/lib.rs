@@ -18,7 +18,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use wind_platform::ipc::{
     IpcError, NamedPipeConnection, NamedPipeListener, PeerPolicy, PipeOptions,
 };
-use wind_runtime::control::{ControlServer, RuntimeControl};
+use wind_runtime::control::{ControlServer, RouterProgressStore, RuntimeControl};
 use wind_runtime::{AppError, LoggingMode, RuntimeOptions, WindRuntime};
 
 /// Default ceiling on control clients served at the same time. The host is a
@@ -92,6 +92,8 @@ pub fn run(options: HostOptions) -> Result<HostReport, HostError> {
 
     let mut runtime_options = RuntimeOptions::new(options.workspace_root.clone());
     runtime_options.logging_mode = LoggingMode::External;
+    let router_progress = RouterProgressStore::default();
+    runtime_options.router_progress = Some(Arc::new(router_progress.clone()));
     if options.offline {
         runtime_options.env = Some(BTreeMap::new());
     }
@@ -122,10 +124,11 @@ pub fn run(options: HostOptions) -> Result<HostReport, HostError> {
         }
     }
     let generation = options.effective_generation();
-    let control = RuntimeControl::new(
+    let control = RuntimeControl::new_with_router_progress(
         Arc::new(runtime),
         options.workspace_root.clone(),
         generation,
+        router_progress,
     );
     let server = Arc::new(ControlServer::new(control));
     let gate = Arc::new(ConnectionGate::new(options.effective_max_clients()));
@@ -212,7 +215,10 @@ impl ConnectionGate {
     }
 
     fn acquire(&self) {
-        let mut active = self.active.lock().unwrap_or_else(|error| error.into_inner());
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         while *active >= self.limit {
             active = self
                 .available
@@ -223,7 +229,10 @@ impl ConnectionGate {
     }
 
     fn release(&self) {
-        let mut active = self.active.lock().unwrap_or_else(|error| error.into_inner());
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         *active = active.saturating_sub(1);
         self.available.notify_one();
     }

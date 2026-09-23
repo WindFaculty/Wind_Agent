@@ -8,9 +8,7 @@
 //! effect as finished.
 
 use crate::deliverable::{DeliverableView, ToolHistoryView};
-use crate::mission::{
-    MissionCreateError, MissionDraft, MissionExecuteError, MissionSubmission,
-};
+use crate::mission::{MissionCreateError, MissionDraft, MissionExecuteError, MissionSubmission};
 use crate::plane::ControlPlaneClient;
 use crate::reconnect::{Reconnector, ResyncOutcome};
 use crate::runs::{PollOutcome, RunTracker};

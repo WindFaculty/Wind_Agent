@@ -77,9 +77,10 @@ pub fn status_path(task_id: &str) -> String {
 
 /// Parse the create response (`{"result": "<task_id>"}` or `{"id": ...}`).
 pub fn parse_submit_response(bytes: &[u8]) -> Result<String, MeshyError> {
-    let value: Value = serde_json::from_slice(bytes).map_err(|error| MeshyError::InvalidResponse {
-        message: format!("create response is not JSON: {error}"),
-    })?;
+    let value: Value =
+        serde_json::from_slice(bytes).map_err(|error| MeshyError::InvalidResponse {
+            message: format!("create response is not JSON: {error}"),
+        })?;
     value
         .get("result")
         .or_else(|| value.get("id"))
@@ -92,9 +93,10 @@ pub fn parse_submit_response(bytes: &[u8]) -> Result<String, MeshyError> {
 
 /// Parse `GET /v2/text-to-3d/{task_id}`.
 pub fn parse_task_status(bytes: &[u8]) -> Result<TaskStatus, MeshyError> {
-    let value: Value = serde_json::from_slice(bytes).map_err(|error| MeshyError::InvalidResponse {
-        message: format!("status response is not JSON: {error}"),
-    })?;
+    let value: Value =
+        serde_json::from_slice(bytes).map_err(|error| MeshyError::InvalidResponse {
+            message: format!("status response is not JSON: {error}"),
+        })?;
 
     let task_id = value
         .get("id")

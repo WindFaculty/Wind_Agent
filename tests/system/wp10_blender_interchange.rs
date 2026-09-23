@@ -28,12 +28,12 @@ use serde_json::json;
 
 use wind_integration_blender::{
     artifact_for, classify, classify_all, discover, discover_with, export_blend,
-    import_and_normalize, inspect_blend, require_supported, sha256_file, validate_scene,
-    BlendLock, BlenderAssetManifest, BlenderDiscovery, BlenderError, BlenderFileRole,
-    BlenderInstall, BlenderScriptRunner, BpyScript, CheckpointStore, EffectObservation,
-    EffectSupportClass, FixtureBlender, FixtureScript, MaterialMetadata, NormalizationRecord,
-    ObjectMetadata, OperationGuard, OriginPolicy, SceneInspectionReport, SourceAsset,
-    TextureMetadata, BLENDER_MANIFEST_SCHEMA_VERSION,
+    import_and_normalize, inspect_blend, require_supported, sha256_file, validate_scene, BlendLock,
+    BlenderAssetManifest, BlenderDiscovery, BlenderError, BlenderFileRole, BlenderInstall,
+    BlenderScriptRunner, BpyScript, CheckpointStore, EffectObservation, EffectSupportClass,
+    FixtureBlender, FixtureScript, MaterialMetadata, NormalizationRecord, ObjectMetadata,
+    OperationGuard, OriginPolicy, SceneInspectionReport, SourceAsset, TextureMetadata,
+    BLENDER_MANIFEST_SCHEMA_VERSION,
 };
 
 /// The known Blender 4.5 install on the reference machine.
@@ -129,7 +129,10 @@ fn test_blender_version_discovery_and_headless_probe() {
         return;
     };
 
-    assert!(!install.is_mock(), "a real install must not report as a mock");
+    assert!(
+        !install.is_mock(),
+        "a real install must not report as a mock"
+    );
     assert!(install.satisfies_lock(), "discovered {}", install.version());
     assert_eq!((install.major(), install.minor()), (4, 5));
     assert!(install.executable().is_file());
@@ -155,7 +158,10 @@ fn test_ac20_import_asset_save_reopen_and_scene_inspection() {
         let fixture = FixtureBlender::new();
         fixture.push_ok(cube_report_json("4.5.12 LTS", 24, 12));
         let outcome = fixture
-            .run(&import_and_normalize(Path::new("cube.glb"), OriginPolicy::BottomCenter))
+            .run(&import_and_normalize(
+                Path::new("cube.glb"),
+                OriginPolicy::BottomCenter,
+            ))
             .unwrap();
         let report = SceneInspectionReport::from_json(&outcome.result.unwrap()).unwrap();
         assert_eq!(report.total_polygons(), 12);
@@ -167,8 +173,8 @@ fn test_ac20_import_asset_save_reopen_and_scene_inspection() {
 
     let dir = temp_dir("save-reopen");
     let source = build_glb_fixture(&install, dir.path()).expect("build GLB fixture");
-    let runner =
-        BlenderScriptRunner::new(install.clone(), dir.path().join("scripts")).with_timeout(Duration::from_secs(120));
+    let runner = BlenderScriptRunner::new(install.clone(), dir.path().join("scripts"))
+        .with_timeout(Duration::from_secs(120));
 
     // Import + normalize, then report.
     let imported = SceneInspectionReport::from_json(
@@ -179,18 +185,26 @@ fn test_ac20_import_asset_save_reopen_and_scene_inspection() {
             .unwrap(),
     )
     .expect("import report parses");
-    assert!(!imported.mesh_objects().is_empty(), "expected a mesh after import");
+    assert!(
+        !imported.mesh_objects().is_empty(),
+        "expected a mesh after import"
+    );
     assert_eq!(imported.normalization.unit, "meters");
     assert_eq!(imported.normalization.orientation, "Z_UP");
     assert_eq!(imported.normalization.origin, "bottom_center");
 
     // Bottom-center origin places the mesh on z = 0.
     let (min, _) = imported.bounding_box().expect("bounds present");
-    assert!(min[2].abs() < 1e-3, "bottom-center origin must sit on z=0, got {min:?}");
+    assert!(
+        min[2].abs() < 1e-3,
+        "bottom-center origin must sit on z=0, got {min:?}"
+    );
 
     // Save revision 1 and reopen it in an independent process.
     let blend = dir.path().join("asset_v1.blend");
-    let saved = runner.run(&import_save_script(&source, &blend)).expect("import + save runs");
+    let saved = runner
+        .run(&import_save_script(&source, &blend))
+        .expect("import + save runs");
     assert!(saved.require_result().unwrap()["saved"].as_bool().unwrap());
     assert!(blend.is_file() && std::fs::metadata(&blend).unwrap().len() > 0);
 
@@ -220,7 +234,11 @@ fn test_ac20_import_asset_save_reopen_and_scene_inspection() {
     );
 
     let validation = validate_scene(&reopened, dir.path());
-    assert!(validation.is_valid(), "reopened defects: {:?}", validation.findings);
+    assert!(
+        validation.is_valid(),
+        "reopened defects: {:?}",
+        validation.findings
+    );
     assert_eq!(sha256_file(&blend).unwrap().len(), 64);
 }
 
@@ -232,8 +250,12 @@ fn test_ac20_import_asset_save_reopen_and_scene_inspection() {
 fn test_ac20_export_interchange_formats_glb_fbx_with_texture_integrity() {
     let Some(install) = locked_install() else {
         let fixture = FixtureBlender::new();
-        fixture.push(FixtureScript::ok(json!({"exported": true, "format": "glb"})));
-        fixture.push(FixtureScript::ok(json!({"exported": true, "format": "fbx"})));
+        fixture.push(FixtureScript::ok(
+            json!({"exported": true, "format": "glb"}),
+        ));
+        fixture.push(FixtureScript::ok(
+            json!({"exported": true, "format": "fbx"}),
+        ));
         let dir = temp_dir("export-fixture");
         let glb = dir.path().join("out.glb");
         let fbx = dir.path().join("out.fbx");
@@ -246,17 +268,23 @@ fn test_ac20_export_interchange_formats_glb_fbx_with_texture_integrity() {
 
     let dir = temp_dir("export");
     let source = build_glb_fixture(&install, dir.path()).expect("build GLB fixture");
-    let runner =
-        BlenderScriptRunner::new(install.clone(), dir.path().join("scripts")).with_timeout(Duration::from_secs(120));
+    let runner = BlenderScriptRunner::new(install.clone(), dir.path().join("scripts"))
+        .with_timeout(Duration::from_secs(120));
 
     let blend = dir.path().join("asset_v1.blend");
-    runner.run(&import_save_script(&source, &blend)).expect("save runs");
+    runner
+        .run(&import_save_script(&source, &blend))
+        .expect("save runs");
     assert!(blend.is_file());
 
     let glb = dir.path().join("export.glb");
     let fbx = dir.path().join("export.fbx");
-    runner.run(&export_blend(&blend, &glb, "glb").unwrap()).expect("glb export runs");
-    runner.run(&export_blend(&blend, &fbx, "fbx").unwrap()).expect("fbx export runs");
+    runner
+        .run(&export_blend(&blend, &glb, "glb").unwrap())
+        .expect("glb export runs");
+    runner
+        .run(&export_blend(&blend, &fbx, "fbx").unwrap())
+        .expect("fbx export runs");
 
     assert!(glb.is_file(), "GLB export must exist");
     assert!(fbx.is_file(), "FBX export must exist");
@@ -266,8 +294,10 @@ fn test_ac20_export_interchange_formats_glb_fbx_with_texture_integrity() {
     assert!(fbx_bytes > 0, "FBX export must not be empty");
 
     let root = dir.path();
-    let glb_artifact = artifact_for(root, &glb, BlenderFileRole::Export, Some("glb".into())).unwrap();
-    let fbx_artifact = artifact_for(root, &fbx, BlenderFileRole::Export, Some("fbx".into())).unwrap();
+    let glb_artifact =
+        artifact_for(root, &glb, BlenderFileRole::Export, Some("glb".into())).unwrap();
+    let fbx_artifact =
+        artifact_for(root, &fbx, BlenderFileRole::Export, Some("fbx".into())).unwrap();
     assert_eq!(glb_artifact.sha256, sha256_file(&glb).unwrap());
     assert_eq!(glb_artifact.bytes, glb_bytes);
     assert_eq!(fbx_artifact.sha256.len(), 64);
@@ -276,7 +306,9 @@ fn test_ac20_export_interchange_formats_glb_fbx_with_texture_integrity() {
     // File magic proves the exporter wrote the requested formats.
     assert_eq!(&std::fs::read(&glb).unwrap()[..4], b"glTF", "GLB magic");
     assert!(
-        std::fs::read(&fbx).unwrap().starts_with(b"Kaydara FBX Binary"),
+        std::fs::read(&fbx)
+            .unwrap()
+            .starts_with(b"Kaydara FBX Binary"),
         "FBX magic"
     );
 
@@ -327,13 +359,21 @@ fn test_ac20_missing_texture_or_unsupported_effect_flags_explicit_error() {
     healthy.textures.push(TextureMetadata {
         name: "albedo".to_string(),
         filepath: "//textures/albedo.png".to_string(),
-        resolved_path: dir.path().join("textures/albedo.png").to_string_lossy().to_string(),
+        resolved_path: dir
+            .path()
+            .join("textures/albedo.png")
+            .to_string_lossy()
+            .to_string(),
         exists: true,
         packed: false,
         source: "FILE".to_string(),
     });
     let valid = validate_scene(&healthy, asset_root);
-    assert!(valid.is_valid(), "healthy scene must pass: {:?}", valid.findings);
+    assert!(
+        valid.is_valid(),
+        "healthy scene must pass: {:?}",
+        valid.findings
+    );
     valid.require_valid("asset_ok").unwrap();
 
     // --- A missing texture is a blocking defect -----------------------------
@@ -341,14 +381,21 @@ fn test_ac20_missing_texture_or_unsupported_effect_flags_explicit_error() {
     missing.textures.push(TextureMetadata {
         name: "albedo".to_string(),
         filepath: "//textures/albedo.png".to_string(),
-        resolved_path: dir.path().join("textures/absent.png").to_string_lossy().to_string(),
+        resolved_path: dir
+            .path()
+            .join("textures/absent.png")
+            .to_string_lossy()
+            .to_string(),
         exists: false,
         packed: false,
         source: "FILE".to_string(),
     });
     let invalid = validate_scene(&missing, asset_root);
     assert!(!invalid.is_valid(), "a missing texture must be blocking");
-    assert!(invalid.defects().iter().any(|d| d.contains("MISSING_TEXTURE")));
+    assert!(invalid
+        .defects()
+        .iter()
+        .any(|d| d.contains("MISSING_TEXTURE")));
     assert_eq!(
         invalid.require_valid("asset_missing").unwrap_err().code(),
         "BLENDER_INCOMPLETE_ASSET"
@@ -372,10 +419,15 @@ fn test_ac20_missing_texture_or_unsupported_effect_flags_explicit_error() {
     );
     let invalid_effect = validate_scene(&unsupported, asset_root);
     assert!(!invalid_effect.is_valid());
-    assert!(invalid_effect.defects().iter().any(|d| d.contains("UNSUPPORTED_EFFECT")));
+    assert!(invalid_effect
+        .defects()
+        .iter()
+        .any(|d| d.contains("UNSUPPORTED_EFFECT")));
 
     // --- Completion is impossible while a defect is open --------------------
-    assert!(!manifest_with(healthy.clone(), vec!["MISSING_TEXTURE: albedo".to_string()]).is_complete());
+    assert!(
+        !manifest_with(healthy.clone(), vec!["MISSING_TEXTURE: albedo".to_string()]).is_complete()
+    );
     assert!(manifest_with(healthy, Vec::new()).is_complete());
 
     // --- Effects that merely need baking are not fatal ----------------------
@@ -386,7 +438,9 @@ fn test_ac20_missing_texture_or_unsupported_effect_flags_explicit_error() {
         detail: String::new(),
     });
     let bake_classes = classify_all(&bake.effects);
-    assert!(bake_classes.iter().all(|entry| !entry.support.blocks_completion()));
+    assert!(bake_classes
+        .iter()
+        .all(|entry| !entry.support.blocks_completion()));
     require_supported(&bake_classes, "asset_bake").unwrap();
 }
 
@@ -403,10 +457,14 @@ fn test_blender_operation_concurrency_lock_and_cancellation() {
     let checkpoints = CheckpointStore::new(dir.path().join("checkpoints"));
 
     // First operation owns the blend exclusively.
-    let mut first = OperationGuard::open(lock.clone(), &blend, "op_1", checkpoints.clone()).unwrap();
+    let mut first =
+        OperationGuard::open(lock.clone(), &blend, "op_1", checkpoints.clone()).unwrap();
     assert!(lock.is_locked(&blend));
     assert_eq!(lock.owner(&blend).as_deref(), Some("op_1"));
-    assert!(first.checkpoint().is_some(), "a pre-edit checkpoint is taken");
+    assert!(
+        first.checkpoint().is_some(),
+        "a pre-edit checkpoint is taken"
+    );
     first.begin();
     assert_eq!(first.state().as_str(), "RUNNING");
 
@@ -424,9 +482,14 @@ fn test_blender_operation_concurrency_lock_and_cancellation() {
 
     // A failed edit rolls back to the checkpoint and releases the lock.
     std::fs::write(&blend, b"corrupted-bytes").unwrap();
-    first.rollback(&BlenderError::Timeout { timeout_ms: 1 }).unwrap();
+    first
+        .rollback(&BlenderError::Timeout { timeout_ms: 1 })
+        .unwrap();
     assert_eq!(std::fs::read(&blend).unwrap(), b"original-blend-bytes");
-    assert!(!lock.is_locked(&blend), "the lock is released after rollback");
+    assert!(
+        !lock.is_locked(&blend),
+        "the lock is released after rollback"
+    );
 
     // After release a new operation can take the lock.
     let second = OperationGuard::open(lock.clone(), &blend, "op_3", checkpoints).unwrap();
@@ -461,14 +524,20 @@ fn test_blender_operation_concurrency_lock_and_cancellation() {
         let fixture = FixtureBlender::new();
         fixture.cancel();
         assert_eq!(
-            fixture.run(&BpyScript::new("time.sleep(30)")).unwrap_err().code(),
+            fixture
+                .run(&BpyScript::new("time.sleep(30)"))
+                .unwrap_err()
+                .code(),
             "BLENDER_CANCELLED"
         );
         println!("[WP10][BLOCKED_EXTERNAL] cancellation verified on the fixture");
     }
 
     // Timeout is a distinct, typed outcome.
-    assert_eq!(BlenderError::Timeout { timeout_ms: 5 }.code(), "BLENDER_TIMEOUT");
+    assert_eq!(
+        BlenderError::Timeout { timeout_ms: 5 }.code(),
+        "BLENDER_TIMEOUT"
+    );
 }
 
 // ---------------------------------------------------------------------------

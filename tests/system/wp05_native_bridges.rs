@@ -15,9 +15,7 @@ use std::rc::Rc;
 
 use serde_json::{json, Value};
 
-use wind_integration_browser::{
-    BrowserAdapter, DownloadPolicy, FixtureBrowser, SharedBrowser,
-};
+use wind_integration_browser::{BrowserAdapter, DownloadPolicy, FixtureBrowser, SharedBrowser};
 use wind_integration_desktop::{
     require_fresh_target, AppIdentity, BridgeError, DesktopAdapter, DesktopBridge,
     FixtureDesktopBridge, SharedDesktop, WindowIdentity,
@@ -122,11 +120,7 @@ fn test_ac09_stale_window_target_rejected() {
     let fixture = Rc::new(RefCell::new(FixtureDesktopBridge::seed()));
     let mut adapter = DesktopAdapter::new(Box::new(SharedDesktop::new(fixture.clone())));
 
-    let observed = completed_payload(
-        adapter
-            .invoke(&call("desktop.observe", json!({})))
-            .unwrap(),
-    );
+    let observed = completed_payload(adapter.invoke(&call("desktop.observe", json!({}))).unwrap());
     let window = &observed["window"];
     let identity = AppIdentity::of(
         &serde_json::from_value::<WindowIdentity>(window.clone()).expect("window identity"),
@@ -179,7 +173,10 @@ fn test_ac09_stale_window_target_rejected() {
         .unwrap()
     {
         AdapterOutcome::Blocked { reason } => {
-            assert!(reason.contains("identity") || reason.contains("stale"), "{reason}")
+            assert!(
+                reason.contains("identity") || reason.contains("stale"),
+                "{reason}"
+            )
         }
         other => panic!("expected a blocked outcome, got {other:?}"),
     }
@@ -231,15 +228,10 @@ fn test_ac10_edge_persistent_profile_single_owner() {
 fn test_browser_type_with_text_content_and_download_receipt() {
     let dir = tempfile::tempdir().unwrap();
     let fixture = Rc::new(RefCell::new(FixtureBrowser::seed()));
-    let mut adapter =
-        BrowserAdapter::new(Box::new(SharedBrowser::new(fixture.clone())))
-            .with_download_policy(DownloadPolicy::scoped(dir.path(), &["json"]));
+    let mut adapter = BrowserAdapter::new(Box::new(SharedBrowser::new(fixture.clone())))
+        .with_download_policy(DownloadPolicy::scoped(dir.path(), &["json"]));
 
-    let observed = completed_payload(
-        adapter
-            .invoke(&call("browser.observe", json!({})))
-            .unwrap(),
-    );
+    let observed = completed_payload(adapter.invoke(&call("browser.observe", json!({}))).unwrap());
     let revision = observed["document_revision"].clone();
     let frame = observed["frame_id"].clone();
 
@@ -275,7 +267,10 @@ fn test_browser_type_with_text_content_and_download_receipt() {
     let bytes = std::fs::read(&dest).expect("the download wrote a real file");
     assert_eq!(receipt["bytes"].as_u64().unwrap(), bytes.len() as u64);
     assert_eq!(receipt["sha256"].as_str().unwrap(), sha256_hex(&bytes));
-    assert_eq!(receipt["dest"].as_str().unwrap(), dest.to_string_lossy().as_ref());
+    assert_eq!(
+        receipt["dest"].as_str().unwrap(),
+        dest.to_string_lossy().as_ref()
+    );
 
     // A path outside the scoped root is refused before any write.
     let error = adapter
@@ -292,11 +287,7 @@ fn test_browser_type_with_text_content_and_download_receipt() {
 #[test]
 fn test_observation_redacts_secrets() {
     let mut adapter = BrowserAdapter::new(Box::new(FixtureBrowser::seed()));
-    let payload = completed_payload(
-        adapter
-            .invoke(&call("browser.observe", json!({})))
-            .unwrap(),
-    );
+    let payload = completed_payload(adapter.invoke(&call("browser.observe", json!({}))).unwrap());
     let serialized = payload.to_string();
     assert!(!serialized.contains("SECRET123"), "{serialized}");
     assert!(!serialized.contains("COOKIE456"), "{serialized}");

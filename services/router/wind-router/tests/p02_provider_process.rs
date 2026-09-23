@@ -20,7 +20,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use support::{create_request, wait_until, write_router_config, ChildRouter, FaultMode, FaultServer};
+use support::{
+    create_request, wait_until, write_router_config, ChildRouter, FaultMode, FaultServer,
+};
 use wind_model::domain::{FinishReason, ProviderErrorKind, ToolCallStatus};
 use wind_router::{RequestState, SseControl};
 
@@ -99,10 +101,7 @@ fn p02_a04_rate_limit_then_success_retries_within_policy() {
         2,
         "exactly one retry after the 429, never a storm"
     );
-    assert_eq!(
-        saw_done.attempts_count, 2,
-        "two physical attempts observed"
-    );
+    assert_eq!(saw_done.attempts_count, 2, "two physical attempts observed");
 }
 
 #[test]
@@ -177,9 +176,7 @@ fn p02_a05_auth_failure_quarantines_without_looping() {
     let (router, _ledger) = setup(dir.path(), &server, 200);
     let admin = router.admin();
 
-    admin
-        .submit(&request("a05-auth"))
-        .expect("submit accepted");
+    admin.submit(&request("a05-auth")).expect("submit accepted");
     let failed = wait_until(
         Duration::from_secs(20),
         || {
@@ -276,9 +273,7 @@ fn p02_a05_bad_request_is_terminal_after_one_attempt() {
     let (router, _ledger) = setup(dir.path(), &server, 200);
     let admin = router.admin();
 
-    admin
-        .submit(&request("a05-bad"))
-        .expect("submit accepted");
+    admin.submit(&request("a05-bad")).expect("submit accepted");
     let failed = wait_until(
         Duration::from_secs(20),
         || {
@@ -379,7 +374,10 @@ fn fixture_expectations(path: &Path) -> (String, String, serde_json::Value, Opti
         {
             reasoning.push_str(text);
         }
-        if let Some(calls) = delta.get("tool_calls").and_then(serde_json::Value::as_array) {
+        if let Some(calls) = delta
+            .get("tool_calls")
+            .and_then(serde_json::Value::as_array)
+        {
             for call in calls {
                 if let Some(name) = call
                     .pointer("/function/name")

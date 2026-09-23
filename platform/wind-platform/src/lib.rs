@@ -27,9 +27,7 @@ pub use backup::{
     BackupReceipt, BackupSource, BackupVerification, ConsistencyMode, StoreKind,
 };
 pub use error::PlatformError;
-pub use launch::{
-    verify_launch, ArtifactPin, LaunchManifest, LaunchVerify, VerifiedLaunch,
-};
+pub use launch::{verify_launch, ArtifactPin, LaunchManifest, LaunchVerify, VerifiedLaunch};
 pub use process::{
     sanitized_environment, AppContainerPolicy, CapturedOutput, ProcessManager, ProcessOutcome,
     ProcessSandbox, ProcessSpec, ProcessState, ProcessStatus, StartObserver,

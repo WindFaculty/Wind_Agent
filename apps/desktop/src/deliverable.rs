@@ -130,19 +130,24 @@ impl VerificationView {
                 .unwrap_or(0)
         };
         let required = count(&|row| {
-            row.get("required").and_then(Value::as_bool).unwrap_or(false)
+            row.get("required")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
         });
-        let passed_checks = count(&|row| {
-            row.get("passed").and_then(Value::as_bool).unwrap_or(false)
-        });
+        let passed_checks =
+            count(&|row| row.get("passed").and_then(Value::as_bool).unwrap_or(false));
         let failed_checks = count(&|row| {
-            row.get("required").and_then(Value::as_bool).unwrap_or(false)
+            row.get("required")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
                 && !row.get("passed").and_then(Value::as_bool).unwrap_or(false)
         });
         let detail = results.and_then(|rows| {
             rows.iter()
                 .find(|row| {
-                    row.get("required").and_then(Value::as_bool).unwrap_or(false)
+                    row.get("required")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
                         && !row.get("passed").and_then(Value::as_bool).unwrap_or(false)
                 })
                 .and_then(|row| row.get("detail").and_then(Value::as_str))
@@ -284,7 +289,9 @@ impl DeliverableView {
             .get("failure")
             .and_then(Value::as_str)
             .map(str::to_string);
-        let verification = value.get("verification").and_then(VerificationView::from_json);
+        let verification = value
+            .get("verification")
+            .and_then(VerificationView::from_json);
         let patch = value
             .get("patch")
             .map(PatchView::from_json)
@@ -310,10 +317,7 @@ impl DeliverableView {
     }
 
     pub fn is_terminal(&self) -> bool {
-        matches!(
-            self.state.as_str(),
-            "COMPLETED" | "FAILED" | "CANCELLED"
-        )
+        matches!(self.state.as_str(), "COMPLETED" | "FAILED" | "CANCELLED")
     }
 
     /// Whether the patch and verification are consistent with completion.

@@ -51,12 +51,7 @@ fn test_bounded_concurrency_across_concurrent_workers() {
             let current = active.fetch_add(1, Ordering::SeqCst) + 1;
             let mut observed = peak.load(Ordering::SeqCst);
             while current > observed {
-                match peak.compare_exchange(
-                    observed,
-                    current,
-                    Ordering::SeqCst,
-                    Ordering::SeqCst,
-                ) {
+                match peak.compare_exchange(observed, current, Ordering::SeqCst, Ordering::SeqCst) {
                     Ok(_) => break,
                     Err(next) => observed = next,
                 }
@@ -115,8 +110,7 @@ fn test_shared_rate_limit_cooldown_across_threads() {
 
     let (tx, rx) = mpsc::channel();
     let handle = thread::spawn(move || {
-        let event =
-            worker_a_thread.record_failure(key, ProviderErrorKind::RateLimit, None, now);
+        let event = worker_a_thread.record_failure(key, ProviderErrorKind::RateLimit, None, now);
         tx.send(event).expect("worker A must report its 429");
     });
 

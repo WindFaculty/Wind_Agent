@@ -96,7 +96,8 @@ impl CheckpointLedger {
 
     /// Diff the recorded checkpoint against the current state.
     pub fn diff_against(&self, current: &AssetCheckpoint) -> Option<AssetDiff> {
-        self.get(&current.asset).map(|before| semantic_diff(before, current))
+        self.get(&current.asset)
+            .map(|before| semantic_diff(before, current))
     }
 }
 
@@ -124,7 +125,9 @@ mod tests {
     fn the_ledger_diffs_against_the_recorded_checkpoint() {
         let mut registry = CheckpointLedger::new();
         registry.record(checkpoint(1, "100"));
-        let diff = registry.diff_against(&checkpoint(2, "75")).expect("known asset");
+        let diff = registry
+            .diff_against(&checkpoint(2, "75"))
+            .expect("known asset");
         assert_eq!(diff.changed_properties(), 1);
         assert!(registry.diff_against(&checkpoint(2, "75")).is_some());
     }

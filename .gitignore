@@ -23,3 +23,5 @@ desktop.ini
 
 # Release packaging output
 /dist/
+/apps/desktop-app/binaries/wind-host-*
+/apps/desktop-app/binaries/wind-router-*

@@ -278,10 +278,7 @@ pub fn encode_message<T: Serialize>(message: &T) -> Result<Vec<u8>, RpcContractE
 }
 
 /// Decode a message and prove it answers `request` (schema + correlation).
-pub fn decode_reply(
-    bytes: &[u8],
-    request: &RpcMessage,
-) -> Result<RpcReply, RpcContractError> {
+pub fn decode_reply(bytes: &[u8], request: &RpcMessage) -> Result<RpcReply, RpcContractError> {
     if bytes.len() > MAX_RPC_PAYLOAD_BYTES {
         return Err(RpcContractError::Oversize {
             size: bytes.len(),
@@ -332,7 +329,8 @@ pub fn now_utc() -> wind_kernel::Timestamp {
 }
 
 /// Bound and redact untrusted plugin error text before it is stored anywhere.
-pub fn safe_diagnostic(message: &str, limit: usize) -> String {    const SECRET_MARKERS: &[&str] = &[
+pub fn safe_diagnostic(message: &str, limit: usize) -> String {
+    const SECRET_MARKERS: &[&str] = &[
         "api_key",
         "apikey",
         "authorization",

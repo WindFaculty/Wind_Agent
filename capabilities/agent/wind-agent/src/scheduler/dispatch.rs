@@ -10,7 +10,7 @@ use super::lifecycle::{decide, LifecycleDecision};
 use super::ready_queue::{QueueError, ReadyQueue};
 use crate::domain::state::TaskState;
 use crate::tasks::contract::{
-    transition, OutputContract, Assignment, RecoveryAction, RecoveryPolicy, WorkerResult,
+    transition, Assignment, OutputContract, RecoveryAction, RecoveryPolicy, WorkerResult,
 };
 use crate::tasks::dag::ValidatedDag;
 use crate::workers::{WorkerError, WorkerId, WorkerRegistry};
@@ -165,7 +165,9 @@ impl Scheduler {
     }
 
     pub fn is_terminal(&self, task: &TaskId) -> bool {
-        self.states.get(task).is_some_and(|state| state.is_terminal())
+        self.states
+            .get(task)
+            .is_some_and(|state| state.is_terminal())
     }
 
     pub fn receipts(&self) -> &[AttemptReceipt] {
@@ -403,7 +405,11 @@ impl Scheduler {
     }
 
     /// Propagate cancellation to a task and every consumer, keeping receipts.
-    pub fn cancel_tree(&mut self, root: &TaskId, now_ms: u64) -> Result<Vec<TaskId>, SchedulerError> {
+    pub fn cancel_tree(
+        &mut self,
+        root: &TaskId,
+        now_ms: u64,
+    ) -> Result<Vec<TaskId>, SchedulerError> {
         if !self.dag.contains(root) {
             return Err(SchedulerError::UnknownTask(root.clone()));
         }
@@ -489,10 +495,7 @@ impl Scheduler {
     }
 
     fn idle_worker(&self) -> Option<WorkerId> {
-        self.workers
-            .idle_workers()
-            .into_iter()
-            .next()
+        self.workers.idle_workers().into_iter().next()
     }
 
     fn dependencies_satisfied(&self, task: &TaskId) -> bool {
@@ -576,10 +579,13 @@ mod tests {
 
     #[test]
     fn worker_count_is_bounded_by_config() {
-        let mut scheduler = Scheduler::new(dag(&["tsk_a", "tsk_b", "tsk_c"], &[]), SchedulerConfig {
-            max_workers: 2,
-            ..SchedulerConfig::default()
-        });
+        let mut scheduler = Scheduler::new(
+            dag(&["tsk_a", "tsk_b", "tsk_c"], &[]),
+            SchedulerConfig {
+                max_workers: 2,
+                ..SchedulerConfig::default()
+            },
+        );
         assert!(scheduler.dispatch(0).unwrap().is_some());
         assert!(scheduler.dispatch(1).unwrap().is_some());
         assert!(
@@ -623,7 +629,12 @@ mod tests {
             },
         );
         let assignment = scheduler.dispatch(0).unwrap().unwrap();
-        let worker = scheduler.leases().current(&assignment.task_id).unwrap().holder.clone();
+        let worker = scheduler
+            .leases()
+            .current(&assignment.task_id)
+            .unwrap()
+            .holder
+            .clone();
         assert!(scheduler.dispatch(100).unwrap().is_none());
         assert_eq!(scheduler.occupancy(), 1, "hanging process keeps the slot");
 
@@ -689,10 +700,7 @@ mod tests {
         scheduler
             .complete(&result(&assignment, WorkerStatus::Failed), 1)
             .unwrap();
-        assert_eq!(
-            scheduler.state_of(&task("tsk_a")),
-            Some(TaskState::Queued)
-        );
+        assert_eq!(scheduler.state_of(&task("tsk_a")), Some(TaskState::Queued));
         assert!(scheduler
             .receipts()
             .iter()

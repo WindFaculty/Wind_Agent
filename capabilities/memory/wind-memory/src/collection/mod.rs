@@ -297,8 +297,16 @@ impl EvidenceCollector {
         if signals.spec.is_none() {
             unknown.push("spec".to_string());
         }
-        push_unknown(&mut unknown, "versions.agent", signals.versions.agent.is_none());
-        push_unknown(&mut unknown, "versions.model", signals.versions.model.is_none());
+        push_unknown(
+            &mut unknown,
+            "versions.agent",
+            signals.versions.agent.is_none(),
+        );
+        push_unknown(
+            &mut unknown,
+            "versions.model",
+            signals.versions.model.is_none(),
+        );
         push_unknown(
             &mut unknown,
             "versions.tool_schema",
@@ -329,9 +337,7 @@ impl EvidenceCollector {
         let mut classification = signals
             .classification_hint
             .unwrap_or(Classification::Internal);
-        if signals.sensitive_source
-            || signals.artifacts.iter().any(|artifact| artifact.sensitive)
-        {
+        if signals.sensitive_source || signals.artifacts.iter().any(|artifact| artifact.sensitive) {
             classification = classification.strictest(Classification::Sensitive);
         }
 

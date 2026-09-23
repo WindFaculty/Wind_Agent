@@ -312,14 +312,8 @@ pub const fn can_transition(from: TaskState, to: TaskState) -> bool {
         Blocked => matches!(to, Running | RetryPending | Failed | Cancelled),
         Ready => matches!(to, Running | Queued | Cancelled),
         WaitingApproval => matches!(to, Running | Blocked | Failed | Cancelled),
-        WaitingChildren => matches!(
-            to,
-            Verifying | Running | RetryPending | Failed | Cancelled
-        ),
-        Verifying => matches!(
-            to,
-            Completed | Failed | RetryPending | Blocked | Cancelled
-        ),
+        WaitingChildren => matches!(to, Verifying | Running | RetryPending | Failed | Cancelled),
+        Verifying => matches!(to, Completed | Failed | RetryPending | Blocked | Cancelled),
         RetryPending => matches!(to, Queued | Failed | Cancelled),
         Paused => matches!(to, Queued | Running | Cancelled),
         Completed | Failed | Cancelled => false,
@@ -341,7 +335,11 @@ mod tests {
 
     #[test]
     fn terminal_tasks_cannot_resume() {
-        for terminal in [TaskState::Completed, TaskState::Failed, TaskState::Cancelled] {
+        for terminal in [
+            TaskState::Completed,
+            TaskState::Failed,
+            TaskState::Cancelled,
+        ] {
             for target in TaskState::ALL {
                 assert!(
                     !can_transition(terminal, *target),
@@ -366,7 +364,10 @@ mod tests {
             TaskState::WaitingChildren,
             TaskState::Verifying
         ));
-        assert!(can_transition(TaskState::Running, TaskState::WaitingApproval));
+        assert!(can_transition(
+            TaskState::Running,
+            TaskState::WaitingApproval
+        ));
         assert!(can_transition(
             TaskState::WaitingApproval,
             TaskState::Running

@@ -155,7 +155,10 @@ mod tests {
         let c = AssetBrief::new("a cat", "realistic", "quad");
         assert_ne!(a.key(), b.key());
         assert_ne!(a.key(), c.key());
-        assert_eq!(a.key(), AssetBrief::new("a cat", "realistic", "triangle").key());
+        assert_eq!(
+            a.key(),
+            AssetBrief::new("a cat", "realistic", "triangle").key()
+        );
     }
 
     #[test]

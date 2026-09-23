@@ -93,11 +93,13 @@ impl WorkerRegistry {
     }
 
     pub fn register(&mut self, worker_id: WorkerId) {
-        self.records.entry(worker_id.clone()).or_insert(WorkerRecord {
-            worker_id,
-            state: WorkerState::Idle,
-            task_id: None,
-        });
+        self.records
+            .entry(worker_id.clone())
+            .or_insert(WorkerRecord {
+                worker_id,
+                state: WorkerState::Idle,
+                task_id: None,
+            });
     }
 
     pub fn max_workers(&self) -> usize {
@@ -184,8 +186,7 @@ mod tests {
 
     #[test]
     fn unconfirmed_dead_keeps_the_slot() {
-        let mut registry =
-            WorkerRegistry::with_workers([worker("w1"), worker("w2")], 2);
+        let mut registry = WorkerRegistry::with_workers([worker("w1"), worker("w2")], 2);
         registry.occupy(&worker("w1"), task("tsk_1")).unwrap();
         registry.occupy(&worker("w2"), task("tsk_2")).unwrap();
         assert!(!registry.has_capacity());

@@ -36,7 +36,12 @@ impl ArtifactRetention {
     }
 
     /// Pin `artifact_id` for `holder_id`.
-    pub fn hold(&mut self, artifact_id: impl Into<String>, holder_id: impl Into<String>, holder: HolderKind) {
+    pub fn hold(
+        &mut self,
+        artifact_id: impl Into<String>,
+        holder_id: impl Into<String>,
+        holder: HolderKind,
+    ) {
         self.holds
             .entry(artifact_id.into())
             .or_default()

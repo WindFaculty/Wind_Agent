@@ -85,10 +85,7 @@ pub fn reversible_tool() -> ToolDefinition {
         name: "desktop.save_document".to_string(),
         version: 1,
         description: "save the fixture document".to_string(),
-        input_schema: object_schema(
-            &["path"],
-            json!({"path": {"type": "string"}}),
-        ),
+        input_schema: object_schema(&["path"], json!({"path": {"type": "string"}})),
         output_schema: object_schema(&[], json!({})),
         effect_class: crate::effect::EffectClass::ReversibleWrite,
         resources: vec![ResourceRequirement::new(
@@ -177,10 +174,14 @@ mod tests {
         assert!(invalid_tool().validate().is_err());
         assert!(invalid_idempotent_tool().validate().is_err());
         assert!(healthy_handshake("browser", &["browser.observe"])
-            .negotiate(&crate::handshake::HandshakeRequirements::new(PROTOCOL_VERSION))
+            .negotiate(&crate::handshake::HandshakeRequirements::new(
+                PROTOCOL_VERSION
+            ))
             .is_ok());
         assert!(version_mismatch_handshake()
-            .negotiate(&crate::handshake::HandshakeRequirements::new(PROTOCOL_VERSION))
+            .negotiate(&crate::handshake::HandshakeRequirements::new(
+                PROTOCOL_VERSION
+            ))
             .is_err());
     }
 }

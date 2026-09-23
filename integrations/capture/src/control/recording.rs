@@ -108,7 +108,11 @@ pub struct RecordingSpec {
 }
 
 impl RecordingSpec {
-    pub fn new(recording_id: impl Into<String>, target: CaptureTarget, profile: QualityProfile) -> Self {
+    pub fn new(
+        recording_id: impl Into<String>,
+        target: CaptureTarget,
+        profile: QualityProfile,
+    ) -> Self {
         Self {
             recording_id: recording_id.into(),
             target,
@@ -213,7 +217,8 @@ mod tests {
 
     #[test]
     fn a_replay_receipt_is_marked_not_applied() {
-        let receipt = ControlReceipt::new("ses_1", "start", RecordingState::Recording, true).replay();
+        let receipt =
+            ControlReceipt::new("ses_1", "start", RecordingState::Recording, true).replay();
         assert!(!receipt.applied);
         assert!(receipt.detail.is_some());
     }

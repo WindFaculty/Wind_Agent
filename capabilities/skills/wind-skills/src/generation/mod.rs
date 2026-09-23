@@ -242,10 +242,7 @@ pub fn generate(
             positive_cases: vec!["case_ok".to_string()],
             negative_cases: vec!["case_bad".to_string()],
         },
-        failure_modes: vec![
-            "missing tool".to_string(),
-            "permission denied".to_string(),
-        ],
+        failure_modes: vec!["missing tool".to_string(), "permission denied".to_string()],
         resource_limits: ResourceLimits::default(),
     };
 
@@ -302,8 +299,10 @@ pub fn generate(
     ));
 
     let permissions = policy.decide(&intent.permissions);
-    let denied: Vec<&PermissionOutcome> =
-        permissions.iter().filter(|outcome| outcome.is_denied()).collect();
+    let denied: Vec<&PermissionOutcome> = permissions
+        .iter()
+        .filter(|outcome| outcome.is_denied())
+        .collect();
     checks.push(GenerationCheck::new(
         "permissions",
         denied.is_empty(),
@@ -432,7 +431,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(report.status, StagingStatus::Blocked);
-        assert_eq!(report.capability_gaps, vec!["tool:editor.mutate".to_string()]);
+        assert_eq!(
+            report.capability_gaps,
+            vec!["tool:editor.mutate".to_string()]
+        );
         assert!(!report.integration_candidates.is_empty());
     }
 

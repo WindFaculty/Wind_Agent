@@ -146,9 +146,12 @@ mod tests {
             EncoderProbe::new(Codec::H264, false, 1920, 1080),
             EncoderProbe::new(Codec::H265, true, 3840, 2160),
         ];
-        let selection =
-            select_encoder(&probes, &QualityProfile::balanced(), &QualityProfile::efficient())
-                .unwrap();
+        let selection = select_encoder(
+            &probes,
+            &QualityProfile::balanced(),
+            &QualityProfile::efficient(),
+        )
+        .unwrap();
         assert_eq!(selection.codec, Codec::H265);
         assert!(selection.hardware);
         assert!(!selection.degraded);
@@ -157,9 +160,12 @@ mod tests {
     #[test]
     fn a_bounded_downgrade_is_reported() {
         let probes = vec![EncoderProbe::new(Codec::H264, true, 1280, 720)];
-        let selection =
-            select_encoder(&probes, &QualityProfile::balanced(), &QualityProfile::efficient())
-                .unwrap();
+        let selection = select_encoder(
+            &probes,
+            &QualityProfile::balanced(),
+            &QualityProfile::efficient(),
+        )
+        .unwrap();
         assert!(selection.degraded);
         assert_eq!(selection.effective.width, 1280);
         assert!(selection.reason.is_some());
@@ -169,13 +175,21 @@ mod tests {
     fn an_unavailable_or_too_small_encoder_fails_explicitly() {
         let probes = vec![EncoderProbe::new(Codec::H264, true, 1280, 720).unavailable()];
         assert!(matches!(
-            select_encoder(&probes, &QualityProfile::balanced(), &QualityProfile::efficient()),
+            select_encoder(
+                &probes,
+                &QualityProfile::balanced(),
+                &QualityProfile::efficient()
+            ),
             Err(CaptureError::EncoderUnavailable { .. })
         ));
 
         let tiny = vec![EncoderProbe::new(Codec::H264, true, 320, 240)];
         assert!(matches!(
-            select_encoder(&tiny, &QualityProfile::balanced(), &QualityProfile::efficient()),
+            select_encoder(
+                &tiny,
+                &QualityProfile::balanced(),
+                &QualityProfile::efficient()
+            ),
             Err(CaptureError::EncoderUnavailable { .. })
         ));
     }

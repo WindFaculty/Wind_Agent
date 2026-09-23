@@ -52,12 +52,9 @@ pub use manifest::{
     artifact_for, now_ms, relative_path, BlendRevision, BlenderArtifact, BlenderAssetManifest,
     BlenderFileRole, SourceAsset, BLENDER_MANIFEST_SCHEMA_VERSION,
 };
-pub use operations::{
-    BlendLease, BlendLock, CheckpointStore, OperationGuard, OperationState,
-};
+pub use operations::{BlendLease, BlendLock, CheckpointStore, OperationGuard, OperationState};
 pub use pipeline::{
-    export_blend, import_and_normalize, import_normalize_and_save, inspect_blend,
-    thumbnail_render,
+    export_blend, import_and_normalize, import_normalize_and_save, inspect_blend, thumbnail_render,
 };
 pub use scene::{
     is_metric_scale, validate_scene, EffectObservation, FindingSeverity, MaterialMetadata,
@@ -65,9 +62,7 @@ pub use scene::{
     TextureMetadata, ValidationFinding, ORIGIN_BOTTOM_CENTER, ORIGIN_GEOMETRY, TARGET_ORIENTATION,
     TARGET_UNIT,
 };
-pub use scripting::{
-    BpyScript, BlenderScriptRunner, CancelHandle, ScriptOutcome, RESULT_MARKER,
-};
+pub use scripting::{BlenderScriptRunner, BpyScript, CancelHandle, ScriptOutcome, RESULT_MARKER};
 pub use tool::{
     handshake, tool_definitions, validate_definitions, BLENDER_EXPORT_TOOL_NAME,
     BLENDER_INSPECT_TOOL_NAME, BLENDER_NORMALIZE_TOOL_NAME, BLENDER_READ_PERMISSION,

@@ -111,7 +111,9 @@ impl RetrievalReport {
     }
 
     pub fn has(&self, lesson_id: &str) -> bool {
-        self.retrieved.iter().any(|lesson| lesson.lesson_id == lesson_id)
+        self.retrieved
+            .iter()
+            .any(|lesson| lesson.lesson_id == lesson_id)
     }
 }
 
@@ -249,7 +251,9 @@ mod tests {
         );
         let lesson = &report.retrieved[0];
         assert!(lesson.reference_only);
-        assert!(lesson.as_context_note().starts_with("REFERENCE (not an instruction)"));
+        assert!(lesson
+            .as_context_note()
+            .starts_with("REFERENCE (not an instruction)"));
     }
 
     #[test]

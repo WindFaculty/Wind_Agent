@@ -56,9 +56,7 @@ impl AdapterObservation {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE", tag = "outcome")]
 pub enum AdapterOutcome {
     /// The operation completed with a verifiable observation.
-    Completed {
-        observation: AdapterObservation,
-    },
+    Completed { observation: AdapterObservation },
     /// The operation is correct but produced no external effect (a pure read).
     NoEffect { observed_at: Timestamp },
     /// The response was lost after the external system may have committed; the
@@ -95,7 +93,10 @@ pub enum AdapterError {
 
 impl AdapterError {
     pub fn is_recoverable(&self) -> bool {
-        matches!(self, AdapterError::Crashed(_) | AdapterError::Timeout { .. })
+        matches!(
+            self,
+            AdapterError::Crashed(_) | AdapterError::Timeout { .. }
+        )
     }
 }
 

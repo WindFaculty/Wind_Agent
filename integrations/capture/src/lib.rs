@@ -36,12 +36,8 @@ pub use encoding::{select_encoder, Codec, EncoderProbe, EncoderSelection};
 pub use error::CaptureError;
 pub use media::{DecodeReport, FFmpegTool, MediaInfo, MediaSpec, PINNED_FFMPEG_MAJOR};
 pub use native::{NativeRecorder, NativeRecoveryReport};
-pub use profile::{
-    AcceptanceThresholds, BufferLimits, QualityProfile, RunMetrics,
-};
-pub use retention::{
-    ArtifactClass, RetentionDecision, RetentionPolicy, RetentionReference,
-};
+pub use profile::{AcceptanceThresholds, BufferLimits, QualityProfile, RunMetrics};
+pub use retention::{ArtifactClass, RetentionDecision, RetentionPolicy, RetentionReference};
 pub use segments::{
     container, export, recovery, sha256_hex, DiskSegmentStore, InMemorySegmentStore,
     PublishReceipt, RecoveryReport, SegmentFormat, SegmentId, SegmentLedger, SegmentRecord,

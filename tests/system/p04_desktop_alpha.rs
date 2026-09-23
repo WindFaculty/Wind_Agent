@@ -26,7 +26,7 @@ use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};
 
 use wind_desktop::DependencyId;
-use wind_desktop_app::AppCore;
+use wind_desktop_app::{AppCore, DEFAULT_LIVE_MODEL};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 static ENV_ONCE: Once = Once::new();
@@ -35,6 +35,7 @@ static ENV_ONCE: Once = Once::new();
 const FAULT_KEY_VAR: &str = "WIND_P04_FAULT_KEY";
 const FAULT_KEY_VALUE: &str = "p04-fault-injection-key";
 const MAX_RETRY_ATTEMPTS: u32 = 5;
+const FAULT_ROUTER_MODEL: &str = "openrouter/stealth/union-alpha";
 
 fn ensure_fault_env() {
     ENV_ONCE.call_once(|| {
@@ -72,6 +73,22 @@ fn write_fault_profile(
     credential_ref: &str,
     retry_max_attempts: u32,
 ) {
+    write_fault_profile_for_model(
+        workspace,
+        endpoint,
+        credential_ref,
+        retry_max_attempts,
+        DEFAULT_LIVE_MODEL,
+    );
+}
+
+fn write_fault_profile_for_model(
+    workspace: &Path,
+    endpoint: &str,
+    credential_ref: &str,
+    retry_max_attempts: u32,
+    model: &str,
+) {
     fs::write(
         workspace.join("config/providers.toml"),
         format!(
@@ -87,7 +104,7 @@ fallback_enabled = false
 buffer_events = 64
 
 [agent]
-model = "fault/model"
+model = "{model}"
 reserved_output_tokens = 512
 safety_reserve_tokens = 64
 context_strategy = "reject"
@@ -98,7 +115,7 @@ provider = "openrouter"
 protocol = "openrouter"
 endpoint = "{endpoint}"
 credential_ref = "{credential_ref}"
-model = "fault/model"
+model = "{model}"
 connect_timeout_ms = 5000
 first_token_timeout_ms = 10000
 idle_timeout_ms = 10000
@@ -109,12 +126,70 @@ overall_timeout_ms = 120000
     .unwrap();
 }
 
+/// Configure the standalone production router to use the same bounded fault
+/// endpoint so A05 exercises the router progress channel, not gateway guesses.
+fn write_fault_router_config(workspace: &Path, endpoint: &str, credential_ref: &str, model: &str) {
+    let config = serde_json::json!({
+        "service": {
+            "timeouts": {
+                "attempt_timeout_ms": 15000,
+                "first_meaningful_event_timeout_ms": 8000,
+                "stream_idle_timeout_ms": 8000,
+                "transport_cleanup_grace_ms": 1000,
+                "min_viable_attempt_budget_ms": 100
+            },
+            "dispatch": {
+                "max_total_attempts": 5,
+                "max_attempts_per_key": 5,
+                "max_transport_slots": 2,
+                "max_pending_requests": 16,
+                "retry_max_attempts": 2,
+                "retry_base_backoff_ms": 8000,
+                "retry_max_backoff_ms": 8000
+            }
+        },
+        "providers": [{
+            "id": "p04-fault-provider",
+            "provider": "openrouter",
+            "protocol": "openrouter",
+            "endpoint": endpoint,
+            "credential_ref": credential_ref,
+            "model": model,
+            "connect_timeout_ms": 5000,
+            "first_token_timeout_ms": 8000,
+            "idle_timeout_ms": 8000,
+            "overall_timeout_ms": 15000,
+            "max_output_tokens": 128
+        }],
+        "credentials": [{
+            "credential_id": "p04-fault-credential",
+            "secret_ref": credential_ref,
+            "provider_id": "openrouter",
+            "quota_group": "openrouter:p04-fault",
+            "concurrency_limit": 1
+        }],
+        "quota": {
+            "default_rate_limit_cooldown_ms": 30000,
+            "max_rate_limit_cooldown_ms": 30000,
+            "auth_quarantine_ms": 60000,
+            "probe_lease_ms": 5000
+        },
+        "access": {"mode": "free_only", "unknown_model_policy": "deny"}
+    });
+    fs::write(
+        workspace.join("config").join("router.json"),
+        serde_json::to_vec_pretty(&config).unwrap(),
+    )
+    .unwrap();
+}
+
 /// A bounded local HTTP server that answers every request with 429 and a
 /// `Retry-After` hint — the production provider path sees a rate-limited
 /// upstream, exactly the quota-wait window A05 needs.
 struct FaultServer {
     endpoint: String,
     stop: Arc<AtomicBool>,
+    requests: Arc<AtomicU64>,
 }
 
 impl FaultServer {
@@ -123,11 +198,14 @@ impl FaultServer {
         let port = listener.local_addr().unwrap().port();
         listener.set_nonblocking(true).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
+        let requests = Arc::new(AtomicU64::new(0));
         let flag = Arc::clone(&stop);
+        let request_count = Arc::clone(&requests);
         std::thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((stream, _)) => {
+                        request_count.fetch_add(1, Ordering::SeqCst);
                         std::thread::spawn(move || respond_rate_limited(stream));
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -140,7 +218,12 @@ impl FaultServer {
         Self {
             endpoint: format!("http://127.0.0.1:{port}/api/v1"),
             stop,
+            requests,
         }
+    }
+
+    fn requests_received(&self) -> u64 {
+        self.requests.load(Ordering::SeqCst)
     }
 }
 
@@ -287,7 +370,7 @@ fn p04_a03_renderer_death_keeps_the_task_and_reopen_does_not_duplicate_it() {
     let view = reopened.poll_operation(&operation).unwrap();
     assert_eq!(view.operation_id, operation);
     assert!(
-        view.waiting || view.terminal,
+        view.active || view.terminal,
         "the execution must still be observable after the renderer died"
     );
 
@@ -382,11 +465,18 @@ fn p04_a05_quota_wait_stays_cancellable_from_the_app() {
     let base = tempfile::tempdir().unwrap();
     let workspace = fixture_workspace();
     let fault = FaultServer::start();
-    write_fault_profile(
+    write_fault_profile_for_model(
         workspace.path(),
         &fault.endpoint,
         &format!("env://{FAULT_KEY_VAR}"),
         MAX_RETRY_ATTEMPTS,
+        FAULT_ROUTER_MODEL,
+    );
+    write_fault_router_config(
+        workspace.path(),
+        &fault.endpoint,
+        &format!("env://{FAULT_KEY_VAR}"),
+        FAULT_ROUTER_MODEL,
     );
     let pipe = unique_pipe("a05");
 
@@ -399,16 +489,62 @@ fn p04_a05_quota_wait_stays_cancellable_from_the_app() {
         .unwrap();
     let operation = acceptance.operation_id.clone().unwrap();
 
-    // Wait until the provider path is actually retrying the 429 upstream.
-    let waiting = wait_until(Duration::from_secs(20), || {
+    // Observe an actual provider request before claiming that quota recovery
+    // has been exercised. A nonterminal operation alone is not evidence of a
+    // 429: it may still be queued before the worker starts.
+    let rate_limited = wait_until(Duration::from_secs(20), || fault.requests_received() > 0);
+    if !rate_limited {
+        let operation_view = core.poll_operation(&operation).ok();
+        let diagnostics = core.diagnostic_export().ok();
+        let router_pid = core.router_status().pid;
+        let _ = core.stop_host();
+        if let Some(pid) = router_pid {
+            kill_pid(pid);
+        }
+        panic!(
+            "the production provider path must reach the fault server; operation={operation_view:?}; host_log={:?}",
+            diagnostics.map(|bundle| bundle.host_log_tail)
+        );
+    }
+    let cooldown_reported = wait_until(Duration::from_secs(5), || {
         core.poll_operation(&operation)
-            .map(|view| view.waiting)
-            .unwrap_or(false)
+            .ok()
+            .and_then(|view| view.router_progress)
+            .is_some_and(|progress| progress.state == "COOLING_DOWN")
     });
+    let progress_snapshot = core.poll_operation(&operation).ok();
+    let host_log = fs::read_to_string(base.path().join("logs/wind-host.err.log"))
+        .unwrap_or_else(|error| format!("unavailable: {error}"));
+    let router_log = fs::read_to_string(base.path().join("logs/wind-router.err.log"))
+        .unwrap_or_else(|error| format!("unavailable: {error}"));
+    if !cooldown_reported {
+        let router_pid = core.router_status().pid;
+        let _ = core.stop_host();
+        if let Some(pid) = router_pid {
+            kill_pid(pid);
+        }
+    }
     assert!(
-        waiting,
-        "the execution must be waiting on the rate-limited provider"
+        cooldown_reported,
+        "the host/router progress observer must report the real provider cooldown; \
+         operation={progress_snapshot:?}; router={:?}; fault_requests={}; \
+         host_log={host_log}; router_log={router_log}",
+        core.router_status(),
+        fault.requests_received()
     );
+    let pending = core.poll_operation(&operation).unwrap();
+    assert!(
+        pending.active,
+        "the operation must remain active during retry"
+    );
+    assert!(!pending.terminal);
+    let progress = pending
+        .router_progress
+        .as_ref()
+        .expect("the active operation reports the router progress");
+    assert_eq!(progress.state, "COOLING_DOWN");
+    assert!(progress.retry_after_ms.is_some());
+    assert!(pending.note.contains("provider availability"));
 
     // Health stays responsive while the request waits (P01/P02 invariant).
     let started = Instant::now();
@@ -432,7 +568,11 @@ fn p04_a05_quota_wait_stays_cancellable_from_the_app() {
     let final_view = core.poll_operation(&operation).unwrap();
     assert_eq!(final_view.state, "CANCELLED");
 
+    let router_pid = core.router_status().pid;
     assert!(core.stop_host().unwrap());
+    if let Some(pid) = router_pid {
+        kill_pid(pid);
+    }
 }
 
 // ---------------------------------------------------------------------------

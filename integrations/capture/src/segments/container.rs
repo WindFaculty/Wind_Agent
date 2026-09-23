@@ -40,7 +40,13 @@ fn codec_from_tag(tag: u8) -> Option<Codec> {
 }
 
 /// Wrap a muxed payload into a segment container.
-pub fn encode(codec: Codec, has_audio: bool, duration_ms: u32, frame_count: u32, payload: &[u8]) -> Vec<u8> {
+pub fn encode(
+    codec: Codec,
+    has_audio: bool,
+    duration_ms: u32,
+    frame_count: u32,
+    payload: &[u8],
+) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(HEADER_LEN + payload.len());
     bytes.extend_from_slice(MAGIC);
     bytes.extend_from_slice(&VERSION.to_le_bytes());

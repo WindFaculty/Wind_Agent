@@ -116,7 +116,11 @@ pub fn evaluate(
         }
     } else {
         RetentionDecision::Expire {
-            reason: format!("{} exceeded {}ms ttl and is unreferenced", class.as_str(), ttl),
+            reason: format!(
+                "{} exceeded {}ms ttl and is unreferenced",
+                class.as_str(),
+                ttl
+            ),
         }
     }
 }

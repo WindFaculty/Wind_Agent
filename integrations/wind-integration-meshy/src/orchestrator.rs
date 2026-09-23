@@ -16,9 +16,7 @@ use crate::manifest::{
     AssetManifest, RevisionRecord, RightsEvidence, ASSET_MANIFEST_SCHEMA_VERSION,
 };
 use crate::request::{AssetBrief, PREVIEW_CREDIT_ESTIMATE};
-use crate::task::{
-    now_ms, MeshyTaskRecord, MeshyTaskState, MeshyTaskStore,
-};
+use crate::task::{now_ms, MeshyTaskRecord, MeshyTaskState, MeshyTaskStore};
 use crate::transport::{AssetFetcher, MeshyTransport, RemoteTaskState, TaskStatus};
 
 const DEFAULT_MAX_POLLS: usize = 50;
@@ -148,10 +146,8 @@ impl MeshyOrchestrator {
                 })
             }
             Err(MeshyError::SubmitOutcomeUnknown) => {
-                record = record.needs_attention(
-                    "submit timed out before returning a task id",
-                    now_ms(),
-                );
+                record =
+                    record.needs_attention("submit timed out before returning a task id", now_ms());
                 let reason = record.last_error.clone().unwrap_or_default();
                 self.store.save(&record)?;
                 Ok(SubmitOutcome::NeedsAttention { reason })
@@ -221,11 +217,7 @@ impl MeshyOrchestrator {
         self.store.save(&record)
     }
 
-    fn complete(
-        &mut self,
-        brief: &AssetBrief,
-        task_id: &str,
-    ) -> Result<RunOutcome, MeshyError> {
+    fn complete(&mut self, brief: &AssetBrief, task_id: &str) -> Result<RunOutcome, MeshyError> {
         let key = brief.key();
         let task_key = key.digest();
         for _ in 0..self.max_polls {
@@ -237,7 +229,9 @@ impl MeshyOrchestrator {
                             .failure_reason
                             .clone()
                             .unwrap_or_else(|| "provider reported failure".to_string());
-                        self.update_record(&task_key, |record| record.failed(reason.clone(), now_ms()))?;
+                        self.update_record(&task_key, |record| {
+                            record.failed(reason.clone(), now_ms())
+                        })?;
                         return Err(MeshyError::TaskFailed {
                             task_id: task_id.to_string(),
                             reason,
@@ -253,7 +247,8 @@ impl MeshyOrchestrator {
                         )?;
                         let credits = status.credits_charged.unwrap_or(PREVIEW_CREDIT_ESTIMATE);
                         self.budget.spend(credits);
-                        let manifest = self.build_manifest(brief, task_id, &status, credits, outcome.files);
+                        let manifest =
+                            self.build_manifest(brief, task_id, &status, credits, outcome.files);
                         self.cache.insert(key.clone(), manifest.clone());
                         self.update_record(&task_key, |record| record.succeeded(now_ms()))?;
                         return Ok(RunOutcome::Completed(manifest));
@@ -285,7 +280,10 @@ impl MeshyOrchestrator {
             record.needs_attention("poll budget exhausted", now_ms())
         })?;
         Ok(RunOutcome::NeedsAttention {
-            reason: format!("task {task_id} did not settle within {} polls", self.max_polls),
+            reason: format!(
+                "task {task_id} did not settle within {} polls",
+                self.max_polls
+            ),
         })
     }
 

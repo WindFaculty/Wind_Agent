@@ -82,9 +82,17 @@ mod tests {
     use crate::encoding::Codec;
     use crate::segments::{InMemorySegmentStore, SegmentLedger};
 
-    fn finalized_segment(store: &mut InMemorySegmentStore, ledger: &mut SegmentLedger, start: u64) -> SegmentId {
-        let record = ledger.begin(store, Codec::H264, "fmp4", false, start).unwrap();
-        ledger.append(store, &record.segment_id, b"frames", 10, 0).unwrap();
+    fn finalized_segment(
+        store: &mut InMemorySegmentStore,
+        ledger: &mut SegmentLedger,
+        start: u64,
+    ) -> SegmentId {
+        let record = ledger
+            .begin(store, Codec::H264, "fmp4", false, start)
+            .unwrap();
+        ledger
+            .append(store, &record.segment_id, b"frames", 10, 0)
+            .unwrap();
         ledger
             .finalize(store, &record.segment_id, start + 1_000, None)
             .unwrap()
@@ -98,7 +106,8 @@ mod tests {
         let first = finalized_segment(&mut store, &mut ledger, 0);
         let second = finalized_segment(&mut store, &mut ledger, 1_000);
 
-        let artifact = export_finalized(&mut store, &[first.clone(), second.clone()], "art_1").unwrap();
+        let artifact =
+            export_finalized(&mut store, &[first.clone(), second.clone()], "art_1").unwrap();
         assert_eq!(artifact.duration_ms, 2_000);
         assert_eq!(artifact.frame_count, 20);
         assert!(store.artifact("art_1").is_some());
@@ -115,11 +124,16 @@ mod tests {
     fn export_refuses_a_recovery_required_source() {
         let mut store = InMemorySegmentStore::new();
         let mut ledger = SegmentLedger::new();
-        let open = ledger.begin(&mut store, Codec::H264, "fmp4", false, 0).unwrap();
-        ledger.append(&mut store, &open.segment_id, b"tail", 1, 0).unwrap();
+        let open = ledger
+            .begin(&mut store, Codec::H264, "fmp4", false, 0)
+            .unwrap();
+        ledger
+            .append(&mut store, &open.segment_id, b"tail", 1, 0)
+            .unwrap();
         assert!(matches!(
             export_finalized(&mut store, &[open.segment_id], "art_x"),
-            Err(CaptureError::SegmentNotFinalized { .. }) | Err(CaptureError::RecoveryRequired { .. })
+            Err(CaptureError::SegmentNotFinalized { .. })
+                | Err(CaptureError::RecoveryRequired { .. })
         ));
         assert!(store.artifact("art_x").is_none());
     }

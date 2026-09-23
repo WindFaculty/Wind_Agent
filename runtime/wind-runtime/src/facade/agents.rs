@@ -507,6 +507,30 @@ impl AgentFacade {
             .map_err(AppError::from)
     }
 
+    /// Return the newest nonterminal model request for a turn. This exposes
+    /// only its opaque request id so the control layer can join secret-free
+    /// router progress to the durable execution without exposing storage rows.
+    pub fn latest_active_model_request_id(
+        &self,
+        raw_turn_id: &str,
+    ) -> Result<Option<String>, AppError> {
+        let turn_id =
+            TurnId::new(raw_turn_id).map_err(|error| AppError::Internal(error.to_string()))?;
+        self.core
+            .storage
+            .read(move |conn| {
+                let rows = ModelRequestRepository.list_by_turn(conn, &turn_id)?;
+                Ok(rows.into_iter().rev().find_map(|row| {
+                    (!matches!(
+                        row.state.as_str(),
+                        "COMPLETED" | "FAILED" | "CANCELLED" | "INTERRUPTED"
+                    ))
+                    .then_some(row.request_id)
+                }))
+            })
+            .map_err(AppError::from)
+    }
+
     /// Startup recovery: queued work is safe to claim; work that was RUNNING
     /// is not blindly replayed because an arbitrary tool may already have
     /// produced an effect without a durable result.
@@ -667,6 +691,19 @@ pub struct CodingExecutionView {
     pub reconciled_at: Option<String>,
     #[serde(default)]
     pub reconcile: Option<serde_json::Value>,
+    /// Secret-free state reported by the router while this execution's model
+    /// request is active. The host omits it when no router observer is wired.
+    #[serde(default)]
+    pub router_progress: Option<RouterProgressView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RouterProgressView {
+    pub state: String,
+    pub model_id: String,
+    pub provider_id: Option<String>,
+    pub retry_after_ms: Option<u64>,
+    pub note: String,
 }
 
 impl CodingExecutionView {
@@ -691,6 +728,7 @@ impl CodingExecutionView {
             reconcile: row
                 .reconcile_json
                 .and_then(|raw| serde_json::from_str(&raw).ok()),
+            router_progress: None,
         }
     }
 }

@@ -72,7 +72,14 @@ fn wa05_t04_a_changed_environment_reobserves_instead_of_clicking() {
     );
 
     let observed = host
-        .dispatch("desktop.observe", 1, json!({}), &context, "op_obs", "att_obs")
+        .dispatch(
+            "desktop.observe",
+            1,
+            json!({}),
+            &context,
+            "op_obs",
+            "att_obs",
+        )
         .unwrap();
     let stale = click_arguments(&observed.output);
 
@@ -101,7 +108,14 @@ fn wa05_t04_a_changed_environment_reobserves_instead_of_clicking() {
 
     // Reobserve, then the click is safe.
     let fresh = host
-        .dispatch("desktop.observe", 1, json!({}), &context, "op_obs2", "att_obs2")
+        .dispatch(
+            "desktop.observe",
+            1,
+            json!({}),
+            &context,
+            "op_obs2",
+            "att_obs2",
+        )
         .unwrap();
     let outcome = host
         .dispatch(
@@ -137,7 +151,10 @@ fn wa05_t06_two_workers_cannot_hold_the_desktop_interaction_lease() {
             "att_watch1",
         )
         .unwrap();
-    assert!(held.retained_leases, "a long-running effect keeps occupancy");
+    assert!(
+        held.retained_leases,
+        "a long-running effect keeps occupancy"
+    );
 
     let second = GateContext::new(
         "worker-2",

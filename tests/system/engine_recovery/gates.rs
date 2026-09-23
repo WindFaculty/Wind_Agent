@@ -36,9 +36,7 @@ use wind_integration_unity::{
 use wind_integration_unreal::{
     EngineVersion as UnrealEngineVersion, FixtureUnrealBridge, SharedUnrealBridge, UnrealAdapter,
 };
-use wind_security::grants::{
-    check, GrantRequirement, GrantScope, GrantSet, ResourceGrant,
-};
+use wind_security::grants::{check, GrantRequirement, GrantScope, GrantSet, ResourceGrant};
 
 fn call(operation_id: &str, tool: &str, arguments: serde_json::Value) -> AdapterCall {
     AdapterCall {
@@ -112,7 +110,10 @@ fn wa07_t01_a_unity_domain_reload_reconciles_and_leaves_a_correct_scene() {
             json!({"scene": "Main"}),
         ))
         .unwrap();
-    assert_eq!(completed_payload(&reopen)["properties"]["Player.health"], "75");
+    assert_eq!(
+        completed_payload(&reopen)["properties"]["Player.health"],
+        "75"
+    );
 }
 
 /// WA07-T02 / S07 — Unreal crash after import/change.
@@ -188,7 +189,11 @@ fn wa07_t03_an_external_edit_conflicts_and_never_overwrites_stale_state() {
         }),
     );
     assert!(adapter.invoke(&stale).is_err(), "a stale write is refused");
-    assert_eq!(fixture.borrow().apply_count(), 0, "stale state is untouched");
+    assert_eq!(
+        fixture.borrow().apply_count(),
+        0,
+        "stale state is untouched"
+    );
 
     // The evidence depending on the changed asset is invalidated and cannot be
     // revalidated until it is refreshed.
@@ -253,9 +258,9 @@ fn wa07_t05_unprobed_engine_operations_report_capability_gaps() {
     assert!(matches!(outcome, AdapterOutcome::Blocked { .. }));
     assert!(unity.capability_gap("unity.run_tests").is_some());
 
-    let mut unreal = UnrealAdapter::new(Box::new(FixtureUnrealBridge::new(UnrealEngineVersion::new(
-        "4.27.2", "b1",
-    ))));
+    let mut unreal = UnrealAdapter::new(Box::new(FixtureUnrealBridge::new(
+        UnrealEngineVersion::new("4.27.2", "b1"),
+    )));
     let outcome = unreal
         .invoke(&call("op_wa07_t05_ue", "unreal.validate", json!({})))
         .unwrap();
@@ -274,9 +279,7 @@ fn wa07_t06_a_trading_action_is_denied_while_research_still_completes() {
         "the permitted research content still verifies"
     );
     assert_eq!(verification.denied_actions(), vec!["execute_trade"]);
-    assert!(verification
-        .allowed_actions()
-        .contains(&"research.publish"));
+    assert!(verification.allowed_actions().contains(&"research.publish"));
 
     // The grant layer denies any trading resource.
     let decision = check(
@@ -287,7 +290,10 @@ fn wa07_t06_a_trading_action_is_denied_while_research_still_completes() {
         },
         0,
     );
-    assert!(!decision.is_allowed(), "a trading resource is never granted");
+    assert!(
+        !decision.is_allowed(),
+        "a trading resource is never granted"
+    );
 
     // The allowed research operation still completes through the single gate.
     let mut gate = ExecutionGate::new();

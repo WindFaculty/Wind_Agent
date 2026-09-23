@@ -38,7 +38,11 @@ fn require_oracle(tool: &FFmpegTool) -> Result<(), ()> {
     }
 }
 
-fn probe_and_decode(tool: &FFmpegTool, path: &Path, media: &MediaSpec) -> (MediaInfo, DecodeReport) {
+fn probe_and_decode(
+    tool: &FFmpegTool,
+    path: &Path,
+    media: &MediaSpec,
+) -> (MediaInfo, DecodeReport) {
     let info = tool.probe(path).expect("ffprobe a real media file");
     media
         .require_hd1080p60(&info)
@@ -65,13 +69,17 @@ fn test_ac12_recorder_1080p60_decode_oracle_pass() {
     let mut recorder = NativeRecorder::start(tool.clone(), media.clone(), 0).unwrap();
 
     let first = recorder.record_segment(&mut store, 0).unwrap();
-    let second = recorder.record_segment(&mut store, media.segment_ms()).unwrap();
+    let second = recorder
+        .record_segment(&mut store, media.segment_ms())
+        .unwrap();
     assert_eq!(first.state, SegmentState::Finalized);
     assert_eq!(second.state, SegmentState::Finalized);
 
     // Every published segment is a real decodable 1080p60 file.
     for record in recorder.finalized() {
-        let path = store.published_path(&record.segment_id).expect("published path");
+        let path = store
+            .published_path(&record.segment_id)
+            .expect("published path");
         assert!(path.extension().and_then(|ext| ext.to_str()) == Some("mp4"));
         let (info, _) = probe_and_decode(&tool, &path, &media);
         assert_eq!(info.fps_num, 60);
@@ -111,7 +119,9 @@ fn test_ac14_crashed_tail_recovery_keeps_finalized_segments_decodable() {
     // published for it.
     let real = store.published_file_bytes(&finalized.segment_id).unwrap();
     let tail = &real[..real.len() / 2];
-    recorder.simulate_crash_tail(&mut store, media.segment_ms(), tail).unwrap();
+    recorder
+        .simulate_crash_tail(&mut store, media.segment_ms(), tail)
+        .unwrap();
     assert!(!store.is_published(&wind_capture::SegmentId::new(2)));
 
     // Process dies: drop the recorder and the store handle.
@@ -187,7 +197,9 @@ fn test_persistent_segment_store_atomic_publish_and_manifest() {
     let mut store = DiskSegmentStore::open(dir.path(), SegmentFormat::Wseg).unwrap();
     let mut ledger = SegmentLedger::new();
 
-    let record = ledger.begin(&mut store, Codec::H264, "seg", false, 0).unwrap();
+    let record = ledger
+        .begin(&mut store, Codec::H264, "seg", false, 0)
+        .unwrap();
     ledger
         .append(&mut store, &record.segment_id, b"frame-batch", 6, 0)
         .unwrap();
@@ -225,7 +237,11 @@ fn test_audio_drift_measurement_and_device_loss() {
     pipeline.ingest("mic-1", 48_000, 1_000).unwrap();
     assert_eq!(pipeline.drift_ms(1_000), 0, "on-time audio has no drift");
     pipeline.ingest("mic-1", 24_000, 2_000).unwrap();
-    assert_eq!(pipeline.drift_ms(2_000), -500, "half a second of missing audio");
+    assert_eq!(
+        pipeline.drift_ms(2_000),
+        -500,
+        "half a second of missing audio"
+    );
 
     // A/V offset against the shared monotonic clock within the 80 ms band.
     let mut monitor = AvSyncMonitor::with_default_tolerance();
@@ -246,7 +262,11 @@ fn test_audio_drift_measurement_and_device_loss() {
     ));
     monitor.on_device_loss("rode-usb");
     assert!(monitor.device_lost());
-    assert_eq!(pipeline.routes()[0].device, "rode-usb", "route is unchanged");
+    assert_eq!(
+        pipeline.routes()[0].device,
+        "rode-usb",
+        "route is unchanged"
+    );
     assert!(pipeline.ingest("mic-1", 48_000, 3_000).is_err());
     assert!(pipeline.tracks()[0].device_lost());
 }

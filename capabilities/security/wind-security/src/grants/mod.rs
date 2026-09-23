@@ -3,6 +3,6 @@
 pub mod contract;
 
 pub use contract::{
-    check, revalidate, EffectAuthorization, GrantDecision, GrantRequirement, GrantScope,
-    GrantSet, ResourceGrant, Revalidation, RevocationReceipt,
+    check, revalidate, EffectAuthorization, GrantDecision, GrantRequirement, GrantScope, GrantSet,
+    ResourceGrant, Revalidation, RevocationReceipt,
 };

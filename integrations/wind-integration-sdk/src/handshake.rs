@@ -127,10 +127,9 @@ impl IntegrationHandshake {
                 reason: "integration is DEGRADED and degraded mode is not allowed".to_string(),
             });
         }
-        if let (Some(required), Some(actual)) = (
-            &requirements.application_version,
-            &self.application_version,
-        ) {
+        if let (Some(required), Some(actual)) =
+            (&requirements.application_version, &self.application_version)
+        {
             if required != actual {
                 return Err(IntegrationError::UnsupportedApplication {
                     integration: self.integration_id.clone(),
@@ -194,8 +193,8 @@ mod tests {
             handshake().negotiate(&protocol),
             Err(IntegrationError::VersionMismatch { .. })
         ));
-        let app = HandshakeRequirements::new(PROTOCOL_VERSION)
-            .with_application_version("fixture-2");
+        let app =
+            HandshakeRequirements::new(PROTOCOL_VERSION).with_application_version("fixture-2");
         assert!(matches!(
             handshake().negotiate(&app),
             Err(IntegrationError::UnsupportedApplication { .. })

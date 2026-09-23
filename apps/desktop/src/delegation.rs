@@ -147,7 +147,11 @@ mod tests {
         let mut nodes = vec![
             TaskTreeNode::new("tsk_root", None, "COMPLETED"),
             TaskTreeNode::new("tsk_child", Some("tsk_root".to_string()), "RUNNING"),
-            TaskTreeNode::new("tsk_grand", Some("tsk_child".to_string()), "WAITING_CHILDREN"),
+            TaskTreeNode::new(
+                "tsk_grand",
+                Some("tsk_child".to_string()),
+                "WAITING_CHILDREN",
+            ),
         ];
         annotate_depth(&mut nodes);
         assert_eq!(nodes[0].depth, 0);

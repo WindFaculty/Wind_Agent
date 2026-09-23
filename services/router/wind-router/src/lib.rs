@@ -68,8 +68,8 @@ pub mod persistence;
 pub mod pool;
 pub mod production;
 pub mod progress;
-pub mod quota_scope;
 pub mod protocol;
+pub mod quota_scope;
 pub mod report;
 pub mod retention;
 pub mod router;
@@ -88,6 +88,7 @@ pub use budget_journal::{
     SqliteBudgetJournal, BUDGET_STATE_HELD, BUDGET_STATE_SETTLED, BUDGET_STATE_UNKNOWN,
 };
 pub use client::{RouterClient, RouterClientError, RouterModelPort, SseControl, StreamOutcome};
+pub use credential_config::{CredentialConfig, QuotaPolicy};
 pub use dispatch::{
     classify_failure, transient_delay_ms, DispatchPolicy, DispatchScheduler, FailureClass,
     TurnGuard,
@@ -95,12 +96,10 @@ pub use dispatch::{
 pub use ids::RouterIdSource;
 pub use metrics::{MetricsGauges, MetricsSnapshot, RouterMetrics};
 pub use persistence::{PersistedAttempt, RequestStore, ResumeEntry, StoreError, ATTEMPT_UNKNOWN};
-pub use credential_config::{CredentialConfig, QuotaPolicy};
 pub use pool::{
     AcquireOutcome, CredentialAction, CredentialAuditEvent, CredentialLease, CredentialPool,
     CredentialSnapshot, PoolError, PoolWaitReason, QuotaGroupSnapshot,
 };
-pub use quota_scope::{QuotaScope, QuotaScopeError};
 pub use production::{
     build_pool, build_service, summarize, validate_config, PooledGatewayBackend, ProductionError,
     RouterConfig,
@@ -110,6 +109,7 @@ pub use protocol::{
     CreateRequest, ListRequestsResponse, RequestBudget, RequestState, RequestStatusResponse,
     SubmitOutcome, API_VERSION, API_VERSION_HEADER,
 };
+pub use quota_scope::{QuotaScope, QuotaScopeError};
 pub use report::format_redacted_attempt_report;
 pub use retention::RetentionPolicy;
 pub use router::{PolicyReload, RouterBackend, RouterService};

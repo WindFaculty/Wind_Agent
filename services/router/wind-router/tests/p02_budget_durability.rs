@@ -88,13 +88,20 @@ fn settled_cost_is_recovered_and_never_charged_twice() {
 
     let restarted = ledger(&path, 10.0, 4);
     let snapshot = restarted.snapshot();
-    assert_eq!(snapshot.settled_usd, 1.25, "durable settlement is recovered");
+    assert_eq!(
+        snapshot.settled_usd, 1.25,
+        "durable settlement is recovered"
+    );
 
     // Idempotent settlement: a second settlement of the same reservation is a
     // no-op, never a second charge.
     let journal = SqliteBudgetJournal::open(&path).unwrap();
     journal
-        .settle("req-settled", 1.25, wind_model::domain::Timestamp::now_utc())
+        .settle(
+            "req-settled",
+            1.25,
+            wind_model::domain::Timestamp::now_utc(),
+        )
         .unwrap();
     let snapshot = ledger(&path, 10.0, 4).snapshot();
     assert_eq!(snapshot.settled_usd, 1.25);

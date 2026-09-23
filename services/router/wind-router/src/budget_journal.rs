@@ -178,7 +178,8 @@ impl BudgetJournal for SqliteBudgetJournal {
             ],
         )
         .map_err(|error| budget_backend(backend(error)))?;
-        tx.commit().map_err(|error| budget_backend(backend(error)))?;
+        tx.commit()
+            .map_err(|error| budget_backend(backend(error)))?;
         Ok(())
     }
 
@@ -242,7 +243,11 @@ impl BudgetJournal for SqliteBudgetJournal {
                    COALESCE(SUM(CASE WHEN state = ?3 THEN upper_bound_usd ELSE 0.0 END), 0.0), \
                    COALESCE(SUM(CASE WHEN state = ?2 THEN 1 ELSE 0 END), 0) \
                  FROM router_budget_reservations",
-                params![BUDGET_STATE_SETTLED, BUDGET_STATE_HELD, BUDGET_STATE_UNKNOWN],
+                params![
+                    BUDGET_STATE_SETTLED,
+                    BUDGET_STATE_HELD,
+                    BUDGET_STATE_UNKNOWN
+                ],
                 |row| {
                     Ok((
                         row.get(0)?,

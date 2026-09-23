@@ -55,34 +55,16 @@ impl TaskNode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DagError {
-    TooManyNodes {
-        count: usize,
-        max: usize,
-    },
+    TooManyNodes { count: usize, max: usize },
     DuplicateNode(TaskId),
     SelfEdge(TaskId),
-    DuplicateEdge {
-        from: TaskId,
-        to: TaskId,
-    },
+    DuplicateEdge { from: TaskId, to: TaskId },
     UnknownNode(TaskId),
-    MissingDependency {
-        from: TaskId,
-        to: TaskId,
-    },
+    MissingDependency { from: TaskId, to: TaskId },
     Cycle(Vec<TaskId>),
-    ParentUnknown {
-        task: TaskId,
-        parent: TaskId,
-    },
-    ParentCycle {
-        task: TaskId,
-    },
-    DepthOverflow {
-        task: TaskId,
-        depth: u32,
-        max: u32,
-    },
+    ParentUnknown { task: TaskId, parent: TaskId },
+    ParentCycle { task: TaskId },
+    DepthOverflow { task: TaskId, depth: u32, max: u32 },
 }
 
 /// A graph that passed validation, exposed with precomputed order and depth.
@@ -122,7 +104,10 @@ impl ValidatedDag {
     }
 
     pub fn consumers_of(&self, task: &TaskId) -> Vec<&TaskEdge> {
-        self.edges.iter().filter(|edge| edge.from == *task).collect()
+        self.edges
+            .iter()
+            .filter(|edge| edge.from == *task)
+            .collect()
     }
 }
 
@@ -144,7 +129,10 @@ pub fn validate(
 
     let mut node_map: BTreeMap<TaskId, TaskNode> = BTreeMap::new();
     for node in nodes {
-        if node_map.insert(node.task_id.clone(), node.clone()).is_some() {
+        if node_map
+            .insert(node.task_id.clone(), node.clone())
+            .is_some()
+        {
             errors.push(DagError::DuplicateNode(node.task_id.clone()));
         }
     }
@@ -359,10 +347,7 @@ mod tests {
         ];
         let edges = vec![edge("tsk_a", "tsk_b", false), edge("tsk_b", "tsk_c", false)];
         let dag = validate(&nodes, &edges, DagLimits::default()).unwrap();
-        assert_eq!(
-            dag.order(),
-            &[task("tsk_a"), task("tsk_b"), task("tsk_c")]
-        );
+        assert_eq!(dag.order(), &[task("tsk_a"), task("tsk_b"), task("tsk_c")]);
         assert_eq!(dag.depth_of(&task("tsk_c")), Some(2));
     }
 
@@ -395,7 +380,11 @@ mod tests {
         let mut edges = Vec::new();
         for index in 1..5 {
             nodes.push(TaskNode::new(task(&format!("tsk_{index}"))));
-            edges.push(edge(&format!("tsk_{}", index - 1), &format!("tsk_{index}"), false));
+            edges.push(edge(
+                &format!("tsk_{}", index - 1),
+                &format!("tsk_{index}"),
+                false,
+            ));
         }
         let limits = DagLimits {
             max_depth: 2,

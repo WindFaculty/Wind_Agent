@@ -30,10 +30,9 @@ use std::time::Duration;
 
 use wind_desktop::{
     annotate_depth, ControlOutcome, DelegationView, DependencyId, DependencyProbe,
-    DependencyReport, DependencyStatus, DesktopShell, MissionDraft, MissionError,
-    OnboardingError, OnboardingFlow, PollOutcome, ProviderSlot, RecordingProfileChoice,
-    Reconnector, ReservationSummary, SecretInput, SecretSink, TaskControl, TaskTreeNode,
-    WaitReason,
+    DependencyReport, DependencyStatus, DesktopShell, MissionDraft, MissionError, OnboardingError,
+    OnboardingFlow, PollOutcome, ProviderSlot, Reconnector, RecordingProfileChoice,
+    ReservationSummary, SecretInput, SecretSink, TaskControl, TaskTreeNode, WaitReason,
 };
 use wind_runtime::control::{ControlClient, ControlServer, LoopbackTransport, RuntimeControl};
 use wind_runtime::{
@@ -132,7 +131,10 @@ fn loopback_client(
     runtime: &Arc<WindRuntime>,
     workspace: &Path,
     generation: u64,
-) -> (Arc<ControlServer<RuntimeControl>>, ControlClient<LoopbackTransport<RuntimeControl>>) {
+) -> (
+    Arc<ControlServer<RuntimeControl>>,
+    ControlClient<LoopbackTransport<RuntimeControl>>,
+) {
     let control = RuntimeControl::new(Arc::clone(runtime), workspace.to_path_buf(), generation);
     let server = Arc::new(ControlServer::new(control));
     let client = ControlClient::new(LoopbackTransport::new(Arc::clone(&server)));
@@ -294,10 +296,7 @@ fn test_desktop_mission_create_and_runs_projection() {
         .submit_mission_full(&mission, "K-WP04-MISSION")
         .expect("typed goal submission succeeds");
     let task_id = submission.task.task_id.clone();
-    assert!(
-        !task_id.is_empty(),
-        "the host returns a durable task id"
-    );
+    assert!(!task_id.is_empty(), "the host returns a durable task id");
     let deliverable = submission
         .deliverable
         .expect("a typed goal returns a deliverable");
@@ -341,7 +340,10 @@ fn test_desktop_mission_create_and_runs_projection() {
         .expect("the deliverable is projected into the run view");
     assert!(projected.verified());
     assert_eq!(projected.patch.modified(), 1);
-    assert_eq!(view.tool_history.total_calls, deliverable.tool_history.total_calls);
+    assert_eq!(
+        view.tool_history.total_calls,
+        deliverable.tool_history.total_calls
+    );
 
     // Negative: a blank goal is refused locally, before any host call.
     assert!(MissionDraft::new("   ")
@@ -377,7 +379,10 @@ fn test_desktop_controls_pause_resume_cancel() {
     assert!(TaskControl::Pause.is_reversible());
     assert!(!TaskControl::Pause.is_terminal());
     assert!(TaskControl::Cancel.is_terminal());
-    assert!(!TaskControl::Cancel.is_undo(), "cancel is never presented as undo");
+    assert!(
+        !TaskControl::Cancel.is_undo(),
+        "cancel is never presented as undo"
+    );
     assert!(TaskControl::EmergencyStop.stops_all_mutation());
 
     let paused = shell
@@ -454,7 +459,10 @@ fn test_desktop_ui_close_keeps_host_task_alive() {
     );
     assert_eq!(shell_b.host_generation(), Some(1));
     let outcome = shell_b.resync(&mut run_b).unwrap();
-    assert!(!outcome.needs_resnapshot(), "same generation: no resnapshot");
+    assert!(
+        !outcome.needs_resnapshot(),
+        "same generation: no resnapshot"
+    );
 
     // Host restart: a new generation. A client that reconnects across the
     // restart is told to resnapshot instead of folding two event streams.
@@ -603,7 +611,10 @@ fn test_desktop_mission_input_task_tree_streaming_and_quota_wait() {
     let deliverable = submission
         .deliverable
         .expect("a typed goal returns a deliverable");
-    assert!(deliverable.verified(), "verification passed: {deliverable:?}");
+    assert!(
+        deliverable.verified(),
+        "verification passed: {deliverable:?}"
+    );
 
     // --- Real-time task tree: hierarchy, depth, reservations, wait reasons. ---
     let mut nodes = vec![

@@ -143,11 +143,7 @@ fn wa05_t01_a_script_without_a_grant_is_denied_without_a_side_effect() {
     let mut host = IntegrationHost::new();
     host.register_adapter(
         manifest(),
-        Box::new(ScriptAdapter::new(
-            Behavior::Normal,
-            effects.clone(),
-            false,
-        )),
+        Box::new(ScriptAdapter::new(Behavior::Normal, effects.clone(), false)),
     )
     .unwrap();
 
@@ -175,21 +171,37 @@ fn wa05_t02_a_crashing_plugin_is_recoverable_and_the_host_survives() {
         )),
     )
     .unwrap();
-    let context = GateContext::new(
-        "w1",
-        grant("file:script-target", GrantScope::Shared),
-        1_000,
-    );
+    let context = GateContext::new("w1", grant("file:script-target", GrantScope::Shared), 1_000);
 
     let error = host
-        .dispatch("script.run", 1, json!({}), &context, "op_crash", "att_crash")
+        .dispatch(
+            "script.run",
+            1,
+            json!({}),
+            &context,
+            "op_crash",
+            "att_crash",
+        )
         .unwrap_err();
-    assert!(matches!(error, HostError::Gate(GateError::AdapterCrashed(_))));
-    assert_eq!(host.registry().state_of("script"), Some(PluginState::Crashed));
+    assert!(matches!(
+        error,
+        HostError::Gate(GateError::AdapterCrashed(_))
+    ));
+    assert_eq!(
+        host.registry().state_of("script"),
+        Some(PluginState::Crashed)
+    );
 
     // The host is still usable and lazily restarts the plugin.
     let outcome = host
-        .dispatch("script.run", 1, json!({}), &context, "op_after", "att_after")
+        .dispatch(
+            "script.run",
+            1,
+            json!({}),
+            &context,
+            "op_after",
+            "att_after",
+        )
         .unwrap();
     assert_eq!(
         outcome.receipt.status,
@@ -210,15 +222,21 @@ fn wa05_t02_a_timeout_is_a_typed_failure() {
         )),
     )
     .unwrap();
-    let context = GateContext::new(
-        "w1",
-        grant("file:script-target", GrantScope::Shared),
-        1_000,
-    );
+    let context = GateContext::new("w1", grant("file:script-target", GrantScope::Shared), 1_000);
     let error = host
-        .dispatch("script.run", 1, json!({}), &context, "op_timeout", "att_timeout")
+        .dispatch(
+            "script.run",
+            1,
+            json!({}),
+            &context,
+            "op_timeout",
+            "att_timeout",
+        )
         .unwrap_err();
-    assert!(matches!(error, HostError::Gate(GateError::AdapterTimeout(5))));
+    assert!(matches!(
+        error,
+        HostError::Gate(GateError::AdapterTimeout(5))
+    ));
     // The failure receipt is durable even though the gate returned an error.
     assert!(host
         .receipts()
@@ -259,13 +277,16 @@ fn wa05_t02_an_unsupported_operation_fails_before_dispatch() {
         )),
     )
     .unwrap();
-    let context = GateContext::new(
-        "w1",
-        grant("file:script-target", GrantScope::Shared),
-        1_000,
-    );
+    let context = GateContext::new("w1", grant("file:script-target", GrantScope::Shared), 1_000);
     let error = host
-        .dispatch("script.hidden", 1, json!({}), &context, "op_hidden", "att_hidden")
+        .dispatch(
+            "script.hidden",
+            1,
+            json!({}),
+            &context,
+            "op_hidden",
+            "att_hidden",
+        )
         .unwrap_err();
     assert!(matches!(
         error,

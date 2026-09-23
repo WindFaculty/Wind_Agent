@@ -199,7 +199,10 @@ impl FixtureUnityBridge {
                 observation.payload = json!({"assets": assets});
             }
             "unity.set_property" => {
-                if let Some(expected) = command.arguments.get("expected_revision").and_then(Value::as_u64)
+                if let Some(expected) = command
+                    .arguments
+                    .get("expected_revision")
+                    .and_then(Value::as_u64)
                 {
                     if expected != self.scene_revision {
                         return Err(UnityError::StaleRevision {
@@ -295,10 +298,8 @@ impl UnityBridge for FixtureUnityBridge {
             return Ok(previous.clone());
         }
         let observation = self.apply(command)?;
-        self.log.insert(
-            command.external_operation_id.clone(),
-            observation.clone(),
-        );
+        self.log
+            .insert(command.external_operation_id.clone(), observation.clone());
         if self.domain_reload_after_effect {
             self.domain_reload_after_effect = false;
             self.generation = self.generation.next();
@@ -379,7 +380,11 @@ mod tests {
         );
         fixture.execute(&command).unwrap();
         fixture.execute(&command).unwrap();
-        assert_eq!(fixture.apply_count(), 1, "replayed command is not applied twice");
+        assert_eq!(
+            fixture.apply_count(),
+            1,
+            "replayed command is not applied twice"
+        );
         assert_eq!(
             fixture.scene_property("Main", "WorldLight", "intensity"),
             Some("2.0")
@@ -397,7 +402,10 @@ mod tests {
         let error = fixture.execute(&command).unwrap_err();
         assert!(matches!(error, UnityError::DomainReload(_)));
         assert_eq!(fixture.apply_count(), 1);
-        assert_eq!(fixture.scene_property("Main", "Player", "health"), Some("75"));
+        assert_eq!(
+            fixture.scene_property("Main", "Player", "health"),
+            Some("75")
+        );
         assert!(matches!(
             fixture.query_operation("op_unity.set_property"),
             OperationQuery::Applied { .. }

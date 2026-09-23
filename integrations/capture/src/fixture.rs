@@ -67,14 +67,15 @@ pub fn spec(recording_id: &str, with_audio: bool) -> RecordingSpec {
 /// A deterministic frame stream at `fps`, starting at `start_ms`.
 pub fn frame_stream(fps: u32, start_ms: u64, count: u64) -> impl Iterator<Item = Frame> {
     let step = if fps == 0 { 33 } else { 1_000 / u64::from(fps) };
-    (0..count).map(move |sequence| {
-        Frame::new(sequence, start_ms + sequence * step, sequence % 30 == 0)
-    })
+    (0..count)
+        .map(move |sequence| Frame::new(sequence, start_ms + sequence * step, sequence % 30 == 0))
 }
 
 /// Decode a fixture segment: valid magic, matching duration and payload.
 pub fn decode_ok(bytes: &[u8]) -> Option<u32> {
-    container::decode(bytes).ok().map(|header| header.duration_ms)
+    container::decode(bytes)
+        .ok()
+        .map(|header| header.duration_ms)
 }
 
 #[cfg(test)]

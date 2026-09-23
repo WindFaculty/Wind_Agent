@@ -22,9 +22,14 @@ pub enum IntegrationError {
     SchemaMismatch { tool: String, reason: String },
 
     #[error("unsupported operation {operation:?} for {integration}")]
-    UnsupportedOperation { integration: String, operation: String },
+    UnsupportedOperation {
+        integration: String,
+        operation: String,
+    },
 
-    #[error("unsupported application version {found:?} for {integration} (supported: {supported:?})")]
+    #[error(
+        "unsupported application version {found:?} for {integration} (supported: {supported:?})"
+    )]
     UnsupportedApplication {
         integration: String,
         supported: String,

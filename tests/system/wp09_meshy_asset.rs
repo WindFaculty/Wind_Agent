@@ -257,7 +257,11 @@ fn test_expired_url_refreshes_from_task_status_without_re_rendering() {
         1,
         "refreshing an expired URL must never re-render the asset"
     );
-    assert_eq!(transport.poll_calls(), 2, "one status poll + one URL refresh");
+    assert_eq!(
+        transport.poll_calls(),
+        2,
+        "one status poll + one URL refresh"
+    );
 }
 
 #[test]

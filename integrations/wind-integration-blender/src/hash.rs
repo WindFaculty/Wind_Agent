@@ -16,8 +16,9 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 
 /// Lowercase hex SHA-256 of a file on disk.
 pub fn sha256_file(path: &std::path::Path) -> Result<String, crate::error::BlenderError> {
-    let bytes = std::fs::read(path)
-        .map_err(|error| crate::error::io_error(format!("cannot read {}: {error}", path.display())))?;
+    let bytes = std::fs::read(path).map_err(|error| {
+        crate::error::io_error(format!("cannot read {}: {error}", path.display()))
+    })?;
     Ok(sha256_hex(&bytes))
 }
 

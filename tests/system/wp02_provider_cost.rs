@@ -39,9 +39,9 @@ use wind_router::production::{
     build_pool, build_service, summarize, validate_config, ProductionError, RouterConfig,
 };
 use wind_router::{
-    classify_failure, AcquireOutcome, BudgetError, BudgetLedger, BudgetPolicy, CatalogCostEstimator,
-    CreateRequest, CredentialConfig, CredentialPool, DispatchPolicy, FailureClass, QuotaPolicy,
-    RequestBudget, RequestState, RouterBackend, RouterService,
+    classify_failure, AcquireOutcome, BudgetError, BudgetLedger, BudgetPolicy,
+    CatalogCostEstimator, CreateRequest, CredentialConfig, CredentialPool, DispatchPolicy,
+    FailureClass, QuotaPolicy, RequestBudget, RequestState, RouterBackend, RouterService,
 };
 
 /// Four xKiro model instances sharing one provider identity, one credential and
@@ -199,13 +199,7 @@ async fn test_budget_cap_reservation_enforced() {
         .reserve("req-3", 5.0, 0.0)
         .expect_err("21/20 must be refused");
     assert!(
-        matches!(
-            error,
-            BudgetError::CapExceeded {
-                cap_usd: 20.0,
-                ..
-            }
-        ),
+        matches!(error, BudgetError::CapExceeded { cap_usd: 20.0, .. }),
         "{error}"
     );
     let snapshot = ledger.snapshot();
@@ -236,7 +230,11 @@ async fn test_budget_cap_reservation_enforced() {
     let _hold_a = cap_ledger.reserve("held-a", 0.0, 0.0).unwrap();
     let _hold_b = cap_ledger.reserve("held-b", 0.0, 0.0).unwrap();
     service
-        .submit(&create_request("mreq_budget_blocked", "idem-budget-blocked", "hi"))
+        .submit(&create_request(
+            "mreq_budget_blocked",
+            "idem-budget-blocked",
+            "hi",
+        ))
         .unwrap();
     let blocked = wait_terminal(&service, "mreq_budget_blocked").await;
     assert_eq!(blocked.state, RequestState::Failed);
@@ -315,7 +313,10 @@ async fn test_error_taxonomy_invalid_payload_fails_immediately() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_rate_limit_backoff_and_cooldown() {
     let rate_limit = ProviderError::new(ProviderErrorKind::RateLimit, "429 too many requests");
-    assert_eq!(classify_failure(&rate_limit, false), FailureClass::RateLimit);
+    assert_eq!(
+        classify_failure(&rate_limit, false),
+        FailureClass::RateLimit
+    );
     assert!(classify_failure(&rate_limit, false).retryable());
 
     let pool = CredentialPool::with_policy(

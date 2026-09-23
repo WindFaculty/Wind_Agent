@@ -149,18 +149,21 @@ impl DiagnosticExporter {
     pub fn export(&self, input: &DiagnosticInput) -> SystemDiagnostics {
         let mut entries = Vec::new();
         let mut redactions = 0u32;
-        let push =
-            |entries: &mut Vec<DiagnosticEntry>, redactions: &mut u32, name: String, status: DiagnosticStatus, detail: String| {
-                let safe = redact(&name, &detail);
-                if safe != detail {
-                    *redactions += 1;
-                }
-                entries.push(DiagnosticEntry {
-                    name,
-                    status,
-                    detail: safe,
-                });
-            };
+        let push = |entries: &mut Vec<DiagnosticEntry>,
+                    redactions: &mut u32,
+                    name: String,
+                    status: DiagnosticStatus,
+                    detail: String| {
+            let safe = redact(&name, &detail);
+            if safe != detail {
+                *redactions += 1;
+            }
+            entries.push(DiagnosticEntry {
+                name,
+                status,
+                detail: safe,
+            });
+        };
 
         push(
             &mut entries,
@@ -181,8 +184,15 @@ impl DiagnosticExporter {
             &mut entries,
             &mut redactions,
             "storage.disk_free_bytes".to_string(),
-            if disk_low { DiagnosticStatus::Warn } else { DiagnosticStatus::Ok },
-            format!("{} free of {}", input.disk_free_bytes, input.disk_total_bytes),
+            if disk_low {
+                DiagnosticStatus::Warn
+            } else {
+                DiagnosticStatus::Ok
+            },
+            format!(
+                "{} free of {}",
+                input.disk_free_bytes, input.disk_total_bytes
+            ),
         );
         let quota_exhausted =
             input.quota_limit_usd > 0.0 && input.quota_spent_usd >= input.quota_limit_usd;
@@ -190,8 +200,15 @@ impl DiagnosticExporter {
             &mut entries,
             &mut redactions,
             "router.quota_usd".to_string(),
-            if quota_exhausted { DiagnosticStatus::Warn } else { DiagnosticStatus::Ok },
-            format!("{:.4} spent of {:.4}", input.quota_spent_usd, input.quota_limit_usd),
+            if quota_exhausted {
+                DiagnosticStatus::Warn
+            } else {
+                DiagnosticStatus::Ok
+            },
+            format!(
+                "{:.4} spent of {:.4}",
+                input.quota_spent_usd, input.quota_limit_usd
+            ),
         );
         push(
             &mut entries,
@@ -356,7 +373,8 @@ impl OperationalRunbook {
                 resolved: context.session_expired,
                 parked_task: None,
                 fallback_provider: None,
-                note: "interactive re-login required; no cookie or credential is exported".to_string(),
+                note: "interactive re-login required; no cookie or credential is exported"
+                    .to_string(),
             },
             RunbookIncident::LowDisk => {
                 let low = context.disk_free_bytes < context.disk_reserve_bytes;
@@ -394,7 +412,10 @@ impl OperationalRunbook {
                     },
                 }
             }
-            RunbookIncident::ProviderOutage => match (&context.primary_provider_available, &context.fallback_provider) {
+            RunbookIncident::ProviderOutage => match (
+                &context.primary_provider_available,
+                &context.fallback_provider,
+            ) {
                 (true, _) => IncidentResolution {
                     incident,
                     actions: vec![RunbookAction::ExportDiagnostics],

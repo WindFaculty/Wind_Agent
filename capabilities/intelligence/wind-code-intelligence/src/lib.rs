@@ -27,6 +27,11 @@ pub mod query;
 pub mod ranking;
 pub mod snapshot;
 
+pub use domain::generic::{
+    Confidence, EvidenceChange, EvidenceError, EvidenceInvalidator, EvidenceLevel, FactKind,
+    GenericFact, GenericRelation, GenericRelationKind, InvalidatedEvidence, Provenance,
+    ProvenanceOrigin, RevalidationOutcome,
+};
 pub use domain::{
     ByteRange, ConfigKind, ConfigRecord, ContentHash, DocumentationKind, DocumentationRecord,
     FactOrigin, FileRecord, ImportRecord, IntelligenceError, LineRange, PackageRecord, ParseStatus,
@@ -34,11 +39,6 @@ pub use domain::{
     Visibility,
 };
 pub use domain::{Edge, NodeRef, RelationKind};
-pub use domain::generic::{
-    Confidence, EvidenceChange, EvidenceError, EvidenceInvalidator, EvidenceLevel, FactKind,
-    GenericFact, GenericRelation, GenericRelationKind, InvalidatedEvidence, Provenance,
-    ProvenanceOrigin, RevalidationOutcome,
-};
 pub use graph::{Neighbor, RelationGraph};
 pub use language::{Language, LanguagePack};
 pub use query::{CodeIndex, CodeIntelligencePort, IndexReport};

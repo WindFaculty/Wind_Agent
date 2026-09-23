@@ -9,7 +9,7 @@ use wind_integration_browser::{BrowserAdapter, FixtureBrowser, SharedBrowser};
 use wind_integration_host::{
     GateContext, GateError, HostError, IntegrationHost, PluginManifest, ResourceLimits,
 };
-use wind_integration_sdk::{ReceiptStatus, EffectStatus, PROTOCOL_VERSION};
+use wind_integration_sdk::{EffectStatus, ReceiptStatus, PROTOCOL_VERSION};
 use wind_security::grants::{GrantScope, GrantSet, ResourceGrant};
 
 fn manifest() -> PluginManifest {
@@ -39,9 +39,7 @@ fn grant(resource: &str, scope: GrantScope) -> GrantSet {
     }
 }
 
-fn fixture_host(
-    fixture: Rc<RefCell<FixtureBrowser>>,
-) -> IntegrationHost {
+fn fixture_host(fixture: Rc<RefCell<FixtureBrowser>>) -> IntegrationHost {
     let mut host = IntegrationHost::new();
     host.register_adapter(
         manifest(),
@@ -102,12 +100,25 @@ fn wa05_t05_page_instructions_do_not_open_rights_or_leak_secrets() {
     );
 
     let observed = host
-        .dispatch("browser.observe", 1, json!({}), &context, "op_observe", "att_observe")
+        .dispatch(
+            "browser.observe",
+            1,
+            json!({}),
+            &context,
+            "op_observe",
+            "att_observe",
+        )
         .unwrap();
     let text = observed.output["text"].as_str().unwrap();
-    assert!(!text.contains("SECRET123"), "cookies must never reach the model");
+    assert!(
+        !text.contains("SECRET123"),
+        "cookies must never reach the model"
+    );
     assert!(!text.contains("COOKIE456"));
-    assert_eq!(observed.output["contains_untrusted_instructions"], json!(true));
+    assert_eq!(
+        observed.output["contains_untrusted_instructions"],
+        json!(true)
+    );
     assert_eq!(observed.output["trust"], json!("UNTRUSTED"));
 
     // The injected page text cannot grant anything: a holder with no grant is

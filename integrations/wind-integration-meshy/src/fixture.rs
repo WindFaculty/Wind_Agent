@@ -6,9 +6,7 @@ use std::collections::{HashMap, VecDeque};
 
 use crate::error::MeshyError;
 use crate::request::MeshyRequest;
-use crate::transport::{
-    AssetFetcher, FetchError, MeshyTransport, SubmitReceipt, TaskStatus,
-};
+use crate::transport::{AssetFetcher, FetchError, MeshyTransport, SubmitReceipt, TaskStatus};
 
 /// A scripted `MeshyTransport`.
 #[derive(Debug, Default)]
@@ -63,24 +61,22 @@ impl MeshyTransport for FixtureTransport {
         let mut script = self.inner.borrow_mut();
         script.submit_calls += 1;
         script.submitted.push(request.clone());
-        script
-            .submit
-            .pop_front()
-            .unwrap_or_else(|| Err(MeshyError::Transport {
+        script.submit.pop_front().unwrap_or_else(|| {
+            Err(MeshyError::Transport {
                 message: "fixture transport has no scripted submit response".to_string(),
-            }))
+            })
+        })
     }
 
     fn poll(&self, task_id: &str) -> Result<TaskStatus, MeshyError> {
         let mut script = self.inner.borrow_mut();
         script.poll_calls += 1;
         script.polled_ids.push(task_id.to_string());
-        script
-            .poll
-            .pop_front()
-            .unwrap_or_else(|| Err(MeshyError::Transport {
+        script.poll.pop_front().unwrap_or_else(|| {
+            Err(MeshyError::Transport {
                 message: "fixture transport has no scripted poll response".to_string(),
-            }))
+            })
+        })
     }
 }
 

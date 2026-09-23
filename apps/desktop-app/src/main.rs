@@ -130,6 +130,8 @@ fn list_tasks(state: State<AppState>) -> Result<serde_json::Value, String> {
 fn accept_mission(
     state: State<AppState>,
     goal: String,
+    constraints: Option<Vec<String>>,
+    acceptance_criteria: Option<Vec<String>>,
     verify_command: Option<String>,
     verify_args: Option<Vec<String>>,
 ) -> Result<serde_json::Value, String> {
@@ -140,7 +142,12 @@ fn accept_mission(
             .as_deref()
             .filter(|command| !command.trim().is_empty())
             .map(|command| (command, arg_refs.as_slice()));
-        let acceptance = core.accept_mission(&goal, verify)?;
+        let acceptance = core.accept_mission_with_requirements(
+            &goal,
+            constraints.as_deref().unwrap_or_default(),
+            acceptance_criteria.as_deref().unwrap_or_default(),
+            verify,
+        )?;
         Ok(serde_json::to_value(acceptance).unwrap_or(serde_json::Value::Null))
     })
 }

@@ -54,10 +54,10 @@ pub use diagnostics::{
     CompileDiagnostic, DiagnosticSeverity, TestFailure, TestRunReport, UnityOperationOutcome,
 };
 pub use discovery::{
-    discover, discover_hub, discover_with, parse_installed_editors, probe_editor,
-    require_editor, scan_editor_root, BatchmodeCall, BatchmodePlan, FixtureUnityRunner,
-    ProcessUnityRunner, UnityDiscovery, UnityHeadlessRunner, UnityHubInstall, UnityInstall,
-    UnityRunOutcome, UnityVersion, BLOCKED_EXTERNAL, MINIMUM_SERIES_MAJOR, MINIMUM_SERIES_MINOR,
+    discover, discover_hub, discover_with, parse_installed_editors, probe_editor, require_editor,
+    scan_editor_root, BatchmodeCall, BatchmodePlan, FixtureUnityRunner, ProcessUnityRunner,
+    UnityDiscovery, UnityHeadlessRunner, UnityHubInstall, UnityInstall, UnityRunOutcome,
+    UnityVersion, BLOCKED_EXTERNAL, MINIMUM_SERIES_MAJOR, MINIMUM_SERIES_MINOR,
     MINIMUM_VERSION_LABEL, UNITY_EDITOR_PATH_ENV, UNITY_EXECUTABLE_NAME, UNITY_HUB_PATH_ENV,
     WINDOWS_EDITOR_ROOT, WINDOWS_HUB_PATH,
 };

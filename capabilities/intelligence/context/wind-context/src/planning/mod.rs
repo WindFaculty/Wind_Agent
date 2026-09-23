@@ -53,7 +53,10 @@ impl PlanProposal {
     }
 
     pub fn task_ids(&self) -> Vec<&str> {
-        self.tasks.iter().map(|task| task.task_id.as_str()).collect()
+        self.tasks
+            .iter()
+            .map(|task| task.task_id.as_str())
+            .collect()
     }
 }
 

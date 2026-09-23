@@ -29,7 +29,11 @@ pub enum SkillError {
     /// A dependency cycle; `path` is the cycle in order.
     DependencyCycle { path: Vec<String> },
     /// Two skills hold the same exclusive tool/resource.
-    Conflict { first: String, second: String, resource: String },
+    Conflict {
+        first: String,
+        second: String,
+        resource: String,
+    },
     /// The skill does not support the running app version.
     UnsupportedAppVersion {
         skill: String,
@@ -49,7 +53,11 @@ impl fmt::Display for SkillError {
                 write!(f, "invalid skill manifest {skill}: {detail}")
             }
             SkillError::MissingTool { skill, tool, path } => {
-                write!(f, "skill {skill} requires missing tool {tool} (path {})", path.join(" -> "))
+                write!(
+                    f,
+                    "skill {skill} requires missing tool {tool} (path {})",
+                    path.join(" -> ")
+                )
             }
             SkillError::IncompatibleVersion {
                 skill,
@@ -83,10 +91,7 @@ impl fmt::Display for SkillError {
                 skill,
                 required,
                 app,
-            } => write!(
-                f,
-                "skill {skill} supports {required} but app is {app}"
-            ),
+            } => write!(f, "skill {skill} supports {required} but app is {app}"),
             SkillError::IllegalState { skill, detail } => {
                 write!(f, "illegal registry state for {skill}: {detail}")
             }

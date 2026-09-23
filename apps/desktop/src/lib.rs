@@ -30,12 +30,12 @@ pub use delegation::{
 pub use deliverable::{
     DeliverableView, PatchFileView, PatchView, ToolCallView, ToolHistoryView, VerificationView,
 };
-pub use integrations::{IntegrationHealth, IntegrationStatus, IntegrationsView};
 pub use features::{
     AcceptanceIntent, BaselineComparisonView, BetaAction, BetaLabView, CandidateSummaryView,
     InstalledSkillView, LessonRowView, MemoryAction, MemoryView, RecordingState, RecordingView,
     ResolverStatusView, SkillAction, SkillsView,
 };
+pub use integrations::{IntegrationHealth, IntegrationStatus, IntegrationsView};
 pub use mission::{
     MissionCreateError, MissionDraft, MissionError, MissionExecuteError, MissionSubmission,
     VerificationPlan,

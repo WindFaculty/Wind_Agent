@@ -72,7 +72,10 @@ pub enum BlenderError {
 
     /// The operation was aborted because AC20 found blocking defects.
     #[error("asset {asset_id} is not complete: {defects:?}")]
-    IncompleteAsset { asset_id: String, defects: Vec<String> },
+    IncompleteAsset {
+        asset_id: String,
+        defects: Vec<String>,
+    },
 
     /// A requested interchange format is not supported by the exporter.
     #[error("exchange format {format} is unsupported")]
@@ -144,6 +147,10 @@ mod tests {
         ];
         let codes: Vec<&str> = errors.iter().map(BlenderError::code).collect();
         let unique: std::collections::BTreeSet<&str> = codes.iter().copied().collect();
-        assert_eq!(codes.len(), unique.len(), "codes must be distinct: {codes:?}");
+        assert_eq!(
+            codes.len(),
+            unique.len(),
+            "codes must be distinct: {codes:?}"
+        );
     }
 }

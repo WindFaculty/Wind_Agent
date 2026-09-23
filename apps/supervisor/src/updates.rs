@@ -643,8 +643,7 @@ mod tests {
     fn a_failed_health_check_rolls_back_version_schema_and_data() {
         let dir = tempfile::tempdir().unwrap();
         installed_v1(dir.path());
-        let outcome =
-            upgrade_bundle(dir.path(), &upgrade_request(UpgradeHealth::Failed)).unwrap();
+        let outcome = upgrade_bundle(dir.path(), &upgrade_request(UpgradeHealth::Failed)).unwrap();
         assert!(!outcome.committed);
         assert!(outcome.rolled_back);
         assert_eq!(outcome.active_version, "1.0.0");
@@ -655,15 +654,18 @@ mod tests {
         assert!(schema.contains("\"schema_version\":1"), "{schema}");
         let state = InstalledState::read_from(dir.path()).unwrap();
         assert_eq!((state.version.as_str(), state.schema_version), ("1.0.0", 1));
-        assert!(outcome.backup.files.iter().any(|file| file == "projects/hero.wind"));
+        assert!(outcome
+            .backup
+            .files
+            .iter()
+            .any(|file| file == "projects/hero.wind"));
     }
 
     #[test]
     fn a_healthy_upgrade_commits_and_migrates_the_schema() {
         let dir = tempfile::tempdir().unwrap();
         installed_v1(dir.path());
-        let outcome =
-            upgrade_bundle(dir.path(), &upgrade_request(UpgradeHealth::Healthy)).unwrap();
+        let outcome = upgrade_bundle(dir.path(), &upgrade_request(UpgradeHealth::Healthy)).unwrap();
         assert!(outcome.committed);
         assert!(!outcome.rolled_back);
         assert_eq!(outcome.active_schema, 2);

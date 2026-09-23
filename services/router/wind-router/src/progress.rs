@@ -45,4 +45,10 @@ pub enum RouterProgress {
 /// implementation must be cheap and must not block on the request itself.
 pub trait RouterProgressSink: Send + Sync {
     fn on_progress(&self, progress: RouterProgress);
+
+    /// Report the logical request identity without changing the stable
+    /// progress vocabulary consumed by existing renderers.
+    fn on_request_progress(&self, _request_id: &str, progress: RouterProgress) {
+        self.on_progress(progress);
+    }
 }

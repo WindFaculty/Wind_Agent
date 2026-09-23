@@ -52,28 +52,30 @@ pub fn recover(store: &dyn SegmentStore) -> RecoveryReport {
                 record.recovery_required = true;
                 report.tails.push(record);
             }
-            SegmentState::Finalized | SegmentState::Verified => match store.published(&record.segment_id) {
-                Some(bytes) => match container::decode(&bytes) {
-                    Ok(_) if sha256_hex(&bytes) == record.sha256 => {
-                        record.recovery_required = false;
-                        if record.state == SegmentState::Verified {
-                            report.verified.push(record);
-                        } else {
-                            report.finalized.push(record);
+            SegmentState::Finalized | SegmentState::Verified => {
+                match store.published(&record.segment_id) {
+                    Some(bytes) => match container::decode(&bytes) {
+                        Ok(_) if sha256_hex(&bytes) == record.sha256 => {
+                            record.recovery_required = false;
+                            if record.state == SegmentState::Verified {
+                                report.verified.push(record);
+                            } else {
+                                report.finalized.push(record);
+                            }
                         }
-                    }
-                    _ => {
+                        _ => {
+                            record.recovery_required = true;
+                            report.decode_failures.push(record.segment_id.clone());
+                            report.tails.push(record);
+                        }
+                    },
+                    None => {
                         record.recovery_required = true;
                         report.decode_failures.push(record.segment_id.clone());
                         report.tails.push(record);
                     }
-                },
-                None => {
-                    record.recovery_required = true;
-                    report.decode_failures.push(record.segment_id.clone());
-                    report.tails.push(record);
                 }
-            },
+            }
         }
     }
 

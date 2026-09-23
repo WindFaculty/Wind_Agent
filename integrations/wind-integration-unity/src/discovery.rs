@@ -161,7 +161,10 @@ impl UnityHubInstall {
             return Ok(Vec::new());
         }
         let raw = self.query_headless_editors()?;
-        Ok(parse_installed_editors(&raw, Path::new(WINDOWS_EDITOR_ROOT)))
+        Ok(parse_installed_editors(
+            &raw,
+            Path::new(WINDOWS_EDITOR_ROOT),
+        ))
     }
 
     /// Run `Unity Hub --headless editors --installed` with a bounded wait.
@@ -350,7 +353,8 @@ impl UnityInstall {
 
     /// The same command as a single display string.
     pub fn batchmode_command_line(&self, project_path: &Path, execute_method: &str) -> String {
-        self.batchmode_command(project_path, execute_method).join(" ")
+        self.batchmode_command(project_path, execute_method)
+            .join(" ")
     }
 
     /// Build a validated batchmode plan.
@@ -452,7 +456,12 @@ pub fn scan_editor_root(root: &Path) -> Vec<PathBuf> {
     };
     for entry in entries.flatten() {
         let directory = entry.path();
-        if directory.is_dir() && directory.join("Editor").join(UNITY_EXECUTABLE_NAME).is_file() {
+        if directory.is_dir()
+            && directory
+                .join("Editor")
+                .join(UNITY_EXECUTABLE_NAME)
+                .is_file()
+        {
             found.push(directory);
         }
     }
@@ -474,7 +483,10 @@ pub fn probe_editor(candidate: &Path) -> Option<UnityInstall> {
 
 fn editor_paths(candidate: &Path) -> Option<(PathBuf, PathBuf)> {
     if candidate.is_file() {
-        let name = candidate.file_name()?.to_string_lossy().to_ascii_lowercase();
+        let name = candidate
+            .file_name()?
+            .to_string_lossy()
+            .to_ascii_lowercase();
         if name == "unity.exe" || name == "unity" {
             let editor_dir = candidate.parent()?;
             let root = editor_dir.parent()?;
@@ -574,7 +586,9 @@ pub struct ProcessUnityRunner {
 
 impl Default for ProcessUnityRunner {
     fn default() -> Self {
-        Self { timeout_ms: 600_000 }
+        Self {
+            timeout_ms: 600_000,
+        }
     }
 }
 
@@ -766,6 +780,9 @@ mod tests {
         assert!(outcome.succeeded());
         assert_eq!(outcome.result.unwrap()["status"], "ok");
         assert_eq!(runner.call_count(), 1);
-        assert_eq!(runner.calls()[0].execute_method, "WindAgent.Editor.RunTests");
+        assert_eq!(
+            runner.calls()[0].execute_method,
+            "WindAgent.Editor.RunTests"
+        );
     }
 }

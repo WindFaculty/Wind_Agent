@@ -1,4 +1,4 @@
-﻿//! Credential-pool configuration vocabulary (P02 item 6).
+//! Credential-pool configuration vocabulary (P02 item 6).
 
 use crate::quota_scope::{QuotaScope, QuotaScopeError};
 
@@ -102,4 +102,3 @@ impl Default for QuotaPolicy {
         }
     }
 }
-

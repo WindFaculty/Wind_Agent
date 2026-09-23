@@ -123,12 +123,12 @@ impl McpManifest {
             }
             // The converted definition must itself be valid (idempotency key,
             // resources, timeouts).
-            tool.to_tool_definition().validate().map_err(|error| {
-                McpError::InvalidSchema {
+            tool.to_tool_definition()
+                .validate()
+                .map_err(|error| McpError::InvalidSchema {
                     tool: tool.name.clone(),
                     reason: error.to_string(),
-                }
-            })?;
+                })?;
         }
         Ok(())
     }

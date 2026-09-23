@@ -190,15 +190,13 @@ pub fn artifact_for(
 
 /// Forward-slash relative path of `path` under `root`.
 pub fn relative_path(root: &Path, path: &Path) -> Result<String, BlenderError> {
-    let relative = path
-        .strip_prefix(root)
-        .map_err(|_| BlenderError::Io {
-            message: format!(
-                "{} is not under the manifest root {}",
-                path.display(),
-                root.display()
-            ),
-        })?;
+    let relative = path.strip_prefix(root).map_err(|_| BlenderError::Io {
+        message: format!(
+            "{} is not under the manifest root {}",
+            path.display(),
+            root.display()
+        ),
+    })?;
     Ok(relative
         .components()
         .map(|component| component.as_os_str().to_string_lossy())

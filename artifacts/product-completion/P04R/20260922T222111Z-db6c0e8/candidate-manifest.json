@@ -1,0 +1,48 @@
+{
+  "phase": "P04R",
+  "candidate_sha": "db6c0e88c4a332e29314403d4062c0088add0159",
+  "candidate_clean": true,
+  "candidate_source": "isolated local clone of P04 working tree plus P04R refactor",
+  "build": {
+    "command": "cargo build --locked --release -p wind-desktop-app -p wind-host -p wind-router",
+    "exit_code": 0,
+    "binaries": {
+      "wind-desktop-app": {
+        "path": "target/release/wind-desktop-app.exe",
+        "bytes": 11912704,
+        "sha256": "594e83fb2a441c32f6376054ae7259b7a6379d4105e0d164329f877980d94771"
+      },
+      "wind-host": {
+        "path": "target/release/wind-host.exe",
+        "bytes": 16480256,
+        "sha256": "af80ceb0d2f0efc14b45ee31b0d05183d7a7fa23bbf379204351a02de8bc525b"
+      },
+      "wind-router": {
+        "path": "target/release/wind-router.exe",
+        "bytes": 8768512,
+        "sha256": "6b46a951c0e3fda386aba65caf496f04e245788d137a7a0c0d3875a88df8989b"
+      }
+    }
+  },
+  "checks": {
+    "cargo_check_workspace_all_targets": "PASS",
+    "architecture_file_size": "PASS",
+    "architecture_dependency_direction": "PASS",
+    "architecture_module_boundaries": "PASS"
+  },
+  "post_run_diagnostics": {
+    "p03_plugin_binary_built": true,
+    "p03_rerun": "5 passed, 1 failed (hung child process remains running)",
+    "verifier_rerun": "FAIL: hard.deny.sandbox_unavailable for workspace-write",
+    "note": "These targeted reruns do not replace the failed full-workspace acceptance run."
+  },
+  "acceptance": {
+    "P04R-A01": "PASS",
+    "P04R-A02": "FAIL",
+    "P04R-A03": "BLOCKED",
+    "P04R-A04": "BLOCKED",
+    "P04R-A05": "BLOCKED"
+  },
+  "gate": "FAIL",
+  "product_label": null
+}

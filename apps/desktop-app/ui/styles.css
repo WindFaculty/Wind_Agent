@@ -114,6 +114,8 @@ td.mono { font-family: Consolas, monospace; }
 
 .events { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow: auto; }
 .events li { padding: 3px 0; border-bottom: 1px dashed var(--line); font-family: Consolas, monospace; font-size: 12px; }
+.tree > li > ul { list-style: circle; margin: 3px 0 0 18px; padding-left: 12px; }
+.tree > li > ul > li { border-bottom: 0; }
 
 dl { display: grid; grid-template-columns: 220px 1fr; gap: 6px 14px; margin: 8px 0 0; font-size: 12.5px; }
 dt { color: var(--muted); }

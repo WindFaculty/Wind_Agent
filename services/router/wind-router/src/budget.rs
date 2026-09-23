@@ -443,7 +443,11 @@ impl BudgetLedger {
         let committed = state.committed_upper_bound_usd();
         // A request already accounted as unresolved (abandoned reservation)
         // may be re-reserved without double-counting it.
-        let prior_unresolved = state.unresolved.get(&logical_request_id).copied().unwrap_or(0.0);
+        let prior_unresolved = state
+            .unresolved
+            .get(&logical_request_id)
+            .copied()
+            .unwrap_or(0.0);
         let committed_without_prior = committed - prior_unresolved;
         if committed_without_prior + requested + retry > cap + USD_EPSILON {
             return Err(BudgetError::CapExceeded {
@@ -509,9 +513,11 @@ impl Reservation {
             // durable yet; a crash here must leave the reservation Held, which
             // recovery turns into a conservative Unknown upper bound.
             crate::fault::crash_if(crate::fault::RouterFaultPoint::BudgetBeforeSettle);
-            if let Err(error) =
-                journal.settle(&self.logical_request_id, actual, wind_model::domain::Timestamp::now_utc())
-            {
+            if let Err(error) = journal.settle(
+                &self.logical_request_id,
+                actual,
+                wind_model::domain::Timestamp::now_utc(),
+            ) {
                 // Fail closed: the durable state keeps the reservation's upper
                 // bound, so the cap is never silently freed by a failed write.
                 eprintln!("wind-router: budget settle journal failed: {error}");
@@ -615,7 +621,12 @@ fn sanitize_usd(value: f64) -> f64 {
 /// Token-driven cost source. `None` means the cost cannot be verified: the
 /// ledger reserves zero and the caller must not invent a price.
 pub trait CostEstimator: Send + Sync {
-    fn estimate_usd(&self, model_id: &str, input_tokens: u64, max_output_tokens: u64) -> Option<f64>;
+    fn estimate_usd(
+        &self,
+        model_id: &str,
+        input_tokens: u64,
+        max_output_tokens: u64,
+    ) -> Option<f64>;
 }
 
 /// `CostEstimator` backed by the static catalog's verified pricing.
@@ -630,7 +641,12 @@ impl CatalogCostEstimator {
 }
 
 impl CostEstimator for CatalogCostEstimator {
-    fn estimate_usd(&self, model_id: &str, input_tokens: u64, max_output_tokens: u64) -> Option<f64> {
+    fn estimate_usd(
+        &self,
+        model_id: &str,
+        input_tokens: u64,
+        max_output_tokens: u64,
+    ) -> Option<f64> {
         self.catalog
             .estimate_cost(model_id, input_tokens, max_output_tokens)
             .usd()
@@ -800,10 +816,7 @@ mod tests {
         let error = ledger
             .reserve("c", 1.0, 0.0)
             .expect_err("third concurrent reservation is refused");
-        assert_eq!(
-            error,
-            BudgetError::ConcurrencyLimit { max_inflight: 2 }
-        );
+        assert_eq!(error, BudgetError::ConcurrencyLimit { max_inflight: 2 });
     }
 
     #[test]

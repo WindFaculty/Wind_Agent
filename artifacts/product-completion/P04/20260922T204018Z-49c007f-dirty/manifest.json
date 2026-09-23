@@ -1,0 +1,95 @@
+{
+  "phase": "P04",
+  "run_id": "20260922T204018Z-49c007f-dirty",
+  "source_base_sha": "49c007f26848fa0b3566cbe7d208a03f183e0578",
+  "candidate_sha": null,
+  "candidate_branch": "integration/p00-baseline",
+  "dirty_state": "Dirty working tree with existing P00-P03 changes and P04 changes; no clean candidate commit.",
+  "evidence_publication": "artifacts/product-completion/P04/20260922T204018Z-49c007f-dirty",
+  "executables": [
+    {
+      "name": "wind-desktop-app.exe",
+      "path": "target/release/wind-desktop-app.exe",
+      "bytes": 11892736,
+      "sha256": "035dad79c4f967067fca0ac315ed363fe5d852a998587cf947899365164d3f1d"
+    },
+    {
+      "name": "wind-host.exe",
+      "path": "target/release/wind-host.exe",
+      "bytes": 16456192,
+      "sha256": "2020baea1cd47967af24aaeb7996b1165f90f83abc7d1163228d87281094fc35"
+    },
+    {
+      "name": "wind-router.exe",
+      "path": "target/release/wind-router.exe",
+      "bytes": 8742912,
+      "sha256": "3dde61137f7be6a46b7e181f07999eacb9a923904f3836abecfd088dd2e9539a"
+    }
+  ],
+  "build": {
+    "command": "cargo build --locked --release -p wind-desktop-app -p wind-host -p wind-router",
+    "profile": "release",
+    "features": "default workspace features",
+    "exit_code": 0,
+    "installer_created": false,
+    "note": "Release executables built. Tauri CLI is unavailable, so the NSIS bundle and shortcut were not produced."
+  },
+  "environment": {
+    "os": "Microsoft Windows 11, build 26200.0",
+    "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+    "cargo": "cargo 1.97.1 (c980f4866 2026-06-30)"
+  },
+  "external_tools": {
+    "tauri_cli": "unavailable: `cargo tauri --version` returned exit code 1 (no such command)",
+    "live_provider": "not used; P04-A02 requires OPENROUTER_API_KEY and network/budget authorization",
+    "fault_provider": "local HTTP fault server returning 429 for P04-A05"
+  },
+  "backends": {
+    "desktop_core": "real AppCore used by Tauri commands",
+    "host": "real wind-host process over Windows named pipe",
+    "router": "real wind-router process for P04-A05",
+    "database": "host SQLite persistence",
+    "provider": "local 429 fault server for retry/cancellation; no live provider call"
+  },
+  "config_revision": "NOT_CAPTURED_FOR_PACKAGED_GUI; process acceptance used temporary providers.toml and router.json fixtures; no secret values retained",
+  "test_ids": [
+    "P04-A01",
+    "P04-A02",
+    "P04-A03",
+    "P04-A04",
+    "P04-A05",
+    "P04-A06",
+    "P04-REG-APP",
+    "P04-REG-FULL"
+  ],
+  "started_utc": "2026-09-22T20:33:33Z",
+  "finished_utc": "2026-09-22T21:12:08Z",
+  "acceptance_exit_code": 0,
+  "timeout_cancel_status": "No acceptance timeout. P04-A05 observed router cooldown and cancelled the active operation to CANCELLED.",
+  "workspace_regression": {
+    "command": "cargo test --workspace --locked -- --test-threads=1",
+    "exit_code": 101,
+    "result": "After the architecture policy fix, 4 wind-adapters Windows sandbox tests failed because WindAgent.Sandbox was unavailable (create hr=0x80070002); default Cargo fail-fast stopped the remaining workspace."
+  },
+  "artifact_hashes": {
+    "acceptance-results.json": "572dcc382a6972d92e85e35c19eeb5ca6d5b0199dc8a7eb23328cf7ca46b1f49",
+    "commands.jsonl": "fed6970b0a1525ee46d06814055a822a9faccab7ea604ff8836d35b5336d0b3f",
+    "defects.md": "c6daeb55db27cfe85de2b595984022acca07d0cca58ac20deeca8cab3bb18728",
+    "report.md": "a269d592d879ffc388e61591fa0026cd7100e6d1c512a5c45256d3db28b2023e",
+    "cause-analysis.md": "3722491ef5ec119548e37c7143576f96c1962dd6a4e51ab609c9d078b246ab31",
+    "outputs/p04-desktop-app-tests.log": "44d1456c675f6c55f619a4c2df088024fee3ab8a1f3a70f7256e5090d990ecf4",
+    "outputs/p04-release-build.log": "10bd31b3534bc28df01ba301a1315c6cd06e58d0ceb3504951a285ba116c6a81",
+    "outputs/p04-all-target-check.log": "35ff78cf0a765ee66e0e56fa516fa837fc90e1bf2369bbb2e8988f1390633d3d",
+    "outputs/packaging-prerequisite.txt": "373d5702f5841dd989aca6c142ec64c15ee5c720e3d0995e6611072b5be49250",
+    "outputs/p04-architecture-policy.log": "efb33abea706c83d0391551c2b140863a920d14e18404ddc0f9bf41265dd42b2",
+    "outputs/p04-workspace-after-policy.log": "0b75bb4e7b71f1e3598182a6e23d23bdb99a61a2a0c254b7f88c95390f71b0fd",
+    "outputs/p04-appcontainer-env-probe.txt": "197b41949d4de2ff54ed1cdea4ae728dde8547d6947f88250a5fe2eded6d129e"
+  },
+  "verdict": "BLOCKED",
+  "blocked_reason": "The installer/shortcut GUI acceptance was not run because cargo-tauri is absent; live A02 has no authorized key/network budget; the full workspace regression was rerun after fixing the missing desktop app architecture policy but is blocked by four Windows AppContainer tests because profile WindAgent.Sandbox cannot be created/resolved in this environment.",
+  "known_limitations": [
+    "P04 process acceptance exercises AppCore and real host/router processes, not clicks in a packaged Tauri window.",
+    "The visible run tree groups durable tasks under turns; the current session row schema does not expose arbitrary task parent-child DAG edges.",
+    "The task is not a clean committed candidate because the repository already contains broad uncommitted changes."
+  ]
+}

@@ -4,12 +4,10 @@ use serde_json::json;
 
 use wind_integration_browser::{BrowserAdapter, FixtureBrowser};
 use wind_integration_desktop::{DesktopAdapter, FixtureDesktopBridge};
-use wind_integration_mcp::{
-    FixtureMcpServer, McpAdapter, McpManifest, MCP_PROTOCOL_VERSION,
-};
+use wind_integration_mcp::{FixtureMcpServer, McpAdapter, McpManifest, MCP_PROTOCOL_VERSION};
 use wind_integration_sdk::{
-    check_definition, check_fault_vocabulary, check_handshake, check_receipt, check_schema_roundtrip,
-    fixtures, AdapterError, IntegrationAdapter,
+    check_definition, check_fault_vocabulary, check_handshake, check_receipt,
+    check_schema_roundtrip, fixtures, AdapterError, IntegrationAdapter,
 };
 
 #[test]
@@ -60,16 +58,8 @@ fn wa05_p5_receipt_schema_and_fault_vocabulary_conform() {
     reconcile.external_operation_id = None;
     assert!(!check_receipt(&reconcile).is_empty());
 
-    assert!(check_fault_vocabulary(
-        true,
-        &AdapterError::Crashed("boom".to_string())
-    )
-    .is_empty());
-    assert!(!check_fault_vocabulary(
-        false,
-        &AdapterError::Crashed("boom".to_string())
-    )
-    .is_empty());
+    assert!(check_fault_vocabulary(true, &AdapterError::Crashed("boom".to_string())).is_empty());
+    assert!(!check_fault_vocabulary(false, &AdapterError::Crashed("boom".to_string())).is_empty());
 }
 
 #[test]

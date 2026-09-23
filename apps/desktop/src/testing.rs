@@ -43,6 +43,8 @@ impl FakePlane {
             agents: 0,
             nonterminal_turns: 0,
             artifacts: 0,
+            turn_rows: Vec::new(),
+            agent_rows: Vec::new(),
         }
     }
 
@@ -155,6 +157,7 @@ impl ControlPlaneClient for FakePlane {
             effect_state: "COMPLETED".to_string(),
             reconciled_at: None,
             reconcile: None,
+            router_progress: None,
         })
     }
 

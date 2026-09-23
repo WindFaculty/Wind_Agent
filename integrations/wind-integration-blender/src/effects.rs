@@ -68,9 +68,8 @@ pub fn classify_effect(effect: &str) -> EffectSupportClass {
         "procedural_texture" | "particle_system" | "baked_simulation" | "texture_paint" => {
             EffectSupportClass::BakeRequired
         }
-        "shader_nodes" | "compositor" | "geometry_nodes" | "driver_expression" | "modifier_custom" => {
-            EffectSupportClass::RecreateInUnreal
-        }
+        "shader_nodes" | "compositor" | "geometry_nodes" | "driver_expression"
+        | "modifier_custom" => EffectSupportClass::RecreateInUnreal,
         "openvdb_volume" | "volume_shader" | "unsupported_engine_feature" => {
             EffectSupportClass::Unsupported
         }

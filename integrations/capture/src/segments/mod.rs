@@ -78,7 +78,13 @@ pub struct SegmentRecord {
 }
 
 impl SegmentRecord {
-    fn writing(id: SegmentId, codec: Codec, container: String, has_audio: bool, started_at_ms: u64) -> Self {
+    fn writing(
+        id: SegmentId,
+        codec: Codec,
+        container: String,
+        has_audio: bool,
+        started_at_ms: u64,
+    ) -> Self {
         Self {
             segment_id: id,
             state: SegmentState::Writing,
@@ -195,7 +201,10 @@ impl SegmentStore for InMemorySegmentStore {
     }
 
     fn staged_ids(&self) -> Vec<SegmentId> {
-        self.staged.keys().map(|key| SegmentId(key.clone())).collect()
+        self.staged
+            .keys()
+            .map(|key| SegmentId(key.clone()))
+            .collect()
     }
 
     fn published_ids(&self) -> Vec<SegmentId> {
@@ -220,7 +229,8 @@ impl SegmentStore for InMemorySegmentStore {
                 artifact_id: artifact_id.to_string(),
             });
         }
-        self.artifacts.insert(artifact_id.to_string(), bytes.to_vec());
+        self.artifacts
+            .insert(artifact_id.to_string(), bytes.to_vec());
         Ok(())
     }
 
@@ -322,9 +332,11 @@ impl SegmentLedger {
         reason: Option<String>,
     ) -> Result<SegmentRecord, CaptureError> {
         let index = self.writing_index(id)?;
-        let payload = store.staged(id).ok_or_else(|| CaptureError::SegmentMissing {
-            segment_id: id.0.clone(),
-        })?;
+        let payload = store
+            .staged(id)
+            .ok_or_else(|| CaptureError::SegmentMissing {
+                segment_id: id.0.clone(),
+            })?;
         let started_at_ms = self.records[index].started_at_ms;
         let duration_ms = ended_at_ms.saturating_sub(started_at_ms);
         let duration_ms = duration_ms.min(u64::from(u32::MAX)) as u32;

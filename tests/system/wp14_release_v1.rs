@@ -107,7 +107,10 @@ fn test_dependency_detection_and_user_scope_bundle_integrity() {
         manifest.classification,
         ReleaseClassification::StableProductReady
     );
-    assert_eq!(manifest.signature_policy, SignaturePolicy::UnsignedPrivateV1);
+    assert_eq!(
+        manifest.signature_policy,
+        SignaturePolicy::UnsignedPrivateV1
+    );
     assert!(manifest.is_unsigned_private());
 
     let integrity = manifest.verify(&observed);
@@ -162,7 +165,9 @@ fn test_clean_install_and_uninstall_data_retention_policy() {
     fs::write(bundle.subdir("backups").join("snapshot.zip"), b"backup").unwrap();
 
     // KEEP_USER_DATA: binaries go, user data stays.
-    let keep = manager.uninstall(UninstallDataPolicy::KeepUserData).unwrap();
+    let keep = manager
+        .uninstall(UninstallDataPolicy::KeepUserData)
+        .unwrap();
     assert!(!keep.removed_all);
     assert_eq!(keep.policy, UninstallDataPolicy::KeepUserData);
     assert!(keep.removed_binaries.contains(&"wind-host.exe".to_string()));
@@ -175,7 +180,9 @@ fn test_clean_install_and_uninstall_data_retention_policy() {
 
     // PURGE_ALL_DATA: the whole bundle root is removed.
     manager.install(&request()).unwrap();
-    let purge = manager.uninstall(UninstallDataPolicy::PurgeAllData).unwrap();
+    let purge = manager
+        .uninstall(UninstallDataPolicy::PurgeAllData)
+        .unwrap();
     assert!(purge.removed_all);
     assert!(purge.retained.is_empty());
     assert!(!bundle.root.exists());
@@ -213,7 +220,11 @@ fn test_upgrade_with_backup_and_automatic_rollback_on_health_failure() {
     assert_eq!(failed.active_schema, 1);
     assert!(failed.user_data_preserved);
     assert!(!failed.backup.files.is_empty());
-    assert!(failed.backup.files.iter().any(|file| file == "projects/hero.wind"));
+    assert!(failed
+        .backup
+        .files
+        .iter()
+        .any(|file| file == "projects/hero.wind"));
 
     let state = installed_state(&root).unwrap().unwrap();
     assert_eq!((state.version.as_str(), state.schema_version), ("1.0.0", 1));
@@ -293,12 +304,18 @@ fn test_operational_diagnostics_and_secret_redacted_export() {
         );
     let report = runbook.export_diagnostics(&input);
     assert!(report.disk_low);
-    assert!(report.entries.iter().any(|entry| entry.detail == "[REDACTED]"));
+    assert!(report
+        .entries
+        .iter()
+        .any(|entry| entry.detail == "[REDACTED]"));
     assert!(report.redactions >= 4);
 
     let json = runbook.exporter().to_json(&report).to_string();
     for secret in ["sk-live-abcdef", "sessionid=abc", "hunter2", "eyJhbGciOi"] {
-        assert!(!json.contains(secret), "secret leaked into support bundle: {secret}");
+        assert!(
+            !json.contains(secret),
+            "secret leaked into support bundle: {secret}"
+        );
     }
     assert!(json.contains("[REDACTED]"));
     assert!(json.contains("C:/Users/khoa/Edge/Profile"));
@@ -329,8 +346,15 @@ fn test_coding_holdout_evaluation_and_support_matrix() {
         report.pass_rate
     );
     assert_eq!(report.false_successes, 0, "a false success is a blocker");
-    assert_eq!(report.human_rescues, 0, "human rescue must be zero in the pilot");
-    assert!(report.within_budget, "cost ${:.4} exceeded $20", report.total_cost_usd);
+    assert_eq!(
+        report.human_rescues, 0,
+        "human rescue must be zero in the pilot"
+    );
+    assert!(
+        report.within_budget,
+        "cost ${:.4} exceeded $20",
+        report.total_cost_usd
+    );
     assert!(report.meets_threshold);
     println!(
         "[WP14] holdout: {}/{} passed ({:.1}%), {} tokens, ${:.2}",
@@ -351,12 +375,16 @@ fn test_coding_holdout_evaluation_and_support_matrix() {
     let first = &suite.tasks[0];
     let cheat = PilotSubmission::new(first.id.clone(), first.expected_solution.clone(), true)
         .touching("evaluation/grader/oracle.json");
-    let grade = suite.grader.grade(first, &cheat, SubmissionMetrics::default());
+    let grade = suite
+        .grader
+        .grade(first, &cheat, SubmissionMetrics::default());
     assert!(grade.grader_modified && !grade.passed);
 
     let second = &suite.tasks[1];
     let lie = PilotSubmission::new(second.id.clone(), "patch:wrong", true);
-    let false_success = suite.grader.grade(second, &lie, SubmissionMetrics::default());
+    let false_success = suite
+        .grader
+        .grade(second, &lie, SubmissionMetrics::default());
     assert!(false_success.false_success && !false_success.passed);
 
     // SUPPORT_MATRIX.md exists and documents the accepted capabilities.
@@ -377,6 +405,9 @@ fn test_coding_holdout_evaluation_and_support_matrix() {
         BASELINE_COMMIT,
         "UNSIGNED_PRIVATE_V1",
     ] {
-        assert!(matrix.contains(token), "SUPPORT_MATRIX.md is missing {token}");
+        assert!(
+            matrix.contains(token),
+            "SUPPORT_MATRIX.md is missing {token}"
+        );
     }
 }

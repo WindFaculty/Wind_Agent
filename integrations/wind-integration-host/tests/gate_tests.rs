@@ -94,9 +94,14 @@ fn a_missing_grant_denies_before_dispatch() {
     let mut gate = ExecutionGate::new();
     let mut adapter = adapter();
     let context = GateContext::new("w1", GrantSet::default(), 1_000);
-    let error = gate.execute(&request(), &context, &mut adapter).unwrap_err();
+    let error = gate
+        .execute(&request(), &context, &mut adapter)
+        .unwrap_err();
     assert!(matches!(error, GateError::PermissionDenied { .. }));
-    assert_eq!(adapter.invocations, 0, "denied work never reaches the adapter");
+    assert_eq!(
+        adapter.invocations, 0,
+        "denied work never reaches the adapter"
+    );
     assert!(outcome_has_receipt(&gate, "op_1", ReceiptStatus::Denied));
 }
 

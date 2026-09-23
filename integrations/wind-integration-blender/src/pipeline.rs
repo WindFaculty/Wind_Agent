@@ -193,7 +193,8 @@ payload = _wind_report()
 }
 
 /// Reopen a `.blend` in this (fresh) process and report its scene.
-pub fn inspect_blend(blend: &std::path::Path) -> crate::scripting::BpyScript {    let body = format!(
+pub fn inspect_blend(blend: &std::path::Path) -> crate::scripting::BpyScript {
+    let body = format!(
         r#"
 _WIND_ORIGIN = "{origin}"
 bpy.ops.wm.open_mainfile(filepath={blend:?})

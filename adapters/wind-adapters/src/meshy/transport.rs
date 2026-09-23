@@ -77,7 +77,10 @@ impl ReqwestMeshyTransport {
             if let Some(body) = body {
                 request = request.json(&body);
             }
-            let response = request.send().await.map_err(|error| map_send_error(&error, timeout_is_unknown))?;
+            let response = request
+                .send()
+                .await
+                .map_err(|error| map_send_error(&error, timeout_is_unknown))?;
             let status = response.status();
             let retry_after = response
                 .headers()
@@ -91,7 +94,11 @@ impl ReqwestMeshyTransport {
             if status.is_success() {
                 Ok(bytes.to_vec())
             } else {
-                Err(client::parse_http_error(status.as_u16(), &bytes, retry_after))
+                Err(client::parse_http_error(
+                    status.as_u16(),
+                    &bytes,
+                    retry_after,
+                ))
             }
         })
     }

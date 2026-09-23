@@ -30,6 +30,6 @@ pub use normalize::{
 };
 pub use report::{
     action_permission, is_trading_action, ActionDecision, Report, ReportIssue, ReportVerifier,
-    Severity, VerificationReport, Verdict, RESEARCH_PERMISSIONS,
+    Severity, Verdict, VerificationReport, RESEARCH_PERMISSIONS,
 };
-pub use source::{sha256_hex, SourceRecord, SourceLedger};
+pub use source::{sha256_hex, SourceLedger, SourceRecord};

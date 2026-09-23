@@ -63,7 +63,9 @@ fn sha256_file(path: &Path) -> Result<String, CaptureError> {
     use sha2::Digest;
     let mut buffer = [0u8; 64 * 1024];
     loop {
-        let read = file.read(&mut buffer).map_err(|error| io_error(path, error))?;
+        let read = file
+            .read(&mut buffer)
+            .map_err(|error| io_error(path, error))?;
         if read == 0 {
             break;
         }
@@ -146,7 +148,8 @@ impl DiskSegmentStore {
 
     /// The final published path for a segment.
     pub fn final_path(&self, id: &SegmentId) -> PathBuf {
-        self.root.join(format!("{}.{}", id.0, self.format.extension()))
+        self.root
+            .join(format!("{}.{}", id.0, self.format.extension()))
     }
 
     /// Create/truncate the staging file so an external muxer can write it.
@@ -301,7 +304,8 @@ impl SegmentStore for DiskSegmentStore {
             .append(true)
             .open(&path)
             .map_err(|error| io_error(&path, error))?;
-        file.write_all(bytes).map_err(|error| io_error(&path, error))?;
+        file.write_all(bytes)
+            .map_err(|error| io_error(&path, error))?;
         self.staged.insert(id.0.clone(), path);
         Ok(())
     }
@@ -330,7 +334,10 @@ impl SegmentStore for DiskSegmentStore {
     }
 
     fn staged_ids(&self) -> Vec<SegmentId> {
-        self.staged.keys().map(|key| SegmentId(key.clone())).collect()
+        self.staged
+            .keys()
+            .map(|key| SegmentId(key.clone()))
+            .collect()
     }
 
     fn published_ids(&self) -> Vec<SegmentId> {

@@ -57,7 +57,8 @@ fn wa05_t01_an_mcp_write_without_a_grant_is_denied() {
     .unwrap();
 
     let mut host = IntegrationHost::new();
-    host.register_adapter(manifest(), Box::new(adapter)).unwrap();
+    host.register_adapter(manifest(), Box::new(adapter))
+        .unwrap();
 
     let denied = GateContext::new("w1", GrantSet::default(), 1_000);
     let error = host
@@ -76,11 +77,7 @@ fn wa05_t01_an_mcp_write_without_a_grant_is_denied() {
     ));
     assert_eq!(fixture.borrow().write_count(), 0);
 
-    let allowed = GateContext::new(
-        "w1",
-        grant("file:mcp-state", GrantScope::Exclusive),
-        2_000,
-    );
+    let allowed = GateContext::new("w1", grant("file:mcp-state", GrantScope::Exclusive), 2_000);
     let outcome = host
         .dispatch(
             "mcp.write_state",

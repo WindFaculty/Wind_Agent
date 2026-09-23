@@ -25,11 +25,7 @@ impl FixtureScript {
     /// A successful outcome carrying one JSON result payload.
     pub fn ok(result: serde_json::Value) -> Self {
         FixtureScript::Outcome(ScriptOutcome {
-            stdout: vec![format!(
-                "{}{}",
-                crate::scripting::RESULT_MARKER,
-                result
-            )],
+            stdout: vec![format!("{}{}", crate::scripting::RESULT_MARKER, result)],
             stderr: Vec::new(),
             result: Some(result),
             elapsed_ms: 1,

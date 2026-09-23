@@ -58,7 +58,7 @@ const RULES: &[ImportRule] = &[
     },
     ImportRule {
         pattern: "tauri::",
-        owners: &[],
+        owners: &["wind-desktop-app"],
     },
     ImportRule {
         pattern: "windows_sys::",

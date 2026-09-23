@@ -26,8 +26,9 @@ pub mod updates;
 
 pub use args::{ArgError, SupervisorArgs};
 pub use baseline::{
-    verify_baseline, BaselineManifest, BaselineRejection, BaselineVerification, ProvenanceDisclosure,
-    ReleaseClassification, BASELINE_COMMIT, CORE_EXECUTABLES, LEGACY_CAMPAIGN_COMMIT,
+    verify_baseline, BaselineManifest, BaselineRejection, BaselineVerification,
+    ProvenanceDisclosure, ReleaseClassification, BASELINE_COMMIT, CORE_EXECUTABLES,
+    LEGACY_CAMPAIGN_COMMIT,
 };
 pub use bootstrap::{
     bootstrap, safe_diagnostics, sanitize_detail, verify_artifacts, ArtifactCheck, ArtifactDigest,
@@ -38,8 +39,8 @@ pub use bundle::{
     copy_tree, default_user_scope_root, list_files, BundleFile, DependencyDetector,
     DependencyFinding, DependencyKind, DependencyReport, InstallReceipt, InstallRequest,
     InstallationManager, InstalledState, PrivateReleaseManifest, SignaturePolicy,
-    UninstallDataPolicy, UninstallReceipt, UserScopeBundle, BUNDLE_EXECUTABLES,
-    BUNDLE_SUBDIRECTORIES, BUNDLE_DIR_NAME, PRIVATE_RELEASE_VERSION,
+    UninstallDataPolicy, UninstallReceipt, UserScopeBundle, BUNDLE_DIR_NAME, BUNDLE_EXECUTABLES,
+    BUNDLE_SUBDIRECTORIES, PRIVATE_RELEASE_VERSION,
 };
 pub use health::{
     evaluate as evaluate_health, evaluate_resources, slow_consumer, CrashLoopDetector, HealthProbe,

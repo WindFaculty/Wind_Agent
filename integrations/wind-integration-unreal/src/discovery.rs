@@ -334,7 +334,10 @@ fn engine_root(candidate: &Path) -> Option<PathBuf> {
     if candidate.join(BUILD_VERSION_REL).is_file() {
         return Some(candidate.to_path_buf());
     }
-    let file_name = candidate.file_name()?.to_string_lossy().to_ascii_lowercase();
+    let file_name = candidate
+        .file_name()?
+        .to_string_lossy()
+        .to_ascii_lowercase();
     if file_name.starts_with("unrealeditor") {
         // <root>/Engine/Binaries/Win64/UnrealEditor-Cmd.exe -> <root>
         return candidate.ancestors().nth(4).map(Path::to_path_buf);
@@ -359,7 +362,9 @@ fn probe_path_lookup() -> Option<UnrealInstall> {
 pub fn probe_root(root: &Path) -> Result<UnrealInstall, UnrealError> {
     let executable = root.join(HEADLESS_EXECUTABLE_REL);
     if !executable.is_file() {
-        return Err(UnrealError::EngineNotFound(executable.display().to_string()));
+        return Err(UnrealError::EngineNotFound(
+            executable.display().to_string(),
+        ));
     }
     let build = root.join(BUILD_VERSION_REL);
     let raw = std::fs::read_to_string(&build).map_err(|error| {
@@ -376,17 +381,15 @@ pub fn probe_root(root: &Path) -> Result<UnrealInstall, UnrealError> {
 
 /// Parse `Engine/Build/Build.version` JSON into the pinned identity.
 pub fn parse_build_version(raw: &str) -> Result<UnrealEngineVersion, UnrealError> {
-    let value: Value = serde_json::from_str(raw)
-        .map_err(|error| UnrealError::ProbeUnusable(format!("invalid Build.version JSON: {error}")))?;
+    let value: Value = serde_json::from_str(raw).map_err(|error| {
+        UnrealError::ProbeUnusable(format!("invalid Build.version JSON: {error}"))
+    })?;
     let number = |key: &str| value.get(key).and_then(Value::as_u64).unwrap_or(0) as u32;
     let version = UnrealEngineVersion {
         major: number("MajorVersion"),
         minor: number("MinorVersion"),
         patch: number("PatchVersion"),
-        changelist: value
-            .get("Changelist")
-            .and_then(Value::as_u64)
-            .unwrap_or(0),
+        changelist: value.get("Changelist").and_then(Value::as_u64).unwrap_or(0),
         branch: value
             .get("BranchName")
             .and_then(Value::as_str)
@@ -436,7 +439,9 @@ pub struct ProcessHeadlessRunner {
 
 impl Default for ProcessHeadlessRunner {
     fn default() -> Self {
-        Self { timeout_ms: 600_000 }
+        Self {
+            timeout_ms: 600_000,
+        }
     }
 }
 

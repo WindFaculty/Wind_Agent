@@ -117,7 +117,10 @@ fn test_ac18_missed_run_policy_handling() {
     engine.register_job(skip, t0 - HOUR_MS).unwrap();
     let tick = engine.scan(now, SessionAvailability::available()).unwrap();
 
-    assert!(tick.dispatched.is_empty(), "SkipAllMissed dispatches nothing");
+    assert!(
+        tick.dispatched.is_empty(),
+        "SkipAllMissed dispatches nothing"
+    );
     assert_eq!(tick.missed.len(), 3, "all three cycles are marked missed");
     let skip_job = engine.job(&sid("sch_skip")).unwrap().unwrap();
     assert!(skip_job.last_run_at_ms.is_none());
@@ -190,8 +193,14 @@ fn test_ac18_interactive_job_parks_on_locked_session() {
 fn test_ac06_fair_queue_quota_waiting_releases_worker_slot() {
     let mut pool = WorkerAdmission::new(AdmissionLimits::new(2, 3));
 
-    assert!(matches!(pool.submit("task-1"), AdmissionDecision::Granted(_)));
-    assert!(matches!(pool.submit("task-2"), AdmissionDecision::Granted(_)));
+    assert!(matches!(
+        pool.submit("task-1"),
+        AdmissionDecision::Granted(_)
+    ));
+    assert!(matches!(
+        pool.submit("task-2"),
+        AdmissionDecision::Granted(_)
+    ));
     assert!(matches!(
         pool.submit("task-3"),
         AdmissionDecision::Queued { position: 0, .. }
@@ -230,10 +239,7 @@ fn test_ac06_fair_queue_quota_waiting_releases_worker_slot() {
 fn test_durable_checkpoint_resume_across_simulated_crash() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("checkpoints.json");
-    let plan = WorkflowPlan::new(
-        "run-film-01",
-        vec!["collect-assets", "transform", "render"],
-    );
+    let plan = WorkflowPlan::new("run-film-01", vec!["collect-assets", "transform", "render"]);
 
     // First attempt: the process crashes during "render" (after checkpoint 2).
     {
@@ -258,25 +264,27 @@ fn test_durable_checkpoint_resume_across_simulated_crash() {
     // Recovery: reopen the durable ledger and resume from checkpoint 2.
     let ledger = DurableCheckpointLedger::open(&path).unwrap();
     let report = run_checkpointed_workflow(&plan, &ledger, 2_000, |stage, _sequence| {
-        Ok(StageOutcome::new(
-            format!("digest-{stage}"),
-            vec![format!("{stage}.artifact")],
+        Ok(
+            StageOutcome::new(format!("digest-{stage}"), vec![format!("{stage}.artifact")])
+                .with_deliverable(format!("final-{stage}")),
         )
-        .with_deliverable(format!("final-{stage}")))
     })
     .unwrap();
 
-    assert_eq!(report.resumed_from_sequence, 2, "resume from the last durable step");
+    assert_eq!(
+        report.resumed_from_sequence, 2,
+        "resume from the last durable step"
+    );
     assert_eq!(report.completed_sequence, 3);
-    assert_eq!(report.checkpoints_created, 1, "only the unfinished step reruns");
+    assert_eq!(
+        report.checkpoints_created, 1,
+        "only the unfinished step reruns"
+    );
     assert_eq!(report.deliverable.as_deref(), Some("final-render"));
 
     let checkpoints = ledger.checkpoints("run-film-01").unwrap();
     assert_eq!(checkpoints.len(), 3);
     assert_eq!(checkpoints[2].stage, "render");
     assert!(checkpoints[2].deliverable.is_some());
-    assert_eq!(
-        ledger.latest("run-film-01").unwrap().unwrap().sequence,
-        3
-    );
+    assert_eq!(ledger.latest("run-film-01").unwrap().unwrap().sequence, 3);
 }

@@ -29,8 +29,8 @@ pub use adapter::{
 };
 pub use catalog::{CatalogEntry, PinnedTool, ToolCatalog};
 pub use conformance::{
-    check_definition, check_fault_vocabulary, check_handshake, check_receipt, check_schema_roundtrip,
-    ConformanceIssue,
+    check_definition, check_fault_vocabulary, check_handshake, check_receipt,
+    check_schema_roundtrip, ConformanceIssue,
 };
 pub use contract::{
     CompensationSpec, IdempotencySpec, PermissionSpec, ResourceRequirement, ResourceScope,
@@ -39,11 +39,9 @@ pub use contract::{
 pub use effect::{plan_replay, EffectClass, ReplayDecision, ReplayRule};
 pub use error::IntegrationError;
 pub use handshake::{
-    Health, HandshakeError, HandshakeRequirements, IntegrationHandshake, PROTOCOL_VERSION,
+    HandshakeError, HandshakeRequirements, Health, IntegrationHandshake, PROTOCOL_VERSION,
 };
-pub use receipt::{
-    ArtifactRef, EffectStatus, Receipt, ReceiptStatus, SafeDiagnostics,
-};
+pub use receipt::{ArtifactRef, EffectStatus, Receipt, ReceiptStatus, SafeDiagnostics};
 pub use rpc::{
     decode_message, decode_reply, encode_message, now_utc, safe_diagnostic, RpcContractError,
     RpcError, RpcMessage, RpcReply, MAX_RPC_PAYLOAD_BYTES, RPC_SCHEMA_VERSION,

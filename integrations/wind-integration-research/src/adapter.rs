@@ -17,7 +17,7 @@ use wind_kernel::Timestamp;
 use crate::calculation::{Calculation, Expr};
 use crate::normalize::{unit_from_code, Quantity};
 use crate::report::{is_trading_action, Report, ReportVerifier};
-use crate::source::{SourceRecord, SourceLedger};
+use crate::source::{SourceLedger, SourceRecord};
 
 /// The operations the research adapter publishes.
 pub const RESEARCH_OPERATIONS: &[&str] = &[
@@ -63,9 +63,11 @@ impl ResearchAdapter {
         let arguments = &call.arguments;
         let string = |key: &str| arguments.get(key).and_then(Value::as_str);
         let source = SourceRecord::capture(
-            string("source_id").ok_or_else(|| AdapterError::Invalid("source_id is required".into()))?,
+            string("source_id")
+                .ok_or_else(|| AdapterError::Invalid("source_id is required".into()))?,
             string("url").ok_or_else(|| AdapterError::Invalid("url is required".into()))?,
-            string("provider").ok_or_else(|| AdapterError::Invalid("provider is required".into()))?,
+            string("provider")
+                .ok_or_else(|| AdapterError::Invalid("provider is required".into()))?,
             arguments
                 .get("retrieved_at_ms")
                 .and_then(Value::as_u64)
@@ -117,7 +119,8 @@ impl ResearchAdapter {
                 .ok_or_else(|| AdapterError::Invalid("expression is required".into()))?,
         )
         .map_err(|error| AdapterError::Invalid(format!("invalid expression: {error}")))?;
-        let calculation = Calculation::run("calc_adapter", expression).map_err(map_research_error)?;
+        let calculation =
+            Calculation::run("calc_adapter", expression).map_err(map_research_error)?;
         Ok(completed(json!({
             "calculation_id": calculation.calculation_id,
             "value": calculation.output.value,
@@ -202,7 +205,8 @@ impl IntegrationAdapter for ResearchAdapter {
     }
 
     fn tools(&self) -> Vec<ToolDefinition> {
-        let corpus = || ResourceRequirement::new("project", "research-corpus", ResourceScope::Shared);
+        let corpus =
+            || ResourceRequirement::new("project", "research-corpus", ResourceScope::Shared);
         vec![
             tool(
                 "research.source.capture",
@@ -237,10 +241,7 @@ impl IntegrationAdapter for ResearchAdapter {
             tool(
                 "research.calculate",
                 "run a deterministic calculation and record its hash",
-                object_schema(
-                    &["expression"],
-                    json!({"expression": {"type": "object"}}),
-                ),
+                object_schema(&["expression"], json!({"expression": {"type": "object"}})),
                 corpus(),
             ),
             tool(

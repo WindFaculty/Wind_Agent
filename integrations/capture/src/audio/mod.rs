@@ -146,7 +146,9 @@ impl AudioPipeline {
             .tracks
             .iter_mut()
             .find(|track| track.route.route_id == route_id)
-            .ok_or_else(|| CaptureError::InvalidRequest(format!("unknown audio route {route_id:?}")))?;
+            .ok_or_else(|| {
+                CaptureError::InvalidRequest(format!("unknown audio route {route_id:?}"))
+            })?;
         track.ingest(samples, now_ms)
     }
 
@@ -189,7 +191,9 @@ impl AudioPipeline {
             .tracks
             .iter_mut()
             .find(|track| track.route.route_id == route_id)
-            .ok_or_else(|| CaptureError::InvalidRequest(format!("unknown audio route {route_id:?}")))?;
+            .ok_or_else(|| {
+                CaptureError::InvalidRequest(format!("unknown audio route {route_id:?}"))
+            })?;
         *track = AudioTrack::new(replacement, sample_hz, channels, now_ms);
         Ok(())
     }

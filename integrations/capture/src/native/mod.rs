@@ -29,11 +29,7 @@ pub struct NativeRecorder {
 
 impl NativeRecorder {
     /// Build a recorder, selecting the best available H.264 encoder.
-    pub fn start(
-        tool: FFmpegTool,
-        media: MediaSpec,
-        now_ms: u64,
-    ) -> Result<Self, CaptureError> {
+    pub fn start(tool: FFmpegTool, media: MediaSpec, now_ms: u64) -> Result<Self, CaptureError> {
         media.validate()?;
         let encoder = tool.select_h264_encoder();
         Ok(Self {
@@ -244,7 +240,11 @@ pub fn recover(
             SegmentState::Finalized | SegmentState::Verified => {
                 let decodable = store
                     .published_path(&record.segment_id)
-                    .map(|path| tool.decode_oracle(&path).map(|report| report.ok()).unwrap_or(false))
+                    .map(|path| {
+                        tool.decode_oracle(&path)
+                            .map(|report| report.ok())
+                            .unwrap_or(false)
+                    })
                     .unwrap_or(false);
                 if decodable {
                     record.recovery_required = false;

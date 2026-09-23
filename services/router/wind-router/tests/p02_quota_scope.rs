@@ -162,13 +162,7 @@ fn p02_a08_same_scope_shares_the_limiter_and_reload_pins_revisions() {
 
     // Request 1 lands on cred-a (priority 0) and is rate limited.
     admin
-        .submit(&create_request(
-            "a08-shared",
-            FREE_MODEL,
-            1000,
-            128,
-            None,
-        ))
+        .submit(&create_request("a08-shared", FREE_MODEL, 1000, 128, None))
         .expect("submit accepted");
     wait_until(
         Duration::from_secs(15),
@@ -207,7 +201,11 @@ fn p02_a08_same_scope_shares_the_limiter_and_reload_pins_revisions() {
         "the independent scope to complete",
     )
     .expect("the independent scope must not be blocked");
-    assert_eq!(independent.state, RequestState::Succeeded, "{independent:?}");
+    assert_eq!(
+        independent.state,
+        RequestState::Succeeded,
+        "{independent:?}"
+    );
     assert_eq!(server.hits_for_key("key-c"), 1);
     assert_eq!(
         server.hits_for_key("key-b"),

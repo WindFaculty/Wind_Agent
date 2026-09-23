@@ -24,10 +24,6 @@ use wind_model::domain::{
 };
 
 use crate::budget::{reserve_budget, BudgetLedger, CostEstimator};
-use crate::runner_support::{
-    await_dispatch, budget_exhausted_error, finalize_attempt_timeout, is_terminal, pool_error,
-    quota_wait_error, record_pool_failure, sleep_backoff, wait_for_pool_change, DispatchCompletion,
-};
 use crate::dispatch::{
     classify_failure, transient_delay_ms, DispatchPolicy, DispatchScheduler, FailureClass,
 };
@@ -36,6 +32,10 @@ use crate::persistence::StoreError;
 use crate::pool::{AcquireOutcome, CredentialLease, CredentialPool};
 use crate::protocol::{CreateRequest, RequestStatusResponse, SubmitOutcome};
 use crate::retention::RetentionPolicy;
+use crate::runner_support::{
+    await_dispatch, budget_exhausted_error, finalize_attempt_timeout, is_terminal, pool_error,
+    quota_wait_error, record_pool_failure, sleep_backoff, wait_for_pool_change, DispatchCompletion,
+};
 use crate::state::{RequestRegistry, RunInput};
 use crate::timeout::{
     viable_attempt_budget, AttemptMonitor, AttemptProgress, RealClock, RouterClock,
@@ -269,11 +269,7 @@ impl RouterService {
     }
 
     /// Attach the reload hook and the starting revision (production build).
-    pub fn with_reload(
-        mut self,
-        revision: u64,
-        reload: Arc<dyn PolicyReload>,
-    ) -> Self {
+    pub fn with_reload(mut self, revision: u64, reload: Arc<dyn PolicyReload>) -> Self {
         self.config_revision = Arc::new(AtomicU64::new(revision.max(1)));
         self.reload = Some(reload);
         self
@@ -286,7 +282,8 @@ impl RouterService {
         match &self.reload {
             Some(reload) => {
                 let revision = reload.reload()?;
-                self.config_revision.store(revision.max(1), Ordering::SeqCst);
+                self.config_revision
+                    .store(revision.max(1), Ordering::SeqCst);
                 Ok(Some(revision))
             }
             None => Ok(None),
@@ -904,4 +901,3 @@ async fn sleep_until_deadline(deadline_utc: Timestamp, cancel: &CancelToken) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
-

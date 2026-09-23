@@ -58,7 +58,9 @@ impl SourceRecord {
             return Err(ResearchError::Invalid("source_id is empty".to_string()));
         }
         if !(url.starts_with("http://") || url.starts_with("https://")) {
-            return Err(ResearchError::Invalid(format!("url {url:?} is not http(s)")));
+            return Err(ResearchError::Invalid(format!(
+                "url {url:?} is not http(s)"
+            )));
         }
         if provider.trim().is_empty() {
             return Err(ResearchError::Invalid("provider is empty".to_string()));

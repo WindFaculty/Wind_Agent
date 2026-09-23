@@ -409,7 +409,11 @@ impl<T: ControlTransport> ControlClient<T> {
     ) -> Result<Value, ControlClientError> {
         let mut payload = Map::new();
         payload.insert("provider".into(), Value::String(provider.to_string()));
-        self.request(ControlMethod::CredentialDelete, payload, Some(idempotency_key))
+        self.request(
+            ControlMethod::CredentialDelete,
+            payload,
+            Some(idempotency_key),
+        )
     }
 
     pub fn emergency_stop(

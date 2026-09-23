@@ -23,7 +23,8 @@ use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName, GetAppContainerFolderPath,
 };
 use windows_sys::Win32::Security::{
-    ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+    FreeSid, ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    SUB_CONTAINERS_AND_OBJECTS_INHERIT,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
@@ -74,12 +75,15 @@ fn ensure_identity(name: &str) -> Result<Identity, String> {
         let mut sid: PSID = std::ptr::null_mut();
         let derived = DeriveAppContainerSidFromAppContainerName(name_w.as_ptr(), &mut sid);
         if derived < 0 || sid.is_null() {
+            if !sid.is_null() {
+                FreeSid(sid);
+            }
             return Err(format!(
                 "cannot derive the AppContainer SID for {name} (hr=0x{:08x})",
                 derived as u32
             ));
         }
-        match profile_registered(sid) {
+        match profile_registered(name, sid) {
             Ok(true) => {
                 // Steady state: the profile exists; reuse it untouched.
                 return Ok(Identity {
@@ -88,7 +92,10 @@ fn ensure_identity(name: &str) -> Result<Identity, String> {
                 });
             }
             Ok(false) => {}
-            Err(reason) => return Err(reason),
+            Err(reason) => {
+                FreeSid(sid);
+                return Err(reason);
+            }
         }
 
         // First run (or the profile was deleted): register it once.
@@ -102,6 +109,7 @@ fn ensure_identity(name: &str) -> Result<Identity, String> {
             &mut created_sid,
         );
         if created >= 0 && !created_sid.is_null() {
+            FreeSid(sid);
             return Ok(Identity {
                 sid: created_sid,
                 created: true,
@@ -110,10 +118,17 @@ fn ensure_identity(name: &str) -> Result<Identity, String> {
         if created as u32 & 0xffff == ERROR_ALREADY_EXISTS {
             // Another process registered the profile concurrently; the
             // derived SID is the same identity.
+            if !created_sid.is_null() {
+                FreeSid(created_sid);
+            }
             return Ok(Identity {
                 sid,
                 created: false,
             });
+        }
+        FreeSid(sid);
+        if !created_sid.is_null() {
+            FreeSid(created_sid);
         }
         Err(format!(
             "AppContainer profile {name} is unavailable (create hr=0x{:08x}, derive hr=0x{:08x})",
@@ -125,7 +140,7 @@ fn ensure_identity(name: &str) -> Result<Identity, String> {
 /// Whether the AppContainer profile for `sid` is registered in the OS.
 /// `GetAppContainerFolderPath` reports `ERROR_FILE_NOT_FOUND` for an
 /// unregistered profile and never creates one.
-fn profile_registered(sid: PSID) -> Result<bool, String> {
+fn profile_registered(name: &str, sid: PSID) -> Result<bool, String> {
     unsafe {
         let mut sid_string: windows_sys::core::PWSTR = std::ptr::null_mut();
         if ConvertSidToStringSidW(sid, &mut sid_string) == 0 || sid_string.is_null() {
@@ -144,7 +159,7 @@ fn profile_registered(sid: PSID) -> Result<bool, String> {
             return Ok(false);
         }
         Err(format!(
-            "GetAppContainerFolderPath for {PROFILE_NAME} failed (hr=0x{:08x})",
+            "GetAppContainerFolderPath for {name} failed (hr=0x{:08x})",
             queried as u32
         ))
     }
@@ -394,7 +409,7 @@ mod tests {
             first.created,
             "a missing profile must be registered on first use"
         );
-        let registered = profile_registered(first.sid).expect("registration probe");
+        let registered = profile_registered(&name, first.sid).expect("registration probe");
         assert!(
             registered,
             "profile must be registered after ensure_identity"
@@ -406,8 +421,12 @@ mod tests {
             !second.created,
             "an existing profile must be reused, never re-registered"
         );
-        let reused = profile_registered(second.sid).expect("registration probe");
+        let reused = profile_registered(&name, second.sid).expect("registration probe");
         assert!(reused, "profile must still be registered");
         delete_profile(&name);
+        unsafe {
+            FreeSid(first.sid);
+            FreeSid(second.sid);
+        }
     }
 }

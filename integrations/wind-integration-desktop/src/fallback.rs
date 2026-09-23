@@ -73,8 +73,7 @@ pub fn plan_fallback(
             reason: "DPI changed; coordinates are no longer meaningful".to_string(),
         };
     }
-    if current.revision != expected.revision
-        || current.layout_revision != expected.layout_revision
+    if current.revision != expected.revision || current.layout_revision != expected.layout_revision
     {
         return FallbackDecision::Reobserve {
             reason: "layout/revision changed since the observation".to_string(),

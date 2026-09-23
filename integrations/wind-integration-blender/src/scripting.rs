@@ -127,7 +127,8 @@ impl BlenderScriptRunner {
         if self.install.is_mock() {
             return Err(BlenderError::Launch {
                 path: self.install.executable().display().to_string(),
-                message: "mock installs cannot execute scripts; script the fixture runner".to_string(),
+                message: "mock installs cannot execute scripts; script the fixture runner"
+                    .to_string(),
             });
         }
         crate::discovery::ensure_dir(&self.script_dir)?;
@@ -149,7 +150,8 @@ impl BlenderScriptRunner {
         if self.install.is_mock() {
             return Err(BlenderError::Launch {
                 path: self.install.executable().display().to_string(),
-                message: "mock installs cannot execute scripts; script the fixture runner".to_string(),
+                message: "mock installs cannot execute scripts; script the fixture runner"
+                    .to_string(),
             });
         }
         crate::discovery::ensure_dir(&self.script_dir)?;
@@ -227,7 +229,11 @@ impl BlenderScriptRunner {
     }
 
     fn stage(&self, script: &BpyScript) -> Result<PathBuf, BlenderError> {
-        let name = format!("wind_bpy_{}_{}.py", std::process::id(), crate::manifest::now_ms());
+        let name = format!(
+            "wind_bpy_{}_{}.py",
+            std::process::id(),
+            crate::manifest::now_ms()
+        );
         let path = self.script_dir.join(name);
         std::fs::write(&path, script.source()).map_err(io_error)?;
         Ok(path)
@@ -331,7 +337,10 @@ fn parse_result(lines: &[String]) -> Option<serde_json::Value> {
 }
 
 fn tail(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
     let start = lines.len().saturating_sub(8);
     lines[start..].join(" | ")
 }

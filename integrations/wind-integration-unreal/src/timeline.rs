@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::checksum::sha256_file;
 use crate::error::UnrealError;
-use crate::render::{resume_shot_render, FrameRenderer, FrameRange, RenderSettings, ShotRenderPlan};
+use crate::render::{
+    resume_shot_render, FrameRange, FrameRenderer, RenderSettings, ShotRenderPlan,
+};
 
 /// One shot on the timeline.
 #[derive(Debug, Clone, PartialEq)]
@@ -182,8 +184,7 @@ pub fn render_timeline<C: ShotClipRenderer>(
 
     for entry in timeline.shots.iter_mut() {
         let plan = entry.plan(&settings, frame_root)?;
-        let needs_render =
-            entry.dirty || entry.clip_sha256.is_none() || !entry.clip_path.is_file();
+        let needs_render = entry.dirty || entry.clip_sha256.is_none() || !entry.clip_path.is_file();
         if needs_render {
             let info = renderer.render_shot(&plan, &entry.clip_path)?;
             entry.clip_sha256 = Some(info.sha256.clone());
@@ -348,7 +349,10 @@ impl MasterEncoder {
         }
         let mut list = String::new();
         for source in sources {
-            let normalized = source.to_string_lossy().replace('\\', "/").replace('\'', "'\\''");
+            let normalized = source
+                .to_string_lossy()
+                .replace('\\', "/")
+                .replace('\'', "'\\''");
             list.push_str(&format!("file '{normalized}'\n"));
         }
         std::fs::write(list_file, list).map_err(|error| UnrealError::Io {

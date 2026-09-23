@@ -426,9 +426,9 @@ impl RouterModelPort {
         &self.client
     }
 
-    fn emit(&self, progress: RouterProgress) {
+    fn emit_for(&self, request_id: &str, progress: RouterProgress) {
         if let Some(sink) = &self.progress {
-            sink.on_progress(progress);
+            sink.on_request_progress(request_id, progress);
         }
     }
 
@@ -449,10 +449,13 @@ impl RouterModelPort {
                 attempts: Vec::new(),
             })?;
         let request_id = admitted.request_id;
-        self.emit(RouterProgress::Calling {
-            model_id: create.model_id.clone(),
-            provider_id: None,
-        });
+        self.emit_for(
+            &request_id,
+            RouterProgress::Calling {
+                model_id: create.model_id.clone(),
+                provider_id: None,
+            },
+        );
         self.follow(&request_id, &create.model_id, 0, consumer, cancel)
             .await
     }
@@ -524,9 +527,12 @@ impl RouterModelPort {
         let mut sink = |_seq: u64, event: &ModelStreamEvent| -> SseControl {
             if !receiving_sent && is_meaningful_event(event) {
                 receiving_sent = true;
-                self.emit(RouterProgress::Receiving {
-                    model_id: model_id.to_string(),
-                });
+                self.emit_for(
+                    request_id,
+                    RouterProgress::Receiving {
+                        model_id: model_id.to_string(),
+                    },
+                );
             }
             if draining {
                 return SseControl::Continue;
@@ -583,10 +589,13 @@ impl RouterModelPort {
                 commitment_reason: None,
                 attempts: Vec::new(),
             })?;
-        self.emit(RouterProgress::Completed {
-            model_id: model_id.to_string(),
-            state: final_status.state,
-        });
+        self.emit_for(
+            request_id,
+            RouterProgress::Completed {
+                model_id: model_id.to_string(),
+                state: final_status.state,
+            },
+        );
 
         let attempts = to_attempt_summaries(&final_status.attempts);
         if let Some(error) = consumer_error {
@@ -684,15 +693,21 @@ impl RouterModelPort {
                         .last()
                         .map(|attempt| attempt.provider_id.clone());
                     if last_state == Some(RequestState::WaitingRetry) {
-                        sink.on_progress(RouterProgress::SwitchingKey {
-                            model_id: model.clone(),
-                            provider_id: provider,
-                        });
+                        sink.on_request_progress(
+                            &id,
+                            RouterProgress::SwitchingKey {
+                                model_id: model.clone(),
+                                provider_id: provider,
+                            },
+                        );
                     } else {
-                        sink.on_progress(RouterProgress::Calling {
-                            model_id: model.clone(),
-                            provider_id: provider,
-                        });
+                        sink.on_request_progress(
+                            &id,
+                            RouterProgress::Calling {
+                                model_id: model.clone(),
+                                provider_id: provider,
+                            },
+                        );
                     }
                 }
                 if status.state == RequestState::WaitingRetry
@@ -701,16 +716,22 @@ impl RouterModelPort {
                     let retry_after_ms = status.next_eligible_at_utc.and_then(remaining_ms_until);
                     match retry_after_ms {
                         Some(ms) if ms > KEY_SWITCH_THRESHOLD_MS => {
-                            sink.on_progress(RouterProgress::CoolingDown {
-                                model_id: model.clone(),
-                                retry_after_ms: Some(ms),
-                            });
+                            sink.on_request_progress(
+                                &id,
+                                RouterProgress::CoolingDown {
+                                    model_id: model.clone(),
+                                    retry_after_ms: Some(ms),
+                                },
+                            );
                         }
                         _ => {
-                            sink.on_progress(RouterProgress::SwitchingKey {
-                                model_id: model.clone(),
-                                provider_id: None,
-                            });
+                            sink.on_request_progress(
+                                &id,
+                                RouterProgress::SwitchingKey {
+                                    model_id: model.clone(),
+                                    provider_id: None,
+                                },
+                            );
                         }
                     }
                 }

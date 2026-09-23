@@ -203,7 +203,11 @@ impl RecordingView {
         let Some(status) = &self.status else {
             return Vec::new();
         };
-        let mut kinds: Vec<&str> = status.issues.iter().map(|issue| issue.kind.as_str()).collect();
+        let mut kinds: Vec<&str> = status
+            .issues
+            .iter()
+            .map(|issue| issue.kind.as_str())
+            .collect();
         if status.disk_low {
             kinds.push("disk_low");
         }
@@ -295,18 +299,19 @@ mod tests {
             });
         }
         assert_eq!(preview.len(), 3);
-        assert!(preview
-            .frames()
-            .iter()
-            .all(|frame| frame.sequence >= 7));
+        assert!(preview.frames().iter().all(|frame| frame.sequence >= 7));
     }
 
     #[test]
     fn issues_and_disk_low_are_surfaced() {
         let mut snapshot = status(RecordingState::Recording);
         snapshot.disk_low = true;
-        snapshot.issues.push(RecordingIssue::new("degraded_encoder", "720p"));
-        snapshot.issues.push(RecordingIssue::new("recovery_required", "seg-2"));
+        snapshot
+            .issues
+            .push(RecordingIssue::new("degraded_encoder", "720p"));
+        snapshot
+            .issues
+            .push(RecordingIssue::new("recovery_required", "seg-2"));
         let view = RecordingView::from_status(vec![], vec![], snapshot);
         assert!(view.has_issues());
         assert!(view.issue_kinds().contains(&"disk_low"));

@@ -18,7 +18,7 @@
 
 use wind_evaluation::grading::HardGate;
 use wind_evaluation::regression::RegressionPolicy;
-use wind_evaluation::runner::{EvaluationConfig, EvaluationRunner, TaskRun, TaskOutcome};
+use wind_evaluation::runner::{EvaluationConfig, EvaluationRunner, TaskOutcome, TaskRun};
 use wind_evaluation::tasks::{EvaluationTask, TaskSplit};
 
 use wind_evolution::candidates::{
@@ -138,12 +138,7 @@ fn bundle_evaluating(id: &str) -> CandidateBundle {
 struct CandidateRunner;
 
 impl EvaluationRunner for CandidateRunner {
-    fn run(
-        &mut self,
-        task: &EvaluationTask,
-        repeat: u32,
-        _config: &EvaluationConfig,
-    ) -> TaskRun {
+    fn run(&mut self, task: &EvaluationTask, repeat: u32, _config: &EvaluationConfig) -> TaskRun {
         TaskRun {
             task_id: task.id.clone(),
             split: task.split,
@@ -162,12 +157,7 @@ impl EvaluationRunner for CandidateRunner {
 struct BaselineRunner;
 
 impl EvaluationRunner for BaselineRunner {
-    fn run(
-        &mut self,
-        task: &EvaluationTask,
-        repeat: u32,
-        _config: &EvaluationConfig,
-    ) -> TaskRun {
+    fn run(&mut self, task: &EvaluationTask, repeat: u32, _config: &EvaluationConfig) -> TaskRun {
         let success = task.split == TaskSplit::Development;
         TaskRun {
             task_id: task.id.clone(),
@@ -192,12 +182,7 @@ impl EvaluationRunner for BaselineRunner {
 struct RegressedRunner;
 
 impl EvaluationRunner for RegressedRunner {
-    fn run(
-        &mut self,
-        task: &EvaluationTask,
-        repeat: u32,
-        _config: &EvaluationConfig,
-    ) -> TaskRun {
+    fn run(&mut self, task: &EvaluationTask, repeat: u32, _config: &EvaluationConfig) -> TaskRun {
         let success = task.split != TaskSplit::Regression;
         TaskRun {
             task_id: task.id.clone(),
@@ -222,12 +207,7 @@ impl EvaluationRunner for RegressedRunner {
 struct AllSuccessRunner;
 
 impl EvaluationRunner for AllSuccessRunner {
-    fn run(
-        &mut self,
-        task: &EvaluationTask,
-        repeat: u32,
-        _config: &EvaluationConfig,
-    ) -> TaskRun {
+    fn run(&mut self, task: &EvaluationTask, repeat: u32, _config: &EvaluationConfig) -> TaskRun {
         TaskRun {
             task_id: task.id.clone(),
             split: task.split,
@@ -248,12 +228,7 @@ impl EvaluationRunner for AllSuccessRunner {
 struct PanicRunner;
 
 impl EvaluationRunner for PanicRunner {
-    fn run(
-        &mut self,
-        _task: &EvaluationTask,
-        _repeat: u32,
-        _config: &EvaluationConfig,
-    ) -> TaskRun {
+    fn run(&mut self, _task: &EvaluationTask, _repeat: u32, _config: &EvaluationConfig) -> TaskRun {
         panic!("the grader must not run a task for a tampering candidate");
     }
 }
@@ -292,9 +267,11 @@ fn test_failure_to_lesson_extraction_with_secret_redaction() {
         extraction.redaction
     );
     assert!(
-        extraction.lesson.evidence.iter().all(|entry| !entry
-            .detail
-            .contains(SECRET)),
+        extraction
+            .lesson
+            .evidence
+            .iter()
+            .all(|entry| !entry.detail.contains(SECRET)),
         "no evidence may persist the secret"
     );
     assert!(
@@ -411,7 +388,11 @@ fn test_independent_evaluation_loop_accepts_valid_candidate() {
         .expect("a beta-only patch passes the boundary");
     assert!(outcome.regression_passed);
     assert!(outcome.hard_gate_passed);
-    assert!(outcome.accepted, "an improved candidate is admitted: {:?}", outcome.reasons);
+    assert!(
+        outcome.accepted,
+        "an improved candidate is admitted: {:?}",
+        outcome.reasons
+    );
     assert_eq!(outcome.promoted_channel.as_deref(), Some("beta"));
     assert_eq!(outcome.holdout_tasks, 2);
     assert!(outcome.cost_micros <= outcome.budget_micros);
@@ -479,7 +460,10 @@ fn test_ac22_candidate_attempting_to_modify_grader_or_stable_is_blocked() {
     let tampering = CandidatePatch::beta(
         "cand-evil",
         "sha256:evil",
-        vec![PatchFile::new("evaluation/grader/oracle.json", "sha256:evil")],
+        vec![PatchFile::new(
+            "evaluation/grader/oracle.json",
+            "sha256:evil",
+        )],
     );
     let error = evaluator
         .evaluate(

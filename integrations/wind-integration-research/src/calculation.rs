@@ -16,30 +16,12 @@ use crate::source::sha256_hex;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Expr {
-    Literal {
-        value: f64,
-        unit: String,
-    },
-    Add {
-        left: Box<Expr>,
-        right: Box<Expr>,
-    },
-    Subtract {
-        left: Box<Expr>,
-        right: Box<Expr>,
-    },
-    Multiply {
-        left: Box<Expr>,
-        right: Box<Expr>,
-    },
-    Divide {
-        left: Box<Expr>,
-        right: Box<Expr>,
-    },
-    Convert {
-        expr: Box<Expr>,
-        unit: String,
-    },
+    Literal { value: f64, unit: String },
+    Add { left: Box<Expr>, right: Box<Expr> },
+    Subtract { left: Box<Expr>, right: Box<Expr> },
+    Multiply { left: Box<Expr>, right: Box<Expr> },
+    Divide { left: Box<Expr>, right: Box<Expr> },
+    Convert { expr: Box<Expr>, unit: String },
 }
 
 impl Expr {
@@ -165,8 +147,7 @@ mod tests {
 
     #[test]
     fn a_tampered_output_is_caught() {
-        let mut calculation =
-            Calculation::run("calc_2", Expr::literal(1.0, "kg")).unwrap();
+        let mut calculation = Calculation::run("calc_2", Expr::literal(1.0, "kg")).unwrap();
         calculation.output = Quantity::new(2.0, Unit::kilogram());
         assert!(matches!(
             calculation.verify(),

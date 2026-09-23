@@ -1,0 +1,5 @@
+Command: rtk cargo test --locked -p wind-architecture-tests --test dependency_direction -- --test-threads=1
+Exit code: 0
+Result: 2 passed (1 suite, 0.09s)
+
+The policy for wind-desktop-app permits only wind-desktop, wind-platform, and wind-runtime as internal dependencies, and permits Tauri at the executable boundary.

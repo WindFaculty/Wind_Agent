@@ -307,7 +307,9 @@ impl VscodeBridge for FixtureVscodeBridge {
 
     fn buffer_state(&self, path: &str) -> Option<BufferState> {
         let key = self.resolve(path).ok()?;
-        self.documents.get(&key).map(|document| document.state(&key))
+        self.documents
+            .get(&key)
+            .map(|document| document.state(&key))
     }
 }
 
@@ -348,7 +350,9 @@ mod tests {
             .apply_edits("src/main.rs", &edits, &before.version())
             .unwrap();
         assert!(after.dirty);
-        let saved = bridge.save_document("src/main.rs", &after.version()).unwrap();
+        let saved = bridge
+            .save_document("src/main.rs", &after.version())
+            .unwrap();
         assert!(!saved.dirty);
     }
 

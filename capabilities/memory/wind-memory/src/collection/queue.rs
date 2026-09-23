@@ -180,8 +180,12 @@ mod tests {
     #[test]
     fn a_chain_cannot_grow_past_the_depth_ceiling() {
         let mut queue = LearningQueue::new(LearningBudget::default());
-        assert!(queue.enqueue(request("r1", LearningTrigger::NewFailure, 0)).is_admitted());
-        assert!(queue.enqueue(request("r2", LearningTrigger::NewFailure, 2)).is_admitted());
+        assert!(queue
+            .enqueue(request("r1", LearningTrigger::NewFailure, 0))
+            .is_admitted());
+        assert!(queue
+            .enqueue(request("r2", LearningTrigger::NewFailure, 2))
+            .is_admitted());
         let too_deep = queue.enqueue(request("r3", LearningTrigger::NewFailure, 3));
         assert!(!too_deep.is_admitted());
         assert_eq!(
@@ -196,8 +200,12 @@ mod tests {
             queue_capacity: 1,
             ..LearningBudget::default()
         });
-        assert!(queue.enqueue(request("r1", LearningTrigger::NewFailure, 0)).is_admitted());
-        assert!(!queue.enqueue(request("r2", LearningTrigger::NewFailure, 0)).is_admitted());
+        assert!(queue
+            .enqueue(request("r1", LearningTrigger::NewFailure, 0))
+            .is_admitted());
+        assert!(!queue
+            .enqueue(request("r2", LearningTrigger::NewFailure, 0))
+            .is_admitted());
     }
 
     #[test]

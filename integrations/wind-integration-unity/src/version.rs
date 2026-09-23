@@ -179,7 +179,8 @@ impl SupportMatrix {
     }
 
     pub fn supports(&self, operation: &str) -> bool {
-        self.get(operation).is_some_and(OperationSupport::is_supported)
+        self.get(operation)
+            .is_some_and(OperationSupport::is_supported)
     }
 
     /// The capability gap for an operation, if it cannot run here.
