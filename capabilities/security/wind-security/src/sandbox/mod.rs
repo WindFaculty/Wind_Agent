@@ -11,10 +11,15 @@
 
 pub mod capability;
 pub mod error;
+pub mod isolation;
 pub mod preflight;
 pub mod profile;
 
 pub use capability::SandboxCapabilities;
 pub use error::SandboxError;
+pub use isolation::{
+    AppContainerBackend, IsolationBackend, IsolationCapabilities, IsolationError, IsolationProbe,
+    IsolationRequest, IsolationRouter,
+};
 pub use preflight::{EnforcementMechanism, SandboxPlan, SandboxPreflight, SandboxService};
 pub use profile::{SandboxConfig, SandboxProfile};

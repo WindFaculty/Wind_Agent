@@ -2,8 +2,12 @@
 
 use crate::sandbox::capability::SandboxCapabilities;
 use crate::sandbox::error::SandboxError;
+use crate::sandbox::isolation::{
+    AppContainerBackend, IsolationBackend, IsolationError, IsolationRequest, IsolationRouter,
+};
 use crate::sandbox::profile::{SandboxConfig, SandboxProfile};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use wind_tooling::domain::SideEffectClass;
 
 /// How a profile is actually enforced for one operation.
@@ -76,6 +80,7 @@ impl SandboxPreflight {
 pub struct SandboxService {
     config: SandboxConfig,
     capabilities: SandboxCapabilities,
+    isolation: IsolationRouter,
 }
 
 impl SandboxService {
@@ -84,10 +89,22 @@ impl SandboxService {
         capabilities: SandboxCapabilities,
     ) -> Result<Self, SandboxError> {
         config.validate()?;
+        let isolation = IsolationRouter::new(vec![Arc::new(AppContainerBackend {
+            available: capabilities.appcontainer,
+            process_tree_job_object: capabilities.process_tree_job_object,
+        })]);
         Ok(Self {
             config,
             capabilities,
+            isolation,
         })
+    }
+
+    /// Replace the ordered OS isolation candidates at the composition root.
+    /// The first compatible, available backend is selected.
+    pub fn with_isolation_backends(mut self, backends: Vec<Arc<dyn IsolationBackend>>) -> Self {
+        self.isolation = IsolationRouter::new(backends);
+        self
     }
 
     pub fn config(&self) -> &SandboxConfig {
@@ -189,22 +206,34 @@ impl SandboxService {
                 }
             }
             SandboxProfile::NetworkRestricted => {
-                if !self.capabilities.network_isolation {
+                if !process_operation && !self.capabilities.network_isolation {
                     return SandboxPreflight::unsupported(
                         profile,
                         "OS network isolation is unavailable on this host",
                     );
                 }
-                if process_operation && !self.capabilities.appcontainer {
-                    return SandboxPreflight::unsupported(
-                        profile,
-                        "network-restricted process execution requires AppContainer",
-                    );
-                }
+                let selected = if process_operation {
+                    match self.isolation.select(IsolationRequest {
+                        process_isolation: true,
+                        filesystem_isolation: true,
+                        network_isolation: true,
+                        ..IsolationRequest::default()
+                    }) {
+                        Ok(mechanism) => Some(mechanism),
+                        Err(error) => {
+                            return SandboxPreflight::unsupported(
+                                profile,
+                                format!("isolation selection failed: {error:?}"),
+                            )
+                        }
+                    }
+                } else {
+                    None
+                };
                 let mut mechanisms = vec![EnforcementMechanism::PathAuthority];
                 if process_operation {
                     mechanisms.push(EnforcementMechanism::ProcessTreeJobObject);
-                    mechanisms.push(EnforcementMechanism::AppContainer);
+                    mechanisms.push(selected.expect("checked isolation selection"));
                 }
                 SandboxPreflight {
                     profile,
@@ -220,38 +249,50 @@ impl SandboxService {
                 }
             }
             SandboxProfile::ReadOnly | SandboxProfile::WorkspaceWrite => {
-                if side_effect == SideEffectClass::Network && !self.capabilities.network_isolation {
+                if !process_operation
+                    && side_effect == SideEffectClass::Network
+                    && !self.capabilities.network_isolation
+                {
                     return SandboxPreflight::unsupported(
                         profile,
                         "network effects require OS network isolation",
                     );
                 }
+                // Fail closed when the requested OS isolation is unavailable.
+                let selected = if process_operation {
+                    match self.isolation.select(IsolationRequest {
+                        process_isolation: self.config.require_process_isolation,
+                        filesystem_isolation: self.config.require_process_isolation,
+                        network_isolation: self.config.require_network_isolation,
+                        ..IsolationRequest::default()
+                    }) {
+                        Ok(mechanism) => Some(mechanism),
+                        Err(IsolationError::PolicyDenied) => {
+                            return SandboxPreflight::unsupported(
+                                profile,
+                                "isolation backend denied the operation by policy",
+                            );
+                        }
+                        Err(_) => None,
+                    }
+                } else {
+                    None
+                };
                 if process_operation
-                    && self.config.require_network_isolation
-                    && !self.capabilities.network_isolation
+                    && (self.config.require_process_isolation
+                        || self.config.require_network_isolation)
+                    && selected.is_none()
                 {
                     return SandboxPreflight::unsupported(
                         profile,
-                        "network isolation is required but unavailable on this host",
-                    );
-                }
-                // Fail closed: when isolation is required (the default), a
-                // process operation without AppContainer is UNSUPPORTED and
-                // never runs with path authority alone.
-                if process_operation
-                    && self.config.require_process_isolation
-                    && !self.capabilities.appcontainer
-                {
-                    return SandboxPreflight::unsupported(
-                        profile,
-                        "process isolation is required but AppContainer is unavailable",
+                        "required isolation is unavailable: no compatible backend",
                     );
                 }
                 let mut mechanisms = vec![EnforcementMechanism::PathAuthority];
                 if process_operation {
                     mechanisms.push(EnforcementMechanism::ProcessTreeJobObject);
-                    if self.capabilities.appcontainer {
-                        mechanisms.push(EnforcementMechanism::AppContainer);
+                    if let Some(mechanism) = selected {
+                        mechanisms.push(mechanism);
                     }
                 }
                 let appcontainer_enforced =
