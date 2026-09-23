@@ -1,0 +1,24 @@
+# Read-only audit commands, 2026-09-23, Windows PowerShell; commands prefixed with rtk per AGENTS/RTK.
+rtk git status --short                 # exit 0, no changes; warning: global ignore inaccessible
+rtk git branch --show-current          # integration/p00-baseline
+rtk git rev-parse HEAD                 # df83f940be90b21c2802b9df7e49e3885aa353f8
+rtk git log -1 --oneline               # df83f94 feat: Add credential handling and diagnostics scripts
+rtk rustc --version                    # 1.97.1
+rtk cargo --version                    # 1.97.1
+rtk node --version                     # v22.23.1
+rtk cargo check --workspace --locked  # PASS; finished dev profile in 26.70s
+rtk cargo test --workspace --locked   # FAIL, windows_sandbox 5 fails/1 ignored; stopped early
+rtk cargo test --workspace --locked --no-fail-fast # full sweep; result in test-summary.md
+rtk proxy python artifacts\current-state-audit\20260923-1525\run_regression.py # Cargo exit 101; 1713 pass, 41 fail, 9 ignored; 210 target results; 506.6s
+rtk cargo build -p wind-desktop-app --locked # PASS, 0.36s, 0 crates recompiled
+rtk proxy .\target\debug\wind.exe --help    # exit 0; CLI commands listed
+rtk proxy .\target\debug\wind-host.exe --help # exit 1; host prints usage, no --help flag
+rtk proxy .\target\debug\wind.exe --json doctor # exit 0, status ok; 15 checks pass; default scripted-main; schema v5, 4 pending migrations
+rtk proxy .\target\debug\wind-router.exe --help # this binary did not implement help and kept running; interrupted before audit continued
+rtk rg --files -g Cargo.toml -g package.json -g pyproject.toml -g AGENTS.md
+rtk rg ...                            # scoped source/caller/fixture searches; exact references in report
+# OS probe: Get-CimInstance Win32_OperatingSystem/Processor/VideoController -> access denied, HRESULT 0x80041003.
+# Hardware fallbacks: registry CPU = Intel Core i7-14650HX; Environment.ProcessorCount = 24;
+# Microsoft.VisualBasic.Devices.ComputerInfo RAM = 33943162880 bytes;
+# nvidia-smi GPU = NVIDIA GeForce RTX 5060 Laptop GPU, 8151 MiB.
+# No source, dependency, config, commit or branch mutation. Report files are under artifacts/ only.

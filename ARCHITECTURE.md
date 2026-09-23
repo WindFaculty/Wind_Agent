@@ -1,5 +1,13 @@
 # WindAgent — architecture map
 
+This file maps the checked-out workspace and its existing ownership/gates. It
+is not the normative product target contract. For the roadmap in `Plan_v1.md`,
+the normative P00 target is indexed by
+[`docs/architecture/desktop-runtime.md`](docs/architecture/desktop-runtime.md);
+where a historical WA/target-v1 proposal conflicts with those contracts, use
+P00 for the current product roadmap and update this map when the owning phase
+changes the implementation.
+
 Short map for humans and coding agents. Read this first, then open the owner's
 `README.md` (routing table) and `ARCHITECTURE.md` (authority + invariants) and
 `CAPABILITY.toml` (API, data owner, dependencies, test commands).
