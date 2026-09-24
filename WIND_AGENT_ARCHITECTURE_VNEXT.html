@@ -1,0 +1,1671 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="WindAgent vNext: kiến trúc Single-host Modular và bản đồ tổ chức file chi tiết.">
+  <title>WindAgent vNext — Kiến trúc và tổ chức file chi tiết</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --panel: #ffffff;
+      --ink: #172033;
+      --muted: #5c6b7f;
+      --line: #dbe3ec;
+      --accent: #0f766e;
+      --accent-soft: #e6fffb;
+      --navy: #0f172a;
+      --blue: #1d4ed8;
+      --blue-soft: #eff6ff;
+      --amber: #a16207;
+      --amber-soft: #fffbeb;
+      --red: #b91c1c;
+      --red-soft: #fff1f2;
+      --green: #15803d;
+      --green-soft: #f0fdf4;
+      --violet: #6d28d9;
+      --violet-soft: #f5f3ff;
+      --shadow: 0 8px 24px rgba(15, 23, 42, .06);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; color: var(--ink); background: var(--bg); font-family: "Segoe UI", Roboto, Arial, sans-serif; line-height: 1.6; }
+    a { color: var(--accent); }
+    .hero { color: #f8fafc; background: linear-gradient(135deg, #0f172a 0%, #123c4a 55%, #0f766e 100%); padding: 48px 24px 40px; }
+    .hero-inner, main, footer { max-width: 1260px; margin: 0 auto; }
+    .eyebrow { color: #99f6e4; font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+    h1 { margin: 8px 0 10px; font-size: clamp(28px, 5vw, 46px); line-height: 1.15; }
+    .hero p { max-width: 930px; margin: 0; color: #dbeafe; font-size: 17px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+    .meta span, .tag { display: inline-flex; align-items: center; gap: 5px; border: 1px solid rgba(255,255,255,.22); border-radius: 999px; padding: 4px 11px; background: rgba(255,255,255,.1); font-size: 12px; }
+    main { padding: 22px 18px 72px; }
+    .nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.92); position: sticky; top: 8px; z-index: 2; box-shadow: var(--shadow); }
+    .nav a { padding: 5px 10px; border-radius: 7px; color: #334155; font-size: 13px; text-decoration: none; }
+    .nav a:hover, .nav a:focus { color: var(--accent); background: var(--accent-soft); }
+    section { margin: 18px 0; padding: 24px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
+    h2 { margin: 0 0 14px; padding-bottom: 9px; border-bottom: 2px solid var(--line); font-size: 23px; line-height: 1.25; }
+    h3 { margin: 20px 0 8px; font-size: 17px; }
+    h4 { margin: 14px 0 6px; font-size: 14px; color: #334155; }
+    p { margin: 8px 0; }
+    ul, ol { margin: 8px 0 8px 22px; padding: 0; }
+    li { margin: 4px 0; }
+    .lead { font-size: 18px; }
+    .muted, .small { color: var(--muted); }
+    .small { font-size: 13px; }
+    .callout { margin: 14px 0; padding: 14px 17px; border-left: 4px solid var(--accent); border-radius: 0 10px 10px 0; background: var(--accent-soft); }
+    .callout.warn { border-color: #d97706; background: var(--amber-soft); }
+    .callout.danger { border-color: var(--red); background: var(--red-soft); }
+    .callout.ok { border-color: var(--green); background: var(--green-soft); }
+    .callout.blue { border-color: var(--blue); background: var(--blue-soft); }
+    .badge { display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .badge.current { color: var(--blue); background: #dbeafe; }
+    .badge.target { color: var(--green); background: #dcfce7; }
+    .badge.warn { color: var(--amber); background: #fef3c7; }
+    .badge.bad { color: var(--red); background: #fee2e2; }
+    .badge.experimental { color: var(--violet); background: #ede9fe; }
+    .badge.internal { color: #475569; background: #e2e8f0; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+    .card { padding: 15px; border: 1px solid var(--line); border-radius: 11px; background: #fbfdff; }
+    .card strong { display: block; margin-bottom: 4px; }
+    .card span { color: var(--muted); font-size: 14px; }
+    .principles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 16px; }
+    .principle { padding: 15px; border: 1px solid var(--line); border-radius: 11px; background: #fbfdff; }
+    .principle strong { display: block; margin-bottom: 4px; }
+    .principle span { color: var(--muted); font-size: 14px; }
+    .table-wrap { overflow-x: auto; margin: 10px 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.2px; }
+    th, td { padding: 8px 9px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: #334155; background: #f8fafc; font-weight: 700; }
+    tbody tr:nth-child(even) td { background: #fbfdff; }
+    code { padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: #f1f5f9; color: #334155; font-family: Consolas, "Courier New", monospace; font-size: .92em; overflow-wrap: anywhere; }
+    pre { overflow-x: auto; margin: 12px 0; padding: 16px; border: 1px solid #334155; border-radius: 10px; color: #e2e8f0; background: #0f172a; font: 13px/1.55 Consolas, "Courier New", monospace; }
+    pre code { padding: 0; border: 0; color: inherit; background: transparent; }
+    .tree { padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: #0f172a; color: #dbeafe; font: 13px/1.55 Consolas, "Courier New", monospace; white-space: pre; overflow-x: auto; }
+    .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 14px 0; }
+    .node { flex: 1 1 145px; min-width: 130px; padding: 12px 10px; border: 1px solid #b9c9d8; border-radius: 9px; background: #f8fafc; text-align: center; font-size: 13px; }
+    .node strong { display: block; color: var(--accent); }
+    .arrow { align-self: center; color: #94a3b8; font-weight: 700; }
+    .layer { display: grid; grid-template-columns: 180px 1fr; gap: 14px; margin: 12px 0; padding: 15px; border: 1px solid var(--line); border-radius: 11px; }
+    .layer-name { align-self: start; color: var(--accent); font-weight: 800; }
+    .layer p { margin: 3px 0; }
+    .phase { display: grid; grid-template-columns: 74px 1fr; gap: 12px; margin: 12px 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; }
+    .phase-id { align-self: start; padding: 4px 7px; border-radius: 7px; color: #fff; background: var(--navy); font-size: 12px; font-weight: 700; text-align: center; }
+    .phase h3 { margin: 0 0 4px; }
+    .phase p { margin: 3px 0; }
+    .numbered { counter-reset: item; list-style: none; margin-left: 0; }
+    .numbered li { position: relative; margin: 10px 0; padding-left: 38px; }
+    .numbered li::before { counter-increment: item; content: counter(item); position: absolute; left: 0; top: 1px; width: 25px; height: 25px; border-radius: 50%; color: #fff; background: var(--accent); font-size: 13px; font-weight: 700; line-height: 25px; text-align: center; }
+    .checklist { list-style: none; margin-left: 0; }
+    .checklist li::before { content: "□"; margin-right: 8px; color: var(--accent); font-weight: 700; }
+    details { margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; background: #fbfdff; }
+    details[open] { background: #fff; }
+    summary { cursor: pointer; padding: 12px 14px; color: #334155; font-weight: 700; }
+    details > :not(summary) { margin-left: 14px; margin-right: 14px; }
+    .status-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+    .source { color: var(--muted); font-size: 12.5px; }
+    footer { padding: 0 18px 40px; color: var(--muted); font-size: 13px; }
+    @media (max-width: 720px) {
+      .hero { padding: 34px 18px 30px; }
+      section { padding: 18px 15px; }
+      .nav { position: static; }
+      .flow { display: block; }
+      .node { margin: 7px 0; }
+      .arrow { display: block; padding: 2px; text-align: center; }
+      .layer, .phase { grid-template-columns: 58px 1fr; }
+      .layer-name { font-size: 13px; }
+    }
+    @media print {
+      body { background: #fff; }
+      .hero { color: #111827; background: #fff; border-bottom: 2px solid #111827; }
+      .hero p, .eyebrow { color: #374151; }
+      .meta span { color: #111827; border-color: #9ca3af; background: #f3f4f6; }
+      .nav { display: none; }
+      section { box-shadow: none; break-inside: avoid; }
+      .callout, .phase, .card, .principle, .layer { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="eyebrow">WindAgent vNext · architecture &amp; file map</div>
+      <h1>Kiến trúc và tổ chức file chi tiết</h1>
+      <p>Thiết kế Single-host Modular: một host sở hữu state, một control API, một execution path, một effect gate; Router là sidecar duy nhất xử lý độ tin cậy provider.</p>
+      <div class="meta">
+        <span>Ngày: 25/09/2026</span>
+        <span>Repository: <code>D:\code_ca_nhan\WindAgent</code></span>
+        <span>Branch: <code>integration/p00-baseline</code></span>
+        <span>HEAD: <code>b51d740</code></span>
+        <span>Workspace: 37 crate</span>
+        <span>Chế độ: P02 durable execution</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <nav class="nav" aria-label="Mục lục">
+      <a href="#read">Cách đọc</a>
+      <a href="#target">Kiến trúc đích</a>
+      <a href="#topmap">Top-level map</a>
+      <a href="#fulltree">Cây đầy đủ</a>
+      <a href="#workspace">37 crate</a>
+      <a href="#runtime">Runtime files</a>
+      <a href="#capabilities">Capabilities</a>
+      <a href="#infra">Infrastructure</a>
+      <a href="#data">Data &amp; config</a>
+      <a href="#deps">Dependency rules</a>
+      <a href="#migration">Migration</a>
+      <a href="#changes">P02 Changes</a>
+      <a href="#dod">Definition of Done</a>
+    </nav>
+
+    <section id="read">
+      <h2>1. Cách đọc tài liệu này</h2>
+      <p class="lead">Tài liệu này vừa ghi lại bản đồ hiện tại, vừa đề xuất tổ chức file mới. Phần <span class="badge current">CURRENT</span> mô tả code đang tồn tại; phần <span class="badge target">TARGET</span> là hướng tổ chức được đề xuất.</p>
+      <div class="grid-3">
+        <div class="card"><strong>5 phút</strong><span>Đọc <code>ARCHITECTURE.md</code>, <code>runtime/</code>, <code>control/</code> và luồng mission.</span></div>
+        <div class="card"><strong>30 phút</strong><span>Đọc các capability owner và bảng dependency.</span></div>
+        <div class="card"><strong>Triển khai</strong><span>Đọc migration phases và Definition of Done.</span></div>
+      </div>
+      <div class="callout warn"><b>Baseline caveat:</b> P02 durable-execution code đã được checkpoint tại <code>b51d740</code>; working tree vẫn còn thay đổi P03/integration, worker notes và evidence chưa commit. Bản đồ này phản ánh snapshot đó, không khẳng định toàn workspace đã sạch hoặc full regression xanh.</div>
+      <h3>Đường đọc chuẩn cho một user request</h3>
+      <div class="flow">
+        <div class="node"><strong>Protocol</strong><code>control.rs</code></div><span class="arrow">→</span>
+        <div class="node"><strong>Inbound</strong><code>control/handler.rs</code></div><span class="arrow">→</span>
+        <div class="node"><strong>Application</strong><code>MissionService</code></div><span class="arrow">→</span>
+        <div class="node"><strong>Worker</strong><code>execution.rs</code></div><span class="arrow">→</span>
+        <div class="node"><strong>Domain</strong><code>wind-agent</code></div><span class="arrow">→</span>
+        <div class="node"><strong>Effect/Model</strong><code>Broker</code> hoặc <code>Router</code></div>
+      </div>
+      <p class="small">Nếu một thay đổi chỉ liên quan đến một capability, không cần mở toàn bộ adapter, platform và integrations cùng lúc.</p>
+    </section>
+
+    <section id="target">
+      <h2>2. Kiến trúc mới đề xuất</h2>
+      <p>Đây là modular monolith, không phải microservice. Router và plugin là sidecar/adapter có boundary riêng; phần lớn domain và durable state vẫn nằm trong một host.</p>
+      <div class="flow">
+        <div class="node"><strong>Product edges</strong>Desktop · CLI</div><span class="arrow">→</span>
+        <div class="node"><strong>Control plane</strong>mission API</div><span class="arrow">→</span>
+        <div class="node"><strong>Host</strong>single writer</div><span class="arrow">→</span>
+        <div class="node"><strong>Application</strong>mission + dispatch</div><span class="arrow">→</span>
+        <div class="node"><strong>Domain</strong>agent + capabilities</div>
+      </div>
+      <div class="flow">
+        <div class="node"><strong>Model</strong>Router client</div><span class="arrow">→</span>
+        <div class="node"><strong>Router</strong>retry/quota/health</div><span class="arrow">→</span>
+        <div class="node"><strong>Provider</strong>external model</div>
+      </div>
+      <div class="flow">
+        <div class="node"><strong>Effect</strong>tool/integration request</div><span class="arrow">→</span>
+        <div class="node"><strong>Broker</strong>ALLOW/ASK/DENY</div><span class="arrow">→</span>
+        <div class="node"><strong>Executor</strong>exact effect</div><span class="arrow">→</span>
+        <div class="node"><strong>Receipt</strong>verify + audit</div>
+      </div>
+      <h3>Bốn lớp logic</h3>
+      <div class="layer"><div class="layer-name">1. Product</div><div><p><code>apps/desktop-app</code>, <code>apps/cli</code>, <code>apps/host</code>.</p><p>UI, client, process entrypoint; không giữ business transition, SQL handle hoặc secret.</p></div></div>
+      <div class="layer"><div class="layer-name">2. Application</div><div><p><code>runtime/wind-runtime</code>.</p><p>Control adapter, MissionService, ExecutionDispatcher, recovery orchestration và composition.</p></div></div>
+      <div class="layer"><div class="layer-name">3. Domain</div><div><p><code>capabilities/</code>, <code>kernel/</code>, <code>protocol/</code>.</p><p>State machine, invariant, typed port và wire contract; không import infrastructure.</p></div></div>
+      <div class="layer"><div class="layer-name">4. Infrastructure</div><div><p><code>platform/</code>, <code>adapters/</code>, <code>services/router/</code>, <code>integrations/</code>.</p><p>SQLite, OS, HTTP provider, concrete tool, plugin transport và external mechanics.</p></div></div>
+      <h3>Không gom</h3>
+      <ul>
+        <li>Không gộp <code>wind-agent</code> với <code>wind-session</code>.</li>
+        <li>Không gộp security với platform.</li>
+        <li>Không gộp router với runtime.</li>
+        <li>Không gộp supervisor với host.</li>
+        <li>Không tạo một crate <code>core</code> chứa toàn bộ capability.</li>
+      </ul>
+    </section>
+
+    <section id="topmap">
+      <h2>3. Bản đồ top-level hiện tại</h2>
+      <p>Các thư mục nguồn, infrastructure, test và evidence được giữ riêng để người mới biết đâu là production code và đâu là tài liệu/evidence.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Thư mục</th><th>Vai trò</th><th>Đọc khi nào</th><th>Phân loại</th></tr></thead>
+          <tbody>
+            <tr><td><code>kernel/</code></td><td>Primitive ID, error, clock, cancellation.</td><td>Thay đổi vocabulary hoặc invariant nền.</td><td><span class="badge target">CORE</span></td></tr>
+            <tr><td><code>capabilities/</code></td><td>Domain, state machine, policy semantics và typed ports.</td><td>Thay đổi business behavior.</td><td><span class="badge target">DOMAIN</span></td></tr>
+            <tr><td><code>services/</code></td><td><code>wind-model</code> và <code>wind-router</code>.</td><td>Model contract, provider, retry, quota.</td><td><span class="badge current">SERVICE</span></td></tr>
+            <tr><td><code>adapters/</code></td><td>SQL persistence, provider transport, tools, secrets, artifacts, intelligence.</td><td>Triển khai một capability port.</td><td><span class="badge warn">LEGACY GOD PACKAGE</span></td></tr>
+            <tr><td><code>platform/</code></td><td>SQLite, filesystem, process, IPC, config, logging, isolation.</td><td>Thay đổi OS/storage mechanics.</td><td><span class="badge current">INFRASTRUCTURE</span></td></tr>
+            <tr><td><code>protocol/</code></td><td>Command/event/control envelope, version, schema.</td><td>Thay đổi contract ngoài process.</td><td><span class="badge target">CONTRACT</span></td></tr>
+            <tr><td><code>runtime/</code></td><td>Composition root, facades, control client/server, worker.</td><td>Trace từ inbound request đến domain.</td><td><span class="badge target">APPLICATION</span></td></tr>
+            <tr><td><code>apps/</code></td><td>CLI, host, supervisor, desktop contract shell, Tauri app.</td><td>Thay đổi product entrypoint hoặc process.</td><td><span class="badge current">PRODUCT</span></td></tr>
+            <tr><td><code>integrations/</code></td><td>SDK, plugin host, browser/desktop/MCP/editor/game/asset adapters.</td><td>Thêm vertical integration.</td><td><span class="badge current">ADAPTER</span></td></tr>
+            <tr><td><code>evaluation/</code></td><td>Task set, grading, regression, holdout và evaluator.</td><td>Đánh giá candidate/artifact.</td><td><span class="badge current">QUALITY</span></td></tr>
+            <tr><td><code>crates/</code></td><td>Fixtures và architecture test helpers.</td><td>Viết test hoặc guardrail.</td><td><span class="badge internal">DEV SUPPORT</span></td></tr>
+            <tr><td><code>migrations/</code></td><td>Forward-only SQLite migration.</td><td>Đổi schema hoặc table ownership.</td><td><span class="badge current">DATA</span></td></tr>
+            <tr><td><code>config/</code></td><td>Workspace/global config không chứa plaintext secret.</td><td>Đọc cấu hình runtime.</td><td><span class="badge current">CONFIG</span></td></tr>
+            <tr><td><code>schemas/</code></td><td>JSON Schema sinh từ Rust contract.</td><td>Đổi wire/schema hoặc drift test.</td><td><span class="badge target">CONTRACT ARTIFACT</span></td></tr>
+            <tr><td><code>python/</code></td><td>Protocol fixture worker và Python contract tests.</td><td>Kiểm tra protocol, không phải production intelligence.</td><td><span class="badge internal">FIXTURE</span></td></tr>
+            <tr><td><code>skills/</code></td><td>Builtin skill packages.</td><td>Đóng gói skill/version.</td><td><span class="badge current">ASSET</span></td></tr>
+            <tr><td><code>spikes/</code></td><td>Rust workspace riêng cho technical spikes.</td><td>Đọc khi cần bằng chứng thiết kế.</td><td><span class="badge internal">EXPERIMENT</span></td></tr>
+            <tr><td><code>docs/</code></td><td>Architecture, contracts, ADR, operations và history.</td><td>Đọc contract trước khi sửa behavior.</td><td><span class="badge current">DOCS</span></td></tr>
+            <tr><td><code>fixtures/</code></td><td>Clock, crash, IPC, provider, tool, workspace fixtures.</td><td>Viết deterministic test.</td><td><span class="badge internal">TEST DATA</span></td></tr>
+            <tr><td><code>tests/</code></td><td>Architecture, system và acceptance tests.</td><td>Kiểm chứng boundary và end-to-end.</td><td><span class="badge current">TESTS</span></td></tr>
+            <tr><td><code>scripts/</code></td><td>Bootstrap, build, lint, test, schema, dependency, package.</td><td>Chạy verification/release.</td><td><span class="badge current">TOOLING</span></td></tr>
+            <tr><td><code>artifacts/</code>, <code>evidence/</code></td><td>Audit, benchmark, diagnostics, completion evidence.</td><td>Đối chiếu kết quả, không dùng làm source code.</td><td><span class="badge internal">EVIDENCE</span></td></tr>
+            <tr><td><code>dist/</code>, <code>target/</code></td><td>Build/installer output và Rust artifacts.</td><td>Không chỉnh sửa source trong đây.</td><td><span class="badge internal">OUTPUT</span></td></tr>
+            <tr><td><code>.github/</code>, <code>.tasks/</code>, <code>.worker/</code></td><td>CI, task handover và worker notes.</td><td>Đọc khi tracing quy trình/agent.</td><td><span class="badge internal">OPERATIONS</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="fulltree">
+      <h2>4. Cây thư mục CURRENT đầy đủ</h2>
+      <p>Cây dưới đây bắt đầu từ root <code>WindAgent/</code> và đi xuống các file thực tế đang có trong checkout. Các thư mục build output, cache, virtualenv, runtime database, evidence sinh tự động được ghi rõ là <code>[OMITTED]</code> thay vì liệt kê hàng nghìn file sinh ra.</p>
+      <div class="callout blue"><b>Quy ước:</b> <code>*</code> là file đang untracked trong Git; <code>{}</code> gom các file cùng thư mục để cây dễ đọc; file có thật nhưng thuộc evidence/state/cache vẫn được đánh dấu, không xem là production source.</div>
+      <details open>
+        <summary>Xem cây đầy đủ</summary>
+        <pre class="tree">WindAgent/
+├── .cargo/
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+├── .gitattributes
+├── .gitignore
+├── .python-version
+├── .tasks/                                  [OMITTED: task plans, handover, execution logs]
+├── .venv/                                   [OMITTED: Python virtualenv]
+├── .venv-tbench/                            [OMITTED: benchmark virtualenv]
+├── .wind/                                   [OMITTED: runtime DB, snapshots, artifacts, state]
+├── .wind-openrouter-smoke/                   [OMITTED: smoke-run state]
+├── .worker/                                 [OMITTED: worker plans, prompts, verdicts, notes]
+│
+├── apps/
+│   ├── cli/
+│   │   ├── Cargo.toml
+│   │   ├── src/
+│   │   │   ├── bin/
+│   │   │   │   └── wind-crash-helper.rs
+│   │   │   ├── commands/
+│   │   │   │   └── {artifact.rs, auth.rs, backup.rs, chat.rs, chat_ui.rs, config.rs,
+│   │   │   │       control.rs, debug.rs, deps.rs, doctor.rs, mod.rs, router.rs,
+│   │   │   │       router_progress.rs, schema.rs, session.rs, setup.rs, tooling.rs}
+│   │   │   ├── deps/
+│   │   │   │   └── debt.rs
+│   │   │   ├── deps.rs
+│   │   │   ├── lib.rs
+│   │   │   ├── main.rs
+│   │   │   ├── runtime_support.rs
+│   │   │   └── workspace.rs
+│   │   └── tests/
+│   │       ├── support/
+│   │       │   └── mod.rs
+│   │       └── {cli_contract.rs, crash_recovery.rs, dependency_rules.rs, g03_cli.rs,
+│   │           g03_live_smoke.rs, g04_cli.rs, p22_cli_contract.rs,
+│   │           p24_workspace_bootstrap.rs, p25_first_run_and_auth.rs,
+│   │           p26_interactive_ux.rs, p27_coding_ux.rs, p28_intelligence_hardening.rs,
+│   │           p29_session_recovery_ux.rs, p30_doctor_errors_debug.rs,
+│   │           p31_performance_pass.rs, p32_release_packaging.rs,
+│   │           p33_windows_acceptance.rs, router_cli_integration.rs, session_cli.rs}
+│   │
+│   ├── desktop/
+│   │   ├── CAPABILITY.toml
+│   │   ├── Cargo.toml
+│   │   └── src/
+│   │       ├── delegation.rs
+│   │       ├── deliverable.rs
+│   │       ├── features/
+│   │       │   ├── beta_lab/mod.rs
+│   │       │   ├── memory/mod.rs
+│   │       │   ├── mod.rs
+│   │       │   ├── recording/mod.rs
+│   │       │   └── skills/mod.rs
+│   │       ├── integrations.rs
+│   │       ├── lib.rs
+│   │       ├── main.rs
+│   │       ├── mission.rs
+│   │       ├── onboarding.rs
+│   │       ├── plane.rs
+│   │       ├── reconnect.rs
+│   │       ├── runs.rs
+│   │       ├── settings.rs
+│   │       ├── shell.rs
+│   │       └── testing.rs
+│   │
+│   ├── desktop-app/
+│   │   ├── build.rs
+│   │   ├── Cargo.toml
+│   │   ├── capabilities/
+│   │   │   └── default.json
+│   │   ├── gen/
+│   │   │   └── schemas/
+│   │   │       └── {acl-manifests.json, capabilities.json, desktop-schema.json, windows-schema.json}
+│   │   ├── icons/
+│   │   │   └── icon.ico
+│   │   ├── src/
+│   │   │   ├── core/
+│   │   │   │   ├── host.rs
+│   │   │   │   └── settings_diagnostics.rs
+│   │   │   ├── core.rs
+│   │   │   ├── lib.rs
+│   │   │   └── main.rs
+│   │   ├── tauri.conf.json
+│   │   ├── tauri.package.conf.json
+│   │   └── ui/
+│   │       ├── app.js
+│   │       ├── index.html
+│   │       └── styles.css
+│   │
+│   ├── host/
+│   │   ├── CAPABILITY.toml
+│   │   ├── Cargo.toml
+│   │   ├── src/
+│   │   │   ├── bin/
+│   │   │   │   └── wind-tree-helper.rs*
+│   │   │   ├── args.rs
+│   │   │   ├── lib.rs
+│   │   │   └── main.rs
+│   │   └── tests/
+│   │       └── control_e2e.rs
+│   │
+│   └── supervisor/
+│       ├── CAPABILITY.toml
+│       ├── Cargo.toml
+│       └── src/
+│           ├── args.rs
+│           ├── baseline.rs
+│           ├── bootstrap.rs
+│           ├── bundle.rs
+│           ├── health.rs
+│           ├── holdout.rs
+│           ├── lib.rs
+│           ├── main.rs
+│           ├── promotion.rs
+│           ├── recovery.rs
+│           ├── releases.rs
+│           ├── rollback.rs
+│           ├── runbook.rs
+│           └── updates.rs
+│
+├── architecture-debt.toml
+├── ARCHITECTURE.md
+├── Cargo.lock
+├── Cargo.toml
+├── artifacts/                                  [OMITTED: generated benchmark, diagnostics, evidence]
+├── benchmark_runs/                             [OMITTED: benchmark output]
+│
+├── capabilities/
+│   ├── agent/
+│   │   ├── CAPABILITY.toml
+│   │   ├── session/wind-session/
+│   │   │   ├── ARCHITECTURE.md
+│   │   │   ├── Cargo.toml
+│   │   │   ├── README.md
+│   │   │   └── src/
+│   │   │       ├── domain/{mod.rs, rows.rs, state.rs, view.rs}
+│   │   │       ├── error.rs
+│   │   │       ├── history/{mod.rs, projection.rs, snapshot.rs}
+│   │   │       ├── lib.rs
+│   │   │       ├── lifecycle/{command.rs, create.rs, fixture.rs, fork.rs, hold.rs, mod.rs, query.rs}
+│   │   │       ├── ports/{event_log.rs, mod.rs, store.rs}
+│   │   │       └── recovery/{coordinator.rs, mod.rs}
+│   │   └── wind-agent/
+│   │       ├── ARCHITECTURE.md
+│   │       ├── Cargo.toml
+│   │       ├── README.md
+│   │       ├── src/
+│   │       │   ├── budget/{ledger.rs, mod.rs}
+│   │       │   ├── cancellation/{durable.rs, mod.rs, registry.rs}
+│   │       │   ├── completion/{classifier.rs, completion_output.rs, mod.rs, recovery_nudge.rs}
+│   │       │   ├── domain/{agent.rs, budget.rs, loop_policy.rs, mod.rs, state.rs, turn.rs,
+│   │       │   │        turn_state.rs, verification.rs}
+│   │       │   ├── error.rs
+│   │       │   ├── events.rs
+│   │       │   ├── execution/{duplicate_calls.rs, execute_turn.rs, execution_context.rs,
+│   │       │   │              execution_loop.rs, failure_commit.rs, mod.rs, model_step.rs,
+│   │       │   │              response_commit.rs, tool_step.rs, transition.rs,
+│   │       │   │              working_set_tracker.rs}
+│   │       │   ├── facade.rs
+│   │       │   ├── lib.rs
+│   │       │   ├── ports/{context_port.rs, event_publisher.rs, mod.rs, model_port.rs,
+│   │       │   │         mutation_gate.rs, session_reader.rs, tool_port.rs,
+│   │       │   │         turn_repository.rs, verification_targets.rs, verifier_port.rs,
+│   │       │   │         working_set_store.rs}
+│   │       │   ├── recovery/{delegation.rs, mod.rs, reconciliation.rs}
+│   │       │   ├── scheduler/{dispatch.rs, lease.rs, lifecycle.rs, mod.rs, ready_queue.rs, restart.rs}
+│   │       │   ├── tasks/{contract.rs, dag.rs, mod.rs, store.rs}
+│   │       │   ├── termination/{loop_detector.rs, mod.rs, stop_condition.rs,
+│   │       │   │              termination_policy.rs, timeout.rs}
+│   │       │   ├── verification/{mod.rs, plan.rs, runner.rs, targeted.rs}
+│   │       │   └── workers/mod.rs
+│   │       └── tests/{budget_tests.rs, completion.rs, turn_state_machine.rs}
+│   │
+│   ├── evolution/
+│   │   ├── ARCHITECTURE.md
+│   │   ├── CAPABILITY.toml
+│   │   ├── README.md
+│   │   └── wind-evolution/
+│   │       ├── Cargo.toml
+│   │       └── src/{activation/mod.rs, candidates/mod.rs, digest.rs, error.rs,
+│   │                experiments/mod.rs, lib.rs, proposals/mod.rs}
+│   │
+│   ├── execution/
+│   │   ├── CAPABILITY.toml
+│   │   └── wind-tooling/
+│   │       ├── ARCHITECTURE.md
+│   │       ├── Cargo.toml
+│   │       ├── README.md
+│   │       ├── src/
+│   │       │   ├── domain/{mod.rs, tool.rs, tool_call.rs, tool_execution.rs, tool_result.rs}
+│   │       │   ├── execution/{budget.rs, mod.rs, normalize_result.rs}
+│   │       │   ├── lib.rs
+│   │       │   ├── lifecycle/{mod.rs, tool_state.rs, transition.rs}
+│   │       │   └── registry/{mod.rs, schema.rs, validate.rs}
+│   │       └── tests/intent_reconciliation_tests.rs
+│   │
+│   ├── intelligence/
+│   │   ├── ARCHITECTURE.md
+│   │   ├── CAPABILITY.toml
+│   │   ├── README.md
+│   │   ├── context/wind-context/
+│   │   │   ├── ARCHITECTURE.md
+│   │   │   ├── Cargo.toml
+│   │   │   ├── README.md
+│   │   │   ├── src/
+│   │   │   │   ├── agent_phase.rs
+│   │   │   │   ├── budget/{mod.rs, token_budget.rs}
+│   │   │   │   ├── context_builder.rs
+│   │   │   │   ├── evidence/{authority.rs, evidence.rs, mod.rs, provenance.rs, source.rs}
+│   │   │   │   ├── history/{message.rs, mod.rs, unit.rs}
+│   │   │   │   ├── instruction/{mod.rs, scope.rs, set.rs}
+│   │   │   │   ├── lib.rs
+│   │   │   │   ├── pack/{budget.rs, build.rs, candidate.rs, compact.rs, mod.rs, render.rs}
+│   │   │   │   ├── planner/{architecture.rs, inference.rs, intent.rs, mod.rs, plan.rs,
+│   │   │   │   │          risk.rs, scope.rs, task.rs}
+│   │   │   │   ├── planning/mod.rs
+│   │   │   │   └── working_set/{mod.rs, snapshot.rs}
+│   │   │   └── tests/{context_assembly.rs, context_pack.rs, context_planner.rs,
+│   │   │                evidence_foundation.rs}
+│   │   └── wind-code-intelligence/
+│   │       ├── Cargo.toml
+│   │       └── src/
+│   │           ├── domain/
+│   │           │   ├── generic/{facts.rs, mod.rs, relations.rs, retrieval.rs}
+│   │           │   ├── mod.rs
+│   │           │   ├── records.rs
+│   │           │   └── relation.rs
+│   │           ├── graph/mod.rs
+│   │           ├── language/{mod.rs, rust.rs}
+│   │           ├── lib.rs
+│   │           ├── query/{mod.rs, port.rs}
+│   │           ├── ranking/mod.rs
+│   │           └── snapshot/mod.rs
+│   │
+│   ├── memory/
+│   │   ├── ARCHITECTURE.md
+│   │   ├── CAPABILITY.toml
+│   │   ├── README.md
+│   │   └── wind-memory/
+│   │       ├── Cargo.toml
+│   │       └── src/{collection/{mod.rs, privacy.rs, queue.rs, retention.rs}, error.rs,
+│   │                invalidation/mod.rs, lessons/mod.rs, lib.rs, retrieval/mod.rs}
+│   │
+│   ├── security/
+│   │   ├── CAPABILITY.toml
+│   │   └── wind-security/
+│   │       ├── ARCHITECTURE.md
+│   │       ├── Cargo.toml
+│   │       ├── README.md
+│   │       ├── src/
+│   │       │   ├── approval/{contract.rs, error.rs, mod.rs, rows.rs, runtime.rs, state.rs}
+│   │       │   ├── broker/{audit.rs, capability.rs, decision.rs, error.rs, file.rs,
+│   │       │   │           mod.rs, network.rs, process.rs}*
+│   │       │   ├── grants/{contract.rs, mod.rs}
+│   │       │   ├── lib.rs
+│   │       │   ├── policy/{config.rs, contract.rs, engine.rs, error.rs, mod.rs}
+│   │       │   ├── ports/{approval_store.rs, mod.rs}
+│   │       │   └── sandbox/{capability.rs, error.rs, mod.rs, preflight.rs, profile.rs}
+│   │       └── tests/{credential_masking.rs, policy.rs, sandbox_preflight.rs}
+│   │
+│   ├── skills/
+│   │   ├── ARCHITECTURE.md
+│   │   ├── CAPABILITY.toml
+│   │   ├── README.md
+│   │   └── wind-skills/
+│   │       ├── Cargo.toml
+│   │       └── src/{error.rs, generation/mod.rs, lib.rs,
+│   │                manifest/{mod.rs, provenance.rs}, registry/mod.rs, resolver/mod.rs}
+│   │
+│   └── workspace/
+│       ├── CAPABILITY.toml
+│       └── wind-workspace/
+│           ├── ARCHITECTURE.md
+│           ├── Cargo.toml
+│           ├── README.md
+│           ├── src/
+│           │   ├── authority.rs
+│           │   ├── error.rs
+│           │   ├── lib.rs
+│           │   ├── path.rs
+│           │   ├── ports/{mod.rs, store.rs}
+│           │   ├── resources/{admission.rs, identity.rs, lease.rs, mod.rs}
+│           │   ├── rows.rs
+│           │   └── worktrees/mod.rs
+│           └── tests/path_authority.rs
+│
+├── config/
+│   ├── agents.toml
+│   ├── logging.toml
+│   ├── logging.toml.example
+│   ├── policy.toml
+│   ├── providers.kira.toml.example
+│   ├── providers.toml
+│   ├── providers.toml.example
+│   ├── sandbox.toml
+│   ├── test-deadlines.json
+│   ├── tools.toml
+│   ├── wind.toml
+│   └── wind.toml.example
+│
+├── crates/
+│   ├── wind-architecture-tests/
+│   │   ├── Cargo.toml
+│   │   └── src/lib.rs
+│   └── wind-fixtures/
+│       ├── Cargo.toml
+│       ├── README.md
+│       ├── src/{clock.rs, ids.rs, legacy.rs, lib.rs, provider.rs, tool.rs, worker.rs,
+│       │        workspace.rs}
+│       └── tests/fixtures.rs
+│
+├── dist/                                         [OMITTED: release/package output]
+├── doc.md
+│
+├── docs/
+│   ├── 01-authority-boundary.md
+│   ├── 02-turn-execution.md
+│   ├── 03-agent-and-task-model.md
+│   ├── 04-storage-model.md
+│   ├── 05-event-model.md
+│   ├── 06-context-architecture.md
+│   ├── 07-model-gateway.md
+│   ├── 08-tool-execution.md
+│   ├── 09-workspace-authority.md
+│   ├── 10-recovery-model.md
+│   ├── 11-recording-architecture.md
+│   ├── 12-security-boundaries.md
+│   ├── 13-dependency-model.md
+│   ├── 14-production-invariants.md
+│   ├── README.md
+│   ├── adr/
+│   │   ├── ADR-001-authority-and-dependency.md
+│   │   ├── ADR-002-session-turn-task-agent-lifecycle.md
+│   │   ├── ADR-003-state-event-idempotency.md
+│   │   ├── ADR-004-sqlite-durability-and-writer.md
+│   │   ├── ADR-005-filesystem-artifact.md
+│   │   ├── ADR-006-workspace-identity.md
+│   │   ├── ADR-007-tool-execution-and-side-effects.md
+│   │   ├── ADR-008-stream-commitment-and-budget.md
+│   │   ├── ADR-009-rust-python-protocol.md
+│   │   ├── ADR-010-windows-process-and-sandbox.md
+│   │   ├── ADR-011-bootstrap-and-deployment.md
+│   │   ├── ADR-012-schema-and-migration-lifecycle.md
+│   │   ├── ADR-013-verification-and-controller-ownership.md
+│   │   ├── ADR-014-technology-and-capability-baseline.md
+│   │   ├── ADR-015-provider-reliability-routing.md
+│   │   ├── ADR-016-model-cost-access-policy.md
+│   │   ├── ADR-017-standalone-router-service-and-request-lifecycle.md
+│   │   ├── ADR-018-target-v1-baseline.md
+│   │   ├── ADR-019-production-release-and-installer.md
+│   │   └── ADR-020-desktop-shell-tauri.md
+│   ├── architecture/
+│   │   ├── ai-navigation.md
+│   │   ├── authority-boundaries.md
+│   │   ├── beta-trust-boundaries.md
+│   │   ├── capability-api.md
+│   │   ├── capability-catalog.json
+│   │   ├── computer-use.md
+│   │   ├── desktop-runtime.md
+│   │   ├── execution-broker.md
+│   │   ├── invariant-traceability.md
+│   │   ├── lifecycle-contracts.md
+│   │   ├── mission-contract.md
+│   │   ├── protocol-v1.md
+│   │   ├── recording.md
+│   │   ├── recovery.md
+│   │   ├── router-contract.md
+│   │   ├── security-boundary.md
+│   │   ├── session-runtime.md
+│   │   ├── shim-registry.md
+│   │   ├── storage.md
+│   │   ├── spikes/{SP-01-windows-sandbox.md, SP-02-process-tree.md,
+│   │   │          SP-03-sqlite-durability.md, SP-04-artifact-atomic-write.md,
+│   │   │          SP-05-python-ipc.md, SP-06-provider.md, SP-07-recording.md}
+│   │   └── target-v1/{acceptance-matrix.md, baseline.md, claim-evidence.md,
+│   │                 contract-map.md, inventory.md, migration-map.md}
+│   ├── archive/{README.md, wind_agent_core_v2_plan.md}
+│   ├── contracts/{cli.md, commands.md, errors.md, events.md, idempotency.md,
+│   │              identifiers.md, ipc-v1.md, state-machines.md}
+│   ├── development/
+│   │   ├── phase-01/
+│   │   │   ├── g00-architecture-and-contracts.md
+│   │   │   ├── g00-delivery-report.md
+│   │   │   ├── g01-foundation-and-ci.md
+│   │   │   ├── g02-durable-runtime.md
+│   │   │   ├── g03-model-gateway-and-chat.md
+│   │   │   ├── g04-tools-and-coding-mvp.md
+│   │   │   ├── p01-contract-and-service-skeleton.md
+│   │   │   ├── post-g04-benchmark-openrouter.md
+│   │   │   ├── g00/
+│   │   │   ├── g01/
+│   │   │   ├── g02/
+│   │   │   └── g03/
+│   │   ├── phase-02/p02-persistence-and-recovery.md
+│   │   ├── phase-03/p03-credential-pool-and-quota.md
+│   │   ├── phase-04/p04-wait-based-dispatch.md
+│   │   ├── phase-05/p05-deadline-and-stream-progress.md
+│   │   ├── phase-06/p06-wind-client-cli-diagnostics.md
+│   │   ├── phase-07/p07-integration-and-migration.md
+│   │   ├── phase-21/p21-external-campaign.md
+│   │   ├── phase-36/p36-model-cost-access-policy.md
+│   │   ├── router-phase-gate-ledger.md
+│   │   └── target-v1/{README.md, WA00-verification-baseline.md, WA01-backlog.md,
+│   │                WA01-correctness-recovery.md, WA02-capability-ownership.md,
+│   │                WA03-desktop-host.md, WA04-delegation-resources.md,
+│   │                WA05-integration-sdk.md, WA06-recording.md,
+│   │                WA07-engines-research.md, WA08-memory-skills.md,
+│   │                WA09-evolution-beta.md, WA10-production-release.md,
+│   │                progress/{WA00.md, WA01.md, WA02.md, WA03.md, WA04.md,
+│   │                         WA05.md, WA06.md, WA07.md, WA08.md, WA09.md, WA10.md}}
+│   ├── operations/
+│   │   ├── development-setup.md
+│   │   ├── installation.md
+│   │   ├── mvp-acceptance.md
+│   │   ├── router_configuration.md
+│   │   ├── router_live_smoke.md
+│   │   ├── router_migration_and_rollback.md
+│   │   ├── evidence/g01/acceptance.json
+│   │   └── target-v1/{backup-restore.md, incident-response.md, installation.md,
+│   │                 recovery-runbook.md, support-matrix.md, upgrade-rollback.md}
+│   ├── refactor/{architecture-debt.md, baseline.md, invariants.md, migration-ledger.md,
+│   │              optimization-p15.md, phase0_baseline.md}
+│   └── reports/FX01_Completion_Report.md
+│
+├── evaluation/
+│   ├── ARCHITECTURE.md
+│   ├── CAPABILITY.toml
+│   ├── README.md
+│   ├── release/{README.md, scenarios.toml, support-matrix.toml}
+│   ├── tasks/{evolution/{oracle.json, task.toml}, memory/{oracle.json, task.toml},
+│   │         research/{oracle.json, task.toml}, skills/{oracle.json, task.toml},
+│   │         unity/{oracle.json, task.toml}, unreal/{oracle.json, task.toml}}
+│   └── wind-evaluation/
+│       ├── Cargo.toml
+│       └── src/{error.rs, grading/mod.rs, lib.rs, regression/mod.rs,
+│                release/{mod.rs, soak.rs}, runner/mod.rs, tasks/mod.rs}
+│
+├── evidence/                                     [OMITTED: generated evidence snapshots]
+├── fixtures/
+│   ├── README.md
+│   ├── clock/scenarios.json
+│   ├── crash/points.md
+│   ├── idempotency/cases.json
+│   ├── ipc/{scenarios.md, worker.py}
+│   ├── p02/captured-stream.sse
+│   ├── provider/{scripted-model/scenarios.json, scripted-sse/scenarios.json}
+│   ├── repo-mini/{README.md, data/noise-1mb.bin, pytest.ini, src/, tests/}
+│   ├── router_live_smoke/{dataset.json, router.json}
+│   ├── tasks-20.jsonl
+│   ├── tool/scenarios.json
+│   ├── worker/scenarios.json
+│   └── workspace/README.md
+│
+├── FX_Remediation_Assessment_Report.html
+│
+├── integrations/
+│   ├── CAPABILITY.toml
+│   ├── README.md
+│   ├── capture/
+│   │   ├── ARCHITECTURE.md
+│   │   ├── Cargo.toml
+│   │   ├── README.md
+│   │   ├── compatibility.md
+│   │   ├── manifest.toml
+│   │   └── src/{adapter.rs, audio/mod.rs, control/{mod.rs, recording.rs}, disk.rs,
+│   │            encoding/mod.rs, error.rs, fixture.rs, lib.rs, media/mod.rs,
+│   │            native/mod.rs, profile.rs, retention.rs,
+│   │            segments/{container.rs, disk.rs, export.rs, mod.rs, recovery.rs},
+│   │            video/mod.rs, worker/{mod.rs, recording.rs}}
+│   ├── wind-integration-blender/
+│   │   ├── ARCHITECTURE.md
+│   │   ├── Cargo.toml
+│   │   ├── README.md
+│   │   └── src/{bin/wind-blender-plugin.rs, discovery.rs, effects.rs, error.rs,
+│   │            fixture.rs, hash.rs, lib.rs, manifest.rs, operations.rs, pipeline.rs,
+│   │            scene.rs, scripting.rs, tool.rs}
+│   ├── wind-integration-browser/
+│   │   ├── Cargo.toml
+│   │   ├── README.md
+│   │   ├── integration.toml
+│   │   ├── src/{adapter.rs, backend.rs, download.rs, fixture.rs, lib.rs,
+│   │   │         observation.rs, profile.rs, reconcile.rs, security.rs}
+│   │   └── tests/browser_actions_tests.rs
+│   ├── wind-integration-desktop/
+│   │   ├── Cargo.toml
+│   │   ├── README.md
+│   │   ├── integration.toml
+│   │   ├── src/{adapter.rs, bridge.rs, fallback.rs, fixture.rs, lease.rs, lib.rs,
+│   │   │         observation.rs}
+│   │   └── tests/lease_tests.rs
+│   ├── wind-integration-host/
+│   │   ├── ARCHITECTURE.md
+│   │   ├── Cargo.toml
+│   │   ├── README.md
+│   │   ├── src/{fault.rs, gate.rs, host.rs, launcher.rs, lib.rs, plugin.rs,
+│   │   │         process_plugin.rs, rpc.rs, store.rs, transport.rs}
+│   │   └── tests/{gate_tests.rs, host_tests.rs}
+│   ├── wind-integration-mcp/
+│   │   ├── Cargo.toml
+│   │   ├── README.md
+│   │   ├── integration.toml
+│   │   └── src/{adapter.rs, fixture.rs, lib.rs, protocol.rs}
+│   ├── wind-integration-meshy/
+│   │   ├── ARCHITECTURE.md
+│   │   ├── Cargo.toml
+│   │   ├── README.md
+│   │   └── src/{budget.rs, cache.rs, client.rs, download.rs, error.rs, fixture.rs,
+│   │            hash.rs, lib.rs, manifest.rs, orchestrator.rs, request.rs, task.rs,
+│   │            tool.rs, transport.rs}
+│   ├── wind-integration-research/
+│   │   ├── Cargo.toml
+│   │   ├── README.md
+│   │   ├── compatibility.md
+│   │   ├── manifest.toml
+│   │   └── src/{adapter.rs, calculation.rs, claim.rs, error.rs, fixture.rs, lib.rs,
+│   │            normalize.rs, report.rs, source.rs}
+│   ├── wind-integration-sdk/
+│   │   ├── ARCHITECTURE.md
+│   │   ├── Cargo.toml
+│   │   ├── README.md
+│   │   ├── src/{adapter.rs, catalog.rs, conformance.rs, contract.rs, effect.rs, error.rs,
+│   │   │         fixtures.rs, handshake.rs, lib.rs, receipt.rs, rpc.rs, schema.rs}
+│   │   └── tests/rpc_tests.rs
+│   ├── wind-integration-unity/
+│   │   ├── Cargo.toml
+│   │   ├── README.md
+│   │   ├── compatibility.md
+│   │   ├── manifest.toml
+│   │   └── src/{adapter.rs, bridge.rs, diagnostics.rs, discovery.rs, error.rs, fixture.rs,
+│   │            ingest.rs, lib.rs, manifest.rs, resource.rs, scene.rs, version.rs}
+│   ├── wind-integration-unreal/
+│   │   ├── Cargo.toml
+│   │   ├── README.md
+│   │   ├── compatibility.md
+│   │   ├── manifest.toml
+│   │   └── src/{adapter.rs, bridge.rs, checksum.rs, discovery.rs, error.rs, fixture.rs,
+│   │            ingest.rs, lib.rs, manifest.rs, render.rs, resource.rs, sequence.rs,
+│   │            timeline.rs, version.rs}
+│   └── wind-integration-vscode/
+│       ├── Cargo.toml
+│       ├── README.md
+│       ├── integration.toml
+│       ├── src/{adapter.rs, bridge.rs, fixture.rs, lib.rs, presentation.rs}
+│       └── tests/presentation_tests.rs
+│
+├── kernel/
+│   ├── ARCHITECTURE.md
+│   ├── CAPABILITY.toml
+│   ├── README.md
+│   └── wind-kernel/
+│       ├── Cargo.toml
+│       ├── src/{cancellation.rs, error.rs, event.rs, identity.rs, lib.rs, macros.rs, time.rs}
+│       └── tests/{domain_contract.rs, kernel_purity.rs}
+│
+├── migrations/
+│   └── sqlite/{0001_initial.sql, 0002_task_agent_artifact_snapshot.sql,
+│   │            0003_model_gateway.sql, 0004_tool_runtime.sql, 0005_working_set.sql,
+│   │            0006_delegation.sql, 0007_control_execution.sql,
+│   │            0008_control_execution_lifecycle.sql, 0009_integration_dispatch.sql}
+│
+├── platform/
+│   ├── CAPABILITY.toml
+│   └── wind-platform/
+│       ├── ARCHITECTURE.md
+│       ├── Cargo.toml
+│       ├── README.md
+│       ├── src/
+│       │   ├── backup/{error.rs, mod.rs}
+│       │   ├── configuration/
+│       │   │   ├── provider/{load.rs, mod.rs, tests.rs, validate.rs}
+│       │   │   └── {error.rs, loader.rs, mod.rs, model.rs, secret.rs}
+│       │   ├── database/{connection.rs, error.rs, fault.rs, hash.rs, integrity.rs,
+│       │   │             migration.rs, mod.rs, ownership.rs, paths.rs, reader.rs,
+│       │   │             store.rs, transaction.rs}
+│       │   ├── error.rs
+│       │   ├── filesystem/{atomic.rs, error.rs, handle_relative.rs, mod.rs, space.rs}
+│       │   ├── ipc/{frame.rs, mod.rs, peer.rs, pipe.rs}
+│       │   ├── isolation/{broker.rs, channel.rs, mod.rs, profile.rs, trust.rs}
+│       │   ├── launch/mod.rs
+│       │   ├── lib.rs
+│       │   ├── messaging/{bus.rs, mod.rs, pointer.rs}
+│       │   ├── observability/{logging.rs, mod.rs, redact.rs, testing.rs}
+│       │   ├── os/
+│       │   │   ├── portable/{launcher.rs, mod.rs}
+│       │   │   ├── windows/{credentials.rs, job.rs, launcher.rs, mod.rs, process.rs, sandbox.rs}
+│       │   │   └── {capabilities.rs, mod.rs, terminal.rs}
+│       │   ├── process/{env.rs, managed.rs, mod.rs, sandbox.rs, spec.rs, tests.rs}
+│       │   └── restore/{error.rs, mod.rs}
+│       └── tests/{config_contract.rs, handle_relative.rs, ipc_pipe.rs, log_contract.rs,
+│                   migrations.rs, transactions.rs}
+│
+├── protocol/
+│   ├── CAPABILITY.toml
+│   └── wind-protocol/
+│       ├── ARCHITECTURE.md
+│       ├── Cargo.toml
+│       ├── README.md
+│       ├── src/{command.rs, control.rs, error.rs, event.rs, lib.rs, receipt.rs, schema.rs,
+│       │        version.rs}
+│       └── tests/{contracts.rs, dependency_rules.rs, schema_drift.rs}
+│
+├── proxy-requests.jsonl                           [captured request data, không phải source]
+├── pyproject.toml
+│
+├── python/
+│   ├── protocol_fixture/{README.md, __init__.py, worker.py}
+│   └── tests/test_protocol_fixture.py
+│
+├── README.md
+│
+├── runtime/
+│   ├── CAPABILITY.toml
+│   └── wind-runtime/
+│       ├── ARCHITECTURE.md
+│       ├── Cargo.toml
+│       ├── README.md
+│       ├── src/
+│       │   ├── bootstrap/{app.rs, error.rs, id_source.rs, lifecycle.rs, mod.rs}
+│       │   ├── composition/{adapters.rs, chat_commands.rs, core_modules.rs, health.rs*,
+│       │   │                integrations.rs, mod.rs, providers.rs, recovery.rs,
+│       │   │                repositories.rs, router_service.rs, runtime_builder.rs,
+│       │   │                session_commands.rs, test_support.rs*, tooling.rs}
+│       │   ├── control/
+│       │   │   ├── handler/request_support.rs
+│       │   │   └── {client.rs, contract.rs, deliverable.rs, execution.rs, handler.rs,
+│       │   │          integration.rs, mod.rs, pipe_transport.rs, projection.rs,
+│       │   │          server.rs, transport.rs}
+│       │   ├── course/{error.rs, mod.rs, pipeline.rs, runner.rs, schema.rs}
+│       │   ├── diagnostics/{doctor.rs, mod.rs, schema.rs}
+│       │   ├── evolution/{grader.rs, loop.rs, memory.rs, mod.rs, redaction.rs,
+│       │   │              rollback.rs, skills.rs}
+│       │   ├── facade/{agents.rs, artifacts.rs, executions.rs, mod.rs, models.rs,
+│       │   │           sessions.rs, tools.rs}
+│       │   ├── interrupt.rs
+│       │   ├── lib.rs
+│       │   └── schedule/{admission.rs, checkpoint.rs, engine.rs, error.rs, job.rs,
+│       │                 ledger.rs, mod.rs}
+│       └── tests/{app_lifecycle.rs, control_plane.rs, dependency_rules.rs,
+│                   durable_runtime.rs, g03_chat.rs, g04_e2e.rs, g04_stabilization.rs,
+│                   p15_optimization.rs, p19_context_pack.rs, p20_verification_auto.rs,
+│                   p21_closed_loop.rs}
+│
+├── rust-toolchain.toml
+│
+├── schemas/
+│   ├── README.md
+│   ├── {command-envelope.schema.json, control-envelope.schema.json, errors.schema.json,
+│   │   event-envelope.schema.json, ids.schema.json, ipc-v1.schema.json,
+│   │   model-protocol.schema.json, protocol-version.json}
+│   ├── examples/
+│   │   ├── {command-envelope.valid.json, command-receipt.valid.json, error.valid.json,
+│   │   │   event-envelope.valid.json, ipc-error-response.valid.json,
+│   │   │   ipc-handshake-request.valid.json, ipc-plan-response.valid.json}
+│   │   └── invalid/{command-schema-version-2.json, error-unknown-code.json,
+│   │                event-missing-payload.json, ipc-unknown-method.json}
+│   └── tests/{conftest.py, test_contracts.py}
+│
+├── scripts/
+│   ├── acceptance.ps1
+│   ├── benchmark_kira_api.py
+│   ├── benchmark_kira_speed.py
+│   ├── benchmark_openrouter_speed.py
+│   ├── bootstrap.ps1
+│   ├── build.ps1
+│   ├── check-deps.ps1
+│   ├── check.ps1
+│   ├── diagnose-appcontainer.ps1
+│   ├── g02-demo.ps1
+│   ├── g04-evidence.ps1
+│   ├── generate-capability-catalog.py
+│   ├── install.ps1
+│   ├── kira_agent_benchmark.py
+│   ├── lint.ps1
+│   ├── p04-candidate-manifest.py
+│   ├── package-desktop.ps1
+│   ├── package.ps1
+│   ├── release-gate.ps1
+│   ├── router-live-smoke.ps1
+│   ├── run-appcontainer-diagnostics.ps1
+│   ├── runner.ps1
+│   ├── schema.ps1
+│   ├── summarize-cargo-log.py
+│   ├── test.ps1
+│   ├── uninstall.ps1
+│   └── wa00-fault-harness.ps1
+│
+├── services/
+│   └── router/
+│       ├── CAPABILITY.toml
+│       ├── wind-model/
+│       │   ├── ARCHITECTURE.md
+│       │   ├── Cargo.toml
+│       │   ├── README.md
+│       │   ├── data/google-quota-2026-09-21.json
+│       │   ├── src/
+│       │   │   ├── application/{attempt.rs, config.rs, dispatch.rs, error.rs, gateway.rs,
+│       │   │   │              limits.rs, metrics.rs, mod.rs}
+│       │   │   ├── catalog/{error.rs, google_quota.rs, mod.rs, static_catalog.rs,
+│       │   │   │            target_models.rs}
+│       │   │   ├── domain/{access.rs, cancel.rs, capability.rs, credential.rs, error.rs,
+│       │   │   │           message.rs, mod.rs, pricing.rs, provider.rs, request.rs,
+│       │   │   │           response.rs, stream.rs}
+│       │   │   ├── lib.rs
+│       │   │   ├── ports/{credential_port.rs, mod.rs, provider_port.rs}
+│       │   │   ├── routing/
+│       │   │   │   ├── health/store.rs
+│       │   │   │   └── {access.rs, backoff.rs, budget.rs, candidate.rs, health.rs,
+│       │   │   │          instance.rs, mod.rs, options.rs, timeouts.rs}
+│       │   │   ├── schema.rs
+│       │   │   └── streaming/{assembler.rs, mod.rs}
+│       │   └── tests/{catalog_tests.rs, limiter_tests.rs, model_access_policy.rs,
+│       │               model_contract.rs, model_schema_drift.rs, provider_reliability.rs,
+│       │               router_tests.rs, stream_invariants.rs}
+│       └── wind-router/
+│           ├── ARCHITECTURE.md
+│           ├── Cargo.toml
+│           ├── README.md
+│           ├── src/
+│           │   ├── persistence/schema.rs
+│           │   └── {admin.rs, budget.rs, budget_journal.rs, client.rs,
+│           │       credential_config.rs, dispatch.rs, fault.rs, http.rs, ids.rs,
+│           │       lib.rs, main.rs, metrics.rs, network.rs*, persistence.rs, pool.rs,
+│           │       production.rs, progress.rs, protocol.rs, quota_scope.rs, report.rs,
+│           │       retention.rs, router.rs, runner_support.rs, security.rs, state.rs,
+│           │       timeout.rs}
+│           └── tests/
+│               ├── support/mod.rs
+│               └── {p02_budget_crash.rs, p02_budget_durability.rs, p02_capture_stream.rs,
+│                   p02_live_probes.rs, p02_provider_process.rs, p02_quota_scope.rs,
+│                   router_binary_baseline.rs, router_contract.rs, router_dispatch_wait.rs,
+│                   router_live_smoke.rs, router_persistence_and_recovery.rs,
+│                   router_phase7_integration.rs, router_phase7_multiprocess.rs,
+│                   router_production_config.rs, router_quota_pool.rs, router_retention.rs,
+│                   router_stream_timeouts.rs}
+│
+├── skills/
+│   └── builtin/repo-tour/1.0.0/
+│       ├── SKILL.md
+│       ├── examples/example.md
+│       ├── manifest.toml
+│       ├── provenance.json
+│       ├── schemas/{input.json, output.json}
+│       └── tests/fixture.json
+│
+├── spikes/
+│   ├── Cargo.lock
+│   ├── Cargo.toml
+│   ├── README.md
+│   ├── SP-01-sandbox/{Cargo.toml, evidence/run.json, src/{bin/helper.rs, main.rs}}
+│   ├── SP-02-process-tree/{Cargo.toml, evidence/run.json,
+│   │                       src/{bin/tree_child.rs, main.rs}}
+│   ├── SP-03-sqlite/{Cargo.toml, evidence/run.json,
+│   │                  src/{bin/crash_writer.rs, main.rs, schema.rs}}
+│   ├── SP-04-artifact/{Cargo.toml, evidence/run.json,
+│   │                     src/{bin/crash_writer.rs, main.rs, store.rs}}
+│   ├── SP-05-ipc/{Cargo.toml, evidence/run.json, src/main.rs}
+│   ├── SP-06-provider/{Cargo.toml, evidence/run.json, src/main.rs}
+│   ├── SP-07-recording/evidence/run.json
+│   └── target/                                    [OMITTED: Cargo build output]
+│
+├── SUPPORT_MATRIX.md
+├── target/                                        [OMITTED: Cargo build output]
+│
+├── tests/
+│   ├── README.md
+│   ├── acceptance/
+│   │   ├── README.md
+│   │   ├── benchmark_spec_test.ps1
+│   │   ├── p21_campaign_spec_test.ps1
+│   │   └── p23_install_test.ps1
+│   ├── architecture/
+│   │   ├── README.md
+│   │   ├── ai_navigation.rs
+│   │   ├── cyclic_dependencies.rs
+│   │   ├── dependency_direction.rs
+│   │   ├── file_size.rs
+│   │   ├── forbidden_imports.rs
+│   │   ├── metadata.valid.json
+│   │   ├── metadata.violation.json
+│   │   ├── module_boundaries.rs
+│   │   └── public_surface.rs
+│   ├── config/README.md
+│   ├── contracts/README.md
+│   └── system/
+│       ├── beta_isolation/gates.rs
+│       ├── delegation/{budget.rs, recovery_context.rs, resource_arbitration.rs,
+│       │                task_dag.rs, worker_fencing.rs}
+│       ├── engine_recovery/gates.rs
+│       ├── installation/gates.rs
+│       ├── integration_gate/{browser.rs, conformance.rs, desktop.rs, gate.rs, mcp.rs}
+│       ├── memory_skills/gates.rs
+│       ├── promotion/gates.rs
+│       ├── recording/gates.rs
+│       ├── restore/gates.rs
+│       ├── soak/gates.rs
+│       ├── upgrade/gates.rs
+│       ├── p01_desktop_mission.rs
+│       ├── p01_execution_lifecycle.rs
+│       ├── p01_mission_contract.rs
+│       ├── p02_credential_durability.rs
+│       ├── p02_durable_execution.rs*
+│       ├── p03_execution_broker.rs*
+│       ├── p03_integration_dispatch.rs
+│       ├── p04_desktop_alpha.rs
+│       ├── wp01_foundation.rs
+│       ├── wp02_provider_cost.rs
+│       ├── wp03_goal_deliverable.rs
+│       ├── wp04_desktop_app.rs
+│       ├── wp05_native_bridges.rs
+│       ├── wp06_recording.rs
+│       ├── wp07_course_pilot.rs
+│       ├── wp08_schedule_recovery.rs
+│       ├── wp09_meshy_asset.rs
+│       ├── wp10_blender_interchange.rs
+│       ├── wp11_unreal_cinematic.rs
+│       ├── wp12_evolution_memory.rs
+│       ├── wp13_unity_slice.rs
+│       └── wp14_release_v1.rs
+│
+├── uv.lock
+├── WIND_AGENT_ARCHITECTURE_ANALYSIS.html*
+├── WIND_AGENT_ARCHITECTURE_VNEXT.html*
+├── WIND_AGENT_RUNTIME.md
+├── WindAgent_Completion_Plan_Decider_v4.md
+├── WindAgent_Completion_Plan_Real_Acceptance_v3.md
+├── WindAgent_Feature_Remediation_Plan_eea879a_v2 (1).md
+├── WindAgent_Feature_Remediation_Plan_eea879a_v2.md
+└── WindAgent_Feature_Test_Prompt.md</pre>
+      </details>
+      <h3>File đặc biệt cần đọc trước</h3>
+      <ul>
+        <li><code>Cargo.toml</code> và <code>rust-toolchain.toml</code>: workspace và toolchain.</li>
+        <li><code>apps/host/src/main.rs</code>, <code>apps/cli/src/main.rs</code>, <code>apps/desktop-app/src/main.rs</code>: executable entrypoints.</li>
+        <li><code>runtime/wind-runtime/src/control/handler.rs</code> và <code>control/execution.rs</code>: mission path.</li>
+        <li><code>protocol/wind-protocol/src/schema.rs</code> và <code>schemas/</code>: schema source/artifact.</li>
+        <li><code>scripts/generate-capability-catalog.py</code> và <code>docs/architecture/capability-catalog.json</code>: catalog.</li>
+        <li><code>migrations/sqlite/0001_initial.sql</code> đến <code>0009_integration_dispatch.sql</code>: schema history.</li>
+      </ul>
+    </section>
+
+    <section id="workspace">
+      <h2>5. Danh mục 37 workspace member</h2>
+      <p>Nguồn: <code>Cargo.toml:3-41</code>. Bảng này là inventory để người mới biết crate nào thuộc domain, application, infrastructure hay product.</p>
+      <details open>
+        <summary>4.1. Core và capability</summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Crate / path</th><th>Entrypoint</th><th>Trách nhiệm</th><th>Boundary</th></tr></thead>
+            <tbody>
+              <tr><td>1</td><td><code>kernel/wind-kernel</code></td><td><code>src/lib.rs</code></td><td>Typed ID, error, clock, cancellation, neutral event metadata.</td><td><span class="badge target">FOUNDATION</span></td></tr>
+              <tr><td>2</td><td><code>capabilities/agent/wind-agent</code></td><td><code>src/lib.rs</code></td><td>Turn state, coding loop, completion, termination, verification, delegation, scheduler.</td><td><span class="badge target">DOMAIN</span></td></tr>
+              <tr><td>3</td><td><code>services/router/wind-model</code></td><td><code>src/lib.rs</code></td><td>Model domain, catalog, provider ports, routing, streaming, gateway.</td><td><span class="badge target">DOMAIN + PORT</span></td></tr>
+              <tr><td>4</td><td><code>capabilities/execution/wind-tooling</code></td><td><code>src/lib.rs</code></td><td>Tool vocabulary, argument validation, attempt và lifecycle semantics.</td><td><span class="badge target">DOMAIN</span></td></tr>
+              <tr><td>5</td><td><code>capabilities/agent/session/wind-session</code></td><td><code>src/lib.rs</code></td><td>Session lifecycle, history, snapshot, projection, recovery.</td><td><span class="badge target">DOMAIN</span></td></tr>
+              <tr><td>6</td><td><code>capabilities/intelligence/context/wind-context</code></td><td><code>src/lib.rs</code></td><td>Instruction hierarchy, context assembly, budget, planner, pack, working set.</td><td><span class="badge target">DOMAIN</span></td></tr>
+              <tr><td>7</td><td><code>capabilities/intelligence/wind-code-intelligence</code></td><td><code>src/lib.rs</code></td><td>L1 facts, L2 graph, code queries, ranking, index semantics.</td><td><span class="badge target">DOMAIN</span></td></tr>
+              <tr><td>8</td><td><code>capabilities/memory/wind-memory</code></td><td><code>src/lib.rs</code></td><td>Evidence collection, lessons, scoped retrieval, invalidation.</td><td><span class="badge target">DOMAIN</span></td></tr>
+              <tr><td>9</td><td><code>capabilities/skills/wind-skills</code></td><td><code>src/lib.rs</code></td><td>Manifest, resolver, registry, pinning, rollback, generation.</td><td><span class="badge target">DOMAIN</span></td></tr>
+              <tr><td>10</td><td><code>capabilities/evolution/wind-evolution</code></td><td><code>src/lib.rs</code></td><td>Candidate, experiment, beta activation, proposal lifecycle.</td><td><span class="badge target">DOMAIN</span></td></tr>
+              <tr><td>11</td><td><code>evaluation/wind-evaluation</code></td><td><code>src/lib.rs</code></td><td>Task sets, grading, regression, holdout, release evaluation.</td><td><span class="badge current">QUALITY DOMAIN</span></td></tr>
+              <tr><td>12</td><td><code>capabilities/security/wind-security</code></td><td><code>src/lib.rs</code></td><td>Policy, approval, sandbox preflight, capability broker, grants.</td><td><span class="badge target">SECURITY DOMAIN</span></td></tr>
+              <tr><td>13</td><td><code>capabilities/workspace/wind-workspace</code></td><td><code>src/lib.rs</code></td><td>Path authority, protected paths, resource identity, leases, worktrees.</td><td><span class="badge target">DOMAIN</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <details open>
+        <summary>4.2. Infrastructure, runtime và development support</summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Crate / path</th><th>Entrypoint</th><th>Trách nhiệm</th><th>Boundary</th></tr></thead>
+            <tbody>
+              <tr><td>14</td><td><code>platform/wind-platform</code></td><td><code>src/lib.rs</code></td><td>SQLite, filesystem, process, IPC, config, logging, isolation, backup/restore.</td><td><span class="badge current">MECHANICS</span></td></tr>
+              <tr><td>15</td><td><code>adapters/wind-adapters</code></td><td><code>src/lib.rs</code></td><td>Legacy centralized persistence/provider/tools/secrets/artifact/intelligence adapters.</td><td><span class="badge bad">LEGACY</span></td></tr>
+              <tr><td>16</td><td><code>runtime/wind-runtime</code></td><td><code>src/lib.rs</code></td><td>Composition root, facades, control plane, diagnostics, recovery, worker orchestration.</td><td><span class="badge target">APPLICATION</span></td></tr>
+              <tr><td>17</td><td><code>protocol/wind-protocol</code></td><td><code>src/lib.rs</code></td><td>Command/event/control envelope, version, error, schema generator.</td><td><span class="badge target">WIRE CONTRACT</span></td></tr>
+              <tr><td>18</td><td><code>crates/wind-fixtures</code></td><td><code>src/lib.rs</code></td><td>Deterministic clock, ID, provider, tool, worker, workspace test doubles.</td><td><span class="badge internal">DEV ONLY</span></td></tr>
+              <tr><td>19</td><td><code>crates/wind-architecture-tests</code></td><td><code>src/lib.rs</code></td><td>Architecture guardrail helper và test registration.</td><td><span class="badge internal">DEV ONLY</span></td></tr>
+              <tr><td>20</td><td><code>services/router/wind-router</code></td><td><code>src/lib.rs</code>, <code>src/main.rs</code></td><td>Standalone model-router HTTP/SSE, quota, dispatch, timeout, persistence, admin.</td><td><span class="badge current">SERVICE</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <details open>
+        <summary>4.3. Applications</summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Crate / path</th><th>Entrypoint</th><th>Trách nhiệm</th><th>Target role</th></tr></thead>
+            <tbody>
+              <tr><td>21</td><td><code>apps/cli</code></td><td><code>src/main.rs</code>, <code>src/lib.rs</code></td><td><code>wind</code>: chat/run, session, backup, schema, config, router, control client.</td><td>Client/admin; mission qua host.</td></tr>
+              <tr><td>22</td><td><code>apps/host</code></td><td><code>src/main.rs</code>, <code>src/lib.rs</code></td><td>Standalone durable host, named-pipe server, runtime owner.</td><td>Single authoritative host.</td></tr>
+              <tr><td>23</td><td><code>apps/supervisor</code></td><td><code>src/main.rs</code>, <code>src/lib.rs</code></td><td>Process lifecycle, restart/backoff, release, promotion, rollback, recovery.</td><td>Thin process owner; không domain.</td></tr>
+              <tr><td>24</td><td><code>apps/desktop</code></td><td><code>src/main.rs</code>, <code>src/lib.rs</code></td><td>Desktop contract shell và view models.</td><td>Shared presentation/contract nếu cần.</td></tr>
+              <tr><td>25</td><td><code>apps/desktop-app</code></td><td><code>src/main.rs</code>, <code>src/lib.rs</code></td><td>Tauri app, onboarding, missions, runs, settings, host/router lifecycle.</td><td>Product UI duy nhất.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <details>
+        <summary>4.4. Integrations</summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Crate / path</th><th>Entrypoint</th><th>Trách nhiệm</th><th>Target role</th></tr></thead>
+            <tbody>
+              <tr><td>26</td><td><code>integrations/wind-integration-sdk</code></td><td><code>src/lib.rs</code></td><td>Integration contract, handshake, catalog pinning, RPC, receipt, replay matrix.</td><td>Public plugin contract.</td></tr>
+              <tr><td>27</td><td><code>integrations/wind-integration-host</code></td><td><code>src/lib.rs</code></td><td>Execution gate, plugin registry, process launcher, framed RPC, reconciliation.</td><td>Plugin transport, không tự quyết định policy.</td></tr>
+              <tr><td>28</td><td><code>integrations/wind-integration-browser</code></td><td><code>src/lib.rs</code></td><td>Browser profiles, observations, downloads, submit reconciliation.</td><td>Vertical adapter.</td></tr>
+              <tr><td>29</td><td><code>integrations/wind-integration-desktop</code></td><td><code>src/lib.rs</code></td><td>Windows accessibility observation, leases, guarded fallback.</td><td>Vertical adapter.</td></tr>
+              <tr><td>30</td><td><code>integrations/wind-integration-vscode</code></td><td><code>src/lib.rs</code></td><td>VS Code allowlist, buffer conflict guard, presentation worktree.</td><td>Vertical adapter.</td></tr>
+              <tr><td>31</td><td><code>integrations/wind-integration-mcp</code></td><td><code>src/lib.rs</code></td><td>MCP manifest, schema validation, adapter, fixture server.</td><td>Vertical adapter.</td></tr>
+              <tr><td>32</td><td><code>integrations/capture</code></td><td><code>src/lib.rs</code></td><td>Recording state machine, encoder, audio/video segments, recovery.</td><td>Vertical adapter.</td></tr>
+              <tr><td>33</td><td><code>integrations/wind-integration-unity</code></td><td><code>src/lib.rs</code></td><td>Unity discovery, bridge, ingest, checkpoint, diagnostics.</td><td>Vertical adapter.</td></tr>
+              <tr><td>34</td><td><code>integrations/wind-integration-unreal</code></td><td><code>src/lib.rs</code></td><td>Unreal discovery, bridge, cinematic sequence, render, timeline.</td><td>Vertical adapter.</td></tr>
+              <tr><td>35</td><td><code>integrations/wind-integration-research</code></td><td><code>src/lib.rs</code></td><td>Research ledger, calculations, claims, provenance, verification.</td><td>Vertical adapter.</td></tr>
+              <tr><td>36</td><td><code>integrations/wind-integration-meshy</code></td><td><code>src/lib.rs</code></td><td>Meshy task lifecycle, budget, cache, asset manifest, transport.</td><td>Vertical adapter.</td></tr>
+              <tr><td>37</td><td><code>integrations/wind-integration-blender</code></td><td><code>src/lib.rs</code></td><td>Blender discovery, headless scripting, scene validation, export.</td><td>Vertical adapter.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <section id="runtime">
+      <h2>6. Tổ chức file runtime chi tiết</h2>
+      <h3>5.1. CURRENT — cây file hiện tại</h3>
+      <div class="tree">runtime/wind-runtime/src/
+├── lib.rs                    # public exports; hiện còn quá rộng
+├── bootstrap/                 # config, app context, startup lifecycle, ID source
+├── composition/               # composition root và wiring
+│   ├── runtime_builder.rs     # startup order, WindRuntime
+│   ├── core_modules.rs        # RuntimeCore, CommandDispatcher
+│   ├── repositories.rs        # storage paths, ownership, repositories
+│   ├── providers.rs           # catalog, credentials, gateway, model port
+│   ├── tooling.rs             # tool pipeline, approval, sandbox
+│   ├── adapters.rs            # typed port adapters
+│   ├── recovery.rs            # durable state classification
+│   ├── integrations.rs        # integration runtime/gate composition
+│   ├── router_service.rs      # scripted/router service helpers
+│   ├── health.rs              # degraded/sticky health state
+│   ├── chat_commands.rs       # turn submit/cancel commands
+│   ├── session_commands.rs    # session lifecycle commands
+│   └── test_support.rs        # test-only composition helpers
+├── control/                   # inbound control plane
+│   ├── contract.rs            # service contract
+│   ├── client.rs              # ControlClient
+│   ├── server.rs              # ControlServer
+│   ├── transport.rs           # transport abstraction
+│   ├── pipe_transport.rs      # Windows named pipe
+│   ├── handler.rs             # method dispatch
+│   ├── handler/request_support.rs
+│   ├── execution.rs           # worker, claim, heartbeat, terminal commit
+│   ├── deliverable.rs         # patch/verification delivery
+│   ├── projection.rs          # control projection
+│   └── integration.rs         # integration control methods
+├── facade/                    # typed application facades
+│   ├── agents.rs
+│   ├── sessions.rs
+│   ├── models.rs
+│   ├── tools.rs
+│   ├── executions.rs
+│   ├── artifacts.rs
+│   └── mod.rs
+├── diagnostics/               # doctor, schema diagnostics
+├── course/                    # course/recording workflow; chưa phải core mission
+├── schedule/                  # calendar/long-task scheduling; scope riêng
+├── evolution/                 # evolution/memory/rollback; target owner khác
+└── interrupt.rs               # console cancellation adapter</div>
+      <h3>5.2. TARGET — tổ chức runtime được đề xuất</h3>
+      <div class="tree">runtime/wind-runtime/src/
+├── lib.rs                    # chỉ public API cần thiết
+├── public.rs                 # owned facade types, không re-export internals
+├── control/                   # inbound adapter
+│   ├── mod.rs                # ControlServer/ControlClient surface
+│   ├── contract.rs            # request/response mapping
+│   ├── mission.rs             # mission_submit/get/cancel
+│   ├── execution.rs           # execution_get/cancel/reconcile
+│   ├── settings.rs            # settings/credentials
+│   ├── integration.rs         # integration methods
+│   ├── server.rs
+│   ├── client.rs
+│   └── transport/             # pipe + loopback implementations
+├── application/               # orchestration, không wire DTO
+│   ├── mission_service.rs     # accept/idempotency/atomic intent
+│   ├── execution_dispatcher.rs# bounded queue/claim/heartbeat/recovery
+│   ├── agent_service.rs       # gọi wind-agent qua typed port
+│   ├── model_service.rs       # ModelPort façade
+│   └── effect_service.rs      # authorize → execute → receipt
+├── composition/               # chỉ wiring dependency
+│   ├── runtime_builder.rs
+│   ├── providers.rs
+│   ├── persistence.rs
+│   ├── tooling.rs
+│   ├── integrations.rs
+│   └── health.rs
+├── bootstrap/                 # startup/shutdown/recovery
+├── diagnostics/               # read-only diagnostics
+└── experimental/              # course/schedule/evolution nếu chưa production
+    ├── course/
+    ├── schedule/
+    └── evolution/</div>
+      <div class="callout blue"><b>Không cần tạo file mới ngay:</b> mục tiêu đầu tiên là thu hẹp trách nhiệm và public API. Có thể giữ tên file hiện tại, sau đó tách module khi đã có test boundary.</div>
+      <h3>5.3. Trách nhiệm từng module</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Module</th><th>Được làm</th><th>Không được làm</th><th>Target</th></tr></thead>
+          <tbody>
+            <tr><td><code>control/</code></td><td>Parse protocol, auth context, gọi application service, trả receipt.</td><td>SQL trực tiếp, gọi model/tool, chứa state transition.</td><td>Inbound adapter.</td></tr>
+            <tr><td><code>application/</code></td><td>Điều phối use case, transaction boundary, idempotency, recovery.</td><td>Wire DTO, OS mechanics, provider implementation.</td><td>Trái tim ứng dụng.</td></tr>
+            <tr><td><code>composition/</code></td><td>Khởi tạo và nối các port.</td><td>Business rules hoặc public re-export.</td><td>Chỉ wiring.</td></tr>
+            <tr><td><code>facade/</code></td><td>API application rõ ràng cho agent/session/model/tool.</td><td>Trả storage/repository handle ra ngoài.</td><td>Owned DTO.</td></tr>
+            <tr><td><code>experimental/</code></td><td>Giữ feature chưa được product wire.</td><td>Xuất hiện như production API mặc định.</td><td>Cô lập khỏi core path.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="capabilities">
+      <h2>7. Tổ chức capability và dependency</h2>
+      <h3>6.1. Mẫu folder chuẩn cho một capability</h3>
+      <div class="tree">capabilities/&lt;capability&gt;/
+├── CAPABILITY.toml       # id, owner, tables, state machines, deps, tests
+├── README.md             # entrypoint và use case
+├── ARCHITECTURE.md       # authority, invariant, forbidden imports
+├── src/
+│   ├── lib.rs            # public capability surface
+│   ├── domain/           # types, state machine, invariant
+│   ├── ports/            # repository/model/effect interfaces
+│   ├── application/      # use case dùng ports
+│   └── adapters/         # chỉ khi capability sở hữu implementation riêng
+└── tests/                # unit/contract/system cạnh owner</div>
+      <h3>6.2. Capability map</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Capability</th><th>Domain state machine</th><th>Ports</th><th>Implementation thường nằm ở</th><th>Không được import</th></tr></thead>
+          <tbody>
+            <tr><td><code>agent</code></td><td>Turn, task, agent run, delegation, budget, recovery.</td><td>Model, tool, repository, verifier, context.</td><td><code>wind-agent</code> + <code>wind-session</code>.</td><td>SQLite, reqwest, Tauri, Win32.</td></tr>
+            <tr><td><code>execution</code></td><td>Tool operation, attempt, result, verification.</td><td>Effect executor, receipt, policy decision.</td><td><code>wind-tooling</code>, <code>wind-adapters/tools</code>.</td><td>Domain quyết định trong adapter.</td></tr>
+            <tr><td><code>security</code></td><td>Policy decision, approval, grant, capability outcome.</td><td>Approval store, audit sink, sandbox preflight.</td><td><code>wind-security</code>.</td><td>Process/UI/renderer; không tự execute side effect.</td></tr>
+            <tr><td><code>workspace</code></td><td>Workspace identity, protected path, resource lease, worktree.</td><td>Canonical path, filesystem authority.</td><td><code>wind-workspace</code> + <code>wind-platform</code>.</td><td>Provider/model internals.</td></tr>
+            <tr><td><code>intelligence</code></td><td>Context pack, working set, code facts, relation, ranking.</td><td>Index, parser, context budget.</td><td><code>wind-context</code>, <code>wind-code-intelligence</code>, adapter parser.</td><td>Runtime startup hoặc UI state.</td></tr>
+            <tr><td><code>router</code></td><td>Request lifecycle, provider attempt, retry, quota, health.</td><td>Provider transport, credential resolver.</td><td><code>wind-model</code>, <code>wind-router</code>.</td><td>Tool execution, workspace mutation.</td></tr>
+            <tr><td><code>memory</code>/<code>skills</code>/<code>evolution</code></td><td>Evidence, lesson, skill package, candidate, activation.</td><td>Repository, evaluator, trusted promotion.</td><td>Crate capability tương ứng; composition khi cần.</td><td>UI presentation và secret material.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>6.3. Dependency direction</h3>
+      <div class="flow">
+        <div class="node"><strong>apps</strong>UI/client</div><span class="arrow">→</span>
+        <div class="node"><strong>runtime</strong>application</div><span class="arrow">→</span>
+        <div class="node"><strong>capabilities</strong>domain + ports</div><span class="arrow">→</span>
+        <div class="node"><strong>kernel/protocol</strong>primitives</div>
+      </div>
+      <div class="flow">
+        <div class="node"><strong>adapters</strong>implement ports</div><span class="arrow">→</span>
+        <div class="node"><strong>platform</strong>mechanics</div>
+      </div>
+      <p class="small">Infrastructure được inject vào runtime composition; domain không import ngược lại infrastructure.</p>
+    </section>
+
+    <section id="infra">
+      <h2>8. Infrastructure và file organization</h2>
+      <details open>
+        <summary>7.1. Platform mechanics</summary>
+        <div class="tree">platform/wind-platform/src/
+├── database/       # SQLite, transaction, migration, read pool
+├── filesystem/     # atomic write, artifact mechanics
+├── process/        # ProcessManager, Job Object, timeout
+├── ipc/            # named pipe, frame, peer policy
+├── os/             # Windows probes, terminal, sandbox
+├── isolation/      # trust zones, protected paths
+├── configuration/  # typed config loader
+├── observability/  # logging, redaction
+├── messaging/      # event bus primitives
+├── launch/         # verified executable launch
+├── backup/         # backup plan and manifest
+└── restore/        # restore and effect reconciliation</div>
+        <p>Quy tắc: chỉ cung cấp mechanics và typed primitives; không chứa capability transition hoặc provider policy.</p>
+      </details>
+      <details>
+        <summary>7.2. Adapters hiện tại và hướng gom</summary>
+        <div class="tree">adapters/wind-adapters/src/
+├── persistence/     # agent, session, tooling, model, security, integration rows
+├── providers/      # HTTP/SSE, scripted, OpenRouter, health
+├── tools/          # registry, pipeline, concrete tools, verification
+├── secrets/        # references, OS/env stores, redaction
+├── filesystem/     # artifact storage
+├── intelligence/   # parser, index, resolver, persistence
+├── messaging/      # command runtime, event store
+├── meshy/          # transport helper
+└── agent/          # repository bindings, planner/context helpers</div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Vùng</th><th>Hiện tại</th><th>Target ownership</th><th>Cách gom</th></tr></thead>
+            <tbody>
+              <tr><td><code>persistence/</code></td><td>Một crate chứa repository cho nhiều capability.</td><td>Repository binding theo owner capability.</td><td>Giữ crate, gom namespace/owner trước; split vật lý sau.</td></tr>
+              <tr><td><code>providers/</code></td><td>Provider transport và scripted test.</td><td>Router transport/test double.</td><td>Không để runtime sở hữu retry.</td></tr>
+              <tr><td><code>tools/</code></td><td>Tool implementation và pipeline.</td><td>Tool lifecycle + effect pipeline.</td><td>Concrete tool không tự authorize lần hai.</td></tr>
+              <tr><td><code>intelligence/</code></td><td>Parser, index, code intelligence.</td><td>Capability intelligence + adapter implementation.</td><td>Tách domain facts khỏi parser/index mechanics.</td></tr>
+              <tr><td><code>secrets/</code></td><td>Reference/store/OS integration.</td><td>Host/router secret boundary.</td><td>Không re-export secret value ra runtime root.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <details>
+        <summary>7.3. Protocol, Router và Integrations</summary>
+        <div class="grid-3">
+          <div class="card"><strong><code>wind-protocol</code></strong><span>Wire DTO, version, error, schema. Không repository/state machine/business service.</span></div>
+          <div class="card"><strong><code>wind-router</code></strong><span>Queue, dispatch, retry/fallback, quota, health, persistence, HTTP/SSE, admin.</span></div>
+          <div class="card"><strong><code>wind-integration-host</code></strong><span>Plugin registry, process launcher, framed RPC, ExecutionGate, receipt/reconcile.</span></div>
+        </div>
+        <div class="tree">integrations/
+├── wind-integration-sdk/    # plugin contract
+├── wind-integration-host/   # plugin transport + gate
+├── wind-integration-browser/
+├── wind-integration-desktop/
+├── wind-integration-vscode/
+├── wind-integration-mcp/
+├── capture/
+├── wind-integration-unity/
+├── wind-integration-unreal/
+├── wind-integration-research/
+├── wind-integration-meshy/
+└── wind-integration-blender/</div>
+        <p>Integration adapter chỉ cung cấp vertical behavior. Không tự cấp grant, tự retry effect hoặc tự kết luận mission success.</p>
+      </details>
+      <details>
+        <summary>7.4. Apps và entrypoint</summary>
+        <div class="tree">apps/
+├── cli/
+│   ├── src/main.rs
+│   ├── src/lib.rs
+│   ├── src/runtime_support.rs
+│   └── src/commands/          # chat, control, config, router, tooling...
+├── host/
+│   ├── src/main.rs
+│   ├── src/lib.rs             # runtime owner + control server
+│   └── src/args.rs
+├── supervisor/
+│   ├── src/main.rs
+│   └── src/lib.rs             # process lifecycle; target giữ mỏng
+├── desktop/
+│   └── src/                   # shared contract/view models
+└── desktop-app/
+    ├── src/main.rs             # Tauri commands
+    ├── src/lib.rs
+    └── src/core.rs             # onboarding, host/router lifecycle, settings</div>
+        <p>Target: Desktop là product UI; CLI là client; host là authoritative runtime; supervisor là process wrapper tùy deployment.</p>
+      </details>
+    </section>
+
+    <section id="data">
+      <h2>9. Data, config, schema và tài liệu</h2>
+      <h3>8.1. Storage root</h3>
+      <div class="tree">.wind/
+├── state/wind.db              # runtime durable state
+├── artifacts/                 # artifact files
+├── snapshots/                 # session projections
+├── backups/                   # backup manifests/files
+├── tmp/                       # atomic temp writes
+├── quarantine/                # unresolved external effects
+└── runtime/writer.lock.db     # single-writer lock</div>
+      <h3>8.2. SQLite migrations</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Migration</th><th>Nội dung</th><th>Owner cần ghi rõ</th></tr></thead>
+          <tbody>
+            <tr><td><code>0001_initial.sql</code></td><td>Principals, workspaces, sessions, turns, events, command idempotency.</td><td>Agent/session + platform migration ledger.</td></tr>
+            <tr><td><code>0002_task_agent_artifact_snapshot.sql</code></td><td>Tasks, attempts, agents, agent runs, artifacts, orphan ledger, snapshots.</td><td>Agent/workspace.</td></tr>
+            <tr><td><code>0003_model_gateway.sql</code></td><td>Model requests, usage, messages, model tool calls.</td><td>Router/model.</td></tr>
+            <tr><td><code>0004_tool_runtime.sql</code></td><td>Tool operations, attempts, results, approvals, verification, checkpoints, process registry.</td><td>Execution/security.</td></tr>
+            <tr><td><code>0005_working_set.sql</code></td><td>Durable task-scoped working set.</td><td>Intelligence/context.</td></tr>
+            <tr><td><code>0006_delegation.sql</code></td><td>Task DAG, assignments, worker results, budgets, leases, grants.</td><td>Agent/workspace/security.</td></tr>
+            <tr><td><code>0007_control_execution.sql</code></td><td>Durable coding queue, claim generation, lease, terminal result.</td><td>Execution/application; phải ghi rõ.</td></tr>
+            <tr><td><code>0008_control_execution_lifecycle.sql</code></td><td>Cancellation và reconciliation lifecycle.</td><td>Execution/application.</td></tr>
+            <tr><td><code>0009_integration_dispatch.sql</code></td><td>Integration operations và receipts.</td><td>Execution/integration; phải ghi rõ.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>8.3. Config</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>File</th><th>Vai trò</th><th>Secret policy</th></tr></thead>
+          <tbody>
+            <tr><td><code>config/wind.toml</code></td><td>Runtime root, storage, queue, durability, diagnostics.</td><td>Không chứa secret.</td></tr>
+            <tr><td><code>config/agents.toml</code></td><td>Agent instructions và capability content.</td><td>Instruction không cấp quyền.</td></tr>
+            <tr><td><code>config/tools.toml</code></td><td>Sandbox, approval TTL, budget, verification, mutation gate.</td><td>Không lưu credential.</td></tr>
+            <tr><td><code>config/providers.toml</code></td><td>Provider instances, credential references, gateway limits.</td><td>Chỉ reference <code>secret://</code>/<code>env://</code>.</td></tr>
+            <tr><td><code>config/sandbox.toml</code></td><td>Process/network isolation.</td><td>Fail closed.</td></tr>
+            <tr><td><code>config/policy.toml</code></td><td>ALLOW/ASK/DENY precedence và side-effect rules.</td><td>Không model-controlled.</td></tr>
+            <tr><td><code>config/logging.toml</code></td><td>JSON logging, destination, rotation.</td><td>Luôn redact.</td></tr>
+            <tr><td><code>config/test-deadlines.json</code></td><td>Timeout theo test category.</td><td>Không production secret.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>8.4. Documentation organization</h3>
+      <div class="tree">docs/
+├── architecture/       # current/target contracts
+├── contracts/          # wire và capability contracts
+├── adr/                # decisions
+├── operations/         # runbook, installation, operations
+├── development/        # phase history; không phải current map
+├── reports/            # completion reports
+└── refactor/            # migration ledger và lịch sử</div>
+      <div class="callout warn">Mọi tài liệu phải có nhãn: <code>CURRENT</code>, <code>TARGET</code>, <code>HISTORICAL</code>, <code>EXPERIMENTAL</code> hoặc <code>EVIDENCE</code>. <code>ARCHITECTURE.md</code> là current source of truth.</div>
+    </section>
+
+    <section id="deps">
+      <h2>10. Dependency rules và public surface</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Layer</th><th>Được import</th><th>Không được import</th><th>Test bảo vệ</th></tr></thead>
+          <tbody>
+            <tr><td><code>apps</code></td><td>Protocol, runtime control/facade, presentation DTO.</td><td><code>rusqlite</code>, secret store, scheduler, physical adapter.</td><td><code>forbidden_imports.rs</code>, <code>public_surface.rs</code>.</td></tr>
+            <tr><td><code>runtime</code></td><td>Capability ports, platform/adapters qua composition.</td><td>Domain transition mới, raw SQL trong public API.</td><td><code>dependency_direction.rs</code>, <code>module_boundaries.rs</code>.</td></tr>
+            <tr><td><code>capabilities</code></td><td>Kernel, protocol, typed ports.</td><td>SQLite, HTTP client, Win32, Tauri, concrete tool.</td><td><code>forbidden_imports.rs</code>, <code>dependency_direction.rs</code>.</td></tr>
+            <tr><td><code>adapters</code></td><td>Capability ports, platform mechanics.</td><td>Quyết định business validity hoặc transition.</td><td><code>module_boundaries.rs</code>, catalog ownership.</td></tr>
+            <tr><td><code>platform</code></td><td>Kernel và OS/stdlib.</td><td>Capability business implementation.</td><td><code>dependency_direction.rs</code>.</td></tr>
+            <tr><td><code>protocol</code></td><td>Serialization primitives.</td><td>Repository, routing policy, state machine.</td><td><code>contracts.rs</code>, schema drift.</td></tr>
+            <tr><td><code>router</code></td><td>Model/provider ports, platform mechanics.</td><td>Tool execution, workspace mutation.</td><td>Router contract tests.</td></tr>
+            <tr><td><code>integrations</code></td><td>SDK, execution ports, security/workspace contracts.</td><td>Self-grant, blind retry, direct scheduler.</td><td>Integration gate/conformance.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Public API vNext</h3>
+      <div class="grid-2">
+        <div class="card"><strong>Được public</strong><span><code>RuntimeOptions</code>, <code>WindRuntime</code>, <code>RuntimeControl</code>, <code>ControlClient</code>, <code>ControlServer</code>, <code>AppError</code>.</span></div>
+        <div class="card"><strong>Không public</strong><span><code>Storage</code>, <code>Repository</code>, <code>SecretStore</code>, provider client, raw tool, integration implementation, <code>rusqlite</code>.</span></div>
+      </div>
+    </section>
+
+    <section id="migration">
+      <h2>11. Lộ trình chuyển đổi</h2>
+      <div class="phase"><div class="phase-id">P0</div><div><h3>Khóa baseline và security</h3><p>Tạo clean candidate, gắn SHA, chạy lại lint/typecheck và kiểm tra named-pipe DACL/peer policy.</p></div></div>
+      <div class="phase"><div class="phase-id">P1</div><div><h3>Reconcile ownership metadata</h3><p>Gán owner cho <code>control_executions</code>, integration operations/receipts và các workspace member chưa có manifest. Phân loại production/dev/experimental.</p></div></div>
+      <div class="phase"><div class="phase-id">P2</div><div><h3>Durable execution correctness</h3><p>Durable workspace resolution, verifier error propagation, recovery quarantine/health, cancellation safety và terminal commit fence.</p></div></div>
+      <div class="phase"><div class="phase-id">P3</div><div><h3>Model vertical slice</h3><p>Router là production reliability owner; direct gateway chỉ là scripted/offline/test double.</p></div></div>
+      <div class="phase"><div class="phase-id">P4</div><div><h3>Effect vertical slice</h3><p>Tool và integration dùng cùng authorization, intent, receipt, verification và reconciliation chain.</p></div></div>
+      <div class="phase"><div class="phase-id">P5</div><div><h3>Thu hẹp runtime API</h3><p>Giữ facade/control public; chuyển storage/provider/adapter internals vào internal namespace hoặc owned DTO.</p></div></div>
+      <div class="phase"><div class="phase-id">P6</div><div><h3>Gom adapter theo boundary</h3><p>Tách module/namespace theo capability trước; chỉ split crate vật lý khi dependency fan-in thực sự cần.</p></div></div>
+      <div class="phase"><div class="phase-id">P7</div><div><h3>Production wiring</h3><p>Xác minh từng integration qua shipped path, phân biệt fixture với native/live, cập nhật evidence theo cùng SHA.</p></div></div>
+      <h3>Thứ tự đọc khi triển khai từng phase</h3>
+      <ol class="numbered">
+        <li>Đọc contract và invariant trước.</li>
+        <li>Đọc owner capability và port.</li>
+        <li>Đọc application/runtime composition.</li>
+        <li>Đọc adapter/platform implementation.</li>
+        <li>Chạy test cạnh owner trước full suite.</li>
+      </ol>
+    </section>
+
+    <section id="changes">
+      <h2>11.1. P02 code checkpoint — <code>b51d740</code></h2>
+      <div class="callout ok"><b>Đã commit:</b> phần code/test durable-execution và capability boundary được gom tại commit <code>b51d740</code>. Evidence, worker notes và các thay đổi P03 còn dirty không đưa vào commit này.</div>
+      <div class="grid-2">
+        <div class="card"><strong>Durable execution</strong><span>Workspace resolve theo durable state, restart-safe worker, heartbeat, cancellation safety, terminal commit fence và recovery quarantine event.</span></div>
+        <div class="card"><strong>Broker boundary</strong><span>Broker được scope theo <code>ResolvedWorkspaceContext</code>; file/process effect dùng chung approval, audit và process ownership.</span></div>
+        <div class="card"><strong>Verifier honesty</strong><span>Policy denial, launch failure, timeout và cancellation được trả với trạng thái thực thi và mã lỗi an toàn.</span></div>
+        <div class="card"><strong>Acceptance</strong><span>P02 4/4, P01 lifecycle 11/11, verifier 8/8, schema drift 4/4, security 31/31 và recovery/durable/workspace tests đều xanh.</span></div>
+      </div>
+      <h3>11.1.1. Các file trọng yếu đã cập nhật</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Vùng</th><th>File</th><th>Vai trò P02</th></tr></thead>
+          <tbody>
+            <tr><td>Kernel/contracts</td><td><code>kernel/wind-kernel/src/error.rs</code>, <code>schemas/errors.schema.json</code>, <code>docs/contracts/errors.md</code></td><td>Thêm taxonomy <code>LAUNCH_FAILED</code> và giữ public error contract đồng bộ.</td></tr>
+            <tr><td>Runtime control</td><td><code>runtime/wind-runtime/src/control/handler.rs</code>, <code>control/execution.rs</code>, <code>facade/sessions.rs</code>, <code>facade/agents.rs</code></td><td>Durable workspace resolution, worker recovery, heartbeat, cancellation và terminal delivery.</td></tr>
+            <tr><td>Runtime composition</td><td><code>composition/core_modules.rs</code>, <code>composition/runtime_builder.rs</code>, <code>composition/health.rs</code>, <code>composition/tooling.rs</code></td><td>Sticky degraded health, scoped broker wiring và recovery ownership.</td></tr>
+            <tr><td>Security/broker</td><td><code>capabilities/security/wind-security/src/broker/*.rs</code></td><td>File/process/network capability broker, append-only audit và workspace-scoped view.</td></tr>
+            <tr><td>Tools/adapters</td><td><code>adapters/wind-adapters/src/tools/pipeline/execution.rs</code>, <code>tools/registry.rs</code>, <code>tools/concrete/process_tools.rs</code>, <code>persistence/control.rs</code></td><td>Broker-gated dispatch, cancellation classification, durable recovery records và ownership errors.</td></tr>
+            <tr><td>Acceptance</td><td><code>tests/system/p02_durable_execution.rs</code>, <code>tests/system/p01_execution_lifecycle.rs</code>, <code>adapters/wind-adapters/tests/verification.rs</code></td><td>Real Windows restart/crash/cancel/denial coverage.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>11.1.2. Danh sách đầy đủ file trong commit</h3>
+      <details>
+        <summary>72 file code/config/test đã thay đổi</summary>
+        <pre class="tree">Cargo.lock
+adapters/wind-adapters/src/intelligence/workspace/mod.rs
+adapters/wind-adapters/src/meshy/transport.rs
+adapters/wind-adapters/src/persistence/control.rs
+adapters/wind-adapters/src/providers/openrouter.rs
+adapters/wind-adapters/src/tools/concrete/batch.rs
+adapters/wind-adapters/src/tools/concrete/git.rs
+adapters/wind-adapters/src/tools/concrete/mutate.rs
+adapters/wind-adapters/src/tools/concrete/process_tools.rs
+adapters/wind-adapters/src/tools/concrete/query.rs
+adapters/wind-adapters/src/tools/concrete/read.rs
+adapters/wind-adapters/src/tools/concrete/read_symbol.rs
+adapters/wind-adapters/src/tools/concrete/symbols.rs
+adapters/wind-adapters/src/tools/concrete/verify.rs
+adapters/wind-adapters/src/tools/error.rs
+adapters/wind-adapters/src/tools/pipeline/execution.rs
+adapters/wind-adapters/src/tools/pipeline/ledger.rs
+adapters/wind-adapters/src/tools/pipeline/mod.rs
+adapters/wind-adapters/src/tools/registry.rs
+adapters/wind-adapters/tests/p20_symbol_tools.rs
+adapters/wind-adapters/tests/tool_pipeline.rs
+adapters/wind-adapters/tests/verification.rs
+apps/cli/src/deps.rs
+apps/desktop/src/testing.rs
+apps/host/Cargo.toml
+apps/host/src/bin/wind-tree-helper.rs
+capabilities/agent/wind-agent/src/execution/model_step.rs
+capabilities/agent/wind-agent/src/facade.rs
+capabilities/agent/wind-agent/src/verification/plan.rs
+capabilities/agent/wind-agent/src/verification/runner.rs
+capabilities/security/wind-security/Cargo.toml
+capabilities/security/wind-security/src/broker/audit.rs
+capabilities/security/wind-security/src/broker/capability.rs
+capabilities/security/wind-security/src/broker/decision.rs
+capabilities/security/wind-security/src/broker/error.rs
+capabilities/security/wind-security/src/broker/file.rs
+capabilities/security/wind-security/src/broker/mod.rs
+capabilities/security/wind-security/src/broker/network.rs
+capabilities/security/wind-security/src/broker/process.rs
+capabilities/security/wind-security/src/lib.rs
+capabilities/security/wind-security/src/sandbox/preflight.rs
+capabilities/workspace/wind-workspace/src/authority.rs
+docs/architecture/mission-contract.md
+docs/contracts/errors.md
+kernel/wind-kernel/src/error.rs
+kernel/wind-kernel/tests/domain_contract.rs
+platform/wind-platform/src/ipc/pipe.rs
+platform/wind-platform/src/os/windows/sandbox.rs
+runtime/wind-runtime/src/composition/core_modules.rs
+runtime/wind-runtime/src/composition/health.rs
+runtime/wind-runtime/src/composition/integrations.rs
+runtime/wind-runtime/src/composition/mod.rs
+runtime/wind-runtime/src/composition/providers.rs
+runtime/wind-runtime/src/composition/runtime_builder.rs
+runtime/wind-runtime/src/composition/test_support.rs
+runtime/wind-runtime/src/composition/tooling.rs
+runtime/wind-runtime/src/control/contract.rs
+runtime/wind-runtime/src/control/execution.rs
+runtime/wind-runtime/src/control/handler.rs
+runtime/wind-runtime/src/facade/agents.rs
+runtime/wind-runtime/src/facade/sessions.rs
+runtime/wind-runtime/src/facade/tools.rs
+schemas/errors.schema.json
+services/router/wind-router/Cargo.toml
+services/router/wind-router/src/lib.rs
+services/router/wind-router/src/network.rs
+services/router/wind-router/src/production.rs
+services/router/wind-router/tests/p02_provider_process.rs
+tests/system/p01_desktop_mission.rs
+tests/system/p01_execution_lifecycle.rs
+tests/system/p02_durable_execution.rs
+tests/system/p03_execution_broker.rs</pre>
+      </details>
+    </section>
+
+    <section id="dod">
+      <h2>12. Definition of Done</h2>
+      <ul class="checklist">
+        <li>Có đúng một authoritative <code>wind-host</code> cho mỗi workspace/storage root.</li>
+        <li>CLI và Desktop dùng cùng <code>ControlClient</code> cho mutating mission.</li>
+        <li>Mỗi mission có một durable acceptance path.</li>
+        <li>Mỗi state machine có đúng một transition owner.</li>
+        <li>Mỗi table group có đúng một write owner.</li>
+        <li>Không renderer/model nào gọi DB, secret hoặc physical adapter trực tiếp.</li>
+        <li>Router là reliability owner duy nhất của production model path.</li>
+        <li>Mỗi external effect có một authorization chain và một receipt chain.</li>
+        <li>Capability catalog bao phủ mọi production workspace member.</li>
+        <li><code>ARCHITECTURE.md</code> là current source of truth.</li>
+        <li>Tài liệu historical/target/experimental được gắn nhãn.</li>
+        <li>Named-pipe test chứng minh đúng account/user policy.</li>
+        <li>Full lint, typecheck, test, build và acceptance chạy trên clean candidate.</li>
+        <li>Người mới trace được request qua tối đa 6 file.</li>
+      </ul>
+    </section>
+
+    <section id="risks">
+      <h2>13. Các caveat cần biết</h2>
+      <div class="grid-2">
+        <div class="card"><strong><span class="badge warn">P1</span> Working tree còn dirty ngoài P02</strong><span>P02 code đã ở <code>b51d740</code>; còn thay đổi P03/integration, worker notes và evidence chưa commit.</span></div>
+        <div class="card"><strong><span class="badge bad">P0</span> Named pipe security</strong><span>Documentation claim current-user-only nhưng SDDL/peer behavior cần được kiểm chứng lại.</span></div>
+        <div class="card"><strong><span class="badge warn">P1</span> Catalog drift</strong><span>Catalog sinh từ manifest, nhưng chưa bắt buộc bao phủ mọi workspace member.</span></div>
+        <div class="card"><strong><span class="badge warn">P1</span> Unwired modules</strong><span><code>course</code>, <code>schedule</code>, <code>evolution</code> cần phân biệt experimental với production.</span></div>
+        <div class="card"><strong><span class="badge warn">P1</span> Multiple schedulers</strong><span>Agent scheduler, durable control execution và runtime schedule cần có scope/target label riêng.</span></div>
+        <div class="card"><strong><span class="badge warn">P1</span> Table ownership</strong><span>Integration tables và control execution rows phải có owner metadata khớp với SQL và writer.</span></div>
+      </div>
+    </section>
+
+    <section id="references">
+      <h2>14. Nguồn tham chiếu</h2>
+      <ul>
+        <li><code>ARCHITECTURE.md:1-16,18-75,179-231</code> — map, control plane, ownership và navigation budget.</li>
+        <li><code>docs/architecture/desktop-runtime.md:20-86</code> — target Mission/Router/Capability/Execution boundary.</li>
+        <li><code>runtime/wind-runtime/src/lib.rs:1-17,22-29,67-157</code> — public surface và composition modules.</li>
+        <li><code>runtime/wind-runtime/src/composition/mod.rs:1-36</code> — danh sách composition module.</li>
+        <li><code>runtime/wind-runtime/src/control/handler.rs:257-431</code> — mission/execute control methods.</li>
+        <li><code>runtime/wind-runtime/src/control/execution.rs:157-408</code> — worker lifecycle.</li>
+        <li><code>adapters/CAPABILITY.toml:1-16</code> — legacy adapter ownership.</li>
+        <li><code>runtime/CAPABILITY.toml:1-10</code> — runtime metadata.</li>
+        <li><code>integrations/CAPABILITY.toml:1-47</code> — integration state machines và tests.</li>
+        <li><code>tests/README.md:1-47</code> — test organization và commands.</li>
+        <li><code>tests/architecture/*.rs</code> — dependency, public surface, module boundary và navigation gates.</li>
+        <li><code>platform/wind-platform/src/lib.rs:1-41</code> — platform mechanics.</li>
+        <li><code>protocol/wind-protocol/src/lib.rs:1-41</code> — wire contract boundary.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    Tài liệu tự chứa, không phụ thuộc thư viện ngoài. File này ghi kiến trúc và tổ chức file chi tiết; không thay đổi source code Rust.
+  </footer>
+</body>
+</html>
