@@ -27,6 +27,11 @@ impl ToolFacade {
         self.core.tooling.tool_schemas()
     }
 
+    /// P03: the capability + policy + execution broker shared by the runtime.
+    pub fn broker(&self) -> Arc<wind_security::CapabilityBroker> {
+        self.core.tooling.broker()
+    }
+
     /// P31: files currently in the code-intelligence index (`0` when the
     /// workspace has no intelligence index). Used by startup diagnostics.
     pub fn indexed_files(&self) -> usize {

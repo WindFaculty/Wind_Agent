@@ -23,7 +23,7 @@ use wind_kernel::{ErrorCode, OperationId, RuntimeError, SessionId, TurnId};
 use wind_model::domain::CancelToken;
 use wind_platform::database::{crash_if, FaultPoint, StorageError};
 use wind_protocol::{CommandKind, CommandReceipt};
-use wind_tooling::ToolOperationState;
+use wind_tooling::{SideEffectClass, ToolOperationState};
 
 use wind_workspace::ResolvedWorkspaceContext;
 
@@ -535,10 +535,66 @@ impl AgentFacade {
     /// is not blindly replayed because an arbitrary tool may already have
     /// produced an effect without a durable result.
     pub fn recover_control_executions(&self) -> Result<Vec<String>, AppError> {
+        let events = self.core.events.clone();
+        let correlation = self.core.correlation_id.clone();
         self.core
             .storage
-            .commit(move |tx| ControlExecutionRepository.recover(tx))
+            .commit(move |tx| {
+                let report = ControlExecutionRepository.recover(tx)?;
+                for row in report.quarantined {
+                    let session_id = parse_session_id(row.session_id)?;
+                    append_execution_event(
+                        &events,
+                        tx,
+                        "control.execution.recovery_quarantined",
+                        &session_id,
+                        &correlation,
+                        event_payload(&[
+                            ("operation_id", json!(row.operation_id)),
+                            (
+                                "reason",
+                                json!("host restarted with possible external effect"),
+                            ),
+                        ]),
+                    )?;
+                }
+                Ok(report.queued)
+            })
             .map_err(AppError::from)
+    }
+
+    pub(crate) fn cancellation_is_safe(&self, operation_id: &str) -> Result<bool, AppError> {
+        let Some(view) = self.coding_execution(operation_id)? else {
+            return Ok(false);
+        };
+        if !view.cancel_requested {
+            return Ok(false);
+        }
+        let turn_id = parse_turn_id(view.turn_id)?;
+        let operations = self
+            .core
+            .storage
+            .read(move |conn| ToolOperationRepository.list_by_turn(conn, &turn_id))?;
+        let unsafe_effect = operations.iter().any(|operation| {
+            let no_effect = matches!(
+                operation.error_code.as_deref(),
+                Some(
+                    "POLICY_DENIED"
+                        | "APPROVAL_DENIED"
+                        | "APPROVAL_MISMATCH"
+                        | "SANDBOX_UNAVAILABLE"
+                        | "CAPABILITY_UNSUPPORTED"
+                        | "LAUNCH_FAILED"
+                )
+            );
+            operation_blocks_resume(operation.state)
+                || (!no_effect
+                    && operation.dispatched_at.is_some()
+                    && SideEffectClass::parse(&operation.side_effect_class)
+                        .map(|class| class.mutates())
+                        .unwrap_or(true))
+        });
+        Ok(!unsafe_effect)
     }
 
     /// Resume a coding turn that paused for approval: execute the approved

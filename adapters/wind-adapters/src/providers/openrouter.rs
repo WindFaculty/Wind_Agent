@@ -15,6 +15,7 @@ use crate::providers::openrouter_parse::{
     DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_IDLE_TIMEOUT_MS, DEFAULT_OVERALL_TIMEOUT_MS,
 };
 use crate::providers::sse::{SseBuffer, SseEvent};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::runtime::Builder;
 use wind_model::domain::{CancelToken, FinishReason, ModelStreamEvent, ProviderError, Usage};
@@ -24,10 +25,11 @@ const DEFAULT_ENDPOINT: &str = "https://openrouter.ai/api/v1";
 
 /// OpenRouter transport adapter. One instance per provider instance id; the
 /// credential is supplied per call and never stored.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct OpenRouterAdapter {
     pub(crate) provider_id: String,
     pub(crate) endpoint: String,
+    broker: Option<Arc<wind_security::CapabilityBroker>>,
 }
 
 impl OpenRouterAdapter {
@@ -37,7 +39,13 @@ impl OpenRouterAdapter {
             endpoint: endpoint
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| DEFAULT_ENDPOINT.to_string()),
+            broker: None,
         }
+    }
+
+    pub fn with_broker(mut self, broker: Arc<wind_security::CapabilityBroker>) -> Self {
+        self.broker = Some(broker);
+        self
     }
 
     pub fn endpoint(&self) -> &str {
@@ -75,6 +83,87 @@ impl ProviderPort for OpenRouterAdapter {
             ));
         }
 
+        let broker = self.broker.as_ref().ok_or_else(|| {
+            ProviderError::new(
+                ProviderErrorKind::ModelAccessDenied,
+                "provider network broker is not configured",
+            )
+        })?;
+        let endpoint = request
+            .endpoint
+            .clone()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| self.endpoint.clone());
+        let (capability_request, decision) = match broker
+            .network()
+            .policy()
+            .validate_endpoint(&endpoint)
+        {
+            Ok(host) => {
+                let request = wind_security::CapabilityRequest::new(
+                    format!("provider:{}", self.provider_id),
+                    wind_security::Capability::NetworkProviderRequest,
+                    host.clone(),
+                    serde_json::json!({
+                        "request_id": &request.request_id,
+                        "provider_instance_id": &request.provider_instance_id,
+                        "endpoint": &endpoint,
+                        "attempt": request.attempt,
+                    }),
+                )
+                .with_task(request.request_id.clone());
+                let decision = broker.evaluate(&request);
+                (request, decision)
+            }
+            Err(error) => {
+                let request = wind_security::CapabilityRequest::new(
+                    format!("provider:{}", self.provider_id),
+                    wind_security::Capability::NetworkProviderRequest,
+                    endpoint.clone(),
+                    serde_json::json!({
+                        "request_id": &request.request_id,
+                        "provider_instance_id": &request.provider_instance_id,
+                        "endpoint": &endpoint,
+                        "attempt": request.attempt,
+                    }),
+                )
+                .with_task(request.request_id.clone());
+                let decision = wind_security::CapabilityDecision::deny(
+                    wind_security::Capability::NetworkProviderRequest,
+                    endpoint.clone(),
+                    "deny.network.endpoint",
+                    error,
+                    wind_security::RiskLevel::High,
+                );
+                (request, decision)
+            }
+        };
+        if !decision.is_allow() {
+            let _ = broker.record_external(
+                &capability_request,
+                "network.provider_request",
+                "DENIED",
+                &decision,
+            );
+            return Err(ProviderError::new(
+                ProviderErrorKind::ModelAccessDenied,
+                decision.reason,
+            ));
+        }
+        broker
+            .record_external(
+                &capability_request,
+                "network.provider_request",
+                "AUTHORIZED",
+                &decision,
+            )
+            .map_err(|error| {
+                ProviderError::new(
+                    ProviderErrorKind::ModelAccessDenied,
+                    format!("provider audit authorization failed: {error}"),
+                )
+            })?;
+
         sink.emit(ModelStreamEvent::Started {
             request_id: request.request_id.clone(),
             provider: self.provider_id.clone(),
@@ -93,8 +182,8 @@ impl ProviderPort for OpenRouterAdapter {
                 )
             })?;
 
-        let endpoint = self.endpoint.clone();
-        runtime.block_on(async move {
+        let broker = Arc::clone(broker);
+        let result = runtime.block_on(async move {
             let body = Self::build_body(request)?;
             let connect_timeout = Duration::from_millis(
                 request
@@ -104,6 +193,7 @@ impl ProviderPort for OpenRouterAdapter {
             );
             let client = reqwest::Client::builder()
                 .connect_timeout(connect_timeout)
+                .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .map_err(|error| {
                     ProviderError::new(
@@ -269,7 +359,26 @@ impl ProviderPort for OpenRouterAdapter {
                 provider_request_id,
             })?;
             Ok(())
-        })
+        });
+        let audit_result = if result.is_ok() {
+            "SUCCEEDED"
+        } else {
+            "FAILED"
+        };
+        if let Err(error) = broker.record_external(
+            &capability_request,
+            "network.provider_request",
+            audit_result,
+            &decision,
+        ) {
+            let mut provider_error = ProviderError::new(
+                ProviderErrorKind::ProviderInternal,
+                format!("provider audit completion failed: {error}"),
+            );
+            provider_error.retryable = false;
+            return Err(provider_error);
+        }
+        result
     }
 }
 
@@ -278,3 +387,106 @@ pub(crate) async fn wait_for_cancel(cancel: &CancelToken) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wind_model::catalog::ProviderProtocol;
+    use wind_model::domain::{
+        CancelToken, ChatMessage, ChatRole, ContentBlock, CredentialMaterial, GenerationOptions,
+        ProviderErrorKind, ProviderInstanceId, RequestTimeouts,
+    };
+    use wind_model::ports::{AdapterRequest, ProviderPort, SinkOutcome, StreamSink};
+
+    struct Sink;
+
+    impl StreamSink for Sink {
+        fn emit(&mut self, _event: ModelStreamEvent) -> Result<SinkOutcome, ProviderError> {
+            Ok(SinkOutcome::Continue)
+        }
+    }
+
+    fn request() -> AdapterRequest {
+        AdapterRequest {
+            request_id: "req-1".to_string(),
+            provider_instance_id: ProviderInstanceId::new("openrouter-main"),
+            endpoint: Some("https://openrouter.ai/api/v1".to_string()),
+            protocol: ProviderProtocol::OpenRouter,
+            model_id: "model".to_string(),
+            provider_model_id: "model".to_string(),
+            messages: vec![ChatMessage {
+                role: ChatRole::User,
+                blocks: vec![ContentBlock::Text {
+                    text: "hello".to_string(),
+                }],
+            }],
+            tools: Vec::new(),
+            structured_output: None,
+            generation: GenerationOptions::default(),
+            provider_options: None,
+            timeouts: RequestTimeouts::default(),
+            attempt: 1,
+        }
+    }
+
+    #[test]
+    fn live_transport_fails_closed_without_a_broker() {
+        let adapter = OpenRouterAdapter::new("openrouter-main", None);
+        let error = adapter
+            .stream(
+                &request(),
+                Some(&CredentialMaterial::new("test-key")),
+                &mut Sink,
+                &CancelToken::new(),
+            )
+            .expect_err("missing broker must deny the request");
+        assert_eq!(error.kind, ProviderErrorKind::ModelAccessDenied);
+    }
+
+    #[test]
+    fn denied_provider_endpoint_is_audited_before_transport() {
+        let root = tempfile::tempdir().unwrap();
+        let broker = std::sync::Arc::new(wind_security::CapabilityBroker::permissive(
+            root.path(),
+        ));
+        let adapter = OpenRouterAdapter::new("openrouter-main", None).with_broker(broker.clone());
+        let mut denied = request();
+        denied.endpoint = Some("https://evil.example/api/v1".to_string());
+        let error = adapter
+            .stream(
+                &denied,
+                Some(&CredentialMaterial::new("test-key")),
+                &mut Sink,
+                &CancelToken::new(),
+            )
+            .expect_err("denied endpoint must not reach transport");
+        assert_eq!(error.kind, ProviderErrorKind::ModelAccessDenied);
+        assert!(broker
+            .audit_snapshot()
+            .iter()
+            .any(|entry| entry.capability == "network.provider_request"
+                && entry.result == "DENIED"));
+    }
+
+    #[test]
+    fn test_openrouter_endpoint_url_parsing_catches_userinfo_forgery() {
+        let policy = wind_security::NetworkPolicy::default_providers();
+        
+        // Standard allowed HTTPS endpoint
+        assert_eq!(
+            policy.validate_endpoint("https://openrouter.ai/api/v1").unwrap(),
+            "openrouter.ai"
+        );
+
+        // Forged URL with userinfo attacking naive split is caught
+        let forged_res = policy.validate_endpoint("https://openrouter.ai:443@evil.example/api/v1");
+        assert!(forged_res.is_err());
+        assert!(forged_res.unwrap_err().contains("evil.example"));
+
+        // Cleartext HTTP endpoint is rejected to protect credentials
+        let cleartext_res = policy.validate_endpoint("http://openrouter.ai/api/v1");
+        assert!(cleartext_res.is_err());
+        assert!(cleartext_res.unwrap_err().contains("must use HTTPS"));
+    }
+}
+

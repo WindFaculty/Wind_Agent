@@ -13,9 +13,10 @@
 use crate::bootstrap::app::{App, AppDependencies, AppOptions, LoggingMode};
 use crate::bootstrap::error::AppError;
 use crate::bootstrap::id_source::SystemIdSource;
-use crate::composition::integrations::IntegrationRuntime;
 use crate::composition::chat_commands::ChatCommandHandler;
 use crate::composition::core_modules::{CommandDispatcher, RuntimeCore};
+use crate::composition::health::RuntimeHealth;
+use crate::composition::integrations::IntegrationRuntime;
 use crate::composition::providers::{resolve_router_endpoint, ModelRuntime, RouterSettings};
 use crate::composition::recovery::{classify_held_turns, RecoveryCoordinator, RecoverySummary};
 use crate::composition::repositories;
@@ -35,6 +36,7 @@ use wind_kernel::{Clock, IdSource, SystemClock};
 use wind_kernel::{CorrelationId, PrincipalId};
 use wind_platform::configuration::{load_providers, ProviderConfig, ProviderLoadOptions};
 use wind_platform::messaging::EventBus;
+use wind_security::{default_registry, CapabilityBroker, FilePolicy, NetworkPolicy};
 use wind_workspace::{local_principal_id, WorkspaceService};
 
 /// Options for opening the durable runtime.
@@ -113,6 +115,8 @@ pub struct WindRuntime {
     app: App,
     recovery: RecoverySummary,
     interrupted_requests: u64,
+    /// P02: sticky degraded state written by recovery/worker failures.
+    pub(crate) health: Arc<RuntimeHealth>,
 }
 
 impl WindRuntime {
@@ -209,6 +213,26 @@ impl WindRuntime {
                 progress: options.router_progress.clone(),
             })
         };
+        let audit_dir = options.workspace_root.join(".windagent").join("audit");
+        let processes = Arc::new(wind_platform::process::ProcessManager::new(format!(
+            "gen-{}-broker",
+            std::process::id()
+        )));
+        let broker = Arc::new(
+            CapabilityBroker::with_persistence(
+                FilePolicy::for_workspace(&options.workspace_root),
+                default_registry(&options.workspace_root),
+                NetworkPolicy::default_providers(),
+                &audit_dir,
+            )
+            .map_err(|error| {
+                AppError::Internal(format!(
+                    "capability broker rejected the audit chain: {error}"
+                ))
+            })?
+            .with_process_manager(Arc::clone(&processes)),
+        );
+
         // P21: one code-intelligence index for the whole composition (tools,
         // verification planner, context planner and mutation gate). A
         // workspace that cannot host an index keeps the pre-P21 behavior.
@@ -271,6 +295,7 @@ impl WindRuntime {
             env_map.clone(),
             planner.clone(),
             router,
+            Arc::clone(&broker),
         )?;
 
         let recovery = RecoveryCoordinator::run(
@@ -290,6 +315,7 @@ impl WindRuntime {
         // storage/event/authority substrate.
         let tooling = Tooling::build(
             &options.workspace_root,
+            Arc::clone(&broker),
             Arc::clone(&storage),
             events.clone(),
             Arc::clone(&bus),
@@ -304,6 +330,7 @@ impl WindRuntime {
             planner,
             options.mutation_gate.clone(),
         )?;
+
         let tool_reconcile = tooling.reconcile()?;
         if tool_reconcile.unknown_operations > 0 || tool_reconcile.orphaned_processes > 0 {
             tracing::warn!(
@@ -315,6 +342,11 @@ impl WindRuntime {
             );
         }
 
+        // P02: one sticky health gate shared by the runtime, its background
+        // workers and the integration reconciliation pass, so any of them can
+        // surface a recovery/commit failure to the control-plane health view.
+        let health = Arc::new(RuntimeHealth::default());
+
         // WA05/P03: integration plugins are real processes registered behind
         // the single execution gate. A missing backend is unavailable; no
         // fixture adapter is ever substituted. Interrupted operations are
@@ -324,7 +356,8 @@ impl WindRuntime {
             Arc::clone(&storage),
             1,
             options.integrations.clone(),
-        )?;
+        )?
+        .with_broker(tooling.broker());
         if !integrations.capabilities().is_empty() {
             for capability in integrations.capabilities() {
                 eprintln!(
@@ -405,6 +438,7 @@ impl WindRuntime {
             app,
             recovery,
             interrupted_requests: interrupt_report.interrupted_requests,
+            health,
         })
     }
 
@@ -417,6 +451,12 @@ impl WindRuntime {
 
     pub fn principal_id(&self) -> &PrincipalId {
         &self.core.principal_id
+    }
+
+    /// P03: the capability + policy + execution broker wired into this runtime.
+    /// Callers reach the one authority for file/process/network effects here.
+    pub fn broker(&self) -> Arc<wind_security::CapabilityBroker> {
+        self.tools.broker()
     }
 
     /// Build a canonical command envelope for the local principal (protocol
@@ -446,6 +486,18 @@ impl WindRuntime {
 
     pub fn recovery(&self) -> &RecoverySummary {
         &self.recovery
+    }
+
+    /// P02: record a recovery/terminal-commit failure. The health view then
+    /// reports `DEGRADED` instead of `READY`; nothing pretends the failure did
+    /// not happen.
+    pub fn mark_degraded(&self, reason: impl Into<String>) {
+        self.health.mark_degraded(reason);
+    }
+
+    /// P02: the first degradation cause, if the runtime is unhealthy.
+    pub fn degraded_reason(&self) -> Option<String> {
+        self.health.degraded_reason()
     }
 
     pub fn config(&self) -> &wind_platform::configuration::EffectiveConfig {

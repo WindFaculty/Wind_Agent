@@ -19,6 +19,9 @@ use wind_platform::database::{crash_if, FaultPoint};
 use wind_router::{RouterProgress, RouterProgressSink};
 
 const ROUTER_PROGRESS_CAPACITY: usize = 1_024;
+/// P02: bounded retries for the worker's terminal commit. A delivery that
+/// cannot be made durable is never silently dropped.
+const TERMINAL_COMMIT_ATTEMPTS: u32 = 3;
 
 #[derive(Default, Clone)]
 pub struct RouterProgressStore {
@@ -179,7 +182,24 @@ fn run_execution_worker(
         .claim_coding_execution(&operation_id, &owner, 120)
     {
         Ok(Some(claim)) => claim,
-        Ok(None) | Err(_) => {
+        Ok(None) => {
+            // Another worker, a cancel or a terminal write already owns it.
+            cancels.unregister(&operation_id);
+            return;
+        }
+        Err(error) => {
+            // A claim failure is a durable-state failure: accepted work has no
+            // worker. Surface it; the row stays QUEUED for the next startup.
+            runtime.mark_degraded(format!(
+                "execution {operation_id} could not be claimed: {error}"
+            ));
+            tracing::error!(
+                component = "wind-control",
+                event = "control.execution.claim_failed",
+                operation_id = %operation_id,
+                error = %error,
+                "accepted execution could not be claimed"
+            );
             cancels.unregister(&operation_id);
             return;
         }
@@ -197,13 +217,30 @@ fn run_execution_worker(
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
-                if !matches!(
-                    runtime
-                        .agents
-                        .heartbeat_coding_execution(&operation_id, generation, 120),
-                    Ok(true)
-                ) {
-                    break;
+                match runtime
+                    .agents
+                    .heartbeat_coding_execution(&operation_id, generation, 120)
+                {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        runtime.mark_degraded(format!(
+                            "execution {operation_id} lost its heartbeat lease"
+                        ));
+                        break;
+                    }
+                    Err(error) => {
+                        runtime.mark_degraded(format!(
+                            "execution {operation_id} heartbeat failed: {error}"
+                        ));
+                        tracing::error!(
+                            component = "wind-control",
+                            event = "control.execution.heartbeat_failed",
+                            operation_id = %operation_id,
+                            error = %error,
+                            "execution heartbeat persistence failed"
+                        );
+                        break;
+                    }
                 }
             }
         })
@@ -221,16 +258,43 @@ fn run_execution_worker(
             crash_if(FaultPoint::AfterVerifyBeforeTerminal);
             let after = WorkspaceSnapshot::capture(&claim.workspace_root);
             let patch = deliverable::diff(&before, &after);
-            let (state, verification, failure) = summarize_outcome(&outcome.report.outcome);
+            let (state, verification, mut failure) = summarize_outcome(&outcome.report.outcome);
             // A failed outcome still carries its verifier evidence (bounded and
             // redacted) so the operator sees the cause without a log file.
             let verification = match verification {
                 Some(value) => Some(value),
-                None => runtime
-                    .agents
-                    .verification_evidence(&claim.turn_id)
-                    .ok()
-                    .flatten(),
+                None => match runtime.agents.verification_evidence(&claim.turn_id) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        runtime.mark_degraded(format!(
+                            "verification evidence unavailable for {}: {}",
+                            claim.operation_id,
+                            wind_platform::observability::redact_text(&error.to_string())
+                        ));
+                        None
+                    }
+                },
+            };
+            let cancelled = if state == "FAILED" {
+                match runtime.agents.cancellation_is_safe(&claim.operation_id) {
+                    Ok(value) => value,
+                    Err(cancel_error) => {
+                        runtime.mark_degraded(format!(
+                            "could not inspect cancellation state for {}: {}",
+                            claim.operation_id,
+                            wind_platform::observability::redact_text(&cancel_error.to_string())
+                        ));
+                        false
+                    }
+                }
+            } else {
+                false
+            };
+            let state = if cancelled {
+                failure = None;
+                "CANCELLED"
+            } else {
+                state
             };
             let terminal = match state {
                 "COMPLETED" => "COMPLETED",
@@ -246,37 +310,101 @@ fn run_execution_worker(
                 "patch": patch,
                 "report": serde_json::to_value(&outcome.report).unwrap_or(Value::Null),
             });
-            let _ = runtime.agents.finish_coding_execution(
-                &claim.operation_id,
-                claim.generation,
-                terminal,
-                Some(delivery),
-                failure,
-            );
+            commit_terminal_delivery(runtime.as_ref(), &claim, terminal, Some(delivery), failure);
         }
         Err(error) => {
-            // Error text can originate in provider/tool layers. Preserve a
-            // bounded, centrally redacted cause so the desktop can distinguish
-            // offline/auth/tool failures without putting credential material
-            // into the durable execution receipt.
-            let detail = wind_platform::observability::redact_text(&error.to_string());
-            let detail: String = detail.chars().take(384).collect();
-            let failure = if detail.trim().is_empty() {
-                "execution failed before a terminal delivery was committed".to_string()
-            } else {
-                format!("execution failed before a terminal delivery was committed: {detail}")
+            let cancelled = match runtime.agents.cancellation_is_safe(&claim.operation_id) {
+                Ok(value) => value,
+                Err(cancel_error) => {
+                    runtime.mark_degraded(format!(
+                        "could not inspect cancellation state for {}: {}",
+                        claim.operation_id,
+                        wind_platform::observability::redact_text(&cancel_error.to_string())
+                    ));
+                    false
+                }
             };
-            let _ = runtime.agents.finish_coding_execution(
-                &claim.operation_id,
-                claim.generation,
-                "FAILED",
-                None,
-                Some(failure),
-            );
+            if cancelled {
+                commit_terminal_delivery(runtime.as_ref(), &claim, "CANCELLED", None, None);
+            } else {
+                let detail = wind_platform::observability::redact_text(&error.to_string());
+                let detail: String = detail.chars().take(384).collect();
+                let failure = if detail.trim().is_empty() {
+                    "execution failed before a terminal delivery was committed".to_string()
+                } else {
+                    format!("execution failed before a terminal delivery was committed: {detail}")
+                };
+                commit_terminal_delivery(runtime.as_ref(), &claim, "FAILED", None, Some(failure));
+            }
         }
     }
-    let _ = heartbeat.join();
+    if heartbeat.join().is_err() {
+        tracing::error!(
+            component = "wind-control",
+            event = "control.execution.heartbeat_panicked",
+            operation_id = %operation_id,
+            "execution heartbeat thread panicked"
+        );
+    }
     cancels.unregister(&operation_id);
+}
+
+/// P02: commit the terminal delivery. The worker only treats the job as
+/// complete when the commit is durable:
+///
+/// * `Ok(true)` — committed;
+/// * `Ok(false)` — a newer generation or a cancel already owns the terminal
+///   state; the worker's write is fenced and the durable row keeps the winning
+///   answer;
+/// * `Err(..)` — retried with backoff; if it still fails, the failure is
+///   surfaced (degraded health) and the row stays non-terminal, so startup
+///   recovery classifies it as `NEEDS_RECONCILIATION` instead of losing it.
+fn commit_terminal_delivery(
+    runtime: &WindRuntime,
+    claim: &crate::CodingExecutionClaim,
+    terminal: &str,
+    delivery: Option<Value>,
+    failure: Option<String>,
+) {
+    let mut last_error = String::new();
+    for attempt in 1..=TERMINAL_COMMIT_ATTEMPTS {
+        match runtime.agents.finish_coding_execution(
+            &claim.operation_id,
+            claim.generation,
+            terminal,
+            delivery.clone(),
+            failure.clone(),
+        ) {
+            Ok(true) => return,
+            Ok(false) => {
+                tracing::warn!(
+                    component = "wind-control",
+                    event = "control.execution.terminal_fenced",
+                    operation_id = %claim.operation_id,
+                    generation = claim.generation,
+                    "terminal delivery was fenced by a newer generation or a cancel"
+                );
+                return;
+            }
+            Err(error) => {
+                last_error = error.to_string();
+                std::thread::sleep(std::time::Duration::from_millis(50 * u64::from(attempt)));
+            }
+        }
+    }
+    runtime.mark_degraded(format!(
+        "terminal delivery for execution {} was not committed: {last_error}",
+        claim.operation_id
+    ));
+    tracing::error!(
+        component = "wind-control",
+        event = "control.execution.terminal_commit_failed",
+        operation_id = %claim.operation_id,
+        generation = claim.generation,
+        terminal = %terminal,
+        error = %last_error,
+        "terminal delivery could not be committed; the execution stays non-terminal"
+    );
 }
 
 fn summarize_outcome(outcome: &CodingOutcome) -> (&'static str, Option<Value>, Option<String>) {
@@ -291,5 +419,104 @@ fn summarize_outcome(outcome: &CodingOutcome) -> (&'static str, Option<Value>, O
         CodingOutcome::Failed { reason } => ("FAILED", None, Some(reason.clone())),
         CodingOutcome::WaitingApproval { .. } => ("WAITING_APPROVAL", None, None),
         CodingOutcome::Cancelled => ("CANCELLED", None, None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::composition::test_support::scripted_runtime;
+
+    /// P02 2.4: a terminal delivery that cannot be committed is retried, then
+    /// surfaced (degraded health); the worker never reports the job complete,
+    /// and the durable row stays non-terminal so startup recovery can classify
+    /// it instead of losing the accepted work.
+    #[test]
+    fn terminal_commit_failure_degrades_the_runtime_instead_of_being_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = scripted_runtime(dir.path());
+        assert!(runtime.degraded_reason().is_none());
+
+        // A real accepted execution: a durable, non-terminal queue row exists.
+        let receipt = runtime
+            .sessions
+            .create_for_workspace(dir.path(), "new", Some("p02-terminal-create"))
+            .expect("create session");
+        let raw_session = receipt
+            .result
+            .as_ref()
+            .and_then(|value| value.get("session_id"))
+            .and_then(|value| value.as_str())
+            .expect("session id")
+            .to_string();
+        let session_id = wind_kernel::SessionId::new(raw_session).unwrap();
+        runtime
+            .sessions
+            .start(&session_id, None)
+            .expect("activate session");
+        let accepted = runtime
+            .agents
+            .accept_coding_execution(
+                &session_id,
+                "finish",
+                dir.path(),
+                None,
+                "p02-terminal-accept",
+            )
+            .expect("accept the execution");
+        let operation_id = accepted.operation_id.clone();
+        let before = runtime
+            .agents
+            .coding_execution(&operation_id)
+            .unwrap()
+            .expect("the accepted row is durable");
+        assert!(
+            !matches!(before.state.as_str(), "COMPLETED" | "FAILED" | "CANCELLED"),
+            "an accepted execution must start non-terminal: {before:?}"
+        );
+
+        // Every durable write now fails: the writer thread is shut down.
+        runtime.core.storage.shutdown();
+        let claim = crate::CodingExecutionClaim {
+            operation_id: operation_id.clone(),
+            session_id: session_id.clone(),
+            turn_id: accepted.turn_id.clone(),
+            workspace_root: dir.path().to_path_buf(),
+            goal: "finish".to_string(),
+            verify_command: None,
+            generation: 1,
+        };
+        commit_terminal_delivery(
+            runtime.as_ref(),
+            &claim,
+            "FAILED",
+            None,
+            Some("test failure".to_string()),
+        );
+
+        let reason = runtime
+            .degraded_reason()
+            .expect("a terminal-commit failure must be surfaced");
+        assert!(
+            reason.contains("terminal delivery") && reason.contains(&operation_id),
+            "unexpected degradation reason: {reason}"
+        );
+
+        // The failed commit must not have moved the durable row: it stays
+        // non-terminal so the next startup classifies it as
+        // NEEDS_RECONCILIATION rather than silently completing it.
+        let after = runtime
+            .agents
+            .coding_execution(&operation_id)
+            .unwrap()
+            .expect("the accepted row survives the failed commit");
+        assert_eq!(
+            after.state, before.state,
+            "a failed terminal commit must not complete the row"
+        );
+        assert!(
+            !matches!(after.state.as_str(), "COMPLETED" | "FAILED" | "CANCELLED"),
+            "the row must stay non-terminal after a failed commit: {after:?}"
+        );
     }
 }

@@ -16,8 +16,8 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
-    EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, TRUSTEE_IS_SID,
-    TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+    DENY_ACCESS, EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT,
+    TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName, GetAppContainerFolderPath,
@@ -260,6 +260,73 @@ fn grant_acl(sid: PSID, path: &Path, write: bool) -> Result<(), PlatformError> {
     Ok(())
 }
 
+pub(crate) fn deny_directory(path: &Path) -> Result<(), PlatformError> {
+    let identity = identity()?;
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        let mut old_dacl: *mut ACL = std::ptr::null_mut();
+        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        let read = GetNamedSecurityInfoW(
+            wide.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut old_dacl,
+            std::ptr::null_mut(),
+            &mut descriptor,
+        );
+        if read != ERROR_SUCCESS {
+            return Err(PlatformError::SandboxUnsupported(format!(
+                "cannot read ACL of {} (win32 {read})",
+                path.display()
+            )));
+        }
+        let explicit = EXPLICIT_ACCESS_W {
+            grfAccessPermissions: FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE,
+            grfAccessMode: DENY_ACCESS,
+            grfInheritance: SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+            Trustee: TRUSTEE_W {
+                pMultipleTrustee: std::ptr::null_mut(),
+                MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
+                TrusteeForm: TRUSTEE_IS_SID,
+                TrusteeType: TRUSTEE_IS_UNKNOWN,
+                ptstrName: identity.sid as *mut u16,
+            },
+        };
+        let mut new_dacl: *mut ACL = std::ptr::null_mut();
+        let merged = SetEntriesInAclW(1, &explicit, old_dacl, &mut new_dacl);
+        LocalFree(descriptor as HLOCAL);
+        if merged != ERROR_SUCCESS {
+            return Err(PlatformError::SandboxUnsupported(format!(
+                "cannot build deny ACL for {} (win32 {merged})",
+                path.display()
+            )));
+        }
+        let applied = SetNamedSecurityInfoW(
+            wide.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            new_dacl,
+            std::ptr::null_mut(),
+        );
+        LocalFree(new_dacl as HLOCAL);
+        if applied != ERROR_SUCCESS {
+            return Err(PlatformError::SandboxUnsupported(format!(
+                "cannot apply deny ACL to {} (win32 {applied})",
+                path.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Strip the Windows verbatim prefix (`\\?\`, `\\?\UNC\`) that
 /// `std::fs::canonicalize` produces. `CreateProcessW` current directories
 /// and AppContainer ACL APIs must receive plain paths.
@@ -285,6 +352,12 @@ pub(crate) fn prepare(policy: &AppContainerPolicy) -> Result<std::path::PathBuf,
         )));
     }
     grant_directory(&root, policy.workspace_write)?;
+    for protected in [".windagent", "config", ".git"] {
+        let path = root.join(protected);
+        if path.exists() {
+            deny_directory(&path)?;
+        }
+    }
     for extra in &policy.read_roots {
         let extra = plain_path(extra);
         if extra.is_dir() {

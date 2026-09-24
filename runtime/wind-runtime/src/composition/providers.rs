@@ -146,6 +146,7 @@ impl ModelRuntime {
         env: BTreeMap<String, String>,
         context_planner: Option<Arc<IntelligencePlanner>>,
         router: Option<RouterSettings>,
+        broker: Arc<wind_security::CapabilityBroker>,
     ) -> Result<Self, AppError> {
         let catalog = Arc::new(StaticModelCatalog::builtin());
 
@@ -167,11 +168,31 @@ impl ModelRuntime {
                 })?),
                 None => None,
             };
+            let effective_endpoint = instance.endpoint.clone().unwrap_or_else(|| {
+                "https://openrouter.ai".to_string()
+            });
+            let effective_endpoint = if effective_endpoint.contains("://") {
+                effective_endpoint
+            } else {
+                format!("https://{effective_endpoint}")
+            };
+            if protocol != ProviderProtocol::Scripted {
+                broker
+                    .network()
+                    .policy()
+                    .validate_endpoint(&effective_endpoint)
+                    .map_err(|error| {
+                        AppError::Model(format!(
+                            "network broker denied provider {}: {error}",
+                            instance.id
+                        ))
+                    })?;
+            }
             instances.push(ProviderInstanceConfig {
                 instance_id: wind_model::domain::ProviderInstanceId::new(instance.id.clone()),
                 provider_id: instance.provider.clone(),
                 protocol,
-                endpoint: instance.endpoint.clone(),
+                endpoint: Some(effective_endpoint.clone()),
                 credential_ref,
                 model_id: instance.model.clone(),
                 fallback_model_ids: instance.fallback_models.clone(),
@@ -185,10 +206,13 @@ impl ModelRuntime {
             });
             match protocol {
                 ProviderProtocol::OpenRouter => {
-                    adapters.push(Arc::new(OpenRouterAdapter::new(
-                        instance.provider.clone(),
-                        instance.endpoint.clone(),
-                    )));
+                    adapters.push(Arc::new(
+                        OpenRouterAdapter::new(
+                            instance.provider.clone(),
+                            Some(effective_endpoint.clone()),
+                        )
+                        .with_broker(Arc::clone(&broker)),
+                    ));
                 }
                 ProviderProtocol::Scripted => {
                     let scenario_id = instance

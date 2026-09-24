@@ -103,7 +103,7 @@ pub(crate) fn run_process(
         output_cap_bytes: Some(TOTAL_CAP),
         sandbox: ctx.process_sandbox(),
     };
-    let output = ctx.process.run(&spec, ctx.cancel.as_kernel())?;
+    let output = ctx.run_managed_process(&spec)?;
     let mut stdout = output.stdout.text.clone();
     let mut stderr = output.stderr.text.clone();
     let mut stdout_artifact = None;

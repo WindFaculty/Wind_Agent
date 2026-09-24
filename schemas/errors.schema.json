@@ -44,7 +44,9 @@
         "IPC_VERSION_MISMATCH",
         "IPC_TIMEOUT",
         "EFFECT_UNKNOWN_REQUIRES_RECONCILE",
+        "LAUNCH_FAILED",
         "NOT_FOUND",
+        "WORKSPACE_UNRESOLVED",
         "CAPABILITY_UNSUPPORTED",
         "CANCELLED",
         "STORAGE_ERROR",
@@ -104,6 +106,7 @@
     "IPC_MESSAGE_TOO_LARGE": "ProtocolError",
     "IPC_TIMEOUT": "TimeoutError",
     "IPC_VERSION_MISMATCH": "ProtocolError",
+    "LAUNCH_FAILED": "ToolError",
     "NOT_FOUND": "NotFoundError",
     "PATH_OUTSIDE_WORKSPACE": "AuthorizationError",
     "POLICY_DENIED": "AuthorizationError",
@@ -120,6 +123,7 @@
     "STORAGE_ERROR": "StorageError",
     "TASK_ALREADY_CLAIMED": "ConflictError",
     "TURN_ALREADY_ACTIVE": "ConflictError",
-    "VERSION_CONFLICT": "ConflictError"
+    "VERSION_CONFLICT": "ConflictError",
+    "WORKSPACE_UNRESOLVED": "NotFoundError"
   }
 }

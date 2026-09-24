@@ -10,7 +10,6 @@ use std::sync::Arc;
 use wind_code_intelligence::{CodeIndex, CodeIntelligencePort};
 use wind_kernel::ArtifactId;
 use wind_model::domain::{CancelToken, ToolSchema};
-use wind_platform::process::ProcessManager;
 use wind_tooling::domain::{ToolDefinition, ToolOperation};
 use wind_workspace::ResolvedWorkspaceContext;
 
@@ -36,7 +35,6 @@ pub struct ToolRunContext<'a> {
     pub workspace: &'a ResolvedWorkspaceContext,
     pub attempt_id: &'a str,
     pub cancel: &'a CancelToken,
-    pub process: &'a ProcessManager,
     pub spill: Option<&'a dyn OutputSpill>,
     /// The enforceable sandbox plan produced by preflight. Tools must apply
     /// the OS mechanisms (or fail closed); they may never ignore it.
@@ -44,11 +42,87 @@ pub struct ToolRunContext<'a> {
     /// P20.1: read access to the Code Intelligence index. `None` in minimal
     /// compositions; intelligence tools then fail closed.
     pub intelligence: Option<&'a dyn CodeIntelligencePort>,
+    /// P03: authoritative capability and execution broker.
+    pub broker: &'a wind_security::CapabilityBroker,
 }
 
 impl ToolRunContext<'_> {
     pub fn arguments(&self) -> &Value {
         &self.operation.arguments
+    }
+
+    pub fn read_file(&self, path: &str) -> Result<Vec<u8>, ToolError> {
+        self.broker
+            .read_file(&self.file_request(path, false))
+            .map_err(ToolError::from)
+    }
+
+    pub fn read_file_optional(&self, path: &str) -> Result<Option<Vec<u8>>, ToolError> {
+        self.broker
+            .read_file_optional(&self.file_request(path, false))
+            .map_err(ToolError::from)
+    }
+
+    pub fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), ToolError> {
+        let request = self
+            .file_request(path, true)
+            .with_payload(bytes);
+        self.broker
+            .write_file(&request, bytes)
+            .map(|_| ())
+            .map_err(ToolError::from)
+    }
+
+    pub fn file_allowed(&self, path: &str, capability: wind_security::Capability) -> bool {
+        let request = self.file_request(path, capability == wind_security::Capability::FileWrite);
+        self.broker.evaluate(&request).is_allow()
+    }
+
+    fn file_request(&self, path: &str, write: bool) -> wind_security::CapabilityRequest {
+        let resource = path
+            .strip_prefix("\\\\?\\")
+            .filter(|rest| {
+                let bytes = rest.as_bytes();
+                bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+            })
+            .unwrap_or(path);
+        wind_security::CapabilityRequest::new(
+            format!("tool:{}", self.operation.tool_id),
+            if write {
+                wind_security::Capability::FileWrite
+            } else {
+                wind_security::Capability::FileRead
+            },
+            resource,
+            serde_json::json!({"path": resource}),
+        )
+        .with_session(self.operation.session_id.as_str())
+        .with_task(self.operation.tool_id.clone())
+    }
+
+    /// Run a managed process through the capability broker, verifying the
+    /// exact invocation and returning the broker-owned outcome.
+    pub fn run_managed_process(
+        &mut self,
+        spec: &wind_platform::process::ProcessSpec,
+    ) -> Result<wind_platform::process::ProcessOutcome, ToolError> {
+        let cwd_str = spec.cwd.display().to_string();
+        let cwd_clean = cwd_str.strip_prefix("\\\\?\\").unwrap_or(&cwd_str);
+        let request = wind_security::CapabilityRequest::new(
+            format!("tool:{}", self.operation.tool_id),
+            wind_security::Capability::ProcessRunTyped,
+            spec.executable.clone(),
+            serde_json::json!({
+                "args": spec.args,
+                "cwd": cwd_clean,
+                "timeout_ms": spec.timeout_ms,
+            }),
+        )
+        .with_session(self.operation.session_id.as_str())
+        .with_task(self.operation.tool_id.clone());
+        self.broker
+            .run_typed_spec(&request, spec, self.cancel.as_kernel())
+            .map_err(ToolError::from)
     }
 
     /// OS confinement to apply to any process this tool spawns. The plan is

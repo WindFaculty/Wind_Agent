@@ -24,7 +24,8 @@ use wind_model::domain::CancelToken;
 use wind_platform::database::{OwnerInfo, Storage, StorageOptions, StoragePaths};
 use wind_platform::messaging::EventBus;
 use wind_security::{
-    ApprovalService, PolicyConfig, PolicyEngine, SandboxCapabilities, SandboxConfig, SandboxService,
+    ApprovalService, CapabilityBroker, PolicyConfig, PolicyEngine, SandboxCapabilities,
+    SandboxConfig, SandboxService,
 };
 use wind_session::domain::rows::{SessionRow, TurnRow};
 use wind_session::SessionState;
@@ -197,6 +198,7 @@ fn fixture() -> Fixture {
         None,
         PipelineConfig::default(),
     )
+    .with_broker(Arc::new(CapabilityBroker::permissive(dir.path())))
     .with_intelligence(intelligence);
     Fixture {
         dir,

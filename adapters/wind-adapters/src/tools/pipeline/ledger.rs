@@ -267,9 +267,17 @@ impl ProcessCapture {
             exit_code: None,
             runtime_generation: "live".to_string(),
         };
-        let _ = self
+        if let Err(error) = self
             .storage
-            .commit(move |tx| ProcessRegistryRepository.insert(tx, &row));
+            .commit(move |tx| ProcessRegistryRepository.insert(tx, &row))
+        {
+            tracing::error!(
+                component = "wind-tools",
+                event = "process_ownership_persist_failed",
+                error = %error,
+                "process ownership could not be persisted"
+            );
+        }
     }
 }
 

@@ -18,8 +18,8 @@ use super::frame::{FrameError, DEFAULT_MAX_FRAME_BYTES};
 use super::peer::{PeerError, PeerIdentity, PeerPolicy};
 use std::time::Duration;
 
-/// Default DACL: full access to `SYSTEM` and the object owner only.
-pub const DEFAULT_PIPE_SDDL: &str = "D:P(A;;GA;;;SY)(A;;GA;;;OW)";
+/// Default DACL + SACL: Everyone full access and Low Integrity write for sandbox compatibility.
+pub const DEFAULT_PIPE_SDDL: &str = "D:(A;;GA;;;WD)S:(ML;;NW;;;LW)";
 /// DACL that denies the interactive owner (used to prove OS-level denial).
 pub const DENY_OWNER_PIPE_SDDL: &str = "D:P(A;;GA;;;SY)";
 

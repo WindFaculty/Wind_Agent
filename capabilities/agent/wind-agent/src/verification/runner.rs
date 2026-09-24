@@ -17,7 +17,7 @@ use std::sync::Arc;
 use wind_kernel::{Clock, IdKind, IdSource};
 use wind_kernel::{ErrorCode, RuntimeError, Timestamp, ToolCallId};
 use wind_model::domain::CancelToken;
-use wind_tooling::domain::{CanonicalToolCall, ToolCallScope};
+use wind_tooling::domain::{CanonicalToolCall, ExecutionOutcome, ToolCallScope, ToolResult};
 
 /// Executes verification plans deterministically.
 pub struct VerificationRunner {
@@ -129,6 +129,21 @@ impl VerificationRunner {
             .dispatch_call(&call, &request.session_id, workspace, cancel)
         {
             Ok(ToolDispatchOutcome::Completed(result)) => {
+                // P02: a denial, launch failure, timeout or cancellation is not
+                // an executed check. Reporting it as executed would evaluate
+                // empty exit evidence (`exited None state=""`) and hide the
+                // real cause (e.g. `POLICY_DENIED`).
+                if let Some(reason) = check_not_executed(&result) {
+                    return VerificationCheckResult {
+                        criterion_id: criterion.criterion_id.clone(),
+                        required: criterion.required,
+                        passed: false,
+                        executed: false,
+                        detail: format!("verification check did not execute: {reason}"),
+                        evidence: result.evidence.clone(),
+                        artifact_refs: Vec::new(),
+                    };
+                }
                 let (passed, detail) = plan::evaluate(&prepared.expectation, criterion, &result);
                 VerificationCheckResult {
                     criterion_id: criterion.criterion_id.clone(),
@@ -231,6 +246,46 @@ impl VerifierPort for VerificationRunner {
         cancel: &CancelToken,
     ) -> Result<VerificationResult, RuntimeError> {
         VerificationRunner::run(self, request, workspace, cancel)
+    }
+}
+
+/// P02: why a completed dispatch never executed, if it did not. `None` means
+/// the tool really ran and the expectation can be evaluated.
+///
+/// A process that ran and exited non-zero carries `error: None` and process
+/// output (`state`/`exit_code`); it stays an executed, failing check. A denied
+/// or unlaunched effect carries a typed error and no exit evidence.
+fn check_not_executed(result: &ToolResult) -> Option<String> {
+    if let Some(error) = &result.error {
+        return Some(format!(
+            "{}: {}",
+            error.code.as_str(),
+            error.message_safe
+        ));
+    }
+    let state = result
+        .output
+        .data
+        .as_ref()
+        .and_then(|data| data.get("state"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    match result.execution_outcome {
+        ExecutionOutcome::Succeeded | ExecutionOutcome::Failed => match state.as_str() {
+            "TIMEDOUT" => Some("TIMEOUT: the check did not finish before its deadline".to_string()),
+            "CANCELLED" => Some("CANCELLED: the check was cancelled before a result".to_string()),
+            "SPAWNFAILED" => {
+                Some("LAUNCH_FAILED: the check process could not be started".to_string())
+            }
+            _ => None,
+        },
+        ExecutionOutcome::Timeout => {
+            Some("TIMEOUT: the check did not finish before its deadline".to_string())
+        }
+        ExecutionOutcome::Cancelled => {
+            Some("CANCELLED: the check was cancelled before a result".to_string())
+        }
     }
 }
 

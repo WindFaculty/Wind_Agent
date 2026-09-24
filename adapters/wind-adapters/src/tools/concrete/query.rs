@@ -25,12 +25,19 @@ const MAX_LINE_CHARS: usize = 400;
 const SKIPPED_DIRECTORIES: &[&str] = &[
     ".git",
     ".wind",
+    ".windagent",
+    "config",
     "target",
     "node_modules",
     ".venv",
     "__pycache__",
     ".pytest_cache",
 ];
+
+fn control_plane_path(path: &str) -> bool {
+    path.split('/')
+        .any(|part| matches!(part, ".wind" | ".windagent" | "config"))
+}
 
 fn query_definition(
     tool_id: &str,
@@ -138,6 +145,12 @@ impl Tool for RepositoryTree {
         let mut truncated = false;
         let mut total = 0usize;
         for file in index.snapshot().files() {
+            if control_plane_path(&file.path) {
+                continue;
+            }
+            if !ctx.file_allowed(&file.path, wind_security::Capability::FileRead) {
+                continue;
+            }
             let Some(suffix) = file.path.strip_prefix(prefix.as_str()) else {
                 continue;
             };
@@ -256,7 +269,7 @@ impl Tool for GrepText {
             files_scanned: 0,
             truncated: false,
         };
-        search.directory(&ctx.workspace.canonical_root, "");
+        search.directory(&ctx.workspace.canonical_root, "", ctx);
         Ok(ToolOutcome::new(
             json!({
                 "matches": search.matches,
@@ -286,7 +299,7 @@ struct Search {
 }
 
 impl Search {
-    fn directory(&mut self, directory: &Path, relative: &str) {
+    fn directory(&mut self, directory: &Path, relative: &str, ctx: &ToolRunContext<'_>) {
         if self.truncated {
             return;
         }
@@ -316,14 +329,14 @@ impl Search {
                 format!("{relative}/{name}")
             };
             if metadata.is_dir() {
-                self.directory(&path, &child);
+                self.directory(&path, &child, ctx);
             } else if metadata.is_file() {
-                self.file(&path, &child);
+                self.file(&path, &child, ctx);
             }
         }
     }
 
-    fn file(&mut self, path: &Path, relative: &str) {
+    fn file(&mut self, path: &Path, relative: &str, ctx: &ToolRunContext<'_>) {
         if let Some(glob) = &self.glob {
             if !glob_match(glob, relative, false) {
                 return;
@@ -335,7 +348,7 @@ impl Search {
         if metadata.len() > MAX_GREP_FILE_BYTES {
             return;
         }
-        let Ok(bytes) = std::fs::read(path) else {
+        let Ok(bytes) = ctx.read_file(relative) else {
             return;
         };
         let sniff = bytes.len().min(BINARY_SNIFF_BYTES);

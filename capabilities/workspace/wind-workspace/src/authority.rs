@@ -164,7 +164,7 @@ pub fn resolve_context(
     };
     // The runtime root (`<workspace>/.wind`) and Git metadata are protected by
     // default whenever they exist inside the workspace.
-    for candidate in [".wind", ".git"] {
+    for candidate in [".wind", ".windagent", "config", ".git"] {
         let path = canonical.join(candidate);
         if !scope.protected_paths.contains(&path) {
             scope.protected_paths.push(path);

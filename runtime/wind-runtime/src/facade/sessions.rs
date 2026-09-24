@@ -7,7 +7,7 @@
 use crate::bootstrap::error::AppError;
 use crate::composition::core_modules::{map, session_payload, RuntimeCore};
 use serde_json::json;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use wind_kernel::{SessionId, WorkspaceId};
 use wind_protocol::{CommandKind, CommandReceipt, EventEnvelope};
@@ -119,6 +119,17 @@ impl SessionFacade {
 
     pub fn show(&self, session_id: &SessionId) -> Result<SessionView, AppError> {
         Ok(self.core.sessions.show_session(session_id)?)
+    }
+
+    /// P02: resolve a session's workspace root from durable state only —
+    /// session row -> workspace registry -> canonical root. A workspace that
+    /// cannot be resolved is `WORKSPACE_UNRESOLVED`; there is no in-memory map
+    /// and no host-root fallback, so a task executed after a restart can never
+    /// silently run in another project.
+    pub fn workspace_root(&self, session_id: &SessionId) -> Result<PathBuf, AppError> {
+        let view = self.show(session_id)?;
+        let resolved = self.core.resolve_workspace(&view.workspace_id)?;
+        Ok(PathBuf::from(resolved.canonical_root))
     }
 
     pub fn list(&self, include_archived: bool) -> Result<Vec<SessionSummary>, AppError> {

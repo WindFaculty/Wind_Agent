@@ -19,7 +19,6 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
 use support::{
     create_request, wait_until, write_router_config, ChildRouter, FaultMode, FaultServer,
 };

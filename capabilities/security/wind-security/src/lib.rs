@@ -10,6 +10,10 @@
 //!   arguments hash); it persists and validates, never executes.
 //! * `sandbox`: the enforceable profile model and fail-closed preflight. OS
 //!   probes and AppContainer mechanics live in `wind-platform`.
+//! * `broker`: the capability + policy + execution broker (Plan_v1 §PHASE 03):
+//!   typed capabilities, structured ALLOW / DENY / REQUIRE_APPROVAL decisions,
+//!   the file/process/network brokers and the append-only hash-chained audit.
+//!   Concrete process containment is `wind-platform`'s Job Object runner.
 //!
 //! P09 merged `wind-policy`, `wind-approval` and the semantics of
 //! `wind-sandbox`; P11 moved the policy/approval contracts from
@@ -17,6 +21,7 @@
 //! moved `ApprovalState` + persistence rows/ports here.
 
 pub mod approval;
+pub mod broker;
 pub mod grants;
 pub mod policy;
 pub mod ports;
@@ -33,6 +38,15 @@ pub use policy::{
 pub use sandbox::{
     EnforcementMechanism, SandboxCapabilities, SandboxConfig, SandboxError, SandboxPlan,
     SandboxPreflight, SandboxProfile, SandboxService,
+};
+
+// PHASE 03 — capability + policy + execution broker.
+pub use broker::{
+    default_registry, is_generic_shell, verify_persisted, AppendOnlyAuditLog, ApprovalRequirement,
+    AuditEntry, AuditError, AuditRecord, BrokerError, Capability, CapabilityBroker,
+    CapabilityDecision, CapabilityOutcome, CapabilityRequest, FileBroker, FilePolicy, FileZone,
+    NetworkBroker, NetworkClass, NetworkPolicy, ProcessBroker, RiskLevel, TypedExecutable,
+    GENESIS_HASH,
 };
 
 // WA04 — resource grants checked before dispatch and revalidated before effect.

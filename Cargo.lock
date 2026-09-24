@@ -5152,6 +5152,7 @@ dependencies = [
  "wind-platform",
  "wind-protocol",
  "wind-runtime",
+ "wind-security",
 ]
 
 [[package]]
@@ -5374,6 +5375,7 @@ dependencies = [
  "wind-fixtures",
  "wind-kernel",
  "wind-model",
+ "wind-security",
 ]
 
 [[package]]
@@ -5427,6 +5429,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror 2.0.20",
  "toml 0.8.23",

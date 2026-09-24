@@ -62,6 +62,21 @@ pub enum ToolError {
     IntelligenceUnavailable(String),
 }
 
+impl From<wind_security::BrokerError> for ToolError {
+    fn from(error: wind_security::BrokerError) -> Self {
+        match error {
+            wind_security::BrokerError::Path(message) => {
+                ToolError::Path(wind_workspace::PathError::OutsideScope(message))
+            }
+            wind_security::BrokerError::Denied { reason, .. }
+            | wind_security::BrokerError::ApprovalRequired { reason, .. } => {
+                ToolError::PolicyDenied(reason)
+            }
+            wind_security::BrokerError::Effect(message) => ToolError::Io(message),
+        }
+    }
+}
+
 impl From<wind_security::SandboxError> for ToolError {
     fn from(error: wind_security::SandboxError) -> Self {
         ToolError::Sandbox(error.to_string())
@@ -146,9 +161,8 @@ impl ToolError {
             ToolError::SandboxUnsupported(_) | ToolError::Sandbox(_) => {
                 ErrorCode::SandboxUnavailable
             }
-            ToolError::ProcessSpawn(_)
-            | ToolError::ProcessNotFound(_)
-            | ToolError::ProcessClosed(_) => ErrorCode::Internal,
+            ToolError::ProcessSpawn(_) => ErrorCode::LaunchFailed,
+            ToolError::ProcessNotFound(_) | ToolError::ProcessClosed(_) => ErrorCode::Internal,
             ToolError::OutputTooLarge => ErrorCode::Internal,
             ToolError::InsufficientStorage(_) => ErrorCode::StorageError,
             ToolError::PreconditionChanged(_) | ToolError::Conflict(_) => {

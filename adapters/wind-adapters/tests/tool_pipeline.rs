@@ -25,6 +25,7 @@ use wind_model::domain::CancelToken;
 use wind_platform::database::{OwnerInfo, Storage, StorageOptions, StoragePaths};
 use wind_platform::messaging::EventBus;
 use wind_security::ApprovalState;
+use wind_security::CapabilityBroker;
 use wind_security::{
     ApprovalService, PolicyConfig, PolicyEngine, SandboxCapabilities, SandboxConfig, SandboxService,
 };
@@ -154,7 +155,8 @@ fn fixture_with_spill(spill: Option<Arc<dyn OutputSpill>>) -> Fixture {
         clock.clone() as Arc<dyn Clock>,
         spill,
         PipelineConfig::default(),
-    );
+    )
+    .with_broker(Arc::new(CapabilityBroker::permissive(dir.path())));
     let metrics = pipeline.metrics();
     Fixture {
         _dir: dir,
@@ -992,6 +994,58 @@ fn stale_tool_transition_does_not_publish_a_second_terminal_event() {
     assert_eq!(
         fixture.bus.published_count(),
         published_before,
-        "a stale transition must not publish any event"
+        "a stale transition must not publish a second terminal event"
     );
 }
+
+#[test]
+fn recursive_read_tools_do_not_disclose_control_plane_files() {
+    let fixture = fixture();
+    std::fs::create_dir_all(fixture.workspace.canonical_root.join("config")).unwrap();
+    std::fs::create_dir_all(fixture.workspace.canonical_root.join(".windagent/audit")).unwrap();
+    std::fs::write(
+        fixture.workspace.canonical_root.join("config/policy.toml"),
+        "policy-marker",
+    )
+    .unwrap();
+    std::fs::write(
+        fixture.workspace.canonical_root.join(".windagent/audit/audit.log"),
+        "audit-marker",
+    )
+    .unwrap();
+
+    let grep = fixture
+        .pipeline
+        .dispatch(
+            &request(
+                &fixture,
+                call(&fixture, "grep_text", json!({"pattern": "marker"})),
+            ),
+            &CancelToken::new(),
+        )
+        .unwrap();
+    let DispatchOutcome::Completed(result) = grep else {
+        panic!("grep must complete");
+    };
+    let output = result.output.data.unwrap();
+    assert!(!output.to_string().contains("policy-marker"));
+    assert!(!output.to_string().contains("audit-marker"));
+
+    let search = fixture
+        .pipeline
+        .dispatch(
+            &request(
+                &fixture,
+                call(&fixture, "search_files", json!({"pattern": "**/*"})),
+            ),
+            &CancelToken::new(),
+        )
+        .unwrap();
+    let DispatchOutcome::Completed(result) = search else {
+        panic!("search must complete");
+    };
+    let output = result.output.data.unwrap();
+    assert!(!output.to_string().contains("config/policy.toml"));
+    assert!(!output.to_string().contains(".windagent/audit/audit.log"));
+}
+

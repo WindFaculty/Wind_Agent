@@ -81,6 +81,8 @@ impl ControlPlaneClient for FakePlane {
             schema_version: 1,
             task_count: 1,
             emergency_stopped: self.stopped,
+            degraded: false,
+            degraded_reason: None,
             recovery: Value::Null,
         })
     }

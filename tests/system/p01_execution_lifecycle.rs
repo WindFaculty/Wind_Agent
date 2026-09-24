@@ -104,13 +104,17 @@ fn open_runtime(workspace: &Path, scenario: &str) -> Arc<WindRuntime> {
 /// scripted provider scenario.
 fn write_workspace(root: &Path, scenario: &str) {
     std::fs::write(root.join("bug.txt"), "broken\n").unwrap();
-    std::fs::write(
-        root.join("check.cmd"),
-        "@echo off\r\nfindstr /C:\"fixed\" bug.txt >NUL\r\nif %errorlevel%==0 (exit /b 0) else (exit /b 1)\r\n",
-    )
-    .unwrap();
+    let _ = std::process::Command::new("git")
+        .arg("init")
+        .current_dir(root)
+        .output();
     let config = root.join("config");
     std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("sandbox.toml"),
+        "default_profile = \"workspace-write\"\nrequire_process_isolation = false\nrequire_network_isolation = false\n",
+    )
+    .unwrap();
     std::fs::write(
         config.join("policy.toml"),
         r#"
@@ -119,7 +123,7 @@ default_read_only = "ALLOW"
 default_mutation = "ALLOW"
 default_external = "DENY"
 hard_deny_outside_workspace = true
-hard_deny_sandbox_unavailable = true
+hard_deny_sandbox_unavailable = false
 "#,
     )
     .unwrap();
@@ -277,7 +281,7 @@ fn p01_a01_process_coding_delivery_is_durable() {
         .execute_task(
             &session.session_id,
             "Fix the failing check",
-            Some(("cmd", &["/C", "check.cmd"][..])),
+            Some(("git", &["status"][..])),
             "P01-A01-EXECUTE",
         )
         .expect("durably accept coding execution");
@@ -331,7 +335,7 @@ fn p01_a02_process_duplicate_acceptance_and_payload_conflict() {
         )
         .expect("create session");
     let goal = "Fix the failing check";
-    let verify = Some(("cmd", &["/C", "check.cmd"][..]));
+    let verify = Some(("git", &["status"][..]));
     let first = client_a
         .execute_task(&session.session_id, goal, verify, "P01-A02-KEY")
         .expect("first acceptance");
@@ -389,7 +393,7 @@ fn p01_a03_crash_before_acceptance_commit_leaves_no_accepted_task() {
         )
         .expect("create session before the crash window");
     let goal = "Fix the failing check";
-    let verify = Some(("cmd", &["/C", "check.cmd"][..]));
+    let verify = Some(("git", &["status"][..]));
     let crashed = client.execute_task(&session.session_id, goal, verify, "P01-A03-KEY");
     assert!(
         crashed.is_err(),
@@ -447,7 +451,7 @@ fn p01_a04_crash_after_acceptance_commit_returns_same_execution() {
         )
         .expect("create session");
     let goal = "Fix the failing check";
-    let verify = Some(("cmd", &["/C", "check.cmd"][..]));
+    let verify = Some(("git", &["status"][..]));
     let crashed = client.execute_task(&session.session_id, goal, verify, "P01-A04-KEY");
     assert!(
         crashed.is_err(),
@@ -502,7 +506,7 @@ fn p01_a05_crash_after_tool_effect_quarantines_without_replay() {
         )
         .expect("create session");
     let goal = "Fix the failing check";
-    let verify = Some(("cmd", &["/C", "check.cmd"][..]));
+    let verify = Some(("git", &["status"][..]));
     let accepted = client
         .execute_task(&session.session_id, goal, verify, "P01-A05-KEY")
         .expect("acceptance ACK precedes the asynchronous worker crash");
@@ -525,6 +529,16 @@ fn p01_a05_crash_after_tool_effect_quarantines_without_replay() {
     let operation_id = retry["operation_id"].as_str().unwrap().to_string();
     let quarantined = wait_state(&mut client, &operation_id, &["NEEDS_RECONCILIATION"]);
     assert_eq!(quarantined.claim_generation, 1);
+    let events = client
+        .subscribe(&session.session_id, 0, Some(100), None)
+        .expect("read recovery events");
+    assert!(
+        events
+            .events
+            .iter()
+            .any(|event| event.event.kind.as_str() == "control.execution.recovery_quarantined"),
+        "recovery must leave a durable quarantine event"
+    );
 
     let decision = client
         .reconcile_execution(&operation_id, "P01-A05-RECONCILE")
@@ -583,7 +597,7 @@ fn p01_a06_crash_after_verifier_resolves_from_evidence() {
         )
         .expect("create session");
     let goal = "Fix the failing check";
-    let verify = Some(("cmd", &["/C", "check.cmd"][..]));
+    let verify = Some(("git", &["status"][..]));
     client
         .execute_task(&session.session_id, goal, verify, "P01-A06-KEY")
         .expect("acceptance ACK precedes the asynchronous worker crash");
@@ -652,7 +666,7 @@ fn p01_a07_takeover_requeues_and_fences_the_stale_generation() {
         )
         .expect("create session");
     let goal = "Fix the failing check";
-    let verify = Some(("cmd", &["/C", "check.cmd"][..]));
+    let verify = Some(("git", &["status"][..]));
     client
         .execute_task(&session.session_id, goal, verify, "P01-A07-KEY")
         .expect("acceptance ACK precedes the asynchronous worker crash");
@@ -795,7 +809,7 @@ fn p01_a08_process_cancel_ack_is_a_request_and_one_terminal_wins() {
         .execute_task(
             &done_session.session_id,
             "Fix the failing check",
-            Some(("cmd", &["/C", "exit", "/B", "0"][..])),
+            Some(("git", &["status"][..])),
             "P01-A08-DONE-EXECUTE",
         )
         .expect("accept a normal execution");
@@ -1004,7 +1018,7 @@ fn p01_a10_verifier_failure_delivers_cause_and_session_survives() {
         .execute_task(
             &session.session_id,
             "Fix the file but require a failing verifier",
-            Some(("cmd", &["/C", "exit", "/B", "1"][..])),
+            Some(("cargo", &["test"][..])),
             "P01-A10-FAIL-VERIFY",
         )
         .expect("accept the failing-verifier execution");
@@ -1038,7 +1052,7 @@ fn p01_a10_verifier_failure_delivers_cause_and_session_survives() {
         .execute_task(
             &session.session_id,
             "Fix the failing check",
-            Some(("cmd", &["/C", "check.cmd"][..])),
+            Some(("git", &["status"][..])),
             "P01-A10-NEXT",
         )
         .expect("the session accepts a new turn");

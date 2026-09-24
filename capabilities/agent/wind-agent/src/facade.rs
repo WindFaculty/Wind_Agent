@@ -18,7 +18,6 @@ use crate::ports::session_reader::{SessionReader, SessionRunState};
 use crate::ports::turn_repository::{NewTurn, TurnMessage, TurnRepository, TurnTransaction};
 use serde_json::json;
 use std::collections::BTreeMap;
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 use wind_kernel::{Clock, IdKind, IdSource};
 use wind_kernel::{CorrelationId, ErrorCode, RuntimeError, SessionId, TurnId};
@@ -35,7 +34,6 @@ pub struct AgentRuntime {
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) config: AgentConfig,
     pub(crate) cancellations: Mutex<BTreeMap<String, ActiveTurn>>,
-    pub(crate) request_counter: AtomicU64,
 }
 
 impl AgentRuntime {
@@ -60,7 +58,6 @@ impl AgentRuntime {
             clock,
             config,
             cancellations: Mutex::new(BTreeMap::new()),
-            request_counter: AtomicU64::new(0),
         }
     }
 

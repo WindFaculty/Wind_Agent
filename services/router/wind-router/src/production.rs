@@ -37,12 +37,14 @@ use wind_model::domain::{
 };
 use wind_model::ports::CredentialResolver;
 use wind_model::routing::{InMemoryProviderHealthStore, ModelAccessPolicy, ReliabilityPolicy};
+use wind_security::CapabilityBroker;
 
 use crate::budget::{
     BudgetLedger, BudgetPolicy, CatalogCostEstimator, DEFAULT_BUDGET_CAP_USD, DEFAULT_MAX_INFLIGHT,
 };
 use crate::dispatch::DispatchPolicy;
 use crate::ids::RouterIdSource;
+use crate::network::build_network_broker;
 use crate::pool::{CredentialConfig, CredentialPool, QuotaPolicy};
 use crate::retention::RetentionPolicy;
 use crate::router::{RouterBackend, RouterService};
@@ -537,6 +539,7 @@ pub fn build_service_with_config_path(
     config_path: Option<&Path>,
 ) -> Result<Arc<RouterService>, ProductionError> {
     validate_config(config)?;
+    let broker = build_network_broker(db_path)?;
 
     let catalog = Arc::new(StaticModelCatalog::builtin());
     let ids: Arc<dyn IdSource> = Arc::new(RouterIdSource::new());
@@ -577,6 +580,7 @@ pub fn build_service_with_config_path(
         Arc::clone(&resolver),
         Arc::clone(&ids),
         Arc::clone(&health_store),
+        Arc::clone(&broker),
     )?);
     let mut gateways = BTreeMap::new();
     for credential in &config.credentials {
@@ -587,6 +591,7 @@ pub fn build_service_with_config_path(
             Arc::clone(&resolver),
             Arc::clone(&ids),
             Arc::clone(&health_store),
+            Arc::clone(&broker),
         )?;
         gateways.insert(credential.credential_id.clone(), Arc::new(gateway));
     }
@@ -737,6 +742,7 @@ fn build_gateway(
     resolver: Arc<dyn CredentialResolver>,
     ids: Arc<dyn IdSource>,
     health_store: Arc<dyn wind_model::routing::ProviderHealthStore>,
+    broker: Arc<CapabilityBroker>,
 ) -> Result<ModelGatewayService, ProductionError> {
     let mut instances = Vec::new();
     let mut adapters: Vec<Arc<dyn ProviderPort>> = Vec::new();
@@ -757,11 +763,31 @@ fn build_gateway(
             })?),
             None => None,
         };
+        let endpoint = provider.endpoint.clone().unwrap_or_else(|| {
+            "https://openrouter.ai".to_string()
+        });
+        let endpoint = if endpoint.contains("://") {
+            endpoint
+        } else {
+            format!("https://{endpoint}")
+        };
+        if protocol != ProviderProtocol::Scripted {
+            broker
+                .network()
+                .policy()
+                .validate_endpoint(&endpoint)
+                .map_err(|error| {
+                    ProductionError::Validation(format!(
+                        "network broker denied provider {}: {error}",
+                        provider.id
+                    ))
+                })?;
+        }
         instances.push(ProviderInstanceConfig {
             instance_id: ProviderInstanceId::new(provider.id.clone()),
             provider_id: provider.provider.clone(),
             protocol,
-            endpoint: provider.endpoint.clone(),
+            endpoint: Some(endpoint.clone()),
             credential_ref,
             model_id: provider.model.clone(),
             fallback_model_ids: provider.fallback_models.clone(),
@@ -774,10 +800,10 @@ fn build_gateway(
             max_output_tokens: provider.max_output_tokens,
         });
         match protocol {
-            ProviderProtocol::OpenRouter => adapters.push(Arc::new(OpenRouterAdapter::new(
-                provider.provider.clone(),
-                provider.endpoint.clone(),
-            ))),
+            ProviderProtocol::OpenRouter => adapters.push(Arc::new(
+                OpenRouterAdapter::new(provider.provider.clone(), Some(endpoint.clone()))
+                    .with_broker(Arc::clone(&broker)),
+            )),
             ProviderProtocol::Scripted => {
                 let scenario_id = provider
                     .scenario

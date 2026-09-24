@@ -61,8 +61,10 @@ fn every_code_has_known_category() {
         assert_eq!(ErrorCode::from_str(code.as_str()), Some(code));
     }
     // G03 §12 extends the taxonomy with provider authentication, connection,
-    // provider-internal and context-overflow codes.
-    assert_eq!(ErrorCode::ALL.len(), 31);
+    // provider-internal and context-overflow codes; P02 adds
+    // `WORKSPACE_UNRESOLVED` for a task workspace that durable state cannot
+    // resolve (no silent host-root fallback).
+    assert_eq!(ErrorCode::ALL.len(), 33);
 }
 
 #[test]

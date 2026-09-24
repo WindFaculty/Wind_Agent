@@ -18,7 +18,7 @@ use wind_agent::verification::{
 use wind_agent::{ToolDispatch, ToolDispatchOutcome, VerificationRunner, WorkspaceContext};
 use wind_agent::{TurnState, VerificationState};
 use wind_fixtures::{DeterministicIds, FakeClock};
-use wind_kernel::{Clock, IdSource};
+use wind_kernel::{Clock, ErrorCode, IdSource};
 use wind_kernel::{OperationId, PrincipalId, SessionId, Timestamp, TurnId, WorkspaceId};
 use wind_model::domain::CancelToken;
 use wind_platform::database::{OwnerInfo, Storage, StorageOptions, StoragePaths};
@@ -98,6 +98,105 @@ impl ToolDispatch for FakeDispatch {
     }
 }
 
+/// P02: a dispatch that returns the pipeline's policy-denial receipt shape:
+/// `Completed` with a typed error, no exit evidence and `NotApplied`.
+struct DeniedDispatch;
+
+impl ToolDispatch for DeniedDispatch {
+    fn tool_schemas(&self) -> Vec<wind_model::domain::ToolSchema> {
+        Vec::new()
+    }
+
+    fn dispatch_call(
+        &self,
+        call: &CanonicalToolCall,
+        _session_id: &SessionId,
+        _workspace: &dyn WorkspaceContext,
+        _cancel: &CancelToken,
+    ) -> Result<ToolDispatchOutcome, wind_kernel::RuntimeError> {
+        Ok(ToolDispatchOutcome::Completed(ToolResult {
+            tool_call_id: call.tool_call_id.clone(),
+            attempt_id: "attempt-denied".to_string(),
+            execution_outcome: ExecutionOutcome::Failed,
+            effect_status: EffectStatus::NotApplied,
+            output: ToolOutput {
+                summary: "policy denied: sandbox profile unavailable".to_string(),
+                artifact_refs: Vec::new(),
+                data: None,
+            },
+            evidence: vec![wind_tooling::domain::ToolEvidence {
+                kind: "policy_decision".to_string(),
+                value: json!({"outcome": "Deny", "rule_id": "hard.deny.sandbox_unavailable"}),
+            }],
+            error: Some(wind_kernel::RuntimeError::new(
+                wind_kernel::ErrorCode::PolicyDenied,
+                "sandbox profile workspace-write is unavailable for this operation",
+                "test",
+            )),
+        }))
+    }
+
+    fn resume_operation(
+        &self,
+        _operation_id: &OperationId,
+        _workspace: &dyn WorkspaceContext,
+        _cancel: &CancelToken,
+    ) -> Result<ToolDispatchOutcome, wind_kernel::RuntimeError> {
+        Err(wind_kernel::RuntimeError::new(
+            wind_kernel::ErrorCode::Internal,
+            "not scripted",
+            "test",
+        ))
+    }
+}
+
+struct LaunchFailedDispatch;
+
+impl ToolDispatch for LaunchFailedDispatch {
+    fn tool_schemas(&self) -> Vec<wind_model::domain::ToolSchema> {
+        Vec::new()
+    }
+
+    fn dispatch_call(
+        &self,
+        call: &CanonicalToolCall,
+        _session_id: &SessionId,
+        _workspace: &dyn WorkspaceContext,
+        _cancel: &CancelToken,
+    ) -> Result<ToolDispatchOutcome, wind_kernel::RuntimeError> {
+        Ok(ToolDispatchOutcome::Completed(ToolResult {
+            tool_call_id: call.tool_call_id.clone(),
+            attempt_id: "attempt-launch-failed".to_string(),
+            execution_outcome: ExecutionOutcome::Failed,
+            effect_status: EffectStatus::NotApplied,
+            output: ToolOutput {
+                summary: "process launch failed".to_string(),
+                artifact_refs: Vec::new(),
+                data: None,
+            },
+            evidence: Vec::new(),
+            error: Some(wind_kernel::RuntimeError::new(
+                ErrorCode::LaunchFailed,
+                "process could not be started",
+                "test",
+            )),
+        }))
+    }
+
+    fn resume_operation(
+        &self,
+        _operation_id: &OperationId,
+        _workspace: &dyn WorkspaceContext,
+        _cancel: &CancelToken,
+    ) -> Result<ToolDispatchOutcome, wind_kernel::RuntimeError> {
+        Err(wind_kernel::RuntimeError::new(
+            ErrorCode::Internal,
+            "not scripted",
+            "test",
+        ))
+    }
+}
+
 struct Fixture {
     _dir: tempfile::TempDir,
     storage: Arc<Storage>,
@@ -106,6 +205,13 @@ struct Fixture {
 }
 
 fn fixture(exit_code: i64, content_hash: &str) -> Fixture {
+    fixture_with(Arc::new(FakeDispatch {
+        exit_code,
+        content_hash: content_hash.to_string(),
+    }))
+}
+
+fn fixture_with(dispatch: Arc<dyn ToolDispatch>) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("file.txt"), "inside").unwrap();
     let paths = StoragePaths::from_workspace(dir.path(), ".wind").unwrap();
@@ -125,10 +231,6 @@ fn fixture(exit_code: i64, content_hash: &str) -> Fixture {
     let workspace = TestWorkspace {
         workspace_id: WorkspaceId::new("wsp_v").unwrap(),
     };
-    let dispatch: Arc<dyn ToolDispatch> = Arc::new(FakeDispatch {
-        exit_code,
-        content_hash: content_hash.to_string(),
-    });
     let events = EventStore::new(
         Arc::clone(&storage),
         Arc::clone(&ids),
@@ -277,6 +379,68 @@ fn failing_command_never_completes() {
         .results
         .iter()
         .all(|check: &VerificationCheckResult| check.executed && !check.passed));
+}
+
+/// P02: a policy/broker denial never reports `executed: true` with empty exit
+/// evidence. The check is inconclusive and names the typed reason.
+#[test]
+fn policy_denied_check_is_not_executed_and_names_the_reason() {
+    let fixture = fixture_with(Arc::new(DeniedDispatch));
+    let cancel = CancelToken::new();
+    let result = fixture
+        .runner
+        .run(
+            &plan(vec![criterion(
+                "tests",
+                "command_exit_zero",
+                json!({"executable": "cmd", "args": ["/C", "check.cmd"]}),
+            )]),
+            &fixture.workspace,
+            &cancel,
+        )
+        .unwrap();
+    assert_eq!(result.state, VerificationState::Inconclusive, "{result:?}");
+    assert!(!result.is_pass());
+    let check = &result.results[0];
+    assert!(!check.executed, "a denied check must not be executed");
+    assert!(!check.passed);
+    assert!(
+        check.detail.contains("POLICY_DENIED"),
+        "the denial reason must be preserved: {}",
+        check.detail
+    );
+    assert!(
+        !check.detail.contains("exited None"),
+        "the empty exit placeholder must not appear: {}",
+        check.detail
+    );
+    assert!(
+        !check.evidence.is_empty(),
+        "the policy decision evidence stays attached"
+    );
+}
+
+#[test]
+fn launch_failed_check_is_not_executed_and_names_the_reason() {
+    let fixture = fixture_with(Arc::new(LaunchFailedDispatch));
+    let cancel = CancelToken::new();
+    let result = fixture
+        .runner
+        .run(
+            &plan(vec![criterion(
+                "tests",
+                "command_exit_zero",
+                json!({"executable": "cargo", "args": ["test"]}),
+            )]),
+            &fixture.workspace,
+            &cancel,
+        )
+        .unwrap();
+    assert_eq!(result.state, VerificationState::Inconclusive, "{result:?}");
+    let check = &result.results[0];
+    assert!(!check.executed);
+    assert!(!check.passed);
+    assert!(check.detail.contains("LAUNCH_FAILED"), "{}", check.detail);
 }
 
 #[test]

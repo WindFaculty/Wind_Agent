@@ -15,6 +15,8 @@ use wind_code_intelligence::{ConfigKind, ContentHash, DocumentationKind, Languag
 const SKIP_DIRS: &[&str] = &[
     ".git",
     ".wind",
+    ".windagent",
+    "config",
     "target",
     "node_modules",
     ".venv",

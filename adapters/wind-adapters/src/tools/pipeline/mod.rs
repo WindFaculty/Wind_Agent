@@ -111,6 +111,10 @@ pub struct ToolPipeline {
     /// P20.1: the code-intelligence index tools query. `None` in minimal
     /// compositions (intelligence tools then fail closed).
     intelligence: Option<Arc<dyn CodeIntelligencePort>>,
+    /// P03: the capability + policy + execution broker. When attached, every
+    /// authorized dispatch asks the broker for a typed decision and appends an
+    /// audit record, so tool effects route through the one authority.
+    broker: Option<Arc<wind_security::CapabilityBroker>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -144,6 +148,7 @@ impl ToolPipeline {
             config,
             metrics: Arc::new(PipelineMetrics::default()),
             intelligence: None,
+            broker: None,
         }
     }
 
@@ -152,6 +157,14 @@ impl ToolPipeline {
     /// stale facts.
     pub fn with_intelligence(mut self, intelligence: Arc<dyn CodeIntelligencePort>) -> Self {
         self.intelligence = Some(intelligence);
+        self
+    }
+
+    /// P03: attach the capability + policy + execution broker. Once attached,
+    /// every authorized dispatch is evaluated and audited through the broker.
+    pub fn with_broker(mut self, broker: Arc<wind_security::CapabilityBroker>) -> Self {
+        self.processes = broker.process_manager();
+        self.broker = Some(broker);
         self
     }
 

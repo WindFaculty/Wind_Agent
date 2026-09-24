@@ -64,6 +64,7 @@ pub mod fault;
 pub mod http;
 pub mod ids;
 pub mod metrics;
+mod network;
 pub mod persistence;
 pub mod pool;
 pub mod production;

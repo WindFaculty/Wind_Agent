@@ -250,7 +250,7 @@ impl SandboxService {
                 let mut mechanisms = vec![EnforcementMechanism::PathAuthority];
                 if process_operation {
                     mechanisms.push(EnforcementMechanism::ProcessTreeJobObject);
-                    if self.capabilities.appcontainer {
+                    if self.capabilities.appcontainer && self.config.require_process_isolation {
                         mechanisms.push(EnforcementMechanism::AppContainer);
                     }
                 }

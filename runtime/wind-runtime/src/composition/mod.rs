@@ -15,6 +15,7 @@
 pub(crate) mod adapters;
 pub(crate) mod chat_commands;
 pub(crate) mod core_modules;
+pub(crate) mod health;
 pub(crate) mod integrations;
 pub(crate) mod providers;
 pub(crate) mod recovery;
@@ -22,6 +23,8 @@ pub(crate) mod repositories;
 pub(crate) mod router_service;
 pub(crate) mod runtime_builder;
 pub(crate) mod session_commands;
+#[cfg(test)]
+pub(crate) mod test_support;
 pub(crate) mod tooling;
 
 pub use chat_commands::ChatCommandHandler;

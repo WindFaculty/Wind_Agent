@@ -6,6 +6,7 @@ use crate::tools::concrete::symbols::{resolve_symbol, symbol_json};
 use crate::tools::error::ToolError;
 use crate::tools::registry::{Tool, ToolOutcome, ToolRunContext};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use wind_code_intelligence::SymbolRecord;
 use wind_tooling::domain::{
     EffectStatus, PolicyClass, SideEffectClass, ToolDefinition, ToolOutputPolicy, ToolTimeoutPolicy,
@@ -91,11 +92,8 @@ impl Tool for ReadSymbol {
         let symbol = symbol.clone();
         let symbol_path = symbol.path.clone();
 
-        let resolved = ctx.path_resolver().resolve_read(&symbol_path)?;
-        let full = std::fs::read(&resolved.canonical)
-            .map_err(|error| ToolError::Io(format!("cannot read {symbol_path}: {error}")))?;
-        let content_hash = wind_workspace::hash_file(&resolved.canonical)?
-            .ok_or_else(|| ToolError::Io(format!("{symbol_path} disappeared during read")))?;
+        let full = ctx.read_file(&symbol_path)?;
+        let content_hash = format!("{:x}", Sha256::digest(&full));
         let (start, end, start_line, end_line) = slice_bounds(&symbol, &full, context_lines);
         let span = end.saturating_sub(start) as u64;
         let slice = &full[start..start + (span.min(max_bytes) as usize).min(full.len() - start)];

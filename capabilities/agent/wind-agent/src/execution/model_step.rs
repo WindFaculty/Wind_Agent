@@ -15,7 +15,7 @@ use crate::ports::turn_repository::{
     DispatchModelStepRequest, NewModelRequest, StartModelStepRequest,
 };
 use serde_json::json;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use wind_kernel::{CorrelationId, SessionId, TurnId};
 use wind_model::domain::{
     CancelToken, GenerationOptions, ModelCapability, ModelRequest, ModelStreamEvent, ProviderError,
@@ -218,8 +218,43 @@ impl AgentRuntime {
     }
 
     fn next_request_id(&self) -> String {
-        let counter = self.request_counter.fetch_add(1, Ordering::Relaxed);
-        format!("mreq_{}_{:x}", self.clock.now().unix_seconds(), counter)
+        let counter = REQUEST_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        model_request_id(self.clock.now().unix_seconds(), std::process::id(), counter)
+    }
+}
+
+/// Process-wide monotonic model-request sequence. A runtime re-open inside the
+/// same process must continue the sequence, not restart it (P02).
+static REQUEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+/// P02: a model request id must stay unique when a runtime restarts inside the
+/// same clock second. The process identity separates a restarted counter from
+/// the crashed process's durable rows; without it the second insert collides on
+/// `model_requests.request_id` and the resumed turn dies on a constraint
+/// violation instead of running.
+fn model_request_id(unix_seconds: i64, process_id: u32, counter: u64) -> String {
+    format!("mreq_{unix_seconds}_{process_id:x}_{counter:x}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::model_request_id;
+
+    #[test]
+    fn request_ids_stay_unique_across_a_process_restart_in_the_same_second() {
+        let crashed = model_request_id(1_800_000_000, 4_096, 0);
+        let restarted = model_request_id(1_800_000_000, 8_192, 0);
+        assert_ne!(crashed, restarted, "a restarted process must not reuse an id");
+        assert_ne!(
+            model_request_id(1_800_000_000, 4_096, 0),
+            model_request_id(1_800_000_001, 4_096, 0),
+            "a later second must not collide either"
+        );
+        assert_ne!(
+            model_request_id(1_800_000_000, 4_096, 0),
+            model_request_id(1_800_000_000, 4_096, 1),
+            "the in-process sequence still separates requests"
+        );
     }
 }
 

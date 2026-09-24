@@ -53,7 +53,6 @@ pub struct RuntimeControl {
     emergency_stopped: AtomicBool,
     cache: Mutex<BTreeMap<String, IdempotencyRecord>>,
     idempotency_path: PathBuf,
-    workspaces: Mutex<BTreeMap<String, PathBuf>>,
     cancels: Arc<ExecutionCancels>,
     router_progress: RouterProgressStore,
 }
@@ -87,18 +86,45 @@ impl RuntimeControl {
             emergency_stopped: AtomicBool::new(false),
             cache: Mutex::new(cache),
             idempotency_path,
-            workspaces: Mutex::new(BTreeMap::new()),
             cancels: Arc::clone(&cancels),
             router_progress,
         };
         // A host restart drains submissions that were durably QUEUED. Work
         // observed RUNNING is classified by the facade as reconciliation-only
-        // and is never blindly re-executed.
-        if let Ok(queued) = control.runtime.agents.recover_control_executions() {
-            for operation_id in queued {
-                let runtime = Arc::clone(&control.runtime);
-                let cancels = Arc::clone(&cancels);
-                let _ = spawn_execution_worker(runtime, cancels, operation_id);
+        // and is never blindly re-executed. A recovery or spawn failure is
+        // never silently dropped: it is recorded and the host reports DEGRADED
+        // until a restart proves recovery again.
+        match control.runtime.agents.recover_control_executions() {
+            Ok(queued) => {
+                for operation_id in queued {
+                    let runtime = Arc::clone(&control.runtime);
+                    let cancels = Arc::clone(&cancels);
+                    if let Err(spawn) =
+                        spawn_execution_worker(runtime, cancels, operation_id.clone())
+                    {
+                        control.runtime.mark_degraded(format!(
+                            "queued execution {operation_id} could not be scheduled: {spawn}"
+                        ));
+                        tracing::error!(
+                            component = "wind-control",
+                            event = "control.execution.spawn_failed",
+                            operation_id = %operation_id,
+                            error = %spawn,
+                            "durably queued execution has no worker"
+                        );
+                    }
+                }
+            }
+            Err(error) => {
+                control
+                    .runtime
+                    .mark_degraded(format!("control-execution recovery failed: {error}"));
+                tracing::error!(
+                    component = "wind-control",
+                    event = "control.recovery.failed",
+                    error = %error,
+                    "durable queued executions could not be recovered"
+                );
             }
         }
         control
@@ -171,23 +197,6 @@ impl RuntimeControl {
         persist_idempotency(&self.idempotency_path, &guard);
     }
 
-    fn remember_workspace(&self, session_id: &SessionId, workspace_root: &Path) {
-        if let Ok(mut guard) = self.workspaces.lock() {
-            guard.insert(
-                session_id.as_str().to_string(),
-                workspace_root.to_path_buf(),
-            );
-        }
-    }
-
-    fn workspace_for(&self, session_id: &SessionId) -> PathBuf {
-        self.workspaces
-            .lock()
-            .ok()
-            .and_then(|guard| guard.get(session_id.as_str()).cloned())
-            .unwrap_or_else(|| self.workspace_root.clone())
-    }
-
     fn dispatch(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
         match request.method {
             ControlMethod::Health => self.health(request),
@@ -225,14 +234,21 @@ impl RuntimeControl {
             .sessions
             .list(true)
             .map_err(|app| map_app(request, app))?;
+        let degraded_reason = self.runtime.degraded_reason();
         let view = HealthView {
-            status: "READY".to_string(),
+            status: if degraded_reason.is_some() {
+                "DEGRADED".to_string()
+            } else {
+                "READY".to_string()
+            },
             pid: std::process::id(),
             host_generation: self.generation,
             protocol_version: wind_protocol::control::CURRENT_CONTROL_PROTOCOL_VERSION,
             schema_version: wind_protocol::SCHEMA_VERSION,
             task_count: tasks.len() as u64,
             emergency_stopped: self.emergency_stopped(),
+            degraded: degraded_reason.is_some(),
+            degraded_reason,
             recovery: self.runtime.recovery().to_json(),
         };
         to_value(request, &view)
@@ -265,7 +281,6 @@ impl RuntimeControl {
             .create_for_workspace(&workspace_root, mode, key)
             .map_err(|app| map_app(request, app))?;
         let session_id = session_id_from_receipt(request, &receipt)?;
-        self.remember_workspace(&session_id, &workspace_root);
         self.task_view(request, &session_id)
     }
 
@@ -313,7 +328,15 @@ impl RuntimeControl {
             .create_for_workspace(&workspace_root, "new", Some(key))
             .map_err(|app| map_app(request, app))?;
         let session_id = session_id_from_receipt(request, &receipt)?;
-        self.remember_workspace(&session_id, &workspace_root);
+        // The workspace root is re-read from the durable registry, not from
+        // this request or process memory. Resolve it *before* activating the
+        // session: a workspace that cannot be resolved (`WORKSPACE_UNRESOLVED`)
+        // must be rejected without leaving an ACTIVE session behind.
+        let workspace_root = self
+            .runtime
+            .sessions
+            .workspace_root(&session_id)
+            .map_err(|app| map_app(request, app))?;
         self.ensure_started(request, &session_id)?;
         let accepted = self.submit_coding(request, &session_id, &goal, &workspace_root)?;
         Ok(json!({
@@ -342,7 +365,14 @@ impl RuntimeControl {
                 )
             })?
             .to_string();
-        let workspace_root = self.workspace_for(&session_id);
+        // P02: resolve the workspace from durable state only. A task whose
+        // workspace cannot be resolved is rejected (`WORKSPACE_UNRESOLVED`);
+        // it is never executed against the host root.
+        let workspace_root = self
+            .runtime
+            .sessions
+            .workspace_root(&session_id)
+            .map_err(|app| map_app(request, app))?;
         self.ensure_started(request, &session_id)?;
         let accepted = self.submit_coding(request, &session_id, &goal, &workspace_root)?;
         Ok(json!({
@@ -385,13 +415,19 @@ impl RuntimeControl {
         let operation_id = accepted.operation_id.clone();
         let runtime = Arc::clone(&self.runtime);
         let cancels = Arc::clone(&self.cancels);
-        spawn_execution_worker(runtime, cancels, operation_id).map_err(|spawn| {
-            error(
+        if let Err(spawn) = spawn_execution_worker(runtime, cancels, operation_id.clone()) {
+            // Acceptance is already durable: the accepted work exists and must
+            // run. A spawn failure leaves it with no worker, so surface the
+            // runtime as DEGRADED instead of returning a silent error.
+            self.runtime.mark_degraded(format!(
+                "execution {operation_id} could not be scheduled: {spawn}"
+            ));
+            return Err(error(
                 request,
                 ErrorCode::Internal,
                 format!("worker spawn failed after durable acceptance: {spawn}"),
-            )
-        })?;
+            ));
+        }
         Ok(accepted)
     }
 
@@ -470,13 +506,16 @@ impl RuntimeControl {
             let runtime = Arc::clone(&self.runtime);
             let cancels = Arc::clone(&self.cancels);
             let operation_id = view.operation_id.clone();
-            spawn_execution_worker(runtime, cancels, operation_id).map_err(|spawn| {
-                error(
+            if let Err(spawn) = spawn_execution_worker(runtime, cancels, operation_id.clone()) {
+                self.runtime.mark_degraded(format!(
+                    "reconciled execution {operation_id} could not be scheduled: {spawn}"
+                ));
+                return Err(error(
                     request,
                     ErrorCode::Internal,
                     format!("worker spawn failed after reconciliation: {spawn}"),
-                )
-            })?;
+                ));
+            }
         }
         to_value(request, &view)
     }
@@ -867,3 +906,41 @@ impl ControlService for RuntimeControl {
 
 mod request_support;
 use request_support::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::composition::test_support::scripted_runtime;
+    use wind_kernel::RequestId;
+
+    fn health_request() -> ControlRequest {
+        ControlRequest {
+            request_id: RequestId::new("req-test-health").expect("canonical request id"),
+            protocol_version: wind_protocol::control::CURRENT_CONTROL_PROTOCOL_VERSION,
+            deadline_ms: None,
+            idempotency_key: None,
+            method: ControlMethod::Health,
+            payload: serde_json::Map::new(),
+        }
+    }
+
+    /// P02 2.3: a startup recovery failure is surfaced, never swallowed. The
+    /// control plane reports DEGRADED with the root cause.
+    #[test]
+    fn failed_startup_recovery_reports_degraded_health() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = scripted_runtime(dir.path());
+        // Every durable write now fails (the writer thread is shut down), so
+        // the queued-work recovery pass cannot run.
+        runtime.core.storage.shutdown();
+        let control = RuntimeControl::new(Arc::clone(&runtime), dir.path().to_path_buf(), 1);
+        let response = control.handle(&health_request());
+        assert!(response.ok, "{response:?}");
+        let view: HealthView =
+            serde_json::from_value(response.result.expect("health result")).unwrap();
+        assert!(view.degraded, "{view:?}");
+        assert_eq!(view.status, "DEGRADED");
+        let reason = view.degraded_reason.clone().unwrap_or_default();
+        assert!(reason.contains("recovery"), "{view:?}");
+    }
+}

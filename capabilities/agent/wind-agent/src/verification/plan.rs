@@ -100,6 +100,18 @@ pub(crate) fn evaluate(
             let command = command_display(criterion);
             let mut detail = if passed {
                 format!("command {command} exited 0")
+            } else if let Some(error) = &result.error {
+                // P02: never hide the typed cause behind empty exit evidence.
+                format!(
+                    "command {command} did not execute: {}: {}",
+                    error.code.as_str(),
+                    error.message_safe
+                )
+            } else if exit.is_none() && state.is_empty() {
+                format!(
+                    "command {command} produced no exit evidence (execution outcome {:?}, effect {:?})",
+                    result.execution_outcome, result.effect_status
+                )
             } else {
                 format!("command {command} exited {exit:?} state={state:?}")
             };

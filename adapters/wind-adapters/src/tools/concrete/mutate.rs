@@ -10,7 +10,6 @@ use crate::tools::concrete::object_schema;
 use crate::tools::error::ToolError;
 use crate::tools::registry::{Tool, ToolOutcome, ToolRunContext};
 use serde_json::{json, Value};
-use wind_platform::filesystem::{read_relative, write_atomic_relative};
 use wind_tooling::domain::{
     EffectStatus, PolicyClass, SideEffectClass, ToolDefinition, ToolOutputPolicy, ToolTimeoutPolicy,
 };
@@ -84,11 +83,7 @@ impl Tool for WriteFile {
             .get("expected_hash")
             .and_then(Value::as_str)
             .map(str::to_string);
-        let resolved = ctx.path_resolver().resolve_write(&path)?;
-        let root = ctx.workspace.canonical_root.clone();
-        // Every read and write below is handle-relative: a directory swapped
-        // for a junction after path validation cannot redirect the mutation.
-        let current = read_relative(&root, &resolved.relative)?;
+        let current = ctx.read_file_optional(&path)?;
         let before_hash = current.as_deref().map(sha256_hex);
         if current.is_some() {
             match (&before_hash, &expected) {
@@ -110,8 +105,9 @@ impl Tool for WriteFile {
                 "{path} does not exist but an expected_hash was supplied"
             )));
         }
-        write_atomic_relative(&root, &resolved.relative, content.as_bytes())?;
-        let after_hash = read_relative(&root, &resolved.relative)?
+        ctx.write_file(&path, content.as_bytes())?;
+        let after_hash = ctx
+            .read_file_optional(&path)?
             .map(|bytes| sha256_hex(&bytes))
             .ok_or_else(|| ToolError::Io("file vanished after write".to_string()))?;
         Ok(ToolOutcome::new(
@@ -175,9 +171,8 @@ impl Tool for EditFile {
             .and_then(Value::as_bool)
             .unwrap_or(false);
 
-        let resolved = ctx.path_resolver().resolve_write(&path)?;
-        let root = ctx.workspace.canonical_root.clone();
-        let original_bytes = read_relative(&root, &resolved.relative)?
+        let original_bytes = ctx
+            .read_file_optional(&path)?
             .ok_or_else(|| ToolError::PreconditionChanged(format!("{path} does not exist")))?;
         let before_hash = sha256_hex(&original_bytes);
         if before_hash != expected {
@@ -203,8 +198,9 @@ impl Tool for EditFile {
         } else {
             original.replacen(&find, replace, 1)
         };
-        write_atomic_relative(&root, &resolved.relative, updated.as_bytes())?;
-        let after_hash = read_relative(&root, &resolved.relative)?
+        ctx.write_file(&path, updated.as_bytes())?;
+        let after_hash = ctx
+            .read_file_optional(&path)?
             .map(|bytes| sha256_hex(&bytes))
             .ok_or_else(|| ToolError::Io("file vanished after edit".to_string()))?;
         Ok(ToolOutcome::new(
@@ -288,18 +284,15 @@ impl Tool for ApplyPatch {
             .ok_or_else(|| ToolError::InvalidArguments("edits must be an array".to_string()))?
             .clone();
 
-        let root = ctx.workspace.canonical_root.clone();
-
-        // Phase 1: prevalidate everything through handle-relative reads.
         let prepared = prepare_edits(ctx, &edits)?;
 
-        // Phase 2: apply. Any failure is reported with the exact affected set.
         let mut applied = Vec::new();
         let mut failed: Option<(String, String)> = None;
         for item in &prepared {
-            match write_atomic_relative(&root, &item.relative, item.content.as_bytes()) {
+            match ctx.write_file(&item.path, item.content.as_bytes()) {
                 Ok(()) => {
-                    let after = read_relative(&root, &item.relative)?
+                    let after = ctx
+                        .read_file_optional(&item.path)?
                         .map(|bytes| sha256_hex(&bytes))
                         .unwrap_or_default();
                     applied.push(json!({
@@ -349,7 +342,6 @@ impl Tool for ApplyPatch {
 /// `apply_patch` (which writes them) and `preview_patch` (which does not).
 struct PreparedEdit {
     path: String,
-    relative: String,
     before_hash: Option<String>,
     content: String,
 }
@@ -360,12 +352,10 @@ fn prepare_edits(
     ctx: &ToolRunContext<'_>,
     edits: &[Value],
 ) -> Result<Vec<PreparedEdit>, ToolError> {
-    let root = ctx.workspace.canonical_root.clone();
     let mut prepared = Vec::new();
     for edit in edits {
         let path = required_string(edit, "path")?;
-        let resolved = ctx.path_resolver().resolve_write(&path)?;
-        let current_bytes = read_relative(&root, &resolved.relative)?;
+        let current_bytes = ctx.read_file_optional(&path)?;
         let before_hash = current_bytes.as_deref().map(sha256_hex);
         let content = if let Some(content) = edit.get("content").and_then(Value::as_str) {
             if current_bytes.is_some() {
@@ -411,7 +401,6 @@ fn prepare_edits(
         };
         prepared.push(PreparedEdit {
             path,
-            relative: resolved.relative,
             before_hash,
             content,
         });

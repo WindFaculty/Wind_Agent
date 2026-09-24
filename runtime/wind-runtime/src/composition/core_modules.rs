@@ -14,15 +14,16 @@ use std::sync::Arc;
 use wind_adapters::filesystem::ArtifactStore;
 use wind_adapters::messaging::{CommandHandler, CommandRuntime, EventStore};
 use wind_kernel::{CommandId, CorrelationId, PrincipalId, SessionId};
-use wind_kernel::{IdKind, IdSource};
+use wind_kernel::{ErrorCode, IdKind, IdSource, RuntimeError, WorkspaceId};
 use wind_platform::configuration::ProviderConfig;
-use wind_platform::database::Storage;
+use wind_platform::database::{Storage, StorageError};
 use wind_platform::messaging::EventBus;
 use wind_protocol::{CommandEnvelope, CommandKind, CommandReceipt, Principal, PrincipalKindValue};
 use wind_protocol::{IdempotencyKey, SchemaVersion};
 use wind_session::{SessionService, SnapshotService};
 use wind_workspace::{
-    ResolvedWorkspace, ResolvedWorkspaceContext, WorkspaceContextOptions, WorkspaceService,
+    ResolvedWorkspace, ResolvedWorkspaceContext, WorkspaceContextOptions, WorkspaceError,
+    WorkspaceService,
 };
 
 /// Command path shared by every facade that mutates durable state: build a
@@ -121,8 +122,20 @@ pub(crate) struct RuntimeCore {
 
 impl RuntimeCore {
     /// Register or resolve the workspace for a canonical root path.
+    ///
+    /// A path that cannot be canonicalized is `WORKSPACE_UNRESOLVED`, not an
+    /// internal error: no task may ever fall back to another root.
     pub(crate) fn ensure_workspace(&self, root: &Path) -> Result<ResolvedWorkspace, AppError> {
-        let resolved = self.workspace.ensure_workspace(&self.principal_id, root)?;
+        let resolved = self
+            .workspace
+            .ensure_workspace(&self.principal_id, root)
+            .map_err(|error| match error {
+                WorkspaceError::InvalidRoot(reason) => self.workspace_unresolved(format!(
+                    "workspace root {} could not be resolved: {reason}",
+                    root.display()
+                )),
+                other => AppError::Workspace(other),
+            })?;
         // The storage root itself must live under the configured runtime root;
         // a workspace never overrides storage authority.
         if resolved.canonical_root.is_empty() {
@@ -131,6 +144,54 @@ impl RuntimeCore {
             ));
         }
         Ok(resolved)
+    }
+
+    /// P02: resolve a workspace by its durable identity and canonicalize it
+    /// again. A missing registry row, a root that no longer exists, or a root
+    /// that resolves to a different identity is a typed
+    /// `WORKSPACE_UNRESOLVED` failure — never a fallback root.
+    pub(crate) fn resolve_workspace(
+        &self,
+        workspace_id: &WorkspaceId,
+    ) -> Result<ResolvedWorkspace, AppError> {
+        let resolved = self
+            .workspace
+            .resolve(&self.principal_id, workspace_id)
+            .map_err(|error| match error {
+                WorkspaceError::Storage(StorageError::NotFound { .. }) => self
+                    .workspace_unresolved(format!(
+                        "workspace {workspace_id} is not registered in durable state"
+                    )),
+                other => AppError::Workspace(other),
+            })?;
+        let canonical = std::fs::canonicalize(&resolved.canonical_root).map_err(|error| {
+            self.workspace_unresolved(format!(
+                "workspace {workspace_id} root {} is no longer resolvable: {error}",
+                resolved.canonical_root
+            ))
+        })?;
+        if !canonical.is_dir() {
+            return Err(self.workspace_unresolved(format!(
+                "workspace {workspace_id} root {} is not a directory",
+                resolved.canonical_root
+            )));
+        }
+        if canonical != Path::new(&resolved.canonical_root) {
+            return Err(self.workspace_unresolved(format!(
+                "workspace {workspace_id} root now resolves to {} instead of {}",
+                canonical.display(),
+                resolved.canonical_root
+            )));
+        }
+        Ok(resolved)
+    }
+
+    fn workspace_unresolved(&self, message: String) -> AppError {
+        AppError::Rejected(RuntimeError::new(
+            ErrorCode::WorkspaceUnresolved,
+            message,
+            self.correlation_id.as_str(),
+        ))
     }
 
     /// Resolve the immutable execution scope for a workspace root.

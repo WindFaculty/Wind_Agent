@@ -126,6 +126,11 @@ impl Tool for Exec {
                     .collect()
             })
             .unwrap_or_default();
+        if !env.is_empty() {
+            return Err(ToolError::PolicyDenied(
+                "process environment is policy-owned".to_string(),
+            ));
+        }
         let stdin = ctx
             .arguments()
             .get("stdin")
@@ -147,7 +152,10 @@ impl Tool for Exec {
             output_cap_bytes: Some(TOTAL_CAP),
             sandbox: ctx.process_sandbox(),
         };
-        let outcome = ctx.process.run(&spec, ctx.cancel.as_kernel())?;
+        let outcome = ctx.run_managed_process(&spec)?;
+        if outcome.state == wind_platform::process::ProcessState::Cancelled {
+            return Err(ToolError::Cancelled);
+        }
 
         let mut output = Map::new();
         output.insert(
@@ -261,7 +269,7 @@ impl Tool for Stdin {
             .get("data")
             .and_then(Value::as_str)
             .ok_or_else(|| ToolError::InvalidArguments("data is required".to_string()))?;
-        ctx.process.send_stdin(process_id, data.as_bytes())?;
+        ctx.broker.send_process_stdin(process_id, data.as_bytes())?;
         Ok(ToolOutcome::new(
             json!({"ok": true, "process_id": process_id, "bytes": data.len()}),
             format!("stdin -> {process_id} ({} bytes)", data.len()),
@@ -301,7 +309,7 @@ impl Tool for ProcessStatus {
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {
         if let Some(process_id) = ctx.arguments().get("process_id").and_then(Value::as_str) {
-            match ctx.process.status(process_id) {
+            match ctx.broker.process_status(process_id) {
                 Some(status) => Ok(ToolOutcome::new(
                     json!({"found": true, "processes": [status]}),
                     format!("process {process_id} found"),
@@ -314,7 +322,7 @@ impl Tool for ProcessStatus {
                 )),
             }
         } else {
-            let owned = ctx.process.list_owned();
+            let owned = ctx.broker.list_processes();
             let count = owned.len();
             Ok(ToolOutcome::new(
                 json!({"found": count > 0, "processes": owned}),

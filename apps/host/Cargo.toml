@@ -15,6 +15,12 @@ path = "src/lib.rs"
 name = "wind-host"
 path = "src/main.rs"
 
+# Test tooling: spawns a child tree so the P03 Job Object containment
+# acceptance (A08) never depends on an optional interpreter.
+[[bin]]
+name = "wind-tree-helper"
+path = "src/bin/wind-tree-helper.rs"
+
 [dependencies]
 wind-runtime.workspace = true
 wind-platform.workspace = true
@@ -27,6 +33,7 @@ wind-integration-host.workspace = true
 wind-integration-sdk.workspace = true
 wind-kernel.workspace = true
 wind-protocol.workspace = true
+wind-security.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 
@@ -50,7 +57,18 @@ path = "../../tests/system/p01_mission_contract.rs"
 name = "p02_credential_durability"
 path = "../../tests/system/p02_credential_durability.rs"
 
+# P02 durable execution correctness: durable workspace, denial propagation,
+# crash/restart without replay.
+[[test]]
+name = "p02_durable_execution"
+path = "../../tests/system/p02_durable_execution.rs"
+
 # P03 production integration dispatch and durable receipts (real Blender).
 [[test]]
 name = "p03_integration_dispatch"
 path = "../../tests/system/p03_integration_dispatch.rs"
+
+# P03 capability + policy + execution broker (file/process/network/audit).
+[[test]]
+name = "p03_execution_broker"
+path = "../../tests/system/p03_execution_broker.rs"

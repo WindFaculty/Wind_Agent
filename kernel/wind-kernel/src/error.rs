@@ -110,7 +110,13 @@ pub enum ErrorCode {
     IpcVersionMismatch,
     IpcTimeout,
     EffectUnknownRequiresReconcile,
+    LaunchFailed,
     NotFound,
+    /// P02: a task/execution workspace could not be resolved from durable
+    /// state (missing registry row or a root that no longer exists). The
+    /// runtime must reject the request instead of falling back to the host
+    /// root.
+    WorkspaceUnresolved,
     CapabilityUnsupported,
     Cancelled,
     StorageError,
@@ -119,7 +125,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [ErrorCode; 31] = [
+    pub const ALL: [ErrorCode; 33] = [
         ErrorCode::InvalidCommand,
         ErrorCode::InvalidTransition,
         ErrorCode::TurnAlreadyActive,
@@ -145,7 +151,9 @@ impl ErrorCode {
         ErrorCode::IpcVersionMismatch,
         ErrorCode::IpcTimeout,
         ErrorCode::EffectUnknownRequiresReconcile,
+        ErrorCode::LaunchFailed,
         ErrorCode::NotFound,
+        ErrorCode::WorkspaceUnresolved,
         ErrorCode::CapabilityUnsupported,
         ErrorCode::Cancelled,
         ErrorCode::StorageError,
@@ -180,7 +188,9 @@ impl ErrorCode {
             ErrorCode::IpcVersionMismatch => "IPC_VERSION_MISMATCH",
             ErrorCode::IpcTimeout => "IPC_TIMEOUT",
             ErrorCode::EffectUnknownRequiresReconcile => "EFFECT_UNKNOWN_REQUIRES_RECONCILE",
+            ErrorCode::LaunchFailed => "LAUNCH_FAILED",
             ErrorCode::NotFound => "NOT_FOUND",
+            ErrorCode::WorkspaceUnresolved => "WORKSPACE_UNRESOLVED",
             ErrorCode::CapabilityUnsupported => "CAPABILITY_UNSUPPORTED",
             ErrorCode::Cancelled => "CANCELLED",
             ErrorCode::StorageError => "STORAGE_ERROR",
@@ -224,8 +234,10 @@ impl ErrorCode {
             ErrorCode::IpcMessageTooLarge
             | ErrorCode::IpcVersionMismatch
             | ErrorCode::ProtocolError => ErrorCategory::ProtocolError,
-            ErrorCode::EffectUnknownRequiresReconcile => ErrorCategory::ToolError,
-            ErrorCode::NotFound => ErrorCategory::NotFoundError,
+            ErrorCode::EffectUnknownRequiresReconcile | ErrorCode::LaunchFailed => {
+                ErrorCategory::ToolError
+            }
+            ErrorCode::NotFound | ErrorCode::WorkspaceUnresolved => ErrorCategory::NotFoundError,
             ErrorCode::Cancelled => ErrorCategory::CancelledError,
             ErrorCode::StorageError => ErrorCategory::StorageError,
             ErrorCode::Internal => ErrorCategory::InternalError,

@@ -4,6 +4,7 @@ use crate::tools::concrete::object_schema;
 use crate::tools::error::ToolError;
 use crate::tools::registry::{Tool, ToolOutcome, ToolRunContext};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::path::Path;
 use wind_tooling::domain::{
     EffectStatus, PolicyClass, SideEffectClass, ToolDefinition, ToolOutputPolicy, ToolTimeoutPolicy,
@@ -71,22 +72,15 @@ impl Tool for ReadFile {
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {
         let path = argument_string(ctx.arguments(), "path")?;
-        let resolver = ctx.path_resolver();
-        let resolved = resolver.resolve_read(&path)?;
-        let metadata = std::fs::metadata(&resolved.canonical)
-            .map_err(|error| ToolError::Io(format!("cannot stat {path}: {error}")))?;
-        if !metadata.is_file() {
-            return Err(ToolError::Io(format!("{path} is not a regular file")));
-        }
-        let total_bytes = metadata.len();
+        let full = ctx.read_file(&path)?;
+        let total_bytes = full.len() as u64;
         let max_bytes = ctx
             .arguments()
             .get("max_bytes")
             .and_then(Value::as_u64)
             .unwrap_or(INLINE_CAP)
             .min(TOTAL_CAP);
-        let content_hash = wind_workspace::hash_file(&resolved.canonical)?
-            .ok_or_else(|| ToolError::Io(format!("{path} disappeared during read")))?;
+        let content_hash = hash_bytes(&full);
 
         let start_line = ctx
             .arguments()
@@ -94,8 +88,6 @@ impl Tool for ReadFile {
             .and_then(Value::as_u64)
             .unwrap_or(1)
             .max(1);
-        let full = std::fs::read(&resolved.canonical)
-            .map_err(|error| ToolError::Io(format!("cannot read {path}: {error}")))?;
         let sniff_len = full.len().min(BINARY_SNIFF_BYTES);
         let binary = full[..sniff_len].contains(&0);
         if binary {
@@ -154,6 +146,10 @@ impl Tool for ReadFile {
         )
         .with_evidence("file_hash", json!(content_hash)))
     }
+}
+
+fn hash_bytes(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
 }
 
 fn argument_string(arguments: &Value, field: &str) -> Result<String, ToolError> {
@@ -245,6 +241,16 @@ impl Tool for SearchFiles {
             .clamp(1, 500) as usize;
 
         let (root_path, root_relative) = resolve_root(ctx.workspace, &root_input)?;
+        let root_resource = if root_relative.is_empty() {
+            ctx.workspace.canonical_root.display().to_string()
+        } else {
+            root_relative.clone()
+        };
+        if !ctx.file_allowed(&root_resource, wind_security::Capability::FileRead) {
+            return Err(ToolError::PolicyDenied(
+                "search root is outside the broker read policy".to_string(),
+            ));
+        }
         let mut matches = Vec::new();
         let mut scanned = 0u64;
         let mut truncated = false;
@@ -257,6 +263,7 @@ impl Tool for SearchFiles {
             &mut matches,
             &mut scanned,
             &mut truncated,
+            ctx,
         );
         Ok(ToolOutcome::new(
             json!({
@@ -298,6 +305,7 @@ fn walk(
     matches: &mut Vec<String>,
     scanned: &mut u64,
     truncated: &mut bool,
+    ctx: &ToolRunContext<'_>,
 ) {
     if *truncated {
         return;
@@ -312,7 +320,7 @@ fn walk(
             return;
         }
         let name = entry.file_name().to_string_lossy().to_string();
-        if name == ".git" || name == ".wind" {
+        if name == ".git" || name == ".wind" || name == ".windagent" || name == "config" {
             continue;
         }
         let path = entry.path();
@@ -328,6 +336,9 @@ fn walk(
         } else {
             format!("{relative}/{name}")
         };
+        if !ctx.file_allowed(&child_relative, wind_security::Capability::FileRead) {
+            continue;
+        }
         if metadata.is_dir() {
             walk(
                 &path,
@@ -338,6 +349,7 @@ fn walk(
                 matches,
                 scanned,
                 truncated,
+                ctx,
             );
         } else {
             *scanned += 1;

@@ -26,6 +26,7 @@ use wind_integration_sdk::{
 };
 use wind_platform::database::Storage;
 use wind_security::grants::{GrantScope, GrantSet, ResourceGrant};
+use wind_security::CapabilityBroker;
 
 use crate::bootstrap::error::AppError;
 use wind_adapters::persistence::SqliteGateStore;
@@ -212,6 +213,7 @@ pub struct IntegrationRuntime {
     capabilities: Vec<CapabilityView>,
     enabled: BTreeMap<String, bool>,
     generation: u64,
+    broker: Arc<CapabilityBroker>,
 }
 
 impl IntegrationRuntime {
@@ -250,9 +252,19 @@ impl IntegrationRuntime {
             capabilities,
             enabled,
             generation: generation.max(1),
+            broker: Arc::new(CapabilityBroker::permissive(workspace_root)),
         };
         runtime.reconcile_at_startup();
         Ok(runtime)
+    }
+
+    pub fn with_broker(mut self, broker: Arc<CapabilityBroker>) -> Self {
+        self.broker = broker;
+        self
+    }
+
+    pub fn broker(&self) -> Arc<CapabilityBroker> {
+        Arc::clone(&self.broker)
     }
 
     fn prepare_plugin(

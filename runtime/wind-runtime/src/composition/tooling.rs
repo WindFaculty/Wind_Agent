@@ -16,7 +16,7 @@ use wind_adapters::intelligence::index::WorkspaceIntelligence;
 use wind_adapters::messaging::EventStore;
 use wind_adapters::persistence::SqliteApprovalStore;
 use wind_adapters::tools::{
-    builtin_registry, DispatchOutcome, OutputSpill, PipelineConfig, ProcessManager, ToolPipeline,
+    builtin_registry, DispatchOutcome, OutputSpill, PipelineConfig, ToolPipeline,
 };
 use wind_agent::{
     CodingBudget, CodingLoop, VerificationMode, VerificationRunner, VerifierPort, WorkingSetStore,
@@ -28,7 +28,8 @@ use wind_platform::database::Storage;
 use wind_platform::messaging::EventBus;
 use wind_platform::os::detect_sandbox_capabilities;
 use wind_security::{
-    ApprovalService, PolicyConfig, PolicyEngine, SandboxCapabilities, SandboxConfig, SandboxService,
+    ApprovalService, CapabilityBroker, PolicyConfig, PolicyEngine, SandboxCapabilities,
+    SandboxConfig, SandboxService,
 };
 use wind_tooling::domain::ToolResult;
 use wind_workspace::ResolvedWorkspaceContext;
@@ -250,12 +251,16 @@ pub struct Tooling {
     pub verifier: Arc<VerificationRunner>,
     pub coding: Arc<CodingLoop>,
     pub sandbox: SandboxService,
+    /// P03: the capability + policy + execution broker, wired into the runtime
+    /// so every file/process/network effect can route through one authority.
+    pub broker: Arc<CapabilityBroker>,
 }
 
 impl Tooling {
     #[allow(clippy::too_many_arguments)]
     pub fn build(
         workspace_root: &Path,
+        broker: Arc<CapabilityBroker>,
         storage: Arc<Storage>,
         events: EventStore,
         bus: Arc<EventBus>,
@@ -271,6 +276,7 @@ impl Tooling {
         mutation_gate: Option<Arc<dyn wind_agent::MutationGatePort>>,
     ) -> Result<Self, AppError> {
         let config = ToolingConfig::load(workspace_root)?;
+        let processes = broker.process_manager();
         let coding_instruction = config.coding_instruction();
         let verification_mode = match verification_mode {
             Some(mode) => mode,
@@ -299,7 +305,6 @@ impl Tooling {
             Arc::clone(&clock),
             Arc::new(SqliteApprovalStore),
         );
-        let processes = Arc::new(ProcessManager::new(format!("gen-{}", std::process::id())));
         let spill: Arc<dyn OutputSpill> = Arc::new(SpillAdapter {
             storage: Arc::clone(&storage),
             ids: Arc::clone(&ids),
@@ -330,6 +335,9 @@ impl Tooling {
         if let Some(intelligence) = &intelligence {
             pipeline = pipeline.with_intelligence(intelligence.clone());
         }
+        // P03: every dispatch routes its decision and audit through the one
+        // shared broker, so tool effects cannot bypass the capability authority.
+        pipeline = pipeline.with_broker(Arc::clone(&broker));
         let pipeline = Arc::new(pipeline);
         let dispatch = Arc::new(DispatchAdapter::new(Arc::clone(&pipeline)));
         let repository = Arc::new(StorageTurnRepository::new(
@@ -395,7 +403,13 @@ impl Tooling {
             verifier,
             coding,
             sandbox,
+            broker,
         })
+    }
+
+    /// P03: the shared capability + policy + execution broker.
+    pub fn broker(&self) -> Arc<CapabilityBroker> {
+        Arc::clone(&self.broker)
     }
 
     /// Tool definitions advertised to the model.

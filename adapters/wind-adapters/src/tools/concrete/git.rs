@@ -75,7 +75,7 @@ fn run_git(ctx: &mut ToolRunContext<'_>, args: Vec<String>) -> Result<ToolOutcom
         output_cap_bytes: Some(10 * 1024 * 1024),
         sandbox: ctx.process_sandbox(),
     };
-    let outcome = ctx.process.run(&spec, ctx.cancel.as_kernel())?;
+    let outcome = ctx.run_managed_process(&spec)?;
     let ok = outcome.state == ProcessState::Exited;
     let output_text = if outcome.stdout.text.is_empty() {
         outcome.stderr.text.clone()

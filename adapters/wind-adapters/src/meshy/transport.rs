@@ -4,6 +4,7 @@
 //! adapter layer; the domain in `wind-integration-meshy` never sees them. The
 //! API key is borrowed per call and never stored in a log or artifact.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::runtime::Builder;
@@ -23,6 +24,7 @@ pub struct ReqwestMeshyTransport {
     api_key: MeshyApiKey,
     connect_timeout: Duration,
     request_timeout: Duration,
+    broker: Option<Arc<wind_security::CapabilityBroker>>,
 }
 
 impl ReqwestMeshyTransport {
@@ -34,7 +36,13 @@ impl ReqwestMeshyTransport {
             api_key,
             connect_timeout: DEFAULT_CONNECT_TIMEOUT,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
+            broker: None,
         }
+    }
+
+    pub fn with_broker(mut self, broker: Arc<wind_security::CapabilityBroker>) -> Self {
+        self.broker = Some(broker);
+        self
     }
 
     /// Load the endpoint/key from the environment, if a key is configured.
@@ -52,6 +60,48 @@ impl ReqwestMeshyTransport {
             })
     }
 
+    fn authorize(
+        &self,
+        url: &str,
+        effect: &str,
+    ) -> Result<
+        (
+            wind_security::CapabilityRequest,
+            wind_security::CapabilityDecision,
+        ),
+        MeshyError,
+    > {
+        let broker = self.broker.as_ref().ok_or_else(|| {
+            MeshyError::Transport {
+                message: "meshy network broker is not configured".to_string(),
+            }
+        })?;
+        let host = broker
+            .network()
+            .policy()
+            .validate_endpoint(url)
+            .map_err(|message| MeshyError::Transport { message })?;
+        let request = wind_security::CapabilityRequest::new(
+            "meshy",
+            wind_security::Capability::NetworkProviderRequest,
+            host,
+            serde_json::json!({"url": url, "effect": effect}),
+        );
+        let decision = broker.evaluate(&request);
+        if !decision.is_allow() {
+            let _ = broker.record_external(&request, effect, "DENIED", &decision);
+            return Err(MeshyError::Transport {
+                message: decision.reason,
+            });
+        }
+        broker
+            .record_external(&request, effect, "AUTHORIZED", &decision)
+            .map_err(|error| MeshyError::Transport {
+                message: format!("meshy audit authorization failed: {error}"),
+            })?;
+        Ok((request, decision))
+    }
+
     fn send(
         &self,
         method: reqwest::Method,
@@ -59,6 +109,7 @@ impl ReqwestMeshyTransport {
         body: Option<serde_json::Value>,
         timeout_is_unknown: bool,
     ) -> Result<Vec<u8>, MeshyError> {
+        let (capability_request, decision) = self.authorize(&url, "network.meshy.request")?;
         let runtime = Builder::new_current_thread()
             .enable_all()
             .build()
@@ -68,7 +119,7 @@ impl ReqwestMeshyTransport {
         let client = self.client()?;
         let authorization = format!("Bearer {}", self.api_key.expose());
 
-        runtime.block_on(async move {
+        let result = runtime.block_on(async move {
             let mut request = client
                 .request(method, url)
                 .header("Authorization", authorization)
@@ -100,7 +151,21 @@ impl ReqwestMeshyTransport {
                     retry_after,
                 ))
             }
-        })
+        });
+        let audit_result = if result.is_ok() { "SUCCEEDED" } else { "FAILED" };
+        self.broker
+            .as_ref()
+            .expect("broker checked before transport")
+            .record_external(
+                &capability_request,
+                "network.meshy.request",
+                audit_result,
+                &decision,
+            )
+            .map_err(|error| MeshyError::Transport {
+                message: format!("meshy audit completion failed: {error}"),
+            })?;
+        result
     }
 }
 
@@ -147,6 +212,7 @@ impl MeshyTransport for ReqwestMeshyTransport {
 /// Live asset fetcher for signed CDN URLs.
 pub struct ReqwestAssetFetcher {
     client: reqwest::Client,
+    broker: Option<Arc<wind_security::CapabilityBroker>>,
 }
 
 impl ReqwestAssetFetcher {
@@ -158,12 +224,60 @@ impl ReqwestAssetFetcher {
             .map_err(|error| MeshyError::Transport {
                 message: format!("cannot build asset HTTP client: {error}"),
             })?;
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            broker: None,
+        })
     }
+
+    pub fn with_broker(mut self, broker: Arc<wind_security::CapabilityBroker>) -> Self {
+        self.broker = Some(broker);
+        self
+    }
+}
+
+fn authorize_asset_url(
+    broker: Option<&Arc<wind_security::CapabilityBroker>>,
+    url: &str,
+) -> Result<
+    (
+        wind_security::CapabilityRequest,
+        wind_security::CapabilityDecision,
+    ),
+    FetchError,
+> {
+    let broker = broker.ok_or_else(|| FetchError::Transport {
+        message: "meshy asset network broker is not configured".to_string(),
+    })?;
+    let host = broker
+        .network()
+        .policy()
+        .validate_endpoint(url)
+        .map_err(|message| FetchError::Transport { message })?;
+    let request = wind_security::CapabilityRequest::new(
+        "meshy",
+        wind_security::Capability::NetworkProviderRequest,
+        host,
+        serde_json::json!({"url": url, "effect": "network.meshy.asset"}),
+    );
+    let decision = broker.evaluate(&request);
+    if !decision.is_allow() {
+        let _ = broker.record_external(&request, "network.meshy.asset", "DENIED", &decision);
+        return Err(FetchError::Transport {
+            message: decision.reason,
+        });
+    }
+    broker
+        .record_external(&request, "network.meshy.asset", "AUTHORIZED", &decision)
+        .map_err(|error| FetchError::Transport {
+            message: format!("meshy asset audit authorization failed: {error}"),
+        })?;
+    Ok((request, decision))
 }
 
 impl AssetFetcher for ReqwestAssetFetcher {
     fn fetch(&self, url: &str) -> Result<Vec<u8>, FetchError> {
+        let (capability_request, decision) = authorize_asset_url(self.broker.as_ref(), url)?;
         let runtime = Builder::new_current_thread()
             .enable_all()
             .build()
@@ -172,7 +286,7 @@ impl AssetFetcher for ReqwestAssetFetcher {
             })?;
         let client = self.client.clone();
         let url = url.to_string();
-        runtime.block_on(async move {
+        let result = runtime.block_on(async move {
             let response = client
                 .get(&url)
                 .header("User-Agent", USER_AGENT)
@@ -200,7 +314,21 @@ impl AssetFetcher for ReqwestAssetFetcher {
                     message: format!("asset download failed with HTTP {other}"),
                 }),
             }
-        })
+        });
+        let audit_result = if result.is_ok() { "SUCCEEDED" } else { "FAILED" };
+        self.broker
+            .as_ref()
+            .expect("broker checked before transport")
+            .record_external(
+                &capability_request,
+                "network.meshy.asset",
+                audit_result,
+                &decision,
+            )
+            .map_err(|error| FetchError::Transport {
+                message: format!("meshy asset audit completion failed: {error}"),
+            })?;
+        result
     }
 }
 

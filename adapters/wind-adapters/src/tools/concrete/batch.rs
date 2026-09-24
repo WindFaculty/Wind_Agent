@@ -10,7 +10,7 @@ use crate::tools::concrete::symbols::{resolve_symbol, symbol_json};
 use crate::tools::error::ToolError;
 use crate::tools::registry::{Tool, ToolOutcome, ToolRunContext};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use sha2::{Digest, Sha256};
 use wind_code_intelligence::language::normalize_path;
 use wind_code_intelligence::SymbolRecord;
 use wind_tooling::domain::{
@@ -100,26 +100,17 @@ impl Tool for ReadFiles {
             )));
         }
 
-        // Resolution is sequential (it borrows the workspace context);
-        // the byte reads below are parallel because they are read-only.
         let prepared: Vec<PreparedRead> = requests
             .iter()
             .map(|request| prepare(ctx, request))
             .collect();
-        let results: Vec<Value> = std::thread::scope(|scope| {
-            let handles: Vec<_> = prepared
-                .into_iter()
-                .map(|entry| scope.spawn(move || read_prepared(entry)))
-                .collect();
-            handles
-                .into_iter()
-                .map(|handle| match handle.join() {
-                    Ok(Ok(value)) => value,
-                    Ok(Err(message)) => json!({"ok": false, "error": message}),
-                    Err(_) => json!({"ok": false, "error": "read panicked"}),
-                })
-                .collect()
-        });
+        let results: Vec<Value> = prepared
+            .into_iter()
+            .map(|entry| match read_prepared(entry) {
+                Ok(value) => value,
+                Err(message) => json!({"ok": false, "error": message}),
+            })
+            .collect();
         let truncated = results.iter().any(|result| {
             result
                 .get("truncated")
@@ -146,7 +137,7 @@ impl Tool for ReadFiles {
 /// parallel phase only needs owned data.
 struct PreparedRead {
     relative: String,
-    canonical: Option<PathBuf>,
+    bytes: Option<Vec<u8>>,
     symbol: Option<SymbolRecord>,
     start: Option<usize>,
     end: Option<usize>,
@@ -160,7 +151,7 @@ struct PreparedRead {
 fn prepare(ctx: &ToolRunContext<'_>, request: &Value) -> PreparedRead {
     let mut prepared = PreparedRead {
         relative: String::new(),
-        canonical: None,
+        bytes: None,
         symbol: None,
         start: None,
         end: None,
@@ -183,14 +174,17 @@ fn prepare(ctx: &ToolRunContext<'_>, request: &Value) -> PreparedRead {
         return prepared;
     };
     prepared.relative = normalize_path(path);
-    let resolved = match ctx.path_resolver().resolve_read(path) {
-        Ok(resolved) => resolved,
-        Err(error) => {
-            prepared.error = Some(error.to_string());
+    match ctx.read_file_optional(path) {
+        Ok(Some(bytes)) => prepared.bytes = Some(bytes),
+        Ok(None) => {
+            prepared.error = Some(format!("file not found: {path}"));
             return prepared;
         }
-    };
-    prepared.canonical = Some(resolved.canonical);
+        Err(error) => {
+            prepared.error = Some(error.message_safe());
+            return prepared;
+        }
+    }
 
     if let Some(query) = request.get("symbol").and_then(Value::as_str) {
         let index = match ctx.intelligence_index() {
@@ -220,14 +214,11 @@ fn read_prepared(prepared: PreparedRead) -> Result<Value, String> {
     if let Some(error) = prepared.error {
         return Err(error);
     }
-    let canonical = prepared
-        .canonical
-        .ok_or_else(|| "path was not resolved".to_string())?;
-    let full = std::fs::read(&canonical).map_err(|error| format!("cannot read file: {error}"))?;
+    let full = prepared
+        .bytes
+        .ok_or_else(|| "file bytes were not read".to_string())?;
     let total_bytes = full.len();
-    let content_hash = wind_workspace::hash_file(&canonical)
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "file disappeared during read".to_string())?;
+    let content_hash = format!("{:x}", Sha256::digest(&full));
     let sniff = full.len().min(BINARY_SNIFF_BYTES);
     if full[..sniff].contains(&0) {
         return Ok(json!({

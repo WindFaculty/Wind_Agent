@@ -38,6 +38,18 @@ pub struct ControlExecutionClaimRow {
     pub generation: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ControlExecutionRecoveryRow {
+    pub operation_id: String,
+    pub session_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ControlExecutionRecovery {
+    pub queued: Vec<String>,
+    pub quarantined: Vec<ControlExecutionRecoveryRow>,
+}
+
 /// Read model for `execution.get`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ControlExecutionViewRow {
@@ -420,7 +432,29 @@ impl ControlExecutionRepository {
     /// Startup recovery: queued work is safe to claim; work that was RUNNING or
     /// CANCEL_REQUESTED becomes NEEDS_RECONCILIATION because an arbitrary tool
     /// may already have produced an effect without a durable result.
-    pub fn recover(&self, tx: &WriteTx<'_>) -> Result<Vec<String>> {
+    pub fn recover(&self, tx: &WriteTx<'_>) -> Result<ControlExecutionRecovery> {
+        let mut quarantined = Vec::new();
+        {
+            let mut statement = tx
+                .raw()
+                .prepare(
+                    "SELECT operation_id, session_id FROM control_executions
+                     WHERE state IN ('RUNNING','CANCEL_REQUESTED')
+                     ORDER BY accepted_at, operation_id",
+                )
+                .map_err(StorageError::from)?;
+            let rows = statement
+                .query_map([], |row| {
+                    Ok(ControlExecutionRecoveryRow {
+                        operation_id: row.get(0)?,
+                        session_id: row.get(1)?,
+                    })
+                })
+                .map_err(StorageError::from)?;
+            for row in rows {
+                quarantined.push(row.map_err(StorageError::from)?);
+            }
+        }
         tx.raw()
             .execute(
                 "UPDATE control_executions
@@ -441,11 +475,14 @@ impl ControlExecutionRepository {
         let rows = statement
             .query_map([], |row| row.get::<_, String>(0))
             .map_err(StorageError::from)?;
-        let mut ids = Vec::new();
+        let mut queued = Vec::new();
         for row in rows {
-            ids.push(row.map_err(StorageError::from)?);
+            queued.push(row.map_err(StorageError::from)?);
         }
-        Ok(ids)
+        Ok(ControlExecutionRecovery {
+            queued,
+            quarantined,
+        })
     }
 
     fn state(&self, tx: &WriteTx<'_>, operation_id: &str) -> Result<Option<String>> {

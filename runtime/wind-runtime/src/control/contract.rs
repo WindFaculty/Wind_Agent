@@ -43,6 +43,12 @@ pub struct HealthView {
     pub schema_version: u32,
     pub task_count: u64,
     pub emergency_stopped: bool,
+    /// P02: true when a recovery or terminal-commit failure was recorded.
+    /// `status` is `DEGRADED` in that case; the first cause is kept.
+    #[serde(default)]
+    pub degraded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub degraded_reason: Option<String>,
     pub recovery: Value,
 }
 

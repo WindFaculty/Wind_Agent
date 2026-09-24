@@ -84,6 +84,12 @@ fn limit_argument(arguments: &Value, default: usize, max: usize) -> usize {
 }
 
 /// Resolve one query to a single symbol, preferring an exact path match.
+pub(crate) fn is_control_path(path: &str) -> bool {
+    normalize_path(path)
+        .split('/')
+        .any(|part| matches!(part, ".wind" | ".windagent" | "config"))
+}
+
 pub(crate) fn resolve_symbol<'a>(
     index: &'a CodeIndex,
     query: &str,
@@ -94,9 +100,12 @@ pub(crate) fn resolve_symbol<'a>(
     index
         .definition(query)
         .into_iter()
-        .find(|symbol| match &normalized {
-            Some(path) => &symbol.path == path,
-            None => true,
+        .find(|symbol| {
+            !is_control_path(&symbol.path)
+                && match &normalized {
+                    Some(path) => &symbol.path == path,
+                    None => true,
+                }
         })
 }
 
@@ -164,6 +173,7 @@ impl Tool for FindSymbol {
         let symbols: Vec<Value> = index
             .definition(&query)
             .into_iter()
+            .filter(|symbol| !is_control_path(&symbol.path))
             .filter(|symbol| kind.is_none_or(|kind| symbol.kind == kind))
             .filter(|symbol| path.as_deref().is_none_or(|path| symbol.path == path))
             .take(limit)
@@ -240,6 +250,7 @@ impl Tool for FindDefinition {
         let mut definitions: Vec<Value> = index
             .definition(&name)
             .into_iter()
+            .filter(|symbol| !is_control_path(&symbol.path))
             .filter(|symbol| path.as_deref().is_none_or(|path| symbol.path == path))
             .filter(|symbol| kinds.is_empty() || kinds.contains(&symbol.kind))
             .take(limit)
