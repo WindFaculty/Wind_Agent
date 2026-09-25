@@ -1,6 +1,6 @@
 //! WP02 — real providers, multi-model routing and cost management.
 //!
-//! The five gate conditions from `.tasks/wp02_task.md` §5, plus the provider
+//! The five gate conditions from `docs/adr/ADR-016-model-cost-access-policy.md` §5, plus the provider
 //! multi-model (FND-08) and auth taxonomy behaviours they depend on:
 //!
 //! 1. `test_multi_model_same_provider_allowed` — four xKiro models in one

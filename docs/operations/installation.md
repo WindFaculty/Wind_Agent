@@ -26,7 +26,8 @@ trên PATH người dùng.
 
 ## 2. Cài đặt
 
-Từ release package (wind.exe nằm cạnh script):
+Từ release package (wind.exe nằm cạnh script — `scripts/package.ps1` sinh ra
+installer cùng `wind.exe`):
 
 ```powershell
 .\install.ps1
@@ -39,17 +40,17 @@ cargo build -p wind-cli --release --locked
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-`install.ps1` tự resolve `wind.exe` theo thứ tự: cạnh script → `target\release`
-→ `%USERPROFILE%\.cargo\bin`. Các bước: kiểm tra kiến trúc (x64), copy vào
-`bin\wind.exe` (bỏ qua nếu hash trùng), thêm `bin` vào User PATH, tạo global
-config mặc định nếu thiếu, rồi chạy `wind doctor` làm smoke test.
+`scripts/install.ps1` tự resolve `wind.exe` theo thứ tự: cạnh script →
+`target\release` → `%USERPROFILE%\.cargo\bin`. Các bước: kiểm tra kiến trúc
+(x64), copy vào `bin\wind.exe` (bỏ qua nếu hash trùng), thêm `bin` vào User PATH,
+tạo global config mặc định nếu thiếu, rồi chạy `wind doctor` làm smoke test.
 
 | Tham số | Mặc định | Ý nghĩa |
 |---|---|---|
 | `-Source <path>` | auto | `wind.exe` hoặc thư mục chứa nó |
 | `-InstallRoot <dir>` | `%LOCALAPPDATA%\WindAgent` | nơi cài binary + runtime dirs |
 | `-PathScope` | `User` | `User` (mới terminal), `Process` (test), `None` |
-| `-GlobalConfigDir <dir>` | `%APPDATA%\WindAgent\config` | nơi tạo `wind.toml` mặc định |
+| `-GlobalConfigDir <dir>` | `%APPDATA%\WindAgent\config` | nơi tạo global config mặc định (wind.toml) |
 | `-Force` | tắt | copy lại kể cả khi hash trùng |
 | `-SkipConfig` | tắt | không tạo global config |
 | `-SkipDoctor` | tắt | không chạy smoke test doctor |
@@ -91,7 +92,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\uninstall.ps1
 | `-PathScope` | `User` | `User`, `Process`, `None` |
 | `-GlobalConfigDir <dir>` | `%APPDATA%\WindAgent\config` | dùng cùng `-RemoveGlobalConfig` |
 | `-KeepData` | tắt | giữ `logs/cache/versions`, chỉ xóa `bin` |
-| `-RemoveGlobalConfig` | tắt | xóa `wind.toml` mặc định do installer tạo |
+| `-RemoveGlobalConfig` | tắt | xóa global config mặc định (wind.toml) do installer tạo |
 
 Uninstall không bao giờ chạm `<project>\.wind`.
 
@@ -117,3 +118,10 @@ config, workspace safety, `-KeepData` và binary chạy được.
 | install fail "cannot write ... is wind.exe running?" | binary đang chạy | đóng mọi `wind`, chạy lại |
 | doctor fail sau cài | global config/workspace không hợp lệ | chạy `wind doctor --workspace <project>` để xem check fail |
 | `where wind` trả nhiều dòng | còn bản cargo/`target\release` cũ | ưu tiên bản trong `%LOCALAPPDATA%\WindAgent\bin` |
+
+## 8. Script liên quan
+
+Tất cả nằm ở thư mục `scripts/`: `scripts/install.ps1`, `scripts/uninstall.ps1`,
+`scripts/package.ps1` (ZIP + installer cho Windows x64),
+`scripts/package-desktop.ps1`, `scripts/release-gate.ps1`,
+`scripts/wa00-fault-harness.ps1`.

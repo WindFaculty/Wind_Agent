@@ -1,6 +1,6 @@
 //! WP03 — from a typed goal to a real deliverable (Milestone M1).
 //!
-//! Gate conditions from `.tasks/wp03_task.md` §4.5:
+//! Gate conditions from `git history` §4.5:
 //!
 //! 1. `test_ac01_typed_goal_submission_executes_coding_task` — a goal submitted
 //!    on the control plane runs the coding loop in a sandbox and returns a real

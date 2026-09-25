@@ -4,6 +4,8 @@
 
 # Runtime data
 .wind/
+.wind-openrouter-smoke/
+proxy-requests.jsonl
 *.db
 *.db-wal
 *.db-shm
@@ -13,6 +15,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
+.venv-tbench/
 
 # OS
 Thumbs.db
@@ -20,6 +23,12 @@ desktop.ini
 
 # Benchmark artifacts (kept out of git)
 /artifacts/benchmarks/
+/benchmark_runs/
+
+# Agent working directories (scratch, never documentation)
+/.tasks/
+/.worker/
+/product-audit-*/
 
 # Release packaging output
 /dist/

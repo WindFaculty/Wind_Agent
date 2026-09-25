@@ -2,9 +2,9 @@
 
 - **Product version**: `1.0.0`
 - **Baseline commit of the historical claim**: `eea879a907ae3d9da6d950d2861a6762ac7fcb32`
-- **Classification**: `DEVELOPMENT_BASELINE` — **not accepted as a product release**.
-  P00 (baseline freeze) is in progress and no phase gate has been closed under the
-  real-acceptance plan (`WindAgent_Completion_Plan_Real_Acceptance_v3.md`).
+- **Classification**: `DEVELOPMENT_BASELINE` — **không** được coi là product
+  release đã nghiệm thu. Chưa phase gate nào đóng lại dưới kế hoạch
+  real-acceptance gốc (tài liệu kế hoạch đó đã bị xoá; lịch sử ở git).
 - **Signature policy**: `UNSIGNED_PRIVATE_V1` — this is a private personal build.
   It is **not** Authenticode-signed and must never be presented as a signed
   commercial publisher release.
@@ -76,10 +76,11 @@ has not been re-run under its phase gate is `NOT_REVERIFIED`.
 
 ## Upgrade & recovery
 
-- Every upgrade takes an automatic snapshot before it touches the live bundle.
-- Schema migration from v1 to v2 is recorded in `data/schema.json`.
-- A crash during activation or a failed post-activation health check rolls the
-  bundle back to the last-good version and schema **without data loss**.
+- Mỗi lần upgrade tự chụp snapshot trước khi đụng bundle đang chạy.
+- Migration schema được ghi trong bảng `schema_versions` của SQLite
+  (`migrations/sqlite/0001…0010.sql`).
+- Crash khi activate, hoặc health check sau activate fail, sẽ rollback về
+  version + schema last-good **không mất dữ liệu**.
 
 ## Not yet proven (honest gaps)
 
@@ -90,7 +91,6 @@ has not been re-run under its phase gate is `NOT_REVERIFIED`.
   scope for the private v1.
 - Unity live `-batchmode` is blocked until a supported Editor binary is
   installed (see WP13 handover).
-- The supervisor release code still carries the historical
-  `StableProductReady` classification (`apps/supervisor/src/baseline.rs`); the
-  release decision is deferred to P14B and must not be read as an accepted
-  product claim.
+- Supervisor release code vẫn mang phân loại lịch sử `StableProductReady`
+  (`apps/supervisor/src/baseline.rs`); quyết định release được hoãn và **không**
+  được đọc là một tuyên bố sản phẩm đã được chấp nhận.

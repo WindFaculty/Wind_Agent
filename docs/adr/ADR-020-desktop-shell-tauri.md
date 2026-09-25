@@ -4,7 +4,7 @@
 - Owner: desktop/product
 - Ngày: 2026-09-23
 - Giai đoạn sử dụng: P04 (desktop coding alpha)
-- Nguồn: `WindAgent_Completion_Plan_Real_Acceptance_v3.md` §8, ADR-001, ADR-011, ADR-019
+- Nguồn: ADR-001, ADR-011, ADR-019, [desktop runtime](../architecture/desktop-runtime.md) — kế hoạch hoàn tất (acceptance v3) đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 
@@ -28,8 +28,8 @@ P04 yêu cầu Khoa mở app từ shortcut, giao coding task và xem kết quả
    trị không bao giờ được trả lại hay ghi log.
 4. **App sở hữu lifecycle host/router.** Khi mở, app dò named pipe; nếu chưa có host thì
    spawn `wind-host.exe` (sibling) với channel + workspace đã chọn, chờ readiness có
-   deadline. Nếu workspace khai báo router config (`WIND_ROUTER_CONFIG` /
-   `config/router.json`), app spawn `wind-router.exe` trước và truyền
+   deadline. Nếu workspace khai báo router config (qua `WIND_ROUTER_CONFIG`, ví dụ
+   config/router.json), app spawn `wind-router.exe` trước và truyền
    `WIND_ROUTER_URL` cho host. Host/router là process độc lập: đóng/crash renderer
    không dừng task (đúng ADR-001/ADR-011).
 5. **Stable/beta tách namespace.** Channel (`stable`/`beta`) chọn pipe name, workspace

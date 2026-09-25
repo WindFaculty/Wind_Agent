@@ -4,7 +4,7 @@
 - Owner: agent runtime (`wind-agent-runtime`) + recording (`wind-recording`)
 - Ngày: 2026-09-11
 - Giai đoạn sử dụng: G04 (verification), G12 (recording)
-- Nguồn: [turn execution](../02-turn-execution.md), [recording architecture](../11-recording-architecture.md), [G00 §5](../development/phase-01/g00-architecture-and-contracts.md)
+- Nguồn: [turn execution](../02-turn-execution.md), [recording architecture](../11-recording-architecture.md) — tài liệu G00 đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 

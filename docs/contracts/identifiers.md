@@ -1,6 +1,6 @@
 # Identifiers v1
 
-Trạng thái: chốt ở G00-03. Nguồn ngữ nghĩa đầy đủ: [protocol-v1](../architecture/protocol-v1.md) §2; ví dụ ID trong [schemas](../schemas/README.md).
+Trạng thái: chốt ở G00-03. Nguồn ngữ nghĩa đầy đủ: [protocol-v1](../architecture/protocol-v1.md) §2; ví dụ ID trong [schemas](../../schemas/README.md). Prefix/độ dài ID do `core/kernel/wind-kernel/src/identity.rs` khai báo (`ID_SPECS`).
 
 ## 1. Canonical ID types
 

@@ -1,6 +1,6 @@
 # Development setup — G01 foundation
 
-Thiết lập môi trường phát triển WindAgent trên Windows reference machine. Chi tiết G01 tại [docs/development/phase-01/g01/](../development/phase-01/g01/).
+Thiết lập môi trường phát triển WindAgent trên Windows reference machine.
 
 ## 1. Yêu cầu
 
@@ -48,13 +48,18 @@ cargo run -p wind-cli -- deps check
 Cài `wind.exe` toàn cục (user-scope, không cần Administrator):
 [installation.md](installation.md) — `scripts/install.ps1` / `scripts/uninstall.ps1`.
 
-Exit codes theo `docs/contracts/errors.md` §4: `0` ok, `2` input/config invalid, `70` internal. G01 chỉ dùng `0`, `2`, `70`.
+Exit codes theo `docs/contracts/errors.md` §4: `0` ok, `2` input/config invalid, `10` policy denied, `11` approval pending, `12` cancelled, `13` verification failed, `14` conflict, `20` workspace error, `70` internal.
 
 ## 5. Cấu hình
 
-- `config/wind.toml`, `config/logging.toml` là cấu hình workspace thật (không secret).
-- Mẫu: `config/*.toml.example`; profile: `config/profiles/<name>.{wind,logging}.toml`.
-- Precedence và allowlist environment: [config-model.md](../development/phase-01/g01/config-model.md).
+- `config/wind.toml`, `config/logging.toml`, `config/policy.toml`, `config/sandbox.toml`,
+  `config/tools.toml`, `config/agents.toml`, `config/providers.toml` là cấu hình
+  workspace thật (không secret).
+- Mẫu: `config/*.toml.example`; profile: `config/profiles/<name>.wind.toml` và
+  `config/profiles/<name>.logging.toml`; lớp global trong
+  `%APPDATA%\WindAgent\config` (hoặc `WIND_GLOBAL_CONFIG_DIR`).
+- Precedence và allowlist environment: `config check` / `config show --effective`
+  (`infrastructure/platform/wind-platform/src/configuration/loader.rs`).
 - Không bao giờ commit API key/token; config chứa secret bị loader từ chối.
 
 ## 6. Test offline
@@ -68,7 +73,10 @@ Exit codes theo `docs/contracts/errors.md` §4: `0` ok, `2` input/config invalid
 
 Canonical source: Rust types trong `wind-kernel`/`wind-protocol`
 (+ model protocol trong `wind-model`) → `wind schema generate` → `schemas/`.
-`wind-runtime::schema::generate_all()` (được CLI dùng) ghép hai owner generator.
+`wind_runtime::diagnostics::schema::generate_all()`
+(`runtime/wind-runtime/src/diagnostics/schema.rs`) ghép hai owner generator:
+`wind-protocol` (command/event/error/ids/control/protocol-version) và
+`wind-model` (model protocol).
 
 ```powershell
 cargo run -p wind-cli -- schema generate   # writer duy nhất
@@ -84,4 +92,4 @@ Bless workflow local (chỉ khi phát triển): `$env:WIND_SCHEMA_WRITE="1"; car
 | bootstrap fail "does not match pinned channel" | rustup active toolchain khác | `rustup show` để cài toolchain trong `rust-toolchain.toml` |
 | doctor `config: fail` | field sai/không hợp lệ | `wind config check` xem `field/expected/actual` |
 | schema check `drift` | sửa contract chưa regenerate | `wind schema generate` rồi review diff |
-| deps check fail | edge vi phạm `docs/13-dependency-model.md` | sửa import/dependency; cập nhật policy chỉ khi có ADR |
+| deps check fail | edge vi phạm [13-dependency-model.md](../13-dependency-model.md) | sửa import/dependency; cập nhật policy chỉ khi có ADR |

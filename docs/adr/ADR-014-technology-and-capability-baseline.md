@@ -4,7 +4,7 @@
 - Owner: kiến trúc/Rust + provider integration
 - Ngày: 2026-09-11
 - Giai đoạn sử dụng: G01/G03/G12
-- Nguồn: [target architecture](../../windagent_target_architecture.md), [mvp-acceptance §2](../operations/mvp-acceptance.md), [SP-06](../architecture/spikes/SP-06-provider.md), [SP-07](../architecture/spikes/SP-07-recording.md)
+- Nguồn: [mvp-acceptance §2](../operations/mvp-acceptance.md), [capability catalog](../architecture/capability-catalog.json), [SP-06](../architecture/spikes/SP-06-provider.md), [SP-07](../architecture/spikes/SP-07-recording.md) — tài liệu "target architecture" cũ đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 

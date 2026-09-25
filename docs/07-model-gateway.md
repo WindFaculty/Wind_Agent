@@ -1,5 +1,11 @@
 # Model Gateway
 
+Owner: `wind-model` (`services/router/wind-model/src/`) cho domain, catalog,
+routing, streaming và access policy; `wind-router`
+(`services/router/wind-router/src/`) là service vận hành vòng đời logical
+request; `wind-adapters` (`infrastructure/adapters/wind-adapters/src/providers/`)
+là nơi duy nhất implement provider transport.
+
 ```text
 Agent Runtime
       │
@@ -82,3 +88,6 @@ Provider A tokens
 +
 Provider B tokens
 ```
+
+Vận hành: [router_configuration.md](operations/router_configuration.md),
+[router-contract.md](architecture/router-contract.md), ADR-015, ADR-016, ADR-017.

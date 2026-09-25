@@ -4,7 +4,7 @@
 - Owner: kiến trúc/Rust core
 - Ngày: 2026-09-11
 - Giai đoạn sử dụng: G01–G04
-- Nguồn: [authority boundary](../01-authority-boundary.md), [dependency model](../13-dependency-model.md), [G00 §5](../development/phase-01/g00-architecture-and-contracts.md)
+- Nguồn: [authority boundary](../01-authority-boundary.md), [dependency model](../13-dependency-model.md) — tài liệu G00 đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 

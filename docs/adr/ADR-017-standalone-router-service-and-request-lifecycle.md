@@ -4,13 +4,13 @@
 - Owner: model router service (request lifecycle) + Wind agent (task lifecycle)
 - Ngày: 2026-09-17
 - Giai đoạn sử dụng: Phase 1 trở đi (contract chốt tại Phase 0)
-- Nguồn: [wind_agnet_v2.md](../../wind_agnet_v2.md), [ADR-008](ADR-008-stream-commitment-and-budget.md), [ADR-015](ADR-015-provider-reliability-routing.md), [ADR-016](ADR-016-model-cost-access-policy.md), baseline [`c52c797`](https://github.com/WindFaculty/Wind_Agent/commit/c52c7976844f3c449229a9195fb3f95091e55bbe), [phase0_baseline.md](../refactor/phase0_baseline.md)
+- Nguồn: [ADR-008](ADR-008-stream-commitment-and-budget.md), [ADR-015](ADR-015-provider-reliability-routing.md), [ADR-016](ADR-016-model-cost-access-policy.md), baseline [`c52c797`](https://github.com/WindFaculty/Wind_Agent/commit/c52c7976844f3c449229a9195fb3f95091e55bbe) — `wind_agnet_v2.md` và bảng baseline Phase 0 đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề và động lực
 
 Model gateway hiện chạy **in-process** bên trong mỗi tiến trình Wind
 (`ModelGatewayService` được dựng ở composition root
-`runtime/wind-runtime/src/composition/providers.rs:259` và gọi đồng bộ qua
+`runtime/wind-runtime/src/composition/providers.rs` dòng 259 và gọi đồng bộ qua
 `GatewayModelPort::stream`). Cách này bộc lộ các giới hạn khi tải thật:
 
 - **Timeout 120 giây áp dụng chung.** Một trần duy nhất cho queue + chờ quota +
@@ -57,7 +57,8 @@ mất kết nối trong khi provider vẫn đang xử lý.
   Wind agent (I05, I12).
 - **Không tự fallback ngầm sang gateway cũ.** Khi service lỗi, không có đường
   fallback in-process mặc định vì sẽ tách đôi quota state và tạo request trùng
-  (`wind_agnet_v2.md` §10).
+  (nguyên tắc này giữ nguyên sau khi tài liệu nguồn wind_agnet_v2.md bị xoá năm
+  2026-09).
 - **`ProviderErrorKind` là frozen contract**: chỉ thêm variant, không đổi tên.
 
 ## 3. Quyết định kiến trúc
@@ -130,11 +131,11 @@ nhiều kết quả cuối và ghi rõ attempt chưa xác định.
 ### 3.5 Phương án chuyển đổi từng caller gateway
 
 Điểm gọi production duy nhất hiện tại là composition root dựng gateway và
-`GatewayModelPort` (chi tiết bảng tại
-[phase0_baseline.md](../refactor/phase0_baseline.md)). Chiến lược:
+`GatewayModelPort` (bảng call site của baseline Phase 0 đã bị xoá khi dọn lại cây
+thư mục 2026-09). Chiến lược:
 
 1. **Thay thế bên dưới `ModelPort`.** Wind agent đã nói chuyện qua trait
-   `wind_agent::ports::model_port::ModelPort` (`core/agent/wind-agent/src/execution/model_step.rs:213`).
+   `wind_agent::ports::model_port::ModelPort` (`agent/wind-agent/src/execution/model_step.rs` dòng 213).
    Thêm implementation `RouterModelPort` (client HTTP/SSE) cạnh
    `GatewayModelPort`; composition root chọn một trong hai theo cấu hình. Agent
    core, tool loop và persistence **không đổi**.
@@ -213,14 +214,15 @@ ROUTER-10 Request deadline starts at acceptance and never resets on retry.
 
 ## 7. Evidence (Phase 0)
 
-- Call graph & data-flow audit + baseline manifest:
-  `docs/refactor/phase0_baseline.md`.
+- Call graph & data-flow audit + baseline manifest: tài liệu trong docs/refactor/
+  đã bị xoá khi dọn lại cây thư mục 2026-09; số liệu audit giữ nguyên tại commit
+  `c52c797`.
 - `cargo test -p wind-model` — **150/150 pass** (unit 90, model_access_policy 23,
   model_contract 11, model_schema_drift 2, provider_reliability 20,
   stream_invariants 4) tại commit `c52c797`.
 - Inventory điểm gọi trong bảng Phase 0, khẳng định **một** production call site
   (`GatewayModelPort::stream`) và một construction site
-  (`composition/providers.rs`).
+  (`runtime/wind-runtime/src/composition/providers.rs`).
 - Test suite giả định gateway in-process được liệt kê đầy đủ để đối chiếu ở
   Phase 1 và Phase 7.
 
@@ -233,9 +235,9 @@ Phase 0–7 đã triển khai. Bằng chứng và phạm vi:
   wait-based dispatch, sáu mức timeout, `RouterModelPort` trong composition root
   của Wind, lệnh `wind router status|health|requests|request|cancel` và tài liệu
   cấu hình/migration/rollback.
-- Gate phase và bằng chứng từng phase:
-  [router-phase-gate-ledger.md](../development/router-phase-gate-ledger.md);
-  báo cáo phase: `docs/development/phase-01` … `phase-07`.
+- Gate phase và bằng chứng từng phase: ledger và báo cáo phase trước đây nằm ở
+  docs/development/, đã bị xoá khi dọn lại cây thư mục 2026-09; bằng chứng còn
+  giữ dưới `artifacts/evidence/`.
 - **Fail-closed bind:** non-loopback bind mà không có token bị từ chối
   (`validate_bind_security`, Phase 7 hardening).
 - **Retention:** chính sách retention/prune cho request terminal được cấu hình và
@@ -258,3 +260,18 @@ Giới hạn còn lại (không thuộc ADR này):
 - Live smoke/benchmark có harness riêng, chạy khi operator có credential
   (`docs/operations/router_live_smoke.md`); không chạy trong CI (CI cấm
   credential).
+
+## Ghi chú sau cấu trúc 2026-09
+
+Quyết định giữ nguyên; chỉ cập nhật vị trí file sau khi cây thư mục được dọn lại:
+
+- core/agent/wind-agent/ → agent/wind-agent/.
+- Composition root vẫn là `runtime/wind-runtime/`; executable router là
+  `services/router/wind-router/`, thư viện routing dùng chung là
+  `services/router/wind-model/`.
+- Tài liệu nguồn wind_agnet_v2.md, bảng baseline Phase 0 và ledger phase (trước đây
+  nằm trong docs/refactor/ và docs/development/) đã bị xoá khi dọn lại cây thư mục
+  2026-09; tài liệu vận hành còn lại là
+  [router configuration](../operations/router_configuration.md),
+  [router migration/rollback](../operations/router_migration_and_rollback.md) và
+  [router contract](../architecture/router-contract.md).

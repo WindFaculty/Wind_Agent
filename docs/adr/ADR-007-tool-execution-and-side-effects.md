@@ -4,7 +4,7 @@
 - Owner: tool runtime + policy + approval + sandbox
 - Ngày: 2026-09-11
 - Giai đoạn sử dụng: G04
-- Nguồn: [tool execution](../08-tool-execution.md), [G00 §6.2](../development/phase-01/g00-architecture-and-contracts.md), [G04](../development/phase-01/g04-tools-and-coding-mvp.md)
+- Nguồn: [tool execution](../08-tool-execution.md) — tài liệu G00/G04 đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 

@@ -1,10 +1,10 @@
 # WindAgent
 
-Local-first coding agent runtime. Giai đoạn hiện tại: **Core V2 migration — P14
-(AI Navigation Acceptance) đã hoàn tất**; xem
-[docs/refactor/migration-ledger.md](docs/refactor/migration-ledger.md) và
-[docs/architecture/ai-navigation.md](docs/architecture/ai-navigation.md) §4.1. G01 Foundation
-vẫn là nền đã nghiệm thu ([g01-final-verdict.md](docs/development/phase-01/g01/g01-final-verdict.md)).
+Local-first coding agent runtime. Rust là execution authority; UI, provider
+và tool đều là adapter phía ngoài.
+
+Repo gồm **37 crate** trong một Cargo workspace, **20 capability owner** và
+**7 architecture gate** chạy trong CI.
 
 ## Quickstart (Windows)
 
@@ -17,12 +17,9 @@ cargo run -p wind-cli -- --version
 cargo run -p wind-cli -- doctor
 ```
 
-Không cần API key, provider, DB server, browser hay Python production worker cho
-foundation.
-
-Cài `wind.exe` toàn cục (user-scope, không cần Administrator):
-[scripts/install.ps1](scripts/install.ps1) — hướng dẫn và acceptance tại
-[docs/operations/installation.md](docs/operations/installation.md).
+`wind` không cần API key, provider, DB server, browser hay Python production
+worker để chạy foundation. Cài `wind.exe` ở user scope (không cần
+Administrator): [scripts/install.ps1](scripts/install.ps1).
 
 ## Vòng lặp phát triển
 
@@ -31,50 +28,57 @@ powershell -File scripts/lint.ps1         # cargo fmt --check + clippy -D warnin
 powershell -File scripts/build.ps1        # cargo build --workspace --locked
 powershell -File scripts/test.ps1         # Rust + dependency + schema + Python
 powershell -File scripts/check.ps1        # gate tổng
-powershell -File scripts/acceptance.ps1   # G01-11 clean acceptance + evidence JSON
+powershell -File scripts/check-deps.ps1   # dependency direction + forbidden imports
+powershell -File scripts/schema.ps1       # schema drift
+powershell -File scripts/acceptance.ps1   # acceptance + evidence
 ```
 
 Chi tiết: [docs/operations/development-setup.md](docs/operations/development-setup.md).
 
-## Cấu trúc
+## Bố cục
 
-```text
-kernel/wind-kernel           IDs, error taxonomy, time, cancellation (no I/O)
-capabilities/agent/wind-agent            execution loop, completion, termination, verification, ports
-capabilities/agent/session/wind-session  session lifecycle, recovery, history, snapshots
-services/router/wind-model   model domain, streaming, routing, gateway, provider port
-services/router/wind-router  standalone request-lifecycle service (ADR-017)
-capabilities/execution/wind-tooling      tool semantics, validation, lifecycle, budget
-capabilities/intelligence/wind-code-intelligence  L1/L2 facts, queries, ranking
-capabilities/intelligence/context/wind-context    instruction, history, budget, planner, pack
-capabilities/security/wind-security      policy, approval, sandbox preflight
-capabilities/workspace/wind-workspace    path authority, protected paths
-platform/wind-platform       SQLite/database, process, filesystem, OS, messaging, config, logging
-adapters/wind-adapters       LEGACY centralized adapters (persistence/providers/tools); split WA03
-runtime/wind-runtime         composition root + facades (agents/sessions/models/tools/artifacts)
-protocol/wind-protocol       command/event envelopes, version contracts, schema generation
-crates/wind-fixtures         deterministic offline test doubles (dev-only)
-crates/wind-architecture-tests  architecture guardrails (dev-only)
-apps/cli                     `wind` executable (version/doctor/config/schema/deps)
-schemas/                     generated contract artifacts (canonical Rust source)
-config/                      workspace configuration (no secrets)
-scripts/                     bootstrap/build/test/lint/schema/deps + catalog generator
-fixtures/                    deterministic offline test fixtures
-tests/                       architecture + acceptance fixtures/pointers
-```
+Bản đồ đầy đủ, ownership và gate: [ARCHITECTURE.md](ARCHITECTURE.md).
+ Cây thư mục chi tiết: [cây_thư_mục.md](cây_thư_mục.md).
+Ownership máy đọc được: `docs/architecture/capability-catalog.json`.
 
-Bản đồ đầy đủ và catalog owner: [ARCHITECTURE.md](ARCHITECTURE.md),
-`docs/architecture/capability-catalog.json`.
+| Vùng | Nội dung |
+|---|---|
+| `core/kernel/wind-kernel` | ID, error taxonomy, time, cancellation — không I/O, không business |
+| `core/protocol/wind-protocol` | command/event/control envelope, version, schema generation |
+| `agent/wind-agent` | turn state, execution loop, completion, termination, verification, delegation |
+| `agent/session/wind-session` | session lifecycle, recovery, history, snapshots |
+| `agent/context/wind-context` | instruction hierarchy, history, token budget, pack, planner |
+| `agent/memory`, `agent/skills`, `agent/evolution` | run evidence, skill package, candidate bundle |
+| `runtime/execution/wind-tooling` | tool descriptor, call validation, lifecycle |
+| `runtime/security/wind-security` | allow/ask/deny, approval, grant, sandbox preflight |
+| `runtime/workspace/wind-workspace` | principal, canonical root, protected path, resource lease |
+| `runtime/wind-runtime` | composition root + facade + control plane |
+| `services/router/wind-model`, `wind-router` | model protocol/catalog/port; request-lifecycle service (ADR-017) |
+| `infrastructure/platform/wind-platform` | SQLite, filesystem, process, IPC, OS, observability |
+| `infrastructure/adapters/wind-adapters` | LEGACY god-package: persistence/providers/tools |
+| `integrations/sdk,host,mcp` | framework tích hợp: contract, execution gate, MCP |
+| `features/*` | vertical capability người dùng thấy: coding, browser, recording, research, film |
+| `apps/cli,host,supervisor,desktop,desktop-app` | binary + control plane + Tauri shell |
+| `evaluation/wind-evaluation` | evaluator độc lập: task split, grading, regression |
+| `tests/architecture` | 7 gate; `tests/system` là system gate; `tests/support/wind-fixtures` là offline double |
+| `spikes/` | workspace Cargo riêng, không thuộc workspace chính |
 
 ## Tài liệu
 
-- Kiến trúc & hợp đồng G00: [docs/adr/](docs/adr/), [docs/contracts/](docs/contracts/), [docs/architecture/protocol-v1.md](docs/architecture/protocol-v1.md)
-- G01: [bootstrap](docs/development/phase-01/g01/bootstrap.md), [dependency rules](docs/development/phase-01/g01/dependency-rules.md), [config model](docs/development/phase-01/g01/config-model.md), [logging & redaction](docs/development/phase-01/g01/logging-redaction.md), [fixtures](docs/development/phase-01/g01/fixture-strategy.md), [test report](docs/development/phase-01/g01/g01-test-report.md)
+- Mục lục: [docs/README.md](docs/README.md)
+- Quyết định: [docs/adr/](docs/adr/) (ADR-001 … ADR-020)
+- Hợp đồng: [docs/contracts/](docs/contracts/)
+- Kiến trúc: [docs/architecture/](docs/architecture/)
+- Vận hành: [docs/operations/](docs/operations/)
+- Mục trợ giúp AI: [docs/architecture/ai-navigation.md](docs/architecture/ai-navigation.md)
+- Lộ trình sản phẩm: [Plan_v1.md](Plan_v1.md) — tham vọng tương lai, xem
+  [SUPPORT_MATRIX.md](SUPPORT_MATRIX.md) cho phần đã nghiệm thu thật
 
 ## Nguyên tắc
 
-- Rust Core là execution authority; Python chỉ advisory qua IPC (ADR-001/009).
+- Rust Core là execution authority duy nhất; Python chỉ advisory qua IPC (ADR-001/009).
+- Một writer cho mỗi nhóm bảng; quyền sở hữu khai báo trong `CAPABILITY.toml`.
 - Không credential trong DTO/event/log; redaction ở đầu vào logging.
-- Schema có một nguồn (Rust) và CI chặn drift.
-- Dependency direction được enforce bằng checker + architecture tests.
+- Schema có một nguồn (Rust); CI chặn drift.
+- Dependency direction được enforce bằng `cargo run -p wind-cli -- deps check` + gate.
 - CI offline: không provider thật, không credential, không paid API.

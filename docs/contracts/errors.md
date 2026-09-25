@@ -12,22 +12,27 @@ Trạng thái: chốt ở G00-03. Nguồn ngữ nghĩa đầy đủ: [protocol-v
 
 ## 2. Category taxonomy (G00-03)
 
+Nguồn chuẩn: `core/kernel/wind-kernel/src/error.rs` (`ErrorCode::category()`);
+bảng dưới và `x-error-categories` trong schema phải khớp nó.
+
 | Category | Codes |
 |---|---|
-| ValidationError | `INVALID_COMMAND` |
-| AuthorizationError | `PATH_OUTSIDE_WORKSPACE`, `POLICY_DENIED`, `APPROVAL_DENIED`, `APPROVAL_EXPIRED`, `APPROVAL_MISMATCH` |
+| ValidationError | `INVALID_COMMAND`, `CONTEXT_OVERFLOW` |
+| AuthorizationError | `PATH_OUTSIDE_WORKSPACE`, `POLICY_DENIED`, `APPROVAL_DENIED`, `APPROVAL_EXPIRED`, `APPROVAL_MISMATCH`, `PROVIDER_AUTHENTICATION` |
 | ConflictError | `INVALID_TRANSITION`, `TURN_ALREADY_ACTIVE`, `SESSION_TERMINAL`, `TASK_ALREADY_CLAIMED`, `VERSION_CONFLICT`, `IDEMPOTENCY_PAYLOAD_MISMATCH`, `PRECONDITION_MISMATCH` |
 | NotFoundError | `NOT_FOUND`, `WORKSPACE_UNRESOLVED` |
 | CapabilityUnsupported | `SANDBOX_UNAVAILABLE`, `CAPABILITY_UNSUPPORTED` |
 | TimeoutError | `PROVIDER_TIMEOUT`, `IPC_TIMEOUT` |
 | CancelledError | `CANCELLED` |
-| ProviderError | `PROVIDER_MALFORMED_STREAM`, `PROVIDER_RATE_LIMITED` |
+| ProviderError | `PROVIDER_MALFORMED_STREAM`, `PROVIDER_RATE_LIMITED`, `PROVIDER_CONNECTION`, `PROVIDER_INTERNAL` |
 | ToolError | `EFFECT_UNKNOWN_REQUIRES_RECONCILE`, `LAUNCH_FAILED` |
 | StorageError | `STORAGE_ERROR` |
 | ProtocolError | `IPC_MESSAGE_TOO_LARGE`, `IPC_VERSION_MISMATCH`, `PROTOCOL_ERROR` |
 | InternalError | `INTERNAL` |
 
-Mapping machine-readable: `x-error-categories` trong schema. Test T05 xác nhận mọi code có category và unknown → `INTERNAL`.
+Tổng 33 code. Mapping machine-readable: `x-error-categories` trong schema. Test
+`every_code_has_category_and_retryable` trong `core/kernel/wind-kernel/src/error.rs`
+xác nhận mọi code có category + retryable, và unknown internal kind → `INTERNAL`.
 
 ## 3. Retryability (trích protocol-v1 §11)
 

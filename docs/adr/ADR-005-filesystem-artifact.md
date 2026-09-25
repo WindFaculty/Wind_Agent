@@ -4,7 +4,7 @@
 - Owner: `wind-artifacts` + `wind-storage`
 - Ngày: 2026-09-11
 - Giai đoạn sử dụng: G02
-- Nguồn: [storage model](../04-storage-model.md), [G02 §8](../development/phase-01/g02-durable-runtime.md)
+- Nguồn: [storage model](../04-storage-model.md) — tài liệu G02 đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 

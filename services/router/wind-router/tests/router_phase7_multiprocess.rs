@@ -1,4 +1,4 @@
-//! Phase 7 — multi-process integration (ADR-017 §9, `.tasks/phase7_task.md`).
+//! Phase 7 — multi-process integration (ADR-017 §9, `docs/adr/ADR-017-standalone-router-service-and-request-lifecycle.md`).
 //!
 //! A real `wind-router` **process** (the compiled binary) is started on an
 //! ephemeral loopback port with a file-backed SQLite store. Independent client

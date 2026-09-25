@@ -52,4 +52,4 @@ Payload tối thiểu: xem [protocol-v1](../architecture/protocol-v1.md) §3.
 4. Transition/guard → `INVALID_TRANSITION`, `TURN_ALREADY_ACTIVE`, `SESSION_TERMINAL`.
 5. Chỉ sau đó mới tạo side effect (không có executor nào được gọi ở bước 1–4).
 
-Test: G00-03 T01/T02/T04 (xem [g00-test-report](../development/phase-01/g00/g00-test-report.md)).
+Test: G00-03 T01/T02/T04, evidence [evidence/g00/contracts/run.json](../../evidence/g00/contracts/run.json).

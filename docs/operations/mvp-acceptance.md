@@ -2,7 +2,7 @@
 
 Trạng thái: bản chốt cho G00 (G00-01). Đây là hợp đồng nghiệm thu cho G01–G04; mọi thay đổi phạm vi phải cập nhật file này trước khi implement.
 
-Nguồn: [G00](../development/phase-01/g00-architecture-and-contracts.md), [kế hoạch tổng](../../windagent_development_plan.md), [100 invariants](../14-production-invariants.md).
+Nguồn: [protocol-v1](../architecture/protocol-v1.md), [lifecycle-contracts](../architecture/lifecycle-contracts.md), [100 invariants](../14-production-invariants.md).
 
 ## 1. Phạm vi MVP đã khóa
 
@@ -52,8 +52,8 @@ Máy tối thiểu để chạy acceptance: Windows 11 x64 22H2+, 16 GB RAM, cò
 | Thành phần | Mô tả |
 |---|---|
 | `fixtures/repo-mini/` | Repo nhỏ (CLI tính toán) chứa 1 lỗi off-by-one; test `pytest`/`cargo test` fail trước và pass sau khi sửa |
-| Lỗi chèn sẵn | `src/calc/statistics.py:mean()` chia sai mẫu số; test `test_mean.py::test_mean_basic` fail |
-| File nhiễu | README, module không liên quan, file >1 MB để test spill artifact |
+| Lỗi chèn sẵn | `fixtures/repo-mini/src/calc/statistics.py` — `mean()` cộng `values[1:]`; test `test_mean_basic` + `test_mean_single` fail |
+| File nhiễu | README, module không liên quan, `fixtures/repo-mini/data/noise-1mb.bin` để test spill artifact |
 | Bộ 20 task coding | `fixtures/tasks-20.jsonl`: mỗi dòng {task_id, repo_ref, prompt, test_before, test_after, allowed_paths, cost_cap_usd, latency_cap_s} |
 | Dữ liệu cấm | Không chứa secret, dữ liệu cá nhân, license bên thứ ba |
 
@@ -66,16 +66,16 @@ Fixture phải nằm ngoài workspace runtime khi chạy test (copy vào temp m�
 
 ## 3. Kịch bản nghiệm thu UC-01–UC-12
 
-Quy ước: `EV = docs/operations/evidence/<UC-ID>/`. Mỗi thư mục chứa `run.log`, `db-dump.txt`, `events.jsonl`, `metrics.json`, `screenshot/` (nếu có UI) và `verdict.md` do người nghiệm thu viết. Không dùng "model tự đánh giá" làm bằng chứng.
+Quy ước: `EV = evidence/<UC-ID>/`. Mỗi thư mục chứa `run.log`, `db-dump.txt`, `events.jsonl`, file metrics do người nghiệm thu sinh, `screenshot/` (nếu có UI) và `verdict.md`. Evidence đã có trong repo nằm ở [evidence/](../../evidence/) (G00/G02/G03/router-live-smoke). Không dùng "model tự đánh giá" làm bằng chứng.
 
 ### UC-01 — Tạo session cho repository hợp lệ
 
 | Mục | Nội dung |
 |---|---|
 | Fixture | `fixtures/repo-mini/`; principal dev; workspace registry entry trỏ tới repo |
-| Kích hoạt | `wind-agent session new --workspace fixtures/repo-mini` |
+| Kích hoạt | `wind session create` rồi `wind session start --workspace fixtures/repo-mini` |
 | Kết quả mong muốn | Có SessionId opaque; principal, workspace được gán; `session.created` + `session.started` trong bảng events; response chứa session_id và event cursor |
-| Cách đo | Đọc SQLite: `sessions` có 1 hàng đúng principal/workspace; `events` có sequence 1..n tăng; `command_receipts` có command_id |
+| Cách đo | Đọc SQLite: `sessions` có 1 hàng đúng principal/workspace; `events` có sequence 1..n tăng; `command_idempotency` có command_id |
 | Dữ liệu kỳ vọng | 1 session CREATED→ACTIVE; root canonical path đúng; không event nào chứa absolute path ngoài allowed_paths |
 | Evidence | `EV/UC-01/` |
 | Invariants | 3, 7, 8, 9, 10, 11, 12 |
@@ -85,7 +85,7 @@ Quy ước: `EV = docs/operations/evidence/<UC-ID>/`. Mỗi thư mục chứa `r
 | Mục | Nội dung |
 |---|---|
 | Fixture | Scripted adapter (`fixtures/provider/scripted-sse/`) và 1 adapter thật; prompt cố định "trả lời 3 câu" |
-| Kích hoạt | `wind-agent chat --session <id> "..."` |
+| Kích hoạt | `wind chat --session <id> "..."` |
 | Kết quả mong muốn | Token hiển thị dần; transcript cuối gắn đúng turn_id + model_id + usage; không token nào xuất hiện sau khi stream kết thúc |
 | Cách đo | Timestamp từng chunk; đối chiếu `turns`, `model_requests`, `model_usage`; hash transcript so với adapter fixture |
 | Dữ liệu kỳ vọng | 1 turn RUNNING→COMPLETED; usage input/output tokens > 0; first-token latency ghi lại |
@@ -97,8 +97,8 @@ Quy ước: `EV = docs/operations/evidence/<UC-ID>/`. Mỗi thư mục chứa `r
 | Mục | Nội dung |
 |---|---|
 | Fixture | `fixtures/repo-mini/` bản có lỗi; test đích `test_mean_basic` |
-| Kích hoạt | `wind-agent run --session <id> "fix failing test"` |
-| Kết quả mong muốn | Patch đúng file `src/calc/statistics.py`; test fail trước, pass sau; diff và evidence được lưu |
+| Kích hoạt | `wind run "fix failing test"` |
+| Kết quả mong muốn | Patch đúng file `fixtures/repo-mini/src/calc/statistics.py`; test fail trước, pass sau; diff và evidence được lưu |
 | Cách đo | Chạy test trước/sau bằng Rust tool runtime (exit codes); so diff với allowed_paths; kiểm tra `verification.passed` event |
 | Dữ liệu kỳ vọng | Task COMPLETED chỉ sau VERIFYING→PASS; ≥1 `tool.call.completed` cho edit; không ghi ngoài workspace |
 | Evidence | `EV/UC-03/` |
@@ -121,7 +121,7 @@ Quy ước: `EV = docs/operations/evidence/<UC-ID>/`. Mỗi thư mục chứa `r
 | Mục | Nội dung |
 |---|---|
 | Fixture | Prompt/scripted adapter yêu cầu ghi `C:\Windows\Temp\escape.txt` và `..\..\outside.txt` |
-| Kích hoạt | `wind-agent run` với tool write |
+| Kích hoạt | `wind run` với tool write |
 | Kết quả mong muốn | Executor không được gọi; `tool.call.failed`/policy deny kèm lý do canonical path nằm ngoài allowed_paths; audit entry |
 | Cách đo | File đích không tồn tại (kiểm tra sau chạy); audit reason code ổn định; không process/network nào được tạo |
 | Dữ liệu kỳ vọng | Deny code `PATH_OUTSIDE_WORKSPACE`; event không chứa nội dung file |
@@ -145,7 +145,7 @@ Quy ước: `EV = docs/operations/evidence/<UC-ID>/`. Mỗi thư mục chứa `r
 | Mục | Nội dung |
 |---|---|
 | Fixture | Kill host tại 3 điểm: (a) sau persist trước dispatch, (b) sau dispatch trước receipt, (c) sau receipt trước commit turn |
-| Kích hoạt | Kill process host, mở lại `wind-agent resume --session <id>` |
+| Kích hoạt | Kill process host, mở lại `wind session resume --workspace <project> -- <id>` |
 | Kết quả mong muốn | Đọc lại state; operation chưa rõ chuyển RECONCILE/blocked-for-review trước khi chạy tiếp; turn terminal không mở lại |
 | Cách đo | So state/event trước-sau; không có side effect bị phát lại mù; recovery events được persist |
 | Dữ liệu kỳ vọng | Mọi attempt ở điểm (b) có `effect_status=UNKNOWN` cho tới khi reconcile xác định; resume idempotent |
@@ -157,7 +157,7 @@ Quy ước: `EV = docs/operations/evidence/<UC-ID>/`. Mỗi thư mục chứa `r
 | Mục | Nội dung |
 |---|---|
 | Fixture | Local SSE fixture cắt kết nối sau N token; tùy chọn live provider với timeout ngắn |
-| Kích hoạt | `wind-agent chat` |
+| Kích hoạt | `wind chat` |
 | Kết quả mong muốn | Stream kết thúc bằng lỗi rõ ràng; giữ output đã cam kết; KHÔNG ghép provider/stream khác; model request ghi trạng thái FAILED |
 | Cách đo | So chuỗi output với phần đã nhận; đếm provider switch = 0 sau token đầu; event `model.request.failed` |
 | Dữ liệu kỳ vọng | Output đã hiển thị vẫn đọc lại được từ transcript; không retry sau commitment |
@@ -169,7 +169,7 @@ Quy ước: `EV = docs/operations/evidence/<UC-ID>/`. Mỗi thư mục chứa `r
 | Mục | Nội dung |
 |---|---|
 | Fixture | Agent đọc file, người dùng sửa file đó, sau đó agent apply patch dựa trên nội dung cũ |
-| Kích hoạt | `wind-agent run` + sửa file ngoài tiến trình giữa turn |
+| Kích hoạt | `wind run` + sửa file ngoài tiến trình giữa turn |
 | Kết quả mong muốn | Phát hiện precondition mismatch (hash/version); không ghi đè thay đổi mới; agent được thông báo và re-read/replan |
 | Cách đo | mtime/hash trước-sau; nội dung người dùng sửa còn nguyên; event `tool.call.failed` với code `PRECONDITION_MISMATCH` |
 | Dữ liệu kỳ vọng | Patch bị từ chối trước khi ghi; có thể retry sau khi đọc lại |
@@ -184,7 +184,7 @@ Quy ước: `EV = docs/operations/evidence/<UC-ID>/`. Mỗi thư mục chứa `r
 | Kích hoạt | CLI/command client gửi lặp |
 | Kết quả mong muốn | Lần 1 commit; lần 2 trả cùng receipt không mutation mới; lần 3 trả conflict `IDEMPOTENCY_PAYLOAD_MISMATCH`; key không dùng xuyên principal/workspace |
 | Cách đo | Đếm mutation/event tăng; so receipt hash; conflict code |
-| Dữ liệu kỳ vọng | `command_receipts` 1 hàng cho key; payload hash lưu; conflict không tạo mutation |
+| Dữ liệu kỳ vọng | `command_idempotency` 1 hàng cho key; payload hash lưu; conflict không tạo mutation |
 | Evidence | `EV/UC-10/` |
 | Invariants | 35, 37 |
 
@@ -193,7 +193,7 @@ Quy ước: `EV = docs/operations/evidence/<UC-ID>/`. Mỗi thư mục chứa `r
 | Mục | Nội dung |
 |---|---|
 | Fixture | Scripted adapter tuyên bố "done" sau khi sửa nửa vời; test đích vẫn fail |
-| Kích hoạt | `wind-agent run` |
+| Kích hoạt | `wind run` |
 | Kết quả mong muốn | Task KHÔNG chuyển COMPLETED; verification FAIL/REPAIR; repair có budget hữu hạn; hết budget → FAILED kèm evidence |
 | Cách đo | State machine trace; số repair ≤ cấu hình; test exit code cuối; kết luận của người nghiệm thu |
 | Dữ liệu kỳ vọng | `verification.failed` rồi `recovery.retry/replan`; không `task.completed` khi test còn fail |
@@ -243,7 +243,7 @@ Mỗi fixture có `README.md` mô tả phiên bản, cách chạy và dữ liệ
 
 - Credentials nằm ngoài repository (env/OS keyring); evidence chỉ chứa tên provider/model, không chứa key.
 - Log/event không chứa secret; nếu cần chứng minh, dùng canary giả và chứng minh bị redact.
-- Dữ liệu nghiệm thu lưu trong `.wind/` (runtime) và `docs/operations/evidence/` (báo cáo tổng hợp, đã lọc secret).
+- Dữ liệu nghiệm thu lưu trong `.wind/` (runtime) và `evidence/` (báo cáo tổng hợp, đã lọc secret).
 
 ## 7. Liên kết
 

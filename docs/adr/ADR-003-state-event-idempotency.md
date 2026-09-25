@@ -4,7 +4,7 @@
 - Owner: storage + event runtime
 - Ngày: 2026-09-11
 - Giai đoạn sử dụng: G02
-- Nguồn: [event model](../05-event-model.md), [storage model](../04-storage-model.md), [G00 §6.2](../development/phase-01/g00-architecture-and-contracts.md)
+- Nguồn: [event model](../05-event-model.md), [storage model](../04-storage-model.md) — tài liệu G00 đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 

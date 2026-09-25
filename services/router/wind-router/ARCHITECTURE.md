@@ -2,6 +2,9 @@
 
 ## Authority
 
+Capability owner: `router` → `wind-router`, dùng chung `CAPABILITY.toml` với
+`wind-model` (`services/router/CAPABILITY.toml`).
+
 - Owns the **request lifecycle**: one logical request -> N physical attempts ->
   exactly one committed outcome; queue, retry/fallback, deadline, cancellation,
   durable persistence and restart recovery.
@@ -15,16 +18,29 @@
 ```text
 protocol.rs     wire vocabulary (pure DTOs, no transport) + API_VERSION
 pool.rs         CredentialPool: quota groups, cooldowns, concurrency, probe leases, audit
+credential_config.rs  parse/validate one credential entry from WIND_ROUTER_CONFIG
 dispatch.rs     DispatchPolicy, canonical failure table, session-fair transport gate
+fault.rs        ProviderErrorKind -> canonical router failure classification
 persistence.rs  RequestStore (rusqlite, WAL): requests/attempts/events/ownership + prune
+persistence/schema.rs  DDL + migration for the store
 state.rs        RequestRegistry (state machine + event log + recovery sweep + Notify)
 router.rs       RouterService + RouterBackend seam + wait-based generation-fenced runner
+runner_support.rs  spawn_blocking helper for the blocking gateway
+ids.rs          request id / idempotency key generation
 http.rs         axum adapter over RouterService (private router; only `serve` is public)
 client.rs       RouterClient (HTTP/SSE) + RouterModelPort (wind-agent ModelPort)
 admin.rs        blocking RouterAdmin facade for the CLI
 production.rs   WIND_ROUTER_CONFIG -> providers + per-credential gateways + pool + access
+budget.rs       cost budget accounting
+budget_journal.rs  durable budget journal
+quota_scope.rs  key/quota-group scope semantics
+timeout.rs      six-level timeout profile
+progress.rs     stream progress accounting
+report.rs       SSE/report rendering for the CLI
 retention.rs    RetentionPolicy (age/count bounds for terminal requests)
 security.rs     validate_bind_security (non-loopback binds require a token)
+network.rs      loopback detection for bind security
+writer_lock.rs  single-writer lock around the store
 metrics.rs      RouterMetrics counters/gauges + Prometheus exposition
 ```
 

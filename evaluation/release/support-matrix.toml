@@ -1,6 +1,6 @@
 # WA10 support matrix (target-v1). Nguồn logic: wind-evaluation::release::{Maturity, CapabilityMaturity}.
 # Chỉ STABLE là nhãn production (Maturity::is_production). Tài liệu cho operator:
-# docs/operations/target-v1/support-matrix.md.
+# docs/architecture/desktop-runtime.md và SUPPORT_MATRIX.md ở repo root.
 
 schema_version = 1
 

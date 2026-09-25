@@ -62,4 +62,4 @@ cd spikes
 cargo run --offline -p sp03-sqlite --bin sp03-sqlite
 ```
 
-Script trả mã thoát khác 0 nếu bất kỳ case nào fail; evidence ghi đè `evidence/run.json`.
+Script trả mã thoát khác 0 nếu bất kỳ case nào fail; evidence ghi đè `spikes/SP-03-sqlite/evidence/run.json`.

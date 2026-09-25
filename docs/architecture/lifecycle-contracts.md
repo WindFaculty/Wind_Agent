@@ -104,26 +104,32 @@ State: `CREATED`, `READY`, `RUNNING`, `WAITING_MODEL`, `WAITING_TOOL`, `WAITING_
 
 Python failure khi WAITING_INTELLIGENCE → RECOVERING → fallback deterministic (invariant 42/100).
 
-## 6. Tool call và attempt
+## 6. Tool operation và attempt
 
-`tool_calls`: `REQUESTED`, `VALIDATED`, `APPROVAL_REQUIRED`, `AUTHORIZED`, `DISPATCHED`, `COMPLETED`, `FAILED`, `DENIED`, `CANCELLED`.
+Nguồn chuẩn: `runtime/execution/wind-tooling/src/lifecycle/tool_state.rs` — bảng
+dưới phải khớp `ToolOperationState`/`ToolAttemptState`.
 
-`tool_attempts` (mỗi lần thực thi): `PREPARED`, `DISPATCHING`, `RUNNING`, terminal `SUCCEEDED|FAILED|CANCELLED`. `effect_status`: `NONE`, `COMMITTED`, `PARTIAL`, `UNKNOWN`.
+`tool_operations`: `CREATED`, `VALIDATED`, `AUTHORIZED`, `WAITING_APPROVAL`, `DISPATCHING`, `DISPATCHED`, `SUCCEEDED`, `FAILED`, `DENIED`, `CANCELLED`, `OUTCOME_UNKNOWN`.
+
+`tool_attempts` (mỗi lần thực thi): `PREPARED`, `DISPATCHING`, `RUNNING`, `EXITED`, `KILLED`, `FAILED`, `OUTCOME_UNKNOWN`. `effect_status`: `NONE`, `COMMITTED`, `PARTIAL`, `UNKNOWN`.
 
 | Từ | Trigger | Đến | Điều kiện | Event |
 |---|---|---|---|---|
-| — | model tool call | REQUESTED | call ID canonical | `tool.call.requested` |
-| REQUESTED | schema pass | VALIDATED | tool tồn tại + args hợp lệ | `tool.call.validated` |
-| VALIDATED | policy | APPROVAL_REQUIRED hoặc AUTHORIZED/DENIED | allow/ask/deny | `tool.call.*` |
-| APPROVAL_REQUIRED | grant | AUTHORIZED | decision version khớp operation hash | `approval.granted` |
-| APPROVAL_REQUIRED | deny/expire | DENIED | — | `approval.denied/expired` |
-| AUTHORIZED | persist attempt PREPARED | DISPATCHING | ghi ledger trước dispatch | `tool.call.started` |
-| DISPATCHING | executor nhận | RUNNING | sandbox profile resolve | `tool.call.started` |
-| RUNNING | kết quả rõ | COMPLETED/FAILED | effect_status ghi kèm | `tool.call.completed/failed` |
-| RUNNING | cancel/timeout | CANCELLED | TerminateJobObject | `tool.call.failed` + `effect_status` |
-| DISPATCHING/RUNNING | crash | (giữ nguyên) | `effect_status=UNKNOWN` tới reconcile | `recovery.started` |
+| — | model tool call | CREATED | call ID canonical | `tool.call.requested` |
+| CREATED | schema pass | VALIDATED | tool tồn tại + args hợp lệ | `tool.call.validated` |
+| VALIDATED | policy | WAITING_APPROVAL hoặc AUTHORIZED/DENIED | allow/ask/deny | `tool.call.*` |
+| WAITING_APPROVAL | grant | AUTHORIZED | decision version khớp operation hash | `approval.granted` |
+| WAITING_APPROVAL | deny/expire | DENIED | — | `approval.denied/expired` |
+| AUTHORIZED | persist attempt PREPARED | DISPATCHING | ghi operation + attempt trước dispatch | `tool.call.started` |
+| DISPATCHING | executor nhận | DISPATCHED (attempt `RUNNING`) | sandbox profile resolve | `tool.call.started` |
+| DISPATCHED | kết quả rõ | SUCCEEDED/FAILED (attempt `EXITED`/`FAILED`) | effect_status ghi kèm | `tool.call.completed/failed` |
+| DISPATCHING/DISPATCHED | cancel/timeout | CANCELLED (attempt `KILLED`) | TerminateJobObject | `tool.call.failed` + `effect_status` |
+| DISPATCHING/DISPATCHED | crash | OUTCOME_UNKNOWN | `effect_status=UNKNOWN` tới reconcile | `recovery.started` |
 
-Điều kiện bắt buộc: không có `RUNNING` nếu chưa ghi attempt DISPATCHING; DENY/deny/expire không bao giờ tới executor; effect `UNKNOWN` không tự retry trừ khi idempotent (ADR-007).
+Điều kiện bắt buộc: không sang `DISPATCHED` nếu chưa ghi attempt `DISPATCHING`;
+DENY/deny/expire không bao giờ tới executor; effect `UNKNOWN` không tự retry trừ
+khi idempotent (ADR-007). `OUTCOME_UNKNOWN` không terminal và là trạng thái duy
+nhất `may_have_side_effect` còn mở.
 
 ## 7. Quy tắc liên entity (viết thành test)
 

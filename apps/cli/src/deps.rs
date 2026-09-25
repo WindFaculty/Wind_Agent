@@ -8,7 +8,7 @@
 //! The same checker is exercised by:
 //! * `scripts/check-deps.ps1` and CI job `ci-dependency`;
 //! * `apps/cli/tests/dependency_rules.rs` (real workspace + violation fixture);
-//! * `tests/architecture/*.rs` via `crates/wind-architecture-tests`;
+//! * `tests/architecture/*.rs` via `tests/architecture/crates/wind-architecture-tests`;
 //! * `tests/architecture/metadata.violation.json` (DEP-002).
 
 use serde::{Deserialize, Serialize};

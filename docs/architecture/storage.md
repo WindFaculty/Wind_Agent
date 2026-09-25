@@ -2,12 +2,12 @@
 
 Trạng thái: triển khai G02 (migration 0001–0002). Nguồn quyết định: [ADR-004](../adr/ADR-004-sqlite-durability-and-writer.md), [ADR-012](../adr/ADR-012-schema-and-migration-lifecycle.md), [storage model](../04-storage-model.md).
 
-Crate sở hữu: từ P10, DB mechanics thuộc `platform/wind-platform/src/database`
+Crate sở hữu: DB mechanics thuộc `infrastructure/platform/wind-platform/src/database`
 (bootstrap, transaction, reader, migration, ownership, paths, `Storage` handle)
-và repository thuộc `adapters/wind-adapters/src/persistence` (theo capability).
-`crates/wind-storage` chỉ còn là compatibility bridge re-export hai phần trên và
-bị xoá ở P13. Không crate nào khác viết SQL; repository là nơi duy nhất biết
-schema (ADR-012 §7).
+và repository thuộc `infrastructure/adapters/wind-adapters/src/persistence` (theo capability).
+Không còn crate compatibility bridge (`wind-storage` đã bị xoá cùng
+`wind-domain`/`wind-contracts`/`wind-app`; xem `shim-registry.md`). Không crate nào
+khác viết SQL; repository là nơi duy nhất biết schema (ADR-012 §7).
 
 ## 1. Layout
 
@@ -19,7 +19,7 @@ schema (ADR-012 §7).
 ├── backups/                  backup có manifest
 ├── tmp/                      temp + inflight marker
 ├── quarantine/               file final mồ côi (không xóa cứng)
-└── runtime/writer.lock.db    ownership lock (SQLite EXCLUSIVE)
+└── runtime/              `writer.lock.db` — ownership lock (SQLite EXCLUSIVE)
 ```
 
 `StoragePaths::resolve` là thao tác path thuần; `ensure()` tạo layout và fail closed nếu vị trí là file/không tạo được (read-only).
@@ -46,9 +46,16 @@ synchronous  = NORMAL|FULL theo storage.durability (ADR-004)
 
 ## 4. Ownership
 
-`OwnershipLock` mở `runtime/writer.lock.db`, set `locking_mode=EXCLUSIVE`, ghi owner record (pid, started_at, generation) và giữ connection suốt vòng đời process. Runtime thứ hai nhận `StorageError::Busy`. Process crash → OS đóng handle → lock tự nhả; không takeover dựa trên timeout/PID file cũ.
+`OwnershipLock` mở file `writer.lock.db` trong thư mục `runtime/`, set `locking_mode=EXCLUSIVE`, ghi owner record (pid, started_at, generation) và giữ connection suốt vòng đời process. Runtime thứ hai nhận `StorageError::Busy`. Process crash → OS đóng handle → lock tự nhả; không takeover dựa trên timeout/PID file cũ.
 
-## 5. Schema authority (migration 0001–0002)
+## 5. Schema authority
+
+Migration `0001`–`0002` tạo nền session/storage/event/recovery như bảng dưới. Các
+migration `0003`–`0010` mở rộng schema theo từng capability (model gateway, tool
+runtime, working set, delegation, control execution, integration dispatch); bảng
+`owned_tables` hiện hành nằm trong `docs/architecture/capability-catalog.json`
+(nguồn chuẩn, sinh từ các file CAPABILITY.toml — ví dụ
+`infrastructure/adapters/CAPABILITY.toml`).
 
 | Bảng | Nội dung | Constraint chính |
 |---|---|---|
@@ -80,7 +87,7 @@ Mutation nhận `&WriteTx`, đọc nhận `&ReadConn` (đọc trong transaction 
 
 ## 7. Backup/restore tối thiểu
 
-* `backup::create_backup`: `VACUUM INTO backups/<id>/state/wind.db` (bao gồm commit trong WAL) + copy mọi file artifact theo metadata + verify hash + `manifest.json` (db sha256/size, artifact hash/size).
+* `backup::create_backup`: `VACUUM INTO backups/<id>/state/wind.db` (bao gồm commit trong WAL) + copy mọi file artifact theo metadata + verify hash + `backups/<id>/manifest.json` (db sha256/size, artifact hash/size).
 * `backup::inspect_backup`: verify manifest, database và artifact hash; backup hỏng bị từ chối.
 * `backup::restore_backup`: chỉ restore vào root riêng, từ chối ghi đè mặc định; validate integrity/schema sau restore; metadata không resolve → `Corrupt`.
 

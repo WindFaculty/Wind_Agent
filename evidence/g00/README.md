@@ -13,4 +13,7 @@ Thư mục này là index bằng chứng G00, không nhân bản file evidence g
 | provider | `spikes/SP-06-provider/evidence/run.json` | catalog, text stream, tool call, reasoning, cancel, error, fixture (live) | 7/7 PASS |
 | recording | `spikes/SP-07-recording/evidence/run.json` | hardware/encoder matrix; capture deferred | 2 PASS / 5 BLOCKED |
 
-Báo cáo tổng hợp: [g00-test-report.md](../../docs/development/phase-01/g00/g00-test-report.md), [g00-final-verdict.md](../../docs/development/phase-01/g00/g00-final-verdict.md).
+Báo cáo tổng hợp của từng nhóm nằm trong
+[docs/architecture/spikes/](../../docs/architecture/spikes/) và
+[docs/architecture/authority-boundaries.md](../../docs/architecture/authority-boundaries.md);
+bảng invariant tương ứng: [invariant-traceability](../../docs/architecture/invariant-traceability.md).

@@ -1,4 +1,4 @@
-﻿//! Credential pool and centralized quota coordination (ADR-017 Phase 3).
+//! Credential pool and centralized quota coordination (ADR-017 Phase 3).
 //!
 //! Many API keys are managed as one shared resource of the router service. Each
 //! [`CredentialConfig`] names a secret reference (never the secret itself), a
@@ -12,7 +12,7 @@
 //! per quota group cooldown_until_utc, active_in_flight, probe lease
 //! ```
 //!
-//! Selection is the seven-step algorithm from `wind_agnet_v2.md` Â§5:
+//! Selection is the seven-step algorithm from `docs/adr/ADR-016-model-cost-access-policy.md` §5:
 //!
 //! 1. filter by provider/model constraint and `allowed_models`
 //! 2. drop keys that are disabled or auth-quarantined

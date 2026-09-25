@@ -1,58 +1,61 @@
 # WindAgent — architecture map
 
-This file maps the checked-out workspace and its existing ownership/gates. It
-is not the normative product target contract. For the roadmap in `Plan_v1.md`,
-the normative P00 target is indexed by
-[`docs/architecture/desktop-runtime.md`](docs/architecture/desktop-runtime.md);
-where a historical WA/target-v1 proposal conflicts with those contracts, use
-P00 for the current product roadmap and update this map when the owning phase
-changes the implementation.
+Bản đồ workspace đang checkout: ai sở hữu cái gì, và gate nào bảo vệ. Đây là
+tài liệu định hướng ngắn cho người và coding agent.
 
-Short map for humans and coding agents. Read this first, then open the owner's
-`README.md` (routing table) and `ARCHITECTURE.md` (authority + invariants) and
-`CAPABILITY.toml` (API, data owner, dependencies, test commands).
+Đọc file này trước, rồi mở `README.md` (bảng routing) + `ARCHITECTURE.md` +
+`CAPABILITY.toml` của đúng owner mà bạn sắp sửa. Lộ trình sản phẩm nằm ở
+[`Plan_v1.md`](Plan_v1.md); phần đã được nghiệm thu thật nằm ở
+[`SUPPORT_MATRIX.md`](SUPPORT_MATRIX.md). Normative contract của sản phẩm được
+index bởi [`docs/architecture/desktop-runtime.md`](docs/architecture/desktop-runtime.md).
 
-Layout is the WA02 target: capability-oriented owners, one owner per state
-machine / table group, mechanics in `platform/`.
+Layout hiện tại: 6 vùng, capability-oriented owner, một owner cho mỗi state
+machine / nhóm bảng, mechanics ở `infrastructure/platform/`.
 
 ```text
-apps/cli/                          thin CLI over the runtime facade
-apps/host/                         standalone host: owns the runtime, serves control IPC (WA03)
-apps/supervisor/                   host lifecycle + release/promotion/rollback authority (WA03/WA09)
-apps/desktop/                      desktop control-plane contract shell: missions/runs/settings/beta lab (WA03/WA09)
-runtime/wind-runtime/              composition root + facades + control plane (contract/client/server)
-kernel/wind-kernel/                minimal primitives (IDs, errors, time, cancel)
-protocol/wind-protocol/            wire envelopes / versioned schema (command/event/control)
+apps/
+  cli/                            wind          thin CLI + deps/schema checker
+  host/                           wind-host     host độc lập: giữ runtime, phục vụ control IPC
+  supervisor/                     wind-supervisor  host lifecycle + release/promotion/rollback
+  desktop/                        wind-desktop  control-plane contract shell: missions/runs/settings
+  desktop-app/                    wind-desktop-app  Tauri v2 shell
 
-integrations/                      WA05 integration SDK, host (single gate), browser/desktop/MCP adapters
+core/
+  kernel/wind-kernel/             minimal primitives (IDs, errors, time, cancel)
+  protocol/wind-protocol/         wire envelope / versioned schema (command/event/control/receipt)
 
-capabilities/
-  agent/                           goal/session/task, orchestration, recovery
-    wind-agent/                    turn state, execution loop, completion, verification
-    session/wind-session/          session lifecycle, recovery, history, snapshots
-  intelligence/                    index, retrieval, evidence, plan, context
-    wind-code-intelligence/        L1 facts, L2 graph, deterministic queries
-    context/wind-context/          instruction, history, budget, planner, pack
-  execution/wind-tooling/          tool descriptors, call validation, lifecycle
-  workspace/wind-workspace/        resource identity, authority, protected paths
-  security/wind-security/          allow/ask/deny policy, approval, sandbox preflight
-  memory/wind-memory/              run evidence, lessons, scoped retrieval, invalidation (WA08)
-  skills/wind-skills/              skill manifests, resolver, registry, generation (WA08)
-  evolution/wind-evolution/        candidate bundles, experiments, beta activation, proposals (WA09)
+runtime/
+  wind-runtime/                   composition root + facade + control plane
+  execution/wind-tooling/         tool descriptor, call validation, lifecycle
+  security/wind-security/         allow/ask/deny, approval, grant, sandbox preflight
+  workspace/wind-workspace/       principal, canonical root, protected path, resource lease
 
-evaluation/wind-evaluation/        independent runner, task splits, grading, regression (WA09)
+agent/
+  wind-agent/                     turn state, execution loop, completion, termination, verification
+  session/wind-session/           session lifecycle, recovery, history, snapshots
+  context/wind-context/           instruction, history, budget, planner, pack
+  memory/wind-memory/             run evidence, lesson, scoped retrieval, invalidation
+  skills/wind-skills/             skill manifest, resolver, registry, generation
+  skills/builtin/<id>/<ver>/      DATA — gói skill tích hợp sẵn, không phải crate
+  evolution/wind-evolution/       candidate bundle, experiment, beta activation, proposal
 
-services/router/                   model contract/client/server
-  wind-model/                      canonical model protocol, catalog, routing, ports
-  wind-router/                     standalone request-lifecycle service (ADR-017)
+services/router/
+  wind-model/                     canonical model protocol, catalog, routing, ports
+  wind-router/                    standalone request-lifecycle service (ADR-017)
 
-platform/wind-platform/            storage, windows/process, observability, named-pipe IPC mechanics
-adapters/wind-adapters/            LEGACY god-package: persistence/providers/tools
-                                   (capability split tracked in WA02.P5, deadline WA03)
+infrastructure/
+  platform/wind-platform/         SQLite, filesystem, process, IPC, OS, observability
+  adapters/wind-adapters/         LEGACY god-package: persistence/providers/tools
 
-crates/wind-fixtures/              deterministic offline test doubles
-crates/wind-architecture-tests/    architecture guardrails
-tests/architecture/                dependency/import/boundary/navigation gates
+integrations/                     framework WA05: sdk (contract) + host (gate) + mcp
+features/                         vertical capability người dùng thấy
+
+evaluation/wind-evaluation/       evaluator độc lập: task split, grading, regression
+
+tests/
+  architecture/                   7 gate + crates/wind-architecture-tests
+  system/                         system gate (11 suite dir + 22 file)
+  support/wind-fixtures/          deterministic offline test doubles (dev-only)
 ```
 
 ## Control plane (WA03)
@@ -140,7 +143,7 @@ that never widens a grant.
   pins, `SkillRegistry` install/disable/rollback/revoke, `generate` -> staged
   package). A resolver failure carries the dependency path; generated code is
   staged as `awaiting-isolated-execution` for the WA09 boundary;
-- packages: `skills/builtin/<skill-id>/<version>/` ships `SKILL.md`,
+- packages: `agent/skills/builtin/<skill-id>/<version>/` ships `SKILL.md`,
   `manifest.toml`, `provenance.json`, schemas, examples and tests.
 
 Invariants: a lesson of project A never reaches project B; one success run is
@@ -176,56 +179,86 @@ promotion; a crash leaves a deterministic last-good release and schema; running
 work keeps its pin with no hot patch; a hard-gate violation rejects a benchmark
 winner (WA09-T01..T06). See `docs/architecture/beta-trust-boundaries.md`.
 
-## Ownership (single writer per table group)
+## Ownership (một writer cho mỗi nhóm bảng)
 
-| Capability | Owns (schema) | Test command |
-|---|---|---|
-| agent | sessions, turns, turn_messages, tasks, task_attempts, task_specs, task_edges, task_assignments, worker_results, budget_reservations, agents, agent_runs, snapshots, events, command_idempotency | `cargo test -p wind-agent -p wind-session --locked` |
-| intelligence | working_sets | `cargo test -p wind-context -p wind-code-intelligence --locked` |
-| execution | tool_operations, tool_attempts, tool_results, process_registry, file_checkpoints, verification_runs | `cargo test -p wind-tooling --locked` |
-| workspace | workspaces, principals, artifacts, artifact_orphans, resource_leases | `cargo test -p wind-workspace --locked` |
-| security | approval_requests, approval_decisions, resource_grants | `cargo test -p wind-security --locked` |
-| memory | memory_entries, evidence_links | `cargo test -p wind-memory --locked` |
-| skills | skill_versions, skill_installations | `cargo test -p wind-skills --locked` |
-| evolution | (none; candidate/experiment/proposal state machines) | `cargo test -p wind-evolution --locked` |
-| evaluation | (none; independent task/grade/regression records) | `cargo test -p wind-evaluation --locked` |
-| router | model_requests, model_tool_calls, model_usage (router.db) | `cargo test -p wind-router -p wind-model --locked` |
-| platform | schema_versions (migration ledger) | `cargo test -p wind-platform --locked` |
-| integrations | (none; `GateStore` port, SQL binding is composition-root work) | `cargo test -p wind-integration-sdk -p wind-integration-host -p wind-integration-browser -p wind-integration-desktop -p wind-integration-mcp --locked` |
+Nguồn chuẩn là `CAPABILITY.toml` cạnh mỗi owner, kiểm chứng bằng
+`python scripts/generate-capability-catalog.py --check`.
 
-`adapters/wind-adapters` still implements the persistence/providers/tools side
-of every capability; it holds no business authority. It is the only remaining
-centralized adapter crate and is scheduled to split out per capability in WA03.
+| Capability | Crate | Owns (schema) | Test command |
+|---|---|---|---|
+| kernel | `wind-kernel` | (không; primitive thuần) | `cargo test -p wind-kernel --locked` |
+| protocol | `wind-protocol` | (không; envelope + schema) | `cargo test -p wind-protocol --locked` |
+| agent | `wind-agent`, `wind-session`, `wind-context` | sessions, turns, turn_messages, tasks, task_attempts, task_specs, task_edges, task_assignments, worker_results, budget_reservations, agents, agent_runs, snapshots, events, command_idempotency, working_sets | `cargo test -p wind-agent -p wind-session -p wind-context --locked` |
+| execution | `wind-tooling` | tool_operations, tool_attempts, tool_results, process_registry, file_checkpoints, verification_runs | `cargo test -p wind-tooling --locked` |
+| workspace | `wind-workspace` | workspaces, principals, artifacts, artifact_orphans, resource_leases | `cargo test -p wind-workspace --locked` |
+| security | `wind-security` | approval_requests, approval_decisions, resource_grants | `cargo test -p wind-security --locked` |
+| memory | `wind-memory` | memory_entries, evidence_links | `cargo test -p wind-memory --locked` |
+| skills | `wind-skills` | skill_versions, skill_installations | `cargo test -p wind-skills --locked` |
+| evolution | `wind-evolution` | (không; candidate/experiment/proposal state machine) | `cargo test -p wind-evolution --locked` |
+| intelligence | `wind-code-intelligence` | (không; L1/L2 index là read model) | `cargo test -p wind-code-intelligence --locked` |
+| evaluation | `wind-evaluation` | (không; task/grade/regression record) | `cargo test -p wind-evaluation --locked` |
+| router | `wind-model`, `wind-router` | model_requests, model_tool_calls, model_usage (router.db) | `cargo test -p wind-model -p wind-router --locked` |
+| platform | `wind-platform` | schema_versions (migration ledger) | `cargo test -p wind-platform --locked` |
+| runtime | `wind-runtime` | (không; composition root) | `cargo test -p wind-runtime --locked` |
+| integrations | `wind-integration-sdk`, `-host`, `-mcp` | (không; `GateStore` port, SQL binding là việc composition root) | `cargo test -p wind-integration-sdk -p wind-integration-host -p wind-integration-mcp --locked` |
+| features | `wind-integration-vscode/-browser/-desktop`, `wind-capture`, `wind-integration-research`, `wind-integration-unity/-unreal/-blender/-meshy` | (không; vertical slice) | xem `features/CAPABILITY.toml` |
+| desktop / host / supervisor | `wind-desktop`, `wind-host`, `wind-supervisor` | (không; binary + view) | `cargo test -p wind-desktop -p wind-host -p wind-supervisor --locked` |
+| adapters | `wind-adapters` | (không; `legacy = true`, `split_deadline = WA03`) | `cargo test -p wind-adapters --locked` |
 
-## Navigation budget (P14 contract)
+`infrastructure/adapters/wind-adapters` vẫn implement phần persistence/providers/tools
+của mọi capability; nó **không** giữ business authority. Đây là crate adapter tập
+trung cuối cùng còn lại và được đánh dấu `legacy` trong `CAPABILITY.toml`.
 
-A normal fix reads at most 1 primary capability, 2 supporting capabilities,
-3 top-level areas, 6 primary files and about 2.000 LOC. `tests/architecture/
-ai_navigation.rs` enforces this on the real repository.
+## Navigation budget (contract của gate)
+
+Một fix bình thường đọc tối đa 1 capability chính, 2 capability hỗ trợ,
+3 vùng top-level, 6 file chính và khoảng 2.000 LOC.
+`tests/architecture/ai_navigation.rs` enforce điều này trên repo thật.
+
+## 7 architecture gate
+
+```powershell
+cargo test -p wind-architecture-tests --no-fail-fast
+```
+
+| Gate | Chặn cái gì |
+|---|---|
+| `dependency_direction.rs` | hướng phụ thuộc theo `POLICIES` (`apps/cli/src/deps.rs`, 37 entry) |
+| `forbidden_imports.rs` | core không import SQLite/reqwest/OS API |
+| `cyclic_dependencies.rs` | vòng phụ thuộc |
+| `module_boundaries.rs` | tên module cấm: `service manager helper(s) util(s) common misc types` |
+| `file_size.rs` | ≤400 healthy · 401–700 review · 701–1000 warning · >1000 fail |
+| `public_surface.rs` | glob re-export + hostile type trong public API |
+| `ai_navigation.rs` | contract điều hướng cho AI: routing table + budget |
+
+`architecture-debt.toml` là allowlist và **phải rỗng** — debt = 0.
 
 ## Catalog
 
-`CAPABILITY.toml` (per owner) is the machine-readable contract:
+`CAPABILITY.toml` (mỗi owner một file) là hợp đồng máy đọc được:
 
 ```toml
 schema_version = 1
-id = "agent"                          # unique capability id
-root = "capabilities/agent"           # owner directory
-crates = ["capabilities/agent/wind-agent", "..."]
-public_entrypoints = ["wind-agent"]   # crate/lib/module entrypoints
-owned_tables = ["turns", "..."]       # single writer per table
+id = "agent"                          # capability id, duy nhất
+root = "agent"                        # thư mục owner; crate phải nằm trong root này
+crates = ["agent/wind-agent", "..."]  # không crate nào thuộc 2 capability
+public_entrypoints = ["wind-agent"]   # crate/lib/module entrypoint
+owned_tables = ["turns", "..."]       # single writer cho mỗi bảng
 owned_state_machines = ["turn_state", "..."]
-dependencies = ["kernel", "router"]   # other capability ids
-test_commands = ["cargo test -p wind-agent -p wind-session --locked"]
+dependencies = ["kernel", "router"]   # capability id khác
+test_commands = ["cargo test -p wind-agent --locked"]
 legacy = true                         # optional: shim/legacy owner
-split_deadline = "WA03"               # optional: removal phase
+split_deadline = "WA03"               # optional: phase gỡ bỏ
 ```
 
-Regenerate the catalog with:
+Regenerate + kiểm drift:
 
 ```powershell
 python scripts/generate-capability-catalog.py
+python scripts/generate-capability-catalog.py --check
 ```
 
-`docs/architecture/capability-catalog.json` is deterministic: same inputs, same
-bytes, no timestamps.
+`docs/architecture/capability-catalog.json` là deterministic: cùng input, cùng
+byte, không timestamp. Generator fail nếu `root` không tồn tại, crate nằm ngoài
+`root`, crate bị 2 capability sở hữu, `dependencies` hỏng, có vòng, hoặc một bảng
+có 2 writer.

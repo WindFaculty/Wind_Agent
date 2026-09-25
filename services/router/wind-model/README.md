@@ -18,6 +18,8 @@ storage (`rusqlite`) or credential material — provider adapters implement
 | Canonical response / usage / finish reasons | `src/domain/response.rs` |
 | Canonical stream events | `src/domain/stream.rs` |
 | Provider error taxonomy | `src/domain/error.rs` |
+| Cost class / access authorization vocabulary | `src/domain/access.rs` |
+| Canonical cancellation token carried on a request | `src/domain/cancel.rs` |
 | Capability model + gate (`TEXT`, `TOOLS`, ...) | `src/domain/capability.rs` |
 | Chat messages / content blocks / tool schemas | `src/domain/message.rs` |
 | Provider / model / instance identity, health | `src/domain/provider.rs` |
@@ -25,19 +27,31 @@ storage (`rusqlite`) or credential material — provider adapters implement
 | Pricing + cost estimate (UNKNOWN stays UNKNOWN) | `src/domain/pricing.rs` |
 | Catalog records (`ProviderRecord`, `ModelRecord`, aliases) | `src/catalog/static_catalog.rs` |
 | Which protocol serves which model | `src/catalog/static_catalog.rs` (`ProviderProtocol`) |
+| Explicit target-model allow/deny list | `src/catalog/target_models.rs` |
+| Google quota probe cho provider tier | `src/catalog/google_quota.rs` |
 | Provider port implemented by adapters | `src/ports/provider_port.rs` |
 | Credential resolution port | `src/ports/credential_port.rs` |
 | Provider-instance selection / pinning | `src/routing/instance.rs` |
 | Provider-option protocol agreement | `src/routing/options.rs` |
 | Effective timeout resolution | `src/routing/timeouts.rs` |
+| Route candidate build + access/cost gate | `src/routing/candidate.rs` |
+| Routing budget / loop prevention | `src/routing/budget.rs` |
+| Model access policy snapshot | `src/routing/access.rs` |
+| Per-instance health + circuit breaker | `src/routing/health.rs`, `src/routing/health/store.rs` |
 | Retry backoff | `src/routing/backoff.rs` |
 | Stream assembler + commitment | `src/streaming/assembler.rs` |
 | Gateway pipeline (validate → resolve → gate → dispatch) | `src/application/gateway.rs` |
 | One physical attempt + worker/reaper | `src/application/attempt.rs` |
+| Retry/fallback loop (failure-aware) | `src/application/dispatch.rs` |
 | Gateway config / limits / retry policy | `src/application/config.rs` |
 | Gateway error + attempt history | `src/application/error.rs` |
 | Bounded concurrency | `src/application/limits.rs` |
 | Metrics | `src/application/metrics.rs` |
+| Model protocol JSON schema generator | `src/schema.rs` |
+| Stream invariants regression | `tests/stream_invariants.rs` |
+| Catalog + pricing regression | `tests/catalog_tests.rs` |
+| FREE_ONLY access policy regression | `tests/model_access_policy.rs` |
+| Provider reliability (cooldown, retry) | `tests/provider_reliability.rs` |
 
 ## Ownership
 
@@ -60,10 +74,10 @@ P13 removed `wind-model-gateway`, `wind-model-catalog`, `wind-contracts` and
 protocol schema (`src/schema.rs` -> `schemas/model-protocol.schema.json`). See
 `ARCHITECTURE.md`.
 
-## Test
+## Chạy test
 
 ```text
-cargo test -p wind-model                   # domain + catalog + stream invariants
+cargo test -p wind-model --locked           # domain + catalog + stream invariants
 cargo test -p wind-adapters --test gateway_pipeline  # gateway + provider matrix
 cargo test --workspace --all-features      # behavior is exercised from wind-runtime (G03/G04)
 cargo test -p wind-architecture-tests      # dependency direction, file size, boundaries

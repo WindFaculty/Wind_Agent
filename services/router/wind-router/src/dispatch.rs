@@ -7,7 +7,7 @@
 //!   bounded backoff used for transient provider failures and the bounded
 //!   request queue ceiling.
 //! * [`classify_failure`] — the canonical event/error-to-behaviour table from
-//!   `wind_agnet_v2.md` §6. The runner never inspects provider payloads; it maps
+//!   `docs/adr/ADR-016-model-cost-access-policy.md` §6. The runner never inspects provider payloads; it maps
 //!   the frozen [`ProviderErrorKind`] taxonomy onto one of eight behaviours.
 //! * [`DispatchScheduler`] — a bounded, round-robin **fair gate** that hands out
 //!   transport turns per `session_id`, so one task/session cannot monopolize the

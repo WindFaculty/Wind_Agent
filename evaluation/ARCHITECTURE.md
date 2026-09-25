@@ -23,6 +23,8 @@
 
 ## Boundaries
 
-- `wind-evaluation` depends on `wind-kernel` only and performs no I/O and no
-  candidate execution itself; the runner is a port bound at composition time.
+- `wind-evaluation` (`evaluation/wind-evaluation/`) depends on `wind-kernel` as
+  its only workspace crate (plus `serde`/`serde_json`/`sha2`/`thiserror`), and
+  performs no I/O and no candidate execution itself; the runner is a port bound
+  at composition time.
 - The supervisor consumes the verdict; the evaluator never promotes.

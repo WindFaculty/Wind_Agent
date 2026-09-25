@@ -13,3 +13,6 @@
 | IPC-09 | Model call từ worker | Chỉ qua RPC `model.request` do Rust phục vụ; worker không có key |
 
 Worker giả: `fixtures/ipc/worker.py` (protocol newline-delimited JSON-RPC 2.0).
+Báo cáo spike: [SP-05-python-ipc.md](../../docs/architecture/spikes/SP-05-python-ipc.md);
+evidence: `spikes/SP-05-ipc/evidence/run.json`. Worker protocol fixture dùng cho
+test Rust↔Python: `python/protocol_fixture/`.

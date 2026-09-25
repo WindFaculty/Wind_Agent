@@ -7,7 +7,7 @@ gates = ["WA07-T04", "WA07-T06"]
 
 [fixture]
 crate = "wind-integration-research"
-fixture = "integrations/wind-integration-research/src/fixture.rs"
+fixture = "features/research/wind-integration-research/src/fixture.rs"
 oracle = "oracle.json"
 
 [inputs]

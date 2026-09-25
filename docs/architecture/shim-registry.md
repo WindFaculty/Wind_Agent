@@ -15,8 +15,8 @@ There is no `wind-*` re-export crate with a second implementation.
 
 | Item | State | Consumer | Removal phase | Notes |
 |---|---|---|---|---|
-| `adapters/wind-adapters` | centralized adapter crate, still active | `runtime/wind-runtime`, `services/router/wind-router`, integration tests | **WA03** (per-capability split) | God-package (948 graph nodes / 28 test targets). It implements the durable side of every capability but owns no business state machine or write authority. It must not gain a second write owner before the split. See `adapters/CAPABILITY.toml` (`legacy = true`, `split_deadline = "WA03"`). |
-| `tests/system/` | not present | — | n/a | Only `tests/architecture/*.rs`, registered through `crates/wind-architecture-tests`, exists. |
+| `infrastructure/adapters/wind-adapters` | centralized adapter crate, still active | `runtime/wind-runtime`, `services/router/wind-router`, integration tests | **WA03** (per-capability split) | God-package (948 graph nodes / 28 test targets). It implements the durable side of every capability but owns no business state machine or write authority. It must not gain a second write owner before the split. See `infrastructure/adapters/CAPABILITY.toml` (`legacy = true`, `split_deadline = "WA03"`). |
+| `tests/system/` | active system gates | `runtime/wind-runtime`, `evaluation/wind-evaluation`, `infrastructure/platform/wind-platform` (feature `system-gates`) | n/a | Not a crate: the files are wired as `[[test]]` targets of the owning crates via the `system-gates` feature. The architecture gates are `tests/architecture/*.rs`, registered through `tests/architecture/crates/wind-architecture-tests`. |
 
 ## How to add a shim
 

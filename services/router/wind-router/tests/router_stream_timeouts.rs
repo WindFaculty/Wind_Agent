@@ -1,5 +1,5 @@
 //! Phase 5 — deadline separation and stream-progress detection
-//! (ADR-017 §5, `wind_agnet_v2.md` §7, `.tasks/phase5_task.md`).
+//! (ADR-017 §5, `docs/adr/ADR-016-model-cost-access-policy.md` §7).
 //!
 //! The six mandatory scenarios:
 //!

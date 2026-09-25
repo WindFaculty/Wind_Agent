@@ -1,1608 +1,1460 @@
-Đã đủ thông tin để chốt kế hoạch. Tôi sẽ lấy audit hiện tại làm baseline, đồng thời áp dụng kiến trúc trong file cho **Wind Studio + Recording Window + WGC/NVENC/WASAPI**. File cũng có một điểm tôi đồng ý mạnh: editor nên nằm sau adapter/structured API thay vì để Agent Core phụ thuộc trực tiếp vào Code-OSS internals; recording dùng cửa sổ riêng để tránh lộ API key, logs, approval dialog và dữ liệu nội bộ. 
+# Plan v1 — lộ trình sản phẩm WindAgent
 
-Có hai điều tôi sẽ điều chỉnh trong yêu cầu của bạn:
+> **Trạng thái tài liệu: đề xuất (proposal), không phải bản mô tả hiện trạng.**
+>
+> File này là bản đề xuất kiến trúc sản phẩm vNext. Nó **không** mô tả code
+> đang chạy. Để biết repo thật sự đang gì, đọc
+> [`README.md`](README.md), [`ARCHITECTURE.md`](ARCHITECTURE.md) và
+> [`cây_thư_mục.md`](cây_thư_mục.md).
+>
+> **Phần nào đã thực hiện:** luận điểm trung tâm của file này — capability-oriented
+> owner, một writer cho mỗi state machine, mechanics tách khỏi domain, vertical
+> feature dùng chung pattern — **đã được triển khai**. Cây thư mục hiện tại là
+> kết quả của việc đó, chỉ khác tên: proposal gọi `capabilities/<id>/<crate>`,
+> repo thực tế dùng `<vùng>/<tên-crate>/`. Xem bảng đối chiếu ở cuối file.
+>
+> **Phần nào còn nguyên đam:** web control plane, video editing engine, desktop
+> automation mở rộng, và các phase 3–8 ở mục 19. Phần đã nghiệm thu thật được
+> liệt kê trong [`SUPPORT_MATRIX.md`](SUPPORT_MATRIX.md).
 
-* `decider-2B v10 sinh action trực tiếp` → **được**, nhưng “trực tiếp” nghĩa là model sinh `click/type/scroll/hotkey/...` ngay, sau đó action vẫn phải đi qua Policy Engine → Broker. Không cho model bypass broker và gọi Win32 input trực tiếp.
-* Kiến trúc Broker thay AppContainer là khả thi cho WindAgent, nhưng **Policy Engine không phải OS sandbox**. Nếu cho arbitrary executable chạy tự do, Broker không thể đảm bảo process đó không tự mở socket/đụng tài nguyên ngoài ý muốn. Vì vậy giai đoạn đầu phải giữ nguyên nguyên tắc: typed tools + known executables, shell deny mặc định, system tools deny. Không được biến việc bỏ AppContainer thành unrestricted process execution.
+Tôi đồng ý với hướng **Desktop-first**, nhưng cần sửa một giả định quan trọng:
 
-# WindAgent Product Completion Plan
+> **Desktop là sản phẩm chính không có nghĩa Desktop phải chứa logic chính.**
 
-## Mốc sản phẩm
+Nếu đưa agent, browser, recording, Unreal, Blender… vào Tauri/Desktop process, WindAgent sẽ nhanh chóng thành một “god app” rất khó test và rất khó cho AI chỉnh sửa. Desktop nên là **Product Shell + UX authority**, còn execution phải nằm sau một API nội bộ ổn định. Điều này cũng phù hợp với phần tốt nhất của kiến trúc hiện tại: host/runtime đang là authority, còn desktop chỉ nên phát intent và hiển thị projection.
 
-Toàn bộ roadmap chia thành 4 mốc:
-
-```text
-M1 — DESKTOP_CODING_ALPHA
-Desktop usable product
-Goal → Agent → code/tools → verify → result
-
-M2 — COMPUTER_USE_ALPHA
-Vision browser + Windows desktop control
-
-M3 — VIDEO_PRODUCTION_ALPHA
-Wind Studio + recording + DaVinci
-
-M4 — COURSE_AND_FILM_ALPHA
-2 workflow thực tế hoàn chỉnh
-```
-
-Self-modification chưa nằm trong M1–M4.
+Tôi đề xuất xây **WindAgent vNext** theo kiến trúc dưới đây.
 
 ---
 
-# PHASE 00 — Baseline, contracts và kiến trúc đích
-
-### Mục tiêu
-
-Không viết feature mới trước khi biến audit hiện tại thành baseline có thể kiểm chứng.
-
-### Công việc
-
-Giữ:
+# 1. Kiến trúc mục tiêu
 
 ```text
-HEAD audit baseline:
-df83f940be90b21c2802b9df7e49e3885aa353f8
+┌─────────────────────────────────────────────────────────────┐
+│                    WIND DESKTOP APP                         │
+│                                                             │
+│  Home     Missions     Agent      Projects      Settings    │
+│                                                             │
+│  Coding    Browser    Recording    Video    Film / 3D       │
+│                                                             │
+│  Approval Center │ Activity │ Artifacts │ Notifications     │
+└──────────────────────────────┬──────────────────────────────┘
+                               │
+                    Typed Local Control API
+                               │
+                               ▼
+┌─────────────────────────────────────────────────────────────┐
+│                      WIND RUNTIME                            │
+│                                                             │
+│  ┌───────────────────────────────────────────────────────┐  │
+│  │                 MISSION ENGINE                        │  │
+│  │ goal │ state │ execution │ recovery │ cancellation   │  │
+│  └────────────────────────┬──────────────────────────────┘  │
+│                           │                                 │
+│  ┌────────────────────────▼──────────────────────────────┐  │
+│  │                   AGENT ENGINE                       │  │
+│  │ planner │ context │ model │ tool-loop │ verifier     │  │
+│  │ delegation │ worker │ budget                         │  │
+│  └────────────────────────┬──────────────────────────────┘  │
+│                           │                                 │
+│  ┌────────────────────────▼──────────────────────────────┐  │
+│  │               CAPABILITY PLATFORM                    │  │
+│  │ registry │ permissions │ policy │ approval │ broker │  │
+│  └────────────────────────┬──────────────────────────────┘  │
+│                           │                                 │
+│  ┌────────────────────────▼──────────────────────────────┐  │
+│  │               EXECUTION PLATFORM                     │  │
+│  │ process │ file │ network │ browser │ desktop │ GPU   │  │
+│  │ resource lease │ sandbox │ audit │ receipt           │  │
+│  └────────────────────────┬──────────────────────────────┘  │
+└───────────────────────────┼─────────────────────────────────┘
+                            │
+        ┌───────────────────┼────────────────────┐
+        ▼                   ▼                    ▼
+   Model Router          Storage            Feature Packs
+        │                                     │
+ OpenRouter/etc                 ┌──────────────┼──────────────┐
+                                │              │              │
+                              Coding         Browser       Desktop
+                                │
+                   ┌────────────┼─────────────┐
+                   ▼            ▼             ▼
+               Recording    Video Edit     Film / 3D
+                                             │
+                                ┌────────────┼────────────┐
+                                ▼            ▼            ▼
+                             Blender       Unreal       Meshy
 ```
 
-Tạo architectural contracts cho:
+Điểm cốt lõi:
+
+> **Agent không biết Unreal. Agent chỉ biết capability.**
+
+Và:
+
+> **Desktop không biết cách thao tác Blender. Desktop chỉ biết mission, state và feature UI.**
+
+---
+
+# 2. Chia hệ thống thành 6 khối lớn
+
+Thay vì 37 crate khiến AI phải nhảy qua quá nhiều nơi, tôi sẽ làm cho repository có **6 mental model chính**.
+
+## A. `desktop`
+
+Đây là **sản phẩm người dùng nhìn thấy**.
 
 ```text
-Mission API
-Capability API
-Policy API
-Execution Broker API
-Router API
-Computer Action API
-Recorder API
-Audit Event API
+desktop/
+├── shell/
+├── pages/
+│   ├── home/
+│   ├── missions/
+│   ├── agent/
+│   ├── coding/
+│   ├── browser/
+│   ├── recording/
+│   ├── video/
+│   └── film/
+├── components/
+│   ├── approval/
+│   ├── activity/
+│   ├── artifact/
+│   ├── timeline/
+│   └── terminal/
+├── state/
+└── ipc/
 ```
 
-Chuẩn hóa dependency:
+Desktop chỉ được làm:
 
 ```text
-Desktop
-   ↓
+User Intent
+UI State
+Presentation
+Notifications
+Approval interaction
+Feature configuration
+```
+
+Không được:
+
+```text
+SQL
+provider HTTP
+process spawn
+Win32 automation
+agent state transition
+Blender execution
+Unreal control
+```
+
+---
+
+# 3. `runtime` trở thành application kernel
+
+Hiện `wind-runtime` đã là phần trung tâm của repository. :chatgpt-content-reference{index="1"}
+
+Tôi sẽ làm nó rõ hơn rất nhiều:
+
+```text
+runtime/
+├── mission/
+│   ├── submit.rs
+│   ├── lifecycle.rs
+│   ├── worker.rs
+│   ├── recovery.rs
+│   └── projection.rs
+│
+├── agent/
+│   ├── run.rs
+│   ├── delegation.rs
+│   └── agent_service.rs
+│
+├── capability/
+│   ├── registry.rs
+│   ├── dispatch.rs
+│   └── permissions.rs
+│
+├── approval/
+│   ├── service.rs
+│   ├── resume.rs
+│   └── revoke.rs
+│
+├── artifacts/
+├── events/
+├── diagnostics/
+└── composition/
+```
+
+Quan trọng nhất:
+
+```text
+UI
+ ↓
 Mission API
-   ↓
+ ↓
 Runtime
-   ↓
+ ↓
 Capability API
-   ↓
-Policy
-   ↓
-Execution Broker
-   ↓
-Physical adapters
 ```
 
-Không cho:
+Không được:
 
 ```text
-Agent → filesystem adapter
+UI → integration
+UI → tool
+UI → DB
 Agent → Win32
-Agent → browser process
-Agent → network
-Agent → policy storage
-```
-
-### Deliverable
-
-```text
-docs/architecture/
-├── desktop-runtime.md
-├── mission-contract.md
-├── capability-api.md
-├── security-boundary.md
-├── execution-broker.md
-├── router-contract.md
-├── computer-use.md
-└── recording.md
-```
-
-### Gate
-
-```text
-G1 cargo check --workspace --locked
-G2 architecture dependency tests
-G3 current regression baseline recorded
-G4 Windows environment report
-G5 no regression beyond known baseline
-```
-
-### PASS
-
-Có một architecture source-of-truth duy nhất.
-
----
-
-# PHASE 01 — Sửa Desktop Mission Contract
-
-Đây là blocker đầu tiên.
-
-### Vấn đề hiện tại
-
-```text
-Desktop
-→ task_create(goal)
-→ CREATED
-→ STOP
-```
-
-### Thiết kế mới
-
-Không dùng hidden `execute=true`.
-
-```text
-TaskCreate
-→ lifecycle only
-
-TaskExecute
-→ execute existing task
-
-MissionSubmit
-→ create + accept execution atomically
-```
-
-Desktop chỉ dùng:
-
-```text
-mission_submit()
-```
-
-Response:
-
-```rust
-MissionAccepted {
-    session_id,
-    task_id,
-    operation_id,
-    state,
-}
-```
-
-### Atomicity
-
-Không được xảy ra:
-
-```text
-task created
-+
-execution not accepted
-+
-desktop thinks task is running
-```
-
-Nếu execution acceptance fail:
-
-```text
-MissionSubmit = explicit failure
-```
-
-### Test
-
-Unit:
-
-```text
-create != execute
-execute requires task
-mission_submit creates + executes
-```
-
-Integration:
-
-```text
-Desktop Core
-→ named pipe
-→ wind-host
-→ RuntimeControl
-→ execution queue
-```
-
-Real test:
-
-```text
-Launch desktop
-Enter simple coding goal
-Submit
-Observe operation_id
-Observe worker claimed operation
-```
-
-Không fake client.
-
-### Exit
-
-Bare Desktop goal thực sự đi vào `CodingLoop`.
-
----
-
-# PHASE 02 — Durable Execution Correctness
-
-Sửa các defect có thể gây execution sai sau restart.
-
-### 2.1 Durable workspace
-
-Loại bỏ:
-
-```text
-in-memory workspace map
-→ fallback root
-```
-
-Task/session phải persist:
-
-```text
-workspace_id
-workspace_root
-canonical_path
-created_at
-```
-
-Khi execute:
-
-```text
-task
- ↓
-durable workspace
- ↓
-canonicalize
- ↓
-validate
- ↓
-execute
-```
-
-Nếu không tìm được:
-
-```text
-WORKSPACE_UNRESOLVED
-```
-
-Không fallback.
-
-### 2.2 Verifier error propagation
-
-Phân biệt:
-
-```rust
-Completed
-Denied
-LaunchFailed
-TimedOut
-Cancelled
-```
-
-Sandbox/broker denial phải hiện:
-
-```text
-executed = false
-reason = POLICY_DENIED
-```
-
-Không còn:
-
-```text
-exited None state=""
-```
-
-### 2.3 Recovery
-
-Loại bỏ các pattern critical:
-
-```rust
-let _ = ...
-if let Ok(...) { ... }
-```
-
-đối với durable state transition.
-
-Recovery failure phải:
-
-```text
-surface error
-record audit event
-mark degraded/unhealthy
-```
-
-### 2.4 Terminal commit
-
-Worker không được coi job hoàn tất nếu terminal delivery chưa commit.
-
-### Real acceptance
-
-```text
-start task
-kill wind-host
-restart
-resume
-verify same workspace
-finish
-```
-
-Sau đó:
-
-```text
-kill between external effect and commit
-restart
-verify no duplicate effect
-```
-
-### Exit
-
-Crash/restart không làm task:
-
-* mất workspace;
-* chạy project khác;
-* duplicate external effect;
-* mất terminal state.
-
----
-
-# PHASE 03 — Capability + Policy + Execution Broker
-
-Đây là phase thay AppContainer.
-
-Kiến trúc chính xác:
-
-```text
-Main Agent
-    ↓
-Capability API
-    ↓
-Policy Engine
-    ↓
-Execution Broker
- ┌────┬──────┬──────┬────────┬─────────┐
-File Process Network Browser Desktop
-    ↓
-Physical world
-    ↓
-Audit Log
-```
-
-## 3.1 Capability API
-
-Agent không nhìn thấy implementation.
-
-Ví dụ:
-
-```text
-file.read
-file.write
-process.run_typed
-network.provider_request
-browser.action
-desktop.action
-remote.publish
+Agent → PowerShell
+Model → browser driver
 ```
 
 ---
 
-## 3.2 Policy Engine
+# 4. Agent trở thành một subsystem, không phải toàn bộ WindAgent
 
-Decision:
+Đây là thay đổi quan trọng.
 
-```rust
-ALLOW
-DENY
-REQUIRE_APPROVAL
-```
+Hiện tên dự án dễ khiến kiến trúc xoay quanh agent.
 
-Decision phải kèm:
+Tôi sẽ đổi tư duy thành:
 
 ```text
-rule_id
-capability
-resource
-reason
-risk
-approval_requirement
+Wind Desktop Platform
+        │
+        ├── Agent Runtime
+        ├── Recording Engine
+        ├── Browser Engine
+        ├── Desktop Automation
+        ├── Media Engine
+        └── Film Engine
 ```
 
----
+Agent chỉ là **một orchestration subsystem**.
 
-## 3.3 File Broker
-
-Canonicalize mọi path trước policy.
-
-Policy:
+Agent Engine:
 
 ```text
-workspace read/write       ALLOW
-explicit user dirs         ALLOW
-normal user files read     ALLOW
-sensitive dirs             DENY
-all other writes           DENY
+agent/
+├── planner/
+├── context/
+├── model/
+├── execution_loop/
+├── tools/
+├── delegation/
+├── verification/
+└── memory/
 ```
 
-Sensitive zones phải định nghĩa cụ thể:
-
-```text
-credential stores
-browser credential DB
-SSH keys
-Windows security data
-WindAgent policy
-WindAgent audit storage
-system directories
-```
-
-Chống:
-
-```text
-../ traversal
-junction escape
-symlink/reparse escape
-alternate data stream
-case/path alias tricks
-```
-
----
-
-## 3.4 Process Broker
-
-Không có generic:
-
-```text
-cmd.exe /C <anything>
-powershell <anything>
-```
-
-mặc định.
-
-Có:
-
-```text
-cargo.build
-cargo.test
-git.status
-git.diff
-node.test
-npm.build
-ffmpeg.probe
-```
-
-Known executable policy có:
-
-```text
-binary
-allowed args
-cwd
-environment
-timeout
-resource limit
-network classification
-```
-
-Có thể bổ sung Windows Job Object để:
-
-```text
-kill process tree
-limit child processes
-limit runaway process
-```
-
-Đây là containment bổ sung, không phải AppContainer.
-
----
-
-## 3.5 Network Broker
-
-Provider traffic:
-
-```text
-Router
-→ Network Broker
-→ provider domain
-```
-
-Browser:
-
-```text
-Browser Broker
-→ browser-owned traffic
-```
-
-Generic process network:
-
-```text
-DENY_DEFAULT
-```
-
-Cần lưu ý: policy application-level **không thể chứng minh arbitrary native process không mở network**. Vì vậy alpha chỉ cho typed executables được kiểm soát.
-
----
-
-## 3.6 Append-only Audit
-
-Agent không có capability:
-
-```text
-audit.write
-audit.delete
-policy.write
-```
-
-Audit record:
-
-```text
-timestamp
-session
-task
-actor
-capability
-request digest
-policy decision
-approval
-effect
-result
-previous_hash
-hash
-```
-
-Có hash chain.
-
-### Exit
-
-Toàn bộ file/process/network/browser/desktop effects phải đi qua Broker.
-
----
-
-# PHASE 04 — Approval System
-
-Desktop phải trở thành security control surface.
-
-### UI
-
-Khi policy trả:
-
-```text
-REQUIRE_APPROVAL
-```
-
-Desktop hiển thị:
-
-```text
-Agent muốn làm gì?
-Resource nào?
-Command/action nào?
-Tác động?
-Reason?
-Allow once
-Allow for task
-Deny
-```
-
-Remote effect:
-
-```text
-send
-publish
-delete
-remote write
-```
-
-luôn approval theo policy bạn đã chốt.
-
-### Security invariant
-
-Agent:
-
-```text
-không tự approve
-không sửa policy
-không sửa audit
-```
-
-### Test thật
-
-Agent thử:
-
-```text
-delete remote resource
-```
-
-Không có approval:
-
-```text
-DENIED / WAITING_APPROVAL
-```
-
-Approve:
-
-```text
-execute exactly once
-```
-
----
-
-# PHASE 05 — Router trở thành owner duy nhất của Provider Reliability
-
-Runtime không retry provider nữa.
-
-```text
-WindRuntime
-     ↓
-Router
-     ├── model selection
-     ├── key selection
-     ├── retry
-     ├── backoff
-     ├── rate-limit handling
-     ├── fallback
-     ├── circuit breaker
-     ├── health
-     └── quota accounting
-          ↓
-       Provider
-```
-
-## Provider đầu tiên
-
-```text
-OpenRouter
-Google AI Studio
-```
-
-Google native adapter phải được implement thật.
-
-### Multi-key
-
-```text
-Provider
- ├── Key A
- ├── Key B
- └── Key C
-```
-
-Key state:
-
-```text
-healthy
-rate_limited_until
-quota_exhausted
-disabled
-invalid
-```
-
-Google quota có thể được group theo quota identity nếu nhiều key không độc lập.
-
-### Retry rule
-
-Không retry mù.
-
-Phân loại:
-
-```text
-429
-5xx
-timeout
-connection
-invalid auth
-context length
-bad request
-provider malformed response
-```
-
-Ví dụ:
-
-```text
-429
-→ same key wait OR next independent key
-
-401
-→ disable key
-
-400 context
-→ no blind retry
-
-5xx
-→ bounded retry/fallback
-```
-
-### Exit
-
-Có live acceptance cho cả OpenRouter và Google AI Studio.
-
----
-
-# PHASE 06 — Credential / Secret Storage mới
-
-Không dùng Windows Credential Manager làm dependency bắt buộc.
-
-Tôi đề xuất:
-
-```text
-SQLite
-+
-DPAPI encrypted secret blobs
-```
-
-Tức secret nằm trong DB/file như bạn muốn nhưng encrypted bằng Windows user-bound encryption.
-
-Schema:
-
-```text
-provider_credentials
-├── provider_id
-├── key_id
-├── ciphertext
-├── created_at
-├── enabled
-└── metadata
-```
-
-Không lưu plaintext.
-
-Nếu encryption key cũng nằm cạnh DB thì gần như chỉ là obfuscation; vì vậy không nên tự tạo AES key rồi lưu cùng file.
-
-### Desktop UI
-
-```text
-Providers
-  OpenRouter
-    + Add key
-    Test
-    Enable/disable
-
-  Google AI Studio
-    + Add key
-    Test
-```
-
-API key chỉ hiển thị:
-
-```text
-••••••••abcd
-```
-
-### Exit
-
-Restart Windows/app:
-
-```text
-credentials persist
-provider connects
-plaintext never appears in logs
-```
-
----
-
-# PHASE 07 — Desktop Product Shell
-
-Đến đây mới hoàn thiện Desktop ở mức sản phẩm bạn chọn: **1B**.
-
-Các màn hình:
-
-```text
-Home
-Projects
-Missions
-Agent
-Providers
-Approvals
-Activity/Audit
-Settings
-Recording
-```
-
-Mission view:
+Input:
 
 ```text
 Goal
-Status
-Current step
-Tool actions
-Approvals
-Model/provider
-Verification
-Final result
-Files changed
+Constraints
+Available capabilities
+Workspace
+Budget
+Policy
 ```
 
-### Không expose internals mặc định
-
-Người dùng không nên phải hiểu:
+Output:
 
 ```text
-task lifecycle
-queue lease
-provider dispatch
-worker heartbeat
-```
-
-Có Developer View riêng.
-
----
-
-# PHASE 08 — DESKTOP_CODING_ALPHA Acceptance
-
-Đây là gate lớn đầu tiên.
-
-Scenario thật:
-
-```text
-Install WindAgent
-↓
-Open Desktop
-↓
-Add OpenRouter/Google key
-↓
-Select existing project
-↓
-"Fix this bug and run the tests"
-↓
-Agent reads project
-↓
-edits
-↓
-runs typed tools
-↓
-verification
-↓
-result shown
-```
-
-Phải test cả:
-
-```text
-restart host
-restart desktop
-provider timeout
-429
-bad API key
-process denial
-user approval
-test failure
-repair
-cancel
-```
-
-### Gate bắt buộc
-
-```text
-G1 build PASS
-G2 unit/component PASS
-G3 integration PASS
-G4 Windows real acceptance PASS
-G5 full regression PASS
-```
-
-Sau phase này mới được tuyên bố:
-
-```text
-DESKTOP_CODING_ALPHA
+Actions
+Artifacts
+Events
+Result
 ```
 
 ---
 
-# PHASE 09 — Computer Use Core + decider-2B v10
+# 5. Capability Platform là điểm quan trọng nhất của kiến trúc mới
 
-Tạo capability độc lập:
+Nếu muốn sau này thêm:
 
-```text
-computer.observe
-computer.act
-```
+- Browser;
+- Desktop control;
+- Recording;
+- Blender;
+- Unreal;
+- video editing;
+- research;
+- Meshy;
+- Unity;
 
-Observation:
+mà không phải sửa agent core thì cần một chuẩn duy nhất.
 
-```text
-screenshot
-screen size
-active window
-cursor position
-optional accessibility metadata
-```
-
-Action schema:
+Ví dụ:
 
 ```rust
-Click(x, y)
-DoubleClick(x, y)
-Move(x, y)
-Scroll(dx, dy)
-Type(text)
-Key(key)
-Hotkey(keys)
-Wait(ms)
+trait Capability {
+    fn descriptor(&self) -> CapabilityDescriptor;
+
+    async fn execute(
+        &self,
+        request: CapabilityRequest,
+        context: ExecutionContext,
+    ) -> Result<CapabilityResult>;
+}
 ```
 
-decider-2B:
+Một capability descriptor có thể là:
 
 ```text
-Screenshot
-    ↓
-decider-2B v10
-    ↓
-ComputerAction
-    ↓
-Policy Engine
-    ↓
-Desktop/Browser Broker
-    ↓
-Win32 input
+id
+name
+version
+
+input_schema
+output_schema
+
+risk_level
+
+permissions:
+  - filesystem.read
+  - filesystem.write
+  - process.execute
+  - network
+  - desktop.control
+
+resource_requirements:
+  - gpu
+  - browser
+  - unreal
+
+approval_policy
+
+timeout
+
+supports_cancel
+supports_resume
 ```
 
-Model **trực tiếp chọn action**, đúng yêu cầu của bạn.
+Agent không cần biết backend.
 
-Nhưng Broker vẫn validation:
+Ví dụ:
 
 ```text
-coordinates valid?
-window allowed?
-action permitted?
-sensitive UI?
-approval needed?
+browser.navigate
+browser.click
+browser.extract
+
+desktop.click
+desktop.type
+desktop.observe
+
+recording.start
+recording.stop
+
+video.cut
+video.export
+
+blender.import_model
+blender.render
+
+unreal.open_project
+unreal.spawn_actor
+unreal.render_sequence
 ```
 
-### Safety
-
-Emergency stop:
-
-```text
-Ctrl+Shift+Esc-style Wind hotkey
-Stop Computer Control
-```
-
-và hard action budget/task.
+đều dùng chung một contract.
 
 ---
 
-# PHASE 10 — Vision Browser
+# 6. Feature Pack thay cho hàng loạt integration rời rạc
 
-Không lấy DOM/CDP làm primary controller.
+Đây là phần tôi sẽ thay khá mạnh.
 
-### Browser lifecycle
+Hiện repository có rất nhiều integration crate riêng và phần lớn chưa live. :chatgpt-content-reference{index="2"}
 
-WindAgent tạo profile riêng:
-
-```text
-AppData/WindAgent/browser-profiles/default/
-```
-
-Lần đầu:
+Thay vì:
 
 ```text
-Launch Edge/Chrome
-↓
-user login manually
-↓
-profile persisted
-```
-
-WindAgent không đọc password/cookie secret trực tiếp.
-
-Sau đó:
-
-```text
-launch same profile
-→ preserve login/session
-```
-
-### Vision loop
-
-```text
-capture browser window
-↓
-decider
-↓
-click/type/scroll
-↓
-capture next frame
-```
-
-Browser Broker sở hữu:
-
-```text
-start
-stop
-focus
-resize
-capture
-input
-profile selection
-```
-
-### Acceptance
-
-Thực hiện trên website thật:
-
-```text
-open
-navigate
-search
-login-state reuse
-fill form
-scroll
-download
-upload
-multi-tab
-recover from popup
-```
-
-Không dùng fixture để PASS G4.
-
----
-
-# PHASE 11 — Windows Desktop Computer Use
-
-Mở rộng Computer Use ra ứng dụng Windows.
-
-Test:
-
-```text
-Notepad
-Explorer
-terminal
-WindAgent itself
-DaVinci later
-Unreal later
-```
-
-Phải xử lý:
-
-```text
-DPI scaling
-multi-monitor
-window movement
-focus
-modal dialogs
-UAC boundary
-lost window
-resolution changes
-```
-
-UAC/system surface:
-
-```text
-DENY
-```
-
-### Exit
-
-`COMPUTER_USE_ALPHA`.
-
----
-
-# PHASE 12 — Wind Studio
-
-Ở đây tôi đề xuất **không lấy external VS Code làm coding environment chính**.
-
-Theo file của bạn, Wind Studio nên dựa trên Code-OSS Workbench, với boundary adapter riêng thay vì cho WindAgent Core import trực tiếp internals của VS Code. 
-
-Kiến trúc:
-
-```text
-WindAgent Desktop
-      ↓
-Wind Studio
-      ↓
-Code-OSS Workbench
-      ↓
-wind_editor_adapter
-      ↓
-WindAgent Capability API
-```
-
-Các API:
-
-```text
-open_file
-reveal_range
-select_range
-show_diff
-show_problem
-focus_editor
-open_terminal
-run_task
-```
-
-Agent sửa file vẫn qua File Broker.
-
-Editor chỉ là visualization/control surface.
-
-### External VS Code
-
-Vẫn có thể mở VS Code thật bằng Desktop Computer Use để compatibility test.
-
-Nhưng workflow tutorial mặc định nên dùng Wind Studio.
-
----
-
-# PHASE 13 — Recording Engine
-
-File bạn đưa đã xác định hướng hợp lý: Recording Window riêng, target bằng HWND và WGC, để API key, logs, prompt hệ thống và approval UI không xuất hiện trong video. 
-
-Pipeline:
-
-```text
-Windows Graphics Capture
-        ↓
-GPU frames
-        ↓
-NVENC
-        ↓
-MKV segmented
-```
-
-Audio:
-
-```text
-WASAPI Loopback → Track 1
-Microphone      → Track 2
-```
-
-Target:
-
-```text
-1920×1080
-60 FPS
-```
-
-### Recording source
-
-Hỗ trợ:
-
-```text
-Wind Studio Recording Window
-specific external HWND
-monitor
-```
-
-Default tutorial dùng Window capture.
-
-### Crash safety
-
-```text
-segment_001.mkv
-segment_002.mkv
+wind-integration-browser
+wind-integration-desktop
+wind-integration-vscode
+wind-integration-unreal
+wind-integration-unity
+wind-integration-meshy
 ...
 ```
 
-Không để crash 1 lần mất toàn bộ recording.
-
-### Export
+tôi muốn abstraction cấp cao hơn:
 
 ```text
-MKV
-→ remux
-→ MP4
+features/
+├── coding/
+├── browser/
+├── desktop-control/
+├── recording/
+├── video-editing/
+└── film/
 ```
+
+Mỗi feature có cấu trúc giống nhau:
+
+```text
+features/browser/
+├── README.md
+├── CAPABILITY.toml
+│
+├── domain/
+├── application/
+├── adapters/
+├── runtime/
+│
+├── desktop/
+│   └── panel/
+│
+└── tests/
+    ├── unit/
+    ├── integration/
+    └── acceptance/
+```
+
+AI muốn sửa Browser chỉ cần đọc:
+
+```text
+features/browser/
+```
+
+thay vì phải đọc 15 crate.
+
+Đây chính là triết lý **“gom để AI đọc tốt”** nhưng vẫn giữ boundary.
 
 ---
 
-# PHASE 14 — Recording Mode + Timeline
+# 7. Coding nên là Reference Feature đầu tiên
 
-Wind Studio có:
+Đừng bắt đầu lại bằng Blender hay Browser.
 
-```text
-Normal Mode
-Recording Mode
-```
-
-Recording mode:
+Hãy dùng Coding làm mẫu:
 
 ```text
-fixed layout
-large code font
-large terminal font
-fixed zoom
-no notifications
-no agent internals
-no sensitive UI
+features/coding/
+├── workspace/
+├── code_intelligence/
+├── file_tools/
+├── process_tools/
+├── git/
+├── verification/
+└── desktop/
 ```
 
-File đã mô tả chính xác hướng này. 
-
-Mỗi agent action ghi timeline:
-
-```json
-00:03 open_file
-00:08 reveal_range
-00:14 code_change
-00:31 run_command
-00:43 browser_action
-```
-
-Artifact:
+Một coding mission:
 
 ```text
-recording.mkv
-timeline.json
-session.json
+User
+ ↓
+Desktop
+ ↓
+MissionService
+ ↓
+Agent
+ ↓
+coding.read_file
+ ↓
+coding.edit_file
+ ↓
+coding.run_test
+ ↓
+Verification
+ ↓
+Artifact
 ```
 
-Timeline sau này dùng cho dựng video.
+Nếu architecture này chạy tốt, các vertical feature khác chỉ việc copy pattern.
 
 ---
 
-# PHASE 15 — DaVinci Resolve Integration
-
-Unity và Blender được loại khỏi roadmap.
-
-DaVinci là external application nên dùng:
+# 8. Web Control cũng là Feature Pack
 
 ```text
-Desktop Computer Use
-+
-optional structured integration nếu API đủ ổn định
+features/browser/
+├── domain/
+│   ├── page.rs
+│   ├── target.rs
+│   └── action.rs
+│
+├── runtime/
+│   ├── observe.rs
+│   ├── navigate.rs
+│   ├── click.rs
+│   ├── input.rs
+│   └── download.rs
+│
+├── adapters/
+│   ├── edge_cdp.rs
+│   └── playwright.rs
+│
+└── controller/
+    └── decider.rs
 ```
 
-Capability:
+Sau này `decider-2B` có thể nằm ở:
 
 ```text
-davinci.import_media
-davinci.create_timeline
-davinci.place_clip
-davinci.trim
-davinci.add_transition
-davinci.add_audio
-davinci.export
+features/browser/controller/
+```
+
+và:
+
+```text
+features/desktop-control/controller/
+```
+
+Không đưa nó vào Agent Core.
+
+Agent quyết định:
+
+```text
+Goal:
+"download invoice"
+```
+
+Browser controller quyết định:
+
+```text
+click(x,y)
+scroll
+type
+```
+
+Đây là hai tầng decision khác nhau.
+
+---
+
+# 9. Desktop Automation tương tự
+
+```text
+features/desktop-control/
+├── perception/
+│   ├── accessibility.rs
+│   ├── screenshot.rs
+│   └── window_tree.rs
+│
+├── controller/
+│   └── decider.rs
+│
+├── actions/
+│   ├── click.rs
+│   ├── keyboard.rs
+│   ├── scroll.rs
+│   └── window.rs
+│
+└── adapters/
+    ├── uia.rs
+    └── input.rs
 ```
 
 Ưu tiên:
 
 ```text
-structured/API
-↓ fallback
-desktop vision
+UI Automation / Accessibility
+           ↓ fallback
+vision
+           ↓ fallback
+coordinates
 ```
 
-Không click bằng vision nếu có API ổn định.
+không phải coordinate-first.
 
-### Acceptance
+---
+
+# 10. Recording nên trở thành Engine độc lập
+
+Không làm recording thành agent tool implementation.
 
 ```text
-import WindAgent recording
-→ create timeline
-→ trim
-→ add intro/outro
-→ export MP4
+features/recording/
+├── capture/
+│   └── wgc/
+│
+├── audio/
+│   └── wasapi/
+│
+├── encoder/
+│   └── nvenc/
+│
+├── muxer/
+│   └── mkv/
+│
+├── session/
+├── recovery/
+└── export/
+```
+
+Agent chỉ thấy:
+
+```text
+recording.start
+recording.pause
+recording.resume
+recording.stop
+recording.export
+```
+
+Engine tự lo:
+
+```text
+WGC
+WASAPI
+NVENC
+60 fps
+segment
+timestamps
+audio synchronization
+```
+
+Như vậy Recording có thể chạy cả khi Agent không chạy.
+
+---
+
+# 11. Video Editing cũng nên là engine
+
+Ví dụ:
+
+```text
+features/video-editing/
+├── timeline/
+├── media/
+├── effects/
+├── audio/
+├── subtitles/
+├── render/
+└── ffmpeg/
+```
+
+Agent gọi:
+
+```text
+video.import
+video.cut
+video.trim
+video.add_caption
+video.add_audio
+video.render
+```
+
+Không để LLM tự tạo raw `ffmpeg` command.
+
+Nếu cần FFmpeg:
+
+```text
+Capability
+   ↓
+Video Engine
+   ↓
+validated render plan
+   ↓
+FFmpeg adapter
 ```
 
 ---
 
-# PHASE 16 — Meshy API
+# 12. Film / 3D sẽ là Feature Pack cấp cao
 
-Pipeline thứ hai:
+Đây là nơi Unreal và Blender xuất hiện.
 
 ```text
-User prompt
-↓
-Meshy API
-↓
-3D asset
-↓
-download
-↓
-validate
-↓
-Unreal import
+features/film/
+├── project/
+├── storyboard/
+├── assets/
+├── characters/
+├── scenes/
+├── shots/
+├── animation/
+├── render/
+│
+├── blender/
+│   ├── scene.rs
+│   ├── model.rs
+│   ├── animation.rs
+│   └── adapter.rs
+│
+├── unreal/
+│   ├── project.rs
+│   ├── actor.rs
+│   ├── level.rs
+│   ├── sequencer.rs
+│   └── adapter.rs
+│
+└── meshy/
 ```
 
-Qua Network Broker.
-
-Remote create/delete phải áp policy approval tương ứng.
-
-### Asset validation
-
-Trước Unreal:
+Agent xử lý:
 
 ```text
-format
-size
-textures
-materials
-skeleton
-scale
-metadata
+"tạo cảnh thành phố lúc đêm"
 ```
 
-Một điểm cần lưu ý khi bỏ Blender: nếu Meshy trả asset cần conversion/cleanup mà Unreal không import tốt, phải có **Asset Preparation Tool** nhỏ thay vì lén đưa Blender trở lại dependency.
-
----
-
-# PHASE 17 — Unreal Engine
-
-Unreal control chia hai tầng:
+Film Engine chuyển nó thành:
 
 ```text
-Structured Unreal integration
-↓
-Desktop CUA fallback
+FilmPlan
+├── asset requirements
+├── scene
+├── cameras
+├── lighting
+├── animation
+├── shots
+└── render plan
 ```
 
-Structured:
+Sau đó mới dispatch:
 
 ```text
-launch project
-import asset
-spawn actor
-set transform
-apply material
-run commandlet
-render
-```
-
-Vision dành cho những editor operation chưa có adapter.
-
-### Acceptance
-
-```text
-Meshy asset
-↓
-import Unreal
-↓
-create scene
-↓
-place asset
-↓
-camera
-↓
-lighting
-↓
-render/record
-```
-
----
-
-# PHASE 18 — COURSE Workflow Acceptance
-
-Workflow đầu tiên:
-
-```text
-User:
-"Tạo video hướng dẫn xây agent X"
-
-        ↓
-
-WindAgent plans episode
-        ↓
-opens Wind Studio/browser
-        ↓
-writes code
-        ↓
-runs and verifies
-        ↓
-explains/demo
-        ↓
-records 1080p60
-        ↓
-timeline metadata
-        ↓
-DaVinci
-        ↓
-edit
-        ↓
-export MP4
-```
-
-Không cần self-modification.
-
-Acceptance phải chạy **một project thực**, không demo fixture.
-
----
-
-# PHASE 19 — FILM Workflow Acceptance
-
-```text
-Prompt
-↓
 Meshy
-↓
-asset
-↓
+Blender
 Unreal
-↓
-scene
-↓
-animation/camera
-↓
-render / record
-↓
-DaVinci
-↓
+```
+
+Điều này rất quan trọng.
+
+Không nên có:
+
+```text
+LLM → Unreal API
+```
+
+mà nên:
+
+```text
+LLM
+ ↓
+FilmPlan
+ ↓
+Film Engine
+ ↓
+Unreal Capability
+ ↓
+Unreal Adapter
+```
+
+---
+
+# 13. Unreal nên dùng plugin bridge
+
+Tôi không khuyên điều khiển Unreal chủ yếu bằng screen automation.
+
+Nên có:
+
+```text
+Wind Runtime
+     ↓
+Unreal Capability
+     ↓
+Wind Unreal Bridge
+     ↓
+Unreal Editor Plugin
+     ↓
+UE API
+```
+
+Screen automation chỉ dùng cho những thứ API không expose.
+
+Ví dụ:
+
+```text
+unreal.spawn_actor
+unreal.import_asset
+unreal.set_material
+unreal.create_level
+unreal.create_sequence
+unreal.render_movie
+```
+
+sẽ ổn định hơn:
+
+```text
+click 824,493
+click menu
+wait
+click...
+```
+
+---
+
+# 14. Một Unified Event Model
+
+Toàn WindAgent nên dùng một event vocabulary chung:
+
+```text
+MissionCreated
+MissionStarted
+
+AgentThinking
+PlanCreated
+
+CapabilityRequested
+CapabilityStarted
+
+ApprovalRequested
+ApprovalGranted
+ApprovalDenied
+
+CapabilityCompleted
+CapabilityFailed
+
+ArtifactCreated
+
+VerificationStarted
+VerificationPassed
+VerificationFailed
+
+MissionCompleted
+MissionFailed
+MissionCancelled
+```
+
+Desktop chỉ subscribe event.
+
+Ví dụ Browser, Recording, Unreal đều xuất cùng kiểu:
+
+```text
+CapabilityStarted
+Progress
+ArtifactCreated
+CapabilityCompleted
+```
+
+UI không cần custom backend logic cho từng feature.
+
+---
+
+# 15. Artifact cũng phải thống nhất
+
+Mọi feature tạo kết quả thông qua Artifact Store.
+
+```text
+Artifact
+├── id
+├── mission_id
+├── capability_id
+├── type
+├── uri
+├── mime
+├── metadata
+├── checksum
+└── provenance
+```
+
+Ví dụ:
+
+```text
+code.patch
+video.segment
+video.final
+image
+3d.model
+unreal.project
+render.frame
+render.movie
+browser.download
+report
+```
+
+Desktop chỉ cần một Artifact Browser chung.
+
+---
+
+# 16. Desktop UX nên tổ chức theo Project + Mission
+
+Tôi sẽ không biến Desktop thành danh sách hàng chục công cụ.
+
+Top-level:
+
+```text
+Home
+Projects
+Agent
+Activity
+Settings
+```
+
+Project có workspace:
+
+```text
+Project
+│
+├── Coding
+├── Browser
+├── Recording
+├── Video
+├── Film
+│
+├── Missions
+├── Artifacts
+└── History
+```
+
+Ví dụ project YouTube:
+
+```text
+Build Agent Episode 01
+├── script
+├── source code
+├── browser research
+├── recording
+├── audio
+├── video
+└── final render
+```
+
+Một agent có thể orchestrate xuyên tất cả.
+
+---
+
+# 17. Repository tôi muốn cuối cùng
+
+Tôi sẽ nhắm tới structure kiểu:
+
+```text
+WindAgent/
+│
+├── apps/
+│   ├── desktop/
+│   ├── host/
+│   └── cli/
+│
+├── core/
+│   ├── kernel/
+│   ├── protocol/
+│   ├── mission/
+│   ├── events/
+│   └── artifacts/
+│
+├── runtime/
+│   ├── agent/
+│   ├── runtime/
+│   ├── execution/
+│   ├── security/
+│   └── composition/
+│
+├── infrastructure/
+│   ├── storage/
+│   ├── model/
+│   ├── filesystem/
+│   ├── process/
+│   ├── network/
+│   └── windows/
+│
+├── features/
+│   ├── coding/
+│   ├── browser/
+│   ├── desktop-control/
+│   ├── recording/
+│   ├── video-editing/
+│   └── film/
+│
+├── plugins/
+│   ├── unreal/
+│   └── blender/
+│
+├── sdk/
+│   └── capability-sdk/
+│
+├── tests/
+└── docs/
+```
+
+Đây sẽ dễ đọc hơn cấu trúc hiện tại rất nhiều.
+
+---
+
+# 18. Nhưng tôi không khuyên rewrite tất cả
+
+Phần hiện tại đáng giữ:
+
+```text
+SQLite durability
+MissionService
+control execution
+generation / lease
+typed tool model
+Policy
+Approval
+Execution Broker
+Router
+secret store
+path authority
+audit
+verification
+```
+
+Báo cáo cho thấy đây chính là những phần mature nhất hiện tại. :chatgpt-content-reference{index="3"}
+
+Tức là chúng ta đang nói đến:
+
+> **architectural migration**, không phải clean-room rewrite.
+
+---
+
+# 19. Thứ tự phát triển tôi đề xuất
+
+## Phase 0 — Architecture Reset
+
+Không thêm feature.
+
+Tạo:
+
+```text
+core/
+runtime/
+infrastructure/
+features/
+```
+
+và dependency rules.
+
+Migrate từng module nhưng giữ behavior.
+
+Gate:
+
+```text
+full regression
+architecture tests
+no behavior change
+```
+
+---
+
+## Phase 1 — Desktop Platform
+
+Xây Desktop thành sản phẩm hoàn chỉnh trước:
+
+```text
+Host lifecycle
+Mission API
+Activity
+Approval Center
+Artifacts
+Settings
+Diagnostics
+Crash/reconnect
+Project management
+```
+
+Nhưng dùng scripted agent cũng được.
+
+Acceptance:
+
+```text
+launch installer
+create project
+submit mission
+observe activity
+approve action
+cancel mission
+restart app
+recover state
+```
+
+---
+
+# 20. Phase 2 — Agent Core
+
+Sau khi Desktop platform ổn:
+
+```text
+Agent Runtime
+Model Router
+Context
+Planner
+Tool loop
+Verification
+Delegation
+```
+
+Coding là reference implementation.
+
+Acceptance:
+
+```text
+Desktop
+ ↓
+real model
+ ↓
+modify Rust project
+ ↓
+run test
+ ↓
+repair
+ ↓
+verify
+ ↓
+show result
+```
+
+---
+
+# 21. Phase 3 — Capability SDK
+
+Đây là phần giúp tăng tốc tất cả development sau đó.
+
+Xây:
+
+```text
+Capability manifest
+Capability registry
+Capability runner
+Permission model
+Resource model
+UI extension metadata
+Acceptance SDK
+```
+
+Sau đó feature mới gần như chỉ cần:
+
+```text
+Feature
+ ↓
+Capabilities
+ ↓
+Adapters
+ ↓
+Tests
+```
+
+không sửa Agent.
+
+---
+
+# 22. Phase 4 — Computer Use
+
+Hai feature:
+
+```text
+browser
+desktop-control
+```
+
+Sử dụng:
+
+```text
+Accessibility
+CDP
+vision
+decider-2B
+```
+
+Agent chỉ orchestration.
+
+---
+
+# 23. Phase 5 — Recording
+
+Implement thật:
+
+```text
+WGC
+WASAPI
+NVENC
+MKV segmentation
+1080p60
+```
+
+và expose thành capabilities.
+
+---
+
+# 24. Phase 6 — Video Editing
+
+Sau Recording mới làm:
+
+```text
+Timeline
+Cut
+Audio
+Caption
+Transition
+Render
+```
+
+Lúc này WindAgent có thể:
+
+```text
+code
+    ↓
+record tutorial
+    ↓
 edit
-↓
+    ↓
 export
 ```
 
-Test ít nhất:
+Đây đã là một product workflow hoàn chỉnh.
+
+---
+
+# 25. Phase 7 — Film / Blender / Unreal
+
+Cuối cùng:
 
 ```text
-1 asset
-multi-asset
-texture
-camera
-lighting
-render
-DaVinci edit
-final export
+Film Engine
+ ↓
+Asset pipeline
+ ↓
+Blender
+ ↓
+Unreal
+ ↓
+Sequencer
+ ↓
+Render
+```
+
+Một mission có thể là:
+
+```text
+"Tạo một đoạn phim 30 giây về robot đi trong thành phố."
+```
+
+Agent:
+
+```text
+Planner
+ ↓
+FilmPlan
+ ↓
+Asset capabilities
+ ↓
+Blender
+ ↓
+Unreal
+ ↓
+Sequencer
+ ↓
+Render
+ ↓
+Video Editing
+ ↓
+Final MP4
 ```
 
 ---
 
-# PHASE 20 — Product Hardening
+# 26. Phase 8 — Memory / Skills / Self-Evolution
 
-Sau khi hai workflow chạy thật.
-
-Bao gồm:
+Đây mới là lúc quay lại:
 
 ```text
-installer
-upgrade
-rollback
-data migration
-crash recovery
-resource cleanup
-provider diagnostics
-browser profile backup
-recording recovery
-audit verification
-performance
-GPU memory
-disk pressure
-long-running session
+Memory
+Skills
+Evaluation
+Self-improvement
+Beta self-modification
+Promotion
+Rollback
 ```
 
-Soak tests:
+Hiện các capability này tồn tại nhưng chưa wiring vào product path. :chatgpt-content-reference{index="4"}
 
-```text
-2 hours coding
-4 hours computer use
-2 hours recording
-large project
-provider interruptions
-host restart
-```
+Đưa chúng lên trước sẽ chỉ tăng complexity.
 
 ---
 
-# PHASE 21 — Self-improvement / Beta Branch
+# 27. Một nguyên tắc kiến trúc cực kỳ quan trọng
 
-Chỉ bắt đầu sau khi:
-
-```text
-Desktop PASS
-Computer Use PASS
-Course workflow PASS
-Film workflow PASS
-```
-
-Thiết kế:
+Mọi feature phải đi theo:
 
 ```text
-main
-  ↑ user-approved promotion
-beta
-  ↑
-agent modifications
+Domain
+  ↓
+Application
+  ↓
+Capability
+  ↓
+Policy
+  ↓
+Broker
+  ↓
+Adapter
 ```
 
-Flow:
+Ví dụ Unreal:
 
 ```text
-Agent proposes improvement
-↓
-beta branch/worktree
-↓
-build
-↓
-tests
-↓
-real acceptance
-↓
-report
-↓
-USER APPROVAL
-↓
-promote
+Film Agent
+ ↓
+unreal.spawn_actor
+ ↓
+Capability API
+ ↓
+Policy
+ ↓
+Execution Broker
+ ↓
+Unreal Bridge
+ ↓
+Unreal Engine
 ```
 
-Agent không được:
+Browser:
 
 ```text
-modify security policy
-modify audit
-disable tests
-promote itself
-modify main directly
+Agent
+ ↓
+browser.click
+ ↓
+Capability API
+ ↓
+Policy
+ ↓
+Browser Broker
+ ↓
+CDP
 ```
+
+Recording:
+
+```text
+Agent
+ ↓
+recording.start
+ ↓
+Capability API
+ ↓
+Resource Manager
+ ↓
+Capture Engine
+```
+
+Như vậy các tính năng hoàn toàn khác nhau nhưng kiến trúc giống nhau.
 
 ---
 
-# Quy tắc nghiệm thu áp dụng cho mọi phase
+# 28. Kết quả quan trọng nhất: tốc độ phát triển
 
-Từ đây tôi khuyên WindAgent có một quy tắc cứng:
-
-```text
-CODE EXISTS     ≠ COMPLETE
-UNIT PASS       ≠ COMPLETE
-FIXTURE PASS    ≠ COMPLETE
-MOCK PASS       ≠ COMPLETE
-BUILD PASS      ≠ COMPLETE
-```
-
-Một phase chỉ `PASS` khi đủ:
+Kiến trúc cũ có xu hướng:
 
 ```text
-G1 — BUILD
-G2 — UNIT / COMPONENT
-G3 — INTEGRATION
-G4 — REAL WINDOWS ACCEPTANCE
-G5 — REGRESSION
+Feature mới
+ ↓
+new crate
+ ↓
+domain
+ ↓
+adapter
+ ↓
+runtime
+ ↓
+control
+ ↓
+desktop
+ ↓
+test
+ ↓
+config
+ ↓
+capability manifest
 ```
 
-Nếu external dependency chưa test được:
+AI phải hiểu rất nhiều repository.
+
+Kiến trúc mới:
 
 ```text
-BLOCKED
+features/<feature>/
+     │
+     ├── domain
+     ├── capability
+     ├── adapter
+     ├── desktop
+     └── acceptance
 ```
 
-không phải:
+Core chỉ biết:
 
 ```text
-PASS
+CapabilityDescriptor
+CapabilityRequest
+CapabilityResult
+Event
+Artifact
 ```
+
+Đây mới là thứ thực sự giúp **AI phát triển WindAgent nhanh hơn**.
 
 ---
 
-# Thứ tự thực hiện cuối cùng
+## Kiến trúc tôi khuyên chốt
 
 ```text
-P00 Architecture baseline
- ↓
-P01 Desktop Mission Contract
- ↓
-P02 Durable Execution
- ↓
-P03 Capability/Policy/Broker
- ↓
-P04 Approval
- ↓
-P05 Router
- ↓
-P06 Credentials
- ↓
-P07 Desktop UX
- ↓
-P08 DESKTOP_CODING_ALPHA
- ─────────────────────────── PRODUCT MILESTONE 1
-
- ↓
-P09 decider-2B / Computer Use Core
- ↓
-P10 Vision Browser
- ↓
-P11 Windows Desktop Control
- ─────────────────────────── PRODUCT MILESTONE 2
-
- ↓
-P12 Wind Studio
- ↓
-P13 Recording Engine
- ↓
-P14 Recording Mode / Timeline
- ↓
-P15 DaVinci
- ─────────────────────────── PRODUCT MILESTONE 3
-
- ↓
-P16 Meshy
- ↓
-P17 Unreal
- ↓
-P18 COURSE acceptance
- ↓
-P19 FILM acceptance
- ─────────────────────────── PRODUCT MILESTONE 4
-
- ↓
-P20 Hardening
- ↓
-P21 Self-improvement
+                    WIND DESKTOP
+                         │
+                         ▼
+                    MISSION API
+                         │
+                         ▼
+                 ┌── WIND RUNTIME ──┐
+                 │                  │
+             Agent Engine      Mission Engine
+                 │                  │
+                 └───────┬──────────┘
+                         ▼
+                 CAPABILITY PLATFORM
+                         │
+                  Policy / Approval
+                         │
+                  Execution Broker
+                         │
+        ┌────────────────┼──────────────────┐
+        ▼                ▼                  ▼
+      Coding          Browser          Recording
+                                           │
+        ┌────────────────┼──────────────────┐
+        ▼                ▼                  ▼
+   Desktop Ctrl      Video Edit          Film
+                                           │
+                              ┌────────────┼────────────┐
+                              ▼            ▼            ▼
+                           Blender       Unreal       Meshy
 ```
 
-Tôi đặc biệt **không khuyến nghị chạy song song P09–P19 khi P08 chưa PASS**. Audit hiện tại cho thấy chính việc có nhiều capability/crate trước khi production path được chứng minh đã tạo ra tình trạng “code có nhưng product chưa chạy”. Roadmap mới nên khóa feature expansion tại từng milestone.
+Và nguyên tắc cấp cao là:
+
+> **Desktop là Product. Runtime là Kernel. Agent là Orchestrator. Capability là API. Feature Pack là đơn vị phát triển. Adapter là nơi chạm thế giới bên ngoài.**
+
+Tôi cho rằng kiến trúc này phù hợp với mục tiêu WindAgent hơn cấu trúc hiện tại và quan trọng nhất là nó giải quyết vấn đề bạn đang gặp: **repository lớn nhanh hơn tốc độ một người hoặc một coding agent có thể hiểu nó**.
+---
+
+## Đối chiếu: đề xuất trong file này vs. cây thư mục thật
+
+Cây thư mục đã được chuyển theo đúng luận điểm của file này, chỉ khác tên
+thư mục. `cây_thư_mục.md` là bản độc lập và chính xác.
+
+| Đề xuất ở file này | Thực tế trong repo |
+|---|---|
+| `capabilities/agent/wind-agent` | `agent/wind-agent` |
+| `capabilities/agent/session/wind-session` | `agent/session/wind-session` |
+| `capabilities/intelligence/context/wind-context` | `agent/context/wind-context` |
+| `capabilities/memory/wind-memory` | `agent/memory/wind-memory` |
+| `capabilities/skills/wind-skills` | `agent/skills/wind-skills` |
+| `capabilities/evolution/wind-evolution` | `agent/evolution/wind-evolution` |
+| `capabilities/execution/wind-tooling` | `runtime/execution/wind-tooling` |
+| `capabilities/workspace/wind-workspace` | `runtime/workspace/wind-workspace` |
+| `capabilities/security/wind-security` | `runtime/security/wind-security` |
+| `platform/*` (mechanics) | `infrastructure/platform/wind-platform` |
+| `crates/wind-adapters` | `infrastructure/adapters/wind-adapters` (`legacy = true`) |
+| `core/model/wind-model` | `services/router/wind-model` |
+| `features/<pack>/…` | `features/{coding,browser,recording,research,film,desktop-control}/…` |
+| Capability Platform (policy/approval/broker) | `runtime/security/wind-security`, `runtime/wind-runtime` |
+
+Cột "một writer cho mỗi state machine / nhóm bảng" được hiện thực hoá bằng
+`CAPABILITY.toml` mỗi owner một file, kiểm chứng bằng
+`python scripts/generate-capability-catalog.py --check`.
+
+## Còn lại (chưa có trong repo)
+
+Các mục dưới đây trong file này vẫn là đề xuất, chưa có crate:
+
+- web control plane (mục 8) — hiện chỉ có desktop + CLI + host
+- video editing engine (mục 11) — `features/video/` không tồn tại
+- desktop automation mở rộng (mục 9) — `wind-integration-desktop` chỉ có
+  accessibility bridge + guarded coordinate fallback
+- phase 3–8 ở mục 19 (Capability SDK, Computer Use, Recording, Video Editing,
+  Film/Blender/Unreal, Memory/Skills/Evolution) — một phần đã có dưới tên khác

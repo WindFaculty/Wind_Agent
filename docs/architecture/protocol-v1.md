@@ -1,15 +1,15 @@
 # Protocol v1 — DTO, envelope, version, error, idempotency
 
-Trạng thái: chốt ở G00 (G00-03). Hợp đồng sở hữu bởi `wind-domain`/`wind-contracts`; Python và client dùng schema sinh ra từ đây (invariants 86, 87, 95, 96).
+Trạng thái: chốt ở G00 (G00-03). Hợp đồng sở hữu bởi `core/protocol/wind-protocol`; ID/error primitive thuộc `core/kernel/wind-kernel`; Python và client dùng schema sinh ra từ đây (invariants 86, 87, 95, 96).
 
-Nguồn: [G00 §6](../development/phase-01/g00-architecture-and-contracts.md), [lifecycle contracts](lifecycle-contracts.md), [ADR-003](../adr/ADR-003-state-event-idempotency.md), [ADR-008](../adr/ADR-008-stream-commitment-and-budget.md), [ADR-009](../adr/ADR-009-rust-python-protocol.md).
+Nguồn: [lifecycle contracts](lifecycle-contracts.md), [ADR-003](../adr/ADR-003-state-event-idempotency.md), [ADR-008](../adr/ADR-008-stream-commitment-and-budget.md), [ADR-009](../adr/ADR-009-rust-python-protocol.md).
 
 ## 1. Nguyên tắc
 
 1. ID opaque, không suy ra quyền từ định dạng; ID do model/client gửi không phải authority ID.
 2. Mọi command/event có `schema_version` (bắt đầu = 1).
 3. Thời gian lưu UTC ISO-8601 `Z`; deadline in-process đo bằng elapsed, không nhận thời gian do model/client gửi để cấp quyền.
-4. Không có credential trong bất kỳ DTO/event nào; secret chỉ tồn tại trong `wind-secrets`.
+4. Không có credential trong bất kỳ DTO/event nào; secret chỉ tồn tại ở secret store (`infrastructure/adapters/wind-adapters/src/secrets`).
 5. Provider-specific field bị cấm passthrough mặc định (invariant 27); chỉ field đã schema hóa.
 6. Field lạ trong DTO: từ chối khi validate (strict) trừ khi có cờ `extensions` được định nghĩa.
 
@@ -217,6 +217,10 @@ Bất biến: approval gắn operation cụ thể (hash), không mở rộng sco
 `verdict ∈ {PASS, REPAIR, FAIL}`; chỉ Rust tạo; chưa PASS thì task chưa COMPLETED (invariant 58).
 
 ## 11. RuntimeError taxonomy
+
+Bảng dưới là **tóm tắt** các nhóm thường gặp, không phải danh sách đầy đủ. Danh
+sách đầy đủ 33 code + category + retryable là [errors.md §2](../contracts/errors.md),
+sinh từ `core/kernel/wind-kernel/src/error.rs` và `schemas/errors.schema.json`.
 
 | Code | Nhóm | Retryable | Ghi chú |
 |---|---|---|---|

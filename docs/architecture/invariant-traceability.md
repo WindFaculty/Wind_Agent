@@ -2,7 +2,7 @@
 
 Trạng thái: lập ở G00 (G00-08). Mỗi invariant có owner, giai đoạn, loại kiểm chứng, case ID đề xuất, nơi lưu evidence và trạng thái. **Không đánh dấu đạt nếu chưa có evidence thật.**
 
-Nguồn: [100 invariants](../14-production-invariants.md), [G00 §8/§10](../development/phase-01/g00-architecture-and-contracts.md), [kế hoạch §19](../../windagent_development_plan.md), các [spike G00](spikes/).
+Nguồn: [100 invariants](../14-production-invariants.md), các [spike G00](spikes/). Bảng `owned_tables`/`owned_state_machines` hiện hành: `capability-catalog.json`.
 
 ## 1. Trạng thái
 
@@ -37,13 +37,13 @@ Nguồn: [100 invariants](../14-production-invariants.md), [G00 §8/§10](../dev
 |---|---|---|---|---|---|---|---|
 | 1 | Rust Core là execution authority duy nhất | wind-app + mọi runtime | G00→G04 | Component/integration + security | INV-001-single-execution-authority | docs/architecture/authority-boundaries.md; tests/rust/security/ | planned |
 | 2 | Python Intelligence chỉ advisory | wind-agent-runtime + wind-ipc | G05 | Component/integration | INV-002-python-advisory-only | tests/ipc/; docs/architecture/spikes/SP-05-python-ipc.md | planned |
-| 3 | Session là durable execution boundary | wind-session-runtime + wind-storage | G02 | Component/integration + recovery | INV-003-session-durable-boundary | crates/wind-app/tests/durable_runtime.rs (scenario 01, restart); apps/cli/tests/crash_recovery.rs; evidence/g02/run.json | evidence |
-| 4 | Turn là ranh giới conversational atomic | wind-session-runtime | G02 | Unit/contract | INV-004-turn-atomic-boundary | crates/wind-domain/src/state.rs (tests); crates/wind-storage/tests/migrations.rs (một non-terminal turn/session); execution đầy đủ ở G03 | evidence |
+| 3 | Session là durable execution boundary | wind-session-runtime + wind-storage | G02 | Component/integration + recovery | INV-003-session-durable-boundary | runtime/wind-runtime/tests/durable_runtime.rs (scenario 01, restart); apps/cli/tests/crash_recovery.rs; evidence/g02/run.json | evidence |
+| 4 | Turn là ranh giới conversational atomic | wind-session-runtime | G02 | Unit/contract | INV-004-turn-atomic-boundary | agent/session/wind-session/src/domain/state.rs (tests); infrastructure/platform/wind-platform/tests/migrations.rs (một non-terminal turn/session); execution đầy đủ ở G03 | evidence |
 | 5 | Task là đơn vị công việc schedulable | wind-task-runtime | G02→G07 | Unit/contract | INV-005-task-schedulable-unit | tests/rust/unit/ | planned |
 | 6 | Agent là actor, không phải persistence authority | wind-agent-runtime + wind-storage | G02→G07 | Component/integration | INV-006-agent-not-persistence-authority | tests/rust/component/ | planned |
 | 7 | Mỗi agent thuộc đúng một session | wind-orchestrator + wind-storage | G02→G07 | Unit/contract | INV-007-agent-single-session | tests/rust/unit/ | planned |
 | 8 | Mỗi agent run có workspace authority immutable | wind-workspace + wind-agent-runtime | G02→G04 | Component/integration | INV-008-immutable-workspace-authority | tests/rust/security/; docs/architecture/spikes/SP-01-windows-sandbox.md | planned |
-| 9 | Workspace authority resolve đúng một lần | wind-workspace | G02→G04 | Unit/contract | INV-009-resolve-once | capabilities/workspace/wind-workspace/src/lib.rs (canonical root + principal scope tests); crates/wind-app/tests/durable_runtime.rs | evidence |
+| 9 | Workspace authority resolve đúng một lần | wind-workspace | G02→G04 | Unit/contract | INV-009-resolve-once | runtime/workspace/wind-workspace/src/lib.rs (canonical root + principal scope tests); runtime/wind-runtime/tests/durable_runtime.rs | evidence |
 | 10 | Request body không override workspace authority | wind-workspace + wind-session-runtime | G04 | Security/integration | INV-010-request-body-no-override | tests/rust/security/; docs/operations/evidence/UC-05/ | planned |
 | 11 | Query params không override authority | wind-workspace | G04 | Security/integration | INV-011-query-no-override | tests/rust/security/ | planned |
 | 12 | Headers không override authority | wind-workspace | G04 | Security/integration | INV-012-header-no-override | tests/rust/security/ | planned |
@@ -69,13 +69,13 @@ Nguồn: [100 invariants](../14-production-invariants.md), [G00 §8/§10](../dev
 | 32 | SQLite lưu path/hash/metadata artifact | wind-artifacts | G02 | Component/integration | INV-032-artifact-metadata | docs/architecture/spikes/SP-04-artifact-atomic-write.md (T1/T6) | evidence |
 | 33 | WAL mode bật | wind-storage | G02 | Component/integration | INV-033-wal-enabled | docs/architecture/spikes/SP-03-sqlite-durability.md (cấu hình; T1–T6) | evidence |
 | 34 | Foreign key enforcement bật | wind-storage | G02 | Component/integration | INV-034-fk-enabled | docs/architecture/spikes/SP-03-sqlite-durability.md | evidence |
-| 35 | Durable writes transactional | wind-storage + wind-command-runtime | G02 | Recovery/chaos | INV-035-transactional-writes | docs/architecture/spikes/SP-03-sqlite-durability.md (T1–T3); crates/wind-storage/tests/transactions.rs; apps/cli/tests/crash_recovery.rs (A1–A4) | evidence |
+| 35 | Durable writes transactional | wind-storage + wind-command-runtime | G02 | Recovery/chaos | INV-035-transactional-writes | docs/architecture/spikes/SP-03-sqlite-durability.md (T1–T3); infrastructure/platform/wind-platform/tests/transactions.rs; apps/cli/tests/crash_recovery.rs (A1–A4) | evidence |
 | 36 | Artifact ghi bằng atomic rename | wind-artifacts | G02 | Recovery/chaos | INV-036-atomic-rename | docs/architecture/spikes/SP-04-artifact-atomic-write.md (T1–T4) | evidence |
-| 37 | Mọi durable mutation hỗ trợ idempotency | wind-command-runtime + wind-storage | G02 | Component/integration | INV-037-idempotency | docs/architecture/spikes/SP-03-sqlite-durability.md (T4); crates/wind-app/tests/durable_runtime.rs; apps/cli/tests/crash_recovery.rs (A4 retry) | evidence |
-| 38 | Events append-only | wind-event-runtime | G02 | Unit/contract | INV-038-events-append-only | docs/architecture/spikes/SP-03-sqlite-durability.md (T3/T6); crates/wind-event-runtime/tests/event_sequence.rs | evidence |
-| 39 | Event sequence đơn điệu theo session | wind-event-runtime | G02 | Component/integration | INV-039-sequence-monotonic | docs/architecture/spikes/SP-03-sqlite-durability.md (T6); crates/wind-event-runtime/tests/event_sequence.rs (monotonic + parallel) | evidence |
-| 40 | Snapshots là derived state | wind-storage + wind-session-runtime | G02 | Recovery/chaos | INV-040-snapshot-derived | crates/wind-app/tests/durable_runtime.rs (snapshot corruption rebuild); docs/architecture/session-runtime.md | evidence |
-| 41 | Recovery tái dựng state không cần Python memory | wind-app + wind-storage | G02/G05 | Recovery/chaos | INV-041-recovery-without-python | crates/wind-app/tests/durable_runtime.rs (recovery hold); apps/cli/tests/crash_recovery.rs; evidence/g02/run.json | evidence |
+| 37 | Mọi durable mutation hỗ trợ idempotency | wind-command-runtime + wind-storage | G02 | Component/integration | INV-037-idempotency | docs/architecture/spikes/SP-03-sqlite-durability.md (T4); runtime/wind-runtime/tests/durable_runtime.rs; apps/cli/tests/crash_recovery.rs (A4 retry) | evidence |
+| 38 | Events append-only | wind-event-runtime | G02 | Unit/contract | INV-038-events-append-only | docs/architecture/spikes/SP-03-sqlite-durability.md (T3/T6); infrastructure/adapters/wind-adapters/tests/event_sequence.rs | evidence |
+| 39 | Event sequence đơn điệu theo session | wind-event-runtime | G02 | Component/integration | INV-039-sequence-monotonic | docs/architecture/spikes/SP-03-sqlite-durability.md (T6); infrastructure/adapters/wind-adapters/tests/event_sequence.rs (monotonic + parallel) | evidence |
+| 40 | Snapshots là derived state | wind-storage + wind-session-runtime | G02 | Recovery/chaos | INV-040-snapshot-derived | runtime/wind-runtime/tests/durable_runtime.rs (snapshot corruption rebuild); docs/architecture/session-runtime.md | evidence |
+| 41 | Recovery tái dựng state không cần Python memory | wind-app + wind-storage | G02/G05 | Recovery/chaos | INV-041-recovery-without-python | runtime/wind-runtime/tests/durable_runtime.rs (recovery hold); apps/cli/tests/crash_recovery.rs; evidence/g02/run.json | evidence |
 | 42 | Python worker failure không phá session state | wind-ipc + wind-session-runtime | G05 | Recovery/chaos | INV-042-worker-failure-state-safe | docs/architecture/spikes/SP-05-python-ipc.md (IPC-06/07); spikes/SP-05-ipc/evidence/run.json | evidence |
 | 43 | Python worker failure không corrupt tool execution | wind-ipc + wind-tool-runtime | G05 | Recovery/chaos | INV-043-worker-failure-tools-safe | tests/ipc/ | planned |
 | 44 | Python workers restart độc lập | wind-ipc | G05 | Component/integration | INV-044-worker-restart | docs/architecture/spikes/SP-05-python-ipc.md (IPC-06/07) | evidence |
@@ -133,12 +133,13 @@ Nguồn: [100 invariants](../14-production-invariants.md), [G00 §8/§10](../dev
 | 96 | IPC messages schema validated | wind-ipc | G05 | Unit/contract | INV-096-ipc-schema-validated | docs/architecture/spikes/SP-05-python-ipc.md (IPC-03/05) | evidence |
 | 97 | IPC timeouts bounded | wind-ipc | G05 | Recovery/chaos | INV-097-ipc-timeout-bounded | docs/architecture/spikes/SP-05-python-ipc.md (IPC-06) | evidence |
 | 98 | Python stdout protocol tách logs | wind-ipc | G05 | Component/integration | INV-098-stdout-vs-logs | docs/architecture/spikes/SP-05-python-ipc.md (IPC-03) | evidence |
-| 99 | Recovery events được persist | wind-event-runtime + wind-storage | G02/G13 | Recovery/chaos | INV-099-recovery-events-persisted | crates/wind-app/tests/durable_runtime.rs::g02_recovery_marks_nonterminal_work_and_preserves_state; evidence/g02/run.json | evidence |
+| 99 | Recovery events được persist | wind-event-runtime + wind-storage | G02/G13 | Recovery/chaos | INV-099-recovery-events-persisted | runtime/wind-runtime/tests/durable_runtime.rs::g02_recovery_marks_nonterminal_work_and_preserves_state; evidence/g02/run.json | evidence |
 | 100 | Rust Core vẫn hoạt động khi Python unavailable | wind-app + wind-agent-runtime | G05/G13 | E2E/acceptance | INV-100-rust-without-python | docs/operations/evidence/UC-12/ | planned |
 
 ## 4. Ghi chú
 
-- 31 invariant có `evidence`: 25 từ SP-01..SP-06 (cơ chế nền) và 6 bổ sung ở G02 (3, 4, 9, 40, 41, 99) với test thật trong `crates/wind-app/tests/durable_runtime.rs`, `crates/wind-storage/tests/*`, `apps/cli/tests/crash_recovery.rs` (xem [test report G02](../development/phase-01/g02/g02-test-report.md)). Phần còn lại **chưa** được đánh dấu đạt.
+- Cột **Owner** giữ nguyên **từ vựng owner của G00** (`wind-session-runtime`, `wind-storage`, `wind-agent-runtime`, `wind-ipc`, …) như một bản ghi lịch sử; các crate đó đã được dịch lại theo layout hiện tại. Map sang owner đang chạy: `capability-catalog.json` (`capability_of` + `owned_state_machines`). Cột **Evidence dự kiến** đã cập nhật path theo layout hiện tại.
+- 31 invariant có `evidence`: 25 từ SP-01..SP-06 (cơ chế nền) và 6 bổ sung ở G02 (3, 4, 9, 40, 41, 99) với test thật trong `runtime/wind-runtime/tests/durable_runtime.rs`, `infrastructure/platform/wind-platform/tests/*`, `apps/cli/tests/crash_recovery.rs` và `evidence/g02/run.json`. Phần còn lại **chưa** được đánh dấu đạt.
 - 4 invariant `review-required`: 65, 66 (cần đặc tả redaction pipeline ở G01), 70, 71 (cần policy UI-action/recording trước G11/G12).
 - SP-07 deferred: không invariant nào của recording được đánh dấu đạt; coverage G12 sẽ bổ sung.
 - Invariant 100 và UC-12 sẽ được kiểm chứng thật ở G04 khi chạy suite không có Python.

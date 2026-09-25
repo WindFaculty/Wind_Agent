@@ -4,7 +4,7 @@
 - Owner: workspace resolver + Windows security
 - Ngày: 2026-09-11
 - Giai đoạn sử dụng: G02/G04
-- Nguồn: [workspace authority](../09-workspace-authority.md), [G00 §6](../development/phase-01/g00-architecture-and-contracts.md)
+- Nguồn: [workspace authority](../09-workspace-authority.md) — tài liệu G00 đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 

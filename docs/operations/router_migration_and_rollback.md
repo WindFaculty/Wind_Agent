@@ -3,7 +3,7 @@
 Quy trình chuyển Wind từ **gateway in-process** sang **standalone router service**
 (ADR-017) và quy trình rollback an toàn về in-process. Nguồn:
 [ADR-017](../adr/ADR-017-standalone-router-service-and-request-lifecycle.md),
-[wind_agnet_v2.md](../../wind_agnet_v2.md) §10, `.tasks/phase7_task.md`,
+[ADR-018](../adr/ADR-018-target-v1-baseline.md),
 [router_configuration.md](router_configuration.md).
 
 ## 1. Quyết định và phạm vi
@@ -206,5 +206,6 @@ router sau.
 
 - [router_configuration.md](router_configuration.md)
 - [ADR-017 — Standalone router service](../adr/ADR-017-standalone-router-service-and-request-lifecycle.md)
-- `docs/development/phase-06/p06-wind-client-cli-diagnostics.md`
+- [ADR-018 — Target v1 baseline](../adr/ADR-018-target-v1-baseline.md)
+- [router-contract.md](../architecture/router-contract.md)
 - `services/router/wind-router/README.md`

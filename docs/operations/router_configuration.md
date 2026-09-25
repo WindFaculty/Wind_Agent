@@ -6,7 +6,7 @@ sở hữu vòng đời *logical request* (queue, chọn key, quota, retry/fallb
 deadline, persistence, recovery); Wind chỉ gửi request và theo dõi tiến độ.
 
 Nguồn: [ADR-017](../adr/ADR-017-standalone-router-service-and-request-lifecycle.md),
-[wind_agnet_v2.md](../../wind_agnet_v2.md) §5, `.tasks/phase7_task.md`.
+[router-contract](../architecture/router-contract.md), [ADR-018](../adr/ADR-018-target-v1-baseline.md).
 
 ## 1. Nguyên tắc bắt buộc
 

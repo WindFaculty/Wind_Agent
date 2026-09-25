@@ -2,6 +2,9 @@
 
 ## Authority
 
+Capability owner: `router` → `wind-model` (`services/router/CAPABILITY.toml`,
+dùng chung với `wind-router`).
+
 | Decision | Owner | Notes |
 |---|---|---|
 | Request/response contract validity | `src/domain/request.rs`, `src/domain/response.rs` | `validate()` before any resolution or dispatch |
@@ -11,7 +14,7 @@
 | Provider-instance selection | `src/routing/instance.rs` | exact model pin wins over alias resolution |
 | Provider-option protocol agreement | `src/routing/options.rs` | options never cross protocol families |
 | Canonical provider failure taxonomy | `src/domain/error.rs` | kinds, `FailureScope`, `RetryDirective`; router reads only these |
-| Provider failure normalization | adapters (`wind-adapters/src/providers/normalize.rs`) | HTTP status + error code + narrow body markers; never in the router |
+| Provider failure normalization | adapters (`infrastructure/adapters/wind-adapters/src/providers/normalize.rs`) | HTTP status + error code + narrow body markers; never in the router |
 | Provider health / circuit breaker | `src/routing/health.rs` | per-instance cooldowns, half-open probe |
 | Model cost class | `src/domain/access.rs`, `src/domain/pricing.rs` | provider metadata normalized to canonical `ModelCostClass`; never a name guess |
 | Model access policy | `src/routing/access.rs` | FREE_ONLY default, provider+model paid authorization, per-request snapshot |
@@ -92,7 +95,7 @@ kernel  <-  domain/  <-  catalog/  <-  ports/  <-  routing/  <-  streaming/  <- 
 | P36: access policy is snapshotted per logical request | `application/gateway.rs`, `routing/access.rs` (`PolicySnapshot`) |
 | P36: denied candidates do zero network/budget work | `application/dispatch.rs`, `tests/model_access_policy.rs` (`COST-11`) |
 | P36: `cost_class` never contradicts verified pricing | `catalog/static_catalog.rs` (`validate`) |
-| I16: reasoning not duplicated across field variants | parser tests in `wind-adapters/src/providers` |
+| I16: reasoning not duplicated across field variants | parser tests in `infrastructure/adapters/wind-adapters/src/providers/` |
 | I19: no credential in logs/artifacts | `domain/credential.rs` (redacted Debug/Display/serde), gateway error tests |
 
 ## Ports (implemented outside this crate)

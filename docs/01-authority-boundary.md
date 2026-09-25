@@ -62,9 +62,8 @@
 ```text
 Rust Agent Runtime
        │
-       │
        ▼
-Intelligence Client
+ Intelligence Client
        │
        ├── health()
        ├── classify_task()
@@ -78,56 +77,58 @@ Intelligence Client
        └── consolidate_memory()
        │
        ▼
-wind-ipc
+ IPC transport
        │
-       ├── stdio JSON-RPC
-       └── Windows Named Pipe
+       ├── stdio JSON-RPC (protocol fixture worker)
+       └── Windows Named Pipe (control channel)
        │
        ▼
 Python Worker Process
-       │
-       ▼
-wind_intelligence
 ```
+
+Transport hiện có trong repo:
+
+- `infrastructure/platform/wind-platform/src/ipc/` — named-pipe framing, peer
+  attribution, `PeerPolicy`; đây là **mechanics**, control vocabulary nằm ở
+  `core/protocol/wind-protocol/src/`.
+- `python/protocol_fixture/worker.py` — worker giả cho contract test, methods
+  `handshake`, `health`, `create_plan`, `shutdown`; stdout chỉ có
+  newline-delimited JSON-RPC 2.0, log đi stderr.
+
+Chưa có production Python intelligence worker trong repo; contract ở trên là
+hợp đồng ranh giới, không phải mô tả một binary đang chạy.
 
 ## IPC Process Model
 
 ```text
-wind-agent.exe
-│
-├── Rust Main Runtime
-│
-├── Rust SQLite
-│
-├── Rust Model Gateway
-│
-├── Rust Tool Runtime
-│
-├── Rust Browser Runtime
-│
-├── Rust Recording Runtime
-│
-│
-└── PythonProcessManager
-      │
-      ├── spawn python worker
-      │
-      ├── handshake
-      │
-      ├── protocol version check
-      │
-      ├── health check
-      │
-      ├── heartbeat
-      │
-      ├── request timeout
-      │
-      ├── kill hung process
-      │
-      ├── restart crashed process
-      │
-      └── graceful shutdown
+wind.exe  (apps/cli, bin `wind`)
+ │
+ ├── Rust Main Runtime
+ ├── Rust SQLite
+ ├── Rust Model Gateway
+ ├── Rust Tool Runtime
+ ├── Rust Browser Runtime
+ ├── Rust Recording Runtime
+ │
+ └── Worker process manager
+       │
+       ├── spawn worker
+       ├── handshake
+       ├── protocol version check
+       ├── health check
+       ├── heartbeat
+       ├── request timeout
+       ├── kill hung process
+       ├── restart crashed process
+       └── graceful shutdown
               │
               ▼
        Python Intelligence
 ```
+
+Tiến trình Rust khác trong repo: `wind-host.exe` (`apps/host`, host độc lập giữ
+durable runtime và phục vụ control channel), `wind-router.exe`
+(`services/router/wind-router`, ADR-017), `wind-supervisor.exe`,
+`wind-tree-helper.exe` và `wind-crash-helper.exe` (binary test, không cài lên
+PATH).
+

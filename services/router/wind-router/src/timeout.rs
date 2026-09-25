@@ -1,5 +1,5 @@
 //! Phase 5 — the six-level time-bound hierarchy, stream progress tracking and
-//! typed timeout diagnostics (ADR-017 §5, `wind_agnet_v2.md` §7).
+//! typed timeout diagnostics (ADR-017 §5, `docs/adr/ADR-016-model-cost-access-policy.md` §7).
 //!
 //! Before Phase 5 the router applied one 120s ceiling to queue, quota wait,
 //! attempt and stream alike, so a long reasoning stream was cut even when the

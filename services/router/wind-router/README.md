@@ -13,24 +13,35 @@ fail-closed bind security, the version handshake and the metrics surface.
 
 The service never executes tools and never hands provider credentials to Wind.
 
-## Layout
+## IF YOU NEED TO CHANGE
 
-| Path | Responsibility |
+| IF YOU NEED TO CHANGE | Mở file |
 |---|---|
-| `src/protocol.rs` | Wire DTOs: `CreateRequest`, `RequestStatusResponse`, `RequestState`, `SubmitOutcome`, `API_VERSION` |
-| `src/pool.rs` | Credential pool: `CredentialConfig`, quota groups, cooldowns, concurrency, half-open probe leases, audit |
-| `src/dispatch.rs` | `DispatchPolicy` (dual attempt budget, backoff, bounded queue), the canonical failure table, the session-fair transport gate |
-| `src/persistence.rs` | SQLite store (WAL): requests, attempts, events, ownership + fencing + terminal prune |
-| `src/state.rs` | Durable `RequestRegistry`, state machine, event log and startup recovery sweep |
-| `src/router.rs` | `RouterService`, the `RouterBackend` seam, the wait-based generation-fenced dispatch loop and `resume` |
-| `src/http.rs` | axum REST/SSE surface, local-token gate, version gate, `/v1/meta`, `/metrics`, `/v1/admin/prune` |
-| `src/client.rs` | `RouterClient` (REST/SSE) and `RouterModelPort` (`ModelPort`) |
-| `src/admin.rs` | Blocking `RouterAdmin` facade for `wind router …` |
-| `src/production.rs` | `WIND_ROUTER_CONFIG`: provider instances, credential pool, access policy, profiles |
-| `src/retention.rs` | `RetentionPolicy` for terminal request data |
-| `src/security.rs` | `validate_bind_security` (non-loopback requires a token) |
-| `src/metrics.rs` | Counters/gauges + Prometheus text exposition |
-| `src/main.rs` | Standalone binary: scripted backend or production config, recovery + periodic prune |
+| Wire DTOs: `CreateRequest`, `RequestStatusResponse`, `RequestState`, `SubmitOutcome`, `API_VERSION` | `src/protocol.rs` |
+| Credential pool: `CredentialConfig`, quota groups, cooldowns, concurrency, half-open probe leases, audit | `src/pool.rs` |
+| Credential config parsing/validation cho `WIND_ROUTER_CONFIG` | `src/credential_config.rs` |
+| `DispatchPolicy` (dual attempt budget, backoff, bounded queue), the canonical failure table, the session-fair transport gate | `src/dispatch.rs` |
+| Canonical failure classification + typed router errors | `src/fault.rs` |
+| SQLite store (WAL): requests, attempts, events, ownership + fencing + terminal prune | `src/persistence.rs` |
+| DDL / schema của store | `src/persistence/schema.rs` |
+| Durable `RequestRegistry`, state machine, event log and startup recovery sweep | `src/state.rs` |
+| `RouterService`, the `RouterBackend` seam, the wait-based generation-fenced dispatch loop and `resume` | `src/router.rs` |
+| Blocking-pool helper cho `spawn_blocking` gateway | `src/runner_support.rs` |
+| Request id generation / idempotency key | `src/ids.rs` |
+| axum REST/SSE surface, local-token gate, version gate, `/v1/meta`, `/metrics`, `/v1/admin/prune` | `src/http.rs` |
+| `RouterClient` (REST/SSE) and `RouterModelPort` (`ModelPort`) | `src/client.rs` |
+| Blocking `RouterAdmin` facade for `wind router …` | `src/admin.rs` |
+| `WIND_ROUTER_CONFIG`: provider instances, credential pool, access policy, profiles | `src/production.rs` |
+| Cost budget accounting / journal | `src/budget.rs`, `src/budget_journal.rs` |
+| Quota scope (key/group) semantics | `src/quota_scope.rs` |
+| Six-level timeout profile + stream progress | `src/timeout.rs`, `src/progress.rs` |
+| SSE/report rendering cho CLI | `src/report.rs` |
+| `RetentionPolicy` for terminal request data | `src/retention.rs` |
+| `validate_bind_security` (non-loopback requires a token) | `src/security.rs` |
+| Counters/gauges + Prometheus text exposition | `src/metrics.rs` |
+| Network/loopback detection cho bind security | `src/network.rs` |
+| Single-writer lock quanh store | `src/writer_lock.rs` |
+| Standalone binary: scripted backend or production config, recovery + periodic prune | `src/main.rs` |
 
 ## Persistence schema (SQLite, WAL)
 
@@ -48,12 +59,11 @@ secret/API key/reasoning content is written to the attempt log.
 
 Each `CredentialConfig` names a `secret_ref` (a reference, never the value), a
 provider, a `quota_group`, a `priority`, a per-key `concurrency_limit`, an
-`allowed_models` glob list and `enabled`. Selection is the seven-step algorithm
-from `wind_agnet_v2.md` §5: filter by provider/model, drop disabled or
-auth-quarantined keys, drop keys/groups in cooldown, enforce per-key and
-per-group concurrency, order by priority, round-robin (least-in-flight) across
-equal priority, and otherwise report `next_eligible_at_utc` or a concrete
-`RateLimitExhausted`.
+`allowed_models` glob list and `enabled`. Selection là thuật toán bảy bước
+(filter by provider/model, drop disabled or auth-quarantined keys, drop
+keys/groups in cooldown, enforce per-key and per-group concurrency, order by
+priority, round-robin (least-in-flight) across equal priority, and otherwise
+report `next_eligible_at_utc` or a concrete `RateLimitExhausted`).
 
 - **Quota group:** a rate limit cools the whole group (keys sharing one GCP
   project stay together); independent groups are unaffected. The group limit is
@@ -143,10 +153,10 @@ $env:WIND_ROUTER_SCENARIO="text-basic"    # offline backend (no config)
 cargo run -p wind-router
 ```
 
-## Test
+## Chạy test
 
 ```powershell
-cargo test -p wind-router
+cargo test -p wind-router --locked
 ```
 
 `tests/router_contract.rs` proves the Phase 1 contracts end-to-end over real

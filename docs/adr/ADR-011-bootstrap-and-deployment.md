@@ -4,7 +4,7 @@
 - Owner: Rust tooling/`wind-app`
 - Ngày: 2026-09-11
 - Giai đoạn sử dụng: G01/G02/G10
-- Nguồn: [G01](../development/phase-01/g01-foundation-and-ci.md), [G02](../development/phase-01/g02-durable-runtime.md)
+- Nguồn: tài liệu kế hoạch G01/G02 đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 

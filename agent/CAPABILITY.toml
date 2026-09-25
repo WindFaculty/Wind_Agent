@@ -1,0 +1,10 @@
+# CAPABILITY.toml — schema_version 1
+schema_version = 1
+id = "agent"
+root = "agent"
+crates = ["agent/wind-agent", "agent/session/wind-session", "agent/context/wind-context"]
+public_entrypoints = ["wind-agent", "wind-session", "wind-context"]
+owned_tables = ["sessions", "turns", "turn_messages", "tasks", "task_attempts", "task_specs", "task_edges", "task_assignments", "worker_results", "budget_reservations", "agents", "agent_runs", "snapshots", "events", "command_idempotency", "working_sets"]
+owned_state_machines = ["turn_state", "session_lifecycle", "recovery_hold", "task_lifecycle", "delegation_scheduler", "parent_child_budget", "working_set_freshness"]
+dependencies = ["kernel", "router", "intelligence"]
+test_commands = ["cargo test -p wind-agent -p wind-session -p wind-context --locked", "cargo test -p wind-runtime --test delegation_task_dag --test delegation_worker_fencing --test delegation_budget --test delegation_recovery_context --locked"]

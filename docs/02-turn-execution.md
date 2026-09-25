@@ -1,5 +1,20 @@
 # Turn Execution
 
+Owner map:
+
+| Bước trong sơ đồ | Crate / module |
+|---|---|
+| Rust Session Runtime | `wind-session` — `agent/session/wind-session/src/lifecycle/` |
+| Rust Agent Runtime | `wind-agent` — `agent/wind-agent/src/execution/` |
+| Rust Context Core | `wind-context` — `agent/context/wind-context/src/` |
+| Rust Model Gateway | `wind-model` + `wind-router` — `services/router/wind-model/src/`, `services/router/wind-router/src/` |
+| Rust Tool Runtime | `wind-tooling` + `wind-adapters` — `runtime/execution/wind-tooling/src/`, `infrastructure/adapters/wind-adapters/src/tools/pipeline/` |
+| Schema Validate | `wind-tooling` — `runtime/execution/wind-tooling/src/registry/validate.rs` |
+| Policy Engine | `wind-security` — `runtime/security/wind-security/src/policy/engine.rs` |
+| Approval | `wind-security` — `runtime/security/wind-security/src/approval/` |
+| Sandbox | `wind-security` — `runtime/security/wind-security/src/sandbox/preflight.rs` |
+| Rust Verification Core | `wind-agent` — `agent/wind-agent/src/verification/` |
+
 ```text
 User
  │
@@ -122,3 +137,6 @@ Rust validates plan                  │
                 ▼
             Response
 ```
+
+Turn state và transition authority: [agent-and-task-model.md](03-agent-and-task-model.md).
+Event phát ra ở bước commit: [event-model.md](05-event-model.md).

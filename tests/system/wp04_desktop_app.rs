@@ -1,6 +1,6 @@
 //! WP04 — desktop app usable every day (Milestone M1).
 //!
-//! Gate conditions from `.tasks/wp04_task.md` §4.5:
+//! Gate conditions from `git history` §4.5:
 //!
 //! 1. `test_desktop_onboarding_and_dependency_detection` — the first-run flow
 //!    selects a workspace, probes the WP00 tool list and classifies detected vs

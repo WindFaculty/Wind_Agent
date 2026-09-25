@@ -1,43 +1,43 @@
 [workspace]
 resolver = "2"
 members = [
-    "kernel/wind-kernel",
-    "capabilities/agent/wind-agent",
+    "core/kernel/wind-kernel",
+    "agent/wind-agent",
     "services/router/wind-model",
-    "capabilities/execution/wind-tooling",
-    "capabilities/agent/session/wind-session",
-    "capabilities/intelligence/context/wind-context",
-    "capabilities/intelligence/wind-code-intelligence",
-    "capabilities/memory/wind-memory",
-    "capabilities/skills/wind-skills",
-    "capabilities/evolution/wind-evolution",
+    "runtime/execution/wind-tooling",
+    "agent/session/wind-session",
+    "agent/context/wind-context",
+    "features/coding/wind-code-intelligence",
+    "agent/memory/wind-memory",
+    "agent/skills/wind-skills",
+    "agent/evolution/wind-evolution",
     "evaluation/wind-evaluation",
-    "capabilities/security/wind-security",
-    "platform/wind-platform",
-    "adapters/wind-adapters",
+    "runtime/security/wind-security",
+    "infrastructure/platform/wind-platform",
+    "infrastructure/adapters/wind-adapters",
     "runtime/wind-runtime",
-    "protocol/wind-protocol",
-    "crates/wind-fixtures",
-    "capabilities/workspace/wind-workspace",
-    "crates/wind-architecture-tests",
+    "core/protocol/wind-protocol",
+    "tests/support/wind-fixtures",
+    "runtime/workspace/wind-workspace",
+    "tests/architecture/crates/wind-architecture-tests",
     "services/router/wind-router",
     "apps/cli",
     "apps/host",
     "apps/supervisor",
     "apps/desktop",
     "apps/desktop-app",
-    "integrations/wind-integration-sdk",
-    "integrations/wind-integration-host",
-    "integrations/wind-integration-browser",
-    "integrations/wind-integration-desktop",
-    "integrations/wind-integration-vscode",
-    "integrations/wind-integration-mcp",
-    "integrations/capture",
-    "integrations/wind-integration-unity",
-    "integrations/wind-integration-unreal",
-    "integrations/wind-integration-research",
-    "integrations/wind-integration-meshy",
-    "integrations/wind-integration-blender",
+    "integrations/sdk/wind-integration-sdk",
+    "integrations/host/wind-integration-host",
+    "integrations/mcp/wind-integration-mcp",
+    "features/browser/wind-integration-browser",
+    "features/desktop-control/wind-integration-desktop",
+    "features/coding/wind-integration-vscode",
+    "features/recording/wind-capture",
+    "features/film/unity/wind-integration-unity",
+    "features/film/unreal/wind-integration-unreal",
+    "features/research/wind-integration-research",
+    "features/film/meshy/wind-integration-meshy",
+    "features/film/blender/wind-integration-blender",
 ]
 
 [workspace.package]
@@ -95,42 +95,42 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Com",
 ] }
 
-wind-kernel = { path = "kernel/wind-kernel" }
-wind-agent = { path = "capabilities/agent/wind-agent" }
+wind-kernel = { path = "core/kernel/wind-kernel" }
+wind-agent = { path = "agent/wind-agent" }
 wind-model = { path = "services/router/wind-model" }
-wind-tooling = { path = "capabilities/execution/wind-tooling" }
-wind-session = { path = "capabilities/agent/session/wind-session" }
-wind-context = { path = "capabilities/intelligence/context/wind-context" }
-wind-code-intelligence = { path = "capabilities/intelligence/wind-code-intelligence" }
-wind-memory = { path = "capabilities/memory/wind-memory" }
-wind-skills = { path = "capabilities/skills/wind-skills" }
-wind-evolution = { path = "capabilities/evolution/wind-evolution" }
+wind-tooling = { path = "runtime/execution/wind-tooling" }
+wind-session = { path = "agent/session/wind-session" }
+wind-context = { path = "agent/context/wind-context" }
+wind-code-intelligence = { path = "features/coding/wind-code-intelligence" }
+wind-memory = { path = "agent/memory/wind-memory" }
+wind-skills = { path = "agent/skills/wind-skills" }
+wind-evolution = { path = "agent/evolution/wind-evolution" }
 wind-evaluation = { path = "evaluation/wind-evaluation" }
-wind-security = { path = "capabilities/security/wind-security" }
-wind-platform = { path = "platform/wind-platform" }
-wind-adapters = { path = "adapters/wind-adapters" }
+wind-security = { path = "runtime/security/wind-security" }
+wind-platform = { path = "infrastructure/platform/wind-platform" }
+wind-adapters = { path = "infrastructure/adapters/wind-adapters" }
 wind-runtime = { path = "runtime/wind-runtime" }
-wind-protocol = { path = "protocol/wind-protocol" }
-wind-fixtures = { path = "crates/wind-fixtures" }
-wind-workspace = { path = "capabilities/workspace/wind-workspace" }
+wind-protocol = { path = "core/protocol/wind-protocol" }
+wind-fixtures = { path = "tests/support/wind-fixtures" }
+wind-workspace = { path = "runtime/workspace/wind-workspace" }
 wind-cli = { path = "apps/cli" }
 wind-router = { path = "services/router/wind-router" }
 wind-host = { path = "apps/host" }
 wind-supervisor = { path = "apps/supervisor" }
 wind-desktop = { path = "apps/desktop" }
 wind-desktop-app = { path = "apps/desktop-app" }
-wind-integration-sdk = { path = "integrations/wind-integration-sdk" }
-wind-integration-host = { path = "integrations/wind-integration-host" }
-wind-integration-browser = { path = "integrations/wind-integration-browser" }
-wind-integration-desktop = { path = "integrations/wind-integration-desktop" }
-wind-integration-vscode = { path = "integrations/wind-integration-vscode" }
-wind-integration-mcp = { path = "integrations/wind-integration-mcp" }
-wind-capture = { path = "integrations/capture" }
-wind-integration-unity = { path = "integrations/wind-integration-unity" }
-wind-integration-unreal = { path = "integrations/wind-integration-unreal" }
-wind-integration-research = { path = "integrations/wind-integration-research" }
-wind-integration-meshy = { path = "integrations/wind-integration-meshy" }
-wind-integration-blender = { path = "integrations/wind-integration-blender" }
+wind-integration-sdk = { path = "integrations/sdk/wind-integration-sdk" }
+wind-integration-host = { path = "integrations/host/wind-integration-host" }
+wind-integration-mcp = { path = "integrations/mcp/wind-integration-mcp" }
+wind-integration-browser = { path = "features/browser/wind-integration-browser" }
+wind-integration-desktop = { path = "features/desktop-control/wind-integration-desktop" }
+wind-integration-vscode = { path = "features/coding/wind-integration-vscode" }
+wind-capture = { path = "features/recording/wind-capture" }
+wind-integration-unity = { path = "features/film/unity/wind-integration-unity" }
+wind-integration-unreal = { path = "features/film/unreal/wind-integration-unreal" }
+wind-integration-research = { path = "features/research/wind-integration-research" }
+wind-integration-meshy = { path = "features/film/meshy/wind-integration-meshy" }
+wind-integration-blender = { path = "features/film/blender/wind-integration-blender" }
 
 [profile.dev]
 debug = "line-tables-only"

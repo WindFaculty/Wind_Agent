@@ -1,5 +1,5 @@
 # WA10 release gate scenarios S01-S16 (target-v1).
-# Nguồn: docs/development/target-v1/README.md §6 và WA10-production-release.md.
+# Nguồn: kế hoạch release WA10 (đã lưu trong git history) + docs/architecture/desktop-runtime.md §6 và WA10-production-release.md.
 # runner trỏ tới test target đã đăng ký trong runtime/wind-runtime/Cargo.toml.
 
 schema_version = 1

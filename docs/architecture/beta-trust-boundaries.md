@@ -84,10 +84,10 @@ violates a gate is rejected and no metric compensates.
 ## 7. File map
 
 ```text
-capabilities/evolution/wind-evolution/src/{candidates,experiments,activation,proposals}/
+agent/evolution/wind-evolution/src/{candidates,experiments,activation,proposals}/
 evaluation/wind-evaluation/src/{tasks,runner,grading,regression}/
 apps/supervisor/src/{releases,promotion,rollback}.rs
-platform/wind-platform/src/isolation/{trust,profile,broker}.rs
+infrastructure/platform/wind-platform/src/isolation/{trust,profile,broker}.rs
 apps/desktop/src/features/beta_lab/mod.rs
 tests/system/beta_isolation/gates.rs   # WA09-T01, T04, T06
 tests/system/promotion/gates.rs        # WA09-T02, T03, T05

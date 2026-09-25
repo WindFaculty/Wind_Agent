@@ -1,9 +1,0 @@
-{"baseline":"eea879a907ae3d9da6d950d2861a6762ac7fcb32","command":"cargo check --workspace --locked","exit":0,"test_count":0,"result":"pass","environment":"Windows; rustc/cargo 1.97.1"}
-{"command":"cargo test -p wind-runtime --test control_plane --locked","exit":0,"test_count":9,"result":"pass"}
-{"command":"cargo test -p wind-host --test control_e2e --locked","exit":0,"test_count":2,"result":"pass"}
-{"command":"cargo test -p wind-runtime --test integration_gate --locked","exit":0,"test_count":5,"result":"pass"}
-{"command":"cargo test -p wind-runtime --test integration_gate_browser --locked","exit":0,"test_count":2,"result":"pass"}
-{"command":"cargo test -p wind-runtime --test integration_gate_desktop --locked","exit":0,"test_count":2,"result":"pass"}
-{"command":"cargo test -p wind-runtime --test recording_gates --locked","exit":0,"test_count":5,"result":"pass"}
-{"command":"cargo test -p wind-capture --lib --locked","exit":0,"test_count":34,"result":"pass"}
-{"command":"cargo test --workspace --locked","exit":124,"test_count":null,"result":"not_run_to_completion","note":"timed out after 64 seconds; no final test result"}

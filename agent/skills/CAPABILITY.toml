@@ -1,0 +1,18 @@
+# CAPABILITY.toml — WA08 versioned skills
+schema_version = 1
+id = "skills"
+root = "agent/skills"
+crates = ["agent/skills/wind-skills"]
+public_entrypoints = ["wind-skills"]
+owned_tables = ["skill_versions", "skill_installations"]
+owned_state_machines = [
+  "skill_manifest",
+  "skill_resolution",
+  "skill_installation",
+  "skill_generation",
+]
+dependencies = ["kernel", "security"]
+test_commands = [
+  "cargo test -p wind-skills --locked",
+  "cargo test -p wind-runtime --test memory_skills_gates --locked",
+]

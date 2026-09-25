@@ -1,6 +1,6 @@
 //! Phase 3 — credential pool and quota coordination (ADR-017 §3.4, §6).
 //!
-//! The seven mandatory scenarios from `.tasks/phase3_task.md` §4:
+//! The seven mandatory scenarios from `docs/adr/ADR-016-model-cost-access-policy.md` §4:
 //!
 //! 1. 429 on one key switches to an independent key immediately
 //! 2. keys sharing a quota group receive the shared cooldown

@@ -1,0 +1,47 @@
+# CAPABILITY.toml — user-facing vertical features
+# Split out of the former integrations/CAPABILITY.toml when the tree moved
+# concrete features out of the integration framework. Capability ids are
+# referenced by CAPABILITY.toml `dependencies` lists, so `id` values are stable.
+schema_version = 1
+id = "features"
+root = "features"
+crates = [
+  "features/coding/wind-integration-vscode",
+  "features/browser/wind-integration-browser",
+  "features/desktop-control/wind-integration-desktop",
+  "features/recording/wind-capture",
+  "features/research/wind-integration-research",
+  "features/film/unity/wind-integration-unity",
+  "features/film/unreal/wind-integration-unreal",
+  "features/film/blender/wind-integration-blender",
+  "features/film/meshy/wind-integration-meshy",
+]
+public_entrypoints = [
+  "wind-integration-vscode",
+  "wind-integration-browser",
+  "wind-integration-desktop",
+  "wind-capture",
+  "wind-integration-research",
+  "wind-integration-unity",
+  "wind-integration-unreal",
+  "wind-integration-blender",
+  "wind-integration-meshy",
+]
+owned_tables = []
+owned_state_machines = [
+  "capture_session",
+  "encoder_selection",
+  "interaction_lease",
+  "research_provenance",
+  "segment_ledger",
+  "unity_bridge_recovery",
+  "unreal_bridge_recovery",
+]
+dependencies = ["execution", "intelligence", "kernel", "security", "workspace"]
+test_commands = [
+  "cargo test -p wind-integration-vscode -p wind-integration-browser -p wind-integration-desktop -p wind-capture --locked",
+  "cargo test -p wind-integration-research -p wind-integration-unity -p wind-integration-unreal -p wind-integration-blender -p wind-integration-meshy --locked",
+  "cargo test -p wind-runtime --test integration_gate_browser --test integration_gate_desktop --test integration_gate_mcp --locked",
+  "cargo test -p wind-runtime --test recording_gates --locked",
+  "cargo test -p wind-runtime --test engine_recovery --locked",
+]

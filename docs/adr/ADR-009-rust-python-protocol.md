@@ -4,7 +4,7 @@
 - Owner: `wind-ipc` + python worker
 - Ngày: 2026-09-11
 - Giai đoạn sử dụng: G05 (mẫu kiểm chứng ở G00)
-- Nguồn: [authority boundary](../01-authority-boundary.md), [kế hoạch tổng — G05](../../windagent_development_plan.md)
+- Nguồn: [authority boundary](../01-authority-boundary.md) — kế hoạch tổng (G05) đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 

@@ -129,7 +129,7 @@ jobs:
 
   # P01 architecture guardrails: dependency direction, forbidden imports,
   # cycles, file size, module boundaries, public surface. The suites live at
-  # tests/architecture/*.rs and are registered by crates/wind-architecture-tests
+  # tests/architecture/*.rs and are registered by tests/architecture/crates/wind-architecture-tests
   # so they run here and in `cargo test --workspace`.
   ci-architecture:
     name: ci-architecture

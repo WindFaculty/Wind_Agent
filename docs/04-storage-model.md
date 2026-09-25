@@ -1,195 +1,112 @@
 # Storage Model
 
-## SQLite Storage
+## 1. Layout
 
 ```text
-.wind/
+<workspace>/.wind/                        StoragePaths::DEFAULT_RUNTIME_DIR
 │
-├── wind.db
-├── wind.db-wal
-├── wind.db-shm
-│
-├── artifacts/
-│   ├── sessions/
-│   ├── tasks/
-│   ├── agents/
-│   └── generated/
-│
-├── snapshots/
-│   ├── sessions/
-│   ├── workspaces/
-│   └── recovery/
-│
-├── checkpoints/
-│
-├── logs/
-│   ├── runtime/
-│   ├── agents/
-│   ├── tools/
-│   ├── providers/
-│   └── audit/
-│
-├── screenshots/
-│
-├── recordings/
-│   ├── segments/
-│   ├── final/
-│   └── recovery/
-│
-├── browser/
-│   ├── profiles/
-│   └── downloads/
-│
-├── cache/
-│   ├── context/
-│   ├── model/
-│   ├── code-index/
-│   └── retrieval/
-│
-├── python/
-│   ├── worker.pid
-│   ├── worker.sock
-│   └── logs/
-│
-└── backups/
+├── state/
+│   └── wind.db                           SQLite (WAL) + wind.db-wal / wind.db-shm
+├── runtime/
+│   └── writer.lock.db                    single-writer ownership lock
+├── artifacts/                            filesystem-authoritative bytes
+├── snapshots/                            derived state
+├── backups/
+├── intelligence/                         code-intelligence index (local)
+├── tmp/                                  atomic-write staging
+└── quarantine/                           recovery quarantine
 ```
 
-## SQLite Authority Tables
+Nguồn: `infrastructure/platform/wind-platform/src/database/paths.rs`
+(`StoragePaths`). Root chỉ được derive từ workspace **đã resolve**; `cwd` ngẫu nhiên
+không bao giờ thành authority. `StoragePaths::ensure()` tạo layout idempotent và
+fail closed khi vị trí không dùng được.
+
+## 2. Schema authority: 10 forward-only migration
+
+`migrations/sqlite/0001_initial.sql` … `migrations/sqlite/0010_control_execution_waiting_approval.sql`,
+embed lúc build qua
+`infrastructure/platform/wind-platform/src/database/migration.rs` (`MIGRATIONS`).
+Migration đã release là bất biến: checksum (chuẩn hoá LF) lệch thì startup dừng,
+không tự sửa lịch sử. Mỗi migration chạy trong transaction `BEGIN IMMEDIATE` riêng
+và ghi vào bảng `schema_versions` (version, name, checksum, applied_at).
+
+| # | File | Nhóm bảng |
+|---|---|---|
+| 1 | `migrations/sqlite/0001_initial.sql` | `principals`, `workspaces`, `sessions`, `turns`, `events`, `command_idempotency` |
+| 2 | `migrations/sqlite/0002_task_agent_artifact_snapshot.sql` | `tasks`, `task_attempts`, `agents`, `agent_runs`, `artifacts`, `artifact_orphans`, `snapshots` |
+| 3 | `migrations/sqlite/0003_model_gateway.sql` | `model_requests`, `model_usage`, `turn_messages`, `model_tool_calls` |
+| 4 | `migrations/sqlite/0004_tool_runtime.sql` | `tool_operations`, `tool_attempts`, `tool_results`, `approval_requests`, `approval_decisions`, `verification_runs`, `file_checkpoints`, `process_registry` |
+| 5 | `migrations/sqlite/0005_working_set.sql` | `working_sets` |
+| 6 | `migrations/sqlite/0006_delegation.sql` | `task_specs`, `task_edges`, `task_assignments`, `worker_results`, `budget_reservations`, `resource_leases`, `resource_grants` |
+| 7 | `migrations/sqlite/0007_control_execution.sql` | `control_executions` |
+| 8 | `migrations/sqlite/0008_control_execution_lifecycle.sql` | `ALTER TABLE control_executions` thêm `cancel_requested_at`, `reconciled_at`, `reconcile_json` |
+| 9 | `migrations/sqlite/0009_integration_dispatch.sql` | `integration_operations`, `integration_receipts` |
+| 10 | `migrations/sqlite/0010_control_execution_waiting_approval.sql` | `ALTER TABLE control_executions` thêm trạng thái `WAITING_APPROVAL`, giữ nguyên dữ liệu cũ |
+
+Ngoài migration, `schema_versions` được tạo bởi runner và `writer.lock.db` là
+lock ownership, không nằm trong SQL migration.
+
+Quy tắc quan trọng viết ngay trong migration: `turns_one_nonterminal_idx` —
+mỗi session có **tối đa một** turn không terminal (`CREATED`/`RUNNING`).
+
+Bảng `owned_tables` theo capability: `docs/architecture/capability-catalog.json`
+(đọc để biết ai được quyền ghi bảng nào).
+
+## 3. SQLite concurrency
 
 ```text
-wind.db
-
-principals
-workspaces
-repositories
-
-sessions
-session_snapshots
-turns
-
-tasks
-task_dependencies
-task_attempts
-
-agents
-agent_runs
-agent_relationships
-agent_messages
-
-plans
-plan_steps
-
-tool_calls
-tool_results
-
-approvals
-
-events
-
-artifact_metadata
-
-model_requests
-model_usage
-
-provider_instances
-provider_health
-
-leases
-heartbeats
-
-checkpoints
-
-memories
-memory_links
-
-skills
-plugins
-mcp_servers
-
-idempotency_keys
-
-audit_entries
-
-schema_versions
+open_writer (infrastructure/platform/wind-platform/src/database/connection.rs)
+  ├── journal_mode = WAL        (verify, fail nếu không phải WAL)
+  ├── foreign_keys = ON         (verify)
+  ├── synchronous  = NORMAL | FULL   (Durability::Normal | Durability::Full)
+  └── busy_timeout = ConnectionSettings::busy_timeout_ms
 ```
 
-## Filesystem Authority
+- Mọi connection **assert** invariant thay vì tin rằng process trước đã cấu
+  hình: `configure_writer` / `configure_reader` trả `StorageError::Invariant` nếu
+  sai.
+- `open_reader` dùng `SQLITE_OPEN_READ_ONLY | SQLITE_OPEN_NO_MUTEX` và chỉ kiểm
+  những pragma có ý nghĩa với reader.
+- `Storage::open` = acquire ownership lock → `integrity_check` → `migrate` →
+  start writer thread → start read pool. Fail closed khi lock bị giữ, DB hỏng,
+  root sai hoặc migration lỗi.
+- **Một writer, nhiều reader.** `WriterHandle` chạy một thread
+  `wind-storage-writer` với `sync_channel` có sức chứa
+  (`StorageOptions::writer_queue_size`, mặc định 1024) và
+  `enqueue_timeout_ms` (mặc định 250). Mỗi unit of work là một
+  `BEGIN IMMEDIATE` transaction; subscriber chỉ được publish **sau** `commit`.
+- Business runtime chỉ thấy `WriteTx` / `ReadConn`; `WriteTx::raw()` chỉ dành cho
+  storage adapter và test của chính storage. Platform không bao giờ biết
+  `Turn`/`Session`/`ToolCall` là gì.
+
+## 4. Filesystem authority
 
 ```text
-SQLite:
-    authoritative metadata
+SQLite:     authoritative metadata
+Filesystem: authoritative bytes
+```
 
-Filesystem:
-    authoritative bytes
+Artifact được ghi theo thứ tự (ADR-004,
+`infrastructure/platform/wind-platform/src/filesystem/atomic.rs`):
 
-Example:
-
-artifacts table
-──────────────────────────────────────────
-artifact_id
-session_id
-kind
-path
-sha256
-size
-created_at
-version
-provenance
-
-
-.wind/artifacts/
-──────────────────────────────────────────
-a7/
-  a7f9.../
-      artifact.bin
-
-
-DB commit order:
-
+```text
 1. write temp file
-2. fsync temp file
+2. flush/fsync temp file
 3. atomic rename
 4. SQLite transaction
-5. insert metadata
+5. insert metadata (artifacts: storage_key, content_hash, size, provenance, status)
 6. commit
-
-On failure:
-orphan scanner cleans unreferenced files.
 ```
 
-## SQLite Concurrency Model
+Nếu chết giữa bước 3 và 5, file tồn tại nhưng metadata chưa trỏ tới nó; orphan
+scanner ghi vào `artifact_orphans` để xử lý. Nếu chết trước bước 3, file nằm trong
+`.wind/tmp` — vùng dọn an toàn.
 
-```text
-SQLite
- │
- ├── WAL mode
- ├── foreign_keys = ON
- ├── synchronous = NORMAL
- ├── busy_timeout
- └── bounded writer authority
-          │
-          ▼
-     Storage Writer
-          │
-          ├── Session mutations
-          ├── Task mutations
-          ├── Event append
-          ├── Agent mutations
-          └── Approval mutations
+## 5. Idempotency
 
-
-Multiple Rust async tasks
-          │
-          ▼
-Command Channel
-          │
-          ▼
-SQLite Writer
-          │
-          ▼
-Single authoritative commit ordering
-
-
-Readers:
-multiple concurrent read connections
-```
+`command_idempotency(scope, idempotency_key, command_id, command_kind,
+payload_hash, disposition, committed_version, event_cursor, result,
+received_at)` là bảng duy nhất cho idempotency của command. Cùng key + cùng
+payload → trả lại receipt cũ, không mutation mới; cùng key + payload khác →
+conflict, không ghi.

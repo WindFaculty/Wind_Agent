@@ -1,4 +1,4 @@
-//! Phase 7 — integration acceptance suite (ADR-017 §9, `.tasks/phase7_task.md`).
+//! Phase 7 — integration acceptance suite (ADR-017 §9, `docs/adr/ADR-017-standalone-router-service-and-request-lifecycle.md`).
 //!
 //! Twelve mandatory scenarios, exercised at both the `RouterService` seam and
 //! over the real REST/SSE surface:

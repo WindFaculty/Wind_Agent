@@ -73,23 +73,31 @@ States: `CREATED`, `READY`, `RUNNING`, `WAITING_MODEL`, `WAITING_TOOL`, `WAITING
 
 Bảng đầy đủ: [lifecycle-contracts §5](../architecture/lifecycle-contracts.md). Python failure khi `WAITING_INTELLIGENCE` → `RECOVERING` → fallback deterministic (invariants 42/100); stale response bị bỏ theo generation/request ID.
 
-## 6. ToolAttempt
+## 6. ToolOperation / ToolAttempt
 
-`tool_calls`: `REQUESTED`, `VALIDATED`, `APPROVAL_REQUIRED`, `AUTHORIZED`, `DISPATCHED`, `COMPLETED`, `FAILED`, `DENIED`, `CANCELLED`.
-`tool_attempts`: `PREPARED`, `DISPATCHING`, `RUNNING`, terminal `SUCCEEDED|FAILED|CANCELLED`; `effect_status`: `NONE`, `COMMITTED`, `PARTIAL`, `UNKNOWN`.
+Nguồn chuẩn: `runtime/execution/wind-tooling/src/lifecycle/tool_state.rs`.
+
+`tool_operations`: `CREATED`, `VALIDATED`, `AUTHORIZED`, `WAITING_APPROVAL`,
+`DISPATCHING`, `DISPATCHED`, `SUCCEEDED`, `FAILED`, `DENIED`, `CANCELLED`,
+`OUTCOME_UNKNOWN`. Terminal = `SUCCEEDED|FAILED|DENIED|CANCELLED`; `OUTCOME_UNKNOWN`
+**không** terminal và là trạng thái duy nhất có thể đã tạo side effect
+(`may_have_side_effect` = `DISPATCHING|DISPATCHED|OUTCOME_UNKNOWN`).
+`tool_attempts`: `PREPARED`, `DISPATCHING`, `RUNNING`, `EXITED`, `KILLED`, `FAILED`,
+`OUTCOME_UNKNOWN`. `effect_status`: `NONE`, `COMMITTED`, `PARTIAL`, `UNKNOWN`.
 
 | FROM | COMMAND/TRIGGER | GUARD | TO | EVENT | SIDE EFFECT | ERROR |
 |---|---|---|---|---|---|---|
-| — | model tool call | call ID canonical | REQUESTED | `tool.call.requested` | — | — |
-| REQUESTED | validate | tool tồn tại + args hợp lệ | VALIDATED | `tool.call.validated` | — | `INVALID_COMMAND` |
-| VALIDATED | policy | allow/ask/deny | APPROVAL_REQUIRED/AUTHORIZED/DENIED | `tool.call.*` | — | `POLICY_DENIED` |
-| APPROVAL_REQUIRED | grant | decision khớp operation hash | AUTHORIZED | `approval.granted` | — | `APPROVAL_MISMATCH` |
-| APPROVAL_REQUIRED | deny/expire | — | DENIED | `approval.denied/expired` | **không gọi executor** | `APPROVAL_DENIED`/`APPROVAL_EXPIRED` |
-| AUTHORIZED | persist attempt | ghi ledger trước dispatch | DISPATCHING | `tool.call.started` | ghi PREPARED | `STORAGE_ERROR` |
-| DISPATCHING | executor nhận | sandbox profile resolve | RUNNING | `tool.call.started` | process/job object | `SANDBOX_UNAVAILABLE` |
-| RUNNING | kết quả rõ | — | COMPLETED/FAILED | `tool.call.completed/failed` | ghi `effect_status` | `ToolError` |
-| RUNNING | cancel/timeout | — | CANCELLED | `tool.call.failed` | `TerminateJobObject` | `CANCELLED` |
-| DISPATCHING/RUNNING | crash | — | (giữ nguyên) | `recovery.started` | `effect_status=UNKNOWN` tới reconcile | `EFFECT_UNKNOWN_REQUIRES_RECONCILE` |
+| — | model tool call | call ID canonical | CREATED | `tool.call.requested` | — | — |
+| CREATED | validate | tool tồn tại + args hợp lệ | VALIDATED | `tool.call.validated` | — | `INVALID_COMMAND` |
+| VALIDATED | policy | allow/ask/deny | WAITING_APPROVAL/AUTHORIZED/DENIED | `tool.call.*` | — | `POLICY_DENIED` |
+| WAITING_APPROVAL | grant | decision khớp operation hash | AUTHORIZED | `approval.granted` | — | `APPROVAL_MISMATCH` |
+| WAITING_APPROVAL | deny/expire | — | DENIED | `approval.denied/expired` | **không gọi executor** | `APPROVAL_DENIED`/`APPROVAL_EXPIRED` |
+| AUTHORIZED | persist operation | ghi operation trước dispatch | DISPATCHING | `tool.call.started` | ghi attempt PREPARED | `STORAGE_ERROR` |
+| DISPATCHING | persist attempt | ghi attempt trước side effect | DISPATCHING | — | attempt `DISPATCHING` | `STORAGE_ERROR` |
+| DISPATCHING | executor nhận | sandbox profile resolve | DISPATCHED (attempt `RUNNING`) | `tool.call.started` | process/job object | `SANDBOX_UNAVAILABLE` |
+| DISPATCHED | kết quả rõ | — | SUCCEEDED/FAILED (attempt `EXITED`/`FAILED`) | `tool.call.completed/failed` | ghi `effect_status` | `ToolError` |
+| DISPATCHING/DISPATCHED | cancel/timeout | — | CANCELLED (attempt `KILLED`) | `tool.call.failed` | `TerminateJobObject` | `CANCELLED` |
+| DISPATCHING/DISPATCHED | crash | — | OUTCOME_UNKNOWN | `recovery.started` | `effect_status=UNKNOWN` tới reconcile | `EFFECT_UNKNOWN_REQUIRES_RECONCILE` |
 
 Điều kiện bắt buộc: không `RUNNING` nếu chưa ghi attempt DISPATCHING; deny/expire không bao giờ tới executor; UNKNOWN không tự retry trừ khi idempotent (ADR-007).
 

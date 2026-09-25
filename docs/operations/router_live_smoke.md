@@ -38,8 +38,8 @@ worker, submit dataset qua REST/SSE), rồi ghi evidence vào
 
 | Tệp | Nội dung |
 |---|---|
-| `report.json` | dataset/config/binary SHA-256, service version, per-task state/elapsed/attempts/reward/usage, router metrics text |
-| `environment.txt` | git HEAD, rustc, OS, SHA-256 binary/config/dataset |
+| `evidence/router-live-smoke/<utc>/report.json` | dataset/config/binary SHA-256, service version, per-task state/elapsed/attempts/reward/usage, router metrics text |
+| `evidence/router-live-smoke/<utc>/environment.txt` | git HEAD, rustc, OS, SHA-256 binary/config/dataset |
 
 ## 4. Kết quả ghi nhận (2026-09-17)
 
@@ -69,5 +69,5 @@ cost         $0.00 (free tier)
 |---|---|---|
 | `OPENROUTER_API_KEY is required` | Thiếu env | Đặt biến rồi chạy lại |
 | `wind-router never became ready` | Bind/DB lỗi khi khởi động | Chạy binary trực tiếp với cùng env để xem log |
-| Nhiều task `Failed` với `ModelNotFound` | Model free bị delist/đổi tên | Cập nhật `router.json` + `dataset.json` sang model free còn trong catalog |
+| Nhiều task `Failed` với `ModelNotFound` | Model free bị delist/đổi tên | Cập nhật `fixtures/router_live_smoke/router.json` + `fixtures/router_live_smoke/dataset.json` sang model free còn trong catalog |
 | `Unauthorized` | Token không khớp giữa script và client | Xem `WIND_ROUTER_TOKEN` trong tiến trình test |

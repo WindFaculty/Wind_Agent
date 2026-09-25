@@ -1,14 +1,16 @@
 # Session runtime (G02)
 
-Trạng thái: triển khai G02. Nguồn quyết định: [ADR-002](../adr/ADR-002-session-turn-task-agent-lifecycle.md), [ADR-003](../adr/ADR-003-state-event-idempotency.md), [lifecycle-contracts](lifecycle-contracts.md), [idempotency](../contracts/idempotency.md).
+Trạng thái: triển khai G02; cập nhật layout sau khi cây thư mục được dịch lại. Nguồn quyết định: [ADR-002](../adr/ADR-002-session-turn-task-agent-lifecycle.md), [ADR-003](../adr/ADR-003-state-event-idempotency.md), [lifecycle-contracts](lifecycle-contracts.md), [idempotency](../contracts/idempotency.md).
 
-Crates: `wind-command-runtime`, `wind-session-runtime`, `wind-event-runtime`, `wind-workspace`, compose bởi `wind-app::Runtime`.
+Crates: `agent/session/wind-session` (domain + lifecycle + recovery),
+`infrastructure/adapters/wind-adapters/src/messaging` (command runtime + event
+store), `runtime/workspace/wind-workspace`, compose bởi `runtime/wind-runtime`.
 
 ## 1. Vertical slice
 
 ```text
-CLI → wind-app Runtime → CommandRuntime → SessionCommandHandler
-    → SessionService (domain transition)
+CLI → wind-runtime → command runtime → session command handler
+    → session domain transition (agent/session/wind-session/src/domain/state.rs)
     → SessionRepository + EventRepository (một transaction)
     → CommandIdempotencyRepository (cùng transaction)
     → COMMIT → CommandReceipt (accepted) → publish sau commit
@@ -33,7 +35,7 @@ State: `CREATED`, `ACTIVE`, `PAUSED`, `COMPLETED`, `CANCELLED`, `FAILED` (+ `arc
 
 Sai chuyển → `INVALID_TRANSITION` (Conflict); session terminal không mở lại. Fork từ ACTIVE được hỗ trợ (demo G02 §36 cần); bảng canonical chỉ yêu cầu tối thiểu terminal.
 
-Domain transition nằm ở `wind-domain::state` (thuần, unit-tested); repository không tự quyết transition (G02-03 §Quy tắc).
+Domain transition nằm ở `agent/session/wind-session/src/domain/state.rs` (`session_transition`, thuần, unit-tested); repository không tự quyết transition (G02-03 §Quy tắc).
 
 ## 3. Command + idempotency
 
@@ -61,7 +63,7 @@ Scope idempotency = `principal + workspace + command kind` (`command_idempotency
 
 ## 5. Turn/task/agent state (chuẩn bị G03)
 
-`wind-domain::state` định nghĩa đủ `TurnState`, `TurnPhase`, `TaskState`, `AgentState`; bảng `turns/tasks/agents/agent_runs` persist chúng. G02 chỉ tạo fixture (`Runtime::seed_turn_fixture`) — không có scheduler, không gọi model/tool.
+`agent/wind-agent/src/domain/state.rs` định nghĩa đủ `TurnState`, `TurnPhase`, `TaskState`, `AgentState`; bảng `turns/tasks/agents/agent_runs` persist chúng. G02 chỉ tạo fixture — không có scheduler, không gọi model/tool.
 
 ## 6. Snapshot/projection
 
@@ -71,4 +73,4 @@ Scope idempotency = `principal + workspace + command kind` (`command_idempotency
 
 ## 7. Workspace authority
 
-`wind-workspace` canonicalize root trước khi đăng ký (`WorkspaceRepository.find_by_root`), workspace thuộc một principal; principal local derive từ host, không lấy từ payload. Storage root resolve từ config sau khi workspace đã resolve — cwd ngẫu nhiên không thành authority (G02-01).
+`runtime/workspace/wind-workspace` canonicalize root trước khi đăng ký (`WorkspaceRepository.find_by_root`), workspace thuộc một principal; principal local derive từ host, không lấy từ payload. Storage root resolve từ config sau khi workspace đã resolve — cwd ngẫu nhiên không thành authority (G02-01).

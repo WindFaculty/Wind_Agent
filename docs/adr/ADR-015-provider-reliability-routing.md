@@ -4,7 +4,7 @@
 - Owner: model gateway
 - Ngày: 2026-09-16
 - Giai đoạn sử dụng: P35 trở đi
-- Nguồn: [model gateway](../../WIND_AGENT_RUNTIME.md), [ADR-008](ADR-008-stream-commitment-and-budget.md), P34 canary evidence
+- Nguồn: [model gateway](../07-model-gateway.md), [ADR-008](ADR-008-stream-commitment-and-budget.md), P34 canary evidence — `WIND_AGENT_RUNTIME.md` đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 
@@ -30,14 +30,14 @@ P34 benchmark cho thấy provider reliability là điểm yếu chính:
 
 ## 3. Quyết định
 
-1. **Canonical failure model** (`wind-model/src/domain/error.rs`):
+1. **Canonical failure model** (`services/router/wind-model/src/domain/error.rs`):
    `ProviderError` là normalized error. Bổ sung các kind
    `SERVICE_UNAVAILABLE`, `OVERLOADED`, `MODEL_UNAVAILABLE`, `MODEL_NOT_FOUND`,
    `CONTENT_FILTERED`, `PROTOCOL_VIOLATION`; thêm `FailureScope`
    (Request/Model/Provider/Credential/Global) và `RetryDirective`
    (same route / same provider other model / other provider).
-2. **Normalization** thuộc adapter (`wind-adapters/src/providers/normalize.rs`,
-   gọi từ `openrouter_parse.rs`): kết hợp HTTP status + provider code + marker
+2. **Normalization** thuộc adapter (`infrastructure/adapters/wind-adapters/src/providers/normalize.rs`,
+   gọi từ `infrastructure/adapters/wind-adapters/src/providers/openrouter_parse.rs`): kết hợp HTTP status + provider code + marker
    hẹp trong body + transport kind. 401 + "temporarily unavailable" là
    `SERVICE_UNAVAILABLE`; 401 + "invalid api key" là `AUTHENTICATION`. Không rõ
    thì giữ default theo status (401 vẫn là auth) chứ không đoán transient.
@@ -45,16 +45,16 @@ P34 benchmark cho thấy provider reliability là điểm yếu chính:
    rate limit/model-scope chuyển route ngay; auth/permission/invalid
    request/context/content-filter là terminal. Exponential backoff có bounded
    jitter; `Retry-After` được ưu tiên trong bounded limit.
-4. **Provider health runtime-only** (`wind-model/src/routing/health.rs`), keyed
+4. **Provider health runtime-only** (`services/router/wind-model/src/routing/health.rs`), keyed
    theo provider instance và shared process-wide: `RateLimited`, `AuthFailed`,
    `CircuitOpen` + cooldown; sau cooldown chỉ một half-open probe.
 5. **Circuit breaker**: threshold 3 lần fail trong window 30s, cooldown 30s,
    1 probe. Chỉ provider-scope transient failures tăng counter; rate limit,
    auth, model-scope, request-scope không tăng (spec §19/§22/§28).
-6. **Routing budget per request** (`wind-model/src/routing/budget.rs`):
+6. **Routing budget per request** (`services/router/wind-model/src/routing/budget.rs`):
    max total attempts (6), provider switches (3), model switches (3); route đã
    bỏ đi không được quay lại (chống A→B→A).
-7. **Route candidate** (`wind-model/src/routing/candidate.rs`): fallback chỉ
+7. **Route candidate** (`services/router/wind-model/src/routing/candidate.rs`): fallback chỉ
    được chọn khi vượt capability gate và budget gate trước dispatch.
 8. **Stream safety**: `FailurePhase` phân biệt NotDispatched/RequestSent/
    StreamStarted/PartialOutput/ToolCallEmitted. Sau `PartialOutput` hoặc
@@ -92,15 +92,15 @@ P34 benchmark cho thấy provider reliability là điểm yếu chính:
 
 ## 7. Evidence
 
-- `core/model/wind-model/tests/provider_reliability.rs` — 18 tests:
+- `services/router/wind-model/tests/provider_reliability.rs` — 18 tests:
   fallback 429, cooldown shared, circuit breaker + concurrent storm, exhaustion,
   model-scope, auth terminal, invalid request terminal, context health-neutral,
   tool-call terminal, partial output terminal, pre-stream fallback, budget,
   retry-then-recover, capability-incompatible fallback.
-- `adapters/wind-adapters/tests/provider_fault_matrix.rs` — 6 tests: full fault
+- `infrastructure/adapters/wind-adapters/tests/provider_fault_matrix.rs` — 6 tests: full fault
   matrix theo kind, tool-call disconnect, Retry-After cooldown, 503 burst,
   auth, context.
-- `adapters/wind-adapters/src/providers/normalize.rs` — unit tests cho KiraAI
+- `infrastructure/adapters/wind-adapters/src/providers/normalize.rs` — unit tests cho KiraAI
   429 (tiếng Việt), 401 temporary outage, 401 auth thật, OpenRouter matrix.
 
 ## 8. Điều kiện còn lại
@@ -108,3 +108,12 @@ P34 benchmark cho thấy provider reliability là điểm yếu chính:
 - Half-open probe chỉ chạy trong process; nhiều process cùng provider sẽ có
   health độc lập (chấp nhận cho single-process runtime hiện tại).
 - Chưa có adaptive routing/scoring; thứ tự route vẫn do cấu hình quyết định.
+
+## Ghi chú sau cấu trúc 2026-09
+
+Quyết định giữ nguyên; chỉ cập nhật vị trí file sau khi cây thư mục được dọn lại:
+
+- core/model/wind-model/ → services/router/wind-model/.
+- wind-adapters/ (viết tắt) → infrastructure/adapters/wind-adapters/.
+- Tài liệu nguồn WIND_AGENT_RUNTIME.md đã bị xoá; dùng
+  [model gateway](../07-model-gateway.md) làm tài liệu nguồn thay thế.

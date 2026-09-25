@@ -5,7 +5,7 @@
 - Ngày: 2026-09-11
 - Cập nhật FX01: 2026-09-21
 - Giai đoạn sử dụng: G02–G04
-- Nguồn: [turn execution](../02-turn-execution.md), [agent/task model](../03-agent-and-task-model.md), [G00 §6.1](../development/phase-01/g00-architecture-and-contracts.md)
+- Nguồn: [turn execution](../02-turn-execution.md), [agent/task model](../03-agent-and-task-model.md) — tài liệu G00 đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 

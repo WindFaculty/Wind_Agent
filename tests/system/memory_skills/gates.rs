@@ -435,7 +435,7 @@ fn wa08_t06_idempotent_collection_pins_and_revoke() {
 /// current tools and carries valid provenance.
 #[test]
 fn wa08_builtin_repo_tour_package_conforms() {
-    let package = repo_root().join("skills/builtin/repo-tour/1.0.0");
+    let package = repo_root().join("agent/skills/builtin/repo-tour/1.0.0");
     let manifest_text = std::fs::read_to_string(package.join("manifest.toml")).unwrap();
     let manifest: SkillManifest = toml::from_str(&manifest_text).unwrap();
     assert!(manifest.validate().is_ok());

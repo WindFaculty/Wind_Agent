@@ -1,18 +1,29 @@
 # Recording Architecture
 
+Owner: `wind-capture` tại `features/recording/wind-capture/src/` —
+`features/recording/wind-capture/src/control/recording.rs` (recording state
+machine), `features/recording/wind-capture/src/video/` +
+`features/recording/wind-capture/src/audio/` (capture source),
+`features/recording/wind-capture/src/encoding/` (encoder selection),
+`features/recording/wind-capture/src/segments/` (container, disk, export,
+recovery), `features/recording/wind-capture/src/disk.rs` +
+`features/recording/wind-capture/src/retention.rs`,
+`features/recording/wind-capture/src/worker/recording.rs`. Media I/O nằm sau
+port; grant contract tới từ `wind-integration-sdk` + `wind-security`.
+
+Automation điều khiển nằm ở
+`features/desktop-control/wind-integration-desktop/src/` và **không** được bypass
+policy của desktop action (invariant 71).
+
 ```text
-Video Intelligence — Python
+Video Intelligence — advisory (storyboard / scene plan)
           │
-          │ storyboard / scene plan
           ▼
-Rust Video Controller
+Rust Video Controller  (wind-capture)
           │
-          ├── Desktop Action Runtime
-          │
+          ├── Desktop Action Runtime  (wind-integration-desktop)
           ├── IDE Automation
-          │
-          ├── Browser Automation
-          │
+          ├── Browser Automation  (wind-integration-browser)
           └── Presentation Automation
           │
           ▼
@@ -41,3 +52,7 @@ Recording State Machine
           ▼
       MP4 Remux
 ```
+
+Bằng chứng kỹ thuật: [SP-07-recording.md](architecture/spikes/SP-07-recording.md)
+và `spikes/SP-07-recording/evidence/run.json` (2 PASS / 5 BLOCKED — capture bị
+hoãn; state machine của `wind-capture` là phần đã implement).

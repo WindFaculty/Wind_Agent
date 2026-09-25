@@ -12,7 +12,7 @@
 #
 # This file is read by:
 #   * `wind deps check --debt architecture-debt.toml` (dependency violations);
-#   * `crates/wind-architecture-tests` (all six tests/architecture suites).
+#   * `tests/architecture/crates/wind-architecture-tests` (all six tests/architecture suites).
 #
 # Historically every entry carried `remove_by_phase`, and the stale check still
 # fails when an entry stops matching a raw violation, so the file cannot

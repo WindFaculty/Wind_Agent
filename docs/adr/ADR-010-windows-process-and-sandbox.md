@@ -4,7 +4,7 @@
 - Owner: Windows systems/security
 - Ngày: 2026-09-11
 - Giai đoạn sử dụng: G04/G05
-- Nguồn: [security boundaries](../12-security-boundaries.md), [G00 §7](../development/phase-01/g00-architecture-and-contracts.md)
+- Nguồn: [security boundaries](../12-security-boundaries.md) — tài liệu G00 đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 

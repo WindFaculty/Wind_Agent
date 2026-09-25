@@ -4,7 +4,7 @@
 - Owner: model gateway (policy) + provider catalog (classification)
 - Ngày: 2026-09-16
 - Giai đoạn sử dụng: P36 trở đi
-- Nguồn: [ADR-015](ADR-015-provider-reliability-routing.md), [model gateway](../../WIND_AGENT_RUNTIME.md), P35 smoke evidence, P36 2-task smoke + FREE_ONLY canary (`benchmark_runs/terminal_bench_2_1/p36_smoke/SMOKE_SUMMARY.md`)
+- Nguồn: [ADR-015](ADR-015-provider-reliability-routing.md), [model gateway](../07-model-gateway.md), P35 smoke evidence, P36 2-task smoke + FREE_ONLY canary (`benchmark_runs/terminal_bench_2_1/p36_smoke/SMOKE_SUMMARY.md`) — `WIND_AGENT_RUNTIME.md` đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 
@@ -32,7 +32,7 @@ nhưng router không biết giá model. Hệ quả:
 
 ## 3. Quyết định
 
-1. **Canonical vocabulary** (`wind-model/src/domain/access.rs`):
+1. **Canonical vocabulary** (`services/router/wind-model/src/domain/access.rs`):
    - `ModelCostClass { Free, Paid, Unknown }` — không dùng `is_free: bool` vì
      boolean không phân biệt Paid với "metadata unavailable".
    - `CostRoutingMode { FreeOnly, AuthorizedPaidFallback }`, default
@@ -82,7 +82,7 @@ nhưng router không biết giá model. Hệ quả:
    Khi toàn bộ candidate bị deny: terminal `MODEL_ACCESS_DENIED`
    (`ProviderErrorKind` mới, additive) với details `routing_mode`,
    `policy_revision`, số lượng `paid_not_authorized`/`unknown_model_cost`.
-6. **Config** (`providers.toml`, optional, backward-compatible):
+6. **Config** (`config/providers.toml`, optional, backward-compatible):
    ```toml
    [routing.cost]
    mode = "free_only"            # free_only | authorized_paid_fallback
@@ -153,17 +153,17 @@ COST-12 No credential or secret appears in access diagnostics.
 
 ## 7. Evidence
 
-- `core/model/wind-model/src/domain/access.rs` — unit tests (roundtrip,
+- `services/router/wind-model/src/domain/access.rs` — unit tests (roundtrip,
   fail-closed, provider+model scope).
-- `core/model/wind-model/src/domain/pricing.rs` — `pricing_cost_class` unit
+- `services/router/wind-model/src/domain/pricing.rs` — `pricing_cost_class` unit
   tests (partial/negative/non-finite metadata là Unknown).
-- `core/model/wind-model/src/catalog/static_catalog.rs` — builtin classes +
+- `services/router/wind-model/src/catalog/static_catalog.rs` — builtin classes +
   declared-class-vs-pricing validation.
-- `core/model/wind-model/src/routing/access.rs`, `routing/candidate.rs` —
+- `services/router/wind-model/src/routing/access.rs`, `services/router/wind-model/src/routing/candidate.rs` —
   policy/ranking unit tests.
-- `core/model/wind-model/tests/model_access_policy.rs` — 18 integration tests
+- `services/router/wind-model/tests/model_access_policy.rs` — 18 integration tests
   (COST-01..COST-12, deterministic scripted ports, không network).
-- `platform/wind-platform/src/configuration/provider/tests.rs` — config
+- `infrastructure/platform/wind-platform/src/configuration/provider/tests.rs` — config
   defaults, parse, malformed/duplicate rejection, layering.
 - P35 regression giữ nguyên xanh: `provider_reliability` (20),
   `provider_fault_matrix` (6), `gateway_pipeline`, `stream_invariants` (4),
@@ -179,7 +179,7 @@ COST-12 No credential or secret appears in access diagnostics.
   `ModelAccessPolicyHandle::{authorize_paid,revoke_paid}`,
   `ModelFacade::{access_policy,authorize_paid_model,revoke_paid_model}`,
   `wind models --json` cost_class/authorized/eligible, `wind providers` JSON
-  `routing.cost`). Persist vào `providers.toml` là việc của phase UI.
+  `routing.cost`). Persist vào `config/providers.toml` là việc của phase UI.
 - `PaidDeferredUntilFreeExhausted` chỉ xuất hiện trong exhaustion summary khi
   budget/deadline kết thúc trước khi paid candidate được chạm tới.
 
@@ -218,3 +218,12 @@ P36 giữ nguyên semantics; P37 bịt các lỗ hổng vận hành:
 6. **Observability** — metrics mới: `paid_dispatch_count`,
    `unknown_dispatch_count`, `rate_limit_events`, `cooldown_skips`,
    `routes_exhausted`.
+
+## Ghi chú sau cấu trúc 2026-09
+
+Quyết định giữ nguyên; chỉ cập nhật vị trí file sau khi cây thư mục được dọn lại:
+
+- core/model/wind-model/ → services/router/wind-model/.
+- File cấu hình provider nằm ở `config/providers.toml`.
+- Tài liệu nguồn WIND_AGENT_RUNTIME.md đã bị xoá; dùng
+  [model gateway](../07-model-gateway.md) làm tài liệu nguồn thay thế.

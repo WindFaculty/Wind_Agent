@@ -4,7 +4,7 @@
 - Owner: storage + domain/contracts
 - Ngày: 2026-09-11
 - Giai đoạn sử dụng: G01–G04
-- Nguồn: [storage model](../04-storage-model.md), [G01 §4](../development/phase-01/g01-foundation-and-ci.md), [G02 §4](../development/phase-01/g02-durable-runtime.md)
+- Nguồn: [storage model](../04-storage-model.md) — tài liệu kế hoạch G01/G02 đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 
@@ -35,7 +35,7 @@ Schema SQLite thay đổi qua nhiều giai đoạn. Cần một nguồn schema d
 ## 5. Ảnh hưởng
 
 - G01 tạo migration runner skeleton + version table; G02 thêm bảng MVP.
-- Test `tests/rust/sqlite/` kiểm migrate/rollback/foreign keys.
+- Test `infrastructure/platform/wind-platform/tests/migrations.rs` kiểm migrate/rollback/foreign keys.
 - `schemaversion` hiển thị trong `doctor`.
 
 ## 6. Invariants liên quan

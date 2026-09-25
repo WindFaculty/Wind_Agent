@@ -1,0 +1,18 @@
+# CAPABILITY.toml — WA09 controlled self-evolution
+schema_version = 1
+id = "evolution"
+root = "agent/evolution"
+crates = ["agent/evolution/wind-evolution"]
+public_entrypoints = ["wind-evolution"]
+owned_tables = []
+owned_state_machines = [
+  "candidate_lifecycle",
+  "experiment_lifecycle",
+  "beta_activation",
+  "proposal_lifecycle",
+]
+dependencies = ["kernel"]
+test_commands = [
+  "cargo test -p wind-evolution --locked",
+  "cargo test -p wind-runtime --test beta_isolation_gates --test promotion_gates --locked",
+]

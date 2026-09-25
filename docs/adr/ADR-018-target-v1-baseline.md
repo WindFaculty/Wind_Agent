@@ -4,7 +4,7 @@
 - Owner: runtime composition (task lifecycle) + services/router (request lifecycle); các capability owner theo batch WA02
 - Ngày: 2026-09-17
 - Giai đoạn sử dụng: WA01 trở đi
-- Nguồn: [ADR-017](ADR-017-standalone-router-service-and-request-lifecycle.md), [ADR-004](ADR-004-sqlite-durability-and-writer.md), [ADR-005](ADR-005-filesystem-artifact.md), [ADR-012](ADR-012-schema-and-migration-lifecycle.md), [ADR-013](ADR-013-verification-and-controller-ownership.md), [ADR-015](ADR-015-provider-reliability-routing.md), [kiến trúc đích](../../WindAgent_Target_Architecture_v1.md), WA00 [inventory](../architecture/target-v1/inventory.md), [baseline](../architecture/target-v1/baseline.md), [claim-evidence](../architecture/target-v1/claim-evidence.md), [migration-map](../architecture/target-v1/migration-map.md), [acceptance-matrix](../architecture/target-v1/acceptance-matrix.md)
+- Nguồn: [ADR-017](ADR-017-standalone-router-service-and-request-lifecycle.md), [ADR-004](ADR-004-sqlite-durability-and-writer.md), [ADR-005](ADR-005-filesystem-artifact.md), [ADR-012](ADR-012-schema-and-migration-lifecycle.md), [ADR-013](ADR-013-verification-and-controller-ownership.md), [ADR-015](ADR-015-provider-reliability-routing.md) — bộ tài liệu target v1 (kiến trúc đích, inventory, baseline, claim-evidence, migration-map, acceptance-matrix) đã bị xoá khi dọn lại cây thư mục 2026-09; xem [authority-boundaries](../architecture/authority-boundaries.md) và [capability catalog](../architecture/capability-catalog.json)
 
 ## 1. Vấn đề
 
@@ -81,10 +81,10 @@ Revision `8bf74d5a8f27dc57aa2b7ba1057a008e1f420bd9` + evidence P1–P3 (`artifac
 
 ## 5. Ảnh hưởng
 
-- **Packages**: `crates/wind-router` (owner request), `core/model/wind-model` (thư viện dùng chung), `runtime/wind-runtime` (composition), `adapters/wind-adapters` (tách dần theo batch), `apps/cli` (không đổi contract).
+- **Packages**: `services/router/wind-router` (owner request), `services/router/wind-model` (thư viện dùng chung), `runtime/wind-runtime` (composition), `infrastructure/adapters/wind-adapters` (tách dần theo batch), `apps/cli` (không đổi contract).
 - **Test**: thêm fault test host↔router interleaving (B06), stress process spawn (B01), recovery hold (B02/B03); các suite hiện có giữ nguyên.
 - **Vận hành**: `wind router` admin/metrics là bề mặt chính thức; `WIND_ROUTER_*` env là cấu hình chuẩn; backup/restore giữ nguyên (ADR-005, WA10).
-- **Tài liệu**: inventory/contract-map/migration-map là bản đồ chuẩn; `docs/refactor/migration-ledger.md` chỉ còn giá trị lịch sử.
+- **Tài liệu**: inventory/contract-map/migration-map là bản đồ chuẩn; ledger migration trong docs/refactor/ đã bị xoá khi dọn lại cây thư mục 2026-09.
 
 ## 6. Invariants liên quan
 
@@ -98,13 +98,34 @@ Revision `8bf74d5a8f27dc57aa2b7ba1057a008e1f420bd9` + evidence P1–P3 (`artifac
 ## 7. Evidence
 
 - P1 inventory/contract-map: `artifacts/evidence/target-v1/WA00/20260917T144919Z-8bf74d5/`.
-- P2 baseline + fixtures: `artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/` (`check-p2-rerun.log`, `fixtures/t3-*`, `fixtures/p27-parallel/`).
-- P3 claim-evidence + fault harness: `artifacts/evidence/target-v1/WA00/20260917T160247Z-8bf74d5/` (`suite-*.log`, `fixtures/fault-harness-report.json`, `fixtures/lost-submit/`).
+- P2 baseline + fixtures: `artifacts/evidence/target-v1/WA00/20260917T152517Z-8bf74d5/` (check-p2-rerun.log, fixtures/t3-*, thư mục p27-parallel).
+- P3 claim-evidence + fault harness: `artifacts/evidence/target-v1/WA00/20260917T160247Z-8bf74d5/` (suite-*.log, fixtures/fault-harness-report.json, fixtures/lost-submit).
 - Acceptance matrix S01–S16 và claim-evidence là nguồn phân loại CONFIRMED/REFUTED/UNKNOWN.
 
 ## 8. Điều kiện còn lại
 
 1. **F-P3-1**: chọn giải pháp tiếp tục sau recovery hold (resume logical request vs finalize + yêu cầu submit mới) — WA01.P1 quyết định trong PR đầu; ADR này chỉ chốt rằng phải có đường non-interactive và không replay effect.
 2. **Vị trí health store sau khi gom về router**: **đã chốt (WA01 B05, 2026-09-17)** — router mở store SQLite riêng cạnh `WIND_ROUTER_DB` (`<dir>/provider_health.db`) và là writer duy nhất khi router-backed; runtime Wind không mở `.wind/state/provider_health.db` ở chế độ router (dùng store in-process cho gateway chỉ để diagnostics), store không mở được thì service degrade về in-process. Migration/rollback: không đổi schema; xóa store router = reset health về trạng thái healthy.
-3. **Chuyển `docs/adr/` → `docs/decisions/`**: theo WA02.P5.T2, giữ ID ADR-017/018 ổn định.
+3. **Chuyển `docs/adr/` → docs/decisions/**: theo WA02.P5.T2, giữ ID ADR-017/018 ổn định. Chưa thực hiện; thư mục docs/decisions/ không tồn tại.
 4. **Disk quota (S15)** và **live provider suites**: owner WA10/WA01 khi có cơ chế đo/grant; chưa có quyết định ở đây.
+
+## Ghi chú sau cấu trúc 2026-09
+
+Quyết định của ADR này **không thay đổi**; phần dưới chỉ ghi nhận việc cây thư mục đã
+chuyển xong.
+
+- **Chương trình WA00–WA10 đã hoàn tất.** Bản đồ inventory / baseline /
+  claim-evidence / migration-map / acceptance-matrix, cùng windagent_development_plan.md,
+  WindAgent_Target_Architecture_v1.md, windagent_target_architecture.md và các
+  thư mục docs/development/, docs/refactor/, docs/architecture/target-v1/,
+  docs/operations/target-v1/ **đã bị xoá** khi dọn lại cây thư mục; không link
+  tới được nữa. Thay vào đó dùng
+  [capability catalog](../architecture/capability-catalog.json),
+  [authority-boundaries](../architecture/authority-boundaries.md),
+  [invariant traceability](../architecture/invariant-traceability.md) và bằng
+  chứng dưới `artifacts/evidence/target-v1/`.
+- **Vị trí crate đã đổi**: crates/wind-router/ → `services/router/wind-router/`;
+  core/model/wind-model/ → `services/router/wind-model/`;
+  `runtime/wind-runtime` và `infrastructure/adapters/wind-adapters` giữ nguyên.
+- **Quyết định ở §3 vẫn là bản ghi chuẩn**: ownership table, source-of-truth store,
+  channel boundary và nguyên tắc strangler không bị sửa bởi lần dọn thư mục này.

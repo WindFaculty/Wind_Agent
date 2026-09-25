@@ -1,4 +1,4 @@
-//! Phase 4 — wait-based dispatch loop (ADR-017 §3.4/§6, `.tasks/phase4_task.md`).
+//! Phase 4 — wait-based dispatch loop (ADR-017 §3.4/§6, `docs/adr/ADR-017-standalone-router-service-and-request-lifecycle.md`).
 //!
 //! The eight mandatory scenarios:
 //!

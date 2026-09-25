@@ -12,10 +12,10 @@ it does not claim that every path is already wired or accepted.
 - The checked-out source describes what is implemented. The dated audit below
   records observed behavior at the P00 baseline; it does not override this
   target contract.
-- Existing ADRs and `docs/architecture/target-v1/` remain historical design
-  records unless a P00 contract explicitly adopts a rule from them. If they
-  conflict with this P00 target, use this contract for P00–P21 work and update
-  the stale record when its owning phase reaches it.
+- Existing ADRs and the dated audit records remain historical design records
+  unless a P00 contract explicitly adopts a rule from them. If they conflict
+  with this P00 target, use this contract for P00–P21 work and update the stale
+  record when its owning phase reaches it.
 
 ## Target request and effect paths
 

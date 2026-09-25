@@ -1,33 +1,36 @@
 # Authority Boundaries và Ownership Matrix
 
-Trạng thái: chốt ở G00. Nguồn: [authority boundary](../01-authority-boundary.md), [dependency model](../13-dependency-model.md), [G00 §5](../development/phase-01/g00-architecture-and-contracts.md), [ADR-001](../adr/ADR-001-authority-and-dependency.md).
+Trạng thái: chốt ở G00; cập nhật layout sau khi cây thư mục được dịch lại. Nguồn: [authority boundary](../01-authority-boundary.md), [dependency model](../13-dependency-model.md), [ADR-001](../adr/ADR-001-authority-and-dependency.md). Bảng owner hiện hành theo 20 capability: `capability-catalog.json`.
 
 ## 1. Nguyên tắc
 
 1. Rust Core là execution authority duy nhất; Python Intelligence chỉ advisory qua IPC.
-2. `wind-domain` thuần; `wind-contracts` chứa port; adapter implements port; `wind-app` là composition root.
+2. `core/kernel/wind-kernel` thuần (ID/error/time/cancel); `core/protocol/wind-protocol` chứa envelope/port; adapter implements port; `runtime/wind-runtime` là composition root.
 3. Không có hai nơi cùng quyết định quyền hạn hoặc cùng commit trạng thái.
 4. Mọi mutation quan trọng đi qua transaction ngắn của storage writer (ADR-003/004).
 5. Workspace authority được resolve một lần và immutable trong execution scope (ADR-006).
 
 ## 2. Ownership matrix
 
-| Đối tượng/quyết định | Owner (thành phần) | Các thành phần khác được làm gì | Port/chokepoint |
-|---|---|---|---|
-| Session/turn lifecycle | `wind-session-runtime` | Gửi command qua port, nhận receipt/event | CommandEnvelope → SessionStore/EventStore |
-| Agent loop, budget, verdict | `wind-agent-runtime` | Provider/Python trả output + evidence | `ModelGateway`, `IntelligenceClient` |
-| Task readiness/claim (full) | `wind-task-runtime` | MVP local handler; scheduler cạnh tranh ở G07 | TaskStore |
-| Delegation/parent-child | `wind-orchestrator` (định nghĩa G00, impl G07) | Child không vượt quyền/budget cha | AgentStore/lease |
-| Workspace authority | `wind-workspace` resolver | Agent/tool nhận context immutable | `ResolvedWorkspaceContext` |
-| Durable commit ordering | `wind-storage` writer | Runtime gửi mutation batch, không SQL trực tiếp | UnitOfWork/commit batch |
-| Provider selection/credential | `wind-model-gateway` + `wind-secrets` | Adapter dịch transport; agent không giữ key | `SecretStore` |
-| Allow/ask/deny | `wind-policy` | Không chạy operation | PolicyDecision |
-| Quyết định người dùng | `wind-approval` | Lưu grant/deny cụ thể; không gọi executor | ApprovalStore |
-| Hạn chế OS | `wind-sandbox` | Thực thi hạn chế đã xác định; không tự cấp quyền | SandboxProfile |
-| Tool/process execution | `wind-tool-runtime` | Chỉ nhận authorization ticket nội bộ | ToolExecutor |
-| Event append/sequence | `wind-event-runtime` | Publish sau commit, replay dữ liệu | EventStore |
-| Verification | `wind-agent-runtime/verification` | Python semantic review là advisory | VerificationResult |
-| Recording controller | `wind-recording/controller` | Desktop/browser automation theo policy | RecordingStateMachine |
+Cột Owner dùng **capability root** hiện hành (20 capability, xem
+`capability-catalog.json`); cột cuối là state machine / chokepoint trong code.
+
+| Đối tượng/quyết định | Owner (capability) | Vị trí code | Các thành phần khác được làm gì | Port/chokepoint |
+|---|---|---|---|---|
+| Session/turn lifecycle | `agent/session` | `agent/session/wind-session/src/lifecycle/` | Gửi command qua port, nhận receipt/event | CommandEnvelope → `SessionStore`/`EventStore` |
+| Agent loop, budget, verdict | `agent` | `agent/wind-agent/src/execution/`, `agent/wind-agent/src/verification/` | Provider/Python trả output + evidence | `ModelPort`, `ToolPort` |
+| Task readiness/claim (full) | `agent` | `agent/wind-agent/src/tasks/` | MVP local handler; scheduler cạnh tranh ở G07 | `agent/wind-agent/src/scheduler/` |
+| Delegation/parent-child | `agent` | `agent/wind-agent/src/scheduler/`, `agent/wind-agent/src/recovery/delegation.rs` | Child không vượt quyền/budget cha | lease/fencing token |
+| Workspace authority | `runtime/workspace` | `runtime/workspace/wind-workspace/src/authority.rs` + `runtime/workspace/wind-workspace/src/path.rs` | Agent/tool nhận context immutable | `ResolvedWorkspaceContext` |
+| Durable commit ordering | `platform` | `infrastructure/platform/wind-platform/src/database/` | Runtime gửi mutation batch, không SQL trực tiếp | `Storage::commit` / `OwnershipLock` |
+| Provider selection/credential | `router` | `services/router/wind-model/src/routing/`, `services/router/wind-router/` | Adapter dịch transport; agent không giữ key | `SecretStore` (`infrastructure/adapters/wind-adapters/src/secrets`) |
+| Allow/ask/deny | `security` | `runtime/security/wind-security/src/policy/engine.rs` | Không chạy operation | `PolicyDecision` |
+| Quyết định người dùng | `security` | `runtime/security/wind-security/src/approval/` | Lưu grant/deny cụ thể; không gọi executor | `ApprovalStore` |
+| Hạn chế OS | `security` | `runtime/security/wind-security/src/sandbox/` | Thực thi hạn chế đã xác định; không tự cấp quyền | `SandboxProfile` |
+| Tool/process execution | `execution` | `runtime/execution/wind-tooling/src/`, `infrastructure/adapters/wind-adapters/src/tools/pipeline/` | Chỉ nhận authorization ticket nội bộ | `ToolOperationState` |
+| Event append/sequence | `agent` (durable store: `adapters`) | `infrastructure/adapters/wind-adapters/src/persistence/events/`, `infrastructure/adapters/wind-adapters/src/messaging/` | Publish sau commit, replay dữ liệu | `EventBus` (`infrastructure/platform/wind-platform/src/messaging/`) |
+| Verification | `agent` | `agent/wind-agent/src/verification/` | Python semantic review là advisory | `VerificationResult` |
+| Recording controller | `features` | `features/recording/wind-capture/` | Desktop/browser automation theo policy | `RecordingStateMachine` |
 
 ## 3. Luồng quyền hạn (bất biến)
 
@@ -53,16 +56,20 @@ Sandbox profile ──► Tool Executor (job object/AppContainer) ──► Resu
 Verification (Rust) ──► PASS/REPAIR/FAIL
 ```
 
-Python chỉ xuất hiện ở nhánh advisory: `IntelligenceClient → wind-ipc → worker` và model call do Rust phục vụ (ADR-009).
+Python chỉ xuất hiện ở nhánh advisory: `IntelligenceClient → integrations/host/wind-integration-host → worker` và model call do Rust phục vụ (ADR-009).
 
 ## 4. Dependency rules (thực thi ở G01)
 
-- `wind-domain`: cấm SQLite/filesystem/HTTP/provider SDK/Python/desktop/browser.
-- `wind-agent-runtime`: cấm provider API trực tiếp, SQL trực tiếp, module Python.
-- `wind-model-gateway`: cấm tool execution, workspace mutation.
-- `wind-policy`: cấm executor implementation.
-- `wind-storage`: cấm agent strategy.
-- `wind-providers`: cấm agent runtime internals.
+Gate hiện hành: `tests/architecture/dependency_direction.rs` (theo `apps/cli/src/deps.rs`) + `tests/architecture/forbidden_imports.rs`.
+
+- `core/kernel/wind-kernel`: cấm SQLite/filesystem/HTTP/provider SDK/Python/desktop/browser.
+- `agent/wind-agent`: cấm provider API trực tiếp, SQL trực tiếp, module Python; cũng không
+  được phụ thuộc `wind-adapters`/`wind-platform`/`wind-runtime`/`rusqlite`/`reqwest`
+  (test `agent_completion_case_never_needs_infrastructure`).
+- `services/router/wind-model`: cấm tool execution, workspace mutation.
+- `runtime/security/wind-security`: cấm executor implementation.
+- `runtime/wind-runtime`: composition root, không chứa agent strategy.
+- `infrastructure/adapters/wind-adapters/src/providers`: cấm agent runtime internals.
 - Python: cấm SQLite write, storage nội bộ, provider credentials, sandbox bypass, shell authority.
 - CI phải kiểm tra các quy tắc trên.
 

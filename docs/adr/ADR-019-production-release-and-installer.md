@@ -4,7 +4,7 @@
 - Owner: supervisor (release selection/lifecycle) + installer/release tooling; platform sở hữu snapshot mechanics; capability owner reconcile business state
 - Ngày: 2026-09-18
 - Giai đoạn sử dụng: WA10 trở đi
-- Nguồn: [WA10-production-release](../development/target-v1/WA10-production-release.md), [ADR-018](ADR-018-target-v1-baseline.md), [ADR-011](ADR-011-bootstrap-and-deployment.md), [ADR-005](ADR-005-filesystem-artifact.md) (artifact), [ADR-012](ADR-012-schema-and-migration-lifecycle.md) (schema), [ADR-017](ADR-017-standalone-router-service-and-request-lifecycle.md), `apps/supervisor/src/{bootstrap,updates,health,recovery,releases,rollback}.rs`, `evaluation/wind-evaluation/src/release/{mod,soak}.rs`
+- Nguồn: [ADR-018](ADR-018-target-v1-baseline.md), [ADR-011](ADR-011-bootstrap-and-deployment.md), [ADR-005](ADR-005-filesystem-artifact.md) (artifact), [ADR-012](ADR-012-schema-and-migration-lifecycle.md) (schema), [ADR-017](ADR-017-standalone-router-service-and-request-lifecycle.md), [installation](../operations/installation.md), `apps/supervisor/src/{bootstrap,updates,health,recovery,releases,rollback}.rs`, `evaluation/wind-evaluation/src/release/{mod,soak}.rs` — kế hoạch WA10 đã bị xoá khi dọn lại cây thư mục 2026-09
 
 ## 1. Vấn đề
 
@@ -70,9 +70,9 @@ Restore vào vùng tách biệt, verify hash; invalidate lease/ownership generat
 
 ## 5. Ảnh hưởng
 
-- **Packages:** `apps/supervisor` (release/lifecycle/recovery), platform snapshot mechanics, `evaluation/wind-evaluation::release` (gate/soak).
+- **Packages:** `apps/supervisor` (release/lifecycle/recovery), platform snapshot mechanics, `evaluation/wind-evaluation/src/release` (gate/soak).
 - **Artifacts:** `scripts/{install,package,release-gate,uninstall}.ps1`; package `wind-windows-x64.zip` + `SHA256SUMS`.
-- **Vận hành:** runbook `docs/operations/target-v1/`; support bundle `wind doctor --json` đã redact.
+- **Vận hành:** runbook `docs/operations/` (chạm cài đặt/nâng cấp: [installation](../operations/installation.md)); support bundle `wind doctor --json` đã redact.
 - **Phát hành:** release notes nêu maturity, known limits, supported versions, upgrade/rollback/data-loss và nơi xem diagnostics.
 
 ## 6. Invariants liên quan
@@ -87,7 +87,7 @@ Restore vào vùng tách biệt, verify hash; invalidate lease/ownership generat
 
 ## 7. Evidence
 
-- WA10 aggregation: `artifacts/evidence/target-v1/WA10/<run-id>/` (`manifest.json`, `summary.md`, log đã redact, artifact hashes).
+- WA10 aggregation: `artifacts/evidence/target-v1/WA10/<run-id>/` (manifest.json, summary.md, log đã redact, artifact hashes).
 - Gate: `scripts/release-gate.ps1`; suite scope: `rtk cargo test -p wind-evaluation --locked`.
 - Scenario S01–S16 và maturity catalog là nguồn phân loại PASS/FAIL/BLOCKED/NOT_RUN.
 
