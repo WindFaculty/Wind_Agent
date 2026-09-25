@@ -29,6 +29,13 @@ impl SqliteGateStore {
     fn backend(error: impl std::fmt::Display) -> StoreError {
         StoreError::Backend(error.to_string())
     }
+
+    fn storage_error(error: StorageError) -> StoreError {
+        match error {
+            StorageError::Corrupt(message) => StoreError::Corrupt(message),
+            other => Self::backend(other),
+        }
+    }
 }
 
 const OPERATION_COLUMNS: &str = "operation_id, attempt_id, tool, tool_version, integration_id, \
@@ -39,7 +46,7 @@ impl GateStore for SqliteGateStore {
     fn put_operation(&mut self, record: OperationRecord) -> Result<(), StoreError> {
         // Cheap pre-check so the caller gets a typed conflict; the SQL
         // compare-and-set below remains the authority.
-        if let Some(existing) = self.operation(&record.operation_id) {
+        if let Some(existing) = self.operation(&record.operation_id)? {
             if existing.generation > record.generation {
                 return Err(StoreError::GenerationConflict {
                     operation_id: record.operation_id,
@@ -139,19 +146,22 @@ impl GateStore for SqliteGateStore {
             .map_err(|error| Self::backend(error))
     }
 
-    fn operation(&self, operation_id: &str) -> Option<OperationRecord> {
+    fn operation(&self, operation_id: &str) -> Result<Option<OperationRecord>, StoreError> {
         let query = format!(
             "SELECT {OPERATION_COLUMNS} FROM integration_operations WHERE operation_id = ?1"
         );
         self.storage
             .read(|conn| {
-                conn.raw()
+                let operation = conn
+                    .raw()
                     .query_row(&query, rusqlite::params![operation_id], map_operation)
                     .optional()
-                    .map_err(StorageError::from)
+                    .map_err(StorageError::from)?
+                    .transpose()
+                    .map_err(|error| StorageError::Corrupt(error.to_string()))?;
+                Ok(operation)
             })
-            .ok()
-            .flatten()
+            .map_err(Self::storage_error)
     }
 
     fn put_receipt(&mut self, receipt: Receipt) -> Result<(), StoreError> {
@@ -177,8 +187,9 @@ impl GateStore for SqliteGateStore {
             .map_err(|error| Self::backend(error))
     }
 
-    fn receipt(&self, operation_id: &str) -> Option<Receipt> {
-        self.storage
+    fn receipt(&self, operation_id: &str) -> Result<Option<Receipt>, StoreError> {
+        let raw = self
+            .storage
             .read(|conn| {
                 conn.raw()
                     .query_row(
@@ -189,12 +200,11 @@ impl GateStore for SqliteGateStore {
                     .optional()
                     .map_err(StorageError::from)
             })
-            .ok()
-            .flatten()
-            .and_then(|raw| parse_receipt(&raw))
+            .map_err(Self::storage_error)?;
+        raw.map(|raw| parse_receipt(&raw)).transpose()
     }
 
-    fn receipts(&self) -> Vec<Receipt> {
+    fn receipts(&self) -> Result<Vec<Receipt>, StoreError> {
         self.storage
             .read(|conn| {
                 let mut statement = conn
@@ -207,16 +217,16 @@ impl GateStore for SqliteGateStore {
                 let mut receipts = Vec::new();
                 for row in rows {
                     let raw = row.map_err(StorageError::from)?;
-                    if let Some(receipt) = parse_receipt(&raw) {
-                        receipts.push(receipt);
-                    }
+                    let receipt = parse_receipt(&raw)
+                        .map_err(|error| StorageError::Corrupt(error.to_string()))?;
+                    receipts.push(receipt);
                 }
                 Ok(receipts)
             })
-            .unwrap_or_default()
+            .map_err(Self::storage_error)
     }
 
-    fn operations(&self) -> Vec<OperationRecord> {
+    fn operations(&self) -> Result<Vec<OperationRecord>, StoreError> {
         let query = format!("SELECT {OPERATION_COLUMNS} FROM integration_operations");
         self.storage
             .read(|conn| {
@@ -226,88 +236,75 @@ impl GateStore for SqliteGateStore {
                     .map_err(StorageError::from)?;
                 let mut operations = Vec::new();
                 for row in rows {
-                    operations.push(row.map_err(StorageError::from)?);
+                    let operation = row
+                        .map_err(StorageError::from)?
+                        .map_err(|error| StorageError::Corrupt(error.to_string()))?;
+                    operations.push(operation);
                 }
                 Ok(operations)
             })
-            .unwrap_or_default()
-    }
-
-    fn pending_operations(&self) -> Vec<OperationRecord> {
-        let query = format!(
-            "SELECT {OPERATION_COLUMNS} FROM integration_operations o
-             WHERE o.phase IN ('PREPARED', 'DISPATCHING', 'INVOKED')
-               AND NOT EXISTS (
-                 SELECT 1 FROM integration_receipts r
-                 WHERE r.operation_id = o.operation_id
-                   AND r.effect_status != 'UNKNOWN'
-                   AND r.status NOT IN ('OUTCOME_UNKNOWN', 'RECONCILE_REQUIRED')
-               )
-             ORDER BY o.started_at_ms, o.operation_id"
-        );
-        self.storage
-            .read(|conn| {
-                let mut statement = conn.raw().prepare(&query).map_err(StorageError::from)?;
-                let rows = statement
-                    .query_map([], map_operation)
-                    .map_err(StorageError::from)?;
-                let mut operations = Vec::new();
-                for row in rows {
-                    operations.push(row.map_err(StorageError::from)?);
-                }
-                Ok(operations)
-            })
-            .unwrap_or_default()
+            .map_err(Self::storage_error)
     }
 }
 
-fn map_operation(row: &Row<'_>) -> rusqlite::Result<OperationRecord> {
+fn map_operation(row: &Row<'_>) -> rusqlite::Result<Result<OperationRecord, StoreError>> {
+    let operation_id: String = row.get(0)?;
+    let attempt_id: String = row.get(1)?;
+    let tool: String = row.get(2)?;
+    let tool_version: u32 = row.get(3)?;
+    let integration_id: String = row.get(4)?;
+    let holder: String = row.get(5)?;
+    let generation_raw: i64 = row.get(6)?;
     let phase_raw: String = row.get(7)?;
     let arguments_raw: String = row.get(8)?;
     let resources_raw: String = row.get(9)?;
     let lease_ids_raw: String = row.get(10)?;
-    Ok(OperationRecord {
-        operation_id: row.get(0)?,
-        attempt_id: row.get(1)?,
-        tool: row.get(2)?,
-        tool_version: row.get(3)?,
-        integration_id: row.get(4)?,
-        holder: row.get(5)?,
-        generation: row.get::<_, i64>(6)?.max(0) as u64,
-        phase: GatePhase::parse(&phase_raw).ok_or_else(|| {
-            rusqlite::Error::FromSqlConversionFailure(
-                7,
-                rusqlite::types::Type::Text,
-                Box::new(UnknownPhase(phase_raw)),
-            )
-        })?,
-        arguments: serde_json::from_str(&arguments_raw).unwrap_or(serde_json::Value::Null),
-        resources: serde_json::from_str(&resources_raw).unwrap_or_default(),
-        lease_ids: serde_json::from_str(&lease_ids_raw).unwrap_or_default(),
-        started_at_ms: row.get::<_, i64>(11)?.max(0) as u64,
-        updated_at_ms: row.get::<_, i64>(12)?.max(0) as u64,
-    })
+    let started_at_ms_raw: i64 = row.get(11)?;
+    let updated_at_ms_raw: i64 = row.get(12)?;
+
+    let operation = (|| {
+        let phase = GatePhase::parse(&phase_raw)
+            .ok_or_else(|| StoreError::Corrupt(format!("unknown integration phase {phase_raw:?}")))?;
+        let arguments: serde_json::Value = serde_json::from_str(&arguments_raw)
+            .map_err(|error| StoreError::Corrupt(format!("invalid arguments_json: {error}")))?;
+        let resources: Vec<String> = serde_json::from_str(&resources_raw)
+            .map_err(|error| StoreError::Corrupt(format!("invalid resources_json: {error}")))?;
+        let lease_ids: Vec<String> = serde_json::from_str(&lease_ids_raw)
+            .map_err(|error| StoreError::Corrupt(format!("invalid lease_ids_json: {error}")))?;
+        let generation = u64::try_from(generation_raw)
+            .map_err(|error| StoreError::Corrupt(format!("invalid generation value: {error}")))?;
+        let started_at_ms = u64::try_from(started_at_ms_raw)
+            .map_err(|error| StoreError::Corrupt(format!("invalid started_at_ms value: {error}")))?;
+        let updated_at_ms = u64::try_from(updated_at_ms_raw)
+            .map_err(|error| StoreError::Corrupt(format!("invalid updated_at_ms value: {error}")))?;
+        Ok(OperationRecord {
+            operation_id,
+            attempt_id,
+            tool,
+            tool_version,
+            integration_id,
+            holder,
+            generation,
+            phase,
+            arguments,
+            resources,
+            lease_ids,
+            started_at_ms,
+            updated_at_ms,
+        })
+    })();
+    Ok(operation)
 }
 
-#[derive(Debug)]
-struct UnknownPhase(String);
-
-impl std::fmt::Display for UnknownPhase {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "unknown integration phase {:?}", self.0)
-    }
-}
-
-impl std::error::Error for UnknownPhase {}
-
-fn parse_receipt(raw: &str) -> Option<Receipt> {
-    let receipt: Receipt = serde_json::from_str(raw).ok()?;
-    // Status/effect are duplicated for queryability; a mismatch means the row
-    // was tampered with, so it is ignored rather than trusted.
+fn parse_receipt(raw: &str) -> Result<Receipt, StoreError> {
+    let receipt: Receipt = serde_json::from_str(raw)
+        .map_err(|error| StoreError::Corrupt(format!("invalid receipt_json: {error}")))?;
     if ReceiptStatus::parse(receipt.status.as_str()).is_none()
         || EffectStatus::parse(receipt.effect_status.as_str()).is_none()
     {
-        return None;
+        return Err(StoreError::Corrupt(
+            "invalid receipt status or effect status".to_string(),
+        ));
     }
-    Some(receipt)
+    Ok(receipt)
 }

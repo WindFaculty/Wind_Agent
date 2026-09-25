@@ -225,13 +225,8 @@ impl PluginProcess {
             return Ok(());
         }
         self.stopped = true;
-        if let Some(job) = self.job.take() {
-            job.terminate();
-        }
-        #[cfg(windows)]
-        terminate_process_tree(self.pid);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let job = self.job.take();
+        cleanup_process_tree(&mut self.child, self.pid, job.as_ref());
         self.stdin = None;
         Ok(())
     }
@@ -241,6 +236,16 @@ impl Drop for PluginProcess {
     fn drop(&mut self) {
         let _ = self.stop();
     }
+}
+
+fn cleanup_process_tree(child: &mut Child, pid: u32, job: Option<&ProcessJob>) {
+    if let Some(job) = job {
+        job.terminate();
+    }
+    #[cfg(windows)]
+    terminate_process_tree(pid);
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// Trusted launcher. One launcher can start many plugin processes; each launch
@@ -294,13 +299,20 @@ impl PluginProcessLauncher {
         let pid = child.id();
         // Own the process tree before any RPC: a plugin that spawns
         // grandchildren can never escape cleanup.
-        let job = ProcessJob::assign(pid);
+        let job = match ProcessJob::assign(pid) {
+            Some(job) => job,
+            None => {
+                cleanup_process_tree(&mut child, pid, None);
+                return Err(PluginError::LaunchFailed(
+                    "plugin process could not be assigned to a job object".to_string(),
+                ));
+            }
+        };
 
         let stdout = match child.stdout.take() {
             Some(stdout) => stdout,
             None => {
-                let _ = child.kill();
-                let _ = child.wait();
+                cleanup_process_tree(&mut child, pid, Some(&job));
                 return Err(PluginError::LaunchFailed(
                     "plugin stdout was not piped".to_string(),
                 ));
@@ -316,40 +328,34 @@ impl PluginProcessLauncher {
         let handshake = match frames.recv_timeout(spec.handshake_deadline) {
             Ok(ReaderMessage::Handshake(Ok(handshake))) => handshake,
             Ok(ReaderMessage::Handshake(Err(reason))) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                cleanup_process_tree(&mut child, pid, Some(&job));
                 return Err(PluginError::HandshakeFailed(reason));
             }
             Ok(ReaderMessage::Frame(_)) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                cleanup_process_tree(&mut child, pid, Some(&job));
                 return Err(PluginError::HandshakeFailed(
                     "plugin sent a frame before its handshake".to_string(),
                 ));
             }
             Ok(ReaderMessage::Closed(reason)) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                cleanup_process_tree(&mut child, pid, Some(&job));
                 return Err(PluginError::HandshakeFailed(reason));
             }
             Err(RecvTimeoutError::Timeout) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                cleanup_process_tree(&mut child, pid, Some(&job));
                 return Err(PluginError::HandshakeFailed(
                     "plugin did not handshake before the deadline".to_string(),
                 ));
             }
             Err(RecvTimeoutError::Disconnected) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                cleanup_process_tree(&mut child, pid, Some(&job));
                 return Err(PluginError::HandshakeFailed(
                     "plugin closed without a handshake".to_string(),
                 ));
             }
         };
         if let Err(error) = check_handshake(spec, &handshake) {
-            let _ = child.kill();
-            let _ = child.wait();
+            cleanup_process_tree(&mut child, pid, Some(&job));
             return Err(error);
         }
 
@@ -359,7 +365,7 @@ impl PluginProcessLauncher {
             stdin,
             frames,
             stderr_tail,
-            job,
+            job: Some(job),
             pid,
             launch_id: self.launches,
             executable_digest: digest,
@@ -594,7 +600,7 @@ mod tests {
         launch.arguments = vec![
             "-NoProfile".to_string(),
             "-Command".to_string(),
-            "Write-Output '{\"version\":\"1.0.0\",\"protocol_version\":999,\"capabilities\":[\"browser\"],\"identity\":\"ins_browser\"}'"
+            "Write-Output '{\"version\":\"1.0.0\",\"protocol_version\":999,\"capabilities\":[\"browser\"],\"identity\":\"ins_browser\"}'; Start-Sleep -Seconds 5"
                 .to_string(),
         ];
         let error = launcher.launch(&launch).unwrap_err();
@@ -613,7 +619,7 @@ mod tests {
         launch.arguments = vec![
             "-NoProfile".to_string(),
             "-Command".to_string(),
-            "Write-Output ('x' * 4096)".to_string(),
+            "Write-Output ('x' * 4096); Start-Sleep -Seconds 5".to_string(),
         ];
         let error = launcher.launch(&launch).unwrap_err();
         match error {
@@ -634,9 +640,29 @@ mod tests {
         launch.arguments = vec![
             "-NoProfile".to_string(),
             "-Command".to_string(),
-            "Write-Output 'not-a-handshake'".to_string(),
+            "Write-Output 'not-a-handshake'; Start-Sleep -Seconds 5".to_string(),
         ];
         let error = launcher.launch(&launch).unwrap_err();
         assert!(matches!(error, PluginError::HandshakeFailed(_)), "{error}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_live_plugin_is_job_bound_and_stop_is_idempotent() {
+        let exe = powershell();
+        let digest = PluginProcessLauncher::verify_binary(&exe).unwrap();
+        let mut launcher = PluginProcessLauncher::new();
+        let mut launch = spec(exe, digest);
+        launch.arguments = vec![
+            "-NoProfile".to_string(),
+            "-Command".to_string(),
+            "Write-Output '{\"version\":\"1.0.0\",\"protocol_version\":1,\"capabilities\":[\"browser\"],\"identity\":\"ins_browser\"}'; Start-Sleep -Seconds 30"
+                .to_string(),
+        ];
+        let mut process = launcher.launch(&launch).unwrap();
+        assert!(process.job.is_some());
+        process.stop().unwrap();
+        assert!(!process.is_alive());
+        process.stop().unwrap();
     }
 }

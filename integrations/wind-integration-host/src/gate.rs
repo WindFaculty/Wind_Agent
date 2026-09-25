@@ -27,7 +27,7 @@ use wind_workspace::resources::lease::{
     LeaseGrant, LeaseRequest, ResourceArbiter, ResourceScope as LeaseScope,
 };
 
-use crate::store::{GateStore, MemoryGateStore, OperationRecord};
+use crate::store::{GateStore, MemoryGateStore, OperationRecord, StoreError};
 
 /// Attempts allowed before an effect class forbids more retries.
 pub const MAX_ATTEMPTS: u32 = 3;
@@ -183,7 +183,7 @@ impl ExecutionGate {
     }
 
     /// All receipts recorded so far.
-    pub fn receipts(&self) -> Vec<Receipt> {
+    pub fn receipts(&self) -> Result<Vec<Receipt>, StoreError> {
         self.store.receipts()
     }
 
@@ -192,6 +192,7 @@ impl ExecutionGate {
         let record = self
             .store
             .operation(operation_id)
+            .map_err(map_store_error)?
             .ok_or_else(|| GateError::OperationNotFound(operation_id.to_string()))?;
         for lease_id in &record.lease_ids {
             self.arbiter.release(lease_id);
@@ -214,7 +215,11 @@ impl ExecutionGate {
         // recorded receipt (success, failure or outcome-unknown) answers a
         // replay; an unknown outcome is resolved by reconciliation, never by
         // running the effect again.
-        if let Some(existing) = self.store.receipt(&request.operation_id) {
+        if let Some(existing) = self
+            .store
+            .receipt(&request.operation_id)
+            .map_err(map_store_error)?
+        {
             return Ok(GateOutcome {
                 receipt: existing,
                 output: serde_json::Value::Null,
@@ -362,12 +367,15 @@ impl ExecutionGate {
         self.store
             .update_phase(&request.operation_id, GatePhase::Leased)
             .map_err(map_store_error)?;
-        if let Some(record) = self.store.operation(&request.operation_id) {
-            let mut updated = record.clone();
-            updated.lease_ids = leases.iter().map(|grant| grant.lease_id.clone()).collect();
-            updated.updated_at_ms = context.now_ms;
-            self.store.put_operation(updated).map_err(map_store_error)?;
-        }
+        let record = self
+            .store
+            .operation(&request.operation_id)
+            .map_err(map_store_error)?
+            .ok_or_else(|| GateError::OperationNotFound(request.operation_id.clone()))?;
+        let mut updated = record;
+        updated.lease_ids = leases.iter().map(|grant| grant.lease_id.clone()).collect();
+        updated.updated_at_ms = context.now_ms;
+        self.store.put_operation(updated).map_err(map_store_error)?;
         phases.push(GatePhase::Leased);
 
         // 5. revalidate grant + lease immediately before the effect.
@@ -670,7 +678,9 @@ impl ExecutionGate {
         } else {
             GatePhase::Failed
         };
-        let _ = self.store.update_phase(&request.operation_id, phase);
+        self.store
+            .update_phase(&request.operation_id, phase)
+            .map_err(map_store_error)?;
         phases.push(phase);
         phases.push(GatePhase::Invalidated);
         Err(error)
@@ -686,6 +696,7 @@ impl ExecutionGate {
     ) -> Result<(), GateError> {
         self.store
             .operation(operation_id)
+            .map_err(map_store_error)?
             .ok_or_else(|| GateError::OperationNotFound(operation_id.to_string()))?;
         self.store
             .put_receipt(receipt)

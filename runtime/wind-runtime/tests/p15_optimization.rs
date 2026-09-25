@@ -157,15 +157,15 @@ fn active_session(runtime: &WindRuntime, workspace: &Path) -> SessionId {
 
 fn verify_ok() -> Option<(String, Vec<String>)> {
     Some((
-        "cmd".to_string(),
-        vec!["/C".to_string(), "check.cmd".to_string()],
+        "findstr".to_string(),
+        vec!["/C:fixed".to_string(), "bug.txt".to_string()],
     ))
 }
 
 fn verify_fail() -> Option<(String, Vec<String>)> {
     Some((
-        "cmd".to_string(),
-        vec!["/C".to_string(), "exit 1".to_string()],
+        "findstr".to_string(),
+        vec!["/C:missing".to_string(), "bug.txt".to_string()],
     ))
 }
 

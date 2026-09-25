@@ -353,7 +353,7 @@ fn ac06_coding_task_loop() {
             session.as_str(),
             "fix bug in bug.txt",
             "--verify",
-            "cmd /C check.cmd",
+            "findstr /C:fixed bug.txt",
         ],
         ws.path(),
     );
@@ -395,7 +395,7 @@ fn ac07_approval_enforcement() {
             session.as_str(),
             "fix bug in bug.txt",
             "--verify",
-            "cmd /C check.cmd",
+            "findstr /C:fixed bug.txt",
         ],
         ws.path(),
     );

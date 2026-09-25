@@ -43,18 +43,21 @@ impl NetworkPolicy {
         if domain.is_empty() {
             return false;
         }
+        if is_loopback_host(&domain) {
+            return true;
+        }
         self.provider_domains.iter().any(|allowed| {
             let allowed = allowed.to_ascii_lowercase();
             domain == allowed || domain.ends_with(&format!(".{allowed}"))
         })
     }
 
-    /// Validate that an endpoint uses HTTPS, parse its authoritative host,
-    /// and verify that the host is permitted by the policy.
+    /// Validate that an endpoint uses HTTPS, or HTTP only for a loopback
+    /// sidecar, then verify that the host is permitted by the policy.
     pub fn validate_endpoint(&self, endpoint: &str) -> Result<String, String> {
         let (scheme, host) = parse_url_scheme_and_host(endpoint)
             .map_err(|err| format!("invalid endpoint URL '{endpoint}': {err}"))?;
-        if scheme != "https" {
+        if scheme != "https" && !(scheme == "http" && is_loopback_host(&host)) {
             return Err(format!(
                 "network broker: endpoint must use HTTPS to protect credentials, found '{scheme}'"
             ));
@@ -66,6 +69,15 @@ impl NetworkPolicy {
         }
         Ok(host)
     }
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    if host == "localhost" || host == "::1" {
+        return true;
+    }
+    let mut parts = host.split('.');
+    parts.next() == Some("127")
+        && parts.all(|part| part.parse::<u8>().is_ok())
 }
 
 /// Parse a URL into its (scheme, host) tuple without external dependencies,
@@ -189,5 +201,14 @@ mod tests {
         assert!(policy.allows_domain("openai.com"));
         assert!(!policy.allows_domain("evilopenai.com"));
         assert!(!policy.allows_domain("example.com"));
+    }
+
+    #[test]
+    fn loopback_http_is_allowed_only_for_loopback_hosts() {
+        let policy = NetworkPolicy::default_providers();
+        assert!(policy.validate_endpoint("http://127.0.0.1:8080").is_ok());
+        assert!(policy.validate_endpoint("http://[::1]:8080").is_ok());
+        assert!(policy.validate_endpoint("http://127.0.0.1.evil.test").is_err());
+        assert!(policy.validate_endpoint("http://openrouter.ai").is_err());
     }
 }

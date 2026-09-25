@@ -177,7 +177,7 @@ fn test_uninstalled_plugin_blocks_tool_promotion_and_dispatch() {
     }
     assert!(host.catalog().is_empty(), "uninstalled tools are never promoted");
     assert!(host.registry().is_empty());
-    assert!(host.receipts().is_empty(), "nothing reached the gate");
+    assert!(host.receipts().unwrap().is_empty(), "nothing reached the gate");
 
     // A different, installed integration still does not promote browser tools.
     host.register_adapter(
@@ -247,6 +247,7 @@ fn test_missing_grant_denies_before_adapter_execution() {
     // The denial is durable: the audit trail records a denied receipt.
     let receipt = host
         .receipts()
+        .unwrap()
         .into_iter()
         .find(|receipt| receipt.operation_id == "op_denied")
         .expect("a denied receipt is recorded");

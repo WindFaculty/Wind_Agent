@@ -11,6 +11,7 @@
 //! the real deliverable â€” changed files, a bounded patch and the deterministic
 //! verification result â€” not just a session state.
 
+use crate::application::mission::{MissionService, MissionSubmitError};
 use crate::bootstrap::error::AppError;
 use crate::control::contract::{
     error, failure, malformed, success, ControlService, HealthView, SnapshotView, TaskSummaryView,
@@ -22,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use wind_kernel::{ErrorCode, RuntimeError, SessionId};
@@ -53,6 +54,8 @@ pub struct RuntimeControl {
     emergency_stopped: AtomicBool,
     cache: Mutex<BTreeMap<String, IdempotencyRecord>>,
     idempotency_path: PathBuf,
+    idempotency_error: Option<String>,
+    missions: MissionService,
     cancels: Arc<ExecutionCancels>,
     router_progress: RouterProgressStore,
 }
@@ -77,8 +80,15 @@ impl RuntimeControl {
         // A durable store survives a host restart: same key + same payload
         // replays the original outcome, same key + a different payload is a
         // conflict (AC02).
-        let cache = load_idempotency(&idempotency_path);
+        let (cache, idempotency_error) = match load_idempotency(&idempotency_path) {
+            Ok(cache) => (cache, None),
+            Err(reason) => {
+                runtime.mark_degraded(format!("control idempotency load failed: {reason}"));
+                (BTreeMap::new(), Some(reason))
+            }
+        };
         let cancels = Arc::new(ExecutionCancels::default());
+        let missions = MissionService::new(Arc::clone(&runtime), Arc::clone(&cancels));
         let control = Self {
             runtime,
             workspace_root,
@@ -86,6 +96,8 @@ impl RuntimeControl {
             emergency_stopped: AtomicBool::new(false),
             cache: Mutex::new(cache),
             idempotency_path,
+            idempotency_error,
+            missions,
             cancels: Arc::clone(&cancels),
             router_progress,
         };
@@ -176,25 +188,30 @@ impl RuntimeControl {
         }
     }
 
-    fn remember(&self, request: &ControlRequest, response: &ControlResponse) {
+    fn remember(&self, request: &ControlRequest, response: &ControlResponse) -> Result<(), String> {
         let Some(key) = Self::cache_key(request) else {
-            return;
+            return Ok(());
         };
         let digest = Self::payload_digest(request);
         let mut guard = match self.cache.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
-        guard.insert(
+        let mut next = guard.clone();
+        next.insert(
             key,
             IdempotencyRecord {
                 digest,
                 response: response.clone(),
             },
         );
-        // Best-effort durability: a write failure never fails the operation,
-        // it only means the record will not survive a restart.
-        persist_idempotency(&self.idempotency_path, &guard);
+        if let Err(reason) = persist_idempotency(&self.idempotency_path, &next) {
+            self.runtime
+                .mark_degraded(format!("control idempotency persist failed: {reason}"));
+            return Err(reason);
+        }
+        *guard = next;
+        Ok(())
     }
 
     fn dispatch(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
@@ -322,26 +339,14 @@ impl RuntimeControl {
                     "mission_submit requires idempotency_key",
                 )
             })?;
-        let receipt = self
-            .runtime
-            .sessions
-            .create_for_workspace(&workspace_root, "new", Some(key))
-            .map_err(|app| map_app(request, app))?;
-        let session_id = session_id_from_receipt(request, &receipt)?;
-        // The workspace root is re-read from the durable registry, not from
-        // this request or process memory. Resolve it *before* activating the
-        // session: a workspace that cannot be resolved (`WORKSPACE_UNRESOLVED`)
-        // must be rejected without leaving an ACTIVE session behind.
-        let workspace_root = self
-            .runtime
-            .sessions
-            .workspace_root(&session_id)
-            .map_err(|app| map_app(request, app))?;
-        self.ensure_started(request, &session_id)?;
-        let accepted = self.submit_coding(request, &session_id, &goal, &workspace_root)?;
+        let verify = verify_plan(request)?;
+        let accepted = self
+            .missions
+            .submit_new(&workspace_root, &goal, verify, key)
+            .map_err(|failure| map_mission_error(&self.runtime, request, failure))?;
         Ok(json!({
-            "session_id": session_id.as_str(),
-            "task_id": session_id.as_str(),
+            "session_id": accepted.session_id.as_str(),
+            "task_id": accepted.session_id.as_str(),
             "operation_id": accepted.operation_id,
             "turn_id": accepted.turn_id.as_str(),
             "state": accepted.state,
@@ -365,16 +370,27 @@ impl RuntimeControl {
                 )
             })?
             .to_string();
-        // P02: resolve the workspace from durable state only. A task whose
-        // workspace cannot be resolved is rejected (`WORKSPACE_UNRESOLVED`);
-        // it is never executed against the host root.
+        let verify = verify_plan(request)?;
         let workspace_root = self
             .runtime
             .sessions
             .workspace_root(&session_id)
             .map_err(|app| map_app(request, app))?;
-        self.ensure_started(request, &session_id)?;
-        let accepted = self.submit_coding(request, &session_id, &goal, &workspace_root)?;
+        let key = request
+            .idempotency_key
+            .as_ref()
+            .map(|key| key.as_str())
+            .ok_or_else(|| {
+                error(
+                    request,
+                    ErrorCode::InvalidCommand,
+                    "task_execute requires idempotency_key",
+                )
+            })?;
+        let accepted = self
+            .missions
+            .submit_existing(&session_id, &goal, &workspace_root, verify, key)
+            .map_err(|failure| map_mission_error(&self.runtime, request, failure))?;
         Ok(json!({
             "session_id": accepted.session_id.as_str(),
             "session_state": "ACTIVE",
@@ -385,50 +401,6 @@ impl RuntimeControl {
             "execution_state": accepted.state,
             "accepted": true,
         }))
-    }
-
-    /// Commit acceptance, then schedule an independently-lived worker.
-    fn submit_coding(
-        &self,
-        request: &ControlRequest,
-        session_id: &SessionId,
-        goal: &str,
-        workspace_root: &Path,
-    ) -> Result<crate::AcceptedCodingExecution, RuntimeError> {
-        let verify = verify_plan(request)?;
-        let key = request
-            .idempotency_key
-            .as_ref()
-            .map(|key| key.as_str())
-            .ok_or_else(|| {
-                error(
-                    request,
-                    ErrorCode::InvalidCommand,
-                    "coding execution requires idempotency_key",
-                )
-            })?;
-        let accepted = self
-            .runtime
-            .agents
-            .accept_coding_execution(session_id, goal, workspace_root, verify, key)
-            .map_err(|app| map_app(request, app))?;
-        let operation_id = accepted.operation_id.clone();
-        let runtime = Arc::clone(&self.runtime);
-        let cancels = Arc::clone(&self.cancels);
-        if let Err(spawn) = spawn_execution_worker(runtime, cancels, operation_id.clone()) {
-            // Acceptance is already durable: the accepted work exists and must
-            // run. A spawn failure leaves it with no worker, so surface the
-            // runtime as DEGRADED instead of returning a silent error.
-            self.runtime.mark_degraded(format!(
-                "execution {operation_id} could not be scheduled: {spawn}"
-            ));
-            return Err(error(
-                request,
-                ErrorCode::Internal,
-                format!("worker spawn failed after durable acceptance: {spawn}"),
-            ));
-        }
-        Ok(accepted)
     }
 
     fn execution_get(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
@@ -518,25 +490,6 @@ impl RuntimeControl {
             }
         }
         to_value(request, &view)
-    }
-
-    /// Transition CREATED -> ACTIVE, tolerating an already-active session.
-    fn ensure_started(
-        &self,
-        request: &ControlRequest,
-        session_id: &SessionId,
-    ) -> Result<(), RuntimeError> {
-        match self.runtime.sessions.start(session_id, None) {
-            Ok(_) => Ok(()),
-            Err(app) => {
-                let mapped = map_app(request, app);
-                if mapped.code == ErrorCode::InvalidTransition {
-                    Ok(())
-                } else {
-                    Err(mapped)
-                }
-            }
-        }
     }
 
     fn task_get(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
@@ -861,6 +814,18 @@ impl ControlService for RuntimeControl {
                 ),
             );
         }
+        if request.method.is_mutating() {
+            if let Some(reason) = self.idempotency_error.as_deref() {
+                return failure(
+                    request,
+                    error(
+                        request,
+                        ErrorCode::StorageError,
+                        format!("control idempotency store is unavailable: {reason}"),
+                    ),
+                );
+            }
+        }
         // Mission/execution acceptance keeps its idempotency in the durable
         // command layer, so a retry re-runs the acceptance path (which replays
         // the same operation) instead of returning a cached response that
@@ -895,7 +860,16 @@ impl ControlService for RuntimeControl {
                         ControlMethod::TaskExecute | ControlMethod::MissionSubmit
                     )
                 {
-                    self.remember(request, &response);
+                    if let Err(reason) = self.remember(request, &response) {
+                        return failure(
+                            request,
+                            error(
+                                request,
+                                ErrorCode::StorageError,
+                                format!("control idempotency response was not persisted: {reason}"),
+                            ),
+                        );
+                    }
                 }
                 response
             }
@@ -924,8 +898,71 @@ mod tests {
         }
     }
 
+    fn task_create_request() -> ControlRequest {
+        let mut payload = serde_json::Map::new();
+        payload.insert("mode".to_string(), serde_json::json!("new"));
+        ControlRequest {
+            request_id: RequestId::new("req-test-task-create").expect("canonical request id"),
+            protocol_version: wind_protocol::control::CURRENT_CONTROL_PROTOCOL_VERSION,
+            deadline_ms: None,
+            idempotency_key: Some(wind_protocol::IdempotencyKey::new("task-create").unwrap()),
+            method: ControlMethod::TaskCreate,
+            payload,
+        }
+    }
+
     /// P02 2.3: a startup recovery failure is surfaced, never swallowed. The
     /// control plane reports DEGRADED with the root cause.
+    #[test]
+    fn idempotency_load_failure_degrades_and_blocks_mutation() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = scripted_runtime(dir.path());
+        let path = dir
+            .path()
+            .join(".wind")
+            .join("control")
+            .join("idempotency.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"{").unwrap();
+        let control = RuntimeControl::new(Arc::clone(&runtime), dir.path().to_path_buf(), 1);
+
+        let health = control.handle(&health_request());
+        let view: HealthView = serde_json::from_value(health.result.unwrap()).unwrap();
+        assert!(view.degraded, "{view:?}");
+        assert!(view
+            .degraded_reason
+            .as_deref()
+            .unwrap_or_default()
+            .contains("idempotency"));
+
+        let response = control.handle(&task_create_request());
+        assert!(!response.ok, "{response:?}");
+        assert_eq!(response.error.unwrap().code, ErrorCode::StorageError);
+        assert!(runtime.sessions.list(true).unwrap().is_empty());
+    }
+
+    #[test]
+    fn idempotency_persist_failure_is_exposed_and_degrades_health() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = scripted_runtime(dir.path());
+        let control = RuntimeControl::new(Arc::clone(&runtime), dir.path().to_path_buf(), 1);
+        let parent = dir.path().join(".wind").join("control");
+        let _ = std::fs::remove_dir_all(&parent);
+        std::fs::write(&parent, b"not a directory").unwrap();
+
+        let response = control.handle(&task_create_request());
+        assert!(!response.ok, "{response:?}");
+        assert_eq!(response.error.unwrap().code, ErrorCode::StorageError);
+        let health = control.handle(&health_request());
+        let view: HealthView = serde_json::from_value(health.result.unwrap()).unwrap();
+        assert!(view.degraded, "{view:?}");
+        assert!(view
+            .degraded_reason
+            .as_deref()
+            .unwrap_or_default()
+            .contains("persist"));
+    }
+
     #[test]
     fn failed_startup_recovery_reports_degraded_health() {
         let dir = tempfile::tempdir().unwrap();

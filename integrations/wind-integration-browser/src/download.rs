@@ -107,7 +107,10 @@ impl DownloadPolicy {
 
 impl Default for DownloadPolicy {
     fn default() -> Self {
-        Self::unscoped()
+        Self::scoped(
+            std::env::temp_dir().join("windagent-browser-downloads"),
+            &[],
+        )
     }
 }
 
@@ -199,5 +202,24 @@ mod tests {
         let policy = DownloadPolicy::unscoped();
         assert!(policy.validate("report.json").is_ok());
         assert!(policy.validate("../../etc/passwd").is_err());
+    }
+
+    #[test]
+    fn default_policy_is_scoped() {
+        let policy = DownloadPolicy::default();
+        let root = policy.allowed_root().unwrap();
+        assert!(root.ends_with("windagent-browser-downloads"));
+        assert!(policy
+            .validate(root.join("report.json").to_str().unwrap())
+            .is_ok());
+        assert!(policy
+            .validate(
+                root.parent()
+                    .unwrap()
+                    .join("outside.json")
+                    .to_str()
+                    .unwrap(),
+            )
+            .is_err());
     }
 }

@@ -23,7 +23,9 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use wind_kernel::{SessionId, TurnId};
-use wind_model::application::{AttemptRecord, GatewayConsumer, GatewayError, GatewayOutcome};
+use wind_model::application::{
+    AttemptRecord, FailurePhase, GatewayConsumer, GatewayError, GatewayOutcome,
+};
 use wind_model::domain::{
     CancelToken, ChatMessage, ChatRole, CommitmentReason, CommitmentState, ContentBlock,
     FinishReason, GenerationOptions, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
@@ -409,6 +411,92 @@ async fn transient_failures_retry_with_backoff_and_succeed() {
 // ---------------------------------------------------------------------------
 // 3. Invalid payload fails immediately without cycling keys
 // ---------------------------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ambiguous_provider_failure_is_not_retried() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("router.db");
+    let calls = Arc::new(AtomicU32::new(0));
+    let backend = CredBackend::new({
+        let calls = Arc::clone(&calls);
+        move |_credential, request, _consumer, _cancel| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            let error = ProviderError::new(ProviderErrorKind::Connection, "connection lost");
+            let mut attempt = attempt_record(request);
+            attempt.provider_id = "external".to_string();
+            attempt.committed = false;
+            attempt.error = Some(error.clone());
+            attempt.phase = Some(FailurePhase::RequestSent);
+            Err(GatewayError {
+                error,
+                committed: false,
+                commitment_reason: None,
+                attempts: vec![attempt],
+                exhausted: true,
+            })
+        }
+    });
+    let service = Arc::new(RouterService::open(Arc::new(backend), None, &db).unwrap());
+
+    service
+        .submit(&create_request(
+            "mreq_ambiguous",
+            "idem-ambiguous",
+            "ses_ambiguous",
+            Some(8_000),
+        ))
+        .unwrap();
+    let terminal = wait_for(&service, "mreq_ambiguous", |status| {
+        status.state.is_terminal()
+    })
+    .await;
+    assert_eq!(terminal.state, RequestState::Failed);
+    assert!(!terminal.error.expect("typed failure").retryable);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(terminal.attempts_count, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn terminal_attempt_phase_is_not_retried() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("router.db");
+    let calls = Arc::new(AtomicU32::new(0));
+    let backend = CredBackend::new({
+        let calls = Arc::clone(&calls);
+        move |_credential, request, _consumer, _cancel| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            let error = ProviderError::new(ProviderErrorKind::StreamInterrupted, "tool call cut");
+            let mut attempt = attempt_record(request);
+            attempt.provider_id = "external".to_string();
+            attempt.committed = false;
+            attempt.error = Some(error.clone());
+            attempt.phase = Some(FailurePhase::ToolCallEmitted);
+            Err(GatewayError {
+                error,
+                committed: false,
+                commitment_reason: None,
+                attempts: vec![attempt],
+                exhausted: false,
+            })
+        }
+    });
+    let service = Arc::new(RouterService::open(Arc::new(backend), None, &db).unwrap());
+
+    service
+        .submit(&create_request(
+            "mreq_terminal_phase",
+            "idem-terminal-phase",
+            "ses_terminal_phase",
+            Some(8_000),
+        ))
+        .unwrap();
+    let terminal = wait_for(&service, "mreq_terminal_phase", |status| {
+        status.state.is_terminal()
+    })
+    .await;
+    assert_eq!(terminal.state, RequestState::Failed);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn invalid_payload_fails_without_switching_keys() {

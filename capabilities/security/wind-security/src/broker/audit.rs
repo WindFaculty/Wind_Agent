@@ -112,6 +112,9 @@ impl AuditStorage {
 
     /// Append one entry to `audit.log` and rewrite the `audit.head` anchor.
     fn persist(&self, entry: &AuditEntry) -> std::io::Result<()> {
+        if let Some(parent) = self.log_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
         let line = serde_json::to_string(entry).map_err(std::io::Error::other)?;
         let mut file = OpenOptions::new()
             .create(true)
@@ -144,7 +147,6 @@ impl AppendOnlyAuditLog {
     /// verify it from genesis and check the `audit.head` anchor before the
     /// broker may append. A tampered or truncated chain is rejected.
     pub fn open(storage_dir: &Path) -> Result<Self, AuditError> {
-        std::fs::create_dir_all(storage_dir).map_err(|error| AuditError::Io(error.to_string()))?;
         let storage = AuditStorage::new(storage_dir);
         let entries = read_log(&storage.log_path)?;
         verify_chain(&entries)?;
@@ -324,6 +326,17 @@ mod tests {
         assert_ne!(first.hash, second.hash);
         assert_eq!(first.hash.len(), 64);
         assert!(log.verify_chain().is_ok());
+    }
+
+    #[test]
+    fn persisted_storage_is_created_on_first_append() {
+        let root = tempfile::tempdir().unwrap();
+        let storage = root.path().join("audit");
+        let mut log = AppendOnlyAuditLog::open(&storage).unwrap();
+        assert!(!storage.exists());
+        log.append(record("agent", "file.read")).unwrap();
+        assert!(storage.join("audit.log").is_file());
+        assert!(storage.join("audit.head").is_file());
     }
 
     #[test]

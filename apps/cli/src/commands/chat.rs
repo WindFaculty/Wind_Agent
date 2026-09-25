@@ -14,6 +14,9 @@ use std::io::{BufRead, IsTerminal, Write};
 use super::chat_ui::{
     handle_slash_command, option_display, print_session_usage, print_startup_banner, SlashOutcome,
 };
+use super::run_control::{
+    probe_control, report_control_error, run_control, ControlProbeResult, CONTROL_CHANNEL,
+};
 use wind_runtime::{
     AppError, CancelToken, CancelTurnOutcome, CommandReceipt, ConsumeOutcome, GatewayConsumer,
     ModelStreamEvent, ProviderError, SessionId, SessionState, TurnId, TurnOutcome, TurnRunReport,
@@ -447,6 +450,41 @@ fn exit_for_turn(report: &TurnRunReport) -> i32 {
 
 /// `wind run "<prompt>"`.
 pub fn run(
+    args: RuntimeArgs,
+    prompt: String,
+    session: Option<String>,
+    idempotency_key: Option<String>,
+    cancel_after_ms: Option<u64>,
+    verify: Option<String>,
+) -> i32 {
+    match probe_control() {
+        ControlProbeResult::Ready(client) => run_control(
+            &args,
+            &prompt,
+            session.as_deref(),
+            idempotency_key.as_deref(),
+            cancel_after_ms,
+            verify.as_deref(),
+            client,
+        ),
+        ControlProbeResult::Unavailable(reason) => {
+            eprintln!(
+                "[wind-run] control host unavailable on channel {CONTROL_CHANNEL}: {reason}; using compatibility fallback"
+            );
+            run_local(
+                args,
+                prompt,
+                session,
+                idempotency_key,
+                cancel_after_ms,
+                verify,
+            )
+        }
+        ControlProbeResult::HealthError(error) => report_control_error(args.json, &error),
+    }
+}
+
+fn run_local(
     args: RuntimeArgs,
     prompt: String,
     session: Option<String>,

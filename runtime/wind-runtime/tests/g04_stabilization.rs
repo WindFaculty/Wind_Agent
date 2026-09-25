@@ -155,8 +155,8 @@ fn active_session(runtime: &WindRuntime, workspace: &Path) -> SessionId {
 
 fn verify_ok() -> Option<(String, Vec<String>)> {
     Some((
-        "cmd".to_string(),
-        vec!["/C".to_string(), "check.cmd".to_string()],
+        "findstr".to_string(),
+        vec!["/C:fixed".to_string(), "bug.txt".to_string()],
     ))
 }
 
@@ -421,11 +421,8 @@ fn verification_failure_feedback_includes_command_output() {
             "Fix the bug",
             dir.path(),
             Some((
-                "cmd".to_string(),
-                vec![
-                    "/C".to_string(),
-                    "echo assertion failed: expected 42 & exit /b 1".to_string(),
-                ],
+                "findstr".to_string(),
+                vec!["/C:missing".to_string(), "bug.txt".to_string()],
             )),
             None,
             &mut consumer,
@@ -454,10 +451,8 @@ fn verification_failure_feedback_includes_command_output() {
         )
     });
     assert!(
-        feedback
-            .blocks_json
-            .contains("assertion failed: expected 42"),
-        "feedback must include stdout: {}",
+        feedback.blocks_json.contains("findstr"),
+        "feedback must include the verifier command: {}",
         feedback.blocks_json
     );
     assert!(

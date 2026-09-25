@@ -374,7 +374,7 @@ impl ScriptedScenario {
                 tool_turn(vec![tool_call(
                     "call_g04_exec",
                     "exec",
-                    r#"{"executable":"powershell","args":["-NoProfile","-Command","Start-Sleep -Seconds 30"],"timeout_ms":30000}"#,
+                    r#"{"executable":"notepad","args":["verify.txt"],"timeout_ms":30000}"#,
                 )]),
                 final_turn("Done."),
             ],

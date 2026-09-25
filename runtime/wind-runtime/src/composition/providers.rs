@@ -31,8 +31,8 @@ use wind_model::application::{
 use wind_model::catalog::{ProviderProtocol, StaticModelCatalog};
 use wind_model::domain::RequestTimeouts;
 use wind_model::domain::{
-    CostRoutingMode, CredentialError, CredentialMaterial, CredentialReference,
-    PaidModelAuthorization, UnknownCostPolicy, DEFAULT_PRICING_TTL_MS,
+    CostRoutingMode, CredentialError, CredentialMaterial, CredentialReference, PaidModelAuthorization,
+    ProviderError, ProviderErrorKind, UnknownCostPolicy, DEFAULT_PRICING_TTL_MS,
 };
 use wind_model::ports::CredentialResolver;
 use wind_model::routing::{
@@ -120,6 +120,46 @@ impl CredentialResolver for SecretStoreCredentialResolver {
     }
 }
 
+struct RouterRequiredModelPort {
+    metadata: Arc<GatewayModelPort>,
+}
+
+impl wind_agent::ports::model_port::ModelPort for RouterRequiredModelPort {
+    fn resolve(
+        &self,
+        model_id: &str,
+    ) -> Result<wind_agent::ports::model_port::ResolvedModelInfo, wind_kernel::RuntimeError> {
+        self.metadata.resolve(model_id)
+    }
+
+    fn instance_id_for_model(&self, model_id: &str) -> Option<String> {
+        self.metadata.instance_id_for_model(model_id)
+    }
+
+    fn pricing(&self, model_id: &str) -> Option<wind_agent::ports::model_port::PricingInfo> {
+        self.metadata.pricing(model_id)
+    }
+
+    fn stream(
+        &self,
+        _request: &wind_model::domain::ModelRequest,
+        _consumer: &mut dyn wind_agent::ports::model_port::ModelStreamConsumer,
+        _cancel: &wind_model::domain::CancelToken,
+    ) -> Result<wind_agent::ports::model_port::ModelOutcome, wind_agent::ports::model_port::ModelError> {
+        let mut error = ProviderError::new(
+            ProviderErrorKind::ProviderInternal,
+            "live model provider requires the standalone router",
+        );
+        error.retryable = false;
+        Err(wind_agent::ports::model_port::ModelError {
+            error,
+            committed: false,
+            commitment_reason: None,
+            attempts: Vec::new(),
+        })
+    }
+}
+
 /// Composed model runtime.
 pub struct ModelRuntime {
     catalog: Arc<StaticModelCatalog>,
@@ -148,6 +188,10 @@ impl ModelRuntime {
         router: Option<RouterSettings>,
         broker: Arc<wind_security::CapabilityBroker>,
     ) -> Result<Self, AppError> {
+        let requires_router = providers
+            .instances
+            .iter()
+            .any(|instance| !instance.protocol.eq_ignore_ascii_case("scripted"));
         let catalog = Arc::new(StaticModelCatalog::builtin());
 
         let mut instances = Vec::new();
@@ -362,6 +406,12 @@ impl ModelRuntime {
                 }
                 Arc::new(port)
             }
+            None if requires_router => Arc::new(RouterRequiredModelPort {
+                metadata: Arc::new(GatewayModelPort::new(
+                    Arc::clone(&gateway),
+                    Arc::clone(&catalog),
+                )),
+            }),
             None => Arc::new(GatewayModelPort::new(
                 Arc::clone(&gateway),
                 Arc::clone(&catalog),

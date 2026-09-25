@@ -478,6 +478,51 @@ impl AgentFacade {
             .map_err(AppError::from)
     }
 
+    pub fn wait_coding_execution(
+        &self,
+        operation_id: &str,
+        generation: u64,
+        result: serde_json::Value,
+    ) -> Result<bool, AppError> {
+        let view = self.coding_execution(operation_id)?;
+        let operation_id = operation_id.to_string();
+        let result_json = result.to_string();
+        let events = self.core.events.clone();
+        let correlation = self.core.correlation_id.clone();
+        let session_id = view
+            .as_ref()
+            .and_then(|view| SessionId::new(view.session_id.clone()).ok());
+        let turn_id = view.map(|view| view.turn_id);
+        self.core
+            .storage
+            .commit(move |tx| {
+                let changed = ControlExecutionRepository.wait_for_approval(
+                    tx,
+                    &operation_id,
+                    generation,
+                    &result_json,
+                )?;
+                if changed {
+                    if let (Some(session_id), Some(turn_id)) = (&session_id, &turn_id) {
+                        append_execution_event(
+                            &events,
+                            tx,
+                            "control.execution.waiting_approval",
+                            session_id,
+                            &correlation,
+                            event_payload(&[
+                                ("operation_id", json!(operation_id)),
+                                ("turn_id", json!(turn_id)),
+                                ("state", json!("WAITING_APPROVAL")),
+                            ]),
+                        )?;
+                    }
+                }
+                Ok(changed)
+            })
+            .map_err(AppError::from)
+    }
+
     pub fn heartbeat_coding_execution(
         &self,
         operation_id: &str,
@@ -796,6 +841,7 @@ pub(crate) fn effect_state(state: &str) -> &'static str {
         "QUEUED" => "NOT_STARTED",
         "RUNNING" => "IN_FLIGHT",
         "CANCEL_REQUESTED" => "STOPPING",
+        "WAITING_APPROVAL" => "WAITING_APPROVAL",
         "CANCELLED" => "STOPPED",
         "COMPLETED" => "COMPLETED",
         "FAILED" => "FAILED",

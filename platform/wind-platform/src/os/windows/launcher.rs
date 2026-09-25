@@ -3,7 +3,7 @@
 //! and applies the AppContainer security capabilities at the process boundary.
 
 use crate::error::PlatformError;
-use crate::os::windows::sandbox::{plain_path, prepare, sid, AttributeList};
+use crate::os::windows::sandbox::{plain_path, prepare, AttributeList};
 use crate::process::{
     CapturedOutput, ProcessOutcome, ProcessSandbox, ProcessSpec, ProcessState, ProcessStatus,
     DEFAULT_OUTPUT_CAP_BYTES, MAX_OUTPUT_CAP_BYTES,
@@ -400,11 +400,10 @@ pub fn spawn(spec: &ProcessSpec, _process_id: &str) -> Result<LiveProcess, Platf
     let mut environment_overrides = spec.env.clone();
     let mut attribute_list: Option<AttributeList> = None;
     if let ProcessSandbox::AppContainer(policy) = &spec.sandbox {
-        let temp = prepare(policy)?;
-        environment_overrides.insert("TEMP".to_string(), temp.display().to_string());
-        environment_overrides.insert("TMP".to_string(), temp.display().to_string());
-        let sid = sid()?;
-        attribute_list = Some(AttributeList::create(sid)?);
+        let prepared = prepare(policy)?;
+        environment_overrides.insert("TEMP".to_string(), prepared.temp().display().to_string());
+        environment_overrides.insert("TMP".to_string(), prepared.temp().display().to_string());
+        attribute_list = Some(prepared.into_attribute_list()?);
     }
 
     let stdout_pipe = create_pipe()?;

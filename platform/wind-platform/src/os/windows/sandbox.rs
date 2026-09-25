@@ -7,6 +7,7 @@
 
 use crate::error::PlatformError;
 use crate::process::AppContainerPolicy;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
@@ -31,34 +32,36 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 
-/// Stable profile name for this product. Reused across runs so the granted
-/// ACLs stay attached to one identity.
-const PROFILE_NAME: &str = "WindAgent.Sandbox";
+const PROFILE_PREFIX: &str = "WindAgent.Sandbox.";
+const PROFILE_HASH_BYTES: usize = 16;
 
 struct Identity {
     sid: PSID,
-    /// Whether this call registered the profile (first run). The steady state
-    /// reuses an existing profile and must never re-register it.
     created: bool,
 }
 
-// The SID is immutable for the lifetime of the process and only used as an
-// opaque OS identifier; it is intentionally never freed.
-unsafe impl Send for Identity {}
-unsafe impl Sync for Identity {}
-
-fn identity() -> Result<&'static Identity, PlatformError> {
-    static IDENTITY: OnceLock<Result<Identity, String>> = OnceLock::new();
-    IDENTITY
-        .get_or_init(|| {
-            let resolved = ensure_identity(PROFILE_NAME)?;
-            if resolved.created {
-                tracing::debug!(profile = PROFILE_NAME, "registered AppContainer profile");
+impl Drop for Identity {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.sid.is_null() {
+                FreeSid(self.sid);
             }
-            Ok(resolved)
-        })
-        .as_ref()
-        .map_err(|reason| PlatformError::SandboxUnsupported(reason.clone()))
+        }
+    }
+}
+
+fn profile_name(canonical_root: &Path) -> String {
+    let mut hasher = Sha256::new();
+    for unit in canonical_root.as_os_str().encode_wide() {
+        hasher.update(unit.to_le_bytes());
+    }
+    let digest = hasher.finalize();
+    let mut name = String::with_capacity(PROFILE_PREFIX.len() + PROFILE_HASH_BYTES * 2);
+    name.push_str(PROFILE_PREFIX);
+    for byte in digest.iter().take(PROFILE_HASH_BYTES) {
+        name.push_str(&format!("{byte:02x}"));
+    }
+    name
 }
 
 /// Resolve the AppContainer identity for `name`, registering the profile only
@@ -168,25 +171,30 @@ fn profile_registered(name: &str, sid: PSID) -> Result<bool, String> {
 /// Grant the AppContainer SID access to one directory tree. The ACE is
 /// merged into the existing DACL (never replacing it) and inherited by
 /// child objects.
-pub(crate) fn grant_directory(path: &Path, write: bool) -> Result<(), PlatformError> {
-    static GRANTED: OnceLock<Mutex<BTreeMap<std::path::PathBuf, bool>>> = OnceLock::new();
+pub(crate) fn grant_directory(
+    sid: PSID,
+    profile: &str,
+    path: &Path,
+    write: bool,
+) -> Result<(), PlatformError> {
+    static GRANTED: OnceLock<Mutex<BTreeMap<(String, std::path::PathBuf), bool>>> = OnceLock::new();
     let cache = GRANTED.get_or_init(|| Mutex::new(BTreeMap::new()));
+    let key = (profile.to_string(), path.to_path_buf());
     {
         let guard = cache
             .lock()
             .map_err(|_| PlatformError::Invariant("sandbox ACL cache poisoned".to_string()))?;
-        if let Some(previous) = guard.get(path) {
+        if let Some(previous) = guard.get(&key) {
             if *previous || !write {
                 return Ok(());
             }
         }
     }
-    let identity = identity()?;
-    grant_acl(identity.sid, path, write)?;
+    grant_acl(sid, path, write)?;
     let mut guard = cache
         .lock()
         .map_err(|_| PlatformError::Invariant("sandbox ACL cache poisoned".to_string()))?;
-    guard.insert(path.to_path_buf(), write);
+    guard.insert(key, write);
     Ok(())
 }
 
@@ -260,8 +268,7 @@ fn grant_acl(sid: PSID, path: &Path, write: bool) -> Result<(), PlatformError> {
     Ok(())
 }
 
-pub(crate) fn deny_directory(path: &Path) -> Result<(), PlatformError> {
-    let identity = identity()?;
+pub(crate) fn deny_directory(sid: PSID, path: &Path) -> Result<(), PlatformError> {
     let wide: Vec<u16> = path
         .as_os_str()
         .encode_wide()
@@ -295,7 +302,7 @@ pub(crate) fn deny_directory(path: &Path) -> Result<(), PlatformError> {
                 MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
                 TrusteeForm: TRUSTEE_IS_SID,
                 TrusteeType: TRUSTEE_IS_UNKNOWN,
-                ptstrName: identity.sid as *mut u16,
+                ptstrName: sid as *mut u16,
             },
         };
         let mut new_dacl: *mut ACL = std::ptr::null_mut();
@@ -341,38 +348,58 @@ pub fn plain_path(path: &Path) -> std::path::PathBuf {
     }
 }
 
-/// Prepare the filesystem surface for one launch and return the temporary
-/// directory the sandboxed process should use.
-pub(crate) fn prepare(policy: &AppContainerPolicy) -> Result<std::path::PathBuf, PlatformError> {
-    let root = plain_path(&policy.workspace_root);
+pub(crate) struct PreparedSandbox {
+    temp: std::path::PathBuf,
+    identity: Identity,
+}
+
+impl PreparedSandbox {
+    pub(crate) fn temp(&self) -> &Path {
+        &self.temp
+    }
+
+    pub(crate) fn into_attribute_list(self) -> Result<AttributeList, PlatformError> {
+        AttributeList::create(self.identity)
+    }
+}
+
+pub(crate) fn prepare(policy: &AppContainerPolicy) -> Result<PreparedSandbox, PlatformError> {
+    let canonical_root = std::fs::canonicalize(&policy.workspace_root).map_err(|error| {
+        PlatformError::SandboxUnsupported(format!(
+            "cannot canonicalize sandbox workspace root {}: {error}",
+            policy.workspace_root.display()
+        ))
+    })?;
+    let root = plain_path(&canonical_root);
     if !root.is_dir() {
         return Err(PlatformError::SandboxUnsupported(format!(
             "sandbox workspace root is not a directory: {}",
             root.display()
         )));
     }
-    grant_directory(&root, policy.workspace_write)?;
+    let profile = profile_name(&canonical_root);
+    let identity = ensure_identity(&profile).map_err(PlatformError::SandboxUnsupported)?;
+    if identity.created {
+        tracing::debug!(profile = %profile, "registered AppContainer profile");
+    }
+    grant_directory(identity.sid, &profile, &root, policy.workspace_write)?;
     for protected in [".windagent", "config", ".git"] {
         let path = root.join(protected);
         if path.exists() {
-            deny_directory(&path)?;
+            deny_directory(identity.sid, &path)?;
         }
     }
     for extra in &policy.read_roots {
         let extra = plain_path(extra);
         if extra.is_dir() {
-            grant_directory(&extra, false)?;
+            grant_directory(identity.sid, &profile, &extra, false)?;
         }
     }
     let temp = root.join(".wind").join("tmp").join("sandbox");
     std::fs::create_dir_all(&temp)
         .map_err(|error| PlatformError::SandboxUnsupported(format!("sandbox temp: {error}")))?;
-    grant_directory(&temp, true)?;
-    Ok(temp)
-}
-
-pub(crate) fn sid() -> Result<PSID, PlatformError> {
-    Ok(identity()?.sid)
+    grant_directory(identity.sid, &profile, &temp, true)?;
+    Ok(PreparedSandbox { temp, identity })
 }
 
 /// `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` list passed to
@@ -382,17 +409,19 @@ pub(crate) struct AttributeList {
     _buffer: Vec<u8>,
     list: windows_sys::Win32::System::Threading::LPPROC_THREAD_ATTRIBUTE_LIST,
     _capabilities: Box<windows_sys::Win32::Security::SECURITY_CAPABILITIES>,
+    _identity: Identity,
 }
 
 unsafe impl Send for AttributeList {}
 unsafe impl Sync for AttributeList {}
 
 impl AttributeList {
-    pub(crate) fn create(sid: PSID) -> Result<Self, PlatformError> {
+    fn create(identity: Identity) -> Result<Self, PlatformError> {
         use windows_sys::Win32::System::Threading::{
             DeleteProcThreadAttributeList, InitializeProcThreadAttributeList,
             UpdateProcThreadAttribute, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
         };
+        let sid = identity.sid;
         unsafe {
             let mut size = 0usize;
             InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut size);
@@ -433,6 +462,7 @@ impl AttributeList {
                 _buffer: buffer,
                 list,
                 _capabilities: capabilities,
+                _identity: identity,
             })
         }
     }
@@ -462,6 +492,19 @@ mod tests {
         unsafe {
             DeleteAppContainerProfile(wide.as_ptr());
         }
+    }
+
+    #[test]
+    fn profile_names_are_deterministic_per_canonical_root() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let first_root = std::fs::canonicalize(first.path()).unwrap();
+        let first_alias = std::fs::canonicalize(first.path().join(".")).unwrap();
+        let second_root = std::fs::canonicalize(second.path()).unwrap();
+
+        let first_name = profile_name(&first_root);
+        assert_eq!(first_name, profile_name(&first_alias));
+        assert_ne!(first_name, profile_name(&second_root));
     }
 
     /// The steady state must not re-register an existing profile: repeated
@@ -497,9 +540,5 @@ mod tests {
         let reused = profile_registered(&name, second.sid).expect("registration probe");
         assert!(reused, "profile must still be registered");
         delete_profile(&name);
-        unsafe {
-            FreeSid(first.sid);
-            FreeSid(second.sid);
-        }
     }
 }

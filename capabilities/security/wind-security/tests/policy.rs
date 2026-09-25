@@ -1,9 +1,15 @@
 //! P09 — policy engine evidence (moved from `wind-policy` at P09):
 //! precedence, hard constraints, reproducibility and config validation.
 
+use std::path::Path;
+
 use serde_json::json;
 use wind_kernel::{OperationId, PrincipalId, Timestamp, WorkspaceId};
 use wind_security::policy::{PolicyConfig, PolicyEngine, PolicyInput, PolicyOutcome};
+use wind_security::{
+    default_registry, BrokerError, Capability, CapabilityBroker, CapabilityRequest, FilePolicy,
+    NetworkPolicy,
+};
 use wind_tooling::domain::{PolicyClass, SideEffectClass};
 
 fn input(tool_id: &str, side_effect: SideEffectClass, in_scope: bool) -> PolicyInput {
@@ -171,4 +177,95 @@ fn toml_roundtrip_and_validation() {
         decision = "DENY"
     "#;
     assert!(PolicyEngine::from_toml(duplicate).is_err());
+}
+
+fn authorization_broker(root: &Path) -> CapabilityBroker {
+    CapabilityBroker::new(
+        FilePolicy::for_workspace(root),
+        default_registry(root),
+        NetworkPolicy::default_providers(),
+    )
+}
+
+fn authorization_request(
+    capability: Capability,
+    resource: &str,
+    arguments: serde_json::Value,
+) -> CapabilityRequest {
+    CapabilityRequest::new("actor:test", capability, resource, arguments)
+        .with_session("session:test")
+        .with_task("task:test")
+}
+
+#[test]
+fn authorize_request_audits_decisions_and_fails_closed() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::write(workspace.path().join("notes.txt"), b"notes").unwrap();
+    let broker = authorization_broker(workspace.path());
+
+    let allowed = authorization_request(Capability::FileRead, "notes.txt", json!({}));
+    assert!(broker.authorize_request(&allowed).unwrap().is_allow());
+    let allow_audit = broker.audit_snapshot();
+    assert_eq!(allow_audit[0].effect, "capability.authorize");
+    assert_eq!(allow_audit[0].result, "AUTHORIZED");
+    assert_eq!(allow_audit[0].actor, "actor:test");
+    assert_eq!(allow_audit[0].session.as_deref(), Some("session:test"));
+    assert_eq!(allow_audit[0].task.as_deref(), Some("task:test"));
+
+    let denied = authorization_request(Capability::FileRead, "../secret", json!({}));
+    assert!(matches!(
+        broker.authorize_request(&denied),
+        Err(BrokerError::Denied { .. })
+    ));
+
+    let approval_required =
+        authorization_request(Capability::BrowserAction, "https://example.com", json!({}));
+    assert!(matches!(
+        broker.authorize_request(&approval_required),
+        Err(BrokerError::ApprovalRequired { .. })
+    ));
+    let approval = authorization_request(
+        Capability::BrowserAction,
+        "https://example.com",
+        json!({"approval_token": "approval-1"}),
+    );
+    broker.grant_approval("approval-1", &approval, 60);
+    assert!(broker.authorize_request(&approval).unwrap().is_allow());
+    let changed = authorization_request(
+        Capability::BrowserAction,
+        "https://example.com",
+        json!({"approval_token": "approval-1", "action": "changed"}),
+    );
+    assert!(matches!(
+        broker.authorize_request(&changed),
+        Err(BrokerError::Denied { .. })
+    ));
+    let approval_audit = broker
+        .audit_snapshot()
+        .into_iter()
+        .find(|entry| entry.approval.as_deref() == Some("approval-1"))
+        .unwrap();
+    assert_eq!(approval_audit.result, "AUTHORIZED");
+    assert_eq!(approval_audit.actor, "actor:test");
+    assert_eq!(approval_audit.session.as_deref(), Some("session:test"));
+    assert_eq!(approval_audit.task.as_deref(), Some("task:test"));
+
+    let failing_workspace = tempfile::tempdir().unwrap();
+    let audit_dir = failing_workspace.path().join("audit");
+    let failing = CapabilityBroker::with_persistence(
+        FilePolicy::for_workspace(failing_workspace.path()),
+        default_registry(failing_workspace.path()),
+        NetworkPolicy::default_providers(),
+        &audit_dir,
+    )
+    .unwrap();
+    let seed = authorization_request(Capability::FileRead, "notes.txt", json!({}));
+    assert!(failing.authorize_request(&seed).unwrap().is_allow());
+    std::fs::remove_file(audit_dir.join("audit.log")).unwrap();
+    std::fs::create_dir(audit_dir.join("audit.log")).unwrap();
+    assert!(matches!(
+        failing.authorize_request(&seed),
+        Err(BrokerError::Effect(_))
+    ));
+    assert_eq!(failing.audit_snapshot().len(), 1);
 }

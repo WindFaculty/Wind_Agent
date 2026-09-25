@@ -6,7 +6,7 @@ use thiserror::Error;
 
 use crate::broker::decision::{CapabilityDecision, CapabilityOutcome};
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, Clone, Error, PartialEq, Eq)]
 pub enum BrokerError {
     /// The path was rejected before any policy or filesystem access:
     /// traversal, device/UNC prefix, alternate data stream or a broken parent.

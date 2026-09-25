@@ -211,6 +211,7 @@ pub struct OperationView {
 pub struct IntegrationRuntime {
     host: Mutex<IntegrationHost<dyn IntegrationAdapter + Send>>,
     capabilities: Vec<CapabilityView>,
+    plugin_specs: BTreeMap<String, PluginLaunchSpec>,
     enabled: BTreeMap<String, bool>,
     generation: u64,
     broker: Arc<CapabilityBroker>,
@@ -222,13 +223,15 @@ impl IntegrationRuntime {
         storage: Arc<Storage>,
         generation: u64,
     ) -> Result<Self, AppError> {
-        Self::open_with(workspace_root, storage, generation, None)
+        let broker = Arc::new(CapabilityBroker::permissive(workspace_root));
+        Self::open_with(workspace_root, storage, generation, broker, None)
     }
 
     pub fn open_with(
         workspace_root: &Path,
         storage: Arc<Storage>,
         generation: u64,
+        broker: Arc<CapabilityBroker>,
         config_override: Option<IntegrationsConfig>,
     ) -> Result<Self, AppError> {
         let config = match config_override {
@@ -239,28 +242,28 @@ impl IntegrationRuntime {
             SqliteGateStore::new(Arc::clone(&storage)),
         ));
         let mut capabilities = Vec::new();
+        let mut plugin_specs = BTreeMap::new();
         let mut enabled = BTreeMap::new();
         for plugin in config.enabled_plugins() {
             enabled.insert(plugin.id.clone(), true);
-            match Self::prepare_plugin(workspace_root, plugin, &mut host) {
-                Ok(view) => capabilities.push(view),
+            match Self::prepare_plugin(workspace_root, plugin, &mut host, &broker) {
+                Ok((view, spec)) => {
+                    plugin_specs.insert(plugin.id.clone(), spec);
+                    capabilities.push(view);
+                }
                 Err(error) => capabilities.push(Self::unavailable_view(plugin, error)),
             }
         }
         let runtime = Self {
             host: Mutex::new(host),
             capabilities,
+            plugin_specs,
             enabled,
             generation: generation.max(1),
-            broker: Arc::new(CapabilityBroker::permissive(workspace_root)),
+            broker,
         };
         runtime.reconcile_at_startup();
         Ok(runtime)
-    }
-
-    pub fn with_broker(mut self, broker: Arc<CapabilityBroker>) -> Self {
-        self.broker = broker;
-        self
     }
 
     pub fn broker(&self) -> Arc<CapabilityBroker> {
@@ -271,20 +274,23 @@ impl IntegrationRuntime {
         workspace_root: &Path,
         plugin: &PluginConfig,
         host: &mut IntegrationHost<dyn IntegrationAdapter + Send>,
-    ) -> Result<CapabilityView, String> {
+        broker: &Arc<CapabilityBroker>,
+    ) -> Result<(CapabilityView, PluginLaunchSpec), String> {
         let spec = plugin.launch_spec(workspace_root)?;
-        let call_timeout = Duration::from_millis(
-            plugin.call_timeout_ms.unwrap_or(DEFAULT_CALL_TIMEOUT_MS),
-        );
-        let prepared = ProcessPlugin::prepare(spec, plugin.capability.clone(), call_timeout)
-            .map_err(|error| error.to_string())?;
+        let launch_spec = spec.clone();
+        let call_timeout =
+            Duration::from_millis(plugin.call_timeout_ms.unwrap_or(DEFAULT_CALL_TIMEOUT_MS));
+        let prepared = ProcessPlugin::prepare(
+            spec,
+            plugin.capability.clone(),
+            call_timeout,
+            Arc::clone(broker),
+            format!("integration:{}", plugin.id),
+        )
+        .map_err(|error| error.to_string())?;
         let handshake = prepared.handshake().clone();
         let manifest = plugin.manifest(&handshake.integration_id)?;
-        let tools: Vec<String> = prepared
-            .tools()
-            .into_iter()
-            .map(|tool| tool.name)
-            .collect();
+        let tools: Vec<String> = prepared.tools().into_iter().map(|tool| tool.name).collect();
         let application_version = handshake.application_version.clone();
         let view = CapabilityView {
             integration_id: plugin.id.clone(),
@@ -300,7 +306,7 @@ impl IntegrationRuntime {
         };
         host.register_adapter(manifest, Box::new(prepared))
             .map_err(|error| error.to_string())?;
-        Ok(view)
+        Ok((view, launch_spec))
     }
 
     fn unavailable_view(plugin: &PluginConfig, reason: String) -> CapabilityView {
@@ -355,7 +361,10 @@ impl IntegrationRuntime {
 
     /// Dispatch one tool call through the production gate. The plugin process
     /// is real; the operation and receipt are durable.
-    pub fn dispatch(&self, command: &DispatchCommand) -> Result<DispatchOutcomeView, IntegrationRuntimeError> {
+    pub fn dispatch(
+        &self,
+        command: &DispatchCommand,
+    ) -> Result<DispatchOutcomeView, IntegrationRuntimeError> {
         let mut host = match self.host.lock() {
             Ok(host) => host,
             Err(poisoned) => poisoned.into_inner(),
@@ -394,7 +403,7 @@ impl IntegrationRuntime {
         }
         // Generation fence: a stale owner coming back after a newer claim can
         // never overwrite it, even before the gate's own compare-and-set.
-        if let Some(existing) = host.operation(&command.operation_id) {
+        if let Some(existing) = host.operation(&command.operation_id).map_err(map_host_error)? {
             if existing.generation > command.generation.max(1) {
                 return Err(IntegrationRuntimeError::Conflict(format!(
                     "stale generation {} for operation {} is owned by generation {}",
@@ -404,7 +413,34 @@ impl IntegrationRuntime {
                 )));
             }
         }
-        let grants = grants_for(&pinned.tool, &command.arguments)?;
+        let launch_spec = self
+            .plugin_specs
+            .get(&pinned.integration_id)
+            .ok_or_else(|| {
+                IntegrationRuntimeError::Denied(format!(
+                    "integration {} has no trusted launch specification",
+                    pinned.integration_id
+                ))
+            })?;
+        self.broker
+            .authorize_plugin(
+                &format!("integration:{}", pinned.integration_id),
+                &launch_spec.executable,
+                &launch_spec.arguments,
+            )
+            .map_err(|error| {
+                IntegrationRuntimeError::Denied(format!(
+                    "integration {} plugin authorization failed: {error}",
+                    pinned.integration_id
+                ))
+            })?;
+        let grants = grants_for(
+            self.broker.as_ref(),
+            &pinned.tool,
+            &command.arguments,
+            &command.operation_id,
+            &command.attempt_id,
+        )?;
         let context = GateContext::new(
             command
                 .holder
@@ -418,7 +454,8 @@ impl IntegrationRuntime {
         } else {
             command.generation
         });
-        match host.dispatch(            &command.tool,
+        match host.dispatch(
+            &command.tool,
             command.version,
             command.arguments.clone(),
             &context,
@@ -435,16 +472,20 @@ impl IntegrationRuntime {
     }
 
     /// Durable operation + receipt read-back.
-    pub fn operation(&self, operation_id: &str) -> Option<OperationView> {
+    pub fn operation(
+        &self,
+        operation_id: &str,
+    ) -> Result<Option<OperationView>, IntegrationRuntimeError> {
         let host = match self.host.lock() {
             Ok(host) => host,
             Err(poisoned) => poisoned.into_inner(),
         };
-        let operation = host.operation(operation_id)?;
-        Some(OperationView {
-            operation,
-            receipt: host.receipt(operation_id),
-        })
+        let operation = host.operation(operation_id).map_err(map_host_error)?;
+        let Some(operation) = operation else {
+            return Ok(None);
+        };
+        let receipt = host.receipt(operation_id).map_err(map_host_error)?;
+        Ok(Some(OperationView { operation, receipt }))
     }
 
     /// Resolve one interrupted operation. With no explicit id, every pending
@@ -461,12 +502,13 @@ impl IntegrationRuntime {
                     .map_err(map_host_error)
             }
             None => {
-                let pending = host.pending_operations();
+                let pending = host.pending_operations().map_err(map_host_error)?;
                 let mut receipts = Vec::new();
                 for record in pending {
-                    if let Ok(receipt) = host.reconcile_operation(&record.operation_id) {
-                        receipts.push(receipt);
-                    }
+                    receipts.push(
+                        host.reconcile_operation(&record.operation_id)
+                            .map_err(map_host_error)?,
+                    );
                 }
                 Ok(receipts)
             }
@@ -528,8 +570,13 @@ impl PluginConfig {
         ));
         let sha256 = match self.sha256.clone() {
             Some(pin) => pin,
-            None => read_digest_sidecar(&sidecar_pin)
-                .unwrap_or_else(|| wind_integration_host::PluginProcessLauncher::verify_binary(&executable).unwrap_or_default()),
+            None => read_digest_sidecar(&sidecar_pin).ok_or_else(|| {
+                format!(
+                    "plugin {} has no sha256 pin or {}.sha256 sidecar",
+                    self.id,
+                    sidecar_pin.display()
+                )
+            })?,
         };
         Ok(PluginLaunchSpec {
             plugin_id: self.id.clone(),
@@ -595,21 +642,89 @@ fn read_digest_sidecar(path: &Path) -> Option<String> {
     }
 }
 
-/// Local-user grants for every resource a pinned tool declares, resolved
-/// against the call arguments. The trusted host is the principal; the gate
-/// still checks and leases each resource. The canonical identity comes from the
-/// same gate function the arbiter uses, so a grant can never drift from the
-/// lease.
 fn grants_for(
+    broker: &CapabilityBroker,
     tool: &wind_integration_sdk::ToolDefinition,
     arguments: &Value,
+    operation_id: &str,
+    attempt_id: &str,
 ) -> Result<GrantSet, IntegrationRuntimeError> {
+    if tool.resources.is_empty() {
+        return Err(IntegrationRuntimeError::Denied(format!(
+            "integration tool {} has no mappable resource",
+            tool.name
+        )));
+    }
     let mut grants = Vec::new();
     for requirement in &tool.resources {
+        let capability = match requirement.kind.as_str() {
+            "file" | "binary_asset" | "blend_file" | "asset_file" => match tool.effect_class {
+                wind_integration_sdk::EffectClass::ReadOnly => wind_security::Capability::FileRead,
+                wind_integration_sdk::EffectClass::IdempotentWrite
+                | wind_integration_sdk::EffectClass::ReversibleWrite
+                | wind_integration_sdk::EffectClass::NonReversibleUnknown
+                | wind_integration_sdk::EffectClass::LongRunning => {
+                    wind_security::Capability::FileWrite
+                }
+            },
+            "browser_context" | "browser_tab" => wind_security::Capability::BrowserAction,
+            "desktop" => wind_security::Capability::DesktopAction,
+            kind => {
+                return Err(IntegrationRuntimeError::Denied(format!(
+                    "integration resource kind {kind:?} is not mapped to a capability"
+                )))
+            }
+        };
         let name = wind_integration_host::gate::resolve_resource_name(requirement, arguments)
             .map_err(|error| IntegrationRuntimeError::Internal(error.to_string()))?;
-        let canonical = wind_integration_host::gate::canonical_resource(&requirement.kind, &name)
-            .map_err(|error| IntegrationRuntimeError::Internal(error.to_string()))?;
+        let canonical = if matches!(
+            capability,
+            wind_security::Capability::FileRead | wind_security::Capability::FileWrite
+        ) {
+            None
+        } else {
+            Some(
+                wind_integration_host::gate::canonical_resource(&requirement.kind, &name)
+                    .map_err(|error| IntegrationRuntimeError::Internal(error.to_string()))?,
+            )
+        };
+        let resource = match capability {
+            wind_security::Capability::FileRead | wind_security::Capability::FileWrite => {
+                name.clone()
+            }
+            _ => canonical.clone().ok_or_else(|| {
+                IntegrationRuntimeError::Denied(format!(
+                    "integration resource kind {:?} has no canonical identity",
+                    requirement.kind
+                ))
+            })?,
+        };
+        let request = wind_security::CapabilityRequest::new(
+            format!("integration:{}", tool.name),
+            capability,
+            resource,
+            arguments.clone(),
+        )
+        .with_session(operation_id)
+        .with_task(attempt_id);
+        match broker.authorize_request(&request) {
+            Ok(_) => {}
+            Err(wind_security::BrokerError::ApprovalRequired { reason: _, .. })
+                if requirement.optional =>
+            {
+                continue;
+            }
+            Err(wind_security::BrokerError::Denied { reason, .. })
+            | Err(wind_security::BrokerError::ApprovalRequired { reason, .. }) => {
+                return Err(IntegrationRuntimeError::Denied(reason))
+            }
+            Err(error) => return Err(IntegrationRuntimeError::Internal(error.to_string())),
+        }
+        let canonical = match canonical {
+            Some(canonical) => canonical,
+            None => wind_integration_host::gate::canonical_resource(&requirement.kind, &name)
+                .map_err(|error| IntegrationRuntimeError::Internal(error.to_string()))?,
+        };
         grants.push(ResourceGrant {
             grant_id: format!("local:{canonical}"),
             resource: canonical,
@@ -639,6 +754,8 @@ fn map_host_error(error: HostError) -> IntegrationRuntimeError {
         HostError::Gate(GateError::StaleGeneration(reason)) => {
             IntegrationRuntimeError::Conflict(reason)
         }
+        HostError::Gate(GateError::Store(reason)) => IntegrationRuntimeError::Store(reason),
+        HostError::Store(error) => IntegrationRuntimeError::Store(error.to_string()),
         HostError::Gate(GateError::AdapterTimeout(ms)) => {
             IntegrationRuntimeError::Timeout(format!("adapter timed out after {ms} ms"))
         }
@@ -695,11 +812,13 @@ mod tests {
     }
 
     #[test]
-    fn grants_cover_every_declared_resource() {
+    fn grants_require_broker_allow_and_reject_unmapped_resources() {
         use wind_integration_sdk::{
             IdempotencySpec, PermissionSpec, ResourceRequirement, ResourceScope, ToolDefinition,
             VerificationKind, VerificationSpec,
         };
+        let dir = tempfile::tempdir().unwrap();
+        let broker = CapabilityBroker::permissive(dir.path());
         let tool = ToolDefinition {
             name: "asset.export".to_string(),
             version: 1,
@@ -719,21 +838,33 @@ mod tests {
             compensation: None,
             permissions: PermissionSpec::new(&["asset:write"]),
         };
-        let blend = "C:/assets/cube.blend";
+        let blend = dir.path().join("cube.blend");
         let arguments = serde_json::json!({
             "asset_revision": "rev-1",
             "blend_path": blend,
-            "target_path": "C:/assets/cube.glb",
+            "target_path": dir.path().join("cube.glb"),
             "format": "glb",
         });
-        let grants = grants_for(&tool, &arguments).unwrap();
+        let grants = grants_for(&broker, &tool, &arguments, "iop_test", "att_test").unwrap();
         assert_eq!(grants.grants.len(), 1);
         assert_eq!(
             grants.grants[0].resource,
-            "binary_asset:c:/assets/cube.blend",
-            "the resource identity is the real path, not the template"
+            format!(
+                "binary_asset:{}",
+                blend.to_string_lossy().replace('\\', "/").to_lowercase()
+            )
         );
         assert_eq!(grants.grants[0].scope, GrantScope::Shared);
+        let audit = broker.audit_snapshot();
+        assert_eq!(audit[0].actor, "integration:asset.export");
+        assert_eq!(audit[0].session.as_deref(), Some("iop_test"));
+        assert_eq!(audit[0].task.as_deref(), Some("att_test"));
+        let mut unmapped = tool.clone();
+        unmapped.resources[0].kind = "gpu".to_string();
+        assert!(matches!(
+            grants_for(&broker, &unmapped, &arguments, "iop_test", "att_test"),
+            Err(IntegrationRuntimeError::Denied(_))
+        ));
     }
 
     #[test]

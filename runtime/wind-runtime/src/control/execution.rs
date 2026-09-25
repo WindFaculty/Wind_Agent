@@ -275,7 +275,7 @@ fn run_execution_worker(
                     }
                 },
             };
-            let cancelled = if state == "FAILED" {
+            let cancelled = if matches!(state, "FAILED" | "WAITING_APPROVAL") {
                 match runtime.agents.cancellation_is_safe(&claim.operation_id) {
                     Ok(value) => value,
                     Err(cancel_error) => {
@@ -296,11 +296,6 @@ fn run_execution_worker(
             } else {
                 state
             };
-            let terminal = match state {
-                "COMPLETED" => "COMPLETED",
-                "CANCELLED" => "CANCELLED",
-                _ => "FAILED",
-            };
             let delivery = json!({
                 "session_id": claim.session_id.as_str(),
                 "turn_id": claim.turn_id.as_str(),
@@ -310,7 +305,22 @@ fn run_execution_worker(
                 "patch": patch,
                 "report": serde_json::to_value(&outcome.report).unwrap_or(Value::Null),
             });
-            commit_terminal_delivery(runtime.as_ref(), &claim, terminal, Some(delivery), failure);
+            if state == "WAITING_APPROVAL" {
+                commit_waiting_approval(runtime.as_ref(), &claim, delivery);
+            } else {
+                let terminal = match state {
+                    "COMPLETED" => "COMPLETED",
+                    "CANCELLED" => "CANCELLED",
+                    _ => "FAILED",
+                };
+                commit_terminal_delivery(
+                    runtime.as_ref(),
+                    &claim,
+                    terminal,
+                    Some(delivery),
+                    failure,
+                );
+            }
         }
         Err(error) => {
             let cancelled = match runtime.agents.cancellation_is_safe(&claim.operation_id) {
@@ -407,6 +417,49 @@ fn commit_terminal_delivery(
     );
 }
 
+fn commit_waiting_approval(
+    runtime: &WindRuntime,
+    claim: &crate::CodingExecutionClaim,
+    delivery: Value,
+) {
+    let mut last_error = String::new();
+    for attempt in 1..=TERMINAL_COMMIT_ATTEMPTS {
+        match runtime.agents.wait_coding_execution(
+            &claim.operation_id,
+            claim.generation,
+            delivery.clone(),
+        ) {
+            Ok(true) => return,
+            Ok(false) => {
+                tracing::warn!(
+                    component = "wind-control",
+                    event = "control.execution.waiting_approval_fenced",
+                    operation_id = %claim.operation_id,
+                    generation = claim.generation,
+                    "approval wait was fenced by a newer generation or a cancel"
+                );
+                return;
+            }
+            Err(error) => {
+                last_error = error.to_string();
+                std::thread::sleep(std::time::Duration::from_millis(50 * u64::from(attempt)));
+            }
+        }
+    }
+    runtime.mark_degraded(format!(
+        "approval wait for execution {} was not committed: {last_error}",
+        claim.operation_id
+    ));
+    tracing::error!(
+        component = "wind-control",
+        event = "control.execution.waiting_approval_commit_failed",
+        operation_id = %claim.operation_id,
+        generation = claim.generation,
+        error = %last_error,
+        "approval wait could not be committed; the execution stays non-terminal"
+    );
+}
+
 fn summarize_outcome(outcome: &CodingOutcome) -> (&'static str, Option<Value>, Option<String>) {
     match outcome {
         CodingOutcome::Completed { verification, .. } => (
@@ -431,6 +484,73 @@ mod tests {
     /// surfaced (degraded health); the worker never reports the job complete,
     /// and the durable row stays non-terminal so startup recovery can classify
     /// it instead of losing the accepted work.
+    #[test]
+    fn waiting_approval_is_non_terminal_and_recovery_preserves_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = scripted_runtime(dir.path());
+        let receipt = runtime
+            .sessions
+            .create_for_workspace(dir.path(), "new", Some("approval-wait-create"))
+            .expect("create session");
+        let session_id = wind_kernel::SessionId::new(
+            receipt.result.as_ref().unwrap()["session_id"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        runtime
+            .sessions
+            .start(&session_id, Some("approval-wait-start"))
+            .expect("activate session");
+        let accepted = runtime
+            .agents
+            .accept_coding_execution(
+                &session_id,
+                "wait for approval",
+                dir.path(),
+                None,
+                "approval-wait-accept",
+            )
+            .expect("accept execution");
+        let claim = runtime
+            .agents
+            .claim_coding_execution(&accepted.operation_id, "approval-worker", 60)
+            .unwrap()
+            .expect("claim execution");
+        let delivery = serde_json::json!({
+            "session_id": session_id.as_str(),
+            "turn_id": accepted.turn_id.as_str(),
+            "state": "WAITING_APPROVAL"
+        });
+        assert!(runtime
+            .agents
+            .wait_coding_execution(&accepted.operation_id, claim.generation, delivery)
+            .unwrap());
+
+        let view = runtime
+            .agents
+            .coding_execution(&accepted.operation_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(view.state, "WAITING_APPROVAL");
+        assert_eq!(view.effect_state, "WAITING_APPROVAL");
+        assert!(view.failure.is_none());
+        assert!(runtime
+            .agents
+            .recover_control_executions()
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            runtime
+                .agents
+                .coding_execution(&accepted.operation_id)
+                .unwrap()
+                .unwrap()
+                .state,
+            "WAITING_APPROVAL"
+        );
+    }
+
     #[test]
     fn terminal_commit_failure_degrades_the_runtime_instead_of_being_dropped() {
         let dir = tempfile::tempdir().unwrap();

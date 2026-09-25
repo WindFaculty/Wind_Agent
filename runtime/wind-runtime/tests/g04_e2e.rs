@@ -9,13 +9,18 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use wind_adapters::persistence::{
     ApprovalRequestRepository, ToolOperationRepository, TurnRepository,
 };
 use wind_agent::TurnState;
-use wind_kernel::PrincipalId;
+use wind_kernel::{PrincipalId, RequestId};
 use wind_model::domain::{ModelStreamEvent, ProviderError};
 use wind_platform::database::{ConnectionSettings, ReadPool, StoragePaths};
+use wind_protocol::control::{ControlMethod, ControlRequest, CURRENT_CONTROL_PROTOCOL_VERSION};
+use wind_protocol::IdempotencyKey;
+use wind_runtime::control::{ControlService, RuntimeControl};
 use wind_runtime::{
     AgentSettings, CancelToken, CodingOutcome, CommandKind, ConsumeOutcome, CostRoutingSettings,
     GatewayConsumer, GatewaySettings, LoggingMode, ProviderConfig, ProviderInstanceSettings,
@@ -118,9 +123,26 @@ hard_deny_sandbox_unavailable = true
 
 fn write_fixture(root: &Path) {
     std::fs::write(root.join("bug.txt"), "broken\n").unwrap();
+    std::fs::write(root.join("verify.txt"), "ready\n").unwrap();
     std::fs::write(
         root.join("check.cmd"),
         "@echo off\r\nfindstr /C:\"fixed\" bug.txt >NUL\r\nif %errorlevel%==0 (exit /b 0) else (exit /b 1)\r\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("sleeper/src")).unwrap();
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"sleeper\"]\nresolver = \"2\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("sleeper/Cargo.toml"),
+        "[package]\nname = \"sleeper\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("sleeper/src/lib.rs"),
+        "#[cfg(test)]\nmod tests {\n    #[test]\n    fn waits() {\n        std::thread::sleep(std::time::Duration::from_secs(30));\n    }\n}\n",
     )
     .unwrap();
 }
@@ -187,15 +209,22 @@ fn active_session(runtime: &WindRuntime, workspace: &Path) -> SessionId {
 
 fn verify_ok() -> Option<(String, Vec<String>)> {
     Some((
-        "cmd".to_string(),
-        vec!["/C".to_string(), "check.cmd".to_string()],
+        "findstr".to_string(),
+        vec!["/C:fixed".to_string(), "bug.txt".to_string()],
     ))
 }
 
 fn verify_fail() -> Option<(String, Vec<String>)> {
     Some((
-        "cmd".to_string(),
-        vec!["/C".to_string(), "exit 1".to_string()],
+        "findstr".to_string(),
+        vec!["/C:missing".to_string(), "bug.txt".to_string()],
+    ))
+}
+
+fn verify_status() -> Option<(String, Vec<String>)> {
+    Some((
+        "findstr".to_string(),
+        vec!["/C:ready".to_string(), "verify.txt".to_string()],
     ))
 }
 
@@ -316,6 +345,59 @@ fn e2e_02_approval_denied_never_executes() {
         .expect("approval exists");
     assert_eq!(request.state, wind_security::ApprovalState::Denied);
     assert!(runtime.tools.pending_approvals().unwrap().is_empty());
+}
+
+#[test]
+fn control_worker_waits_for_approval_without_committing_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fixture(dir.path());
+    write_policy(dir.path(), "ASK");
+    let runtime = Arc::new(open(dir.path(), "g04-approval-write"));
+    let control = RuntimeControl::new(Arc::clone(&runtime), dir.path().to_path_buf(), 1);
+    let mut payload = serde_json::Map::new();
+    payload.insert(
+        "goal".to_string(),
+        serde_json::json!("Write the approved file"),
+    );
+    let response = control.handle(&ControlRequest {
+        request_id: RequestId::new("req-control-approval").unwrap(),
+        protocol_version: CURRENT_CONTROL_PROTOCOL_VERSION,
+        deadline_ms: None,
+        idempotency_key: Some(IdempotencyKey::new("control-approval").unwrap()),
+        method: ControlMethod::MissionSubmit,
+        payload,
+    });
+    assert!(response.ok, "{response:?}");
+    let operation_id = response.result.unwrap()["operation_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let view = loop {
+        let mut get_payload = serde_json::Map::new();
+        get_payload.insert("operation_id".to_string(), serde_json::json!(operation_id));
+        let result = control
+            .handle(&ControlRequest {
+                request_id: RequestId::new("req-control-approval-get").unwrap(),
+                protocol_version: CURRENT_CONTROL_PROTOCOL_VERSION,
+                deadline_ms: None,
+                idempotency_key: None,
+                method: ControlMethod::ExecutionGet,
+                payload: get_payload,
+            })
+            .result
+            .expect("execution read succeeds");
+        if result["state"] == "WAITING_APPROVAL" {
+            break result;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "approval execution did not pause: {result}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(view["state"], "WAITING_APPROVAL");
+    assert!(view["failure"].is_null(), "{view}");
 }
 
 /// E2E-03: model proposes a path escape -> DENY, no external modification.
@@ -472,7 +554,7 @@ fn e2e_06_cancel_terminates_a_running_process() {
     let cancel = CancelToken::new();
     let token = cancel.clone();
     let canceller = std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(std::time::Duration::from_millis(500));
         token.cancel();
     });
     let outcome = runtime
@@ -481,7 +563,7 @@ fn e2e_06_cancel_terminates_a_running_process() {
             &session,
             "Run a long command",
             dir.path(),
-            None,
+            verify_status(),
             None,
             &mut consumer,
             &cancel,

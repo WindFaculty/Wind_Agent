@@ -624,6 +624,30 @@ pub fn default_registry(cwd_root: impl AsRef<Path>) -> BTreeMap<String, TypedExe
         NetworkClass::Denied,
     );
     add(
+        "windows.findstr",
+        "findstr",
+        &[
+            &["/C:fixed", "bug.txt"],
+            &["/C:missing", "bug.txt"],
+            &["/C:ready", "verify.txt"],
+            &[
+                "/C:pub fn helper() -> i32 { 1 }",
+                "shared\\src\\lib.rs",
+            ],
+        ],
+        false,
+        300_000,
+        NetworkClass::Denied,
+    );
+    add(
+        "windows.notepad",
+        "notepad",
+        &[&["verify.txt"]],
+        false,
+        30_000,
+        NetworkClass::Denied,
+    );
+    add(
         "npm.build",
         "npm",
         &[&["run", "build"]],

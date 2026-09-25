@@ -321,7 +321,7 @@ fn test_desktop_mission_create_and_runs_projection() {
     let mission = MissionDraft::new("Fix the failing check")
         .with_constraint("stay inside the sandbox")
         .with_acceptance_criterion("check.cmd exits 0")
-        .with_verification("cmd", &["/C", "check.cmd"])
+        .with_verification("findstr", &["/C:fixed", "bug.txt"])
         .with_workspace_root(dir.path().display().to_string());
 
     let accepted = shell
@@ -593,7 +593,7 @@ fn test_desktop_mission_input_task_tree_streaming_and_quota_wait() {
         .with_constraint("never touch the network")
         .with_acceptance_criterion("check.cmd exits 0")
         .with_acceptance_criterion("bug.txt reads fixed")
-        .with_verification("cmd", &["/C", "check.cmd"])
+        .with_verification("findstr", &["/C:fixed", "bug.txt"])
         .with_workspace_root(dir.path().display().to_string());
 
     mission.validate().expect("the typed mission is complete");
@@ -604,10 +604,10 @@ fn test_desktop_mission_input_task_tree_streaming_and_quota_wait() {
         .verification
         .clone()
         .expect("a verification plan is typed");
-    assert_eq!(verification.command, "cmd");
+    assert_eq!(verification.command, "findstr");
     assert_eq!(
         verification.args,
-        vec!["/C".to_string(), "check.cmd".to_string()]
+        vec!["/C:fixed".to_string(), "bug.txt".to_string()]
     );
 
     // Incomplete input is refused locally, before any host call.

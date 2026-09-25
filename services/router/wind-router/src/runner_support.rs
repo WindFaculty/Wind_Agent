@@ -10,9 +10,11 @@ use std::time::{Duration, Instant};
 use wind_model::application::{AttemptRecord, GatewayError, GatewayOutcome};
 use wind_model::domain::{CancelToken, ProviderError, ProviderErrorKind, Timestamp};
 
+use crate::dispatch::{DispatchScheduler, TurnGuard};
+use crate::persistence::StoreError;
 use crate::pool::{CredentialLease, CredentialPool, PoolError, PoolWaitReason};
 use crate::state::RequestRegistry;
-use crate::timeout::{AttemptProgress, TimeoutKind};
+use crate::timeout::{AttemptProgress, RouterClock, TimeoutDiagnostics, TimeoutKind};
 
 /// How one blocking dispatch finished (Phase 5).
 #[allow(clippy::large_enum_variant)]
@@ -56,6 +58,29 @@ pub(crate) async fn await_dispatch(
     }
 }
 
+pub(crate) fn stop_boundary(
+    registry: &RequestRegistry,
+    request_id: &str,
+    clock: &dyn RouterClock,
+    kind: TimeoutKind,
+    started_at: Timestamp,
+    started_monotonic: u64,
+    model_id: &str,
+) -> Result<(), StoreError> {
+    registry.metrics().timeout(kind);
+    let elapsed = clock
+        .monotonic_ms()
+        .saturating_sub(started_monotonic);
+    let diagnostics =
+        TimeoutDiagnostics::boundary(kind, started_at, elapsed, clock.now_utc());
+    let error = diagnostics.to_error(format!(
+        "router {} for {model_id}: exceeded the logical request deadline",
+        kind.as_str()
+    ));
+    registry.expire_with(request_id, registry.generation(), error)?;
+    Ok(())
+}
+
 /// Commit a first-event / idle / attempt timeout. Deadline-exhaustion kinds end
 /// as durable `Expired`; stream/attempt bounds end as `Failed` (terminal, never
 /// retried and never recorded against provider health).
@@ -68,15 +93,16 @@ pub(crate) fn finalize_attempt_timeout(
     kind: TimeoutKind,
     model_id: &str,
     attempts: Vec<AttemptRecord>,
-) {
+) -> Result<(), StoreError> {
     registry.metrics().timeout(kind);
     let diagnostics = progress.diagnostics(kind);
     let error = diagnostics.to_error(format!("router {} for {model_id}", kind.as_str()));
     if kind.is_deadline_exhaustion() {
-        let _ = registry.expire_with(request_id, generation, error);
+        registry.expire_with(request_id, generation, error)?;
     } else {
-        let _ = registry.finish_failure(request_id, generation, error, attempts, false, None);
+        registry.finish_failure(request_id, generation, error, attempts, false, None)?;
     }
+    Ok(())
 }
 
 /// Bounded, cancellable wait for a credential slot to free (wake-up) or a
@@ -116,12 +142,13 @@ pub(crate) async fn sleep_backoff(target: Timestamp, cancel: &CancelToken) {
     }
 }
 
-pub(crate) fn is_terminal(registry: &RequestRegistry, request_id: &str) -> bool {
-    registry
-        .status(request_id)
-        .ok()
-        .flatten()
-        .is_some_and(|status| status.state.is_terminal())
+pub(crate) fn is_terminal(
+    registry: &RequestRegistry,
+    request_id: &str,
+) -> Result<bool, StoreError> {
+    Ok(registry
+        .status(request_id)?
+        .is_some_and(|status| status.state.is_terminal()))
 }
 
 pub(crate) fn budget_exhausted_error(
@@ -193,4 +220,41 @@ pub(crate) fn quota_wait_error(
              next eligible at {next_eligible_at_utc}"
         ),
     )
+}
+
+pub(crate) enum TurnWait {
+    Granted(TurnGuard),
+    Cancelled,
+    Deadline,
+}
+
+pub(crate) async fn acquire_turn_until(
+    scheduler: &DispatchScheduler,
+    session_id: &str,
+    cancel: &CancelToken,
+    deadline_utc: Timestamp,
+) -> TurnWait {
+    let acquire = scheduler.acquire_turn(session_id, cancel);
+    tokio::select! {
+        granted = acquire => match granted {
+            Some(turn) => TurnWait::Granted(turn),
+            None => TurnWait::Cancelled,
+        },
+        _ = sleep_until_deadline(deadline_utc, cancel) => {
+            if Timestamp::now_utc() >= deadline_utc {
+                TurnWait::Deadline
+            } else {
+                TurnWait::Cancelled
+            }
+        }
+    }
+}
+
+async fn sleep_until_deadline(deadline_utc: Timestamp, cancel: &CancelToken) {
+    loop {
+        if cancel.is_cancelled() || Timestamp::now_utc() >= deadline_utc {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }

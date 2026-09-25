@@ -237,6 +237,21 @@ fn text_of(events: &[(u64, ModelStreamEvent)]) -> String {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
+async fn empty_payload_hash_is_rejected_before_dispatch() {
+    let adapter = Arc::new(ScriptedAdapter::from_scenario_id("text-basic").unwrap());
+    let router = start_router(gateway(Arc::clone(&adapter)));
+    let client = RouterClient::new(router.base_url.clone(), Some(router.token.clone())).unwrap();
+    let mut request = create_request("idem-empty-hash", "hello");
+    request.payload_hash.clear();
+
+    assert_eq!(
+        client.submit(&request).await,
+        Err(RouterClientError::HttpStatus(400))
+    );
+    assert_eq!(adapter.call_count(), 0);
+}
+
+#[tokio::test]
 async fn idempotent_submit_replays_without_a_second_attempt() {
     let adapter = Arc::new(ScriptedAdapter::from_scenario_id("text-basic").unwrap());
     let router = start_router(gateway(Arc::clone(&adapter)));

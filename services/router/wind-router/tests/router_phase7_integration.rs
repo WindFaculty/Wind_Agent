@@ -1052,6 +1052,7 @@ async fn restart_while_streaming_marks_unknown_and_interrupts() {
         .unwrap();
     let committed = wait_for(&service_a, request_id, |status| status.committed).await;
     assert_eq!(committed.state, RequestState::Running);
+    drop(service_a);
 
     // The router "dies" mid-stream; a fresh owner recovers the database.
     let service_b = Arc::new(

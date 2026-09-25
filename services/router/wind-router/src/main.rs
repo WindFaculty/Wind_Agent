@@ -127,13 +127,22 @@ async fn serve_scripted(
 /// Prune once at startup, then on the configured cadence. Pruning never touches
 /// non-terminal requests, so this is safe while the service is live.
 fn start_retention(service: Arc<RouterService>, interval_ms: u64) {
-    if let Ok(deleted) = service.prune() {
-        if deleted > 0 {
+    match service.prune() {
+        Ok(deleted) if deleted > 0 => {
             tracing::info!(
                 component = "wind-router",
                 event = "router.retention_pruned",
                 deleted_requests = deleted,
                 "startup retention prune"
+            );
+        }
+        Ok(_) => {}
+        Err(error) => {
+            tracing::error!(
+                component = "wind-router",
+                event = "router.retention_failed",
+                error = %error,
+                "startup retention prune failed"
             );
         }
     }

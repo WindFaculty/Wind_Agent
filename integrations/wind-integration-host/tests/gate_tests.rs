@@ -2,10 +2,13 @@
 //! replay. These exercise the public `ExecutionGate` surface only.
 
 use serde_json::json;
-use wind_integration_host::{ExecutionGate, GateContext, GateError, GatePhase, GateRequest};
+use wind_integration_host::{
+    ExecutionGate, GateContext, GateError, GatePhase, GateRequest, GateStore, MemoryGateStore,
+    OperationRecord, StoreError,
+};
 use wind_integration_sdk::fixtures;
 use wind_integration_sdk::{
-    AdapterCall, AdapterError, AdapterOutcome, IntegrationAdapter, IntegrationHandshake,
+    AdapterCall, AdapterError, AdapterOutcome, IntegrationAdapter, IntegrationHandshake, Receipt,
     ReceiptStatus, ToolDefinition, VerificationResult, VerificationSpec,
 };
 use wind_security::grants::{GrantScope, GrantSet, ResourceGrant};
@@ -33,6 +36,45 @@ impl IntegrationAdapter for EchoAdapter {
     }
     fn verify(&self, _spec: &VerificationSpec, _outcome: &AdapterOutcome) -> VerificationResult {
         VerificationResult::Satisfied
+    }
+}
+
+#[derive(Default)]
+struct FailingReceiptStore {
+    inner: MemoryGateStore,
+}
+
+impl GateStore for FailingReceiptStore {
+    fn put_operation(&mut self, record: OperationRecord) -> Result<(), StoreError> {
+        self.inner.put_operation(record)
+    }
+
+    fn update_phase(
+        &mut self,
+        operation_id: &str,
+        phase: GatePhase,
+    ) -> Result<(), StoreError> {
+        self.inner.update_phase(operation_id, phase)
+    }
+
+    fn operation(&self, operation_id: &str) -> Result<Option<OperationRecord>, StoreError> {
+        self.inner.operation(operation_id)
+    }
+
+    fn put_receipt(&mut self, receipt: Receipt) -> Result<(), StoreError> {
+        self.inner.put_receipt(receipt)
+    }
+
+    fn receipt(&self, _operation_id: &str) -> Result<Option<Receipt>, StoreError> {
+        Err(StoreError::Backend("receipt read failed".to_string()))
+    }
+
+    fn receipts(&self) -> Result<Vec<Receipt>, StoreError> {
+        self.inner.receipts()
+    }
+
+    fn operations(&self) -> Result<Vec<OperationRecord>, StoreError> {
+        self.inner.operations()
     }
 }
 
@@ -73,6 +115,7 @@ fn grants_with(resource: &str) -> GrantSet {
 fn outcome_has_receipt(gate: &ExecutionGate, operation_id: &str, status: ReceiptStatus) -> bool {
     gate.store()
         .receipt(operation_id)
+        .unwrap()
         .is_some_and(|receipt| receipt.status == status)
 }
 
@@ -114,6 +157,18 @@ fn a_settled_operation_is_not_re_invoked() {
     let replay = gate.execute(&request(), &context, &mut adapter).unwrap();
     assert!(replay.deduplicated);
     assert_eq!(adapter.invocations, 1);
+}
+
+#[test]
+fn a_store_read_error_fails_closed_before_replay() {
+    let mut gate = ExecutionGate::with_store(Box::new(FailingReceiptStore::default()));
+    let mut adapter = adapter();
+    let context = GateContext::new("w1", grants_with("browser_tab:fixture"), 1_000);
+
+    let error = gate.execute(&request(), &context, &mut adapter).unwrap_err();
+
+    assert!(matches!(error, GateError::Store(_)));
+    assert_eq!(adapter.invocations, 0);
 }
 
 #[test]

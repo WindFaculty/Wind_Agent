@@ -18,7 +18,7 @@ use crate::gate::{
     GateRequest,
 };
 use crate::plugin::{PluginError, PluginManifest, PluginRegistry, PluginSpec};
-use crate::store::{MemoryGateStore, OperationRecord};
+use crate::store::{MemoryGateStore, OperationRecord, StoreError};
 
 #[derive(Debug, Error)]
 pub enum HostError {
@@ -34,6 +34,8 @@ pub enum HostError {
     UnknownIntegration(String),
     #[error("operation {0} was not persisted by the gate")]
     UnknownOperation(String),
+    #[error(transparent)]
+    Store(#[from] StoreError),
 }
 
 /// Outcome of one startup reconciliation pass over persisted operations that
@@ -217,18 +219,18 @@ impl<A: ?Sized + AdapterSlot> IntegrationHost<A> {
         Ok(self.gate.release(operation_id)?)
     }
 
-    pub fn receipts(&self) -> Vec<Receipt> {
-        self.gate.receipts()
+    pub fn receipts(&self) -> Result<Vec<Receipt>, HostError> {
+        Ok(self.gate.receipts()?)
     }
 
     /// The persisted operation record, if the gate ever saw this operation.
-    pub fn operation(&self, operation_id: &str) -> Option<OperationRecord> {
-        self.gate.store().operation(operation_id)
+    pub fn operation(&self, operation_id: &str) -> Result<Option<OperationRecord>, HostError> {
+        Ok(self.gate.store().operation(operation_id)?)
     }
 
     /// The persisted receipt, if one was recorded.
-    pub fn receipt(&self, operation_id: &str) -> Option<Receipt> {
-        self.gate.store().receipt(operation_id)
+    pub fn receipt(&self, operation_id: &str) -> Result<Option<Receipt>, HostError> {
+        Ok(self.gate.store().receipt(operation_id)?)
     }
 
     /// Live health of one integration. A plugin crash is reported, not hidden.
@@ -245,7 +247,7 @@ impl<A: ?Sized + AdapterSlot> IntegrationHost<A> {
     /// intent; nothing is re-invoked. An adapter that cannot prove the state
     /// leaves the operation in NEEDS_ATTENTION with a typed receipt.
     pub fn reconcile_pending(&mut self) -> Result<ReconcileReport, HostError> {
-        let pending = self.gate.store().pending_operations();
+        let pending = self.gate.store().pending_operations()?;
         let mut report = ReconcileReport::default();
         for record in pending {
             report.examined += 1;
@@ -253,15 +255,16 @@ impl<A: ?Sized + AdapterSlot> IntegrationHost<A> {
                 Ok(receipt) if receipt.status == wind_integration_sdk::ReceiptStatus::Succeeded => {
                     report.reconciled += 1;
                 }
-                Ok(_) | Err(_) => report.needs_attention += 1,
+                Ok(_) => report.needs_attention += 1,
+                Err(error) => return Err(error),
             }
         }
         Ok(report)
     }
 
     /// The pending reconciliation work list (for status/diagnostics).
-    pub fn pending_operations(&self) -> Vec<OperationRecord> {
-        self.gate.store().pending_operations()
+    pub fn pending_operations(&self) -> Result<Vec<OperationRecord>, HostError> {
+        Ok(self.gate.store().pending_operations()?)
     }
 
     /// Reconcile exactly one interrupted operation and return its durable
@@ -271,7 +274,7 @@ impl<A: ?Sized + AdapterSlot> IntegrationHost<A> {
         let record = self
             .gate
             .store()
-            .operation(operation_id)
+            .operation(operation_id)?
             .ok_or_else(|| HostError::UnknownOperation(operation_id.to_string()))?;
         let Some(adapter) = self.adapters.get_mut(&record.integration_id) else {
             let receipt = unknown_receipt(
@@ -404,7 +407,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(outcome.receipt.status, wind_integration_sdk::ReceiptStatus::Succeeded);
-        assert_eq!(host.receipts().len(), 1);
+        assert_eq!(host.receipts().unwrap().len(), 1);
 
         // Unknown tools and operations are typed errors, not panics.
         assert!(host

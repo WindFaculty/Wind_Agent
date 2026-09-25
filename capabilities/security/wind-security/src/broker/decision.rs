@@ -7,8 +7,11 @@
 //! a human reason, a risk level and the approval requirement.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::broker::capability::{ApprovalRequirement, Capability, RiskLevel};
+use super::CapabilityBroker;
+use crate::broker::capability::{ApprovalRequirement, Capability, CapabilityRequest, RiskLevel};
+use crate::broker::error::BrokerError;
 
 /// Decision vocabulary. `REQUIRE_APPROVAL` is the agent-facing name for what
 /// the tool policy engine calls `ASK`.
@@ -107,5 +110,47 @@ impl CapabilityDecision {
 
     pub fn is_allow(&self) -> bool {
         self.decision.is_allow()
+    }
+}
+
+impl CapabilityBroker {
+    pub fn authorize_request(
+        &self,
+        request: &CapabilityRequest,
+    ) -> Result<CapabilityDecision, BrokerError> {
+        let approval = request
+            .arguments
+            .get("approval_id")
+            .or_else(|| request.arguments.get("approval_token"))
+            .and_then(Value::as_str);
+        let mut decision = self.evaluate(request);
+        if decision.is_allow() {
+            if let Some(token) = approval {
+                if !self.consume_approval(token, request) {
+                    decision = CapabilityDecision::deny(
+                        request.capability,
+                        request.resource.clone(),
+                        "deny.approval.consumed",
+                        "approval is expired, revoked, or already consumed",
+                        decision.risk,
+                    );
+                }
+            }
+        }
+        let result = match decision.decision {
+            CapabilityOutcome::Allow => "AUTHORIZED",
+            CapabilityOutcome::Deny => "DENIED",
+            CapabilityOutcome::RequireApproval => "APPROVAL_REQUIRED",
+        };
+        self.record(request, "capability.authorize", result, &decision, approval)?;
+        if decision.is_allow() {
+            Ok(decision)
+        } else {
+            Err(
+                BrokerError::from_decision(&decision).unwrap_or(BrokerError::Effect(
+                    "capability authorization failed".to_string(),
+                )),
+            )
+        }
     }
 }

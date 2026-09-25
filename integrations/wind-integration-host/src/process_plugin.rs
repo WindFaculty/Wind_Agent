@@ -10,12 +10,15 @@
 //! without a launched, digest-verified process that handshook and described
 //! itself.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use wind_integration_sdk::{
     AdapterCall, AdapterError, AdapterOutcome, Health, IntegrationAdapter, IntegrationHandshake,
     ToolDefinition, VerificationResult, VerificationSpec,
 };
+
+use wind_security::{BrokerError, CapabilityBroker};
 
 use crate::launcher::{PluginLaunchSpec, PluginProcessLauncher};
 use crate::plugin::PluginError;
@@ -34,6 +37,8 @@ pub struct PluginHealth {
 pub enum ProcessPluginError {
     #[error(transparent)]
     Plugin(#[from] PluginError),
+    #[error(transparent)]
+    Broker(#[from] BrokerError),
     #[error("plugin contract changed after restart: {0}")]
     ContractDrift(String),
 }
@@ -42,6 +47,8 @@ pub enum ProcessPluginError {
 pub struct ProcessPlugin {
     capability: String,
     spec: PluginLaunchSpec,
+    broker: Arc<CapabilityBroker>,
+    authorization_actor: String,
     launcher: PluginProcessLauncher,
     call_timeout: Duration,
     client: Option<PluginRpcClient>,
@@ -59,13 +66,24 @@ impl ProcessPlugin {
         spec: PluginLaunchSpec,
         capability: impl Into<String>,
         call_timeout: Duration,
+        broker: Arc<CapabilityBroker>,
+        authorization_actor: impl Into<String>,
     ) -> Result<Self, ProcessPluginError> {
         spec.validate()?;
+        let authorization_actor = authorization_actor.into();
         let mut launcher = PluginProcessLauncher::new();
-        let (client, handshake, tools) = Self::connect(&mut launcher, &spec, call_timeout)?;
+        let (client, handshake, tools) = Self::connect(
+            &mut launcher,
+            &spec,
+            call_timeout,
+            broker.as_ref(),
+            &authorization_actor,
+        )?;
         Ok(Self {
             capability: capability.into(),
             spec,
+            broker,
+            authorization_actor,
             launcher,
             call_timeout,
             client: Some(client),
@@ -162,7 +180,11 @@ impl ProcessPlugin {
         launcher: &mut PluginProcessLauncher,
         spec: &PluginLaunchSpec,
         call_timeout: Duration,
-    ) -> Result<(PluginRpcClient, IntegrationHandshake, Vec<ToolDefinition>), ProcessPluginError> {
+        broker: &CapabilityBroker,
+        authorization_actor: &str,
+    ) -> Result<(PluginRpcClient, IntegrationHandshake, Vec<ToolDefinition>), ProcessPluginError>
+    {
+        broker.authorize_plugin(authorization_actor, &spec.executable, &spec.arguments)?;
         let process = launcher.launch(spec)?;
         let mut client = PluginRpcClient::new(process, call_timeout);
         let (handshake, tools) = client.describe()?;
@@ -185,7 +207,13 @@ impl ProcessPlugin {
             dead.stop();
         }
         let mut launcher = std::mem::take(&mut self.launcher);
-        let connected = Self::connect(&mut launcher, &self.spec, self.call_timeout);
+        let connected = Self::connect(
+            &mut launcher,
+            &self.spec,
+            self.call_timeout,
+            self.broker.as_ref(),
+            &self.authorization_actor,
+        );
         self.launcher = launcher;
         match connected {
             Ok((mut client, handshake, tools)) => {

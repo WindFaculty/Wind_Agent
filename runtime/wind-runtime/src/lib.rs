@@ -19,6 +19,7 @@
 // AppError wraps structured ConfigError provenance; see `wind-platform::configuration`.
 #![allow(clippy::result_large_err)]
 
+pub(crate) mod application;
 pub mod bootstrap;
 pub(crate) mod composition;
 pub mod control;

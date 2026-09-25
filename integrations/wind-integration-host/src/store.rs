@@ -27,6 +27,8 @@ pub enum StoreError {
         owned: u64,
         attempt_id: String,
     },
+    #[error("corrupt store data: {0}")]
+    Corrupt(String),
     #[error("store failure: {0}")]
     Backend(String),
 }
@@ -69,18 +71,18 @@ impl OperationRecord {
 pub trait GateStore {
     fn put_operation(&mut self, record: OperationRecord) -> Result<(), StoreError>;
     fn update_phase(&mut self, operation_id: &str, phase: GatePhase) -> Result<(), StoreError>;
-    fn operation(&self, operation_id: &str) -> Option<OperationRecord>;
+    fn operation(&self, operation_id: &str) -> Result<Option<OperationRecord>, StoreError>;
     fn put_receipt(&mut self, receipt: Receipt) -> Result<(), StoreError>;
-    fn receipt(&self, operation_id: &str) -> Option<Receipt>;
-    fn receipts(&self) -> Vec<Receipt>;
-    fn operations(&self) -> Vec<OperationRecord>;
+    fn receipt(&self, operation_id: &str) -> Result<Option<Receipt>, StoreError>;
+    fn receipts(&self) -> Result<Vec<Receipt>, StoreError>;
+    fn operations(&self) -> Result<Vec<OperationRecord>, StoreError>;
 
     /// Operations persisted but never receipted *or* left with an unsettled
     /// outcome, in start order: the startup reconciliation work list.
-    fn pending_operations(&self) -> Vec<OperationRecord> {
-        let receipts = self.receipts();
+    fn pending_operations(&self) -> Result<Vec<OperationRecord>, StoreError> {
+        let receipts = self.receipts()?;
         let mut pending: Vec<OperationRecord> = self
-            .operations()
+            .operations()?
             .into_iter()
             .filter(|record| {
                 if !record.is_reconcile_candidate() {
@@ -100,7 +102,7 @@ pub trait GateStore {
                 .cmp(&b.started_at_ms)
                 .then_with(|| a.operation_id.cmp(&b.operation_id))
         });
-        pending
+        Ok(pending)
     }
 }
 
@@ -143,8 +145,8 @@ impl GateStore for MemoryGateStore {
         }
     }
 
-    fn operation(&self, operation_id: &str) -> Option<OperationRecord> {
-        self.operations.get(operation_id).cloned()
+    fn operation(&self, operation_id: &str) -> Result<Option<OperationRecord>, StoreError> {
+        Ok(self.operations.get(operation_id).cloned())
     }
 
     fn put_receipt(&mut self, receipt: Receipt) -> Result<(), StoreError> {
@@ -152,16 +154,16 @@ impl GateStore for MemoryGateStore {
         Ok(())
     }
 
-    fn receipt(&self, operation_id: &str) -> Option<Receipt> {
-        self.receipts.get(operation_id).cloned()
+    fn receipt(&self, operation_id: &str) -> Result<Option<Receipt>, StoreError> {
+        Ok(self.receipts.get(operation_id).cloned())
     }
 
-    fn receipts(&self) -> Vec<Receipt> {
-        self.receipts.values().cloned().collect()
+    fn receipts(&self) -> Result<Vec<Receipt>, StoreError> {
+        Ok(self.receipts.values().cloned().collect())
     }
 
-    fn operations(&self) -> Vec<OperationRecord> {
-        self.operations.values().cloned().collect()
+    fn operations(&self) -> Result<Vec<OperationRecord>, StoreError> {
+        Ok(self.operations.values().cloned().collect())
     }
 }
 
@@ -194,17 +196,17 @@ mod tests {
         store.put_operation(record("op_1", 1)).unwrap();
         store.update_phase("op_1", GatePhase::Dispatching).unwrap();
         assert_eq!(
-            store.operation("op_1").unwrap().phase,
+            store.operation("op_1").unwrap().unwrap().phase,
             GatePhase::Dispatching
         );
         assert!(store.update_phase("missing", GatePhase::Failed).is_err());
         store.put_receipt(fixtures::succeeded_receipt("op_1")).unwrap();
         assert_eq!(
-            store.receipt("op_1").unwrap().status,
+            store.receipt("op_1").unwrap().unwrap().status,
             wind_integration_sdk::ReceiptStatus::Succeeded
         );
-        assert_eq!(store.receipts().len(), 1);
-        assert_eq!(store.operations().len(), 1);
+        assert_eq!(store.receipts().unwrap().len(), 1);
+        assert_eq!(store.operations().unwrap().len(), 1);
     }
 
     #[test]
@@ -213,17 +215,20 @@ mod tests {
         store.put_operation(record("op_1", 5)).unwrap();
         let error = store.put_operation(record("op_1", 3)).unwrap_err();
         assert!(matches!(error, StoreError::GenerationConflict { .. }));
-        assert_eq!(store.operation("op_1").unwrap().generation, 5);
+        assert_eq!(store.operation("op_1").unwrap().unwrap().generation, 5);
     }
 
     #[test]
     fn dispatch_phases_without_a_receipt_are_pending() {
         let mut store = MemoryGateStore::new();
         store.put_operation(record("op_1", 1)).unwrap();
-        assert!(store.pending_operations().is_empty(), "PERSISTED is not dispatched");
+        assert!(
+            store.pending_operations().unwrap().is_empty(),
+            "PERSISTED is not dispatched"
+        );
         store.update_phase("op_1", GatePhase::Dispatching).unwrap();
-        assert_eq!(store.pending_operations().len(), 1);
+        assert_eq!(store.pending_operations().unwrap().len(), 1);
         store.put_receipt(fixtures::succeeded_receipt("op_1")).unwrap();
-        assert!(store.pending_operations().is_empty());
+        assert!(store.pending_operations().unwrap().is_empty());
     }
 }

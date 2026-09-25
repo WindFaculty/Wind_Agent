@@ -143,6 +143,7 @@ pub(crate) fn get(runtime: &WindRuntime, request: &ControlRequest) -> Result<Val
     let view = runtime
         .integrations
         .operation(operation_id)
+        .map_err(|integration| integration_error(request, integration))?
         .ok_or_else(|| {
             error(
                 request,

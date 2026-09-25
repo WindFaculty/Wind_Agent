@@ -204,7 +204,7 @@ fn test_ac01_typed_goal_submission_executes_coding_task() {
         ("goal", serde_json::json!("Fix the failing check")),
         (
             "verify",
-            serde_json::json!({"command": "cmd", "args": ["/C", "check.cmd"]}),
+            serde_json::json!({"command": "findstr", "args": ["/C:fixed", "bug.txt"]}),
         ),
     ]);
 
@@ -655,7 +655,7 @@ scenario = "g04-fix-bug"
         .execute_task(
             &session.session_id,
             "Fix the failing check",
-            Some(("cmd", &["/C", "check.cmd"])),
+            Some(("findstr", &["/C:fixed", "bug.txt"])),
             "FX01-EXECUTE",
         )
         .expect("durable acceptance through production pipe");
@@ -686,7 +686,7 @@ scenario = "g04-fix-bug"
         .execute_task(
             &session.session_id,
             "Fix the failing check",
-            Some(("cmd", &["/C", "check.cmd"])),
+            Some(("findstr", &["/C:fixed", "bug.txt"])),
             "FX01-EXECUTE",
         )
         .expect("idempotent replay");
@@ -730,7 +730,7 @@ scenario = "g04-fix-bug"
         .execute_task(
             &failed_session.session_id,
             "Fix the file but require a failing verifier",
-            Some(("cmd", &["/C", "exit", "/B", "1"])),
+            Some(("findstr", &["/C:missing", "bug.txt"])),
             "FX01-EXECUTE-FAIL",
         )
         .expect("accept verifier-failure execution");
@@ -858,7 +858,7 @@ scenario = "g04-fix-bug"
         .execute_task(
             &session.session_id,
             "Fix the failing check",
-            Some(("cmd", &["/C", "check.cmd"])),
+            Some(("findstr", &["/C:fixed", "bug.txt"])),
             "REC-EXEC",
         )
         .expect("durably accept a coding execution");
@@ -1026,7 +1026,7 @@ overall_timeout_ms = 120000
             .execute_task(
                 &session.session_id,
                 "Use the filesystem tools to replace the exact contents of bug.txt from broken to fixed. Do not only explain the change. Finish only after the file has been edited.",
-                Some(("cmd", &["/C", "check.cmd"])),
+                Some(("findstr", &["/C:fixed", "bug.txt"])),
                 "FX01-LIVE-EXECUTE",
             )
             .expect("durably accept live coding execution");

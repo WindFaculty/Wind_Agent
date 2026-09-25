@@ -175,7 +175,7 @@ fn g04_task_with_verification_completes_and_reports_evidence() {
             "task",
             "Fix the failing check",
             "--verify",
-            "cmd /C check.cmd",
+            "findstr /C:fixed bug.txt",
         ],
         dir.path(),
     );

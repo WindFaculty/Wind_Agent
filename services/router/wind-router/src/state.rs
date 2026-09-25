@@ -174,6 +174,16 @@ impl RequestRegistry {
         create: &CreateRequest,
         max_active: Option<usize>,
     ) -> Result<SubmitOutcome, StoreError> {
+        if create.payload_hash.trim().is_empty() {
+            return Err(StoreError::InvalidState(
+                "payload_hash must be non-empty".to_string(),
+            ));
+        }
+        if create.payload_hash != create.canonical_hash() {
+            return Err(StoreError::InvalidState(
+                "payload_hash does not match the canonical request payload".to_string(),
+            ));
+        }
         if let Some(existing) = self.store.get_by_idempotency(&create.idempotency_key)? {
             return self.classify(existing, create);
         }
@@ -398,7 +408,7 @@ impl RequestRegistry {
         let now = Timestamp::now_utc();
         let final_json = serde_json::to_string(&response)?;
         let attempts_json = serde_json::to_string(&attempts)?;
-        let usage_json = serde_json::to_string(&response.usage).ok();
+        let usage_json = Some(serde_json::to_string(&response.usage)?);
         let updated = self.store.finalize_success(
             request_id,
             generation,
@@ -700,7 +710,7 @@ impl RequestRegistry {
             final_response,
             error,
             attempts_count: stored.attempts_count,
-            attempts: self.attempts_for(stored),
+            attempts: self.attempts_for(stored)?,
             committed: stored.committed,
             commitment_reason: stored.commitment_reason,
             instance_id: stored.instance_id.clone(),
@@ -710,18 +720,16 @@ impl RequestRegistry {
         })
     }
 
-    fn attempts_for(&self, stored: &StoredRequest) -> Vec<AttemptRecord> {
+    fn attempts_for(&self, stored: &StoredRequest) -> Result<Vec<AttemptRecord>, StoreError> {
         if let Some(raw) = &stored.attempts_json {
-            if let Ok(attempts) = serde_json::from_str::<Vec<AttemptRecord>>(raw) {
-                return attempts;
-            }
+            return Ok(serde_json::from_str::<Vec<AttemptRecord>>(raw)?);
         }
-        self.store
-            .attempts_for(&stored.request_id)
-            .unwrap_or_default()
+        Ok(self
+            .store
+            .attempts_for(&stored.request_id)?
             .into_iter()
             .map(persisted_to_record)
-            .collect()
+            .collect())
     }
 
     fn last_seq(&self, request_id: &str) -> Result<u64, StoreError> {
@@ -747,11 +755,22 @@ fn persisted_to_record(attempt: PersistedAttempt) -> AttemptRecord {
 }
 
 fn deadline_for(create: &CreateRequest, now: Timestamp) -> Timestamp {
-    match create.budget.time_budget_ms {
+    let logical = match create.budget.time_budget_ms {
         Some(ms) if ms > 0 => now
             .plus_millis(ms.min(i64::MAX as u64) as i64)
             .unwrap_or_else(far_future),
         _ => far_future(),
+    };
+    let task = match create.budget.task_deadline_ms {
+        Some(ms) if ms > 0 => Some(
+            now.plus_millis(ms.min(i64::MAX as u64) as i64)
+                .unwrap_or_else(far_future),
+        ),
+        _ => None,
+    };
+    match task {
+        Some(task) if task < logical => task,
+        _ => logical,
     }
 }
 

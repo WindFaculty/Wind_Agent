@@ -63,6 +63,13 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0009_integration_dispatch",
         sql: include_str!("../../../../migrations/sqlite/0009_integration_dispatch.sql"),
     },
+    Migration {
+        version: 10,
+        name: "0010_control_execution_waiting_approval",
+        sql: include_str!(
+            "../../../../migrations/sqlite/0010_control_execution_waiting_approval.sql"
+        ),
+    },
 ];
 
 pub fn latest_version() -> u32 {
@@ -278,6 +285,52 @@ mod tests {
         assert_eq!(current_version(&connection).unwrap(), 1);
         migrate(&mut connection, None).unwrap();
         assert_eq!(current_version(&connection).unwrap(), latest_version());
+    }
+
+    #[test]
+    fn waiting_approval_migration_preserves_existing_rows() {
+        let mut connection = memory();
+        migrate(&mut connection, Some(9)).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO principals(principal_id, kind, created_at)
+                 VALUES ('prn_mig', 'local_user', '2026-01-01T00:00:00Z');
+                 INSERT INTO workspaces(workspace_id, principal_id, canonical_root, created_at)
+                 VALUES ('wsp_mig', 'prn_mig', 'C:/migration', '2026-01-01T00:00:00Z');
+                 INSERT INTO sessions(session_id, principal_id, workspace_id, state, created_at, updated_at)
+                 VALUES ('ses_mig', 'prn_mig', 'wsp_mig', 'ACTIVE', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+                 INSERT INTO turns(turn_id, session_id, ordinal, state, execution_phase, created_at, updated_at)
+                 VALUES ('trn_mig', 'ses_mig', 1, 'RUNNING', 'WAITING_APPROVAL', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+                 INSERT INTO control_executions(operation_id, scope, idempotency_key, payload_hash,
+                     session_id, turn_id, workspace_root, goal, state, accepted_at, updated_at)
+                 VALUES ('cex_mig', 'prn_mig', 'mig-key', 'hash', 'ses_mig', 'trn_mig',
+                     'C:/migration', 'goal', 'QUEUED', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');",
+            )
+            .unwrap();
+        migrate(&mut connection, None).unwrap();
+        let state: String = connection
+            .query_row(
+                "SELECT state FROM control_executions WHERE operation_id = 'cex_mig'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(state, "QUEUED");
+        connection
+            .execute(
+                "UPDATE control_executions SET state = 'WAITING_APPROVAL'
+                 WHERE operation_id = 'cex_mig'",
+                [],
+            )
+            .unwrap();
+        let completed: Option<String> = connection
+            .query_row(
+                "SELECT completed_at FROM control_executions WHERE operation_id = 'cex_mig'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(completed, None);
     }
 
     #[test]

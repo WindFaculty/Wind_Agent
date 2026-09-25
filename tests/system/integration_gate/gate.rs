@@ -240,6 +240,7 @@ fn wa05_t02_a_timeout_is_a_typed_failure() {
     // The failure receipt is durable even though the gate returned an error.
     assert!(host
         .receipts()
+        .unwrap()
         .iter()
         .any(|receipt| receipt.operation_id == "op_timeout"));
 }

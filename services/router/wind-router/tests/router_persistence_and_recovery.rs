@@ -285,6 +285,107 @@ where
     }
 }
 
+#[test]
+fn task_deadline_is_used_by_recovery() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("router.db");
+    let request_id = "mreq_task_deadline_recovery";
+    {
+        let registry = RequestRegistry::open(&db).unwrap();
+        let mut create = create_request(request_id, "idem-task-deadline", "hello", None);
+        create.budget.task_deadline_ms = Some(20);
+        registry.submit(&create.with_computed_hash()).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(50));
+
+    let fresh = RequestRegistry::open(&db).unwrap();
+    fresh.recover().unwrap();
+    assert_eq!(
+        fresh.status(request_id).unwrap().unwrap().state,
+        RequestState::Expired
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn policy_revision_persistence_error_is_returned() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("router.db");
+    let service = RouterService::open(
+        text_backend("must-not-run", Arc::new(AtomicU64::new(0))),
+        None,
+        &db,
+    )
+    .unwrap();
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER reject_policy_revision BEFORE INSERT ON router_request_policy \
+         BEGIN SELECT RAISE(ABORT, 'policy revision unavailable'); END;",
+    )
+    .unwrap();
+
+    let result = service.submit(&create_request(
+        "mreq_policy_error",
+        "idem-policy-error",
+        "hello",
+        None,
+    ));
+    assert!(matches!(result, Err(wind_router::StoreError::Sqlite(_))));
+    assert_eq!(
+        service.status("mreq_policy_error").unwrap().unwrap().state,
+        RequestState::Failed
+    );
+}
+
+#[test]
+fn corrupted_attempt_projection_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("router.db");
+    let registry = RequestRegistry::open(&db).unwrap();
+    let request_id = "mreq_corrupt_attempts";
+    registry
+        .submit(&create_request(request_id, "idem-corrupt", "hello", None))
+        .unwrap();
+
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute(
+        "UPDATE router_requests SET attempts_json = '{' WHERE request_id = ?1",
+        [&request_id],
+    )
+    .unwrap();
+
+    assert!(matches!(
+        registry.status(request_id),
+        Err(wind_router::StoreError::Json(_))
+    ));
+}
+
+#[test]
+fn router_service_allows_only_one_writer_for_a_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("router.db");
+    let first = RouterService::open(
+        text_backend("first", Arc::new(AtomicU64::new(0))),
+        None,
+        &db,
+    )
+    .unwrap();
+
+    assert!(RouterService::open(
+        text_backend("second", Arc::new(AtomicU64::new(0))),
+        None,
+        &db,
+    )
+    .is_err());
+
+    drop(first);
+    assert!(RouterService::open(
+        text_backend("third", Arc::new(AtomicU64::new(0))),
+        None,
+        &db,
+    )
+    .is_ok());
+}
+
 // ---------------------------------------------------------------------------
 // 1. Restart while Queued
 // ---------------------------------------------------------------------------
@@ -402,6 +503,7 @@ async fn restart_after_commit_fails_interrupted_and_marks_attempt_unknown() {
     let committed = wait_for(&service_a, request_id, |s| s.committed).await;
     assert_eq!(committed.state, RequestState::Running);
     assert!(committed.final_response.is_none());
+    drop(service_a);
 
     let service_b = Arc::new(
         RouterService::open(
@@ -560,6 +662,7 @@ async fn cancel_while_running_is_durable_across_restart() {
 
     let cancelled = service_a.cancel(request_id).unwrap().unwrap();
     assert_eq!(cancelled.state, RequestState::Cancelled);
+    drop(service_a);
 
     let service_b = Arc::new(
         RouterService::open(

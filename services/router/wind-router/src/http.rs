@@ -232,8 +232,11 @@ async fn create_request(
     if create.request_id.trim().is_empty() || create.idempotency_key.trim().is_empty() {
         return bad_request("request_id and idempotency_key must be non-empty");
     }
+    if create.payload_hash.trim().is_empty() {
+        return bad_request("payload_hash must be non-empty");
+    }
     let canonical = create.canonical_hash();
-    if !create.payload_hash.is_empty() && create.payload_hash != canonical {
+    if create.payload_hash != canonical {
         return bad_request("payload_hash does not match the canonical request payload");
     }
     let outcome = match state.service.submit(&create) {
@@ -358,7 +361,17 @@ fn event_stream(
             let (batch, terminal) =
                 match state.registry.events_after(&state.request_id, state.cursor) {
                     Ok(Some(value)) => value,
-                    _ => return None,
+                    Ok(None) => return None,
+                    Err(error) => {
+                        tracing::error!(
+                            component = "wind-router",
+                            event = "router.sse_store_error",
+                            request_id = %state.request_id,
+                            error = %error,
+                            "SSE event read failed"
+                        );
+                        return None;
+                    }
                 };
             if !batch.is_empty() {
                 // Advance the cursor past this batch before queuing it, so a

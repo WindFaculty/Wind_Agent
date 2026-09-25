@@ -184,6 +184,11 @@ impl ControlExecutionRepository {
         result_json: Option<&str>,
         failure_safe: Option<&str>,
     ) -> Result<bool> {
+        if !matches!(state, "COMPLETED" | "FAILED" | "CANCELLED") {
+            return Err(StorageError::Invariant(format!(
+                "control execution cannot finish in non-terminal state {state}"
+            )));
+        }
         let changed = tx
             .raw()
             .execute(
@@ -201,6 +206,28 @@ impl ControlExecutionRepository {
                     result_json,
                     failure_safe
                 ],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed == 1)
+    }
+
+    pub fn wait_for_approval(
+        &self,
+        tx: &WriteTx<'_>,
+        operation_id: &str,
+        generation: u64,
+        result_json: &str,
+    ) -> Result<bool> {
+        let changed = tx
+            .raw()
+            .execute(
+                "UPDATE control_executions
+                 SET state='WAITING_APPROVAL', result_json=?3, failure_safe=NULL,
+                     completed_at=NULL, lease_expires_at=NULL,
+                     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                 WHERE operation_id=?1 AND claim_generation=?2
+                   AND state IN ('RUNNING','CANCEL_REQUESTED')",
+                rusqlite::params![operation_id, generation as i64, result_json],
             )
             .map_err(StorageError::from)?;
         Ok(changed == 1)
@@ -248,7 +275,7 @@ impl ControlExecutionRepository {
             });
         };
         match state.as_str() {
-            "QUEUED" => {
+            "QUEUED" | "WAITING_APPROVAL" => {
                 self.transition(
                     tx,
                     operation_id,
@@ -258,7 +285,7 @@ impl ControlExecutionRepository {
                          completed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
                          lease_expires_at=NULL,
                          updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                     WHERE operation_id=?1 AND state='QUEUED'",
+                     WHERE operation_id=?1 AND state IN ('QUEUED','WAITING_APPROVAL')",
                 )?;
                 Ok(ControlCancelOutcome::CancelledBeforeStart)
             }

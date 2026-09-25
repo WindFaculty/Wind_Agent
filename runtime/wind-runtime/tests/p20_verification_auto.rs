@@ -185,7 +185,7 @@ fn active_session(runtime: &WindRuntime, workspace: &Path) -> SessionId {
 }
 
 fn check_command() -> serde_json::Value {
-    serde_json::json!({"executable": "cmd", "args": ["/C", "check.cmd"]})
+    serde_json::json!({"executable": "findstr", "args": ["/C:fixed", "bug.txt"]})
 }
 
 fn run_task(
@@ -315,8 +315,8 @@ fn explicit_plans_keep_working_in_manual_mode() {
         &session,
         dir.path(),
         Some((
-            "cmd".to_string(),
-            vec!["/C".to_string(), "check.cmd".to_string()],
+            "findstr".to_string(),
+            vec!["/C:fixed".to_string(), "bug.txt".to_string()],
         )),
     );
     assert!(

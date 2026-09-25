@@ -78,6 +78,7 @@ pub mod runner_support;
 pub mod security;
 pub mod state;
 pub mod timeout;
+mod writer_lock;
 
 pub use admin::RouterAdmin;
 pub use budget::{

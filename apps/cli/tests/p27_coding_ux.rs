@@ -129,7 +129,7 @@ fn p27_human_mode_renders_clean_steps() {
             "task",
             "Fix the failing check",
             "--verify",
-            "cmd /C check.cmd",
+            "findstr /C:fixed bug.txt",
         ],
         dir.path(),
     );
@@ -177,7 +177,7 @@ fn p27_json_mode_is_clean_and_parseable() {
             "task",
             "Fix the failing check",
             "--verify",
-            "cmd /C check.cmd",
+            "findstr /C:fixed bug.txt",
         ],
         dir.path(),
     );

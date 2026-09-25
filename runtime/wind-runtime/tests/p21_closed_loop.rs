@@ -195,8 +195,11 @@ fn run_task(
             TASK,
             workspace,
             Some((
-                "cmd".to_string(),
-                vec!["/C".to_string(), "check.cmd".to_string()],
+                "findstr".to_string(),
+                vec![
+                    "/C:pub fn helper() -> i32 { 1 }".to_string(),
+                    "shared\\src\\lib.rs".to_string(),
+                ],
             )),
             None,
             &mut consumer,

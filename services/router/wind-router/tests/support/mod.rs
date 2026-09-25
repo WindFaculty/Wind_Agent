@@ -456,8 +456,7 @@ use wind_model::domain::TokenBudget;
 use wind_model::domain::{ChatMessage, ChatRole, ContentBlock, GenerationOptions};
 use wind_router::{CreateRequest, RequestBudget};
 
-/// One synthetic logical request; `payload_hash` stays empty so the server
-/// computes the canonical hash exactly like the real client does.
+/// One synthetic logical request with its canonical payload hash.
 pub fn create_request(
     id: &str,
     model: &str,
@@ -496,6 +495,7 @@ pub fn create_request(
         routing_profile: None,
         correlation_id: format!("corr_{id}"),
     }
+    .with_computed_hash()
 }
 
 /// Write a router config that points at the fault server.

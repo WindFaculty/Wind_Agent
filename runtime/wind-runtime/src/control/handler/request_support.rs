@@ -1,4 +1,5 @@
 use super::*;
+use std::path::Path;
 
 /// The credential namespace a `credential_*` method addresses. The name is
 /// used verbatim as the OS-store entry name, so it must satisfy the secret
@@ -154,25 +155,81 @@ pub(super) fn idempotency_path(workspace_root: &Path) -> PathBuf {
         .join("idempotency.json")
 }
 
-pub(super) fn load_idempotency(path: &Path) -> BTreeMap<String, IdempotencyRecord> {
-    let Ok(raw) = std::fs::read_to_string(path) else {
-        return BTreeMap::new();
+pub(super) fn load_idempotency(path: &Path) -> Result<BTreeMap<String, IdempotencyRecord>, String> {
+    let raw = match std::fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(BTreeMap::new());
+        }
+        Err(error) => {
+            return Err(format!("cannot read {}: {error}", path.display()));
+        }
     };
-    serde_json::from_str(&raw).unwrap_or_default()
+    serde_json::from_str(&raw).map_err(|error| format!("cannot decode {}: {error}", path.display()))
 }
 
-pub(super) fn persist_idempotency(path: &Path, cache: &BTreeMap<String, IdempotencyRecord>) {
-    let Some(parent) = path.parent() else {
-        return;
-    };
-    if std::fs::create_dir_all(parent).is_err() {
-        return;
-    }
-    let Ok(encoded) = serde_json::to_vec(cache) else {
-        return;
-    };
+pub(super) fn persist_idempotency(
+    path: &Path,
+    cache: &BTreeMap<String, IdempotencyRecord>,
+) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("idempotency path has no parent: {}", path.display()))?;
+    std::fs::create_dir_all(parent)
+        .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+    let encoded = serde_json::to_vec(cache)
+        .map_err(|error| format!("cannot encode idempotency cache: {error}"))?;
     let temporary = path.with_extension("json.tmp");
-    if std::fs::write(&temporary, encoded).is_ok() {
-        let _ = std::fs::rename(&temporary, path);
+    std::fs::write(&temporary, encoded)
+        .map_err(|error| format!("cannot write {}: {error}", temporary.display()))?;
+    std::fs::rename(&temporary, path)
+        .map_err(|error| format!("cannot replace {}: {error}", path.display()))
+}
+
+pub(super) fn map_mission_error(
+    runtime: &WindRuntime,
+    request: &ControlRequest,
+    failure: MissionSubmitError,
+) -> RuntimeError {
+    match failure {
+        MissionSubmitError::Rejected(app) => map_app(request, app),
+        MissionSubmitError::AcceptedButUnscheduled {
+            accepted,
+            error: spawn_error,
+        } => {
+            let operation_id = accepted.operation_id;
+            runtime.mark_degraded(format!(
+                "execution {operation_id} could not be scheduled: {spawn_error}"
+            ));
+            error(
+                request,
+                ErrorCode::Internal,
+                format!(
+                    "worker spawn failed after durable acceptance for execution {operation_id}: {spawn_error}"
+                ),
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn malformed_idempotency_file_is_not_an_empty_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("idempotency.json");
+        std::fs::write(&path, b"{").unwrap();
+        assert!(load_idempotency(&path).is_err());
+    }
+
+    #[test]
+    fn idempotency_persist_failure_is_returned() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().join("parent");
+        std::fs::write(&parent, b"not a directory").unwrap();
+        let path = parent.join("idempotency.json");
+        assert!(persist_idempotency(&path, &BTreeMap::new()).is_err());
     }
 }

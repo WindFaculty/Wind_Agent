@@ -7,10 +7,9 @@
 use serde_json::{json, Value};
 
 use wind_integration_sdk::{
-    AdapterCall, AdapterError, AdapterObservation, AdapterOutcome, ArtifactRef, CompensationSpec,
-    EffectClass, IdempotencySpec, IntegrationAdapter, IntegrationHandshake, PermissionSpec,
-    ResourceRequirement, ResourceScope, ToolDefinition, VerificationKind, VerificationResult,
-    VerificationSpec,
+    AdapterCall, AdapterError, AdapterObservation, AdapterOutcome, ArtifactRef, EffectClass,
+    IdempotencySpec, IntegrationAdapter, IntegrationHandshake, PermissionSpec, ResourceRequirement,
+    ResourceScope, ToolDefinition, VerificationKind, VerificationResult, VerificationSpec,
 };
 use wind_kernel::Timestamp;
 
@@ -75,7 +74,7 @@ fn tool(
     description: &str,
     input_schema: Value,
     effect_class: EffectClass,
-    resource_scope: ResourceScope,
+    resources: Vec<ResourceRequirement>,
     verification: VerificationSpec,
     idempotency: IdempotencySpec,
 ) -> ToolDefinition {
@@ -86,22 +85,12 @@ fn tool(
         input_schema,
         output_schema: json!({"type": "object", "properties": {}}),
         effect_class,
-        resources: vec![ResourceRequirement::new(
-            "desktop",
-            "fixture-app",
-            resource_scope,
-        )],
+        resources,
         timeout_ms: 15_000,
         cancelable: true,
         idempotency,
         verification,
-        compensation: match effect_class {
-            EffectClass::ReversibleWrite => Some(CompensationSpec {
-                operation: "desktop.reopen_verify".to_string(),
-                checkpoint_required: true,
-            }),
-            _ => None,
-        },
+        compensation: None,
         permissions: PermissionSpec::new(&["desktop.input"]),
     }
 }
@@ -159,7 +148,11 @@ impl IntegrationAdapter for DesktopAdapter {
                 "observe the attached window",
                 object_schema(&[], json!({})),
                 EffectClass::ReadOnly,
-                ResourceScope::Shared,
+                vec![ResourceRequirement::new(
+                    "desktop",
+                    "fixture-app",
+                    ResourceScope::Shared,
+                )],
                 VerificationSpec::new(VerificationKind::WindowIdentity, "fixture-app"),
                 IdempotencySpec::none(),
             ),
@@ -175,7 +168,11 @@ impl IntegrationAdapter for DesktopAdapter {
                     }),
                 ),
                 EffectClass::IdempotentWrite,
-                ResourceScope::Exclusive,
+                vec![ResourceRequirement::new(
+                    "desktop",
+                    "fixture-app",
+                    ResourceScope::Exclusive,
+                )],
                 VerificationSpec::new(VerificationKind::WindowIdentity, "fixture-app"),
                 IdempotencySpec::keyed("request_id"),
             ),
@@ -183,8 +180,11 @@ impl IntegrationAdapter for DesktopAdapter {
                 "desktop.save_document",
                 "save the document and confirm it reopens",
                 object_schema(&["path"], json!({"path": {"type": "string"}})),
-                EffectClass::ReversibleWrite,
-                ResourceScope::Exclusive,
+                EffectClass::NonReversibleUnknown,
+                vec![
+                    ResourceRequirement::new("desktop", "fixture-app", ResourceScope::Exclusive),
+                    ResourceRequirement::new("file", "{{path}}", ResourceScope::Exclusive),
+                ],
                 VerificationSpec::new(VerificationKind::ArtifactReopen, "document"),
                 IdempotencySpec::none(),
             ),
@@ -193,7 +193,11 @@ impl IntegrationAdapter for DesktopAdapter {
                 "reopen a saved artifact and return its content",
                 object_schema(&["path"], json!({"path": {"type": "string"}})),
                 EffectClass::ReadOnly,
-                ResourceScope::Shared,
+                vec![ResourceRequirement::new(
+                    "desktop",
+                    "fixture-app",
+                    ResourceScope::Shared,
+                )],
                 VerificationSpec::new(VerificationKind::ArtifactReopen, "document"),
                 IdempotencySpec::none(),
             ),
@@ -202,7 +206,11 @@ impl IntegrationAdapter for DesktopAdapter {
                 "hold the desktop interaction lease while watching the document",
                 object_schema(&[], json!({})),
                 EffectClass::LongRunning,
-                ResourceScope::Exclusive,
+                vec![ResourceRequirement::new(
+                    "desktop",
+                    "fixture-app",
+                    ResourceScope::Exclusive,
+                )],
                 VerificationSpec::new(VerificationKind::WindowIdentity, "fixture-app"),
                 IdempotencySpec::none(),
             ),
@@ -229,7 +237,11 @@ impl IntegrationAdapter for DesktopAdapter {
                     }),
                 ),
                 EffectClass::NonReversibleUnknown,
-                ResourceScope::Exclusive,
+                vec![ResourceRequirement::new(
+                    "desktop",
+                    "fixture-app",
+                    ResourceScope::Exclusive,
+                )],
                 VerificationSpec::new(VerificationKind::WindowIdentity, "fixture-app"),
                 IdempotencySpec::none(),
             ),
@@ -417,7 +429,7 @@ mod tests {
     use crate::fixture::FixtureDesktopBridge;
 
     #[test]
-    fn tools_declare_a_checkpoint_for_the_reversible_save() {
+    fn save_declares_its_real_resources_without_compensation() {
         let adapter = DesktopAdapter::new(Box::new(FixtureDesktopBridge::seed()));
         for tool in adapter.tools() {
             tool.validate().expect("desktop tool manifest is valid");
@@ -427,7 +439,13 @@ mod tests {
             .into_iter()
             .find(|tool| tool.name == "desktop.save_document")
             .unwrap();
-        assert!(save.compensation.is_some());
+        assert_eq!(save.effect_class, EffectClass::NonReversibleUnknown);
+        assert!(save.compensation.is_none());
+        assert_eq!(save.resources.len(), 2);
+        assert_eq!(save.resources[0].kind, "desktop");
+        assert_eq!(save.resources[1].kind, "file");
+        assert_eq!(save.resources[1].name, "{{path}}");
+        assert_eq!(save.resources[1].scope, ResourceScope::Exclusive);
     }
 
     #[test]

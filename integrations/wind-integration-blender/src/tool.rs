@@ -8,9 +8,9 @@
 
 use serde_json::json;
 use wind_integration_sdk::{
-    check_definition, CompensationSpec, ConformanceIssue, EffectClass, Health, IdempotencySpec,
-    IntegrationError, IntegrationHandshake, PermissionSpec, ResourceRequirement, ResourceScope,
-    ToolDefinition, VerificationKind, VerificationSpec, PROTOCOL_VERSION,
+    check_definition, ConformanceIssue, EffectClass, Health, IdempotencySpec, IntegrationError,
+    IntegrationHandshake, PermissionSpec, ResourceRequirement, ResourceScope, ToolDefinition,
+    VerificationKind, VerificationSpec, PROTOCOL_VERSION,
 };
 
 /// Qualified operation names.
@@ -49,7 +49,11 @@ fn inspect_definition() -> ToolDefinition {
             }
         }),
         effect_class: EffectClass::ReadOnly,
-        resources: vec![],
+        resources: vec![ResourceRequirement::new(
+            BLEND_RESOURCE_KIND,
+            "{{blend_path}}",
+            ResourceScope::Shared,
+        )],
         timeout_ms: 120_000,
         cancelable: true,
         idempotency: IdempotencySpec::none(),
@@ -86,7 +90,7 @@ fn normalize_definition() -> ToolDefinition {
                 "defects": {"type": "array"}
             }
         }),
-        effect_class: EffectClass::ReversibleWrite,
+        effect_class: EffectClass::IdempotentWrite,
         resources: vec![ResourceRequirement::new(
             BLEND_RESOURCE_KIND,
             "{{blend_path}}",
@@ -96,10 +100,7 @@ fn normalize_definition() -> ToolDefinition {
         cancelable: true,
         idempotency: IdempotencySpec::keyed("asset_revision"),
         verification: VerificationSpec::new(VerificationKind::ArtifactReopen, "blend_revision"),
-        compensation: Some(CompensationSpec {
-            operation: "blender.restore_checkpoint".to_string(),
-            checkpoint_required: true,
-        }),
+        compensation: None,
         permissions: PermissionSpec::new(&[BLENDER_READ_PERMISSION, BLENDER_WRITE_PERMISSION]),
     }
 }
@@ -206,8 +207,8 @@ mod tests {
             .iter()
             .find(|definition| definition.name == BLENDER_NORMALIZE_TOOL_NAME)
             .unwrap();
-        assert_eq!(normalize.effect_class, EffectClass::ReversibleWrite);
-        assert!(normalize.compensation.is_some());
+        assert_eq!(normalize.effect_class, EffectClass::IdempotentWrite);
+        assert!(normalize.compensation.is_none());
         assert_eq!(normalize.resources[0].scope, ResourceScope::Exclusive);
 
         let export = definitions

@@ -235,8 +235,38 @@ impl Drop for FaultServer {
 
 fn respond_rate_limited(mut stream: TcpStream) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    let mut buffer = [0u8; 4096];
-    let _ = stream.read(&mut buffer);
+    let mut request = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let header_end = loop {
+        let read = match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => return,
+            Ok(read) => read,
+        };
+        request.extend_from_slice(&chunk[..read]);
+        if let Some(index) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+            break index + 4;
+        }
+        if request.len() > 1024 * 1024 {
+            return;
+        }
+    };
+    let headers = String::from_utf8_lossy(&request[..header_end]);
+    let content_length = headers
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().ok())
+                .flatten()
+        })
+        .unwrap_or(0);
+    while request.len() < header_end + content_length {
+        let read = match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => return,
+            Ok(read) => read,
+        };
+        request.extend_from_slice(&chunk[..read]);
+    }
     let body = r#"{"error":{"message":"rate limited by fault server","type":"rate_limit_error","code":429}}"#;
     let response = format!(
         "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nRetry-After: 30\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -339,7 +369,7 @@ fn p04_a03_renderer_death_keeps_the_task_and_reopen_does_not_duplicate_it() {
     let acceptance = core
         .accept_mission(
             "Replace the contents of bug.txt with fixed using the file tools.",
-            Some(("cmd", &["/C", "check.cmd"])),
+            Some(("findstr", &["/C:fixed", "bug.txt"])),
         )
         .unwrap();
     let operation = acceptance.operation_id.clone();
@@ -419,7 +449,7 @@ fn p04_a04_host_restart_changes_the_generation_and_forces_a_resnapshot() {
     let acceptance = core
         .accept_mission(
             "Fix bug.txt with the file tools.",
-            Some(("cmd", &["/C", "check.cmd"])),
+            Some(("findstr", &["/C:fixed", "bug.txt"])),
         )
         .unwrap();
     let task_id = acceptance.session_id.clone();
@@ -485,7 +515,7 @@ fn p04_a05_quota_wait_stays_cancellable_from_the_app() {
     let acceptance = core
         .accept_mission(
             "Fix bug.txt with the file tools.",
-            Some(("cmd", &["/C", "check.cmd"])),
+            Some(("findstr", &["/C:fixed", "bug.txt"])),
         )
         .unwrap();
     let operation = acceptance.operation_id.clone();
@@ -598,7 +628,7 @@ fn p04_a06_an_unresolvable_credential_fails_without_a_false_completion() {
     let acceptance = core
         .accept_mission(
             "Fix bug.txt with the file tools.",
-            Some(("cmd", &["/C", "check.cmd"])),
+            Some(("findstr", &["/C:fixed", "bug.txt"])),
         )
         .unwrap();
     let operation = acceptance.operation_id.clone();
@@ -669,7 +699,7 @@ fn p04_a02_live_model_fixes_the_bug_through_the_app_core() {
     let acceptance = core
         .accept_mission(
             "Use the filesystem tools to replace the exact contents of bug.txt from broken to fixed. Do not only explain the change. Finish only after the file has been edited.",
-            Some(("cmd", &["/C", "check.cmd"])),
+            Some(("findstr", &["/C:fixed", "bug.txt"])),
         )
         .unwrap();
     let operation = acceptance.operation_id.clone();

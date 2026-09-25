@@ -18,7 +18,9 @@ use crate::providers::sse::{SseBuffer, SseEvent};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::runtime::Builder;
-use wind_model::domain::{CancelToken, FinishReason, ModelStreamEvent, ProviderError, Usage};
+use wind_model::domain::{
+    CancelToken, FinishReason, ModelStreamEvent, ProviderError, ProviderErrorKind, Usage,
+};
 use wind_model::ports::{AdapterRequest, ProviderPort, StreamSink};
 
 const DEFAULT_ENDPOINT: &str = "https://openrouter.ai/api/v1";
@@ -30,6 +32,24 @@ pub struct OpenRouterAdapter {
     pub(crate) provider_id: String,
     pub(crate) endpoint: String,
     broker: Option<Arc<wind_security::CapabilityBroker>>,
+}
+
+fn fail_closed(mut error: ProviderError) -> ProviderError {
+    if !matches!(
+        error.kind,
+        ProviderErrorKind::RateLimit
+            | ProviderErrorKind::Quota
+            | ProviderErrorKind::Authentication
+            | ProviderErrorKind::Permission
+            | ProviderErrorKind::InvalidRequest
+            | ProviderErrorKind::ContextOverflow
+            | ProviderErrorKind::ContentFiltered
+            | ProviderErrorKind::ModelAccessDenied
+            | ProviderErrorKind::Cancelled
+    ) {
+        error.retryable = false;
+    }
+    error
 }
 
 impl OpenRouterAdapter {
@@ -359,7 +379,8 @@ impl ProviderPort for OpenRouterAdapter {
                 provider_request_id,
             })?;
             Ok(())
-        });
+        })
+        .map_err(fail_closed);
         let audit_result = if result.is_ok() {
             "SUCCEEDED"
         } else {
@@ -427,6 +448,14 @@ mod tests {
             timeouts: RequestTimeouts::default(),
             attempt: 1,
         }
+    }
+
+    #[test]
+    fn ambiguous_transport_error_is_not_retryable_but_rate_limit_is() {
+        let transport = ProviderError::new(ProviderErrorKind::Connection, "connection lost");
+        assert!(!fail_closed(transport).retryable);
+        let rate_limit = ProviderError::new(ProviderErrorKind::RateLimit, "rate limited");
+        assert!(fail_closed(rate_limit).retryable);
     }
 
     #[test]

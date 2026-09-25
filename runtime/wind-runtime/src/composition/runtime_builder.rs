@@ -355,9 +355,9 @@ impl WindRuntime {
             &options.workspace_root,
             Arc::clone(&storage),
             1,
+            Arc::clone(&broker),
             options.integrations.clone(),
-        )?
-        .with_broker(tooling.broker());
+        )?;
         if !integrations.capabilities().is_empty() {
             for capability in integrations.capabilities() {
                 eprintln!(

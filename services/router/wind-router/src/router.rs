@@ -11,11 +11,12 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use rusqlite::Connection;
 use wind_model::application::{
-    AttemptRecord, ConsumeOutcome, GatewayConsumer, GatewayError, GatewayOutcome,
+    AttemptRecord, ConsumeOutcome, FailurePhase, GatewayConsumer, GatewayError, GatewayOutcome,
     ModelGatewayService,
 };
 use wind_model::domain::{
@@ -33,14 +34,16 @@ use crate::pool::{AcquireOutcome, CredentialLease, CredentialPool};
 use crate::protocol::{CreateRequest, RequestStatusResponse, SubmitOutcome};
 use crate::retention::RetentionPolicy;
 use crate::runner_support::{
-    await_dispatch, budget_exhausted_error, finalize_attempt_timeout, is_terminal, pool_error,
-    quota_wait_error, record_pool_failure, sleep_backoff, wait_for_pool_change, DispatchCompletion,
+    acquire_turn_until, await_dispatch, budget_exhausted_error, finalize_attempt_timeout,
+    is_terminal, pool_error, quota_wait_error, record_pool_failure, sleep_backoff, stop_boundary,
+    wait_for_pool_change, DispatchCompletion, TurnWait,
 };
 use crate::state::{RequestRegistry, RunInput};
 use crate::timeout::{
-    viable_attempt_budget, AttemptMonitor, AttemptProgress, RealClock, RouterClock,
-    TimeoutDiagnostics, TimeoutKind, TimeoutProfile,
+    viable_attempt_budget, AttemptMonitor, AttemptProgress, RealClock, RouterClock, TimeoutKind,
+    TimeoutProfile,
 };
+use crate::writer_lock::acquire;
 
 /// Dispatch seam: production uses the `wind-model` gateway; tests inject
 /// deterministic backends.
@@ -94,14 +97,20 @@ impl GatewayConsumer for RegistryConsumer {
         if let Some(progress) = &self.progress {
             progress.observe(event);
         }
-        self.registry
+        let sequence = self
+            .registry
             .push_event(&self.request_id, self.generation, event.clone())
             .map_err(|error| {
-                ProviderError::new(
+                let mut provider_error = ProviderError::new(
                     ProviderErrorKind::ProviderInternal,
                     format!("router persistence failed: {error}"),
-                )
+                );
+                provider_error.retryable = false;
+                provider_error
             })?;
+        if sequence.is_none() {
+            return Ok(ConsumeOutcome::Stop);
+        }
         if self.cancel.is_cancelled() {
             Ok(ConsumeOutcome::Stop)
         } else {
@@ -133,6 +142,7 @@ pub struct RouterService {
     estimator: Option<Arc<dyn CostEstimator>>,
     config_revision: Arc<AtomicU64>,
     reload: Option<Arc<dyn PolicyReload>>,
+    _writer_lock: Option<Mutex<Connection>>,
 }
 
 impl RouterService {
@@ -153,6 +163,7 @@ impl RouterService {
             estimator: None,
             config_revision: Arc::new(AtomicU64::new(1)),
             reload: None,
+            _writer_lock: None,
         }
     }
 
@@ -169,11 +180,14 @@ impl RouterService {
         auth_token: Option<String>,
         db_path: impl AsRef<Path>,
     ) -> Result<Self, StoreError> {
-        Self::with_registry(
+        let writer_lock = acquire(db_path.as_ref())?;
+        let mut service = Self::with_registry(
             backend,
             auth_token,
             Arc::new(RequestRegistry::open(db_path)?),
-        )
+        )?;
+        service._writer_lock = Some(Mutex::new(writer_lock));
+        Ok(service)
     }
 
     pub fn open_in_memory(
@@ -204,6 +218,7 @@ impl RouterService {
             estimator: None,
             config_revision: Arc::new(AtomicU64::new(1)),
             reload: None,
+            _writer_lock: None,
         })
     }
 
@@ -353,20 +368,42 @@ impl RouterService {
                 while Timestamp::now_utc() < entry.ready_at {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                if let Ok(true) = service.registry.activate_ready(&entry.request_id) {
-                    run_request(
-                        Arc::clone(&service.registry),
-                        Arc::clone(&service.backend),
-                        service.pool.clone(),
-                        Arc::clone(&service.scheduler),
-                        service.policy,
-                        service.timeout,
-                        Arc::clone(&service.clock),
-                        service.budget.clone(),
-                        service.estimator.clone(),
-                        entry.request_id,
-                    )
-                    .await;
+                match service.registry.activate_ready(&entry.request_id) {
+                    Ok(true) => {
+                        let request_id = entry.request_id.clone();
+                        if let Err(error) = run_request(
+                            Arc::clone(&service.registry),
+                            Arc::clone(&service.backend),
+                            service.pool.clone(),
+                            Arc::clone(&service.scheduler),
+                            service.policy,
+                            service.timeout,
+                            Arc::clone(&service.clock),
+                            service.budget.clone(),
+                            service.estimator.clone(),
+                            request_id.clone(),
+                        )
+                        .await
+                        {
+                            tracing::error!(
+                                component = "wind-router",
+                                event = "router.runner_failed",
+                                request_id = %request_id,
+                                error = %error,
+                                "router runner stopped after a persistence failure"
+                            );
+                        }
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        tracing::error!(
+                            component = "wind-router",
+                            event = "router.recovery_activation_failed",
+                            request_id = %entry.request_id,
+                            error = %error,
+                            "router recovery activation failed"
+                        );
+                    }
                 }
             });
         }
@@ -382,9 +419,33 @@ impl RouterService {
         if matches!(outcome, SubmitOutcome::Created(_)) {
             // P02 item 8: pin the effective policy revision at admission so the
             // audit trail records which policy an attempt ran under.
-            let _ = self
+            if let Err(error) = self
                 .registry
-                .record_policy_revision(&create.request_id, self.config_revision());
+                .record_policy_revision(&create.request_id, self.config_revision())
+            {
+                let mut policy_error = ProviderError::new(
+                    ProviderErrorKind::ProviderInternal,
+                    "router policy revision could not be persisted",
+                );
+                policy_error.retryable = false;
+                if let Err(cleanup_error) = self.registry.finish_failure(
+                    &create.request_id,
+                    self.registry.generation(),
+                    policy_error,
+                    Vec::new(),
+                    false,
+                    None,
+                ) {
+                    tracing::error!(
+                        component = "wind-router",
+                        event = "router.policy_cleanup_failed",
+                        request_id = %create.request_id,
+                        error = %cleanup_error,
+                        "router request cleanup failed after policy persistence error"
+                    );
+                }
+                return Err(error);
+            }
             let registry = Arc::clone(&self.registry);
             let backend = Arc::clone(&self.backend);
             let pool = self.pool.clone();
@@ -395,10 +456,23 @@ impl RouterService {
             let budget = self.budget.clone();
             let estimator = self.estimator.clone();
             let request_id = create.request_id.clone();
-            tokio::spawn(run_request(
-                registry, backend, pool, scheduler, policy, timeout, clock, budget, estimator,
-                request_id,
-            ));
+            tokio::spawn(async move {
+                let runner_request_id = request_id.clone();
+                if let Err(error) = run_request(
+                    registry, backend, pool, scheduler, policy, timeout, clock, budget, estimator,
+                    request_id,
+                )
+                .await
+                {
+                    tracing::error!(
+                        component = "wind-router",
+                        event = "router.runner_failed",
+                        request_id = %runner_request_id,
+                        error = %error,
+                        "router runner stopped after a persistence failure"
+                    );
+                }
+            });
         }
         Ok(outcome)
     }
@@ -446,9 +520,9 @@ async fn run_request(
     budget: Option<Arc<BudgetLedger>>,
     estimator: Option<Arc<dyn CostEstimator>>,
     request_id: String,
-) {
-    let Some(scope) = registry.scope(&request_id).unwrap_or(None) else {
-        return;
+) -> Result<(), StoreError> {
+    let Some(scope) = registry.scope(&request_id)? else {
+        return Ok(());
     };
     let deadline = scope.effective_deadline_utc();
     let cancel = registry.cancel_token(&request_id);
@@ -473,42 +547,35 @@ async fn run_request(
     ) {
         Ok(hold) => hold,
         Err(error) => {
-            let _ = registry.finish_failure(
+            registry.finish_failure(
                 &request_id,
                 registry.generation(),
                 error,
                 Vec::new(),
                 false,
                 None,
-            );
-            return;
+            )?;
+            return Ok(());
         }
     };
 
     // Commit a request-level (queue/quota/logical) timeout: these are local
     // bounds, so they must never touch provider or credential health.
-    let boundary_stop = |kind: TimeoutKind| {
-        registry.metrics().timeout(kind);
-        let elapsed = clock
-            .monotonic_ms()
-            .saturating_sub(runner_started_monotonic);
-        let diagnostics =
-            TimeoutDiagnostics::boundary(kind, runner_started_at, elapsed, clock.now_utc());
-        let error = diagnostics.to_error(format!(
-            "router {} for {}: exceeded the logical request deadline",
-            kind.as_str(),
-            scope.model_id
-        ));
-        let _ = registry.expire_with(&request_id, registry.generation(), error);
-    };
-
     loop {
-        if is_terminal(&registry, &request_id) {
-            return;
+        if is_terminal(&registry, &request_id)? {
+            return Ok(());
         }
         if Timestamp::now_utc() >= deadline {
-            boundary_stop(TimeoutKind::LogicalDeadlineExceeded);
-            return;
+            stop_boundary(
+                &registry,
+                &request_id,
+                clock.as_ref(),
+                TimeoutKind::LogicalDeadlineExceeded,
+                runner_started_at,
+                runner_started_monotonic,
+                &scope.model_id,
+            )?;
+            return Ok(());
         }
 
         // Session-fair transport turn. Held only across a real provider worker,
@@ -517,10 +584,18 @@ async fn run_request(
         let turn = match acquire_turn_until(&scheduler, &scope.session_id, &cancel, deadline).await
         {
             TurnWait::Granted(turn) => turn,
-            TurnWait::Cancelled => return,
+            TurnWait::Cancelled => return Ok(()),
             TurnWait::Deadline => {
-                boundary_stop(TimeoutKind::QueueTimeout);
-                return;
+                stop_boundary(
+                    &registry,
+                    &request_id,
+                    clock.as_ref(),
+                    TimeoutKind::QueueTimeout,
+                    runner_started_at,
+                    runner_started_monotonic,
+                    &scope.model_id,
+                )?;
+                return Ok(());
             }
         };
 
@@ -554,15 +629,15 @@ async fn run_request(
                             "every credential spent its per-key attempt budget",
                         )
                     };
-                    let _ = registry.finish_failure(
+                    registry.finish_failure(
                         &request_id,
                         registry.generation(),
                         provider_error,
                         all_attempts,
                         false,
                         None,
-                    );
-                    return;
+                    )?;
+                    return Ok(());
                 }
                 AcquireOutcome::Wait {
                     next_eligible_at_utc,
@@ -578,35 +653,43 @@ async fn run_request(
                                 next_eligible_at_utc,
                                 &scope.model_id,
                             );
-                            let _ = registry.finish_failure(
+                            registry.finish_failure(
                                 &request_id,
                                 registry.generation(),
                                 error,
                                 all_attempts,
                                 false,
                                 None,
-                            );
+                            )?;
                         } else {
                             // Already dispatched: the quota wait outlives the
                             // logical deadline. Typed `QuotaWaitTimeout`; no
                             // attempt is opened that cannot finish in time.
-                            boundary_stop(TimeoutKind::QuotaWaitTimeout);
+                            stop_boundary(
+                        &registry,
+                        &request_id,
+                        clock.as_ref(),
+                        TimeoutKind::QuotaWaitTimeout,
+                        runner_started_at,
+                        runner_started_monotonic,
+                        &scope.model_id,
+                    )?;
                         }
-                        return;
+                        return Ok(());
                     }
                     let error = quota_wait_error(&next_eligible_at_utc, reason, &scope.model_id);
-                    let _ = registry.wait_for_quota(
+                    registry.wait_for_quota(
                         &request_id,
                         registry.generation(),
                         next_eligible_at_utc,
                         &error,
-                    );
+                    )?;
                     wait_for_pool_change(pool, next_eligible_at_utc, &cancel).await;
-                    if is_terminal(&registry, &request_id) {
-                        return;
+                    if is_terminal(&registry, &request_id)? {
+                        return Ok(());
                     }
-                    if !registry.activate_ready(&request_id).unwrap_or(false) {
-                        return;
+                    if !registry.activate_ready(&request_id)? {
+                        return Ok(());
                     }
                     continue;
                 }
@@ -625,8 +708,16 @@ async fn run_request(
         ) {
             drop(lease.take());
             drop(turn);
-            boundary_stop(TimeoutKind::LogicalDeadlineExceeded);
-            return;
+            stop_boundary(
+                &registry,
+                &request_id,
+                clock.as_ref(),
+                TimeoutKind::LogicalDeadlineExceeded,
+                runner_started_at,
+                runner_started_monotonic,
+                &scope.model_id,
+            )?;
+            return Ok(());
         }
 
         // Dual attempt budget: total ceiling across every credential.
@@ -638,15 +729,15 @@ async fn run_request(
                 &scope.model_id,
                 "total attempt budget exhausted",
             );
-            let _ = registry.finish_failure(
+            registry.finish_failure(
                 &request_id,
                 registry.generation(),
                 error,
                 all_attempts,
                 false,
                 None,
-            );
-            return;
+            )?;
+            return Ok(());
         }
 
         // Open exactly one physical attempt; this is the only step that spends
@@ -655,11 +746,9 @@ async fn run_request(
             model_request,
             generation,
             ..
-        }) = registry
-            .begin_run_scoped(&request_id, credential_ref.as_deref())
-            .unwrap_or(None)
+        }) = registry.begin_run_scoped(&request_id, credential_ref.as_deref())?
         else {
-            return;
+            return Ok(());
         };
         attempt_total += 1;
         if let Some(id) = &credential_ref {
@@ -717,7 +806,14 @@ async fn run_request(
             let metrics = Arc::clone(registry.metrics());
             metrics.abandoned_worker_started();
             tokio::spawn(async move {
-                let _ = handle.await;
+                if let Err(error) = handle.await {
+                    tracing::warn!(
+                        component = "wind-router",
+                        event = "router.abandoned_worker_failed",
+                        error = %error,
+                        "abandoned provider worker failed before retirement"
+                    );
+                }
                 drop(abandoned_lease);
                 drop(abandoned_turn);
                 metrics.abandoned_worker_retired();
@@ -731,8 +827,8 @@ async fn run_request(
                 kind,
                 &scope.model_id,
                 all_attempts,
-            );
-            return;
+            )?;
+            return Ok(());
         }
 
         // Feed the pool so a rate limit or auth failure changes future
@@ -764,7 +860,7 @@ async fn run_request(
                 // otherwise keep the reserved upper bound (never under-count a
                 // successful, potentially billable call).
                 budget_hold.settle(outcome.response.usage.cost_usd);
-                let _ = registry.finish_success(
+                registry.finish_success(
                     &request_id,
                     generation,
                     outcome.response,
@@ -772,10 +868,10 @@ async fn run_request(
                     outcome.committed,
                     commitment_reason,
                     outcome.instance_id,
-                );
-                return;
+                )?;
+                return Ok(());
             }
-            DispatchCompletion::Finished(Err(error)) => {
+            DispatchCompletion::Finished(Err(mut error)) => {
                 all_attempts.extend(error.attempts.iter().cloned());
                 if let Some(kind) = timed_out {
                     finalize_attempt_timeout(
@@ -786,23 +882,49 @@ async fn run_request(
                         kind,
                         &scope.model_id,
                         all_attempts,
-                    );
-                    return;
+                    )?;
+                    return Ok(());
+                }
+                let last_attempt = error.attempts.iter().rev().find(|attempt| !attempt.skipped);
+                let ambiguous = last_attempt.is_some_and(|attempt| {
+                    attempt.provider_id != "scripted"
+                        && matches!(
+                            attempt.phase,
+                            Some(FailurePhase::RequestSent | FailurePhase::StreamStarted)
+                        )
+                });
+                let terminal_attempt = last_attempt
+                    .and_then(|attempt| attempt.phase)
+                    .is_some_and(FailurePhase::is_terminal);
+                if terminal_attempt
+                    || (ambiguous
+                        && matches!(
+                            error.error.kind,
+                            ProviderErrorKind::Timeout
+                                | ProviderErrorKind::Connection
+                                | ProviderErrorKind::ProviderInternal
+                                | ProviderErrorKind::ServiceUnavailable
+                                | ProviderErrorKind::MalformedResponse
+                                | ProviderErrorKind::StreamInterrupted
+                                | ProviderErrorKind::Unknown
+                        ))
+                {
+                    error.error.retryable = false;
                 }
                 last_error = Some(error.error.clone());
                 let class = classify_failure(&error.error, error.committed);
                 if !class.retryable() {
                     // Committed, invalid payload, context overflow, cancelled or
                     // an unfixable request/model failure: terminal now.
-                    let _ = registry.finish_failure(
+                    registry.finish_failure(
                         &request_id,
                         generation,
                         error.error,
                         all_attempts,
                         error.committed,
                         error.commitment_reason,
-                    );
-                    return;
+                    )?;
+                    return Ok(());
                 }
 
                 let delay_ms = if class == FailureClass::Transient {
@@ -816,27 +938,35 @@ async fn run_request(
                 let next = Timestamp::now_utc()
                     .plus_millis(delay_ms.min(i64::MAX as u64) as i64)
                     .unwrap_or(deadline);
-                let _ = registry.schedule_retry(&request_id, generation, next, &error.error);
-                if is_terminal(&registry, &request_id) {
-                    return;
+                registry.schedule_retry(&request_id, generation, next, &error.error)?;
+                if is_terminal(&registry, &request_id)? {
+                    return Ok(());
                 }
                 if next >= deadline {
-                    boundary_stop(TimeoutKind::QuotaWaitTimeout);
-                    return;
+                    stop_boundary(
+                        &registry,
+                        &request_id,
+                        clock.as_ref(),
+                        TimeoutKind::QuotaWaitTimeout,
+                        runner_started_at,
+                        runner_started_monotonic,
+                        &scope.model_id,
+                    )?;
+                    return Ok(());
                 }
                 if delay_ms > 0 {
                     sleep_backoff(next, &cancel).await;
                     if cancel.is_cancelled() {
-                        return;
+                        return Ok(());
                     }
                 }
-                if !registry.activate_ready(&request_id).unwrap_or(false) {
-                    return;
+                if !registry.activate_ready(&request_id)? {
+                    return Ok(());
                 }
                 continue;
             }
             DispatchCompletion::WorkerFailed(message) => {
-                let _ = registry.finish_failure(
+                registry.finish_failure(
                     &request_id,
                     generation,
                     ProviderError::new(
@@ -846,8 +976,8 @@ async fn run_request(
                     all_attempts,
                     false,
                     None,
-                );
-                return;
+                )?;
+                return Ok(());
             }
             DispatchCompletion::Abandoned(_) => {
                 // Handled above: the abandoned branch finalizes the request and
@@ -858,46 +988,3 @@ async fn run_request(
     }
 }
 
-/// Result of waiting for the session-fair transport turn.
-enum TurnWait {
-    Granted(crate::dispatch::TurnGuard),
-    /// The request was cancelled before the turn was granted.
-    Cancelled,
-    /// The logical deadline passed while the request was queued.
-    Deadline,
-}
-
-/// Acquire a transport turn, bounded by the logical deadline (queue timeout)
-/// and cancellable at once. Dropping the pending `acquire_turn` future removes
-/// the fair-gate ticket, so a timed-out waiter never leaks a rotation slot.
-async fn acquire_turn_until(
-    scheduler: &DispatchScheduler,
-    session_id: &str,
-    cancel: &CancelToken,
-    deadline_utc: Timestamp,
-) -> TurnWait {
-    let acquire = scheduler.acquire_turn(session_id, cancel);
-    tokio::select! {
-        granted = acquire => match granted {
-            Some(turn) => TurnWait::Granted(turn),
-            None => TurnWait::Cancelled,
-        },
-        _ = sleep_until_deadline(deadline_utc, cancel) => {
-            if Timestamp::now_utc() >= deadline_utc {
-                TurnWait::Deadline
-            } else {
-                TurnWait::Cancelled
-            }
-        }
-    }
-}
-
-/// Poll the logical deadline while remaining cancellable.
-async fn sleep_until_deadline(deadline_utc: Timestamp, cancel: &CancelToken) {
-    loop {
-        if cancel.is_cancelled() || Timestamp::now_utc() >= deadline_utc {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-}

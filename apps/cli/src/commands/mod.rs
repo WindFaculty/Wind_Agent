@@ -12,6 +12,7 @@ pub mod deps;
 pub mod doctor;
 pub mod router;
 pub mod router_progress;
+mod run_control;
 pub mod schema;
 pub mod session;
 pub mod setup;
