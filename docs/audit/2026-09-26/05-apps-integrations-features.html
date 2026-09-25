@@ -1,0 +1,723 @@
+﻿<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WindAgent — Audit 2026-09-26 — Apps + Integrations + Features</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#30363d;--fg:#e6edf3;--dim:#8b949e;--acc:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--chip:#21262d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:32px 24px 80px}
+h1{font-size:30px;margin:0 0 6px;letter-spacing:-.4px}
+h2{font-size:21px;margin:38px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+h3{font-size:16px;margin:24px 0 8px;color:var(--acc)}
+h4{font-size:14px;margin:18px 0 6px;color:var(--fg)}
+p{margin:8px 0}
+a{color:var(--acc);text-decoration:none}
+a:hover{text-decoration:underline}
+code{background:var(--chip);padding:1px 5px;border-radius:4px;font:12.5px ui-monospace,SFMono-Regular,Consolas,monospace}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;overflow:auto;font:12.5px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;margin:10px 0}
+pre code{background:none;padding:0}
+table{width:100%;border-collapse:collapse;margin:12px 0;background:var(--panel);border-radius:8px;overflow:hidden}
+th,td{padding:8px 11px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:var(--panel2);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--dim)}
+tr:last-child td{border-bottom:none}
+ul,ol{margin:8px 0;padding-left:22px}
+li{margin:4px 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0}
+.kpi div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kpi b{display:block;font-size:22px;line-height:1.2}
+.kpi span{color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+.tag{display:inline-block;background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:11.5px;margin:2px 3px 2px 0}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.dim{color:var(--dim)}
+.note{border-left:3px solid var(--acc);background:rgba(88,166,255,.07);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0}
+.risk{border-left:3px solid var(--bad);background:rgba(248,81,73,.07);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0}
+.good{border-left:3px solid var(--ok);background:rgba(63,185,80,.07);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0}
+.toc{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px}
+.toc a{display:inline-block;margin:2px 14px 2px 0;font-size:13.5px}
+footer{margin-top:50px;padding-top:16px;border-top:1px solid var(--line);color:var(--dim);font-size:12.5px}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Audit kiến trúc — Apps + Integrations + Features</h1>
+<p class="dim">WindAgent — local-first coding agent runtime · commit <code>8b7d14d</code> · nhánh <code>integration/p00-baseline</code> · ngày 2026-09-26</p>
+
+<div class="kpi">
+  <div><b>16</b><span>crate trong phạm vi</span></div>
+  <div><b>49 644</b><span>LOC Rust (src)</span></div>
+  <div><b>5 869</b><span>LOC test trong crate</span></div>
+  <div><b>0</b><span>todo! / unimplemented!</span></div>
+  <div><b>2</b><span>crate là shell hợp đồng</span></div>
+  <div><b>9</b><span>feature crate</span></div>
+  <div><b>2</b><span>feature chưa vào production</span></div>
+  <div><b>51 719</b><span>LOC tổng (kèm tài liệu)</span></div>
+</div>
+
+<div class="note">
+<b>Đọc trước khi đọc phần còn lại.</b> Phạm vi này có hai kết luận lớn, ngược với cảm giác ban đầu khi nhìn số LOC:
+<ol>
+<li><b>Framework WA05 rất chắc.</b> Execution gate là một pipeline 15 pha thật, có typed error, replay matrix theo effect class, lease + fencing token, và bộ conformance dùng lại. Đây là phần chất lượng cao nhất của vùng.</li>
+<li><b>Các feature người dùng thấy phần lớn là <i>fixture-backed contract</i>, chưa phải sản phẩm chạy được.</b> Chính README của repo tự thừa nhận: browser, desktop-control, vscode đều ghi rõ "real backend <b>not implemented</b>". Film (unity/unreal) tự ghi <code>NOT_RUN</code> cho editor thật. Research thì <b>không có đường mạng nào cả</b> — caller phải tự nạp nội dung rồi đưa vào.</li>
+</ol>
+Số LOC lớn ở đây phần lớn là <b>mô hình domain + fixture + test</b>, không phải I/O thật. Báo cáo này phân biệt rõ hai loại.
+</div>
+
+<h2 id="toc">Mục lục</h2>
+<div class="toc">
+<a href="#tong-quan">Tổng quan</a>
+<a href="#kpi">KPI chi tiết</a>
+<a href="#cay">Cây thư mục</a>
+<a href="#bang">Bảng tổng hợp crate</a>
+<a href="#apps">Phần Apps</a>
+<a href="#integrations">Phần Integrations</a>
+<a href="#features">Phần Features</a>
+<a href="#manh">Điểm mạnh</a>
+<a href="#yeu">Điểm yếu</a>
+<a href="#rui-ro">Rủi ro</a>
+<a href="#no-ky-thuat">Nợ kỹ thuật</a>
+<a href="#de-xuat">Đề xuất</a>
+</div>
+
+<h2 id="tong-quan">1. Tổng quan</h2>
+
+<p>Vùng được audit gồm ba tầng với ranh giới khá rõ:</p>
+
+<div class="card">
+<h4>Tầng 1 — Apps (3 crate, 12 003 LOC src)</h4>
+<p><code>apps/cli</code> là thin client duy nhất của Wind trên terminal: 6 493 LOC src, <b>chỉ</b> phụ thuộc <code>wind-runtime</code> + <code>clap</code> (+ serde/toml). <code>apps/desktop</code> là <b>contract shell</b> Rust thuần — định nghĩa port <code>ControlPlaneClient</code> và các view (Mission/Run/Settings), hoàn toàn không có Tauri. <code>apps/desktop-app</code> là vỏ Tauri v2 bọc quanh contract shell đó. Ngoài phạm vi: <code>apps/host</code> (tiến trình chủ sở hữu control pipe) và <code>apps/supervisor</code> (vòng đời tiến trình) — do agent khác phân tích.</p>
+</div>
+
+<div class="card">
+<h4>Tầng 2 — Integrations (3 crate, 6 012 LOC src)</h4>
+<p>Framework tích hợp tổng quát: <code>wind-integration-sdk</code> (hợp đồng), <code>wind-integration-host</code> (execution gate duy nhất), <code>wind-integration-mcp</code> (bridge MCP). Đây là mô hình ba tầng SDK → Host → MCP mà đề bài yêu cầu mô tả; chi tiết ở <a href="#integrations">mục 4</a>.</p>
+</div>
+
+<div class="card">
+<h4>Tầng 3 — Features (10 crate, 23 603 LOC src)</h4>
+<p>9 feature crate người dùng thấy + 1 capability domain (<code>wind-code-intelligence</code>). Đây là tầng <b>vertical</b>, nơi chất lượng không đồng đều mạnh nhất: capture (4 995 LOC) và blender (3 394) có đường I/O thật, còn browser/desktop-control/vscode mới dừng ở fixture. Chi tiết ở <a href="#features">mục 5</a>.</p>
+</div>
+
+<h3>Ranh giới Apps ↔ Integrations</h3>
+<p>Ba app <b>không</b> gọi integration trực tiếp. Chúng đi qua control plane: CLI và desktop đều chỉ biết <code>ControlClient</code> của <code>wind-runtime</code>, và host mới là nơi duy nhất gọi xuống <code>ExecutionGate</code>. Điều này giữ đúng nguyên tắc mà README của repo nêu.</p>
+
+<h2 id="kpi">2. KPI chi tiết (đo bằng lệnh thật)</h2>
+
+<table>
+<tr><th>Chỉ số</th><th>Giá trị</th><th>Lệnh đo / bằng chứng</th></tr>
+<tr><td>Crate Rust trong phạm vi</td><td class="ok"><b>16</b></td><td>đếm theo <code>Cargo.toml</code> trong <code>apps/{cli,desktop,desktop-app}</code>, <code>integrations/*</code>, <code>features/*</code></td></tr>
+<tr><td>Tổng LOC Rust (src + tests)</td><td><b>49 644</b></td><td><code>Get-Content | Measure-Object -Line</code> trên <code>*.rs</code></td></tr>
+<tr><td>LOC src (không tính <code>tests/</code>)</td><td><b>43 775</b></td><td>cùng lệnh, lọc theo đường dẫn</td></tr>
+<tr><td>LOC test nằm trong crate</td><td><b>5 869</b></td><td>thiên lệch mạnh về CLI (4 554)</td></tr>
+<tr><td><code>todo!</code> / <code>unimplemented!</code></td><td class="ok"><b>0 / 0</b></td><td>quét toàn bộ <code>*.rs</code> trong phạm vi bằng regex</td></tr>
+<tr><td>Chú thích <code>TODO</code>/<code>FIXME</code></td><td class="ok"><b>2</b></td><td>cả hai nằm ở <code>features/coding/wind-integration-vscode</code></td></tr>
+<tr><td>File &gt; 700 LOC (ngưỡng "warning" của repo)</td><td class="warn"><b>7</b></td><td>xem bảng file lớn ở mục 6</td></tr>
+<tr><td><code>unwrap()/expect()</code> trong prod (trước <code>#[cfg(test)]</code>)</td><td class="ok"><b>0</b></td><td>đo trên 8 file lớn nhất — toàn bộ nằm sau <code>#[cfg(test)]</code></td></tr>
+<tr><td>Bản ghi nợ kiến trúc</td><td class="ok"><b>0</b></td><td><code>architecture-debt.toml</code> — tất cả mục đã bị xoá ở P13</td></tr>
+<tr><td>Crate có policy dependency</td><td class="ok"><b>30/30</b></td><td><code>POLICIES</code> tại <code>apps/cli/src/deps.rs:164-506</code></td></tr>
+</table>
+
+<div class="good">
+<b>Điểm đáng chú ý về mặt kỷ luật.</b> Không có một <code>todo!</code> hay <code>unimplemented!</code> nào trong toàn bộ 49 644 LOC. Mật độ <code>unwrap()</code> trong code chạy thật bằng 0 — các file lớn nhất (<code>gate.rs</code> 863 dòng, <code>chat.rs</code> 945 dòng, <code>core.rs</code> 910 dòng) đặt toàn bộ <code>unwrap</code> sau <code>#[cfg(test)]</code>. Đây là kỷ luật hiếm và đáng ghi nhận.
+</div>
+
+<h2 id="cay">3. Cây thư mục</h2>
+
+<pre><code>apps/
+├── cli/                              wind-cli            6 493 src / 4 554 test
+│   ├── src/
+│   │   ├── lib.rs                    789   clap contract + exit codes + dispatch
+│   │   ├── main.rs                     4   parse -> run() -> exit
+│   │   ├── deps.rs                   659   POLICIES: cấm cạnh dependency + cycle
+│   │   ├── deps/debt.rs              158   allowlist architecture-debt.toml
+│   │   ├── runtime_support.rs        198   mở runtime, map receipt -&gt; exit code
+│   │   ├── workspace.rs              105   khám phá workspace root
+│   │   ├── bin/wind-crash-helper.rs  194   phụ trợ crash recovery
+│   │   └── commands/                        17 module lệnh
+│   │       ├── chat.rs               945   chat/run/cancel/models/providers/usage
+│   │       ├── tooling.rs            711   tools/approvals/approve/task
+│   │       ├── router.rs             248   quản trị router service (ADR-017)
+│   │       ├── session.rs            349   vòng đời session (G02)
+│   │       ├── config.rs             247   config check/show/set
+│   │       ├── chat_ui.rs            211   REPL
+│   │       ├── control.rs            186   wind control ... (WA03)
+│   │       ├── artifact.rs           134
+│   │       ├── auth.rs               128   Windows Credential Manager
+│   │       ├── setup.rs              316   first-run (P25)
+│   │       ├── backup.rs             121
+│   │       ├── router_progress.rs     91
+│   │       ├── debug.rs              113   ẩn khỏi help
+│   │       ├── doctor.rs              45   cổng triển khai
+│   │       ├── schema.rs              81   generate/check drift
+│   │       ├── deps.rs                44
+│   │       └── mod.rs                 18
+│   └── tests/                        19 file, 4 554 LOC (test dày nhất repo)
+│
+├── desktop/                          wind-desktop        3 882 src  [CONTRACT SHELL]
+│   ├── src/
+│   │   ├── onboarding.rs             634
+│   │   ├── deliverable.rs            356
+│   │   ├── shell.rs                  335   TaskControl + DesktopShell
+│   │   ├── features/recording/mod.rs 286
+│   │   ├── mission.rs                242
+│   │   ├── testing.rs                247   mock client dùng cho test
+│   │   ├── reconnect.rs              208
+│   │   ├── plane.rs                  183   pub trait ControlPlaneClient  &lt;-- hợp đồng
+│   │   ├── runs.rs                   184
+│   │   ├── features/beta_lab/mod.rs  211
+│   │   ├── delegation.rs             165
+│   │   ├── integrations.rs           155   IntegrationsView
+│   │   ├── features/skills/mod.rs    169
+│   │   ├── features/memory/mod.rs    147
+│   │   ├── settings.rs               147
+│   │   ├── main.rs                   147
+│   │   ├── lib.rs                     49
+│   │   └── features/mod.rs            17
+│   └── CAPABILITY.toml               16
+│
+└── desktop-app/                      wind-desktop-app   1 628 src + 710 web  [TAURI v2]
+    ├── src/
+    │   ├── core.rs                   910   AppCore: lifecycle, onboarding, mission
+    │   ├── main.rs                   251   18 #[tauri::command]
+    │   ├── core/host.rs              251   spawn/wait/health wind-host
+    │   ├── core/settings_diagnostics.rs 195
+    │   └── lib.rs                     16
+    ├── ui/                                app.js 466 / index.html 136 / styles.css 108
+    ├── tauri.conf.json                    csp: null  &lt;-- xem mục Rủi ro
+    ├── tauri.package.conf.json             externalBin: wind-host, wind-router
+    ├── capabilities/default.json          core:default
+    └── gen/schemas/                        sinh tự động (2 292 dòng JSON x2)
+
+integrations/                                             [FRAMEWORK WA05]  6 012 src
+├── CAPABILITY.toml                    26
+├── README.md                          60
+├── sdk/wind-integration-sdk/           2 190 src / 276 test
+│   └── src/  contract.rs 325 · rpc.rs 398 · handshake.rs 211 · effect.rs 188
+│              catalog.rs 169 · fixtures.rs 172 · schema.rs 160 · adapter.rs 155
+│              receipt.rs 150 · conformance.rs 138 · error.rs 78 · lib.rs 46
+├── host/wind-integration-host/         3 363 src / 513 test
+│   └── src/  gate.rs 863 · launcher.rs 625 · plugin.rs 424 · host.rs 381
+│              transport.rs 279 · process_plugin.rs 323 · store.rs 211
+│              rpc.rs 180 · lib.rs 26 · fault.rs 51
+│   └── tests/  host_tests.rs 329 · gate_tests.rs 184
+└── mcp/wind-integration-mcp/           459 src   &lt;-- nhỏ nhất vùng
+    └── src/  protocol.rs 175 · fixture.rs 147 · adapter.rs 130 · lib.rs 7
+
+features/                                                [VERTICAL]        23 603 src
+├── CAPABILITY.toml                    47
+├── coding/
+│   ├── wind-code-intelligence/        2 059   domain L1 facts + L2 relations
+│   └── wind-integration-vscode/       1 277 src / 189 test
+├── browser/wind-integration-browser/  1 522 src / 339 test
+├── desktop-control/…-desktop/         1 506 src / 155 test
+├── recording/wind-capture/            4 995   &lt;-- lớn nhất features
+├── research/…-research/               1 765
+└── film/
+    ├── unity/…-unity/                 3 582
+    ├── unreal/…-unreal/               3 547
+    ├── blender/…-blender/             3 394 (trong đó 670 là plugin bin)
+    └── meshy/…-meshy/                 1 956   &lt;-- crate duy nhất có HTTP thật
+</code></pre>
+
+<h2 id="bang">4. Bảng tổng hợp crate</h2>
+
+<table>
+<tr><th>Crate</th><th>Nhóm</th><th>File .rs</th><th>LOC src</th><th>LOC test</th><th>Trạng thái</th></tr>
+<tr><td><code>wind-cli</code></td><td>Apps</td><td>45</td><td>6 493</td><td>4 554</td><td class="ok">Hoàn thiện, test dày</td></tr>
+<tr><td><code>wind-desktop</code></td><td>Apps</td><td>18</td><td>3 882</td><td>0</td><td class="ok">Contract shell — không UI</td></tr>
+<tr><td><code>wind-desktop-app</code></td><td>Apps</td><td>6</td><td>1 628</td><td>0</td><td class="warn">Tauri alpha, csp null</td></tr>
+<tr><td><code>wind-integration-sdk</code></td><td>Integrations</td><td>13</td><td>2 190</td><td>276</td><td class="ok">Hợp đồng chuẩn, có conformance</td></tr>
+<tr><td><code>wind-integration-host</code></td><td>Integrations</td><td>12</td><td>3 363</td><td>513</td><td class="ok">Gate + plugin process</td></tr>
+<tr><td><code>wind-integration-mcp</code></td><td>Integrations</td><td>4</td><td>459</td><td>0</td><td class="warn">Chỉ fixture server</td></tr>
+<tr><td><code>wind-code-intelligence</code></td><td>Features</td><td>15</td><td>2 059</td><td>0</td><td class="ok">Domain thuần, vào production</td></tr>
+<tr><td><code>wind-integration-vscode</code></td><td>Features</td><td>6</td><td>1 277</td><td>189</td><td class="bad">Fixture — chưa có extension</td></tr>
+<tr><td><code>wind-integration-browser</code></td><td>Features</td><td>10</td><td>1 522</td><td>339</td><td class="bad">Fixture — chưa có CDP</td></tr>
+<tr><td><code>wind-integration-desktop</code></td><td>Features</td><td>8</td><td>1 506</td><td>155</td><td class="bad">Fixture — chưa có UIA</td></tr>
+<tr><td><code>wind-capture</code></td><td>Features</td><td>21</td><td>4 995</td><td>0</td><td class="warn">Có FFmpeg thật, chưa soak</td></tr>
+<tr><td><code>wind-integration-research</code></td><td>Features</td><td>9</td><td>1 765</td><td>0</td><td class="bad">Không có fetch — skeleton</td></tr>
+<tr><td><code>wind-integration-unity</code></td><td>Features</td><td>12</td><td>3 582</td><td>0</td><td class="warn">Discovery thật, editor NOT_RUN</td></tr>
+<tr><td><code>wind-integration-unreal</code></td><td>Features</td><td>14</td><td>3 547</td><td>0</td><td class="warn">Bridge thật, editor NOT_RUN</td></tr>
+<tr><td><code>wind-integration-blender</code></td><td>Features</td><td>13</td><td>3 394</td><td>0</td><td class="ok">Có plugin bin + bpy thật</td></tr>
+<tr><td><code>wind-integration-meshy</code></td><td>Features</td><td>14</td><td>1 956</td><td>0</td><td class="ok">Duy nhất có HTTP thật</td></tr>
+<tr style="font-weight:bold"><td>Tổng</td><td>—</td><td>200</td><td>43 775</td><td>5 869</td><td>—</td></tr>
+</table>
+
+<p class="dim">Chưa tính: <code>apps/host</code> và <code>apps/supervisor</code> (agent khác phụ trách). Tổng LOC kèm tài liệu/toml/json của cả ba thư mục là 51 719.</p>
+
+<h2 id="apps">5. Phần Apps</h2>
+
+<h3>5.1 <code>apps/cli</code> — thin CLI + deps/schema checker</h3>
+
+<p>Đúng như tên gọi, crate này là một <b>thin client</b>: policy trong <code>apps/cli/src/deps.rs:352</code> giới hạn nó chỉ được phụ thuộc <code>wind-runtime</code> và <code>clap</code>, và <code>apps/cli/tests/dependency_rules.rs:11</code> cấm 26 pattern import trong source (kể cả <code>rusqlite::</code>, <code>reqwest::</code>, <code>tauri::</code>).</p>
+
+<h4>Cấu trúc lệnh</h4>
+<p><code>Command</code> tại <code>apps/cli/src/lib.rs:69</code> khai báo 20 lệnh cấp cao nhất, mở rộng thành ~45 lệnh con. Bản chất quan trọng nằm ở <code>run()</code> (<code>lib.rs:425</code>):</p>
+<pre><code>let workspace_root = workspace::resolve_workspace_root(cli.workspace.clone());
+let coding_interactive = cli.command.is_none();
+let command = cli.command.unwrap_or(Command::Chat { session: None });</code></pre>
+<p class="dim">— <code>apps/cli/src/lib.rs:431-437</code></p>
+<p>Không lệnh nào chạy một engine riêng: lệnh rỗng rơi thẳng vào <code>Chat</code>. Đây là hợp đồng P22 được ghi rõ trong doc comment.</p>
+
+<p>Quy ước exit code được đóng băng tại <code>lib.rs:24-34</code> và dùng xuyên suốt:</p>
+<pre><code>OK=0  INVALID=2  POLICY_DENIED=10  APPROVAL_PENDING=11  CANCELLED=12
+VERIFICATION_FAILED=13  CONFLICT=14  WORKSPACE_ERROR=20  INTERNAL=70</code></pre>
+
+<h4><code>deps.rs</code> — cơ chế cấm dependency</h4>
+<p>Đây là công cụ kiến trúc quan trọng nhất của vùng Apps. Nó <b>không</b> đọc code nguồn; nó parse JSON của <code>cargo metadata</code> rồi áp bảng <code>POLICIES</code> (<code>deps.rs:164</code>).</p>
+<p>Bốn loại vi phạm:</p>
+<ul>
+<li><code>ForbiddenEdge</code> — crate A khai báo phụ thuộc crate B ngoài danh sách cho phép.</li>
+<li><code>ForbiddenExternal</code> — crate nền tảng dùng crate hạ tầng "thù địch" (<code>deps.rs:514</code>).</li>
+<li><code>Cycle</code> — DFS trên đồ dependency (<code>deps.rs:585</code>).</li>
+<li><code>MissingPolicy</code> — crate mới thêm mà chưa khai báo policy, tự động fail.</li>
+</ul>
+
+<p>Hai cơ chế làm cho công cụ này <b>không thể bị lỏng dần</b>:</p>
+<ol>
+<li><b>Stale-debt check.</b> <code>stale_dependency_debt()</code> đánh dấu mọi entry allowlist không còn khớp vi phạm thật → CI fail. Không thể để nợ tích tụ âm thầm.</li>
+<li><b>Cycle và MissingPolicy không cho phép allowlist.</b> Comment tại <code>deps.rs</code> ghi rõ điều này.</li>
+</ol>
+
+<p>Kiểm tra cùng một bộ quy tắc được dùng ở 4 nơi: <code>wind deps check</code>, <code>scripts/check-deps.ps1</code> + CI job <code>ci-dependency</code>, <code>apps/cli/tests/dependency_rules.rs</code>, và 6 suite trong <code>tests/architecture/</code>.</p>
+
+<div class="good">
+<b>Debt = 0.</b> <code>architecture-debt.toml</code> hiện chỉ còn phần trích dẫn lịch sử; mọi mục dependency / import / file-size / module-boundary / public-surface đều trống sau P13. File còn tồn tại để giữ stale-check hoạt động.
+</div>
+
+<h4>Schema check</h4>
+<p><code>wind schema generate|check</code> (<code>commands/schema.rs</code>) gọi <code>schema::generate_all()</code> — hàm thật nằm ở <code>core/protocol/wind-protocol/src/schema.rs:45</code>, sinh 6 artifact; <code>runtime/wind-runtime/src/diagnostics/schema.rs</code> chèn thêm schema model protocol, tổng 7. <code>run_check</code> so từng byte với file đã commit và báo <code>drift</code>/<code>missing</code>.</p>
+
+<h4>Cách CLI gọi control plane</h4>
+<p>Ba đường vào khác nhau, đáng chú ý vì chúng phục vụ các tầng khác nhau:</p>
+<ol>
+<li><b>Trực tiếp trong tiến trình</b> — <code>chat</code>, <code>run</code>, <code>task</code>, <code>session</code>, <code>backup</code> mở <code>WindRuntime</code> trực tiếp qua <code>runtime_support.rs</code>.</li>
+<li><b>Qua named pipe</b> — <code>wind control …</code> (<code>commands/control.rs:79</code>) mở <code>PipeTransport::connect</code> tới host đang chạy. Cùng một <code>ControlClient</code> mà desktop shell dùng.</li>
+<li><b>HTTP loopback</b> — <code>wind router …</code> (<code>commands/router.rs</code>) nói chuyện với router service (ADR-017).</li>
+</ol>
+<p class="dim">Chi tiết <code>run_control</code> nằm ở <code>apps/cli/src/commands/run_control.rs:39</code>.</p>
+
+<h3>5.2 <code>apps/desktop</code> — contract shell (không UI)</h3>
+
+<p>Đây là crate dễ bị hiểu nhầm nhất trong repo. <code>apps/desktop/src/lib.rs:1-8</code> nói thẳng:</p>
+<pre><code>//! This crate is the *contract shell* for the desktop UI. It deliberately does
+//! not use Tauri yet (packaging/IPC still needs a spike) [...]</code></pre>
+
+<p>Trái tim là trait <code>ControlPlaneClient</code> tại <code>apps/desktop/src/plane.rs:15</code> — 19 method, mỗi method là một mệnh lệnh control plane. Điểm thiết kế tốt: trait này được implement cho <code>ControlClient&lt;T: ControlTransport&gt;</code> (chuyển tiếp 1:1), nên test dùng mock in-process còn production dùng pipe thật, với <b>cùng một logic view</b>.</p>
+
+<p>Shell sở hữu <b>chỉ presentation state</b>. Ngữ nghĩa điều khiển được định mã hoá cứng (<code>shell.rs:22-70</code>):</p>
+<pre><code>is_terminal()        -&gt; Cancel | EmergencyStop
+is_reversible()      -&gt; Pause
+is_undo()            -&gt; luôn false     // Cancel không phải là "undo"
+stops_all_mutation() -&gt; EmergencyStop
+requires_confirmation() -&gt; Cancel | EmergencyStop</code></pre>
+<p>Comment <code>shell.rs:53</code> giải thích: "Cancel is not an undo affordance; this is always false by design." Đó là loại chi tiết UX mà bình thường hay bị bỏ sót.</p>
+
+<p>Các module khác: <code>mission.rs</code> (MissionDraft/VerificationPlan), <code>runs.rs</code> (RunTracker, PollOutcome), <code>settings.rs</code> (SettingsModel, SecretSink), <code>onboarding.rs</code> (634 dòng — lớn nhất crate, thăm dò dependency cục bộ), <code>reconnect.rs</code> (Reconnector theo host generation), <code>deliverable.rs</code> (patch/verification view), và 4 view tính năng dưới <code>features/</code>.</p>
+
+<p><code>integrations.rs</code> (155 dòng) là view khám phá tích hợp: nó cố tình <b>không</b> đổ cả catalog vào mỗi request của model, và khi host không có dữ liệu thì trả <code>Unavailable</code> chứ không bịa entry (<code>integrations.rs:4-6</code>).</p>
+
+<h3>5.3 <code>apps/desktop-app</code> — vỏ Tauri v2</h3>
+
+<p>Khác <code>wind-desktop</code> ở chỗ <b>có thật sự chạm vào hệ điều hành</b>. Nó gồm:</p>
+<ul>
+<li><code>src/core.rs</code> (910 dòng) — <code>AppCore</code>, <b>không chứa type Tauri nào</b> (<code>lib.rs:5</code>) để test được bằng process test với host thật.</li>
+<li><code>src/core/host.rs</code> (251) — spawn <code>wind-host</code> và <code>wind-router</code> như tiến trình con, chờ readiness 30 s / 15 s.</li>
+<li><code>src/main.rs</code> (251) — 18 hàm <code>#[tauri::command]</code>, tất cả là wrapper mỏng quanh <code>AppCore</code>.</li>
+<li><code>ui/</code> — HTML/JS/CSS thuần (710 dòng), 4 tab: Setup / Mission / Runs / Settings.</li>
+</ul>
+
+<h4>Cách hai crate giao tiếp</h4>
+<pre><code>  [ renderer JS ]  --invoke()--&gt;  [ 18 Tauri commands ]  --&gt;  [ AppCore ]
+                                                                        |
+                                                                        v
+                                                        [ wind_desktop::DesktopShell ]
+                                                                        |
+                                                                        v
+                                        [ wind_runtime::control::ControlClient ]
+                                                                        |
+                                                                        v
+                                          named pipe \\.\pipe\wind-agent-&lt;channel&gt;
+                                                                        |
+                                                                        v
+                                                             [ apps/host ]  (ngoài phạm vi)</code></pre>
+
+<p>Quyết định kiến trúc quan trọng nhất: <b>host và router là tiến trình độc lập</b> (ADR-020, ghi ở <code>core.rs:4-5</code>). Giết renderer không dừng task đang chạy. Secret gõ trong UI đi một chiều vào OS credential store và không bao giờ echo lại.</p>
+
+<p>Đóng gói: <code>tauri.package.conf.json</code> khai <code>externalBin: ["binaries/wind-host", "binaries/wind-router"]</code> — tức app mang theo cả host. Target bundle là <code>nsis</code> (Windows).</p>
+
+<div class="risk">
+<b><code>tauri.conf.json:22</code> đặt <code>"csp": null</code>.</b> Renderer được nạp không có Content-Security-Policy. Với bảng màu khá độc lập (UI tự gọi 18 command, trong đó có <code>save_credential</code> và <code>start_host</code>), đây là điểm nên khóa lại. Ghi chú giảm nhẹ: <code>capabilities/default.json</code> chỉ cấp <code>core:default</code>, và app command không qua permission gate của Tauri — tức CSP là lớp phòng thủ còn lại duy nhất cho renderer.
+</div>
+
+<h2 id="integrations">6. Phần Integrations — framework WA05</h2>
+
+<h3>6.1 Mô hình ba tầng</h3>
+
+<div class="card">
+<h4>① SDK — <code>wind-integration-sdk</code> (2 190 LOC) — "hợp đồng, không chính sách"</h4>
+<p>Doc comment (<code>sdk/src/lib.rs:1-10</code>) định nghĩa ranh giới rất rõ: <i>"contracts only: no business policy, no I/O, no orchestrator coupling"</i>. Nó định nghĩa từ vựng dùng chung:</p>
+<ul>
+<li><b><code>ToolDefinition</code></b> (<code>contract.rs</code>) — mô tả chuẩn: identity+version, JSON schema vào/ra, effect class, tài nguyên cần, timeout/cancel, idempotency, verification, compensation, permissions. <code>TOOL_SCHEMA_VERSION = 1</code>.</li>
+<li><b><code>IntegrationHandshake</code></b> (<code>handshake.rs</code>) — thương lượng phiên bản một lần mỗi instance. Đáng chú ý: <code>instance_id</code> phải <b>do runtime cấp</b>, không bao giờ để plugin tự chọn (kiểm tra tại <code>negotiate()</code>).</li>
+<li><b><code>EffectClass</code> + <code>plan_replay</code></b> (<code>effect.rs</code>) — 5 lớp hiệu ứng, mỗi lớp gắn một quy tắc phục hồi. Xem 6.3.</li>
+<li><b><code>ToolCatalog</code> + <code>PinnedTool</code></b> (<code>catalog.rs</code>) — khám phá và ghim phiên bản.</li>
+<li><b><code>Receipt</code></b> (<code>receipt.rs</code>) — bằng chứng, kèm <code>SafeDiagnostics</code> đã redact.</li>
+<li><b><code>conformance.rs</code></b> — bộ kiểm tra dùng lại: definition, handshake, receipt, schema round-trip, fault vocabulary. Adapter mới gọi đúng bộ này là qua conformance, không cần sửa orchestrator.</li>
+</ul>
+</div>
+
+<div class="card">
+<h4>② Host — <code>wind-integration-host</code> (3 363 LOC) — "một cổng thực thi duy nhất"</h4>
+<p><code>host.rs:1-7</code>: <i>"This is the only path from a planner/renderer to an integration... There is no API to reach an adapter directly."</i></p>
+<p>Thành phần: <code>IntegrationHost</code> (catalog + registry + gate), <code>PluginRegistry</code> (lazy start, crash state), <code>ExecutionGate</code>, <code>ProcessPlugin</code> + <code>PluginProcessLauncher</code> (cô lập tiến trình), <code>FramedTransport</code>, <code>GateStore</code> port, và <code>fault.rs</code> (fault injection cho test).</p>
+</div>
+
+<div class="card">
+<h4>③ MCP — <code>wind-integration-mcp</code> (459 LOC)</h4>
+<p>Crate nhỏ nhất vùng nhưng đóng vai trò "cửa ngõ cho hệ sinh thái". Chi tiết ở 6.4.</p>
+</div>
+
+<h3>6.2 Luồng đăng ký capability — 5 bước</h3>
+
+<pre><code>1. KHỞI TẠO
+   IntegrationsConfig::load()  (runtime/wind-runtime/src/composition/integrations.rs:87)
+   đọc config/integrations.toml  -&gt;  IntegrationsConfig { plugin: [PluginConfig] }
+
+2. CHUẨN BỊ TIẾN TRÌNH
+   ProcessPlugin::prepare(&amp;PluginLaunchSpec)
+   -&gt; digest-pinned: sha256 trong config, hoặc sidecar &lt;exe&gt;.sha256
+   -&gt; thiếu cả hai: ghi nhận digest là "unpinned"
+
+3. ĐĂNG KÝ
+   host.register_adapter(manifest, adapter)   (host.rs:120)
+   kiểm tra: capabilities khai trong manifest PHẢI chứa capability của adapter
+   -&gt; ToolCatalog::register(tools từ adapter.tools())
+
+4. HANDSHAKE
+   ProcessPlugin handshake trong handshake_timeout_ms (mặc định 10 000)
+   IntegrationHandshake::negotiate(&amp;HandshakeRequirements)
+   -&gt; lệch protocol / app version / thiếu operation / UNAVAILABLE: lỗi typed,
+      KHÔNG bao giờ đoán lúc runtime
+
+5. GATE
+   IntegrationHost::dispatch(...)
+   -&gt; gate.execute(&amp;GateRequest, &amp;GateContext, &amp;mut adapter)</code></pre>
+
+<p class="dim">Bước 1-3-5: <code>runtime/wind-runtime/src/composition/integrations.rs</code>. Bước 3-4: <code>integrations/host/wind-integration-host/src/host.rs</code>.</p>
+
+<div class="note">
+<b>Cơ chế "fail-closed" đáng khen.</b> Doc comment của <code>integrations.rs:7-8</code>: <i>"A capability whose backend is missing is <i>unavailable</i> — no fixture adapter is ever substituted."</i> Khi plugin lỗi, view chuyển sang <code>UNAVAILABLE</code> (dòng 254, 312) và một call tới capability đó <b>thất bại</b> kể cả khi tool của nó đã được đăng ký (dòng 372-375). Đây là quyết định đúng: thà trả lỗi còn hơn trả kết quả bịa.
+</div>
+
+<h3>6.3 Execution gate — trái tim của WA05</h3>
+
+<p>Pipeline 15 pha, khai báo ngay đầu <code>gate.rs:1-12</code>:</p>
+<pre><code>validate -&gt; persist -&gt; resolve identity -&gt; authorize -&gt; lease -&gt; revalidate
+-&gt; PREPARED/DISPATCHING -&gt; invoke -&gt; receipt -&gt; verify -&gt; evidence -&gt; invalidate</code></pre>
+
+<p><code>GatePhase</code> (<code>gate.rs:39-56</code>) định nghĩa đủ 15 trạng thái: <code>RECEIVED, VALIDATED, PERSISTED, IDENTITY_RESOLVED, AUTHORIZED, LEASED, REVALIDATED, PREPARED, DISPATCHING, INVOKED, RECEIPTED, VERIFIED, EVIDENCE_RECORDED, INVALIDATED, DENIED, FAILED</code>.</p>
+
+<h4>Cơ chế an toàn then chốt trong <code>execute()</code> (dòng 206)</h4>
+<ol>
+<li><b>Dedupe trước khi làm bất cứ việc gì.</b> Nếu operation đã có receipt (kể cả thất bại hoặc <code>OUTCOME_UNKNOWN</code>), hàm trả về ngay với <code>deduplicated: true</code> — không bao giờ invoke lại. Đây là hàng phòng thủ chống trả tiền hai lần.</li>
+<li><b>Authorize trước lease.</b> <code>check_grant()</code> từ <code>wind-security</code> chạy trước khi lease; thiếu grant với tài nguyên bắt buộc → <code>abort</code> với receipt <code>Denied</code> + <code>NoEffect</code>.</li>
+<li><b>Revalidate ngay trước effect.</b> Bước 5 (<code>gate.rs:380-416</code>) kiểm tra lại cả grant lẫn <b>fencing token</b> của lease. Khoảng thời gian giữa "được cấp quyền" và "ghi tác động" bị thu hẹp về tối thiểu.</li>
+<li><b>Adapters không tự cấp quyền.</b> <code>plugin.rs:4-6</code>: <i>"A plugin manifest cannot grant itself permissions: it only declares what it can do, and the gate still checks the caller's grant set."</i></li>
+</ol>
+
+<h4>Ma trận replay theo effect class (<code>sdk/src/effect.rs</code>)</h4>
+<table>
+<tr><th>EffectClass</th><th>ReplayRule</th><th>Ý nghĩa</th></tr>
+<tr><td><code>READ_ONLY</code></td><td><code>BoundedRetry</code></td><td>thử lại trong hạn mức (mặc định <code>MAX_ATTEMPTS = 3</code>)</td></tr>
+<tr><td><code>IDEMPOTENT_WRITE</code></td><td><code>IdempotencyKey</code></td><td>retry phải tái dùng idempotency key để hệ ngoài gộp trùng</td></tr>
+<tr><td><code>REVERSIBLE_WRITE</code></td><td><code>CheckpointCompensation</code></td><td>cần checkpoint + compensation trước effect</td></tr>
+<tr><td><code>NON_REVERSIBLE_UNKNOWN</code></td><td><code>ReconcileRequired</code></td><td>phải reconcile trạng thái ngoài, tuyệt đối không retry mù</td></tr>
+<tr><td><code>LONG_RUNNING</code></td><td><code>KeepOccupancy</code></td><td>giữ chỗ, không retry khi đang chạy</td></tr>
+</table>
+<p>Điểm cốt lõi ghi ở đầu file: <i>"It is declared by the adapter and never inferred from an operation name or a command string."</i> — chống việc đoán effect class từ tên tool.</p>
+
+<h4>Cô lập tiến trình</h4>
+<p><code>transport.rs</code> chốt định khung wire format: <code>[u32 length][u64 id][payload]</code>, tối đa 64 KiB/khung, hàng đợi 64. Comment đầu file giải thích lý do: <i>"Rust-level dylib ABI is <b>not</b> a stable plugin contract — only these messages are."</i> Đó là lựa chọn đúng — tránh phụ thuộc ABI không ổn định của Rust.</p>
+
+<h4>Test coverage của gate</h4>
+<p><code>tests/system/integration_gate/</code> (748 LOC, 5 file) + 2 file test trong crate (513 LOC) = 1 261 LOC test cho framework. Ba test khẳng định hành vi bảo mật cốt lõi: gate chặn việc không có grant; host sống sót qua plugin crash/timeout/lệch phiên bản; MCP write không grant bị chặn <i>trước khi</i> gọi.</p>
+
+<h3>6.4 MCP bridge</h3>
+
+<p>Chiến lược của MCP: <b>validate lúc deploy, không đoán lúc chạy</b>.</p>
+<pre><code>McpManifest::validate()  (protocol.rs:88)
+  ├── server_id rỗng             -&gt; InvalidSchema
+  ├── protocol_version != 1      -&gt; ProtocolMismatch   (typed error, KHÔNG fallback)
+  ├── tools rỗng                 -&gt; InvalidSchema
+  ├── tên tool rỗng / trùng      -&gt; InvalidSchema / DuplicateTool
+  └── schema không dùng được     -&gt; InvalidSchema
+        |
+        v
+McpToolSchema::to_tool_definition()   (protocol.rs:46)
+  map sang ToolDefinition chuẩn của SDK:
+  - IdempotentWrite -&gt; IdempotencySpec::keyed("request_id")
+  - permissions = ["mcp.call"], untrusted_input = true
+  - verification  = Postcondition
+        |
+        v
+McpAdapter -&gt; IntegrationAdapter -&gt; ĐI QUA CÙNG MỘT GATE
+</code></pre>
+
+<p>Điểm đáng chú ý: MCP <b>không định nghĩa</b> effect class — nó được gán bởi deployment policy (comment <code>protocol.rs:38</code>). Và mọi tool được đánh dấu <code>untrusted_input: true</code>, kế thừa quy tắc "text trang không tin cậy không thể mở rộng grant" của framework.</p>
+
+<div class="risk">
+<b>MCP hiện chỉ nối tới server giả.</b> <code>McpAdapter::new()</code> nhận <code>Box&lt;dyn McpServer&gt;</code>, và crate chỉ cung cấp <code>FixtureMcpServer</code> + <code>SharedMcp</code> (<code>fixture.rs:24,123</code>). Không có stdio client, không có HTTP client, không có child-process spawn. 459 LOC là toàn bộ "MCP integration" — đây là <b>skeleton có hợp đồng đúng</b>, chưa phải integration. Cùng kiểu với browser/desktop/vscode nhưng ở mức thấp hơn vì còn thiếu cả tầng transport.
+</div>
+
+<h2 id="features">7. Phần Features</h2>
+
+<h3>7.1 Bảng trạng thái</h3>
+
+<table>
+<tr><th>Feature</th><th>LOC src</th><th>Vào production?</th><th>I/O thật?</th><th>Mức hoàn thiện</th></tr>
+<tr><td><b>coding</b> · code-intelligence</td><td>2 059</td><td class="ok">Có (qua adapters)</td><td class="ok">Có (tree-sitter + SQLite)</td><td class="ok">Hoàn thiện</td></tr>
+<tr><td><b>coding</b> · vscode</td><td>1 277</td><td class="bad">Chỉ dev-dep</td><td class="bad">Không</td><td class="bad">Fixture</td></tr>
+<tr><td><b>browser</b></td><td>1 522</td><td class="bad">Chỉ dev-dep</td><td class="bad">Không (chưa có CDP)</td><td class="bad">Fixture + oracle</td></tr>
+<tr><td><b>desktop-control</b></td><td>1 506</td><td class="bad">Chỉ dev-dep</td><td class="bad">Không (chưa có UIA)</td><td class="bad">Fixture "WindPad"</td></tr>
+<tr><td><b>recording</b> · capture</td><td>4 995</td><td class="ok">Có (dep của runtime)</td><td class="warn">FFmpeg thật, chưa soak</td><td class="warn">Gần production</td></tr>
+<tr><td><b>research</b></td><td>1 765</td><td class="bad">Chỉ dev-dep</td><td class="bad">Không có lấy dữ liệu</td><td class="bad">Skeleton</td></tr>
+<tr><td><b>film</b> · unity</td><td>3 582</td><td class="bad">Chỉ dev-dep</td><td class="warn">Discovery thật, editor chưa</td><td class="warn">CONTRACT</td></tr>
+<tr><td><b>film</b> · unreal</td><td>3 547</td><td class="bad">Chỉ dev-dep</td><td class="warn">Bridge thật, editor chưa</td><td class="warn">CONTRACT</td></tr>
+<tr><td><b>film</b> · blender</td><td>3 394</td><td class="bad">Chỉ dev-dep</td><td class="ok">Có (bpy headless)</td><td class="warn">CONTRACT, có plugin bin</td></tr>
+<tr><td><b>film</b> · meshy</td><td>1 956</td><td class="ok">Có (qua adapters)</td><td class="ok">Có (reqwest thật)</td><td class="ok">Hoàn thiện domain</td></tr>
+</table>
+
+<h3>7.2 Đánh giá thẳng: film và research có phải skeleton không?</h3>
+
+<p>Đây là câu hỏi bắt buộc của đề bài. Câu trả lời phụ thuộc vào việc ta đo <b>domain model</b> hay <b>sản phẩm chạy được</b>.</p>
+
+<div class="card">
+<h4>Research (1 765 LOC) — <span class="bad">Skeleton có hợp đồng, không có nguồn dữ liệu.</span></h4>
+<p>Đây là kết luận thẳng nhất trong cả báo cáo. <code>features/research/wind-integration-research/compatibility.md</code> nói thẳng ở dòng cuối bảng:</p>
+<pre><code>| Live provider fetch (network) | NOT_RUN | sources are captured by the caller |</code></pre>
+<p>Và <code>adapter.rs:63-73</code> xác nhận: hàm <code>capture()</code> chỉ đọc <code>url</code> và <code>extraction</code> <b>từ arguments</b> rồi băm SHA-256. Không có HTTP client, không có fetch, không có parser HTML/PDF. Người gọi phải tự tải nội dung rồi đưa vào.</p>
+<p>Phần <b>đáng giá</b> vẫn có thật và chất lượng: provenance không bịa (publication time thiếu thì giữ <code>unknown</code>), chuẩn hóa đơn vị/tiền/t có lineage, tính toán tái lập được bằng code hash, phân biệt fact/estimate/inference/unknown, verifier kiểm tra citation/freshness/arithmetic/uncertainty/scope.</p>
+<p>Điểm mạnh đáng chú ý nhất: <b>chặn trading</b>. <code>report.rs</code> + <code>adapter.rs</code> từ chối yêu cầu giao dịch <i>trước khi</i> có hiệu ứng, trong khi nghiên cứu được phép vẫn hoàn tất. Research không bao giờ mang quyền trading.</p>
+<p class="dim">Kết luận: <b>skeleton về tích hợp, mạnh về mô hình</b>. Không nên bán tính năng này cho tới khi có fetcher.</p>
+</div>
+
+<div class="card">
+<h4>Film (unity 3 582 · unreal 3 547 · blender 3 394 · meshy 1 956) — <span class="warn">Không phải skeleton; là vertical slice đã verify trên fixture.</span></h4>
+<p>Ở đây tôi <b>không đồng ý</b> với nhãn "skeleton". Bằng chứng:</p>
+<p><b>1. Repo tự phân loại trạng thái có kỷ luật.</b> Cả <code>compatibility.md</code> của unity và unreal dùng ba mức: <code>CONTRACT</code> (chứng minh bằng fixture), <code>ENGINE</code>, và <code>NOT_RUN</code> (chưa xác minh). Dòng Unity nói rõ:</p>
+<pre><code>| Real Unity editor, real license/GPU | Unity 2021.3.42f1 | NOT_RUN | target-hardware evidence pending |</code></pre>
+<p class="dim">— <code>features/film/unity/wind-integration-unity/compatibility.md</code></p>
+<p>Chính codebase cũng cảnh báo về giới hạn mà crate này <i>không</i> đạt tới: <code>-nullrhi</code> trên máy không GPU làm mất screen-space effect. Đó là ghi chú trung thực, không phải marketing.</p>
+<p><b>2. Có cơ chế discovery thật.</b> Unity probe <code>UNITY_EDITOR_PATH</code> → <code>C:\Program Files\Unity\Hub\Editor</code> → Unity Hub CLI, parse nhãn <code>2021.3.42f1</code> (<code>discovery.rs:1-90</code>). Unreal khóa series 5.8.x. Blender probe <code>BLENDER_PATH</code>/<code>PATH</code>/install root Windows (<code>discovery.rs:201-211</code>). Không có crate nào chạy subprocess giả.</p>
+<p><b>3. Blender là feature duy nhất có tiến trình plugin thật.</b> <code>src/bin/wind-blender-plugin.rs</code> (670 dòng) là binary chạy được: handshake, framed RPC trên stdio, sinh chương trình bpy headless, sidecar provenance cạnh mỗi artifact, và trả lời crash reconciliation. Đây là bằng chứng mạnh nhất cho thấy framework không chỉ là lý thuyết.</p>
+<p><b>4. Meshy là feature duy nhất có HTTP thật.</b> <code>infrastructure/adapters/wind-adapters/src/meshy/transport.rs</code> có <code>ReqwestMeshyTransport</code> với timeout, User-Agent, capability broker. Domain ở crate không hề thấy reqwest — đúng kiến trúc hexagonal.</p>
+<p><b>5. Có cả hệ thống gate test riêng.</b> <code>wp09_meshy_asset.rs</code> 359 · <code>wp10_blender_interchange.rs</code> 569 · <code>wp11_unreal_cinematic.rs</code> 563 · <code>wp13_unity_slice.rs</code> 522 LOC — 2 013 LOC test cho riêng film.</p>
+<p class="dim">Nói thẳng: film là <b>vertical slice chưa chạm phần cứng thật</b>, không phải skeleton rỗng. Nhưng cũng không phải sản phẩm: một người dùng cài Unity 2021.3.42f1 thật sẽ chưa có bằng chứng rằng mọi đường đi hoạt động.</p>
+</div>
+
+<h3>7.3 Mô tả từng feature</h3>
+
+<h4>coding · <code>wind-code-intelligence</code> (2 059 LOC)</h4>
+<p>Capability domain P17: L1 facts (workspace/package/file/symbol/import/test/config/doc) và L2 relations (defines/contains/imports/implements/references/calls/tested_by/depends_on). Query chạy trên snapshot bất biến, ranking tất định. Cảnh báo kiến trúc rõ ràng: <b>domain only</b> — parsing (tree-sitter), quét workspace và lưu trữ (SQLite) nằm ở <code>wind-adapters/src/intelligence/</code>. Đây là ranh giới sạch nhất trong toàn bộ vùng audit.</p>
+
+<h4>coding · <code>wind-integration-vscode</code> (1 277 LOC)</h4>
+<p>Allowlist lệnh extension. Nguyên tắc đáng khen: <code>open_file</code>/<code>reveal_range</code>/<code>select_text</code>/<code>get_diagnostics</code> chỉ đọc; <code>apply_edits</code>/<code>save_document</code> mang <b>revision của buffer</b> mà chúng được lên kế hoạch, và bị từ chối với <code>BUFFER_CONFLICT</code> nếu người dùng đã sửa buffer — agent không bao giờ ghi đè editor đang bẩn.</p>
+<p class="warn">Nhưng <b>chưa có extension thật</b>: README ghi <i>"real VS Code extension | not implemented; extension package follow-up"</i>, và crate nằm ở <code>[dev-dependencies]</code> của runtime.</p>
+
+<h4>browser (1 522 LOC)</h4>
+<p>Navigate/observe/interact/download/submit. Hai thiết kế tốt: <b>selector gắn với document + frame</b> nên điều hướng không thể âm thầm tái dùng selector cũ; và <b>oracle phía server</b> trong fixture cho phép reconcile submit bị mất response một cách tất định. Download trả về artifact kèm đường dẫn, số byte và digest để dựng receipt thật.</p>
+<p class="bad">README: <i>"CDP/Playwright (real browser) | <b>not implemented</b>; adapter follow-up"</i>. Backend port đã có nhưng chưa có backend.</p>
+
+<h4>desktop-control (1 506 LOC)</h4>
+<p>Kiểm soát ứng dụng Windows: accessibility bridge trước, coordinate fallback có chặn. Fixture "WindPad" mô phỏng open → edit → save → reopen/verify và các trạng thái fail-closed (hung, closed, protected/UAC). <code>lease.rs</code> (226 dòng) bảo đảm <b>một interaction owner duy nhất</b> cho mỗi desktop source — cơ chế lease của framework tới nơi.</p>
+<p class="bad">README: <i>"UI Automation bridge | <b>not implemented</b>"</i>.</p>
+
+<h4>recording · <code>wind-capture</code> (4 995 LOC)</h4>
+<p>Feature lớn nhất và gần production nhất. State machine ghi, bounded frame queue có chính sách drop, audio routes với grant và phát hiện device loss, encoder probe có fallback, segment ledger với staging <code>.part</code> + atomic rename + sha256, crash recovery, retention theo TTL, và bridge FFmpeg cho encode/remux thật cùng decode oracle.</p>
+<p>Ba profile: efficient 720p30, balanced 1080p30, quality 1440p60.</p>
+<p class="warn">Nhưng <code>compatibility.md</code> tự ghi <code>NOT_RUN</code> cho: lần chạy encode 1080p60 thật, đo mất frame khi crash, và ma trận OS/GPU/driver soak. Cả ba profile vẫn là <code>CONTRACT</code>, chưa profile nào được quảng bá. Đây là thiếu sót duy nhất trong vùng mà tôi xem là <i>có thể đóng nhanh</i> — chỉ cần chạy thật và ghi bằng chứng.</p>
+
+<h4>research (1 765 LOC)</h4>
+<p>Xem 7.2. Tóm tắt: mô hình provenance chất lượng cao, <b>không có tầng lấy dữ liệu</b>.</p>
+
+<h4>film · unity (3 582 LOC)</h4>
+<p>6 operation trong <code>manifest.toml</code>, 3 tài nguyên (editor exclusive, project shared, binary_asset exclusive), version gate theo operation (<code>run_tests</code> cần ≥2021.3, <code>build</code> cần ≥2020.1). Điểm đáng chú ý: khi máy chỉ có Unity Hub, discovery trả <code>UnityDiscovery::HubOnly</code> và in chuỗi <code>[WP13][BLOCKED_EXTERNAL]</code> thay vì giả vờ chạy được — hành vi <b>fail-loud</b>, đúng tinh thần của repo.</p>
+
+<h4>film · unreal (3 547 LOC)</h4>
+<p>Chọn bridge <b>theo từng operation</b> (Remote Control / Editor Scripting / Native Plugin) với <code>minimum_version</code> riêng — chi tiết hơn hẳn so với unity. Có ingest asset Blender/Meshy với GUID tất định, <code>LevelSequenceRevision</code> bất biến, và AC21 resume render thiếu frame mà không tạo lại asset. Timeline dựng master qua FFmpeg concat + decode oracle.</p>
+
+<h4>film · blender (3 394 LOC)</h4>
+<p><b>Feature film trưởng thành nhất.</b> Version-locked discovery, bpy headless scripting, <code>SceneInspectionReport</code> đầy đủ, và <b>AC20</b>: asset thiếu texture / mesh rỗng / bbox suy biến / hướng sai / effect không hỗ trợ đều là finding tường minh, và <b>asset có bất kỳ lỗi nào không bao giờ được đánh dấu hoàn tất</b>. Ma trận <code>EffectSupportClass</code> phân loại Supported / BakeRequired / RecreateInUnreal / Unsupported. Khóa per-<code>.blend</code> với checkpoint + rollback.</p>
+
+<h4>film · meshy (1 956 LOC)</h4>
+<p>Domain sạch về text-to-3d. Điểm cần nhấn mạnh: <b>AC19</b> — submit timeout <i>trước khi</i> có <code>task_id</code> thì <b>không bao giờ retry</b>, chuyển sang <code>NeedsAttention</code>; id đã lưu chỉ được resume, không tạo lại job trùng (tránh trả tiền hai lần). Manifest có sha256 từng file, credits, rights/provenance, lịch sử revision. URL hết hạn được làm mới từ task status thay vì render lại. <code>MeshyBudget</code> là ledger credits tách biệt hoàn toàn khỏi budget token LLM.</p>
+
+<h2 id="manh">8. Điểm mạnh</h2>
+
+<div class="good">
+<p><b>1. Framework WA05 là thiết kế bảo mật nghiêm túc, không phải vỏ kiểu.</b> Một execution gate duy nhất với 15 pha có thứ tự rõ ràng, typed error xuyên suốt, revalidate grant + fencing token ngay trước effect, và dedupe trước khi invoke. Quan trọng hơn: nguyên tắc "adapter không bao giờ chạm trực tiếp vào tác dụng phụ" được <b>thực thi bằng cấu trúc type</b>, không phải bằng quy ước.</p>
+</div>
+
+<div class="good">
+<p><b>2. Effect class biến "không được retry mù" thành quy tắc máy kiểm tra.</b> Thay vì để mỗi feature tự quyết định lỗi nên làm gì, <code>plan_replay()</code> tra một bảng quy tắc. Đây là loại trừu tượng đúng — nó giải quyết đúng bài toán khó nhất của tích hợp (thao tác ngoài thế giới không thể hoàn tác).</p>
+</div>
+
+<div class="good">
+<p><b>3. Fail-closed thay vì bịa kết quả.</b> Thiếu backend → <code>UNAVAILABLE</code> và call thất bại. Thiếu Unity editor → in <code>[WP13][BLOCKED_EXTERNAL]</code>. Asset lỗi AC20 → không được đánh dấu hoàn tất. Reconcile thay vì retry. Xu hướng này xuyên suốt và là dấu hiệu của một codebase trưởng thành về mặt kỷ luật.</p>
+</div>
+
+<div class="good">
+<p><b>4. Cơ chế chống nợ kỹ thuật tích tụ trong trình kiến trúc.</b> <code>architecture-debt.toml</code> = 0, stale-debt check làm cho allowlist không thể phình, cycle/MissingPolicy không thể allowlist, và crate mới không khai báo policy sẽ fail CI. Đây là thiết kế hiếm — nhiều repo có allowlist rồi để nó mục rỗng mãi.</p>
+</div>
+
+<div class="good">
+<p><b>5. CLI là thin client thật sự, có kiểm chứng bằng test.</b> 4 554 LOC test trong 19 file, bao gồm <code>dependency_rules.rs</code> cấm 26 pattern import. Lệnh rỗng và <code>wind chat</code> dùng chung một đường code, không có engine thứ hai.</p>
+</div>
+
+<div class="good">
+<p><b>6. Bất biến mô hình là lợi thế thật.</b> "Publication time thiếu thì giữ unknown", "id bị mất thì reconcile không retry", "buffer đổi thì BUFFER_CONFLICT", "selector gắn với document revision", "research không bao giờ mang quyền trading" — đây là những quy tắc viết thẳng vào code, kiểm chứng được, không phải khẩu hiệu.</p>
+</div>
+
+<div class="good">
+<p><b>7. Domain/transport tách đúng chỗ ở các điểm khó.</b> Meshy không thấy reqwest; code-intelligence không thấy SQLite; research không thấy HTTP; blender plugin không thấy gate. Ranh giới giữ được ở những nơi dễ vỡ nhất.</p>
+</div>
+
+<div class="good">
+<p><b>8. Camera trung thực về trạng thái.</b> Mỗi feature có <code>compatibility.md</code> phân loại CONTRACT / ENGINE / NOT_RUN, và nhiều chỗ ghi rõ giới hạn. Người đọc không bị lừa — đây là hiếm và có giá trị.</p>
+</div>
+
+<h2 id="yeu">9. Điểm yếu</h2>
+
+<div class="note">
+<p><b>9.1 Sản phẩm mỏng hơn con số LOC rất nhiều.</b> 43 775 LOC src, nhưng phần lớn là domain model + fixture. Vùng này đọc ra là một framework xuất sắc bọc quanh một bộ sản phẩm chưa ghép. Ai nhìn bảng LOC mà không đọc mục 7.2 sẽ hiểu sai độ hoàn thiện.</p>
+</div>
+
+<div class="note">
+<p><b>9.2 Tỷ lệ test nội bộ lệch.</b> CLI có 4 554 LOC test; các feature crate gần như không có (unity, unreal, blender, meshy, research, capture đều 0 test trong thư mục <code>tests/</code>). Bù lại bằng <code>#[cfg(test)]</code> nội tuyến và system test ở <code>tests/system/</code> — chấp nhận được, nhưng nghĩa là <code>cargo test -p &lt;feature&gt;</code> kém tiêu biểu hơn một lệnh duy nhất.</p>
+</div>
+
+<div class="note">
+<p><b>9.3 <code>apps/desktop</code> và <code>apps/desktop-app</code> có vẻ trùng nhau.</b> Cả hai cùng khai báo entrypoint, cùng nói về Missions/Runs/Settings. Người mới sẽ mất thời gian để hiểu vì sao cần hai crate. Doc comment giải thích, nhưng cấu trúc thư mục không tự nói lên điều đó.</p>
+</div>
+
+<div class="note">
+<p><b>9.4 Tên crate không phản ánh ranh giới production.</b> Tất cả đều gọi <code>wind-integration-*</code>, nhưng 8/9 chỉ là dev-dependency. Người đọc <code>Cargo.toml</code> dễ tưởng chúng đều được dùng.</p>
+</div>
+
+<div class="note">
+<p><b>9.5 <code>wind-integration-mcp</code> quá nhỏ so với vai trò.</b> 459 LOC cho cả một "MCP integration" mà không có transport thật — mức tối thiểu của một protocol adapter.</p>
+</div>
+
+<h2 id="rui-ro">10. Rủi ro</h2>
+
+<div class="risk">
+<p><b>R1 — Phần lớn feature không nằm trong production graph. Đây là rủi ro lớn nhất.</b></p>
+<p>Quét mọi <code>Cargo.toml</code> cho thấy: <b>8 trong số 9</b> feature crate chỉ xuất hiện ở <code>[dev-dependencies]</code> của <code>runtime/wind-runtime/Cargo.toml</code>. Chỉ ba ngoại lệ thật sự nằm trong production:</p>
+<pre><code>wind-capture           -&gt; [dependencies] của wind-runtime
+wind-integration-meshy -&gt; [dependencies] của wind-adapters
+wind-code-intelligence -&gt; [dependencies] của wind-adapters
+
+wind-integration-browser   ┐
+wind-integration-desktop   │
+wind-integration-vscode    ├─&gt; [dev-dependencies] của wind-runtime (CHỈ)
+wind-integration-mcp       │
+wind-integration-unity     │
+wind-integration-unreal    │
+wind-integration-research  │
+wind-integration-blender   ┘</code></pre>
+<p>Nghĩa là: 8 feature crate — hơn 15 000 LOC — <b>chỉ được biên dịch khi chạy test</b>. Chúng nằm ngoài sản phẩm. Điều này giải thích vì sao <code>config/integrations.toml</code> (file mà <code>IntegrationsConfig::load</code> cần) <b>không tồn tại trong repo</b> — không có gì đăng ký plugin trong lúc chạy thật.</p>
+<p>Hệ quả thực tế: người dùng cài WindAgent hôm nay và gọi một tính năng browser/unity/research sẽ <b>không có gì xảy ra</b>, vì adapter không nằm trong binary và không có cấu hình trỏ tới nó.</p>
+</div>
+
+<div class="risk">
+<p><b>R2 — Không có tầng transport thật cho browser, desktop-control, vscode, MCP.</b></p>
+<p>Cả bốn đều có port + fixture, nhưng không có adapter thật. Đây là khoảng trống kiến trúc đồng nhất, không phải sự cố lẻ tẻ: framework đã sẵn sàng, chỉ thiếu từng backend cụ thể. Ưu tiên hóa lại sẽ rẻ hơn nhiều so với làm lại framework.</p>
+</div>
+
+<div class="risk">
+<p><b>R3 — <code>csp: null</code> trong Tauri (<code>tauri.conf.json:22</code>).</b></p>
+<p>Renderer không có Content-Security-Policy. Với 18 command mở, gồm <code>save_credential</code> và <code>start_host</code>, đây là bề mặt tấn công nếu bất kỳ thứ gì chèn được markup. Chi phí sửa: thấp. Nên làm sớm.</p>
+</div>
+
+<div class="risk">
+<p><b>R4 — Capture là feature duy nhất gần production, và cũng là thứ chưa có bằng chứng thật.</b></p>
+<p>Cả ba dòng <code>NOT_RUN</code> (encode 1080p60 thật, đo mất frame khi crash, soak OS/GPU) đều thuộc về capture. Nghĩa là gần nhất tới sản phẩm cũng là nơi thiếu bằng chứng nhiều nhất. Nếu chỉ làm một việc, hãy làm việc này.</p>
+</div>
+
+<div class="risk">
+<p><b>R5 — Bất đồng bộ giữa policy dependency và thực tế wiring.</b></p>
+<p><code>POLICIES</code> cho phép <code>wind-runtime</code> phụ thuộc cả 9 feature crate ("composition root biết toàn bộ đồ"), nhưng manifest chỉ khai 3. Policy cho phép nhiều hơn thực tế là hướng đúng (chuẩn bị sẵn), nhưng tạo cảm giác sai rằng các feature đã nối vào. Cần một kiểm tra kiểu "capability được khai trong <code>CAPABILITY.toml</code> nhưng không xuất hiện trong bất kỳ <code>[dependencies]</code> nào" để phát hiện trạng thái này.</p>
+</div>
+
+<h2 id="no-ky-thuat">11. Nợ kỹ thuật</h2>
+
+<h3>11.1 File vượt ngưỡng (ngưỡng của chính repo: &gt;700 = warning)</h3>
+<table>
+<tr><th>File</th><th>LOC</th><th>Nhận xét</th></tr>
+<tr><td><code>apps/cli/src/commands/chat.rs</code></td><td>945</td><td>20+ hàm công khai; có thể tách models/providers/usage ra module riêng</td></tr>
+<tr><td><code>apps/desktop-app/src/core.rs</code></td><td>910</td><td>Đã có <code>core/host.rs</code> + <code>core/settings_diagnostics.rs</code>; settings/onboarding/mission còn chung file</td></tr>
+<tr><td><code>integrations/host/.../gate.rs</code></td><td>863</td><td><span class="dim">Chấp nhận được — cạt ranh giới thực thi nên tập trung là tốt</span></td></tr>
+<tr><td><code>apps/cli/src/lib.rs</code></td><td>789</td><td>Toàn bộ clap contract; tách sang module <code>contract/</code> sẽ gọn</td></tr>
+<tr><td><code>apps/cli/src/commands/tooling.rs</code></td><td>711</td><td>tools + approvals + task</td></tr>
+<tr><td><code>features/film/unity/.../discovery.rs</code></td><td>706</td><td>Sát ngưỡng</td></tr>
+<tr><td><code>features/recording/wind-capture/src/worker/mod.rs</code></td><td>692</td><td>Sát ngưỡng</td></tr>
+</table>
+
+<h3>11.2 Nợ còn lại (đã được ghi nhận trong code)</h3>
+<ul>
+<li><b>Bằng chứng phần cứng còn thiếu</b> — Unity/Unreal editor thật, capture soak, meshy reference machine. Không phải bug; là khoản nợ bằng chứng.</li>
+<li><b>Chưa có backend cho 4 feature</b> — xem R2.</li>
+<li><b><code>wind-integration-mcp</code> 459 LOC</b> — nhỏ bất thường so với vai trò là cửa ngõ hệ sinh thái.</li>
+<li><b>2 chú thích TODO</b> trong vscode — con số nhỏ, không đáng báo động.</li>
+<li><b>Thiếu script cấu hình tích hợp mặc định</b> — <code>config/integrations.toml</code> không có trong repo; <code>IntegrationsConfig::load</code> rơi vào nhánh "packaged default plugin". Nên có mẫu được commit.</li>
+</ul>
+
+<div class="note">
+<b>Về 900 lần <code>unwrap</code>/<code>expect</code> — con số này gây hiểu nhầm nếu đọc hờ.</b> Đo lại bằng cách cắt phần sau <code>#[cfg(test)]</code>: <b>0</b> trong 8 file lớn nhất của vùng. Toàn bộ 900 đến từ test và fixture. Mật độ 0 unwrap trong code chạy thật là tín hiệu tốt, không phải vấn đề.
+</div>
+
+<h2 id="de-xuat">12. Đề xuất cải thiện theo ưu tiên</h2>
+
+<h3>P0 — làm ngay (chi phí thấp, giá trị cao)</h3>
+<ol>
+<li><b>Đặt CSP cho Tauri.</b> Đổi <code>"csp": null</code> thành policy thật trong <code>tauri.conf.json:22</code>. Rủi ro R3, sửa trong vài dòng.</li>
+<li><b>Commit một <code>config/integrations.toml</code> mẫu</b> (có thể để mọi plugin <code>enabled = false</code> mặc định). Nếu không có file này, <code>IntegrationsConfig::load</code> <b>không bao giờ được kiểm tra</b> bằng dữ liệu thật.</li>
+<li><b>Thêm kiểm tra "capability orphan".</b> Một test đọc <code>features/CAPABILITY.toml</code>, đối chiếu với các <code>[dependencies]</code> thật, và báo cáo feature nào chưa nối vào sản phẩm. Biến R5 từ "phát hiện thủ công" thành "CI bắt được".</li>
+</ol>
+
+<h3>P1 — đóng bằng chứng (rẻ nhất, giá trị cao nhất)</h3>
+<ol start="4">
+<li><b>Chạy capture soak thật.</b> Ba dòng <code>NOT_RUN</code> trong <code>compatibility.md</code> đều là việc chạy thử, không phải viết code. Đổi 3 profile từ <code>CONTRACT</code> lên trạng thái đã chứng minh — giá trị sản phẩm cao nhất trên mỗi giờ công.</li>
+<li><b>Chạy Unity editor thật một lần</b> trên máy tham chiếu và commit bằng chứng. Điều này biến 3 582 LOC từ "vertical slice" thành "đã kiểm chứng".</li>
+</ol>
+
+<h3>P2 — đóng khoảng trống feature</h3>
+<ol start="6">
+<li><b>Browser backend (CDP).</b> Port <code>BrowserBackend</code> đã sẵn sàng; chỉ cần adapter thật. Đây là feature giá trị người dùng cao nhất trong nhóm chưa nối.</li>
+<li><b>Research fetcher.</b> Không có gì tải trang — người dùng phải tự đưa nội dung vào. Chừng nào điều đó còn đúng, đây là skeleton.</li>
+<li><b>Desktop-control UI Automation bridge.</b> Fixture chỉ mô phỏng; UIA bridge là thứ biến nó thành công cụ thật.</li>
+<li><b>MCP stdio client.</b> 459 LOC cho tới khi có client thật là mức tối thiểu của một protocol adapter.</li>
+</ol>
+
+<h3>P3 — nợ kỹ thuật</h3>
+<ol start="10">
+<li><b>Tách <code>chat.rs</code> (945) và <code>core.rs</code> (910).</b> Cả hai đã vượt ngưỡng cảnh báo của chính repo. <code>chat.rs</code> dễ tách: <code>models</code>, <code>providers</code>, <code>usage</code> là ba khối độc lập.</li>
+<li><b>Tách <code>POLICIES</code> khỏi <code>deps.rs</code> (659 dòng).</b> Bảng policy gần 340 dòng nên nằm trong file riêng — dễ đọc hơn khi thêm crate mới.</li>
+</ol>
+
+<h3>Không nên làm</h3>
+<ul>
+<li><b>Không viết lại execution gate.</b> Nó đúng, nó test tốt, và nó là tài sản lớn nhất của vùng này.</li>
+<li><b>Không thêm abstraction cho feature chưa cần.</b> Các port đã đủ; thiếu là backend, không phải tầng trừu tượng thứ ba.</li>
+<li><b>Không cấp quyền rộng hơn cho Tauri command.</b> Giữ nguyên mô hình "command không qua permission gate" nhưng bù bằng CSP.</li>
+</ul>
+
+<footer>Nguồn: audit 2026-09-26 · vùng Apps+Integrations+Features · commit 8b7d14d</footer>
+
+</div>
+</body>
+</html>

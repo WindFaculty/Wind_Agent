@@ -1,0 +1,697 @@
+﻿<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WindAgent — Audit 2026-09-26 — Agent subsystems</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#30363d;--fg:#e6edf3;--dim:#8b949e;--acc:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--chip:#21262d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:32px 24px 80px}
+h1{font-size:30px;margin:0 0 6px;letter-spacing:-.4px}
+h2{font-size:21px;margin:38px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+h3{font-size:16px;margin:24px 0 8px;color:var(--acc)}
+h4{font-size:14px;margin:18px 0 6px;color:var(--fg)}
+p{margin:8px 0}
+a{color:var(--acc);text-decoration:none}
+a:hover{text-decoration:underline}
+code{background:var(--chip);padding:1px 5px;border-radius:4px;font:12.5px ui-monospace,SFMono-Regular,Consolas,monospace}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;overflow:auto;font:12.5px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;margin:10px 0}
+pre code{background:none;padding:0}
+table{width:100%;border-collapse:collapse;margin:12px 0;background:var(--panel);border-radius:8px;overflow:hidden}
+th,td{padding:8px 11px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:var(--panel2);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--dim)}
+tr:last-child td{border-bottom:none}
+ul,ol{margin:8px 0;padding-left:22px}
+li{margin:4px 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0}
+.kpi div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kpi b{display:block;font-size:22px;line-height:1.2}
+.kpi span{color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+.tag{display:inline-block;background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:11.5px;margin:2px 3px 2px 0}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.dim{color:var(--dim)}
+.note{border-left:3px solid var(--acc);background:rgba(88,166,255,.07);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0}
+.risk{border-left:3px solid var(--bad);background:rgba(248,81,73,.07);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0}
+.good{border-left:3px solid var(--ok);background:rgba(63,185,80,.07);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0}
+.toc{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px}
+.toc a{display:inline-block;margin:2px 14px 2px 0;font-size:13.5px}
+footer{margin-top:50px;padding-top:16px;border-top:1px solid var(--line);color:var(--dim);font-size:12.5px}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Audit 2026-09-26 — Vùng Agent subsystems</h1>
+<p class="dim">WindAgent (local-first coding agent runtime) · commit <code>8b7d14d</code> · phạm vi: <code>agent/session</code>, <code>agent/context</code>, <code>agent/memory</code>, <code>agent/skills</code>, <code>agent/evolution</code></p>
+
+<div class="kpi">
+  <div><b>5</b><span>crate Rust</span></div>
+  <div><b>77</b><span>file .rs trong src/</span></div>
+  <div><b>14.502</b><span>LOC src/</span></div>
+  <div><b>173</b><span>#[test]</span></div>
+  <div><b>0</b><span>todo! / unimplemented!</span></div>
+  <div><b>0</b><span>file vượt 700 LOC</span></div>
+</div>
+
+<div class="toc">
+  <a href="#tongquan">1. Tổng quan</a>
+  <a href="#cay">2. Cây thư mục</a>
+  <a href="#bangcrate">3. Bảng crate</a>
+  <a href="#session">4. wind-session</a>
+  <a href="#context">5. wind-context</a>
+  <a href="#memory">6. wind-memory</a>
+  <a href="#skills">7. wind-skills</a>
+  <a href="#evolution">8. wind-evolution</a>
+  <a href="#ds">9. Cấu trúc dữ liệu chính</a>
+  <a href="#danhgia">10. Điểm mạnh / yếu / rủi ro</a>
+  <a href="#dexuatt">11. Đề xuất cải thiện</a>
+</div>
+
+<h2 id="tongquan">1. Tổng quan</h2>
+
+<p>Vùng <b>Agent subsystems</b> gồm 5 crate Rust nằm dưới <code>agent/</code>. Chúng cùng trả lời một câu hỏi duy nhất: <i>điều gì được phép đi vào hệ thống, và điều gì được phép thay đổi nó</i>. Không crate nào trong vùng này tự mở file, tự gọi mạng hay tự ghi database — ranh giới đó được giữ bởi trait port và bởi chính danh sách dependency trong <code>Cargo.toml</code>.</p>
+
+<table>
+<tr><th>Đặc tính</th><th>Giá trị</th><th>Cách kiểm chứng</th></tr>
+<tr><td>Tổng LOC <code>src/</code></td><td class="mono">14.502</td><td>đếm dòng trên 77 file <code>.rs</code> trong <code>src/</code></td></tr>
+<tr><td>LOC test tích hợp</td><td class="mono">1.401</td><td>chỉ <code>wind-context/tests</code> — 4 file: <code>context_assembly.rs</code> (154), <code>context_pack.rs</code> (524), <code>context_planner.rs</code> (341), <code>evidence_foundation.rs</code> (382)</td></tr>
+<tr><td>Số <code>#[test]</code></td><td class="mono">173</td><td>session 3 · context 110 · memory 27 · skills 24 · evolution 9</td></tr>
+<tr><td>Stub / TODO</td><td class="ok mono">0</td><td><code>rg "todo!|unimplemented!" agent</code> → không có kết quả (exit 1)</td></tr>
+<tr><td>File lớn nhất</td><td class="mono">planner/architecture.rs — 691 LOC</td><td>ngưỡng cảnh báo của policy là 700 LOC (<code>tests/architecture/file_size.rs:26</code>)</td></tr>
+<tr><td>Nợ file-size</td><td class="ok mono">0 mục</td><td>không file nào của vùng xuất hiện trong <code>architecture-debt.toml</code></td></tr>
+<tr><td>Thư mục <code>tests/</code></td><td class="mono">1 / 5 crate</td><td>4 crate còn lại chỉ test inline trong <code>#[cfg(test)] mod tests</code></td></tr>
+</table>
+
+<h3>1.1 Vị trí phụ thuộc</h3>
+<p>Các crate nằm ở ba tầng khác nhau, và sự khác biệt đó quyết định mức độ tin cậy có thể có:</p>
+<ul>
+<li><b>Tầng domain thuần (không hạ tầng)</b> — <code>wind-context</code> chỉ phụ thuộc <code>wind-model</code>, <code>serde</code>, <code>serde_json</code>, <code>thiserror</code> (<code>agent/context/wind-context/Cargo.toml:14-18</code>). Đây là ranh giới sạch nhất vùng: không storage, không HTTP, không OS, không loop model — và <code>ARCHITECTURE.md:52-54</code> ghi rõ đây là policy-checked.</li>
+<li><b>Tầng domain + định danh/hàm băm</b> — <code>wind-memory</code> (<code>Cargo.toml:14-18</code>), <code>wind-skills</code> (thêm <code>wind-security</code> + <code>sha2</code>), <code>wind-evolution</code> (thêm <code>sha2</code>). Cả ba đều tự mô tả là "Domain only; persistence lives in adapters".</li>
+<li><b>Tầng domain + cơ chế DB (qua port)</b> — <code>wind-session</code> phụ thuộc <code>wind-agent</code>, <code>wind-kernel</code>, <code>wind-platform</code>, <code>wind-protocol</code>. Đây là crate duy nhất trong vùng chạm tới cơ chế ghi, và nó làm đúng điều đó qua hai trait port do chính nó khai báo.</li>
+</ul>
+
+<div class="note">
+<b>Lưu ý kiến trúc:</b> <code>wind-session</code> là ngoại lệ duy nhất phụ thuộc chéo capability — nó <code>use wind_agent::{AgentState, TaskState, TurnPhase, TurnState}</code> tại <code>domain/rows.rs:9</code>, <code>ports/store.rs:8</code>, <code>lifecycle/hold.rs:6</code>, <code>lifecycle/fixture.rs:8</code>. Đây là quyết định có chủ ý, được <code>ARCHITECTURE.md:5-8</code> biện minh (vòng đời turn thuộc sở hữu của capability agent), nhưng nó làm <code>wind-session</code> không còn là một lá trong đồ thị phụ thuộc.
+</div>
+
+<h2 id="cay">2. Cây thư mục</h2>
+
+<pre><code>agent/
+├── CAPABILITY.toml                       # crates: wind-agent, wind-session, wind-context
+│
+├── session/wind-session/                 21 file · 1.646 LOC · 3 test
+│   ├── ARCHITECTURE.md (64)  README.md (63)  Cargo.toml (22)
+│   └── src/
+│       ├── lib.rs (28)                   re-export surface
+│       ├── error.rs (27)                 SessionError → StorageError
+│       ├── domain/
+│       │   ├── mod.rs (13)               vocabulary duy nhất của capability
+│       │   ├── state.rs (201)            ★ state machine + 3 test
+│       │   ├── rows.rs (81)              6 durable projection rows
+│       │   └── view.rs (59)              SessionMutation / Summary / View
+│       ├── lifecycle/
+│       │   ├── mod.rs (55)               SessionService
+│       │   ├── create.rs (60)            session create
+│       │   ├── command.rs (66)           start/pause/resume/complete/cancel/archive
+│       │   ├── fork.rs (67)              fork lineage, source bất biến
+│       │   ├── hold.rs (55)              RECOVERY_HOLD
+│       │   ├── fixture.rs (136)          turn/task/agent fixture
+│       │   └── query.rs (123)            load / show / list / history
+│       ├── history/
+│       │   ├── mod.rs (10)
+│       │   ├── projection.rs (112)       ★ projection + SnapshotPayload
+│       │   └── snapshot.rs (312)         ★ validate / create / rebuild
+│       ├── ports/
+│       │   ├── mod.rs (13)               port inversion (P13)
+│       │   ├── store.rs (98)             SessionStore (14 method)
+│       │   └── event_log.rs (39)         SessionEventLog (5 method)
+│       └── recovery/
+│           ├── mod.rs (11)
+│           └── coordinator.rs (80)       ★ SessionRecovery::recover
+│
+├── context/wind-context/                 33 file · 7.140 LOC · 110 test
+│   ├── ARCHITECTURE.md (140)  README.md (153)  Cargo.toml (18)
+│   ├── src/
+│   │   ├── lib.rs (76)                   re-export surface lớn nhất vùng
+│   │   ├── agent_phase.rs (87)           AgentPhase UNDERSTAND..REPAIR
+│   │   ├── context_builder.rs (482)      ★ build_context — trung tâm
+│   │   ├── budget/
+│   │   │   ├── mod.rs (5)   token_budget.rs (88)    ★ ceil(bytes/4)
+│   │   ├── evidence/
+│   │   │   ├── mod.rs (38)   authority.rs (96)      ★ L1 > L2 > L3
+│   │   │   ├── source.rs (138)             ★ 6 nguồn, rank 6..1
+│   │   │   ├── provenance.rs (245)         ★ workspace+path+content_hash
+│   │   │   └── evidence.rs (486)           ★ conflict resolution
+│   │   ├── history/
+│   │   │   ├── mod.rs (12)   message.rs (38)
+│   │   │   └── unit.rs (446)              ★ ToolExchange nguyên tử
+│   │   ├── instruction/
+│   │   │   ├── mod.rs (7)    scope.rs (38)        ★ Product..TaskTurn
+│   │   │   └── set.rs (133)                  ★ thứ tự bất biến
+│   │   ├── pack/
+│   │   │   ├── mod.rs (246)                  ★ 12 section cố định
+│   │   │   ├── build.rs (382)                ★ candidate pipeline
+│   │   │   ├── candidate.rs (314)            ★ score_candidate
+│   │   │   ├── compact.rs (181)              ★ compaction tất định
+│   │   │   ├── budget.rs (115)               ★ chia 10/3/10/10/30/7/10/20
+│   │   │   └── render.rs (30)                ★ PACK_HEADER
+│   │   ├── planner/
+│   │   │   ├── mod.rs (52)   intent.rs (222)   scope.rs (177)
+│   │   │   ├── risk.rs (404)   task.rs (320)   plan.rs (332)
+│   │   │   ├── architecture.rs (691)          ★ idf routing (file lớn nhất)
+│   │   │   └── inference.rs (282)             ★ cổng chặn LLM L3
+│   │   ├── planning/mod.rs (214)          CompactionContract (WA04)
+│   │   └── working_set/
+│   │       ├── mod.rs (450)                ★ task-scoped
+│   │       └── snapshot.rs (313)           ★ revalidate sau restart
+│   └── tests/                             1.401 LOC · 4 file
+│       ├── context_assembly.rs (154)      4 test
+│       ├── context_pack.rs (524)          13 test
+│       ├── context_planner.rs (341)       8 test
+│       └── evidence_foundation.rs (382)   7 test
+│
+├── memory/wind-memory/                    9 file · 2.253 LOC · 27 test
+│   ├── ARCHITECTURE.md / README.md / CAPABILITY.toml / Cargo.toml
+│   └── src/
+│       ├── lib.rs (32)  error.rs (39)     6 biến thể MemoryError
+│       ├── collection/
+│       │   ├── mod.rs (511)                ★ RunEvidenceBundle + idempotency
+│       │   ├── privacy.rs (204)            ★ redaction + classification
+│       │   ├── queue.rs (229)              ★ LearningQueue 4 ngân sách
+│       │   └── retention.rs (138)          ★ ref-count artifact
+│       ├── lessons/mod.rs (448)            ★ vòng đời 5 trạng thái
+│       ├── retrieval/mod.rs (304)          ★ 6 bộ lọc
+│       └── invalidation/mod.rs (348)       ★ deprecate / revoke / ref
+│
+├── skills/wind-skills/                    7 file · 1.922 LOC · 24 test
+│   ├── ARCHITECTURE.md / README.md / CAPABILITY.toml / Cargo.toml
+│   ├── src/
+│   │   ├── lib.rs (32)  error.rs (103)     10 biến thể SkillError
+│   │   ├── manifest/
+│   │   │   ├── mod.rs (264)                ★ 14 trường + validate
+│   │   │   └── provenance.rs (136)         ★ trust ceiling
+│   │   ├── resolver/mod.rs (478)           ★ DFS + 6 lý do từ chối
+│   │   ├── registry/mod.rs (394)           ★ install/rollback/revoke
+│   │   └── generation/mod.rs (515)         ★ intent → staged package
+│   └── builtin/
+│       └── repo-tour/1.0.0/               (data, không phải crate)
+│           ├── manifest.toml (45)  SKILL.md (42)  provenance.json (11)
+│           ├── schemas/input.json (12)  output.json (11)
+│           └── tests/fixture.json (24)  examples/example.md (26)
+│
+└── evolution/wind-evolution/              7 file · 1.541 LOC · 9 test
+    ├── ARCHITECTURE.md / README.md / CAPABILITY.toml / Cargo.toml
+    └── src/
+        ├── lib.rs (34)  error.rs (98)     10 biến thể EvolutionError
+        ├── candidates/mod.rs (537)         ★ CandidateState 10 trạng thái
+        ├── experiments/mod.rs (356)        ★ so sánh candidate vs baseline
+        ├── activation/mod.rs (299)         ★ health check + crash loop
+        ├── proposals/mod.rs (171)          ★ capability gap / integration
+        └── digest.rs (46)                  ★ sha256:&lt;hex&gt;
+</code></pre>
+
+<h2 id="bangcrate">3. Bảng crate</h2>
+
+<table>
+<tr><th>Crate</th><th>LOC src</th><th>File src</th><th>Test</th><th>Vai trò</th></tr>
+<tr>
+<td><b>wind-session</b><br><span class="dim">agent/session/</span></td>
+<td class="mono">1.646</td><td class="mono">21</td><td class="mono">3</td>
+<td>Sở hữu vòng đời session (<code>sessions</code>, <code>snapshots</code>, <code>events</code>, <code>command_idempotency</code>), state machine <code>session_lifecycle</code> + <code>recovery_hold</code> (<code>ARCHITECTURE.md:6-8</code>). Quyết định cái gì hợp lệ; adapter quyết định tính nguyên tử.</td>
+</tr>
+<tr>
+<td><b>wind-context</b><br><span class="dim">agent/context/</span></td>
+<td class="mono">7.140</td><td class="mono">33</td><td class="mono">110</td>
+<td>Không sở hữu bảng hay state machine nào (<code>ARCHITECTURE.md:6-7</code>). Quyết định <i>cái gì được phép đi vào model</i>: thứ tự instruction, ngân sách token, đơn vị lịch sử nguyên tử, bằng chứng có thẩm quyền, working set, planner L1/L2/L3 và Context Pack.</td>
+</tr>
+<tr>
+<td><b>wind-memory</b><br><span class="dim">agent/memory/</span></td>
+<td class="mono">2.253</td><td class="mono">9</td><td class="mono">27</td>
+<td>Sở hữu <code>memory_entries</code> + <code>evidence_links</code>, 4 state machine (<code>CAPABILITY.toml:8-13</code>). Thu thập bằng chứng run, rút bài học, truy hồi có phạm vi, vô hiệu hoá bài học bị bác bỏ. <b>Luôn là reference data, không bao giờ là instruction.</b></td>
+</tr>
+<tr>
+<td><b>wind-skills</b><br><span class="dim">agent/skills/</span></td>
+<td class="mono">1.922</td><td class="mono">7</td><td class="mono">24</td>
+<td>Sở hữu <code>skill_versions</code> + <code>skill_installations</code>, 4 state machine (<code>CAPABILITY.toml:8-13</code>). <b>A skill là package, không phải authority.</b> Tách nghĩa dụng tool thiếu thành capability gap thay vì bịa instruction.</td>
+</tr>
+<tr>
+<td><b>wind-evolution</b><br><span class="dim">agent/evolution/</span></td>
+<td class="mono">1.541</td><td class="mono">7</td><td class="mono">9</td>
+<td>Không sở hữu bảng nào (<code>CAPABILITY.toml:7</code>). 4 state machine: candidate, experiment, beta activation, proposal. Tiến hoá có kiểm soát: candidate bất biến theo digest, đo trước/sau so với baseline, rollback khi health check hỏng.</td>
+</tr>
+</table>
+
+<div class="good">
+<b>Điểm nhất quán đáng chú ý:</b> cả 5 crate tuân theo cùng một khuôn mẫu ba tầng — <code>domain/</code> (quyết định) → <code>ports/</code> hoặc trait (hợp đồng) → adapter/runtime (thực thi). Cả năm tài liệu <code>ARCHITECTURE.md</code> đều có bảng "Decision | Owner" cùng dạng, nên câu hỏi "ai quyết định cái này" trở thành tra cứu được thay vì phải đọc code.
+</div>
+
+<h2 id="session">4. wind-session — vòng đời, recovery, snapshot</h2>
+
+<h3>4.1 State machine của session</h3>
+<p>Từ vựng được định nghĩa bằng macro <code>wind_kernel::string_enum!</code> tại <code>domain/state.rs:7-17</code> (6 trạng thái). Hàm chuyển trạng thái là <code>session_transition</code> tại <code>domain/state.rs:101-118</code> — 12 dòng match thuần, không I/O, không phụ thuộc storage:</p>
+
+<table>
+<tr><th>Từ</th><th>Lệnh</th><th>Đến</th><th>Điều kiện bổ sung</th><th>Code</th></tr>
+<tr><td><code>CREATED</code></td><td>Start</td><td><code>ACTIVE</code></td><td>—</td><td class="mono">state.rs:108</td></tr>
+<tr><td><code>ACTIVE</code></td><td>Pause</td><td><code>PAUSED</code></td><td>—</td><td class="mono">state.rs:109</td></tr>
+<tr><td><code>PAUSED</code></td><td>Resume</td><td><code>ACTIVE</code></td><td>—</td><td class="mono">state.rs:110</td></tr>
+<tr><td><code>ACTIVE</code></td><td>Complete</td><td><code>COMPLETED</code></td><td>phải có 0 turn non-terminal</td><td class="mono">state.rs:111</code> + <code>command.rs:27-39</code></td></tr>
+<tr><td><code>ACTIVE</code> | <code>PAUSED</code></td><td>Cancel</td><td><code>CANCELLED</code></td><td>—</td><td class="mono">state.rs:112</code></td></tr>
+<tr><td><i>bất kỳ</i></td><td>Fork</td><td><code>CREATED</code></td><td>session mới; source bất biến</td><td class="mono">state.rs:113</code></td></tr>
+<tr><td><code>PAUSED</code> hoặc terminal</td><td>Archive</td><td>không đổi</td><td>chỉ đóng dấu <code>archived_at</code></td><td class="mono">state.rs:114</code></td></tr>
+<tr><td colspan="3" class="bad">mọi cặp còn lại</td><td colspan="2"><code>DomainError::Conflict</code> — nếu terminal thì lý do <code>SESSION_TERMINAL: … is terminal and cannot process …</code></td><td class="mono">state.rs:84-95, 115</td></tr>
+</table>
+
+<p><code>is_terminal()</code> (<code>state.rs:20-25</code>) = <code>COMPLETED | CANCELLED | FAILED</code>. Mỗi lệnh có đúng một event kind qua <code>SessionCommand::event_kind()</code> (<code>state.rs:62-72</code>).</p>
+
+<div class="note">
+<b>Hai điểm cần lưu ý về hợp đồng:</b> (1) <code>Archive</code> là ngoại lệ duy nhất không đổi state — nó chỉ đóng dấu, và <code>command.rs:21-26</code> chặn archive hai lần bằng điều kiện <code>transition.archived &amp;&amp; row.archived_at.is_some()</code>. (2) <code>FAILED</code> là trạng thái terminal trong <code>is_terminal</code> và xuất hiện trong bảng ánh xạ event của projection, nhưng <b>không lệnh nào sinh ra nó</b>: tìm toàn repo chuỗi <code>"session.failed"</code> chỉ khớp <code>history/projection.rs:109</code>, tức là vế nhận chứ không có vế phát. Nếu một session hỏng thật, hiện chưa có đường vào <code>FAILED</code> từ lifecycle service.
+</div>
+
+<h3>4.2 create / fork / hold / query</h3>
+<p><b><code>create_session</code></b> (<code>lifecycle/create.rs:14-59</code>) sinh id qua <code>IdSource</code>, chèn row <code>CREATED</code> với <code>revision = 0</code>, gọi <code>crash_if(FaultPoint::AfterMutation)</code> rồi append event <code>session.created</code> (payload: workspace, principal, mode). Mọi thao tác nằm trong <code>&amp;WriteTx</code> của caller.</p>
+
+<p><b><code>fork_session</code></b> (<code>lifecycle/fork.rs:15-66</code>): nạp source, so <code>principal_id</code> (lệch → <code>NotFound</code>, không phải <code>Forbidden</code> — tránh rò rỉ sự tồn tại), sinh <code>SessionId</code> mới, tạo row <code>CREATED</code> với <code>forked_from_session_id = Some(source)</code> và <code>mode = New</code>, rồi append event <code>session.forked</code>. Source không bao giờ bị ghi, không có side effect lịch sử nào được phát lại.</p>
+
+<p><b><code>mark_recovery_hold</code></b> (<code>lifecycle/hold.rs:14-54</code>): duyệt turn, với turn non-terminal <b>và</b> phase chưa phải <code>RecoveryHold</code> thì gọi <code>update_turn_state_phase</code>. Nếu không dòng nào đổi → <code>Ok(None)</code>, tức lần chạy lại là no-op. Nguyên tử budget/attempt không bao giờ bị reset. Event <code>recovery.started</code> mang <code>reason = "startup_recovery"</code> và đếm số turn non-terminal.</p>
+
+<p><b>Đọc</b> (<code>lifecycle/query.rs</code>): <code>load</code> (12-26) trả <code>NotFound</code> nếu thiếu; <code>show_session</code> (28-65) gom session + turns + tasks + agents + <code>last_event_sequence</code>; <code>list_sessions</code> (67-94) lọc theo principal; <code>history</code> (96-115) kiểm tra tồn tại trước khi đọc cursor; <code>nonterminal_sessions</code> (118-122) phục vụ recovery và <code>doctor</code>.</p>
+
+<div class="risk">
+<b>Phát hiện:</b> <code>SessionView.artifacts</code> — một trường của read model công khai tại <code>domain/view.rs:49</code> — được hardcode <code>artifacts: 0</code> tại <code>lifecycle/query.rs:61</code>. Trường này hiện không bao giờ phản ánh dữ liệu thật, nên mọi consumer dựa vào nó sẽ nhận số 0.
+</div>
+
+<h3>4.3 Recovery coordinator</h3>
+<p><code>SessionRecovery::recover</code> (<code>recovery/coordinator.rs:31-79</code>) chạy đúng ba bước cho mỗi session non-terminal, theo thứ tự mà <code>recovery/mod.rs:4-7</code> tuyên bố là thuộc sở hữu ở đây:</p>
+<ol>
+<li>Nạp trạng thái authoritative qua <code>store.list_nonterminal_sessions</code> (dòng 40) → <code>sessions_scanned</code>.</li>
+<li><code>snapshots.load_latest</code> (45) phân loại <code>Valid / Rejected / Missing</code>; <code>snapshots.projection</code> (50) dựng lại read model → <code>snapshots_valid / _rejected / _missing</code>, <code>projections_rebuilt</code>, <code>events_replayed</code>.</li>
+<li>Nếu còn turn non-terminal → <code>storage.commit(mark_recovery_hold)</code> (66-70), tăng <code>sessions_with_hold</code> và <code>recovery_events</code> chỉ khi pointer trả <code>Some</code>.</li>
+</ol>
+<p>Coordinator trả về <code>SessionRecoveryReport</code> với 8 bộ đếm (<code>coordinator.rs:12-22</code>); composition root gộp chúng vào startup summary của riêng nó. Ràng buộc cốt lõi: <b>recovery không bao giờ phát lại tool, không gọi model, không chạy shell</b> — nó chỉ phân loại trạng thái bền vững.</p>
+
+<h3>4.4 Port: store và event log</h3>
+<p>Đảo ngược phụ thuộc từ P13: crate không còn biết SQL. Hai trait do chính nó khai báo, mọi method đều nhận <code>&amp;WriteTx</code> hoặc <code>&amp;ReadConn</code> của caller — điều này <i>bắt buộc</i> việc row và event cùng commit:</p>
+<table>
+<tr><th>Trait</th><th>Method</th><th>Ý nghĩa</th></tr>
+<tr><td rowspan="12"><code>SessionStore</code><br><span class="dim">ports/store.rs:14-98</span></td><td><code>insert_session</code></td><td>chèn row mới</td></tr>
+<tr><td><code>get_session</code></td><td>trả <code>Option&lt;SessionRow&gt;</code></td></tr>
+<tr><td><code>list_sessions_by_principal</code></td><td>lọc theo principal + cờ archived</td></tr>
+<tr><td><code>list_nonterminal_sessions</code></td><td>đầu vào của recovery</td></tr>
+<tr><td><code>update_session_lifecycle</code></td><td>ghi state + archived_at + updated_at</td></tr>
+<tr><td><code>list_turns</code> · <code>max_turn_ordinal</code> · <code>insert_turn</code></td><td>thứ tự turn và fixture</td></tr>
+<tr><td><code>update_turn_state_phase</code></td><td>đường duy nhất để đặt RECOVERY_HOLD</td></tr>
+<tr><td><code>list_tasks</code> · <code>insert_task</code></td><td>task của session</td></tr>
+<tr><td><code>list_agents</code> · <code>insert_agent</code> · <code>insert_agent_run</code></td><td>agent của session</td></tr>
+<tr><td><code>latest_snapshot</code> · <code>insert_snapshot</code></td><td>siêu dữ liệu snapshot</td></tr>
+<tr><td><code>last_event_sequence</code></td><td>con trỏ replay</td></tr>
+<tr><td rowspan="4"><code>SessionEventLog</code><br><span class="dim">ports/event_log.rs:14-39</span></td><td><code>draft</code></td><td>đóng dấu thời gian + kiểm tra kind</td></tr>
+<tr><td><code>append</code></td><td>cấp sequence đơn điệu theo session, ngay trong tx của caller</td></tr>
+<tr><td><code>read_after</code></td><td>đọc nghiêm ngặt sau <code>after_sequence</code>, có giới hạn</td></tr>
+<tr><td><code>last_sequence</code> · <code>event_count</code></td><td>thống kê</td></tr>
+</table>
+
+<p><b>Phát hiện đáng kể:</b> <code>SessionCommand::Fork</code> là một <b>nhánh chết</b>. <code>fork.rs</code> không gọi <code>session_transition</code> — nó tự dựng row. Ở tầng runtime, <code>CommandKind::SessionFork</code> được xử lý bằng nhánh riêng gọi thẳng <code>fork_session</code> (<code>runtime/wind-runtime/src/composition/session_commands.rs:255-279</code>), còn hàm <code>lifecycle_command</code> (<code>session_commands.rs:149-159</code>) <b>không map</b> <code>CommandKind::SessionFork → SessionCommand::Fork</code>. Nhánh <code>Cmd::Fork</code> tại <code>state.rs:113</code> vì thế chỉ chạy trong unit test. Hệ quả: kiểm tra hợp lệ của fork nằm ngoài state machine, và state machine tuyên bố "Fork hợp lệ từ mọi trạng thái" nhưng không đường thực thi nào đi qua đó.</p>
+
+<h3>4.5 Snapshot và history projection</h3>
+<p><b>Projection là read model, không phải authority</b> (<code>history/mod.rs:3-4</code>). <code>SnapshotPayload</code> (<code>history/projection.rs:18-27</code>) mang <code>snapshot_version</code>, <code>schema_version</code>, <code>event_cursor</code>, <code>state</code>, <code>revision</code>, <code>events_applied</code> và bảng đếm kind — gắn <code>deny_unknown_fields</code> để payload lạ bị từ chối thay vì bị bỏ qua âm thầm.</p>
+
+<p><code>SessionProjection::apply</code> (<code>projection.rs:68-86</code>) là hàm idempotent quyết định khả năng chịu at-least-once: trả <code>false</code> khi thiếu sequence, khi <code>sequence &lt;= last_sequence</code>, hoặc khi sequence đã nằm trong <code>seen: BTreeSet&lt;u64&gt;</code>. Khi áp dụng được, nó cập nhật state qua bảng ánh xạ kind→state (<code>projection.rs:102-112</code>) và tăng bộ đếm kind.</p>
+
+<p><b>Vòng đời snapshot</b> (<code>history/snapshot.rs</code>):</p>
+<ul>
+<li><code>create_snapshot</code> (80-147): dựng projection → payload → JSON pretty-print → <code>sha256_hex</code>. Nếu đã có snapshot cùng <code>event_cursor</code> thì <b>tái sử dụng</b> và trả về (dữ liệu dẫn xuất, ghi lại cùng trạng thái là no-op, dòng 95-104). Ghi file tại <code>snapshots/sessions/{session}/{id}.json</code> dưới runtime root, rồi insert row metadata.</li>
+<li><code>load_latest</code> (151-160) + <code>validate</code> (162-208): kiểm tra theo thứ tự <code>snapshot_version</code> → <code>schema_version</code> so với <code>wind_protocol::SCHEMA_VERSION</code> → đọc file → so checksum SHA-256 → parse JSON → đối chiếu <code>session_id</code> và <code>event_cursor</code> với metadata. Hỏng bất kỳ bước nào → <code>SnapshotLoad::Rejected</code> kèm lý do, <b>không bao giờ</b> trả lỗi cứng, và luôn ghi <code>tracing::warn!</code> (164-170).</li>
+<li><code>projection</code> (213-281): nạp session, chọn nhánh theo kết quả load (Valid → khôi phục; Rejected/Missing → dựng mới từ authority với cờ <code>rebuilt_from_authority = true</code>), <b>ghi đè</b> <code>projection.revision = row.revision</code> (dòng 251) để revision luôn lấy từ bảng authoritative, rồi replay event theo lô 1.000 từ cursor.</li>
+<li><code>summary_json</code> (289-311): chẩn đoán có cấu trúc cho lệnh <code>doctor</code>.</li>
+</ul>
+
+<div class="note">
+<b>Quan sát thiết kế tốt:</b> <code>SnapshotLoad::Rejected</code> là một biến thể <i>dữ liệu</i>, không phải lỗi — điều này buộc coordinator xử lý "snapshot hỏng" như một nhánh bình thường thay vì bằng <code>unwrap</code> hoặc log-and-continue rời rạc. Cùng triết lý với <code>ContextError::UnknownContextLimit</code> ở <code>wind-context</code>.
+</div>
+
+<p><b>Không có thư mục test</b> cho <code>wind-session</code>. Ba unit test nằm trong <code>domain/state.rs</code> (transition hợp lệ, transition sai, roundtrip nhãn). Toàn bộ hành vi vòng đời và recovery được kiểm chứng từ bên ngoài tại <code>infrastructure/adapters/wind-adapters/tests/session_lifecycle.rs:115,211</code>, <code>session_recovery.rs:131</code> và <code>runtime/wind-runtime/tests/durable_runtime.rs:505,517</code> (assert <code>events_replayed == 0</code> và <code>snapshots_rejected &gt;= 1</code>).</p>
+
+<h2 id="context">5. wind-context — trái tim của vùng</h2>
+
+<p>Đây là crate lớn nhất vùng (7.140 LOC, 110 test) và cũng là crate giữ các quyết định khó nhất: <b>cái gì được phép đi vào model</b>. Nó không sở hữu bảng, không sở hữu state machine, không đọc filesystem, không gọi model — nhưng mọi dòng context mà model nhìn thấy đều phải đi qua nó. Ba tầng con trong crate phản ánh đúng ba câu hỏi: <i>quyền ai</i> (evidence), <i>cần gì</i> (planner), <i>đóng gói thế nào</i> (pack).</p>
+
+<h3>5.1 Thứ tự instruction và thứ bậc scope</h3>
+<p><code>InstructionScope</code> (<code>instruction/scope.rs:7-12</code>) định nghĩa 4 mức, xếp từ rộng đến hẹp, với <code>rank()</code> cố định tại dòng 15-22: <code>Product=0 &lt; Workspace=1 &lt; Session=2 &lt; TaskTurn=3</code>.</p>
+<p>Điểm mấu chốt nằm ở <code>InstructionSet::push</code> (<code>instruction/set.rs:49-73</code>): scope phải được đẩy vào theo thứ tự <b>không giảm dần</b>. Nếu scope mới <i>hẹp hơn</i> scope cuối cùng đã có, hàm trả <code>InstructionError::OrderViolation</code> (dòng 61-64) — <b>không bao giờ tự sắp xếp lại âm thầm</b>. Đây là quyết định thiết kế cố ý: thứ tự trở thành hợp đồng kiểm toán được thay vì hành vi tiện lợi.</p>
+<table>
+<tr><th>Thuộc tính</th><th>Hành vi</th><th>Code</th></tr>
+<tr><td>Text rỗng</td><td><code>EmptyText</code></td><td class="mono">set.rs:56-58</td></tr>
+<tr><td>Scope lùi (hẹp rồi rộng)</td><td><code>OrderViolation { previous, found }</code></td><td class="mono">set.rs:59-66</td></tr>
+<tr><td>Render system</td><td>nối bằng <code>"\n\n"</code>, theo thứ tự push</td><td class="mono">set.rs:88-94</td></tr>
+<tr><td>Baseline an toàn</td><td><code>with_product_default</code> luôn có 1 rule product</td><td class="mono">set.rs:97-102</td></tr>
+<tr><td>Provenance</td><td><code>source_ref: Option&lt;String&gt;</code> đi kèm mỗi block</td><td class="mono">set.rs:18-22</td></tr>
+</table>
+<p>Điểm cốt lõi: <b>instruction là append-only và chỉ nhận nguồn tin cậy do runtime sở hữu</b> (<code>set.rs:9-11</code>). Nội dung từ file, tool, model, memory hay external là dữ liệu không tin cậy và phải đi qua kênh history, không bao giờ qua <code>InstructionSet</code> — đây là nền tảng của bất biến "đúng một system message" (<code>ARCHITECTURE.md:42-43</code>).</p>
+
+<h3>5.2 Thuật toán token budget</h3>
+<p>Hai hàm thuần, không phụ thuộc provider (<code>budget/token_budget.rs</code>):</p>
+<pre><code>estimate_tokens(text) = ceil(len_utf8(text) / 4)                      // dòng 5-8
+
+available_input_tokens():
+  model_budget = context_limit
+                 .map(|l| l - reserved_output - safety_reserve)        // saturating
+  match (model_budget, max_input_tokens) {
+    (Some(a), Some(b)) => Some(min(a, b)),   // lấy giá trị nhỏ nhất đã xác minh
+    (Some(a), None)     => Some(a),
+    (None,    Some(b))  => Some(b),
+    (None,    None)     => None,             // KHÔNG có giá trị nào đã xác minh
+  }                                                                   // dòng 25-37
+</code></pre>
+<p>Ba quyết định đáng chú ý: (1) ước lượng <b>cố ý thận trọng và bất biến theo provider</b> — chú thích tại dòng 3-4 nói rõ tokenizer thật là phase sau; (2) dùng <code>saturating_sub</code> nên không bao giờ tràn; (3) quy tắc <b>"không có giới hạn đã xác minh thì trả None"</b> — và <code>build_context</code> biến <code>None</code> thành lỗi <code>ContextError::UnknownContextLimit</code> (<code>context_builder.rs:110-113</code>), không bao giờ tự chế ra một cửa sổ mặc định. Cả ba đều được test tại <code>token_budget.rs:44-87</code>.</p>
+
+<h3>5.3 History và đơn vị nguyên tử</h3>
+<p><code>HistoryMessage</code> (<code>history/message.rs:8-11</code>) là một message bền vững chưa render. <code>block_tokens</code> (27-37) tính token theo từng loại block: Text/Reasoning theo text, ToolCall = token(tool_name) + token(arguments), ToolResult = token(content).</p>
+<p>Điểm sức mạnh nằm ở <code>history/unit.rs</code> (446 LOC). <code>ToolExchange</code> có <b>field private</b> (<code>unit.rs:39-42</code>) nên không thể tồn tại nửa vời:</p>
+<table>
+<tr><th>Invariant</th><th>Cơ chế</th><th>Code</th></tr>
+<tr><td>Không có call mà không có result</td><td>chỉ dựng qua <code>ToolExchange::pair()</code>, kiểm tra id khớp khi cả hai có id</td><td class="mono">unit.rs:47-58</td></tr>
+<tr><td>Call lơ lửng ở cuối history</td><td><code>flush_pending</code> → <code>UnpairedToolCall</code></td><td class="mono">unit.rs:322-329, 331-339</td></tr>
+<tr><td>Result không có call</td><td><code>UnpairedToolResult</code></td><td class="mono">unit.rs:298-307</td></tr>
+<tr><td>Compaction không tách cặp</td><td><code>drop_oldest_units</code> xóa <b>cả unit</b>, tính token của cả call+result</td><td class="mono">unit.rs:270-279, 133-148</td></tr>
+<tr><td>System row không bị thăng cấp</td><td><code>ChatRole::System =&gt; {}</code> — bỏ qua có chủ ý</td><td class="mono">unit.rs:257-260</td></tr>
+</table>
+<p><code>units_from_history</code> (219-265) ghép message thành 6 biến thể <code>ContextUnit</code> (98-117): <code>UserTurn</code>, <code>AssistantTurn</code>, <code>ToolExchange</code>, <code>RuntimeObservation</code>, <code>VerificationObservation</code>, <code>Summary</code>. Việc ghép result với call dùng đối chiếu id, có fallback cho call không mang id (<code>unit.rs:294-297</code>) — phù hợp với provider bỏ trống id.</p>
+
+<h3>5.4 Evidence: thẩm quyền, provenance, xung đột</h3>
+<p>Đây là học thuyết cốt lõi của cả hệ thống, được viết thẳng vào <code>evidence/mod.rs:3-14</code>:</p>
+<pre><code>Runtime/verification  &gt;  Compiler/LSP  &gt;  Source/AST
+        &gt;  Static relation  &gt;  Architecture inference  &gt;  LLM inference
+
+mức trí tuệ:  L1 (điều gì là đúng)  &gt;  L2 (điều gì nối với nhau)  &gt;  L3 (điều đó có nghĩa gì)
+</code></pre>
+<p><b>Authority được suy ra, không phải do caller chọn.</b> <code>EvidenceSource::authority()</code> (<code>evidence/source.rs:57-63</code>) ánh xạ cứng: RuntimeVerification | CompilerLsp | SourceAst → <code>L1</code>; StaticRelation → <code>L2</code>; ArchitectureInference | LlmInference → <code>L3</code>. <code>rank()</code> (45-54) cho giá trị 6..1, và <code>Authority::rank()</code> (<code>authority.rs:31-37</code>) cho L1=3 &gt; L2=2 &gt; L3=1. Thứ tự là toàn phần và bất biến, có test tại <code>source.rs:107-113</code> và <code>authority.rs:81-87</code>.</p>
+<p><b>Provenance là cổng bắt buộc</b> (<code>evidence/provenance.rs</code>): <code>Provenance::is_complete()</code> (112-114) đòi đủ <code>workspace</code> + <code>path</code> + <code>content_hash</code>. Chú thích tại dòng 7-9 nêu lý do thiết kế quan trọng: <b>quyết định vô hiệu hoá dựa trên content hash chứ không phải mtime hay git revision</b>, "vì một workspace bẩn vẫn phải được hiểu đúng". <code>CodeRange::new</code> (45-65) từ chối khoảng đảo ngược.</p>
+<p><b>Xung đột giải quyết bằng hàm thuần, không theo thứ tự chèn.</b> Thứ tự sức mạnh là chuỗi so sánh 4 tầng tại <code>evidence/evidence.rs:200-207</code>:</p>
+<pre><code>authority rank  →  source rank  →  confidence (total_cmp)  →  id nhỏ hơn thắm
+</code></pre>
+<p><code>EvidenceSet</code> (239-335) vận hành như sau: <code>insert</code> (261-278) trả <code>Kept / Overridden / Unscoped</code>; <code>resolutions</code> (290-312) nhóm theo <code>EvidenceSubject</code> trong <code>BTreeMap</code> nên thứ tự luôn chuẩn, mỗi subject cho đúng một winner cùng danh sách <code>overridden</code>; <code>authoritative</code> (325-334) lọc winner thỏa <code>is_authoritative()</code> = <code>provenance.is_complete() &amp;&amp; freshness.is_fresh()</code> (171-173). <b>Bằng chứng stale, xung đột hoặc thiếu provenance không bao giờ tới được model</b>.</p>
+<p>Điểm tinh tế: <code>insert</code> vẫn <b>lưu</b> bằng chứng bị ghi đè và chỉ báo trạng thái qua <code>EvidenceOutcome</code>, thay vì loại bỏ — nhờ vậy người đọc vẫn thấy "đã có ai nói khác", đúng tinh thần "được báo cáo, không bao giờ bị gộp âm thầm" (<code>ARCHITECTURE.md:58-59</code>).</p>
+
+<h3>5.5 Working set: theo task, sống dai qua restart</h3>
+<p><code>WorkingSet</code> (<code>working_set/mod.rs:117-128</code>) mang 9 trường trạng thái. Ràng buộc mạnh nhất là <b>task scope</b>: <code>ensure_scope</code> (327-335) so <code>origin.id</code> với <code>self.task.id</code> và trả <code>WorkingSetError::ForeignTask</code> nếu lệch — mọi mutation (<code>apply_observation</code>, <code>apply_verification</code>, <code>record_hash</code>, <code>activate_symbol</code>, <code>note_hypothesis</code>, <code>ask_question</code>, <code>resolve_question</code>) đều đi qua nó.</p>
+<table>
+<tr><th>Hành vi</th><th>Quy tắc</th><th>Code</th></tr>
+<tr><td>Observation có path</td><td>upsert vào <code>active_files</code>; nếu <code>mutating</code> thì upsert thêm vào <code>changed_files</code> và tăng <code>effect_revision</code></td><td class="mono">mod.rs:208-233</td></tr>
+<tr><td>Chỉ giữ verification fail</td><td>verification pass không được lưu vào state</td><td class="mono">mod.rs:237-247</td></tr>
+<tr><td>Ghi hash cho file chưa quan sát</td><td><code>UnknownFile</code> — không insert âm thầm</td><td class="mono">mod.rs:252-273</td></tr>
+<tr><td>Trùng file</td><td>giữ quan sát mới nhất (<code>upsert_file</code> retain + push)</td><td class="mono">mod.rs:339-342</td></tr>
+<tr><td>Hypothesis</td><td>luôn mang <code>confidence</code> + <code>evidence: Vec&lt;String&gt;</code>, không bao giờ lưu như sự thật</td><td class="mono">mod.rs:83-88</td></tr>
+</table>
+<p><b>Snapshot bền vững</b> (<code>working_set/snapshot.rs</code>): <code>WORKING_SET_SCHEMA_VERSION = 1</code> (19), <code>capture</code> (43-57), <code>validate</code> từ chối schema lạ (60-68), <code>restore</code> (99-114) khôi phục và <b>lấy danh tính task từ snapshot</b>. Điểm hay nhất là <code>revalidate</code> (121-151): nhận một closure <code>&amp;mut dyn FnMut(&amp;str) -&gt; Option&lt;ContentHash&gt;</code> để lấy hash hiện tại, rồi <b>xoá</b> mọi entry có hash đã dịch chuyển hoặc file biến mất, ghi lại vào <code>WorkingSetInvalidation { stale_files, missing_files }</code>. File không có hash thì không thể so sánh nên được giữ nguyên. Đây chính là nơi "restart không được tin tuyệt đối vào trạng thái đã lưu" được cài đặt.</p>
+
+<h3>5.6 Planner: tất định từ bằng chứng</h3>
+<p>Planner <b>không bao giờ</b> trả lời "dùng level L2"; nó trả <code>RetrievalPlan { primary, supporting, verification, targets, depth, budget }</code> (<code>planner/plan.rs:124-135</code>).</p>
+<p><b>Tokenizer</b> (<code>planner/architecture.rs:563-584</code>): tách CamelCase (<code>ContextPort → context, port</code>), giữ chữ Unicode để từ tiếng Việt sống sót, bỏ token &lt; 3 ký tự, dedup qua <code>BTreeSet</code> → thứ tự luôn chuẩn. <code>ROUTING_STOPWORDS</code> (594-602) loại cả từ meta tiếng Anh lẫn tiếng Việt ("sửa", "lỗi", "thêm", "tìm"…) vì chúng mô tả hành động chứ không mô tả miền.</p>
+<p><b>Định tuyến idf</b> (<code>architecture.rs:492-535</code>): trọng số cố định <code>package 8 &gt; responsibility 4 &gt; symbol 2 &gt; path 1</code> (205-213), điểm <code>score += weight × idf</code> với <code>idf = ln(1 + N/(1+df))</code> (513-514). Ý nghĩa: một token biết ở mọi capability thì không thể đẩy bất kỳ capability nào lên. Hoàn toàn tất định — test <code>same_facts_produce_the_same_analysis_and_plan</code> và <code>deterministic_ordering</code> chứng minh thứ tự chèn không ảnh hưởng kết quả.</p>
+<table>
+<tr><th>Bước</th><th>Hàm</th><th>Quy tắc chính</th><th>Code</th></tr>
+<tr><td>Intent</td><td><code>classify_intent</code></td><td>lexicon đếm hit; hòa theo thứ tự lexicon FIX &gt; VERIFY &gt; REFACTOR &gt; ADD &gt; UNDERSTAND; không khớp → <code>Understand</code></td><td class="mono">intent.rs:160-176</td></tr>
+<tr><td>Scope</td><td><code>classify_scope</code></td><td>đơn điệu theo <code>ScopeSignals { symbols, files, components, areas }</code>; <code>areas≥3</code>→S4, <code>files&gt;4</code>→S3, <code>files&gt;1</code>→S2</td><td class="mono">scope.rs:87-110</td></tr>
+<tr><td>Risk</td><td><code>derive_risk</code></td><td>7 chiều có cấu trúc; khớp token <b>hoặc</b> mẫu trong path; <code>state_mutation</code> ≥ Medium nếu intent ghi, nâng High nếu persistence/concurrency cao</td><td class="mono">risk.rs:165-298</td></tr>
+<tr><td>Target</td><td><code>analyze</code></td><td>chấm <code>matched.score + 4.0×hits</code> (responsibility), <code>+2.0×hits</code> (symbol), <code>+1.0×hits</code> (subsystem); dedup, cắt còn 24</td><td class="mono">task.rs:128-205</td></tr>
+<tr><td>Plan</td><td><code>build_plan</code></td><td>mix cứng theo phase; failure ép thêm L2; surprise chèn L3; rủi ro High → verification L1 bắt buộc</td><td class="mono">plan.rs:150-219</td></tr>
+</table>
+<p><b>Mix theo phase</b> (<code>plan.rs:138-147</code>) đúng như <code>agent_phase.rs:7-13</code> mô tả: UNDERSTAND/PLAN → L3+L2; IMPLEMENT → L2+L1; VERIFY/REPAIR → L1+L2. Budget theo scope: S0/S1 = 6 file + 12 symbol, S4 = 24 file + 48 symbol (<code>plan.rs:96-109</code>).</p>
+<p><b>Cổng chặn suy diễn LLM</b> (<code>planner/inference.rs</code>): <code>validate_inference</code> (57-86) từ chối giả thuyết không có evidence (<code>NoEvidence</code>), trích evidence không tồn tại (<code>UnknownEvidence</code>), hoặc mọi evidence đều stale/thiếu provenance (<code>NoAuthoritativeEvidence</code>). <code>reconcile_claim</code> (132-171) trả <code>Consistent / Conflicted / Stale</code> — L1/L2 luôn thắng L3, kẻ thua được báo cáo chứ không bao giờ bị gộp.</p>
+
+<h3>5.7 Context Pack: đóng gói ngân sách theo section</h3>
+<p>Pack thay thế ý tưởng "đổ hết L1/L2/L3 vào prompt" bằng <b>12 section cố định</b> theo thứ tự chuẩn (<code>pack/mod.rs:40-53</code>, <code>ALL</code> tại 57-70, <code>order()</code> 73-88): Task → Architecture → Flow → Primary → Symbols → Dependencies → ChangedState → FailedVerification → Invariants → OpenQuestions → Hypotheses → Evidence.</p>
+<p><b>Chia ngân sách</b> (<code>pack/budget.rs:32-44</code>) là số nguyên cố định, không thương lượng được: instructions 10 · task 3 · architecture 10 · relations 10 · source 30 · working set 7 · history 10 · safety reserve 20. <code>section_cap()</code> (47-62) ánh xạ 12 section vào 5 share, và <code>history_cap()</code> (74-76) tách riêng để <b>lịch sử cũ không bao giờ ăn vào phần source</b>.</p>
+<p><b>Pipeline xây pack</b> (<code>pack/build.rs:57-87</code>) gồm năm bước tất định:</p>
+<pre><code>add_task → add_working_set → add_evidence → add_architecture
+    → rank_candidates   (điểm số + thứ tự toàn phần)
+    → apply_locality_caps  (max_files / max_symbols từ plan hoặc 6/12 mặc định)
+    → compact_candidates  (dedupe theo subject + identity)
+    → select_candidates   (chi tiêu từng section với budget riêng)
+    → group_sections      (chỉ giữ section không rỗng)</code></pre>
+<p><b>Hàm điểm</b> (<code>pack/candidate.rs:93-117</code>) là hằng số công khai:</p>
+<pre><code>score = authority(3.0 nếu không ref) + token_relevance(≤2.0)
+      + target_relevance(1.5 khớp path/symbol, 0.5 khớp text)
+      + freshness(1.0 nếu có ref, 0.5 nếu không) + risk(0.5 cho Invariants/FailedVerification khi risk cao)
+      − tokens/64</code></pre>
+<p>Người chọn (<code>select_candidates</code>, 141-184) duyệt từng section, sort theo mandatory → score → authority → text, rồi <b>luôn cho candidate bắt buộc lọt</b> kể cả khi vượt cap (dòng 168). Candidate bắt buộc là: thay đổi hiện tại, verification fail, câu hỏi mở, hypothesis, và chính task (<code>build.rs:141, 160, 192, 203, 220</code>).</p>
+<p><b>Compaction</b> (<code>pack/compact.rs</code>) chạy đúng thứ tự cố định (1-10): dedupe candidate theo <code>(section.order, subject)</code> rồi theo identity, với <b>set identity riêng cho section Evidence</b> vì đó là chỉ mục provenance (28-59); <code>compact_units</code> (66-120) gộp tool exchange trùng chữ ký, gộp observation/verification/summary liên tiếp trùng nhau, và loại turn rỗng — <b>không có LLM summary nào tham gia</b>.</p>
+<p><b>Render</b> (<code>pack/render.rs</code>) là 15 dòng thuần: header cố định <code>PACK_HEADER</code> (11-12), rồi mỗi section là một khối <code>## Title</code> với mỗi entry một dòng <code>- text</code> kèm provenance tag. <code>PackRef::tag()</code> (<code>mod.rs:123-141</code>) sinh chuỗi <code>[L1 source_ast] path#symbol hash=… confidence=0.87 reason=…</code> — mỗi dòng context đều tự mang nguồn.</p>
+<div class="note">
+<b>Điểm nhất quán đáng khen:</b> test <code>source_budget_is_not_eaten_by_history</code> (<code>tests/context_pack.rs:268-308</code>) dựng 20 message cũ dài 400 ký tự, ép <code>DropOldestHistory</code>, rồi assert <code>dropped_history &gt; 0</code> <b>và</b> đoạn text của evidence L1 vẫn nằm nguyên trong system message đầu tiên, cùng input hiện tại nằm ở message cuối. Đó là bằng chứng thực nghiệm cho bất biến "input không bao giờ bị hy sinh, pack không bao giờ bị lịch sử chiếm".
+</div>
+
+<h3>5.8 build_context — hợp đồng lắp ráp</h3>
+<p>Hàm trung tâm của crate, <code>context_builder.rs:91-201</code>, thực thi theo đúng thứ tự:</p>
+<ol>
+<li>Từ chối input rỗng (<code>EmptyInput</code>, dòng 92-94) và working set lệch task (<code>TaskScopeMismatch</code>, 95-108) — <b>kiểm tra trước khi tính toán</b>.</li>
+<li>Lấy <code>available_input_tokens()</code>, <code>None</code> → <code>UnknownContextLimit</code> (110-113).</li>
+<li>Dựng system text: <code>instructions.system_prompt()</code>, nếu có pack thì nối <code>render_pack</code> bằng <code>"\n\n"</code> (115-126).</li>
+<li>Tính <code>fixed = system_tokens + input_tokens</code> (127-129) — <b>pack nằm trong phần cố định, không nằm trong phần có thể cắt</b>.</li>
+<li><code>units_from_history</code> → <code>compact_units</code> → cắt hoặc từ chối (131-161).</li>
+<li>Trả về <code>BuiltContext</code> kèm <code>authoritative_evidence</code>, <code>pack_tokens</code>, <code>pack_sections</code> (185-200).</li>
+</ol>
+<div class="note">
+<b>Fallback có chủ đích:</b> nếu lịch sử bị lỗi (tool call không có result), <code>build_context</code> <b>không panic</b> mà rơi về <code>legacy_history</code> (162-167, 210-259) — cắt theo từng message thay vì theo unit. Bình luận tại dòng 163-164 nói rõ lý do: lịch sử malformed không thể nén nguyên tử, nên phải dùng đường cắt per-message. Hàm này cũng loại message có block rỗng (249-251) vì provider có thể trả về turn không text, không reasoning, không tool call.
+</div>
+
+<h2 id="memory">6. wind-memory — bằng chứng chạy được, bài học có phạm vi</h2>
+
+<p>Crate này gom dữ liệu từ các run đã kết thúc thành <b>bài học có nguồn</b>, rồi cho phép truy hồi bài học đó dưới phạm vi hẹp. Nguyên tắc dẫn dắt viết ở <code>README.md:3-4</code>: <b>memory là reference data — không bao giờ là system instruction và không bao giờ thay thế nguồn sự thật</b>.</p>
+
+<h3>6.1 Collection: bundle bền vững và idempotent</h3>
+<p><code>RunEvidenceBundle</code> (<code>collection/mod.rs:155-187</code>) là bản ghi đã redact của một run, gồm 15 trường: spec, versions, revisions, receipts, model requests, artifacts, cost, timing, verdict, feedback, status, classification, redacted, <code>unknown_fields</code>, <code>excluded_private_fields</code>.</p>
+<table>
+<tr><th>Invariant</th><th>Cơ chế</th><th>Code</th></tr>
+<tr><td>Idempotent theo <code>(run_id, bundle_version)</code></td><td><code>EvidenceCollector::collect</code> tra <code>BTreeMap</code> trước; trùng → trả bundle cũ với <code>duplicate=true, cost_recorded=false</code></td><td class="mono">collection/mod.rs:286-294</td></tr>
+<tr><td>Thiếu bằng chứng ≠ bỏ run</td><td>ghi tên field vào <code>unknown_fields</code>, status thành <code>Partial</code> vẫn giữ run</td><td class="mono">collection/mod.rs:296-348</td></tr>
+<tr><td>Không bao giờ thu chain-of-thought</td><td>chỉ ghi <code>excluded_private_fields = ["model.private_chain_of_thought"]</code>; schema không có ô chứa nó</td><td class="mono">collection/mod.rs:331-334</td></tr>
+<tr><td>Nguồn nhạy cảm siết mức phân loại</td><td><code>classification.strictest(Sensitive)</code> khi có sensitive source hoặc artifact nhạy cảm</td><td class="mono">collection/mod.rs:337-342</td></tr>
+<tr><td>Bundle nhạy cảm không seed skill</td><td><code>is_shareable()</code> = không phải <code>Sensitive</code></td><td class="mono">collection/mod.rs:191-193</td></tr>
+</table>
+
+<h3>6.2 Privacy, queue và retention</h3>
+<p><b>Redaction</b> (<code>privacy.rs:68-99</code>) xử lý từng dòng, phân loại thành <code>Marker</code> (marker mở đầu bí mật → redact cả phần đuôi dòng) hoặc <code>Assignment</code> (chỉ redact giá trị, giữ nguyên tên khóa). Tám marker: <code>token, secret, password, passwd, authorization, api_key, apikey, access_key</code> (38-47). <code>Classification::strictest</code> (27-34) cho quy tắc gộp: <code>Sensitive</code> thắng mọi thứ.</p>
+<p><b>LearningQueue</b> (<code>queue.rs</code>) là kênh phụ có ngân sách, chống "người học học từ người học" sinh chuỗi task vô hạn. Bốn giới hạn (<code>queue.rs:64-84</code>): <code>queue_capacity=32</code>, <code>max_candidates=16</code>, <code>max_depth=2</code>, <code>max_passes=64</code>. <code>enqueue</code> (123-139) trả <code>Admission::Dropped(reason)</code> thay vì nới lỏng; <code>take_next</code> (143-151) ưu tiên failure (priority 3) hơn success (priority 1).</p>
+<p><b>ArtifactRetention</b> (<code>retention.rs:29-105</code>) là sổ đếm tham chiếu: <code>hold</code> ghim, <code>release</code> nhả một holder, <code>release_holder</code> nhả tất cả ref của một holder bị revoke, <code>reclaimable</code> trả về artifact không còn holder nào giữ. Việc xóa thật thuộc composition root, không thuộc crate này.</p>
+
+<h3>6.3 Vòng đời lesson</h3>
+<p><code>LessonStatus</code> (<code>lessons/mod.rs:15-24</code>): <code>PROPOSED → VALIDATED → ACTIVE → DEPRECATED → REVOKED</code>, chỉ <code>ACTIVE</code> mới truy hồi được (<code>is_retrievable</code>, 28-30).</p>
+<table>
+<tr><th>Chuyển tiếp</th><th>Điều kiện</th><th>Code</th></tr>
+<tr><td><code>propose</code></td><td>luôn bắt đầu <code>Proposed</code>, confidence 20, <code>hypothesis=true</code></td><td class="mono">lessons/mod.rs:160-187</td></tr>
+<tr><td><code>validate</code></td><td>≥ <code>MIN_INDEPENDENT_RUNS=2</code> run độc lập, không mâu thuẫn; confidence ≥ 60, <code>hypothesis=false</code></td><td class="mono">lessons/mod.rs:216-240, 153</td></tr>
+<tr><td><code>activate</code></td><td>từ <code>Validated</code>, chưa hết hạn, confidence ≥ <code>MIN_ACTIVE_CONFIDENCE=50</code></td><td class="mono">lessons/mod.rs:243-271, 156</td></tr>
+<tr><td><code>deprecate</code> / <code>revoke</code></td><td>ghi lý do, tăng <code>version</code>, dấu thời gian</td><td class="mono">lessons/mod.rs:274-289</td></tr>
+<tr><td><code>refresh</code></td><td>cập nhật <code>source_revision</code> khi nguồn đổi</td><td class="mono">lessons/mod.rs:292-295</td></tr>
+</table>
+<p><b>Phạm vi</b> (<code>LessonScope</code>, 34-47) có 5 trục: user, project, app, version, channel. <code>matches()</code> (63-69) dùng <code>matches_axis</code> (88-93): trục <code>None</code> ở lesson nghĩa là "không hẹp hơn" và luôn khớp — đây chính là cơ chế chặn bài học của dự án A rò sang dự án B.</p>
+
+<h3>6.4 Retrieval và invalidation</h3>
+<p><code>retrieve</code> (<code>retrieval/mod.rs:121-183</code>) áp sáu bộ lọc theo thứ tự, mỗi bộ lọc ghi lý do loại vào <code>RetrievalReport.excluded</code> với 6 biến thể <code>Exclusion</code> (56-63): OutOfScope → NotActive → Expired → LowConfidence → NotApplicable → StaleRevision. Kết quả sort theo confidence giảm dần rồi theo id, cắt ở <code>max_results</code>. Mọi lesson trả về đều có <code>reference_only = true</code> (175) và render qua <code>as_context_note()</code> với tiền tố <code>"REFERENCE (not an instruction) [id]: …"</code> (93-98) — <b>ràng buộc được viết thẳng vào mã, không chỉ vào tài liệu</b>.</p>
+<p><code>invalidate</code> (<code>invalidation/mod.rs:119-198</code>) xử lý <code>SourceChange</code>: bài học bị <b>đối chứng trực tiếp</b> thì <code>revoke</code> (không bao giờ tái sử dụng), bài học chỉ bị đổi revision thì <code>deprecate</code>. Sau đó nó quét <code>ContextRefs</code>: ref không pinned bị xoá và ghi vào <code>invalidated_refs</code>, còn ref <b>pinned</b> thì đưa vào <code>pinned_needing_revalidation</code> thay vì bị sửa âm thầm — đúng như <code>ARCHITECTURE.md:28-30</code> mô tả.</p>
+
+<h2 id="skills">7. wind-skills — skill là package, không phải authority</h2>
+
+<h3>7.1 Manifest: hợp đồng khai báo đầy đủ</h3>
+<p><code>SkillManifest</code> (<code>manifest/mod.rs:96-118</code>) có 14 trường: schema_version, id, version, description, triggers, input_schema, output_schema, required_tools, permissions, supported_app_versions, dependencies, verification, failure_modes, resource_limits. Chú thích đầu file (3-7) nhấn mạnh: <b>không chứa executable ẩn và không tự cấp quyền</b>.</p>
+<p><code>validate()</code> (137-176) kiểm tra theo thứ tự: schema version, id không rỗng, version đúng chuẩn semver ba thành phần (<code>parse_version</code>, 185-194), có ít nhất một trigger, cả hai schema phải khai báo <code>type = "object"</code> (<code>is_object_schema</code>, 180-182), tên tool không rỗng, và cả ba <code>resource_limits</code> phải &gt; 0.</p>
+<p><b>Provenance và trần tin cậy</b> (<code>manifest/provenance.rs</code>): <code>TrustLevel</code> là Verified / Generated / Untrusted (9-16). <code>effective_trust()</code> (53-62) lấy trần theo nguồn — <code>builtin*</code> → Verified, <code>intent*</code> → Generated, còn lại → Untrusted — rồi chạy <code>declared_trust.cap(ceiling)</code> (20-32). Kết quả: <b>provenance chỉ có thể hạ tin cậy, không bao giờ nâng</b>. Song song, <code>detected_injections()</code> (65-73) quét 13 marker như <code>ignore previous</code>, <code>system:</code>, <code>override policy</code>, <code>sudo</code> trong note và <b>báo cáo chứ không tuân theo</b>.</p>
+
+<h3>7.2 Resolver: fail-closed với đường dẫn phụ thuộc</h3>
+<p><code>resolve</code> (<code>resolver/mod.rs:128-253</code>) chạy DFS (<code>visit</code>, 255-288) theo thứ tự phụ thuộc trước, phát hiện chu trình bằng stack <code>visiting</code> và trả <code>DependencyCycle { path }</code> với đường đi đầy đủ. Sau đó, với mỗi skill theo thứ tự, nó kiểm tra lần lượt: manifest hợp lệ → hỗ trợ app version → dependency tồn tại / đúng version / đúng hash → tool tồn tại / đủ version / đúng hash → không xung đột exclusive. Mọi lỗi đều kèm <b>dependency path</b> giải thích tại sao không resolve được.</p>
+<table>
+<tr><th>Điều kiện</th><th>Lỗi</th><th>Code</th></tr>
+<tr><td>Manifest trùng id</td><td><code>Conflict { resource: "duplicate manifest id" }</code></td><td class="mono">resolver/mod.rs:135-141</td></tr>
+<tr><td>Chu trình phụ thuộc</td><td><code>DependencyCycle { path }</code></td><td class="mono">resolver/mod.rs:265-269</td></tr>
+<tr><td>Thiếu tool hoặc thiếu manifest</td><td><code>MissingTool { path }</code></td><td class="mono">resolver/mod.rs:205-209, 274-278</td></tr>
+<tr><td>Version không tương thích</td><td><code>IncompatibleVersion</code></td><td class="mono">resolver/mod.rs:181-188, 210-217</td></tr>
+<tr><td>Hash không khớp</td><td><code>HashMismatch</code></td><td class="mono">resolver/mod.rs:189-198, 218-225</td></tr>
+<tr><td>Hai skill giành tool exclusive</td><td><code>Conflict { first, second, resource }</code></td><td class="mono">resolver/mod.rs:227-235</td></tr>
+<tr><td>App version không hỗ trợ</td><td><code>UnsupportedAppVersion</code></td><td class="mono">resolver/mod.rs:163-169</td></tr>
+</table>
+<p>Đầu ra là <code>ResolvedSet</code> bất biến (97-125) với thứ tự phụ thuộc trước và <code>digest</code> của cả tập, tính từ chuỗi <code>id@version#digest;</code> nối tiếp (341-352). Pin được ghi ở dạng đó — đúng <code>ARCHITECTURE.md:15-16</code>.</p>
+
+<h3>7.3 Registry và generation</h3>
+<p><code>SkillRegistry</code> (<code>registry/mod.rs</code>) có 4 trạng thái cài đặt: Installed, Beta, Disabled, Revoked (18-26). <code>install</code> (114-120) và <code>stage_beta</code> (123-129) cùng gọi <code>install_with</code>, từ chối cài lại skill đã revoke (140-145) và <b>từ chối downgrade</b> — buộc phải qua <code>rollback</code> (150-155). Mọi mutation đều đi qua <code>record()</code> (298-315) nên event gắn liền chặt chẽ với thay đổi trạng thái. <code>effective_pins()</code> (285-296) cho phép <code>revoke</code> ghi đè pin của task đang chạy như một cơ chế khẩn cấp duy nhất.</p>
+<p><code>generate</code> (<code>generation/mod.rs:215-364</code>) dựng manifest rồi chạy 7 kiểm tra: manifest, tool availability, app version, no_hidden_executable, permissions, và ba fixture check (positive / negative / independent evidence) chỉ chạy khi các check tĩnh đã đạt (319). Kết luận (<code>346-353</code>): có capability gap hoặc permission bị từ chối hoặc check fail → <code>Blocked</code>; có code thực thi → <code>AwaitingIsolatedExecution</code>; còn lại → <code>ValidatedForCurrentTools</code>.</p>
+<p>Ba cơ chế an toàn đáng chú ý: <code>GenerationPolicy::decide</code> (89-111) trả <code>RequiresUserGrant</code> cho mọi permission mới — <b>tuyệt đối không auto-grant</b>; <code>detect_hidden_executable</code> (367-385) quét 9 marker như <code>eval(</code>, <code>curl |</code>, <code>powershell -enc</code>, <code>| bash</code>; và <code>stable_install_allowed</code> (185-188) yêu cầu mọi permission đều đã được grant.</p>
+
+<h3>7.4 Gói builtin repo-tour/1.0.0</h3>
+<p>Bộ dữ liệu mẫu, không phải crate. Nó là ví dụ tham chiếu cho một manifest hoàn chỉnh:</p>
+<table>
+<tr><th>Thuộc tính</th><th>Giá trị</th><th>File</th></tr>
+<tr><td>Định danh</td><td><code>repo-tour@1.0.0</code>, schema 1</td><td class="mono">manifest.toml:1-3</td></tr>
+<tr><td>Triggers</td><td>"tour the repository", "explain this repo", "repo overview"</td><td class="mono">manifest.toml:5</td></tr>
+<tr><td>Permissions</td><td><code>repo.read</code>, <code>code_index.read</code> — chỉ đọc</td><td class="mono">manifest.toml:6</td></tr>
+<tr><td>Tool</td><td><code>repo.read</code> v1 và <code>code_index.query</code> v1, đều không exclusive</td><td class="mono">manifest.toml:35-45</td></tr>
+<tr><td>Failure modes</td><td>quyền bị từ chối · index cũ · path ngoài project root</td><td class="mono">manifest.toml:9-13</td></tr>
+<tr><td>Giới hạn tài nguyên</td><td>15.000 ms · 128 MB · 256 KiB output</td><td class="mono">manifest.toml:30-33</td></tr>
+<tr><td>Provenance</td><td>nguồn <code>builtin</code> → trần <code>VERIFIED</code>; ghi rõ "không mạng, không executable sinh ra"</td><td class="mono">provenance.json:4-10</td></tr>
+</table>
+<p><code>SKILL.md</code> có 5 mục: When to use, When not to use, Preconditions, Sequence (4 bước), Acceptance, Recovery. Điểm đáng chú ý nằm ở <b>Acceptance và Recovery</b>: mọi claim phải trích đường dẫn có thật trong index, thông tin chưa biết phải báo <i>unknown</i> chứ không bịa, và khi index cũ thì refresh một lần rồi trả tour <b>partial</b> đánh dấu vùng thiếu là unknown. Nếu <code>repo.read</code> bị từ chối thì dừng và xin grant — không fallback sang executable ẩn.</p>
+<p>Fixture (<code>tests/fixture.json</code>) có 1 case dương và 2 case âm, kèm trường <code>independence: "fixtures run against the code index, not the skill's own summary"</code> — khớp với check <code>independent_evidence</code> mà generator bắt buộc phải vượt.</p>
+
+<h2 id="evolution">8. wind-evolution — tiến hoá an toàn trong vùng beta</h2>
+
+<p>Crate không sở hữu bảng nào và không thực thi I/O. Nó chỉ <i>ghi nhận trạng thái mà những nơi khác chứng minh được</i>: isolation thuộc <code>wind-platform</code>, quyền promotion thuộc <code>wind-supervisor</code>, phán quyết độc lập thuộc <code>wind-evaluation</code> (<code>ARCHITECTURE.md:8-12</code>).</p>
+
+<h3>8.1 Candidate bundle bất biến theo digest</h3>
+<p><code>CandidateState</code> (<code>candidates/mod.rs:20-35</code>) có 10 trạng thái, trong đó <code>Stable</code>, <code>Rejected</code>, <code>Deprecated</code> là terminal. <code>allows()</code> (47-72) liệt kê tường minh <b>16 cạnh hợp lệ</b>; mọi cạnh khác — kể cả cạnh bị bỏ qua — bị từ chối.</p>
+<pre><code>DRAFT → BUILT → CONTRACT_PASSED → EVALUATING → BETA_READY
+      → BETA_ACTIVE → USER_ACCEPTED → STABLE
+      ↘ REJECTED (từ mọi trạng thái giữa)   ↘ DEPRECATED</code></pre>
+<p><b>Tính bất biến đến từ định danh.</b> <code>content_digest()</code> (172-175) gọi <code>validate()</code> rồi <code>digest_json</code> — SHA-256 trên JSON chuẩn hóa, tiền tố <code>sha256:</code> (<code>digest.rs:13-33</code>). Đổi một trường manifest bất kỳ sinh digest khác, nên mọi bằng chứng cũ mất hiệu lực. <code>evidence_is_bound()</code> (177-180) là cổng kiểm tra ràng buộc đó.</p>
+<table>
+<tr><th>Bước</th><th>Điều kiện bắt buộc</th><th>Code</th></tr>
+<tr><td><code>record_build</code></td><td><code>isolated_environment</code>, đúng deadline, 4 trường digest/lock không rỗng</td><td class="mono">candidates/mod.rs:198-228, 316-332</td></tr>
+<tr><td><code>pass_contract</code></td><td>contract + security đều pass; <b>fail thì chuyển thẳng <code>Rejected</code></b>, không trì hoãn</td><td class="mono">candidates/mod.rs:335-364</td></tr>
+<tr><td><code>mark_beta_ready</code></td><td>digest khớp, hard gate pass, evidence khớp artifact, holdout không rò</td><td class="mono">candidates/mod.rs:380-418</td></tr>
+<tr><td><code>activate_beta</code></td><td>chỉ từ <code>BetaReady</code></td><td class="mono">candidates/mod.rs:421-430</td></tr>
+</table>
+
+<h3>8.2 Experiment: đo trước và sau dưới cùng điều kiện</h3>
+<p><code>ExperimentPlan</code> (<code>experiments/mod.rs:74-85</code>) khóa cùng task set, model, config, environment và số lần lặp cho cả candidate lẫn baseline; <code>same_conditions()</code> (126-132) là hàm kiểm tra. <code>validate()</code> (88-122) từ chối digest trùng nhau và <code>repeats = 0</code>.</p>
+<p><b>Ngân sách settle đúng một lần</b> (<code>experiments/mod.rs:54-68</code>): <code>settle</code> lần hai → <code>AlreadySettled</code>; vượt reservation → <code>BudgetExceeded</code>. Đây là hiện thực hoá <code>ARCHITECTURE.md:31-32</code>.</p>
+<p><code>compare</code> (213-282) dùng thống kê thuần: mean (189-194) và độ lệch chuẩn mẫu (196-206). Improvement có dấu đúng hướng theo <code>lower_is_better</code> (242-249). Nếu bất kỳ metric nào thiếu mẫu hoặc chạy ít hơn <code>repeats</code>, kết quả là <code>Inconclusive</code> kèm unknown tường minh thay vì đoán (232-241, 262-263). Điểm hay: <b>một metric hồi quy làm cả phép thí nghiệm thành <code>Regressed</code></b> (264) — cải thiện cái này không cứu được cái khác. Confidence là giá trị tệ nhất theo <code>1 - hệ số biến thiên</code> (257-259).</p>
+
+<h3>8.3 Beta activation và rollback</h3>
+<p><code>BetaController::activate</code> (<code>activation/mod.rs:164-207</code>) kiểm tra theo thứ tự: kênh phải là <code>"beta"</code> → digest không rỗng → mọi health check phải <code>Healthy</code> → không có crash loop. Lỗi nào cũng dẫn tới <code>rollback_with_work</code>. <code>CrashLoopDetector::is_looping</code> (132-138) đếm crash trong cửa sổ trượt, ngưỡng là <b>vượt quá</b> <code>max_crashes</code>.</p>
+<p><b>Không hot patch</b> là bất biến được cài thành type: <code>PinReport</code> (78-91) có trường <code>hot_patched</code>, và <code>pins_preserved()</code> (94-100) luôn trả vector rỗng cùng ghi chú giải thích. Công việc đang chạy giữ release đã pin, công việc mới mới nhận bản mới — đúng <code>ARCHITECTURE.md:33-35</code>. <code>commit()</code> (237-240) xác nhận activation và dọn sạch lịch sử crash.</p>
+
+<h3>8.4 Proposals và digest</h3>
+<p><code>Proposal</code> (<code>proposals/mod.rs:34-42</code>) mang 3 loại: IntegrationCandidate, RuntimeFix, CapabilityGap (15-20), và bắt buộc có <code>evidence</code> không rỗng cùng <code>target_capability</code> (45-65). <code>ProposalBoard::propose</code> (114-124) <b>từ chối id trùng</b> thay vì thay thế âm thầm. <code>Proposal::capability_gap()</code> (69-83) sinh sẵn bằng chứng <code>tool:{missing_tool}</code> — đúng tinh thần "thiếu tool là khoảng trống năng lực, không phải lý do để bịa instruction".</p>
+
+<h2 id="ds">9. Bảng cấu trúc dữ liệu chính</h2>
+
+<table>
+<tr><th>Struct / Enum</th><th>Crate</th><th>Vai trò</th><th>File:dòng</th></tr>
+<tr><td><code>SessionState</code> (6 biến thể)</td><td>session</td><td>Từ vựng vòng đời session</td><td class="mono">domain/state.rs:7-17</td></tr>
+<tr><td><code>SessionCommand</code> (7 lệnh)</td><td>session</td><td>Lệnh lifecycle + ánh xạ event kind</td><td class="mono">domain/state.rs:38-73</td></tr>
+<tr><td><code>SessionRow</code></td><td>session</td><td>Row bền vững: state, revision, mode, lineage, archived_at</td><td class="mono">domain/rows.rs:15-26</td></tr>
+<tr><td><code>TurnRow</code> / <code>TaskRow</code> / <code>AgentRow</code></td><td>session</td><td>3 row con, cùng cấp <code>revision</code></td><td class="mono">domain/rows.rs:29-59</td></tr>
+<tr><td><code>SnapshotRow</code></td><td>session</td><td>Siêu dữ liệu: version, schema, cursor, checksum, rel_path</td><td class="mono">domain/rows.rs:72-81</td></tr>
+<tr><td><code>SessionView</code></td><td>session</td><td>Read model đầy đủ cho <code>session show</code></td><td class="mono">domain/view.rs:33-50</td></tr>
+<tr><td><code>SessionRecoveryReport</code></td><td>session</td><td>8 bộ đếm recovery</td><td class="mono">recovery/coordinator.rs:13-22</td></tr>
+<tr><td><code>SnapshotPayload</code></td><td>session</td><td>Dữ liệu dẫn xuất, <code>deny_unknown_fields</code></td><td class="mono">history/projection.rs:18-27</td></tr>
+<tr><td><code>ContextLimits</code></td><td>context</td><td>4 trường ngân sách; <code>None</code> = chưa xác minh</td><td class="mono">budget/token_budget.rs:12-21</td></tr>
+<tr><td><code>InstructionScope</code> (4 mức)</td><td>context</td><td>Thứ bậc precedence Product→TaskTurn</td><td class="mono">instruction/scope.rs:7-12</td></tr>
+<tr><td><code>InstructionSet</code></td><td>context</td><td>Append-only, field private, validate thứ tự</td><td class="mono">instruction/set.rs:37-39</td></tr>
+<tr><td><code>ContextUnit</code> (6 biến thể)</td><td>context</td><td>Đơn vị ngữ nghĩa của lịch sử</td><td class="mono">history/unit.rs:98-117</td></tr>
+<tr><td><code>ToolExchange</code></td><td>context</td><td>Field private — không thể tách call khỏi result</td><td class="mono">history/unit.rs:39-42</td></tr>
+<tr><td><code>Authority</code> (L1/L2/L3)</td><td>context</td><td>Thứ bậc trí tuệ, thứ tự toàn phần</td><td class="mono">evidence/authority.rs:18-25</td></tr>
+<tr><td><code>EvidenceSource</code> (6 biến thể)</td><td>context</td><td>Nguồn bằng chứng, rank 6..1, suy ra Authority</td><td class="mono">evidence/source.rs:19-32</td></tr>
+<tr><td><code>Provenance</code></td><td>context</td><td>workspace + path + content_hash (bắt buộc) + symbol/range/reason</td><td class="mono">evidence/provenance.rs:79-86</td></tr>
+<tr><td><code>Evidence</code> (field private)</td><td>context</td><td>Đơn vị bằng chứng; authority <b>suy ra</b> từ source</td><td class="mono">evidence/evidence.rs:83-91</td></tr>
+<tr><td><code>EvidenceSet</code></td><td>context</td><td>Nhóm theo subject, giải quyết xung đột tất định</td><td class="mono">evidence/evidence.rs:239-241</td></tr>
+<tr><td><code>WorkingSet</code></td><td>context</td><td>9 trường, mọi mutation qua <code>ensure_scope</code></td><td class="mono">working_set/mod.rs:117-128</td></tr>
+<tr><td><code>WorkingSetSnapshot</code></td><td>context</td><td>Dạng bền vững + <code>revalidate</code> sau restart</td><td class="mono">working_set/snapshot.rs:27-39</td></tr>
+<tr><td><code>TaskAnalysis</code></td><td>context</td><td>intent + scope + risk + matches + targets + unresolved tokens</td><td class="mono">planner/task.rs:40-51</td></tr>
+<tr><td><code>RetrievalPlan</code></td><td>context</td><td>primary / supporting / verification / targets / depth / budget</td><td class="mono">planner/plan.rs:124-135</td></tr>
+<tr><td><code>RiskProfile</code></td><td>context</td><td>7 chiều có cấu trúc, không phải điểm số</td><td class="mono">planner/risk.rs:89-97</td></tr>
+<tr><td><code>ContextPack</code> / <code>PackSection</code></td><td>context</td><td>12 section cố định + ngân sách riêng</td><td class="mono">pack/mod.rs:195-199, 179-182</td></tr>
+<tr><td><code>PackBudget</code></td><td>context</td><td>8 share cố định 10/3/10/10/30/7/10/20</td><td class="mono">pack/budget.rs:17-26</td></tr>
+<tr><td><code>RunEvidenceBundle</code></td><td>memory</td><td>15 trường, idempotent theo <code>(run_id, version)</code></td><td class="mono">collection/mod.rs:155-187</td></tr>
+<tr><td><code>Lesson</code> / <code>LessonScope</code></td><td>memory</td><td>5 trạng thái, 5 trục phạm vi, evidence đi kèm</td><td class="mono">lessons/mod.rs:119-150, 36-47</td></tr>
+<tr><td><code>LearningQueue</code></td><td>memory</td><td>4 ngân sách chống chuỗi học vô hạn</td><td class="mono">collection/queue.rs:88-93</td></tr>
+<tr><td><code>SkillManifest</code></td><td>skills</td><td>14 trường hợp đồng khai báo</td><td class="mono">manifest/mod.rs:96-118</td></tr>
+<tr><td><code>ResolvedSet</code> / <code>SkillPin</code></td><td>skills</td><td>Tập bất biến, pin <code>id@version#digest</code></td><td class="mono">resolver/mod.rs:97-101, 89-93</td></tr>
+<tr><td><code>GenerationReport</code></td><td>skills</td><td>7 check + capability gaps + quyền</td><td class="mono">generation/mod.rs:355-363</td></tr>
+<tr><td><code>CandidateManifest</code></td><td>evolution</td><td>18 trường, mọi thay đổi → digest mới</td><td class="mono">candidates/mod.rs:88-111</td></tr>
+<tr><td><code>CandidateState</code> (10 biến thể)</td><td>evolution</td><td>Lifecycle, 16 cạnh hợp lệ</td><td class="mono">candidates/mod.rs:23-34</td></tr>
+<tr><td><code>ExperimentComparison</code></td><td>evolution</td><td>Per-metric delta + confidence + unknowns + verdict</td><td class="mono">experiments/mod.rs:158-167</td></tr>
+<tr><td><code>ActivationOutcome</code></td><td>evolution</td><td>Kết quả kích hoạt kèm <code>PinReport</code></td><td class="mono">activation/mod.rs:105-113</td></tr>
+</table>
+
+<h2 id="danhgia">10. Điểm mạnh / điểm yếu / rủi ro / nợ kỹ thuật</h2>
+
+<h3>10.1 Điểm mạnh</h3>
+<div class="good">
+<b>Tách bạch quyết định và thực thi là nhất quán xuyên suốt.</b> Cả 5 crate đều có bảng "Decision | Owner" trong <code>ARCHITECTURE.md</code>, tách rõ "cái gì hợp lệ" (core) khỏi "ghi thành công thế nào" (repository). <code>wind-session</code> chuyển toàn bộ định nghĩa từ <code>wind-domain</code>/<code>wind-storage</code> vào trong capability và chỉ giữ trait — <code>ARCHITECTURE.md:56-60</code> mô tả đúng việc loại bỏ các bridge đó.
+</div>
+<div class="good">
+<b>Bất biến được cài thành type, không chỉ bằng quy ước.</b> <code>ToolExchange</code> có field private, <code>Evidence</code> có field private, <code>InstructionSet</code> append-only, <code>Authority</code> suy ra từ <code>EvidenceSource</code> chứ không nhận tham số, <code>PinReport.hot_patched</code> luôn rỗng. Ở những chỗ này, vi phạm bất khả thi ở mức biên dịch, không cần review thủ công.
+</div>
+<div class="good">
+<b>Tất định được thể chứng bằng test, không chỉ bằng tài liệu.</b> <code>tests/evidence_foundation.rs</code> chứng minh thứ tự chèn evidence không đổi kết quả; <code>tests/context_planner.rs:120</code> chứng minh cùng facts cho cùng plan; <code>context_pack.rs:198</code> chứng minh cùng facts cho pack giống hệt nhau; <code>resolver/mod.rs:367</code> chứng minh set digest bất biến khi đảo thứ tự input. 20 invariant trong <code>ARCHITECTURE.md</code> phần lớn có test tương ứng.
+</div>
+<div class="good">
+<b>Nguyên tắc "không đoán" được áp dụng nhất quán ở nhiều nơi.</b> Không có context limit thì báo lỗi chứ không tự chế cửa sổ; evidence thiếu provenance thì tồn tại nhưng không bao giờ authoritative; dữ liệu thiếu được ghi là <code>unknown</code> chứ không suy diễn; mẫu thống kê thiếu thì <code>Inconclusive</code> chứ không đoán. Cùng một tinh thần "unknown là giá trị hợp lệ" xuyên cả vùng.
+</div>
+<div class="good">
+<b>Không có stub nào.</b> <code>rg "todo!|unimplemented!" agent</code> trả về rỗng, và file lớn nhất là 691 LOC — dưới ngưỡng cảnh báo 700 của policy (<code>tests/architecture/file_size.rs:26</code>), không có mục nợ nào trong <code>architecture-debt.toml</code> cho vùng này.
+</div>
+
+<h3>10.2 Điểm yếu</h3>
+<div class="risk">
+<b>Trường dữ liệu chết.</b> <code>SessionView.artifacts</code> (<code>domain/view.rs:49</code>) luôn bằng <code>0</code> vì <code>lifecycle/query.rs:61</code> gán cứng. Đây là trường của read model công khai, nên giá trị sai âm thầm nguy hiểm hơn việc thiếu trường.
+</div>
+<div class="risk">
+<b>Trạng thái terminal không có đường vào.</b> <code>FAILED</code> nằm trong <code>is_terminal</code> và trong bảng ánh xạ event (<code>projection.rs:109</code>) nhưng không lệnh nào sinh ra nó. Một session hỏng không có cách nào được ghi nhận là <code>FAILED</code>.
+</div>
+<div class="risk">
+<b>Nhánh code chết làm suy yếu ý nghĩa của state machine.</b> <code>SessionCommand::Fork</code> được khai báo, có event kind riêng, được test — nhưng runtime không map nó (<code>session_commands.rs:149-159</code> đối chiếu nhánh <code>255-279</code>). Người đọc state machine sẽ hiểu sai về bề mặt API thực tế.
+</div>
+<div class="risk">
+<b>Trường khai báo nhưng không dùng.</b> <code>ContextBuildRequest.agent_state</code> (<code>context_builder.rs:36</code>) chỉ xuất hiện ở khai báo và ở test khởi tạo — <code>build_context</code> không đọc nó. Nó có vẻ là dấu vết của P16.5/P18.7 sau khi planner tiếp quản quyết định phase; giữ lại gây hiểu nhầm về nơi quyết định phase.
+</div>
+<div class="risk">
+<b>Phân bố test không đều.</b> Chỉ <code>wind-context</code> có thư mục <code>tests/</code> và bộ test tích hợp 1.401 LOC. <code>wind-evolution</code> chỉ có 9 test cho 4 state machine, trong đó <code>candidate</code> — phần rủi ro cao nhất vùng — có vẻ chưa được kiểm chứng tích hợp ở cấp adapter/runtime.
+</div>
+
+<h3>10.3 Rủi ro cần theo dõi</h3>
+<ul>
+<li><span class="tag warn">kích thước</span> <code>planner/architecture.rs</code> đạt 691 LOC, cách ngưỡng cảnh báo 700 chỉ 9 dòng. Nó đã gộp cả <code>ArchitectureFacts</code>, <code>ArchitectureModel::derive</code>, từ vựng routing và tokenize — nên tách <code>tokens()</code>/<code>routing_tokens()</code> ra module riêng trước khi vượt ngưỡng.</li>
+<li><span class="tag warn">tập trung</span> <code>wind-context</code> chiếm 49% LOC của cả vùng và chứa 110/173 test. Một sự cố ở đây ảnh hưởng mọi turn của agent, không chỉ một subsystem.</li>
+<li><span class="tag warn">xác minh</span> Ước lượng token là <code>ceil(bytes/4)</code> (<code>token_budget.rs:5-8</code>). Với tiếng Việt có dấu, bytes-per-token cao hơn đáng kể, nên ngân sách có xu hướng thận trọng — an toàn, nhưng nếu provider đếm theo token thực thì sẽ dư ngân sách chứ không thiếu.</li>
+<li><span class="tag warn">phụ thuộc chéo</span> <code>wind-session</code> phụ thuộc <code>wind-agent</code> ở 4 file. Nếu vòng đời turn đổi tên hoặc di chuyển capability, đổi lan sang cả session.</li>
+<li><span class="tag warn">trạng thái registry</span> <code>SkillRegistry</code> có trường <code>history: Vec&lt;SkillInstallation&gt;</code> không giới hạn và <code>events: Vec&lt;RegistryEvent&gt;</code> không giới hạn — trong bộ nhớ, tăng đơn điệu. Ở adapter đã có thể là bảng, nhưng miền không tự cắt bảng.</li>
+</ul>
+
+<h3>10.4 Nợ kỹ thuật</h3>
+<table>
+<tr><th>Hạng mục</th><th>Bằng chứng</th><th>Mức độ</th></tr>
+<tr><td><code>todo!</code> / <code>unimplemented!</code></td><td>không có kết quả trong toàn bộ <code>agent/</code></td><td class="ok">không có</td></tr>
+<tr><td>Nợ file-size (&gt;1000 LOC)</td><td>file lớn nhất 691 LOC; <code>architecture-debt.toml</code> không có mục nào cho vùng này</td><td class="ok">không có</td></tr>
+<tr><td>Nhánh chết <code>Fork</code></td><td><code>state.rs:113</code> không có đường thực thi ngoài test</td><td class="warn">trung bình</td></tr>
+<tr><td>Trạng thái <code>FAILED</code> không tới được</td><td>chỉ xuất hiện ở vế nhận <code>projection.rs:109</code></td><td class="warn">trung bình</td></tr>
+<tr><td>Trường chết <code>artifacts</code></td><td><code>query.rs:61</code> gán cứng <code>0</code></td><td class="warn">trung bình</td></tr>
+<tr><td>Trường không dùng <code>agent_state</code></td><td><code>context_builder.rs:36</code> — không đọc trong thân hàm</td><td class="dim">thấp</td></tr>
+<tr><td>Thiếu test tích hợp ở 4 crate</td><td>chỉ <code>wind-context/tests</code> tồn tại</td><td class="warn">trung bình</td></tr>
+<tr><td>Tokenizer ước lượng</td><td><code>bytes/4</code> cho cả ASCII lẫn Unicode</td><td class="dim">thấp (có chủ ý)</td></tr>
+<tr><td>Vector không giới hạn trong registry</td><td><code>registry/mod.rs:76-77</code></td><td class="dim">thấp</td></tr>
+</table>
+<p class="dim">Không phát hiện stub, không có <code>unwrap</code>/<code>expect</code> nào trong phần thân hàm của <code>context_builder.rs</code> trước mốc <code>#[cfg(test)]</code> dòng 261 — duy nhất là <code>expect</code> tại <code>instruction/set.rs:100</code>, trong hàm <code>with_product_default</code> với lý do tĩnh đã được ghi rõ.</p>
+
+<h2 id="dexuatt">11. Đề xuất cải thiện theo ưu tiên</h2>
+
+<h4>P1 — Sửa sai lệch ngữ nghĩa state machine (rẻ, tác động cao)</h4>
+<ol>
+<li><b>Nối hoặc dọn nhánh <code>Fork</code> chết.</b> Hoặc thêm <code>CommandKind::SessionFork =&gt; SessionCommand::Fork</code> vào <code>lifecycle_command</code> để đi qua state machine, hoặc xoá <code>Cmd::Fork</code> khỏi <code>session_transition</code> và ghi rõ trong <code>ARCHITECTURE.md</code> rằng fork nằm ngoài state machine. Hiện trạng khiến cả hai bên đều sai.</li>
+<li><b>Thêm đường vào cho <code>FAILED</code>.</b> Một transition <code>(Active | Paused) + Fail</code> làm cho state terminal đầy đủ, và <code>projection.rs:109</code> trở thành vế nhận có thật thay vì bản ghi của một trạng thái không tới được.</li>
+<li><b>Tính <code>artifacts</code> thật</b> trong <code>show_session</code> (kế từ port <code>SessionStore</code>), hoặc gỡ trường khỏi <code>SessionView</code>. Giữ nguyên số 0 cứng là tệ hơn cả việc không có trường.</li>
+</ol>
+
+<h4>P2 — Siết tính nhất quán của Context Pack (đã đúng, cần giữ)</h4>
+<ol start="4">
+<li><b>Quyết định dứt điểm về <code>agent_state</code></b> trong <code>ContextBuildRequest</code>: hoặc nối nó vào <code>PackRequest.phase</code> để tài liệu và mã khớp, hoặc gỡ khỏi request. Hiện có hai nơi khai báo phase cho cùng một quyết định, dễ gây hiểu nhầm về nơi quyền quyết thuộc về.</li>
+<li><b>Cân nhắc tokenizer theo ngôn ngữ</b> thay vì <code>bytes/4</code> cho văn bản tiếng Việt. Hiện tại ngân sách thừa chứ không thiếu, nên không cấp thiết — nhưng nên ghi nhận là giới hạn đã biết.</li>
+</ol>
+
+<h4>P3 — Chất lượng cấu trúc và kiểm thử</h4>
+<ol start="6">
+<li><b>Tách <code>planner/architecture.rs</code> trước khi vượt 700 LOC.</b> Đưa <code>tokens()</code>, <code>routing_tokens()</code>, <code>ROUTING_STOPWORDS</code> (dòng 560-610) sang một module tokenizer riêng; phần còn lại là model thuần dữ liệu.</li>
+<li><b>Thêm test tích hợp cho <code>wind-session</code>, <code>wind-memory</code>, <code>wind-skills</code>, <code>wind-evolution</code></b> theo khuôn mẫu <code>tests/</code> đã có của <code>wind-context</code>. Ưu tiên <code>wind-evolution</code> vì candidate lifecycle là bề mặt rủi ro cao nhất vùng.</li>
+<li><b>Cân nhắc chặn trên <code>history</code> và <code>events</code></b> của <code>SkillRegistry</code> (<code>registry/mod.rs:76-77</code>) để miền tự bảo vệ trước khi adapter phải xử lý.</li>
+<li><b>Giữ nguyên và bảo vệ bằng test</b> các bất biến cốt lõi đang hoạt động đúng: tool exchange nguyên tử, provenance bắt buộc, section budget độc lập, permission không auto-grant, candidate bất biến theo digest, không hot patch. Đây là tài sản lớn nhất của vùng.</li>
+</ol>
+
+<footer>Nguồn: audit 2026-09-26 · vùng Agent subsystems · commit 8b7d14d</footer>
+
+</div>
+</body>
+</html>

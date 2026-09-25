@@ -1,0 +1,594 @@
+﻿<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WindAgent — Audit 06: Quality, Docs &amp; Roadmap (2026-09-26)</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#30363d;--fg:#e6edf3;--dim:#8b949e;--acc:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--chip:#21262d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:32px 24px 80px}
+h1{font-size:30px;margin:0 0 6px;letter-spacing:-.4px}
+h2{font-size:21px;margin:38px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+h3{font-size:16px;margin:24px 0 8px;color:var(--acc)}
+h4{font-size:14px;margin:18px 0 6px;color:var(--fg)}
+p{margin:8px 0}
+a{color:var(--acc);text-decoration:none}
+a:hover{text-decoration:underline}
+code{background:var(--chip);padding:1px 5px;border-radius:4px;font:12.5px ui-monospace,SFMono-Regular,Consolas,monospace}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;overflow:auto;font:12.5px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;margin:10px 0}
+pre code{background:none;padding:0}
+table{width:100%;border-collapse:collapse;margin:12px 0;background:var(--panel);border-radius:8px;overflow:hidden}
+th,td{padding:8px 11px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:var(--panel2);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--dim)}
+tr:last-child td{border-bottom:none}
+ul,ol{margin:8px 0;padding-left:22px}
+li{margin:4px 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0}
+.kpi div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kpi b{display:block;font-size:22px;line-height:1.2}
+.kpi span{color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+.tag{display:inline-block;background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:11.5px;margin:2px 3px 2px 0}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.dim{color:var(--dim)}
+.note{border-left:3px solid var(--acc);background:rgba(88,166,255,.07);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0}
+.risk{border-left:3px solid var(--bad);background:rgba(248,81,73,.07);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0}
+.good{border-left:3px solid var(--ok);background:rgba(63,185,80,.07);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0}
+.toc{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px}
+.toc a{display:inline-block;margin:2px 14px 2px 0;font-size:13.5px}
+footer{margin-top:50px;padding-top:16px;border-top:1px solid var(--line);color:var(--dim);font-size:12.5px}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>WindAgent — Audit 06: Tests · CI · Docs · Evaluation · Cross-cutting</h1>
+<p class="dim">Ngày phân tích: <b>2026-09-26</b> · Commit: <code>8b7d14d</code> · Branch: <code>integration/p00-baseline</code></p>
+<p>Phân tích vùng chất lượng: hạ tầng kiểm thử, pipeline CI, tài liệu, evaluator độc lập và các tuyến cắt xuyên (roadmap, debt, toolchain). Mọi khẳng định dưới đây đã được đối chiếu với file thật bằng số dòng; không có số liệu ước lượng cho phần đếm.</p>
+
+<div class="toc">
+<b>Mục lục</b><br>
+<a href="#kpi">1. Tổng quan &amp; KPI</a>
+<a href="#gates">2. Bảng 7 architecture gate</a>
+<a href="#system">3. Test suites (system · fixtures · contracts)</a>
+<a href="#ci">4. Phân tích CI</a>
+<a href="#adr">5. Bảng ADR-001..020</a>
+<a href="#drift">6. Kiểm tra docs-vs-code</a>
+<a href="#eval">7. Evaluation harness</a>
+<a href="#roadmap">8. Đánh giá roadmap</a>
+<a href="#swot">9. Điểm mạnh / yếu / rủi ro / nợ</a>
+<a href="#fix">10. Đề xuất cải thiện</a>
+</div>
+<h2 id="kpi">1. Tổng quan &amp; KPI</h2>
+
+<div class="kpi">
+<div><b>7</b><span>Architecture gate</span></div>
+<div><b>16</b><span>Test fn (7 gate)</span></div>
+<div><b>11 + 22</b><span>System suite dir + file</span></div>
+<div><b>25</b><span>CI job</span></div>
+<div><b>100%</b><span>CI trên Windows</span></div>
+<div><b>20</b><span>ADR</span></div>
+<div><b>80</b><span>File docs/</span></div>
+<div><b>0</b><span>Link doc hỏng / 296</span></div>
+<div><b>0</b><span>architecture debt</span></div>
+<div><b>0.36</b><span>Tỉ lệ LOC test/prod</span></div>
+<div><b>1 940</b><span>Hàm #[test] toàn repo</span></div>
+<div><b>31%</b><span>Invariant có evidence</span></div>
+</div>
+
+<h3>Quy mô đo được (đếm trực tiếp, không chạy build)</h3>
+<table>
+<tr><th>Vùng</th><th>File .rs</th><th>LOC</th><th>Ghi chú</th></tr>
+<tr><td>Production (<code>*/src/**</code> của 37 crate)</td><td>742</td><td>164 213</td><td>Dùng cùng phép đo <code>str::lines()</code> như gate <code>file_size</code></td></tr>
+<tr><td>Test trong crate (<code>*/tests/**</code>)</td><td>116</td><td>41 086</td><td>Đăng ký bằng <code>[[test]]</code> trong Cargo.toml từng crate</td></tr>
+<tr><td><code>tests/system/</code></td><td>41</td><td>16 664</td><td>22 file phẳng + 19 file trong 11 suite dir</td></tr>
+<tr><td><code>tests/architecture/</code></td><td>8</td><td>1 641</td><td>7 gate + crate helper</td></tr>
+<tr><td><code>tests/support/wind-fixtures/</code></td><td>9</td><td>1 134</td><td>Test double + 10 test determinism</td></tr>
+<tr><td><strong>Tổng test code</strong></td><td><strong>174</strong></td><td><strong>60 525</strong></td><td><strong>≈ 0.37 LOC test / 1 LOC production</strong></td></tr>
+</table>
+
+<div class="note">
+<b>Mật độ test là rất cao theo chuẩn ngành.</b> 1 940 hàm <code>#[test]</code>/<code>#[tokio::test]</code> trên 742 file production là tỉ lệ ~2.6 test/file. Tuy nhiên tỉ lệ LOC <b>0.36</b> thấp hơn vì nhiều file test dài (p03_execution_broker.rs 1 242 dòng / 15 test, wp03_goal_deliverable.rs 1 325 dòng / 9 test) — đây là hậu quả của việc test được viết theo kịch bản nghiệm thu chứ không phải unit test vi mô. Không phải vấn đề, nhưng đặt nặng cho tốc độ CI.
+</div>
+
+<h2 id="gates">2. Bảng 7 architecture gate</h2>
+
+<p>Tất cả nằm ở <code>tests/architecture/*.rs</code>, được đăng ký thành integration test của crate dev-only <code>tests/architecture/crates/wind-architecture-tests</code> (7 khối <code>[[test]]</code> trong Cargo.toml:11–35) để <code>cargo test --workspace</code> tự chạy. Toàn bộ share helper nằm ở <code>crates/wind-architecture-tests/src/lib.rs</code> (149 dòng).</p>
+
+<table>
+<tr><th>#</th><th>Gate</th><th>File (LOC)</th><th>Test</th><th>Check gì</th><th>Enforce ở đâu</th></tr>
+<tr><td>1</td><td><code>dependency_direction</code></td><td><code>dependency_direction.rs</code> (63)</td><td>2</td><td>Chạy <code>deps::check_from_options</code> trên <code>cargo metadata</code> thật; assert <code>packages_checked == workspace_members().len()</code>; so sánh với debt. Kiểm tra stale debt.</td><td>CI <code>ci-dependency</code> (L120) + <code>ci-architecture</code> (L145) + <code>wind deps check</code></td></tr>
+<tr><td>2</td><td><code>forbidden_imports</code></td><td><code>forbidden_imports.rs</code> (146)</td><td>2</td><td>Source scan production: 10 pattern (<code>rusqlite::</code>, <code>reqwest::</code>, <code>tokio::</code>, <code>clap::</code>, <code>tauri::</code>, <code>windows_sys::</code>…) chỉ được nằm trong owner allowlist. <code>sqlx::</code>/<code>hyper::</code>/<code>ureq::</code> có owner rỗng = cấm tuyệt đối.</td><td>CI <code>ci-architecture</code></td></tr>
+<tr><td>3</td><td><code>cyclic_dependencies</code></td><td><code>cyclic_dependencies.rs</code> (51)</td><td>2</td><td>Workspace không có crate cycle (cycle <b>không bao giờ</b> được allowlist) + synthetic fixture A↔B phải bị phát hiện.</td><td>CI <code>ci-dependency</code> + <code>ci-architecture</code></td></tr>
+<tr><td>4</td><td><code>file_size</code></td><td><code>file_size.rs</code> (89)</td><td>1</td><td>≤400 healthy · 401–700 review · 701–1000 warning · &gt;1000 FAIL. File đã ghi nợ chỉ được <b>nhỏ đi</b> (<code>baseline_loc</code> là trần). Assert <code>files.len() &gt; 100</code> chống quét rỗng.</td><td>CI <code>ci-architecture</code></td></tr>
+<tr><td>5</td><td><code>module_boundaries</code></td><td><code>module_boundaries.rs</code> (141)</td><td>2</td><td>Policy 1: cấm tên module <code>service/manager/helper(s)/util(s)/common/misc/types</code>. Policy 2: <code>domain/</code>+<code>ports/</code> không import outer layer (<code>execution, completion, termination, verification, recovery, cancellation, facade, adapters, platform</code>).</td><td>CI <code>ci-architecture</code></td></tr>
+<tr><td>6</td><td><code>public_surface</code></td><td><code>public_surface.rs</code> (128)</td><td>2</td><td>3 luật: (1) không cross-crate glob re-export <code>pub use wind_x::*</code>; (2) không <code>pub use rusqlite::…</code> (10 hostile namespace); (3) dòng <code>pub</code> nhìn thấy ra ngoài không được nhắc hostile type. <code>pub(crate)/pub(super)/pub(in)/pub(self)</code> không tính là surface.</td><td>CI <code>ci-architecture</code></td></tr>
+<tr><td>7</td><td><code>ai_navigation</code></td><td><code>ai_navigation.rs</code> (856)</td><td>5</td><td>Gate nghiệm thu <b>P14</b> — không đo behavior runtime: 13 capability root phải có cả <code>README.md</code> (bảng "IF YOU NEED TO CHANGE") + <code>ARCHITECTURE.md</code>; 15 tài liệu routing phải có ≥<code>MIN_ROUTING_TARGETS = 150</code> target resolve thật; 8 acceptance case nằm trong budget (primary cap ≤1, supporting ≤2, areas ≤3, primary file ≤6, context ≤2 000 LOC); case 1 không được chạm model adapter/SQLite/runtime composition.</td><td>CI <code>ci-architecture</code></td></tr>
+</table>
+
+<div class="good">
+<b>Debt allowlist thực sự bằng 0 và có cơ chế chống tái phát sinh.</b> <code>architecture-debt.toml</code> chỉ còn <code>version = 1</code> + 5 khối comment; không có entry nào. Quan trọng hơn con số 0: 4/6 gate nền có test <b>stale-debt</b> — entry không còn vi phạm cũng fail, buộc phải xóa trong cùng change. Đây là mẫu allowlist tốt: nợ không tích tụ âm thầm.
+</div>
+
+<div class="note">
+<b>Điểm thiết kế đáng khen:</b> <code>ci-dependency</code> chạy thêm một bước self-test — nạp fixture <code>tests/architecture/metadata.violation.json</code> và <b>bắt buộc</b> checker phải trả exit ≠ 0 (ci.yml L123–130). Nghĩa là gate tự chứng minh nó vẫn có tác dụng, chống trường hợp rule hỏng âm thầm. Kèm <code>cyclic_dependencies.rs</code> synthetic cycle và <code>MIN_ROUTING_TARGETS = 150</code> chống parse rỗng — đây là tư duy anti-vacuous-pass hiếm gặp.
+</div>
+<h2 id="system">3. Test suites (system · fixtures · contracts)</h2>
+
+<h3>3.1 <code>tests/system/</code> — 11 suite dir + 22 file (41 file .rs)</h3>
+<p>Claim từ <code>ARCHITECTURE.md:57</code> và <code>tests/README.md</code>. <b>Đã kiểm chứng: đúng 11 thư mục suite, đúng 22 file phẳng, tổng 41 file .rs.</b> Quan trọng hơn: cả 41 file đều được tham chiếu bởi một khối <code>[[test]]</code> trong Cargo.toml của crate chủ quản — tôi đã quét 59 manifest và <b>0 file nào mồ côi</b>. Không có test file nào "trôi" không được chạy.</p>
+
+<h4>Suite dạng thư mục (19 file)</h4>
+<table>
+<tr><th>Thư mục</th><th>File</th><th>Test</th><th>LOC</th><th>Phủ cái gì</th><th>Crate đăng ký</th></tr>
+<tr><td><code>delegation/</code></td><td>task_dag.rs</td><td>6</td><td>139</td><td>DAG phụ thuộc task, thứ tự thực thi</td><td>wind-runtime</td></tr>
+<tr><td></td><td>resource_arbitration.rs</td><td>4</td><td>119</td><td>Tranh chấp tài nguyên giữa các task</td><td>wind-runtime</td></tr>
+<tr><td></td><td>budget.rs</td><td>4</td><td>90</td><td>Budget theo delegation</td><td>wind-runtime</td></tr>
+<tr><td></td><td>worker_fencing.rs</td><td>2</td><td>123</td><td>Chặn worker cũ ghi sau khi bị thay thế</td><td>wind-runtime</td></tr>
+<tr><td></td><td>recovery_context.rs</td><td>2</td><td>63</td><td>Tái dựng context sau recovery</td><td>wind-runtime</td></tr>
+<tr><td><code>integration_gate/</code></td><td>gate.rs</td><td>5</td><td>296</td><td>Pipeline execution gate (scope/conflict/test/base)</td><td>wind-runtime</td></tr>
+<tr><td></td><td>desktop.rs</td><td>2</td><td>192</td><td>Bridge desktop-control</td><td>wind-runtime</td></tr>
+<tr><td></td><td>browser.rs</td><td>2</td><td>148</td><td>Bridge browser</td><td>wind-runtime</td></tr>
+<tr><td></td><td>mcp.rs</td><td>1</td><td>93</td><td>Bridge MCP</td><td>wind-runtime</td></tr>
+<tr><td></td><td>conformance.rs</td><td>3</td><td>88</td><td>Conformance của integration pack</td><td>wind-runtime</td></tr>
+<tr><td><code>engine_recovery/</code></td><td>gates.rs</td><td>6</td><td>333</td><td>WA07-T01..T06: Unity reload, Unreal crash mở lại project, external edit conflict, research verifier, capability gap, chặn trading</td><td>wind-runtime</td></tr>
+<tr><td><code>memory_skills/</code></td><td>gates.rs</td><td>7</td><td>487</td><td>WA08-T01..T06: lesson bị thu hồi, skill permission, chống rò cross-project, provenance injection, idempotent collect + builtin repo tour package</td><td>wind-runtime</td></tr>
+<tr><td><code>recording/</code></td><td>gates.rs</td><td>5</td><td>318</td><td>WA06-T01..T05: crash giữ segment, low-disk, host crash, đổi môi trường, burst dài</td><td>wind-runtime</td></tr>
+<tr><td><code>promotion/</code></td><td>gates.rs</td><td>3</td><td>257</td><td>WA09-T02/T03/T05: artifact bị đổi bị chặn, crash khi activate rollback, work giữ release pin</td><td>wind-runtime</td></tr>
+<tr><td><code>beta_isolation/</code></td><td>gates.rs</td><td>3</td><td>170</td><td>WA09-T01/T04/T06: candidate không sửa grader, beta quota, benchmark win không bù được hard gate</td><td>wind-runtime</td></tr>
+<tr><td><code>soak/</code></td><td>gates.rs</td><td>3</td><td>206</td><td>WA10-T04/T05/T06: soak bounded, emergency stop, mọi scenario có runner</td><td>wind-runtime</td></tr>
+<tr><td><code>installation/</code></td><td>gates.rs</td><td>1</td><td>96</td><td>WA10-T01: clean install chặn tampering, uninstall giữ data</td><td>wind-runtime</td></tr>
+<tr><td><code>upgrade/</code></td><td>gates.rs</td><td>1</td><td>117</td><td>WA10-T03: crash ở mọi boundary upgrade giữ release + schema nhất quán</td><td>wind-runtime</td></tr>
+<tr><td><code>restore/</code></td><td>gates.rs</td><td>1</td><td>156</td><td>WA10-T02: restore giữ unknown external effect thay vì replay</td><td>wind-runtime</td></tr>
+</table>
+
+<h4>File phẳng (22 file)</h4>
+<table>
+<tr><th>Nhóm</th><th>File</th><th>Test</th><th>LOC</th><th>Crate đăng ký</th></tr>
+<tr><td rowspan="3">P01</td><td><code>p01_execution_lifecycle.rs</code></td><td>11</td><td>1 065</td><td>apps/host (L48)</td></tr>
+<tr><td><code>p01_mission_contract.rs</code></td><td>3</td><td>397</td><td>apps/host (L53)</td></tr>
+<tr><td><code>p01_desktop_mission.rs</code></td><td>1</td><td>182</td><td>apps/desktop-app (L34)</td></tr>
+<tr><td rowspan="2">P02</td><td><code>p02_durable_execution.rs</code></td><td>4</td><td>564</td><td>apps/host (L64)</td></tr>
+<tr><td><code>p02_credential_durability.rs</code></td><td>2</td><td>383</td><td>apps/host (L58)</td></tr>
+<tr><td rowspan="2">P03</td><td><code>p03_execution_broker.rs</code></td><td>15</td><td>1 242</td><td>apps/host (L74)</td></tr>
+<tr><td><code>p03_integration_dispatch.rs</code></td><td>6</td><td>811</td><td>apps/host (L69)</td></tr>
+<tr><td>P04</td><td><code>p04_desktop_alpha.rs</code></td><td>6</td><td>724</td><td>apps/desktop-app (L29)</td></tr>
+<tr><td rowspan="14">WP01–WP14</td><td><code>wp01_foundation.rs</code> … <code>wp14_release_v1.rs</code></td><td>5–9</td><td>272–1 325</td><td>wind-runtime (WP01, WP05–14) · wind-router (WP02) · apps/host (WP03) · apps/desktop (WP04)</td></tr>
+</table>
+
+<p><b>Cái đáng chú ý về mặt kỹ thuật:</b> system gate được đặt tên theo mã nghiệm thu thật (<code>wa06_t01…</code>, <code>wa09_t06…</code>, <code>wa10_t06…</code>) chứ không phải <code>test_foo_works</code>. Test name tự mô tả tiền đề và kết luận — ví dụ <code>wa09_t06_a_benchmark_win_cannot_compensate_a_hard_gate_violation</code>. Khi đọc CI log, người khác hiểu ngay invariant nào vừa bị phá mà không cần mở file. Đây là chuẩn cao, hiếm repo nào làm.</p>
+
+<h3>3.2 <code>tests/support/wind-fixtures/</code> — test double &amp; tính determinism</h3>
+<table>
+<tr><th>File</th><th>LOC</th><th>Cung cấp</th><th>Đóng góp determinism</th></tr>
+<tr><td><code>clock.rs</code></td><td>46</td><td><code>FakeClock</code></td><td>Thời gian do test điều khiển, không đọc đồng hồ hệ thống</td></tr>
+<tr><td><code>ids.rs</code></td><td>97</td><td><code>DeterministicIds</code></td><td>Chuỗi ID tái lập, không random</td></tr>
+<tr><td><code>provider.rs</code></td><td>161</td><td><code>ScriptedModelGateway</code>, <code>ProviderScenario/Step</code></td><td>Phản hồi model đọc từ <code>fixtures/provider/scripted-sse/scenarios.json</code> — không gọi provider thật, không cần credential</td></tr>
+<tr><td><code>tool.rs</code></td><td>141</td><td><code>FakeToolExecutor</code>, <code>ToolBehavior</code> (success/failure/timeout/large/cancel)</td><td>Mô phỏng cả failure mode khó dựng, không spawn process thật</td></tr>
+<tr><td><code>worker.rs</code></td><td>102</td><td><code>WorkerFixture</code>, <code>WorkerBehavior</code> (valid/schema/hang/crash/stale)</td><td>Mô phỏng worker hỏng/hang, không cần tiến trình Python thật</td></tr>
+<tr><td><code>workspace.rs</code></td><td>81</td><td><code>TempWorkspace</code></td><td>Workspace tạm copy <code>fixtures/repo-mini/</code>, không chạm repo dev</td></tr>
+<tr><td><code>legacy.rs</code></td><td>151</td><td>Vocabulary request/result + port chỉ dùng cho scripted double</td><td>Cô lập để production không lẫn fixture type</td></tr>
+<tr><td><code>tests/fixtures.rs</code></td><td>310</td><td><b>10 test</b> — ma trận determinism/isolation/offline</td><td>Chính là nơi chứng minh tính chất deterministic</td></tr>
+</table>
+
+<p><b>Quy tắc bất di bất dịch, đã enforce:</b> crate chỉ được là <code>dev-dependency</code> — production crate không bao giờ link fixture. CI có job riêng <code>ci-offline-secrets</code> (L410–430) vừa <b>assert 4 biến credential provider không tồn tại</b> trong môi trường, vừa chạy <code>cargo test -p wind-fixtures</code>. Đây là cách hiện thực hóa nguyên tắc G01-10 "NO REAL PROVIDER / NO REAL CREDENTIAL" thành một gate máy kiểm, thay vì một dòng lưu ý trong docs.</p>
+
+<div class="note">
+<b>Fixture có dữ liệu thật, không chỉ là stub:</b> <code>fixtures/</code> chứa 31 file gồm <code>tasks-20.jsonl</code> (6.2 KB), <code>p02/captured-stream.sse</code> (7.4 KB — stream model thật đã capture), <code>ipc/worker.py</code> (5.1 KB), <code>idempotency/cases.json</code>, <code>crash/points.md</code>, <code>repo-mini/</code> (repo Python nhỏ có <code>data/noise-1mb.bin</code>). Đây là cách đúng để làm test xác định: đóng băng input thực tế thay vì tự chế ra số.
+</div>
+
+<h3>3.3 <code>tests/contracts/</code>, <code>tests/config/</code>, <code>tests/acceptance/</code></h3>
+<p>Ba thư mục này là <b>thư mục điều hướng</b> — chỉ chứa README, không chứa test code. Tôi đã kiểm chứng <b>toàn bộ</b> đường dẫn chúng trỏ tới đều tồn tại:</p>
+<table>
+<tr><th>Thư mục</th><th>Thực tế</th><th>Kiểm chứng</th></tr>
+<tr><td><code>tests/contracts/</code></td><td>README trỏ sang <code>wind-protocol/tests/{contracts,schema_drift}.rs</code>, <code>wind-model/tests/{model_contract,model_schema_drift}.rs</code>, <code>schemas/tests/test_contracts.py</code></td><td><span class="ok">🟢 6/6 tồn tại</span></td></tr>
+<tr><td><code>tests/config/</code></td><td>README trỏ sang <code>wind-platform/tests/{config_contract,log_contract}.rs</code> + loader <code>src/configuration/</code></td><td><span class="ok">🟢 3/3 tồn tại</span></td></tr>
+<tr><td><code>tests/acceptance/</code></td><td>2 script PowerShell: <code>p23_install_test.ps1</code> (166 dòng), <code>benchmark_spec_test.ps1</code> (70 dòng)</td><td><span class="warn">🟡 xem drift #6</span></td></tr>
+</table>
+<p>Việc dùng thư mục "điều hướng" thay vì để file mồ côi là một quyết định đúng: tránh tình trạng file <code>.rs</code> không có runner, trông như coverage nhưng không chạy. README của cả ba thư mục đều dẫn rõ lệnh chạy cụ thể.</p>
+<h2 id="ci">4. Phân tích CI</h2>
+
+<p><code>.github/workflows/ci.yml</code> — 430 dòng, <b>25 job</b>, trigger: <code>push</code> (main), <code>pull_request</code>, <code>workflow_dispatch</code>. <code>permissions: contents: read</code> (đúng nguyên tắc least privilege). <code>defaults.run.shell: pwsh</code>. Chương đầu file liệt kê 11 job name "được test report G01 tham chiếu" — nhưng thực tế có 25 job, tức danh sách ở header <b>đã cũ</b> (thiếu 9 job G02/G04) và không liệt kê <code>ci-architecture</code>, <code>ci-offline-secrets</code>.</p>
+
+<h3>4.1 Sơ đồ job (thứ tự trong file = thứ tự khai báo; không phải thứ tự chạy)</h3>
+<pre><code>TRIGGER: push[main] | pull_request | workflow_dispatch
+        permissions: contents:read     shell: pwsh
+        |
+        |-- (KHONG co `needs:` nao -> TAT CA 25 job chay SONG SONG)
+        |
+   +----+------------ NHOM 1: RUST FOUNDATION (4 job) -------------------+
+   |  ci-rust-format   L32   cargo fmt --all -- --check                 |
+   |  ci-rust-clippy   L42   cargo clippy -D warnings (all-targets)    |
+   |  ci-rust-build    L55   cargo build --workspace --locked           |
+   |  ci-rust-test     L68   cargo test --workspace --locked           |
+   +----+----------------------------------------------------------------+
+   +----+------------ NHOM 2: CONTRACT / SCHEMA (1 job) ------------------+
+   |  ci-contract      L81   uv run pytest schemas/tests -q              |
+   |  ci-schema        L96   wind-cli schema check --dir schemas        |
+   +----+----------------------------------------------------------------+
+   +----+------------ NHOM 3: ARCHITECTURE GATE (2 job) ------------------+
+   |  ci-dependency    L109  wind-cli deps check --debt + self-test      |
+   |  ci-architecture  L134  cargo test -p wind-architecture-tests      |
+   |                         ^-- DAY la cho 7 gate thay su chay          |
+   +----+----------------------------------------------------------------+
+   +----+------------ NHOM 4: CONFIG / REDACTION / CLI (3 job) -----------+
+   |  ci-config        L147  config_contract + wind-cli config check     |
+   |  ci-redaction     L162  log_contract                                |
+   |  ci-cli           L175  --version, doctor, doctor --json, test      |
+   +----+----------------------------------------------------------------+
+   +----+------------ NHOM 5: G02 DURABLE RUNTIME (5 job) ----------------+
+   |  ci-g02-storage    L205  migrations + transactions                  |
+   |  ci-g02-runtime    L220  wind-runtime --features system-gates      |
+   |  ci-g02-artifacts  L235  artifacts                                  |
+   |  ci-g02-e2e        L248  session_cli + scripts/g02-demo.ps1         |
+   |  ci-g02-recovery   L263  crash_recovery                             |
+   +----+----------------------------------------------------------------+
+   +----+------------ NHOM 6: G04 TOOL EXECUTION (6 job) ------------------+
+   |  g04-contract          L280  wind-protocol + tool_ledger             |
+   |  g04-storage-integration L295 migrations + tool_ledger              |
+   |  g04-policy            L310  wind-security (policy/approval)         |
+   |  g04-tool-runtime      L324  tool_pipeline                           |
+   |  g04-agent-e2e         L337  completion+verification, g04_e2e,      |
+   |                              g04_cli  (--test-threads=1)              |
+   |  g04-crash-recovery     L354  tool_pipeline crash_after_dispatch,    |
+   |                              g04_e2e e2e_07                           |
+   |  g04-windows-security  L369  wind-workspace, handle_relative,         |
+   |                              AppContainer confinement + probe mang   |
+   +----+----------------------------------------------------------------+
+   +----+------------ NHOM 7: PYTHON + OFFLINE (2 job) -------------------+
+   |  ci-python-protocol  L395  uv run pytest python/tests -q             |
+   |  ci-offline-secrets  L410  assert no cred + cargo test fixtures      |
+   +---------------------------------------------------------------------+</code></pre>
+
+<h3>4.2 Bảng job | lệnh | runner</h3>
+<table>
+<tr><th>Job</th><th>Lệnh chính</th><th>Runner</th><th>Ghi chú</th></tr>
+<tr><td><code>ci-rust-format</code></td><td><code>cargo fmt --all -- --check</code></td><td>windows-latest</td><td>Chỉ <code>rustup show</code>, không cài toolchain — dựa vào runner có sẵn</td></tr>
+<tr><td><code>ci-rust-clippy</code></td><td><code>cargo clippy --workspace --all-targets --all-features -- -D warnings</code></td><td>windows-latest</td><td><span class="ok">Deny warning — đúng chuẩn</span></td></tr>
+<tr><td><code>ci-rust-build</code></td><td><code>cargo build --workspace --locked</code></td><td>windows-latest</td><td><code>--locked</code> chặn trôi phiên bản phụ thuộc</td></tr>
+<tr><td><code>ci-rust-test</code></td><td><code>cargo test --workspace --locked --all-features</code></td><td>windows-latest</td><td>Suite tổng</td></tr>
+<tr><td><code>ci-contract</code></td><td><code>uv run --locked pytest schemas/tests -q</code></td><td>windows-latest</td><td>CPython 3.11.15 pin</td></tr>
+<tr><td><code>ci-schema</code></td><td><code>wind-cli schema check --dir schemas</code></td><td>windows-latest</td><td>Schema drift</td></tr>
+<tr><td><code>ci-dependency</code></td><td><code>wind-cli deps check --debt architecture-debt.toml</code> + self-test fixture</td><td>windows-latest</td><td><span class="ok">Self-test bắt buộc checker fail</span></td></tr>
+<tr><td><code>ci-architecture</code></td><td><code>cargo test --locked -p wind-architecture-tests</code></td><td>windows-latest</td><td><b>7 gate chạy ở đây</b></td></tr>
+<tr><td><code>ci-config</code></td><td><code>config_contract</code> + <code>wind-cli config check</code></td><td>windows-latest</td><td></td></tr>
+<tr><td><code>ci-redaction</code></td><td><code>wind-platform --test log_contract</code></td><td>windows-latest</td><td></td></tr>
+<tr><td><code>ci-cli</code></td><td><code>--version</code>, <code>doctor</code>, <code>doctor --json</code>, <code>test -p wind-cli</code></td><td>windows-latest</td><td>Parse JSON + assert <code>status -eq "ok"</code></td></tr>
+<tr><td><code>ci-g02-storage</code></td><td><code>--test migrations --test transactions</code>; <code>-p wind-adapters -p wind-platform</code></td><td>windows-latest</td><td></td></tr>
+<tr><td><code>ci-g02-runtime</code></td><td><code>-p wind-runtime --features system-gates</code></td><td>windows-latest</td><td><b>Feature <code>system-gates</code> bật 11 suite dir</b></td></tr>
+<tr><td><code>ci-g02-artifacts</code></td><td><code>--test artifacts</code></td><td>windows-latest</td><td></td></tr>
+<tr><td><code>ci-g02-e2e</code></td><td><code>--test session_cli</code>; <code>scripts/g02-demo.ps1</code></td><td>windows-latest</td><td>Script PowerShell duy nhất trong CI</td></tr>
+<tr><td><code>ci-g02-recovery</code></td><td><code>--test crash_recovery</code></td><td>windows-latest</td><td></td></tr>
+<tr><td><code>g04-contract</code></td><td><code>-p wind-protocol</code>; <code>--test tool_ledger</code></td><td>windows-latest</td><td></td></tr>
+<tr><td><code>g04-storage-integration</code></td><td><code>migrations --test transactions</code>; <code>tool_ledger</code></td><td>windows-latest</td><td></td></tr>
+<tr><td><code>g04-policy</code></td><td><code>-p wind-security</code></td><td>windows-latest</td><td></td></tr>
+<tr><td><code>g04-tool-runtime</code></td><td><code>--test tool_pipeline</code></td><td>windows-latest</td><td></td></tr>
+<tr><td><code>g04-agent-e2e</code></td><td><code>completion</code>+<code>verification</code>; <code>g04_e2e --test-threads=1</code>; <code>g04_cli</code></td><td>windows-latest</td><td>Serialize thread = tránh race khi test process thật</td></tr>
+<tr><td><code>g04-crash-recovery</code></td><td><code>tool_pipeline crash_after_dispatch</code>; <code>g04_e2e e2e_07</code></td><td>windows-latest</td><td>Chống replay mù sau restart</td></tr>
+<tr><td><code>g04-windows-security</code></td><td><code>-p wind-workspace</code>; <code>handle_relative</code>; <code>tool_pipeline --test windows_sandbox</code></td><td>windows-latest</td><td>Probe mạng bắt buộc trước khi chạy confinement</td></tr>
+<tr><td><code>ci-python-protocol</code></td><td><code>uv run --locked pytest python/tests -q</code></td><td>windows-latest</td><td></td></tr>
+<tr><td><code>ci-offline-secrets</code></td><td>Assert 4 env credential vắng; <code>cargo test -p wind-fixtures</code></td><td>windows-latest</td><td>CI-008</td></tr>
+</table>
+
+<h3>4.3 Đánh giá: có / không</h3>
+<table>
+<tr><th>Tiêu chí</th><th>Trạng thái</th><th>Chi tiết</th></tr>
+<tr><td>Windows runner</td><td><span class="ok">✅ Có — 25/25</span></td><td>Đúng nguyên tắc G01-10 "Windows là nền tảng nghiệm thu bắt buộc". Không có job Linux/macOS nào — <b>đây là chủ ý</b>, không phải thiếu sót.</td></tr>
+<tr><td>clippy deny warning</td><td><span class="ok">✅ Có</span></td><td><code>-D warnings</code> với <code>--all-targets --all-features</code> (L53)</td></tr>
+<tr><td>rustfmt check</td><td><span class="ok">✅ Có</span></td><td>L40</td></tr>
+<tr><td><code>--locked</code></td><td><span class="ok">✅ Có</span></td><td>Mọi lệnh cargo đều có</td></tr>
+<tr><td>Fail-fast</td><td><span class="ok">✅ Có (ngầm)</span></td><td>Shell <code>pwsh</code> với <code>ErrorActionPreference</code> mặc định của GitHub Actions dừng job tại step lỗi; các block <code>if ($LASTEXITCODE -eq 0) { exit 1 }</code> chủ động fail</td></tr>
+<tr><td>Coverage</td><td><span class="bad">❌ Không</span></td><td>Không có <code>cargo-llvm-cov</code>, <code>tarpaulin</code> hay <code>codecov</code>. Đánh giá chất lượng hoàn toàn dựa vào invariant, không dựa vào tỉ lệ phủ dòng.</td></tr>
+<tr><td><code>needs:</code> / DAG</td><td><span class="warn">⚠️ Không</span></td><td>0 dòng <code>needs:</code> — 25 job chạy song song hoàn toàn. Xem phân tích rủi ro bên dưới.</td></tr>
+<tr><td><code>fail-fast:</code> ở job group</td><td><span class="warn">⚠️ Không</span></td><td>Không dùng <code>strategy.matrix</code> nên khái niệm không áp dụng</td></tr>
+<tr><td><code>timeout-minutes</code></td><td><span class="bad">❌ Không</span></td><td>0 job nào đặt timeout. Job <code>ci-rust-test</code> chạy full workspace có thể treo vô hạn, tốn 6 h quota/háng (job Windows = 2×).</td></tr>
+<tr><td><code>continue-on-error</code></td><td><span class="warn">⚠️ Không</span></td><td>Không job nào được phép fail mềm — nghiêm, nhưng cũng nghĩa mọi lỗi hạ tầng (network flake) đều đỏ CI</td></tr>
+<tr><td><code>concurrency</code></td><td><span class="bad">❌ Không</span></td><td>Không hủy run cũ khi push mới → tốn quota, và dễ gây tranh chấp cache</td></tr>
+<tr><td>Cache</td><td><span class="ok">✅ Có</span></td><td><code>Swatinem/rust-cache@v2</code> + <code>shared-key: rust</code> cho 20/25 job; 3 job Python dùng cache của <code>setup-uv</code>; 2 job không cache (chỉ contract)</td></tr>
+<tr><td>Action pin</td><td><span class="warn">⚠️ Theo major tag</span></td><td><code>checkout@v4</code>, <code>rust-cache@v2</code>, <code>setup-uv@v5</code> — không pin SHA. Chuẩn ngành đang chuyển sang SHA pin.</td></tr>
+</table>
+
+<div class="risk">
+<b>Rủi ro CI #1: 25 job song song không có DAG, không timeout, không concurrency.</b> Ba job Rust foundation (<code>fmt</code>, <code>clippy</code>, <code>build</code>) đều biết trước là tiêu tốn thời gian nhưng không dùng <code>needs:</code> để chặn. Nếu <code>ci-rust-build</code> hỏng, cả 24 job còn lại vẫn chạy hết rồi mới đỏ. Ước tính 15–30 phút compute bị đốt mỗi lần push hỏng. Với Windows runner (2× quota) và 25 job, đây là chi phí vận hành thật.
+</div>
+
+<div class="note">
+<b>Điểm CI tốt cần ghi nhận:</b> <code>g04-windows-security</code> (L369–393) là ví dụ rất tốt về "fail loudly rather than silently pass": job này <b>kiểm tra có outbound network không</b> trước khi chạy AppContainer confinement, vì nếu CI runner bị chặn mạng thì test confinement sẽ "pass" theo cách sai. Việc từ chối chạy test khi hạ tầng sai — thay vì báo xanh giả — là tư duy quality cao.
+</div>
+
+<div class="note">
+<b>Bất đối xứng cần lưu ý:</b> <code>ci-architecture</code> chạy <code>cargo test -p wind-architecture-tests</code> (chỉ 7 gate), trong khi <code>ci-rust-test</code> chạy <code>--workspace</code> — cũng bao gồm 7 gate đó. Tức gate bị chạy <b>2 lần</b> mỗi PR. Vô hại về đúng-sai nhưng tốn thời gian; có thể bỏ khối <code>ci-architecture</code> vì <code>ci-rust-test</code> đã phủ (trừ khi muốn fail nhanh, tách báo lỗi rõ ràng — một lý do chính đáng).
+</div>
+<h2 id="adr">5. Bảng ADR-001..020</h2>
+
+<p>20 ADR trong <code>docs/adr/</code>, tổng 1 691 dòng. Số thứ tự liên tục 001→020, không lỗ hổng, không tài liệu nào tham chiếu tới <code>ADR-021+</code> (đã quét toàn repo). Mỗi ADR có cùng khuôn 5 mục (Vấn đề / Ràng buộc / Quyết định / Phương án đã cân nhắc / Ảnh hưởng) và <b>trường "Trạng thái" ở dòng 3</b> — quy ước nhất quán, giúp đọc nhanh trạng thái.</p>
+
+<table>
+<tr><th>#</th><th>Tiêu đề</th><th>Quyết định (1 dòng)</th><th>Trạng thái</th></tr>
+<tr><td>001</td><td>Authority boundary và dependency direction</td><td>Domain thuần không infra; contracts giữ port; Rust giữ execution authority; Python chỉ advisory, phải được Rust validate</td><td>accepted (có evidence G00)</td></tr>
+<tr><td>002</td><td>Session/turn/task/agent lifecycle</td><td>Turn là ranh giới hoàn tất logic; transaction ngắn, không giữ khi chờ model/tool; 6 trạng thái session + 6 <code>execution_phase</code></td><td>accepted</td></tr>
+<tr><td>003</td><td>State, durable event và idempotency</td><td>Authority table + event + receipt trong cùng <code>BEGIN IMMEDIATE</code>; key trùng + payload khác → <code>IDEMPOTENCY_PAYLOAD_MISMATCH</code></td><td>accepted (SP-03 7/7)</td></tr>
+<tr><td>004</td><td>SQLite durability và single writer</td><td>WAL + <code>synchronous=NORMAL</code>; một writer logic mỗi storage root; profile <code>full</code> cho yêu cầu chịu mất điện</td><td>accepted có điều kiện (power-loss cần profile riêng)</td></tr>
+<tr><td>005</td><td>Filesystem artifact: commit order và orphan</td><td>write temp → fsync → atomic rename → insert metadata → commit; bắt buộc marker <code>.inflight</code> chứa pid</td><td>accepted (SP-04 7/7)</td></tr>
+<tr><td>006</td><td>Workspace identity và immutable authority snapshot</td><td><code>ResolvedWorkspaceContext</code> tạo 1 lần, bất biến; canonicalize bằng handle; re-check ngay trước dispatch chống TOCTOU</td><td>accepted (có evidence)</td></tr>
+<tr><td>007</td><td>Tool execution và side-effect ledger</td><td><code>tool_calls</code>/<code>tool_attempts</code> với <code>effect_status</code> độc lập; persist DISPATCHING trước khi gọi executor; UNKNOWN phải reconcile, không retry mù</td><td>accepted có điều kiện (ledger implement ở G04)</td></tr>
+<tr><td>008</td><td>Stream commitment và budget</td><td>Commit khi token đầu hiển thị/persist hoặc tool call bắt đầu dispatch; sau commit lỗi phải kết thúc stream rõ ràng</td><td>accepted có điều kiện (implement G03)</td></tr>
+<tr><td>009</td><td>Rust/Python IPC protocol</td><td>Typed IPC; Python trả PlanDecision/Ranking/Review/Summary; Rust là bên quyết định</td><td>accepted (SP-05 9/9)</td></tr>
+<tr><td>010</td><td>Windows process control và sandbox</td><td>Job Object cho process tree; AppContainer + deny ACE cho filesystem; network policy riêng</td><td>accepted có điều kiện (capability mạng chi tiết chưa test)</td></tr>
+<tr><td>011</td><td>Bootstrap và deployment cho MVP</td><td>CLI embedded runtime, <code>wind-app</code> là composition root duy nhất; storage root <code>&lt;workspace&gt;/.wind/</code>; bootstrap tuần tự 7 bước</td><td>accepted</td></tr>
+<tr><td>012</td><td>Schema và migration lifecycle</td><td>Một nguồn schema <code>migrations/sqlite/NNNN_*.sql</code>; migration bất biến sau phát hành; bảng <code>schema_versions</code> chạy idempotent trong transaction</td><td>accepted có điều kiện (runner implement G01/G02)</td></tr>
+<tr><td>013</td><td>Verification và controller ownership</td><td>Deterministic check bắt buộc; verdict <code>PASS|REPAIR|FAIL</code> do Rust tạo; task bắt buộc qua <code>VERIFYING</code> trước <code>completed</code></td><td>accepted</td></tr>
+<tr><td>014</td><td>Technology và capability baseline</td><td>OpenRouter làm adapter thật, scripted cho CI; catalog xác minh live 439 model (373 có tools); <code>gpt-4o-mini</code> làm primary</td><td>accepted có điều kiện (xác nhận ở G03)</td></tr>
+<tr><td>015</td><td>Provider reliability: routing, health, circuit breaker</td><td>Error model chuẩn hoá (<code>ProviderError</code> + <code>FailureScope</code>); phân biệt HTTP status vs provider code; bỏ retry hai tầng</td><td>accepted (P35)</td></tr>
+<tr><td>016</td><td>Model cost / access policy</td><td><code>ModelCostClass {Free,Paid,Unknown}</code> thay <code>is_free: bool</code>; <code>FreeOnly</code> là mặc định, paid phải có authorization tường minh</td><td>accepted (P36)</td></tr>
+<tr><td>017</td><td>Standalone Model Router Service</td><td>Tách Request Lifecycle khỏi Task Lifecycle; Wind Agent sở hữu task, router sở hữu model request; client–service qua REST + SSE</td><td>accepted (Phase 0 → 7) — file dài nhất (277 dòng)</td></tr>
+<tr><td>018</td><td>Target v1 baseline: ownership &amp; strangler migration</td><td>Chốt owner từng vùng; source-of-truth store; router mở <code>provider_health.db</code> riêng là writer duy nhất; bỏ retry hai tầng thuộc WA01.P2</td><td>accepted (WA00 — 2026-09-17)</td></tr>
+<tr><td>019</td><td>Production release, installer và vận hành phục hồi</td><td>Installer tách binaries/data/logs/versions, user-scope không cần Admin, idempotent; uninstall mặc định <b>keep</b> data; xác minh artifact đã ký trước activation</td><td>accepted (WA10 — 2026-09-18)</td></tr>
+<tr><td>020</td><td>Desktop shell: Tauri v2</td><td>Tauri v2 tái dùng view model của Rust; bác bỏ egui/eframe và web UI mở bằng trình duyệt</td><td>accepted</td></tr>
+</table>
+
+<div class="good">
+<b>Phân bố trạng thái ADR lành mạnh và trung thực:</b> 14 accepted thuần · 6 "accepted có điều kiện". Không ADR nào ở trạng thái draft/proposed/superseded — nghĩa là không có quyết định nào treo lơ lửng. Đáng khen nhất: <b>6 ADR ghi rõ phần chưa làm</b> thay vì đánh dấu xanh trơn — "power-loss cần profile riêng", "ledger implement ở G04", "capability mạng chi tiết chưa test". Đây là mức trung thực hiếm gặp: quyết định kiến trúc và phần chưa hiện thực hóa được tách bạch.
+</div>
+
+<div class="note">
+<b>Quy mô ADR cho thấy mật độ tư duy trước khi viết code:</b> 1 691 dòng quyết định cho 20 quyết định (~85 dòng/ADR), và ADR-014/015/016/017/018/019 đều có mục "Phương án đã cân nhắc" liệt kê phương án bị bác kèm lý do. Đây là tài liệu có thể dùng để onboarding kỹ sư mới, không chỉ để tra cứu.
+</div>
+
+<h2 id="drift">6. Kiểm tra docs-vs-code</h2>
+
+<p>Đây là phần có giá trị cao nhất. Tôi đã đối chiếu từng claim định lượng trong docs với trạng thái thật trên đĩa.</p>
+
+<table>
+<tr><th>Claim</th><th>Nguồn</th><th>Thực tế kiểm chứng</th><th>Khớp?</th></tr>
+<tr><td>"Repo gồm <b>37 crate</b>"</td><td><code>README.md:6</code>, <code>cây_thư_mục.md:4,17</code></td><td>Parse <code>[workspace].members</code> trong <code>Cargo.toml</code>: đúng <b>37</b> entry (L3–39)</td><td><span class="ok">🟢</span></td></tr>
+<tr><td><code>POLICIES</code> có <b>37 entry</b>, khớp 1:1 với 37 workspace member</td><td><code>ARCHITECTURE.md:226</code>, <code>cây_thư_mục.md:333-334</code></td><td>Đếm khối <code>Policy {</code> trong <code>apps/cli/src/deps.rs</code> (const tại L164): đúng <b>37</b></td><td><span class="ok">🟢</span></td></tr>
+<tr><td><b>20 capability owner</b></td><td><code>README.md:6</code>, <code>docs/README.md:62</code>, <code>cây_thư_mục.md:5</code></td><td>Quét đĩa: đúng <b>20</b> file <code>CAPABILITY.toml</code>; <code>capability-catalog.json</code> khai báo <code>capability_count</code> và có đúng <b>20</b> phần tử <code>capabilities[]</code></td><td><span class="ok">🟢</span></td></tr>
+<tr><td><b>7 architecture gate</b></td><td><code>README.md:7,63</code>, <code>ARCHITECTURE.md:56,218</code>, <code>cây_thư_mục.md:220</code></td><td><code>tests/architecture/*.rs</code>: đúng <b>7</b> file gate; Cargo.toml của <code>wind-architecture-tests</code> khai báo đúng <b>7</b> khối <code>[[test]]</code></td><td><span class="ok">🟢</span></td></tr>
+<tr><td><b>11 suite dir + 22 file</b> trong <code>tests/system/</code></td><td><code>ARCHITECTURE.md:57</code>, <code>cây_thư_mục.md:229</code>, <code>tests/README.md</code></td><td>Đếm thật: <b>11</b> thư mục suite + <b>22</b> file phẳng = 41 file .rs</td><td><span class="ok">🟢</span></td></tr>
+<tr><td>System test files đều được đăng ký cargo target</td><td><code>tests/README.md</code> (ngụ ý qua bảng crate)</td><td>Quét 59 manifest, tìm tham chiếu từng file: <b>41/41</b> được đăng ký, <b>0</b> file mồ côi</td><td><span class="ok">🟢</span></td></tr>
+<tr><td><code>apps/cli/tests</code> có <b>19</b> file; <code>wind-runtime/tests</code> <b>11</b>; <code>wind-router/tests</code> <b>17</b></td><td><code>tests/README.md</code></td><td>Đếm: 19 / 11 / 17 — khớp cả ba</td><td><span class="ok">🟢</span></td></tr>
+<tr><td><code>docs/architecture/</code> = 18 file .md + catalog.json</td><td><code>cây_thư_mục.md:319</code></td><td>Đếm: <b>18</b> .md + 1 json (thư mục <code>spikes/</code> tách riêng 7 file)</td><td><span class="ok">🟢</span></td></tr>
+<tr><td>Migration schema <code>0001…0010</code></td><td><code>docs/04-storage-model.md</code>, <code>docs/README.md:29</code></td><td><code>migrations/</code> có đúng <b>10</b> file .sql, 0001→0010 liên tục</td><td><span class="ok">🟢</span></td></tr>
+<tr><td>13 capability root có <code>README.md</code> + <code>ARCHITECTURE.md</code></td><td><code>ai_navigation.rs:57-71</code></td><td>Kiểm độc lập: <b>13/13</b> đủ cả hai file</td><td><span class="ok">🟢</span></td></tr>
+<tr><td>15 tài liệu routing, 243 target, ngưỡng <code>MIN_ROUTING_TARGETS = 150</code></td><td><code>ai_navigation.rs:74-89</code>, <code>docs/architecture/ai-navigation.md</code> §4.1</td><td>Cả 15 tài liệu routing tồn tại. Con số 243 là kết quả đo P14 đã ghi nhận (đo 2026-09-14) — không thể xác minh lại mà không chạy test, nhưng cấu trúc bộ lọc được hiện thực đầy đủ trong code</td><td><span class="ok">🟢</span></td></tr>
+<tr><td>ADR-001 … ADR-020 (<b>20 file</b>), liên tục</td><td><code>cây_thư_mục.md:316</code></td><td>Đúng 20 file, số 001→020 liên tục, không tài liệu nào tham chiếu ADR-021+</td><td><span class="ok">🟢</span></td></tr>
+<tr><td>Toàn bộ link trong docs là hợp lệ</td><td>(không có claim) — tôi tự kiểm</td><td>Parse <b>296</b> link tương đối (<code>.md/.json/.ps1/.rs/.py/.toml/.sql/.yml</code>) trong <code>docs/</code>, <code>tests/</code>, <code>evaluation/</code> + 5 file gốc: <b>0 link hỏng</b></td><td><span class="ok">🟢</span></td></tr>
+<tr><td>Acceptance script gồm "G01 clean flow, P23 install, <b>P21 campaign spec</b>, benchmark spec"</td><td><code>tests/README.md:27</code></td><td><code>tests/acceptance/</code> chỉ có <b>2</b> script: <code>p23_install_test.ps1</code>, <code>benchmark_spec_test.ps1</code>. Không có script P21. Chính <code>tests/acceptance/README.md</code> mục "P21 external campaign spec" đã tự thừa nhận: <i>"Đã bị gỡ cùng bản đặc tả P21… Nếu spec P21 được viết lại, tạo lại cả validator và mục này cùng lúc."</i></td><td><span class="warn">🟡</span></td></tr>
+<tr><td><code>tests/acceptance/README.md</code> mở đầu: "Tất cả script nằm ở <code>scripts/</code> (không có script trong thư mục này trừ tài liệu này)"</td><td><code>tests/acceptance/README.md:3-4</code></td><td>Trong chính thư mục đó có <b>2</b> script .ps1, và README ở dòng 30 lại tự hướng dẫn chạy <code>tests/acceptance/p23_install_test.ps1</code>. Câu mở đầu tự mâu thuẫn với nội dung file</td><td><span class="warn">🟡</span></td></tr>
+<tr><td>Header <code>ci.yml</code> liệt kê "Job names được G01 test report tham chiếu"</td><td><code>.github/workflows/ci.yml:8-11</code></td><td>Header liệt kê <b>11</b> job, file thực tế có <b>25</b> job. Thiếu <code>ci-architecture</code>, <code>ci-offline-secrets</code>, và toàn bộ 11 job G02/G04</td><td><span class="warn">🟡</span></td></tr>
+<tr><td>Catalog drift check chạy trong CI</td><td><code>tests/README.md</code> mục "Catalog drift": <i>"chạy trong <code>scripts/test.ps1</code> và FAIL khi…"</i></td><td>Câu này <b>đúng một nửa</b>: check có thật trong <code>scripts/test.ps1:52-58</code>, nhưng <b>không job nào trong ci.yml gọi <code>scripts/test.ps1</code></b> (ci.yml chỉ gọi duy nhất <code>scripts/g02-demo.ps1</code>). Drift <code>capability-catalog.json</code> <b>không chặn được PR</b></td><td><span class="bad">🔴</span></td></tr>
+<tr><td>Acceptance PowerShell scripts chạy trong CI</td><td><code>tests/acceptance/README.md</code> (ngụ ý "Chạy: powershell -File tests/acceptance/p23_install_test.ps1")</td><td>Không script nào trong <code>tests/acceptance/</code> được CI gọi. Chúng chỉ chạy thủ công → drift giữa "acceptance đã nghiệm thu" và "acceptance đã tự động kiểm" không phân biệt được</td><td><span class="warn">🟡</span></td></tr>
+<tr><td>Spikes là workspace riêng, <code>members = ["SP-*"]</code></td><td><code>spikes/README.md</code>, <code>spikes/Cargo.toml</code></td><td>Đúng: workspace riêng, có <code>exclude = ["SP-07-recording"]</code>, 7 spike dir + 7 file <code>evidence/run.json</code>. README giải thích rõ lý do loại SP-07 (dòng 34) và vẫn có bảng liệt kê cả 7</td><td><span class="ok">🟢</span></td></tr>
+<tr><td>"<b>100 invariants</b> của hệ thống" đã được xác minh</td><td><code>README.md:36</code> — "100 bất biến của hệ thống và file thực thi"</td><td>Bảng <code>docs/architecture/invariant-traceability.md</code> (100 dòng invariant, khớp 100) ghi rõ: <b>evidence 31 · planned 65 · review-required 4</b>. Chỉ 31% có evidence thật. File <code>14-production-invariants.md</code> tự cảnh báo: <i>"không khẳng định là đã xác minh hết"</i></td><td><span class="warn">🟡</span></td></tr>
+</table>
+
+<div class="risk">
+<b>Documentation drift #1 (nghiêm trọng nhất): kiểm tra catalog drift không có trong CI.</b> <code>tests/README.md</code> nói rõ catalog check <i>"FAIL khi một capability manifest đổi mà chưa regenerate"</i> — nghe như một gate. Nhưng lệnh đó chỉ tồn tại trong <code>scripts/test.ps1</code>, và <b>ci.yml không gọi <code>scripts/test.ps1</code></b>. Hậu quả: ai đó sửa <code>core/kernel/CAPABILITY.toml</code> mà quên regenerate <code>capability-catalog.json</code> sẽ <b>merge được vào main</b>. Đây là hợp đồng docs hứa nhưng không ai canh.
+</div>
+
+<div class="note">
+<b>Drift #2 &amp; #3 là tự mâu thuẫn nội bộ, không phải lỗi đối chiếu với code.</b> Ở <code>tests/acceptance/README.md</code>, câu mở đầu nói "không có script trong thư mục này" trong khi thư mục có 2 script và chính README ở dòng 30 hướng dẫn chạy chúng. Ở <code>tests/README.md:27</code> liệt kê "P21 campaign spec" trong khi script đó đã bị gỡ. Cả hai đều là dấu hiệu <b>README được cập nhật theo từng đợt, chưa bao giờ được đối chiếu tổng thể</b> — cùng một căn bệnh với drift #1.
+</div>
+
+<div class="good">
+<b>Điểm sáng đáng chú ý: tài liệu tự báo cáo hạn chế của chính nó.</b> Cả ba "drift vàng" đều có dấu hiệu tự thú nhận hoặc tự cảnh báo, thay vì im lặng. <code>tests/acceptance/README.md</code> ghi rõ vì sao P21 bị gỡ và cảnh báo phải tạo lại validator cùng lúc nếu viết lại spec. <code>Plan_v1.md</code> mở đầu bằng banner "đây là proposal, không phải mô tả hiện trạng". <code>14-production-invariants.md</code> nói thẳng không claim đã xác minh hết. <code>SUPPORT_MATRIX.md</code> có mục "Not yet proven (honest gaps)". Đây là văn hoá tài liệu tốt — vấn đề là thiếu gate máy kiểm, không phải thiếu ý thức trung thực.
+</div>
+<h2 id="eval">7. Evaluation harness</h2>
+
+<p><code>evaluation/</code> = 2 349 dòng. Cấu trúc: crate <code>wind-evaluation</code> (Rust, 1 593 dòng trong <code>src/</code>, 15 test inline) + 6 task fixture thư mục + release scenario config.</p>
+
+<h3>7.1 Ba nguyên tắc thiết kế cốt lõi</h3>
+<div class="card">
+<p><b>1. Tách trust owner.</b> Evaluator là chủ sở hữu verdict độc lập. <code>evaluation/ARCHITECTURE.md</code> nói rõ: <i>"No candidate can write the grader"</i>. Về mặt code, <code>wind-evaluation/Cargo.toml</code> chỉ phụ thuộc <b><code>wind-kernel</code></b> — crate workspace duy nhất (cộng serde/json/sha2/thiserror). Nó không import bất kỳ candidate code nào, không I/O, không execute candidate: <i>"the runner is a port bound at composition time"</i>. Đây là cách thực thi đúng nguyên tắc, không chỉ bằng lời.</p>
+</div>
+<div class="card">
+<p><b>2. Ba split rời nhau + HoldoutGuard.</b> <code>tasks/mod.rs</code> định nghĩa <code>TaskSplit {Development, Regression, Holdout}</code> và <code>HoldoutGuard</code> — cơ chế duy nhất trả lời "candidate có được đọc task này không". <code>candidate_may_read()</code> chỉ trả <code>true</code> cho <code>Development</code>; oracle digest của <b>mọi</b> task (kể cả development) không bao giờ lộ. <code>permitted_feedback()</code> trả <code>FeedbackView</code> khác nhau cho passed/failed — candidate biết kết quả nhưng không biết đáp án.</p>
+</div>
+<div class="card">
+<p><b>3. Grading có thứ tự cứng + hard gate.</b> <code>grading/mod.rs</code> định nghĩa 5 chiều theo thứ tự ưu tiên cố định: <code>Success → InterventionRecovery → CrossModule → CostPerSuccess → LatencyResources</code>. <code>HardGate</code> là điều kiện không thương lượng — hàm <code>grade()</code> kiểm tra gate <b>trước</b> và <code>return</code> ngay với <code>Rejected</code>; không metric nào phía sau có thể đảo ngược. Test <code>a_hard_gate_failure_rejects_even_a_total_benchmark_win</code> (grading/mod.rs:291) khóa đúng hành vi này.</p>
+</div>
+
+<h3>7.2 Regression policy</h3>
+<p><code>regression/mod.rs</code> — ngưỡng <b>phân tầng</b>, không phải một ngưỡng điểm đơn. <code>RegressionPolicy</code> định nghĩa ngưỡng cho từng tầng và <code>check_regression()</code> kiểm tra <b>mọi</b> tầng — một vi phạm là fail cả report. Bình luận ở dòng 5-7 nêu rõ lý do: <i>"a cost improvement can never hide a success-rate drop… thresholds are fixed before the campaign and come from the device baseline; they are not tuned to make a result look good."</i></p>
+
+<h3>7.3 Release gate</h3>
+<p><code>release/mod.rs</code> (16 KB) + <code>release/soak.rs</code> gom 16 scenario S01–S16 từ <code>evaluation/release/scenarios.toml</code>. Hai luật tuyệt đối, viết rõ ngay đầu file:</p>
+<ul>
+<li><code>NOT_RUN</code> và <code>BLOCKED</code> <b>không bao giờ tính là pass</b> — "an unexecuted scenario is a critical unknown, not a green light".</li>
+<li>Capability thiếu evidence bị <b>hạ bậc</b> (<code>Stable→Beta→Experimental→Blocked→Disabled</code>, hàm <code>Maturity::downgrade()</code>) chứ không bị quảng bá quá mức.</li>
+</ul>
+<p>Release manifest chỉ được chấp nhận khi trỏ tới revision/config/artifact digest thật — placeholder bị từ chối.</p>
+
+<h3>7.4 Điểm yếu của evaluation harness</h3>
+<div class="risk">
+<b>Evaluator chưa được nối vào dữ liệu thật.</b> Tôi đã quét toàn repo: <b>không có code Rust/Python/PowerShell nào nạp <code>evaluation/tasks/*/task.toml</code> hay <code>oracle.json</code></b>. Crate <code>wind-evaluation</code> chỉ được tham chiếu bởi tên trong <code>apps/cli/src/deps.rs</code> (policy L227, danh sách L300) và một comment trong <code>agent/evolution/wind-evolution/src/lib.rs:19</code>. Cụ thể hơn: <b>5/6 <code>task.toml</code> không khai báo <code>split</code></b> (chỉ <code>evolution/task.toml</code> có), dù <code>TaskSplit</code> là khái niệm trung tâm của cả thiết kế. <code>wind-evaluation</code> cũng không có thư mục <code>tests/</code> — 15 test đều là inline <code>#[cfg(test)]</code>, không có integration test nào.
+</div>
+<p>Nói cách khác: <b>cơ chế thiết kế rất chặt chẽ, nhưng chưa có bộ dữ liệu chạy qua nó.</b> <code>TaskSet</code>, <code>HoldoutGuard</code>, <code>grade()</code>, <code>check_regression()</code> đều là hàm thuần, dễ kiểm thử và đã có unit test — nhưng chưa từng được nạp từ <code>evaluation/tasks/</code>. Đây là nợ triển khai, không phải nợ thiết kế. Hệ quả cụ thể: các gate mà <code>tests/system/beta_isolation/gates.rs</code> bảo vệ (WA09-T01 "candidate không sửa grader") hiện đang bảo vệ một evaluator chưa chạy thật.</p>
+<div class="note">
+<b>Hai chi tiết đáng khen:</b> (1) <code>runtime/wind-runtime/tests/dependency_rules.rs:14</code> liệt kê <code>wind-evaluation</code> — tức chính evaluator cũng chịu ràng buộc dependency direction. (2) <code>tests/system/wp12_evolution_memory.rs:433</code> có case <code>PatchFile::new("evaluation/tasks/holdout/cases.json", "sha256:tampered")</code> — chứng minh cơ chế anti-tamper holdout được test ở tầng system, kể cả khi file holdout hiện chưa tồn tại trên đĩa.
+</div>
+
+<h2 id="roadmap">8. Đánh giá roadmap</h2>
+
+<h3>8.1 <code>Plan_v1.md</code> — 1 460 dòng, 28 mục</h3>
+<p>File này mở đầu bằng một banner pháp lý quan trọng:</p>
+<div class="card">
+<p><b>Trạng thái: đề xuất (proposal), không phải bản mô tả hiện trạng.</b> Tài liệu tự phân loại mình là "bản đề xuất kiến trúc sản phẩm vNext. Nó không mô tả code đang chạy", rồi chỉ sang README/ARCHITECTURE/cây_thư_mục.md như nguồn sự thật. Đây là thực hành tài liệu hiếm — <b>phòng ngừa việc roadmap bị đọc như spec</b> khi repo đã đi theo hướng khác.</p>
+</div>
+
+<p>Mục 19 đề xuất 9 phase. Tôi đối chiếu từng phase với bằng chứng trong repo:</p>
+<table>
+<tr><th>Phase</th><th>Nội dung</th><th>Bằng chứng trong repo</th><th>Trạng thái</th></tr>
+<tr><td><b>Phase 0</b> — Architecture Reset</td><td>Tạo <code>core/ runtime/ infrastructure/ features/</code> + dependency rules; gate: full regression, architecture tests, no behavior change</td><td>6 vùng thư mục tồn tại; <code>tests/architecture/</code> 7 gate; <code>architecture-debt.toml</code> = 0</td><td><span class="ok">✅ Hoàn tất</span></td></tr>
+<tr><td><b>Phase 1</b> — Desktop Platform</td><td>Host lifecycle, Mission API, Activity, Approval Center, Artifacts, Settings, Diagnostics, crash/reconnect</td><td><code>apps/desktop-app</code>, <code>apps/host</code>, <code>tests/system/p01_desktop_mission.rs</code>, <code>p04_desktop_alpha.rs</code> (6 test); ADR-020 chốt Tauri v2</td><td><span class="ok">✅ Xây dựng xong</span> (nhưng xem ghi chú bên dưới)</td></tr>
+<tr><td><b>Phase 2</b> — Agent Core</td><td>Agent thành subsystem; planner, context, model, tool-loop, verifier, delegation, worker, budget</td><td><code>agent/wind-agent</code> + session/context/memory/skills/evolution; <code>tests/system/delegation/</code> 5 file 18 test; <code>ci-g02-runtime</code></td><td><span class="ok">✅ Xây dựng xong</span></td></tr>
+<tr><td><b>Phase 3</b> — Capability SDK</td><td>Một SDK thay cho các integration rời rạc</td><td><code>integrations/sdk/wind-integration-sdk</code> + <code>integration-host</code> + <code>integration-mcp</code>; <code>tests/system/integration_gate/</code> 13 test</td><td><span class="warn">🟡 Có hình hài, ghi nhận là "một phần đã có dưới tên khác"</span></td></tr>
+<tr><td><b>Phase 4</b> — Computer Use</td><td>Browser + desktop automation</td><td><code>wind-integration-browser</code>, <code>wind-integration-desktop</code>; nhưng SUPPORT_MATRIX ghi Edge = <code>NOT_REVERIFIED</code>, "backend is fixture-only in production terms"</td><td><span class="bad">🔴 Có code, chưa nghiệm thu</span></td></tr>
+<tr><td><b>Phase 5</b> — Recording</td><td>Recording thành engine độc lập</td><td><code>features/recording/wind-capture</code> + <code>tests/system/recording/gates.rs</code> (5 test) + <code>wp06_recording.rs</code>; nhưng 1080p60 = <code>NOT_REVERIFIED</code>, 1600p60 = <code>MOCK_VALIDATED</code></td><td><span class="bad">🔴 Gate có, capture thật chưa</span></td></tr>
+<tr><td><b>Phase 6</b> — Video Editing</td><td>Video editing engine</td><td><code>features/video/</code> <b>không tồn tại</b> (Plan_v1.md:1456 tự thừa nhận)</td><td><span class="bad">🔴 Chưa bắt đầu</span></td></tr>
+<tr><td><b>Phase 7</b> — Film / Blender / Unreal</td><td>Feature pack cấp cao; Unreal qua plugin bridge</td><td>Có crate: <code>wind-integration-blender</code>, <code>-unreal</code>, <code>-meshy</code> + <code>wp10/wp11/wp09</code>; nhưng Blender &amp; Unreal đều <code>NOT_REVERIFIED</code>, "dev-dependency only"</td><td><span class="warn">🟡 Scaffold + gate, chưa có native acceptance</span></td></tr>
+<tr><td><b>Phase 8</b> — Memory / Skills / Self-Evolution</td><td>Tự tiến hóa có kiểm soát</td><td><code>wind-memory</code>, <code>wind-skills</code>, <code>wind-evolution</code> + <code>tests/system/memory_skills/gates.rs</code> (7 test) + <code>wp12</code>; nhưng Evolution = <code>NOT_REVERIFIED</code>, "no shipped call site"</td><td><span class="warn">🟡 Gate mạnh, call path chưa</span></td></tr>
+</table>
+
+<h4>Danh sách "còn lại" của chính Plan_v1.md (dòng 1451–1460)</h4>
+<ul>
+<li>Web control plane (mục 8) — hiện chỉ có desktop + CLI + host</li>
+<li>Video editing engine (mục 11) — <code>features/video/</code> không tồn tại</li>
+<li>Desktop automation mở rộng (mục 9) — chỉ có accessibility bridge + guarded coordinate fallback</li>
+<li>Phase 3–8 — "một phần đã có dưới tên khác"</li>
+</ul>
+<p><b>Đánh giá:</b> roadmap thực thi được tốt ở <b>Phase 0–2</b> (kiến trúc nền — và đó là phần khó nhất, vì nó quyết định mọi thứ sau). Từ <b>Phase 4 trở đi</b> có mẫu lặp đáng chú ý: <b>scaffold + gate đầy đủ, call path production chưa tồn tại</b>. <code>SUPPORT_MATRIX.md</code> gọi tên chính xác mẫu này và áp nhãn <code>NOT_REVERIFIED</code> cho 7/11 capability. Đây là khoảng cách <b>được ghi nhận trung thực</b> chứ không bị che giấu.</p>
+
+<h3>8.2 <code>SUPPORT_MATRIX.md</code> — bảng trạng thái nghiệm thu</h3>
+<p>Đây là tài liệu trung thực nhất trong repo. Nó tự phân loại là <code>DEVELOPMENT_BASELINE</code> — <b>"không được coi là product release đã nghiệm thu"</b> — và dùng 4 nhãn trạng thái cụ thể thay vì xanh/đỏ:</p>
+<table>
+<tr><th>Capability</th><th>Trạng thái</th><th>Evidence level</th><th>Gate phải nghiệm thu lại</th><th>Ghi chú</th></tr>
+<tr><td>Coding</td><td><code>PILOT_ONLY</code></td><td>12-task pilot trên <code>eea879a</code>; full campaign chưa chạy</td><td>P14A</td><td>P00 đã fix migration checksum; không có parity claim</td></tr>
+<tr><td>VS Code</td><td><code>NOT_REVERIFIED</code></td><td>chỉ dev-dependency; không có production call site</td><td>P05</td><td>Không nằm trong dependency closure của <code>wind-host</code></td></tr>
+<tr><td>Edge</td><td><code>NOT_REVERIFIED</code></td><td>chỉ dev-dependency; backend fixture-only</td><td>P06</td><td>—</td></tr>
+<tr><td>Record 1080p60</td><td><code>NOT_REVERIFIED</code></td><td>capture crate đã link nhưng không được gọi từ đường ship</td><td>P07, P08</td><td>Cần WGC/WASAPI native + soak 120 phút</td></tr>
+<tr><td>Record 1600p60</td><td><code>MOCK_VALIDATED</code></td><td>chỉ thiết kế soak riêng</td><td>P08</td><td>Không được kéo dài từ 16:9</td></tr>
+<tr><td>Blender</td><td><code>NOT_REVERIFIED</code></td><td>chỉ dev-dependency</td><td>P10</td><td>Cần native process acceptance qua host</td></tr>
+<tr><td>Unreal</td><td><code>NOT_REVERIFIED</code></td><td>chỉ dev-dependency</td><td>P10, P11</td><td>Cần render editor thật + mở lại project</td></tr>
+<tr><td>Unity</td><td><code>PARTIAL</code></td><td>discovery/version/batchmode contract đã chứng minh</td><td>P13A</td><td>Live <code>-batchmode</code> bị chặn do thiếu Editor binary</td></tr>
+<tr><td>Evolution</td><td><code>NOT_REVERIFIED</code></td><td>đã link, không có call site ship</td><td>P13B</td><td>Promotion vẫn là quyết định của con người</td></tr>
+<tr><td>Installer / upgrade</td><td><code>NOT_REVERIFIED</code></td><td>chỉ flow isolated-root trên máy tham chiếu</td><td>P14B</td><td>P00 đã verify migration v5→v7 + fresh DB, chưa verify packaging</td></tr>
+<tr><td>Diagnostics / runbook</td><td><code>NOT_REVERIFIED</code></td><td>thiết kế WP14</td><td>P14B</td><td>Redaction chỉ chứng minh trên các path đã test</td></tr>
+</table>
+<p><b>Thống kê: 0 capability ở trạng thái STABLE.</b> 8 <code>NOT_REVERIFIED</code> · 1 <code>MOCK_VALIDATED</code> · 1 <code>PARTIAL</code> · 1 <code>PILOT_ONLY</code>. Chính vì vậy tài liệu mở đầu bằng câu: <i>"A capability that is only proven against fixtures is marked MOCK_VALIDATED, never STABLE."</i></p>
+
+<h4>Kết quả đo tại baseline P00 (nguồn: SUPPORT_MATRIX.md)</h4>
+<div class="good">
+<p>Ba phát hiện kỹ thuật cụ thể, đều có hành động khắc phục:</p>
+<ol>
+<li><b>Migration checksum phụ thuộc line-ending</b> — worktree Windows sạch không mở được DB đã release. Đã fix tại <code>0c0a2b1</code>: <code>checksum</code> chuẩn hoá CRLF→LF, <code>*.sql</code> pin LF. <b>Đây là bug nghiêm trọng đã được tìm và sửa đúng cách.</b></li>
+<li><code>g04_e2e::e2e_06_cancel_terminates_a_running_process</code> bị loại khỏi full-suite từ WA02, chạy trực tiếp trên candidate P00: <b>pass 5/5</b> + full <code>g04_e2e</code> target, không còn orphan process.</li>
+<li>Full workspace suite trên candidate P00: <b>1 807 passed, 0 failed, 4 ignored</b> (3 test live-provider không có key, 1 doctest).</li>
+</ol>
+</div>
+<div class="note">
+<b>Con số 1 807 test là điểm mấu chốt cần lưu ý.</b> Tôi đếm được <b>1 940</b> hàm <code>#[test]</code> trên đĩa — chênh lệch 133, giải thích hợp lý bằng: 4 test bị <code>ignore</code>, một phần là <code>#[cfg(test)]</code> helper không được đếm, và số liệu 1 807 được chạy tại một commit cụ thể. Hai con số nằm cùng một thứ tự độ lớn — <b>tỉ lệ phủ test của repo là thật</b>, không phải ảo. Tôi không chạy <code>cargo test</code> theo yêu cầu nên không khẳng định chúng tương đương tuyệt đối.
+</div>
+
+<h4>"Not yet proven" — các lỗ hổng được tự thừa nhận</h4>
+<ul>
+<li>Chưa chạy clean Windows install trên <b>profile/VM riêng</b> — chỉ chạy trên máy tham chiếu trong root tạm.</li>
+<li>Authenticode signature và marketplace listing: ngoài phạm vi v1 private.</li>
+<li>Unity live <code>-batchmode</code> bị chặn do thiếu Editor binary.</li>
+<li>Supervisor release code vẫn mang phân loại lịch sử <code>StableProductReady</code> (<code>apps/supervisor/src/baseline.rs</code>).</li>
+<li>Signature policy: <code>UNSIGNED_PRIVATE_V1</code> — <b>không bao giờ</b> được trình bày như release thương mại đã ký.</li>
+</ul>
+<h2 id="swot">9. Điểm mạnh / yếu / rủi ro / nợ kỹ thuật</h2>
+
+<h3>Điểm mạnh</h3>
+<div class="good">
+<p><b>1. Architecture debt = 0, có cơ chế chống tái sinh.</b> 7 gate với 4 test stale-debt: entry không còn vi phạm cũng phải bị xóa. Đây là kiểu allowlist duy nhất thực sự bền — không thể "quên dọn".</p>
+</div>
+<div class="good">
+<p><b>2. Anti-vacuous-pass được thiết kế có chủ đích.</b> Checker phải fail trên fixture vi phạm (ci.yml L123–130); synthetic cycle phải bị phát hiện; <code>files.len() &gt; 100</code> chặn quét rỗng; <code>MIN_ROUTING_TARGETS = 150</code> chặn parse rỗng; <code>ci-g02-runtime</code> bật <code>--features system-gates</code> để 11 suite dir thật sự chạy. Đây là tư duy hiếm — hầu hết repo chỉ assert "không có vi phạm" mà không chứng minh rule còn sống.</p>
+</div>
+<div class="good">
+<p><b>3. Nguyên tắc CI được hiện thực thành gate máy, không để lời.</b> <code>ci-offline-secrets</code> assert 4 env credential phải vắng mặt; <code>rust-toolchain.toml</code> pin <code>1.97.1</code> + target <code>x86_64-pc-windows-msvc</code>; <code>pyproject.toml</code> pin <code>requires-python &gt;=3.11.15,&lt;3.12</code> và <code>pytest==9.1.1</code>/<code>jsonschema==4.26.0</code>; mọi lệnh cargo dùng <code>--locked</code>.</p>
+</div>
+<div class="good">
+<p><b>4. Test system được đặt tên theo mã nghiệm thu.</b> 41 file, 161 test trong <code>tests/system/</code>, tên test là statement về invariant (<code>wa09_t06_a_benchmark_win_cannot_compensate_a_hard_gate_violation</code>). CI log tự giải thích. 100% file đã đăng ký cargo target — 0 file mồ côi.</p>
+</div>
+<div class="good">
+<p><b>5. Tài liệu trung thực về điều chưa làm.</b> 6/20 ADR ghi rõ phần chưa hiện thực hóa; 69/100 invariant chưa có evidence được ghi thẳng; SUPPORT_MATRIX có mục "honest gaps"; Plan_v1.md tự phân loại là proposal. <b>296 link tài liệu — 0 hỏng.</b></p>
+</div>
+<div class="good">
+<p><b>6. Evaluator là trust boundary thật, không chỉ trên giấy.</b> <code>wind-evaluation</code> chỉ phụ thuộc <code>wind-kernel</code>; hard gate chặn trước mọi metric; <code>NOT_RUN</code>/<code>BLOCKED</code> không bao giờ tính pass; <code>ReleaseManifest</code> từ chối digest placeholder.</p>
+</div>
+
+<h3>Điểm yếu</h3>
+<div class="note">
+<p><b>1. CI không có DAG, timeout, concurrency hay coverage.</b> 25 job song song, 0 <code>needs:</code>, 0 <code>timeout-minutes</code>, 0 <code>concurrency</code>, 0 công cụ coverage. Một PR hỏng đốt 15–30 phút compute Windows (2× quota) trước khi biết là hỏng.</p>
+</div>
+<div class="note">
+<p><b>2. Hai gate quan trọng chạy ngoài CI.</b> Capability-catalog drift check chỉ nằm trong <code>scripts/test.ps1</code>; acceptance PowerShell scripts không job nào gọi. Đây là điểm yếu cấu trúc chứ không phải thiếu cẩn thận.</p>
+</div>
+<div class="note">
+<p><b>3. Evaluator chưa có dữ liệu chạy qua.</b> 15 test inline, không có integration test; không loader nào đọc <code>evaluation/tasks/</code>; 5/6 task.toml không khai báo <code>split</code>.</p>
+</div>
+<div class="note">
+<p><b>4. Header ci.yml lệch với thân file.</b> Khối comment liệt kê 11 job, thực tế 25 — thiếu <code>ci-architecture</code>, <code>ci-offline-secrets</code> và toàn bộ nhóm G02/G04. Người đọc tìm gate theo header sẽ tưởng không có architecture job.</p>
+</div>
+<div class="note">
+<p><b>5. Hai README tự mâu thuẫn nội bộ.</b> <code>tests/acceptance/README.md</code> (không có script vs có 2 script) và <code>tests/README.md:27</code> (nhắc P21 script đã bị gỡ).</p>
+</div>
+<div class="note">
+<p><b>6. README nói "7 gate chạy trong CI" đúng về mặt kỹ thuật nhưng dễ hiểu sai.</b> 6/7 gate là guardrail kiến trúc cổ xưa; chỉ <code>ai_navigation</code> là gate nghiệm thu P14. Ngoài ra gate bị chạy 2 lần mỗi PR (<code>ci-architecture</code> + <code>ci-rust-test</code>).</p>
+</div>
+
+<h3>Rủi ro</h3>
+<div class="risk">
+<p><b>R1 — Catalog drift có thể lọt vào main (cao).</b> Hợp đồng <code>CAPABILITY.toml</code> là nguồn chân lý cho 20 owner; <code>capability-catalog.json</code> là artifact sinh tự động mà <code>ARCHITECTURE.md</code> và <code>cây_thư_mục.md</code> cùng dựa vào. Không có gate nào chặn khi lệch. Một PR thêm crate mới mà quên sửa manifest sẽ làm mọi tài liệu bản đồ sai mà CI vẫn xanh.</p>
+</div>
+<div class="risk">
+<p><b>R2 — 69% invariant thiếu evidence.</b> Bảng 100 invariant: 31 evidence, 65 planned, 4 review-required. <code>docs/14-production-invariants.md</code> là contract chuẩn, nhưng phần lớn chưa có bằng chứng thực thi. Rủi ro thực tế: một thay đổi có thể phá invariant đang ở trạng thái "planned" mà không có test nào bắt.</p>
+</div>
+<div class="risk">
+<p><b>R3 — CI có thể treo và đốt quota.</b> Không <code>timeout-minutes</code> ở bất kỳ job nào. <code>ci-rust-test</code> full workspace và <code>g04-agent-e2e</code> (spawn process thật) là ứng viên để treo. Không <code>concurrency</code> nghĩa là push liên tục tích tụ run cũ.</p>
+</div>
+<div class="risk">
+<p><b>R4 — Khoảng cách "scaffold vs call path".</b> 8 capability ở trạng thái <code>NOT_REVERIFIED</code>; browser, VS Code, Blender, Unreal đều "dev-dependency only, no production call site". <code>tests/system/</code> vẫn có gate cho chúng — dễ tạo cảm giác đã kiểm thứ chưa tồn tại. <code>SUPPORT_MATRIX.md</code> đã cảnh báo đúng, nhưng gate trong <code>tests/system/</code> không mang nhãn đó.</p>
+</div>
+<div class="risk">
+<p><b>R5 — Action pin theo tag, không theo SHA.</b> <code>checkout@v4</code>, <code>rust-cache@v2</code>, <code>setup-uv@v5</code>. Một tag bị di chuyển là thay đổi hành vi CI ngoài ý muốn. Chuẩn ngành đang chuyển sang SHA pin.</p>
+</div>
+<div class="risk">
+<p><b>R6 — Evaluator là tài sản lớn nhưng chưa có dữ liệu.</b> <code>wind-evaluation</code> được thiết kế cẩn thận nhưng chưa chạy trên task thật. Khi triển khai, có nguy cơ phát hiện quá muộn rằng <code>HoldoutGuard</code> hoặc <code>check_regression</code> không đáp ứng nhu cầu thực tế.</p>
+</div>
+
+<h3>Nợ kỹ thuật</h3>
+<table>
+<tr><th>Nợ</th><th>Loại</th><th>Bằng chứng</th><th>Mức</th></tr>
+<tr><td>Catalog drift không enforce trong CI</td><td>Quy trình</td><td>Check ở <code>scripts/test.ps1:52-58</code>, ci.yml không gọi file này</td><td><span class="bad">Cao</span></td></tr>
+<tr><td>Acceptance scripts không có job</td><td>Quy trình</td><td><code>tests/acceptance/*.ps1</code> không xuất hiện trong ci.yml</td><td><span class="warn">Trung bình</span></td></tr>
+<tr><td>69 invariant chưa có evidence</td><td>Kiểm chứng</td><td><code>invariant-traceability.md</code> §2</td><td><span class="bad">Cao</span></td></tr>
+<tr><td>CI không có coverage</td><td>Quan sát</td><td>Không llvm-cov/tarpaulin/codecov trong ci.yml</td><td><span class="warn">Trung bình</span></td></tr>
+<tr><td>CI không timeout/concurrency/DAG</td><td>Vận hành</td><td>0 <code>timeout-minutes</code>, 0 <code>concurrency</code>, 0 <code>needs:</code></td><td><span class="warn">Trung bình</span></td></tr>
+<tr><td>Header ci.yml lệch 11 vs 25 job</td><td>Tài liệu</td><td>ci.yml L8-11 vs thân file</td><td><span class="warn">Thấp</span></td></tr>
+<tr><td>tests/README.md nhắc script P21 đã xoá</td><td>Tài liệu</td><td><code>tests/README.md:27</code></td><td><span class="warn">Thấp</span></td></tr>
+<tr><td>tests/acceptance/README.md tự mâu thuẫn</td><td>Tài liệu</td><td>Dòng 3-4 vs dòng 30</td><td><span class="warn">Thấp</span></td></tr>
+<tr><td>Evaluator chưa nối dữ liệu task</td><td>Tính năng</td><td>Không loader đọc <code>evaluation/tasks/</code>; 5/6 thiếu <code>split</code></td><td><span class="warn">Trung bình</span></td></tr>
+<tr><td>Không có job Linux/macOS</td><td>Thiết kế (có chủ ý)</td><td>25/25 job là windows-latest, đúng nguyên tắc G01-10</td><td><span class="ok">Không phải nợ</span></td></tr>
+<tr><td>Không có integration test cho wind-evaluation</td><td>Cấu trúc test</td><td>15 test inline <code>#[cfg(test)]</code>, không có <code>tests/</code></td><td><span class="warn">Thấp</span></td></tr>
+</table>
+
+<h2 id="fix">10. Đề xuất cải thiện theo ưu tiên</h2>
+
+<h3>P0 — làm ngay, chi phí thấp, tác động cao</h3>
+<ol>
+<li><b>Thêm job <code>ci-catalog</code> vào ci.yml</b>: một bước <code>python scripts/generate-capability-catalog.py --check</code>. Đây là một dòng YAML, đóng lại R1 — hợp đồng docs hứa mà không ai canh. Nên đặt <code>needs: [ci-schema]</code>.</li>
+<li><b>Thêm <code>timeout-minutes</code> cho mọi job</b>: 15–20 phút cho job test, 10 cho build/format. Đóng lại R3 với 25 dòng YAML.</li>
+<li><b>Thêm <code>concurrency</code></b>: <code>group: ${{ github.workflow }}-${{ github.ref }}</code> + <code>cancel-in-progress: true</code>. 3 dòng, chặn tích tụ run cũ.</li>
+<li><b>Sửa header ci.yml</b> (L8-11): bỏ danh sách job cứng, thay bằng một dòng giải thích cấu trúc 7 nhóm. Danh sách sẽ lại lệch lần nữa.</li>
+</ol>
+
+<h3>P1 — nên làm trong 1–2 sprint</h3>
+<ol start="5">
+<li><b>Sửa <code>tests/README.md:27</code></b> — bỏ "P21 campaign spec" khỏi danh sách acceptance script. Sửa <code>tests/acceptance/README.md</code> dòng 3-4 — bỏ câu "không có script trong thư mục này".</li>
+<li><b>Thêm job cho acceptance script</b> hoặc ghi rõ trong README rằng chúng là thủ công. <code>p23_install_test.ps1</code> (166 dòng) đã viết kỹ và chạy isolated-root an toàn — đủ đi đưa vào CI.</li>
+<li><b>Bỏ hoặc giải trình <code>ci-architecture</code></b>: 7 gate đã chạy trong <code>ci-rust-test</code>. Giữ lại thì ghi rõ "fail nhanh + log riêng", bỏ thì giảm ~1 lần chạy 7 gate/PR.</li>
+<li><b>Thêm DAG tối thiểu</b>: <code>ci-rust-format</code> → <code>ci-rust-clippy</code> → <code>ci-rust-build</code> → các job test. Ba job này tuần tự tự nhiên và tiết kiệm compute khi build hỏng.</li>
+<li><b>Pin action theo SHA</b> cho <code>checkout</code>, <code>rust-cache</code>, <code>setup-uv</code>. Đóng lại R5.</li>
+</ol>
+
+<h3>P2 — giá trị dài hạn</h3>
+<ol start="10">
+<li><b>Nối evaluator vào <code>evaluation/tasks/</code></b>: viết loader TOML → <code>TaskSet</code>, bắt buộc mọi <code>task.toml</code> khai báo <code>split</code> (5/6 hiện thiếu), và thêm integration test chứng minh candidate đọc <code>tasks/</code> không thấy holdout. Biến thiết kế tốt thành thứ chạy thật.</li>
+<li><b>Thêm coverage</b> (<code>cargo-llvm-cov</code>) làm job không-blocking. Hiện tại chất lượng đo bằng invariant — đó là tốt — nhưng coverage sẽ phát hiện module <b>chưa từng</b> được test chạm tới, mà invariant không bắt được.</li>
+<li><b>Đẩy <code>planned</code> invariant xuống.</b> 65 invariant đang planned là khoảng cách lớn nhất giữa tài liệu và thực tế. Không nhất thiết làm hết — nhưng nên chọn nhóm theo rủi ro (durability, sandbox, side-effect) và đóng dần, cập nhật bảng traceability theo từng đợt.</li>
+<li><b>Gắn nhãn <code>fixture-only</code> vào tên system gate</b> cho capability ở <code>NOT_REVERIFIED</code> (browser, VS Code, Blender, Unreal). <code>tests/system/integration_gate/browser.rs</code> đang trông giống test production nhưng SUPPORT_MATRIX nói backend fixture-only. Tên test nên phản ánh điều đó.</li>
+<li><b>Cân nhắc tài liệu sinh tự động cho phần đếm.</b> "7 gate", "37 crate", "20 capability", "11+22", "19/11/17 file" đều đúng hôm nay nhưng là số thủ công. Một script check nhỏ (hoặc mở rộng <code>ai_navigation.rs</code>) sẽ biến chúng từ "đúng lúc viết" thành "luôn đúng" — và chặn đúng loại drift đang tồn tại.</li>
+</ol>
+
+<footer>Nguồn: audit 2026-09-26 · vùng Quality+Docs+Roadmap · commit 8b7d14d<br>
+Phương pháp: đọc trực tiếp file trên đĩa, đếm bằng <code>Get-ChildItem</code>/<code>Select-String</code>/<code>Get-Content</code>. Không chạy <code>cargo test</code>, <code>cargo build</code> hay bất kỳ lệnh build nào theo yêu cầu. Số liệu LOC dùng cùng phép đo <code>str::lines()</code> mà gate <code>file_size</code> sử dụng.</footer>
+</div>
+</body>
+</html>
