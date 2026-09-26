@@ -41,7 +41,7 @@ States: `CREATED`, `RUNNING`, `COMPLETED`, `CANCELLED`, `FAILED`; `execution_pha
 
 ## 3. Task
 
-States: `PENDING`, `QUEUED`, `CLAIMED`, `RUNNING`, `BLOCKED`, `READY`, `WAITING_APPROVAL`, `WAITING_CHILDREN`, `VERIFYING`, `RETRY_PENDING`, `COMPLETED`, `FAILED`, `CANCELLED`.
+States: `PENDING`, `QUEUED`, `CLAIMED`, `RUNNING`, `BLOCKED`, `READY`, `WAITING_APPROVAL`, `WAITING_CHILDREN`, `VERIFYING`, `PAUSED`, `RETRY_PENDING`, `COMPLETED`, `FAILED`, `CANCELLED` — 14 state, khớp `TaskState` (`agent/wind-agent/src/domain/state.rs:44-62`).
 
 MVP chạy đơn nhưng vẫn dùng claim/attempt rõ ràng. Bảng đầy đủ: [lifecycle-contracts §4](../architecture/lifecycle-contracts.md). Bất biến:
 
@@ -83,7 +83,11 @@ Nguồn chuẩn: `runtime/execution/wind-tooling/src/lifecycle/tool_state.rs`.
 **không** terminal và là trạng thái duy nhất có thể đã tạo side effect
 (`may_have_side_effect` = `DISPATCHING|DISPATCHED|OUTCOME_UNKNOWN`).
 `tool_attempts`: `PREPARED`, `DISPATCHING`, `RUNNING`, `EXITED`, `KILLED`, `FAILED`,
-`OUTCOME_UNKNOWN`. `effect_status`: `NONE`, `COMMITTED`, `PARTIAL`, `UNKNOWN`.
+`OUTCOME_UNKNOWN`. `effect_status`: `COMMITTED`, `NOT_APPLIED`, `UNKNOWN` — đúng 3
+giá trị của `EffectStatus` (`runtime/execution/wind-tooling/src/domain/tool_result.rs:19-23`),
+sinh ra bởi `execution/normalize_result.rs:71-73` (`COMMITTED` / `NOT_APPLIED` / `UNKNOWN`).
+Không có `NONE` hay `PARTIAL`: một tool chưa chạy thì attempt chưa tồn tại, và kết quả
+từng phần không được ghi thành trạng thái riêng.
 
 | FROM | COMMAND/TRIGGER | GUARD | TO | EVENT | SIDE EFFECT | ERROR |
 |---|---|---|---|---|---|---|

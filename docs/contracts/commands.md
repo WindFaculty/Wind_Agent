@@ -11,7 +11,7 @@ Trạng thái: chốt ở G00-03. Nguồn ngữ nghĩa đầy đủ + ví dụ: 
 | `schema_version` | có | `const 1`; version khác bị từ chối |
 | `correlation_id` | có | Xuyên suốt chuỗi xử lý |
 | `causation_id` | không | Command/event gây ra command này |
-| `idempotency_key` | có với command mutating | Scope = principal + workspace (+ session) |
+| `idempotency_key` | có (mọi kind) | Bắt buộc trên `CommandEnvelope` (`IdempotencyKey`, không phải `Option` — `core/protocol/wind-protocol/src/command.rs:165`). Scope thực thi = `prn:{principal}\|wsp:{workspace}\|cmd:{kind}` (`command_runtime.rs:28-44`) — **không có `session_id`**, và cùng key ở khác `kind` là scope khác nên chạy như key mới |
 | `expected_version` | khi cần | Optimistic concurrency; lệch → `VERSION_CONFLICT` |
 | `principal` | runtime gắn | Client không tự gửi principal khác |
 | `payload` | có | Typed theo `kind` |

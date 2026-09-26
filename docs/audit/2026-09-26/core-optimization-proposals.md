@@ -84,24 +84,24 @@ cũng thô `Option<String>` trong khi `event_id`/`session_id`/`correlation_id` �
 
 ---
 
-## 2. CẦN BẠN XÁC NHẬN (bị chặn bởi permission)
+## 2. HAI VẾT ĐÃ DỌN (cập nhật 2026-09-27)
 
-Subagent trong lúc audit đã để lại 2 vết trong repo. Tôi **không** tự xóa/revert
-vì cần bạn chỉ đích danh:
+Subagent trong lúc audit đã để lại 2 vết trong repo; lúc viết báo cáo này tôi đã
+**không** tự xóa/revert vì cần bạn chỉ đích danh. Cả hai nay đã xong:
 
-| File | Vấn đề | Bằng chứng |
+| File | Vấn đề lúc phát hiện | Bằng chứng đã xong |
 |---|---|---|
-| `core/kernel/wind-kernel/src/identity.rs` | **+15 dòng chưa được phép** — thêm `ModelId`, `ApprovalId`, `WorkspaceAuthority` | `core/` không có trong git status lúc đầu phiên (list đi `config/` → `docs/`); mtime 15:29 nằm giữa cửa sổ workflow (15:02→15:31) |
-| `core/protocol/wind-protocol/tests/__blast_probe.rs` | Scratch file untracked — **đang làm `cargo test -p wind-protocol` fail compile** (E0599) | Nội dung là probe test in ra JSON, không phải code dự án |
+| `core/kernel/wind-kernel/src/identity.rs` | **+15 dòng chưa được phép** — thêm `ModelId`, `ApprovalId`, `WorkspaceAuthority` | `git status --porcelain core/kernel/wind-kernel/src/identity.rs` → rỗng; commit gần nhất `df2958a` |
+| `core/protocol/wind-protocol/tests/__blast_probe.rs` | Scratch file untracked, làm `cargo test -p wind-protocol` fail compile (E0599) | File không còn trên đĩa |
 
-Cách dọn:
+Cách dọn đã dùng:
 
 ```bash
 git checkout -- core/kernel/wind-kernel/src/identity.rs
 rm core/protocol/wind-protocol/tests/__blast_probe.rs
 ```
 
-Một subagent còn **đề xuất xoá 6 file** — tôi không thực hiện, không có file nào bị xoá.
+Một subagent còn **đề xuất xoá 6 file** — không có file nào bị xoá.
 
 ---
 

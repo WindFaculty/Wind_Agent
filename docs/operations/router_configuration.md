@@ -29,6 +29,7 @@ Service là `wind-router.exe`; đọc cấu hình từ process environment.
 | `WIND_ROUTER_ADDR` | `127.0.0.1:8099` | Địa chỉ bind `host:port`. Mặc định loopback. |
 | `WIND_ROUTER_TOKEN` | *(rỗng)* | Token local. Rỗng = không xác thực; **chỉ chấp nhận khi bind loopback** (fail-closed: bind non-loopback mà thiếu token thì service từ chối khởi động). |
 | `WIND_ROUTER_DB` | `.wind/router.db` | Đường dẫn SQLite (WAL). Thư mục cha được tạo tự động. |
+| `WIND_ROUTER_BUDGET_DB` | `<stem của WIND_ROUTER_DB>.budget.db` | Đường dẫn budget journal — trần chi phí dùng chung. Thứ tự thật: `budget.shared_ledger_path` trong file config → biến này → `<stem>.budget.db` (`production.rs:595-608`). Không set thì journal tự có file riêng. |
 | `WIND_ROUTER_CONFIG` | *(rỗng)* | Đường dẫn JSON cấu hình production (provider thật + credential pool + access policy + timeout/dispatch/retention). Không đặt = backend scripted offline. |
 | `WIND_ROUTER_SCENARIO` | `text-basic` | Backend offline deterministic (smoke/test); chỉ dùng khi không có `WIND_ROUTER_CONFIG`. |
 
@@ -73,6 +74,17 @@ Composition root của Wind (`resolve_router_endpoint`) đọc:
 
 CLI `wind router …` nhận `--url`/`--token` và ghi đè env. Trong ứng dụng nhúng,
 `RuntimeOptions::{router_url, router_token}` ghi đè cả env.
+
+Hai flag này khai ở lệnh **cha** `wind router`, nên phải đặt **trước** subcommand.
+Đặt sau sẽ bị clap từ chối:
+
+```powershell
+wind router --url http://127.0.0.1:8099 --token local-secret status   # đúng
+wind router status --url http://127.0.0.1:8099                        # sai: exit 2,
+                                                                       # "unexpected argument '--url' found"
+```
+
+Còn khi dùng env thì không cần flag:
 
 ```powershell
 $env:WIND_ROUTER_URL="http://127.0.0.1:8099"
@@ -145,8 +157,16 @@ Hành vi kèm theo:
 ### 4.4 Cấu hình pool và provider (file production)
 
 Production nạp cấu hình qua `WIND_ROUTER_CONFIG` (JSON). Secret chỉ là tham
-chiếu `env://…`; giá trị được resolve phía service. Ví dụ đầy đủ:
-`fixtures/router_live_smoke/router.json`.
+chiếu `env://…`; giá trị được resolve phía service.
+
+Dưới đây là **ví dụ minh hoạ đủ mọi trường** (hai credential, có
+`fallback_models` và `authorized_paid_models`) — không phải nội dung của một file
+nào trong repo. File cấu hình chạy được duy nhất trong repo là
+`fixtures/router_live_smoke/router.json`, và nó **khác**: một provider
+`openrouter`, một credential, không có `fallback_models`, và
+`first_meaningful_event_timeout_ms` = 120000 (không phải 45000),
+`max_transport_slots` = 2 (không phải 8). Cần một file để chạy thì dùng fixture
+đó; cần xem hết trường thì dùng khối dưới.
 
 ```json
 {
@@ -198,13 +218,19 @@ Hai nhóm knob tinh chỉnh hành vi service (`with_timeout_profile`,
 
 ### 5.1 `TimeoutProfile` (Phase 5)
 
-| Trường | Mặc định | `reasoning()` | Ý nghĩa |
-|---|---|---|---|
-| `attempt_timeout_ms` | `360000` | `360000` | Trần một physical attempt (luôn bị chặn bởi deadline logical). |
-| `first_meaningful_event_timeout_ms` | `45000` | `120000` | Chờ chunk hữu ích đầu tiên. |
-| `stream_idle_timeout_ms` | `30000` | `60000` | Khoảng lặng tối đa giữa hai chunk hữu ích. |
-| `transport_cleanup_grace_ms` | `4000` | `4000` | Thời gian dừng worker và thu hồi slot sau timeout. |
-| `min_viable_attempt_budget_ms` | `500` | `500` | Không mở attempt nếu còn ít hơn mức này trước deadline. |
+| Trường | Mặc định | Ý nghĩa |
+|---|---|---|
+| `attempt_timeout_ms` | `360000` | Trần một physical attempt (luôn bị chặn bởi deadline logical). |
+| `first_meaningful_event_timeout_ms` | `45000` | Chờ chunk hữu ích đầu tiên. |
+| `stream_idle_timeout_ms` | `30000` | Khoảng lặng tối đa giữa hai chunk hữu ích. |
+| `transport_cleanup_grace_ms` | `4000` | Thời gian dừng worker và thu hồi slot sau timeout. |
+| `min_viable_attempt_budget_ms` | `500` | Không mở attempt nếu còn ít hơn mức này trước deadline. |
+
+Mặc định lấy từ `impl Default for TimeoutProfile` (`timeout.rs:117-125`). **Không có
+hàm dựng sẵn `TimeoutProfile::reasoning()`** — muốn siết timeout cho model suy
+luận thì truyền `with_timeout_profile` (`router.rs:249`) với profile tự dựng. Hai
+con số `120000` / `60000` từng xuất hiện trong bản sửa đợi này chỉ là giá trị của
+`fixtures/router_live_smoke/router.json`, không phải preset trong code.
 
 Request/task deadline: `RequestBudget::time_budget_ms` (deadline logical, bắt đầu
 khi service nhận và **không reset** khi retry — ROUTER-10) và

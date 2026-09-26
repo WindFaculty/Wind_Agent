@@ -42,7 +42,7 @@ và ghi vào bảng `schema_versions` (version, name, checksum, applied_at).
 | 7 | `migrations/sqlite/0007_control_execution.sql` | `control_executions` |
 | 8 | `migrations/sqlite/0008_control_execution_lifecycle.sql` | `ALTER TABLE control_executions` thêm `cancel_requested_at`, `reconciled_at`, `reconcile_json` |
 | 9 | `migrations/sqlite/0009_integration_dispatch.sql` | `integration_operations`, `integration_receipts` |
-| 10 | `migrations/sqlite/0010_control_execution_waiting_approval.sql` | `ALTER TABLE control_executions` thêm trạng thái `WAITING_APPROVAL`, giữ nguyên dữ liệu cũ |
+| 10 | `migrations/sqlite/0010_control_execution_waiting_approval.sql` | Rebuild `control_executions` để thêm `WAITING_APPROVAL`: `RENAME` bảng cũ → `CREATE TABLE` với `CHECK` mới → `INSERT…SELECT` toàn bộ dữ liệu → `DROP` bảng cũ → tạo lại 3 index. Không phải `ALTER`, vì SQLite không `ALTER` được ràng buộc `CHECK` (`0010:1,3,32,47,49-54`) |
 
 Ngoài migration, `schema_versions` được tạo bởi runner và `writer.lock.db` là
 lock ownership, không nằm trong SQL migration.
@@ -87,17 +87,22 @@ SQLite:     authoritative metadata
 Filesystem: authoritative bytes
 ```
 
-Artifact được ghi theo thứ tự (ADR-004,
-`infrastructure/platform/wind-platform/src/filesystem/atomic.rs`):
+Artifact được ghi theo thứ tự (ADR-005 §3.1,
+`infrastructure/adapters/wind-adapters/src/filesystem/artifacts.rs` — `ArtifactStore::write`
+gọi `write_bytes` rồi `finalize_file`):
 
 ```text
-1. write temp file
-2. flush/fsync temp file
-3. atomic rename
+1. write temp file          (write_bytes)
+2. flush + fsync temp file  (write_bytes:265,267 — sync_all trước metadata)
+3. atomic rename            (finalize_file; cùng volume mới đi tiếp)
 4. SQLite transaction
 5. insert metadata (artifacts: storage_key, content_hash, size, provenance, status)
 6. commit
 ```
+
+Lưu ý: `infrastructure/platform/wind-platform/src/filesystem/atomic.rs` là helper
+rename **khác** — nó ghi temp rồi `std::fs::rename` nhưng **không** `fsync`, nên không
+phải đường artifact dùng fsync bắt buộc. Đừng trộn hai con trỏ này.
 
 Nếu chết giữa bước 3 và 5, file tồn tại nhưng metadata chưa trỏ tới nó; orphan
 scanner ghi vào `artifact_orphans` để xử lý. Nếu chết trước bước 3, file nằm trong

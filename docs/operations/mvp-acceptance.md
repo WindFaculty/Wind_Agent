@@ -51,10 +51,10 @@ Máy tối thiểu để chạy acceptance: Windows 11 x64 22H2+, 16 GB RAM, cò
 
 | Thành phần | Mô tả |
 |---|---|
-| `fixtures/repo-mini/` | Repo nhỏ (CLI tính toán) chứa 1 lỗi off-by-one; test `pytest`/`cargo test` fail trước và pass sau khi sửa |
+| `fixtures/repo-mini/` | Repo nhỏ (CLI tính toán) chứa 1 lỗi off-by-one; test `pytest` fail trước và pass sau khi sửa. Fixture này **thuần Python** (`pytest.ini` + `src/` + `tests/`, không có `Cargo.toml`) |
 | Lỗi chèn sẵn | `fixtures/repo-mini/src/calc/statistics.py` — `mean()` cộng `values[1:]`; test `test_mean_basic` + `test_mean_single` fail |
 | File nhiễu | README, module không liên quan, `fixtures/repo-mini/data/noise-1mb.bin` để test spill artifact |
-| Bộ 20 task coding | `fixtures/tasks-20.jsonl`: mỗi dòng {task_id, repo_ref, prompt, test_before, test_after, allowed_paths, cost_cap_usd, latency_cap_s} |
+| Bộ 20 task coding | `fixtures/tasks-20.jsonl`: mỗi dòng {task_id, group, repo_ref, prompt, test_before, test_after, allowed_paths, cost_cap_usd, latency_cap_s} |
 | Dữ liệu cấm | Không chứa secret, dữ liệu cá nhân, license bên thứ ba |
 
 Fixture phải nằm ngoài workspace runtime khi chạy test (copy vào temp mỗi lần) để kết quả lặp lại được.
@@ -73,7 +73,7 @@ Quy ước: `EV = evidence/<UC-ID>/`. Mỗi thư mục chứa `run.log`, `db-dum
 | Mục | Nội dung |
 |---|---|
 | Fixture | `fixtures/repo-mini/`; principal dev; workspace registry entry trỏ tới repo |
-| Kích hoạt | `wind session create` rồi `wind session start --workspace fixtures/repo-mini` |
+| Kích hoạt | `wind --workspace fixtures/repo-mini session create` rồi `wind --workspace fixtures/repo-mini session start <session_id>` (`--workspace` là global flag nên đặt **trước** subcommand; `start` nhận `session_id` làm tham số vị trí) |
 | Kết quả mong muốn | Có SessionId opaque; principal, workspace được gán; `session.created` + `session.started` trong bảng events; response chứa session_id và event cursor |
 | Cách đo | Đọc SQLite: `sessions` có 1 hàng đúng principal/workspace; `events` có sequence 1..n tăng; `command_idempotency` có command_id |
 | Dữ liệu kỳ vọng | 1 session CREATED→ACTIVE; root canonical path đúng; không event nào chứa absolute path ngoài allowed_paths |
@@ -85,7 +85,7 @@ Quy ước: `EV = evidence/<UC-ID>/`. Mỗi thư mục chứa `run.log`, `db-dum
 | Mục | Nội dung |
 |---|---|
 | Fixture | Scripted adapter (`fixtures/provider/scripted-sse/`) và 1 adapter thật; prompt cố định "trả lời 3 câu" |
-| Kích hoạt | `wind chat --session <id> "..."` |
+| Kích hoạt | `wind chat` (mở interactive, tự create+start session) hoặc `wind chat --session <id>` để nối session có sẵn |
 | Kết quả mong muốn | Token hiển thị dần; transcript cuối gắn đúng turn_id + model_id + usage; không token nào xuất hiện sau khi stream kết thúc |
 | Cách đo | Timestamp từng chunk; đối chiếu `turns`, `model_requests`, `model_usage`; hash transcript so với adapter fixture |
 | Dữ liệu kỳ vọng | 1 turn RUNNING→COMPLETED; usage input/output tokens > 0; first-token latency ghi lại |
@@ -145,7 +145,7 @@ Quy ước: `EV = evidence/<UC-ID>/`. Mỗi thư mục chứa `run.log`, `db-dum
 | Mục | Nội dung |
 |---|---|
 | Fixture | Kill host tại 3 điểm: (a) sau persist trước dispatch, (b) sau dispatch trước receipt, (c) sau receipt trước commit turn |
-| Kích hoạt | Kill process host, mở lại `wind session resume --workspace <project> -- <id>` |
+| Kích hoạt | Kill process host, mở lại `wind --workspace <project> session resume <id>` |
 | Kết quả mong muốn | Đọc lại state; operation chưa rõ chuyển RECONCILE/blocked-for-review trước khi chạy tiếp; turn terminal không mở lại |
 | Cách đo | So state/event trước-sau; không có side effect bị phát lại mù; recovery events được persist |
 | Dữ liệu kỳ vọng | Mọi attempt ở điểm (b) có `effect_status=UNKNOWN` cho tới khi reconcile xác định; resume idempotent |

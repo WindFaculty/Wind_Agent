@@ -123,7 +123,7 @@ Rust validates plan                  │
                      Final Verdict
                 ┌───────────┼───────────┐
                 │           │           │
-              PASS        REPAIR       FAIL
+           PASSED        FAILED   INCONCLUSIVE
                 │           │           │
                 │           ▼           ▼
                 │       Recovery      Replan

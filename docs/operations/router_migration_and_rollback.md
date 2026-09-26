@@ -135,16 +135,20 @@ không đổi endpoint khi rolling client; chỉ restart từng worker.
 | Hiện tượng | Nguyên nhân có thể | Hành động |
 |---|---|---|
 | Nhiều `WaitingRetry` kéo dài | Tất cả key cooldown/quota group cạn | Kiểm tra audit pool, thêm key/group; đảm bảo Google group đúng project. |
-| `Failed` với `PaidNotAuthorized` | Route paid không được phép | Thêm authorization hoặc dùng model free. |
+| `failed` với `ModelAccessDenied` | Route paid không được phép | Thêm authorization hoặc dùng model free. |
 | `/health/ready` trả 503 | Store lỗi (khoá file/đĩa) | Kiểm tra ổ đĩa/khoá; không xóa DB. |
 | Request `Failed(Interrupted)` sau restart | Crash sau commitment | Đúng thiết kế: không replay mù; chạy lại task nếu cần. |
 | `queue_full` (503) | Hàng đợi vượt `max_pending_requests` | Giảm tải hoặc tăng knob (cân nhắc bộ nhớ). |
 
 ### Dữ liệu và backup
 
-- DB gồm `router_requests`, `router_attempts`, `router_events`, `router_ownership`
-  (WAL). Backup nhất quán bằng cách dừng service (hoặc dùng backup WAL-aware) rồi
-  copy cả `.db`, `-wal`, `-shm`.
+- DB gồm `router_requests`, `router_attempts`, `router_events`, `router_ownership`,
+  `router_request_policy`, `router_quota_windows` (WAL) — nguồn: `src/persistence/schema.rs:14,57,72,81,87,113`.
+  Cộng thêm `router_budget_reservations` + `router_budget_generations` trong budget
+  journal và `router_writer_lock` trong file khoá `<WIND_ROUTER_DB>.writer.lock`
+  (`src/budget_journal.rs:78,96`, `src/writer_lock.rs:12`). Backup nhất quán bằng
+  cách dừng service (hoặc dùng backup WAL-aware) rồi copy cả `.db`, `-wal`, `-shm`
+  — cộng file budget journal và file `.writer.lock` cạnh nó.
 - Attempt log **không** chứa secret/API key/reasoning. Dữ liệu terminal được
   giới hạn bằng `service.retention` (tuổi + số lượng, mặc định 30 ngày/50.000) và
   prune tự động lúc khởi động/định kỳ; prune thủ công bằng `wind router prune`.

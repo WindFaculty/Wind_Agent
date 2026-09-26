@@ -8,7 +8,7 @@ song; không chứa secret, dữ liệu cá nhân hay license bên thứ ba.
 | Thư mục / file | Dùng cho | Đặc điểm |
 |---|---|---|
 | `repo-mini/` | UC-01..UC-11 | Repo nhỏ (CLI tính toán) có 1 lỗi off-by-one; test fail trước, pass sau |
-| `tasks-20.jsonl` | campaign 20 task | `{task_id, repo_ref, prompt, test_before, test_after, allowed_paths, cost_cap_usd, latency_cap_s}` |
+| `tasks-20.jsonl` | campaign 20 task | `{task_id, group, repo_ref, prompt, test_before, test_after, allowed_paths, cost_cap_usd, latency_cap_s}` |
 | `clock/scenarios.json` | unit test | Kịch bản fake clock, advance deterministic |
 | `provider/scripted-model/scenarios.json` | G03 | Scripted model gateway (offline, không key) |
 | `provider/scripted-sse/scenarios.json` | G03 | SSE replay: token/tool-call/error/giữa-stream |

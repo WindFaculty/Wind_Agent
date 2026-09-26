@@ -50,7 +50,7 @@ tạo global config mặc định nếu thiếu, rồi chạy `wind doctor` làm
 | `-Source <path>` | auto | `wind.exe` hoặc thư mục chứa nó |
 | `-InstallRoot <dir>` | `%LOCALAPPDATA%\WindAgent` | nơi cài binary + runtime dirs |
 | `-PathScope` | `User` | `User` (mới terminal), `Process` (test), `None` |
-| `-GlobalConfigDir <dir>` | `%APPDATA%\WindAgent\config` | nơi tạo global config mặc định (wind.toml) |
+| `-GlobalConfigDir <dir>` | `%APPDATA%\WindAgent\config` | nơi tạo global config mặc định (wind.toml). Thứ tự thật: tham số này → `WIND_GLOBAL_CONFIG_DIR` → `%APPDATA%` (`install.ps1:253-257`) |
 | `-Force` | tắt | copy lại kể cả khi hash trùng |
 | `-SkipConfig` | tắt | không tạo global config |
 | `-SkipDoctor` | tắt | không chạy smoke test doctor |
@@ -90,7 +90,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\uninstall.ps1
 |---|---|---|
 | `-InstallRoot <dir>` | `%LOCALAPPDATA%\WindAgent` | khớp với lúc cài |
 | `-PathScope` | `User` | `User`, `Process`, `None` |
-| `-GlobalConfigDir <dir>` | `%APPDATA%\WindAgent\config` | dùng cùng `-RemoveGlobalConfig` |
+| `-GlobalConfigDir <dir>` | `%APPDATA%\WindAgent\config` | dùng cùng `-RemoveGlobalConfig`; cùng thứ tự fallback: tham số → `WIND_GLOBAL_CONFIG_DIR` → `%APPDATA%` |
 | `-KeepData` | tắt | giữ `logs/cache/versions`, chỉ xóa `bin` |
 | `-RemoveGlobalConfig` | tắt | xóa global config mặc định (wind.toml) do installer tạo |
 

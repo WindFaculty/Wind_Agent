@@ -51,7 +51,7 @@ Invalid: submit khi có turn non-terminal (trả `TURN_ALREADY_ACTIVE` — MVP c
 
 ## 4. Task
 
-State: `PENDING`, `QUEUED`, `CLAIMED`, `RUNNING`, `BLOCKED`, `READY`, `WAITING_APPROVAL`, `WAITING_CHILDREN`, `VERIFYING`, `RETRY_PENDING`, `COMPLETED`, `FAILED`, `CANCELLED`.
+State: `PENDING`, `QUEUED`, `CLAIMED`, `RUNNING`, `BLOCKED`, `READY`, `WAITING_APPROVAL`, `WAITING_CHILDREN`, `VERIFYING`, `PAUSED`, `RETRY_PENDING`, `COMPLETED`, `FAILED`, `CANCELLED` — 14 state, khớp `TaskState` (`agent/wind-agent/src/domain/state.rs:44-62`).
 
 MVP chạy đơn nhưng vẫn dùng claim/attempt rõ ràng.
 

@@ -43,16 +43,32 @@ worker, submit dataset qua REST/SSE), rồi ghi evidence vào
 
 ## 4. Kết quả ghi nhận (2026-09-17)
 
-Run `evidence/router-live-smoke/20260917T093844Z`:
+Có **hai** run evidence. Số liệu lấy từ `report.json` của từng run, không suy:
+
+Run `evidence/router-live-smoke/20260917T093844Z` — có nhánh phục hồi:
 
 ```text
 model        openrouter/stealth/union-alpha (free)
 workers      2
 tasks        8/8 Succeeded, rewards 8/8
-attempts     10 (t04 cần 3 attempt: 429 → cooldown/key switch → thành công)
+attempts     10 (t04-reasoning cần 3 attempt: 429 → cooldown/key switch → thành công)
 usage        8/8 có usage (input/output tokens), 0 unknown
 cost         $0.00 (free tier)
 ```
+
+Run `evidence/router-live-smoke/20260917T194159Z` — không gặp 429:
+
+```text
+model        openrouter/stealth/union-alpha (free)
+workers      2
+tasks        8/8 Succeeded, rewards 8/8
+attempts     8 (mọi task 1 attempt)
+usage        8/8 có usage, 0 unknown
+```
+
+Hai run cùng model và cùng dataset, chỉ khác ở chỗ provider có trả 429 hay không. Đó
+là lý do run thứ nhất đáng giữ: nó là bằng chứng rằng đường cooldown + key switch
+thật sự chạy, không chỉ tồn tại trên giấy.
 
 ## 5. Diễn giải
 

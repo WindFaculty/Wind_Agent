@@ -24,9 +24,15 @@ CONFLICT — IDEMPOTENCY_PAYLOAD_MISMATCH (không mutation)
 
 ## 2. Scope và hash
 
-- Scope khuyến nghị: `principal_id + workspace_id (+ session_id với command thuộc session)`.
+- Scope thật: `principal_id + workspace_id + command_kind` — `CommandScope::key()`
+  sinh `prn:{principal}|wsp:{workspace}|cmd:{kind}` (`infrastructure/adapters/wind-adapters/src/messaging/command_runtime.rs:28-44`).
+  **Không có `session_id` trong scope**, và cùng một key ở hai `command_kind` khác nhau
+  là hai scope khác nhau nên chạy như key mới, không phải duplicate.
 - Payload hash: canonical JSON (sorted keys, không whitespace) rồi SHA-256.
-- Bảng storage (G02): `idempotency_keys`, mỗi hàng chứa receipt; `committed_version` = revision đã commit (xem ADR-012 §mapping).
+- Bảng storage (G02): `command_idempotency` (`migrations/sqlite/0001_initial.sql:70-84`),
+  PK `(scope, idempotency_key)`; mỗi hàng chứa `disposition`, `payload_hash`,
+  `committed_version` = revision đã commit, `event_cursor` và `result` — tức là
+  receipt của lần chạy đầu. **Không có bảng `idempotency_keys`.**
 
 ## 3. Liên hệ side effect
 
