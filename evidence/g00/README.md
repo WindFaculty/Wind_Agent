@@ -11,7 +11,7 @@ Thư mục này là index bằng chứng G00, không nhân bản file evidence g
 | storage | `spikes/SP-04-artifact/evidence/run.json` | atomic write, crash điểm, scanner, orphan ledger | 7/7 PASS |
 | ipc | `spikes/SP-05-ipc/evidence/run.json` | handshake/version/noisy/oversize/timeout/crash/env/model mediation | 9/9 PASS |
 | provider | `spikes/SP-06-provider/evidence/run.json` | catalog, text stream, tool call, reasoning, cancel, error, fixture (live) | 7/7 PASS |
-| recording | `spikes/SP-07-recording/evidence/run.json` | hardware/encoder matrix; capture deferred | 2 PASS / 5 BLOCKED |
+| recording | `spikes/SP-07-recording/evidence/run.json` | hardware/encoder matrix; WGC + WASAPI + capture deferred | thăm dò thủ công — không phải bản chạy gate, không có trường `passed`/`checks` |
 
 Báo cáo tổng hợp của từng nhóm nằm trong
 [docs/architecture/spikes/](../../docs/architecture/spikes/) và

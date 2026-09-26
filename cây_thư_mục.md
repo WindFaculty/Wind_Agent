@@ -12,7 +12,7 @@ WindAgent/
 ├── SUPPORT_MATRIX.md            phần đã / chưa nghiệm thu thật
 ├── Plan_v1.md                   lộ trình sản phẩm (tương lai)
 ├── cây_thư_mục.md               file này
-├── architecture-debt.toml       allowlist — phải RỖNG (debt = 0)
+├── architecture-debt.toml       allowlist — debt = 0 ở 4 mục, 6 entry file-size
 │
 ├── Cargo.toml                   workspace, 37 member
 ├── Cargo.lock
@@ -142,7 +142,7 @@ WindAgent/
 │       ├── wind-model/          canonical model protocol, catalog, port, routing
 │       │   └── src/{domain,application,catalog,ports,routing,streaming} + schema.rs
 │       └── wind-router/         ADR-017 standalone request-lifecycle service
-│           └── src/  flat 27 .rs + persistence/  (KHÔNG có thư mục con khác)
+│           └── src/  27 .rs phẳng + 3 thư mục con: persistence/ pool/ production/
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -379,8 +379,9 @@ Không tạo namespace `tools/` mới.
 ### 5. Ràng buộc tên module
 
 `module_boundaries.rs` cấm `service`, `manager`, `helper`, `helpers`, `utils`,
-`util`, `common`, `misc`, **`types`**. Vì `architecture-debt.toml` rỗng, thêm bất
-kỳ tên nào trong danh sách là fail CI.
+`util`, `common`, `misc`, **`types`**. Mục module boundary trong
+`architecture-debt.toml` rỗng, nên thêm bất kỳ tên nào trong danh sách là fail
+CI.
 
 ### 6. `SP-07-recording` chưa phải crate
 

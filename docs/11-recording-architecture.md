@@ -54,5 +54,8 @@ Recording State Machine
 ```
 
 Bằng chứng kỹ thuật: [SP-07-recording.md](architecture/spikes/SP-07-recording.md)
-và `spikes/SP-07-recording/evidence/run.json` (2 PASS / 5 BLOCKED — capture bị
-hoãn; state machine của `wind-capture` là phần đã implement).
+và `spikes/SP-07-recording/evidence/run.json`. Đó là **bản ghi thăm dò thủ
+công**, không phải bản chạy gate: NVENC 656 ms / libx264 683 ms cho 2 s encode
+1080p30 đã đo thật, còn WGC, WASAPI loopback và capture đều `deferred`. File này
+không có trường `passed`/`checks` như 6 spike kia, nên không suy ra được tỉ lệ
+"PASS / BLOCKED" từ nó. State machine của `wind-capture` là phần đã implement.

@@ -184,4 +184,4 @@ tests/architecture/public_surface.rs         (surface tường minh, không rò 
 tests/architecture/ai_navigation.rs          (routing target resolve + budget P14)
 ```
 
-Nợ cũ được freeze trong `architecture-debt.toml` (mỗi entry có `remove_by_phase`); vi phạm mới fail ngay. P13 DONE: allowlist = 0 (không còn entry). P14 DONE: cả 8 acceptance case đạt budget (§4.1); `tests/architecture/ai_navigation.rs` giữ contract này không drift.
+Nợ cũ được freeze trong `architecture-debt.toml` (mỗi entry có `remove_by_phase`); vi phạm mới fail ngay. P13 DONE: bốn mục dependency / forbidden import / module boundary / public surface rỗng. Mục file-size được bổ sung lại 2026-09-27 với 6 `[[file_size_debt]]` — xem `ARCHITECTURE.md` §Ownership. P14 DONE: cả 8 acceptance case đạt budget (§4.1); `tests/architecture/ai_navigation.rs` giữ contract này không drift.

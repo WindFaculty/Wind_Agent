@@ -34,6 +34,15 @@ table:
 - `wind-fixtures` is a dev-only test-double crate; `wind-architecture-tests` is
   dev-only and depends on `wind-cli` to reuse its checker.
 
+Ngoài ra, **4 trong 37 workspace member không nằm trong `crates` của bất kỳ
+`CAPABILITY.toml` nào**: `wind-fixtures`, `wind-architecture-tests`, `wind-cli`,
+`wind-desktop-app`. Hai crate đầu là dev-only như trên. Hai crate sau là app
+shell — `wind-cli` (binary `wind`, cổng vào của host) và `wind-desktop-app`
+(shell Tauri, ADR-020); chúng là *entry point* nên không thuộc capability nào.
+`generate-capability-catalog.py` **không** kiểm tra phủ member, và cũng không
+có gate nào bắt việc thêm một member mà không khai capability — đây là khoảng
+trống của gate, không phải lỗi hiện tại.
+
 `wind-adapters` is the single legacy god-package that still implements provider
 HTTP, persistence repositories, the tool pipeline and the artifact store
 (split deadline WA03).
@@ -123,14 +132,23 @@ freezes each infrastructure crate to an owner set:
   `manager`, `helper(s)`, `util(s)`, `common`, `misc`, `types`; `domain/` and
   `ports/` never import an outer layer.
 - `tests/architecture/file_size.rs` — `<=400` healthy / `401–700` review /
-  `701–1000` warning / `>1000` fail.
+  `701–1000` warning / `>1000` fail. Một file `>1000` chỉ pass nếu có trong
+  `architecture-debt.toml` với trần `baseline_loc` chỉ được giảm; entry không
+  còn khớp thì fail.
 - `tests/architecture/public_surface.rs` — no glob re-export across crates, no
   infrastructure type leaking into a public signature.
 - `tests/architecture/ai_navigation.rs` — the documentation side of the same
   contract: every capability exposes a routing table whose targets resolve.
 
-Existing violations would be frozen in `architecture-debt.toml`; the file is
-empty since P13 and stale entries fail.
+Existing violations would be frozen in `architecture-debt.toml`; stale entries
+fail. **File này không rỗng**: bốn mục dependency / forbidden import / module
+boundary / public surface đã rỗng từ P13, nhưng mục file-size được bổ sung lại
+ngày 2026-09-27 với 6 `[[file_size_debt]]`. Hai vai khác nhau, đừng gộp:
+`production.rs` (1130 LOC) là entry duy nhất mà gate **bắt buộc** — bỏ đi là
+`file_size.rs` fail. Năm file kia (802–994 LOC) nằm trong dải 701–1000 mà gate
+chỉ *warn*; entry của chúng chỉ ghi trần để lần tăng sau này fail thay vì lặng
+lẽ pass. Mỗi entry là trần `baseline_loc` chỉ được giảm, kèm
+`remove_by_phase = "P15"`.
 
 ## 5. Rules that no gate can relax
 

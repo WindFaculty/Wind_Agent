@@ -1,4 +1,5 @@
-# Architecture debt allowlist (P01 → P13). P13 cleared the list to 0 entries.
+# Architecture debt allowlist (P01 → P13). P13 cleared every section to 0
+# entries; the file-size section was re-populated on 2026-09-27 (see below).
 #
 # Rule:
 #   new violation -> forbidden (checker + tests FAIL)
@@ -10,12 +11,18 @@
 # enforced by tests, not by entries here:
 #   generated code | migration | fixture | static schema
 #
-# 2026-09-26: the file-size section is non-empty again. `wind-model/ARCHITECTURE.md`
-# states the enforced file-size policy, and the two entries below are what makes
-# that policy enforceable instead of aspirational: both files are 701-1000 LOC,
-# which `tests/architecture/file_size.rs` only warns about, so without an entry
-# here they were unbounded. `remove_by_phase` is the only machine-checked
-# deadline.
+# 2026-09-26: the file-size section became non-empty again. Six entries below
+# are what make the policy in `tests/architecture/file_size.rs` enforceable
+# instead of aspirational. The gate fails a file over 1000 LOC unless it is
+# listed here, and only *warns* in the 701-1000 band.
+#
+# Two roles, do not conflate them:
+#   - `production.rs` (1130 LOC) is the only entry the gate actually REQUIRES:
+#     drop it and `file_size.rs` fails.
+#   - The other five (802-994 LOC) sit in the warn band. `file_size.rs` would
+#     still pass without them; the entry only records a ceiling so growth fails
+#     instead of passing silently.
+# `remove_by_phase` is the only machine-checked deadline.
 #
 # This file is read by:
 #   * `wind deps check --debt architecture-debt.toml` (dependency violations);

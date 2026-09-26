@@ -427,7 +427,16 @@
       "owned_tables": [
         "model_requests",
         "model_tool_calls",
-        "model_usage"
+        "model_usage",
+        "router_attempts",
+        "router_budget_generations",
+        "router_budget_reservations",
+        "router_events",
+        "router_ownership",
+        "router_quota_windows",
+        "router_request_policy",
+        "router_requests",
+        "router_writer_lock"
       ],
       "public_entrypoints": [
         "wind-model",

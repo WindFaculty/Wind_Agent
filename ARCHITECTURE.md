@@ -231,7 +231,12 @@ cargo test -p wind-architecture-tests --no-fail-fast
 | `public_surface.rs` | glob re-export + hostile type trong public API |
 | `ai_navigation.rs` | contract điều hướng cho AI: routing table + budget |
 
-`architecture-debt.toml` là allowlist và **phải rỗng** — debt = 0.
+`architecture-debt.toml` là allowlist. Bốn mục dependency / forbidden import /
+module boundary / public surface rỗng; **mục file-size có 6 `[[file_size_debt]]`**
+bổ sung lại 2026-09-27. Trong đó chỉ `production.rs` là entry mà gate bắt buộc
+(1130 LOC > ngưỡng fail 1000); năm file kia nằm dải 701–1000 mà `file_size.rs`
+chỉ *warn*, nên entry của chúng chỉ ghi trần chứ không bắt buộc. Mỗi entry là
+trần `baseline_loc` chỉ được giảm, kèm `remove_by_phase`.
 
 ## Catalog
 

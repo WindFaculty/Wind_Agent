@@ -65,6 +65,51 @@ một câu có dạng bằng chứng. Trước khi chấp nhận một phép gre
 cái gì, và cái gì khác nữa có thể tạo ra kết quả đó không. Ở đây câu trả lời là
 `--workspace`, và nó đủ để lật ngược kết luận.
 
+## Cùng lỗi đó, một lần nữa: crate không có `use` nghĩa là crate chết
+
+Ngày 2026-09-27, dùng chính tiêu chuẩn "mỗi tuyên bố phải mở file đọc" để hỏi
+câu hỏi mà `AGENTS.md` chưa trả lời được: **với một mục không thấy code gọi tới,
+flow có đi qua nó không, hay code vẫn được dùng theo đường khác?**
+
+Câu trả lời không nằm ở grep từng symbol — nó nằm ở đồ thị phụ thuộc. Script
+`docs/audit/crate-reach.py` đo cạnh `use <crate>` giữa các file trong `src/`
+(loại `mod tests` / `#[cfg(test)]`), rồi BFS từ 13 `[[bin]]`. Kết quả: 34/43 crate
+tới được binary, 9 không. Bảy trong số chín là integration crate.
+
+Điều đáng nói là **cách tiếp cận đầu tiên của chính tôi sai y như các lần trước**,
+và sai theo đúng kiểu cũ: tôi chạy script, nó báo `wind-runtime` unreachable —
+trong khi `apps/desktop-app/Cargo.toml:16` phụ thuộc nó. Nguyên nhân là so sánh
+tên package (`wind-runtime`, dấu gạch ngang) với tên crate trong mã
+(`use wind_runtime::`, gạch dưới). Không cạnh nào khớp, nên đồ thị rỗng và báo
+sai 30/43 crate. Đã sửa bằng `norm()`; con số đúng là 34/43. **Script đo cái gì
+đó cũng cần kiểm bằng một ví dụ biết đúng trước khi tin.**
+
+Sau khi còn 7 crate "không ai `use`", tôi vẫn chưa kết luận chúng chết — vì
+chính bài học `--workspace` vừa học nói rằng phải loại trừ đường động. Và có
+đường:
+
+| Crate | Không có `use` nào trong `src/` | Nhưng thực tế |
+|---|---|---|
+| `wind-integration-blender` | có (là dependency của chính nó, không ai gọi nó) | **Có `[[bin]]` `wind-blender-plugin`**. `composition/integrations.rs:103-118` khi thiếu `config/integrations.toml` tự trỏ tới `wind-blender-plugin.exe` cạnh host và spawn như **tiến trình riêng** |
+| browser, desktop, mcp, research, unity, unreal, vscode | không ai `use` | Không có `[[bin]]`; chỉ được gọi từ `tests/system/integration_gate/` và các gate test. Đây là **fixture adapter** — module doc của chính chúng nói vậy |
+
+Nên kết luận đúng không phải nhị phân "chết / sống" mà là: production dispatch
+đi qua **process boundary** (`wind_integration_host` + `wind_integration_sdk`),
+nên crate không bao giờ xuất hiện trong đồ thị `use` của host — dù nó có chạy
+thật. Đây là giới hạn của phép đo, không phải của code, và script ghi rõ nó ở
+docstring.
+
+Hai mục khác, cùng ngày:
+
+| Tuyên bố | Thực tế | Nguồn |
+|---|---|---|
+| "`evolution` không có production call site" | **Quá mạnh.** `SecretRedactor` có: `facade/executions.rs:467` (qua `safe_excerpt`) ← `verification_evidence_json:311` ← `control/execution.rs:266`. Còn 5 symbol kia (`LessonExtraction`, `SkillCandidate`, `RollbackManager`, `IndependentEvaluator`, `generate_skill_candidate`) thì đúng là chỉ có test | `runtime/wind-runtime/src/evolution/` |
+| "`ARCHITECTURE.md:156-180` mô tả evolution đang chạy" | Đúng, nhưng vì **lý do khác** và đáng nói hơn: `wind-evolution`/`wind-evaluation`/`wind-supervisor` mà doc nhắc tới là ba crate **khác** với `wind-runtime/src/evolution`. `promote` và `rehearse` không có call site production nào (`promotion.rs:147`, `rollback.rs:80` chỉ có test gọi); `wind_evaluation` chỉ được dùng bởi chính `evolution/*` | `apps/supervisor/src/`, `evaluation/wind-evaluation/` |
+
+Điểm chung: module doc `evolution/mod.rs:3` tự viết *"This module is the production
+call site"* — câu đó sai cho 4/5 symbol trong chính module đó. Doc trong code
+cũng cần được kiểm bằng tiêu chuẩn như doc ngoài repo.
+
 ## Mẫu ghi
 
 ```text
