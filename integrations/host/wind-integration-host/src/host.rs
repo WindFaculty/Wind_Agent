@@ -308,15 +308,12 @@ impl<A: ?Sized + AdapterSlot> IntegrationHost<A> {
             Ok(AdapterOutcome::Reconcile { reason, .. }) => {
                 unknown_receipt(&record, &version, &reason)
             }
-            Ok(other) => unknown_receipt(
-                &record,
-                &version,
-                format!("reconcile outcome: {other:?}"),
-            ),
+            Ok(other) => {
+                unknown_receipt(&record, &version, format!("reconcile outcome: {other:?}"))
+            }
             Err(error) => unknown_receipt(&record, &version, error.to_string()),
         };
-        self.gate
-            .settle_reconciled(operation_id, receipt.clone())?;
+        self.gate.settle_reconciled(operation_id, receipt.clone())?;
         Ok(receipt)
     }
 }
@@ -352,7 +349,11 @@ mod tests {
                 observed_at: fixtures::fixed_time(),
             })
         }
-        fn verify(&self, _spec: &VerificationSpec, _outcome: &AdapterOutcome) -> VerificationResult {
+        fn verify(
+            &self,
+            _spec: &VerificationSpec,
+            _outcome: &AdapterOutcome,
+        ) -> VerificationResult {
             VerificationResult::Satisfied
         }
     }
@@ -406,15 +407,32 @@ mod tests {
                 "att_1",
             )
             .unwrap();
-        assert_eq!(outcome.receipt.status, wind_integration_sdk::ReceiptStatus::Succeeded);
+        assert_eq!(
+            outcome.receipt.status,
+            wind_integration_sdk::ReceiptStatus::Succeeded
+        );
         assert_eq!(host.receipts().unwrap().len(), 1);
 
         // Unknown tools and operations are typed errors, not panics.
         assert!(host
-            .dispatch("missing", 1, serde_json::json!({}), &context, "op_2", "att_2")
+            .dispatch(
+                "missing",
+                1,
+                serde_json::json!({}),
+                &context,
+                "op_2",
+                "att_2"
+            )
             .is_err());
         assert!(host
-            .dispatch("browser.observe", 9, serde_json::json!({}), &context, "op_3", "att_3")
+            .dispatch(
+                "browser.observe",
+                9,
+                serde_json::json!({}),
+                &context,
+                "op_3",
+                "att_3"
+            )
             .is_err());
     }
 }

@@ -15,10 +15,14 @@
 //! keeps counting conservatively (a timeout after upstream acceptance must not
 //! silently free budget that may already have been spent).
 //!
+//! An unresolved bound is not kept forever: once it is older than
+//! [`UNRESOLVED_RECLAIM_AFTER_SECONDS`] it stops counting (H5) — never earlier,
+//! and never for a hold a peer may still be running.
+//!
 //! `Unknown` cost is a first-class outcome: a model whose pricing is not
-//! verified estimates to `None`, which reserves zero. The access policy is
-//! responsible for denying paid-unknown models before they reach the ledger;
-//! the ledger never invents a price.
+//! verified reserves zero, and an *estimated* cost (Phase 5 §6.3) is
+//! best-effort only — it never settles either, it stays unresolved for H5. The
+//! access policy denies paid-unknown models before they reach the ledger.
 //!
 //! P02 item 5: the ledger can be backed by a [`BudgetJournal`]. Reserving is
 //! then an atomic durable transaction (so a crash before dispatch cannot lose
@@ -32,11 +36,36 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use wind_model::catalog::StaticModelCatalog;
+use wind_model::domain::{Timestamp, Usage};
 
 /// The v1 campaign spend ceiling in USD (WP01 `SharedLimits`).
 pub const DEFAULT_BUDGET_CAP_USD: f64 = 20.0;
 /// Initial system-wide in-flight ceiling (WP02 requirement 4).
 pub const DEFAULT_MAX_INFLIGHT: usize = 2;
+
+/// How long a hold that never learned its cost keeps counting against the cap
+/// (H5). An unpriced outcome is never priced by guessing: the conservative upper
+/// bound stays committed until the policy releases it, and only then — the age
+/// first, and for a row owned by another process a heartbeat saying it is no
+/// longer running (`budget_journal.rs`). A row this ledger owns is only ever
+/// created by a request of its own that already finished, so age is the whole
+/// test here.
+///
+/// An hour over-estimates the risk rather than the work: the longest bound the
+/// router enforces on one attempt is `service.timeouts.attempt_timeout_ms`
+/// (360 s by default) plus `transport_cleanup_grace_ms`, after which the socket is
+/// closed and the provider cannot bill further. Going *under* that costs money —
+/// releasing while a provider still completes the abandoned attempt lets the
+/// ledger authorize what `cap_usd` was meant to stop, and the overspend it then
+/// permits is bounded only by the cap itself. Going over merely keeps a stale
+/// bound committed longer, the direction this ledger already fails in.
+///
+/// ponytail: age cannot tell "the provider never said" from "we are still
+/// waiting to find out", because `time_budget_ms` is client-supplied and
+/// unbounded; the bound is safe only because a hold goes unresolved when a
+/// request *finishes* unpriced, never mid-flight. If that ever changes, upgrade
+/// to settling from the usage table (Phase 5 §6.3) instead of releasing by age.
+pub(crate) const UNRESOLVED_RECLAIM_AFTER_SECONDS: i64 = 3_600;
 
 /// Numeric tolerance so an exactly-at-cap reservation is not rejected by
 /// floating point drift.
@@ -111,6 +140,9 @@ pub enum BudgetJournalError {
 }
 
 /// One durable reservation to persist before any dispatch.
+///
+/// The owner is the journal itself: it stamps its own ownership generation on
+/// the persisted row, so no caller can mislabel whose hold it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BudgetReservationEntry<'a> {
     /// Unique reservation id. The logical request id doubles as the reservation
@@ -119,8 +151,6 @@ pub struct BudgetReservationEntry<'a> {
     pub request_id: &'a str,
     pub reserved_usd: f64,
     pub retry_usd: f64,
-    /// Router ownership generation at admission time.
-    pub generation: u64,
 }
 
 /// Durable ledger state loaded at startup.
@@ -168,8 +198,12 @@ pub trait BudgetJournal: Send + Sync {
     /// Current committed totals, computed from durable state.
     fn snapshot(&self, policy: BudgetPolicy) -> Result<BudgetSnapshot, BudgetJournalError>;
 
-    /// Load the durable totals, converting reservations left `Held` by a dead
-    /// process into `Unknown` upper bounds.
+    /// Load the durable totals, converting reservations left `Held` by another
+    /// process into `Unknown` upper bounds. Implementations must not reclaim the
+    /// reservations of their own generation — those are live in-flight work that
+    /// has to keep counting against the in-flight ceiling — nor of a generation
+    /// that is demonstrably still running, which takes recorded liveness, not just
+    /// ownership (`budget_journal.rs`).
     fn load(&self) -> Result<BudgetJournalState, BudgetJournalError>;
 }
 
@@ -217,7 +251,15 @@ struct LedgerState {
     settled_usd: f64,
     holds: BTreeMap<String, Hold>,
     /// Reservations abandoned without settling; keyed by logical request id.
-    unresolved: BTreeMap<String, f64>,
+    unresolved: BTreeMap<String, Unresolved>,
+}
+
+/// A hold whose outcome was never priced: the conservative upper bound, plus
+/// when it became unresolved — the input to the age-based reclaim (H5).
+#[derive(Debug, Clone, Copy)]
+struct Unresolved {
+    upper_bound_usd: f64,
+    since: Timestamp,
 }
 
 impl LedgerState {
@@ -230,7 +272,10 @@ impl LedgerState {
     }
 
     fn unresolved_upper_bound_usd(&self) -> f64 {
-        self.unresolved.values().sum()
+        self.unresolved
+            .values()
+            .map(|entry| entry.upper_bound_usd)
+            .sum()
     }
 
     fn committed_upper_bound_usd(&self) -> f64 {
@@ -238,6 +283,18 @@ impl LedgerState {
             + self.reserved_inflight_usd()
             + self.reserved_retry_usd()
             + self.unresolved_upper_bound_usd()
+    }
+
+    /// Record a hold abandoned without a price; a repeat abandonment of the same
+    /// logical request accumulates onto the first and keeps its age.
+    fn mark_unresolved(&mut self, logical_request_id: String, upper_bound_usd: f64) {
+        self.unresolved
+            .entry(logical_request_id)
+            .or_insert(Unresolved {
+                upper_bound_usd: 0.0,
+                since: Timestamp::now_utc(),
+            })
+            .upper_bound_usd += upper_bound_usd;
     }
 }
 
@@ -294,10 +351,28 @@ impl BudgetLedger {
         journal: Arc<dyn BudgetJournal>,
     ) -> Result<Self, BudgetJournalError> {
         let recovered = journal.load()?;
+        // `load()` already dropped whatever the reclaim policy no longer counts,
+        // and the journal carries no age for what is left, so what comes back is
+        // dated from this boot: a recovered bound earns a full
+        // `UNRESOLVED_RECLAIM_AFTER_SECONDS` instead of being released on the
+        // next admission.
+        let recovered_at = Timestamp::now_utc();
         let state = LedgerState {
             settled_usd: recovered.settled_usd,
             holds: BTreeMap::new(),
-            unresolved: recovered.unresolved.into_iter().collect(),
+            unresolved: recovered
+                .unresolved
+                .into_iter()
+                .map(|(id, bound)| {
+                    (
+                        id,
+                        Unresolved {
+                            upper_bound_usd: bound,
+                            since: recovered_at,
+                        },
+                    )
+                })
+                .collect(),
         };
         Ok(Self {
             inner: Arc::new(LedgerInner {
@@ -306,15 +381,6 @@ impl BudgetLedger {
                 journal: Some(journal),
             }),
         })
-    }
-
-    pub fn with_default_cap() -> Self {
-        Self::new(BudgetPolicy::default())
-    }
-
-    /// Whether this ledger is durably backed.
-    pub fn is_durable(&self) -> bool {
-        self.inner.journal.is_some()
     }
 
     pub fn policy(&self) -> BudgetPolicy {
@@ -344,7 +410,12 @@ impl BudgetLedger {
                     // Reporting is diagnostics; admission below still fails
                     // closed on the journal. Never silently report a lower
                     // committed total than the durable state holds.
-                    eprintln!("wind-router: budget journal snapshot failed: {error}");
+                    tracing::error!(
+                        component = "wind-router",
+                        event = "router.budget_snapshot_failed",
+                        error = %error,
+                        "budget journal snapshot failed"
+                    );
                 }
             }
         }
@@ -376,18 +447,6 @@ impl BudgetLedger {
         estimated_usd: f64,
         retry_reserve_usd: f64,
     ) -> Result<Reservation, BudgetError> {
-        self.reserve_with_generation(logical_request_id, estimated_usd, retry_reserve_usd, 0)
-    }
-
-    /// [`BudgetLedger::reserve`] carrying the router ownership generation for
-    /// the durable journal.
-    pub fn reserve_with_generation(
-        &self,
-        logical_request_id: impl Into<String>,
-        estimated_usd: f64,
-        retry_reserve_usd: f64,
-        generation: u64,
-    ) -> Result<Reservation, BudgetError> {
         let logical_request_id = logical_request_id.into();
         let requested = sanitize_usd(estimated_usd);
         let retry = sanitize_usd(retry_reserve_usd);
@@ -402,7 +461,6 @@ impl BudgetLedger {
                     request_id: &logical_request_id,
                     reserved_usd: requested,
                     retry_usd: retry,
-                    generation,
                 },
                 policy,
             )?;
@@ -412,6 +470,18 @@ impl BudgetLedger {
         }
 
         let mut state = self.lock();
+
+        // H5: a hold that never learned its cost stops counting once it has
+        // outlived the reclaim bound, in the same critical section that reads the
+        // committed total, so the cap is never decided against a bound that is
+        // already releasable. With a journal the durable sum is the authority and
+        // the journal applies its own policy.
+        if self.inner.journal.is_none() {
+            let now = Timestamp::now_utc().unix_seconds();
+            state.unresolved.retain(|_, entry| {
+                now - entry.since.unix_seconds() < UNRESOLVED_RECLAIM_AFTER_SECONDS
+            });
+        }
 
         if self.inner.journal.is_none() && state.holds.contains_key(&logical_request_id) {
             return Err(BudgetError::DuplicateReservation(logical_request_id));
@@ -446,7 +516,7 @@ impl BudgetLedger {
         let prior_unresolved = state
             .unresolved
             .get(&logical_request_id)
-            .copied()
+            .map(|entry| entry.upper_bound_usd)
             .unwrap_or(0.0);
         let committed_without_prior = committed - prior_unresolved;
         if committed_without_prior + requested + retry > cap + USD_EPSILON {
@@ -506,7 +576,6 @@ impl Reservation {
         if self.settled {
             return;
         }
-        self.settled = true;
         let actual = sanitize_usd(actual_usd);
         if let Some(journal) = &self.ledger.journal {
             // P02 A06: the provider call finished but the observed cost is not
@@ -518,15 +587,31 @@ impl Reservation {
                 actual,
                 wind_model::domain::Timestamp::now_utc(),
             ) {
-                // Fail closed: the durable state keeps the reservation's upper
-                // bound, so the cap is never silently freed by a failed write.
-                eprintln!("wind-router: budget settle journal failed: {error}");
+                // Fail closed, and stay resolvable (H4): the durable outcome is
+                // unknown, so nothing local changes and `settled` stays false. The
+                // `Drop` impl then reclassifies the hold as an Unknown upper
+                // bound — the money keeps counting, the in-flight slot comes back,
+                // and a later retry or the next boot can still resolve it. Setting
+                // `settled` before the write is what pinned the slot forever: the
+                // row stayed `Held` durably and `Drop` skipped the recovery.
+                // Journal-first is the ordering whose leftover is resolvable; the
+                // reverse can leave a `Settled` row behind an in-memory hold that
+                // no `Drop` will ever revisit.
+                tracing::error!(
+                    component = "wind-router",
+                    event = "router.budget_settle_failed",
+                    reservation_id = %self.logical_request_id,
+                    error = %error,
+                    "budget settle journal failed"
+                );
                 return;
             }
             // P02 A06: the durable settlement is committed; a crash now must
             // recover the settled amount, never settle the same attempt twice.
             crate::fault::crash_if(crate::fault::RouterFaultPoint::BudgetAfterSettle);
         }
+        // The durable outcome is known, so the local hold can be released.
+        self.settled = true;
         let mut state = self
             .ledger
             .state
@@ -551,7 +636,13 @@ impl Reservation {
                 upper,
                 wind_model::domain::Timestamp::now_utc(),
             ) {
-                eprintln!("wind-router: budget unknown journal failed: {error}");
+                tracing::error!(
+                    component = "wind-router",
+                    event = "router.budget_unknown_failed",
+                    reservation_id = %self.logical_request_id,
+                    error = %error,
+                    "budget unknown journal failed"
+                );
             }
         }
         let mut state = self
@@ -560,10 +651,7 @@ impl Reservation {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         state.holds.remove(&self.logical_request_id);
-        *state
-            .unresolved
-            .entry(self.logical_request_id.clone())
-            .or_insert(0.0) += upper;
+        state.mark_unresolved(self.logical_request_id.clone(), upper);
     }
 }
 
@@ -573,7 +661,9 @@ impl Drop for Reservation {
             return;
         }
         // Abandoned: keep the conservative upper bound so a crash/timeout after
-        // upstream acceptance cannot silently free potentially spent budget.
+        // upstream acceptance cannot silently free potentially spent budget. The
+        // bound is not permanent — `UNRESOLVED_RECLAIM_AFTER_SECONDS` releases it
+        // once no outcome can still be billed against it (H5).
         let upper = self.reserved_usd + self.retry_usd;
         if let Some(journal) = &self.ledger.journal {
             if let Err(error) = journal.mark_unknown(
@@ -581,7 +671,13 @@ impl Drop for Reservation {
                 upper,
                 wind_model::domain::Timestamp::now_utc(),
             ) {
-                eprintln!("wind-router: budget unknown journal failed: {error}");
+                tracing::error!(
+                    component = "wind-router",
+                    event = "router.budget_unknown_failed",
+                    reservation_id = %self.logical_request_id,
+                    error = %error,
+                    "budget unknown journal failed"
+                );
             }
         }
         let mut state = self
@@ -590,11 +686,10 @@ impl Drop for Reservation {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(hold) = state.holds.remove(&self.logical_request_id) {
-            let upper = hold.reserved_usd + hold.retry_usd;
-            *state
-                .unresolved
-                .entry(self.logical_request_id.clone())
-                .or_insert(0.0) += upper;
+            state.mark_unresolved(
+                self.logical_request_id.clone(),
+                hold.reserved_usd + hold.retry_usd,
+            );
         }
     }
 }
@@ -678,10 +773,11 @@ impl BudgetHold {
         }
     }
 
-    /// Record the observed usage for the final `settle` in `Drop`.
-    pub fn settle(&mut self, actual_usd: Option<f64>) {
-        if actual_usd.is_some() {
-            self.settled_actual_usd = actual_usd;
+    /// Record the observed usage for the final `settle` in `Drop`. An estimate
+    /// is not evidence: only a reported amount settles (Phase 5 §6.3).
+    pub fn settle(&mut self, usage: &Usage) {
+        if let Some(actual) = usage.reported_cost_usd() {
+            self.settled_actual_usd = Some(actual);
         }
     }
 }
@@ -692,9 +788,8 @@ impl Drop for BudgetHold {
             match self.settled_actual_usd {
                 // Provider reported a cost: settle with the observed amount.
                 Some(actual) => hold.settle(actual),
-                // No price was reported: keep the reservation as Unknown with
-                // its conservative upper bound instead of recording a number
-                // the provider never gave (P02 item 5).
+                // No reported price (or only an estimate): keep the reservation
+                // Unknown with its bound instead of a number we do not have.
                 None => hold.mark_unknown(),
             }
         }
@@ -710,7 +805,6 @@ pub(crate) fn reserve_budget(
     scope: &crate::state::RequestScope,
     request_id: &str,
     policy: crate::dispatch::DispatchPolicy,
-    generation: u64,
 ) -> Result<BudgetHold, wind_model::domain::ProviderError> {
     let Some(ledger) = budget else {
         return Ok(BudgetHold::empty());
@@ -725,12 +819,7 @@ pub(crate) fn reserve_budget(
         _ => 0.0,
     };
     let reservation = ledger
-        .reserve_with_generation(
-            request_id,
-            estimate.unwrap_or(0.0),
-            retry_reserve,
-            generation,
-        )
+        .reserve(request_id, estimate.unwrap_or(0.0), retry_reserve)
         .map_err(|error| budget_error(&error, &scope.model_id))?;
     Ok(BudgetHold {
         reservation: Some(reservation),
@@ -847,6 +936,38 @@ mod tests {
         assert_eq!(hold.reserved_usd(), 0.0);
         assert_eq!(hold.retry_reserve_usd(), 0.0);
         assert!(ledger.snapshot().within_cap());
+    }
+
+    /// H5 on the in-memory ledger (the durable policy lives in
+    /// `budget_journal.rs`): an unpriced hold counts until it has outlived the
+    /// reclaim bound, and not one instant longer. The journal is absent here, so
+    /// the age is backdated by hand — the production clock is not injectable.
+    #[test]
+    fn an_abandoned_hold_is_released_once_it_outlives_the_reclaim_bound() {
+        let ledger = ledger(10.0);
+        {
+            let _hold = ledger.reserve("req-1", 3.0, 1.0).unwrap();
+        }
+        assert_eq!(ledger.snapshot().unresolved_upper_bound_usd, 4.0);
+
+        // Still inside the bound: it keeps counting.
+        ledger.reserve("req-2", 0.5, 0.0).unwrap().settle(0.5);
+        assert_eq!(ledger.snapshot().unresolved_upper_bound_usd, 4.0);
+
+        {
+            let mut state = ledger.lock();
+            let entry = state.unresolved.get_mut("req-1").expect("unresolved hold");
+            entry.since = Timestamp::now_utc()
+                .plus_seconds(-UNRESOLVED_RECLAIM_AFTER_SECONDS)
+                .expect("representable timestamp");
+        }
+        let next = ledger.reserve("req-3", 5.0, 0.0).unwrap();
+        let snapshot = ledger.snapshot();
+        assert_eq!(snapshot.unresolved_upper_bound_usd, 0.0);
+        assert_eq!(snapshot.reserved_inflight_usd, 5.0);
+        next.settle(1.0);
+        // The two settled requests, and nothing of the released hold.
+        assert_eq!(ledger.snapshot().committed_upper_bound_usd(), 1.5);
     }
 
     #[test]

@@ -88,15 +88,36 @@ fn error_schema_covers_every_canonical_code() {
 }
 
 #[test]
-fn id_schema_contains_canonical_prefixes() {
+fn id_schema_patterns_match_kernel_validator() {
+    // Pinned literal, dựng ĐỘC LẬP từ `schema::ids_schema` để generator sai
+    // vẫn bị bắt. Character class là bắt buộc: thiếu nó thì `{1,N}` bám vào
+    // literal cuối prefix (`_` của `ses_`) và pattern từ chối 100% ID thật.
+    // Prefix vì vậy phải regex-safe (chỉ `[A-Za-z0-9_-]`); prefix mới có ký tự
+    // đặc biệt sẽ fail test này và buộc phải cân nhắc escape.
+    const BODY_CLASS: &str = "[A-Za-z0-9_-]";
+
     let doc = schema::ids_schema();
     let defs = doc["$defs"].as_object().unwrap();
     assert_eq!(defs.len(), wind_kernel::ID_SPECS.len());
+
     for (name, prefix) in wind_kernel::ID_SPECS {
-        let pattern = defs[*name]["pattern"].as_str().unwrap();
-        assert!(
-            pattern.starts_with(&format!("^{prefix}")),
-            "{name} pattern {pattern} does not start with prefix {prefix}"
+        let def = &defs[*name];
+        let max_body = wind_kernel::MAX_ID_LEN - prefix.len();
+        assert_eq!(
+            def["pattern"].as_str().unwrap(),
+            format!("^{prefix}{BODY_CLASS}{{1,{max_body}}}$"),
+            "{name}: pattern phải khớp chính xác alphabet của wind_kernel::validate_id"
+        );
+        // Validator: body >= 1, tổng len <= MAX_ID_LEN.
+        assert_eq!(
+            def["minLength"].as_u64().unwrap(),
+            prefix.len() as u64 + 1,
+            "{name}: minLength phải yêu cầu body non-empty"
+        );
+        assert_eq!(
+            def["maxLength"].as_u64().unwrap(),
+            wind_kernel::MAX_ID_LEN as u64,
+            "{name}: maxLength phải bằng MAX_ID_LEN"
         );
     }
 }

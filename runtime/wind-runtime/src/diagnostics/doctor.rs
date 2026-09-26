@@ -9,6 +9,11 @@ use std::process::Command;
 use wind_adapters::secrets::SecretStore as _;
 use wind_platform::configuration::{load, LoadOptions};
 
+use super::doctor_gates::{
+    check_model_route, check_network, check_provider_timeouts, check_why_denied,
+    effective_network_policy,
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CheckStatus {
     Pass,
@@ -40,6 +45,9 @@ pub struct DoctorOptions {
     pub protocol_version: u32,
     pub logging_initialized: bool,
     pub env: Option<BTreeMap<String, String>>,
+    /// `wind doctor --why-denied <DOMAIN|URL>`: answer "why is this route
+    /// blocked" for one provider endpoint without a dispatch attempt.
+    pub why_denied: Option<String>,
 }
 
 impl DoctorOptions {
@@ -51,6 +59,7 @@ impl DoctorOptions {
             protocol_version: wind_protocol::PROTOCOL_VERSION,
             logging_initialized: false,
             env: None,
+            why_denied: None,
         }
     }
 
@@ -221,6 +230,23 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
         }
     };
 
+    // B1/B2: the provider allowlist is configuration, resolved the same way the
+    // broker resolves it, so the doctor can never report a gate the runtime does
+    // not enforce.
+    let network_policy = match effective_network_policy(&options.workspace_root) {
+        Ok(policy) => Some(policy),
+        Err(reason) => {
+            checks.insert(
+                "network".to_string(),
+                Check {
+                    status: CheckStatus::Skip,
+                    detail: format!("provider allowlist not reported: {reason}"),
+                },
+            );
+            None
+        }
+    };
+
     // G03: provider/model configuration and credential reference readiness.
     // Read-only: references are resolved but never printed.
     {
@@ -264,6 +290,20 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
                                     .unwrap_or("<none>")
                             ),
                         },
+                    );
+                    if let Some(policy) = network_policy.as_ref() {
+                        checks.insert(
+                            "network".to_string(),
+                            check_network(policy, &providers.instances),
+                        );
+                    }
+                    checks.insert(
+                        "model_route".to_string(),
+                        check_model_route(&providers, &env),
+                    );
+                    checks.insert(
+                        "provider_timeouts".to_string(),
+                        check_provider_timeouts(&providers),
                     );
                     match default.and_then(|instance| instance.credential_ref.as_deref()) {
                         None => {
@@ -316,8 +356,33 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
                         detail: error.to_string(),
                     },
                 );
+                for name in ["model_route", "provider_timeouts"] {
+                    checks.insert(
+                        name.to_string(),
+                        Check {
+                            status: CheckStatus::Skip,
+                            detail: "skipped because provider configuration is invalid".to_string(),
+                        },
+                    );
+                }
             }
         }
+    }
+
+    // B1/Phase B gate: one command that answers "why is this route blocked",
+    // with no dispatch and no trial burned to find out.
+    if let Some(target) = options.why_denied.as_deref() {
+        checks.insert(
+            "why_denied".to_string(),
+            match network_policy.as_ref() {
+                Some(policy) => check_why_denied(target, policy),
+                None => Check {
+                    status: CheckStatus::Skip,
+                    detail: "skipped because the provider allowlist could not be resolved"
+                        .to_string(),
+                },
+            },
+        );
     }
 
     match &effective {

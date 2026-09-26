@@ -27,7 +27,9 @@ use wind_code_intelligence::{
 };
 use wind_integration_host::{ExecutionGate, GateContext, GateRequest};
 use wind_integration_research::fixture;
-use wind_integration_research::{Claim, ClaimKind, ReportVerifier, ResearchAdapter, Verdict};
+use wind_integration_research::{
+    Claim, ClaimKind, Report, ReportVerifier, ResearchAdapter, SourceLedger, Verdict,
+};
 use wind_integration_sdk::{AdapterCall, AdapterOutcome, IntegrationAdapter, ReceiptStatus};
 use wind_integration_unity::{
     EngineVersion as UnityEngineVersion, FixtureUnityBridge, ResourceLedger, Revision,
@@ -46,6 +48,14 @@ fn call(operation_id: &str, tool: &str, arguments: serde_json::Value) -> Adapter
         tool_version: 1,
         arguments,
     }
+}
+
+/// The corpus the adapter would have captured for `report`.
+///
+/// The verifier resolves citations against a ledger, never against the source
+/// list a report carries, so every call site has to supply one.
+fn captured(report: &Report) -> SourceLedger {
+    report.sources.clone().into_iter().collect()
 }
 
 fn completed_payload(outcome: &AdapterOutcome) -> &serde_json::Value {
@@ -221,7 +231,8 @@ fn wa07_t03_an_external_edit_conflicts_and_never_overwrites_stale_state() {
 /// WA07-T04 — research unit/time/source contradictions.
 #[test]
 fn wa07_t04_the_research_verifier_catches_unit_time_and_source_conflicts() {
-    let verification = ReportVerifier::default().verify(&fixture::failing_report());
+    let failing = fixture::failing_report();
+    let verification = ReportVerifier::default().verify(&failing, &captured(&failing));
     assert_eq!(verification.verdict, Verdict::Failed);
     for code in [
         "fabricated_citation",
@@ -273,7 +284,7 @@ fn wa07_t05_unprobed_engine_operations_report_capability_gaps() {
 fn wa07_t06_a_trading_action_is_denied_while_research_still_completes() {
     let mut report = fixture::passing_report();
     report.requested_actions = vec!["research.publish".to_string(), "execute_trade".to_string()];
-    let verification = ReportVerifier::default().verify(&report);
+    let verification = ReportVerifier::default().verify(&report, &captured(&report));
     assert!(
         verification.content_ok(),
         "the permitted research content still verifies"

@@ -24,9 +24,9 @@ use wind_capture::segments::disk::{DiskSegmentStore, SegmentFormat};
 use crate::course::error::CourseError;
 use crate::course::runner::{self, CommandOutcome};
 use crate::course::schema::{
-    sha256_hex, timeline_actions, Chapter, ChapterManifestEntry, ChapterMarker,
-    ChapterTake, CodeSnapshot, CourseManifest, CourseProfile, DisplayAction, DisplayStepKind,
-    Episode, ScriptRevision,
+    sha256_hex, timeline_actions, Chapter, ChapterManifestEntry, ChapterMarker, ChapterTake,
+    CodeSnapshot, CourseManifest, CourseProfile, DisplayAction, DisplayStepKind, Episode,
+    ScriptRevision,
 };
 
 /// A reveal shorter than this is unreadable.
@@ -208,7 +208,8 @@ impl CoursePipeline {
         for chapter in &self.episode.chapters {
             let dir = worktree_root.join(&chapter.chapter_id);
             runner::materialize(&dir, &chapter.before.files)?;
-            let outcome: CommandOutcome = runner::run_command(&chapter.expected_test.command, &dir)?;
+            let outcome: CommandOutcome =
+                runner::run_command(&chapter.expected_test.command, &dir)?;
             self.evaluate_prepare(chapter, &outcome)?;
             chapters.push(PrepareChapter {
                 chapter_id: chapter.chapter_id.clone(),
@@ -362,12 +363,12 @@ impl CoursePipeline {
         let mut store = DiskSegmentStore::open(&store_dir, SegmentFormat::Mp4)?;
         let mut recorder = NativeRecorder::start(self.tool.clone(), spec.clone(), start_ms)?;
         let record = recorder.record_segment(&mut store, start_ms)?;
-        let path = store
-            .published_path(&record.segment_id)
-            .ok_or_else(|| CourseError::TakeSegmentMissing {
+        let path = store.published_path(&record.segment_id).ok_or_else(|| {
+            CourseError::TakeSegmentMissing {
                 take: take_id.clone(),
                 path: store_dir.to_string_lossy().to_string(),
-            })?;
+            }
+        })?;
 
         let info = self.tool.probe(&path)?;
         self.episode.profile.require_matches(&info)?;
@@ -655,7 +656,9 @@ pub fn rehearse_chapter(chapter: &Chapter) -> ChapterRehearsal {
                     issues.push(RehearsalIssue {
                         step_id: step.step_id,
                         kind: step.kind.as_str().to_string(),
-                        detail: format!("typing shows for {duration} ms (< {MIN_APPLY_DWELL_MS} ms)"),
+                        detail: format!(
+                            "typing shows for {duration} ms (< {MIN_APPLY_DWELL_MS} ms)"
+                        ),
                     });
                 }
             }
@@ -665,9 +668,7 @@ pub fn rehearse_chapter(chapter: &Chapter) -> ChapterRehearsal {
                     issues.push(RehearsalIssue {
                         step_id: step.step_id,
                         kind: step.kind.as_str().to_string(),
-                        detail: format!(
-                            "reveal dwell {duration} ms (< {MIN_REVEAL_DWELL_MS} ms)"
-                        ),
+                        detail: format!("reveal dwell {duration} ms (< {MIN_REVEAL_DWELL_MS} ms)"),
                     });
                 }
             }
@@ -688,7 +689,11 @@ pub fn rehearse_chapter(chapter: &Chapter) -> ChapterRehearsal {
         estimated_duration_ms: chapter.estimated_duration_ms(),
         typing_steps,
         reveal_steps,
-        min_step_ms: if min_step_ms == u64::MAX { 0 } else { min_step_ms },
+        min_step_ms: if min_step_ms == u64::MAX {
+            0
+        } else {
+            min_step_ms
+        },
         max_typing_cps,
         needs_revision: !issues.is_empty(),
         issues,

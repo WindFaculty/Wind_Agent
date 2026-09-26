@@ -97,14 +97,16 @@ pub use dispatch::{
 };
 pub use ids::RouterIdSource;
 pub use metrics::{MetricsGauges, MetricsSnapshot, RouterMetrics};
-pub use persistence::{PersistedAttempt, RequestStore, ResumeEntry, StoreError, ATTEMPT_UNKNOWN};
+pub use persistence::{
+    PersistedAttempt, QuotaWindowStore, RequestStore, ResumeEntry, StoreError, ATTEMPT_UNKNOWN,
+};
 pub use pool::{
     AcquireOutcome, CredentialAction, CredentialAuditEvent, CredentialLease, CredentialPool,
-    CredentialSnapshot, PoolError, PoolWaitReason, QuotaGroupSnapshot,
+    CredentialSnapshot, PoolError, PoolWaitReason, QuotaGroupSnapshot, QuotaWindow,
 };
 pub use production::{
     build_pool, build_service, summarize, validate_config, PooledGatewayBackend, ProductionError,
-    RouterConfig,
+    QuotaWindowLayer, RouterConfig,
 };
 pub use progress::{RouterProgress, RouterProgressSink};
 pub use protocol::{

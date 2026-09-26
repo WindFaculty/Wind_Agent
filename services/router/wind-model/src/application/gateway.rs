@@ -289,11 +289,26 @@ impl ModelGatewayService {
         };
         let mut reaper = PermitReaper::new(permit);
 
-        let overall_timeout_ms = request
+        let requested_overall_ms = request
             .timeouts
             .overall_timeout_ms
-            .unwrap_or(self.limits.max_request_duration_ms)
-            .min(self.limits.max_request_duration_ms);
+            .unwrap_or(self.limits.max_request_duration_ms);
+        let overall_timeout_ms = requested_overall_ms.min(self.limits.max_request_duration_ms);
+        if overall_timeout_ms < requested_overall_ms {
+            // A gateway cap that silently overrides an explicit deadline is
+            // indistinguishable from a slow provider: the request dies at the
+            // cap and nothing says the configured deadline never applied. The
+            // qwen3.8-flash campaign lost 28/49 tasks to exactly this — an
+            // instance `overall_timeout_ms = 600_000` clamped to 120_000.
+            tracing::warn!(
+                component = "wind-model",
+                event = "gateway.overall_timeout_capped",
+                requested_ms = requested_overall_ms,
+                effective_ms = overall_timeout_ms,
+                cap_ms = self.limits.max_request_duration_ms,
+                "overall request deadline capped by gateway.max_request_duration_ms"
+            );
+        }
         let deadline = Instant::now() + Duration::from_millis(overall_timeout_ms);
 
         self.dispatch_candidates(

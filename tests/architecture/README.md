@@ -39,11 +39,11 @@ powershell -File scripts/check-deps.ps1 -SelfTest
 `ai_navigation.rs` là gate nghiệm thu P14 (không đo behavior runtime). Nó
 kiểm tra 5 nhóm:
 
-1. 13 capability root (hằng `CAPABILITY_DOCS`) có cả `README.md` (bảng
+1. 14 capability root (hằng `CAPABILITY_DOCS`) có cả `README.md` (bảng
    `IF YOU NEED TO CHANGE`) và `ARCHITECTURE.md` (authority + invariants);
-2. mọi routing target trong 13 tài liệu routing + `docs/architecture/ai-navigation.md`
-   resolve thật — 243 target, ngưỡng `MIN_ROUTING_TARGETS = 150`;
-3. 8 acceptance case nằm trong budget: primary capability `<=1`, supporting `<=2`,
+2. mọi routing target trong 16 tài liệu routing + `docs/architecture/ai-navigation.md`
+   resolve thật — 481 target, ngưỡng `MIN_ROUTING_TARGETS = 150`;
+3. 9 acceptance case nằm trong budget: primary capability `<=1`, supporting `<=2`,
    top-level area `<=3`, primary file `<=6`, context `<=2000 LOC`;
 4. mỗi case route được từ README của capability tới đúng file;
 5. case 1 (`agent-no-terminate`) không cần model adapter/SQLite/runtime

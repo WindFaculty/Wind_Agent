@@ -71,10 +71,8 @@ impl ReqwestMeshyTransport {
         ),
         MeshyError,
     > {
-        let broker = self.broker.as_ref().ok_or_else(|| {
-            MeshyError::Transport {
-                message: "meshy network broker is not configured".to_string(),
-            }
+        let broker = self.broker.as_ref().ok_or_else(|| MeshyError::Transport {
+            message: "meshy network broker is not configured".to_string(),
         })?;
         let host = broker
             .network()
@@ -152,7 +150,11 @@ impl ReqwestMeshyTransport {
                 ))
             }
         });
-        let audit_result = if result.is_ok() { "SUCCEEDED" } else { "FAILED" };
+        let audit_result = if result.is_ok() {
+            "SUCCEEDED"
+        } else {
+            "FAILED"
+        };
         self.broker
             .as_ref()
             .expect("broker checked before transport")
@@ -315,7 +317,11 @@ impl AssetFetcher for ReqwestAssetFetcher {
                 }),
             }
         });
-        let audit_result = if result.is_ok() { "SUCCEEDED" } else { "FAILED" };
+        let audit_result = if result.is_ok() {
+            "SUCCEEDED"
+        } else {
+            "FAILED"
+        };
         self.broker
             .as_ref()
             .expect("broker checked before transport")

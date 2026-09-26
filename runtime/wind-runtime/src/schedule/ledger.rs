@@ -35,14 +35,18 @@ pub trait ScheduleLedger: Send + Sync {
         last_run_at_ms: Option<i64>,
         next_run_at_ms: Option<i64>,
     ) -> Result<(), ScheduleError>;
-    fn record_occurrence(&self, record: &OccurrenceRecord) -> Result<OccurrenceInsert, ScheduleError>;
+    fn record_occurrence(
+        &self,
+        record: &OccurrenceRecord,
+    ) -> Result<OccurrenceInsert, ScheduleError>;
     fn update_occurrence(&self, record: &OccurrenceRecord) -> Result<(), ScheduleError>;
     fn occurrence(
         &self,
         schedule_id: &ScheduleId,
         occurrence_ms: i64,
     ) -> Result<Option<OccurrenceRecord>, ScheduleError>;
-    fn occurrences(&self, schedule_id: &ScheduleId) -> Result<Vec<OccurrenceRecord>, ScheduleError>;
+    fn occurrences(&self, schedule_id: &ScheduleId)
+        -> Result<Vec<OccurrenceRecord>, ScheduleError>;
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -93,7 +97,8 @@ impl LedgerCore {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        let json = serde_json::to_string_pretty(state).map_err(|error| ScheduleError::Json(error.to_string()))?;
+        let json = serde_json::to_string_pretty(state)
+            .map_err(|error| ScheduleError::Json(error.to_string()))?;
         wind_platform::filesystem::write_atomic(path, json.as_bytes())
             .map_err(|error| ScheduleError::Ledger(error.to_string()))
     }
@@ -170,10 +175,18 @@ impl LedgerCore {
         schedule_id: &ScheduleId,
         occurrence_ms: i64,
     ) -> Result<Option<OccurrenceRecord>, ScheduleError> {
-        self.read(|state| Ok(state.occurrences.get(&occurrence_key(schedule_id, occurrence_ms)).cloned()))
+        self.read(|state| {
+            Ok(state
+                .occurrences
+                .get(&occurrence_key(schedule_id, occurrence_ms))
+                .cloned())
+        })
     }
 
-    fn occurrences(&self, schedule_id: &ScheduleId) -> Result<Vec<OccurrenceRecord>, ScheduleError> {
+    fn occurrences(
+        &self,
+        schedule_id: &ScheduleId,
+    ) -> Result<Vec<OccurrenceRecord>, ScheduleError> {
         self.read(|state| {
             let mut records: Vec<OccurrenceRecord> = state
                 .occurrences
@@ -208,7 +221,8 @@ macro_rules! impl_schedule_ledger {
                 last_run_at_ms: Option<i64>,
                 next_run_at_ms: Option<i64>,
             ) -> Result<(), ScheduleError> {
-                self.$core.update_job_run_times(id, last_run_at_ms, next_run_at_ms)
+                self.$core
+                    .update_job_run_times(id, last_run_at_ms, next_run_at_ms)
             }
             fn record_occurrence(
                 &self,

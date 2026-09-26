@@ -110,6 +110,10 @@ td.mono { font-family: Consolas, monospace; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 14px; }
 .panel-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .panel-head h2 { margin: 0; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+.grid2 > * { margin-top: 0; }
+.kv { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 12.5px; border-bottom: 1px dashed var(--line); }
+.kv > span:first-child { color: var(--muted); }
 .hidden { display: none; }
 
 .events { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow: auto; }

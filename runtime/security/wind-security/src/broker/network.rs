@@ -12,7 +12,24 @@ use crate::broker::capability::{Capability, RiskLevel};
 use crate::broker::decision::CapabilityDecision;
 use crate::broker::process::NetworkClass;
 
+/// How to open the provider-domain gate. Every fail-closed network denial
+/// must name it.
+///
+/// A denial that does not say how to proceed reads like a fault somewhere
+/// else: `network broker: provider domain 'kiraai.vn' is not allowed by
+/// policy` named no file an operator could edit, and two benchmark campaigns
+/// were lost to it. The gate is correct — only the message was unusable.
+pub const GATE_REMEDIATION: &str = "add it to [network].provider_domains in config/policy.toml, \
+or set agent.model_route = \"in_process\" in config/providers.toml to route the model in-process";
+
 /// Provider domains the router may reach.
+///
+/// The allowlist is configuration, not a constant: `config/policy.toml` carries
+/// it in `[network] provider_domains` and
+/// [`crate::policy::config::PolicyConfig::network`] is the loaded form, so an
+/// operator-chosen endpoint is trusted by construction instead of by a code
+/// change. [`NetworkPolicy::default_providers`] is the default for a policy
+/// file that declares no `[network]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NetworkPolicy {
@@ -32,8 +49,20 @@ impl NetworkPolicy {
                 "azure.com".to_string(),
                 "meshy.ai".to_string(),
                 "meshy.com".to_string(),
+                // Pinned Terminal-Bench 2.1 provider (KiraAI, OpenRouter-
+                // compatible). Without it every benchmark trial fails at
+                // dispatch at the network allowlist.
+                "kiraai.vn".to_string(),
             ],
         }
+    }
+
+    /// The one sentence every domain denial is built from, so the actionable
+    /// half of the message can never drift between call sites.
+    fn domain_denied(&self, host: &str) -> String {
+        format!(
+            "network broker: provider domain '{host}' is not allowed by policy; {GATE_REMEDIATION}"
+        )
     }
 
     /// Exact or sub-domain match, so `api.openai.com` matches `openai.com` but
@@ -59,15 +88,28 @@ impl NetworkPolicy {
             .map_err(|err| format!("invalid endpoint URL '{endpoint}': {err}"))?;
         if scheme != "https" && !(scheme == "http" && is_loopback_host(&host)) {
             return Err(format!(
-                "network broker: endpoint must use HTTPS to protect credentials, found '{scheme}'"
+                "network broker: endpoint must use HTTPS to protect credentials, found \
+                 '{scheme}'; use an https:// endpoint, or http:// only for a loopback sidecar \
+                 (127.0.0.1, ::1)"
             ));
         }
         if !self.allows_domain(&host) {
-            return Err(format!(
-                "network broker: provider domain '{host}' is not allowed by policy"
-            ));
+            return Err(self.domain_denied(&host));
         }
         Ok(host)
+    }
+
+    /// Why `resource` is refused, or `None` when it is allowed. `resource` is a
+    /// provider host or a full endpoint URL, so a caller can hand a diagnostic
+    /// (`wind doctor --why-denied`) whatever the operator typed.
+    pub fn explain_denial(&self, resource: &str) -> Option<String> {
+        let resource = resource.trim();
+        let endpoint = if resource.contains("://") {
+            resource.to_string()
+        } else {
+            format!("https://{resource}")
+        };
+        self.validate_endpoint(&endpoint).err()
     }
 }
 
@@ -76,8 +118,7 @@ fn is_loopback_host(host: &str) -> bool {
         return true;
     }
     let mut parts = host.split('.');
-    parts.next() == Some("127")
-        && parts.all(|part| part.parse::<u8>().is_ok())
+    parts.next() == Some("127") && parts.all(|part| part.parse::<u8>().is_ok())
 }
 
 /// Parse a URL into its (scheme, host) tuple without external dependencies,
@@ -144,7 +185,7 @@ impl NetworkBroker {
                 Capability::NetworkProviderRequest,
                 resource,
                 "deny.network.domain",
-                "domain is not a whitelisted LLM provider",
+                format!("domain is not a whitelisted LLM provider; {GATE_REMEDIATION}"),
                 RiskLevel::High,
             )
         }
@@ -208,7 +249,72 @@ mod tests {
         let policy = NetworkPolicy::default_providers();
         assert!(policy.validate_endpoint("http://127.0.0.1:8080").is_ok());
         assert!(policy.validate_endpoint("http://[::1]:8080").is_ok());
-        assert!(policy.validate_endpoint("http://127.0.0.1.evil.test").is_err());
+        assert!(policy
+            .validate_endpoint("http://127.0.0.1.evil.test")
+            .is_err());
         assert!(policy.validate_endpoint("http://openrouter.ai").is_err());
+    }
+
+    /// B1: a fail-closed denial must name the way to open the gate. Asserting
+    /// only that an error exists is what let two benchmark campaigns die on a
+    /// message that read like a harness fault.
+    #[test]
+    fn denied_domain_names_how_to_open_the_gate() {
+        let policy = NetworkPolicy::default_providers();
+        let error = policy
+            .validate_endpoint("https://kiraai.example/v1")
+            .expect_err("an unlisted domain must stay denied");
+        assert!(
+            error.contains("provider domain 'kiraai.example' is not allowed by policy"),
+            "the message must name what was refused: {error}"
+        );
+        for gate in [
+            "[network].provider_domains",
+            "config/policy.toml",
+            "agent.model_route = \"in_process\"",
+        ] {
+            assert!(
+                error.contains(gate),
+                "the message must name {gate}: {error}"
+            );
+        }
+        // The broker decision path carries the same remediation, so an audit
+        // reader is not left with a bare "not a whitelisted LLM provider".
+        let decision = NetworkBroker::new(policy).evaluate_provider("kiraai.example");
+        assert!(!decision.is_allow());
+        assert!(
+            decision.reason.contains("[network].provider_domains"),
+            "the decision reason must name the gate: {}",
+            decision.reason
+        );
+    }
+
+    /// B1: the scheme gate is fail-closed too, so it names the two shapes that
+    /// are accepted instead of only the one that is rejected.
+    #[test]
+    fn non_https_endpoint_names_the_accepted_shapes() {
+        let policy = NetworkPolicy::default_providers();
+        let error = policy
+            .validate_endpoint("ftp://openai.com/v1")
+            .expect_err("a non-HTTPS endpoint must stay denied");
+        assert!(
+            error.contains("https://") && error.contains("loopback sidecar"),
+            "the message must name both accepted shapes: {error}"
+        );
+    }
+
+    /// B1/B2: `explain_denial` is the operator-facing entry point, so a bare
+    /// host and a full URL must reach the same verdict and a loopback endpoint
+    /// must not be reported as denied.
+    #[test]
+    fn explain_denial_accepts_a_host_or_a_url() {
+        let policy = NetworkPolicy::default_providers();
+        assert!(policy.explain_denial("api.openai.com").is_none());
+        assert!(policy.explain_denial("https://api.openai.com/v1").is_none());
+        assert!(policy.explain_denial("http://127.0.0.1:8080").is_none());
+        let denied = policy
+            .explain_denial("KiraAI.example.")
+            .expect("an unlisted host must be explained");
+        assert!(denied.contains("[network].provider_domains"), "{denied}");
     }
 }

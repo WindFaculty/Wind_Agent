@@ -100,6 +100,25 @@ def _wind_report():
         "normalization": _wind_normalization(),
     }}
 
+# Volume shaders carry a density field, not surface data; matched on `bl_idname`
+# because the short `type` spelling is not stable across Blender versions.
+_WIND_VOLUME_SHADER_IDS = frozenset((
+    "ShaderNodeVolumeAbsorption",
+    "ShaderNodeVolumePrincipled",
+    "ShaderNodeVolumeScatter",
+))
+
+def _wind_volume_source(obj):
+    # `data` is the Volume datablock. `filepath` is the .vdb path for an imported
+    # grid and empty for a volume built in the scene, so it is detail only.
+    volume = getattr(obj, "data", None)
+    if volume is None:
+        return ""
+    return _wind_abspath(getattr(volume, "filepath", ""))
+
+def _wind_is_volume_shader(node):
+    return getattr(node, "bl_idname", node.type) in _WIND_VOLUME_SHADER_IDS
+
 def _wind_effects():
     effects = []
     for obj in bpy.data.objects:
@@ -108,6 +127,11 @@ def _wind_effects():
                 effects.append({{"effect": "geometry_nodes", "observed_on": "object:" + obj.name, "detail": modifier.name}})
             elif modifier.type == "PARTICLE_SYSTEM":
                 effects.append({{"effect": "particle_system", "observed_on": "object:" + obj.name, "detail": modifier.name}})
+        if obj.type == "VOLUME":
+            # Blender only stores grids as OpenVDB and no interchange format
+            # carries them. Without this the effect matrix never sees the volume
+            # and AC20 signs off on an asset whose volume vanishes on export.
+            effects.append({{"effect": "openvdb_volume", "observed_on": "object:" + obj.name, "detail": _wind_volume_source(obj)}})
         if obj.type == "MESH":
             effects.append({{"effect": "uv", "observed_on": "mesh:" + obj.name, "detail": ""}})
     for mat in bpy.data.materials:
@@ -115,6 +139,8 @@ def _wind_effects():
             for node in mat.node_tree.nodes:
                 if node.type == "TEX_IMAGE":
                     effects.append({{"effect": "procedural_texture", "observed_on": "material:" + mat.name, "detail": node.name}})
+                elif _wind_is_volume_shader(node):
+                    effects.append({{"effect": "volume_shader", "observed_on": "material:" + mat.name, "detail": node.name}})
     return effects
 
 def _wind_normalization():
@@ -338,5 +364,56 @@ mod tests {
         let script = thumbnail_render(blend, 1).unwrap();
         assert!(script.source().contains("open_mainfile"));
         assert!(script.source().contains("BLENDER_WORKBENCH"));
+    }
+
+    /// Every stage shares one report helper, so the detector is asserted on the
+    /// import script; inspecting a saved `.blend` must not lose the volume keys.
+    fn effect_detector() -> String {
+        import_and_normalize(Path::new("C:/a/cube.glb"), OriginPolicy::Geometry)
+            .source()
+            .to_string()
+    }
+
+    #[test]
+    fn the_detector_reports_vdb_volumes_and_volume_shaders() {
+        let source = effect_detector();
+        assert!(source.contains(r#"obj.type == "VOLUME""#));
+        assert!(source.contains(r#""effect": "openvdb_volume""#));
+        assert!(source.contains(r#""effect": "volume_shader""#));
+    }
+
+    #[test]
+    fn a_vdb_volume_blocks_completion_and_a_plain_mesh_does_not() {
+        use crate::effects::{blocking_effects, classify_all, EffectSupportClass};
+        use crate::scene::EffectObservation;
+
+        let observation = |effect: &str, on: &str| EffectObservation {
+            effect: effect.to_string(),
+            observed_on: on.to_string(),
+            detail: String::new(),
+        };
+
+        // What the detector now emits for a scene holding a VDB smoke volume.
+        let with_volume = classify_all(&[
+            observation("uv", "mesh:SmokeDomain"),
+            observation("procedural_texture", "material:SmokeMat"),
+            observation("openvdb_volume", "object:SmokeVolume"),
+        ]);
+        let volume = with_volume
+            .iter()
+            .find(|entry| entry.effect == "openvdb_volume")
+            .expect("the detector key must reach the matrix");
+        assert_eq!(volume.support, EffectSupportClass::Unsupported);
+        let defects = blocking_effects(&with_volume);
+        assert_eq!(defects.len(), 1);
+        assert!(defects[0].contains("openvdb_volume"));
+
+        // The same scene without the volume is unchanged: no blocking defect.
+        let mesh_only = classify_all(&[
+            observation("uv", "mesh:Cube"),
+            observation("procedural_texture", "material:M"),
+        ]);
+        assert!(blocking_effects(&mesh_only).is_empty());
+        assert_eq!(mesh_only.len(), 2);
     }
 }

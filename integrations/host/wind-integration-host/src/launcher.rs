@@ -431,10 +431,7 @@ fn spawn_stdout_reader(
                 return;
             }
         };
-        if sender
-            .send(ReaderMessage::Handshake(Ok(parsed)))
-            .is_err()
-        {
+        if sender.send(ReaderMessage::Handshake(Ok(parsed))).is_err() {
             return;
         }
         loop {
@@ -460,9 +457,7 @@ fn read_handshake_line(reader: &mut impl BufRead, max_bytes: usize) -> Result<St
         .read_until(b'\n', &mut line)
         .map_err(|error| format!("cannot read handshake: {error}"))?;
     if line.len() > max_bytes {
-        return Err(format!(
-            "handshake exceeded the {max_bytes}-byte limit"
-        ));
+        return Err(format!("handshake exceeded the {max_bytes}-byte limit"));
     }
     Ok(String::from_utf8_lossy(&line).to_string())
 }
@@ -584,10 +579,8 @@ mod tests {
 
     #[cfg(windows)]
     fn powershell() -> PathBuf {
-        PathBuf::from(
-            std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string()),
-        )
-        .join("System32/WindowsPowerShell/v1.0/powershell.exe")
+        PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string()))
+            .join("System32/WindowsPowerShell/v1.0/powershell.exe")
     }
 
     #[cfg(windows)]

@@ -437,9 +437,7 @@ impl fmt::Display for RuntimeError {
 
 impl RuntimeError {
     pub fn new(code: ErrorCode, message_safe: impl Into<String>, correlation_id: &str) -> Self {
-        let message_safe = message_safe.into();
-        debug_assert!(!message_safe.is_empty());
-        debug_assert!(message_safe.len() <= MAX_MESSAGE_SAFE_LEN);
+        let message_safe = Self::conform_message(code, message_safe.into());
         Self {
             code,
             message_safe,
@@ -447,6 +445,31 @@ impl RuntimeError {
             correlation_id: correlation_id.to_string(),
             details_safe: None,
         }
+    }
+
+    /// Ép `message_safe` về đúng ràng buộc mà `schemas/errors.schema.json` công
+    /// bố (`minLength: 1, maxLength: 512`).
+    ///
+    /// Trước đây đây chỉ là `debug_assert!`, nên release build và mọi đường
+    /// `Deserialize` đều đi vòng qua — `RuntimeError` serialize ra có thể vi phạm
+    /// schema do chính crate này sinh ra.
+    ///
+    /// Hàm này **không** panic và không phụ thuộc build profile: đây là bước
+    /// chuẩn hóa, không phải kiểm tra. Trước đây debug và release hành vi khác
+    /// nhau, tức hợp đồng lỗi phụ thuộc cách compile — không chấp nhận được ở
+    /// crate nền.
+    ///
+    /// JSON Schema đếm `maxLength` theo **code point**, không theo byte, nên cắt
+    /// theo `char` để không đứt UTF-8 giữa chừng. Kết quả là deterministic: cùng
+    /// input luôn cho cùng output.
+    fn conform_message(code: ErrorCode, message: String) -> String {
+        if message.is_empty() {
+            return code.as_str().to_string();
+        }
+        if message.chars().count() > MAX_MESSAGE_SAFE_LEN {
+            return message.chars().take(MAX_MESSAGE_SAFE_LEN).collect();
+        }
+        message
     }
 
     pub fn with_details_safe(mut self, details: serde_json::Value) -> Self {
@@ -493,5 +516,37 @@ mod tests {
         assert_eq!(a, b);
         let parsed: RuntimeError = serde_json::from_str(&a).unwrap();
         assert_eq!(parsed, err);
+    }
+
+    #[test]
+    fn message_safe_is_conformed_to_schema_bounds() {
+        // Non-empty: schema khai minLength 1.
+        let empty = RuntimeError::new(ErrorCode::Internal, "", "corr_x");
+        assert!(!empty.message_safe.is_empty());
+        assert_eq!(empty.message_safe, ErrorCode::Internal.as_str());
+
+        // maxLength đếm code point, KHÔNG đếm byte: 400 ký tự 3-byte vẫn hợp lệ
+        // và phải được giữ nguyên — bản cũ dùng `.len()` (byte) sẽ cắt nhầm.
+        let wide = "é".repeat(400);
+        assert_eq!(wide.len(), 800, "precondition: 800 byte");
+        let kept = RuntimeError::new(ErrorCode::Internal, wide.clone(), "corr_x");
+        assert_eq!(kept.message_safe.chars().count(), 400);
+        assert_eq!(kept.message_safe, wide);
+
+        // Vượt biên theo code point thì bị cắt, và không đứt UTF-8.
+        let over = "é".repeat(MAX_MESSAGE_SAFE_LEN + 50);
+        let cut = RuntimeError::new(ErrorCode::Internal, over, "corr_x");
+        assert_eq!(cut.message_safe.chars().count(), MAX_MESSAGE_SAFE_LEN);
+        assert!(
+            serde_json::to_string(&cut).is_ok(),
+            "cắt phải giữ UTF-8 hợp lệ"
+        );
+
+        // Ràng buộc phải giữ được sau khi serialize: đây là điều trước đây hỏng.
+        for err in [&empty, &kept, &cut] {
+            let json = serde_json::to_value(err).unwrap();
+            let len = json["message_safe"].as_str().unwrap().chars().count();
+            assert!((1..=MAX_MESSAGE_SAFE_LEN).contains(&len), "len={len}");
+        }
     }
 }

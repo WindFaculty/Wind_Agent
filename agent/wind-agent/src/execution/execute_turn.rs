@@ -17,7 +17,7 @@ use crate::ports::context_port::ContextStepState;
 use crate::ports::model_port::{AttemptSummary, ModelStreamConsumer};
 use std::time::Instant;
 use wind_kernel::{CorrelationId, TurnId};
-use wind_model::domain::{CancelToken, ToolSchema, Usage};
+use wind_model::domain::{CancelToken, RequestTimeouts, ToolSchema, Usage};
 
 /// Terminal outcome of one direct turn.
 #[derive(Debug, Clone, PartialEq)]
@@ -93,11 +93,16 @@ impl AgentRuntime {
             tool_schemas,
             coding_step,
             &ContextStepState::default(),
+            None,
         )
     }
 
     /// One model request with the P16 task-scoped step state (working set
     /// observations and curated evidence) forwarded to the context port.
+    ///
+    /// `timeouts` is the Phase C per-request deadline override the coding loop
+    /// derives from the turn's remaining budget. `None` keeps the timeouts the
+    /// agent was configured with.
     #[allow(clippy::too_many_arguments)]
     pub fn run_turn_step_with_context(
         &self,
@@ -108,11 +113,18 @@ impl AgentRuntime {
         tool_schemas: &[ToolSchema],
         coding_step: bool,
         step: &ContextStepState,
+        timeouts: Option<RequestTimeouts>,
     ) -> Result<TurnRunReport, AgentError> {
         let started = Instant::now();
         let context = self.prepare_turn_step(turn_id, coding_step, correlation_id, step)?;
-        let plan =
-            self.plan_model_step(&context, turn_id, tool_schemas, correlation_id, coding_step)?;
+        let plan = self.plan_model_step(
+            &context,
+            turn_id,
+            tool_schemas,
+            correlation_id,
+            coding_step,
+            timeouts,
+        )?;
 
         // TX1: request persisted (REQUESTED) + turn RUNNING/WAITING_MODEL.
         let mut report_events = self.start_model_step(&plan)?;

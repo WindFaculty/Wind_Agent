@@ -13,10 +13,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use wind_agent::ports::turn_repository::{
     ClearHoldRequest, ClearHoldResult, CommitResult, CompleteResponseRequest,
-    DispatchModelStepRequest, DispatchModelStepResult, FailResponseRequest, FinalizeTurnRequest,
-    FinalizeTurnResult, InterruptRequestRequest, InterruptRequestResult, ModelRequestInfo,
-    ModelToolCall, SetPhaseRequest, SetPhaseResult, StartModelStepRequest, StartModelStepResult,
-    TurnMessage, TurnRepository, VerificationRun,
+    DispatchModelStepRequest, DispatchModelStepResult, FailOutcome, FailResponseRequest,
+    FinalizeTurnRequest, FinalizeTurnResult, InterruptRequestRequest, InterruptRequestResult,
+    ModelRequestInfo, ModelToolCall, SetPhaseRequest, SetPhaseResult, StartModelStepRequest,
+    StartModelStepResult, TurnMessage, TurnRepository, VerificationRun,
 };
 use wind_agent::{
     EventPointer as AgentEventPointer, EventSpec, TransitionIntent, TransitionResult, TurnSnapshot,
@@ -450,17 +450,33 @@ impl TurnRepository for StorageTurnRepository {
                 let now = clock.now();
                 let previous = StorageTurns.get(&tx.as_read(), &request.turn_id)?;
                 let snapshot = previous.as_ref().map(snapshot);
-                let intent = TransitionIntent::Finish(request.terminal_state);
-                let transition = TurnStateMachine::transition(snapshot.as_ref(), intent);
-                if !transition.changed {
-                    return Ok((transition, Vec::new()));
-                }
-                let applied =
-                    StorageTurns.finish_state(tx, &request.turn_id, request.terminal_state, now)?;
-                if !applied {
-                    return Ok((TransitionResult::no_change(transition.previous), Vec::new()));
-                }
-                let cancelled = request.terminal_state == TurnState::Cancelled;
+                // Phase A: `KeepRunning` is "the request died, the turn lives".
+                // There is no turn transition to apply, so the request failure
+                // is recorded on its own; a terminal turn is never resurrected
+                // here, which is what `TurnStateMachine` decides for `Finish`.
+                let transition = match request.outcome {
+                    FailOutcome::KeepRunning => {
+                        TransitionResult::no_change(snapshot.as_ref().map(|turn| turn.state))
+                    }
+                    FailOutcome::Finish(state) => {
+                        let transition = TurnStateMachine::transition(
+                            snapshot.as_ref(),
+                            TransitionIntent::Finish(state),
+                        );
+                        if !transition.changed {
+                            return Ok((transition, Vec::new()));
+                        }
+                        if !StorageTurns.finish_state(tx, &request.turn_id, state, now)? {
+                            return Ok((
+                                TransitionResult::no_change(transition.previous),
+                                Vec::new(),
+                            ));
+                        }
+                        transition
+                    }
+                };
+                let cancelled =
+                    matches!(request.outcome, FailOutcome::Finish(TurnState::Cancelled));
                 if cancelled {
                     ModelRequestRepository.cancel(tx, &request.request_id, now)?;
                 } else {
@@ -473,22 +489,22 @@ impl TurnRepository for StorageTurnRepository {
                         now,
                     )?;
                 }
-                let pointers = vec![
-                    append_event(
+                let mut pointers = vec![append_event(
+                    &events,
+                    tx,
+                    &request.session_id,
+                    &request.correlation_id,
+                    &request.request_event,
+                )?];
+                if let Some(turn_event) = &request.turn_event {
+                    pointers.push(append_event(
                         &events,
                         tx,
                         &request.session_id,
                         &request.correlation_id,
-                        &request.request_event,
-                    )?,
-                    append_event(
-                        &events,
-                        tx,
-                        &request.session_id,
-                        &request.correlation_id,
-                        &request.turn_event,
-                    )?,
-                ];
+                        turn_event,
+                    )?);
+                }
                 Ok((transition, pointers))
             })
             .map_err(rt)?;

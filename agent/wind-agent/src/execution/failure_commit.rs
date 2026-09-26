@@ -1,5 +1,10 @@
-//! Final commit of a failed (or cancelled) model stream: terminal turn state,
-//! request outcome and the matching events.
+//! Final commit of a failed (or cancelled) model stream: the turn transition
+//! the agent decided, request outcome and the matching events.
+//!
+//! Phase A: a request that died before committing anything does not finalize
+//! the turn — see [`failure_outcome`]. Only the request-level event is emitted
+//! in that case, so an operator reading the log sees a failed request inside a
+//! turn that is still running.
 
 use crate::domain::state::TurnState;
 use crate::error::AgentError;
@@ -7,10 +12,10 @@ use crate::events::{payload, EventPointer, EventSpec};
 use crate::execution::execute_turn::{TurnOutcome, TurnRunReport};
 use crate::execution::execution_context::TurnStepContext;
 use crate::execution::model_step::ModelStepPlan;
-use crate::execution::transition::failure_terminal_state;
+use crate::execution::transition::{failure_outcome, failure_terminal_state};
 use crate::facade::AgentRuntime;
 use crate::ports::model_port::ModelError;
-use crate::ports::turn_repository::FailResponseRequest;
+use crate::ports::turn_repository::{FailOutcome, FailResponseRequest};
 use serde_json::json;
 use std::time::Instant;
 use wind_model::domain::Usage;
@@ -25,6 +30,7 @@ impl AgentRuntime {
         mut report_events: Vec<EventPointer>,
         started: Instant,
     ) -> Result<TurnRunReport, AgentError> {
+        let outcome_decision = failure_outcome(plan.coding_step, &error);
         let terminal_state = failure_terminal_state(&error);
         let (outcome, terminal_state) = if terminal_state == TurnState::Cancelled {
             (
@@ -68,24 +74,27 @@ impl AgentRuntime {
                 ("error_code", json!(error_code.clone())),
             ]),
         );
-        let turn_event = EventSpec::new(
-            if cancelled {
-                "turn.cancelled"
-            } else {
-                "turn.failed"
-            },
-            payload([
-                ("turn_id", json!(plan.turn_id.as_str())),
-                ("request_id", json!(plan.request_id.as_str())),
-                ("committed", json!(committed)),
-                ("partial_text", json!(partial_text)),
-            ]),
-        );
+        // A surviving turn has no terminal event: there is no turn to report.
+        let turn_event = (outcome_decision != FailOutcome::KeepRunning).then(|| {
+            EventSpec::new(
+                if cancelled {
+                    "turn.cancelled"
+                } else {
+                    "turn.failed"
+                },
+                payload([
+                    ("turn_id", json!(plan.turn_id.as_str())),
+                    ("request_id", json!(plan.request_id.as_str())),
+                    ("committed", json!(committed)),
+                    ("partial_text", json!(partial_text)),
+                ]),
+            )
+        });
         let commit = self.repository.fail_response(FailResponseRequest {
             turn_id: plan.turn_id.clone(),
             session_id: plan.session_id.clone(),
             correlation_id: plan.correlation.clone(),
-            terminal_state,
+            outcome: outcome_decision,
             request_id: plan.request_id.clone(),
             committed,
             error_kind,

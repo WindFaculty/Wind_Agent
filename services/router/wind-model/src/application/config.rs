@@ -4,7 +4,7 @@
 
 use crate::catalog::ProviderProtocol;
 use crate::domain::{CredentialReference, ProviderInstanceId, RequestTimeouts};
-use crate::routing::{ModelAccessPolicy, ReliabilityPolicy, RoutingBudgetPolicy};
+use crate::routing::{ModelAccessPolicy, ReliabilityPolicy};
 use std::collections::BTreeMap;
 
 /// One configured provider instance. Multiple instances of the same provider
@@ -95,12 +95,5 @@ impl GatewayConfig {
             .iter()
             .map(|instance| (instance.instance_id.to_string(), instance.clone()))
             .collect()
-    }
-
-    /// Routing budget policy with a single source of truth: the same-route
-    /// attempt cap always comes from `retry.max_attempts`; the router budget
-    /// comes from `reliability.budget`.
-    pub fn routing_budget(&self) -> RoutingBudgetPolicy {
-        self.reliability.budget
     }
 }

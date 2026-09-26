@@ -55,8 +55,7 @@ impl GateStore for SqliteGateStore {
                 });
             }
         }
-        let arguments_json =
-            serde_json::to_string(&record.arguments).map_err(Self::backend)?;
+        let arguments_json = serde_json::to_string(&record.arguments).map_err(Self::backend)?;
         let resources_json = serde_json::to_string(&record.resources).map_err(Self::backend)?;
         let lease_ids_json = serde_json::to_string(&record.lease_ids).map_err(Self::backend)?;
         let operation_id = record.operation_id.clone();
@@ -263,8 +262,9 @@ fn map_operation(row: &Row<'_>) -> rusqlite::Result<Result<OperationRecord, Stor
     let updated_at_ms_raw: i64 = row.get(12)?;
 
     let operation = (|| {
-        let phase = GatePhase::parse(&phase_raw)
-            .ok_or_else(|| StoreError::Corrupt(format!("unknown integration phase {phase_raw:?}")))?;
+        let phase = GatePhase::parse(&phase_raw).ok_or_else(|| {
+            StoreError::Corrupt(format!("unknown integration phase {phase_raw:?}"))
+        })?;
         let arguments: serde_json::Value = serde_json::from_str(&arguments_raw)
             .map_err(|error| StoreError::Corrupt(format!("invalid arguments_json: {error}")))?;
         let resources: Vec<String> = serde_json::from_str(&resources_raw)
@@ -273,10 +273,12 @@ fn map_operation(row: &Row<'_>) -> rusqlite::Result<Result<OperationRecord, Stor
             .map_err(|error| StoreError::Corrupt(format!("invalid lease_ids_json: {error}")))?;
         let generation = u64::try_from(generation_raw)
             .map_err(|error| StoreError::Corrupt(format!("invalid generation value: {error}")))?;
-        let started_at_ms = u64::try_from(started_at_ms_raw)
-            .map_err(|error| StoreError::Corrupt(format!("invalid started_at_ms value: {error}")))?;
-        let updated_at_ms = u64::try_from(updated_at_ms_raw)
-            .map_err(|error| StoreError::Corrupt(format!("invalid updated_at_ms value: {error}")))?;
+        let started_at_ms = u64::try_from(started_at_ms_raw).map_err(|error| {
+            StoreError::Corrupt(format!("invalid started_at_ms value: {error}"))
+        })?;
+        let updated_at_ms = u64::try_from(updated_at_ms_raw).map_err(|error| {
+            StoreError::Corrupt(format!("invalid updated_at_ms value: {error}"))
+        })?;
         Ok(OperationRecord {
             operation_id,
             attempt_id,

@@ -39,11 +39,11 @@ pub use composition::router_service::{start_scripted_router, ScriptedRouter};
 pub use composition::tooling::{
     AgentDefinition, AgentDefinitions, Tooling, ToolingConfig, ToolsConfig,
 };
-pub use composition::{ChatCommandHandler, RuntimeOptions, SessionCommandHandler, WindRuntime};
 pub use composition::{
     CapabilityView, DispatchCommand, DispatchOutcomeView, IntegrationRuntime,
     IntegrationRuntimeError, IntegrationsConfig, OperationView, PluginConfig,
 };
+pub use composition::{ChatCommandHandler, RuntimeOptions, SessionCommandHandler, WindRuntime};
 
 // Public facades.
 pub use facade::{

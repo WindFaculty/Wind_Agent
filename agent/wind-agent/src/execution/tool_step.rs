@@ -6,7 +6,7 @@
 //! blocked mutation never reaches the tool runtime, is reported to the model
 //! as a structured error and is never silently suppressed.
 
-use crate::domain::budget::CodingBudget;
+use crate::domain::budget::{budget_verdict, CodingBudget, Limit, Verdict};
 use crate::error::AgentError;
 use crate::execution::duplicate_calls::{DuplicatePolicy, DuplicateVerdict, ToolCallFingerprint};
 use crate::execution::working_set_tracker::WorkingSetTracker;
@@ -17,7 +17,6 @@ use crate::ports::mutation_gate::{
 };
 use crate::ports::tool_port::{ToolDispatch, ToolDispatchOutcome, WorkspaceContext};
 use crate::ports::turn_repository::ModelToolCall;
-use crate::termination::stop_condition;
 use serde_json::{json, Value};
 use wind_kernel::{ErrorCode, OperationId, RuntimeError, SessionId, ToolCallId, TurnId};
 use wind_model::domain::CancelToken;
@@ -77,17 +76,22 @@ pub(crate) fn execute_tool_batch(
     duplicates: &mut DuplicatePolicy,
     tracker: &mut WorkingSetTracker,
 ) -> Result<Option<ToolBatchExit>, AgentError> {
+    // Phase C: the revision the batch started at, so the budget check can tell
+    // "this batch changed the workspace" from "this batch only read".
+    let batch_start_effect_revision = state.effect_revision;
     for row in request.calls {
         if request.cancel.is_cancelled() {
             return Ok(Some(ToolBatchExit::Cancelled));
         }
         state.tool_calls_used += 1;
-        if stop_condition::tool_call_budget_exhausted(
+        if let Verdict::Stop(reason) = budget_verdict(
+            Limit::ToolCalls,
+            request.budget,
             state.tool_calls_used,
-            request.budget.max_tool_calls,
+            state.effect_revision != batch_start_effect_revision,
         ) {
             return Ok(Some(ToolBatchExit::BudgetExhausted {
-                reason: stop_condition::TOOL_BUDGET_REASON.to_string(),
+                reason: reason.to_string(),
             }));
         }
         let provider_call_id = row

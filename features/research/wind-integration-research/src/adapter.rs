@@ -137,7 +137,9 @@ impl ResearchAdapter {
                 .ok_or_else(|| AdapterError::Invalid("report is required".into()))?,
         )
         .map_err(|error| AdapterError::Invalid(format!("invalid report: {error}")))?;
-        let verification = self.verifier.verify(&report);
+        // The ledger this adapter captured is the only evidence a citation may
+        // resolve against; the report cannot vouch for itself.
+        let verification = self.verifier.verify(&report, &self.sources);
         Ok(completed(json!({
             "verdict": verification.verdict,
             "issues": verification.issues,
@@ -177,6 +179,7 @@ fn tool(
     description: &str,
     input_schema: Value,
     resource: ResourceRequirement,
+    untrusted_input: bool,
 ) -> ToolDefinition {
     ToolDefinition {
         name: name.to_string(),
@@ -191,7 +194,14 @@ fn tool(
         idempotency: IdempotencySpec::none(),
         verification: VerificationSpec::new(VerificationKind::Postcondition, name),
         compensation: None,
-        permissions: PermissionSpec::new(&["research.read", "research.analyze", "research.report"]),
+        permissions: PermissionSpec {
+            permissions: vec![
+                "research.read".to_string(),
+                "research.analyze".to_string(),
+                "research.report".to_string(),
+            ],
+            untrusted_input,
+        },
     }
 }
 
@@ -224,6 +234,9 @@ impl IntegrationAdapter for ResearchAdapter {
                     }),
                 ),
                 corpus(),
+                // The extraction is scraped page text: it can never widen the
+                // grant the research permissions describe.
+                true,
             ),
             tool(
                 "research.normalize",
@@ -237,18 +250,23 @@ impl IntegrationAdapter for ResearchAdapter {
                     }),
                 ),
                 corpus(),
+                false,
             ),
             tool(
                 "research.calculate",
                 "run a deterministic calculation and record its hash",
                 object_schema(&["expression"], json!({"expression": {"type": "object"}})),
                 corpus(),
+                false,
             ),
             tool(
                 "research.report.verify",
                 "verify a report's citations, arithmetic, uncertainty and scope",
                 object_schema(&["report"], json!({"report": {"type": "object"}})),
                 corpus(),
+                // The report carries the same scraped extractions, so it is
+                // untrusted input too.
+                true,
             ),
         ]
     }
@@ -290,6 +308,8 @@ impl IntegrationAdapter for ResearchAdapter {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
     use crate::fixture;
 
@@ -303,6 +323,50 @@ mod tests {
         }
     }
 
+    fn issue_codes(payload: &Value) -> Vec<String> {
+        payload["issues"]
+            .as_array()
+            .expect("the verdict carries its issues")
+            .iter()
+            .map(|issue| {
+                issue["code"]
+                    .as_str()
+                    .expect("an issue carries a code")
+                    .to_string()
+            })
+            .collect()
+    }
+
+    fn verify(adapter: &mut ResearchAdapter, report: &crate::report::Report) -> Value {
+        match adapter
+            .invoke(&call(
+                "research.report.verify",
+                json!({"report": serde_json::to_value(report).unwrap()}),
+            ))
+            .unwrap()
+        {
+            AdapterOutcome::Completed { observation } => observation.payload,
+            other => panic!("unexpected outcome {other:?}"),
+        }
+    }
+
+    /// Capture the corpus `fixture::passing_report` cites.
+    fn capture_the_passing_fixture(adapter: &mut ResearchAdapter) {
+        adapter
+            .invoke(&call(
+                "research.source.capture",
+                json!({
+                    "source_id": "src_a",
+                    "url": "https://example.test/alpha",
+                    "provider": "alpha",
+                    "retrieved_at_ms": 1000,
+                    "publication_time_ms": 1000,
+                    "extraction": "temperature: 10 C"
+                }),
+            ))
+            .unwrap();
+    }
+
     #[test]
     fn published_tools_declare_no_trading_permission() {
         let adapter = ResearchAdapter::new();
@@ -311,6 +375,24 @@ mod tests {
             assert!(tool.permissions.allows("research.report"));
             assert!(!tool.permissions.allows("trading.execute"));
         }
+    }
+
+    #[test]
+    fn the_tools_taking_scraped_text_mark_it_untrusted() {
+        let adapter = ResearchAdapter::new();
+        let untrusted: BTreeSet<String> = adapter
+            .tools()
+            .into_iter()
+            .filter(|tool| tool.permissions.untrusted_input)
+            .map(|tool| tool.name)
+            .collect();
+        assert_eq!(
+            untrusted,
+            BTreeSet::from([
+                "research.source.capture".to_string(),
+                "research.report.verify".to_string(),
+            ])
+        );
     }
 
     #[test]
@@ -358,5 +440,38 @@ mod tests {
             }
             other => panic!("unexpected outcome {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_sound_report_passes_against_the_captured_corpus() {
+        let mut adapter = ResearchAdapter::new();
+        capture_the_passing_fixture(&mut adapter);
+        let payload = verify(&mut adapter, &fixture::passing_report());
+        assert_eq!(payload["verdict"], "PASSED");
+        assert_eq!(payload["content_ok"], true);
+        assert!(issue_codes(&payload).is_empty());
+    }
+
+    #[test]
+    fn a_report_citing_an_uncaptured_source_is_rejected() {
+        // The report carries src_a in full, but the adapter never captured it.
+        let mut adapter = ResearchAdapter::new();
+        let payload = verify(&mut adapter, &fixture::passing_report());
+        assert_eq!(payload["verdict"], "FAILED");
+        assert_eq!(payload["content_ok"], false);
+        assert!(issue_codes(&payload).contains(&"fabricated_citation".to_string()));
+    }
+
+    #[test]
+    fn a_report_that_relabels_a_captured_snapshot_is_rejected() {
+        let mut adapter = ResearchAdapter::new();
+        capture_the_passing_fixture(&mut adapter);
+        let mut report = fixture::passing_report();
+        report.sources[0].extraction = "temperature: 80 F".to_string();
+        report.sources[0].snapshot_sha256 =
+            crate::source::sha256_hex(&report.sources[0].extraction);
+        let payload = verify(&mut adapter, &report);
+        assert_eq!(payload["verdict"], "FAILED");
+        assert!(issue_codes(&payload).contains(&"snapshot_mismatch".to_string()));
     }
 }

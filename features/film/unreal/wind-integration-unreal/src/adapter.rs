@@ -80,6 +80,26 @@ impl UnrealAdapter {
             Err(error) => Err(map_unreal_error(&error)),
         }
     }
+
+    /// A `ServerOracle` postcondition asks the editor project itself: an
+    /// operation the editor never recorded did not commit, whatever the
+    /// connector observed.
+    fn verify_server_oracle(&self, observation: &AdapterObservation) -> VerificationResult {
+        let Some(external_id) = observation.external_operation_id.as_deref() else {
+            return VerificationResult::Unverifiable {
+                reason: "the observation records no external operation id".to_string(),
+            };
+        };
+        match self.bridge.query_operation(external_id) {
+            OperationQuery::Applied { .. } => VerificationResult::Satisfied,
+            OperationQuery::Absent => VerificationResult::Failed {
+                reason: format!("the editor has no record of {external_id}"),
+            },
+            OperationQuery::Unknown => VerificationResult::Unverifiable {
+                reason: format!("the editor cannot confirm {external_id} yet"),
+            },
+        }
+    }
 }
 
 fn object_schema(required: &[&str], properties: Value) -> Value {
@@ -237,16 +257,31 @@ impl IntegrationAdapter for UnrealAdapter {
         }
     }
 
-    fn verify(&self, _spec: &VerificationSpec, outcome: &AdapterOutcome) -> VerificationResult {
-        match outcome {
-            AdapterOutcome::Blocked { reason } => VerificationResult::Failed {
-                reason: reason.clone(),
-            },
-            AdapterOutcome::Completed { .. } | AdapterOutcome::NoEffect { .. } => {
-                VerificationResult::Satisfied
+    fn verify(&self, spec: &VerificationSpec, outcome: &AdapterOutcome) -> VerificationResult {
+        let observation = match outcome {
+            AdapterOutcome::Completed { observation } => observation,
+            AdapterOutcome::Blocked { reason } => {
+                return VerificationResult::Failed {
+                    reason: reason.clone(),
+                }
             }
-            _ => VerificationResult::Unverifiable {
-                reason: "outcome requires reconciliation".to_string(),
+            AdapterOutcome::Reconcile { reason, .. } | AdapterOutcome::Reobserve { reason, .. } => {
+                return VerificationResult::Unverifiable {
+                    reason: reason.clone(),
+                }
+            }
+            AdapterOutcome::NoEffect { .. } => {
+                return VerificationResult::Unverifiable {
+                    reason: "the outcome records no observation to compare".to_string(),
+                }
+            }
+        };
+        match spec.kind {
+            VerificationKind::Postcondition => verify_postcondition(spec, observation),
+            VerificationKind::ArtifactReopen => verify_artifact_reopen(spec, observation),
+            VerificationKind::ServerOracle => self.verify_server_oracle(observation),
+            other => VerificationResult::Unverifiable {
+                reason: format!("the unreal bridge cannot verify {other:?} from an observation"),
             },
         }
     }
@@ -272,6 +307,122 @@ impl IntegrationAdapter for UnrealAdapter {
     }
 }
 
+/// The payload keys that carry the evidence for a manifest postcondition
+/// subject. The tool table names its subjects ("world", "assets",
+/// "validation", "artifact"); the editor answers with its own field names. An
+/// unknown subject proves nothing, so it is never satisfied.
+fn postcondition_keys(target: &str) -> &'static [&'static str] {
+    match target {
+        "world" => &["world"],
+        "assets" => &["assets"],
+        "validation" => &["validation", "valid"],
+        "artifact" => &["artifact"],
+        _ => &[],
+    }
+}
+
+/// A `Postcondition` holds only when the recorded observation actually reports
+/// the subject the manifest named — and never when the editor itself reports
+/// the state as invalid. `expected`, when the manifest supplies it, is matched
+/// field by field against the payload.
+fn verify_postcondition(
+    spec: &VerificationSpec,
+    observation: &AdapterObservation,
+) -> VerificationResult {
+    let keys = postcondition_keys(&spec.target);
+    if keys.is_empty() {
+        return VerificationResult::Unverifiable {
+            reason: format!(
+                "the unreal postcondition subject {:?} is unknown",
+                spec.target
+            ),
+        };
+    }
+    let Some(payload) = observation.payload.as_object() else {
+        return VerificationResult::Failed {
+            reason: "the observation carries no payload".to_string(),
+        };
+    };
+    if !keys
+        .iter()
+        .any(|key| payload.get(*key).is_some_and(|value| !value.is_null()))
+    {
+        return VerificationResult::Failed {
+            reason: format!("the observation does not report {}", spec.target),
+        };
+    }
+    if payload.get("valid") == Some(&Value::Bool(false)) {
+        return VerificationResult::Failed {
+            reason: "the editor reported the state as invalid".to_string(),
+        };
+    }
+    if let Some(expected) = &spec.expected {
+        if !contains_expectation(&observation.payload, expected) {
+            return VerificationResult::Failed {
+                reason: format!("the observation does not match {expected}"),
+            };
+        }
+    }
+    VerificationResult::Satisfied
+}
+
+/// An `ArtifactReopen` postcondition needs the commit marker the editor stamped
+/// on the observation: a `Completed` outcome without the `asset:`/`world:`
+/// revision is a broken observation, not merely an unverifiable one. The
+/// bridge port has no reopen verb, so a marked import still cannot prove that
+/// the asset reads back from disk and is reported as unverifiable.
+fn verify_artifact_reopen(
+    spec: &VerificationSpec,
+    observation: &AdapterObservation,
+) -> VerificationResult {
+    let marker = match spec.target.as_str() {
+        "asset" => "asset:",
+        "world" => "world:",
+        other => {
+            return VerificationResult::Unverifiable {
+                reason: format!("the unreal bridge cannot reopen {other:?}"),
+            }
+        }
+    };
+    if !observation
+        .revisions
+        .iter()
+        .any(|revision| revision.starts_with(marker))
+    {
+        return VerificationResult::Failed {
+            reason: format!("the observation carries no {} revision", spec.target),
+        };
+    }
+    if let Some(expected) = &spec.expected {
+        if !contains_expectation(&observation.payload, expected) {
+            return VerificationResult::Failed {
+                reason: format!("the observation does not match {expected}"),
+            };
+        }
+    }
+    VerificationResult::Unverifiable {
+        reason: format!(
+            "the unreal bridge cannot reopen {}; only the committed revision is recorded",
+            spec.target
+        ),
+    }
+}
+
+/// Recursive subset match: every key of `expected` must be present in
+/// `observed` with a matching value. Scalars and arrays compare exactly.
+fn contains_expectation(observed: &Value, expected: &Value) -> bool {
+    match (observed, expected) {
+        (Value::Object(observed), Value::Object(expected)) => {
+            expected.iter().all(|(key, value)| {
+                observed
+                    .get(key)
+                    .is_some_and(|found| contains_expectation(found, value))
+            })
+        }
+        _ => observed == expected,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -285,6 +436,16 @@ mod tests {
             tool_version: 1,
             arguments,
         }
+    }
+
+    /// The verification contract a published tool actually declares.
+    fn spec_for(adapter: &UnrealAdapter, tool_name: &str) -> VerificationSpec {
+        adapter
+            .tools()
+            .into_iter()
+            .find(|tool| tool.name == tool_name)
+            .expect("the tool is published")
+            .verification
     }
 
     #[test]
@@ -320,5 +481,141 @@ mod tests {
         let outcome = adapter.invoke(&call("unreal.validate", json!({}))).unwrap();
         assert!(matches!(outcome, AdapterOutcome::Blocked { .. }));
         assert!(adapter.capability_gap("unreal.validate").is_some());
+    }
+
+    #[test]
+    fn a_reported_validation_satisfies_the_postcondition() {
+        let mut adapter = UnrealAdapter::new(Box::new(FixtureUnrealBridge::seed()));
+        let spec = spec_for(&adapter, "unreal.validate");
+        let outcome = adapter.invoke(&call("unreal.validate", json!({}))).unwrap();
+        assert_eq!(
+            adapter.verify(&spec, &outcome),
+            VerificationResult::Satisfied
+        );
+    }
+
+    #[test]
+    fn a_validation_that_reports_errors_fails_the_postcondition() {
+        let mut adapter = UnrealAdapter::new(Box::new(FixtureUnrealBridge::seed()));
+        let spec = spec_for(&adapter, "unreal.validate");
+        let mut outcome = adapter.invoke(&call("unreal.validate", json!({}))).unwrap();
+        let AdapterOutcome::Completed { observation } = &mut outcome else {
+            panic!("a validate completes");
+        };
+        observation.payload = json!({"valid": false, "errors": ["missing material on Rock"]});
+        assert!(matches!(
+            adapter.verify(&spec, &outcome),
+            VerificationResult::Failed { .. }
+        ));
+    }
+
+    #[test]
+    fn an_observation_without_its_subject_fails_the_postcondition() {
+        let mut adapter = UnrealAdapter::new(Box::new(FixtureUnrealBridge::seed()));
+        let spec = spec_for(&adapter, "unreal.inspect_world");
+        let mut outcome = adapter
+            .invoke(&call("unreal.inspect_world", json!({})))
+            .unwrap();
+        let AdapterOutcome::Completed { observation } = &mut outcome else {
+            panic!("an inspect completes");
+        };
+        observation.payload = json!({"revision": 1});
+        assert!(matches!(
+            adapter.verify(&spec, &outcome),
+            VerificationResult::Failed { .. }
+        ));
+    }
+
+    #[test]
+    fn an_expectation_the_observation_misses_fails_the_postcondition() {
+        let mut adapter = UnrealAdapter::new(Box::new(FixtureUnrealBridge::seed()));
+        let mut spec = spec_for(&adapter, "unreal.inspect_world");
+        let outcome = adapter
+            .invoke(&call("unreal.inspect_world", json!({})))
+            .unwrap();
+        spec.expected = Some(json!({"world": "SomeOtherMap"}));
+        assert!(matches!(
+            adapter.verify(&spec, &outcome),
+            VerificationResult::Failed { .. }
+        ));
+    }
+
+    #[test]
+    fn the_editor_oracle_confirms_only_a_recorded_operation() {
+        let mut adapter = UnrealAdapter::new(Box::new(FixtureUnrealBridge::seed()));
+        let oracle = VerificationSpec::new(VerificationKind::ServerOracle, "operation");
+        let committed = adapter
+            .invoke(&call(
+                "unreal.import_asset",
+                json!({"path": "Content/Rock.uasset"}),
+            ))
+            .unwrap();
+        assert_eq!(
+            adapter.verify(&oracle, &committed),
+            VerificationResult::Satisfied
+        );
+
+        // An observation the editor never recorded did not commit.
+        let mut phantom = committed.clone();
+        let AdapterOutcome::Completed { observation } = &mut phantom else {
+            panic!("an import completes");
+        };
+        observation.external_operation_id = Some("op_never_issued".to_string());
+        assert!(matches!(
+            adapter.verify(&oracle, &phantom),
+            VerificationResult::Failed { .. }
+        ));
+    }
+
+    #[test]
+    fn an_import_is_proven_committed_but_never_proven_reopened() {
+        let mut adapter = UnrealAdapter::new(Box::new(FixtureUnrealBridge::seed()));
+        let spec = spec_for(&adapter, "unreal.import_asset");
+        let outcome = adapter
+            .invoke(&call(
+                "unreal.import_asset",
+                json!({"path": "Content/Rock.uasset"}),
+            ))
+            .unwrap();
+        // The bridge has no reopen verb, so the postcondition is not satisfied.
+        assert!(matches!(
+            adapter.verify(&spec, &outcome),
+            VerificationResult::Unverifiable { .. }
+        ));
+
+        // A Completed outcome with no asset revision is a broken observation.
+        let mut unmarked = outcome;
+        let AdapterOutcome::Completed { observation } = &mut unmarked else {
+            panic!("an import completes");
+        };
+        observation
+            .revisions
+            .retain(|revision| !revision.starts_with("asset:"));
+        assert!(matches!(
+            adapter.verify(&spec, &unmarked),
+            VerificationResult::Failed { .. }
+        ));
+    }
+
+    #[test]
+    fn a_blocked_capability_gap_fails_and_a_dom_state_is_unverifiable() {
+        let fixture = FixtureUnrealBridge::new(crate::version::EngineVersion::new("4.27.2", "b1"));
+        let mut adapter = UnrealAdapter::new(Box::new(fixture));
+        let spec = spec_for(&adapter, "unreal.validate");
+        let outcome = adapter.invoke(&call("unreal.validate", json!({}))).unwrap();
+        assert!(matches!(
+            adapter.verify(&spec, &outcome),
+            VerificationResult::Failed { .. }
+        ));
+
+        let dom = VerificationSpec::new(VerificationKind::DomState, "document.body");
+        let mut adapter = UnrealAdapter::new(Box::new(FixtureUnrealBridge::seed()));
+        let inspect = adapter
+            .invoke(&call("unreal.inspect_world", json!({})))
+            .unwrap();
+        assert!(matches!(
+            adapter.verify(&dom, &inspect),
+            VerificationResult::Unverifiable { .. }
+        ));
     }
 }

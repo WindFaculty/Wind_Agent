@@ -19,6 +19,6 @@ pub use pipeline::{
 pub use runner::{materialize, run_command, CommandOutcome};
 pub use schema::{
     sha256_hex, timeline_actions, Chapter, ChapterKind, ChapterManifestEntry, ChapterMarker,
-    ChapterTake, CodeFile, CodeSnapshot, CourseManifest, CourseProfile, DisplayAction,
-    DisplayStep, DisplayStepKind, Episode, ExpectedTestResult, ScriptLine, ScriptRevision,
+    ChapterTake, CodeFile, CodeSnapshot, CourseManifest, CourseProfile, DisplayAction, DisplayStep,
+    DisplayStepKind, Episode, ExpectedTestResult, ScriptLine, ScriptRevision,
 };

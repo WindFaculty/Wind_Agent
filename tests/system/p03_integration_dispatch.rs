@@ -20,7 +20,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use wind_runtime::control::{Backoff, ControlClient, ControlClientError, PipeOptions, PipeTransport};
+use wind_runtime::control::{
+    Backoff, ControlClient, ControlClientError, PipeOptions, PipeTransport,
+};
 use wind_runtime::ErrorCode;
 
 // ---------------------------------------------------------------------------
@@ -73,9 +75,7 @@ hard_deny_sandbox_unavailable = true
 "#,
     )
     .unwrap();
-    let pin = sha256
-        .map(str::to_string)
-        .unwrap_or_else(|| digest(plugin));
+    let pin = sha256.map(str::to_string).unwrap_or_else(|| digest(plugin));
     std::fs::write(
         config.join("integrations.toml"),
         format!(
@@ -193,7 +193,6 @@ fn status_entry(status: &serde_json::Value, capability: &str) -> serde_json::Val
         .clone()
 }
 
-
 fn sha256_file(path: &Path) -> String {
     digest(path)
 }
@@ -255,7 +254,9 @@ fn p03_a01_host_dispatches_blender_import_and_export() {
     assert_eq!(blender["digest_pinned"], true);
     let tools = blender["tools"].as_array().unwrap();
     assert!(tools.iter().any(|tool| tool == "blender.normalize_asset"));
-    assert!(tools.iter().any(|tool| tool == "blender.export_interchange"));
+    assert!(tools
+        .iter()
+        .any(|tool| tool == "blender.export_interchange"));
     println!("P03-A01 capability: {blender}");
 
     // 1. Import + normalize + save through the real plugin process.
@@ -365,7 +366,10 @@ fn p03_a02_effect_without_receipt_is_reconciled_not_replayed() {
     assert_eq!(pending["receipt"]["effect_status"], "UNKNOWN");
     assert_eq!(pending["operation"]["phase"], "INVOKED", "{pending}");
     let blend = workspace.path().join("asset.blend");
-    assert!(blend.is_file(), "the effect happened before the interruption");
+    assert!(
+        blend.is_file(),
+        "the effect happened before the interruption"
+    );
     let hash_before = sha256_file(&blend);
     let modified_before = std::fs::metadata(&blend).unwrap().modified().unwrap();
     drop(client);
@@ -420,7 +424,10 @@ fn p03_a02_effect_without_receipt_is_reconciled_not_replayed() {
         Some(export_op),
         "P03-A02-EXPORT",
     );
-    assert!(crashed.is_err(), "the host aborts before the receipt: {crashed:?}");
+    assert!(
+        crashed.is_err(),
+        "the host aborts before the receipt: {crashed:?}"
+    );
     drop(client);
     crashing.wait_for_exit(Duration::from_secs(30));
     drop(crashing);
@@ -535,7 +542,10 @@ fn p03_a03_bad_plugin_is_rejected_and_host_stays_healthy() {
             "blender",
         );
         assert_eq!(blender["state"], "UNAVAILABLE", "{label}: {blender}");
-        let detail = blender["detail"].as_str().unwrap_or_default().to_lowercase();
+        let detail = blender["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .to_lowercase();
         assert!(
             detail.contains(&needle.to_lowercase()),
             "{label}: expected {needle:?} in {detail:?}"
@@ -556,9 +566,16 @@ fn p03_a03_bad_plugin_is_rejected_and_host_stays_healthy() {
                 )
                 .expect_err("an unavailable capability must fail the call"),
         );
-        assert_eq!(error.code, ErrorCode::CapabilityUnsupported, "{label}: {error}");
+        assert_eq!(
+            error.code,
+            ErrorCode::CapabilityUnsupported,
+            "{label}: {error}"
+        );
         assert!(
-            error.message_safe.to_lowercase().contains(&needle.to_lowercase()),
+            error
+                .message_safe
+                .to_lowercase()
+                .contains(&needle.to_lowercase()),
             "{label}: {error}"
         );
 
@@ -574,7 +591,11 @@ fn p03_a03_bad_plugin_is_rejected_and_host_stays_healthy() {
                 "P03-A03-DISPATCH",
             )
             .expect_err("still unavailable");
-        assert_eq!(rejected(error).code, ErrorCode::CapabilityUnsupported, "{label}");
+        assert_eq!(
+            rejected(error).code,
+            ErrorCode::CapabilityUnsupported,
+            "{label}"
+        );
         println!("P03-A03 {label}: rejected with {blender}");
         drop(client);
         drop(host);
@@ -784,7 +805,10 @@ fn p03_a06_removed_plugin_is_unavailable_without_fixture_fallback() {
         "blender",
     );
     assert_eq!(blender["state"], "UNAVAILABLE", "{blender}");
-    let detail = blender["detail"].as_str().unwrap_or_default().to_lowercase();
+    let detail = blender["detail"]
+        .as_str()
+        .unwrap_or_default()
+        .to_lowercase();
     assert!(detail.contains("does not exist"), "{blender}");
     assert!(blender["tools"].as_array().unwrap().is_empty());
 

@@ -27,7 +27,8 @@
     <nav>
       <button class="tab active" data-tab="setup">Setup</button>
       <button class="tab" data-tab="mission">Mission</button>
-      <button class="tab" data-tab="runs">Runs</button>
+      <button class="tab" data-tab="tasks">Tasks</button>
+      <button class="tab" data-tab="run">Run</button>
       <button class="tab" data-tab="settings">Settings</button>
     </nav>
 
@@ -49,7 +50,17 @@
           <label for="secret-input">Provider key</label>
           <input id="secret-input" type="password" placeholder="stored in the OS credential store" />
           <button id="secret-save">Store credential</button>
+          <button id="secret-remove" class="danger">Remove</button>
           <span class="muted" id="credential-line">credential: unknown</span>
+        </div>
+        <div class="row">
+          <label for="recording-input">Recording profile</label>
+          <select id="recording-input">
+            <option value="1080p60">1080p60</option>
+            <option value="1600p60">1600p60</option>
+            <option value="720p30">720p30</option>
+          </select>
+          <button id="recording-save">Save</button>
         </div>
         <div class="row">
           <button id="host-start">Start host</button>
@@ -57,6 +68,10 @@
           <span class="muted" id="setup-note"></span>
         </div>
         <h2>Dependency probe</h2>
+        <div class="row">
+          <button id="deps-reprobe">Re-probe</button>
+          <span class="muted" id="deps-note"></span>
+        </div>
         <table id="deps-table">
           <thead>
             <tr><th>Tool</th><th>Status</th><th>Path</th><th>Version</th></tr>
@@ -91,10 +106,18 @@
         </div>
       </section>
 
-      <section id="tab-runs" class="tab-panel">
+      <section id="tab-tasks" class="tab-panel">
         <div class="row">
           <button id="tasks-refresh">Refresh tasks</button>
           <span class="muted" id="runs-note"></span>
+        </div>
+        <div id="approvals-panel" class="panel hidden">
+          <div class="panel-head">
+            <h2>Waiting for approval</h2>
+            <span class="badge bad" id="approvals-count">0</span>
+            <span class="muted" id="approvals-note"></span>
+          </div>
+          <div id="approvals-list"></div>
         </div>
         <table id="tasks-table">
           <thead>
@@ -102,6 +125,10 @@
           </thead>
           <tbody></tbody>
         </table>
+      </section>
+
+      <section id="tab-run" class="tab-panel">
+        <p class="muted" id="run-empty">Open a task from Tasks to see its run.</p>
         <div id="run-panel" class="panel hidden">
           <div class="panel-head">
             <h2 id="run-title">Run</h2>
@@ -111,14 +138,22 @@
           <div class="row">
             <button data-control="pause">Pause</button>
             <button data-control="resume">Resume</button>
+            <button data-control="complete">Complete</button>
             <button data-control="cancel" class="danger">Cancel</button>
             <button data-control="emergency_stop" class="danger">Emergency stop</button>
             <span class="muted" id="control-note"></span>
           </div>
+          <h3>Turns &amp; agents</h3>
           <p class="muted" id="run-tree-summary"></p>
           <p class="muted" id="run-note"></p>
           <ul id="run-task-tree" class="events tree"></ul>
+          <h3>Worker delegation</h3>
+          <div id="run-delegation"></div>
           <div id="run-deliverable"></div>
+          <div class="grid2">
+            <div class="panel" id="run-tool-usage"></div>
+            <div class="panel" id="run-tool-history"></div>
+          </div>
           <h3>Events</h3>
           <ul id="run-events" class="events"></ul>
         </div>
@@ -128,15 +163,39 @@
         <div class="panel">
           <div class="panel-head"><h2>Effective settings</h2></div>
           <dl id="settings-list"></dl>
+          <div class="row">
+            <label for="privacy-input">Privacy</label>
+            <select id="privacy-input">
+              <option value="local_only">local_only</option>
+              <option value="provider_allowed">provider_allowed</option>
+            </select>
+            <button id="privacy-save">Save</button>
+          </div>
         </div>
-        <div class="row">
-          <button id="diagnostic-export">Export diagnostics</button>
-          <button id="host-stop" class="danger">Stop host (ends tasks)</button>
-          <span class="muted" id="settings-note"></span>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Integrations</h2>
+            <span class="badge" id="integrations-badge">-</span>
+          </div>
+          <div id="integrations-panel"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Diagnostics</h2></div>
+          <div class="row">
+            <button id="diagnostic-export">Export diagnostics</button>
+            <button id="host-stop" class="danger">Stop host (ends tasks)</button>
+            <span class="muted" id="settings-note"></span>
+          </div>
+          <div id="diagnostics-body"></div>
         </div>
       </section>
     </main>
 
+    <script src="core.js"></script>
+    <script src="render.js"></script>
+    <script src="panels.js"></script>
+    <script src="commands.js"></script>
+    <script src="ops.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

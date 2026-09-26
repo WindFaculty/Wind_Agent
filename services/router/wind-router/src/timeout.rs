@@ -127,20 +127,6 @@ impl Default for TimeoutProfile {
     }
 }
 
-impl TimeoutProfile {
-    /// Preset tuned for models that think for a long time before any visible
-    /// output: a very generous first-event window and attempt ceiling.
-    pub const fn reasoning() -> Self {
-        Self {
-            attempt_timeout_ms: 360_000,
-            first_meaningful_event_timeout_ms: 120_000,
-            stream_idle_timeout_ms: 60_000,
-            transport_cleanup_grace_ms: 4_000,
-            min_viable_attempt_budget_ms: 500,
-        }
-    }
-}
-
 /// The resolved six-level hierarchy of one logical request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TimeoutHierarchy {
@@ -153,31 +139,6 @@ pub struct TimeoutHierarchy {
     pub first_meaningful_event_timeout: Duration,
     pub stream_idle_timeout: Duration,
     pub transport_cleanup_grace: Duration,
-}
-
-impl TimeoutHierarchy {
-    /// Resolve the profile against the request's logical deadline and the
-    /// optional task deadline bound.
-    pub fn resolve(
-        profile: &TimeoutProfile,
-        logical_deadline_utc: Timestamp,
-        task_deadline_utc: Option<Timestamp>,
-    ) -> Self {
-        let effective = match task_deadline_utc {
-            Some(task) if task < logical_deadline_utc => task,
-            _ => logical_deadline_utc,
-        };
-        Self {
-            task_deadline_utc,
-            logical_deadline_utc: effective,
-            attempt_timeout: Duration::from_millis(profile.attempt_timeout_ms),
-            first_meaningful_event_timeout: Duration::from_millis(
-                profile.first_meaningful_event_timeout_ms,
-            ),
-            stream_idle_timeout: Duration::from_millis(profile.stream_idle_timeout_ms),
-            transport_cleanup_grace: Duration::from_millis(profile.transport_cleanup_grace_ms),
-        }
-    }
 }
 
 /// Time source for one attempt. Production uses [`RealClock`]; a test can inject
@@ -711,20 +672,6 @@ mod tests {
         let far = now.plus_seconds(60).unwrap();
         assert!(viable_attempt_budget(now, far, 5_000));
         assert!(!viable_attempt_budget(soon, soon, 0));
-    }
-
-    #[test]
-    fn hierarchy_uses_the_earlier_task_deadline() {
-        let logical = Timestamp::from_unix_seconds(1_800_000_100).unwrap();
-        let task = Timestamp::from_unix_seconds(1_800_000_050).unwrap();
-        let hierarchy = TimeoutHierarchy::resolve(&TimeoutProfile::default(), logical, Some(task));
-        assert_eq!(hierarchy.logical_deadline_utc, task);
-        assert_eq!(hierarchy.attempt_timeout, Duration::from_millis(360_000));
-
-        let later_task = Timestamp::from_unix_seconds(1_800_000_200).unwrap();
-        let hierarchy =
-            TimeoutHierarchy::resolve(&TimeoutProfile::default(), logical, Some(later_task));
-        assert_eq!(hierarchy.logical_deadline_utc, logical);
     }
 
     #[test]

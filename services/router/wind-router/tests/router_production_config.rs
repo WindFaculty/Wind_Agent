@@ -8,6 +8,7 @@
 #![allow(clippy::result_large_err)]
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use wind_adapters::providers::SqliteProviderHealthStore;
@@ -17,10 +18,12 @@ use wind_model::domain::{
 };
 use wind_model::routing::ProviderHealthStore;
 use wind_router::production::{
-    build_pool, build_service, summarize, validate_config, ProductionError, RouterConfig,
+    build_pool, build_service, build_service_with_config_path, summarize, validate_config,
+    ProductionError, RouterConfig,
 };
 use wind_router::{
-    CreateRequest, RequestBudget, RequestState, RequestStatusResponse, RouterService,
+    BudgetJournal, BudgetPolicy, BudgetReservationEntry, CreateRequest, RequestBudget,
+    RequestState, RequestStatusResponse, RouterService, SqliteBudgetJournal,
 };
 
 const CONFIG_JSON: &str = r#"
@@ -365,6 +368,180 @@ async fn provider_health_is_durable_in_the_service_store() {
     );
 }
 
+/// A config that starts cleanly and then refuses every request is worse than a
+/// config that will not start, so the `service.*` bounds that are hard zeros at
+/// dispatch time are rejected at startup instead of being clamped or ignored.
+#[test]
+fn validation_rejects_service_knobs_that_break_every_request() {
+    for (patch, knob) in [
+        (
+            r#"{ "service": { "dispatch": { "max_total_attempts": 0 } } }"#,
+            "service.dispatch.max_total_attempts",
+        ),
+        (
+            r#"{ "service": { "dispatch": { "max_attempts_per_key": 0 } } }"#,
+            "service.dispatch.max_attempts_per_key",
+        ),
+        (
+            r#"{ "service": { "dispatch": { "max_transport_slots": 0 } } }"#,
+            "service.dispatch.max_transport_slots",
+        ),
+        (
+            r#"{ "service": { "dispatch": { "max_pending_requests": 0 } } }"#,
+            "service.dispatch.max_pending_requests",
+        ),
+        (
+            r#"{ "service": { "timeouts": { "attempt_timeout_ms": 0 } } }"#,
+            "service.timeouts.attempt_timeout_ms",
+        ),
+        (
+            r#"{ "service": { "timeouts": { "first_meaningful_event_timeout_ms": 0 } } }"#,
+            "service.timeouts.first_meaningful_event_timeout_ms",
+        ),
+        (
+            r#"{ "service": { "timeouts": { "stream_idle_timeout_ms": 0 } } }"#,
+            "service.timeouts.stream_idle_timeout_ms",
+        ),
+        (
+            r#"{ "service": { "timeouts": { "transport_cleanup_grace_ms": 0 } } }"#,
+            "service.timeouts.transport_cleanup_grace_ms",
+        ),
+        (
+            r#"{ "service": { "retention": { "terminal_retention_ms": 0 } } }"#,
+            "service.retention.terminal_retention_ms",
+        ),
+        (
+            r#"{ "service": { "retention": { "max_terminal_requests": 0 } } }"#,
+            "service.retention.max_terminal_requests",
+        ),
+        (
+            r#"{ "service": { "retention": { "prune_interval_ms": 0 } } }"#,
+            "service.retention.prune_interval_ms",
+        ),
+    ] {
+        let patched = merge_into_config(CONFIG_JSON, patch);
+        let error = validate_config(&patched).expect_err(knob);
+        assert!(
+            matches!(&error, ProductionError::Validation(message) if message.contains(knob)),
+            "{knob}: {error}"
+        );
+    }
+}
+
+/// `min_viable_attempt_budget_ms: 0` is the documented "no minimum" value, not a
+/// broken one: `viable_attempt_budget` returns true for it on purpose.
+#[test]
+fn validation_accepts_a_zero_minimum_viable_attempt_budget() {
+    validate_config(&merge_into_config(
+        CONFIG_JSON,
+        r#"{ "service": { "timeouts": { "min_viable_attempt_budget_ms": 0 } } }"#,
+    ))
+    .expect("zero is the documented no-minimum value");
+}
+
+/// `CONFIG_JSON` with `patch` deep-merged into it, parsed as a config.
+fn merge_into_config(base: &str, patch: &str) -> RouterConfig {
+    let mut value: serde_json::Value = serde_json::from_str(base).unwrap();
+    merge(
+        &mut value,
+        &serde_json::from_str::<serde_json::Value>(patch).unwrap(),
+    );
+    serde_json::from_value(value).expect("merged config parses")
+}
+
+fn merge(target: &mut serde_json::Value, patch: &serde_json::Value) {
+    for (key, patch_value) in patch.as_object().unwrap() {
+        match target.get_mut(key) {
+            Some(existing) if existing.is_object() && patch_value.is_object() => {
+                merge(existing, patch_value);
+            }
+            _ => target[key] = patch_value.clone(),
+        }
+    }
+}
+
+/// Rewrite the config file with `patch` deep-merged into the top-level `section`
+/// object, the way an operator edits it between reloads.
+fn rewrite(path: &std::path::Path, section: &str, patch: serde_json::Value) {
+    let mut value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    if !value[section].is_object() {
+        value[section] = serde_json::json!({});
+    }
+    merge(&mut value[section], &patch);
+    std::fs::write(path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+}
+
+fn service_over(config_path: &std::path::Path, db_path: &std::path::Path) -> RouterService {
+    let loaded = RouterConfig::load(config_path).expect("load config");
+    let built = build_service_with_config_path(
+        &loaded,
+        &env(),
+        db_path,
+        Some("local-token".to_string()),
+        Some(config_path),
+    )
+    .expect("build production service");
+    Arc::try_unwrap(built).unwrap_or_else(|_| panic!("single service handle"))
+}
+
+/// The reload hook applies quota and the budget cap/in-flight. A file whose
+/// `service.dispatch` changed cannot be applied by a running service, so the
+/// reload is rejected instead of answering `200` and bumping the revision for a
+/// configuration that was not taken up.
+#[test]
+fn reload_rejects_a_service_section_it_cannot_apply() {
+    let dir = tempfile::tempdir().unwrap();
+    let config_path = dir.path().join("router.json");
+    std::fs::write(&config_path, CONFIG_JSON).unwrap();
+    let service = service_over(&config_path, &dir.path().join("router.db"));
+    assert_eq!(service.config_revision(), 1);
+
+    rewrite(
+        &config_path,
+        "service",
+        serde_json::json!({ "dispatch": { "max_total_attempts": 7 } }),
+    );
+    let error = service
+        .reload()
+        .expect_err("a service.* change must not report success");
+    assert!(error.contains("service"), "{error}");
+    assert!(
+        error.contains("restart"),
+        "the message must tell the operator what to do: {error}"
+    );
+    assert_eq!(
+        service.config_revision(),
+        1,
+        "a rejected reload must not bump the revision"
+    );
+}
+
+/// The counterpart: a quota/budget-only change is applied and reported.
+#[test]
+fn reload_applies_the_sections_it_can() {
+    let dir = tempfile::tempdir().unwrap();
+    let config_path = dir.path().join("router.json");
+    std::fs::write(&config_path, CONFIG_JSON).unwrap();
+    let service = service_over(&config_path, &dir.path().join("router.db"));
+
+    rewrite(
+        &config_path,
+        "quota",
+        serde_json::json!({ "default_rate_limit_cooldown_ms": 4321 }),
+    );
+    rewrite(
+        &config_path,
+        "budget",
+        serde_json::json!({ "cap_usd": 12.5, "max_inflight": 3 }),
+    );
+    assert_eq!(
+        service.reload().expect("a reloadable change is accepted"),
+        Some(2)
+    );
+    assert_eq!(service.config_revision(), 2);
+}
+
 async fn wait_for_status(service: &RouterService, request_id: &str) -> RequestStatusResponse {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -378,4 +555,150 @@ async fn wait_for_status(service: &RouterService, request_id: &str) -> RequestSt
         assert!(Instant::now() < deadline, "request never terminalized");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+}
+
+// ---------------------------------------------------------------------------
+// H3: the budget journal does not share the request store's file
+// ---------------------------------------------------------------------------
+
+/// Rows in the durable reservation table of `path`, or 0 when the file has no
+/// such table.
+fn reservation_rows(path: &std::path::Path) -> i64 {
+    let conn = rusqlite::Connection::open(path).expect("open the file");
+    conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' \
+         AND name = 'router_budget_reservations'",
+        [],
+        |row| row.get::<_, i64>(0),
+    )
+    .map(|exists| {
+        if exists == 0 {
+            return 0;
+        }
+        conn.query_row(
+            "SELECT COUNT(*) FROM router_budget_reservations",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count reservations")
+    })
+    .expect("the reservation table is readable")
+}
+
+fn journal_mode(path: &std::path::Path) -> String {
+    rusqlite::Connection::open(path)
+        .expect("open the file")
+        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        .expect("read journal_mode")
+}
+
+/// `reserve()` runs a `BEGIN IMMEDIATE` from async context, so the journal must
+/// not share the request store's file: one long write transaction there (the
+/// prune sweep above all) blocked every budget reservation for the journal's 5s
+/// busy timeout, on a tokio worker thread. The default is a sibling
+/// `<name>.budget.db`, created with the WAL mode the journal sets.
+#[test]
+fn the_default_budget_journal_lands_in_its_own_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("router.db");
+    build_service(&config(), &env(), &db_path, None).expect("build production service");
+
+    let journal_path = dir.path().join("router.budget.db");
+    assert!(
+        journal_path.exists(),
+        "the journal must not default to the request store: {}",
+        db_path.display()
+    );
+    assert_eq!(
+        reservation_rows(&db_path),
+        0,
+        "the request store must not carry the durable ledger any more"
+    );
+    assert_eq!(
+        journal_mode(&journal_path),
+        "wal",
+        "the separate file must be created with the journal's own WAL mode"
+    );
+}
+
+/// An operator who set a path keeps exactly that path: the config key wins, the
+/// environment variable is the second spelling of the same override, and
+/// neither is rewritten to a derived name.
+#[test]
+fn an_explicit_budget_ledger_path_is_honoured_verbatim() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let mut from_config = config();
+    from_config.budget.shared_ledger_path = Some(
+        dir.path()
+            .join("shared-ledger.db")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    let db_path = dir.path().join("router.db");
+    build_service(&from_config, &env(), &db_path, None).expect("build production service");
+    assert!(dir.path().join("shared-ledger.db").exists());
+    assert_eq!(reservation_rows(&db_path), 0);
+    assert!(
+        !dir.path().join("router.budget.db").exists(),
+        "an explicit path must not also create the derived default"
+    );
+
+    let from_env = dir.path().join("env-ledger.db");
+    let mut env = env();
+    env.insert(
+        "WIND_ROUTER_BUDGET_DB".to_string(),
+        from_env.to_string_lossy().into_owned(),
+    );
+    build_service(&config(), &env, &db_path, None).expect("build production service");
+    assert!(from_env.exists());
+}
+
+/// The upgrade an existing deployment gets: the reservations it kept in the
+/// request store are carried over to the new file, so the recovered settled
+/// total — the spend ceiling — is not silently reset to zero.
+#[test]
+fn an_existing_ledger_in_the_request_store_is_carried_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("router.db");
+    // The pre-H3 layout: the journal opened on the request store's own file.
+    let legacy = SqliteBudgetJournal::open(&db_path).expect("legacy journal");
+    legacy
+        .reserve(
+            &BudgetReservationEntry {
+                reservation_id: "mreq_legacy",
+                request_id: "mreq_legacy",
+                reserved_usd: 5.0,
+                retry_usd: 0.0,
+            },
+            BudgetPolicy::default(),
+        )
+        .expect("legacy reservation");
+    legacy
+        .settle("mreq_legacy", 5.0, Timestamp::now_utc())
+        .expect("legacy settlement");
+    assert_eq!(reservation_rows(&db_path), 1);
+
+    let service =
+        build_service(&config(), &env(), &db_path, None).expect("build production service");
+    let ledger = service.budget().expect("production attaches the ledger");
+    assert_eq!(
+        ledger.snapshot().settled_usd,
+        5.0,
+        "the recovered spend must survive the journal moving to its own file"
+    );
+    assert_eq!(
+        reservation_rows(&dir.path().join("router.budget.db")),
+        1,
+        "the reservation moves to the new file; the copy in the store is left readable"
+    );
+
+    // A second boot over the same directory must not double-count the copy.
+    drop(service);
+    let reopened = build_service(&config(), &env(), &db_path, None).expect("rebuild");
+    assert_eq!(
+        reopened.budget().expect("ledger").snapshot().settled_usd,
+        5.0,
+        "the carry-over runs once, not on every boot"
+    );
 }

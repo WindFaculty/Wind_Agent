@@ -180,11 +180,19 @@ impl StaticModelCatalog {
 
         let observed = Timestamp::parse("2026-09-11T00:00:00Z")
             .expect("catalog observation timestamp is canonical");
-        // P37: the builtin catalog is compiled into the binary, so its
-        // evidence is "observed" when the process constructs it. Freshness
-        // still applies: a daemon running longer than the policy TTL (or a
-        // record with an explicit shorter TTL) downgrades to Unknown. A
-        // dynamic catalog refresh must use the real fetch timestamp instead.
+        // P37: a compiled-in catalog has no fetch event to date its cost
+        // evidence from — the build that ships the record IS the observation,
+        // so freshness is measured from the build. Anchoring the evidence to
+        // `observed` (the price-snapshot date) instead made the only catalog
+        // the product ships resolve to `Unknown` for every record exactly one
+        // `DEFAULT_PRICING_TTL_MS` after that literal, and with no dynamic
+        // catalog (G08) nothing can re-date it: the product goes from fully
+        // dispatchable to 100% `MODEL_ACCESS_DENIED` on a calendar date
+        // nobody is notified about. The truthfulness that literal bought is
+        // kept where it belongs: the price snapshot carries its own
+        // observation date in `Pricing.observed_at`, and every evidence
+        // `source` names the campaign that classified the record. A
+        // dynamically fetched catalog must stamp the real fetch instant.
         let evidence = |source: &str| Some(ModelCostEvidence::new(source, Timestamp::now_utc()));
         let openrouter_evidence = evidence("sp-06-openrouter-models-endpoint");
         let kira_evidence = evidence("sp-07-kira-models-endpoint");
@@ -278,6 +286,38 @@ impl StaticModelCatalog {
                 cost_class: ModelCostClass::Paid,
                 cost_evidence: Some(ModelCostEvidence::new(
                     "kira-models-endpoint-2026-09-17",
+                    Timestamp::now_utc(),
+                )),
+            },
+            // Benchmark model (KiraAI MiMo V2.6 Flash). The provider metadata
+            // reports `is_free = false`, `is_partner = true` and VND price
+            // fields, so the record is declared Paid, never Free, and only
+            // reaches dispatch after an explicit `[routing.cost]`
+            // authorization. Tools were verified against the live endpoint on
+            // 2026-09-26 before this record declared TOOLS: a non-streaming
+            // request returned `finish_reason = tool_calls` with the expected
+            // name and arguments, and streaming produced its first visible
+            // token in 2.3s. The VND price fields are not verified USD
+            // pricing, so `pricing` stays None.
+            ModelRecord {
+                model_id: "kira/mimo-v2.6-flash".to_string(),
+                provider_id: "kira".to_string(),
+                provider_model_id: "mimo-v2.6-flash".to_string(),
+                display_name: "MiMo V2.6 Flash (KiraAI)".to_string(),
+                // No alias. `ModelRecord::matches` already resolves the
+                // provider-facing id, so `mimo-v2.6-flash` works with or
+                // without one; an alias would only add a second name for
+                // `[routing.cost]` authorizations to keep in sync.
+                aliases: vec![],
+                capabilities: text_tool_stream.clone(),
+                // KiraAI /api/v1/models, observed 2026-09-26: input_limit
+                // 1,000,000 / output_limit 128,000.
+                context_limit: Some(1_000_000),
+                max_output_tokens: Some(128_000),
+                pricing: None,
+                cost_class: ModelCostClass::Paid,
+                cost_evidence: Some(ModelCostEvidence::new(
+                    "kira-models-endpoint-2026-09-26",
                     Timestamp::now_utc(),
                 )),
             },
@@ -691,6 +731,14 @@ impl StaticModelCatalog {
             }
             if !seen.insert(format!("model:{}", model.model_id)) {
                 return Err(CatalogError::DuplicateId(model.model_id.clone()));
+            }
+            // `ModelRecord::matches` resolves a record by its provider-facing
+            // id, so two records sharing one `provider_model_id` make the
+            // selected provider an accident of `resolve()` ordering. Own
+            // namespace: a record's upstream id may legitimately equal one of
+            // its own aliases.
+            if !seen.insert(format!("provider_model:{}", model.provider_model_id)) {
+                return Err(CatalogError::DuplicateId(model.provider_model_id.clone()));
             }
             for alias in &model.aliases {
                 if !seen.insert(format!("alias:{alias}")) {

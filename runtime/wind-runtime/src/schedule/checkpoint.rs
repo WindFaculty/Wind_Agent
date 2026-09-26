@@ -93,7 +93,10 @@ pub fn run_checkpointed_workflow(
     mut execute: impl FnMut(&str, u32) -> Result<StageOutcome, ScheduleError>,
 ) -> Result<WorkflowRunReport, ScheduleError> {
     let existing = ledger.checkpoints(&plan.run_id)?;
-    let resume_from = existing.last().map(|checkpoint| checkpoint.sequence).unwrap_or(0);
+    let resume_from = existing
+        .last()
+        .map(|checkpoint| checkpoint.sequence)
+        .unwrap_or(0);
     let mut artifacts: Vec<String> = existing
         .iter()
         .flat_map(|checkpoint| checkpoint.artifacts.iter().cloned())

@@ -257,7 +257,9 @@ impl IntegrationAdapter for ProcessPlugin {
     fn invoke(&mut self, call: &AdapterCall) -> Result<AdapterOutcome, AdapterError> {
         self.ensure_client()?;
         let Some(client) = self.client.as_mut() else {
-            return Err(AdapterError::Crashed("plugin client is not connected".to_string()));
+            return Err(AdapterError::Crashed(
+                "plugin client is not connected".to_string(),
+            ));
         };
         match client.invoke(call) {
             Ok((outcome, verification)) => {
@@ -291,7 +293,9 @@ impl IntegrationAdapter for ProcessPlugin {
     fn reconcile_crash(&mut self, call: &AdapterCall) -> Result<AdapterOutcome, AdapterError> {
         self.ensure_client()?;
         let Some(client) = self.client.as_mut() else {
-            return Err(AdapterError::Crashed("plugin client is not connected".to_string()));
+            return Err(AdapterError::Crashed(
+                "plugin client is not connected".to_string(),
+            ));
         };
         match client.reconcile(call) {
             Ok((outcome, verification)) => {

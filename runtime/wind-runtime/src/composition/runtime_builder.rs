@@ -21,7 +21,7 @@ use crate::composition::providers::{resolve_router_endpoint, ModelRuntime, Route
 use crate::composition::recovery::{classify_held_turns, RecoveryCoordinator, RecoverySummary};
 use crate::composition::repositories;
 use crate::composition::session_commands::SessionCommandHandler;
-use crate::composition::tooling::Tooling;
+use crate::composition::tooling::{load_policy_config, Tooling};
 use crate::facade::{AgentFacade, ArtifactFacade, ModelFacade, SessionFacade, ToolFacade};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -36,7 +36,7 @@ use wind_kernel::{Clock, IdSource, SystemClock};
 use wind_kernel::{CorrelationId, PrincipalId};
 use wind_platform::configuration::{load_providers, ProviderConfig, ProviderLoadOptions};
 use wind_platform::messaging::EventBus;
-use wind_security::{default_registry, CapabilityBroker, FilePolicy, NetworkPolicy};
+use wind_security::{default_registry, CapabilityBroker, FilePolicy};
 use wind_workspace::{local_principal_id, WorkspaceService};
 
 /// Options for opening the durable runtime.
@@ -222,7 +222,11 @@ impl WindRuntime {
             CapabilityBroker::with_persistence(
                 FilePolicy::for_workspace(&options.workspace_root),
                 default_registry(&options.workspace_root),
-                NetworkPolicy::default_providers(),
+                // The provider allowlist comes from `config/policy.toml`
+                // (`[network] provider_domains`), not a code constant: an
+                // operator-chosen endpoint must be trustable by configuration.
+                // An absent file keeps the built-in default.
+                load_policy_config(&options.workspace_root)?.network,
                 &audit_dir,
             )
             .map_err(|error| {

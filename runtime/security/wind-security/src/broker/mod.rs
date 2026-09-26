@@ -343,9 +343,7 @@ impl CapabilityBroker {
             resource,
             serde_json::json!({"executable": executable.display().to_string(), "args": arguments}),
         );
-        if let Err(error) = request.validate_digest(None) {
-            return Err(error);
-        }
+        request.validate_digest(None)?;
         self.record(
             &request,
             "integration.plugin.launch",

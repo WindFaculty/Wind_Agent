@@ -43,7 +43,10 @@ impl ModelGatewayService {
         reaper: &mut PermitReaper,
     ) -> Result<ModelResponse, AttemptFailure> {
         let started = Instant::now();
-        let mut assembler = StreamAssembler::new(request.request_id.clone(), Arc::clone(&self.ids));
+        let mut assembler = StreamAssembler::new(request.request_id.clone(), Arc::clone(&self.ids))
+            .with_pricing(resolved.model.pricing.clone());
+        // Seeds the input side of the usage estimate (Phase 5 §6.3).
+        assembler.note_request(request);
         let adapter_request = AdapterRequest {
             request_id: request.request_id.clone(),
             provider_instance_id: instance.instance_id.clone(),
@@ -99,7 +102,6 @@ impl ModelGatewayService {
         let first_token_timeout =
             Duration::from_millis(timeouts.first_token_timeout_ms.unwrap_or(30_000));
         let idle_timeout = Duration::from_millis(timeouts.idle_timeout_ms.unwrap_or(60_000));
-        let mut saw_activity = false;
         let mut last_activity = Instant::now();
         let mut consumer_stopped = false;
         let mut timeout_hit = false;
@@ -120,7 +122,6 @@ impl ModelGatewayService {
             match rx.recv_timeout(wait) {
                 Ok(event) => {
                     last_activity = Instant::now();
-                    saw_activity = true;
                     match assembler.observe(event) {
                         Ok(forwarded) => {
                             for event in forwarded {
@@ -166,11 +167,14 @@ impl ModelGatewayService {
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    if !saw_activity && last_activity.elapsed() >= first_token_timeout {
+                    // The assembler owns the notion of activity and excludes
+                    // `Started`, so a provider that accepted the request then
+                    // went silent dies at the first-token timeout, not the idle one.
+                    if !assembler.saw_activity() && last_activity.elapsed() >= first_token_timeout {
                         timeout_hit = true;
                         break;
                     }
-                    if saw_activity && last_activity.elapsed() >= idle_timeout {
+                    if assembler.saw_activity() && last_activity.elapsed() >= idle_timeout {
                         timeout_hit = true;
                         break;
                     }
@@ -272,16 +276,26 @@ impl ModelGatewayService {
                     // we add nothing, so a race with cancellation still yields
                     // exactly one terminal event.
                     if !assembler.saw_completed() {
-                        let _ = consumer.on_event(&ModelStreamEvent::Cancelled);
+                        report_undelivered_terminal(
+                            consumer.on_event(&ModelStreamEvent::Cancelled),
+                            "cancelled",
+                            &request.request_id,
+                        );
                     }
-                } else if !consumer_stopped && committed {
-                    // After commitment the stream cannot be retried or
-                    // stitched, so the consumer learns about the terminal
-                    // failure exactly once here. Uncommitted failures are
-                    // either retried or surfaced once at dispatch end.
-                    let _ = consumer.on_event(&ModelStreamEvent::Error {
-                        error: error.clone(),
-                    });
+                } else if !assembler.saw_completed() && !consumer_stopped && committed {
+                    // `!saw_completed()` first, mirroring the Cancelled branch: a
+                    // provider may emit `Completed` and *then* fail, and `Completed`
+                    // was already delivered as the terminal outcome, so adding
+                    // `Error` would hand the consumer two terminal events. The other
+                    // two are the pre-existing preconditions for surfacing a
+                    // post-commitment failure, which is never retried or stitched.
+                    report_undelivered_terminal(
+                        consumer.on_event(&ModelStreamEvent::Error {
+                            error: error.clone(),
+                        }),
+                        "error",
+                        &request.request_id,
+                    );
                 }
                 Err(AttemptFailure {
                     error,
@@ -292,6 +306,29 @@ impl ModelGatewayService {
                 })
             }
         }
+    }
+}
+
+/// A terminal event the consumer refused to accept is not a stream outcome we
+/// can recover from, but swallowing it makes a failed delivery (full disk,
+/// closed SSE pipe) indistinguishable from a landed request. The attempt still
+/// returns its own `AttemptFailure`; the delivery failure only reaches the
+/// diagnostic channel, so alerting can see that the consumer never learned the
+/// outcome.
+fn report_undelivered_terminal(
+    result: Result<super::ConsumeOutcome, ProviderError>,
+    terminal: &'static str,
+    request_id: &str,
+) {
+    if let Err(error) = result {
+        tracing::error!(
+            component = "wind-model",
+            event = "consumer.terminal_event_undelivered",
+            terminal,
+            request_id,
+            error = %error,
+            "consumer rejected the terminal stream event; the request outcome is invisible downstream"
+        );
     }
 }
 
@@ -321,6 +358,12 @@ impl ChannelSink {
     fn send_terminal_error(&self, error: ProviderError) {
         let event = ModelStreamEvent::Error { error };
         loop {
+            // Same cancel check as `send`: on a full channel the retry loop
+            // would otherwise spin for the whole grace window on a worker whose
+            // request nobody is waiting for any more.
+            if self.cancel.is_cancelled() {
+                return;
+            }
             match self.tx.try_send(event.clone()) {
                 Ok(()) => return,
                 Err(TrySendError::Full(_)) => std::thread::sleep(Duration::from_millis(2)),

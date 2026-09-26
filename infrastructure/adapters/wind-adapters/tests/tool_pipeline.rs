@@ -1009,7 +1009,10 @@ fn recursive_read_tools_do_not_disclose_control_plane_files() {
     )
     .unwrap();
     std::fs::write(
-        fixture.workspace.canonical_root.join(".windagent/audit/audit.log"),
+        fixture
+            .workspace
+            .canonical_root
+            .join(".windagent/audit/audit.log"),
         "audit-marker",
     )
     .unwrap();
@@ -1048,4 +1051,3 @@ fn recursive_read_tools_do_not_disclose_control_plane_files() {
     assert!(!output.to_string().contains("config/policy.toml"));
     assert!(!output.to_string().contains(".windagent/audit/audit.log"));
 }
-

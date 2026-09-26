@@ -28,7 +28,6 @@ storage (`rusqlite`) or credential material — provider adapters implement
 | Catalog records (`ProviderRecord`, `ModelRecord`, aliases) | `src/catalog/static_catalog.rs` |
 | Which protocol serves which model | `src/catalog/static_catalog.rs` (`ProviderProtocol`) |
 | Explicit target-model allow/deny list | `src/catalog/target_models.rs` |
-| Google quota probe cho provider tier | `src/catalog/google_quota.rs` |
 | Provider port implemented by adapters | `src/ports/provider_port.rs` |
 | Credential resolution port | `src/ports/credential_port.rs` |
 | Provider-instance selection / pinning | `src/routing/instance.rs` |

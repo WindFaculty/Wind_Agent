@@ -68,7 +68,12 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Check toolchain, configuration, workspace and schema state (read-only).
-    Doctor,
+    Doctor {
+        /// Explain why a provider host or endpoint URL is refused, naming the
+        /// way to open the gate (Phase B).
+        #[arg(long, value_name = "DOMAIN_OR_URL")]
+        why_denied: Option<String>,
+    },
     /// First-run setup: configure a provider, model and credential (P25).
     Setup {
         /// Provider name (e.g. openrouter). Default: openrouter.
@@ -439,10 +444,11 @@ pub fn run(cli: Cli) -> i32 {
     let command = cli.command.unwrap_or(Command::Chat { session: None });
 
     match command {
-        Command::Doctor => commands::doctor::run(commands::doctor::DoctorArgs {
+        Command::Doctor { why_denied } => commands::doctor::run(commands::doctor::DoctorArgs {
             json: cli.json,
             workspace_root,
             profile: cli.profile.clone(),
+            why_denied,
         }),
         Command::Setup {
             provider,

@@ -170,7 +170,12 @@ fn sandbox_plan_never_falls_back_to_unrestricted() {
         ProcessManager::new("sandbox-acceptance").run(&spec, CancelToken::new().as_kernel());
     match result {
         Ok(outcome) => {
-            assert_eq!(outcome.exit_code, Some(0), "stderr: {}", outcome.stderr.text);
+            assert_eq!(
+                outcome.exit_code,
+                Some(0),
+                "stderr: {}",
+                outcome.stderr.text
+            );
             assert!(marker.exists(), "sandboxed child must have run");
         }
         Err(_) => assert!(!marker.exists(), "failed sandbox launch ran the child"),
@@ -194,7 +199,12 @@ fn appcontainer_profile_reuse_survives_concurrent_processes() {
     let children: Vec<_> = (0..12)
         .map(|_| {
             Command::new(&exe)
-                .args(["--exact", "appcontainer_child_launch", "--ignored", "--nocapture"])
+                .args([
+                    "--exact",
+                    "appcontainer_child_launch",
+                    "--ignored",
+                    "--nocapture",
+                ])
                 .env("WIND_APPCONTAINER_CHILD", "1")
                 .stdout(Stdio::null())
                 .stderr(Stdio::inherit())

@@ -83,10 +83,10 @@ pub use ports::session_reader::{SessionReader, SessionRunState, SessionSnapshot}
 pub use ports::tool_port::{ToolDispatch, ToolDispatchOutcome, WorkspaceContext};
 pub use ports::turn_repository::{
     CommitResult, CompleteResponseRequest, DispatchModelStepRequest, DispatchModelStepResult,
-    FailResponseRequest, FinalizeTurnRequest, FinalizeTurnResult, InterruptRequestRequest,
-    InterruptRequestResult, ModelRequestInfo, ModelToolCall, NewTurn, SetPhaseRequest,
-    SetPhaseResult, StartModelStepRequest, StartModelStepResult, TurnMessage, TurnRepository,
-    TurnTransaction, UsageRecord, VerificationRun,
+    FailOutcome, FailResponseRequest, FinalizeTurnRequest, FinalizeTurnResult,
+    InterruptRequestRequest, InterruptRequestResult, ModelRequestInfo, ModelToolCall, NewTurn,
+    SetPhaseRequest, SetPhaseResult, StartModelStepRequest, StartModelStepResult, TurnMessage,
+    TurnRepository, TurnTransaction, UsageRecord, VerificationRun,
 };
 pub use ports::verification_targets::{VerificationTarget, VerificationTargetPort};
 pub use ports::verifier_port::VerifierPort;

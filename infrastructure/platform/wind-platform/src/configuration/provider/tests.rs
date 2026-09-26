@@ -400,3 +400,84 @@ model = "b"
     assert_eq!(config.cost.authorized_paid_models.len(), 1);
     assert_eq!(config.cost.authorized_paid_models[0].provider, "kira");
 }
+
+/// A live instance with no `[agent].model_route` keeps the fail-closed
+/// `router` default.
+#[test]
+fn missing_model_route_defaults_to_router() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("config")).unwrap();
+    fs::write(
+        dir.path().join("config/providers.toml"),
+        r#"
+config_version = 1
+
+[agent]
+model = "openai/gpt-4o-mini"
+
+[[instance]]
+id = "openrouter-main"
+provider = "openrouter"
+protocol = "openrouter"
+model = "openai/gpt-4o-mini"
+credential_ref = "secret://openrouter"
+"#,
+    )
+    .unwrap();
+    let config = load_providers(&options(dir.path())).unwrap();
+    assert_eq!(config.agent.model_route, MODEL_ROUTE_ROUTER);
+    assert_eq!(config.to_safe_json()["agent"]["model_route"], "router");
+}
+
+/// The single-process opt-out resolves verbatim.
+#[test]
+fn in_process_model_route_is_resolved() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("config")).unwrap();
+    fs::write(
+        dir.path().join("config/providers.toml"),
+        r#"
+config_version = 1
+
+[agent]
+model = "openai/gpt-4o-mini"
+model_route = "in_process"
+
+[[instance]]
+id = "openrouter-main"
+provider = "openrouter"
+protocol = "openrouter"
+model = "openai/gpt-4o-mini"
+credential_ref = "secret://openrouter"
+"#,
+    )
+    .unwrap();
+    let config = load_providers(&options(dir.path())).unwrap();
+    assert_eq!(config.agent.model_route, MODEL_ROUTE_IN_PROCESS);
+    assert_eq!(config.to_safe_json()["agent"]["model_route"], "in_process");
+}
+
+/// Fail closed: an unrecognized route never silently degrades to a default.
+#[test]
+fn unknown_model_route_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("config")).unwrap();
+    fs::write(
+        dir.path().join("config/providers.toml"),
+        r#"
+config_version = 1
+
+[agent]
+model_route = "nonsense"
+"#,
+    )
+    .unwrap();
+    let error = load_providers(&options(dir.path())).unwrap_err();
+    assert_eq!(error.field.as_deref(), Some("agent.model_route"));
+    assert_eq!(error.expected.as_deref(), Some("router|in_process"));
+    assert_eq!(error.actual.as_deref(), Some("nonsense"));
+    assert_eq!(
+        error.kind,
+        crate::configuration::ConfigErrorKind::Validation
+    );
+}

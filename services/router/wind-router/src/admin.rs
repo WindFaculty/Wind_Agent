@@ -6,6 +6,7 @@
 //! [`RouterClient`], exactly like `RouterModelPort` does for the agent.
 
 use crate::client::{RouterClient, RouterClientError, SseControl, StreamOutcome};
+use crate::pool::QuotaWindow;
 use crate::protocol::{CreateRequest, MetaResponse, RequestStatusResponse};
 use wind_model::domain::ModelStreamEvent;
 
@@ -105,5 +106,33 @@ impl RouterAdmin {
     /// requests; returns the number of deleted logical requests.
     pub fn prune(&self) -> Result<u64, RouterClientError> {
         self.runtime.block_on(self.client.prune())
+    }
+
+    /// `GET /v1/admin/quota-windows`: every declared quota window (Phase 5 §6.4).
+    pub fn quota_windows(&self) -> Result<Vec<QuotaWindow>, RouterClientError> {
+        self.runtime.block_on(self.client.quota_windows())
+    }
+
+    /// `GET /v1/admin/quota-windows/{group}`. `None` means the group declares no
+    /// window, which is a *state the operator can read* rather than a silent
+    /// "unlimited" — a group with no ceiling is exactly what should be visible
+    /// before you route paid traffic to it.
+    pub fn quota_window(
+        &self,
+        quota_group: &str,
+    ) -> Result<Option<QuotaWindow>, RouterClientError> {
+        self.runtime.block_on(self.client.quota_window(quota_group))
+    }
+
+    /// `PUT /v1/admin/quota-windows/{group}`: declare or edit a window by hand,
+    /// and get the stored window back. The service applies the same validation a
+    /// configuration declaration goes through, so a `0` window, a `0` ceiling or
+    /// an unparseable reset instant is refused and nothing is stored.
+    ///
+    /// `used_tokens`/`used_usd` travel with the body, which is what makes this
+    /// usable by hand: an operator whose provider reports usage a window does not
+    /// count can correct the number the router banked.
+    pub fn put_quota_window(&self, window: &QuotaWindow) -> Result<QuotaWindow, RouterClientError> {
+        self.runtime.block_on(self.client.put_quota_window(window))
     }
 }

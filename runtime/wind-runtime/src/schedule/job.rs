@@ -57,7 +57,10 @@ impl TriggerSpec {
                 "interval must be positive, got {every_ms}"
             )));
         }
-        Ok(Self::Interval { every_ms, anchor_ms })
+        Ok(Self::Interval {
+            every_ms,
+            anchor_ms,
+        })
     }
 
     pub fn once(at_ms: i64) -> Self {
@@ -67,13 +70,16 @@ impl TriggerSpec {
     /// Smallest occurrence at or after `t_ms`.
     pub fn first_occurrence_at_or_after(&self, t_ms: i64) -> Option<i64> {
         match self {
-            Self::Interval { every_ms, anchor_ms } => {
+            Self::Interval {
+                every_ms,
+                anchor_ms,
+            } => {
                 if t_ms <= *anchor_ms {
                     Some(*anchor_ms)
                 } else {
                     let delta = t_ms - *anchor_ms;
-                    let steps = delta.div_euclid(*every_ms)
-                        + i64::from(delta.rem_euclid(*every_ms) != 0);
+                    let steps =
+                        delta.div_euclid(*every_ms) + i64::from(delta.rem_euclid(*every_ms) != 0);
                     Some(*anchor_ms + steps * *every_ms)
                 }
             }

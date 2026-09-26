@@ -8,4 +8,4 @@
 
 pub mod assembler;
 
-pub use assembler::StreamAssembler;
+pub use assembler::{estimated_tokens, StreamAssembler};

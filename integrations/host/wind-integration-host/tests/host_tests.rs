@@ -175,9 +175,15 @@ fn test_uninstalled_plugin_blocks_tool_promotion_and_dispatch() {
         }
         other => panic!("expected a typed UnknownTool, got {other:?}"),
     }
-    assert!(host.catalog().is_empty(), "uninstalled tools are never promoted");
+    assert!(
+        host.catalog().is_empty(),
+        "uninstalled tools are never promoted"
+    );
     assert!(host.registry().is_empty());
-    assert!(host.receipts().unwrap().is_empty(), "nothing reached the gate");
+    assert!(
+        host.receipts().unwrap().is_empty(),
+        "nothing reached the gate"
+    );
 
     // A different, installed integration still does not promote browser tools.
     host.register_adapter(
@@ -299,7 +305,10 @@ fn test_settled_operation_idempotency() {
             "att_2",
         )
         .unwrap();
-    assert!(replay.deduplicated, "a settled operation is not re-executed");
+    assert!(
+        replay.deduplicated,
+        "a settled operation is not re-executed"
+    );
     assert_eq!(replay.receipt.status, ReceiptStatus::Succeeded);
     assert_eq!(replay.receipt.operation_id, "op_settled");
     assert_eq!(
@@ -353,5 +362,8 @@ fn test_malformed_tool_definition_rejects_registration() {
         error,
         HostError::Integration(IntegrationError::InvalidManifest { .. })
     ));
-    assert!(host.catalog().is_empty(), "a malformed tool is never catalogued");
+    assert!(
+        host.catalog().is_empty(),
+        "a malformed tool is never catalogued"
+    );
 }

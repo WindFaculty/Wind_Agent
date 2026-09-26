@@ -235,6 +235,26 @@ impl ProviderHealthTracker {
         availability
     }
 
+    /// Give back a half-open probe slot taken by [`Self::acquire`].
+    ///
+    /// An `acquire` that returned [`RouteAvailability::Probe`] holds a borrowed
+    /// slot and must be paired with a `record_*` call or with this release. A
+    /// slot that is never returned is lost for the lifetime of the record, so
+    /// with `half_open_probes: 1` one abandoned probe makes the scope read as
+    /// [`RouteAvailability::CircuitOpen`] forever. Callers use this when the
+    /// dispatch is abandoned before any outcome can be recorded (for example
+    /// the routing budget refused the attempt).
+    pub fn release_probe(&self, key: &str) -> bool {
+        let mut released = false;
+        self.store.update(key, &mut |current| {
+            let record = current?;
+            let mut record = *record;
+            released = release_probe(&mut record);
+            Some(record)
+        });
+        released
+    }
+
     /// Record a successful dispatch. Returns true when the scope left a
     /// cooling state (callers emit `provider.circuit.closed`).
     pub fn record_success(&self, key: &str, _now_ms: u64) -> bool {

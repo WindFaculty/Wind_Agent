@@ -21,8 +21,11 @@ impl AppCore {
             reachable: false,
             pid: self.settings.host_pid,
             generation: None,
+            protocol_version: None,
             schema_version: None,
             emergency_stopped: false,
+            degraded: false,
+            degraded_reason: None,
             spawned_by_app: self.host.is_some(),
             note: "host is not reachable on this channel".to_string(),
         })
@@ -39,8 +42,11 @@ impl AppCore {
             reachable: true,
             pid: Some(health.pid),
             generation: Some(health.host_generation),
+            protocol_version: Some(health.protocol_version),
             schema_version: Some(health.schema_version),
             emergency_stopped: health.emergency_stopped,
+            degraded: health.degraded,
+            degraded_reason: health.degraded_reason.clone(),
             spawned_by_app: self.host.is_some(),
             note: format!(
                 "host ready (pid {}, generation {}, schema v{})",
@@ -154,10 +160,11 @@ impl AppCore {
         }
     }
 
-    /// Stop the host *this app instance spawned*. A host from an earlier
-    /// session is never killed by pid guessing.
+    /// Stop the host *this app instance spawned*, then the router it spawned
+    /// alongside it. A host or router from an earlier session is never killed by
+    /// pid guessing.
     pub fn stop_host(&mut self) -> Result<bool, AppError> {
-        match self.host.take() {
+        let stopped = match self.host.take() {
             Some(mut child) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -165,10 +172,31 @@ impl AppCore {
                 self.settings.host_pid = None;
                 self.runs.clear();
                 let _ = self.save_settings();
-                Ok(true)
+                true
             }
-            None => Ok(false),
+            None => false,
+        };
+        self.stop_router();
+        Ok(stopped)
+    }
+
+    /// Stop the router *this app instance spawned* and forget its endpoint.
+    /// Without this the `wind-router` process outlives `stop_host`, and the next
+    /// `ensure_host` short-circuits in `spawn_router` — so the new host inherits
+    /// `WIND_ROUTER_URL` pointing at the previous session's router (or at a dead
+    /// port once that orphan exits). Host first, router second: the host may
+    /// still be serving the operations that need the router.
+    fn stop_router(&mut self) {
+        if let Some(mut child) = self.router.take() {
+            let _ = child.kill();
+            let _ = child.wait();
         }
+        self.router_endpoint = None;
+    }
+
+    #[cfg(test)]
+    pub(super) fn stub_router_endpoint(&mut self, endpoint: &str) {
+        self.router_endpoint = Some(endpoint.to_string());
     }
 
     /// A router is started only when the workspace (or the environment) has a

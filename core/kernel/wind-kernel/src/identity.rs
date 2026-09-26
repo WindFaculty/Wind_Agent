@@ -212,6 +212,21 @@ define_id!(
     RequestId,
     "req-"
 );
+define_id!(
+    /// LLM provider routing identity.
+    ModelId,
+    "mdl_"
+);
+define_id!(
+    /// Approval decision authority.
+    ApprovalId,
+    "apr_"
+);
+define_id!(
+    /// Workspace authority grant.
+    WorkspaceAuthority,
+    "wauth_"
+);
 
 /// Entity kinds that need runtime-allocated IDs (G02). The runtime owns ID
 /// creation; model/client/Python-supplied IDs are never authority (identifier

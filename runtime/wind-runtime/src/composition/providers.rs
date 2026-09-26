@@ -31,14 +31,16 @@ use wind_model::application::{
 use wind_model::catalog::{ProviderProtocol, StaticModelCatalog};
 use wind_model::domain::RequestTimeouts;
 use wind_model::domain::{
-    CostRoutingMode, CredentialError, CredentialMaterial, CredentialReference, PaidModelAuthorization,
-    ProviderError, ProviderErrorKind, UnknownCostPolicy, DEFAULT_PRICING_TTL_MS,
+    CostRoutingMode, CredentialError, CredentialMaterial, CredentialReference,
+    PaidModelAuthorization, ProviderError, ProviderErrorKind, UnknownCostPolicy,
+    DEFAULT_PRICING_TTL_MS,
 };
 use wind_model::ports::CredentialResolver;
 use wind_model::routing::{
     HealthPolicy, InMemoryProviderHealthStore, ModelAccessPolicy, PolicySnapshot,
     ProviderHealthStore, ReliabilityPolicy, RoutingBudgetPolicy,
 };
+use wind_platform::configuration::provider::MODEL_ROUTE_IN_PROCESS;
 use wind_platform::configuration::{ConfigError, ProviderConfig};
 use wind_platform::database::Storage;
 use wind_platform::messaging::EventBus;
@@ -145,7 +147,10 @@ impl wind_agent::ports::model_port::ModelPort for RouterRequiredModelPort {
         _request: &wind_model::domain::ModelRequest,
         _consumer: &mut dyn wind_agent::ports::model_port::ModelStreamConsumer,
         _cancel: &wind_model::domain::CancelToken,
-    ) -> Result<wind_agent::ports::model_port::ModelOutcome, wind_agent::ports::model_port::ModelError> {
+    ) -> Result<
+        wind_agent::ports::model_port::ModelOutcome,
+        wind_agent::ports::model_port::ModelError,
+    > {
         let mut error = ProviderError::new(
             ProviderErrorKind::ProviderInternal,
             "live model provider requires the standalone router",
@@ -157,6 +162,52 @@ impl wind_agent::ports::model_port::ModelPort for RouterRequiredModelPort {
             commitment_reason: None,
             attempts: Vec::new(),
         })
+    }
+}
+
+/// ADR-017 Phase 6: a live (non-`scripted`) provider instance makes the
+/// standalone router mandatory, because the router is the single retry and
+/// fallback owner. `agent.model_route = "in_process"` is the operator-declared
+/// opt-out for single-process deployments that ship no router; the `scripted`
+/// exemption is unchanged.
+fn requires_router(providers: &ProviderConfig) -> bool {
+    if providers.agent.model_route == MODEL_ROUTE_IN_PROCESS {
+        return false;
+    }
+    providers
+        .instances
+        .iter()
+        .any(|instance| !instance.protocol.eq_ignore_ascii_case("scripted"))
+}
+
+/// Install the agent's ModelPort (ADR-017 Phase 6): the router client when a
+/// router is configured, the in-process gateway otherwise, and the fail-closed
+/// `RouterRequiredModelPort` when a live provider has neither.
+fn select_model_port(
+    gateway: Arc<ModelGatewayService>,
+    catalog: Arc<StaticModelCatalog>,
+    router: Option<RouterSettings>,
+    requires_router: bool,
+) -> Result<Arc<dyn ModelPort>, AppError> {
+    match router {
+        Some(settings) => {
+            let mut port = RouterModelPort::new(settings.base_url, settings.token)
+                .map_err(|error| AppError::Model(format!("router client: {error}")))?;
+            if let Some(progress) = settings.progress {
+                port = port.with_progress_sink(progress);
+            }
+            Ok(Arc::new(port))
+        }
+        None if requires_router => Ok(Arc::new(RouterRequiredModelPort {
+            metadata: Arc::new(GatewayModelPort::new(
+                Arc::clone(&gateway),
+                Arc::clone(&catalog),
+            )),
+        })),
+        None => Ok(Arc::new(GatewayModelPort::new(
+            Arc::clone(&gateway),
+            Arc::clone(&catalog),
+        ))),
     }
 }
 
@@ -188,10 +239,7 @@ impl ModelRuntime {
         router: Option<RouterSettings>,
         broker: Arc<wind_security::CapabilityBroker>,
     ) -> Result<Self, AppError> {
-        let requires_router = providers
-            .instances
-            .iter()
-            .any(|instance| !instance.protocol.eq_ignore_ascii_case("scripted"));
+        let requires_router = requires_router(&providers);
         let catalog = Arc::new(StaticModelCatalog::builtin());
 
         let mut instances = Vec::new();
@@ -212,9 +260,10 @@ impl ModelRuntime {
                 })?),
                 None => None,
             };
-            let effective_endpoint = instance.endpoint.clone().unwrap_or_else(|| {
-                "https://openrouter.ai".to_string()
-            });
+            let effective_endpoint = instance
+                .endpoint
+                .clone()
+                .unwrap_or_else(|| "https://openrouter.ai".to_string());
             let effective_endpoint = if effective_endpoint.contains("://") {
                 effective_endpoint
             } else {
@@ -397,26 +446,12 @@ impl ModelRuntime {
         // client; the in-process gateway is still built so diagnostics and the
         // legacy comparison path keep working, but it is not the agent's route.
         let router_base_url = router.as_ref().map(|settings| settings.base_url.clone());
-        let model_port: Arc<dyn ModelPort> = match router {
-            Some(settings) => {
-                let mut port = RouterModelPort::new(settings.base_url, settings.token)
-                    .map_err(|error| AppError::Model(format!("router client: {error}")))?;
-                if let Some(progress) = settings.progress {
-                    port = port.with_progress_sink(progress);
-                }
-                Arc::new(port)
-            }
-            None if requires_router => Arc::new(RouterRequiredModelPort {
-                metadata: Arc::new(GatewayModelPort::new(
-                    Arc::clone(&gateway),
-                    Arc::clone(&catalog),
-                )),
-            }),
-            None => Arc::new(GatewayModelPort::new(
-                Arc::clone(&gateway),
-                Arc::clone(&catalog),
-            )),
-        };
+        let model_port = select_model_port(
+            Arc::clone(&gateway),
+            Arc::clone(&catalog),
+            router,
+            requires_router,
+        )?;
 
         let model_id = providers
             .agent
@@ -543,4 +578,163 @@ pub fn validate_provider_config(config: &ProviderConfig) -> Result<(), ConfigErr
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        AgentSettings, CostRoutingSettings, GatewaySettings, ProviderInstanceSettings,
+        SystemIdSource,
+    };
+    use wind_agent::ports::model_port::{ConsumeOutcome, ModelStreamConsumer};
+    use wind_kernel::{SessionId, TurnId};
+    use wind_model::domain::{
+        CancelToken, GenerationOptions, ModelRequest, ModelStreamEvent, TokenBudget,
+    };
+    use wind_platform::configuration::provider::MODEL_ROUTE_ROUTER;
+
+    /// A gateway with no provider instance: it never dispatches, which is
+    /// exactly what distinguishes it from the fail-closed port.
+    fn empty_gateway() -> Arc<ModelGatewayService> {
+        struct NoCredentials;
+        impl CredentialResolver for NoCredentials {
+            fn resolve(
+                &self,
+                _reference: &CredentialReference,
+            ) -> Result<CredentialMaterial, CredentialError> {
+                Err(CredentialError::NotFound("no-credentials".to_string()))
+            }
+        }
+
+        Arc::new(ModelGatewayService::new(
+            Arc::new(StaticModelCatalog::builtin()),
+            GatewayConfig {
+                instances: Vec::new(),
+                default_instance_id: None,
+                limits: GatewayLimits::default(),
+                retry: RetryPolicy::default(),
+                fallback_enabled: false,
+                buffer_events: 1,
+                reliability: ReliabilityPolicy::default(),
+                access: ModelAccessPolicy::new(
+                    CostRoutingMode::FreeOnly,
+                    UnknownCostPolicy::Deny,
+                    Vec::new(),
+                ),
+            },
+            Vec::new(),
+            Arc::new(NoCredentials),
+            Arc::new(SystemIdSource::new()),
+        ))
+    }
+
+    fn provider_config(protocol: &str, model_route: Option<&str>) -> ProviderConfig {
+        let mut agent = AgentSettings::default();
+        if let Some(route) = model_route {
+            agent.model_route = route.to_string();
+        }
+        ProviderConfig {
+            config_version: 1,
+            default_instance: Some("main".to_string()),
+            instances: vec![ProviderInstanceSettings {
+                id: "main".to_string(),
+                provider: protocol.to_string(),
+                protocol: protocol.to_string(),
+                endpoint: None,
+                credential_ref: Some("secret://test".to_string()),
+                model: "openai/gpt-4o-mini".to_string(),
+                scenario: None,
+                fallback_models: Vec::new(),
+                connect_timeout_ms: None,
+                first_token_timeout_ms: None,
+                idle_timeout_ms: None,
+                overall_timeout_ms: None,
+                max_output_tokens: None,
+            }],
+            gateway: GatewaySettings::default(),
+            agent,
+            cost: CostRoutingSettings::default(),
+            loaded_files: Vec::new(),
+        }
+    }
+
+    /// The port the composition root installs for `config`, with no router.
+    fn model_port_for(config: &ProviderConfig) -> Arc<dyn ModelPort> {
+        select_model_port(
+            empty_gateway(),
+            Arc::new(StaticModelCatalog::builtin()),
+            None,
+            requires_router(config),
+        )
+        .expect("model port")
+    }
+
+    fn stream_error(port: &dyn ModelPort) -> String {
+        struct Discard;
+        impl ModelStreamConsumer for Discard {
+            fn on_event(
+                &mut self,
+                _event: &ModelStreamEvent,
+            ) -> Result<ConsumeOutcome, ProviderError> {
+                Ok(ConsumeOutcome::Continue)
+            }
+        }
+
+        let request = ModelRequest {
+            request_id: "req-1".to_string(),
+            session_id: SessionId::new("ses_test").expect("session id"),
+            turn_id: TurnId::new("trn_test").expect("turn id"),
+            model: String::new(),
+            required_capabilities: Vec::new(),
+            messages: Vec::new(),
+            tools: Vec::new(),
+            structured_output: None,
+            generation: GenerationOptions::default(),
+            provider_options: None,
+            timeouts: RequestTimeouts::default(),
+            token_budget: TokenBudget::default(),
+            correlation_id: "corr-1".to_string(),
+        };
+        let mut consumer = Discard;
+        match port.stream(&request, &mut consumer, &CancelToken::new()) {
+            Ok(_) => panic!("an unconfigured gateway never dispatches"),
+            Err(error) => error.error.message_safe,
+        }
+    }
+
+    /// ADR-017 Phase 6 opt-out: a live provider on the in-process route is
+    /// served by the gateway, not by the always-failing router-required port.
+    #[test]
+    fn in_process_model_route_does_not_install_the_router_required_port() {
+        let config = provider_config("openrouter", Some(MODEL_ROUTE_IN_PROCESS));
+        assert!(!requires_router(&config));
+        let error = stream_error(model_port_for(&config).as_ref());
+        assert!(
+            !error.contains("requires the standalone router"),
+            "in_process route must not fail closed: {error}"
+        );
+    }
+
+    /// Fail-closed default: an omitted `model_route` keeps ADR-017 Phase 6.
+    #[test]
+    fn default_model_route_still_installs_the_router_required_port() {
+        let config = provider_config("openrouter", None);
+        assert_eq!(config.agent.model_route, MODEL_ROUTE_ROUTER);
+        assert!(requires_router(&config));
+        assert_eq!(
+            stream_error(model_port_for(&config).as_ref()),
+            "live model provider requires the standalone router"
+        );
+    }
+
+    /// The pre-existing `scripted` exemption is untouched by the new key.
+    #[test]
+    fn scripted_provider_never_requires_the_router() {
+        assert!(!requires_router(&provider_config("scripted", None)));
+        assert!(!requires_router(&provider_config(
+            "scripted",
+            Some(MODEL_ROUTE_IN_PROCESS)
+        )));
+    }
 }

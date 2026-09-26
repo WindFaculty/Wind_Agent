@@ -21,7 +21,7 @@ pub struct EventRecord {
 }
 
 /// Tool/model usage. WA03 has no per-run usage endpoint, so this is explicit.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ToolUsageView {
     pub available: bool,
     pub completed: Option<u64>,

@@ -266,7 +266,12 @@ pub fn ids_schema() -> Value {
             json!({
                 "type": "string",
                 "description": format!("Canonical {name}; prefix `{prefix}` là quy ước opaque, không phải authority."),
-                "pattern": format!("^{}{{1,{max_body}}}$", regex_escape(prefix)),
+                // Character class phải khớp đúng alphabet mà `wind_kernel::validate_id`
+                // chấp nhận (ascii alphanumeric + `_` + `-`) và body phải non-empty.
+                // Thiếu class này thì `{1,N}` sẽ bám vào ký tự literal cuối prefix
+                // (`_` của `ses_`), khiến pattern chỉ khớp "ses" + 1..N dấu gạch dưới
+                // và từ chối 100% ID hợp lệ.
+                "pattern": format!("^{}[A-Za-z0-9_-]{{1,{max_body}}}$", regex_escape(prefix)),
                 "minLength": prefix.len() + 1,
                 "maxLength": MAX_ID_LEN
             }),

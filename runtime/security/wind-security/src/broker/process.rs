@@ -330,6 +330,7 @@ impl ProcessBroker {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn run_authorized(
         &self,
         tool_id: &str,
@@ -411,7 +412,7 @@ fn cargo_command_allowed(args: &[String], commands: &[&str], allow_filter: bool)
                 }
                 index += 2;
             }
-            "--" if commands.iter().any(|allowed| *allowed == "clippy") => {
+            "--" if commands.contains(&"clippy") => {
                 return args[index..]
                     == ["--".to_string(), "-D".to_string(), "warnings".to_string()];
             }
@@ -630,10 +631,7 @@ pub fn default_registry(cwd_root: impl AsRef<Path>) -> BTreeMap<String, TypedExe
             &["/C:fixed", "bug.txt"],
             &["/C:missing", "bug.txt"],
             &["/C:ready", "verify.txt"],
-            &[
-                "/C:pub fn helper() -> i32 { 1 }",
-                "shared\\src\\lib.rs",
-            ],
+            &["/C:pub fn helper() -> i32 { 1 }", "shared\\src\\lib.rs"],
         ],
         false,
         300_000,

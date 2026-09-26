@@ -1,23 +1,30 @@
 //! Production composition for the standalone service (ADR-017 Phase 7).
 //!
 //! `WIND_ROUTER_CONFIG=<path.json>` loads a declarative router configuration —
-//! provider instances, credential pool, quota policy, cost/access policy,
-//! timeout/dispatch profiles and retention — and builds a [`RouterService`]
-//! whose backend dispatches through the real `wind-model` gateway. Without the
-//! variable the binary keeps the deterministic scripted backend.
+//! provider instances, credential pool, quota policy, quota windows, cost/access
+//! policy, timeout/dispatch profiles and retention — and builds a
+//! [`RouterService`] whose backend dispatches through the real `wind-model`
+//! gateway. Without the variable the binary keeps the deterministic scripted
+//! backend.
 //!
 //! Secrets never appear in the file: credentials are `env://NAME` (or OS
 //! credential store) references resolved on the service side only. Each pool
 //! credential gets its own gateway whose instances of the credential's provider
 //! carry that credential's reference, so pool selection actually chooses the
 //! key while provider fallback stays inside the gateway.
+//!
+//! The configuration vocabulary itself (every section and every validation rule)
+//! lives in [`schema`]; this file is the composition that turns a validated
+//! [`RouterConfig`] into a running service.
+
+mod schema;
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use wind_adapters::providers::{
     OpenRouterAdapter, ProviderPort, ScriptedAdapter, ScriptedScenario, SqliteProviderHealthStore,
@@ -31,9 +38,8 @@ use wind_model::application::{
 };
 use wind_model::catalog::{ProviderProtocol, StaticModelCatalog};
 use wind_model::domain::{
-    CostRoutingMode, CredentialError, CredentialMaterial, CredentialReference,
-    PaidModelAuthorization, ProviderInstanceId, RequestTimeouts, UnknownCostPolicy,
-    DEFAULT_PRICING_TTL_MS,
+    CostRoutingMode, CredentialError, CredentialMaterial, CredentialReference, ProviderInstanceId,
+    RequestTimeouts, UnknownCostPolicy, DEFAULT_PRICING_TTL_MS,
 };
 use wind_model::ports::CredentialResolver;
 use wind_model::routing::{InMemoryProviderHealthStore, ModelAccessPolicy, ReliabilityPolicy};
@@ -45,10 +51,18 @@ use crate::budget::{
 use crate::dispatch::DispatchPolicy;
 use crate::ids::RouterIdSource;
 use crate::network::build_network_broker;
-use crate::pool::{CredentialConfig, CredentialPool, QuotaPolicy};
+use crate::persistence::QuotaWindowStore;
+use crate::pool::{CredentialConfig, CredentialPool, QuotaPolicy, QuotaWindow};
 use crate::retention::RetentionPolicy;
 use crate::router::{RouterBackend, RouterService};
 use crate::timeout::TimeoutProfile;
+
+use schema::protocol_of;
+pub use schema::{
+    AccessLayer, BudgetLayer, CredentialLayer, DispatchLayer, GatewayLayer, PaidModelLayer,
+    ProviderLayer, QuotaLayer, QuotaWindowLayer, RetentionLayer, RouterConfig, ServiceLayer,
+    TimeoutLayer,
+};
 
 /// Configuration loading/building failures. Messages never contain secrets.
 #[derive(Debug, thiserror::Error)]
@@ -67,175 +81,6 @@ pub enum ProductionError {
     Store(#[from] crate::persistence::StoreError),
     #[error("budget journal: {0}")]
     Budget(#[from] crate::budget::BudgetJournalError),
-}
-
-/// Declarative production configuration (`WIND_ROUTER_CONFIG`).
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct RouterConfig {
-    pub service: ServiceLayer,
-    pub providers: Vec<ProviderLayer>,
-    pub credentials: Vec<CredentialLayer>,
-    pub quota: QuotaLayer,
-    pub access: AccessLayer,
-    pub gateway: GatewayLayer,
-    pub budget: BudgetLayer,
-}
-
-/// Service-level knobs: token, retention, timeout and dispatch profiles.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct ServiceLayer {
-    /// Local auth token. `WIND_ROUTER_TOKEN` overrides it when set.
-    pub token: Option<String>,
-    pub retention: Option<RetentionLayer>,
-    pub timeouts: TimeoutLayer,
-    pub dispatch: DispatchLayer,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct RetentionLayer {
-    pub terminal_retention_ms: Option<u64>,
-    pub max_terminal_requests: Option<usize>,
-    pub prune_interval_ms: Option<u64>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct TimeoutLayer {
-    pub attempt_timeout_ms: Option<u64>,
-    pub first_meaningful_event_timeout_ms: Option<u64>,
-    pub stream_idle_timeout_ms: Option<u64>,
-    pub transport_cleanup_grace_ms: Option<u64>,
-    pub min_viable_attempt_budget_ms: Option<u64>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct DispatchLayer {
-    pub max_total_attempts: Option<u32>,
-    pub max_attempts_per_key: Option<u32>,
-    pub max_transport_slots: Option<usize>,
-    pub max_pending_requests: Option<usize>,
-    pub retry_max_attempts: Option<u32>,
-    pub retry_base_backoff_ms: Option<u64>,
-    pub retry_max_backoff_ms: Option<u64>,
-}
-
-/// One provider instance, mirroring the in-process gateway vocabulary.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProviderLayer {
-    pub id: String,
-    pub provider: String,
-    #[serde(default)]
-    pub protocol: Option<String>,
-    #[serde(default)]
-    pub endpoint: Option<String>,
-    #[serde(default)]
-    pub credential_ref: Option<String>,
-    pub model: String,
-    #[serde(default)]
-    pub scenario: Option<String>,
-    #[serde(default)]
-    pub fallback_models: Vec<String>,
-    #[serde(default)]
-    pub connect_timeout_ms: Option<u64>,
-    #[serde(default)]
-    pub first_token_timeout_ms: Option<u64>,
-    #[serde(default)]
-    pub idle_timeout_ms: Option<u64>,
-    #[serde(default)]
-    pub overall_timeout_ms: Option<u64>,
-    #[serde(default)]
-    pub max_output_tokens: Option<u32>,
-}
-
-/// One pool credential: identity, secret reference and quota scope.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CredentialLayer {
-    pub credential_id: String,
-    pub secret_ref: String,
-    pub provider_id: String,
-    pub quota_group: String,
-    #[serde(default)]
-    pub priority: Option<u32>,
-    #[serde(default)]
-    pub concurrency_limit: Option<u32>,
-    #[serde(default)]
-    pub allowed_models: Vec<String>,
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-}
-
-fn default_true() -> bool {
-    true
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct QuotaLayer {
-    pub default_rate_limit_cooldown_ms: Option<u64>,
-    pub max_rate_limit_cooldown_ms: Option<u64>,
-    pub auth_quarantine_ms: Option<u64>,
-    pub probe_lease_ms: Option<u64>,
-}
-
-/// WP02 cost/budget knobs. Defaults to the $20 cap and 2 in-flight requests.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct BudgetLayer {
-    pub cap_usd: Option<f64>,
-    pub max_inflight: Option<usize>,
-    /// Optional shared durable ledger path (P02 item 5/A07). Stable and beta
-    /// point at the same file so one cap authority covers both channels; when
-    /// absent the router database itself carries the durable ledger.
-    pub shared_ledger_path: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct AccessLayer {
-    pub mode: Option<String>,
-    pub unknown_model_policy: Option<String>,
-    pub pricing_ttl_ms: Option<u64>,
-    #[serde(default)]
-    pub authorized_paid_models: Vec<PaidModelLayer>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct PaidModelLayer {
-    pub provider: Option<String>,
-    pub model: Option<String>,
-    pub enabled: Option<bool>,
-}
-
-/// Gateway limits/retry/reliability knobs.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct GatewayLayer {
-    pub max_input_tokens: Option<u64>,
-    pub max_output_tokens: Option<u64>,
-    pub max_request_duration_ms: Option<u64>,
-    pub max_concurrent_requests: Option<usize>,
-    pub acquire_timeout_ms: Option<u64>,
-    pub max_estimated_cost_usd: Option<f64>,
-    pub retry_max_attempts: Option<u32>,
-    pub retry_base_backoff_ms: Option<u64>,
-    pub retry_max_backoff_ms: Option<u64>,
-    pub fallback_enabled: Option<bool>,
-    pub buffer_events: Option<usize>,
-    pub router_max_total_attempts: Option<u32>,
-    pub router_max_provider_switches: Option<u32>,
-    pub router_max_model_switches: Option<u32>,
-    pub circuit_breaker_enabled: Option<bool>,
-    pub circuit_breaker_failure_threshold: Option<u32>,
-    pub circuit_breaker_window_ms: Option<u64>,
-    pub circuit_breaker_cooldown_ms: Option<u64>,
-    pub rate_limit_cooldown_ms: Option<u64>,
 }
 
 impl RouterConfig {
@@ -329,6 +174,19 @@ impl RouterConfig {
             .token
             .as_deref()
             .filter(|token| !token.is_empty())
+    }
+
+    /// The declared quota windows, parsed (Phase 5 §6.4). A group the section
+    /// does not declare yields no window and is never gated on one.
+    pub fn quota_windows(&self) -> Result<Vec<QuotaWindow>, ProductionError> {
+        self.quota_groups
+            .iter()
+            .map(|(group_id, layer)| {
+                layer
+                    .to_window(group_id)
+                    .map_err(ProductionError::Validation)
+            })
+            .collect()
     }
 }
 
@@ -431,20 +289,127 @@ pub fn validate_config(config: &RouterConfig) -> Result<(), ProductionError> {
             ProductionError::Validation(format!("unknown access.unknown_model_policy {policy:?}"))
         })?;
     }
+    validate_quota_groups(config)?;
+    validate_service_layer(&config.service)?;
     Ok(())
 }
 
-fn protocol_of(provider: &ProviderLayer) -> Result<ProviderProtocol, ProductionError> {
-    let raw = provider
-        .protocol
-        .clone()
-        .unwrap_or_else(|| "openrouter".to_string());
-    ProviderProtocol::from_str(&raw).ok_or_else(|| {
-        ProductionError::Validation(format!(
-            "provider instance {} has unknown protocol {raw:?}",
-            provider.id
-        ))
-    })
+/// Phase 5 §6.4: a declared quota window has to be usable, and a credential's
+/// group has to be a group the operator actually declared one for.
+///
+/// The two failure modes a quota window can fail in, and which one each gets:
+///
+/// * **absent** — the group is simply not in `quota_groups`. It has no window,
+///   the pool holds no opinion about it and never excludes it. Reading "no
+///   window" as "exhausted" would take a pool that declares no windows at all
+///   — every deployment that has not opted in — offline, and reading it as
+///   "unlimited" is not silent: the group is listed with `window: null` by
+///   [`CredentialPool::quota_windows`] and the admin read endpoint.
+/// * **declared but unusable** — `window_seconds: 0`, `token_ceiling: 0` or a
+///   `resets_at_utc` that is not an RFC3339 instant. This is a rejected startup,
+///   not a silent default: the service refuses to start and names the field. A
+///   garbage declaration must not fall back to "no window" (that is a ceiling
+///   silently removed) nor to "exhausted" (that is a router that cannot serve).
+fn validate_quota_groups(config: &RouterConfig) -> Result<(), ProductionError> {
+    // Parsing here is what makes an unusable declaration a startup error.
+    for window in config.quota_windows()? {
+        if !config
+            .credentials
+            .iter()
+            .any(|credential| credential.quota_group == window.group_id)
+        {
+            return Err(ProductionError::Validation(format!(
+                "quota_groups.{} declares a window but no credential uses that quota_group",
+                window.group_id
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Reject the `service.*` values that parse and start cleanly but break every
+/// request at dispatch time. A bound that is silently clamped (`0` -> `1`
+/// transport slot) or reads as a disable switch when it is really a hard zero
+/// is rejected instead, so a configuration that starts is a configuration that
+/// behaves the way it reads.
+fn validate_service_layer(service: &ServiceLayer) -> Result<(), ProductionError> {
+    let dispatch = &service.dispatch;
+    // `max_total_attempts: 0` trips the ceiling before the first attempt
+    // (router.rs), so every request fails immediately.
+    reject_zero(
+        "service.dispatch.max_total_attempts",
+        dispatch.max_total_attempts == Some(0),
+    )?;
+    // `max_attempts_per_key: 0` excludes every key at the first acquire, so the
+    // pool can never hand one out.
+    reject_zero(
+        "service.dispatch.max_attempts_per_key",
+        dispatch.max_attempts_per_key == Some(0),
+    )?;
+    // `max_transport_slots: 0` is clamped to 1 by the fair gate: a config that
+    // reads as "no transport" would run serialized on one slot.
+    reject_zero(
+        "service.dispatch.max_transport_slots",
+        dispatch.max_transport_slots == Some(0),
+    )?;
+    // `max_pending_requests: 0` rejects every submit at the bounded-queue gate.
+    reject_zero(
+        "service.dispatch.max_pending_requests",
+        dispatch.max_pending_requests == Some(0),
+    )?;
+    // The three attempt-time bounds all fire on their first evaluation when set
+    // to 0 (the watchdog compares `elapsed >= bound`, which 0 satisfies
+    // immediately), so no attempt can ever complete.
+    let timeouts = &service.timeouts;
+    reject_zero(
+        "service.timeouts.attempt_timeout_ms",
+        timeouts.attempt_timeout_ms == Some(0),
+    )?;
+    reject_zero(
+        "service.timeouts.first_meaningful_event_timeout_ms",
+        timeouts.first_meaningful_event_timeout_ms == Some(0),
+    )?;
+    reject_zero(
+        "service.timeouts.stream_idle_timeout_ms",
+        timeouts.stream_idle_timeout_ms == Some(0),
+    )?;
+    // 0 leaves no grace at all: every timed-out attempt is abandoned instantly
+    // and its worker keeps the transport slot until it returns on its own.
+    reject_zero(
+        "service.timeouts.transport_cleanup_grace_ms",
+        timeouts.transport_cleanup_grace_ms == Some(0),
+    )?;
+    // `min_viable_attempt_budget_ms: 0` is deliberately NOT bounded: 0 is the
+    // documented "no minimum" value (`viable_attempt_budget`), not a broken one.
+    if let Some(retention) = &service.retention {
+        // A 0 age/count bound keeps no terminal request at all, which reads like
+        // a unit mistake rather than an intent; `null` is how you keep nothing.
+        reject_zero(
+            "service.retention.terminal_retention_ms",
+            retention.terminal_retention_ms == Some(0),
+        )?;
+        reject_zero(
+            "service.retention.max_terminal_requests",
+            retention.max_terminal_requests == Some(0),
+        )?;
+        // 0 turns the periodic prune into a busy loop for the life of the
+        // process.
+        reject_zero(
+            "service.retention.prune_interval_ms",
+            retention.prune_interval_ms == Some(0),
+        )?;
+    }
+    Ok(())
+}
+
+/// Reject a declared value of 0 for a bound where 0 is not a legal setting.
+fn reject_zero(name: &str, is_zero: bool) -> Result<(), ProductionError> {
+    if is_zero {
+        return Err(ProductionError::Validation(format!(
+            "{name} must be greater than 0: 0 is not a usable value"
+        )));
+    }
+    Ok(())
 }
 
 /// Backend that dispatches through the gateway built for the pool-selected
@@ -610,19 +575,24 @@ pub fn build_service_with_config_path(
         Some(build_pool(config)?)
     };
     if let Some(pool) = &pool {
+        // Phase 5 §6.4: the declared windows gate selection, and the durable
+        // mirror is what makes "already spent 40% of this window" survive the
+        // restart instead of reappearing as 0%. No window declared = the opt-out,
+        // and then no store is opened at all.
+        let windows = config.quota_windows()?;
+        if !windows.is_empty() {
+            pool.attach_window_store(Arc::new(QuotaWindowStore::open(db_path)?), windows)?;
+        }
         service = service.with_pool(pool.clone());
     }
     // WP02: the shared budget ledger is always attached in production. The
     // scripted/free models estimate to zero, so this never blocks offline work;
     // a paid model whose verified pricing exceeds the cap is refused before the
-    // first physical attempt.
-    //
-    // P02 item 5: the ledger is durable. `budget.shared_ledger_path` (or
-    // `WIND_ROUTER_BUDGET_DB`) is the shared cap authority when stable and beta
-    // point at the same file; otherwise the router database carries it, so a
-    // restart still recovers settled spend and unresolved holds.
+    // first physical attempt. P02 item 5: the ledger is durable —
+    // `budget.shared_ledger_path` (or `WIND_ROUTER_BUDGET_DB`) is the shared cap
+    // authority, otherwise the journal gets its own file (Phase 4 H3).
     let policy = budget_policy_of(config);
-    let ledger_path = config
+    let configured = config
         .budget
         .shared_ledger_path
         .clone()
@@ -632,11 +602,16 @@ pub fn build_service_with_config_path(
                 .map(|value| value.trim())
                 .filter(|value| !value.is_empty())
                 .map(std::path::PathBuf::from)
-        })
-        .unwrap_or_else(|| db_path.to_path_buf());
+        });
+    let ledger_path = configured
+        .clone()
+        .unwrap_or_else(|| budget_journal_path(db_path));
     let journal = Arc::new(crate::budget_journal::SqliteBudgetJournal::open(
         &ledger_path,
     )?);
+    if configured.is_none() {
+        carry_over_legacy_reservations(db_path, &ledger_path)?;
+    }
     let ledger = Arc::new(BudgetLedger::with_journal(policy, journal)?);
     service = service.with_budget(
         Arc::clone(&ledger),
@@ -650,6 +625,7 @@ pub fn build_service_with_config_path(
                 pool,
                 ledger: Some(ledger),
                 revision: AtomicU64::new(1),
+                constructed: ConstructedSections::of(config),
             }),
         );
     }
@@ -664,22 +640,110 @@ fn budget_policy_of(config: &RouterConfig) -> BudgetPolicy {
     }
 }
 
+/// The configuration sections a reload cannot apply.
+///
+/// Everything except `quota` and `budget.cap_usd`/`budget.max_inflight` is
+/// resolved once, at construction: the gateway instances (so `providers`,
+/// `credentials`, `access` and the `gateway` layer), the service policies
+/// (`service.{token,retention,timeouts,dispatch}`) and the durable journal file
+/// the budget ledger was opened on. A reload that re-read a file where one of
+/// these drifted would apply nothing for it and still report success, so the
+/// sections are snapshotted and compared instead.
+#[derive(Debug, Clone, PartialEq)]
+struct ConstructedSections {
+    service: ServiceLayer,
+    providers: Vec<ProviderLayer>,
+    credentials: Vec<CredentialLayer>,
+    access: AccessLayer,
+    gateway: GatewayLayer,
+    budget_ledger_path: Option<String>,
+}
+
+impl ConstructedSections {
+    fn of(config: &RouterConfig) -> Self {
+        Self {
+            service: config.service.clone(),
+            providers: config.providers.clone(),
+            credentials: config.credentials.clone(),
+            access: config.access.clone(),
+            gateway: config.gateway.clone(),
+            budget_ledger_path: config.budget.shared_ledger_path.clone(),
+        }
+    }
+
+    /// Names of the sections that drifted away from what this service was built
+    /// with, in configuration order.
+    fn drifted(&self, other: &Self) -> Vec<&'static str> {
+        let mut drifted = Vec::new();
+        if self.service != other.service {
+            drifted.push("service");
+        }
+        if self.providers != other.providers {
+            drifted.push("providers");
+        }
+        if self.credentials != other.credentials {
+            drifted.push("credentials");
+        }
+        if self.access != other.access {
+            drifted.push("access");
+        }
+        if self.gateway != other.gateway {
+            drifted.push("gateway");
+        }
+        if self.budget_ledger_path != other.budget_ledger_path {
+            drifted.push("budget.shared_ledger_path");
+        }
+        drifted
+    }
+}
+
 /// Production reload hook: re-read the configuration file, revalidate it and
 /// apply the quota/budget policy for future admissions (P02 item 8). Already
 /// admitted reservations and cooldowns are untouched.
+///
+/// A reload is only reported as applied when it applied *everything* the file
+/// changed. `quota`, `quota_groups` and `budget.cap_usd`/`budget.max_inflight` are
+/// the live sections; a file that also drifted into a [`ConstructedSections`]
+/// section is rejected so the operator gets a `400` instead of a `200` and a
+/// config that says one thing and runs another.
+///
+/// `quota_groups` is applied, not rejected: a window is data the pool holds
+/// rather than a wiring decision made at construction, and `apply_windows` keeps
+/// the observed spend so a re-declared ceiling cannot hand back what the router
+/// already spent. Removing a group from the section is *not* how a window is
+/// lifted — the pool keeps the last declared window, because a ceiling
+/// disappearing from a file is not a decision to stop enforcing it.
 struct ConfigReloader {
     path: std::path::PathBuf,
     pool: Option<CredentialPool>,
     ledger: Option<Arc<BudgetLedger>>,
     revision: AtomicU64,
+    constructed: ConstructedSections,
 }
 
 impl crate::router::PolicyReload for ConfigReloader {
     fn reload(&self) -> Result<u64, String> {
         let config = RouterConfig::load(&self.path).map_err(|error| error.to_string())?;
         validate_config(&config).map_err(|error| error.to_string())?;
+        let drifted = self.constructed.drifted(&ConstructedSections::of(&config));
+        if !drifted.is_empty() {
+            return Err(format!(
+                "reload rejected: {} changed but a running service cannot apply {}; \
+                 only quota, quota_groups and budget.cap_usd/budget.max_inflight \
+                 are reloadable, restart the service to pick the new values up",
+                drifted.join(", "),
+                if drifted.len() == 1 { "it" } else { "them" },
+            ));
+        }
         if let Some(pool) = &self.pool {
             pool.apply_policy(quota_policy_of(&config));
+            // Phase 5 section 6.4: a declared window is a live section for the
+            // same reason the quota policy is. The pool takes the new length,
+            // ceiling and boundary and keeps the spend, so an operator retuning
+            // a ceiling does not need a restart. Skipping this is the Phase 2
+            // section 3.2 bug in a new section: a 200 and a bumped revision for a
+            // file that changed nothing.
+            pool.apply_windows(config.quota_windows().map_err(|error| error.to_string())?);
         }
         if let Some(ledger) = &self.ledger {
             ledger.set_policy(budget_policy_of(&config));
@@ -763,9 +827,10 @@ fn build_gateway(
             })?),
             None => None,
         };
-        let endpoint = provider.endpoint.clone().unwrap_or_else(|| {
-            "https://openrouter.ai".to_string()
-        });
+        let endpoint = provider
+            .endpoint
+            .clone()
+            .unwrap_or_else(|| "https://openrouter.ai".to_string());
         let endpoint = if endpoint.contains("://") {
             endpoint
         } else {
@@ -862,6 +927,85 @@ fn health_store_path(db_path: &Path) -> std::path::PathBuf {
         .join("provider_health.db")
 }
 
+/// Default budget journal path (Phase 4 H3): a sibling `<name>.budget.db` of the
+/// request store, so `.wind/router.db` gives `.wind/router.budget.db`.
+///
+/// The journal must not share the request store's file. `reserve()` opens
+/// `BEGIN IMMEDIATE` with a 5s busy timeout and is called from async context
+/// (`router.rs` -> `budget.rs`), so one long write transaction in a shared file —
+/// the prune sweep above all, and the peers' traffic under Q3 — blocks budget
+/// reservation for up to 5s on a tokio worker thread.
+fn budget_journal_path(db_path: &Path) -> std::path::PathBuf {
+    let stem = db_path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("router");
+    db_path.with_file_name(format!("{stem}.budget.db"))
+}
+
+/// Moves the reservations of a deployment that ran the shared-file default out of
+/// the request store, whose fresh journal file would otherwise recover a settled
+/// total of zero — a spend ceiling silently reset. See
+/// [`BudgetLayer::shared_ledger_path`] for the operator-facing contract.
+///
+/// The copy is idempotent (a later boot re-reads the source, so it also picks up
+/// a row an old process wrote in the meantime) and conservative: a `Held` row an
+/// old process still owns is reclaimed to its upper bound by the next `load()`,
+/// so a rolling upgrade over-counts for a moment rather than under-counting. A
+/// failure here fails startup instead of starting on a budget that under-counts.
+fn carry_over_legacy_reservations(store: &Path, journal: &Path) -> Result<(), ProductionError> {
+    let Some(legacy) = store.to_str() else {
+        return Err(ProductionError::Validation(
+            "the request store path is not valid UTF-8, so its reservations cannot be named: \
+             set budget.shared_ledger_path to the file the durable ledger should use"
+                .to_string(),
+        ));
+    };
+    // The journal has already opened `journal` (schema + the WAL pragmas it always
+    // sets), so the destination table exists in `main`.
+    let conn = rusqlite::Connection::open(journal).map_err(journal_error)?;
+    conn.execute("ATTACH DATABASE ?1 AS legacy", [legacy])
+        .map_err(journal_error)?;
+    let has_table: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM legacy.sqlite_master WHERE type = 'table' \
+             AND name = 'router_budget_reservations'",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(journal_error)?;
+    if has_table == 0 {
+        return Ok(());
+    }
+    // One statement, so the copy is atomic. OR IGNORE makes a second boot a no-op
+    // on the rows that already moved instead of a primary-key failure.
+    let moved = conn
+        .execute(
+            "INSERT OR IGNORE INTO main.router_budget_reservations \
+             SELECT * FROM legacy.router_budget_reservations",
+            [],
+        )
+        .map_err(journal_error)?;
+    if moved > 0 {
+        tracing::warn!(
+            component = "wind-router",
+            event = "budget.journal.carried_over",
+            rows = moved,
+            from = %store.display(),
+            to = %journal.display(),
+            "budget reservations moved out of the request store into their own journal file \
+             (H3); the copy left in the request store is unread"
+        );
+    }
+    Ok(())
+}
+
+fn journal_error(error: rusqlite::Error) -> ProductionError {
+    ProductionError::Budget(crate::budget::BudgetJournalError::Backend(
+        error.to_string(),
+    ))
+}
+
 fn gateway_limits(layer: &GatewayLayer) -> GatewayLimits {
     let defaults = GatewayLimits::default();
     GatewayLimits {
@@ -938,17 +1082,7 @@ fn access_policy(layer: &AccessLayer) -> ModelAccessPolicy {
         .as_deref()
         .and_then(UnknownCostPolicy::from_str)
         .unwrap_or(UnknownCostPolicy::Deny);
-    let authorizations = layer
-        .authorized_paid_models
-        .iter()
-        .filter_map(|entry| {
-            Some(PaidModelAuthorization {
-                provider: entry.provider.clone()?,
-                model: entry.model.clone()?,
-                enabled: entry.enabled.unwrap_or(true),
-            })
-        })
-        .collect::<Vec<_>>();
+    let authorizations = schema::paid_authorizations(layer);
     ModelAccessPolicy::new(mode, unknown, authorizations)
         .with_pricing_ttl_ms(Some(layer.pricing_ttl_ms.unwrap_or(DEFAULT_PRICING_TTL_MS)))
 }

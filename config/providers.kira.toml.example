@@ -5,7 +5,14 @@ default_instance = "kira-main"
 
 [gateway]
 max_concurrent_requests = 2
-max_request_duration_ms = 120000
+# The effective request deadline is `min(instance.overall_timeout_ms, this cap)`,
+# so this cap must stay ABOVE every instance deadline below — otherwise it wins
+# the min() and silently overrides the configured deadline. That inversion cut
+# 28 healthy benchmark tasks at 120 s while the instances asked for 600 s
+# (Terminal-Bench 2.1 P40). Headroom matters: an equal cap leaves no room to
+# raise a deadline later without silently re-clipping it. `wind doctor` fails on
+# a cap below an instance deadline.
+max_request_duration_ms = 180000
 max_input_tokens = 32000
 max_output_tokens = 4096
 retry_max_attempts = 1
@@ -28,6 +35,10 @@ circuit_breaker_cooldown_ms = 30000
 
 [agent]
 model = "kira/deepseek-v4-flash-free"
+# Single-process KiraAI profile: `wind` is the only binary, so the live
+# provider below resolves through the in-process model gateway instead of the
+# standalone router (which is absent, and the default route would fail closed).
+model_route = "in_process"
 reserved_output_tokens = 4096
 safety_reserve_tokens = 256
 context_strategy = "reject"
@@ -44,4 +55,7 @@ max_output_tokens = 4096
 connect_timeout_ms = 15000
 first_token_timeout_ms = 30000
 idle_timeout_ms = 60000
+# Whole-stream budget for one request. Must stay above
+# `gateway.max_request_duration_ms` (see the comment there): the cap is what
+# bounds a single request, this is what bounds the dispatch.
 overall_timeout_ms = 120000

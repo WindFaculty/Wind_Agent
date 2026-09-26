@@ -180,6 +180,49 @@ fn event_kind_validation() {
 }
 
 #[test]
+fn causation_id_is_typed_and_validated() {
+    // `causation_id` là `Option<String>` trước đây: mọi chuỗi tùy ý đều lọt qua
+    // ngay cạnh `correlation_id` đã typed. Giờ newtype tự validate lúc deserialize.
+    let base: serde_json::Value =
+        serde_json::from_str(&example("command-envelope.valid.json")).unwrap();
+
+    for bad in [
+        "",
+        "not-an-id",
+        "cmd_",                  // body rỗng
+        "wrong-prefix-1",        // sai prefix
+        "cmd_has space",         // ký tự ngoài alphabet
+        "cmd_01J8Z5C9K2/../etc", // ký tự path
+    ] {
+        let mut value = base.clone();
+        value["causation_id"] = serde_json::json!(bad);
+        let raw = serde_json::to_string(&value).unwrap();
+        assert!(
+            CommandEnvelope::from_json_str(&raw).is_err(),
+            "causation_id {bad:?} phải bị từ chối"
+        );
+    }
+
+    // Giá trị hợp lệ vẫn phải qua, và roundtrip giữ nguyên.
+    let mut good = base.clone();
+    good["causation_id"] = serde_json::json!("cmd_01J8Z5C9K2");
+    let parsed = CommandEnvelope::from_json_str(&serde_json::to_string(&good).unwrap())
+        .expect("ID hợp lệ phải qua");
+    assert_eq!(
+        parsed.causation_id.as_ref().map(|c| c.as_str()),
+        Some("cmd_01J8Z5C9K2")
+    );
+    let reparsed =
+        CommandEnvelope::from_json_str(&parsed.to_json_string_pretty().unwrap()).unwrap();
+    assert_eq!(parsed, reparsed);
+
+    // `null` vẫn hợp lệ (field optional).
+    let mut none = base.clone();
+    none["causation_id"] = serde_json::Value::Null;
+    assert!(CommandEnvelope::from_json_str(&serde_json::to_string(&none).unwrap()).is_ok());
+}
+
+#[test]
 fn contract_errors_never_contain_secret_material() {
     // Guard rail used by LOG-005: contract errors carry no payload content.
     let raw = format!(

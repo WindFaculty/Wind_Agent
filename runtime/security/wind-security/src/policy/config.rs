@@ -1,5 +1,6 @@
 //! Policy configuration and rule matching (G04-08).
 
+use crate::broker::network::NetworkPolicy;
 use crate::policy::contract::{PolicyOutcome, POLICY_VERSION};
 use serde::{Deserialize, Serialize};
 use wind_tooling::domain::SideEffectClass;
@@ -97,6 +98,13 @@ pub struct PolicyConfig {
     /// Hard deny when the requested sandbox profile is unavailable.
     #[serde(default = "truth")]
     pub hard_deny_sandbox_unavailable: bool,
+    /// Provider network allowlist (`[network] provider_domains`). Absent, the
+    /// built-in default applies, so a policy file that predates the section
+    /// keeps working; present, it *replaces* the default, which is what makes
+    /// an operator-chosen endpoint a configuration change instead of a code
+    /// change.
+    #[serde(default = "NetworkPolicy::default_providers")]
+    pub network: NetworkPolicy,
     #[serde(default)]
     pub rules: Vec<PolicyRule>,
 }
@@ -126,6 +134,7 @@ impl Default for PolicyConfig {
             default_external: PolicyOutcome::Deny,
             hard_deny_outside_workspace: true,
             hard_deny_sandbox_unavailable: true,
+            network: NetworkPolicy::default_providers(),
             rules: Vec::new(),
         }
     }
@@ -158,5 +167,79 @@ impl PolicyConfig {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// B2: `config/policy.toml` is the source of truth for the provider
+    /// allowlist, so a declared domain reaches the network broker unchanged.
+    #[test]
+    fn policy_toml_network_allowlist_drives_the_broker() {
+        let config = PolicyConfig::from_toml(
+            r#"
+            version = 1
+
+            [network]
+            provider_domains = ["kiraai.vn", "example.test"]
+            "#,
+        )
+        .expect("a [network] section must parse");
+        assert_eq!(
+            config.network.provider_domains,
+            vec!["kiraai.vn".to_string(), "example.test".to_string()]
+        );
+        let policy = &config.network;
+        assert!(policy.allows_domain("api.kiraai.vn"));
+        assert!(policy.validate_endpoint("https://example.test/v1").is_ok());
+        // Replacing the list also removes the built-in entries: a policy that
+        // declares one domain means one domain, not "default plus one".
+        assert!(!policy.allows_domain("api.openai.com"));
+        let error = policy
+            .validate_endpoint("https://api.openai.com/v1")
+            .expect_err("a replaced allowlist must deny what it no longer lists");
+        assert!(error.contains("api.openai.com"), "{error}");
+    }
+
+    /// B2: backwards compatibility. A policy file written before `[network]`
+    /// existed must keep the built-in allowlist, or upgrading the binary would
+    /// silently deny every provider the old file never mentioned.
+    #[test]
+    fn absent_network_section_keeps_the_builtin_allowlist() {
+        let config = PolicyConfig::from_toml(
+            r#"
+            version = 1
+            default_mutation = "ASK"
+            "#,
+        )
+        .expect("a policy file without [network] must parse");
+        assert_eq!(config.network, NetworkPolicy::default_providers());
+        assert_eq!(
+            PolicyConfig::default().network,
+            NetworkPolicy::default_providers()
+        );
+        assert!(config.network.allows_domain("api.openai.com"));
+        assert!(config.network.allows_domain("kiraai.vn"));
+    }
+
+    /// Fail-closed corner: a declared-but-empty `[network]` denies every remote
+    /// provider. That must stay silent about nothing — the denial still names
+    /// the gate.
+    #[test]
+    fn empty_network_section_denies_everything_actionably() {
+        let config = PolicyConfig::from_toml("version = 1\n[network]\nprovider_domains = []\n")
+            .expect("an empty allowlist is valid configuration");
+        let error = config
+            .network
+            .validate_endpoint("https://api.openai.com/v1")
+            .expect_err("an empty allowlist denies every remote provider");
+        assert!(error.contains("[network].provider_domains"), "{error}");
+        // Loopback stays reachable: it is a local sidecar, not a provider.
+        assert!(config
+            .network
+            .validate_endpoint("http://127.0.0.1:9")
+            .is_ok());
     }
 }

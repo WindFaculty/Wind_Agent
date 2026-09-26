@@ -76,6 +76,7 @@ fn scripted_config(scenario: &str) -> ProviderConfig {
             reserved_output_tokens: 256,
             safety_reserve_tokens: 64,
             context_strategy: "reject".to_string(),
+            model_route: "router".to_string(),
             product_instruction: None,
             workspace_instruction: None,
         },
@@ -350,11 +351,7 @@ fn p02_a02_unresolved_workspace_is_rejected_not_host_fallback() {
 
     let runtime = open_runtime(host_root.path(), "g04-fix-bug");
     let created = {
-        let control = RuntimeControl::new(
-            Arc::clone(&runtime),
-            host_root.path().to_path_buf(),
-            1,
-        );
+        let control = RuntimeControl::new(Arc::clone(&runtime), host_root.path().to_path_buf(), 1);
         let server = Arc::new(ControlServer::new(control));
         let mut client = ControlClient::new(LoopbackTransport::new(server));
         client
@@ -491,7 +488,11 @@ fn p02_a04_crash_after_verifier_resumes_in_the_same_workspace() {
     write_fixture(task_root.path());
 
     let pipe = unique_pipe("a04");
-    let mut host = spawn_host(&pipe, host_root.path(), Some("after_verify_before_terminal"));
+    let mut host = spawn_host(
+        &pipe,
+        host_root.path(),
+        Some("after_verify_before_terminal"),
+    );
     let mut client = connect(&pipe);
     let task = client
         .create_task(

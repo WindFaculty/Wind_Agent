@@ -13,18 +13,6 @@ pub(super) fn emergency_outcome(value: serde_json::Value) -> ControlOutcome {
     }
 }
 
-pub(super) fn run_poll(tracker: &RunTracker, resnapshot: bool, note: &str) -> RunPoll {
-    let view = tracker.view();
-    RunPoll {
-        task: view.task,
-        current_step: view.current_step,
-        events: view.events,
-        deliverable: view.deliverable,
-        resnapshot_required: resnapshot,
-        note: note.to_string(),
-    }
-}
-
 pub(super) fn mission_prompt(draft: &MissionDraft) -> String {
     if draft.constraints.is_empty() && draft.acceptance_criteria.is_empty() {
         return draft.goal.trim().to_string();

@@ -13,8 +13,10 @@
 //! [`ProcessHeadlessRunner`] spawns `UnrealEditor-Cmd.exe`, and the
 //! deterministic [`FixtureHeadlessRunner`] lets CI run with no engine installed.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -462,17 +464,23 @@ impl HeadlessRunner for ProcessHeadlessRunner {
         let command = install.headless_command(project, commandlet, extra);
         let mut child = Command::new(&command[0])
             .args(&command[1..])
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|error| UnrealError::EngineNotFound(format!("{}: {error}", command[0])))?;
+        let drain = PipeDrain::start(&mut child);
         let started = Instant::now();
-        loop {
+        let status = loop {
             match child.try_wait() {
-                Ok(Some(_)) => break,
+                Ok(Some(status)) => break status,
                 Ok(None) => {
                     if started.elapsed() > Duration::from_millis(self.timeout_ms) {
-                        let _ = child.kill();
+                        // Kill and reap; the reader threads are detached rather
+                        // than joined so a survivor of the tree kill cannot
+                        // turn a bounded abort into a hang.
+                        terminate(&mut child);
+                        drop(drain);
                         return Err(UnrealError::RenderInterrupted {
                             shot_id: commandlet.to_string(),
                             frame: 0,
@@ -481,27 +489,96 @@ impl HeadlessRunner for ProcessHeadlessRunner {
                     std::thread::sleep(Duration::from_millis(50));
                 }
                 Err(error) => {
+                    terminate(&mut child);
+                    drop(drain);
                     return Err(UnrealError::Io {
                         message: error.to_string(),
-                    })
+                    });
                 }
             }
-        }
-        let output = child.wait_with_output().map_err(|error| UnrealError::Io {
-            message: error.to_string(),
-        })?;
-        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+        };
+        // The child is reaped by `try_wait`, so both write ends are closed and
+        // the readers are already at or near EOF.
+        let (stdout, stderr) = drain.map(PipeDrain::join).unwrap_or_default();
         let result = stdout
             .lines()
             .find_map(|line| line.trim().strip_prefix("WIND_RESULT="))
             .and_then(|json| serde_json::from_str(json).ok());
         Ok(HeadlessOutcome {
-            exit_code: output.status.code().unwrap_or(-1),
+            exit_code: exit_code_of(&status),
             stdout,
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
+            stderr,
             result,
         })
     }
+}
+
+/// One reader thread per pipe, started the moment the child is spawned.
+///
+/// A pipe buffer is finite (64 KiB on Windows); a child that writes past it
+/// blocks inside `write` and never exits. `-FullStdOutLogOutput` makes MRQ
+/// emit hundreds of megabytes, so polling `try_wait` while nobody drains the
+/// pipes would report a timeout for a render that already finished.
+struct PipeDrain {
+    stdout: JoinHandle<std::io::Result<String>>,
+    stderr: JoinHandle<std::io::Result<String>>,
+}
+
+impl PipeDrain {
+    /// Take the child's pipes and start draining them concurrently.
+    fn start(child: &mut Child) -> Option<Self> {
+        Some(Self {
+            stdout: spawn_reader(child.stdout.take()?),
+            stderr: spawn_reader(child.stderr.take()?),
+        })
+    }
+
+    /// Block until both pipes reach EOF and return their contents. Consuming
+    /// `self` makes this a one-shot call; dropping the value instead detaches
+    /// the threads, which is what the abort paths want.
+    fn join(self) -> (String, String) {
+        (collect(self.stdout), collect(self.stderr))
+    }
+}
+
+/// Read one pipe to EOF on a dedicated thread.
+fn spawn_reader<R: Read + Send + 'static>(pipe: R) -> JoinHandle<std::io::Result<String>> {
+    std::thread::spawn(move || {
+        let mut raw = Vec::new();
+        let mut pipe = pipe;
+        pipe.read_to_end(&mut raw)?;
+        Ok(String::from_utf8_lossy(&raw).to_string())
+    })
+}
+
+fn collect(reader: JoinHandle<std::io::Result<String>>) -> String {
+    match reader.join() {
+        Ok(Ok(text)) => text,
+        Ok(Err(error)) => format!("<unreadable engine output: {error}>"),
+        Err(_) => "<engine output reader panicked>".to_string(),
+    }
+}
+
+/// Terminate a process and its children, then reap it. Windows uses
+/// `taskkill /T`; other platforms signal the child directly. The trailing
+/// `wait` is what closes the zombie: an abort path that only killed the child
+/// would leave the process unreaped.
+fn terminate(child: &mut Child) {
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn exit_code_of(status: &ExitStatus) -> i32 {
+    status.code().unwrap_or(-1)
 }
 
 /// One scripted fixture call, for oracle assertions.
@@ -615,5 +692,134 @@ mod tests {
         assert_eq!(outcome.result.unwrap()["rendered"], true);
         assert_eq!(runner.call_count(), 1);
         assert_eq!(runner.calls()[0].commandlet, MRQ_COMMANDLET);
+    }
+
+    /// `-FullStdOutLogOutput` makes a real MRQ run emit hundreds of megabytes,
+    /// far past the 64 KiB pipe buffer. A stand-in engine that floods both
+    /// streams and then either finishes or hangs stands in for it.
+    const ENGINE_SOURCE: &str = r#"
+fn main() {
+    for i in 0..600 {
+        println!("OUT-{} {}", i, "x".repeat(300));
+    }
+    for i in 0..600 {
+        eprintln!("ERR-{} {}", i, "x".repeat(300));
+    }
+    println!("{}", "WIND_RESULT={\"objects\": 7}");
+    // HANG
+}
+"#;
+
+    /// Build a probe-able engine root whose headless executable floods both
+    /// pipes, and return the `project` argument to launch it with.
+    ///
+    /// `HEADLESS_EXECUTABLE_REL` ends in `.exe`, so the stand-in has to be a
+    /// real PE rather than a script; it is compiled with the same toolchain
+    /// that is running the tests. The engine ignores its argument vector the
+    /// way a real commandlet ignores unknown flags.
+    fn write_flood_engine(root: &Path, hang: bool) -> PathBuf {
+        let executable = root.join(HEADLESS_EXECUTABLE_REL);
+        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+
+        let source = root.join("engine.rs");
+        let body = ENGINE_SOURCE.replace(
+            "// HANG",
+            if hang {
+                "std::thread::sleep(std::time::Duration::from_secs(60));"
+            } else {
+                ""
+            },
+        );
+        std::fs::write(&source, body).unwrap();
+
+        let rustc = std::env::var_os("RUSTC")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "rustc.exe" } else { "rustc" }));
+        let built = Command::new(&rustc)
+            .arg(&source)
+            .arg("-o")
+            .arg(&executable)
+            .output()
+            .unwrap_or_else(|e| panic!("cannot run {rustc:?}: {e}"));
+        assert!(
+            built.status.success(),
+            "{rustc:?} failed to build the fixture engine: {}",
+            String::from_utf8_lossy(&built.stderr)
+        );
+
+        let build = root.join(BUILD_VERSION_REL);
+        std::fs::create_dir_all(build.parent().unwrap()).unwrap();
+        std::fs::write(
+            &build,
+            r#"{"MajorVersion": 5, "MinorVersion": 8, "PatchVersion": 2,
+                "Changelist": 56702186, "BranchName": "++UE5+Release-5.8"}"#,
+        )
+        .unwrap();
+        root.join("Pilot.uproject")
+    }
+
+    fn unique_root(tag: &str) -> PathBuf {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        std::env::temp_dir().join(format!(
+            "wind_unreal_pipe_{tag}_{}_{}",
+            std::process::id(),
+            SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        ))
+    }
+
+    #[test]
+    fn a_commandlet_that_floods_both_pipes_still_completes() {
+        let root = unique_root("flood");
+        // Exits right after flooding; the result line is written last, so it
+        // is only reachable if both drains kept pace with the child.
+        let project = write_flood_engine(&root, false);
+
+        let install = probe_root(&root).expect("fixture engine must probe");
+        assert!(!install.is_mock());
+
+        let mut runner = ProcessHeadlessRunner::new(120_000);
+        let outcome = runner
+            .run(&install, &project, MRQ_COMMANDLET, &[])
+            .expect("a flooded child must complete, not time out");
+
+        assert!(outcome.succeeded(), "exit code {}", outcome.exit_code);
+        assert_eq!(outcome.result.as_ref().unwrap()["objects"], 7);
+        assert!(
+            outcome.stdout.len() > 64 * 1024,
+            "stdout fixture was only {} bytes",
+            outcome.stdout.len()
+        );
+        assert!(
+            outcome.stderr.len() > 64 * 1024,
+            "stderr fixture was only {} bytes",
+            outcome.stderr.len()
+        );
+        assert!(outcome.stdout.lines().any(|l| l.starts_with("OUT-")));
+        assert!(outcome.stderr.lines().any(|l| l.starts_with("ERR-")));
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_hanging_commandlet_still_times_out_and_is_killed() {
+        let root = unique_root("hang");
+        // Floods before hanging, so when the deadline fires the child is
+        // still blocked on a full pipe; the kill and reap path has to work
+        // anyway.
+        let project = write_flood_engine(&root, true);
+
+        let install = probe_root(&root).expect("fixture engine must probe");
+        let mut runner = ProcessHeadlessRunner::new(1_500);
+        let error = runner
+            .run(&install, &project, MRQ_COMMANDLET, &[])
+            .expect_err("a hanging child must hit the deadline");
+
+        assert_eq!(error.code(), "UNREAL_RENDER_INTERRUPTED");
+        assert!(
+            matches!(error, UnrealError::RenderInterrupted { .. }),
+            "unexpected error: {error}"
+        );
+
+        std::fs::remove_dir_all(&root).ok();
     }
 }

@@ -59,6 +59,7 @@ const CAPABILITY_DOCS: &[&str] = &[
     "agent/session/wind-session",
     "agent/context/wind-context",
     "features/coding",
+    "features",
     "runtime/security/wind-security",
     "runtime/workspace/wind-workspace",
     "infrastructure/adapters/wind-adapters",
@@ -76,6 +77,7 @@ const ROUTING_DOCS: &[&str] = &[
     "agent/session/wind-session/README.md",
     "agent/context/wind-context/README.md",
     "features/coding/README.md",
+    "features/README.md",
     "runtime/security/wind-security/README.md",
     "runtime/workspace/wind-workspace/README.md",
     "infrastructure/adapters/wind-adapters/README.md",
@@ -91,7 +93,15 @@ const CAPABILITIES: &[&str] = &[
     "agent/session",
     "agent/context",
     "agent",
+    // Order matters: `capability_of` returns the first matching root, so
+    // `features/coding` must stay ahead of the broader `features` root —
+    // the nested `intelligence` capability owns `wind-code-intelligence` and
+    // the `code-intelligence-index` case declares `features/coding` as its
+    // primary capability. Listing `features` at all also stops every vertical
+    // subtree (`features/browser/`, `features/film/…`, `features/recording/`,
+    // …) from falling through to the "outside every known capability root" panic.
     "features/coding",
+    "features",
     "runtime/execution",
     "runtime/workspace",
     "runtime/security",

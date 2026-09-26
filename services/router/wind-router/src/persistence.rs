@@ -13,26 +13,37 @@
 //! enabled. Only the *reference* to a credential is ever stored
 //! (`credential_ref`); secrets, API keys and reasoning content never enter the
 //! attempt log. The schema/row vocabulary lives in [`schema`].
+//!
+//! `router_quota_windows` (Phase 5 §6.4) is created by the same batch so a file
+//! from an earlier build catches up, but its read/write handle is a separate
+//! store — [`QuotaWindowStore`] — because it is written from the dispatch path
+//! and gets its own file rather than sharing this one (the Phase 4 H3 rule).
 
+mod quota_window;
 mod schema;
 
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
 
 use wind_model::domain::{CommitmentReason, ModelStreamEvent, Timestamp};
 
 use crate::protocol::{RequestState, TERMINAL_STATES_SQL};
 
+pub use quota_window::QuotaWindowStore;
 use schema::{
-    commitment_db, commitment_reason_of, error_kind, event_type, map_request, parse_timestamp,
-    REQUEST_COLUMNS, SCHEMA,
+    commitment_db, commitment_reason_of, error_kind, event_type, map_recover_row, map_request,
+    parse_timestamp, REQUEST_COLUMNS, SCHEMA,
 };
+// Re-exported so `budget_journal` can order its own timestamp columns the same
+// way. Both tables hold `to_rfc3339_utc` output, which is variable-width and
+// therefore not lexicographically chronological.
+pub(crate) use schema::ts_order_key;
 pub use schema::{
-    NewRequest, PersistedAttempt, ResumeEntry, StoreError, StoredRequest, ATTEMPT_COMPLETED,
-    ATTEMPT_FAILED, ATTEMPT_INTERRUPTED, ATTEMPT_RUNNING, ATTEMPT_UNKNOWN,
+    NewRequest, PersistedAttempt, RecoverRow, ResumeEntry, StoreError, StoredRequest,
+    ATTEMPT_COMPLETED, ATTEMPT_FAILED, ATTEMPT_INTERRUPTED, ATTEMPT_RUNNING, ATTEMPT_UNKNOWN,
 };
 
 /// Durable request/attempt/event store. All access is serialized through one
@@ -40,6 +51,31 @@ pub use schema::{
 pub struct RequestStore {
     conn: Mutex<Connection>,
 }
+
+/// Request ids per prune transaction (ADR-017 Phase 4 H2).
+///
+/// Pruning costs three deletes per request, so the default
+/// `max_terminal_requests: 50_000` is 150.000 statements. Batching collapses
+/// that to three statements per batch of ids and, more importantly, hands the
+/// SQLite write lock (and this process's connection mutex) back between
+/// batches — several router processes share the file, so an unbatched prune
+/// blocks a peer's budget reservation for the whole run.
+/// ponytail: 500 keeps one batch under SQLite's 999 bind-variable floor
+/// (older builds), so a single `IN (...)` deletes a whole batch. Raise it only
+/// if a huge prune shows up in profiles; the lock is released between batches
+/// either way, so a bigger batch just costs more latency per batch.
+pub const PRUNE_BATCH_IDS: usize = 500;
+
+/// Keyset page over one state, for the startup recovery sweep (Phase 4 H6).
+///
+/// `?2 IS NULL` is the first page; afterwards the caller passes the last
+/// `request_id` of the previous page, so the walk is ordered by a value it has
+/// already read rather than by a mutable offset. Public so the plan assertion in
+/// `tests/p04_store_scaling.rs` explains this exact statement.
+pub const LIST_BY_STATE_PAGE_SQL: &str = "SELECT request_id, deadline_utc, next_eligible_at_utc, \
+                                         committed FROM router_requests \
+                                         WHERE state = ?1 AND (?2 IS NULL OR request_id > ?2) \
+                                         ORDER BY request_id LIMIT ?3";
 
 impl RequestStore {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
@@ -59,7 +95,10 @@ impl RequestStore {
              PRAGMA synchronous = NORMAL;\n\
              PRAGMA foreign_keys = ON;",
         )?;
-        conn.execute_batch(SCHEMA)?;
+        for batch in SCHEMA {
+            conn.execute_batch(batch)?;
+        }
+        ensure_state_index(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -71,9 +110,35 @@ impl RequestStore {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    pub fn insert_request(&self, new: &NewRequest<'_>) -> Result<(), StoreError> {
-        let conn = self.lock();
-        conn.execute(
+    /// Insert a new logical request, enforcing the bounded-queue ceiling in the
+    /// *same* transaction. `Ok(false)` means `max_active` non-terminal requests
+    /// already exist and nothing was inserted.
+    ///
+    /// `BEGIN IMMEDIATE` takes the SQLite write lock before the count, so a peer
+    /// process (or a second connection) cannot slip an insert between the two
+    /// statements and every concurrent submit observes the occupancy the winner
+    /// committed.
+    pub fn insert_request_bounded(
+        &self,
+        new: &NewRequest<'_>,
+        max_active: Option<usize>,
+    ) -> Result<bool, StoreError> {
+        let mut conn = self.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(max_active) = max_active {
+            let count: i64 = tx.query_row(
+                &format!(
+                    "SELECT COUNT(*) FROM router_requests WHERE state NOT IN {TERMINAL_STATES_SQL}"
+                ),
+                [],
+                |row| row.get(0),
+            )?;
+            if count.max(0) as usize >= max_active {
+                // Dropping the transaction rolls back; nothing was written.
+                return Ok(false);
+            }
+        }
+        tx.execute(
             "INSERT INTO router_requests (request_id, idempotency_key, payload_hash, \
              payload_json, state, created_at_utc, updated_at_utc, deadline_utc, \
              owner_generation) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -89,7 +154,8 @@ impl RequestStore {
                 new.generation,
             ],
         )?;
-        Ok(())
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Pin the effective policy revision at admission (P02 item 8). Re-pinning
@@ -152,22 +218,39 @@ impl RequestStore {
             .map_err(StoreError::from)
     }
 
-    pub fn list_by_state(&self, state: RequestState) -> Result<Vec<StoredRequest>, StoreError> {
+    /// One page of rows in `state`, ordered by `request_id`, starting after
+    /// `after_request_id` (the first page passes `None`). Projects only what the
+    /// recovery sweep reads, so a page costs a few hundred bytes per row instead
+    /// of the whole `payload_json` / `final_response_json` of every request in
+    /// the state.
+    pub fn list_by_state_page(
+        &self,
+        state: RequestState,
+        after_request_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<RecoverRow>, StoreError> {
         let conn = self.lock();
-        let sql = format!("SELECT {REQUEST_COLUMNS} FROM router_requests WHERE state = ?1");
-        let mut stmt = conn.prepare(&sql)?;
-        let rows = stmt.query_map(params![state.as_db_str()], map_request)?;
+        let mut stmt = conn.prepare(LIST_BY_STATE_PAGE_SQL)?;
+        let rows = stmt.query_map(
+            params![state.as_db_str(), after_request_id, limit.max(1) as i64],
+            map_recover_row,
+        )?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(StoreError::from)
     }
 
     /// Recent logical requests, newest first (diagnostics / `wind router
     /// requests`). Bounded by `limit`.
+    ///
+    /// `created_at_utc` is variable-width text, so the sort runs on
+    /// [`schema::ts_order_key`] — see that function for why the raw column
+    /// orders the wrong way.
     pub fn list_recent(&self, limit: usize) -> Result<Vec<StoredRequest>, StoreError> {
         let conn = self.lock();
         let sql = format!(
             "SELECT {REQUEST_COLUMNS} FROM router_requests \
-             ORDER BY created_at_utc DESC, request_id DESC LIMIT ?1"
+             ORDER BY {} DESC, request_id DESC LIMIT ?1",
+            ts_order_key("created_at_utc")
         );
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(params![limit.max(1) as i64], map_request)?;
@@ -661,6 +744,16 @@ impl RequestStore {
 
     /// `WaitingRetry -> Queued` once the cooldown elapsed, unless the deadline
     /// already passed (then `Expired`). Returns whether the request is ready.
+    ///
+    /// `Ok(false)` is **not** a licence to abandon the request (Phase 4 H9).
+    /// Besides "now terminal" (just expired, already terminal, or unknown) it
+    /// also means *still parked*: `WaitingRetry` with `next_eligible_at_utc` in
+    /// the future, i.e. the request is still eligible and must be re-driven. A
+    /// caller woken before the park deadline has to re-arm the loop, which
+    /// re-checks terminality and the deadline at its head — returning here
+    /// instead strands the request in `WaitingRetry` with no dispatch, no event
+    /// and no terminal state, and nothing else in the service ever expires a
+    /// parked row. That is why the park deadline is deliberately left in place.
     pub fn activate_ready(&self, request_id: &str, now: Timestamp) -> Result<bool, StoreError> {
         let conn = self.lock();
         let current: Option<(String, String, Option<String>)> = conn
@@ -766,20 +859,51 @@ impl RequestStore {
     /// than `before` and/or beyond the newest `max_keep` terminal requests,
     /// together with their attempt and event rows. Non-terminal requests are
     /// never touched. Returns the number of requests deleted.
+    ///
+    /// The ids are selected first (ids only, never rows) and then deleted in
+    /// [`PRUNE_BATCH_IDS`]-sized chunks, each chunk in its own transaction, so
+    /// the write lock is released between batches instead of being held for the
+    /// whole prune. Inside a chunk the child deletes run before the parent
+    /// delete, so no commit point can leave an orphaned event or attempt row.
+    ///
+    /// A crash mid-prune keeps every already-committed chunk deleted and leaves
+    /// the rest untouched: prune only ever *deletes* terminal rows, and the next
+    /// run re-derives the same work from whatever is still there.
     pub fn prune_terminal(
         &self,
         before: Option<Timestamp>,
         max_keep: Option<usize>,
     ) -> Result<u64, StoreError> {
-        let mut conn = self.lock();
-        let tx = conn.transaction()?;
+        let ids = self.prunable_ids(before, max_keep)?;
+        let deleted = ids.len() as u64;
+        for batch in ids.chunks(PRUNE_BATCH_IDS) {
+            self.delete_prune_batch(batch)?;
+        }
+        Ok(deleted)
+    }
+
+    /// Terminal request ids selected by the retention bounds, sorted and deduped.
+    /// Read-only: no write transaction is held while the set is derived, which
+    /// is also why the `max_keep` offset is safe to evaluate exactly once.
+    ///
+    /// Both bounds sort and compare on [`schema::ts_order_key`] rather than on
+    /// the raw column: the stored text is variable width, so ordering it as
+    /// TEXT keeps the wrong requests.
+    fn prunable_ids(
+        &self,
+        before: Option<Timestamp>,
+        max_keep: Option<usize>,
+    ) -> Result<Vec<String>, StoreError> {
+        let conn = self.lock();
         let mut ids: Vec<String> = Vec::new();
         if let Some(before) = before {
             let sql = format!(
                 "SELECT request_id FROM router_requests WHERE state IN {TERMINAL_STATES_SQL} \
-                 AND updated_at_utc < ?1"
+                 AND {} < {}",
+                ts_order_key("updated_at_utc"),
+                ts_order_key("?1")
             );
-            let mut stmt = tx.prepare(&sql)?;
+            let mut stmt = conn.prepare(&sql)?;
             let rows = stmt.query_map(params![before.to_rfc3339_utc()], |row| {
                 row.get::<_, String>(0)
             })?;
@@ -790,9 +914,10 @@ impl RequestStore {
         if let Some(max_keep) = max_keep {
             let sql = format!(
                 "SELECT request_id FROM router_requests WHERE state IN {TERMINAL_STATES_SQL} \
-                 ORDER BY created_at_utc DESC, request_id DESC LIMIT -1 OFFSET ?1"
+                 ORDER BY {} DESC, request_id DESC LIMIT -1 OFFSET ?1",
+                ts_order_key("created_at_utc")
             );
-            let mut stmt = tx.prepare(&sql)?;
+            let mut stmt = conn.prepare(&sql)?;
             let rows = stmt.query_map(params![max_keep as i64], |row| row.get::<_, String>(0))?;
             for row in rows {
                 ids.push(row?);
@@ -800,21 +925,54 @@ impl RequestStore {
         }
         ids.sort();
         ids.dedup();
-        for request_id in &ids {
+        Ok(ids)
+    }
+
+    /// One bounded prune transaction: children first, then their parents.
+    fn delete_prune_batch(&self, request_ids: &[String]) -> Result<(), StoreError> {
+        let placeholders = vec!["?"; request_ids.len()].join(",");
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        for table in ["router_events", "router_attempts", "router_requests"] {
             tx.execute(
-                "DELETE FROM router_events WHERE request_id = ?1",
-                params![request_id],
-            )?;
-            tx.execute(
-                "DELETE FROM router_attempts WHERE request_id = ?1",
-                params![request_id],
-            )?;
-            tx.execute(
-                "DELETE FROM router_requests WHERE request_id = ?1",
-                params![request_id],
+                &format!("DELETE FROM {table} WHERE request_id IN ({placeholders})"),
+                params_from_iter(request_ids.iter()),
             )?;
         }
         tx.commit()?;
-        Ok(ids.len() as u64)
+        Ok(())
     }
+}
+
+/// Make `idx_router_requests_state` the composite `(state, request_id)` the
+/// recovery page walk needs (Phase 4 H6), whatever shape it already has.
+///
+/// `CREATE INDEX IF NOT EXISTS` matches on the *name*, so a database created by
+/// an earlier build keeps its single-column index forever and every recovery
+/// page is then sorted through a temp b-tree — a silent no-op migration. There
+/// is no `user_version` gate in this store (the whole `SCHEMA` batch re-runs on
+/// every open and every statement in it is `IF NOT EXISTS`), so the honest
+/// migration is: read the columns the index actually has, and drop/recreate it
+/// only when they differ. Steady-state opens compare two strings and do nothing.
+fn ensure_state_index(conn: &Connection) -> Result<(), StoreError> {
+    const NAME: &str = "idx_router_requests_state";
+    let columns: Vec<String> = {
+        let mut stmt = conn
+            .prepare(&format!("PRAGMA index_info({NAME})"))
+            .map_err(StoreError::from)?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(2))
+            .map_err(StoreError::from)?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    // A missing index reports no columns, so this covers "absent" too.
+    if columns == ["state", "request_id"] {
+        return Ok(());
+    }
+    conn.execute(&format!("DROP INDEX IF EXISTS {NAME}"), [])?;
+    conn.execute(
+        &format!("CREATE INDEX {NAME} ON router_requests(state, request_id)"),
+        [],
+    )?;
+    Ok(())
 }

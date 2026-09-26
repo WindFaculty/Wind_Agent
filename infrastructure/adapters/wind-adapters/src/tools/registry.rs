@@ -64,9 +64,7 @@ impl ToolRunContext<'_> {
     }
 
     pub fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), ToolError> {
-        let request = self
-            .file_request(path, true)
-            .with_payload(bytes);
+        let request = self.file_request(path, true).with_payload(bytes);
         self.broker
             .write_file(&request, bytes)
             .map(|_| ())

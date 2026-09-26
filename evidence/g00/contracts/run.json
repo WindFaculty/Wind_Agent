@@ -1,6 +1,6 @@
 {
   "spike": "G00-CONTRACTS",
-  "timestamp_unix": 1789676040,
+  "timestamp_unix": 1790413436,
   "python": "3.11.15",
   "test_framework": "pytest",
   "cases": [
@@ -32,16 +32,22 @@
       "id": "T05",
       "name": "Error mapping deterministic; mọi code có category; unknown -> INTERNAL",
       "passed": true,
-      "detail": "31 codes, 12 categories, unknown -> INTERNAL"
+      "detail": "33 codes, 12 categories, unknown -> INTERNAL"
     },
     {
       "id": "T06",
       "name": "IPC malformed input: parse/method/oversize/version trả lỗi, host không crash",
       "passed": true,
       "detail": "pass 5/5"
+    },
+    {
+      "id": "T07",
+      "name": "ID schema pattern chap nhan dung alphabet cua wind_kernel::validate_id",
+      "passed": true,
+      "detail": "pass 119/119"
     }
   ],
-  "passed": 6,
-  "total": 6,
+  "passed": 7,
+  "total": 7,
   "exitstatus": 0
 }

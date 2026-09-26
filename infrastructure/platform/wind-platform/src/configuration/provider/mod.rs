@@ -68,6 +68,9 @@ pub struct AgentLayer {
     pub reserved_output_tokens: Option<u64>,
     pub safety_reserve_tokens: Option<u64>,
     pub context_strategy: Option<String>,
+    /// Which port the agent's model calls go through (ADR-017 Phase 6).
+    /// Omitted keeps the fail-closed `router` default.
+    pub model_route: Option<String>,
     pub product_instruction: Option<String>,
     pub workspace_instruction: Option<String>,
 }
@@ -178,6 +181,7 @@ fn merge_agent(base: &mut AgentLayer, higher: &AgentLayer) {
     take!(reserved_output_tokens);
     take!(safety_reserve_tokens);
     take!(context_strategy);
+    take!(model_route);
     take!(product_instruction);
     take!(workspace_instruction);
 }
@@ -272,6 +276,7 @@ pub struct AgentSettings {
     pub reserved_output_tokens: u64,
     pub safety_reserve_tokens: u64,
     pub context_strategy: String,
+    pub model_route: String,
     pub product_instruction: Option<String>,
     pub workspace_instruction: Option<String>,
 }
@@ -283,11 +288,23 @@ impl Default for AgentSettings {
             reserved_output_tokens: 1_024,
             safety_reserve_tokens: 256,
             context_strategy: "reject".to_string(),
+            model_route: MODEL_ROUTE_ROUTER.to_string(),
             product_instruction: None,
             workspace_instruction: None,
         }
     }
 }
+
+/// Allowed `[agent].model_route` values.
+///
+/// `router` (default) keeps the ADR-017 Phase 6 fail-closed contract: a live
+/// provider without a configured standalone router can never dispatch.
+/// `in_process` is the operator-declared opt-in that routes a live provider
+/// through the in-process gateway, for single-process deployments that ship no
+/// router.
+pub const MODEL_ROUTE_ROUTER: &str = "router";
+pub const MODEL_ROUTE_IN_PROCESS: &str = "in_process";
+pub const MODEL_ROUTES: [&str; 2] = [MODEL_ROUTE_ROUTER, MODEL_ROUTE_IN_PROCESS];
 
 /// Allowed `[routing.cost].mode` values (P37). `authorized_paid_preferred` is
 /// gone: a paid model never precedes an eligible free candidate, so only the
@@ -405,6 +422,7 @@ impl ProviderConfig {
                 "reserved_output_tokens": self.agent.reserved_output_tokens,
                 "safety_reserve_tokens": self.agent.safety_reserve_tokens,
                 "context_strategy": self.agent.context_strategy,
+                "model_route": self.agent.model_route,
             },
             "loaded_files": self.loaded_files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
         })

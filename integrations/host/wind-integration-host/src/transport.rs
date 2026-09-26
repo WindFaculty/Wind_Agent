@@ -67,7 +67,9 @@ pub fn encode_frame(frame: &Frame, max_frame_bytes: usize) -> Result<Vec<u8>, Tr
 /// Decode one complete frame; trailing bytes are rejected as malformed.
 pub fn decode_frame(bytes: &[u8], max_frame_bytes: usize) -> Result<Frame, TransportError> {
     if bytes.len() < 4 {
-        return Err(TransportError::Malformed("missing length prefix".to_string()));
+        return Err(TransportError::Malformed(
+            "missing length prefix".to_string(),
+        ));
     }
     let size = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
     if size > max_frame_bytes {

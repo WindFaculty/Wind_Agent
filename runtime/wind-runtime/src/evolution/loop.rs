@@ -117,7 +117,7 @@ mod tests {
     use super::*;
     use wind_evaluation::grading::HardGate;
     use wind_evaluation::regression::RegressionPolicy;
-    use wind_evaluation::runner::{EvaluationConfig, TaskRun, TaskOutcome};
+    use wind_evaluation::runner::{EvaluationConfig, TaskOutcome, TaskRun};
     use wind_evaluation::tasks::{EvaluationTask, TaskSplit};
 
     use crate::evolution::grader::GraderBoundary;
@@ -179,8 +179,10 @@ mod tests {
             GraderBoundary::standard(),
         )
         .unwrap();
-        let mut loop_ =
-            EvolutionLoop::new(evaluator, ReleaseVersion::beta("wind-1.0.0", "sha256:good", 1));
+        let mut loop_ = EvolutionLoop::new(
+            evaluator,
+            ReleaseVersion::beta("wind-1.0.0", "sha256:good", 1),
+        );
 
         loop_.learn_from_outcome(
             OutcomeEvidence::new(

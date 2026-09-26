@@ -132,6 +132,16 @@ impl SourceLedger {
     }
 }
 
+impl FromIterator<SourceRecord> for SourceLedger {
+    fn from_iter<T: IntoIterator<Item = SourceRecord>>(sources: T) -> Self {
+        let mut ledger = Self::new();
+        for source in sources {
+            ledger.add(source);
+        }
+        ledger
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

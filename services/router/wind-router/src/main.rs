@@ -15,6 +15,7 @@
 //! WIND_ROUTER_ADDR       bind address            (default 127.0.0.1:8099)
 //! WIND_ROUTER_TOKEN      local auth token        (default: no token, loopback only)
 //! WIND_ROUTER_DB         SQLite database path    (default .wind/router.db)
+//! WIND_ROUTER_BUDGET_DB  budget journal path     (default <db stem>.budget.db)
 //! WIND_ROUTER_CONFIG     production JSON config  (default: scripted backend)
 //! WIND_ROUTER_SCENARIO   scripted scenario id    (default text-basic)
 //! ```

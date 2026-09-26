@@ -22,3 +22,18 @@ impl From<RuntimeError> for AgentError {
         AgentError::Runtime(error)
     }
 }
+
+impl AgentError {
+    /// Operator-safe reason, for a turn failure event. `Display` on the
+    /// wrapped runtime error is not safe to persist: the terminal events and the
+    /// `turn.failed` reason are read by operators and replayed by tests.
+    pub fn message_safe(&self) -> String {
+        match self {
+            AgentError::Runtime(error) => error.message_safe.clone(),
+            AgentError::Domain(error) => error.to_string(),
+            AgentError::TurnNotRunnable { state, .. } => {
+                format!("turn is not in a runnable state: {state}")
+            }
+        }
+    }
+}

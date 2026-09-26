@@ -156,8 +156,12 @@ pub struct CommandEnvelope {
     pub kind: CommandKind,
     pub schema_version: SchemaVersion,
     pub correlation_id: CorrelationId,
+    /// Typed, nên `Deserialize` tự chạy `validate_id` — `Option<String>` trước đây
+    /// cho phép mọi chuỗi tùy ý lọt qua ngay cạnh `correlation_id` đã typed.
+    /// Là `CommandId` vì causation trỏ về *command* đã sinh ra nó (fixture
+    /// `event-envelope.valid.json` dùng `cmd_...`), không phải correlation.
     #[serde(default)]
-    pub causation_id: Option<String>,
+    pub causation_id: Option<CommandId>,
     pub idempotency_key: IdempotencyKey,
     #[serde(default)]
     pub expected_version: Option<ResourceVersion>,

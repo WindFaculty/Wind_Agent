@@ -7,7 +7,9 @@
 
 use std::collections::BTreeMap;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+use serde::Serialize;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskTreeNode {
     pub task_id: String,
     pub parent_id: Option<String>,
@@ -34,7 +36,7 @@ impl TaskTreeNode {
 
 /// A parent -> child reservation. `reserved` is `None` when the host only
 /// knows the reservation exists (usage unknown).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReservationSummary {
     pub parent_id: String,
     pub child_id: String,
@@ -43,13 +45,13 @@ pub struct ReservationSummary {
 }
 
 /// Why a task is not running.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WaitReason {
     pub task_id: String,
     pub reason: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DelegationView {
     pub available: bool,
     pub note: String,

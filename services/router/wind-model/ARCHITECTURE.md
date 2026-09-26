@@ -62,11 +62,23 @@ kernel  <-  domain/  <-  catalog/  <-  ports/  <-  routing/  <-  streaming/  <- 
 ```
 
 - Files under `src/domain/` and `src/ports/` must not import outer capability
-  modules; enforced by `tests/architecture/module_boundaries.rs`.
+  modules, i.e. any layer to the right of their own in the graph above, plus the
+  workspace layers (`adapters`, `platform`, `execution`, ...). The rule is
+  per-layer, not one uniform set: `catalog` is left of `ports`, so
+  `ports -> catalog` is legal (`ports/provider_port.rs` uses it), while
+  `domain -> catalog` is not. The enforced sets are `OUTER_LAYERS` +
+  `LAYER_EDGES` in `tests/architecture/module_boundaries.rs`; those are the
+  source of truth for this line, and a recorded exception would appear in
+  `architecture-debt.toml` (module boundary section).
 - The crate is forbidden to depend on provider implementations, secret stores,
   `rusqlite`, `reqwest`, `tokio` or OS APIs. Verified by the per-crate policy
   in `apps/cli/src/deps.rs`.
-- File-size policy: every production file is `<= 700 LOC`.
+- File-size policy: every production file is `<= 1000 LOC`, and `<= 700` is the
+  review threshold. What is *enforced* is `tests/architecture/file_size.rs`:
+  `> 1000` fails unless the file is listed in `architecture-debt.toml` with a
+  `baseline_loc` ceiling it may only shrink from, and the `701-1000` band only
+  warns. Files over 700 are therefore tracked by that list, not by this line —
+  read `architecture-debt.toml` (file-size section) for the current set.
 - The P05–P13 compatibility bridges (`wind-model-gateway`,
   `wind-model-catalog`, `wind-contracts`) no longer exist; callers import
   `wind_model::*` directly.
@@ -85,7 +97,9 @@ kernel  <-  domain/  <-  catalog/  <-  ports/  <-  routing/  <-  streaming/  <- 
 | I04: provider fields schema-validated | `domain/request.rs` (`ProviderOptions::validate`) |
 | I05: gateway never executes a tool | no tool executor exists in this crate |
 | I13: fragmentation does not change canonical output | `streaming/assembler.rs` (accumulators keyed by index) |
-| I14: missing usage is UNKNOWN, never zero | `domain/response.rs`, tests in `catalog` and `gateway_pipeline` |
+| I14: missing usage is `Estimated` or `UNKNOWN`, never `0` | `domain/response.rs` (`ESTIMATED_COST_SOURCE`, `Usage::reported_cost_usd`), `streaming/assembler.rs` (`apply_usage_estimate`), `wind-router/src/budget.rs` (`BudgetHold::settle`), tests in `usage_estimation` and `catalog` |
+| I14: an estimate is never billing evidence | `domain/response.rs` (`reported_cost_usd` refuses `ESTIMATED_COST_SOURCE`), `wind-router/src/budget.rs` (estimated cost stays unresolved for H5) |
+| I14: the paid-access gate reads only the catalog, never usage | `routing/access.rs` (`decide_at` → `ModelRecord::effective_cost_class`), `domain/pricing.rs` (`pricing_cost_class`), test `usage_estimation::a_wildly_wrong_estimate_never_moves_the_paid_gate` |
 | P35: tool-call emission forbids retry/stitch | `application/error.rs` (`FailurePhase::ToolCallEmitted`), `application/dispatch.rs` |
 | P35: rate limits/outages never hammer a provider | `routing/health.rs`, `application/dispatch.rs`, `tests/provider_reliability.rs` |
 | P35: exhaustion is one deterministic bounded failure | `application/dispatch.rs` (`exhausted`), `application/error.rs` (`routes` diagnostics) |

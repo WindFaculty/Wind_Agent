@@ -49,6 +49,24 @@ fn journal_snapshot(path: &Path) -> wind_router::BudgetSnapshot {
         .expect("snapshot journal")
 }
 
+/// Stand in for the heartbeat grace elapsing after a process died (H8).
+///
+/// A generation is alive while it keeps stamping a heartbeat from `reserve()`, and
+/// a router that aborts leaves a fresh one behind, so `load()` leaves its rows
+/// `Held` until the grace passes. That is the intended behaviour — a booting peer
+/// must not touch a peer that is still admitting — and a test cannot wait fifteen
+/// minutes for it. Ageing the heartbeat row is exactly what the elapsed time
+/// would do, and it is the only clock these tests do not control.
+fn expire_generation_heartbeats(path: &Path) {
+    rusqlite::Connection::open(path)
+        .expect("open the journal file")
+        .execute(
+            "UPDATE router_budget_generations SET heartbeat_at_utc = '2000-01-01T00:00:00Z'",
+            [],
+        )
+        .expect("age every generation heartbeat");
+}
+
 fn wait_terminal(router: &ChildRouter, id: &str) -> wind_router::RequestStatusResponse {
     let admin = router.admin();
     wait_until(
@@ -117,6 +135,7 @@ fn p02_a06_crash_after_reserve_keeps_the_hold_and_blocks_overspend() {
 
     // The durable journal kept the hold. Reading it now converts the dead
     // process's Held row into an Unknown upper bound.
+    expire_generation_heartbeats(&ledger);
     let state = journal_state(&ledger);
     assert_eq!(state.settled_usd, 0.0);
     assert_eq!(state.unresolved.len(), 1, "{state:?}");
@@ -196,6 +215,7 @@ fn p02_a06_crash_after_provider_before_settlement_does_not_free_budget() {
     );
 
     std::thread::sleep(Duration::from_millis(1300));
+    expire_generation_heartbeats(&ledger);
     let state = journal_state(&ledger);
     assert_eq!(state.settled_usd, 0.0, "the cost was never committed");
     assert_eq!(state.unresolved.len(), 1, "{state:?}");

@@ -322,6 +322,16 @@ fn validate(
         }
         agent.context_strategy = strategy;
     }
+    if let Some(route) = a.model_route {
+        if !MODEL_ROUTES.contains(&route.as_str()) {
+            return Err(
+                ConfigError::validation("agent.model_route", "unknown model route")
+                    .with_expected(MODEL_ROUTES.join("|"))
+                    .with_actual(route),
+            );
+        }
+        agent.model_route = route;
+    }
     agent.product_instruction = a.product_instruction;
     agent.workspace_instruction = a.workspace_instruction;
 

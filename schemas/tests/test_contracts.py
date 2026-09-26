@@ -11,6 +11,7 @@ Evidence: evidence/g00/contracts/run.json
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -428,3 +429,61 @@ def test_t06_ipc_malformed(recorder, validator_factory):
         else "; ".join(failures),
     )
     assert not failures
+
+
+# Regex canonical: `^{prefix}[A-Za-z0-9_-]{1,max_body}$`.
+# Việc có class trong ngoặc là BẮT BUỘC — thiếu nó, `{1,max_body}` sẽ bám vào
+# ký tự literal cuối prefix (`_` của `ses_`) và pattern chỉ khớp
+# "ses" + 1..N dấu gạch dưới, từ chối 100% ID thật. Đây là lỗi đã từng xảy ra.
+ID_PATTERN_SHAPE = re.compile(
+    r"\^([A-Za-z0-9_-]*)\[A-Za-z0-9_-\]\{1,(\d+)\}\$$"
+)
+
+
+def test_t07_id_patterns_semantic(recorder, schemas):
+    """ID schema phải chấp nhận đúng alphabet mà wind_kernel::validate_id chấp nhận.
+
+    Đây là gate ngữ nghĩa: byte-compare drift test không bắt được pattern sai.
+    """
+    import jsonschema
+
+    doc = schemas[0]["ids.schema.json"]
+    defs = doc["$defs"]
+    failures = []
+    checked = 0
+
+    for name, spec in defs.items():
+        pattern = spec.get("pattern", "")
+        shaped = ID_PATTERN_SHAPE.match(pattern)
+        if shaped is None:
+            failures.append(f"{name}: pattern khong co character class: {pattern}")
+            continue
+        prefix, max_body = shaped.group(1), int(shaped.group(2))
+
+        validator = jsonschema.Draft202012Validator(spec)
+        good = f"{prefix}01J8Z5C9K2"
+        # Biên: body >= 1, <= max_body, chỉ alphabet ascii alnum + _ + -
+        cases = [
+            (good, True, "ULID body"),
+            (prefix + "a" * max_body, True, "body dai toi da"),
+            (prefix, False, "body rong"),
+            (prefix + "a" * (max_body + 1), False, "body qua dai"),
+            (prefix + "01J8!Z5", False, "ky tu ngoai alphabet"),
+            (prefix + "01J8Z5K2 extra", False, "co dau cach"),
+            ("xxx" + good, False, "sai prefix"),
+        ]
+        for value, expected, why in cases:
+            got = validator.is_valid(value)
+            checked += 1
+            if got != expected:
+                failures.append(
+                    f"{name}: {why!r} -> {value!r} expect={expected} got={got}"
+                )
+
+    recorder(
+        "T07",
+        "ID schema pattern chap nhan dung alphabet cua wind_kernel::validate_id",
+        not failures,
+        f"pass {checked}/{checked}" if not failures else "; ".join(failures[:8]),
+    )
+    assert not failures, "; ".join(failures[:8])

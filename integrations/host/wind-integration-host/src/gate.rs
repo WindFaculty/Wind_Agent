@@ -1,4 +1,4 @@
-﻿//! The single execution gate (WA05.P2.T1).
+//! The single execution gate (WA05.P2.T1).
 //!
 //! Every app tool, MCP call, script and skill dispatches through this one
 //! pipeline:
@@ -390,7 +390,12 @@ impl ExecutionGate {
                 lease_id: Some(lease.lease_id.clone()),
                 fencing_token: Some(lease.fencing_token),
             };
-            match revalidate_grant(&context.grants, &authorization, context.now_ms, lease_active) {
+            match revalidate_grant(
+                &context.grants,
+                &authorization,
+                context.now_ms,
+                lease_active,
+            ) {
                 Revalidation::Valid => {}
                 other => {
                     let reason = format!("{other:?}");
@@ -471,7 +476,12 @@ impl ExecutionGate {
                 } else {
                     EffectStatus::Committed
                 };
-                success_receipt(request, &adapter_version, observation.clone(), effect_status)
+                success_receipt(
+                    request,
+                    &adapter_version,
+                    observation.clone(),
+                    effect_status,
+                )
             }
             AdapterOutcome::NoEffect { observed_at } => success_receipt(
                 request,
@@ -596,7 +606,9 @@ impl ExecutionGate {
         self.store
             .update_phase(&request.operation_id, GatePhase::Verified)
             .map_err(map_store_error)?;
-        self.store.put_receipt(receipt.clone()).map_err(map_store_error)?;
+        self.store
+            .put_receipt(receipt.clone())
+            .map_err(map_store_error)?;
         phases.push(GatePhase::Receipted);
         phases.push(GatePhase::Verified);
         phases.push(GatePhase::EvidenceRecorded);
@@ -660,9 +672,7 @@ impl ExecutionGate {
         error: GateError,
     ) -> Result<GateOutcome, GateError> {
         let reconcile = receipt.needs_reconcile();
-        self.store
-            .put_receipt(receipt)
-            .map_err(map_store_error)?;
+        self.store.put_receipt(receipt).map_err(map_store_error)?;
         phases.push(GatePhase::Receipted);
         phases.push(GatePhase::EvidenceRecorded);
         if !keep_occupancy {
@@ -698,9 +708,7 @@ impl ExecutionGate {
             .operation(operation_id)
             .map_err(map_store_error)?
             .ok_or_else(|| GateError::OperationNotFound(operation_id.to_string()))?;
-        self.store
-            .put_receipt(receipt)
-            .map_err(map_store_error)?;
+        self.store.put_receipt(receipt).map_err(map_store_error)?;
         self.store
             .update_phase(operation_id, GatePhase::Verified)
             .map_err(map_store_error)?;
@@ -744,7 +752,10 @@ pub fn resolve_resource_name(
     arguments: &serde_json::Value,
 ) -> Result<String, GateError> {
     let name = requirement.name.trim();
-    if let Some(field) = name.strip_prefix("{{").and_then(|rest| rest.strip_suffix("}}")) {
+    if let Some(field) = name
+        .strip_prefix("{{")
+        .and_then(|rest| rest.strip_suffix("}}"))
+    {
         let field = field.trim();
         return arguments
             .get(field)
@@ -764,7 +775,8 @@ pub fn resolve_resource_name(
 /// arbiter. The composition root uses the same function to build grants, so a
 /// granted resource can never drift from the leased one.
 pub fn canonical_resource(kind: &str, raw_name: &str) -> Result<String, GateError> {
-    let kind = resource_kind(kind).ok_or_else(|| GateError::UnknownResourceKind(kind.to_string()))?;
+    let kind =
+        resource_kind(kind).ok_or_else(|| GateError::UnknownResourceKind(kind.to_string()))?;
     canonicalize(kind, raw_name)
         .map(|key| key.as_string())
         .map_err(map_resource_error)

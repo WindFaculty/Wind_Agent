@@ -13,6 +13,7 @@ SCHEMA_FILES = [
     "command-envelope.schema.json",
     "event-envelope.schema.json",
     "errors.schema.json",
+    "ids.schema.json",
     "ipc-v1.schema.json",
 ]
 EVIDENCE_PATH = ROOT / "evidence" / "g00" / "contracts" / "run.json"

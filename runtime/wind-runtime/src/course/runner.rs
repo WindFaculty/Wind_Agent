@@ -128,7 +128,11 @@ mod tests {
     #[test]
     fn a_real_command_reports_its_exit_code() {
         let dir = tempfile::tempdir().unwrap();
-        materialize(dir.path(), &[CodeFile::new("notes.txt", "hello-from-worktree")]).unwrap();
+        materialize(
+            dir.path(),
+            &[CodeFile::new("notes.txt", "hello-from-worktree")],
+        )
+        .unwrap();
         let found = run_command(
             "powershell -NoProfile -Command \"if (Select-String -Quiet -Path 'notes.txt' -Pattern 'hello-from-worktree') { exit 0 } else { exit 1 }\"",
             dir.path(),

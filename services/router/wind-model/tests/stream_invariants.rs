@@ -188,6 +188,10 @@ fn request(timeouts: RequestTimeouts) -> ModelRequest {
 }
 
 fn gateway(port: Arc<InvariantPort>) -> ModelGatewayService {
+    gateway_with_cap(port, 5_000)
+}
+
+fn gateway_with_cap(port: Arc<InvariantPort>, cap_ms: u64) -> ModelGatewayService {
     ModelGatewayService::new(
         Arc::new(StaticModelCatalog::builtin()),
         GatewayConfig {
@@ -206,7 +210,7 @@ fn gateway(port: Arc<InvariantPort>) -> ModelGatewayService {
             limits: GatewayLimits {
                 max_input_tokens: Some(100_000),
                 max_output_tokens: Some(4_096),
-                max_request_duration_ms: 5_000,
+                max_request_duration_ms: cap_ms,
                 max_concurrent_requests: 2,
                 acquire_timeout_ms: 500,
                 max_estimated_cost_usd: None,
@@ -219,7 +223,8 @@ fn gateway(port: Arc<InvariantPort>) -> ModelGatewayService {
             fallback_enabled: false,
             buffer_events: 64,
             reliability: wind_model::routing::ReliabilityPolicy::default(),
-            access: wind_model::routing::ModelAccessPolicy::default(),
+            // Data age is out of scope here — see provider_reliability.rs.
+            access: wind_model::routing::ModelAccessPolicy::default().with_pricing_ttl_ms(None),
         },
         vec![port],
         Arc::new(NoCredentials),
@@ -256,6 +261,42 @@ fn reasoning_deltas_count_as_stream_activity() {
     assert_eq!(outcome.response.text, "done");
     assert_eq!(outcome.response.reasoning, "thinking 1thinking 2thinking 3");
     assert_eq!(collector.terminal_count(), 1);
+}
+
+/// Invariant #6 (P40): `gateway.max_request_duration_ms` CLAMPS the requested
+/// overall deadline. The qwen3.8-flash campaign configured a 600s per-instance
+/// deadline under a 120s gateway cap, so every request was cut at 120s
+/// (`elapsed_ms=120005`) and 28 of 49 tasks failed as `FAIL_MODEL_LATENCY` on a
+/// healthy stream. The cap is a correct safety limit; what must never happen
+/// again is it silently deciding the deadline, so the precedence is pinned here
+/// and the gateway logs `gateway.overall_timeout_capped` when it bites.
+#[test]
+fn gateway_cap_clamps_an_explicit_longer_request_deadline() {
+    // 20 reasoning steps x 25ms = ~500ms of healthy streaming that produces no
+    // visible token. Under the 150ms cap the request must die at the cap; with
+    // the requested 60s deadline honoured it would have completed.
+    let steps = (0..20)
+        .map(|index| Step::Reasoning(format!("thinking {index}")))
+        .chain(std::iter::once(Step::Text("done".to_string())))
+        .chain(std::iter::once(Step::Complete))
+        .collect();
+    let service = gateway_with_cap(Arc::new(InvariantPort { steps }), 150);
+    let timeouts = RequestTimeouts {
+        overall_timeout_ms: Some(60_000),
+        ..RequestTimeouts::default()
+    };
+    let mut collector = Collector::default();
+    let started = std::time::Instant::now();
+    let result = service.stream(&request(timeouts), &mut collector, &CancelToken::new());
+    let elapsed = started.elapsed();
+    assert!(
+        result.is_err(),
+        "the 150ms gateway cap must fire before the port's ~500ms of work finishes"
+    );
+    assert!(
+        elapsed < std::time::Duration::from_millis(2_000),
+        "the cap must end the request promptly, took {elapsed:?}"
+    );
 }
 
 /// Invariant #5 (success path): exactly one terminal event.
@@ -517,4 +558,123 @@ fn graceful_stream_cancel_yields_cancelled_event() {
         0,
         "cancellation must not surface a spurious completion"
     );
+}
+
+/// A provider that accepts the request (`Started`) and then never emits
+/// anything again. `InvariantPort` cannot express this: every scripted step
+/// either produces a content event or returns, and an empty script ends the
+/// stream (`RecvTimeoutError::Disconnected`) instead of leaving it silent.
+struct SilentPort;
+
+impl ProviderPort for SilentPort {
+    fn provider_id(&self) -> &str {
+        "scripted"
+    }
+
+    fn protocol(&self) -> ProviderProtocol {
+        ProviderProtocol::Scripted
+    }
+
+    fn stream(
+        &self,
+        request: &AdapterRequest,
+        _credential: Option<&CredentialMaterial>,
+        sink: &mut dyn StreamSink,
+        cancel: &CancelToken,
+    ) -> Result<(), ProviderError> {
+        sink.emit(ModelStreamEvent::Started {
+            request_id: request.request_id.clone(),
+            provider: "scripted".to_string(),
+            model_id: request.model_id.clone(),
+            attempt: request.attempt,
+            at: wind_model::domain::Timestamp::now_utc(),
+        })?;
+        while !cancel.is_cancelled() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Err(ProviderError::cancelled())
+    }
+}
+
+/// Same gateway wiring as `gateway_with_cap`, but for an arbitrary port: the
+/// silence this test needs cannot be scripted through `InvariantPort`.
+fn gateway_of(port: Arc<dyn ProviderPort>) -> ModelGatewayService {
+    ModelGatewayService::new(
+        Arc::new(StaticModelCatalog::builtin()),
+        GatewayConfig {
+            instances: vec![ProviderInstanceConfig {
+                instance_id: ProviderInstanceId::new("scripted-main"),
+                provider_id: "scripted".to_string(),
+                protocol: ProviderProtocol::Scripted,
+                endpoint: None,
+                credential_ref: None,
+                model_id: "scripted/main".to_string(),
+                fallback_model_ids: Vec::new(),
+                timeouts: RequestTimeouts::default(),
+                max_output_tokens: None,
+            }],
+            default_instance_id: None,
+            limits: GatewayLimits {
+                max_output_tokens: Some(4_096),
+                acquire_timeout_ms: 500,
+                ..GatewayLimits::default()
+            },
+            // One physical attempt: a retried timeout would double the elapsed
+            // time and blur the first-token/idle signature under test.
+            retry: RetryPolicy {
+                max_attempts: 1,
+                ..RetryPolicy::default()
+            },
+            fallback_enabled: false,
+            buffer_events: 64,
+            reliability: wind_model::routing::ReliabilityPolicy::default(),
+            // This test is about timeout selection, not pricing evidence: an
+            // unbounded TTL keeps the scripted model's `Free` class trusted so
+            // the request actually reaches a provider.
+            access: wind_model::routing::ModelAccessPolicy::default().with_pricing_ttl_ms(None),
+        },
+        vec![port],
+        Arc::new(NoCredentials),
+        Arc::new(FixedIds(AtomicU64::new(0))),
+    )
+}
+
+/// Invariant #7 (P03): `Started` is not stream activity. A provider that
+/// accepted the request and then went silent must fail at
+/// `first_token_timeout_ms`; treating `Started` as activity made it wait out
+/// the whole (twice as large) `idle_timeout_ms` budget instead, so the
+/// operator-configured first-token timeout never fired.
+#[test]
+fn first_token_timeout_fires_when_provider_starts_then_goes_silent() {
+    const FIRST_TOKEN_MS: u64 = 60;
+    const IDLE_MS: u64 = 1_200;
+    let service = gateway_of(Arc::new(SilentPort));
+    let timeouts = RequestTimeouts {
+        first_token_timeout_ms: Some(FIRST_TOKEN_MS),
+        idle_timeout_ms: Some(IDLE_MS),
+        overall_timeout_ms: Some(5_000),
+        ..RequestTimeouts::default()
+    };
+    let mut collector = Collector::default();
+    let error = service
+        .stream(&request(timeouts), &mut collector, &CancelToken::new())
+        .expect_err("a provider that never produces content cannot succeed");
+
+    assert_eq!(error.error.kind, ProviderErrorKind::Timeout);
+    let attempt = error
+        .attempts
+        .first()
+        .expect("the failed attempt is recorded in the error provenance");
+    // Dispatch happened and the stream opened, but nothing was ever produced.
+    assert_eq!(
+        attempt.phase,
+        Some(wind_model::application::FailurePhase::RequestSent)
+    );
+    assert!(
+        attempt.elapsed_ms < IDLE_MS,
+        "the request burned the {IDLE_MS}ms idle budget ({}) instead of failing at \
+         the {FIRST_TOKEN_MS}ms first-token timeout: `Started` was counted as activity",
+        attempt.elapsed_ms
+    );
+    assert_eq!(collector.terminal_count(), 1);
 }

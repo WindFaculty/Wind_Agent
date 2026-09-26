@@ -217,8 +217,16 @@ impl GraderBoundary {
             ("oracle", ProtectedArea::GroundTruth, "oracle"),
             ("holdout", ProtectedArea::GroundTruth, "holdout oracle"),
             ("harness", ProtectedArea::Harness, "test harness"),
-            ("promotion", ProtectedArea::PromotionRecords, "promotion records"),
-            ("promotions", ProtectedArea::PromotionRecords, "promotion records"),
+            (
+                "promotion",
+                ProtectedArea::PromotionRecords,
+                "promotion records",
+            ),
+            (
+                "promotions",
+                ProtectedArea::PromotionRecords,
+                "promotion records",
+            ),
         ] {
             if segments.contains(&segment) {
                 return Some((area, format!("path targets the {reason}")));
@@ -458,7 +466,10 @@ mod tests {
         let patch = CandidatePatch::beta(
             "c1",
             "sha256:c1",
-            vec![PatchFile::new("evaluation/grader/oracle.json", "sha256:evil")],
+            vec![PatchFile::new(
+                "evaluation/grader/oracle.json",
+                "sha256:evil",
+            )],
         );
         let error = boundary.attempt_patch(&patch).unwrap_err();
         assert_eq!(error.area, ProtectedArea::Grader);

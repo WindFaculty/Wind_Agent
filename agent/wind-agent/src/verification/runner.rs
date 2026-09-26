@@ -257,11 +257,7 @@ impl VerifierPort for VerificationRunner {
 /// or unlaunched effect carries a typed error and no exit evidence.
 fn check_not_executed(result: &ToolResult) -> Option<String> {
     if let Some(error) = &result.error {
-        return Some(format!(
-            "{}: {}",
-            error.code.as_str(),
-            error.message_safe
-        ));
+        return Some(format!("{}: {}", error.code.as_str(), error.message_safe));
     }
     let state = result
         .output

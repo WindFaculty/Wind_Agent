@@ -106,6 +106,10 @@ impl AttemptLedger {
     }
 
     /// Check the budget and reserve one physical attempt on `route`.
+    ///
+    /// All-or-nothing: on `Err` no counter has been mutated. A refused switch
+    /// burns no provider or model switch token and abandons no route, so the
+    /// caller can keep trying candidates without the budget silently tightening.
     pub fn authorize(&mut self, route: &RouteKey, now: Instant) -> Result<(), BudgetRejection> {
         if now >= self.deadline {
             return Err(BudgetRejection::DeadlineExceeded);
@@ -119,16 +123,18 @@ impl AttemptLedger {
                 return Err(BudgetRejection::RouteAlreadyAbandoned);
             }
             let last = self.last_route.as_ref().expect("checked above");
-            if last.provider_id != route.provider_id {
-                if self.provider_switches >= self.budget.max_provider_switches {
-                    return Err(BudgetRejection::ProviderSwitchesExhausted);
-                }
+            let provider_switch = last.provider_id != route.provider_id;
+            let model_switch = last.model_id != route.model_id;
+            if provider_switch && self.provider_switches >= self.budget.max_provider_switches {
+                return Err(BudgetRejection::ProviderSwitchesExhausted);
+            }
+            if model_switch && self.model_switches >= self.budget.max_model_switches {
+                return Err(BudgetRejection::ModelSwitchesExhausted);
+            }
+            if provider_switch {
                 self.provider_switches += 1;
             }
-            if last.model_id != route.model_id {
-                if self.model_switches >= self.budget.max_model_switches {
-                    return Err(BudgetRejection::ModelSwitchesExhausted);
-                }
+            if model_switch {
                 self.model_switches += 1;
             }
             self.abandoned.insert(last.clone());
@@ -265,5 +271,84 @@ mod tests {
             Err(BudgetRejection::DeadlineExceeded)
         );
         assert_eq!(ledger.total_attempts(), 0);
+    }
+
+    #[test]
+    fn rejected_switch_does_not_burn_switch_tokens() {
+        let (mut ledger, now) = ledger(10);
+        let a = route("a", "p1", "m1");
+        let b = route("b", "p1", "m2");
+        let c = route("c", "p2", "m2");
+        let d = route("d", "p2", "m3");
+        for r in [&a, &b, &c, &d] {
+            ledger.authorize(r, now).unwrap();
+        }
+        assert_eq!(ledger.provider_switches(), 1);
+        assert_eq!(ledger.model_switches(), 2);
+        let refused = route("e", "p3", "m4");
+        assert_eq!(
+            ledger.authorize(&refused, now),
+            Err(BudgetRejection::ModelSwitchesExhausted)
+        );
+        assert_eq!(ledger.provider_switches(), 1);
+        assert_eq!(ledger.model_switches(), 2);
+        assert_eq!(ledger.total_attempts(), 4);
+        assert_eq!(ledger.attempts_for_route(&refused), 0);
+        assert_eq!(ledger.history(), &[a, b, c, d]);
+    }
+
+    #[test]
+    fn model_switch_rejection_keeps_the_provider_switch_token() {
+        let (mut ledger, now) = ledger(10);
+        let a = route("a", "p1", "m1");
+        let b = route("b", "p1", "m2");
+        let c = route("c", "p2", "m2");
+        let d = route("d", "p2", "m3");
+        for r in [&a, &b, &c, &d] {
+            ledger.authorize(r, now).unwrap();
+        }
+        // The model budget binds while the provider budget still has room, so this
+        // refusal must not spend the provider token.
+        let refused = route("e", "p3", "m4");
+        assert_eq!(
+            ledger.authorize(&refused, now),
+            Err(BudgetRejection::ModelSwitchesExhausted)
+        );
+        let f = route("f", "p3", "m3");
+        ledger.authorize(&f, now).unwrap();
+        assert_eq!(ledger.provider_switches(), 2);
+        assert_eq!(ledger.model_switches(), 2);
+        let g = route("g", "p4", "m3");
+        assert_eq!(
+            ledger.authorize(&g, now),
+            Err(BudgetRejection::ProviderSwitchesExhausted)
+        );
+    }
+
+    #[test]
+    fn refused_switch_does_not_abandon_the_previous_route() {
+        let (mut ledger, now) = ledger(10);
+        let a = route("a", "p1", "m1");
+        let b = route("b", "p1", "m2");
+        let c = route("c", "p2", "m2");
+        let d = route("d", "p2", "m3");
+        for r in [&a, &b, &c, &d] {
+            ledger.authorize(r, now).unwrap();
+        }
+        let refused = route("e", "p3", "m4");
+        assert_eq!(
+            ledger.authorize(&refused, now),
+            Err(BudgetRejection::ModelSwitchesExhausted)
+        );
+        // `d` is still the live route and still usable.
+        ledger.authorize(&d, now).unwrap();
+        let f = route("f", "p3", "m3");
+        ledger.authorize(&f, now).unwrap();
+        assert_eq!(ledger.history(), &[a, b, c, d.clone(), d.clone(), f]);
+        // Abandoning `d` is the successful switch's doing, not the refusal's.
+        assert_eq!(
+            ledger.authorize(&d, now),
+            Err(BudgetRejection::RouteAlreadyAbandoned)
+        );
     }
 }

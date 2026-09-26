@@ -97,16 +97,13 @@ pub(crate) fn resolve_symbol<'a>(
 ) -> Option<&'a SymbolRecord> {
     let query = query.trim();
     let normalized = path.map(normalize_path);
-    index
-        .definition(query)
-        .into_iter()
-        .find(|symbol| {
-            !is_control_path(&symbol.path)
-                && match &normalized {
-                    Some(path) => &symbol.path == path,
-                    None => true,
-                }
-        })
+    index.definition(query).into_iter().find(|symbol| {
+        !is_control_path(&symbol.path)
+            && match &normalized {
+                Some(path) => &symbol.path == path,
+                None => true,
+            }
+    })
 }
 
 fn symbol_not_found(query: &str) -> ToolOutcome {

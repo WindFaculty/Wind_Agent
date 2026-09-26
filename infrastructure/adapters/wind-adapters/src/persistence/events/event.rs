@@ -1,7 +1,7 @@
 //! Durable event append and replay reads.
 
 use crate::persistence::rows::*;
-use wind_kernel::{CorrelationId, EventId, SessionId, Timestamp};
+use wind_kernel::{CommandId, CorrelationId, EventId, SessionId, Timestamp};
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,7 +12,7 @@ pub struct EventRow {
     pub kind: String,
     pub schema_version: u32,
     pub correlation_id: CorrelationId,
-    pub causation_id: Option<String>,
+    pub causation_id: Option<CommandId>,
     pub occurred_at: Timestamp,
     pub durability: String,
     pub payload: String,
@@ -35,7 +35,7 @@ impl EventRepository {
                     row.kind,
                     row.schema_version,
                     row.correlation_id.as_str(),
-                    row.causation_id,
+                    row.causation_id.as_ref().map(|c| c.as_str()),
                     row.occurred_at.to_rfc3339_utc(),
                     row.durability,
                     row.payload
@@ -147,7 +147,9 @@ fn map_event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<EventRow>> 
             schema_version,
             correlation_id: CorrelationId::new(correlation_id)
                 .map_err(|e| corrupt("correlation_id", e.to_string()))?,
-            causation_id,
+            causation_id: causation_id
+                .map(|raw| CommandId::new(raw).map_err(|e| corrupt("causation_id", e.to_string())))
+                .transpose()?,
             occurred_at: parse_timestamp(occurred_at)?,
             durability,
             payload,

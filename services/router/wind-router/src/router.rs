@@ -34,9 +34,9 @@ use crate::pool::{AcquireOutcome, CredentialLease, CredentialPool};
 use crate::protocol::{CreateRequest, RequestStatusResponse, SubmitOutcome};
 use crate::retention::RetentionPolicy;
 use crate::runner_support::{
-    acquire_turn_until, await_dispatch, budget_exhausted_error, finalize_attempt_timeout,
-    is_terminal, pool_error, quota_wait_error, record_pool_failure, sleep_backoff, stop_boundary,
-    wait_for_pool_change, DispatchCompletion, TurnWait,
+    acquire_turn_until, await_dispatch, budget_exhausted_error, feed_pool_outcome,
+    finalize_attempt_timeout, is_terminal, pool_error, quota_wait_error, sleep_backoff,
+    stop_boundary, wait_for_pool_change, DispatchCompletion, TurnWait,
 };
 use crate::state::{RequestRegistry, RunInput};
 use crate::timeout::{
@@ -121,8 +121,11 @@ impl GatewayConsumer for RegistryConsumer {
 
 /// Reload hook for the effective policy (P02 item 8). The production
 /// implementation re-reads the router configuration file, revalidates it and
-/// applies the quota/budget knobs for future admissions; it returns the new
-/// revision. In-flight requests keep the revision they were admitted under.
+/// applies the reloadable knobs (quota, budget cap/in-flight) for future
+/// admissions; it returns the new revision. It returns `Err` when the file
+/// carries a change the hook cannot apply, so a reload never reports success
+/// for a configuration that was not taken up. In-flight requests keep the
+/// revision they were admitted under.
 pub trait PolicyReload: Send + Sync {
     fn reload(&self) -> Result<u64, String>;
 }
@@ -291,8 +294,9 @@ impl RouterService {
     }
 
     /// Reload the effective policy from the source configuration. Returns the
-    /// new revision; `None` when no reload hook is attached (in-memory/unit
-    /// services).
+    /// new revision; `Err` when the hook could not apply the whole file, which
+    /// the admin endpoint surfaces as a rejection rather than a success.
+    /// `None` when no reload hook is attached (in-memory/unit services).
     pub fn reload(&self) -> Result<Option<u64>, String> {
         match &self.reload {
             Some(reload) => {
@@ -537,14 +541,7 @@ async fn run_request(
     // request so a bounded retry stays covered by the retry cushion. It settles
     // exactly once: with the observed usage on success, or with the reserved
     // upper bound (conservative) if the runner stops early for any reason.
-    let mut budget_hold = match reserve_budget(
-        &budget,
-        &estimator,
-        &scope,
-        &request_id,
-        policy,
-        registry.generation(),
-    ) {
+    let mut budget_hold = match reserve_budget(&budget, &estimator, &scope, &request_id, policy) {
         Ok(hold) => hold,
         Err(error) => {
             registry.finish_failure(
@@ -666,14 +663,14 @@ async fn run_request(
                             // logical deadline. Typed `QuotaWaitTimeout`; no
                             // attempt is opened that cannot finish in time.
                             stop_boundary(
-                        &registry,
-                        &request_id,
-                        clock.as_ref(),
-                        TimeoutKind::QuotaWaitTimeout,
-                        runner_started_at,
-                        runner_started_monotonic,
-                        &scope.model_id,
-                    )?;
+                                &registry,
+                                &request_id,
+                                clock.as_ref(),
+                                TimeoutKind::QuotaWaitTimeout,
+                                runner_started_at,
+                                runner_started_monotonic,
+                                &scope.model_id,
+                            )?;
                         }
                         return Ok(());
                     }
@@ -688,9 +685,10 @@ async fn run_request(
                     if is_terminal(&registry, &request_id)? {
                         return Ok(());
                     }
-                    if !registry.activate_ready(&request_id)? {
-                        return Ok(());
-                    }
+                    // Same as the backoff path below: a false here means "still
+                    // parked" as often as it means "terminal", and abandoning a
+                    // parked request loses it. Re-drive; the loop head re-checks.
+                    let _ready = registry.activate_ready(&request_id)?;
                     continue;
                 }
             }
@@ -831,22 +829,17 @@ async fn run_request(
             return Ok(());
         }
 
-        // Feed the pool so a rate limit or auth failure changes future
-        // selection, then release the transport turn (and lease) *before* any
-        // sleep: a waiting request must not hold a provider slot. A router-owned
-        // timeout is never recorded as a provider/credential failure (Phase 5
-        // circuit-breaker rule).
-        if let (Some(pool), Some(held)) = (&pool, &lease) {
-            match &completion {
-                DispatchCompletion::Finished(Ok(_)) => {
-                    pool.record_success(held.credential_id(), Timestamp::now_utc())
-                }
-                DispatchCompletion::Finished(Err(error)) if timed_out.is_none() => {
-                    record_pool_failure(pool, held, &error.error)
-                }
-                _ => {}
-            }
-        }
+        // Feed the pool so a rate limit or auth failure changes future selection
+        // and a success banks its observed usage, then release the transport turn
+        // (and lease) *before* any sleep: a waiting request must not hold a
+        // provider slot.
+        feed_pool_outcome(
+            pool.as_deref(),
+            lease.as_ref(),
+            &completion,
+            timed_out,
+            &scope.model_id,
+        );
         drop(lease.take());
         drop(turn);
         match completion {
@@ -858,8 +851,9 @@ async fn run_request(
                 };
                 // Settle the budget with the provider-reported cost when present;
                 // otherwise keep the reserved upper bound (never under-count a
-                // successful, potentially billable call).
-                budget_hold.settle(outcome.response.usage.cost_usd);
+                // successful, potentially billable call). An estimated cost is
+                // best-effort reporting, never a settlement (Phase 5 §6.3).
+                budget_hold.settle(&outcome.response.usage);
                 registry.finish_success(
                     &request_id,
                     generation,
@@ -956,13 +950,17 @@ async fn run_request(
                 }
                 if delay_ms > 0 {
                     sleep_backoff(next, &cancel).await;
-                    if cancel.is_cancelled() {
-                        return Ok(());
-                    }
                 }
-                if !registry.activate_ready(&request_id)? {
-                    return Ok(());
-                }
+                // `activate_ready` transitions the request when its retry is due,
+                // so the call stays; only its `false` branch was the bug. It is
+                // false both when the request is terminal and when it is merely
+                // still parked (backoff not elapsed, quota wait not due), and
+                // returning here stranded the second case: nothing in the service
+                // re-drives a parked request except `recover()` on restart, so the
+                // client waited for an event that never came. The loop head
+                // re-checks terminality and the deadline, so re-driving is safe
+                // and re-parks properly instead of spinning.
+                let _ready = registry.activate_ready(&request_id)?;
                 continue;
             }
             DispatchCompletion::WorkerFailed(message) => {
@@ -987,4 +985,3 @@ async fn run_request(
         }
     }
 }
-

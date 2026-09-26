@@ -5,14 +5,10 @@
 //! `None`/UNKNOWN: a missing price is never treated as `0 USD`.
 
 pub mod error;
-pub mod google_quota;
 pub mod static_catalog;
 pub mod target_models;
 
 pub use error::CatalogError;
-pub use google_quota::{
-    google_quota_snapshot, GoogleModelQuota, GoogleQuotaSnapshot, QuotaCeiling,
-};
 pub use static_catalog::{
     ModelRecord, ProviderProtocol, ProviderRecord, ResolvedModel, StaticModelCatalog,
 };

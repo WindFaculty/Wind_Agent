@@ -114,50 +114,47 @@ impl ProviderPort for OpenRouterAdapter {
             .clone()
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| self.endpoint.clone());
-        let (capability_request, decision) = match broker
-            .network()
-            .policy()
-            .validate_endpoint(&endpoint)
-        {
-            Ok(host) => {
-                let request = wind_security::CapabilityRequest::new(
-                    format!("provider:{}", self.provider_id),
-                    wind_security::Capability::NetworkProviderRequest,
-                    host.clone(),
-                    serde_json::json!({
-                        "request_id": &request.request_id,
-                        "provider_instance_id": &request.provider_instance_id,
-                        "endpoint": &endpoint,
-                        "attempt": request.attempt,
-                    }),
-                )
-                .with_task(request.request_id.clone());
-                let decision = broker.evaluate(&request);
-                (request, decision)
-            }
-            Err(error) => {
-                let request = wind_security::CapabilityRequest::new(
-                    format!("provider:{}", self.provider_id),
-                    wind_security::Capability::NetworkProviderRequest,
-                    endpoint.clone(),
-                    serde_json::json!({
-                        "request_id": &request.request_id,
-                        "provider_instance_id": &request.provider_instance_id,
-                        "endpoint": &endpoint,
-                        "attempt": request.attempt,
-                    }),
-                )
-                .with_task(request.request_id.clone());
-                let decision = wind_security::CapabilityDecision::deny(
-                    wind_security::Capability::NetworkProviderRequest,
-                    endpoint.clone(),
-                    "deny.network.endpoint",
-                    error,
-                    wind_security::RiskLevel::High,
-                );
-                (request, decision)
-            }
-        };
+        let (capability_request, decision) =
+            match broker.network().policy().validate_endpoint(&endpoint) {
+                Ok(host) => {
+                    let request = wind_security::CapabilityRequest::new(
+                        format!("provider:{}", self.provider_id),
+                        wind_security::Capability::NetworkProviderRequest,
+                        host.clone(),
+                        serde_json::json!({
+                            "request_id": &request.request_id,
+                            "provider_instance_id": &request.provider_instance_id,
+                            "endpoint": &endpoint,
+                            "attempt": request.attempt,
+                        }),
+                    )
+                    .with_task(request.request_id.clone());
+                    let decision = broker.evaluate(&request);
+                    (request, decision)
+                }
+                Err(error) => {
+                    let request = wind_security::CapabilityRequest::new(
+                        format!("provider:{}", self.provider_id),
+                        wind_security::Capability::NetworkProviderRequest,
+                        endpoint.clone(),
+                        serde_json::json!({
+                            "request_id": &request.request_id,
+                            "provider_instance_id": &request.provider_instance_id,
+                            "endpoint": &endpoint,
+                            "attempt": request.attempt,
+                        }),
+                    )
+                    .with_task(request.request_id.clone());
+                    let decision = wind_security::CapabilityDecision::deny(
+                        wind_security::Capability::NetworkProviderRequest,
+                        endpoint.clone(),
+                        "deny.network.endpoint",
+                        error,
+                        wind_security::RiskLevel::High,
+                    );
+                    (request, decision)
+                }
+            };
         if !decision.is_allow() {
             let _ = broker.record_external(
                 &capability_request,
@@ -203,184 +200,185 @@ impl ProviderPort for OpenRouterAdapter {
             })?;
 
         let broker = Arc::clone(broker);
-        let result = runtime.block_on(async move {
-            let body = Self::build_body(request)?;
-            let connect_timeout = Duration::from_millis(
-                request
-                    .timeouts
-                    .connect_timeout_ms
-                    .unwrap_or(DEFAULT_CONNECT_TIMEOUT_MS),
-            );
-            let client = reqwest::Client::builder()
-                .connect_timeout(connect_timeout)
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .map_err(|error| {
-                    ProviderError::new(
-                        wind_model::domain::ProviderErrorKind::ProviderInternal,
-                        format!("cannot build HTTP client: {error}"),
-                    )
-                })?;
-            let url = format!("{}/chat/completions", endpoint.trim_end_matches('/'));
-            let response = client
-                .post(&url)
-                .header("Authorization", format!("Bearer {}", credential.expose()))
-                .header("Content-Type", "application/json")
-                .header("User-Agent", "windagent-g03/0.1")
-                .json(&body)
-                .send()
-                .await
-                .map_err(map_transport_error)?;
-
-            let status = response.status();
-            if !status.is_success() {
-                // Prefer the provider's bounded retry hint when it sent one.
-                let retry_after = parse_retry_after(
-                    response
-                        .headers()
-                        .get(reqwest::header::RETRY_AFTER)
-                        .and_then(|value| value.to_str().ok()),
+        let result = runtime
+            .block_on(async move {
+                let body = Self::build_body(request)?;
+                let connect_timeout = Duration::from_millis(
+                    request
+                        .timeouts
+                        .connect_timeout_ms
+                        .unwrap_or(DEFAULT_CONNECT_TIMEOUT_MS),
                 );
-                let bytes = response.bytes().await.unwrap_or_default();
-                return Err(map_http_error(status.as_u16(), &bytes, retry_after));
-            }
+                let client = reqwest::Client::builder()
+                    .connect_timeout(connect_timeout)
+                    .redirect(reqwest::redirect::Policy::none())
+                    .build()
+                    .map_err(|error| {
+                        ProviderError::new(
+                            wind_model::domain::ProviderErrorKind::ProviderInternal,
+                            format!("cannot build HTTP client: {error}"),
+                        )
+                    })?;
+                let url = format!("{}/chat/completions", endpoint.trim_end_matches('/'));
+                let response = client
+                    .post(&url)
+                    .header("Authorization", format!("Bearer {}", credential.expose()))
+                    .header("Content-Type", "application/json")
+                    .header("User-Agent", "windagent-g03/0.1")
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(map_transport_error)?;
 
-            let overall = Duration::from_millis(
-                request
-                    .timeouts
-                    .overall_timeout_ms
-                    .unwrap_or(DEFAULT_OVERALL_TIMEOUT_MS),
-            );
-            let deadline = tokio::time::Instant::now() + overall;
-            let first_token_timeout = Duration::from_millis(
-                request
-                    .timeouts
-                    .first_token_timeout_ms
-                    .unwrap_or(DEFAULT_FIRST_TOKEN_TIMEOUT_MS),
-            );
-            let idle_timeout = Duration::from_millis(
-                request
-                    .timeouts
-                    .idle_timeout_ms
-                    .unwrap_or(DEFAULT_IDLE_TIMEOUT_MS),
-            );
-
-            let mut response = response;
-            let mut buffer = SseBuffer::new();
-            let mut finish: Option<FinishReason> = None;
-            let mut usage = Usage::default();
-            let mut provider_request_id: Option<String> = None;
-            let mut saw_token = false;
-            // Any delta (text, reasoning or tool-call fragment) proves the
-            // stream is alive. The first-token timeout must not fire while the
-            // model is streaming hidden reasoning.
-            let mut saw_activity = false;
-            let mut done = false;
-            let mut saw_any = false;
-
-            loop {
-                if cancel.is_cancelled() {
-                    return Err(ProviderError::cancelled());
+                let status = response.status();
+                if !status.is_success() {
+                    // Prefer the provider's bounded retry hint when it sent one.
+                    let retry_after = parse_retry_after(
+                        response
+                            .headers()
+                            .get(reqwest::header::RETRY_AFTER)
+                            .and_then(|value| value.to_str().ok()),
+                    );
+                    let bytes = response.bytes().await.unwrap_or_default();
+                    return Err(map_http_error(status.as_u16(), &bytes, retry_after));
                 }
-                let now = tokio::time::Instant::now();
-                if now >= deadline {
-                    return Err(ProviderError::new(
-                        wind_model::domain::ProviderErrorKind::Timeout,
-                        "overall model request timeout expired",
-                    ));
-                }
-                let wait = if saw_activity {
-                    idle_timeout
-                } else {
-                    first_token_timeout
-                };
-                let chunk = tokio::select! {
-                    _ = wait_for_cancel(cancel) => {
+
+                let overall = Duration::from_millis(
+                    request
+                        .timeouts
+                        .overall_timeout_ms
+                        .unwrap_or(DEFAULT_OVERALL_TIMEOUT_MS),
+                );
+                let deadline = tokio::time::Instant::now() + overall;
+                let first_token_timeout = Duration::from_millis(
+                    request
+                        .timeouts
+                        .first_token_timeout_ms
+                        .unwrap_or(DEFAULT_FIRST_TOKEN_TIMEOUT_MS),
+                );
+                let idle_timeout = Duration::from_millis(
+                    request
+                        .timeouts
+                        .idle_timeout_ms
+                        .unwrap_or(DEFAULT_IDLE_TIMEOUT_MS),
+                );
+
+                let mut response = response;
+                let mut buffer = SseBuffer::new();
+                let mut finish: Option<FinishReason> = None;
+                let mut usage = Usage::default();
+                let mut provider_request_id: Option<String> = None;
+                let mut saw_token = false;
+                // Any delta (text, reasoning or tool-call fragment) proves the
+                // stream is alive. The first-token timeout must not fire while the
+                // model is streaming hidden reasoning.
+                let mut saw_activity = false;
+                let mut done = false;
+                let mut saw_any = false;
+
+                loop {
+                    if cancel.is_cancelled() {
                         return Err(ProviderError::cancelled());
                     }
-                    result = tokio::time::timeout(wait, response.chunk()) => result,
-                };
-
-                let bytes = match chunk {
-                    Err(_) => {
-                        let kind = if saw_activity {
-                            "idle stream timeout"
-                        } else {
-                            "first-token timeout"
-                        };
+                    let now = tokio::time::Instant::now();
+                    if now >= deadline {
                         return Err(ProviderError::new(
                             wind_model::domain::ProviderErrorKind::Timeout,
-                            kind,
+                            "overall model request timeout expired",
                         ));
                     }
-                    Ok(Err(error)) => return Err(map_transport_error(error)),
-                    Ok(Ok(None)) => break,
-                    Ok(Ok(Some(bytes))) => bytes,
-                };
-                saw_any = true;
-                buffer.push(&String::from_utf8_lossy(&bytes));
-                for event in buffer.drain() {
-                    match event {
-                        SseEvent::Data(payload) => {
-                            process_payload(
-                                &payload,
-                                &mut finish,
-                                &mut usage,
-                                &mut provider_request_id,
-                                &mut saw_token,
-                                &mut saw_activity,
-                                sink,
-                            )?;
+                    let wait = if saw_activity {
+                        idle_timeout
+                    } else {
+                        first_token_timeout
+                    };
+                    let chunk = tokio::select! {
+                        _ = wait_for_cancel(cancel) => {
+                            return Err(ProviderError::cancelled());
                         }
-                        SseEvent::Done => {
-                            done = true;
+                        result = tokio::time::timeout(wait, response.chunk()) => result,
+                    };
+
+                    let bytes = match chunk {
+                        Err(_) => {
+                            let kind = if saw_activity {
+                                "idle stream timeout"
+                            } else {
+                                "first-token timeout"
+                            };
+                            return Err(ProviderError::new(
+                                wind_model::domain::ProviderErrorKind::Timeout,
+                                kind,
+                            ));
+                        }
+                        Ok(Err(error)) => return Err(map_transport_error(error)),
+                        Ok(Ok(None)) => break,
+                        Ok(Ok(Some(bytes))) => bytes,
+                    };
+                    saw_any = true;
+                    buffer.push(&String::from_utf8_lossy(&bytes));
+                    for event in buffer.drain() {
+                        match event {
+                            SseEvent::Data(payload) => {
+                                process_payload(
+                                    &payload,
+                                    &mut finish,
+                                    &mut usage,
+                                    &mut provider_request_id,
+                                    &mut saw_token,
+                                    &mut saw_activity,
+                                    sink,
+                                )?;
+                            }
+                            SseEvent::Done => {
+                                done = true;
+                            }
                         }
                     }
+                    if done {
+                        break;
+                    }
                 }
-                if done {
-                    break;
-                }
-            }
 
-            // Flush a trailing unterminated line before deciding on EOF.
-            for event in buffer.finish() {
-                match event {
-                    SseEvent::Data(payload) => process_payload(
-                        &payload,
-                        &mut finish,
-                        &mut usage,
-                        &mut provider_request_id,
-                        &mut saw_token,
-                        &mut saw_activity,
-                        sink,
-                    )?,
-                    SseEvent::Done => done = true,
+                // Flush a trailing unterminated line before deciding on EOF.
+                for event in buffer.finish() {
+                    match event {
+                        SseEvent::Data(payload) => process_payload(
+                            &payload,
+                            &mut finish,
+                            &mut usage,
+                            &mut provider_request_id,
+                            &mut saw_token,
+                            &mut saw_activity,
+                            sink,
+                        )?,
+                        SseEvent::Done => done = true,
+                    }
                 }
-            }
 
-            if !done && finish.is_none() {
-                if !saw_any {
+                if !done && finish.is_none() {
+                    if !saw_any {
+                        return Err(ProviderError::new(
+                            wind_model::domain::ProviderErrorKind::Connection,
+                            "provider returned an empty stream body",
+                        ));
+                    }
                     return Err(ProviderError::new(
-                        wind_model::domain::ProviderErrorKind::Connection,
-                        "provider returned an empty stream body",
+                        wind_model::domain::ProviderErrorKind::StreamInterrupted,
+                        "provider stream ended before a completion marker",
                     ));
                 }
-                return Err(ProviderError::new(
-                    wind_model::domain::ProviderErrorKind::StreamInterrupted,
-                    "provider stream ended before a completion marker",
-                ));
-            }
 
-            let finish = finish
-                .unwrap_or_else(|| FinishReason::Unknown("missing_finish_reason".to_string()));
-            sink.emit(ModelStreamEvent::Completed {
-                finish_reason: finish,
-                usage: usage.reconciled(),
-                provider_request_id,
-            })?;
-            Ok(())
-        })
-        .map_err(fail_closed);
+                let finish = finish
+                    .unwrap_or_else(|| FinishReason::Unknown("missing_finish_reason".to_string()));
+                sink.emit(ModelStreamEvent::Completed {
+                    finish_reason: finish,
+                    usage: usage.reconciled(),
+                    provider_request_id,
+                })?;
+                Ok(())
+            })
+            .map_err(fail_closed);
         let audit_result = if result.is_ok() {
             "SUCCEEDED"
         } else {
@@ -475,9 +473,7 @@ mod tests {
     #[test]
     fn denied_provider_endpoint_is_audited_before_transport() {
         let root = tempfile::tempdir().unwrap();
-        let broker = std::sync::Arc::new(wind_security::CapabilityBroker::permissive(
-            root.path(),
-        ));
+        let broker = std::sync::Arc::new(wind_security::CapabilityBroker::permissive(root.path()));
         let adapter = OpenRouterAdapter::new("openrouter-main", None).with_broker(broker.clone());
         let mut denied = request();
         denied.endpoint = Some("https://evil.example/api/v1".to_string());
@@ -490,20 +486,20 @@ mod tests {
             )
             .expect_err("denied endpoint must not reach transport");
         assert_eq!(error.kind, ProviderErrorKind::ModelAccessDenied);
-        assert!(broker
-            .audit_snapshot()
-            .iter()
-            .any(|entry| entry.capability == "network.provider_request"
-                && entry.result == "DENIED"));
+        assert!(broker.audit_snapshot().iter().any(|entry| entry.capability
+            == "network.provider_request"
+            && entry.result == "DENIED"));
     }
 
     #[test]
     fn test_openrouter_endpoint_url_parsing_catches_userinfo_forgery() {
         let policy = wind_security::NetworkPolicy::default_providers();
-        
+
         // Standard allowed HTTPS endpoint
         assert_eq!(
-            policy.validate_endpoint("https://openrouter.ai/api/v1").unwrap(),
+            policy
+                .validate_endpoint("https://openrouter.ai/api/v1")
+                .unwrap(),
             "openrouter.ai"
         );
 
@@ -518,4 +514,3 @@ mod tests {
         assert!(cleartext_res.unwrap_err().contains("must use HTTPS"));
     }
 }
-

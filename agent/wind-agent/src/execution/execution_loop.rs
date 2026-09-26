@@ -11,6 +11,8 @@
 //! loop detection               termination/loop_detector.rs
 //! early (cached) verification  verification cache below
 //! working-set tracking         execution/working_set_tracker.rs
+//! run counters + phase        execution/run_state.rs
+//! request liveness + deadline  execution/request_recovery.rs
 //! ```
 //!
 //! P19 replaces the P15 tool-economy prompt digest: the runtime state now
@@ -19,12 +21,22 @@
 //! suspended turn resumes with its observations, hashes and failing
 //! verification intact.
 //!
+//! Phase A separates the two lifecycles: a provider error that killed the
+//! request *before* it committed anything no longer finalizes the turn — the
+//! loop nudges and retries, bounded by `max_request_timeouts`. A committed
+//! failure (the user already saw the content) and a cancellation still end the
+//! turn. Phase C wires the two-tier [`budget_verdict`] into the model-call and
+//! tool-call checks and derives the per-request deadline from the turn budget.
+//!
 //! None of them weakens a gate: suppression only applies to read-only calls
 //! whose context did not change, the loop detector only fires on identical
 //! steps, and completion still requires a passing deterministic verification.
 
 use crate::completion::completion_output::CompletionOutput;
-use crate::completion::recovery_nudge::{unusable_output_feedback, MAX_UNUSABLE_ROUNDS};
+use crate::completion::recovery_nudge::{
+    request_failure_feedback, stalled_verification_feedback, unusable_output_feedback,
+    MAX_STALLED_ROUNDS, MAX_UNUSABLE_ROUNDS,
+};
 use crate::domain::budget::CodingBudget;
 use crate::domain::loop_policy::LoopPolicy;
 use crate::domain::state::{TurnPhase, TurnState};
@@ -32,12 +44,16 @@ use crate::domain::verification::VerificationMode;
 use crate::error::AgentError;
 use crate::execution::duplicate_calls::{DuplicatePolicy, ToolCallFingerprint};
 use crate::execution::execute_turn::TurnOutcome;
+use crate::execution::request_recovery::{
+    budget_stop_reason, derived_request_timeouts, request_failure, ProgressMark, RequestFailure,
+};
+use crate::execution::run_state::{next_phase, RunState};
 use crate::execution::tool_step::{
     execute_tool_batch, ToolBatchExit, ToolBatchRequest, ToolBatchState,
 };
 use crate::execution::working_set_tracker::WorkingSetTracker;
 use crate::facade::AgentRuntime;
-use crate::ports::context_port::{ContextAgentState, ContextStepState};
+use crate::ports::context_port::ContextStepState;
 use crate::ports::model_port::ModelStreamConsumer;
 use crate::ports::mutation_gate::MutationGatePort;
 use crate::ports::tool_port::{ToolDispatch, WorkspaceContext};
@@ -45,7 +61,7 @@ use crate::ports::verification_targets::VerificationTargetPort;
 use crate::ports::verifier_port::VerifierPort;
 use crate::ports::working_set_store::WorkingSetStore;
 use crate::termination::loop_detector::{LoopDetector, LoopSignal, StepSignature};
-use crate::termination::{stop_condition, timeout};
+use crate::termination::timeout;
 use crate::verification::targeted::resolve_verification;
 use crate::verification::{VerificationRequest, VerificationResult};
 use std::sync::Arc;
@@ -136,54 +152,42 @@ pub struct CodingLoop {
     mutation_gate: Option<Arc<dyn MutationGatePort>>,
 }
 
-/// Mutable counters and P15 state of one `run`.
-#[derive(Default)]
-struct RunState {
-    model_calls: u32,
-    tool_calls_used: u32,
-    repairs: u32,
-    /// Consecutive model responses that carried no usable output.
-    unusable_rounds: u32,
-    /// True once the model proposed an operation that can mutate state or
-    /// spawn a process.
-    effects_observed: bool,
-    duplicate_calls: u32,
-    loop_signals: u32,
-    loop_nudges: u32,
-    /// Effectful calls attempted; invalidates the verification cache.
-    effect_revision: u64,
-    last_verification: Option<VerificationResult>,
-    verification_revision: Option<u64>,
-    /// P21.2/P21.4: workspace mutations dispatched and blocked.
-    mutations: u32,
-    blocked_mutations: u32,
-    stale_evidence_blocks: u32,
-    /// P21.4: deterministic verification runs and cache hits.
-    verification_runs: u32,
-    verification_cache_hits: u32,
-    /// P21.4: estimated input tokens across the model steps of this turn.
-    context_tokens: u64,
+/// What a failing verification verdict means for the next loop iteration.
+///
+/// A verdict is only evidence of an *attempt* when the workspace changed since
+/// the previous one. A model that answers with prose changes nothing, so the
+/// cached verdict comes back unchanged and granting it a repair round spends
+/// the repair budget without work — the turn then fails as "repair budget
+/// exhausted" having done no repair at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FailedVerdict {
+    /// The run changed something since the last verdict: a repair round.
+    Repair,
+    /// The same verdict with no work since: a nudge, not a repair round.
+    Stalled,
+    /// Repair rounds are spent and the last one did change something.
+    NoRepairBudget,
+    /// The model is only talking; the bounded no-progress recovery is spent.
+    NoProgressBudget,
 }
 
-/// P21.1/P18.7: the phase of the *next* model step, derived from what the run
-/// has already done. It drives the context level mix:
-///
-/// ```text
-/// no tool call yet     UNDERSTAND  L3 + L2
-/// reading/working      IMPLEMENT   L2 + L1
-/// effects observed     VERIFY      L1 + L2
-/// repairing a failure  REPAIR      L1 + L2 (+ expanded L2)
-/// ```
-fn next_phase(state: &RunState) -> ContextAgentState {
-    if state.repairs > 0 {
-        ContextAgentState::Repair
-    } else if state.effects_observed {
-        ContextAgentState::Verify
-    } else if state.tool_calls_used > 0 {
-        ContextAgentState::Implement
-    } else {
-        ContextAgentState::Understand
+fn failed_verdict(
+    reused: bool,
+    repairs: u32,
+    stalled_rounds: u32,
+    max_repair_rounds: u32,
+) -> FailedVerdict {
+    if reused {
+        return if stalled_rounds >= MAX_STALLED_ROUNDS {
+            FailedVerdict::NoProgressBudget
+        } else {
+            FailedVerdict::Stalled
+        };
     }
+    if repairs >= max_repair_rounds {
+        return FailedVerdict::NoRepairBudget;
+    }
+    FailedVerdict::Repair
 }
 
 impl CodingLoop {
@@ -256,8 +260,52 @@ impl CodingLoop {
     }
 
     /// Run one coding turn to completion, suspension or failure.
+    ///
+    /// Every `Err` leaves the turn FAILED. A turn stranded in RUNNING after a
+    /// tool effect has already been applied carries no terminal event, and only
+    /// a process restart (RECOVERY_HOLD reconciliation) would ever resolve it,
+    /// so the loop owns that transition here rather than leaving it to chance.
     #[allow(clippy::too_many_arguments)]
     pub fn run(
+        &self,
+        turn_id: &TurnId,
+        session_id: &SessionId,
+        workspace: &dyn WorkspaceContext,
+        correlation_id: &CorrelationId,
+        consumer: &mut dyn ModelStreamConsumer,
+        cancel: &CancelToken,
+        verification: Option<&VerificationRequest>,
+    ) -> Result<CodingReport, AgentError> {
+        self.execute(
+            turn_id,
+            session_id,
+            workspace,
+            correlation_id,
+            consumer,
+            cancel,
+            verification,
+        )
+        .inspect_err(|error| {
+            let reason = format!("agent loop aborted: {}", error.message_safe());
+            // Best effort: the caller needs the original error, but the turn must
+            // not stay non-terminal. `finalize_turn` is a compare-and-set, so an
+            // already-terminal turn is a no-op here.
+            if let Err(finalize_error) =
+                self.finalize(turn_id, TurnState::Failed, Some(&reason), correlation_id)
+            {
+                tracing::error!(
+                    component = "wind-agent",
+                    event = "turn.finalize_after_loop_error_failed",
+                    turn_id = turn_id.as_str(),
+                    error = %finalize_error,
+                    "turn could not be finalized after a coding loop error"
+                );
+            }
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn execute(
         &self,
         turn_id: &TurnId,
         session_id: &SessionId,
@@ -284,6 +332,7 @@ impl CodingLoop {
             }
         }
         let mut state = RunState::default();
+        let mut last_progress = ProgressMark::default();
         let mut duplicates = DuplicatePolicy::new(
             self.policy.duplicate_suppression,
             self.policy.duplicate_window,
@@ -318,9 +367,17 @@ impl CodingLoop {
                 )?;
                 return Ok(self.report(turn_id, CodingOutcome::Cancelled, &state, started));
             }
-            if let Some(report) = self.check_budget(turn_id, correlation_id, &state, started)? {
-                return Ok(report);
+            // Phase C: the wall clock and the two-tier model-call budget are
+            // one decision; the effect of a stop is the run's own `fail`.
+            if let Some(reason) = budget_stop_reason(
+                &self.budget,
+                state.model_calls,
+                timeout::wall_clock_exhausted(started, self.budget.max_wall_ms),
+                ProgressMark::of(&state).advanced_from(last_progress),
+            ) {
+                return self.fail(turn_id, reason, correlation_id, &state, started);
             }
+            last_progress = ProgressMark::of(&state);
             // P16.6/P19.4: the tool state reaches the model through the
             // task-scoped working set and its Context Pack; the legacy P15
             // digest injection is gone. P21.1 makes the phase dynamic so the
@@ -331,6 +388,8 @@ impl CodingLoop {
                 phase: Some(next_phase(&state)),
             };
 
+            // Phase C: the deadline of this request comes from the turn's own
+            // remaining budget, not from a configured constant.
             let step = self.runtime.run_turn_step_with_context(
                 turn_id,
                 correlation_id,
@@ -339,6 +398,11 @@ impl CodingLoop {
                 &schemas,
                 true,
                 &step_state,
+                derived_request_timeouts(
+                    &self.budget,
+                    started.elapsed().as_millis() as u64,
+                    &self.runtime.config().timeouts,
+                ),
             )?;
             state.model_calls += 1;
             state.context_tokens = state
@@ -349,6 +413,10 @@ impl CodingLoop {
                 TurnOutcome::Completed {
                     request_id, output, ..
                 } => {
+                    // Phase A: any completed response proves the provider is
+                    // serving again, so the uncommitted-failure streak clears —
+                    // exactly like `unusable_rounds` clears on a usable answer.
+                    state.request_failures = 0;
                     let calls = self.runtime.tool_calls_for_request(&request_id)?;
                     if calls.is_empty() {
                         detector.observe_step(match output {
@@ -521,44 +589,52 @@ impl CodingLoop {
                 TurnOutcome::Cancelled { .. } => {
                     return Ok(self.report(turn_id, CodingOutcome::Cancelled, &state, started));
                 }
-                TurnOutcome::Failed { message_safe, .. } => {
-                    return Ok(self.report(
-                        turn_id,
-                        CodingOutcome::Failed {
-                            reason: message_safe,
-                        },
-                        &state,
-                        started,
-                    ));
+                TurnOutcome::Failed {
+                    message_safe,
+                    committed,
+                    ..
+                } => {
+                    // Phase A: the request died, the turn lives. A request that
+                    // already streamed visible content must still end the turn:
+                    // the user saw it, so hiding it and pretending nothing
+                    // happened would be a lie.
+                    let streak = state.request_failures + 1;
+                    match request_failure(
+                        committed,
+                        streak,
+                        self.budget.max_request_timeouts,
+                        &message_safe,
+                    ) {
+                        RequestFailure::EndTurn => {
+                            return Ok(self.report(
+                                turn_id,
+                                CodingOutcome::Failed {
+                                    reason: message_safe,
+                                },
+                                &state,
+                                started,
+                            ));
+                        }
+                        RequestFailure::Fail { reason } => {
+                            return self.fail(turn_id, reason, correlation_id, &state, started);
+                        }
+                        RequestFailure::Nudge { streak } => {
+                            state.request_failures = streak;
+                            self.runtime.append_instruction_message(
+                                turn_id,
+                                "user",
+                                &request_failure_feedback(
+                                    &message_safe,
+                                    streak,
+                                    self.budget.max_request_timeouts,
+                                ),
+                            )?;
+                            continue;
+                        }
+                    }
                 }
             }
         }
-    }
-
-    /// Budget checks that end the run before the next model step.
-    fn check_budget(
-        &self,
-        turn_id: &TurnId,
-        correlation_id: &CorrelationId,
-        state: &RunState,
-        started: Instant,
-    ) -> Result<Option<CodingReport>, AgentError> {
-        if timeout::wall_clock_exhausted(started, self.budget.max_wall_ms) {
-            let reason = stop_condition::WALL_CLOCK_REASON.to_string();
-            return self
-                .fail(turn_id, reason, correlation_id, state, started)
-                .map(Some);
-        }
-        if stop_condition::model_call_budget_exhausted(
-            state.model_calls,
-            self.budget.max_model_calls,
-        ) {
-            let reason = stop_condition::MODEL_BUDGET_REASON.to_string();
-            return self
-                .fail(turn_id, reason, correlation_id, state, started)
-                .map(Some);
-        }
-        Ok(None)
     }
 
     /// Deterministic verification decides completion. A result is reused while
@@ -604,13 +680,20 @@ impl CodingLoop {
 
         if let (Some(verifier), Some(request)) = (self.verifier.as_ref(), request) {
             let cached = if self.policy.verification_cache {
-                state
-                    .last_verification
-                    .clone()
-                    .filter(|_| state.verification_revision == Some(state.effect_revision))
+                state.last_verification.clone().filter(|_| {
+                    state.verification_revision == Some(state.effect_revision)
+                        && state.verification_plan_id.as_deref()
+                            == Some(request.verification_id.as_str())
+                })
             } else {
                 None
             };
+            // A reused verdict means nothing changed in the workspace since it
+            // ran. That distinction is what separates "the model tried again
+            // and it still fails" (a repair round) from "the model is only
+            // talking" (a stalled round).
+            let reused = cached.is_some();
+            let plan_id = request.verification_id.clone();
             let run = match cached {
                 Some(result) => {
                     state.verification_cache_hits += 1;
@@ -621,6 +704,7 @@ impl CodingLoop {
                     verifier.run(request, workspace, cancel).inspect(|result| {
                         state.last_verification = Some(result.clone());
                         state.verification_revision = Some(state.effect_revision);
+                        state.verification_plan_id = Some(plan_id.clone());
                     })
                 }
             };
@@ -646,13 +730,41 @@ impl CodingLoop {
                             started,
                         )));
                     }
-                    if state.repairs >= self.budget.max_repair_rounds {
-                        let reason = "verification failed and repair budget exhausted".to_string();
-                        return self
-                            .fail(turn_id, reason, correlation_id, state, started)
-                            .map(Some);
+                    match failed_verdict(
+                        reused,
+                        state.repairs,
+                        state.stalled_rounds,
+                        self.budget.max_repair_rounds,
+                    ) {
+                        FailedVerdict::Stalled => {
+                            state.stalled_rounds += 1;
+                            self.runtime.append_instruction_message(
+                                turn_id,
+                                "user",
+                                &stalled_verification_feedback(state.stalled_rounds),
+                            )?;
+                            return Ok(None);
+                        }
+                        FailedVerdict::NoRepairBudget => {
+                            let reason =
+                                "verification failed and repair budget exhausted".to_string();
+                            return self
+                                .fail(turn_id, reason, correlation_id, state, started)
+                                .map(Some);
+                        }
+                        FailedVerdict::NoProgressBudget => {
+                            let reason = format!(
+                                "verification failed and the run made no progress after {} attempts",
+                                state.stalled_rounds
+                            );
+                            return self
+                                .fail(turn_id, reason, correlation_id, state, started)
+                                .map(Some);
+                        }
+                        FailedVerdict::Repair => {}
                     }
                     state.repairs += 1;
+                    state.stalled_rounds = 0;
                     self.runtime.append_instruction_message(
                         turn_id,
                         "user",
@@ -800,20 +912,42 @@ pub(crate) fn loop_nudge(signal: &LoopSignal) -> String {
 mod tests {
     use super::*;
 
-    /// P21.1/P18.7: the phase of the next model step follows what the run has
-    /// already done, so the context level mix is dynamic.
+    /// A model that answers with prose produces a reused verdict, and a reused
+    /// verdict must never consume the repair budget. Before P41 every failing
+    /// round cost a repair, so a turn could burn `max_repair_rounds` and fail
+    /// as "repair budget exhausted" having changed nothing.
     #[test]
-    fn next_phase_follows_the_run_state() {
-        let mut state = RunState::default();
-        assert_eq!(next_phase(&state), ContextAgentState::Understand);
+    fn a_reused_verdict_never_consumes_a_repair_round() {
+        // repairs is already at the ceiling: only a genuinely fresh verdict
+        // could still buy a repair round.
+        assert_eq!(
+            failed_verdict(false, 2, 0, 2),
+            FailedVerdict::NoRepairBudget,
+            "a fresh verdict with no repair budget left must fail"
+        );
+        assert_eq!(
+            failed_verdict(true, 2, 0, 2),
+            FailedVerdict::Stalled,
+            "a reused verdict must stall, not report the repair budget"
+        );
+    }
 
-        state.tool_calls_used = 1;
-        assert_eq!(next_phase(&state), ContextAgentState::Implement);
+    #[test]
+    fn a_fresh_failing_verdict_is_a_repair_round() {
+        assert_eq!(failed_verdict(false, 0, 3, 2), FailedVerdict::Repair);
+        assert_eq!(failed_verdict(false, 1, 0, 2), FailedVerdict::Repair);
+    }
 
-        state.effects_observed = true;
-        assert_eq!(next_phase(&state), ContextAgentState::Verify);
-
-        state.repairs = 1;
-        assert_eq!(next_phase(&state), ContextAgentState::Repair);
+    /// Stalling is bounded by MAX_STALLED_ROUNDS, so a model that only ever
+    /// talks fails with a specific reason instead of spinning until the
+    /// model-call budget dies.
+    #[test]
+    fn stalling_is_bounded_and_fails_with_its_own_reason() {
+        let last = MAX_STALLED_ROUNDS - 1;
+        assert_eq!(failed_verdict(true, 0, last, 2), FailedVerdict::Stalled);
+        assert_eq!(
+            failed_verdict(true, 0, MAX_STALLED_ROUNDS, 2),
+            FailedVerdict::NoProgressBudget
+        );
     }
 }

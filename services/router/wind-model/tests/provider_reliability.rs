@@ -9,7 +9,7 @@
 #![allow(clippy::result_large_err)]
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use wind_kernel::{IdKind, IdSource};
 use wind_model::application::{
@@ -23,7 +23,10 @@ use wind_model::domain::{
     ProviderError, ProviderErrorKind, ProviderInstanceId, RequestTimeouts, Usage,
 };
 use wind_model::ports::{AdapterRequest, CredentialResolver, ProviderPort, StreamSink};
-use wind_model::routing::{HealthPolicy, ReliabilityPolicy, RoutingBudgetPolicy};
+use wind_model::routing::{
+    HealthPolicy, HealthRecord, HealthState, InMemoryProviderHealthStore, ProviderHealthStore,
+    ReliabilityPolicy, RoutingBudgetPolicy,
+};
 
 const KIRA_A: &str = "kira/deepseek-v4-flash-free";
 const KIRA_B: &str = "kira/glm-5.3-free";
@@ -234,6 +237,29 @@ impl Collector {
             .filter(|event| matches!(event, ModelStreamEvent::Completed { .. }))
             .count()
     }
+
+    /// Events that end the logical stream. Exactly one of them must reach the
+    /// consumer for every request.
+    fn terminal(&self) -> usize {
+        self.events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    ModelStreamEvent::Completed { .. }
+                        | ModelStreamEvent::Error { .. }
+                        | ModelStreamEvent::Cancelled
+                )
+            })
+            .count()
+    }
+
+    fn cancelled(&self) -> usize {
+        self.events
+            .iter()
+            .filter(|event| matches!(event, ModelStreamEvent::Cancelled))
+            .count()
+    }
 }
 
 fn instance(id: &str, provider: &str, model: &str, fallbacks: Vec<&str>) -> ProviderInstanceConfig {
@@ -289,7 +315,12 @@ fn gateway_with_ports(
             buffer_events: 64,
             reliability: ReliabilityPolicy { health, budget },
             // P36: the reliability loop must never bypass cost/access policy.
-            access: wind_model::routing::ModelAccessPolicy::default(),
+            // Pricing-evidence age is out of scope here — this suite is about
+            // retry/cooldown/circuit behaviour, and the builtin price snapshot
+            // ageing past its TTL would deny every route before dispatch and
+            // hide the behaviour under test. Freshness has its own test in
+            // `catalog_tests::test_pricing_evidence_ttl_still_denies_a_stale_record`.
+            access: wind_model::routing::ModelAccessPolicy::default().with_pricing_ttl_ms(None),
         },
         ports
             .into_iter()
@@ -1184,5 +1215,199 @@ fn cooldown_expiry_is_reported_as_a_probe() {
     assert_eq!(
         tracker.acquire("kira-main", now + 60),
         wind_model::routing::RouteAvailability::Probe
+    );
+}
+
+/// A half-open probe is a borrowed slot, not a permit: when the dispatch is
+/// abandoned before any outcome can be recorded (here: the routing budget
+/// refuses the attempt) the slot must be given back. A leaked slot bricks the
+/// provider — with `half_open_probes: 1` every later `acquire` for that health
+/// key reads as `CircuitOpen` for the lifetime of the record.
+#[test]
+fn budget_rejected_probe_does_not_leak_the_half_open_slot() {
+    let port = Arc::new(ScriptedPort::new());
+    // The OpenRouter route burns the whole routing budget (its dispatch plus the
+    // same-route retry), so the Kira fallback is refused by the ledger — and
+    // Kira is just out of cooldown, so that refusal lands on a borrowed probe.
+    port.script("or-main", vec![Behavior::Timeout]);
+    port.script("kira-main", vec![Behavior::Success]);
+    let service = gateway(
+        vec![
+            instance("or-main", "openrouter", OR_A, vec![KIRA_A]),
+            instance("kira-main", "kira", KIRA_A, vec![]),
+        ],
+        Arc::clone(&port),
+        2,
+        default_policy().health,
+        RoutingBudgetPolicy {
+            max_total_attempts: 2,
+            max_provider_switches: 3,
+            max_model_switches: 3,
+        },
+    );
+    let key = health_key(&service, "kira-main");
+    // Kira's cooldown has just elapsed, so the next dispatch of that scope is a
+    // half-open probe.
+    service.health().store().store(
+        &key,
+        &wind_model::routing::HealthRecord {
+            state: wind_model::routing::HealthState::RateLimited,
+            cooldown_until_ms: Some(wind_model::routing::now_ms().saturating_sub(1)),
+            ..wind_model::routing::HealthRecord::healthy()
+        },
+    );
+
+    let error = service
+        .stream(
+            &request(OR_A),
+            &mut Collector::default(),
+            &CancelToken::new(),
+        )
+        .unwrap_err();
+    assert!(error.exhausted);
+    assert_eq!(
+        port.calls("or-main"),
+        2,
+        "one dispatch plus its same-route retry"
+    );
+    assert_eq!(
+        port.calls("kira-main"),
+        0,
+        "the routing budget refused the probe before any dispatch"
+    );
+    assert_eq!(
+        service
+            .health()
+            .acquire(&key, wind_model::routing::now_ms()),
+        wind_model::routing::RouteAvailability::Probe,
+        "the probe slot was returned to the store, so the provider is still probeable"
+    );
+}
+
+/// Trips a request's cancel token the first time the health gate re-evaluates a
+/// scope that already carries a failure record, and reports that scope as
+/// cooling. That is the dispatch loop parked between two candidates with the
+/// token tripped: the failed attempt is finished, nothing is in flight, and no
+/// attempt will ever observe the token for this request.
+#[derive(Debug)]
+struct CancelOnHealthRetry {
+    inner: InMemoryProviderHealthStore,
+    cancel: CancelToken,
+    armed: AtomicBool,
+}
+
+impl CancelOnHealthRetry {
+    fn new(cancel: CancelToken) -> Self {
+        Self {
+            inner: InMemoryProviderHealthStore::new(),
+            cancel,
+            armed: AtomicBool::new(true),
+        }
+    }
+}
+
+impl ProviderHealthStore for CancelOnHealthRetry {
+    fn load(&self, key: &str) -> Option<HealthRecord> {
+        self.inner.load(key)
+    }
+
+    fn store(&self, key: &str, record: &HealthRecord) {
+        self.inner.store(key, record);
+    }
+
+    fn remove(&self, key: &str) {
+        self.inner.remove(key);
+    }
+
+    fn keys(&self) -> Vec<String> {
+        self.inner.keys()
+    }
+
+    fn update(
+        &self,
+        key: &str,
+        apply: &mut dyn FnMut(Option<&HealthRecord>) -> Option<HealthRecord>,
+    ) -> Option<HealthRecord> {
+        let current = self.inner.load(key);
+        // An existing record that is not cooling means the gate is re-reading
+        // it, which the loop only does on the same-route retry: one attempt has
+        // already been tried and the next one is about to be dispatched.
+        let trip = current.is_some_and(|record| record.cooldown_until_ms.is_none())
+            && self.armed.swap(false, Ordering::SeqCst);
+        let current = if trip {
+            self.cancel.cancel();
+            let mut record = current.expect("trip requires a record");
+            record.state = HealthState::RateLimited;
+            record.cooldown_until_ms = Some(wind_model::routing::now_ms() + 60_000);
+            Some(record)
+        } else {
+            current
+        };
+        match apply(current.as_ref()) {
+            Some(record) => {
+                self.inner.store(key, &record);
+                Some(record)
+            }
+            None => {
+                self.inner.remove(key);
+                None
+            }
+        }
+    }
+}
+
+/// Spec §23, cancelled variant: a request cancelled while the dispatch loop sits
+/// between two candidates surfaces exactly one terminal event — never zero
+/// (a client watching the stream would wait forever) and never two.
+#[test]
+fn cancellation_between_candidates_surfaces_exactly_one_terminal_event() {
+    let port = Arc::new(ScriptedPort::new());
+    port.script(
+        "kira-main",
+        vec![Behavior::Failure(ProviderErrorKind::ServiceUnavailable)],
+    );
+    port.script("or-main", vec![Behavior::Success]);
+    let cancel = CancelToken::new();
+    let service = gateway(
+        vec![
+            instance("kira-main", "kira", KIRA_A, vec![OR_A]),
+            instance("or-main", "openrouter", OR_A, vec![]),
+        ],
+        Arc::clone(&port),
+        2,
+        default_policy().health,
+        default_policy().budget,
+    )
+    .with_health_store(Arc::new(CancelOnHealthRetry::new(cancel.clone())));
+
+    let mut collector = Collector::default();
+    let error = service
+        .stream(&request(KIRA_A), &mut collector, &cancel)
+        .unwrap_err();
+    assert_eq!(error.error.kind, ProviderErrorKind::Cancelled);
+    assert!(
+        !error.exhausted,
+        "a cancelled request is not the deterministic exhaustion outcome"
+    );
+    assert_eq!(
+        port.calls("kira-main"),
+        1,
+        "one candidate was tried before the cancellation"
+    );
+    assert_eq!(
+        port.calls("or-main"),
+        0,
+        "the next candidate is never dispatched once the token is tripped"
+    );
+    assert_eq!(
+        collector.terminal(),
+        1,
+        "a cancelled request surfaces exactly one terminal event, got {:?}",
+        collector.events
+    );
+    assert_eq!(
+        collector.cancelled(),
+        1,
+        "the single terminal event of a cancelled request is `Cancelled`"
     );
 }

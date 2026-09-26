@@ -21,6 +21,7 @@ use wind_model::domain::{
     CancelToken, ModelRequest, ModelStreamEvent, ProviderError, ProviderErrorKind, Timestamp,
 };
 
+use crate::pool::QuotaWindow;
 use crate::progress::{RouterProgress, RouterProgressSink};
 use crate::protocol::{
     decode_event, CreateRequest, ListRequestsResponse, MetaResponse, RequestState,
@@ -242,6 +243,72 @@ impl RouterClient {
             .get("config_revision")
             .and_then(|value| value.as_u64())
             .unwrap_or(0))
+    }
+
+    /// `GET /v1/admin/quota-windows`: every declared quota window (Phase 5 §6.4).
+    pub async fn quota_windows(&self) -> Result<Vec<QuotaWindow>, RouterClientError> {
+        let url = format!("{}/v1/admin/quota-windows", self.base_url);
+        let request = self.apply_headers(self.http.get(url));
+        let response = request.send().await.map_err(transport)?;
+        let status = response.status();
+        if status == reqwest::StatusCode::UPGRADE_REQUIRED {
+            return Err(api_mismatch_error(response).await);
+        }
+        if !status.is_success() {
+            return Err(RouterClientError::HttpStatus(status.as_u16()));
+        }
+        let body = response.text().await.map_err(transport)?;
+        serde_json::from_str(&body).map_err(|error| RouterClientError::Decode(error.to_string()))
+    }
+
+    /// `GET /v1/admin/quota-windows/{group}`; `None` when the group declares
+    /// none, which is not the same answer as "unlimited".
+    pub async fn quota_window(
+        &self,
+        quota_group: &str,
+    ) -> Result<Option<QuotaWindow>, RouterClientError> {
+        let url = format!("{}/v1/admin/quota-windows/{}", self.base_url, quota_group);
+        let request = self.apply_headers(self.http.get(url));
+        let response = request.send().await.map_err(transport)?;
+        let status = response.status();
+        if status == reqwest::StatusCode::UPGRADE_REQUIRED {
+            return Err(api_mismatch_error(response).await);
+        }
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            return Err(RouterClientError::HttpStatus(status.as_u16()));
+        }
+        let body = response.text().await.map_err(transport)?;
+        serde_json::from_str(&body)
+            .map(Some)
+            .map_err(|error| RouterClientError::Decode(error.to_string()))
+    }
+
+    /// `PUT /v1/admin/quota-windows/{group}`: declare or edit a window by hand.
+    /// The service validates it exactly like a configuration declaration and
+    /// refuses anything it would have refused at startup.
+    pub async fn put_quota_window(
+        &self,
+        window: &QuotaWindow,
+    ) -> Result<QuotaWindow, RouterClientError> {
+        let url = format!(
+            "{}/v1/admin/quota-windows/{}",
+            self.base_url, window.group_id
+        );
+        let request = self.apply_headers(self.http.put(url)).json(window);
+        let response = request.send().await.map_err(transport)?;
+        let status = response.status();
+        if status == reqwest::StatusCode::UPGRADE_REQUIRED {
+            return Err(api_mismatch_error(response).await);
+        }
+        if !status.is_success() {
+            let body = response.text().await.unwrap_or_default();
+            return Err(RouterClientError::ReloadRejected(body));
+        }
+        let body = response.text().await.map_err(transport)?;
+        serde_json::from_str(&body).map_err(|error| RouterClientError::Decode(error.to_string()))
     }
 
     /// `GET /health/live`. Returns whether the service answered liveness.

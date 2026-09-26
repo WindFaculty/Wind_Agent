@@ -187,7 +187,17 @@ struct CanonicalPayload<'a> {
 impl CreateRequest {
     /// Stable SHA-256 (hex) of everything that defines the logical request.
     /// `serde_json` uses ordered maps, so the digest is deterministic.
-    pub fn canonical_hash(&self) -> String {
+    ///
+    /// A payload that cannot be serialized fails **closed**: it hashes to the
+    /// empty string instead of to the digest of an empty byte string. The old
+    /// `unwrap_or_default()` hashed *no bytes*, so every unserializable request
+    /// produced the same digest `e3b0c442…`, that digest reproduced itself
+    /// through `payload_hash`, and two different requests collided on the
+    /// idempotency key — the second one answered with the first one's result
+    /// (`state.rs:229`). The empty hash can never be admitted: the registry
+    /// rejects a blank `payload_hash` first, and any other hash fails the
+    /// "does not match the canonical request payload" check.
+    pub fn canonical_hash(&self) -> Result<String, serde_json::Error> {
         let payload = CanonicalPayload {
             session_id: &self.session_id,
             turn_id: &self.turn_id,
@@ -201,21 +211,29 @@ impl CreateRequest {
             budget: &self.budget,
             routing_profile: &self.routing_profile,
         };
-        let bytes = serde_json::to_vec(&payload).unwrap_or_default();
+        // A serialization failure must never become a hash of the empty byte
+        // string: that is a valid digest, so every unserializable request would
+        // collide on it and the registry would answer the second one with the
+        // first one's result. Propagate instead.
+        let bytes = serde_json::to_vec(&payload)?;
         let mut hasher = Sha256::new();
         hasher.update(&bytes);
-        hasher
+        Ok(hasher
             .finalize()
             .iter()
             .map(|byte| format!("{byte:02x}"))
-            .collect()
+            .collect())
     }
 
     /// Rewrite `payload_hash` from the canonical payload. The client calls this
     /// before submitting; the service never accepts a `payload_hash` it cannot
-    /// reproduce for conflict detection.
+    /// reproduce for conflict detection. An unserializable payload keeps the hash
+    /// it was given, which the registry then refuses rather than admitting it
+    /// under a shared one — see [`Self::canonical_hash`].
     pub fn with_computed_hash(mut self) -> Self {
-        self.payload_hash = self.canonical_hash();
+        if let Ok(hash) = self.canonical_hash() {
+            self.payload_hash = hash;
+        }
         self
     }
 
@@ -351,8 +369,12 @@ impl SubmitOutcome {
 
 /// Serialize one canonical event exactly as it travels on the SSE wire. Used by
 /// both the server (to write) and the client (to verify round-trip integrity).
-pub fn encode_event(event: &ModelStreamEvent) -> String {
-    serde_json::to_string(event).unwrap_or_else(|_| "null".to_string())
+///
+/// A serialization failure is returned, never replaced: the previous `"null"`
+/// fallback told the client its event *was* the JSON literal `null` and hid the
+/// fact that the failure was server-side encoding.
+pub fn encode_event(event: &ModelStreamEvent) -> Result<String, serde_json::Error> {
+    serde_json::to_string(event)
 }
 
 /// Decode one SSE `data:` payload back into the canonical event.
@@ -394,12 +416,15 @@ mod tests {
     #[test]
     fn payload_hash_is_stable_and_payload_sensitive() {
         let base = request();
-        assert_eq!(base.payload_hash, base.canonical_hash());
+        assert_eq!(base.payload_hash, base.canonical_hash().unwrap());
         assert_eq!(base.payload_hash.len(), 64);
 
         let mut changed = request();
         changed.model_id = "scripted/other".to_string();
-        assert_ne!(base.canonical_hash(), changed.canonical_hash());
+        assert_ne!(
+            base.canonical_hash().unwrap(),
+            changed.canonical_hash().unwrap()
+        );
     }
 
     #[test]
@@ -420,7 +445,7 @@ mod tests {
         let event = ModelStreamEvent::TextDelta {
             text: "Xin chào 🌏".to_string(),
         };
-        let encoded = encode_event(&event);
+        let encoded = encode_event(&event).expect("canonical event serializes");
         assert_eq!(decode_event(&encoded).unwrap(), event);
     }
 }

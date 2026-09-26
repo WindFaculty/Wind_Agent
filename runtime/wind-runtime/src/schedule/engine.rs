@@ -218,9 +218,7 @@ impl<L: ScheduleLedger> ScheduleEngine<L> {
         let Some(cursor) = job.next_run_at_ms else {
             return Ok(());
         };
-        let due = job
-            .trigger
-            .occurrences_in(cursor.saturating_sub(1), now_ms);
+        let due = job.trigger.occurrences_in(cursor.saturating_sub(1), now_ms);
         if due.is_empty() {
             return Ok(());
         }
@@ -269,7 +267,8 @@ impl<L: ScheduleLedger> ScheduleEngine<L> {
                 OccurrenceInsert::Duplicate => continue,
             }
             last_dispatched = Some(*occurrence_ms);
-            tick.dispatched.push(dispatch_of(job, *occurrence_ms, task_id));
+            tick.dispatched
+                .push(dispatch_of(job, *occurrence_ms, task_id));
         }
 
         let next_run = job.trigger.next_after(now_ms);

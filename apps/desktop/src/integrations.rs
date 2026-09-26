@@ -5,7 +5,9 @@
 //! request. When the host has no integration data the view is explicitly
 //! unavailable instead of inventing entries.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum IntegrationHealth {
     Detected,
     Healthy,
@@ -24,7 +26,7 @@ impl IntegrationHealth {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct IntegrationStatus {
     pub integration_id: String,
     pub capability: String,
@@ -70,7 +72,7 @@ impl IntegrationStatus {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct IntegrationsView {
     pub available: bool,
     pub note: String,

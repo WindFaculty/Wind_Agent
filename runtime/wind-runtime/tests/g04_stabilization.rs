@@ -74,6 +74,7 @@ fn scripted_config(scenario: &str) -> ProviderConfig {
             reserved_output_tokens: 256,
             safety_reserve_tokens: 64,
             context_strategy: "reject".to_string(),
+            model_route: "router".to_string(),
             product_instruction: None,
             workspace_instruction: None,
         },
@@ -459,5 +460,151 @@ fn verification_failure_feedback_includes_command_output() {
         feedback.blocks_json.contains("exited"),
         "feedback must include the exit code: {}",
         feedback.blocks_json
+    );
+}
+
+// --------------------------------------------------------------------------
+// Phase A liveness, through the real storage: a provider error that killed the
+// request before it committed anything must no longer finalize the turn.
+// (`agent/wind-agent/tests/request_liveness.rs` proves the same split against a
+// fake `ModelPort`; these prove the durable `StorageTurnRepository` honors it.)
+
+/// A request that dies before producing anything is survivable. The turn must
+/// not finalize, the loop must retry, and the recovery nudge must be in the
+/// transcript the next request sees.
+#[test]
+fn an_uncommitted_provider_failure_leaves_the_turn_running_and_nudges() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fixture(dir.path());
+    write_policy(dir.path());
+    // `fail-before-token` is a connection reset before the first event, and it
+    // repeats: every model call dies, which is what exercises the bound.
+    let runtime = open(dir.path(), "fail-before-token");
+    let session = active_session(&runtime, dir.path());
+
+    let mut consumer = Collect::default();
+    let cancel = CancelToken::new();
+    let outcome = runtime
+        .agents
+        .coding_task(
+            &session,
+            "Fix the bug",
+            dir.path(),
+            verify_ok(),
+            None,
+            &mut consumer,
+            &cancel,
+        )
+        .expect("coding task runs");
+
+    let reason = match &outcome.report.outcome {
+        CodingOutcome::Failed { reason } => reason.clone(),
+        other => panic!(
+            "a provider that never answers cannot complete: {other:?}; {:?}",
+            outcome.report.outcome
+        ),
+    };
+    assert!(
+        reason.contains("max_request_timeouts"),
+        "the bound must name itself so the operator can act: {reason}"
+    );
+    assert!(
+        outcome.report.model_calls > 1,
+        "the loop must have retried the dead request: {} calls",
+        outcome.report.model_calls
+    );
+
+    // The turn ended FAILED because the *bound* was reached, not because the
+    // first request died: `turn.failed` carries the bound, and every earlier
+    // request failure only produced a `model.request.failed`.
+    let events: Vec<String> = runtime
+        .sessions
+        .history(&session, 0, 1_000)
+        .expect("history readable")
+        .iter()
+        .map(|event| event.kind.as_str().to_string())
+        .collect();
+    assert_eq!(
+        events.iter().filter(|kind| *kind == "turn.failed").count(),
+        1,
+        "only the bounded stop may emit turn.failed: {events:?}"
+    );
+    assert!(
+        events.contains(&"model.request.failed".to_string()),
+        "each dead request must still be recorded: {events:?}"
+    );
+
+    let messages = runtime
+        .agents
+        .session_messages(&session, 100)
+        .expect("messages readable");
+    let nudge = messages
+        .iter()
+        .find(|message| {
+            message
+                .blocks_json
+                .contains("The previous request did not complete")
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "the recovery nudge must reach the transcript: {:?}",
+                messages
+                    .iter()
+                    .map(|message| (&message.role, &message.blocks_json))
+                    .collect::<Vec<_>>()
+            )
+        });
+    assert!(
+        nudge.blocks_json.contains("failed request"),
+        "the nudge must be bounded and self-describing: {}",
+        nudge.blocks_json
+    );
+}
+
+/// The gate that must not move: a failure after content was streamed to the
+/// user cannot be hidden, so the turn still ends FAILED.
+#[test]
+fn a_committed_provider_failure_still_fails_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fixture(dir.path());
+    write_policy(dir.path());
+    // `interrupt-after-text` streams "Partial" and then fails: committed.
+    let runtime = open(dir.path(), "interrupt-after-text");
+    let session = active_session(&runtime, dir.path());
+
+    let mut consumer = Collect::default();
+    let cancel = CancelToken::new();
+    let outcome = runtime
+        .agents
+        .coding_task(
+            &session,
+            "Fix the bug",
+            dir.path(),
+            verify_ok(),
+            None,
+            &mut consumer,
+            &cancel,
+        )
+        .expect("coding task runs");
+
+    assert!(
+        matches!(outcome.report.outcome, CodingOutcome::Failed { .. }),
+        "visible content cannot be hidden: {:?}",
+        outcome.report.outcome
+    );
+    assert_eq!(
+        outcome.report.model_calls, 1,
+        "a committed failure must not be retried"
+    );
+    let turn_id = outcome.turn_id.clone();
+    let turn = read_pool(dir.path())
+        .with_connection(move |conn| TurnRepository.get(conn, &turn_id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(turn.state, TurnState::Failed);
+    assert_eq!(
+        turn_events(&runtime, &session, "turn.failed"),
+        1,
+        "the committed failure emits exactly one turn.failed"
     );
 }

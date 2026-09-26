@@ -49,11 +49,7 @@ impl GateStore for FailingReceiptStore {
         self.inner.put_operation(record)
     }
 
-    fn update_phase(
-        &mut self,
-        operation_id: &str,
-        phase: GatePhase,
-    ) -> Result<(), StoreError> {
+    fn update_phase(&mut self, operation_id: &str, phase: GatePhase) -> Result<(), StoreError> {
         self.inner.update_phase(operation_id, phase)
     }
 
@@ -165,7 +161,9 @@ fn a_store_read_error_fails_closed_before_replay() {
     let mut adapter = adapter();
     let context = GateContext::new("w1", grants_with("browser_tab:fixture"), 1_000);
 
-    let error = gate.execute(&request(), &context, &mut adapter).unwrap_err();
+    let error = gate
+        .execute(&request(), &context, &mut adapter)
+        .unwrap_err();
 
     assert!(matches!(error, GateError::Store(_)));
     assert_eq!(adapter.invocations, 0);

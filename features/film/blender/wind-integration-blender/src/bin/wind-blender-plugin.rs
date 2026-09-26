@@ -23,8 +23,8 @@ use wind_integration_blender::{
 };
 use wind_integration_sdk::{
     decode_message, encode_message, now_utc, AdapterCall, AdapterObservation, AdapterOutcome,
-    ArtifactRef, Health, RpcError, RpcMessage, RpcReply, VerificationResult,
-    MAX_RPC_PAYLOAD_BYTES, PROTOCOL_VERSION,
+    ArtifactRef, Health, RpcError, RpcMessage, RpcReply, VerificationResult, MAX_RPC_PAYLOAD_BYTES,
+    PROTOCOL_VERSION,
 };
 
 /// Plugin-side fault vocabulary (test harness only).
@@ -63,7 +63,9 @@ impl Plugin {
             discovery: discover(),
             script_dir,
             runner_timeout: Duration::from_secs(600),
-            fault: std::env::var(FAULT_ENV).ok().filter(|value| !value.is_empty()),
+            fault: std::env::var(FAULT_ENV)
+                .ok()
+                .filter(|value| !value.is_empty()),
         }
     }
 
@@ -196,8 +198,10 @@ impl Plugin {
         let outcome = runner
             .run(&inspect_blend(&blend))
             .map_err(PluginFailure::from)?;
-        let report = SceneInspectionReport::from_json(&outcome.require_result().map_err(PluginFailure::from)?)
-            .map_err(PluginFailure::from)?;
+        let report = SceneInspectionReport::from_json(
+            &outcome.require_result().map_err(PluginFailure::from)?,
+        )
+        .map_err(PluginFailure::from)?;
         let validation = validate_scene(&report, blend.parent().unwrap_or(Path::new(".")));
         let payload = serde_json::json!({
             "blend_path": blend_path,
@@ -283,15 +287,12 @@ impl Plugin {
             &reopen.require_result().map_err(PluginFailure::from)?,
         )
         .map_err(PluginFailure::from)?;
-        let validation = validate_scene(&reopened, Path::new(&blend_path).parent().unwrap_or(Path::new(".")));
+        let validation = validate_scene(
+            &reopened,
+            Path::new(&blend_path).parent().unwrap_or(Path::new(".")),
+        );
         let hash = sha256_file(Path::new(&blend_path)).map_err(PluginFailure::from)?;
-        let sidecar = self.write_sidecar(
-            call,
-            &asset_revision,
-            &blend_path,
-            &hash,
-            "blend",
-        )?;
+        let sidecar = self.write_sidecar(call, &asset_revision, &blend_path, &hash, "blend")?;
         // Fault injection: the effect (blend + sidecar) is durable, the reply
         // never is. The host must reconcile from the sidecar.
         if self.fault.as_deref() == Some("after_effect_before_result") {
@@ -355,12 +356,8 @@ impl Plugin {
         }
         let install = self.install().map_err(PluginFailure::from)?;
         let runner = self.runner(install);
-        let script = export_blend(
-            Path::new(&blend_path),
-            Path::new(&target_path),
-            &format,
-        )
-        .map_err(PluginFailure::from)?;
+        let script = export_blend(Path::new(&blend_path), Path::new(&target_path), &format)
+            .map_err(PluginFailure::from)?;
         runner.run(&script).map_err(PluginFailure::from)?;
         let target = Path::new(&target_path);
         if !target.is_file() {
@@ -606,7 +603,8 @@ impl From<BlenderError> for PluginFailure {
 }
 
 fn main() {
-    let identity = std::env::var("WIND_PLUGIN_IDENTITY").unwrap_or_else(|_| "ins_blender".to_string());
+    let identity =
+        std::env::var("WIND_PLUGIN_IDENTITY").unwrap_or_else(|_| "ins_blender".to_string());
     let plugin = Plugin::new(identity.clone());
 
     // Handshake line: version + protocol + capability + runtime-assigned identity.

@@ -9,7 +9,7 @@
 use std::sync::Mutex;
 
 use tauri::State;
-use wind_desktop::TaskControl;
+use wind_desktop::{PrivacyMode, TaskControl};
 use wind_desktop_app::{AppCore, AppError};
 
 struct AppState {
@@ -111,6 +111,27 @@ fn save_credential(state: State<AppState>, secret: String) -> Result<serde_json:
 }
 
 #[tauri::command]
+fn delete_credential(state: State<AppState>) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let status = core.delete_credential()?;
+        Ok(serde_json::to_value(status).unwrap_or(serde_json::Value::Null))
+    })
+}
+
+#[tauri::command]
+fn set_privacy_mode(
+    state: State<AppState>,
+    privacy_mode: PrivacyMode,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        core.set_privacy_mode(privacy_mode)?;
+        Ok(serde_json::json!({
+            "privacy_mode": core.settings().privacy_mode.as_str(),
+        }))
+    })
+}
+
+#[tauri::command]
 fn write_provider_profile(state: State<AppState>, force: Option<bool>) -> Result<String, String> {
     state.with(|core| {
         let path = core.write_provider_profile(force.unwrap_or(false))?;
@@ -119,10 +140,34 @@ fn write_provider_profile(state: State<AppState>, force: Option<bool>) -> Result
 }
 
 #[tauri::command]
+fn probe_dependencies(state: State<AppState>) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let report = core.probe_dependencies()?;
+        Ok(serde_json::to_value(report).unwrap_or(serde_json::Value::Null))
+    })
+}
+
+#[tauri::command]
 fn list_tasks(state: State<AppState>) -> Result<serde_json::Value, String> {
     state.with(|core| {
         let tasks = core.list_tasks()?;
         Ok(serde_json::to_value(tasks).unwrap_or(serde_json::Value::Null))
+    })
+}
+
+#[tauri::command]
+fn get_task(state: State<AppState>, task_id: String) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let task = core.get_task(&task_id)?;
+        Ok(serde_json::to_value(task).unwrap_or(serde_json::Value::Null))
+    })
+}
+
+#[tauri::command]
+fn complete_task(state: State<AppState>, task_id: String) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let task = core.complete_task(&task_id)?;
+        Ok(serde_json::to_value(task).unwrap_or(serde_json::Value::Null))
     })
 }
 
@@ -175,6 +220,17 @@ fn cancel_operation(
 }
 
 #[tauri::command]
+fn cancel_execution(
+    state: State<AppState>,
+    operation_id: String,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let view = core.cancel_operation(&operation_id)?;
+        Ok(serde_json::to_value(view).unwrap_or(serde_json::Value::Null))
+    })
+}
+
+#[tauri::command]
 fn operation_for_task(state: State<AppState>, task_id: String) -> Result<Option<String>, String> {
     state.with(|core| Ok(core.operation_for_task(&task_id)))
 }
@@ -196,6 +252,34 @@ fn poll_run(state: State<AppState>, task_id: String) -> Result<serde_json::Value
 }
 
 #[tauri::command]
+fn run_snapshot(state: State<AppState>, task_id: String) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let poll = core.open_run(&task_id)?;
+        Ok(serde_json::to_value(poll).unwrap_or(serde_json::Value::Null))
+    })
+}
+
+/// The renderer-facing shape of one control outcome, shared by `apply_control`
+/// and the task-less `emergency_stop`.
+fn control_json(outcome: wind_desktop::ControlOutcome) -> serde_json::Value {
+    match outcome {
+        wind_desktop::ControlOutcome::Task(task) => serde_json::json!({
+            "kind": "task",
+            "state": task.state,
+            "session_state": task.session_state,
+        }),
+        wind_desktop::ControlOutcome::EmergencyStop {
+            already_stopped,
+            revoked_approvals,
+        } => serde_json::json!({
+            "kind": "emergency_stop",
+            "already_stopped": already_stopped,
+            "revoked_approvals": revoked_approvals,
+        }),
+    }
+}
+
+#[tauri::command]
 fn apply_control(
     state: State<AppState>,
     task_id: String,
@@ -208,23 +292,47 @@ fn apply_control(
         "emergency_stop" => TaskControl::EmergencyStop,
         other => return Err(format!("unknown control: {other}")),
     };
+    state.with(|core| Ok(control_json(core.apply_control(&task_id, control)?)))
+}
+
+/// Stop everything without naming a task: the run may not be open in this app
+/// instance, and an operator stop must never depend on which run is selected.
+#[tauri::command]
+fn emergency_stop(state: State<AppState>) -> Result<serde_json::Value, String> {
+    state.with(|core| Ok(control_json(core.emergency_stop()?)))
+}
+
+#[tauri::command]
+fn integration_status(state: State<AppState>) -> Result<serde_json::Value, String> {
     state.with(|core| {
-        let outcome = core.apply_control(&task_id, control)?;
-        Ok(match outcome {
-            wind_desktop::ControlOutcome::Task(task) => serde_json::json!({
-                "kind": "task",
-                "state": task.state,
-                "session_state": task.session_state,
-            }),
-            wind_desktop::ControlOutcome::EmergencyStop {
-                already_stopped,
-                revoked_approvals,
-            } => serde_json::json!({
-                "kind": "emergency_stop",
-                "already_stopped": already_stopped,
-                "revoked_approvals": revoked_approvals,
-            }),
-        })
+        let view = core.integration_status();
+        Ok(serde_json::to_value(view).unwrap_or(serde_json::Value::Null))
+    })
+}
+
+/// The host's approval queue. `available: false` means the queue could not be
+/// read — the renderer must not present that as "nothing to approve".
+#[tauri::command]
+fn grants(state: State<AppState>) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let view = core.grants();
+        Ok(serde_json::to_value(view).unwrap_or(serde_json::Value::Null))
+    })
+}
+
+/// The recording profile the renderer selects during onboarding. The core
+/// rejects a value outside `RecordingProfileChoice::as_str`, so the renderer
+/// never stores a profile the host cannot honour.
+#[tauri::command]
+fn set_recording_profile(
+    state: State<AppState>,
+    profile: String,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        core.set_recording_profile(&profile)?;
+        Ok(serde_json::json!({
+            "recording_profile": core.settings().recording_profile,
+        }))
     })
 }
 
@@ -257,19 +365,30 @@ fn main() {
             set_workspace,
             set_budget,
             set_model,
+            set_recording_profile,
             start_host,
             stop_host,
             save_credential,
+            delete_credential,
+            set_privacy_mode,
             write_provider_profile,
+            probe_dependencies,
             list_tasks,
+            get_task,
+            complete_task,
             accept_mission,
             poll_operation,
             cancel_operation,
+            cancel_execution,
             operation_for_task,
             open_run,
             poll_run,
+            run_snapshot,
             apply_control,
+            emergency_stop,
             settings_snapshot,
+            integration_status,
+            grants,
             diagnostic_export
         ])
         .run(tauri::generate_context!())

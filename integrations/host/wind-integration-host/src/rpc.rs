@@ -70,9 +70,7 @@ impl PluginRpcClient {
 
     /// Ask the plugin for its contract surface. Every tool definition is
     /// validated and the handshake is negotiated before anything is registered.
-    pub fn describe(
-        &mut self,
-    ) -> Result<(IntegrationHandshake, Vec<ToolDefinition>), PluginError> {
+    pub fn describe(&mut self) -> Result<(IntegrationHandshake, Vec<ToolDefinition>), PluginError> {
         let reply = self.call(|correlation| RpcMessage::describe(correlation))?;
         match reply {
             RpcReply::Description {
@@ -140,10 +138,7 @@ impl PluginRpcClient {
         self.next_correlation
     }
 
-    fn call(
-        &mut self,
-        build: impl FnOnce(u64) -> RpcMessage,
-    ) -> Result<RpcReply, PluginError> {
+    fn call(&mut self, build: impl FnOnce(u64) -> RpcMessage) -> Result<RpcReply, PluginError> {
         if self.cancel.load(Ordering::SeqCst) {
             return Err(PluginError::CallCancelled);
         }
@@ -154,9 +149,7 @@ impl PluginRpcClient {
         let encoded = encode_frame(&Frame::new(correlation, payload), MAX_FRAME_BYTES)
             .map_err(|error| PluginError::Protocol(error.to_string()))?;
         self.process.send_frame(&encoded)?;
-        let bytes = self
-            .process
-            .recv_frame(self.call_timeout, &self.cancel)?;
+        let bytes = self.process.recv_frame(self.call_timeout, &self.cancel)?;
         let frame = decode_frame(&bytes, MAX_FRAME_BYTES)
             .map_err(|error| PluginError::Protocol(error.to_string()))?;
         if frame.id != correlation {
@@ -171,9 +164,7 @@ impl PluginRpcClient {
     }
 }
 
-fn outcome_of(
-    reply: RpcReply,
-) -> Result<(AdapterOutcome, VerificationResult), PluginError> {
+fn outcome_of(reply: RpcReply) -> Result<(AdapterOutcome, VerificationResult), PluginError> {
     match reply {
         RpcReply::Outcome {
             outcome,

@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use wind_kernel::{CorrelationId, SessionId, TurnId};
 use wind_model::domain::{
     CancelToken, GenerationOptions, ModelCapability, ModelRequest, ModelStreamEvent, ProviderError,
-    TokenBudget, ToolSchema,
+    RequestTimeouts, TokenBudget, ToolSchema,
 };
 
 /// Everything a model step needs after the context was built.
@@ -53,6 +53,7 @@ impl AgentRuntime {
         tool_schemas: &[ToolSchema],
         correlation_id: &CorrelationId,
         coding_step: bool,
+        timeouts: Option<RequestTimeouts>,
     ) -> Result<ModelStepPlan, AgentError> {
         let request_id = self.next_request_id();
         let mut capabilities = vec![ModelCapability::Text, ModelCapability::Streaming];
@@ -77,7 +78,10 @@ impl AgentRuntime {
                 ..GenerationOptions::default()
             },
             provider_options: None,
-            timeouts: self.config.timeouts,
+            // Phase C: the coding loop supplies a deadline derived from the
+            // turn's remaining budget; without it the configured timeouts
+            // stand.
+            timeouts: timeouts.unwrap_or(self.config.timeouts),
             token_budget: TokenBudget {
                 max_input_tokens: Some(context.built.estimated_input_tokens),
                 max_output_tokens: None,
@@ -236,28 +240,6 @@ fn model_request_id(unix_seconds: i64, process_id: u32, counter: u64) -> String 
     format!("mreq_{unix_seconds}_{process_id:x}_{counter:x}")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::model_request_id;
-
-    #[test]
-    fn request_ids_stay_unique_across_a_process_restart_in_the_same_second() {
-        let crashed = model_request_id(1_800_000_000, 4_096, 0);
-        let restarted = model_request_id(1_800_000_000, 8_192, 0);
-        assert_ne!(crashed, restarted, "a restarted process must not reuse an id");
-        assert_ne!(
-            model_request_id(1_800_000_000, 4_096, 0),
-            model_request_id(1_800_000_001, 4_096, 0),
-            "a later second must not collide either"
-        );
-        assert_ne!(
-            model_request_id(1_800_000_000, 4_096, 0),
-            model_request_id(1_800_000_000, 4_096, 1),
-            "the in-process sequence still separates requests"
-        );
-    }
-}
-
 /// Wraps the caller's consumer to accumulate partial text.
 struct RunConsumer<'a> {
     sink: &'a mut dyn ModelStreamConsumer,
@@ -270,5 +252,30 @@ impl ModelStreamConsumer for RunConsumer<'_> {
             self.text.push_str(text);
         }
         self.sink.on_event(event)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::model_request_id;
+
+    #[test]
+    fn request_ids_stay_unique_across_a_process_restart_in_the_same_second() {
+        let crashed = model_request_id(1_800_000_000, 4_096, 0);
+        let restarted = model_request_id(1_800_000_000, 8_192, 0);
+        assert_ne!(
+            crashed, restarted,
+            "a restarted process must not reuse an id"
+        );
+        assert_ne!(
+            model_request_id(1_800_000_000, 4_096, 0),
+            model_request_id(1_800_000_001, 4_096, 0),
+            "a later second must not collide either"
+        );
+        assert_ne!(
+            model_request_id(1_800_000_000, 4_096, 0),
+            model_request_id(1_800_000_000, 4_096, 1),
+            "the in-process sequence still separates requests"
+        );
     }
 }

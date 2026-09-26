@@ -65,8 +65,19 @@ impl<'de> Deserialize<'de> for FinishReason {
     }
 }
 
+/// `cost_source` of a locally derived, best-effort cost (Phase 5 §6.3).
+/// An estimate is reporting evidence, never billing evidence.
+pub const ESTIMATED_COST_SOURCE: &str = "estimated";
+
 /// Canonical usage. Missing values stay `None` (UNKNOWN); they are never
 /// back-filled with `0` (G03 §50).
+///
+/// **I14:** a provider that reports no usage is `Estimated` when tokens and a
+/// verified price make an estimate computable, and `UNKNOWN` when they do not.
+/// It is never `0` — an empty or unpriceable response is UNKNOWN, not free.
+/// `cost_source` carries the distinction: [`ESTIMATED_COST_SOURCE`] marks a
+/// local number, and [`Usage::reported_cost_usd`] refuses to return one, so
+/// nothing that moves money can be settled from an estimate.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Usage {
@@ -106,6 +117,18 @@ impl Usage {
 
     pub fn is_empty(&self) -> bool {
         self == &Usage::default()
+    }
+
+    /// Whether this cost was estimated locally instead of reported by the
+    /// provider (Phase 5 §6.3).
+    pub fn is_estimated(&self) -> bool {
+        self.cost_source.as_deref() == Some(ESTIMATED_COST_SOURCE)
+    }
+
+    /// The provider-*reported* cost in USD. An estimate is refused, so a caller
+    /// that moves money can only ever read a number the provider gave us.
+    pub fn reported_cost_usd(&self) -> Option<f64> {
+        self.cost_usd.filter(|_| !self.is_estimated())
     }
 }
 
@@ -266,5 +289,25 @@ mod tests {
         }
         .reconciled();
         assert_eq!(complete.total_tokens, Some(15));
+    }
+
+    #[test]
+    fn an_estimate_is_never_a_reported_cost() {
+        let estimated = Usage {
+            input_tokens: Some(100),
+            output_tokens: Some(50),
+            cost_usd: Some(0.25),
+            cost_source: Some(ESTIMATED_COST_SOURCE.to_string()),
+            ..Usage::default()
+        };
+        assert!(estimated.is_estimated());
+        assert_eq!(estimated.reported_cost_usd(), None);
+
+        let reported = Usage {
+            cost_source: Some("openrouter-usage".to_string()),
+            ..estimated.clone()
+        };
+        assert!(!reported.is_estimated());
+        assert_eq!(reported.reported_cost_usd(), Some(0.25));
     }
 }

@@ -68,11 +68,8 @@ pub(crate) fn stop_boundary(
     model_id: &str,
 ) -> Result<(), StoreError> {
     registry.metrics().timeout(kind);
-    let elapsed = clock
-        .monotonic_ms()
-        .saturating_sub(started_monotonic);
-    let diagnostics =
-        TimeoutDiagnostics::boundary(kind, started_at, elapsed, clock.now_utc());
+    let elapsed = clock.monotonic_ms().saturating_sub(started_monotonic);
+    let diagnostics = TimeoutDiagnostics::boundary(kind, started_at, elapsed, clock.now_utc());
     let error = diagnostics.to_error(format!(
         "router {} for {model_id}: exceeded the logical request deadline",
         kind.as_str()
@@ -179,10 +176,54 @@ pub(crate) fn record_pool_failure(
     let now = Timestamp::now_utc();
     match error.kind {
         ProviderErrorKind::RateLimit | ProviderErrorKind::Quota | ProviderErrorKind::Overloaded => {
-            pool.record_rate_limit(lease.credential_id(), error.retry_after_ms, now);
+            // Scoped to the model that was actually refused. A 429 on one model
+            // says nothing about the key's other models, and cooling the whole
+            // key is what made one bad model take a healthy one down with it. The
+            // lease carries the model this dispatch used, so the scope is exact
+            // rather than guessed.
+            pool.record_rate_limit_for_model(
+                lease.credential_id(),
+                lease.model_id(),
+                error.retry_after_ms,
+                now,
+            );
         }
         ProviderErrorKind::Authentication | ProviderErrorKind::Permission => {
             pool.record_auth_failure(lease.credential_id(), now);
+        }
+        _ => {}
+    }
+}
+
+/// Feed the pool what one finished dispatch taught it, so a rate limit or an
+/// auth failure changes future selection and a success banks the usage it
+/// observed against its group's quota window.
+///
+/// A router-owned timeout is never recorded as a provider/credential failure
+/// (Phase 5 circuit-breaker rule), which is what the `timed_out` guard is for.
+pub(crate) fn feed_pool_outcome(
+    pool: Option<&CredentialPool>,
+    lease: Option<&CredentialLease>,
+    completion: &DispatchCompletion,
+    timed_out: Option<TimeoutKind>,
+    model_id: &str,
+) {
+    let (Some(pool), Some(held)) = (pool, lease) else {
+        return;
+    };
+    match completion {
+        DispatchCompletion::Finished(Ok(outcome)) => {
+            // Scoped to the model that succeeded: a success on model B must not
+            // lift a cooldown that model A's 429 put on this key, and must never
+            // touch the shared quota group.
+            pool.record_success_for_model(held.credential_id(), model_id, Timestamp::now_utc());
+            // Phase 5 §6.4: the only usage the router observes is on this path.
+            // Provider-reported tokens/cost only — never the char/4 estimate,
+            // because a window is a ceiling on what the provider will sell.
+            pool.record_window_usage(held.quota_group(), &outcome.response.usage);
+        }
+        DispatchCompletion::Finished(Err(error)) if timed_out.is_none() => {
+            record_pool_failure(pool, held, &error.error)
         }
         _ => {}
     }
@@ -193,6 +234,18 @@ pub(crate) fn pool_error(error: &PoolError, model_id: &str) -> ProviderError {
         PoolError::RateLimitExhausted {
             next_eligible_at_utc,
         } => CredentialPool::exhausted_error(*next_eligible_at_utc, model_id),
+        // A window is a prediction the pool had before it spent an attempt, so
+        // the failure is `Quota` (the cap, not a refusal) and the message carries
+        // the reset instant instead of a retry hint. `ProviderErrorKind::Quota`
+        // is what a budget-cap refusal already uses, and a non-retryable kind
+        // would make the runner re-dispatch against a ceiling it already knows
+        // it cannot pass.
+        PoolError::QuotaExhausted { resets_at } => ProviderError::new(
+            ProviderErrorKind::Quota,
+            format!(
+                "QuotaExhausted: every quota window is spent for {model_id}; resets at {resets_at}"
+            ),
+        ),
         PoolError::NoEligibleCredential {
             model_id,
             provider_id,

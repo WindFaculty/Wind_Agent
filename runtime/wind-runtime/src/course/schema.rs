@@ -550,7 +550,9 @@ impl Episode {
             return Err(CourseError::Invalid("episode_id must not be empty".into()));
         }
         if self.chapters.is_empty() {
-            return Err(CourseError::Invalid("episode needs at least one chapter".into()));
+            return Err(CourseError::Invalid(
+                "episode needs at least one chapter".into(),
+            ));
         }
         for (index, chapter) in self.chapters.iter().enumerate() {
             if chapter.chapter_id.trim().is_empty() {

@@ -181,7 +181,9 @@ impl MemoryLearningLoop {
         let redacted_summary = self.redactor.redact(&evidence.summary);
         let redacted_output = self.redactor.redact(&evidence.raw_output);
         let mut redaction = redacted_summary.clone();
-        redaction.text = format!("{}\n{}", redacted_summary.text, redacted_output.text).trim().to_string();
+        redaction.text = format!("{}\n{}", redacted_summary.text, redacted_output.text)
+            .trim()
+            .to_string();
         redaction.redacted = redacted_summary.redacted + redacted_output.redacted;
         redaction.categories.extend(redacted_output.categories);
         redaction.categories.sort();
@@ -227,9 +229,7 @@ impl MemoryLearningLoop {
         );
         lesson.expires_at_ms = Some(now_ms.saturating_add(self.ttl_ms));
         if let Some(reviewer) = &evidence.reviewer {
-            lesson
-                .applicability
-                .push(format!("reviewer:{reviewer}"));
+            lesson.applicability.push(format!("reviewer:{reviewer}"));
         }
         self.store.insert(lesson.clone());
 
@@ -321,9 +321,7 @@ impl MemoryLearningLoop {
         self.store
             .all()
             .iter()
-            .find(|lesson| {
-                lesson.statement == statement && lesson.scope.key() == scope.key()
-            })
+            .find(|lesson| lesson.statement == statement && lesson.scope.key() == scope.key())
             .map(|lesson| lesson.lesson_id.clone())
     }
 }
@@ -413,10 +411,7 @@ mod tests {
         );
         let report = loop_.consolidate(200);
         assert_eq!(report.expired.len(), 1);
-        assert_eq!(
-            loop_.store().all()[0].status,
-            LessonStatus::Deprecated
-        );
+        assert_eq!(loop_.store().all()[0].status, LessonStatus::Deprecated);
 
         let mut loop_ = MemoryLearningLoop::new();
         let extraction = loop_.observe(

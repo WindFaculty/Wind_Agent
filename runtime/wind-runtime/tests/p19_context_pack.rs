@@ -78,6 +78,7 @@ fn scripted_config(scenario: &str) -> ProviderConfig {
             reserved_output_tokens: 256,
             safety_reserve_tokens: 64,
             context_strategy: "reject".to_string(),
+            model_route: "router".to_string(),
             product_instruction: None,
             workspace_instruction: None,
         },

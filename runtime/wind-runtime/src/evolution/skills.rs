@@ -358,7 +358,10 @@ mod tests {
         assert_eq!(candidate.state, SkillStagingState::AwaitingVerification);
         assert!(candidate.sandbox_only);
         assert_eq!(candidate.manifest.required_tools.len(), 2);
-        assert_eq!(candidate.manifest.permissions, vec!["code.apply".to_string()]);
+        assert_eq!(
+            candidate.manifest.permissions,
+            vec!["code.apply".to_string()]
+        );
         assert!(!candidate.verification.negative.is_empty());
     }
 

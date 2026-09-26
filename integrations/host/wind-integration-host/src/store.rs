@@ -21,7 +21,9 @@ use crate::gate::GatePhase;
 pub enum StoreError {
     #[error("operation {0} was not found")]
     UnknownOperation(String),
-    #[error("operation {operation_id} is already owned by generation {owned} (attempt {attempt_id})")]
+    #[error(
+        "operation {operation_id} is already owned by generation {owned} (attempt {attempt_id})"
+    )]
     GenerationConflict {
         operation_id: String,
         owned: u64,
@@ -200,7 +202,9 @@ mod tests {
             GatePhase::Dispatching
         );
         assert!(store.update_phase("missing", GatePhase::Failed).is_err());
-        store.put_receipt(fixtures::succeeded_receipt("op_1")).unwrap();
+        store
+            .put_receipt(fixtures::succeeded_receipt("op_1"))
+            .unwrap();
         assert_eq!(
             store.receipt("op_1").unwrap().unwrap().status,
             wind_integration_sdk::ReceiptStatus::Succeeded
@@ -228,7 +232,9 @@ mod tests {
         );
         store.update_phase("op_1", GatePhase::Dispatching).unwrap();
         assert_eq!(store.pending_operations().unwrap().len(), 1);
-        store.put_receipt(fixtures::succeeded_receipt("op_1")).unwrap();
+        store
+            .put_receipt(fixtures::succeeded_receipt("op_1"))
+            .unwrap();
         assert!(store.pending_operations().unwrap().is_empty());
     }
 }

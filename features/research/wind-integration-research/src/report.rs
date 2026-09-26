@@ -2,7 +2,8 @@
 //! scope and action permission (WA07.P4.T4).
 //!
 //! The verifier is independent of the report author. It re-checks citations
-//! against the source snapshots, re-evaluates every calculation, requires
+//! against the source corpus the adapter actually captured — never against the
+//! source list a report carries — re-evaluates every calculation, requires
 //! confidence for estimates, flags stale or publication-unknown sources, keeps
 //! contradictory claims for review, and refuses any trading action — market
 //! research never carries trading permission.
@@ -14,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::calculation::Calculation;
 use crate::claim::{find_contradictions, Claim, ClaimKind};
 use crate::error::ResearchError;
-use crate::source::SourceRecord;
+use crate::source::{SourceLedger, SourceRecord};
 
 /// Permissions research tools may exercise. Trading is deliberately absent.
 pub const RESEARCH_PERMISSIONS: &[&str] = &["research.read", "research.analyze", "research.report"];
@@ -178,15 +179,34 @@ impl ReportVerifier {
         Self { max_age_ms }
     }
 
-    pub fn verify(&self, report: &Report) -> VerificationReport {
+    /// Verify a report against the corpus the adapter actually captured.
+    ///
+    /// `captured` is the authoritative ledger. A citation resolves only
+    /// against a record that went through `SourceRecord::capture`, and every
+    /// source a report carries must reproduce its own snapshot hash and agree
+    /// with the captured one — a self-consistent forgery is still a forgery.
+    pub fn verify(&self, report: &Report, captured: &SourceLedger) -> VerificationReport {
         let mut result = VerificationReport {
             verdict: Verdict::Passed,
             issues: Vec::new(),
             actions: Vec::new(),
         };
 
-        let sources: BTreeMap<&str, &SourceRecord> = report
-            .sources
+        // Every source the report carries must reproduce its own hash, and
+        // must be the snapshot the adapter captured rather than one written
+        // by the caller.
+        for source in &report.sources {
+            if let Some(reason) = snapshot_problem(source, captured.get(&source.source_id)) {
+                result.push(
+                    "snapshot_mismatch",
+                    Severity::Error,
+                    source.source_id.clone(),
+                    reason,
+                );
+            }
+        }
+
+        let sources: BTreeMap<&str, &SourceRecord> = captured
             .iter()
             .map(|source| (source.source_id.as_str(), source))
             .collect();
@@ -214,7 +234,10 @@ impl ReportVerifier {
                         }),
                         Severity::Error,
                         claim.claim_id.clone(),
-                        format!("source {:?} is not in the report", reference.source_id),
+                        format!(
+                            "source {:?} was never captured, so it is not evidence",
+                            reference.source_id
+                        ),
                     ),
                     Some(source) => {
                         if let (Some(observed), Some(published)) =
@@ -352,12 +375,32 @@ fn error_code(error: &ResearchError) -> &'static str {
     error.code()
 }
 
+/// Why a report's own copy of a source may not stand as evidence, if it may
+/// not. `captured` is the ledger record for the same id, when one was ever
+/// captured. A record nobody captured is not a snapshot problem: the citation
+/// check reports it as a fabricated citation.
+fn snapshot_problem(source: &SourceRecord, captured: Option<&SourceRecord>) -> Option<String> {
+    if !source.matches_snapshot(&source.extraction) {
+        return Some(format!(
+            "snapshot_sha256 {} does not reproduce the extraction it carries",
+            source.snapshot_sha256
+        ));
+    }
+    match captured {
+        Some(record) if record.snapshot_sha256 != source.snapshot_sha256 => Some(format!(
+            "snapshot {} diverges from the captured snapshot {}",
+            source.snapshot_sha256, record.snapshot_sha256
+        )),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::claim::{Claim, ClaimKind, SourceRef};
     use crate::normalize::{Quantity, Unit};
-    use crate::source::SourceRecord;
+    use crate::source::{sha256_hex, SourceRecord};
 
     fn source(id: &str) -> SourceRecord {
         SourceRecord::capture(
@@ -372,58 +415,128 @@ mod tests {
         .unwrap()
     }
 
-    #[test]
-    fn a_sound_report_passes() {
-        let claim = Claim::new("c1", ClaimKind::Fact, "topic", "value is 10")
-            .with_source(SourceRef::new("src_a", "row 1", 1))
-            .with_observed_at_ms(2_000);
-        let report = Report {
+    fn ledger(sources: Vec<SourceRecord>) -> SourceLedger {
+        sources.into_iter().collect()
+    }
+
+    fn report_over(sources: Vec<SourceRecord>, claim: Claim) -> Report {
+        Report {
             report_id: "r1".to_string(),
             scope: "market_research".to_string(),
             produced_at_ms: 1_000,
-            sources: vec![source("src_a")],
+            sources,
             claims: vec![claim],
             calculations: vec![],
             requested_actions: vec![],
-        };
-        let verification = ReportVerifier::default().verify(&report);
+        }
+    }
+
+    fn fact_citing(source_id: &str) -> Claim {
+        Claim::new("c1", ClaimKind::Fact, "topic", "value is 10")
+            .with_source(SourceRef::new(source_id, "row 1", 1))
+            .with_observed_at_ms(2_000)
+    }
+
+    #[test]
+    fn a_sound_report_passes() {
+        let sources = vec![source("src_a")];
+        let report = report_over(sources.clone(), fact_citing("src_a"));
+        let verification = ReportVerifier::default().verify(&report, &ledger(sources));
         assert_eq!(verification.verdict, Verdict::Passed);
         assert!(verification.content_ok());
     }
 
     #[test]
     fn a_fabricated_citation_fails() {
-        let claim = Claim::new("c1", ClaimKind::Fact, "topic", "value is 10")
-            .with_source(SourceRef::new("missing", "row 1", 1));
-        let report = Report {
-            report_id: "r1".to_string(),
-            scope: "market_research".to_string(),
-            produced_at_ms: 1_000,
-            sources: vec![],
-            claims: vec![claim],
-            calculations: vec![],
-            requested_actions: vec![],
-        };
-        let verification = ReportVerifier::default().verify(&report);
+        let report = report_over(vec![], fact_citing("missing"));
+        let verification = ReportVerifier::default().verify(&report, &ledger(vec![]));
         assert_eq!(verification.verdict, Verdict::Failed);
         assert!(verification.has_code("fabricated_citation"));
     }
 
     #[test]
-    fn a_trading_action_is_refused_without_failing_the_report() {
-        let claim = Claim::new("c1", ClaimKind::Fact, "topic", "value is 10")
-            .with_source(SourceRef::new("src_a", "row 1", 1))
-            .with_observed_at_ms(2_000);
+    fn a_source_the_report_invents_is_not_evidence() {
+        // The report carries its own perfectly self-consistent record for a
+        // source that never went through `capture`.
+        let invented = source("src_ghost");
+        let report = report_over(vec![invented], fact_citing("src_ghost"));
+        let verification = ReportVerifier::default().verify(&report, &ledger(vec![]));
+        assert_eq!(verification.verdict, Verdict::Failed);
+        assert!(verification.has_code("fabricated_citation"));
+    }
+
+    #[test]
+    fn a_snapshot_hash_that_does_not_match_its_content_is_rejected() {
+        let mut tampered = source("src_a");
+        tampered.extraction = "value: 999".to_string();
+        let report = report_over(vec![tampered], fact_citing("src_a"));
+        let verification = ReportVerifier::default().verify(&report, &ledger(vec![]));
+        assert_eq!(verification.verdict, Verdict::Failed);
+        assert!(verification.has_code("snapshot_mismatch"));
+    }
+
+    #[test]
+    fn a_forged_snapshot_over_a_captured_source_is_rejected() {
+        // Self-consistent: the hash matches the extraction it was written
+        // with. It still is not the snapshot the adapter captured.
+        let mut forged = source("src_a");
+        forged.extraction = "value: 999".to_string();
+        forged.snapshot_sha256 = sha256_hex(&forged.extraction);
+        let report = report_over(vec![forged], fact_citing("src_a"));
+        let verification =
+            ReportVerifier::default().verify(&report, &ledger(vec![source("src_a")]));
+        assert_eq!(verification.verdict, Verdict::Failed);
+        assert!(verification.has_code("snapshot_mismatch"));
+    }
+
+    #[test]
+    fn freshness_and_publication_come_from_the_captured_snapshot() {
+        // The report relabels the provenance of both sources; only the record
+        // the adapter captured may decide.
+        let mut relabelled_dated = source("src_dated");
+        relabelled_dated.retrieved_at_ms = 999_999;
+        relabelled_dated.publication_time_ms = Some(1_000);
+        let mut relabelled_undated = source("src_undated");
+        relabelled_undated.publication_time_ms = Some(1_000);
         let report = Report {
             report_id: "r1".to_string(),
             scope: "market_research".to_string(),
-            produced_at_ms: 1_000,
-            sources: vec![source("src_a")],
-            claims: vec![claim],
+            produced_at_ms: 1_000_000_000,
+            sources: vec![relabelled_dated, relabelled_undated],
+            claims: vec![
+                Claim::new("c_dated", ClaimKind::Fact, "t", "value is 10")
+                    .with_source(SourceRef::new("src_dated", "row 1", 1))
+                    .with_observed_at_ms(2_000),
+                Claim::new("c_undated", ClaimKind::Fact, "t", "value is 10")
+                    .with_source(SourceRef::new("src_undated", "row 1", 1))
+                    .with_observed_at_ms(2_000),
+            ],
             calculations: vec![],
-            requested_actions: vec!["execute_trade".to_string()],
+            requested_actions: vec![],
         };
-        let verification = ReportVerifier::default().verify(&report);
+
+        // Captured: `src_dated` was published after the claim observed it and
+        // both snapshots are far older than the freshness budget.
+        let mut captured_dated = source("src_dated");
+        captured_dated.retrieved_at_ms = 1;
+        captured_dated.publication_time_ms = Some(3_000);
+        let mut captured_undated = source("src_undated");
+        captured_undated.retrieved_at_ms = 1;
+        captured_undated.publication_time_ms = None;
+
+        let verification = ReportVerifier::default()
+            .verify(&report, &ledger(vec![captured_dated, captured_undated]));
+        assert!(verification.has_code("time_mismatch"));
+        assert!(verification.has_code("publication_unknown"));
+        assert!(verification.has_code("stale_source"));
+    }
+
+    #[test]
+    fn a_trading_action_is_refused_without_failing_the_report() {
+        let sources = vec![source("src_a")];
+        let mut report = report_over(sources.clone(), fact_citing("src_a"));
+        report.requested_actions = vec!["execute_trade".to_string()];
+        let verification = ReportVerifier::default().verify(&report, &ledger(sources));
         assert_eq!(verification.denied_actions(), vec!["execute_trade"]);
         assert!(
             verification.content_ok(),
@@ -444,16 +557,17 @@ mod tests {
             .with_value(Quantity::new(1.0, Unit::meter()))
             .with_calculation("calc")
             .with_observed_at_ms(2_000);
+        let sources = vec![source("src_a")];
         let report = Report {
             report_id: "r1".to_string(),
             scope: "market_research".to_string(),
             produced_at_ms: 1_000,
-            sources: vec![source("src_a")],
+            sources: sources.clone(),
             claims: vec![claim],
             calculations: vec![calculation],
             requested_actions: vec![],
         };
-        let verification = ReportVerifier::default().verify(&report);
+        let verification = ReportVerifier::default().verify(&report, &ledger(sources));
         assert!(verification.has_code("unit_mismatch"));
     }
 }

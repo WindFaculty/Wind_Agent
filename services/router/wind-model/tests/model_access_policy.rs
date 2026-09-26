@@ -234,7 +234,14 @@ impl Default for GatewayOptions {
             fallback_enabled: true,
             health: HealthPolicy::default(),
             budget: RoutingBudgetPolicy::default(),
-            access: ModelAccessPolicy::free_only(),
+            // Data age is out of scope for this suite: it asserts access
+            // DECISIONS (who may dispatch, what a skip costs), not how old the
+            // shipped price snapshot is. Leaving the production TTL in place
+            // coupled every one of these tests to the wall clock, so they broke
+            // the day the catalog evidence aged past `DEFAULT_PRICING_TTL_MS`
+            // rather than when the access logic changed. Freshness has its own
+            // test in `catalog_tests::test_pricing_evidence_ttl_still_denies_a_stale_record`.
+            access: ModelAccessPolicy::free_only().with_pricing_ttl_ms(None),
             catalog: Arc::new(StaticModelCatalog::builtin()),
         }
     }
@@ -339,6 +346,9 @@ fn paid_authorized(model: &str) -> ModelAccessPolicy {
         UnknownCostPolicy::Deny,
         vec![PaidModelAuthorization::new("openrouter", model)],
     )
+    // Same reason as `GatewayOptions::default`: see the note there. This suite
+    // decides authorization, it does not audit price freshness.
+    .with_pricing_ttl_ms(None)
 }
 
 // ---------------------------------------------------------------------------
@@ -367,7 +377,8 @@ fn cost01_builtin_catalog_classes_are_canonical() {
 
 #[test]
 fn cost01_default_mode_is_free_only_and_denies_paid_and_unknown() {
-    let policy = ModelAccessPolicy::default();
+    // Data age is out of scope here — see `GatewayOptions::default`.
+    let policy = ModelAccessPolicy::default().with_pricing_ttl_ms(None);
     assert_eq!(policy.mode(), CostRoutingMode::FreeOnly);
     assert_eq!(policy.unknown_cost_policy(), UnknownCostPolicy::Deny);
     assert!(policy.authorized_paid_models().is_empty());
@@ -577,7 +588,8 @@ fn authorized_paid_never_precedes_a_free_candidate() {
                 CostRoutingMode::AuthorizedPaidFallback,
                 UnknownCostPolicy::Deny,
                 vec![PaidModelAuthorization::new("openrouter", OR_PAID)],
-            ),
+            )
+            .with_pricing_ttl_ms(None), // data age out of scope: see GatewayOptions::default
             ..GatewayOptions::default()
         },
     );
@@ -790,7 +802,8 @@ fn cost08_policy_is_snapshotted_per_logical_request() {
                 CostRoutingMode::AuthorizedPaidFallback,
                 UnknownCostPolicy::Deny,
                 Vec::new(),
-            ),
+            )
+            .with_pricing_ttl_ms(None), // data age out of scope: see GatewayOptions::default
             ..GatewayOptions::default()
         },
     );
@@ -874,10 +887,23 @@ fn provider_record(id: &str) -> ProviderRecord {
 }
 
 fn model_record(provider_id: &str, id: &str, cost_class: ModelCostClass) -> ModelRecord {
+    model_record_with(provider_id, id, id, cost_class)
+}
+
+/// Record with an explicit provider-facing id. `validate()` rejects two records
+/// that share a `provider_model_id` (the chosen provider would be an accident of
+/// ordering), so a fixture that needs the same model id under two providers must
+/// give them distinct upstream ids.
+fn model_record_with(
+    provider_id: &str,
+    id: &str,
+    provider_model_id: &str,
+    cost_class: ModelCostClass,
+) -> ModelRecord {
     ModelRecord {
         model_id: format!("{provider_id}/{id}"),
         provider_id: provider_id.to_string(),
-        provider_model_id: id.to_string(),
+        provider_model_id: provider_model_id.to_string(),
         display_name: id.to_string(),
         // Aliases are catalog-global; the provider-facing id is enough.
         aliases: Vec::new(),
@@ -958,8 +984,16 @@ fn cost07_authorization_is_provider_and_model_scoped() {
     let catalog = custom_catalog(
         vec!["openrouter", "kira"],
         vec![
-            model_record("openrouter", "model-x", ModelCostClass::Paid),
-            model_record("kira", "model-x", ModelCostClass::Paid),
+            // Same model id under two providers, distinct upstream ids: the
+            // catalog forbids sharing a `provider_model_id`, and authorization
+            // is matched on `model_id`, so scoping is still what is under test.
+            model_record_with(
+                "openrouter",
+                "model-x",
+                "openrouter/model-x",
+                ModelCostClass::Paid,
+            ),
+            model_record_with("kira", "model-x", "kira/model-x", ModelCostClass::Paid),
         ],
     );
     let service = gateway(
@@ -978,7 +1012,10 @@ fn cost07_authorization_is_provider_and_model_scoped() {
             access: ModelAccessPolicy::new(
                 CostRoutingMode::AuthorizedPaidFallback,
                 UnknownCostPolicy::Deny,
-                vec![PaidModelAuthorization::new("openrouter", "model-x")],
+                vec![PaidModelAuthorization::new(
+                    "openrouter",
+                    "openrouter/model-x",
+                )],
             ),
             ..GatewayOptions::default()
         },

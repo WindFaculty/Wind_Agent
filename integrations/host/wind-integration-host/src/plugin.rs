@@ -318,7 +318,9 @@ impl PluginRegistry {
             .get_mut(plugin_id)
             .ok_or_else(|| PluginError::UnknownPlugin(plugin_id.to_string()))?;
         match entry.state {
-            PluginState::Unavailable => return Err(PluginError::Unavailable(plugin_id.to_string())),
+            PluginState::Unavailable => {
+                return Err(PluginError::Unavailable(plugin_id.to_string()))
+            }
             PluginState::Running => {
                 if let Some(process) = entry.process.as_mut() {
                     if process.is_alive() {

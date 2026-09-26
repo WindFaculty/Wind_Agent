@@ -11,7 +11,7 @@
 //! generation it was dispatched under: an attempt from an older generation can
 //! never append an event or commit an outcome for a newer one.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -26,7 +26,7 @@ use wind_model::domain::{
 
 use crate::metrics::RouterMetrics;
 use crate::persistence::{
-    NewRequest, PersistedAttempt, RequestStore, ResumeEntry, StoreError, StoredRequest,
+    NewRequest, PersistedAttempt, RecoverRow, RequestStore, ResumeEntry, StoreError, StoredRequest,
     ATTEMPT_FAILED, ATTEMPT_INTERRUPTED,
 };
 use crate::protocol::{CreateRequest, RequestState, RequestStatusResponse, SubmitOutcome};
@@ -35,6 +35,16 @@ use crate::retention::RetentionPolicy;
 /// Ownership row key for the single router instance.
 const SERVICE_ID: &str = "wind-router";
 const LEASE_SECONDS: i64 = 3_600;
+
+/// Requests per recovery page (ADR-017 Phase 4 H6). The sweep then holds one
+/// page of [`RecoverRow`] — no `payload_json`, no `final_response_json` —
+/// instead of a `Vec<StoredRequest>` per state, so peak memory is O(page).
+/// ponytail: 256 is a round number, not a tuned one; a page costs a few tens of
+/// KB and one index seek, so this only trades round-trips against memory. Make
+/// it a cursor-streaming store method (rows handed over as they are stepped, so
+/// nothing is buffered) if startup sweep latency on a 100k-row store shows up
+/// in profiles.
+pub const RECOVERY_PAGE: usize = 256;
 
 /// Everything the runner needs to dispatch one logical request.
 pub struct RunInput {
@@ -179,7 +189,7 @@ impl RequestRegistry {
                 "payload_hash must be non-empty".to_string(),
             ));
         }
-        if create.payload_hash != create.canonical_hash() {
+        if create.payload_hash != create.canonical_hash()? {
             return Err(StoreError::InvalidState(
                 "payload_hash does not match the canonical request payload".to_string(),
             ));
@@ -190,28 +200,30 @@ impl RequestRegistry {
         if let Some(existing) = self.store.get_request(&create.request_id)? {
             return self.classify(existing, create);
         }
-        if let Some(max_active) = max_active {
-            if self.store.count_non_terminal()? >= max_active {
-                self.metrics.request_rejected_full();
-                return Ok(SubmitOutcome::Rejected {
-                    reason: format!(
-                        "router wait queue is full ({max_active} non-terminal requests); retry later"
-                    ),
-                });
-            }
-        }
-
         let now = Timestamp::now_utc();
         let payload_json = serde_json::to_string(create)?;
-        self.store.insert_request(&NewRequest {
-            request_id: &create.request_id,
-            idempotency_key: &create.idempotency_key,
-            payload_hash: &create.payload_hash,
-            payload_json: &payload_json,
-            created_at: now,
-            deadline: deadline_for(create, now),
-            generation: self.generation(),
-        })?;
+        // The ceiling check and the insert are one `BEGIN IMMEDIATE`
+        // transaction: N concurrent submits cannot all pass the gate.
+        let admitted = self.store.insert_request_bounded(
+            &NewRequest {
+                request_id: &create.request_id,
+                idempotency_key: &create.idempotency_key,
+                payload_hash: &create.payload_hash,
+                payload_json: &payload_json,
+                created_at: now,
+                deadline: deadline_for(create, now),
+                generation: self.generation(),
+            },
+            max_active,
+        )?;
+        if let (false, Some(max_active)) = (admitted, max_active) {
+            self.metrics.request_rejected_full();
+            return Ok(SubmitOutcome::Rejected {
+                reason: format!(
+                    "router wait queue is full ({max_active} non-terminal requests); retry later"
+                ),
+            });
+        }
         let stored = self
             .store
             .get_request(&create.request_id)?
@@ -292,23 +304,6 @@ impl RequestRegistry {
         }))
     }
 
-    /// The selection scope for one request: `(model_id, provider_id, deadline)`.
-    /// Used by the Phase 3 quota dispatcher before any attempt is opened.
-    pub fn quota_scope(
-        &self,
-        request_id: &str,
-    ) -> Result<Option<(String, Option<String>, Timestamp)>, StoreError> {
-        let Some(stored) = self.store.get_request(request_id)? else {
-            return Ok(None);
-        };
-        let create: CreateRequest = serde_json::from_str(&stored.payload_json)?;
-        Ok(Some((
-            create.model_id,
-            create.provider_id,
-            stored.deadline_utc,
-        )))
-    }
-
     /// Full immutable routing scope of one request (Phase 4 wait-based
     /// dispatcher): model/provider, the owning session for fairness, the
     /// absolute deadline and the original time budget.
@@ -337,8 +332,8 @@ impl RequestRegistry {
         }))
     }
 
-    /// Live cancellation token for a request; `cancel()`/`mark_expired()` flip
-    /// it so a sleeping runner wakes immediately (Phase 4 cancellable wait).
+    /// Live cancellation token for a request; `request_cancel()`/`expire_with()`
+    /// flip it so a sleeping runner wakes immediately (Phase 4 cancellable wait).
     pub fn cancel_token(&self, request_id: &str) -> CancelToken {
         self.token(request_id)
     }
@@ -422,8 +417,12 @@ impl RequestRegistry {
         )?;
         if updated {
             self.metrics.request_succeeded();
+            // Only a landed write may drop the abort handle: a fenced write
+            // (`updated == false`) means another generation owns the request
+            // while this attempt is still running, and `POST /cancel` must
+            // still find the token to abort it.
+            self.lock_tokens().remove(request_id);
         }
-        self.lock_tokens().remove(request_id);
         self.notify.notify_waiters();
         Ok(())
     }
@@ -474,19 +473,12 @@ impl RequestRegistry {
             } else {
                 self.metrics.request_failed();
             }
+            // Fenced writes keep the token: the request belongs to a newer
+            // generation now, and cancelling it must still abort this attempt.
+            self.lock_tokens().remove(request_id);
         }
-        self.lock_tokens().remove(request_id);
         self.notify.notify_waiters();
         Ok(())
-    }
-
-    /// Durable expiry: cancel the backend and commit `Expired` immediately.
-    pub fn mark_expired(&self, request_id: &str, generation: u64) -> Result<(), StoreError> {
-        let error = ProviderError::new(
-            ProviderErrorKind::Timeout,
-            "router request time budget expired",
-        );
-        self.expire_with(request_id, generation, error)
     }
 
     /// Durable expiry carrying a specific typed error (Phase 5). Used for the
@@ -504,9 +496,15 @@ impl RequestRegistry {
                 .expire(request_id, generation, &error_json, Timestamp::now_utc())?;
         if expired {
             self.metrics.request_expired();
-        }
-        if let Some(token) = self.lock_tokens().get(request_id) {
-            token.cancel();
+            // Only the writer that actually landed may wake the runner. A fenced
+            // expiry means a newer generation owns this request, so cancelling
+            // here would pull its runner out of a wait without expiring anything
+            // — the runner then finds the request still parked, gets `false` from
+            // `activate_ready` and abandons it: no dispatch, no event, no terminal
+            // state. The owning generation expires (or settles) it instead.
+            if let Some(token) = self.lock_tokens().get(request_id) {
+                token.cancel();
+            }
         }
         self.notify.notify_waiters();
         Ok(())
@@ -594,95 +592,135 @@ impl RequestRegistry {
     }
 
     /// Startup recovery sweep (ADR-017 Phase 2 §4). Bumps the owner generation,
-    /// walks every non-terminal state and records what must be resumed.
+    /// pages every non-terminal state and records what must be resumed.
+    ///
+    /// The three walks stay separate on purpose: the first *creates* `Queued`
+    /// rows, so one `state IN ('Queued','WaitingRetry')` walk after it would
+    /// re-read rows it just made. Only the paging and the expire-or-resume body
+    /// are shared, never the row set.
     pub fn recover(&self) -> Result<(), StoreError> {
         let now = Timestamp::now_utc();
         let lease = now.plus_seconds(LEASE_SECONDS).unwrap_or_else(far_future);
         let generation = self.store.bump_ownership(SERVICE_ID, lease)?;
         self.generation.store(generation, Ordering::SeqCst);
 
-        let mut resumable = Vec::new();
+        // Keyed by id, so a request the `Running` pass requeued and the `Queued`
+        // pass then reads is one entry, not two: it used to be two, i.e. a second
+        // spawned runner per recovered request (the first wins the atomic
+        // `Queued -> Running`) and a count over the list twice the truth. The
+        // map also drops the order the passes produced, which nothing read.
+        let mut resumable: BTreeMap<String, Timestamp> = BTreeMap::new();
 
-        for stored in self.store.list_by_state(RequestState::Running)? {
-            self.store
-                .set_owner_generation(&stored.request_id, generation, now)?;
-            let unknown = self
-                .store
-                .mark_running_attempts_unknown(&stored.request_id, now)?;
+        self.sweep_running(now, &mut resumable)?;
+        // `WaitingRetry` keeps the cooldown the row already carries; `Queued` is
+        // ready now.
+        self.sweep_parked(
+            RequestState::WaitingRetry,
+            now,
+            &mut resumable,
+            |row, now| row.next_eligible_at_utc.unwrap_or(now),
+        )?;
+        self.sweep_parked(RequestState::Queued, now, &mut resumable, |_, now| now)?;
+
+        *self.lock_resumable() = resumable
+            .into_iter()
+            .map(|(request_id, ready_at)| ResumeEntry {
+                request_id,
+                ready_at,
+            })
+            .collect();
+        self.notify.notify_waiters();
+        Ok(())
+    }
+
+    /// Pass 1: a `Running` row lost its runner, so its attempt outcome is
+    /// unknown and the row is either settled (`committed`, past deadline) or
+    /// requeued for a fresh attempt.
+    fn sweep_running(
+        &self,
+        now: Timestamp,
+        resumable: &mut BTreeMap<String, Timestamp>,
+    ) -> Result<(), StoreError> {
+        let generation = self.generation();
+        self.sweep_state(RequestState::Running, |row| {
+            let id = &row.request_id;
+            self.store.set_owner_generation(id, generation, now)?;
+            let unknown = self.store.mark_running_attempts_unknown(id, now)?;
             self.metrics.attempt_unknown(unknown as u64);
-            self.store.mark_recovery_required(&stored.request_id, now)?;
-            if stored.committed {
-                let error = interrupted_error();
-                let error_json = serde_json::to_string(&error)?;
-                self.store.force_state(
-                    &stored.request_id,
-                    RequestState::Failed,
-                    Some(&error_json),
-                    now,
-                )?;
+            self.store.mark_recovery_required(id, now)?;
+            if row.committed {
+                let error_json = serde_json::to_string(&interrupted_error())?;
+                self.store
+                    .force_state(id, RequestState::Failed, Some(&error_json), now)?;
                 self.metrics.request_failed();
-            } else if stored.deadline_utc <= now {
+            } else if row.deadline_utc <= now {
                 let error_json = serde_json::to_string(&deadline_error())?;
-                self.store.force_state(
-                    &stored.request_id,
-                    RequestState::Expired,
-                    Some(&error_json),
-                    now,
-                )?;
+                self.store
+                    .force_state(id, RequestState::Expired, Some(&error_json), now)?;
                 self.metrics.request_expired();
             } else {
                 self.store
-                    .force_state(&stored.request_id, RequestState::Queued, None, now)?;
-                resumable.push(ResumeEntry {
-                    request_id: stored.request_id.clone(),
-                    ready_at: now,
-                });
+                    .force_state(id, RequestState::Queued, None, now)?;
+                resumable.insert(id.clone(), now);
             }
-        }
+            Ok(())
+        })
+    }
 
-        for stored in self.store.list_by_state(RequestState::WaitingRetry)? {
-            self.store
-                .set_owner_generation(&stored.request_id, generation, now)?;
-            if stored.deadline_utc <= now {
+    /// Passes 2 and 3: identical except for `ready_at`, so one body serves both
+    /// while the caller keeps the two walks apart.
+    fn sweep_parked(
+        &self,
+        state: RequestState,
+        now: Timestamp,
+        resumable: &mut BTreeMap<String, Timestamp>,
+        ready_at: impl Fn(&RecoverRow, Timestamp) -> Timestamp,
+    ) -> Result<(), StoreError> {
+        let generation = self.generation();
+        self.sweep_state(state, |row| {
+            let id = &row.request_id;
+            self.store.set_owner_generation(id, generation, now)?;
+            if row.deadline_utc <= now {
                 let error_json = serde_json::to_string(&deadline_error())?;
-                self.store.force_state(
-                    &stored.request_id,
-                    RequestState::Expired,
-                    Some(&error_json),
-                    now,
-                )?;
+                self.store
+                    .force_state(id, RequestState::Expired, Some(&error_json), now)?;
                 self.metrics.request_expired();
             } else {
-                resumable.push(ResumeEntry {
-                    request_id: stored.request_id.clone(),
-                    ready_at: stored.next_eligible_at_utc.unwrap_or(now),
-                });
+                resumable.insert(id.clone(), ready_at(row, now));
+            }
+            Ok(())
+        })
+    }
+
+    /// Page one state and hand each row to `visit`, so paging lives in one place
+    /// and the caller never holds more than a page.
+    ///
+    /// The cursor is the last id of the page just read and the next page asks
+    /// for `request_id >` it. `visit` mutating rows out of `state` under the
+    /// cursor therefore cannot make the walk skip or repeat a row: a visited id
+    /// is `<= cursor` and can never satisfy `> cursor` again, and every id `>
+    /// cursor` is either still in the set (so it comes back) or never was. A
+    /// short or empty page ends the walk, sound because nothing inserts into a
+    /// state being swept — recovery runs once, under a generation it just claimed.
+    fn sweep_state(
+        &self,
+        state: RequestState,
+        mut visit: impl FnMut(&RecoverRow) -> Result<(), StoreError>,
+    ) -> Result<(), StoreError> {
+        let mut after: Option<String> = None;
+        loop {
+            let page = self
+                .store
+                .list_by_state_page(state, after.as_deref(), RECOVERY_PAGE)?;
+            let exhausted = page.len() < RECOVERY_PAGE;
+            after = page.last().map(|row| row.request_id.clone());
+            for row in &page {
+                visit(row)?;
+            }
+            if exhausted {
+                return Ok(());
             }
         }
-
-        for stored in self.store.list_by_state(RequestState::Queued)? {
-            self.store
-                .set_owner_generation(&stored.request_id, generation, now)?;
-            if stored.deadline_utc <= now {
-                let error_json = serde_json::to_string(&deadline_error())?;
-                self.store.force_state(
-                    &stored.request_id,
-                    RequestState::Expired,
-                    Some(&error_json),
-                    now,
-                )?;
-                self.metrics.request_expired();
-            } else {
-                resumable.push(ResumeEntry {
-                    request_id: stored.request_id.clone(),
-                    ready_at: now,
-                });
-            }
-        }
-
-        *self.lock_resumable() = resumable;
-        self.notify.notify_waiters();
-        Ok(())
     }
 
     pub fn take_resumable(&self) -> Vec<ResumeEntry> {
@@ -791,4 +829,166 @@ fn deadline_error() -> ProviderError {
         ProviderErrorKind::Timeout,
         "router request deadline expired during recovery",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Barrier};
+
+    use wind_kernel::{SessionId, TurnId};
+    use wind_model::domain::{
+        ChatMessage, ChatRole, ContentBlock, GenerationOptions, RequestTimeouts,
+    };
+
+    use super::*;
+
+    fn create_request(request_id: &str) -> CreateRequest {
+        CreateRequest {
+            request_id: request_id.to_string(),
+            session_id: SessionId::new("ses_state").expect("session id"),
+            turn_id: TurnId::new("trn_state").expect("turn id"),
+            idempotency_key: format!("idem-{request_id}"),
+            payload_hash: String::new(),
+            model_id: "scripted/main".to_string(),
+            provider_id: Some("scripted".to_string()),
+            messages: vec![ChatMessage {
+                role: ChatRole::User,
+                blocks: vec![ContentBlock::Text {
+                    text: "hello".to_string(),
+                }],
+            }],
+            tools: Vec::new(),
+            settings: GenerationOptions::default(),
+            provider_options: None,
+            timeouts: RequestTimeouts::default(),
+            budget: crate::protocol::RequestBudget::default(),
+            routing_profile: None,
+            correlation_id: "corr_state".to_string(),
+        }
+        .with_computed_hash()
+    }
+
+    /// The bounded-queue gate is a check-then-act: N concurrent submits must not
+    /// all pass it, so occupancy never exceeds the ceiling.
+    #[test]
+    fn bounded_queue_ceiling_holds_under_concurrent_submits() {
+        const WORKERS: usize = 32;
+        const MAX_ACTIVE: usize = 4;
+
+        let registry = Arc::new(RequestRegistry::new());
+        let start = Arc::new(Barrier::new(WORKERS));
+        let workers: Vec<_> = (0..WORKERS)
+            .map(|index| {
+                let registry = Arc::clone(&registry);
+                let start = Arc::clone(&start);
+                std::thread::spawn(move || {
+                    let create = create_request(&format!("mreq_race_{index}"));
+                    start.wait();
+                    registry.submit_bounded(&create, Some(MAX_ACTIVE))
+                })
+            })
+            .collect();
+
+        let mut created = 0;
+        let mut rejected = 0;
+        for worker in workers {
+            match worker.join().expect("submit thread") {
+                Ok(SubmitOutcome::Created(_)) => created += 1,
+                Ok(SubmitOutcome::Rejected { reason }) => {
+                    assert!(
+                        reason.contains(&format!("{MAX_ACTIVE} non-terminal requests")),
+                        "{reason}"
+                    );
+                    rejected += 1;
+                }
+                Ok(other) => panic!("unexpected submit outcome: {other:?}"),
+                Err(error) => panic!("submit failed: {error}"),
+            }
+        }
+        assert_eq!(
+            created, MAX_ACTIVE,
+            "the ceiling must admit exactly {MAX_ACTIVE}"
+        );
+        assert_eq!(rejected, WORKERS - MAX_ACTIVE);
+        assert_eq!(
+            registry.active_count().expect("occupancy"),
+            MAX_ACTIVE,
+            "no submit may overshoot the ceiling"
+        );
+    }
+
+    /// A fenced terminal write belongs to a newer generation, so the abort
+    /// handle must survive it: `POST /cancel` still has to stop the attempt.
+    #[test]
+    fn a_fenced_terminal_write_keeps_the_cancel_token() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db = dir.path().join("router.db");
+
+        let stale = RequestRegistry::open(&db).expect("open stale registry");
+        stale.recover().expect("stale recovery");
+        stale
+            .submit(&create_request("mreq_fenced"))
+            .expect("submit");
+        let fenced = stale
+            .begin_run("mreq_fenced")
+            .expect("begin run")
+            .expect("attempt opened");
+
+        // A second owner recovers the database and bumps the generation, so
+        // every write `stale` still issues is fenced.
+        let fresh = RequestRegistry::open(&db).expect("open fresh registry");
+        fresh.recover().expect("fresh recovery");
+        assert_eq!(stale.generation(), 1);
+        assert_eq!(fresh.generation(), 2);
+
+        stale
+            .finish_failure(
+                "mreq_fenced",
+                fenced.generation,
+                ProviderError::new(ProviderErrorKind::StreamInterrupted, "stale attempt"),
+                Vec::new(),
+                false,
+                None,
+            )
+            .expect("a fenced write is not an error");
+        assert_ne!(
+            fresh
+                .status("mreq_fenced")
+                .expect("status")
+                .expect("row")
+                .state,
+            RequestState::Failed,
+            "the fenced write must not commit an outcome"
+        );
+
+        stale.request_cancel("mreq_fenced").expect("cancel");
+        assert!(
+            fenced.cancel.is_cancelled(),
+            "a fenced write must not drop the abort handle"
+        );
+
+        // Control: a write that does land still drops it.
+        stale
+            .submit(&create_request("mreq_landed"))
+            .expect("submit");
+        let landed = stale
+            .begin_run("mreq_landed")
+            .expect("begin run")
+            .expect("attempt opened");
+        stale
+            .finish_failure(
+                "mreq_landed",
+                landed.generation,
+                ProviderError::new(ProviderErrorKind::StreamInterrupted, "landed attempt"),
+                Vec::new(),
+                false,
+                None,
+            )
+            .expect("write lands");
+        stale.request_cancel("mreq_landed").expect("cancel");
+        assert!(
+            !landed.cancel.is_cancelled(),
+            "a landed terminal write releases the abort handle"
+        );
+    }
 }

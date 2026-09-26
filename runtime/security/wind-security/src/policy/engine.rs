@@ -63,7 +63,12 @@ impl PolicyEngine {
             return self.decision(
                 PolicyOutcome::Deny,
                 "hard.deny.outside_workspace",
-                "operation describes resources outside the workspace scope".to_string(),
+                format!(
+                    "operation describes resources outside the workspace scope ({}); \
+                     narrow the operation to the workspace, or set \
+                     hard_deny_outside_workspace = false in config/policy.toml",
+                    input.resource_paths.join(", ")
+                ),
                 input,
                 now,
                 matched,
@@ -77,7 +82,9 @@ impl PolicyEngine {
                 PolicyOutcome::Deny,
                 "hard.deny.sandbox_unavailable",
                 format!(
-                    "sandbox profile {} is unavailable for this operation",
+                    "sandbox profile {} is unavailable for this operation; pick an available \
+                     profile (config/sandbox.toml), run the operation as READ_ONLY, or set \
+                     hard_deny_sandbox_unavailable = false in config/policy.toml",
                     input.sandbox_profile
                 ),
                 input,

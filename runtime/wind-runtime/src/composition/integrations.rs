@@ -18,8 +18,8 @@ use serde_json::Value;
 use toml as _;
 
 use wind_integration_host::{
-    GateContext, GateError, HostError, IntegrationHost, OperationRecord,
-    PluginLaunchSpec, PluginManifest, ProcessPlugin, ResourceLimits,
+    GateContext, GateError, HostError, IntegrationHost, OperationRecord, PluginLaunchSpec,
+    PluginManifest, ProcessPlugin, ResourceLimits,
 };
 use wind_integration_sdk::{
     AdapterError, Health, IntegrationAdapter, IntegrationError as SdkIntegrationError, Receipt,
@@ -92,8 +92,9 @@ impl IntegrationsConfig {
                 plugin: vec![Self::default_blender_plugin()],
             });
         }
-        let raw = std::fs::read_to_string(&path)
-            .map_err(|error| AppError::Internal(format!("cannot read {}: {error}", path.display())))?;
+        let raw = std::fs::read_to_string(&path).map_err(|error| {
+            AppError::Internal(format!("cannot read {}: {error}", path.display()))
+        })?;
         toml::from_str(&raw)
             .map_err(|error| AppError::Internal(format!("{}: {error}", path.display())))
     }
@@ -373,9 +374,7 @@ impl IntegrationRuntime {
         // never registered; the tool namespace is the capability prefix.
         if let Some(view) = self.capabilities.iter().find(|view| {
             view.state == "UNAVAILABLE"
-                && command
-                    .tool
-                    .starts_with(&format!("{}.", view.capability))
+                && command.tool.starts_with(&format!("{}.", view.capability))
         }) {
             return Err(IntegrationRuntimeError::Unavailable {
                 integration: view.integration_id.clone(),
@@ -403,7 +402,10 @@ impl IntegrationRuntime {
         }
         // Generation fence: a stale owner coming back after a newer claim can
         // never overwrite it, even before the gate's own compare-and-set.
-        if let Some(existing) = host.operation(&command.operation_id).map_err(map_host_error)? {
+        if let Some(existing) = host
+            .operation(&command.operation_id)
+            .map_err(map_host_error)?
+        {
             if existing.generation > command.generation.max(1) {
                 return Err(IntegrationRuntimeError::Conflict(format!(
                     "stale generation {} for operation {} is owned by generation {}",
@@ -490,17 +492,19 @@ impl IntegrationRuntime {
 
     /// Resolve one interrupted operation. With no explicit id, every pending
     /// operation is examined. Returns the receipts after reconciliation.
-    pub fn reconcile(&self, operation_id: Option<&str>) -> Result<Vec<Receipt>, IntegrationRuntimeError> {
+    pub fn reconcile(
+        &self,
+        operation_id: Option<&str>,
+    ) -> Result<Vec<Receipt>, IntegrationRuntimeError> {
         let mut host = match self.host.lock() {
             Ok(host) => host,
             Err(poisoned) => poisoned.into_inner(),
         };
         match operation_id {
-            Some(operation_id) => {
-                host.reconcile_operation(operation_id)
-                    .map(|receipt| vec![receipt])
-                    .map_err(map_host_error)
-            }
+            Some(operation_id) => host
+                .reconcile_operation(operation_id)
+                .map(|receipt| vec![receipt])
+                .map_err(map_host_error),
             None => {
                 let pending = host.pending_operations().map_err(map_host_error)?;
                 let mut receipts = Vec::new();
@@ -558,7 +562,10 @@ impl PluginConfig {
             workspace_root.join(path)
         };
         if !executable.is_file() {
-            return Err(format!("plugin executable {} does not exist", executable.display()));
+            return Err(format!(
+                "plugin executable {} does not exist",
+                executable.display()
+            ));
         }
         let sidecar_pin = executable.with_extension(format!(
             "{}sha256",
@@ -596,7 +603,8 @@ impl PluginConfig {
                 .clone()
                 .unwrap_or_else(|| format!("ins_{}", self.id)),
             handshake_deadline: Duration::from_millis(
-                self.handshake_timeout_ms.unwrap_or(DEFAULT_HANDSHAKE_TIMEOUT_MS),
+                self.handshake_timeout_ms
+                    .unwrap_or(DEFAULT_HANDSHAKE_TIMEOUT_MS),
             ),
             handshake_max_bytes: self.max_frame_bytes.unwrap_or(64 * 1024),
             stderr_cap_bytes: 8 * 1024,
@@ -762,7 +770,9 @@ fn map_host_error(error: HostError) -> IntegrationRuntimeError {
         HostError::Adapter(AdapterError::Timeout { ms }) => {
             IntegrationRuntimeError::Timeout(format!("plugin timed out after {ms} ms"))
         }
-        HostError::Adapter(AdapterError::Crashed(reason)) => IntegrationRuntimeError::Failed(reason),
+        HostError::Adapter(AdapterError::Crashed(reason)) => {
+            IntegrationRuntimeError::Failed(reason)
+        }
         HostError::Adapter(other) => IntegrationRuntimeError::Failed(other.to_string()),
         HostError::Plugin(error) => match error {
             wind_integration_host::PluginError::CallTimedOut { ms } => {

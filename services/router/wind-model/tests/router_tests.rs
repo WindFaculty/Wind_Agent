@@ -60,8 +60,13 @@ impl IdSource for FixedIds {
 #[derive(Clone, Debug)]
 enum Behavior {
     Success,
-    RateLimited { retry_after_ms: Option<u64> },
+    RateLimited {
+        retry_after_ms: Option<u64>,
+    },
     Failure(ProviderErrorKind),
+    /// Emits a `Completed` marker and then fails: the provider committed to an
+    /// answer and *still* returned an error.
+    CompletedThenFailure(ProviderErrorKind),
 }
 
 /// One scripted port serving every instance of a scripted protocol; behavior is
@@ -161,6 +166,20 @@ impl ProviderPort for ScriptedPort {
                 Err(error)
             }
             Behavior::Failure(kind) => Err(ProviderError::new(kind, format!("scripted {kind:?}"))),
+            Behavior::CompletedThenFailure(kind) => {
+                sink.emit(ModelStreamEvent::TextDelta {
+                    text: "ok".to_string(),
+                })?;
+                sink.emit(ModelStreamEvent::Completed {
+                    finish_reason: FinishReason::Stop,
+                    usage: Usage::default(),
+                    provider_request_id: Some(format!("w7-{instance_id}")),
+                })?;
+                Err(ProviderError::new(
+                    kind,
+                    format!("scripted {kind:?} after completion"),
+                ))
+            }
         }
     }
 }
@@ -174,6 +193,25 @@ impl GatewayConsumer for Collector {
     fn on_event(&mut self, event: &ModelStreamEvent) -> Result<ConsumeOutcome, ProviderError> {
         self.events.push(event.clone());
         Ok(ConsumeOutcome::Continue)
+    }
+}
+
+impl Collector {
+    /// Events that end the stream. A consumer must see at most one of them per
+    /// logical request; a second one means the gateway double-reported the
+    /// outcome.
+    fn terminal_count(&self) -> usize {
+        self.events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    ModelStreamEvent::Completed { .. }
+                        | ModelStreamEvent::Error { .. }
+                        | ModelStreamEvent::Cancelled
+                )
+            })
+            .count()
     }
 }
 
@@ -218,7 +256,8 @@ fn config(instances: Vec<ProviderInstanceConfig>, health: HealthPolicy) -> Gatew
                 max_model_switches: 3,
             },
         },
-        access: ModelAccessPolicy::default(),
+        // Data age is out of scope here — see provider_reliability.rs.
+        access: ModelAccessPolicy::default().with_pricing_ttl_ms(None),
     }
 }
 
@@ -269,6 +308,46 @@ fn request(model: &str) -> ModelRequest {
         token_budget: Default::default(),
         correlation_id: "corr_w7".to_string(),
     }
+}
+
+/// A provider that emits `Completed` and then fails must not hand the consumer
+/// two terminal events. The completion marker was already forwarded and already
+/// ended the stream downstream, so the post-commitment error path must stay
+/// quiet: exactly one terminal event per logical request.
+#[test]
+fn test_completed_then_error_yields_exactly_one_terminal_event() {
+    let port = Arc::new(ScriptedPort::new());
+    port.script(
+        "scripted-main",
+        vec![Behavior::CompletedThenFailure(
+            ProviderErrorKind::StreamInterrupted,
+        )],
+    );
+    let service = gateway(
+        vec![instance("scripted-main", "scripted", SCRIPTED, vec![])],
+        Arc::clone(&port),
+    );
+
+    let mut collector = Collector::default();
+    let failure = service
+        .stream(&request(SCRIPTED), &mut collector, &CancelToken::new())
+        .expect_err("the provider failed after the completion marker");
+    assert!(
+        failure.committed,
+        "visible output was emitted before the failure, so the request is committed"
+    );
+    assert_eq!(
+        port.calls("scripted-main"),
+        1,
+        "a committed stream is never retried"
+    );
+
+    assert_eq!(
+        collector.terminal_count(),
+        1,
+        "the consumer must see exactly one terminal event, got {:?}",
+        collector.events
+    );
 }
 
 /// Canonical classification of HTTP 401/403/429/500/503/529 plus connection and
@@ -663,7 +742,9 @@ fn test_dynamic_config_reconfiguration_preserves_running_requests() {
     // Dynamic policy update through the existing handle: a new revision is
     // published while the in-flight snapshot stays immutable.
     assert_eq!(in_flight.revision(), INITIAL_POLICY_REVISION);
-    let published = access_v1.replace(ModelAccessPolicy::default());
+    let published = access_v1.replace(
+        ModelAccessPolicy::default().with_pricing_ttl_ms(None), // data age out of scope: see below
+    );
     assert!(published.revision() > in_flight.revision());
     assert_eq!(access_v1.revision(), published.revision());
     assert_eq!(v1.access_policy().revision(), published.revision());

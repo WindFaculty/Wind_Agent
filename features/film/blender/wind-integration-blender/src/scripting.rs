@@ -10,10 +10,12 @@
 //! cleans up the generated script. The profile and pipeline modules compose
 //! concrete scripts on top of [`BpyScript`].
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::discovery::BlenderInstall;
@@ -258,54 +260,111 @@ impl CancelHandle {
 }
 
 struct CapturedOutput {
-    status: std::process::ExitStatus,
+    status: ExitStatus,
     stdout: String,
     stderr: String,
 }
 
+/// One reader thread per pipe, started the moment the child is spawned.
+///
+/// A pipe buffer is finite (64 KiB on Windows); a child that writes past it
+/// blocks inside `write` and never exits. Polling `try_wait` while nobody
+/// drains the pipes therefore deadlocks a run that has already finished its
+/// work, so both pipes are read to EOF by their own threads for the whole
+/// lifetime of the child.
+struct PipeDrain {
+    stdout: JoinHandle<std::io::Result<String>>,
+    stderr: JoinHandle<std::io::Result<String>>,
+}
+
+impl PipeDrain {
+    /// Take the child's pipes and start draining them concurrently.
+    fn start(child: &mut Child) -> Option<Self> {
+        Some(Self {
+            stdout: spawn_reader(child.stdout.take()?),
+            stderr: spawn_reader(child.stderr.take()?),
+        })
+    }
+
+    /// Block until both pipes reach EOF and return their contents. Consuming
+    /// `self` makes this a one-shot call; dropping the value instead detaches
+    /// the threads, which is what the abort paths want.
+    fn join(self) -> (String, String) {
+        (collect(self.stdout), collect(self.stderr))
+    }
+}
+
+/// Read one pipe to EOF on a dedicated thread.
+fn spawn_reader<R: Read + Send + 'static>(pipe: R) -> JoinHandle<std::io::Result<String>> {
+    std::thread::spawn(move || {
+        let mut raw = Vec::new();
+        let mut pipe = pipe;
+        pipe.read_to_end(&mut raw)?;
+        Ok(String::from_utf8_lossy(&raw).to_string())
+    })
+}
+
+fn collect(reader: JoinHandle<std::io::Result<String>>) -> String {
+    match reader.join() {
+        Ok(Ok(text)) => text,
+        Ok(Err(error)) => format!("<unreadable blender output: {error}>"),
+        Err(_) => "<blender output reader panicked>".to_string(),
+    }
+}
+
 /// Wait for a child with a deadline and cancellation, killing the whole
-/// process tree on either.
+/// process tree on either. The pipes are drained for the entire wait.
 fn wait_with_deadline(
     mut child: Child,
     timeout: Duration,
     poll_interval: Duration,
     cancel: &AtomicBool,
 ) -> Result<CapturedOutput, BlenderError> {
+    let drain = PipeDrain::start(&mut child);
     let started = Instant::now();
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => break status,
             Ok(None) => {}
             Err(error) => {
                 terminate(&mut child);
+                // `terminate` already reaped the child. The reader threads are
+                // detached rather than joined: a descendant that outlived the
+                // tree kill could still hold a pipe write handle, and blocking
+                // on it would turn a bounded abort into a hang.
+                drop(drain);
                 return Err(io_error(format!("cannot poll blender process: {error}")));
             }
         }
         if cancel.load(Ordering::SeqCst) {
             terminate(&mut child);
+            drop(drain);
             return Err(BlenderError::Cancelled);
         }
         if started.elapsed() >= timeout {
             terminate(&mut child);
+            drop(drain);
             return Err(BlenderError::Timeout {
                 timeout_ms: timeout.as_millis() as u64,
             });
         }
         std::thread::sleep(poll_interval);
-    }
+    };
 
-    let output = child
-        .wait_with_output()
-        .map_err(|error| io_error(format!("cannot collect blender output: {error}")))?;
+    // The child is reaped by `try_wait`, so the write ends of both pipes are
+    // closed and the readers are already at or near EOF.
+    let (stdout, stderr) = drain.map(PipeDrain::join).unwrap_or_default();
     Ok(CapturedOutput {
-        status: output.status,
-        stdout: String::from_utf8_lossy(&output.stdout).to_string(),
-        stderr: String::from_utf8_lossy(&output.stderr).to_string(),
+        status,
+        stdout,
+        stderr,
     })
 }
 
-/// Terminate a process and its children. Windows uses `taskkill /T`; other
-/// platforms signal the child directly.
+/// Terminate a process and its children, then reap it. Windows uses
+/// `taskkill /T`; other platforms signal the child directly. The trailing
+/// `wait` is what closes the zombie: an abort path that only killed the child
+/// would leave the process unreaped.
 fn terminate(child: &mut Child) {
     #[cfg(windows)]
     {
@@ -371,5 +430,129 @@ mod tests {
             outcome.require_result().unwrap_err().code(),
             "BLENDER_MISSING_RESULT"
         );
+    }
+
+    /// A stand-in for `blender` that ignores its argument vector and floods
+    /// both pipes. `bpy` scripts print a whole `SceneInspectionReport` on one
+    /// `WIND_RESULT=` line, so a few hundred objects overflow the 64 KiB pipe
+    /// buffer; the runner must still finish instead of dead-locking on a
+    /// `write` the parent never reads.
+    const FLOOD_LINES: usize = 600;
+    const FLOOD_WIDTH: usize = 300;
+
+    fn write_flood_script(path: &Path, trailing: &str) {
+        let filler = "x".repeat(FLOOD_WIDTH);
+        let body = if cfg!(windows) {
+            let mut script = String::from("@echo off\r\n");
+            for tag in ["OUT", "ERR"] {
+                let tail = if tag == "ERR" { " 1>&2" } else { "" };
+                script.push_str(&format!(
+                    "for /L %%i in (1,1,{FLOOD_LINES}) do echo {tag}-%%i {filler}{tail}\r\n"
+                ));
+            }
+            script.push_str(&format!(
+                "echo {RESULT_MARKER}{{\"objects\": 7}}\r\n{trailing}\r\n"
+            ));
+            script
+        } else {
+            let mut script = String::from("#!/bin/sh\ni=0\nwhile [ $i -lt ");
+            script.push_str(&format!("{FLOOD_LINES} ]; do\n"));
+            for tag in ["OUT", "ERR"] {
+                let tail = if tag == "ERR" { " 1>&2" } else { "" };
+                script.push_str(&format!("  printf '{tag}-%s {filler}\\n' \"$i\"{tail}\n"));
+            }
+            script.push_str("  i=$((i+1))\ndone\n");
+            script.push_str(&format!("printf '{RESULT_MARKER}{{\"objects\": 7}}\\n'\n"));
+            script.push_str(trailing);
+            script.push('\n');
+            script
+        };
+        std::fs::write(path, body).expect("write flood script");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        }
+    }
+
+    /// Build a scratch dir plus a runner whose "blender" is a flood emitter
+    /// that has not been written yet. Returns the emitter path so each test can
+    /// choose whether the child finishes or hangs.
+    fn flood_fixture(tag: &str) -> (PathBuf, PathBuf, BlenderScriptRunner) {
+        let root = std::env::temp_dir().join(format!(
+            "wind_blender_pipe_{tag}_{}_{}",
+            std::process::id(),
+            crate::manifest::now_ms()
+        ));
+        let script_dir = root.join("scripts");
+        crate::discovery::ensure_dir(&script_dir).expect("script dir");
+        let emitter = root.join(if cfg!(windows) {
+            "flood.bat"
+        } else {
+            "flood.sh"
+        });
+        let install = crate::discovery::parse_probe("Blender 4.5.12 LTS", emitter.clone())
+            .expect("fixture install");
+        assert!(!install.is_mock());
+        let runner = BlenderScriptRunner::new(install, &script_dir);
+        (root, emitter, runner)
+    }
+
+    #[test]
+    fn a_child_that_floods_both_pipes_still_completes() {
+        // stdout and stderr each carry well over one pipe buffer, and the
+        // result line comes last so it is only reachable if both drains kept
+        // up with the child.
+        let (root, emitter, runner) = flood_fixture("flood");
+        write_flood_script(&emitter, if cfg!(windows) { "exit /b 0" } else { "exit 0" });
+
+        let outcome = runner
+            .with_timeout(Duration::from_secs(120))
+            .run(&BpyScript::new("# flood fixture\n"))
+            .expect("a flooded child must complete, not time out");
+
+        assert_eq!(outcome.result.as_ref().unwrap()["objects"], 7);
+        let stdout_bytes: usize = outcome.stdout.iter().map(String::len).sum();
+        let stderr_bytes: usize = outcome.stderr.iter().map(String::len).sum();
+        assert!(
+            stdout_bytes > 64 * 1024,
+            "stdout fixture was only {stdout_bytes} bytes"
+        );
+        assert!(
+            stderr_bytes > 64 * 1024,
+            "stderr fixture was only {stderr_bytes} bytes"
+        );
+        assert!(outcome.stdout.iter().any(|l| l.starts_with("OUT-")));
+        assert!(outcome.stderr.iter().any(|l| l.starts_with("ERR-")));
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_hanging_child_still_times_out_and_is_killed() {
+        // Floods first, so when the deadline fires the child is still blocked
+        // on a full pipe; the kill and reap path has to work anyway.
+        let (root, emitter, runner) = flood_fixture("hang");
+        write_flood_script(
+            &emitter,
+            if cfg!(windows) {
+                "ping -n 60 127.0.0.1 >nul"
+            } else {
+                "sleep 60"
+            },
+        );
+
+        let error = runner
+            .with_timeout(Duration::from_millis(1_500))
+            .run(&BpyScript::new("# hang fixture\n"))
+            .expect_err("a hanging child must hit the deadline");
+
+        assert_eq!(error.code(), "BLENDER_TIMEOUT");
+        assert!(
+            matches!(error, BlenderError::Timeout { .. }),
+            "unexpected error: {error}"
+        );
+
+        std::fs::remove_dir_all(&root).ok();
     }
 }

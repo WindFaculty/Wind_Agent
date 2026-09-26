@@ -559,8 +559,13 @@ async fn all_keys_cooling_waits_and_resumes_automatically() {
         cred(KEY_B, "scripted:independent-b"),
     ]);
     // Both independent keys are already cooling when the request arrives.
-    pool.record_rate_limit(KEY_A, Some(350), Timestamp::now_utc());
-    pool.record_rate_limit(KEY_B, Some(350), Timestamp::now_utc());
+    // The window has to be wide enough for the test to actually observe the
+    // transient `WaitingRetry` state: at 350ms a loaded machine could let the
+    // cooldown lapse before the first poll, and the request would go straight to
+    // Succeeded, which is a flake, not a behaviour change. 1.5s sits well inside
+    // the 8s request budget this test already uses.
+    pool.record_rate_limit(KEY_A, Some(1_500), Timestamp::now_utc());
+    pool.record_rate_limit(KEY_B, Some(1_500), Timestamp::now_utc());
 
     let calls = Arc::new(AtomicU32::new(0));
     let backend = ScriptedBackend::new({

@@ -9,6 +9,8 @@ pub struct DoctorArgs {
     pub json: bool,
     pub workspace_root: PathBuf,
     pub profile: Option<String>,
+    /// Explain why one provider host or endpoint URL is refused.
+    pub why_denied: Option<String>,
 }
 
 pub fn run(args: DoctorArgs) -> i32 {
@@ -17,6 +19,7 @@ pub fn run(args: DoctorArgs) -> i32 {
     let mut options = DoctorOptions::new(&args.workspace_root, env!("CARGO_PKG_VERSION"));
     options.profile = args.profile;
     options.logging_initialized = true;
+    options.why_denied = args.why_denied;
 
     let report = run_doctor(&options);
     let machine = report.to_json();

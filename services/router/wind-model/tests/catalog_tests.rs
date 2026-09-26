@@ -1,10 +1,15 @@
-//! WP02 model smoke matrix: priority models, capability registry, cost-class
-//! safety and Google quota alignment (`StaticModelCatalog::builtin()`).
+//! WP02 model smoke matrix: priority models, capability registry and cost-class
+//! safety (`StaticModelCatalog::builtin()`).
 
+use wind_kernel::Timestamp;
 use wind_model::catalog::{
-    google_quota_snapshot, ProviderProtocol, StaticModelCatalog, TARGET_MODEL_IDS,
+    CatalogError, ProviderProtocol, ProviderRecord, StaticModelCatalog, TARGET_MODEL_IDS,
 };
-use wind_model::domain::{CapabilitySupport, CostEstimate, ModelCapability, ModelCostClass};
+use wind_model::domain::{
+    AccessDecision, CapabilitySupport, CostEstimate, ModelAccessSkipReason, ModelCapability,
+    ModelCostClass, ModelCostEvidence, DEFAULT_PRICING_TTL_MS,
+};
+use wind_model::routing::ModelAccessPolicy;
 
 /// `(model_id, primary alias)` for the five WP02 target role models.
 const PRIMARY_ALIASES: [(&str, &str); 5] = [
@@ -185,27 +190,200 @@ fn test_provider_protocol_and_quota_alignment() {
     let gemini = catalog.resolve("google/gemini").unwrap();
     assert_eq!(gemini.model.provider_id, "google");
     assert_eq!(gemini.provider.protocol, ProviderProtocol::Google);
+}
 
-    let snapshot = google_quota_snapshot();
-    assert_eq!(snapshot.provider, "google");
-    assert!(
-        !snapshot.models.is_empty(),
-        "quota snapshot must carry rows"
-    );
-    assert!(
-        snapshot
-            .models
-            .iter()
-            .all(|record| record.api_model_id.is_none()),
-        "dashboard labels are quota evidence, not invented API model ids"
-    );
-    assert!(snapshot
-        .models
+#[test]
+fn test_shipped_builtin_catalog_is_dispatchable_under_default_policy() {
+    // `builtin()` once stamped every cost-evidence record with the
+    // hand-maintained price-snapshot date (`observed`). Once that literal grew
+    // older than `DEFAULT_PRICING_TTL_MS`, the only catalog the product ships
+    // resolved to `Unknown` for *every* record, so the fail-closed policy
+    // denied the whole candidate set and unrelated scripted end-to-end routes
+    // died with `MODEL_ACCESS_DENIED` / `unknown_model_cost`. No dynamic
+    // catalog exists to re-date the evidence, so the shipped catalog must be
+    // dispatchable under the default policy at the current wall clock.
+    let catalog = StaticModelCatalog::builtin();
+    let now = Timestamp::now_utc();
+    let policy = ModelAccessPolicy::free_only();
+    assert_eq!(policy.pricing_ttl_ms(), Some(DEFAULT_PRICING_TTL_MS));
+
+    // The whole catalog, not one spot-checked record: the defect expired every
+    // record on the same day, so a narrow check would have missed it.
+    for model in catalog
+        .models()
         .iter()
-        .all(|record| !record.dashboard_model.trim().is_empty()));
+        .filter(|model| model.cost_evidence.is_some())
+    {
+        assert_ne!(
+            model.effective_cost_class(now, policy.pricing_ttl_ms()),
+            ModelCostClass::Unknown,
+            "{}: a shipped record that carries cost evidence must not resolve \
+             to Unknown under the default policy",
+            model.model_id
+        );
+    }
 
-    let flash_lite = snapshot
-        .model("Gemini 3.1 Flash Lite")
-        .expect("dashboard row is recorded under its dashboard label");
-    assert!(flash_lite.has_request_capacity());
+    // Sharpest observable: the deterministic scripted provider, which every
+    // scripted end-to-end route resolves through.
+    let scripted = catalog.resolve("scripted/main").unwrap();
+    assert_eq!(scripted.model.cost_class, ModelCostClass::Free);
+    assert!(
+        policy.decide_at(&scripted.model, now).is_eligible(),
+        "the shipped scripted route must be dispatchable under the default policy"
+    );
+}
+
+#[test]
+fn test_pricing_evidence_ttl_still_denies_a_stale_record() {
+    let catalog = StaticModelCatalog::builtin();
+    let policy = ModelAccessPolicy::free_only();
+    let observed = Timestamp::parse("2026-09-11T00:00:00Z").unwrap();
+    let after_ttl = observed
+        .plus_seconds((DEFAULT_PRICING_TTL_MS / 1_000 + 1) as i64)
+        .unwrap();
+
+    // The price snapshot keeps its own truthful observation date. Only the cost
+    // evidence is dated by the build that ships the record.
+    let priced = catalog.model("openrouter/openai/gpt-4o-mini").unwrap();
+    assert_eq!(priced.pricing.as_ref().unwrap().observed_at, observed);
+
+    // The TTL must stay live for evidence that really was observed in the past
+    // -- what a dynamically fetched catalog (G08) produces. The built-in
+    // catalog is build-dated, not exempt: the policy still ages evidence.
+    let mut model = catalog
+        .model("openrouter/thinkingmachines/inkling:free")
+        .unwrap()
+        .clone();
+    model.cost_evidence = Some(ModelCostEvidence::new("dynamic-catalog-fetch", observed));
+    assert!(policy
+        .decide_at(&model, observed.plus_seconds(1).unwrap())
+        .is_eligible());
+    assert_eq!(
+        policy.decide_at(&model, after_ttl),
+        AccessDecision::Denied(ModelAccessSkipReason::UnknownModelCost),
+        "evidence older than the policy TTL must deny, not be trusted"
+    );
+}
+
+/// B3 — the anti-time-bomb gate.
+///
+/// Every compiled-in artifact that carries a timestamp and is consumed by a
+/// fail-closed gate must still be valid AT RUN TIME. The 2026-09-26 campaign
+/// shipped a catalog whose cost evidence was stamped with the hand-written
+/// price-snapshot date `2026-09-11`; the 7-day `DEFAULT_PRICING_TTL_MS` then
+/// expired on 2026-09-18 and every route in the only catalog the product ships
+/// resolved to `Unknown`, so the access policy denied the entire candidate set
+/// with `MODEL_ACCESS_DENIED / unknown_model_cost` — on a calendar date nobody
+/// was notified about.
+///
+/// This test is the class gate, not a one-off: a hand-written date re-introduced
+/// anywhere in the catalog fails here the day it expires, printing the record
+/// and the date so whoever hits it knows exactly what to re-verify.
+#[test]
+fn test_every_compiled_in_cost_evidence_is_fresh_at_run_time() {
+    let catalog = StaticModelCatalog::builtin();
+    let now = Timestamp::now_utc();
+    let policy = ModelAccessPolicy::free_only();
+    let mut checked = 0_usize;
+    let mut stale: Vec<String> = Vec::new();
+
+    for model in catalog.models() {
+        // A compiled-in price snapshot must never claim a future observation:
+        // that is a typo'd date, and it silently re-arms the same class of bug
+        // in the opposite direction.
+        if let Some(pricing) = model.pricing.as_ref() {
+            assert!(
+                pricing.observed_at.unix_seconds() <= now.unix_seconds(),
+                "{}: compiled-in price snapshot claims observed_at {} (unix {}), which is in the \
+                 future; fix the date literal in StaticModelCatalog::builtin",
+                model.model_id,
+                pricing.observed_at,
+                pricing.observed_at.unix_seconds()
+            );
+        }
+        let Some(evidence) = model.cost_evidence.as_ref() else {
+            continue;
+        };
+        checked += 1;
+        let ttl_ms = evidence
+            .effective_ttl_ms(policy.pricing_ttl_ms())
+            .expect("the default policy must carry a pricing TTL");
+        let age_days = now
+            .unix_seconds()
+            .saturating_sub(evidence.observed_at.unix_seconds())
+            .max(0) as f64
+            / 86_400.0;
+        let stale_after = evidence.observed_at.plus_seconds((ttl_ms / 1_000) as i64);
+        if !evidence.is_fresh(now, policy.pricing_ttl_ms())
+            || model.effective_cost_class(now, policy.pricing_ttl_ms()) == ModelCostClass::Unknown
+        {
+            stale.push(format!(
+                "{model_id} [source={source}, observed_at={observed} (unix {unix}), age {age:.1}d \
+                 of {ttl_ms} ms, went stale {stale_after}]: cost_class {class} resolves to \
+                 Unknown, so the access policy denies it as unknown_model_cost; re-verify the \
+                 classification against {source} and re-stamp the evidence",
+                model_id = model.model_id,
+                source = evidence.source,
+                observed = evidence.observed_at,
+                unix = evidence.observed_at.unix_seconds(),
+                age = age_days,
+                ttl_ms = ttl_ms,
+                stale_after = stale_after
+                    .map(|at| at.to_string())
+                    .unwrap_or_else(|| "<overflow>".to_string()),
+                class = model.cost_class.as_str()
+            ));
+        }
+    }
+
+    assert!(
+        checked > 0,
+        "the builtin catalog must carry cost evidence at all"
+    );
+    assert!(
+        stale.is_empty(),
+        "compiled-in cost evidence went stale at run time (now {now}):\n  {}",
+        stale.join("\n  ")
+    );
+}
+
+#[test]
+fn test_duplicate_provider_model_id_is_rejected() {
+    let builtin = StaticModelCatalog::builtin();
+    assert!(
+        StaticModelCatalog::new(builtin.providers().to_vec(), builtin.models().to_vec()).is_ok(),
+        "the catalog the product ships must contain no duplicate provider_model_id"
+    );
+
+    let mut providers = builtin.providers().to_vec();
+    providers.push(ProviderRecord {
+        provider_id: "acme".to_string(),
+        protocol: ProviderProtocol::OpenRouter,
+        display_name: "Acme".to_string(),
+        default_endpoint: None,
+    });
+    // `ModelRecord::matches` resolves by `provider_model_id`, so two providers
+    // declaring the same upstream id would both survive and `resolve()` would
+    // return them in `Vec` order.
+    let shared = |model_id: &str, provider_id: &str| {
+        let mut model = builtin.model(model_id).unwrap().clone();
+        model.model_id = format!("{provider_id}/upstream-alias");
+        model.provider_id = provider_id.to_string();
+        model.provider_model_id = "shared-upstream-v1".to_string();
+        model.aliases = vec![format!("{provider_id}-upstream-alias")];
+        model
+    };
+
+    let error = StaticModelCatalog::new(
+        providers,
+        vec![
+            shared("openrouter/openai/gpt-4o-mini", "openrouter"),
+            shared("scripted/main", "acme"),
+        ],
+    )
+    .expect_err("a duplicated provider_model_id makes the chosen provider an accident of order");
+    assert_eq!(
+        error,
+        CatalogError::DuplicateId("shared-upstream-v1".to_string())
+    );
 }

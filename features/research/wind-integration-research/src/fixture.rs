@@ -129,16 +129,24 @@ pub fn failing_report() -> Report {
 mod tests {
     use super::*;
     use crate::report::{ReportVerifier, Verdict};
+    use crate::source::SourceLedger;
+
+    /// A corpus holding what the fixture claims to have captured.
+    fn captured(report: &Report) -> SourceLedger {
+        report.sources.clone().into_iter().collect()
+    }
 
     #[test]
     fn the_sound_fixture_passes() {
-        let verification = ReportVerifier::default().verify(&passing_report());
+        let report = passing_report();
+        let verification = ReportVerifier::default().verify(&report, &captured(&report));
         assert_eq!(verification.verdict, Verdict::Passed);
     }
 
     #[test]
     fn the_failing_fixture_is_caught_by_code() {
-        let verification = ReportVerifier::default().verify(&failing_report());
+        let report = failing_report();
+        let verification = ReportVerifier::default().verify(&report, &captured(&report));
         assert_eq!(verification.verdict, Verdict::Failed);
         for code in [
             "fabricated_citation",

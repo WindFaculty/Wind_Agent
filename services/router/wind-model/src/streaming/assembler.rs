@@ -6,9 +6,11 @@
 //! gateway must never retry or fall back on another provider. Moved from
 //! `wind-model-gateway` at P05.
 
+use crate::domain::pricing::{CostEstimate, Pricing};
+use crate::domain::request::ModelRequest;
 use crate::domain::response::{
     CanonicalToolCall, CommitmentReason, CommitmentState, FinishReason, ModelResponse,
-    ProviderMetadata, ToolCallStatus, Usage,
+    ProviderMetadata, ToolCallStatus, Usage, ESTIMATED_COST_SOURCE,
 };
 use crate::domain::stream::ModelStreamEvent;
 use crate::domain::{ProviderError, ProviderErrorKind};
@@ -16,6 +18,14 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use wind_kernel::{IdKind, IdSource, Timestamp, ToolCallId};
+
+/// Best-effort token count for text we already hold: one token per four
+/// characters. No tokenizer dependency — and no better than a guess.
+// ponytail: char/4 heuristic, off by ~15% for English and ~40% for CJK.
+// Upgrade to a real tokenizer when a wrong number starts making financial decisions.
+pub fn estimated_tokens(chars: usize) -> u64 {
+    chars.div_ceil(4) as u64
+}
 
 #[derive(Debug)]
 struct ToolAccumulator {
@@ -39,6 +49,15 @@ pub struct StreamAssembler {
     commitment: CommitmentState,
     started_at: Option<Timestamp>,
     finished_at: Option<Timestamp>,
+    /// Serialized request size in characters, once the caller supplied the
+    /// request. The only source of the input-side estimate.
+    request_chars: Option<usize>,
+    /// Characters this assembler forwarded downstream as model output
+    /// (visible text plus reasoning, which is billed as output per ADR-008).
+    output_chars: usize,
+    /// Verified catalog pricing. Without it the estimate stays UNKNOWN: the
+    /// assembler never invents a price.
+    pricing: Option<Pricing>,
     saw_completed: bool,
     saw_error: Option<ProviderError>,
     saw_started: bool,
@@ -63,12 +82,32 @@ impl StreamAssembler {
             commitment: CommitmentState::Uncommitted,
             started_at: None,
             finished_at: None,
+            request_chars: None,
+            output_chars: 0,
+            pricing: None,
             saw_completed: false,
             saw_error: None,
             saw_started: false,
             saw_activity: false,
             saw_visible_output: false,
             saw_tool_calls: false,
+        }
+    }
+
+    /// Verified catalog pricing for the routed model, used only to turn an
+    /// estimate into USD. `None` leaves a missing usage UNKNOWN.
+    pub fn with_pricing(mut self, pricing: Option<Pricing>) -> Self {
+        self.pricing = pricing;
+        self
+    }
+
+    /// Supply the request whose serialized size seeds the input-side estimate.
+    /// It is serialized here so the counted text is exactly the logical request
+    /// this attempt was built from; a request that cannot be serialized is
+    /// simply not estimated (UNKNOWN, never zero).
+    pub fn note_request(&mut self, request: &ModelRequest) {
+        if let Ok(body) = serde_json::to_string(request) {
+            self.request_chars = Some(body.chars().count());
         }
     }
 
@@ -188,12 +227,17 @@ impl StreamAssembler {
                     forward.push(ModelStreamEvent::Committed { reason, at });
                 }
                 self.text.push_str(&text);
+                // Counted where the delta is forwarded: the estimate can never
+                // disagree with what the consumer actually received.
+                self.output_chars += text.chars().count();
                 forward.push(ModelStreamEvent::TextDelta { text });
             }
             ModelStreamEvent::ReasoningDelta { text } => {
                 // Reasoning is never user-visible content and never commits.
                 self.saw_activity = true;
                 self.reasoning.push_str(&text);
+                // Forwarded, and billed as output, so it is counted as output.
+                self.output_chars += text.chars().count();
                 forward.push(ModelStreamEvent::ReasoningDelta { text });
             }
             ModelStreamEvent::ToolCallStarted {
@@ -232,6 +276,8 @@ impl StreamAssembler {
                     arguments: String::new(),
                 });
                 entry.arguments.push_str(&arguments_delta);
+                // Tool arguments are output the provider bills for.
+                self.output_chars += arguments_delta.chars().count();
                 forward.push(ModelStreamEvent::ToolCallArgumentsDelta {
                     index,
                     arguments_delta,
@@ -254,6 +300,13 @@ impl StreamAssembler {
                 self.saw_activity = true;
                 self.finish = Some(finish_reason.clone());
                 self.merge_usage(&usage);
+                // Phase 5 §6.3: only a genuinely completed stream may carry an
+                // estimate, and only when the provider reported no usage at all.
+                if self.usage.is_empty()
+                    && !matches!(finish_reason, FinishReason::Cancelled | FinishReason::Error)
+                {
+                    self.apply_usage_estimate();
+                }
                 if provider_request_id.is_some() {
                     self.provider_request_id = provider_request_id.clone();
                 }
@@ -315,16 +368,54 @@ impl StreamAssembler {
         self.usage = merged.reconciled();
     }
 
+    /// Best-effort usage for a provider that reported none (Phase 5 §6.3).
+    ///
+    /// Every early return leaves the usage UNKNOWN: no request size, no
+    /// verified price, or nothing was forwarded at all. A `0` is never
+    /// invented — "we forwarded no characters" is not the same claim as "the
+    /// model produced no tokens", so an empty response is UNKNOWN, not free
+    /// (I14). See [`estimated_tokens`] for the accuracy ceiling.
+    fn apply_usage_estimate(&mut self) {
+        let Some(input_chars) = self.request_chars else {
+            return;
+        };
+        let Some(pricing) = self.pricing.as_ref() else {
+            return;
+        };
+        if self.output_chars == 0 {
+            return;
+        }
+        let input = estimated_tokens(input_chars);
+        let output = estimated_tokens(self.output_chars);
+        let CostEstimate::Known { usd } = pricing.estimate(input, output) else {
+            return;
+        };
+        self.usage.input_tokens = Some(input);
+        self.usage.output_tokens = Some(output);
+        self.usage.cost_usd = Some(usd);
+        self.usage.cost_source = Some(ESTIMATED_COST_SOURCE.to_string());
+    }
+
+    /// Build the canonical calls for every accumulated tool call.
+    ///
+    /// Guarantee: a malformed tool call never destroys the other accumulated
+    /// calls. Every name is validated before anything is consumed, and the
+    /// canonical calls are only committed to `self` once the whole map has
+    /// built successfully, so an error leaves `self.tools` and `self.tool_calls`
+    /// exactly as they were.
     fn flush_tool_calls(&mut self) -> Result<Vec<(u32, CanonicalToolCall)>, ProviderError> {
+        if self
+            .tools
+            .values()
+            .any(|accumulator| accumulator.name.trim().is_empty())
+        {
+            return Err(ProviderError::new(
+                ProviderErrorKind::MalformedResponse,
+                "provider stream contained a tool call without a name",
+            ));
+        }
         let mut out = Vec::new();
-        let pending = std::mem::take(&mut self.tools);
-        for (index, accumulator) in pending {
-            if accumulator.name.trim().is_empty() {
-                return Err(ProviderError::new(
-                    ProviderErrorKind::MalformedResponse,
-                    "provider stream contained a tool call without a name",
-                ));
-            }
+        for (index, accumulator) in &self.tools {
             let (status, arguments) = validate_arguments(&accumulator.arguments);
             let call_id = ToolCallId::new(self.ids.next_id(IdKind::ToolCall)).map_err(|error| {
                 ProviderError::new(
@@ -332,16 +423,20 @@ impl StreamAssembler {
                     format!("cannot allocate tool call id: {error}"),
                 )
             })?;
-            let call = CanonicalToolCall {
-                call_id,
-                provider_call_id: accumulator.provider_call_id,
-                tool_name: accumulator.name,
-                arguments,
-                status,
-            };
-            self.tool_calls.push(call.clone());
-            out.push((index, call));
+            out.push((
+                *index,
+                CanonicalToolCall {
+                    call_id,
+                    provider_call_id: accumulator.provider_call_id.clone(),
+                    tool_name: accumulator.name.clone(),
+                    arguments,
+                    status,
+                },
+            ));
         }
+        self.tool_calls
+            .extend(out.iter().map(|(_, call)| call.clone()));
+        self.tools.clear();
         Ok(out)
     }
 
@@ -537,6 +632,85 @@ mod tests {
             .unwrap();
         let response = assembler.build_response().unwrap();
         assert_eq!(response.tool_calls[0].status, ToolCallStatus::Invalid);
+    }
+
+    #[test]
+    fn nameless_tool_call_at_first_index_keeps_later_calls_accumulated() {
+        let mut assembler = assembler();
+        started(&mut assembler);
+        assembler
+            .observe(ModelStreamEvent::ToolCallStarted {
+                index: 0,
+                provider_call_id: Some("call_bad".to_string()),
+                tool_name: Some("  ".to_string()),
+            })
+            .unwrap();
+        assembler
+            .observe(ModelStreamEvent::ToolCallStarted {
+                index: 1,
+                provider_call_id: Some("call_good".to_string()),
+                tool_name: Some("read_file".to_string()),
+            })
+            .unwrap();
+        assembler
+            .observe(ModelStreamEvent::ToolCallArgumentsDelta {
+                index: 1,
+                arguments_delta: "{\"path\":\"a.txt\"}".to_string(),
+            })
+            .unwrap();
+        let error = assembler
+            .observe(ModelStreamEvent::Completed {
+                finish_reason: FinishReason::ToolCalls,
+                usage: Usage::default(),
+                provider_request_id: None,
+            })
+            .unwrap_err();
+        assert_eq!(error.kind, ProviderErrorKind::MalformedResponse);
+        assert_eq!(
+            error.message_safe,
+            "provider stream contained a tool call without a name"
+        );
+        // The valid call at index 1 survived the malformed one at index 0.
+        assert!(assembler.tool_calls.is_empty());
+        assert_eq!(assembler.tools.len(), 2);
+        assert_eq!(assembler.tools[&1].name, "read_file");
+        assert_eq!(assembler.tools[&1].arguments, "{\"path\":\"a.txt\"}");
+    }
+
+    #[test]
+    fn nameless_tool_call_at_last_index_keeps_earlier_calls_accumulated() {
+        let mut assembler = assembler();
+        started(&mut assembler);
+        assembler
+            .observe(ModelStreamEvent::ToolCallStarted {
+                index: 0,
+                provider_call_id: Some("call_good".to_string()),
+                tool_name: Some("read_file".to_string()),
+            })
+            .unwrap();
+        assembler
+            .observe(ModelStreamEvent::ToolCallStarted {
+                index: 1,
+                provider_call_id: Some("call_bad".to_string()),
+                tool_name: Some("  ".to_string()),
+            })
+            .unwrap();
+        let error = assembler
+            .observe(ModelStreamEvent::Completed {
+                finish_reason: FinishReason::ToolCalls,
+                usage: Usage::default(),
+                provider_request_id: None,
+            })
+            .unwrap_err();
+        assert_eq!(error.kind, ProviderErrorKind::MalformedResponse);
+        assert_eq!(
+            error.message_safe,
+            "provider stream contained a tool call without a name"
+        );
+        // The valid call at index 0 survived the malformed one at index 1.
+        assert!(assembler.tool_calls.is_empty());
+        assert_eq!(assembler.tools.len(), 2);
+        assert_eq!(assembler.tools[&0].name, "read_file");
     }
 
     #[test]

@@ -11,15 +11,13 @@ pub mod store;
 pub mod transport;
 
 pub use fault::{configured_fault_point, IntegrationFaultPoint, INTEGRATION_FAULT_ENV};
-pub use gate::{
-    ExecutionGate, GateContext, GateError, GateOutcome, GatePhase, GateRequest,
-};
+pub use gate::{ExecutionGate, GateContext, GateError, GateOutcome, GatePhase, GateRequest};
 pub use host::{HostError, IntegrationHost, ReconcileReport};
-pub use launcher::{
-    PluginHandshake, PluginLaunchSpec, PluginProcess, PluginProcessLauncher,
+pub use launcher::{PluginHandshake, PluginLaunchSpec, PluginProcess, PluginProcessLauncher};
+pub use plugin::{
+    PluginError, PluginManifest, PluginRegistry, PluginSpec, PluginState, ResourceLimits,
 };
-pub use plugin::{PluginError, PluginManifest, PluginRegistry, PluginSpec, PluginState, ResourceLimits};
-pub use process_plugin::{ProcessPlugin, ProcessPluginError, PluginHealth};
+pub use process_plugin::{PluginHealth, ProcessPlugin, ProcessPluginError};
 pub use rpc::PluginRpcClient;
 pub use store::{GateStore, MemoryGateStore, OperationRecord, StoreError};
 pub use transport::{

@@ -182,21 +182,38 @@ pub struct CompleteResponseRequest {
     pub terminal_event: Option<EventSpec>,
 }
 
-/// Atomic failure commit: terminal turn state, request failure/cancellation
-/// and the matching events.
+/// What a failed model request does to its turn. It mirrors
+/// [`TransitionIntent`]'s vocabulary: a request either finalizes the turn or it
+/// does not.
+///
+/// Before Phase A there was no way to say "the request died, the turn lives":
+/// every provider error went straight to `turn.failed`, which is why one request
+/// timeout killed a turn that had already done 27 model calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailOutcome {
+    /// Record `request FAILED` and the request event, leave the turn RUNNING.
+    /// No terminal turn event is emitted and the turn is not finalized.
+    KeepRunning,
+    /// Finalize the turn to this terminal state (and emit the turn event).
+    Finish(TurnState),
+}
+
+/// Atomic failure commit: request failure/cancellation, the turn transition the
+/// agent decided ([`FailOutcome`]) and the matching events.
 #[derive(Debug, Clone)]
 pub struct FailResponseRequest {
     pub turn_id: TurnId,
     pub session_id: SessionId,
     pub correlation_id: CorrelationId,
-    pub terminal_state: TurnState,
+    pub outcome: FailOutcome,
     pub request_id: String,
     pub committed: bool,
     pub error_kind: String,
     pub error_code: String,
     pub message_safe: String,
     pub request_event: EventSpec,
-    pub turn_event: EventSpec,
+    /// Absent when the turn survives (`FailOutcome::KeepRunning`).
+    pub turn_event: Option<EventSpec>,
 }
 
 /// Result of a commit that includes a turn transition: the port applies the

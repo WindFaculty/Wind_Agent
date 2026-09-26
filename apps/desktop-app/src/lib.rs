@@ -12,7 +12,7 @@
 pub mod core;
 
 pub use core::{
-    AppCore, AppError, CredentialStatus, DiagnosticBundle, HostStatus, MissionAcceptance,
-    OnboardingSnapshot, OperationView, RouterStatus, RunPoll, SettingsSnapshot, APP_VERSION,
-    DEFAULT_LIVE_MODEL,
+    AppCore, AppError, CredentialStatus, DiagnosticBundle, GrantsView, HostStatus,
+    MissionAcceptance, OnboardingSnapshot, OperationView, PendingGrant, ResyncCause, RouterStatus,
+    RunPoll, SettingsSnapshot, APP_VERSION, DEFAULT_LIVE_MODEL,
 };

@@ -41,7 +41,7 @@ dependencies = ["execution", "intelligence", "kernel", "security", "workspace"]
 test_commands = [
   "cargo test -p wind-integration-vscode -p wind-integration-browser -p wind-integration-desktop -p wind-capture --locked",
   "cargo test -p wind-integration-research -p wind-integration-unity -p wind-integration-unreal -p wind-integration-blender -p wind-integration-meshy --locked",
-  "cargo test -p wind-runtime --test integration_gate_browser --test integration_gate_desktop --test integration_gate_mcp --locked",
-  "cargo test -p wind-runtime --test recording_gates --locked",
-  "cargo test -p wind-runtime --test engine_recovery --locked",
+  "cargo test -p wind-runtime --features system-gates --test integration_gate_browser --test integration_gate_desktop --test integration_gate_mcp --locked",
+  "cargo test -p wind-runtime --features system-gates --test recording_gates --locked",
+  "cargo test -p wind-runtime --features system-gates --test engine_recovery --locked",
 ]

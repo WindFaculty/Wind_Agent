@@ -25,9 +25,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use wind_kernel::CancellationToken;
 use wind_platform::process::ProcessState;
-use wind_runtime::control::{
-    ControlClient, ControlServer, LoopbackTransport, RuntimeControl,
-};
+use wind_runtime::control::{ControlClient, ControlServer, LoopbackTransport, RuntimeControl};
 use wind_runtime::{
     AgentSettings, CostRoutingSettings, GatewaySettings, LoggingMode, ProviderConfig,
     ProviderInstanceSettings, RuntimeOptions, WindRuntime,
@@ -227,27 +225,30 @@ fn p03_a01_file_broker_workspace_allowed_and_escapes_denied() {
     #[cfg(windows)]
     {
         let link = workspace.path().join("escape-link");
-        assert!(make_junction(&link, secret.path()), "mklink /J must succeed on Windows NTFS");
+        assert!(
+            make_junction(&link, secret.path()),
+            "mklink /J must succeed on Windows NTFS"
+        );
         let via_junction = link.join("creds.txt");
-            let denied = is_deny(
-                &sensitive_broker,
-                &request(
-                    Capability::FileRead,
-                    via_junction.to_str().unwrap(),
-                    json!({}),
-                ),
-            );
-            assert_eq!(
-                denied.rule_id, "deny.file.sensitive",
-                "junction escape was not resolved: {denied:?}"
-            );
-            assert!(sensitive_broker
-                .read_file(&request(
-                    Capability::FileRead,
-                    via_junction.to_str().unwrap(),
-                    json!({})
-                ))
-                .is_err());
+        let denied = is_deny(
+            &sensitive_broker,
+            &request(
+                Capability::FileRead,
+                via_junction.to_str().unwrap(),
+                json!({}),
+            ),
+        );
+        assert_eq!(
+            denied.rule_id, "deny.file.sensitive",
+            "junction escape was not resolved: {denied:?}"
+        );
+        assert!(sensitive_broker
+            .read_file(&request(
+                Capability::FileRead,
+                via_junction.to_str().unwrap(),
+                json!({})
+            ))
+            .is_err());
     }
 }
 
@@ -257,7 +258,11 @@ fn p03_a01_control_plane_files_are_denied() {
     std::fs::create_dir_all(workspace.path().join("config")).unwrap();
     std::fs::create_dir_all(workspace.path().join(".windagent/audit")).unwrap();
     std::fs::write(workspace.path().join("config/policy.toml"), b"policy").unwrap();
-    std::fs::write(workspace.path().join(".windagent/audit/audit.log"), b"audit").unwrap();
+    std::fs::write(
+        workspace.path().join(".windagent/audit/audit.log"),
+        b"audit",
+    )
+    .unwrap();
     std::fs::write(workspace.path().join("ordinary.txt"), b"ordinary").unwrap();
     let broker = broker_for(workspace.path());
 
@@ -623,16 +628,14 @@ fn p03_a06_raw_file_and_process_effects_cannot_bypass_policy() {
 
     // Network: a process that is not allowed to reach a provider is denied by
     // default.
-    let denied = broker.network().evaluate_process_network(
-        "cargo.build",
-        NetworkClass::Denied,
-    );
+    let denied = broker
+        .network()
+        .evaluate_process_network("cargo.build", NetworkClass::Denied);
     assert_eq!(denied.decision, CapabilityOutcome::Deny);
     assert_eq!(denied.rule_id, "deny.network.process");
-    let provider_only = broker.network().evaluate_process_network(
-        "npm.build",
-        NetworkClass::ProviderOnly,
-    );
+    let provider_only = broker
+        .network()
+        .evaluate_process_network("npm.build", NetworkClass::ProviderOnly);
     assert_eq!(provider_only.decision, CapabilityOutcome::Allow);
 }
 
@@ -794,10 +797,7 @@ fn p03_a09_runtime_facade_exposes_the_broker() {
     let via_tools = runtime.tools.broker();
     let via_integrations = runtime.integrations.broker();
     assert!(Arc::ptr_eq(&broker, &via_tools), "one shared broker");
-    assert!(
-        Arc::ptr_eq(&broker, &via_integrations),
-        "one shared broker"
-    );
+    assert!(Arc::ptr_eq(&broker, &via_integrations), "one shared broker");
 
     // And it works: a workspace read through the runtime broker is allowed.
     std::fs::write(workspace.path().join("notes.txt"), b"hello").unwrap();
@@ -851,7 +851,13 @@ fn p03_a10_persisted_audit_detects_truncation_and_tampering() {
     assert!(broker.verify_persisted_audit().is_ok());
     assert!(verify_persisted(&audit_dir).is_ok());
     // A fresh broker reloads and verifies the same durable chain.
-    assert_eq!(open().expect("reopen verifies the chain").audit_snapshot().len(), 3);
+    assert_eq!(
+        open()
+            .expect("reopen verifies the chain")
+            .audit_snapshot()
+            .len(),
+        3
+    );
 
     // Cutting the tail of audit.log is detected: the independent head anchor
     // still names the old last entry.
@@ -913,8 +919,7 @@ fn p03_a11_tool_pipeline_dispatches_through_the_broker_and_persists_audit() {
     let broker = runtime.broker();
 
     {
-        let control =
-            RuntimeControl::new(Arc::clone(&runtime), workspace.path().to_path_buf(), 1);
+        let control = RuntimeControl::new(Arc::clone(&runtime), workspace.path().to_path_buf(), 1);
         let server = Arc::new(ControlServer::new(control));
         let mut client = ControlClient::new(LoopbackTransport::new(server));
         let accepted = client
@@ -938,7 +943,10 @@ fn p03_a11_tool_pipeline_dispatches_through_the_broker_and_persists_audit() {
             ) {
                 break view;
             }
-            assert!(Instant::now() < deadline, "mission never terminated: {view:?}");
+            assert!(
+                Instant::now() < deadline,
+                "mission never terminated: {view:?}"
+            );
             std::thread::sleep(Duration::from_millis(20));
         };
         assert_eq!(terminal.state, "COMPLETED", "{terminal:?}");
@@ -1109,7 +1117,12 @@ fn p03_a13_generic_shells_denied_and_approval_token_recorded_in_audit() {
     assert_eq!(approved.rule_id, "allow.browser.approved");
 
     broker
-        .record_external(&approved_req, "integration.dispatch", "SUCCEEDED", &approved)
+        .record_external(
+            &approved_req,
+            "integration.dispatch",
+            "SUCCEEDED",
+            &approved,
+        )
         .expect("audit record succeeds");
 
     // Verify audit log captured entries with hash chain and verified approval token.
@@ -1178,13 +1191,19 @@ fn p03_a13_generic_shells_denied_and_approval_token_recorded_in_audit() {
         if matches!(view.state.as_str(), "COMPLETED" | "FAILED") {
             break view;
         }
-        assert!(Instant::now() < deadline, "mission never terminated: {view:?}");
+        assert!(
+            Instant::now() < deadline,
+            "mission never terminated: {view:?}"
+        );
         std::thread::sleep(Duration::from_millis(20));
     };
     assert_eq!(term.state, "FAILED");
     let delivery = term.result.expect("delivery carries evidence");
     let check = &delivery["verification"]["checks"][0];
-    assert_eq!(check["executed"], false, "denied shell must not be executed");
+    assert_eq!(
+        check["executed"], false,
+        "denied shell must not be executed"
+    );
     let detail = check["detail"].as_str().unwrap_or("");
     assert!(
         detail.contains("generic shells") || detail.contains("policy denied"),
@@ -1213,30 +1232,14 @@ fn p03_a14_approval_is_bound_to_the_exact_request_and_consumed_once() {
         "https://example.com",
         json!({"approval_token": "approval-1", "action": "type"}),
     );
-    assert_eq!(
-        broker.evaluate(&changed).decision,
-        CapabilityOutcome::Deny
-    );
+    assert_eq!(broker.evaluate(&changed).decision, CapabilityOutcome::Deny);
     assert!(broker.consume_approval("approval-1", &approved));
     assert!(!broker.consume_approval("approval-1", &approved));
-    assert_eq!(
-        broker.evaluate(&approved).decision,
-        CapabilityOutcome::Deny
-    );
-    let first = CapabilityRequest::new(
-        "agent:test",
-        Capability::FileRead,
-        "notes.txt",
-        json!({}),
-    )
-    .with_session("session-1");
-    let second = CapabilityRequest::new(
-        "agent:test",
-        Capability::FileRead,
-        "notes.txt",
-        json!({}),
-    )
-    .with_session("session-2");
+    assert_eq!(broker.evaluate(&approved).decision, CapabilityOutcome::Deny);
+    let first = CapabilityRequest::new("agent:test", Capability::FileRead, "notes.txt", json!({}))
+        .with_session("session-1");
+    let second = CapabilityRequest::new("agent:test", Capability::FileRead, "notes.txt", json!({}))
+        .with_session("session-2");
     assert_ne!(first.request_digest, second.request_digest);
     second.validate_digest(None).unwrap();
 }

@@ -9,6 +9,9 @@
 //! POST /v1/model-requests/{id}/cancel         idempotent cancel
 //! GET  /v1/meta                               wire API + service version
 //! POST /v1/admin/prune                        retention prune (terminal only)
+//! GET  /v1/admin/quota-windows                every declared quota window
+//! GET  /v1/admin/quota-windows/{group}        one group's window
+//! PUT  /v1/admin/quota-windows/{group}        declare/edit a window by hand
 //! GET  /metrics                               Prometheus text exposition
 //! GET  /health/live, GET /health/ready        liveness / readiness
 //! ```
@@ -35,6 +38,7 @@ use serde_json::json;
 use wind_model::domain::ModelStreamEvent;
 
 use crate::persistence::StoreError;
+use crate::pool::QuotaWindow;
 use crate::protocol::{
     encode_event, service_version, CreateRequest, ListRequestsResponse, MetaResponse,
     SubmitOutcome, API_VERSION, API_VERSION_HEADER, MODEL_EVENT_NAME,
@@ -154,6 +158,11 @@ fn router(service: Arc<RouterService>) -> Router {
         .route("/v1/meta", get(meta))
         .route("/v1/admin/prune", post(prune))
         .route("/v1/admin/reload", post(reload))
+        .route("/v1/admin/quota-windows", get(list_quota_windows))
+        .route(
+            "/v1/admin/quota-windows/{group}",
+            get(get_quota_window).put(put_quota_window),
+        )
         .route("/metrics", get(metrics))
         .layer(middleware::from_fn_with_state(state.clone(), require_token));
     Router::new()
@@ -161,6 +170,28 @@ fn router(service: Arc<RouterService>) -> Router {
         .route("/health/ready", get(health_ready))
         .merge(protected)
         .with_state(state)
+}
+
+/// Constant-time equality for an auth secret. `str == str` short-circuits on the
+/// first differing byte, so its response time would disclose how much of a
+/// guessed `Authorization` / `x-wind-router-token` value is correct. Lengths
+/// are not secret — the header length is observable anyway — so a length
+/// mismatch returns early; equal lengths are compared in full. `black_box` on
+/// the accumulator keeps the optimiser from deleting the loop once it sees that
+/// only the accumulator's zero-ness is used.
+fn ct_eq(expected: &str, found: Option<&str>) -> bool {
+    let Some(found) = found else {
+        return false;
+    };
+    let (expected, found) = (expected.as_bytes(), found.as_bytes());
+    if expected.len() != found.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (left, right) in expected.iter().zip(found) {
+        diff |= left ^ right;
+    }
+    std::hint::black_box(diff) == 0
 }
 
 /// Local-token gate for `/v1/*` and `/metrics`. Loopback binding is the default,
@@ -175,15 +206,19 @@ async fn require_token(State(state): State<AppState>, request: Request, next: Ne
         return next.run(request).await;
     };
     let headers = request.headers();
-    let bearer_ok = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        == Some(expected);
-    let header_ok = headers
-        .get("x-wind-router-token")
-        .and_then(|value| value.to_str().ok())
-        == Some(expected);
+    let bearer_ok = ct_eq(
+        expected,
+        headers
+            .get(header::AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer ")),
+    );
+    let header_ok = ct_eq(
+        expected,
+        headers
+            .get("x-wind-router-token")
+            .and_then(|value| value.to_str().ok()),
+    );
     if bearer_ok || header_ok {
         return next.run(request).await;
     }
@@ -229,18 +264,17 @@ async fn create_request(
     State(state): State<AppState>,
     Json(create): Json<CreateRequest>,
 ) -> Response {
+    // The registry's admission path (`RequestRegistry::submit_bounded`) is the
+    // single owner of the `payload_hash` checks. The non-empty `request_id` /
+    // `idempotency_key` rule stays here: no lower layer enforces it.
     if create.request_id.trim().is_empty() || create.idempotency_key.trim().is_empty() {
         return bad_request("request_id and idempotency_key must be non-empty");
     }
-    if create.payload_hash.trim().is_empty() {
-        return bad_request("payload_hash must be non-empty");
-    }
-    let canonical = create.canonical_hash();
-    if create.payload_hash != canonical {
-        return bad_request("payload_hash does not match the canonical request payload");
-    }
     let outcome = match state.service.submit(&create) {
         Ok(outcome) => outcome,
+        // The registry rejects a blank or non-reproducible `payload_hash` as a
+        // client error, not a store outage.
+        Err(StoreError::InvalidState(message)) => return bad_request(&message),
         Err(error) => return store_error(error),
     };
     match outcome {
@@ -352,7 +386,24 @@ fn event_stream(
     stream::unfold(initial, |mut state| async move {
         loop {
             if let Some((seq, event)) = state.pending.pop_front() {
-                return Some((Ok(sse_event(seq, &event)), state));
+                let frame = match sse_event(seq, &event) {
+                    Ok(frame) => frame,
+                    // The stream cannot carry a failure frame, so end it and log:
+                    // the client sees a clean close instead of a frame whose id
+                    // is real but whose data is a placeholder.
+                    Err(error) => {
+                        tracing::error!(
+                            component = "wind-router",
+                            event = "router.sse_encode_error",
+                            request_id = %state.request_id,
+                            seq = seq,
+                            error = %error,
+                            "SSE event encode failed; ending stream"
+                        );
+                        return None;
+                    }
+                };
+                return Some((Ok(frame), state));
             }
             // Register interest before reading so a concurrent write cannot be
             // lost between the read and the wait.
@@ -391,11 +442,11 @@ fn event_stream(
     })
 }
 
-fn sse_event(seq: u64, event: &ModelStreamEvent) -> Event {
-    Event::default()
+fn sse_event(seq: u64, event: &ModelStreamEvent) -> Result<Event, serde_json::Error> {
+    Ok(Event::default()
         .id(seq.to_string())
         .event(MODEL_EVENT_NAME)
-        .data(encode_event(event))
+        .data(encode_event(event)?))
 }
 
 async fn health_live() -> StatusCode {
@@ -490,6 +541,99 @@ async fn prune(State(state): State<AppState>) -> Response {
     }
 }
 
+/// `GET /v1/admin/quota-windows`: every declared quota window, ordered by group.
+///
+/// A service with no credential pool attached has no windows to report, and says
+/// so with `409` rather than an empty list that reads like "no windows exist".
+async fn list_quota_windows(State(state): State<AppState>) -> Response {
+    let Some(pool) = state.service.pool() else {
+        return quota_windows_disabled();
+    };
+    (StatusCode::OK, Json(pool.quota_windows())).into_response()
+}
+
+/// `GET /v1/admin/quota-windows/{group}`: one group's window, or `404` for a
+/// group that declares none — which is the honest answer, not "unlimited".
+async fn get_quota_window(State(state): State<AppState>, Path(group): Path<String>) -> Response {
+    let Some(pool) = state.service.pool() else {
+        return quota_windows_disabled();
+    };
+    match pool.quota_window(&group) {
+        Some(window) => (StatusCode::OK, Json(window)).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "error": "no_quota_window",
+                "quota_group": group,
+                "message": "this quota group declares no window; the pool holds no ceiling over it",
+            })),
+        )
+            .into_response(),
+    }
+}
+
+/// `PUT /v1/admin/quota-windows/{group}`: declare or edit a group's window by
+/// hand. The body is the whole window, usage included, so an operator can also
+/// correct a `used_tokens` the router banked from a provider that reports usage
+/// a window does not count.
+///
+/// The write is validated exactly like a configuration declaration: a
+/// zero-length window, a zero ceiling or a `resets_at_utc` that is not an
+/// RFC3339 instant is a `400` naming the field, and nothing is stored. Refusing
+/// is the only safe answer — accepting it would either remove the gate or stop
+/// the router, and the operator would not know which.
+async fn put_quota_window(
+    State(state): State<AppState>,
+    Path(group): Path<String>,
+    Json(window): Json<QuotaWindow>,
+) -> Response {
+    let Some(pool) = state.service.pool() else {
+        return quota_windows_disabled();
+    };
+    if window.group_id != group {
+        return bad_request(&format!(
+            "quota window group_id {:?} does not match the path {group:?}",
+            window.group_id
+        ));
+    }
+    if let Err(message) = validate_window(&window) {
+        return bad_request(&message);
+    }
+    pool.apply_windows(vec![window]);
+    (StatusCode::OK, Json(pool.quota_window(&group))).into_response()
+}
+
+/// The same rules the configuration file goes through, so a hand-written window
+/// can never be one the config would have refused.
+fn validate_window(window: &QuotaWindow) -> Result<(), String> {
+    if window.window_seconds == 0 {
+        return Err(format!(
+            "quota_groups.{}.window_seconds must be greater than 0: \
+             a zero-length window has no instant a request could ever be inside",
+            window.group_id
+        ));
+    }
+    if window.token_ceiling == 0 {
+        return Err(format!(
+            "quota_groups.{}.token_ceiling must be greater than 0: \
+             0 means no tokens at all, which is not a usable ceiling",
+            window.group_id
+        ));
+    }
+    Ok(())
+}
+
+fn quota_windows_disabled() -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(json!({
+            "error": "quota_windows_disabled",
+            "message": "this service has no credential pool, so it has no quota groups",
+        })),
+    )
+        .into_response()
+}
+
 /// `GET /metrics`: Prometheus text exposition (counters + live gauges).
 async fn metrics(State(state): State<AppState>) -> Response {
     match state.service.metrics_snapshot() {
@@ -534,4 +678,36 @@ fn store_error(error: StoreError) -> Response {
         Json(json!({ "error": "store_unavailable" })),
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ct_eq;
+
+    /// The helper must be a drop-in for the `== Some(expected)` expression it
+    /// replaced: same verdict on every input shape, only the timing differs.
+    #[test]
+    fn ct_eq_agrees_with_option_str_eq() {
+        let cases = [
+            ("s3cr3t", Some("s3cr3t")),
+            ("s3cr3t", Some("S3cr3t")),
+            ("s3cr3t", Some("s3cr3T")),
+            ("s3cr3t", Some("s3cr3t-longer")),
+            ("s3cr3t", Some("s3cr3")),
+            ("s3cr3t", Some("")),
+            ("", Some("")),
+            ("", Some("x")),
+            ("", None),
+            ("s3cr3t", None),
+            ("t\u{1F512}ken-\u{1F600}", Some("t\u{1F512}ken-\u{1F600}")),
+            ("t\u{1F512}ken-\u{1F600}", Some("t\u{1F512}ken-\u{1F601}")),
+        ];
+        for (expected, found) in cases {
+            assert_eq!(
+                ct_eq(expected, found),
+                found == Some(expected),
+                "ct_eq disagreed with == for {expected:?} / {found:?}"
+            );
+        }
+    }
 }

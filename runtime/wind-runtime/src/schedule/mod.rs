@@ -37,9 +37,7 @@ pub use job::{
     OccurrenceStatus, ScheduleId, ScheduledJob, TriggerSpec, DEFAULT_TIMEZONE,
     MAX_OCCURRENCES_PER_SCAN,
 };
-pub use ledger::{
-    DurableScheduleLedger, MemoryScheduleLedger, OccurrenceInsert, ScheduleLedger,
-};
+pub use ledger::{DurableScheduleLedger, MemoryScheduleLedger, OccurrenceInsert, ScheduleLedger};
 
 #[cfg(test)]
 mod tests {

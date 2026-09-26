@@ -5,7 +5,7 @@ use crate::error::ContractError;
 use crate::version::SchemaVersion;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
-use wind_kernel::{CorrelationId, EventId, SessionId, Timestamp};
+use wind_kernel::{CommandId, CorrelationId, EventId, SessionId, Timestamp};
 
 /// Dotted lowercase event kind, e.g. `tool.call.completed`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -89,7 +89,10 @@ pub struct EventEnvelope {
     pub sequence: Option<u64>,
     pub occurred_at: Timestamp,
     pub correlation_id: CorrelationId,
-    pub causation_id: Option<String>,
+    /// Typed, nên `Deserialize` tự chạy `validate_id` — `Option<String>` trước đây
+    /// cho phép mọi chuỗi tùy ý lọt qua envelope. Là `CommandId` vì causation
+    /// trỏ về command đã sinh ra event.
+    pub causation_id: Option<CommandId>,
     #[serde(default)]
     pub durability: Option<Durability>,
     pub payload: Map<String, Value>,
@@ -139,7 +142,7 @@ pub struct EventDraft {
     pub kind: EventKind,
     pub session_id: SessionId,
     pub correlation_id: CorrelationId,
-    pub causation_id: Option<String>,
+    pub causation_id: Option<CommandId>,
     pub occurred_at: Timestamp,
     pub payload: Map<String, Value>,
 }
@@ -161,8 +164,10 @@ impl EventDraft {
         self
     }
 
-    pub fn with_causation(mut self, causation_id: impl Into<String>) -> Self {
-        self.causation_id = Some(causation_id.into());
+    /// `causation_id` là typed ID nên caller không thể vô tình gán chuỗi bừa —
+    /// `CommandId::new` chỉ nhận giá trị đã qua `validate_id`.
+    pub fn with_causation(mut self, causation_id: CommandId) -> Self {
+        self.causation_id = Some(causation_id);
         self
     }
 }

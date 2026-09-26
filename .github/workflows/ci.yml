@@ -6,8 +6,8 @@
 #
 # Job names are referenced by the G01 test report:
 #   ci-rust-format, ci-rust-clippy, ci-rust-build, ci-rust-test,
-#   ci-contract, ci-schema, ci-dependency, ci-config, ci-redaction, ci-cli,
-#   ci-python-protocol.
+#   ci-contract, ci-schema, ci-catalog, ci-dependency, ci-config,
+#   ci-redaction, ci-cli, ci-python-protocol.
 
 name: ci
 
@@ -105,6 +105,26 @@ jobs:
         run: rustup show
       - name: Schema drift check
         run: cargo run --locked -p wind-cli -- schema check --dir schemas
+
+  # The capability catalog validator exists (WA02.P4) and exits non-zero when
+  # docs/architecture/capability-catalog.json no longer matches the
+  # CAPABILITY.toml manifests, but no job ran it: only scripts/test.ps1 did, and
+  # CI never calls that script. Without this job the committed catalog can drift
+  # freely and tests/README.md keeps promising a gate that nothing enforces.
+  ci-catalog:
+    name: ci-catalog
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv (CPython 3.11.15)
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11.15"
+          enable-cache: true
+      - name: uv sync --locked
+        run: uv sync --locked
+      - name: Capability catalog drift check
+        run: uv run --locked python scripts/generate-capability-catalog.py --check
 
   ci-dependency:
     name: ci-dependency

@@ -49,13 +49,10 @@ impl ModelGatewayService {
         let mut last_failed_provider: Option<String> = None;
         let mut last_failed_model: Option<String> = None;
         let mut ledger = AttemptLedger::new(self.reliability.budget, deadline);
-        // P36 diagnostics: which candidates were reached before the loop ended,
-        // and whether any real physical attempt happened.
-        let mut visited = vec![false; candidates.len()];
+        // P36 diagnostics: whether any real physical attempt happened.
         let mut dispatched_any = false;
 
         for (candidate_index, candidate) in candidates.iter().enumerate() {
-            visited[candidate_index] = true;
             let instance = &candidate.instance;
             let instance_id = candidate.instance_id();
             let provider_id = candidate.provider_id();
@@ -74,6 +71,11 @@ impl ModelGatewayService {
             }
 
             if cancel.is_cancelled() {
+                // No attempt is in flight here, so no attempt observed the
+                // token and nothing has been surfaced yet: the loop owes the
+                // consumer the single terminal event a cancelled request must
+                // produce.
+                surface_cancelled(consumer, request);
                 return Err(cancelled_error(attempts));
             }
 
@@ -144,55 +146,72 @@ impl ModelGatewayService {
                 continue;
             };
 
-            // Health gate (P37: shared store + wall-clock): a rate limit
-            // observed by any worker/process steers the others away.
-            let availability = self.health.acquire(&health_key, health::now_ms());
-            if !availability.is_allowed() {
-                self.metrics.cooldown_skip();
-                tracing::info!(
-                    component = "wind-model",
-                    event = "router.route.skipped",
-                    reason = availability_reason(availability),
-                    instance_id,
-                    provider_id,
-                    model_id = candidate.model_id(),
-                    health_key,
-                    "route skipped: provider scope is cooling down"
-                );
-                attempts.push(skipped_record(candidate, None));
-                continue;
-            }
-            if availability == RouteAvailability::Probe {
-                health::trace_probe(&health_key, provider_id);
-            }
-
-            let credential = match self.resolve_credential(instance) {
-                Ok(credential) => credential,
-                Err(error) => {
-                    // A credential failure is terminal: retrying the same
-                    // credential is useless and policy forbids falling back on
-                    // auth errors (spec §27/§29). The instance is marked
-                    // AuthFailed so later requests skip it until its cooldown.
-                    let event =
-                        self.health
-                            .record_failure(&health_key, error.kind, None, health::now_ms());
-                    health::trace_health_event(&health_key, provider_id, event);
-                    attempts.push(skipped_record(candidate, Some(error.clone())));
-                    surface_terminal(consumer, cancel, &error);
-                    return Err(GatewayError {
-                        error,
-                        committed: false,
-                        commitment_reason: None,
-                        attempts,
-                        exhausted: false,
-                    });
-                }
-            };
-
             let effective_timeouts = crate::routing::effective_timeouts(request, instance);
+            // Health gate (P37: shared store + wall-clock): a rate limit observed
+            // by any worker/process steers the others away. It sits at the top of
+            // the attempt loop, not before it, so a same-route retry
+            // re-evaluates it — another worker may have started a cooldown while
+            // this attempt was in flight — and so this is the single place where
+            // every `Probe` handed out by `acquire` is paired with a `record_*`
+            // or an explicit release.
             loop {
+                let availability = self.health.acquire(&health_key, health::now_ms());
+                if !availability.is_allowed() {
+                    self.metrics.cooldown_skip();
+                    tracing::info!(
+                        component = "wind-model",
+                        event = "router.route.skipped",
+                        reason = availability_reason(availability),
+                        instance_id,
+                        provider_id,
+                        model_id = candidate.model_id(),
+                        health_key,
+                        "route skipped: provider scope is cooling down"
+                    );
+                    attempts.push(skipped_record(candidate, None));
+                    break;
+                }
+                if availability == RouteAvailability::Probe {
+                    health::trace_probe(&health_key, provider_id);
+                }
+
+                let credential = match self.resolve_credential(instance) {
+                    Ok(credential) => credential,
+                    Err(error) => {
+                        // A credential failure is terminal: retrying the same
+                        // credential is useless and policy forbids falling back on
+                        // auth errors (spec §27/§29). The instance is marked
+                        // AuthFailed so later requests skip it until its cooldown.
+                        // `record_failure` also returns the probe slot taken above.
+                        let event = self.health.record_failure(
+                            &health_key,
+                            error.kind,
+                            None,
+                            health::now_ms(),
+                        );
+                        health::trace_health_event(&health_key, provider_id, event);
+                        attempts.push(skipped_record(candidate, Some(error.clone())));
+                        surface_terminal(consumer, cancel, &error);
+                        return Err(GatewayError {
+                            error,
+                            committed: false,
+                            commitment_reason: None,
+                            attempts,
+                            exhausted: false,
+                        });
+                    }
+                };
+
+                // The ledger alone accounts attempts: the health gate above
+                // consumes no budget, and this is the only thing that decides
+                // whether an attempt is charged.
                 let now = Instant::now();
                 if let Err(rejection) = ledger.authorize(&route, now) {
+                    // No attempt will be recorded for the probe slot taken
+                    // above, so return it instead of leaking it.
+                    if availability == RouteAvailability::Probe {
+                        self.health.release_probe(&health_key);
+                    }
                     tracing::warn!(
                         component = "wind-model",
                         event = "router.budget_exhausted",
@@ -313,6 +332,18 @@ impl ModelGatewayService {
                         if cancel.is_cancelled()
                             || failure.error.kind == ProviderErrorKind::Cancelled
                         {
+                            if failure.error.kind != ProviderErrorKind::Cancelled {
+                                // The attempt failed for another reason, so it
+                                // surfaced nothing (it only emits on its own
+                                // cancellation or after commitment) and the loop
+                                // owes the consumer its single `Cancelled`. A
+                                // `Cancelled` failure kind means `run_attempt`
+                                // already surfaced it — or a `Completed` was
+                                // already delivered, which is that terminal
+                                // event — and surfacing again here would hand
+                                // the consumer two.
+                                surface_cancelled(consumer, request);
+                            }
                             return Err(cancelled_error(attempts));
                         }
 
@@ -375,21 +406,6 @@ impl ModelGatewayService {
                         break;
                     }
                 }
-            }
-        }
-
-        // P36: an authorized paid route that the request never reached (budget
-        // or deadline ended the loop first) is still reported, so the
-        // exhaustion summary explains why the paid fallback was not used.
-        for (index, candidate) in candidates.iter().enumerate() {
-            if visited[index] || !candidate.access.is_eligible() {
-                continue;
-            }
-            if candidate.cost_class == ModelCostClass::Paid {
-                attempts.push(access_skip_record(
-                    candidate,
-                    ModelAccessSkipReason::PaidDeferredUntilFreeExhausted,
-                ));
             }
         }
 
@@ -524,9 +540,39 @@ fn surface_terminal(
     // Surface the final uncommitted failure exactly once. A cancellation is not
     // an Error event.
     if error.kind != ProviderErrorKind::Cancelled && !cancel.is_cancelled() {
-        let _ = consumer.on_event(&ModelStreamEvent::Error {
+        if let Err(delivery) = consumer.on_event(&ModelStreamEvent::Error {
             error: error.clone(),
-        });
+        }) {
+            // The terminal event itself did not reach the consumer, so the
+            // caller cannot learn the outcome from the stream: report it on the
+            // diagnostic channel instead of silently dropping it.
+            tracing::error!(
+                component = "wind-model",
+                event = "provider.terminal_event.undelivered",
+                kind = error.kind.as_str(),
+                delivery_kind = delivery.kind.as_str(),
+                "terminal error event could not be delivered to the consumer"
+            );
+        }
+    }
+}
+
+/// A cancelled request owes the consumer exactly one terminal event, and a
+/// cancellation is not an `Error` event: `surface_terminal` deliberately stays
+/// silent once the token is tripped, so `Cancelled` needs its own path. Callers
+/// must have established that no terminal event was emitted already.
+fn surface_cancelled(consumer: &mut dyn GatewayConsumer, request: &ModelRequest) {
+    if let Err(delivery) = consumer.on_event(&ModelStreamEvent::Cancelled) {
+        // Same reason as in `surface_terminal`: a terminal event that never
+        // reached the consumer leaves the request outcome invisible downstream.
+        tracing::error!(
+            component = "wind-model",
+            event = "provider.terminal_event.undelivered",
+            kind = "cancelled",
+            request_id = %request.request_id,
+            delivery_kind = delivery.kind.as_str(),
+            "terminal cancellation event could not be delivered to the consumer"
+        );
     }
 }
 

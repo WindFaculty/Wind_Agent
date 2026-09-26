@@ -561,6 +561,12 @@ pub fn write_router_config(
         "access": {
             "mode": "authorized_paid_fallback",
             "unknown_model_policy": "deny",
+            // No `pricing_ttl_ms` override: the fixtures inherit the production
+            // default (7 days) so a fixture can never pass by disabling the very
+            // check that caught the 2026-09-18 outage. A 1-year TTL used to live
+            // here and hid the recurrence. Pricing-evidence freshness is a
+            // catalog concern and is gated by
+            // `wind-model/tests/catalog_tests::test_every_compiled_in_cost_evidence_is_fresh_at_run_time`.
             "authorized_paid_models": [
                 {"provider": "openrouter", "model": "openai/gpt-5.1", "enabled": true}
             ]

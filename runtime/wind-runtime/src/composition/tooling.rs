@@ -78,6 +78,10 @@ pub struct ToolsConfig {
     pub max_repair_rounds: Option<u32>,
     #[serde(default)]
     pub max_wall_ms: Option<u64>,
+    /// Phase A: consecutive uncommitted provider failures a coding turn
+    /// survives before it gives up (default 3).
+    #[serde(default)]
+    pub max_request_timeouts: Option<u32>,
     /// P20.5: `auto` (default), `ask` or `manual`.
     #[serde(default)]
     pub verification_mode: Option<String>,
@@ -97,24 +101,35 @@ pub struct ToolingConfig {
     pub capabilities: BTreeSet<String>,
 }
 
+/// `config/policy.toml` for a workspace, falling back to the global config
+/// directory. Split out of [`ToolingConfig::load`] because the capability
+/// broker is built before the tooling pipeline and needs the same policy: the
+/// network allowlist in `[network] provider_domains` is the operator's way to
+/// open a fail-closed provider gate, and a gate nobody can open is the failure
+/// this repo already paid for twice.
+pub fn load_policy_config(workspace_root: &Path) -> Result<PolicyConfig, AppError> {
+    let policy_path = workspace_root.join("config").join("policy.toml");
+    let policy_path = if policy_path.is_file() {
+        policy_path
+    } else {
+        std::env::var_os("WIND_GLOBAL_CONFIG_DIR")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("APPDATA")
+                    .map(|root| std::path::PathBuf::from(root).join("WindAgent/config"))
+            })
+            .map(|root| root.join("policy.toml"))
+            .unwrap_or(policy_path)
+    };
+    let policy_toml: Option<PolicyConfig> = read_optional_value(&policy_path)?;
+    Ok(policy_toml.unwrap_or_default())
+}
+
 impl ToolingConfig {
     pub fn load(workspace_root: &Path) -> Result<Self, AppError> {
         let config_dir = workspace_root.join("config");
         let tools: ToolsConfig = read_optional(&config_dir.join("tools.toml"))?;
-        let policy_path = config_dir.join("policy.toml");
-        let policy_path = if policy_path.is_file() {
-            policy_path
-        } else {
-            std::env::var_os("WIND_GLOBAL_CONFIG_DIR")
-                .map(std::path::PathBuf::from)
-                .or_else(|| {
-                    std::env::var_os("APPDATA")
-                        .map(|root| std::path::PathBuf::from(root).join("WindAgent/config"))
-                })
-                .map(|root| root.join("policy.toml"))
-                .unwrap_or(policy_path)
-        };
-        let policy_toml: Option<PolicyConfig> = read_optional_value(&policy_path)?;
+        let policy_toml = load_policy_config(workspace_root)?;
         let sandbox_toml: Option<SandboxConfig> =
             read_optional_value(&config_dir.join("sandbox.toml"))?;
         let agents: AgentDefinitions = read_optional(&config_dir.join("agents.toml"))?;
@@ -131,7 +146,7 @@ impl ToolingConfig {
         }
         Ok(Self {
             tools,
-            policy: policy_toml.unwrap_or_default(),
+            policy: policy_toml,
             sandbox: sandbox_toml.unwrap_or_default(),
             agents,
             capabilities,
@@ -175,6 +190,9 @@ impl ToolingConfig {
         }
         if let Some(value) = self.tools.max_wall_ms {
             budget.max_wall_ms = value;
+        }
+        if let Some(value) = self.tools.max_request_timeouts {
+            budget.max_request_timeouts = value;
         }
         budget
     }

@@ -21,11 +21,7 @@ pub struct ReleaseVersion {
 }
 
 impl ReleaseVersion {
-    pub fn beta(
-        name: impl Into<String>,
-        digest: impl Into<String>,
-        schema_version: u32,
-    ) -> Self {
+    pub fn beta(name: impl Into<String>, digest: impl Into<String>, schema_version: u32) -> Self {
         Self {
             name: name.into(),
             digest: digest.into(),
@@ -48,9 +44,9 @@ impl ActivationFailure {
     pub fn reason(&self) -> String {
         match self {
             ActivationFailure::Panic(detail) => format!("activation panicked: {detail}"),
-            ActivationFailure::SchemaMismatch { expected, actual } => format!(
-                "schema mismatch during activation: expected {expected}, found {actual}"
-            ),
+            ActivationFailure::SchemaMismatch { expected, actual } => {
+                format!("schema mismatch during activation: expected {expected}, found {actual}")
+            }
             ActivationFailure::SmokeTestFailed(detail) => {
                 format!("smoke test failed: {detail}")
             }
@@ -158,7 +154,9 @@ impl RollbackManager {
         }
         let haystack = format!("{} {}", candidate.name, candidate.digest).to_ascii_lowercase();
         if haystack.contains("stable") {
-            return Err(PromotionError::StableTargetRefused { candidate: candidate_id });
+            return Err(PromotionError::StableTargetRefused {
+                candidate: candidate_id,
+            });
         }
         let receipt = PromotionReceipt {
             candidate_id: candidate_id.clone(),
