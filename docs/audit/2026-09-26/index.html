@@ -3,11 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!DOCTYPE html>
-<html lang="vi">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WindAgent — Audit 2026-09-26</title>
 <style>
 :root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2430;--line:#30363d;--fg:#e6edf3;--dim:#8b949e;--acc:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--chip:#21262d}
@@ -60,6 +55,9 @@ footer{margin-top:50px;padding-top:16px;border-top:1px solid var(--line);color:v
 <a href="04-agent-subsystems.html">04 · Agent subsystems (session/context/memory/skills/evolution)</a>
 <a href="05-apps-integrations-features.html">05 · Apps, Integrations &amp; Features</a>
 <a href="06-quality-docs-roadmap.html">06 · Tests, CI, Docs &amp; Roadmap</a>
+<br>
+<b>Audit chuyên sâu theo capability</b><br>
+<a href="07-features-audit.html">07 · Audit capability <code>features</code> (10 crate, 48 dòng sổ rủi ro)</a>
 </div>
 
 <h2>1. Tổng quan dự án</h2>
@@ -160,7 +158,8 @@ scripts/acceptance.ps1   # acceptance + evidence</code></pre>
 <a href="03-infrastructure-data.html">03 · Infrastructure &amp; Data</a> → <span class="dim">SQLite, FS, process, IPC, providers, tools, god-package, migrations, schemas, python</span><br>
 <a href="04-agent-subsystems.html">04 · Agent subsystems</a> → <span class="dim">session, context, memory, skills, evolution</span><br>
 <a href="05-apps-integrations-features.html">05 · Apps &amp; Integrations &amp; Features</a> → <span class="dim">CLI, desktop/Tauri, SDK/host/MCP, coding, browser, recording, film</span><br>
-<a href="06-quality-docs-roadmap.html">06 · Quality &amp; Docs &amp; Roadmap</a> → <span class="dim">7 gates, system tests, CI, 20+ ADR, docs-vs-code drift, roadmap</span>
+<a href="06-quality-docs-roadmap.html">06 · Quality &amp; Docs &amp; Roadmap</a> → <span class="dim">7 gates, system tests, CI, 20+ ADR, docs-vs-code drift, roadmap</span><br>
+<a href="07-features-audit.html">07 · Audit capability <code>features</code></a> → <span class="dim">10 crate, 30.516 dòng; 8/10 không có call site production; 17 tuyên bố đã bị rút lại</span>
 </div>
 
 <h2>6. Phát hiện xuyên suốt (đã đối chiếu cả 6 vùng)</h2>

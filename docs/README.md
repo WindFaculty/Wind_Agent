@@ -20,6 +20,8 @@ Tài liệu kiến trúc WindAgent sau khi cây thư mục được chuyển l�
 
 | # | File | Nội dung |
 |---|------|----------|
+| — | [desktop-ui-plan.md](desktop-ui-plan.md) | Kế hoạch xây giao diện desktop: 5 trang, command mới, gate P04 |
+| — | [agent-optimization-plan.md](agent-optimization-plan.md) | Kế hoạch tối ưu agent bản v2: liveness trước năng lực, dựa trên dữ liệu Terminal-Bench 2.1 |
 | 01 | [01-authority-boundary.md](01-authority-boundary.md) | Ranh giới quyền hạn Rust/UI/worker, tiến trình nào giữ quyền gì |
 | 02 | [02-turn-execution.md](02-turn-execution.md) | Luồng một lượt hội thoại (turn) end-to-end |
 | 03 | [03-agent-and-task-model.md](03-agent-and-task-model.md) | Mô hình đa agent, state machine của turn/task/agent |
@@ -121,6 +123,26 @@ Schema máy đọc: [../schemas/](../schemas/README.md) — nguồn chuẩn là 
 
 Mã spike: [`../spikes/`](../spikes/) — workspace Cargo riêng, không thuộc
 workspace chính. Fixture cho acceptance: [`../fixtures/`](../fixtures/).
+
+## Audit
+
+[audit/](audit/) — quy trình soi một capability tree, dùng được cho cả 20
+capability chứ không riêng `features`.
+
+| File | Nội dung |
+|---|---|
+| [audit/README.md](audit/README.md) | Sáu bước, cách gọi ở Claude Code / Codex / WindAgent |
+| [audit/checklist.md](audit/checklist.md) | 9 mục soi, dạng câu hỏi kèm cách lấy bằng chứng |
+| [audit/correction-log.md](audit/correction-log.md) | Kỷ luật rút lại tuyên bố sai, kèm sáu lần rút lại thật |
+| [audit/report-template.html](audit/report-template.html) | Mẫu báo cáo; mọi số đến từ một khối JSON duy nhất |
+| [audit/inventory.py](audit/inventory.py) | Script suy ra số liệu: crate, LOC, test, state machine |
+
+Báo cáo audit đặt theo thư mục ngày: `audit/YYYY-MM-DD/`.
+
+| Đợt | Nội dung |
+|---|---|
+| [2026-09-26](audit/2026-09-26/) | Sáu báo cáo HTML: core-agent, runtime-services, infrastructure-data, agent-subsystems, apps-integrations-features, quality-docs-roadmap |
+| [2026-09-26 — features](audit/2026-09-26/07-features-audit-and-toolkit.md) | Audit sâu `features`, bảy hạng mục đã sửa, và việc dựng bộ quy trình audit |
 
 ## Lịch sử chương trình đã xong
 

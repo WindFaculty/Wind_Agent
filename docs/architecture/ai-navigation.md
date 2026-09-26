@@ -98,7 +98,7 @@ Layout target đã hoàn tất ở P13; bảng dưới là vị trí thật củ
 | `services/router` | **`wind-model`** tại `services/router/wind-model` (domain + catalog + routing + streaming + application + ports) | P05 |
 | `runtime/execution` | **`wind-tooling`** tại `runtime/execution/wind-tooling` (domain + registry validation + execution semantics + lifecycle); pipeline/tools tại `infrastructure/adapters/wind-adapters/src/tools`, process mechanics tại `infrastructure/platform/wind-platform` | P06/P13 |
 | `agent` | **`wind-session`** tại `agent/session/wind-session` (lifecycle + recovery + history + snapshots + ports) | P07/P13 |
-| `features/coding` | **`wind-context`** tại `agent/context/wind-context` (instruction + history + budget + builder; P16 thêm `agent/context/wind-context/src/evidence/` + `agent/context/wind-context/src/working_set/` + `agent/context/wind-context/src/agent_phase.rs`; P18 thêm `agent/context/wind-context/src/planner/`: task analyzer, risk, L3 architecture, retrieval plan; P19 thêm `agent/context/wind-context/src/pack/`: Context Pack, minimum sufficient context, compaction; P21 nối planner/index vào pack qua adapter) | P08/P16/P18/P19/P21 |
+| `agent` | **`wind-context`** tại `agent/context/wind-context` (instruction + history + budget + builder; P16 thêm `agent/context/wind-context/src/evidence/` + `agent/context/wind-context/src/working_set/` + `agent/context/wind-context/src/agent_phase.rs`; P18 thêm `agent/context/wind-context/src/planner/`: task analyzer, risk, L3 architecture, retrieval plan; P19 thêm `agent/context/wind-context/src/pack/`: Context Pack, minimum sufficient context, compaction; P21 nối planner/index vào pack qua adapter) | P08/P16/P18/P19/P21 |
 | `features/coding` | **`wind-code-intelligence`** tại `features/coding/wind-code-intelligence` (domain + query + ranking + graph + snapshot + language); implementation scan/parse/index/persist tại `infrastructure/adapters/wind-adapters/src/intelligence/`, index local `.wind/intelligence/`; P20: Tree-sitter Python pack + symbol/verification tools | P17/P20 |
 | `runtime/security` | **`wind-security`** tại `runtime/security/wind-security` (policy + approval + sandbox semantics + ports); Win32 probes/mechanics tại `infrastructure/platform/wind-platform` | P09/P13 |
 | `runtime/workspace` | **`wind-workspace`** tại `runtime/workspace/wind-workspace` (authority + protected paths + ports); filesystem implementation tại `infrastructure/platform/wind-platform/src/filesystem/` | P09/P13 |
@@ -134,7 +134,7 @@ Mỗi case khai báo vùng kỳ vọng. P14 đo theo budget ở §1.
 | 4 | Provider parser bug (response sai schema) | `adapters/providers/<provider>/` | `infrastructure/adapters/wind-adapters/src/providers/openrouter_parse.rs` | 1 |
 | 5 | Session recovery bug sau restart | `agent/session/wind-session/src/recovery/` | `agent/session/wind-session/src/{recovery,lifecycle,history}/` (P07); `infrastructure/platform/wind-platform/src/database` chỉ còn là persistence primitive | 1 |
 | 6 | Tool chạy đúng nhưng protected file bị sửa | `runtime/security/` + `runtime/workspace/` + `infrastructure/adapters/wind-adapters/src/tools/pipeline/` | `runtime/security/wind-security/src/{policy,sandbox}/`, `runtime/workspace/wind-workspace/src/{authority,path}.rs`, `infrastructure/platform/wind-platform/src/filesystem/` (P09) | 3 |
-| 7 | Sai context/history đưa vào model | `features/coding/` | `agent/context/wind-context/src/{instruction,history,budget}/` + `agent/context/wind-context/src/context_builder.rs` (P08); agent chỉ gửi request + nhận message qua `agent/wind-agent/src/ports/context_port.rs` | 1 |
+| 7 | Sai context/history đưa vào model | `agent/context/wind-context/` | `agent/context/wind-context/src/{instruction,history,budget}/` + `agent/context/wind-context/src/context_builder.rs` (P08); agent chỉ gửi request + nhận message qua `agent/wind-agent/src/ports/context_port.rs` | 1 |
 | 8 | Cancelled request lại chuyển COMPLETED | `agent/wind-agent/src/cancellation/` + `agent/wind-agent/src/domain/turn_state.rs` | `agent/wind-agent/src/{cancellation,domain}/` (P04) + `infrastructure/adapters/wind-adapters/src/agent/repository.rs` (CAS) | 2 |
 
 Baseline (P01) chưa đạt budget cho hầu hết case — đây là lý do migration. P14 là
@@ -159,7 +159,7 @@ là LOC của set đó.
 | 4 | — | Provider parser bug (response sai schema) | `adapters` | 0 | 1 | 4 | 850 | PASS |
 | 5 | — | Session recovery bug sau restart | `agent` | 1 | 2 | 5 | 433 | PASS |
 | 6 | P14.4 | Tool gọi đúng nhưng protected file bị sửa | `runtime/security` | 2 | 2 | 6 | 1613 | PASS |
-| 7 | — | Sai context/history đưa vào model | `features/coding` | 0 | 1 | 6 | 695 | PASS |
+| 7 | — | Sai context/history đưa vào model | `agent/context` | 0 | 1 | 6 | 695 | PASS |
 | 8 | P14.3 | Cancelled request lại chuyển COMPLETED | `agent` | 0 | 1 | 5 | 407 | PASS |
 
 Case 1: prompt chỉ mở `agent/wind-agent/README.md` + `agent/wind-agent/src/completion/` +

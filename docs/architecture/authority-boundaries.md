@@ -30,7 +30,7 @@ Cột Owner dùng **capability root** hiện hành (20 capability, xem
 | Tool/process execution | `execution` | `runtime/execution/wind-tooling/src/`, `infrastructure/adapters/wind-adapters/src/tools/pipeline/` | Chỉ nhận authorization ticket nội bộ | `ToolOperationState` |
 | Event append/sequence | `agent` (durable store: `adapters`) | `infrastructure/adapters/wind-adapters/src/persistence/events/`, `infrastructure/adapters/wind-adapters/src/messaging/` | Publish sau commit, replay dữ liệu | `EventBus` (`infrastructure/platform/wind-platform/src/messaging/`) |
 | Verification | `agent` | `agent/wind-agent/src/verification/` | Python semantic review là advisory | `VerificationResult` |
-| Recording controller | `features` | `features/recording/wind-capture/` | Desktop/browser automation theo policy | `RecordingStateMachine` |
+| Recording controller | `features` | `features/recording/wind-capture/src/control/recording.rs` | Desktop/browser automation theo policy | `RecordingState` |
 
 ## 3. Luồng quyền hạn (bất biến)
 
