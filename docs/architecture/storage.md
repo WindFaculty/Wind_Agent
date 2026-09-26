@@ -1,6 +1,6 @@
 # Storage (G02)
 
-Trạng thái: triển khai G02 (migration 0001–0002). Nguồn quyết định: [ADR-004](../adr/ADR-004-sqlite-durability-and-writer.md), [ADR-012](../adr/ADR-012-schema-and-migration-lifecycle.md), [storage model](../04-storage-model.md).
+Trạng thái: triển khai G02, schema đã mở rộng tới migration `0010`. Nguồn quyết định: [ADR-004](../adr/ADR-004-sqlite-durability-and-writer.md), [ADR-012](../adr/ADR-012-schema-and-migration-lifecycle.md), [storage model](../04-storage-model.md).
 
 Crate sở hữu: DB mechanics thuộc `infrastructure/platform/wind-platform/src/database`
 (bootstrap, transaction, reader, migration, ownership, paths, `Storage` handle)

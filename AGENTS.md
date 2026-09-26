@@ -34,6 +34,18 @@ cargo test -p <crate> --locked -- --test-threads=1
 
 **Luôn kèm `--test-threads=1`.** Nhiều test trong repo này đụng hệ thống (spawn tiến trình editor, registry, port). Chạy song song gây tranh và flake.
 
+**Cạm bẫy: `-p` không chạy system test.** Cả 30 `[[test]]` trong
+`runtime/wind-runtime/Cargo.toml` đều mang `required-features = ["system-gates"]`,
+nên `cargo test -p wind-runtime --locked` biên dịch **0** test — nó xanh ngay
+lập tức vì không có gì để chạy. Muốn chạy phải thêm feature:
+
+```text
+cargo test -p wind-runtime --locked --features system-gates -- --test-threads=1
+```
+
+`scripts/test.ps1` dùng `--all-features` nên script đúng; lệnh `-p` ở trên thì
+chỉ đúng với crate không có test gated.
+
 Windows: pipe có bộ đệm 64 KiB. Tiến trình con ghi vượt ngưỡng sẽ kẹt nếu cha không đọc song song — đây là lỗi thật đã xảy ra, không phải giả định.
 
 `os error 216` khi test spawn tiến trình là **flake build-lock** (nhiều `cargo build` song song, copy `.exe` vào temp bị chặn), không phải regression. Chạy lại 2–4 lần; nếu vẫn đỏ thì mới xem code.

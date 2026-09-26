@@ -34,6 +34,37 @@ Cách sửa trong script: audit một capability phải phủ **cả cây con**,
 
 **Bài học rút ra:** khi một số lệch với đo tay, nghi vấn công thức đếm trước, nghi vấn phạm vi trước. Đừng vội sửa số cho khớp.
 
+## Một lần nữa, 2026-09-27: grep âm tính không chứng minh được gì
+
+Workflow phân tích kiến trúc (352 agent, 79 claim sống / 34 bị bác) kết luận rằng
+`wind-supervisor`, `wind-host`, `wind-desktop`, `wind-evaluation` **không bị job CI
+nào thực thi**, và dẫn bằng chứng là: *grep `wind-supervisor|wind-host|wind-desktop|
+wind-evaluation|tauri|spikes|benchmark` trong `ci.yml` → 0 hit*.
+
+Sai. Cả bốn đều là workspace member, và `ci.yml:79` chạy
+`cargo test --workspace --locked --all-features` — bao trùm mọi member. Đếm
+`[workspace].members` ra 37, trong đó có đủ bốn.
+
+Lỗi nằm ở **loại bằng chứng**, không phải ở kết luận: grep tên crate trong file CI
+chỉ bắt được job gọi tường minh, không bắt được `--workspace`. Một phép grep âm
+tính trả về 0 hit thì "không có job nào gọi trực tiếp" — đó là điều có thể kết
+luận được. "CI không chạy crate này" thì không, vì phải biết trước lệnh CI có
+dùng `--workspace` hay không.
+
+| Tuyên bố | Thực tế | Nguồn |
+|---|---|---|
+| "4 crate này không bị job CI nào thực thi (grep = 0 hit)" | Sai. Cả 4 là workspace member; `ci.yml:79` chạy `--all-features` toàn workspace nên đều được chạy. Bằng chứng grep không đủ để kết luận | `Cargo.toml:3-40`, `.github/workflows/ci.yml:79` |
+| "`ARCHITECTURE.md:156-180` mô tả evolution như đang chạy" | Đúng. 5/5 symbol (`LessonExtraction`, `SkillCandidate`, `RollbackManager`, `IndependentEvaluator`, `generate_skill_candidate`) có 0 hit ngoài chính module và `tests/`. Mà `evolution/mod.rs:3` tự viết *"This module is the production call site"* | `runtime/wind-runtime/src/evolution/mod.rs:3` |
+| "`services/router/CAPABILITY.toml:7` khai sai `owned_tables`" | Đúng. Ba bảng khai ra đều do `migrations/sqlite/0003_model_gateway.sql:6,38,69` tạo trong DB chính, không phải `router.db`. `router.db` (`.wind/router.db`) chứa họ bảng khác: `router_requests`, `router_attempts`, `router_events`, `router_ownership`, `router_request_policy`, `router_quota_windows` | `services/router/CAPABILITY.toml:7`, `services/router/wind-router/src/persistence/schema.rs:14,57,72,81,87,113` |
+| "`storage.md:3` tự mâu thuẫn với §5" | Đúng. Dòng 3 ghi `migration 0001–0002` trong khi dòng 54 mô tả `0003–0010`; thư mục có đúng 10 file | `docs/architecture/storage.md:3,54`, `migrations/sqlite/` |
+| "`AGENTS.md:32` hướng dẫn lệnh làm 30 system test biến mất" | Đúng. Cả 30 `[[test]]` trong `runtime/wind-runtime/Cargo.toml` mang `required-features = ["system-gates"]`, nên `cargo test -p wind-runtime --locked` biên dịch 0 test | `runtime/wind-runtime/Cargo.toml`, `AGENTS.md:32`, `scripts/test.ps1:27` |
+
+**Bài học về quy trình.** Bốn dòng đúng phía trên lọt qua cả verify 3-phiếu lẫn
+critic. Cái sai thì lọt được vì nó *nghe* có vẻ kiểm chứng được — "grep 0 hit" là
+một câu có dạng bằng chứng. Trước khi chấp nhận một phép grep âm tính, hỏi: grep
+cái gì, và cái gì khác nữa có thể tạo ra kết quả đó không. Ở đây câu trả lời là
+`--workspace`, và nó đủ để lật ngược kết luận.
+
 ## Mẫu ghi
 
 ```text
