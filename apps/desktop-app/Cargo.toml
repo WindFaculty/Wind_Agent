@@ -23,6 +23,21 @@ sha2.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 
+[features]
+# Production builds only. `tauri::generate_context!` decides whether to embed
+# `frontendDist` with `dev: cfg!(not(feature = "custom-protocol"))`
+# (tauri-macros), and an empty `devUrl` short-circuits that branch to
+# `EmbeddedAssets::default()` (tauri-codegen context.rs). So building this crate
+# WITHOUT this feature yields a binary with no embedded assets at all - a blank
+# window that no `dist` content can rescue, because the directory is never read.
+#
+# `tauri dev` passes `--no-default-features` and strips any feature that pulls in
+# `tauri/custom-protocol` (tauri-cli interface/rust.rs), so declaring it here is
+# safe. A plain `cargo build` does not, which is why scripts/build.ps1 and
+# run.ps1 pass `--features custom-protocol`; ci-desktop-ui asserts the produced
+# binary really embeds the Vite output.
+custom-protocol = ["tauri/custom-protocol"]
+
 # P04 desktop coding alpha acceptance (real host process over the app core).
 [[test]]
 name = "p04_desktop_alpha"

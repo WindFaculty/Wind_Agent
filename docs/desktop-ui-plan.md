@@ -6,6 +6,14 @@
 - Cổng chặn: `P04-A01..A06` trong `tests/system/p04_desktop_alpha.rs`
 - Ràng buộc: ADR-020 §2 — renderer chỉ gọi Tauri command, không viết lại logic trình bày
 
+> **Cần đọc cùng [ADR-021](adr/ADR-021-desktop-ui-react-vite.md) (2026-09-27).** Tài liệu
+> này chốt stack cũ — renderer tĩnh trong `ui/`, không bundler. ADR-021 đã thay nó
+> bằng React + TypeScript + Vite, nên các mục dưới đây còn đúng về **nghiệp vụ**
+> (số trang, nhóm control method, poll engine, rủi ro) nhưng **lệch về công cụ**:
+> đường dẫn `ui/*.js`, kết luận "không có bundler", và lựa chọn test dựa trên
+> giả định UI là asset tĩnh. Hai tuyên bố đã sai sẵn trước khi ADR-021 ra đời được
+> đánh dấu tại chỗ.
+
 ---
 
 ## 1. Số trang: 5
@@ -90,18 +98,33 @@ Thay bằng: một loop duy nhất, tick theo trang đang mở, backoff khi lỗ
 
 ### 0.4 Test net cho UI
 
-Hiện **0 test đọc `ui/`**. Đổi tên element id không làm hỏng CI. Evidence duy nhất là
-`node --check apps/desktop-app/ui/app.js` chạy tay, ghi trong artifact P04.
+~~Hiện **0 test đọc `ui/`**~~ — **đã sai từ trước khi ADR-021 ra đời.** `tests/ui_contract.rs`
+(thêm ở `df2958a`) đọc `ui/index.html` và toàn bộ `ui/*.js` rồi assert id và
+`data-control` khớp; nó xanh. Phần còn đúng: **không** có test nào chạy renderer, nên đổi
+tên element vẫn không bị bắt nếu `ui_contract.rs` không đọc tới chỗ đó.
 
 Rẻ nhất đủ dùng: 1 test Rust trong `apps/desktop-app/tests/` assert mọi id mà `app.js` gọi tồn tại
-trong `index.html`. ~40 dòng, chặn hồi quy sai id. Không dựng Playwright/WebDriver — ADR-020 §4 nói
-UI là asset tĩnh, sửa phải build lại, hot reload không tồn tại.
+trong `index.html`. ~40 dòng, chặn hồi quy sai id. ~~Không dựng Playwright/WebDriver — ADR-020 §4 nói
+UI là asset tĩnh, sửa phải build lại, hot reload không tồn tại.~~
+
+> **Lập luận này đã mất tiền đề, và ADR-020 §4 ghi rõ là vì sao.** Có dev server
+> (Vite) thì "UI là asset tĩnh" không còn đúng, nên quyết định "không dựng
+> Playwright" phải được xem lại chứ không phải coi là đã chốt. ADR-021 giữ lựa chọn
+> rẻ — Vitest + Testing Library — nhưng ghi rõ đó là lựa chọn lại, không phải kế
+> thừa lập luận cũ. `ui_contract.rs` sẽ bị thay bằng exhaustiveness typing khi
+> cây `ui/` bị xoá; xem ADR-021 §6.
 
 ### 0.5 CSP
 
-`tauri.conf.json:22` đang `"csp": null`. Renderer là HTML tĩnh không gọi remote — đặt
-`"csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"`.
-Sửa 1 dòng, đóng P0 của audit.
+~~`tauri.conf.json:22` đang `"csp": null`.~~ — **đã sai sẵn.** Ở commit trước đó
+`tauri.conf.json:22` đã là chính sách thật:
+`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost`.
+P0 của audit này đã được đóng bằng commit khác, không phải bằng mục này.
+
+> **Còn việc thật, và ADR-021 mở rộng nó:** có `devUrl` thì cần `devCsp` riêng.
+> Nới chính sách **production** để cho dev chạy là cách rẻ nhất và lọt qua mọi
+> assertion "CSP khác null". `ci-desktop-ui`/`ui_contract.rs` nay chặn cả hai
+> chiều — `unsafe-eval` và `localhost:5173` chỉ được xuất hiện dưới `devCsp`.
 
 ### 0.6 `escapeHtml` thiếu escape dấu nháy
 

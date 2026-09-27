@@ -55,3 +55,11 @@ desktop.ini
 /dist/
 /apps/desktop-app/binaries/wind-host-*
 /apps/desktop-app/binaries/wind-router-*
+
+# Frontend toolchain output. These need explicit paths: the rules above are all
+# root-anchored, so a bare `dist/` would not cover `apps/desktop-app/dist` --
+# which is exactly where `tauri.conf.json` points `build.frontendDist`.
+node_modules/
+/apps/desktop-app/dist/
+*.tsbuildinfo
+

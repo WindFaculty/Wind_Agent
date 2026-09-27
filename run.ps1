@@ -8,6 +8,10 @@
     executable, so both are built before launch; wind-router is added only when a
     router config is present.
 
+    -Target app also builds the renderer (apps\desktop-app\dist) first, because
+    Tauri only honours `build.beforeBuildCommand` through the external `tauri`
+    CLI and this script calls `cargo build` directly.
+
 .PARAMETER Target
     app    - Tauri desktop shell (default); it spawns wind-host itself
     host   - control-plane host; defaults to --channel stable --workspace <repo>
@@ -64,8 +68,23 @@ if ($Target -eq 'host' -and $effectiveArgs.Count -eq 0) {
 
 Push-Location $Root
 try {
+    # Tauri reads `build.beforeBuildCommand` only from the external `tauri` CLI,
+    # and this script calls `cargo build` directly. Without this step the app
+    # embeds the build.rs placeholder and opens a blank window - and the failure
+    # only shows up after a full cargo build, so it runs first. Required, not
+    # optional: the user is about to look at this window.
+    if ($Target -eq 'app') {
+        & powershell -NoProfile -File (Join-Path $Root 'scripts\build-frontend.ps1')
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+
     $buildArgs = @('build', '--locked')
     foreach ($package in $packages) { $buildArgs += @('-p', $package) }
+    # `custom-protocol` is what makes `generate_context!` embed `dist`; with the
+    # devUrl set in tauri.conf.json, omitting it produces a binary with no
+    # assets and therefore a blank window. Applies to the app only - wind-host
+    # and wind-router do not depend on tauri.
+    if ($Target -eq 'app') { $buildArgs += @('--features', 'custom-protocol') }
     Write-Host "[run] cargo $($buildArgs -join ' ')"
     & cargo @buildArgs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

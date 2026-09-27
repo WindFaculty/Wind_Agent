@@ -7,7 +7,7 @@
 # Job names are referenced by the G01 test report:
 #   ci-rust-format, ci-rust-clippy, ci-rust-build, ci-rust-test,
 #   ci-contract, ci-schema, ci-catalog, ci-dependency, ci-config,
-#   ci-redaction, ci-cli, ci-python-protocol.
+#   ci-redaction, ci-cli, ci-python-protocol, ci-desktop-ui.
 
 name: ci
 
@@ -426,6 +426,68 @@ jobs:
         run: uv sync --locked
       - name: Protocol fixture tests (no production worker at G01)
         run: uv run --locked pytest python/tests -q
+
+  ci-desktop-ui:
+    name: ci-desktop-ui
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/desktop-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Install pinned Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: apps/desktop-app/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/desktop-app/package-lock.json
+      # `npm ci`, not `npm install`: install does not lock the dependency tree,
+      # which is the exact reproducibility gap ADR-014 section 5 forbids.
+      - name: npm ci
+        run: npm ci --no-audit --no-fund
+      - name: TypeScript gate
+        run: npm run typecheck
+      - name: Renderer tests
+        run: npm test
+      - name: vite build
+        run: npm run build
+      # `custom-protocol` is what makes `generate_context!` embed `dist`. With
+      # `devUrl` set in tauri.conf.json, omitting it sends codegen down
+      # `EmbeddedAssets::default()` (tauri-codegen context.rs) and the binary
+      # ships with no assets at all - a green build and a blank window.
+      - name: Build the shell with the renderer embedded
+        working-directory: .
+        run: cargo build --locked --release -p wind-desktop-app --features custom-protocol
+      # A green `vite build` proves nothing about the binary. Tauri stores the
+      # assets brotli-compressed, so their content is not greppable; the asset
+      # *path* is. Matching the content-hashed filename from dist/index.html
+      # ties the shipped binary to this exact build, so a placeholder, a stale
+      # dist or a missing embed all fail here rather than at first launch.
+      - name: Assert the release binary embeds this build's renderer
+        working-directory: .
+        run: |
+          $html = Get-Content "apps\desktop-app\dist\index.html" -Raw
+          if ($html -notmatch '/assets/index-[A-Za-z0-9_-]+\.js') {
+            Write-Error "dist\index.html has no hashed /assets entry - vite build did not run"
+            exit 1
+          }
+          $asset = $Matches[0].TrimStart('/')
+          $exe = "target\release\wind-desktop-app.exe"
+          if (-not (Test-Path -LiteralPath $exe)) {
+            Write-Error "$exe was not produced"
+            exit 1
+          }
+          $text = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($exe))
+          if (-not $text.Contains($asset)) {
+            Write-Error "$exe does not embed $asset; the renderer was not compiled in"
+            exit 1
+          }
+          Write-Host "[ci-desktop-ui] embedded $asset"
 
   ci-offline-secrets:
     name: ci-offline-secrets

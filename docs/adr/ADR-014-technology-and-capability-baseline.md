@@ -56,6 +56,11 @@ Máy tối thiểu chạy acceptance: Windows 11 x64 22H2+, 16 GB RAM, ≥20 GB 
 ## 5. Quy tắc phụ thuộc
 
 - Pin phiên bản cụ thể trong `Cargo.toml`/`uv.lock`; không dùng wildcard; `Cargo.lock` commit.
+- **Phía npm (thêm 2026-09-27, theo [ADR-021](ADR-021-desktop-ui-react-vite.md))**: pin
+  version chính xác trong `package.json` — không `^`, không `~`; `package-lock.json`
+  commit; cài bằng `npm ci` (không phải `npm install`) ở cả CI lẫn máy dev. Node ghim
+  bằng `apps/desktop-app/.nvmrc` và `actions/setup-node`. Lý do: `npm install` không khoá
+  cây phụ thuộc, nên nó mở lại đúng lỗ hổng tái lập mà dòng trên khoá cho phía Cargo.
 - `spikes/` là code thử, không phải dependency sản phẩm; khi G01 tạo workspace thật, không copy nguyên các crate spike.
 - Provider SDK: không dùng SDK chính thức ở MVP; adapter tự viết trên `reqwest` để giữ canonical schema (invariant 86/87). Xem lại ở G08.
 - Giấy phép dependency: rà soát ở G01 (đặc biệt FFmpeg nếu đóng gói sidecar G12).

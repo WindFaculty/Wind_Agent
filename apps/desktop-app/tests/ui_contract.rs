@@ -185,16 +185,52 @@ fn tauri_config_keeps_the_ui_frontend_and_a_real_csp() {
     let conf: Value = serde_json::from_str(&read("tauri.conf.json"))
         .unwrap_or_else(|error| panic!("tauri.conf.json is not valid JSON: {error}"));
 
+    // The renderer is bundled by Vite now, so `frontendDist` is the build output
+    // rather than the checked-in `ui/` directory. Pin the value AND resolve it:
+    // `generate_context!` panics at compile time when this path is missing, so a
+    // typo here breaks every `cargo build` in CI rather than one app.
+    let frontend_dist = conf["build"]["frontendDist"]
+        .as_str()
+        .unwrap_or_else(|| panic!("build.frontendDist is missing: {conf}"));
     assert_eq!(
-        conf["build"]["frontendDist"].as_str(),
-        Some("ui"),
-        "build.frontendDist must stay `ui` so the unbundled renderer is loaded"
+        frontend_dist, "dist",
+        "build.frontendDist must stay `dist`; the Vite root is apps/desktop-app \
+         (see vite.config.ts) and the output lands one level below the manifest"
+    );
+    let resolved = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(frontend_dist);
+    assert!(
+        resolved.is_dir(),
+        "build.frontendDist points at {} which does not exist; build.rs creates it \
+         as a placeholder, so this means build.rs did not run",
+        resolved.display()
     );
 
-    let csp = &conf["app"]["security"]["csp"];
+    let security = &conf["app"]["security"];
+    let csp = &security["csp"];
     assert!(
         csp.is_string() && !csp.as_str().unwrap_or_default().trim().is_empty(),
         "app.security.csp is {csp} - `null` disables the CSP entirely (P0 security finding); \
          set a real policy and keep it non-null"
     );
+
+    // A non-null check is too weak on its own. The cheapest way to make the Vite
+    // dev server work is to widen the *production* policy, and that passes the
+    // assertion above while shipping a weakened CSP forever. The dev-only
+    // relaxations must therefore appear under `devCsp` and nowhere else.
+    let dev_csp = security["devCsp"]
+        .as_str()
+        .unwrap_or_else(|| panic!("app.security.devCsp is missing; without it the production CSP is used in dev too"));
+    let production = csp.as_str().unwrap_or_default();
+    for relaxation in ["unsafe-eval", "localhost:5173"] {
+        assert!(
+            !production.contains(relaxation),
+            "the production csp must not contain `{relaxation}`; it is a dev-server \
+             requirement and leaks into the shipped app if it is relaxed here: {production}"
+        );
+        assert!(
+            dev_csp.contains(relaxation),
+            "app.security.devCsp must contain `{relaxation}` or the Vite dev server \
+             cannot run under the production policy: {dev_csp}"
+        );
+    }
 }

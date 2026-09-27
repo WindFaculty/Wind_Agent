@@ -26,11 +26,31 @@ Bootstrap validate toolchain trước khi mutate; thiếu tool → fail rõ, kh�
 
 ```powershell
 powershell -File scripts/lint.ps1     # fmt + clippy -D warnings
-powershell -File scripts/build.ps1    # cargo build --workspace --locked
+powershell -File scripts/build.ps1    # npm run build + cargo build --workspace --locked
 powershell -File scripts/test.ps1     # Rust + dependency + schema + Python
 powershell -File scripts/check.ps1    # gate tổng + wind doctor
 powershell -File scripts/acceptance.ps1  # G01-11 clean acceptance + evidence JSON
 ```
+
+`scripts/build.ps1` build renderer trước khi build Rust. Lý do không phải tuỳ
+thích: Tauri chỉ đọc `build.beforeBuildCommand` qua CLI `tauri` ngoài, còn script
+này gọi `cargo` thẳng. Thiếu Node thì bước này chỉ cảnh báo, `cargo build` vẫn
+chạy được nhờ placeholder trong `apps/desktop-app/build.rs` — nhưng
+`wind-desktop-app.exe` lúc đó mở ra là trang "frontend not built".
+
+Renderer có toolchain riêng, lệnh riêng (chạy trong `apps/desktop-app/`):
+
+```powershell
+npm ci                    # lần đầu; không dùng npm install (ADR-014 §5)
+npm run typecheck         # tsc --noEmit
+npm test                  # vitest run
+npm run build             # tsc --noEmit && vite build -> dist/
+npx vite                  # dev server, http://localhost:5173
+```
+
+Node ghim ở `apps/desktop-app/.nvmrc`. Muốn chạy app với hot reload thì dùng
+`cargo tauri dev` (nó tự chạy `beforeDevCommand`); `run.ps1 -Target app` thì build
+tĩnh rồi mở cửa sổ.
 
 ## 4. CLI nền tảng
 
