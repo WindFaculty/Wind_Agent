@@ -189,7 +189,10 @@ $("tasks-refresh").addEventListener("click", () => {
 document.querySelectorAll("button[data-control]").forEach((button) => {
   button.addEventListener("click", async () => {
     const control = button.dataset.control;
-    const taskId = state.openTaskId || (state.currentTask && state.currentTask.task_id);
+    /* state.openTaskId is the session id, which is what open_run/poll_run and
+       apply_control take. state.currentTask.task_id is the domain task id, a
+       different value, so it must not be used as a fallback here. */
+    const taskId = state.openTaskId;
     if (!taskId) return;
     if ((control === "cancel" || control === "emergency_stop") && !confirm(`Apply ${control}?`)) {
       return;

@@ -93,12 +93,13 @@ function renderDelegation(delegation) {
 const APPROVAL_HINT =
   "Decide from the CLI: wind approve <approval_id>. The control API has no approve or deny method, so this app cannot decide an approval.";
 
+/* PendingGrant (src/core/views.rs) carries exactly approval_id, operation_id and
+   state. Reading fields the view does not have prints a raw JSON dump instead of
+   the grant, so the raw fallback now fires only for a genuinely unknown shape. */
 const GRANT_FIELDS = {
   id: ["approval_id", "id"],
-  tool: ["tool_id", "tool"],
-  scope: ["scope"],
+  operation: ["operation_id", "operation"],
   state: ["state"],
-  expires: ["expires_at", "expires"],
 };
 
 function grantField(item, names) {
@@ -111,18 +112,16 @@ function grantField(item, names) {
 function renderGrantItem(parent, item) {
   const record = item && typeof item === "object" ? item : { value: item };
   const id = grantField(record, GRANT_FIELDS.id) || "approval";
-  const tool = grantField(record, GRANT_FIELDS.tool);
-  const scope = grantField(record, GRANT_FIELDS.scope);
+  const operation = grantField(record, GRANT_FIELDS.operation);
   const status = grantField(record, GRANT_FIELDS.state);
-  if (tool == null || scope == null || status == null) {
-    mutedLine(parent, `${id} - raw data: the field names differ from the grant shape this view reads`);
+  if (status == null) {
+    mutedLine(parent, `${id} - unrecognized grant shape, showing the raw record`);
     const raw = document.createElement("pre");
     raw.textContent = JSON.stringify(record, null, 2);
     parent.appendChild(raw);
     return;
   }
-  const expires = grantField(record, GRANT_FIELDS.expires) || "unknown";
-  keyValue(parent, id, `${tool} · scope ${scope} · ${status} · expires ${expires}`);
+  keyValue(parent, id, operation ? `${operation} · ${status}` : status);
 }
 
 const listText = (items) => (items && items.length ? items.join(", ") : "none reported");

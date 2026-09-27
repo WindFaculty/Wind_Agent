@@ -138,6 +138,10 @@ function renderRun(poll) {
     state.openTaskId = null;
     forgetRun();
   }
+  /* turn_rows and agent_rows carry skip_serializing_if = "Vec::is_empty", so an
+     empty task sends no key at all. Default them before reading. */
+  const turnRows = poll.task.turn_rows || [];
+  const agentRows = poll.task.agent_rows || [];
   setRunVisible(true);
   text("run-title", poll.task.session_id);
   const badge = $("run-state");
@@ -146,7 +150,7 @@ function renderRun(poll) {
   text("run-step", poll.current_step ? `last event: ${poll.current_step}` : "");
   text(
     "run-tree-summary",
-    `Host task rows: ${poll.task.turn_rows.length} turn(s), ${poll.task.tasks} task(s), ${poll.task.agent_rows.length} agent(s).`
+    `Host task rows: ${turnRows.length} turn(s), ${orUnknown(poll.task.tasks)} task(s), ${agentRows.length} agent(s).`
   );
   text("run-note", poll.resnapshot_required ? `resnapshot: ${poll.note}` : poll.note);
   updateControlAvailability(poll.task);
@@ -156,7 +160,7 @@ function renderRun(poll) {
   renderToolHistory(poll.tool_history);
   const tree = $("run-task-tree");
   tree.replaceChildren();
-  for (const turn of poll.task.turn_rows) {
+  for (const turn of turnRows) {
     const turnNode = document.createElement("li");
     const phase = turn.execution_phase ? ` · ${turn.execution_phase}` : "";
     turnNode.textContent = `Turn ${turn.ordinal} · ${turn.state}${phase} · ${turn.turn_id}`;
@@ -175,11 +179,11 @@ function renderRun(poll) {
     turnNode.appendChild(taskList);
     tree.appendChild(turnNode);
   }
-  if (poll.task.agent_rows.length > 0) {
+  if (agentRows.length > 0) {
     const agents = document.createElement("li");
     agents.textContent = "Agents";
     const agentList = document.createElement("ul");
-    for (const agent of poll.task.agent_rows) {
+    for (const agent of agentRows) {
       const agentNode = document.createElement("li");
       agentNode.textContent = `${agent.state} · ${agent.agent_id}`;
       agentList.appendChild(agentNode);

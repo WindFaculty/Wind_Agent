@@ -24,32 +24,37 @@
       </div>
     </header>
 
-    <nav>
-      <button class="tab active" data-tab="setup">Setup</button>
-      <button class="tab" data-tab="mission">Mission</button>
-      <button class="tab" data-tab="tasks">Tasks</button>
-      <button class="tab" data-tab="run">Run</button>
-      <button class="tab" data-tab="settings">Settings</button>
-    </nav>
+    <div class="shell">
+      <nav>
+        <button class="tab active" data-tab="setup">Setup</button>
+        <button class="tab" data-tab="mission">Mission</button>
+        <button class="tab" data-tab="tasks">Tasks</button>
+        <button class="tab" data-tab="run">Run</button>
+        <button class="tab" data-tab="settings">Settings</button>
+      </nav>
 
-    <main>
+      <main>
       <section id="tab-setup" class="tab-panel active">
+        <div class="page-head">
+          <h2>Setup</h2>
+          <p class="muted">Workspace, model, budget, credentials and the host process.</p>
+        </div>
         <div class="row">
           <label for="workspace-input">Workspace</label>
           <input id="workspace-input" type="text" placeholder="D:\code_ca_nhan\some-project" />
-          <button id="workspace-save">Use workspace</button>
+          <button id="workspace-save" class="primary">Use workspace</button>
         </div>
         <div class="row">
           <label for="model-input">Model</label>
           <input id="model-input" type="text" />
           <label for="budget-input">Budget (USD)</label>
           <input id="budget-input" type="number" min="0.01" step="0.01" class="narrow" />
-          <button id="model-save">Save profile</button>
+          <button id="model-save" class="primary">Save profile</button>
         </div>
         <div class="row">
           <label for="secret-input">Provider key</label>
           <input id="secret-input" type="password" placeholder="stored in the OS credential store" />
-          <button id="secret-save">Store credential</button>
+          <button id="secret-save" class="primary">Store credential</button>
           <button id="secret-remove" class="danger">Remove</button>
           <span class="muted" id="credential-line">credential: unknown</span>
         </div>
@@ -63,7 +68,7 @@
           <button id="recording-save">Save</button>
         </div>
         <div class="row">
-          <button id="host-start">Start host</button>
+          <button id="host-start" class="primary">Start host</button>
           <button id="profile-write">Write provider profile</button>
           <span class="muted" id="setup-note"></span>
         </div>
@@ -81,6 +86,10 @@
       </section>
 
       <section id="tab-mission" class="tab-panel">
+        <div class="page-head">
+          <h2>Mission</h2>
+          <p class="muted">Goal, constraints, acceptance criteria and a verification command.</p>
+        </div>
         <label for="goal-input">Goal</label>
         <textarea id="goal-input" rows="4" placeholder="Use the filesystem tools to fix the bug in bug.txt ..."></textarea>
         <label for="constraints-input">Constraints (one per line)</label>
@@ -91,7 +100,7 @@
           <label for="verify-command">Verify command</label>
           <input id="verify-command" type="text" placeholder="cmd" class="narrow" />
           <input id="verify-args" type="text" placeholder="/C check.cmd" />
-          <button id="mission-submit">Submit mission</button>
+          <button id="mission-submit" class="primary">Submit mission</button>
         </div>
         <p class="muted" id="mission-note"></p>
         <div id="operation-panel" class="panel hidden">
@@ -107,6 +116,10 @@
       </section>
 
       <section id="tab-tasks" class="tab-panel">
+        <div class="page-head">
+          <h2>Tasks</h2>
+          <p class="muted">Sessions on this host, and the approvals waiting on them.</p>
+        </div>
         <div class="row">
           <button id="tasks-refresh">Refresh tasks</button>
           <span class="muted" id="runs-note"></span>
@@ -128,6 +141,10 @@
       </section>
 
       <section id="tab-run" class="tab-panel">
+        <div class="page-head">
+          <h2>Run</h2>
+          <p class="muted">Live execution for the open task: turns, delegation, tools and deliverable.</p>
+        </div>
         <p class="muted" id="run-empty">Open a task from Tasks to see its run.</p>
         <div id="run-panel" class="panel hidden">
           <div class="panel-head">
@@ -138,7 +155,7 @@
           <div class="row">
             <button data-control="pause">Pause</button>
             <button data-control="resume">Resume</button>
-            <button data-control="complete">Complete</button>
+            <button data-control="complete" class="primary">Complete</button>
             <button data-control="cancel" class="danger">Cancel</button>
             <button data-control="emergency_stop" class="danger">Emergency stop</button>
             <span class="muted" id="control-note"></span>
@@ -160,6 +177,10 @@
       </section>
 
       <section id="tab-settings" class="tab-panel">
+        <div class="page-head">
+          <h2>Settings</h2>
+          <p class="muted">Effective configuration, integrations and diagnostics.</p>
+        </div>
         <div class="panel">
           <div class="panel-head"><h2>Effective settings</h2></div>
           <dl id="settings-list"></dl>
@@ -182,14 +203,15 @@
         <div class="panel">
           <div class="panel-head"><h2>Diagnostics</h2></div>
           <div class="row">
-            <button id="diagnostic-export">Export diagnostics</button>
+            <button id="diagnostic-export" class="primary">Export diagnostics</button>
             <button id="host-stop" class="danger">Stop host (ends tasks)</button>
             <span class="muted" id="settings-note"></span>
           </div>
           <div id="diagnostics-body"></div>
         </div>
       </section>
-    </main>
+      </main>
+    </div>
 
     <script src="core.js"></script>
     <script src="render.js"></script>

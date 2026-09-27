@@ -93,13 +93,13 @@ async function refreshGrants() {
   }
 }
 
-async function openRun(taskId) {
+async function openRun(sessionId) {
   const remembered = rememberedRun();
-  if (remembered && remembered.task_id !== taskId) forgetRun();
+  if (remembered && remembered.session_id !== sessionId) forgetRun();
   if (state.runsNotice) state.runsNotice.textContent = "";
-  state.openTaskId = taskId;
+  state.openTaskId = sessionId;
   try {
-    renderRun(await call("open_run", { taskId }));
+    renderRun(await call("open_run", { taskId: sessionId }));
     activateTab("run");
     startPolling();
   } catch (error) {
@@ -107,12 +107,15 @@ async function openRun(taskId) {
   }
 }
 
+/* The run handle is the session id, not the domain task id: the Tasks table hands
+   session_id to openRun, app.js assigns session_id to state.openTaskId, and
+   core/mission.rs keys settings.submissions by session_id. Persisting task_id
+   here made every comparison below fail and the run was forgotten on each start. */
 function rememberRun(acceptance) {
   try {
     localStorage.setItem(
       RESTORE_KEY,
       JSON.stringify({
-        task_id: acceptance.task_id || acceptance.session_id,
         session_id: acceptance.session_id,
         operation_id: acceptance.operation_id,
         saved_at: Date.now(),
@@ -130,7 +133,7 @@ function forgetRun() {
 function rememberedRun() {
   try {
     const saved = JSON.parse(localStorage.getItem(RESTORE_KEY));
-    return saved && saved.task_id ? saved : null;
+    return saved && saved.session_id ? saved : null;
   } catch (error) {
     return null;
   }
@@ -156,17 +159,18 @@ async function restoreRun() {
   } catch (error) {
     return;
   }
-  const known = (tasks || []).some((task) => task.task_id === remembered.task_id);
+  const known = (tasks || []).some((task) => task.session_id === remembered.session_id);
   if (!known) {
     forgetRun();
     activateTab("run");
     runsNotice("The run from the previous session is no longer on this host.");
     return;
   }
-  await openRun(remembered.task_id);
+  await openRun(remembered.session_id);
   try {
     const operationId =
-      (await call("operation_for_task", { taskId: remembered.task_id })) || remembered.operation_id;
+      (await call("operation_for_task", { taskId: remembered.session_id })) ||
+      remembered.operation_id;
     if (operationId) renderOperation(await call("poll_operation", { operationId }));
     await refreshGrants();
   } catch (error) {
