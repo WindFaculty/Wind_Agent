@@ -2,10 +2,52 @@
 
 use crate::persistence::rows::*;
 use rusqlite::OptionalExtension;
-use wind_agent::TaskState;
+use wind_agent::tasks::AttemptState;
+use wind_agent::{TaskSpec, TaskState};
 use wind_kernel::{SessionId, TaskAttemptId, TaskId, Timestamp, TurnId};
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
 use wind_session::domain::rows::TaskRow;
+
+/// States an attempt occupies before it reports anything terminal. A value
+/// outside this set is already finished, which is what makes every
+/// `task_attempts` writer a compare-and-set instead of a blind write.
+pub(crate) const ATTEMPT_OPEN_STATES: &str = "'CREATED','DISPATCHED','RUNNING'";
+
+/// SQL spelling of `TaskState::is_terminal`.
+///
+/// Used by `format!` so the five fenced writers in this module and
+/// `delegation.rs` cannot drift apart on which states are final. The list is a
+/// literal because it has to appear VERBATIM in a `WHERE` clause, and it is
+/// checked against the `TaskState` vocabulary by
+/// `terminal_state_list_matches_the_task_state_vocabulary`.
+pub(crate) const TASK_TERMINAL_STATES: &str = "'COMPLETED','FAILED','CANCELLED'";
+
+/// The `tasks` row a delegated [`TaskSpec`] needs.
+///
+/// SCOPE — read this before adding a second task creator. This exists for one
+/// caller, the delegation writer, and for one reason: `task_specs.task_id`
+/// references `tasks(task_id)` (0006:6) and *no production path writes
+/// `tasks`* — the only `insert_task` caller in the tree is the test-only
+/// `seed_turn_fixture`. It is not a general task-creation API and deliberately
+/// does not become one: the turn path has no delegation lifecycle, so
+/// `dispatch_at_ms` and the spec rows would be meaningless there, and a second
+/// general-purpose creator is a second set of invariants to keep in step with
+/// [`TaskRepository::insert`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DelegatedTaskRow {
+    /// The specification this row exists for. `task_id`/`session_id` are the
+    /// row's identity and `revision` seeds `tasks.revision` so the first read
+    /// agrees with `task_specs.revision`.
+    pub spec: TaskSpec,
+    pub turn_id: Option<TurnId>,
+    pub state: TaskState,
+    /// `tasks.dispatch_at_ms` (0011:65). `None` is a first-class value, not
+    /// "unset": the task is never auto-dispatched and the due sweep never sees
+    /// it. That is the fail-closed direction.
+    pub dispatch_at_ms: Option<u64>,
+    /// Written to both `created_at` and `updated_at`.
+    pub now: Timestamp,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskAttemptRow {
@@ -15,6 +57,21 @@ pub struct TaskAttemptRow {
     pub state: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+/// An attempt that was still open when the process stopped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InterruptedAttemptRow {
+    pub attempt_id: TaskAttemptId,
+    pub task_id: TaskId,
+    pub attempt_number: u64,
+    /// The state it was left in. The *reason* it is being closed is
+    /// [`super::delegation::INTERRUPTED_BY_RESTART`].
+    pub from_state: String,
+    /// Highest assignment generation ever issued for this attempt, i.e. the one
+    /// it was working under when the process stopped. `0` for an attempt that
+    /// was created but never assigned.
+    pub generation: u64,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -111,6 +168,114 @@ impl TaskRepository {
             .map_err(StorageError::from)?;
         Ok(count as u64)
     }
+
+    /// Step 2 of the insert-order contract (0011:28-37): the `tasks` row that
+    /// `task_specs.task_id` (0006:6) cannot be inserted without.
+    ///
+    /// See [`DelegatedTaskRow`] for why this is not a general task-creation
+    /// API. A `dispatch_at_ms` outside `i64` is written as NULL, which the due
+    /// sweep never sees — the same fail-closed answer as "never dispatched".
+    pub fn insert_delegated(&self, tx: &WriteTx<'_>, row: &DelegatedTaskRow) -> Result<()> {
+        tx.raw()
+            .execute(
+                "INSERT INTO tasks(task_id, session_id, turn_id, state, revision,
+                                   dispatch_at_ms, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+                rusqlite::params![
+                    row.spec.task_id.as_str(),
+                    row.spec.session_id.as_str(),
+                    row.turn_id.as_ref().map(|id| id.as_str()),
+                    row.state.as_str(),
+                    row.spec.revision as i64,
+                    row.dispatch_at_ms.and_then(|ms| i64::try_from(ms).ok()),
+                    row.now.to_rfc3339_utc(),
+                ],
+            )
+            .map_err(StorageError::from)?;
+        Ok(())
+    }
+
+    /// Compare-and-set a task's state.
+    ///
+    /// `false` means the row is no longer in `from`: a lost race, a writer
+    /// acting on a stale read, or a terminal task. Per the house CAS idiom that
+    /// is never an error and never a panic — the caller re-reads.
+    ///
+    /// The terminal guard lives in the SQL and not only in the Rust transition
+    /// table: `state NOT IN (...)` makes a terminal task un-resumable for every
+    /// writer of this table, including one that never consults
+    /// `wind_agent::can_transition`. A `BEFORE UPDATE` trigger would extend the
+    /// same guarantee to writers of other tables, but that is DDL and belongs in
+    /// a new migration, not in an adapter.
+    pub fn transition_state(
+        &self,
+        tx: &WriteTx<'_>,
+        id: &TaskId,
+        from: TaskState,
+        to: TaskState,
+        now: Timestamp,
+    ) -> Result<bool> {
+        let changed = tx
+            .raw()
+            .execute(
+                &format!(
+                    "UPDATE tasks
+                     SET state = ?2, revision = revision + 1, updated_at = ?3
+                     WHERE task_id = ?1 AND state = ?4
+                       AND state NOT IN ({TASK_TERMINAL_STATES})"
+                ),
+                rusqlite::params![
+                    id.as_str(),
+                    to.as_str(),
+                    now.to_rfc3339_utc(),
+                    from.as_str()
+                ],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed == 1)
+    }
+
+    /// Stamp (or clear) the scheduler's due clock.
+    ///
+    /// `false` when the task is terminal: a finished task is never scheduled
+    /// again, and the same statement refuses to stamp one.
+    pub fn set_dispatch_at(
+        &self,
+        tx: &WriteTx<'_>,
+        id: &TaskId,
+        dispatch_at_ms: Option<u64>,
+        now: Timestamp,
+    ) -> Result<bool> {
+        let changed = tx
+            .raw()
+            .execute(
+                &format!(
+                    "UPDATE tasks
+                     SET dispatch_at_ms = ?2, updated_at = ?3
+                     WHERE task_id = ?1 AND state NOT IN ({TASK_TERMINAL_STATES})"
+                ),
+                rusqlite::params![
+                    id.as_str(),
+                    dispatch_at_ms.and_then(|ms| i64::try_from(ms).ok()),
+                    now.to_rfc3339_utc()
+                ],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed == 1)
+    }
+
+    /// The `tasks` row a delegated spec lands in when the caller has no
+    /// dispatch decision yet: `PENDING` with `dispatch_at_ms` NULL, the exact
+    /// pair migration 0011:31 prescribes.
+    pub fn pending_row(spec: &TaskSpec, now: Timestamp) -> DelegatedTaskRow {
+        DelegatedTaskRow {
+            spec: spec.clone(),
+            turn_id: None,
+            state: TaskState::Pending,
+            dispatch_at_ms: None,
+            now,
+        }
+    }
 }
 
 fn map_task_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<TaskRow>> {
@@ -190,5 +355,78 @@ impl TaskAttemptRepository {
                 })
             })
             .transpose()
+    }
+
+    /// Commit one attempt terminally, and only from an open state.
+    ///
+    /// The `state IN (...)` predicate is the whole fencing story for
+    /// `task_attempts`: a replayed or late write finds the row already finished
+    /// and changes nothing, so `false` is the answer rather than a second copy
+    /// of a terminal state.
+    pub fn finish(
+        &self,
+        tx: &WriteTx<'_>,
+        attempt_id: &TaskAttemptId,
+        state: AttemptState,
+        now: Timestamp,
+    ) -> Result<bool> {
+        let changed = tx
+            .raw()
+            .execute(
+                &format!(
+                    "UPDATE task_attempts SET state = ?2, updated_at = ?3
+                     WHERE attempt_id = ?1
+                       AND state IN ({ATTEMPT_OPEN_STATES})"
+                ),
+                rusqlite::params![attempt_id.as_str(), state.as_str(), now.to_rfc3339_utc()],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed == 1)
+    }
+
+    /// Attempts that never reported a terminal state.
+    ///
+    /// Airflow's `task_instance_history` rule: an attempt with no terminal state
+    /// and no end time cannot be told apart from one that never ran, so recovery
+    /// closes it as failed instead of leaving it open forever. That is why the
+    /// predicate is a whitelist of open states and not a blacklist of terminal
+    /// ones — a state this writer has never heard of is open by default.
+    pub fn list_interrupted(&self, conn: &ReadConn<'_>) -> Result<Vec<InterruptedAttemptRow>> {
+        let mut statement = conn
+            .raw()
+            .prepare(&format!(
+                "SELECT t.attempt_id, t.task_id, t.attempt_number, t.state,
+                        COALESCE((SELECT MAX(a.generation) FROM task_assignments a
+                                  WHERE a.attempt_id = t.attempt_id), 0)
+                 FROM task_attempts t
+                 WHERE t.state IN ({ATTEMPT_OPEN_STATES})
+                 ORDER BY t.task_id, t.attempt_number"
+            ))
+            .map_err(StorageError::from)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
+                ))
+            })
+            .map_err(StorageError::from)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (attempt_id, task_id, attempt_number, state, generation) =
+                row.map_err(StorageError::from)?;
+            out.push(InterruptedAttemptRow {
+                attempt_id: TaskAttemptId::new(attempt_id)
+                    .map_err(|e| corrupt("attempt_id", e.to_string()))?,
+                task_id: TaskId::new(task_id).map_err(|e| corrupt("task_id", e.to_string()))?,
+                attempt_number: attempt_number as u64,
+                from_state: state,
+                generation: generation as u64,
+            });
+        }
+        Ok(out)
     }
 }

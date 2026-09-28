@@ -1,6 +1,7 @@
 //! Builtin tools (G04-03, G04-07, G04-08, P20).
 
 pub mod batch;
+pub mod delegate;
 pub mod git;
 pub mod mutate;
 pub mod process_tools;
@@ -38,8 +39,13 @@ pub(crate) const DIRECTORY_HINT: &str =
     "Directory relative to the workspace root, e.g. \"src\". Defaults to the workspace root.";
 
 /// All builtin tools.
+///
+/// `delegate` is appended from its own depth-gated roster rather than listed
+/// here: the top-level agent gets it, an agent at or over the delegation cap
+/// gets nothing, and an unregistered tool is neither dispatchable nor visible to
+/// the model.
 pub fn builtin_tools() -> Vec<Arc<dyn Tool>> {
-    vec![
+    let mut tools: Vec<Arc<dyn Tool>> = vec![
         Arc::new(read::ReadFile),
         Arc::new(read::SearchFiles),
         Arc::new(batch::ReadFiles),
@@ -68,5 +74,7 @@ pub fn builtin_tools() -> Vec<Arc<dyn Tool>> {
         Arc::new(verify::LintChanged),
         Arc::new(verify_targeted::RunTargetedTests),
         Arc::new(verify_targeted::VerifyDiff),
-    ]
+    ];
+    tools.extend(delegate::roster(delegate::ROOT_DEPTH));
+    tools
 }
