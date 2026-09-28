@@ -120,6 +120,6 @@ pub use router::{PolicyReload, RouterBackend, RouterService};
 pub use security::validate_bind_security;
 pub use state::{RequestRegistry, RequestScope, RunInput};
 pub use timeout::{
-    is_meaningful_event, viable_attempt_budget, AttemptProgress, RealClock, RouterClock,
-    TimeoutDiagnostics, TimeoutHierarchy, TimeoutKind, TimeoutProfile,
+    is_meaningful_event, is_visible_output_event, viable_attempt_budget, AttemptProgress,
+    RealClock, RouterClock, TimeoutDiagnostics, TimeoutHierarchy, TimeoutKind, TimeoutProfile,
 };

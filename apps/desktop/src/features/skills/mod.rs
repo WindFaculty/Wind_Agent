@@ -1,9 +1,30 @@
 //! Skills view (WA08.P5.T1).
 //!
-//! The skills panel lists installed versions and their pins, shows the
-//! resolver status (resolved order, missing tools, conflicts) and exposes
-//! disable/rollback/revoke. The renderer holds no package bytes, no database
-//! handle and no scheduling.
+//! Shape of a skills panel that *would* be useful: it lists installed versions
+//! and their pins, shows the resolver status (resolved order, missing tools,
+//! conflicts) and exposes disable/rollback/revoke. The renderer holds no package
+//! bytes, no database handle and no scheduling.
+//!
+//! # Nothing renders this yet
+//!
+//! These are inert view structs. As of 2026-09-28 there is no data source for
+//! them and no producer:
+//!
+//! * `ControlPlaneClient` (`apps/desktop/src/plane.rs:15-102`) has sixteen
+//!   methods and **none of them is about skills** — no list, no install, no
+//!   revoke. There is no wire shape to decode this from.
+//! * A repo-wide grep for `SkillsView::`, `InstalledSkillView`,
+//!   `ResolverStatusView` and `SkillAction` finds only the re-exports in
+//!   `features/mod.rs:19` and `lib.rs:35-36`, plus the tests below. No
+//!   production code constructs any of them.
+//! * `wind-skills`'s registry and resolver have no production call site (the
+//!   one production import is manifest-only, at
+//!   `runtime/wind-runtime/src/evolution/skills.rs:15`), so even a
+//!   control-plane method would have nothing behind it today.
+//!
+//! So a reader who sees "skills panel" in a design doc should know: the panel is
+//! a typed contract with a renderer-shaped API, and the data is not there yet.
+//! [`SkillsView::unavailable`] is the honest state, and it too has no caller.
 
 use serde::{Deserialize, Serialize};
 

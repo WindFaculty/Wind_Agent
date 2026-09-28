@@ -10,7 +10,7 @@ use std::sync::Mutex;
 
 use tauri::State;
 use wind_desktop::{PrivacyMode, TaskControl};
-use wind_desktop_app::{AppCore, AppError};
+use wind_desktop_app::{AppCore, AppError, ProviderSettings};
 
 struct AppState {
     core: Mutex<AppCore>,
@@ -352,6 +352,104 @@ fn diagnostic_export(state: State<AppState>) -> Result<serde_json::Value, String
     })
 }
 
+// -- Router tab -------------------------------------------------------------
+//
+// The Router tab is one screen, so it is fed by one read command and driven by
+// four narrow writes. A renderer that issued a command per card would turn one
+// paint into a dozen pipe round trips, and `AppState` serialises them anyway.
+
+/// Everything the Router tab renders: provider cards, metrics and sessions.
+#[tauri::command]
+fn router_snapshot(state: State<AppState>) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let snapshot = core.router_snapshot()?;
+        Ok(serde_json::to_value(snapshot).unwrap_or(serde_json::Value::Null))
+    })
+}
+
+/// Durable token and cost totals, optionally scoped to one session.
+///
+/// Split out from `router_snapshot` for the Agent tab's cost card. The snapshot
+/// also builds provider cards and a session list, so reading two numbers through
+/// it would cost a `task_list` round trip per paint.
+///
+/// `task_id` is the canonical session id and is optional: absent means every
+/// session, which is the same rule the control method uses
+/// (`runtime/wind-runtime/src/control/usage.rs:36-42`).
+#[tauri::command]
+fn router_usage(
+    state: State<AppState>,
+    task_id: Option<String>,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let usage = core.router_usage(task_id.as_deref());
+        Ok(serde_json::to_value(usage).unwrap_or(serde_json::Value::Null))
+    })
+}
+
+/// Persist one provider's settings and re-point the workspace profile at it.
+#[tauri::command]
+fn router_save_provider(
+    state: State<AppState>,
+    settings: ProviderSettings,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        core.router_save_provider(settings)?;
+        let snapshot = core.router_snapshot()?;
+        Ok(serde_json::to_value(snapshot).unwrap_or(serde_json::Value::Null))
+    })
+}
+
+#[tauri::command]
+fn router_remove_provider(state: State<AppState>, provider: String) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        core.router_remove_provider(&provider)?;
+        let snapshot = core.router_snapshot()?;
+        Ok(serde_json::to_value(snapshot).unwrap_or(serde_json::Value::Null))
+    })
+}
+
+#[tauri::command]
+fn router_select_provider(state: State<AppState>, provider: String) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        core.router_select_provider(&provider)?;
+        let snapshot = core.router_snapshot()?;
+        Ok(serde_json::to_value(snapshot).unwrap_or(serde_json::Value::Null))
+    })
+}
+
+/// Time a TCP connect to a provider endpoint. Not an API round trip; the note
+/// says so and the UI shows it verbatim.
+#[tauri::command]
+fn router_probe(state: State<AppState>, endpoint: String) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let probe = core.router_probe(&endpoint);
+        Ok(serde_json::to_value(probe).unwrap_or(serde_json::Value::Null))
+    })
+}
+
+/// Store a credential for one named provider, rather than the single
+/// `CREDENTIAL_PROVIDER` that onboarding pins.
+#[tauri::command]
+fn router_save_credential(
+    state: State<AppState>,
+    provider: String,
+    secret: String,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let status = core.save_provider_credential(&provider, &secret)?;
+        Ok(serde_json::to_value(status).unwrap_or(serde_json::Value::Null))
+    })
+}
+
+#[tauri::command]
+fn router_delete_credential(state: State<AppState>, provider: String) -> Result<serde_json::Value, String> {
+    state.with(|core| {
+        let status = core.delete_provider_credential(&provider)?;
+        Ok(serde_json::to_value(status).unwrap_or(serde_json::Value::Null))
+    })
+}
+
 fn main() {
     let channel = parse_channel();
     let core = AppCore::open(&channel, None).expect("open the WindAgent desktop core");
@@ -389,7 +487,15 @@ fn main() {
             settings_snapshot,
             integration_status,
             grants,
-            diagnostic_export
+            diagnostic_export,
+            router_snapshot,
+            router_usage,
+            router_save_provider,
+            router_remove_provider,
+            router_select_provider,
+            router_probe,
+            router_save_credential,
+            router_delete_credential
         ])
         .run(tauri::generate_context!())
         .expect("error while running the WindAgent desktop shell");

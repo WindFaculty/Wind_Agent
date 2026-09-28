@@ -15,10 +15,11 @@ use crate::execution::model_step::ModelStepPlan;
 use crate::execution::transition::{failure_outcome, failure_terminal_state};
 use crate::facade::AgentRuntime;
 use crate::ports::model_port::ModelError;
-use crate::ports::turn_repository::{FailOutcome, FailResponseRequest};
+use crate::ports::turn_repository::{FailOutcome, FailResponseRequest, UsageRecord};
 use serde_json::json;
 use std::time::Instant;
-use wind_model::domain::Usage;
+use wind_kernel::Timestamp;
+use wind_model::domain::{ProviderError, Usage};
 
 impl AgentRuntime {
     pub(crate) fn commit_failed_response(
@@ -27,6 +28,7 @@ impl AgentRuntime {
         context: &TurnStepContext,
         error: ModelError,
         partial_text: String,
+        first_token_at: Option<Timestamp>,
         mut report_events: Vec<EventPointer>,
         started: Instant,
     ) -> Result<TurnRunReport, AgentError> {
@@ -51,6 +53,7 @@ impl AgentRuntime {
                     message_safe: runtime.message_safe.clone(),
                     partial_text: partial_text.clone(),
                     committed: error.committed,
+                    elapsed_ms: started.elapsed().as_millis() as u64,
                 },
                 TurnState::Failed,
             )
@@ -72,6 +75,19 @@ impl AgentRuntime {
                 ("committed", json!(committed)),
                 ("error_kind", json!(error_kind.clone())),
                 ("error_code", json!(error_code.clone())),
+                // A failure is where the retry question actually lives: this
+                // is how many candidates the gateway burned before the request
+                // died, and how long each took. `model_requests.attempt` cannot
+                // answer it — that column counts model steps, not attempts.
+                ("attempts", json!(attempt_records.len())),
+                (
+                    "attempts_total_ms",
+                    json!(attempt_records
+                        .iter()
+                        .map(|attempt| attempt.elapsed_ms)
+                        .sum::<u64>()),
+                ),
+                ("had_first_token", json!(first_token_at.is_some())),
             ]),
         );
         // A surviving turn has no terminal event: there is no turn to report.
@@ -97,6 +113,12 @@ impl AgentRuntime {
             outcome: outcome_decision,
             request_id: plan.request_id.clone(),
             committed,
+            first_token_at,
+            partial_usage: partial_usage_from_error(
+                &error.error,
+                &plan.request_id,
+                self.clock.now(),
+            ),
             error_kind,
             error_code,
             message_safe,
@@ -119,4 +141,48 @@ impl AgentRuntime {
             duration_ms: started.elapsed().as_millis() as u64,
         })
     }
+}
+
+/// Recover the usage a dying stream had already accumulated.
+///
+/// The gateway attaches it to the error's `details_safe` because a request that
+/// runs to its deadline after streaming reasoning has already been billed. If
+/// the provider reported nothing, this returns `None` rather than a row of
+/// nulls: "no cost" and "no measurement" are different facts, and a zero row
+/// would make the second look like the first.
+fn partial_usage_from_error(
+    error: &ProviderError,
+    request_id: &str,
+    recorded_at: Timestamp,
+) -> Option<UsageRecord> {
+    let usage = error.details_safe.as_ref()?.get("partial_usage")?;
+    let field = |name: &str| -> Option<u64> { usage.get(name).and_then(serde_json::Value::as_u64) };
+    let all_unknown = [
+        "input_tokens",
+        "output_tokens",
+        "total_tokens",
+        "reasoning_tokens",
+    ]
+    .iter()
+    .all(|name| field(name).is_none());
+    if all_unknown {
+        return None;
+    }
+    Some(UsageRecord {
+        request_id: request_id.to_string(),
+        input_tokens: field("input_tokens"),
+        output_tokens: field("output_tokens"),
+        cache_read_tokens: field("cache_read_tokens"),
+        cache_write_tokens: field("cache_write_tokens"),
+        reasoning_tokens: field("reasoning_tokens"),
+        total_tokens: field("total_tokens"),
+        cost_usd: usage.get("cost_usd").and_then(serde_json::Value::as_f64),
+        cost_source: usage
+            .get("cost_source")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string),
+        pricing_source: None,
+        pricing_version: None,
+        recorded_at,
+    })
 }

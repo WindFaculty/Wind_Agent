@@ -5,7 +5,7 @@
 //! (or the packaged plugin next to the host), prepares every configured plugin
 //! as a real, digest-checked process, registers it with the single
 //! [`IntegrationHost`] and binds the gate to the durable SQLite store. A
-//! capability whose backend is missing is *unavailable* — no fixture adapter is
+//! capability whose backend is missing is *unavailable* â€” no fixture adapter is
 //! ever substituted.
 
 use std::collections::BTreeMap;
@@ -330,6 +330,21 @@ impl IntegrationRuntime {
         self.capabilities.clone()
     }
 
+    /// Every tool descriptor the registered plugins published, so the model can
+    /// be told what exists. A descriptor for a plugin that later dies stays in
+    /// the catalog; dispatch then fails closed with `Unavailable` rather than
+    /// the tool quietly vanishing mid-conversation.
+    pub fn tool_definitions(&self) -> Vec<wind_integration_sdk::ToolDefinition> {
+        let Ok(host) = self.host.lock() else {
+            return Vec::new();
+        };
+        host.catalog()
+            .entries()
+            .iter()
+            .map(|entry| entry.tool.clone())
+            .collect()
+    }
+
     /// Live readiness: probe the plugin process and fold the result in.
     pub fn status(&self) -> Vec<CapabilityView> {
         let mut views = self.capabilities.clone();
@@ -650,6 +665,28 @@ fn read_digest_sidecar(path: &Path) -> Option<String> {
     }
 }
 
+/// Build the grant set one dispatch runs under.
+///
+/// Two invariants, both fail-closed:
+///
+/// 1. **Every tool declares every resource it touches.** A tool with an empty
+///    `resources` list is refused. The gate derives *both* the grant set and
+///    the lease set from `tool.resources`, so an empty list would dispatch
+///    holding no grant, no lease and no revalidation â€” two concurrent
+///    `capture.stop` calls on one recording would both commit. Inheriting the
+///    integration's primary capability instead would be worse: it would mint a
+///    capability the tool never declared, at a scope it never declared, with
+///    still no lease, and it would do so for every future adapter â€” turning one
+///    adapter's omission into a platform-wide fail-open. The pattern to follow
+///    is the browser/blender/unreal/desktop one: declare what the operation
+///    touches, keyed by the argument that names it (`{{blend_path}}`,
+///    `{{dest}}`, `{{recording_id}}`), Exclusive for what it writes and Shared
+///    for what it only reads.
+/// 2. **The two kind tables must agree.** The match below maps a declared kind
+///    to a capability; the gate's `resource_kind` turns that same kind into the
+///    canonical identity that is granted *and* leased. A kind mapped here but
+///    unknown to the gate yields a grant the gate cannot reproduce, so the
+///    broker authorizes an operation the gate then refuses.
 fn grants_for(
     broker: &CapabilityBroker,
     tool: &wind_integration_sdk::ToolDefinition,
@@ -677,6 +714,12 @@ fn grants_for(
             },
             "browser_context" | "browser_tab" => wind_security::Capability::BrowserAction,
             "desktop" => wind_security::Capability::DesktopAction,
+            "screen" => wind_security::Capability::ScreenCapture,
+            "audio" => wind_security::Capability::AudioCapture,
+            "recording" => match tool.effect_class {
+                wind_integration_sdk::EffectClass::ReadOnly => wind_security::Capability::FileRead,
+                _ => wind_security::Capability::FileWrite,
+            },
             kind => {
                 return Err(IntegrationRuntimeError::Denied(format!(
                     "integration resource kind {kind:?} is not mapped to a capability"
@@ -809,79 +852,5 @@ fn now_ms() -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_missing_config_yields_the_packaged_blender_plugin() {
-        let dir = tempfile::tempdir().unwrap();
-        let config = IntegrationsConfig::load(dir.path()).unwrap();
-        assert_eq!(config.plugin.len(), 1);
-        assert_eq!(config.plugin[0].id, "blender");
-        assert!(config.plugin[0].enabled.unwrap_or(true));
-    }
-
-    #[test]
-    fn grants_require_broker_allow_and_reject_unmapped_resources() {
-        use wind_integration_sdk::{
-            IdempotencySpec, PermissionSpec, ResourceRequirement, ResourceScope, ToolDefinition,
-            VerificationKind, VerificationSpec,
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let broker = CapabilityBroker::permissive(dir.path());
-        let tool = ToolDefinition {
-            name: "asset.export".to_string(),
-            version: 1,
-            description: "export an asset".to_string(),
-            input_schema: serde_json::json!({"type": "object"}),
-            output_schema: serde_json::json!({"type": "object"}),
-            effect_class: wind_integration_sdk::EffectClass::IdempotentWrite,
-            resources: vec![ResourceRequirement::new(
-                "blend_file",
-                "{{blend_path}}",
-                ResourceScope::Shared,
-            )],
-            timeout_ms: 1_000,
-            cancelable: true,
-            idempotency: IdempotencySpec::keyed("asset_revision"),
-            verification: VerificationSpec::new(VerificationKind::ArtifactReopen, "asset"),
-            compensation: None,
-            permissions: PermissionSpec::new(&["asset:write"]),
-        };
-        let blend = dir.path().join("cube.blend");
-        let arguments = serde_json::json!({
-            "asset_revision": "rev-1",
-            "blend_path": blend,
-            "target_path": dir.path().join("cube.glb"),
-            "format": "glb",
-        });
-        let grants = grants_for(&broker, &tool, &arguments, "iop_test", "att_test").unwrap();
-        assert_eq!(grants.grants.len(), 1);
-        assert_eq!(
-            grants.grants[0].resource,
-            format!(
-                "binary_asset:{}",
-                blend.to_string_lossy().replace('\\', "/").to_lowercase()
-            )
-        );
-        assert_eq!(grants.grants[0].scope, GrantScope::Shared);
-        let audit = broker.audit_snapshot();
-        assert_eq!(audit[0].actor, "integration:asset.export");
-        assert_eq!(audit[0].session.as_deref(), Some("iop_test"));
-        assert_eq!(audit[0].task.as_deref(), Some("att_test"));
-        let mut unmapped = tool.clone();
-        unmapped.resources[0].kind = "gpu".to_string();
-        assert!(matches!(
-            grants_for(&broker, &unmapped, &arguments, "iop_test", "att_test"),
-            Err(IntegrationRuntimeError::Denied(_))
-        ));
-    }
-
-    #[test]
-    fn unreadable_config_is_a_startup_error() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("config")).unwrap();
-        std::fs::write(dir.path().join("config/integrations.toml"), "not toml").unwrap();
-        assert!(IntegrationsConfig::load(dir.path()).is_err());
-    }
-}
+#[path = "integrations_tests.rs"]
+mod tests;

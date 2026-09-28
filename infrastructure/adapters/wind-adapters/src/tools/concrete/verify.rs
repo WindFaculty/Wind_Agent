@@ -7,13 +7,16 @@
 //! `verify_targeted.rs` (shared command mechanics are `pub(crate)`).
 
 use crate::tools::concrete::object_schema;
+use crate::tools::concrete::PATH_HINT;
 use crate::tools::error::ToolError;
+use crate::tools::paths::relativize_all;
 use crate::tools::registry::{Tool, ToolOutcome, ToolRunContext};
 use serde_json::{json, Value};
 use wind_platform::process::{ProcessOutcome, ProcessSpec, ProcessState};
 use wind_tooling::domain::{
     EffectStatus, PolicyClass, SideEffectClass, ToolDefinition, ToolOutputPolicy, ToolTimeoutPolicy,
 };
+use wind_workspace::ResolvedWorkspaceContext;
 
 pub(crate) const INLINE_CAP: u64 = 64 * 1024;
 pub(crate) const TOTAL_CAP: u64 = 10 * 1024 * 1024;
@@ -190,7 +193,11 @@ impl Tool for Diagnostics {
                  `cargo check` for Rust, `python -m py_compile` for Python.",
                 object_schema(
                     json!({
-                        "paths": {"type": "array", "items": {"type": "string"}, "maxItems": 50},
+                        "paths": {
+                            "type": "array",
+                            "items": {"type": "string", "description": PATH_HINT},
+                            "maxItems": 50
+                        },
                         "package": {"type": "string"}
                     }),
                     &[],
@@ -212,6 +219,10 @@ impl Tool for Diagnostics {
 
     fn resource_paths(&self, arguments: &Value) -> Vec<String> {
         path_arguments(arguments)
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize_all(arguments, "paths", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {
@@ -398,7 +409,11 @@ impl Tool for FormatChanged {
                  `cargo fmt`. Formatting is the only mutation this tool performs.",
                 object_schema(
                     json!({
-                        "paths": {"type": "array", "items": {"type": "string"}, "maxItems": 50},
+                        "paths": {
+                            "type": "array",
+                            "items": {"type": "string", "description": PATH_HINT},
+                            "maxItems": 50
+                        },
                         "check": {"type": "boolean"}
                     }),
                     &[],
@@ -421,6 +436,10 @@ impl Tool for FormatChanged {
 
     fn resource_paths(&self, arguments: &Value) -> Vec<String> {
         path_arguments(arguments)
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize_all(arguments, "paths", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {

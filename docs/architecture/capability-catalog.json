@@ -45,13 +45,13 @@
       "id": "agent",
       "manifest": "agent/CAPABILITY.toml",
       "owned_state_machines": [
-        "delegation_scheduler",
-        "parent_child_budget",
-        "recovery_hold",
-        "session_lifecycle",
-        "task_lifecycle",
-        "turn_state",
-        "working_set_freshness"
+        "AgentState",
+        "SessionMode",
+        "SessionState",
+        "TaskState",
+        "TurnPhase",
+        "TurnState",
+        "VerificationState"
       ],
       "owned_tables": [
         "agent_runs",
@@ -79,7 +79,7 @@
       "root": "agent",
       "test_commands": [
         "cargo test -p wind-agent -p wind-session -p wind-context --locked",
-        "cargo test -p wind-runtime --test delegation_task_dag --test delegation_worker_fencing --test delegation_budget --test delegation_recovery_context --locked"
+        "cargo test -p wind-runtime --features system-gates --test delegation_task_dag --test delegation_worker_fencing --test delegation_budget --test delegation_recovery_context --locked"
       ]
     },
     {
@@ -144,10 +144,10 @@
       "id": "evolution",
       "manifest": "agent/evolution/CAPABILITY.toml",
       "owned_state_machines": [
-        "beta_activation",
-        "candidate_lifecycle",
-        "experiment_lifecycle",
-        "proposal_lifecycle"
+        "CandidateState",
+        "ComparisonVerdict",
+        "HealthStatus",
+        "ProposalStatus"
       ],
       "owned_tables": [],
       "public_entrypoints": [
@@ -156,7 +156,7 @@
       "root": "agent/evolution",
       "test_commands": [
         "cargo test -p wind-evolution --locked",
-        "cargo test -p wind-runtime --test beta_isolation_gates --test promotion_gates --locked"
+        "cargo test -p wind-runtime --features system-gates --test beta_isolation_gates --test promotion_gates --locked"
       ]
     },
     {
@@ -196,6 +196,7 @@
         "features/desktop-control/wind-integration-desktop",
         "features/film/blender/wind-integration-blender",
         "features/film/meshy/wind-integration-meshy",
+        "features/film/resolve/wind-integration-resolve",
         "features/film/unity/wind-integration-unity",
         "features/film/unreal/wind-integration-unreal",
         "features/recording/wind-capture",
@@ -211,9 +212,9 @@
       "id": "features",
       "manifest": "features/CAPABILITY.toml",
       "owned_state_machines": [
-        "capture_session",
         "encoder_selection",
         "interaction_lease",
+        "recording_state",
         "research_provenance",
         "segment_ledger",
         "unity_bridge_recovery",
@@ -227,6 +228,7 @@
         "wind-integration-desktop",
         "wind-integration-meshy",
         "wind-integration-research",
+        "wind-integration-resolve",
         "wind-integration-unity",
         "wind-integration-unreal",
         "wind-integration-vscode"
@@ -234,6 +236,7 @@
       "root": "features",
       "test_commands": [
         "cargo test -p wind-integration-research -p wind-integration-unity -p wind-integration-unreal -p wind-integration-blender -p wind-integration-meshy --locked",
+        "cargo test -p wind-integration-resolve --locked",
         "cargo test -p wind-integration-vscode -p wind-integration-browser -p wind-integration-desktop -p wind-capture --locked",
         "cargo test -p wind-runtime --features system-gates --test engine_recovery --locked",
         "cargo test -p wind-runtime --features system-gates --test integration_gate_browser --test integration_gate_desktop --test integration_gate_mcp --locked",
@@ -343,22 +346,18 @@
       "id": "memory",
       "manifest": "agent/memory/CAPABILITY.toml",
       "owned_state_machines": [
-        "evidence_collection",
-        "lesson_lifecycle",
-        "memory_invalidation",
-        "memory_retrieval"
+        "BundleStatus",
+        "Classification",
+        "LessonStatus"
       ],
-      "owned_tables": [
-        "evidence_links",
-        "memory_entries"
-      ],
+      "owned_tables": [],
       "public_entrypoints": [
         "wind-memory"
       ],
       "root": "agent/memory",
       "test_commands": [
         "cargo test -p wind-memory --locked",
-        "cargo test -p wind-runtime --test memory_skills_gates --locked"
+        "cargo test -p wind-runtime --features system-gates --test memory_skills_gates --locked"
       ]
     },
     {
@@ -517,21 +516,18 @@
       "id": "skills",
       "manifest": "agent/skills/CAPABILITY.toml",
       "owned_state_machines": [
-        "skill_generation",
-        "skill_installation",
-        "skill_manifest",
-        "skill_resolution"
+        "InstallationStatus",
+        "RegistryEventKind",
+        "StagingStatus",
+        "TrustLevel"
       ],
-      "owned_tables": [
-        "skill_installations",
-        "skill_versions"
-      ],
+      "owned_tables": [],
       "public_entrypoints": [
         "wind-skills"
       ],
       "root": "agent/skills",
       "test_commands": [
-        "cargo test -p wind-runtime --test memory_skills_gates --locked",
+        "cargo test -p wind-runtime --features system-gates --test memory_skills_gates --locked",
         "cargo test -p wind-skills --locked"
       ]
     },

@@ -7,7 +7,7 @@
 
 pub mod recording;
 
-pub use recording::{CaptureRecording, CaptureRecordingConfig};
+pub use recording::{CaptureRecording, CaptureRecordingConfig, RealSegment, SegmentSource};
 
 use std::collections::BTreeMap;
 
@@ -15,8 +15,8 @@ use wind_security::grants::{check, GrantDecision, GrantRequirement, GrantScope, 
 
 use crate::audio::AudioRoute;
 use crate::control::{
-    CaptureTarget, ControlReceipt, IdempotencyLedger, Marker, RecordingSpec, RecordingState,
-    StopReason,
+    CaptureTarget, ControlReceipt, IdempotencyLedger, Marker, RecordingCommand, RecordingSpec,
+    RecordingState, StopReason,
 };
 use crate::disk::DiskReserve;
 use crate::encoding::{select_encoder, Codec, EncoderProbe, EncoderSelection};
@@ -104,9 +104,14 @@ pub struct RecordingStatus {
     pub audio_routes: Vec<AudioRoute>,
     pub segments: Vec<SegmentRecord>,
     pub recovery_required: Vec<SegmentId>,
+    /// The source's own frame counts: the device's when one captured, the
+    /// bounded queue's when it did not.
     pub total_frames: u64,
     pub dropped_frames: u64,
-    pub drift_ms: i64,
+    /// The measured A/V offset, or `None` when it is **undefined** — a
+    /// recording that declares an audio route and has measured no samples.
+    /// `0` here would read as "in sync" for a recording with no audio at all.
+    pub drift_ms: Option<i64>,
     pub automation_paused: bool,
     pub host_alive: bool,
     pub disk_low: bool,
@@ -143,8 +148,22 @@ impl CaptureWorker {
         self.recordings.get(recording_id)
     }
 
-    /// Start a recording. Replaying the same `request_id` returns the first
-    /// receipt; starting an already-active recording never creates a duplicate.
+    /// The same recording, mutably, so a caller that configured the adapter
+    /// around this worker can attach the half the worker does not own — the
+    /// [`SegmentSource`] — to a recording that has just been admitted.
+    ///
+    /// Separate from `start` because the bytes half is not worker policy: it is
+    /// per recording and comes from the caller, and `CaptureConfig` cannot hold
+    /// it (`SegmentSource` is neither `Clone` nor shareable between recordings).
+    pub fn recording_mut(&mut self, recording_id: &str) -> Option<&mut CaptureRecording> {
+        self.recordings.get_mut(recording_id)
+    }
+
+    /// Start a recording. Replaying the same `request_id` on the same operation
+    /// returns the first receipt; starting an already-active recording never
+    /// creates a duplicate. A `recording_id` that already exists is never
+    /// overwritten: a terminal recording keeps its segment ledger, markers and
+    /// metrics, so reusing its id is rejected instead.
     pub fn start(
         &mut self,
         store: &mut dyn SegmentStore,
@@ -153,18 +172,23 @@ impl CaptureWorker {
         request_id: &str,
         now_ms: u64,
     ) -> Result<ControlReceipt, CaptureError> {
-        if let Some(existing) = self.idempotency.lookup(request_id) {
+        let operation = RecordingCommand::Start.as_str();
+        if let Some(existing) = self.idempotency.lookup(operation, request_id) {
             return Ok(existing.replay());
         }
         spec.validate()?;
         if let Some(recording) = self.recordings.get(&spec.recording_id) {
-            if !recording.state.is_terminal() {
-                let mut receipt =
-                    ControlReceipt::new(&spec.recording_id, "start", recording.state, false);
-                receipt.detail = Some("recording is already active".to_string());
-                self.idempotency.record(request_id, receipt.clone())?;
-                return Ok(receipt);
+            if recording.state.is_terminal() {
+                return Err(CaptureError::RecordingExists {
+                    recording_id: spec.recording_id.clone(),
+                });
             }
+            let mut receipt =
+                ControlReceipt::new(&spec.recording_id, operation, recording.state, false);
+            receipt.detail = Some("recording is already active".to_string());
+            self.idempotency
+                .record(operation, request_id, receipt.clone())?;
+            return Ok(receipt);
         }
         require_grant(grants, &spec.target.resource(), now_ms)?;
         for route in &spec.audio_routes {
@@ -180,9 +204,14 @@ impl CaptureWorker {
         recording.grants = grants.clone();
         recording.begin_segment(store, now_ms)?;
         self.recordings.insert(spec.recording_id.clone(), recording);
-        let receipt =
-            ControlReceipt::new(&spec.recording_id, "start", RecordingState::Recording, true);
-        self.idempotency.record(request_id, receipt.clone())?;
+        let receipt = ControlReceipt::new(
+            &spec.recording_id,
+            operation,
+            RecordingState::Recording,
+            true,
+        );
+        self.idempotency
+            .record(operation, request_id, receipt.clone())?;
         Ok(receipt)
     }
 
@@ -192,7 +221,8 @@ impl CaptureWorker {
         request_id: &str,
         _now_ms: u64,
     ) -> Result<ControlReceipt, CaptureError> {
-        if let Some(existing) = self.idempotency.lookup(request_id) {
+        let operation = RecordingCommand::Pause.as_str();
+        if let Some(existing) = self.idempotency.lookup(operation, request_id) {
             return Ok(existing.replay());
         }
         let recording = self
@@ -203,8 +233,9 @@ impl CaptureWorker {
         if applied {
             recording.pause()?;
         }
-        let receipt = ControlReceipt::new(recording_id, "pause", recording.state, applied);
-        self.idempotency.record(request_id, receipt.clone())?;
+        let receipt = ControlReceipt::new(recording_id, operation, recording.state, applied);
+        self.idempotency
+            .record(operation, request_id, receipt.clone())?;
         Ok(receipt)
     }
 
@@ -214,7 +245,8 @@ impl CaptureWorker {
         request_id: &str,
         _now_ms: u64,
     ) -> Result<ControlReceipt, CaptureError> {
-        if let Some(existing) = self.idempotency.lookup(request_id) {
+        let operation = RecordingCommand::Resume.as_str();
+        if let Some(existing) = self.idempotency.lookup(operation, request_id) {
             return Ok(existing.replay());
         }
         let recording = self
@@ -225,8 +257,9 @@ impl CaptureWorker {
         if applied {
             recording.resume()?;
         }
-        let receipt = ControlReceipt::new(recording_id, "resume", recording.state, applied);
-        self.idempotency.record(request_id, receipt.clone())?;
+        let receipt = ControlReceipt::new(recording_id, operation, recording.state, applied);
+        self.idempotency
+            .record(operation, request_id, receipt.clone())?;
         Ok(receipt)
     }
 
@@ -238,18 +271,21 @@ impl CaptureWorker {
         request_id: &str,
         now_ms: u64,
     ) -> Result<ControlReceipt, CaptureError> {
-        if let Some(existing) = self.idempotency.lookup(request_id) {
+        let operation = RecordingCommand::Stop.as_str();
+        if let Some(existing) = self.idempotency.lookup(operation, request_id) {
             return Ok(existing.replay());
         }
         let recording = self
             .recordings
             .get_mut(recording_id)
             .ok_or_else(|| CaptureError::RecordingNotFound(recording_id.to_string()))?;
-        if recording.state != RecordingState::Stopped {
+        let applied = recording.state != RecordingState::Stopped;
+        if applied {
             recording.stop(store, now_ms, reason)?;
         }
-        let receipt = ControlReceipt::new(recording_id, "stop", recording.state, true);
-        self.idempotency.record(request_id, receipt.clone())?;
+        let receipt = ControlReceipt::new(recording_id, operation, recording.state, applied);
+        self.idempotency
+            .record(operation, request_id, receipt.clone())?;
         Ok(receipt)
     }
 
@@ -265,6 +301,7 @@ impl CaptureWorker {
             .filter(|record| record.recovery_required)
             .map(|record| record.segment_id.clone())
             .collect();
+        let (total_frames, dropped_frames) = recording.measured_frames();
         Ok(RecordingStatus {
             recording_id: recording_id.to_string(),
             state: recording.state,
@@ -274,8 +311,8 @@ impl CaptureWorker {
             audio_routes: recording.audio_routes(),
             segments: recording.ledger.records().to_vec(),
             recovery_required,
-            total_frames: recording.total_frames,
-            dropped_frames: recording.dropped_frames,
+            total_frames,
+            dropped_frames,
             drift_ms: recording.drift_ms(now_ms),
             automation_paused: recording.automation_paused,
             host_alive: recording.host_alive,
@@ -294,7 +331,8 @@ impl CaptureWorker {
         request_id: &str,
         now_ms: u64,
     ) -> Result<ControlReceipt, CaptureError> {
-        if let Some(existing) = self.idempotency.lookup(request_id) {
+        let operation = RecordingCommand::Marker.as_str();
+        if let Some(existing) = self.idempotency.lookup(operation, request_id) {
             return Ok(existing.replay());
         }
         if marker_id.trim().is_empty() {
@@ -311,11 +349,12 @@ impl CaptureWorker {
             label: label.to_string(),
             at_ms: now_ms,
         });
-        let mut receipt = ControlReceipt::new(recording_id, "marker", recording.state, applied);
+        let mut receipt = ControlReceipt::new(recording_id, operation, recording.state, applied);
         if !applied {
             receipt.detail = Some("marker already present".to_string());
         }
-        self.idempotency.record(request_id, receipt.clone())?;
+        self.idempotency
+            .record(operation, request_id, receipt.clone())?;
         Ok(receipt)
     }
 
@@ -331,7 +370,12 @@ impl CaptureWorker {
         recording.ingest_frame(frame)
     }
 
-    /// Drain the bounded queue into the current segment. Returns frames written.
+    /// Drain the bounded queue into the current segment, then rotate if the
+    /// segment has reached its span or size bound.
+    ///
+    /// Returns the frames written. A recording backed by real capture returns
+    /// `0` here: its bytes are produced once, by the device, when the segment
+    /// closes inside `rotate_segment`.
     pub fn drain(
         &mut self,
         store: &mut dyn SegmentStore,
@@ -600,10 +644,12 @@ impl CaptureWorker {
         ))
     }
 
-    /// Verify every finalized, non-recovery segment.
+    /// Verify every finalized, non-recovery segment. The verification verdict
+    /// is persisted, so a segment that fails here stays unexportable after a
+    /// restart.
     pub fn verify_finalized(
         &mut self,
-        store: &dyn SegmentStore,
+        store: &mut dyn SegmentStore,
         recording_id: &str,
     ) -> Result<Vec<SegmentRecord>, CaptureError> {
         let recording = self
@@ -740,5 +786,107 @@ mod tests {
                 .applied
         );
         assert_eq!(worker.status("ses_1", 20).unwrap().segments.len(), 1);
+    }
+
+    /// A stopped recording owns its segment ledger, markers and metrics. A
+    /// start that reuses its id must fail, not replace it.
+    #[test]
+    fn start_after_stop_does_not_destroy_the_previous_recording() {
+        let mut store = InMemorySegmentStore::new();
+        let mut worker = CaptureWorker::new(config()).unwrap();
+        let grants = grant("screen:monitor-1");
+        worker
+            .start(&mut store, &spec(), &grants, "req_1", 0)
+            .unwrap();
+        worker
+            .ingest_frame("ses_1", Frame::new(1, 10, true))
+            .unwrap();
+        worker
+            .ingest_frame("ses_1", Frame::new(2, 20, false))
+            .unwrap();
+        worker.drain(&mut store, "ses_1", 25).unwrap();
+        worker.marker("ses_1", "m1", "focus", "mk_1", 15).unwrap();
+        worker
+            .stop(&mut store, "ses_1", StopReason::Requested, "req_stop", 30)
+            .unwrap();
+        let before = worker.status("ses_1", 30).unwrap();
+        assert_eq!(before.state, RecordingState::Stopped);
+        assert_eq!(before.total_frames, 2);
+        assert_eq!(before.segments.len(), 1);
+
+        // The same id cannot be started again while the old entry still exists.
+        assert!(matches!(
+            worker.start(&mut store, &spec(), &grants, "req_2", 40),
+            Err(CaptureError::RecordingExists { recording_id }) if recording_id == "ses_1"
+        ));
+        assert_eq!(worker.recordings().count(), 1);
+        assert_eq!(
+            worker.recording("ses_1").unwrap().stop_reason,
+            Some(StopReason::Requested)
+        );
+        // Every observable fact about the first recording survived: state,
+        // frames, drops, drift, markers, segments and the stop reason.
+        assert_eq!(worker.status("ses_1", 30).unwrap(), before);
+        // The original start still replays: the ledger is checked before the
+        // map, so an unchanged request is not turned into an error.
+        let replay = worker
+            .start(&mut store, &spec(), &grants, "req_1", 40)
+            .unwrap();
+        assert!(!replay.applied);
+        assert_eq!(replay.state, RecordingState::Recording);
+    }
+
+    /// The ledger key is the operation plus the request id, so a reused id on a
+    /// different command is not answered with the first command's receipt.
+    #[test]
+    fn a_reused_request_id_does_not_swallow_another_command() {
+        let mut store = InMemorySegmentStore::new();
+        let mut worker = CaptureWorker::new(config()).unwrap();
+        let grants = grant("screen:monitor-1");
+        worker
+            .start(&mut store, &spec(), &grants, "req_1", 0)
+            .unwrap();
+
+        assert!(worker.pause("ses_1", "req_x", 10).unwrap().applied);
+        // Same request id, different operation: the stop must run.
+        let stopped = worker
+            .stop(&mut store, "ses_1", StopReason::Requested, "req_x", 20)
+            .unwrap();
+        assert_eq!(stopped.operation, "stop");
+        assert!(stopped.applied);
+        assert_eq!(
+            worker.status("ses_1", 20).unwrap().state,
+            RecordingState::Stopped
+        );
+    }
+
+    /// Replaying the same command still returns the first receipt and does not
+    /// re-apply the effect: the recording is Recording, not paused.
+    #[test]
+    fn a_replayed_command_returns_the_first_receipt_without_re_applying() {
+        let mut store = InMemorySegmentStore::new();
+        let mut worker = CaptureWorker::new(config()).unwrap();
+        let grants = grant("screen:monitor-1");
+        worker
+            .start(&mut store, &spec(), &grants, "req_1", 0)
+            .unwrap();
+        let first = worker.pause("ses_1", "req_pause", 10).unwrap();
+        assert!(first.applied);
+        worker.resume("ses_1", "req_resume", 15).unwrap();
+
+        let replay = worker.pause("ses_1", "req_pause", 20).unwrap();
+        assert!(!replay.applied);
+        assert_eq!(replay.operation, first.operation);
+        // The first receipt reports the state it observed then, not now.
+        assert_eq!(replay.state, RecordingState::Paused);
+        assert_eq!(
+            worker.status("ses_1", 20).unwrap().state,
+            RecordingState::Recording
+        );
+        // A different operation may still use the same id.
+        let stopped = worker
+            .stop(&mut store, "ses_1", StopReason::Requested, "req_pause", 25)
+            .unwrap();
+        assert!(stopped.applied);
     }
 }

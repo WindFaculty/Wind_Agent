@@ -241,7 +241,25 @@ pub fn units_from_history(messages: &[HistoryMessage]) -> Result<Vec<ContextUnit
                         other => rest.push(other.clone()),
                     }
                 }
-                if !rest.is_empty() {
+                // `rest` is everything that is not a tool call, and it is what
+                // the AssistantTurn unit will carry. Reasoning is discarded at
+                // the wire boundary (openrouter_body.rs:122), so a turn whose
+                // `rest` is reasoning alone serializes to an assistant message
+                // with `content: ""` and no `tool_calls` - which OpenAI-compatible
+                // providers reject with "must have non-empty content or tool
+                // calls", and because the turn stays in history every later
+                // request in the same run fails the same way.
+                //
+                // Only visible text justifies the unit. The tool call is not lost
+                // by dropping this: `pending` carries it and the following tool
+                // message pairs it into a ToolExchange, which renders as its own
+                // assistant message. Measured on cohere/north-mini-code:free, where
+                // this empty message was the only defect in the request body and
+                // cost the trial every model call in the turn.
+                let visible = rest.iter().any(|block| {
+                    matches!(block, ContentBlock::Text { text } if !text.is_empty())
+                });
+                if visible {
                     units.push(ContextUnit::AssistantTurn { blocks: rest });
                 }
                 pending = calls;
@@ -381,6 +399,106 @@ mod tests {
         let exchange = units[0].tool_exchange().expect("exchange");
         assert_eq!(exchange.call().tool_call_id, "call_1");
         assert_eq!(exchange.result().content, "fn main()");
+    }
+
+    /// A model that only thinks and never emits text or a tool call produces an
+    /// assistant turn holding nothing but a Reasoning block. Replaying it
+    /// serializes an assistant message with an empty `content` and no
+    /// `tool_calls`, which OpenAI-compatible providers reject with "missing
+    /// required parameter: 'messages[N].content'". That is not hypothetical:
+    /// it is what cohere/north-mini-code:free did on regex-log, and it cost
+    /// the trial every model call in the turn.
+    #[test]
+    fn a_reasoning_only_turn_is_dropped() {
+        let units = units_from_history(&[
+            HistoryMessage {
+                role: ChatRole::User,
+                blocks: vec![text_block("go")],
+            },
+            HistoryMessage {
+                role: ChatRole::Assistant,
+                blocks: vec![ContentBlock::Reasoning {
+                    text: "I should inspect the repository first.".to_string(),
+                }],
+            },
+        ])
+        .unwrap();
+        assert!(
+            units.iter().all(|unit| unit.tool_exchange().is_none()),
+            "reasoning-only turn must not become an assistant unit"
+        );
+        assert!(
+            !units
+                .iter()
+                .any(|unit| matches!(unit, ContextUnit::AssistantTurn { blocks }
+                    if blocks.iter().any(|b| matches!(b, ContentBlock::Reasoning { .. })))),
+            "no AssistantTurn may carry only Reasoning"
+        );
+    }
+
+    /// Dropping a reasoning-only assistant turn must not cost the turn its tool
+    /// call. The call travels separately: `pending` holds it and the following
+    /// tool message pairs it into a ToolExchange, so the exchange - and with it
+    /// the only part of the turn the provider can see - survives intact. What
+    /// must not survive is the bare reasoning turn, which would serialize to an
+    /// empty assistant message.
+    #[test]
+    fn a_turn_with_a_tool_call_keeps_the_exchange_and_drops_the_reasoning() {
+        let units = units_from_history(&[
+            HistoryMessage {
+                role: ChatRole::Assistant,
+                blocks: vec![
+                    ContentBlock::Reasoning {
+                        text: "read the file".to_string(),
+                    },
+                    ContentBlock::ToolCall {
+                        provider_call_id: Some("call_1".to_string()),
+                        tool_name: "read_file".to_string(),
+                        arguments: serde_json::json!({"path": "a.rs"}),
+                    },
+                ],
+            },
+            tool_result("call_1", "fn main()"),
+        ])
+        .unwrap();
+        assert_eq!(
+            units.len(),
+            1,
+            "only the tool exchange remains: a reasoning-only AssistantTurn \
+             would serialize to an empty assistant message"
+        );
+        let exchange = units[0].tool_exchange().expect("exchange");
+        assert_eq!(exchange.call().tool_call_id, "call_1");
+        assert_eq!(exchange.call().tool_name, "read_file");
+        assert_eq!(exchange.result().content, "fn main()");
+    }
+
+    /// A turn with reasoning *and* visible text still keeps its text. The drop is
+    /// about reasoning being unreplayable, not about turns that carry content.
+    #[test]
+    fn a_turn_with_text_and_reasoning_keeps_its_text() {
+        let units = units_from_history(&[
+            HistoryMessage {
+                role: ChatRole::Assistant,
+                blocks: vec![
+                    ContentBlock::Reasoning {
+                        text: "the user wants a regex".to_string(),
+                    },
+                    ContentBlock::Text {
+                        text: "Here it is.".to_string(),
+                    },
+                ],
+            },
+        ])
+        .unwrap();
+        assert_eq!(units.len(), 1);
+        assert!(
+            units
+                .iter()
+                .any(|unit| matches!(unit, ContextUnit::AssistantTurn { blocks }
+                    if blocks.iter().any(|b| matches!(b, ContentBlock::Text { .. })))),
+            "visible text keeps the turn"
+        );
     }
 
     #[test]

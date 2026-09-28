@@ -500,6 +500,15 @@ const POLICIES: &[Policy] = &[
         allowed_internal: &["wind-integration-sdk"],
         allowed_external: &[],
     },
+    Policy {
+        name: "wind-integration-resolve",
+        // DaVinci Resolve: install discovery, the Studio edition gate and the
+        // ungated DRT/OTIO interchange handoff. Like every other vertical
+        // slice the live transport lives in wind-adapters behind the ports, so
+        // no HTTP client, no tokio and no SQLite here either.
+        allowed_internal: &["wind-integration-sdk", "wind-kernel"],
+        allowed_external: &[],
+    },
 ];
 
 /// With `cargo metadata --no-deps`, every package is a workspace member.

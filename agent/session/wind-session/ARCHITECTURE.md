@@ -5,16 +5,17 @@
 Capability owner: `agent` → `wind-session` (một trong ba crate của
 `agent/CAPABILITY.toml`). Nguồn: `agent/CAPABILITY.toml` — `owned_tables` gồm
 `sessions`, `snapshots`, `events`, `command_idempotency`;
-`owned_state_machines` gồm `session_lifecycle`, `recovery_hold`.
+`owned_state_machines` gồm `SessionState`, `SessionMode`
+(cả hai khai ở `src/domain/state.rs`).
 
 | Decision | Owner |
 |---|---|
-| Is a lifecycle command legal from the current state? | `domain::session_transition` (capability vocabulary in `domain/state.rs`) |
-| May a session be completed with open turns? | `lifecycle/command.rs` |
-| Does a fork create lineage and leave the source untouched? | `lifecycle/fork.rs` |
-| Which turns are put on `RECOVERY_HOLD` after restart? | `recovery/coordinator.rs` + `lifecycle/hold.rs` |
-| Is a snapshot valid for restoration? | `history/snapshot.rs::validate` |
-| How is a projection rebuilt from authority + events? | `history/snapshot.rs::projection`, `history/projection.rs` |
+| Is a lifecycle command legal from the current state? | `src/domain/state.rs::session_transition` (capability vocabulary in cùng file) |
+| May a session be completed with open turns? | `src/lifecycle/command.rs` |
+| Does a fork create lineage and leave the source untouched? | `src/lifecycle/fork.rs` |
+| Which turns are put on `RECOVERY_HOLD` after restart? | `src/recovery/coordinator.rs` + `src/lifecycle/hold.rs` |
+| Is a snapshot valid for restoration? | `src/history/snapshot.rs::load_latest` (gọi `validate` private, `:161`) |
+| How is a projection rebuilt from authority + events? | `src/history/snapshot.rs::projection`, `src/history/projection.rs` |
 | Does the row update commit atomically with its event? | `wind-adapters` transaction (caller's unit of work) |
 | Is an event delivered after the commit? | composition root (`wind-runtime`) |
 
@@ -53,7 +54,7 @@ adapter:   wind-adapters ──implements──► SqliteSessionStore / EventSto
 consumer:  runtime/wind-runtime ──composes──► wind-session
 ```
 
-P13 completed the port inversion (`ports/` + `domain/rows.rs` live here;
+P13 completed the port inversion (`src/ports/` + `src/domain/rows.rs` live here;
 implementations in `wind-adapters`) and removed the `wind-session-runtime` /
 `wind-domain` / `wind-storage` / `wind-event-runtime` bridges. Runtime keeps
 only composition/orchestration and merges recovery counters into one startup

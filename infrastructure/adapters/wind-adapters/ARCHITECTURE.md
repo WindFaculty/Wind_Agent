@@ -37,6 +37,15 @@ Business validity always comes from the capability's state machine.
    `WorkspaceStore`) over SQLite/HTTP/filesystem/OS. It may import capability
    crates to implement their ports, but it never owns business transitions;
    those stay in the capability state machines.
+7. **The executor sees exactly the arguments the policy approved** — argument
+   normalization (`Tool::relativize_paths`) runs on the canonical arguments
+   *before* the `ToolOperation` is built, so `arguments`, `arguments_hash`,
+   the policy resource paths and `execute_authorized` all read one value
+   (`src/tools/pipeline/mod.rs`). A rewrite applied only to the policy input
+   would let a call be approved on one spelling and fail inside the tool on
+   another. The rewrite itself grants no authority: a path outside the
+   workspace, or one the resolver refuses for its own reasons, is left
+   untouched and keeps failing closed (`src/tools/paths.rs`).
 
 ## Dependency position
 

@@ -118,12 +118,19 @@ impl StreamAssembler {
     }
 
     /// True once any stream payload proved the transport is alive (text,
-    /// reasoning, usage or tool fragments).
+    /// reasoning, usage or tool fragments). Reasoning counts here: hidden
+    /// tokens are still the provider working, so a long think phase must not
+    /// be mistaken for a dead transport.
     pub fn saw_activity(&self) -> bool {
         self.saw_activity
     }
 
-    /// True once user-visible text was emitted (which also commits the stream).
+    /// True once output the user acts on was emitted: answer text or a tool
+    /// call. Reasoning deliberately does **not** count — it is forwarded and
+    /// billed, but the user sees nothing, so a model that thinks for minutes
+    /// before its first token is still a model that has not produced a first
+    /// token. The first-token timeout is armed off this flag, not
+    /// [`Self::saw_activity`].
     pub fn saw_visible_output(&self) -> bool {
         self.saw_visible_output
     }
@@ -247,6 +254,12 @@ impl StreamAssembler {
             } => {
                 self.saw_activity = true;
                 self.saw_tool_calls = true;
+                // A tool call is the first thing the user acts on, so it ends
+                // the first-token wait exactly like text does. Without this a
+                // model that answers by calling a tool looked like one that
+                // had produced nothing, and a long tool-name preamble was
+                // measured against the first-token budget.
+                self.saw_visible_output = true;
                 let entry = self.tools.entry(index).or_insert_with(|| ToolAccumulator {
                     provider_call_id: None,
                     name: String::new(),
@@ -270,6 +283,10 @@ impl StreamAssembler {
             } => {
                 self.saw_activity = true;
                 self.saw_tool_calls = true;
+                // Same reason as `ToolCallStarted`: a tool call in flight is
+                // output the user acts on, and some providers stream the
+                // arguments without a preceding start event.
+                self.saw_visible_output = true;
                 let entry = self.tools.entry(index).or_insert_with(|| ToolAccumulator {
                     provider_call_id: None,
                     name: String::new(),
@@ -312,7 +329,17 @@ impl StreamAssembler {
                 }
                 self.finished_at = Some(Timestamp::now_utc());
                 self.saw_completed = true;
-                for (index, completed) in self.flush_tool_calls()? {
+                let completed_calls = self.flush_tool_calls()?;
+                if !completed_calls.is_empty() {
+                    // The two tool-fragment arms already set this, and they are
+                    // the only ones that populate `self.tools`, so the invariant
+                    // holds without this line. It is restated where the
+                    // completion is actually synthesized so that a tool call
+                    // reaching the first-token gate can never depend on a
+                    // reader having traced which arm filled the map.
+                    self.saw_visible_output = true;
+                }
+                for (index, completed) in completed_calls {
                     forward.push(ModelStreamEvent::ToolCallCompleted {
                         index,
                         call_id: completed.call_id.clone(),
@@ -495,233 +522,5 @@ fn validate_arguments(raw: &str) -> (ToolCallStatus, Value) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    struct FixedIds(AtomicU64);
-
-    impl FixedIds {
-        fn new() -> Self {
-            Self(AtomicU64::new(0))
-        }
-    }
-
-    impl IdSource for FixedIds {
-        fn next_id(&self, kind: IdKind) -> String {
-            let next = self.0.fetch_add(1, Ordering::SeqCst) + 1;
-            format!("{}{next}", kind.prefix())
-        }
-    }
-
-    fn assembler() -> StreamAssembler {
-        StreamAssembler::new("mreq_test", Arc::new(FixedIds::new()))
-    }
-
-    fn started(assembler: &mut StreamAssembler) {
-        assembler
-            .observe(ModelStreamEvent::Started {
-                request_id: "mreq_test".to_string(),
-                provider: "scripted".to_string(),
-                model_id: "scripted/main".to_string(),
-                attempt: 1,
-                at: Timestamp::from_unix_seconds(0).unwrap(),
-            })
-            .unwrap();
-    }
-
-    #[test]
-    fn commitment_happens_on_first_visible_text() {
-        let mut assembler = assembler();
-        started(&mut assembler);
-        let events = assembler
-            .observe(ModelStreamEvent::TextDelta {
-                text: "Hello".to_string(),
-            })
-            .unwrap();
-        assert!(matches!(
-            events.first(),
-            Some(ModelStreamEvent::Committed {
-                reason: CommitmentReason::UserVisibleContent,
-                ..
-            })
-        ));
-        assert!(assembler.committed());
-    }
-
-    #[test]
-    fn reasoning_does_not_commit_or_become_content() {
-        let mut assembler = assembler();
-        started(&mut assembler);
-        assembler
-            .observe(ModelStreamEvent::ReasoningDelta {
-                text: "thinking".to_string(),
-            })
-            .unwrap();
-        assert!(!assembler.committed());
-        assert!(assembler.text().is_empty());
-        assert_eq!(assembler.reasoning(), "thinking");
-    }
-
-    #[test]
-    fn fragmented_tool_arguments_are_validated_on_completion() {
-        let mut assembler = assembler();
-        started(&mut assembler);
-        assembler
-            .observe(ModelStreamEvent::ToolCallStarted {
-                index: 0,
-                provider_call_id: Some("call_1".to_string()),
-                tool_name: Some("read_file".to_string()),
-            })
-            .unwrap();
-        assembler
-            .observe(ModelStreamEvent::ToolCallArgumentsDelta {
-                index: 0,
-                arguments_delta: "{\"path\":\"a".to_string(),
-            })
-            .unwrap();
-        assembler
-            .observe(ModelStreamEvent::ToolCallArgumentsDelta {
-                index: 0,
-                arguments_delta: ".txt\"}".to_string(),
-            })
-            .unwrap();
-        let events = assembler
-            .observe(ModelStreamEvent::Completed {
-                finish_reason: FinishReason::ToolCalls,
-                usage: Usage::default(),
-                provider_request_id: None,
-            })
-            .unwrap();
-        assert!(events.iter().any(|event| matches!(
-            event,
-            ModelStreamEvent::ToolCallCompleted {
-                status: ToolCallStatus::Validated,
-                ..
-            }
-        )));
-        let response = assembler.build_response().unwrap();
-        assert_eq!(response.tool_calls.len(), 1);
-        assert_eq!(response.tool_calls[0].tool_name, "read_file");
-        assert_eq!(response.tool_calls[0].arguments["path"], "a.txt");
-    }
-
-    #[test]
-    fn invalid_tool_arguments_are_marked_invalid_not_dropped() {
-        let mut assembler = assembler();
-        started(&mut assembler);
-        assembler
-            .observe(ModelStreamEvent::ToolCallStarted {
-                index: 0,
-                provider_call_id: None,
-                tool_name: Some("read_file".to_string()),
-            })
-            .unwrap();
-        assembler
-            .observe(ModelStreamEvent::ToolCallArgumentsDelta {
-                index: 0,
-                arguments_delta: "{not-json".to_string(),
-            })
-            .unwrap();
-        assembler
-            .observe(ModelStreamEvent::Completed {
-                finish_reason: FinishReason::ToolCalls,
-                usage: Usage::default(),
-                provider_request_id: None,
-            })
-            .unwrap();
-        let response = assembler.build_response().unwrap();
-        assert_eq!(response.tool_calls[0].status, ToolCallStatus::Invalid);
-    }
-
-    #[test]
-    fn nameless_tool_call_at_first_index_keeps_later_calls_accumulated() {
-        let mut assembler = assembler();
-        started(&mut assembler);
-        assembler
-            .observe(ModelStreamEvent::ToolCallStarted {
-                index: 0,
-                provider_call_id: Some("call_bad".to_string()),
-                tool_name: Some("  ".to_string()),
-            })
-            .unwrap();
-        assembler
-            .observe(ModelStreamEvent::ToolCallStarted {
-                index: 1,
-                provider_call_id: Some("call_good".to_string()),
-                tool_name: Some("read_file".to_string()),
-            })
-            .unwrap();
-        assembler
-            .observe(ModelStreamEvent::ToolCallArgumentsDelta {
-                index: 1,
-                arguments_delta: "{\"path\":\"a.txt\"}".to_string(),
-            })
-            .unwrap();
-        let error = assembler
-            .observe(ModelStreamEvent::Completed {
-                finish_reason: FinishReason::ToolCalls,
-                usage: Usage::default(),
-                provider_request_id: None,
-            })
-            .unwrap_err();
-        assert_eq!(error.kind, ProviderErrorKind::MalformedResponse);
-        assert_eq!(
-            error.message_safe,
-            "provider stream contained a tool call without a name"
-        );
-        // The valid call at index 1 survived the malformed one at index 0.
-        assert!(assembler.tool_calls.is_empty());
-        assert_eq!(assembler.tools.len(), 2);
-        assert_eq!(assembler.tools[&1].name, "read_file");
-        assert_eq!(assembler.tools[&1].arguments, "{\"path\":\"a.txt\"}");
-    }
-
-    #[test]
-    fn nameless_tool_call_at_last_index_keeps_earlier_calls_accumulated() {
-        let mut assembler = assembler();
-        started(&mut assembler);
-        assembler
-            .observe(ModelStreamEvent::ToolCallStarted {
-                index: 0,
-                provider_call_id: Some("call_good".to_string()),
-                tool_name: Some("read_file".to_string()),
-            })
-            .unwrap();
-        assembler
-            .observe(ModelStreamEvent::ToolCallStarted {
-                index: 1,
-                provider_call_id: Some("call_bad".to_string()),
-                tool_name: Some("  ".to_string()),
-            })
-            .unwrap();
-        let error = assembler
-            .observe(ModelStreamEvent::Completed {
-                finish_reason: FinishReason::ToolCalls,
-                usage: Usage::default(),
-                provider_request_id: None,
-            })
-            .unwrap_err();
-        assert_eq!(error.kind, ProviderErrorKind::MalformedResponse);
-        assert_eq!(
-            error.message_safe,
-            "provider stream contained a tool call without a name"
-        );
-        // The valid call at index 0 survived the malformed one at index 1.
-        assert!(assembler.tool_calls.is_empty());
-        assert_eq!(assembler.tools.len(), 2);
-        assert_eq!(assembler.tools[&0].name, "read_file");
-    }
-
-    #[test]
-    fn response_is_not_fabricated_without_completion() {
-        let mut assembler = assembler();
-        started(&mut assembler);
-        assembler
-            .observe(ModelStreamEvent::TextDelta {
-                text: "partial".to_string(),
-            })
-            .unwrap();
-        assert!(assembler.build_response().is_err());
-    }
-}
+#[path = "assembler/tests.rs"]
+mod tests;

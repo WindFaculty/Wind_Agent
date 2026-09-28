@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::broker::decision::CapabilityDecision;
 use crate::broker::error::BrokerError;
 use crate::broker::sha256_hex;
 
@@ -28,18 +29,24 @@ pub enum Capability {
     BrowserAction,
     #[serde(rename = "desktop.action")]
     DesktopAction,
+    #[serde(rename = "screen.capture")]
+    ScreenCapture,
+    #[serde(rename = "audio.capture")]
+    AudioCapture,
     #[serde(rename = "remote.publish")]
     RemotePublish,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 7] = [
+    pub const ALL: [Capability; 9] = [
         Capability::FileRead,
         Capability::FileWrite,
         Capability::ProcessRunTyped,
         Capability::NetworkProviderRequest,
         Capability::BrowserAction,
         Capability::DesktopAction,
+        Capability::ScreenCapture,
+        Capability::AudioCapture,
         Capability::RemotePublish,
     ];
 
@@ -51,12 +58,78 @@ impl Capability {
             Capability::NetworkProviderRequest => "network.provider_request",
             Capability::BrowserAction => "browser.action",
             Capability::DesktopAction => "desktop.action",
+            Capability::ScreenCapture => "screen.capture",
+            Capability::AudioCapture => "audio.capture",
             Capability::RemotePublish => "remote.publish",
         }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|cap| cap.as_str() == value)
+    }
+}
+
+/// Desktop control, screen capture and microphone capture all read or move the
+/// user's machine, so all three are approval-gated by the same rule: an explicit,
+/// scope-checked user approval token, never an inference. `approval_token` is
+/// the token as supplied by the caller; `verified` is whether the broker's
+/// approval store accepted it for this exact request.
+///
+/// Split out of `broker/mod.rs` so three security-sensitive arms do not bloat
+/// that file past the file-size ceiling, and so the rule exists once.
+pub(crate) fn approval_gated_decision(
+    capability: Capability,
+    approval_token: Option<&str>,
+    verified: bool,
+    resource: &str,
+) -> CapabilityDecision {
+    let (allow, deny, ask, noun) = match capability {
+        Capability::DesktopAction => (
+            "allow.desktop.approved",
+            "deny.desktop.unverified_approval",
+            "ask.desktop.action",
+            "desktop action",
+        ),
+        Capability::ScreenCapture => (
+            "allow.capture.approved",
+            "deny.capture.unverified_approval",
+            "ask.screen.capture",
+            "screen capture",
+        ),
+        _ => (
+            "allow.capture.approved",
+            "deny.capture.unverified_approval",
+            "ask.audio.capture",
+            "audio capture",
+        ),
+    };
+    let why = format!("{noun} requires explicit user approval");
+    let resource = resource.to_string();
+    match (approval_token, verified) {
+        (Some(token), true) => CapabilityDecision::allow(
+            capability,
+            resource,
+            allow,
+            format!("{noun} approved with verified token {token}"),
+            RiskLevel::High,
+        ),
+        (Some(token), false) => CapabilityDecision::deny(
+            capability,
+            resource.clone(),
+            deny,
+            format!(
+                "approval token '{token}' is unverified, expired, or not granted for {resource}"
+            ),
+            RiskLevel::High,
+        ),
+        (None, _) => CapabilityDecision::require_approval(
+            capability,
+            resource,
+            ask,
+            &why,
+            RiskLevel::High,
+            ApprovalRequirement::User,
+        ),
     }
 }
 

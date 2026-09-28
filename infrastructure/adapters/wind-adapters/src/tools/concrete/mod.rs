@@ -25,6 +25,18 @@ pub(crate) fn object_schema(properties: Value, required: &[&str]) -> Value {
     })
 }
 
+/// The sentence every path-taking tool shows the model.
+///
+/// The absolute path is the spelling a model reaches for first: the workspace
+/// root is in its prompt and tool results quote absolute paths back at it. The
+/// resolver only accepts relative ones, so the schema names the right spelling
+/// rather than leaving the model to discover the rule from a denial.
+pub(crate) const PATH_HINT: &str = "Path relative to the workspace root, e.g. \"src/main.rs\".";
+
+/// `PATH_HINT` for a directory argument that defaults to the workspace root.
+pub(crate) const DIRECTORY_HINT: &str =
+    "Directory relative to the workspace root, e.g. \"src\". Defaults to the workspace root.";
+
 /// All builtin tools.
 pub fn builtin_tools() -> Vec<Arc<dyn Tool>> {
     vec![

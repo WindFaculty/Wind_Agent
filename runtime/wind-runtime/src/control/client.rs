@@ -404,6 +404,17 @@ impl<T: ControlTransport> ControlClient<T> {
         self.request(ControlMethod::GrantsGet, Map::new(), None)
     }
 
+    /// Durable model usage totals plus gateway counters. `task_id` scopes the
+    /// durable part to one session; the gateway counters are process-local and
+    /// always host-wide, because `GatewayMetrics` carries no labels.
+    pub fn usage(&mut self, task_id: Option<&str>) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        if let Some(task_id) = task_id {
+            payload.insert("task_id".into(), Value::String(task_id.to_string()));
+        }
+        self.request(ControlMethod::UsageGet, payload, None)
+    }
+
     /// Store a provider credential in the OS credential manager. The value is
     /// write-only: the response never contains it.
     pub fn credential_put(

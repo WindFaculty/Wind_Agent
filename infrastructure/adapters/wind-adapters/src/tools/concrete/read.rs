@@ -1,7 +1,9 @@
 //! Read-only filesystem tools: `read_file`, `search_files` (G04-03).
 
 use crate::tools::concrete::object_schema;
+use crate::tools::concrete::{DIRECTORY_HINT, PATH_HINT};
 use crate::tools::error::ToolError;
+use crate::tools::paths::relativize;
 use crate::tools::registry::{Tool, ToolOutcome, ToolRunContext};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -27,7 +29,11 @@ impl Tool for ReadFile {
                 .to_string(),
             input_schema: object_schema(
                 json!({
-                    "path": {"type": "string", "minLength": 1},
+                    "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": PATH_HINT
+                    },
                     "start_line": {"type": "integer", "minimum": 1},
                     "max_bytes": {"type": "integer", "minimum": 1, "maximum": TOTAL_CAP}
                 }),
@@ -68,6 +74,10 @@ impl Tool for ReadFile {
             .and_then(Value::as_str)
             .map(|path| vec![path.to_string()])
             .unwrap_or_default()
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize(arguments, "path", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {
@@ -189,7 +199,7 @@ impl Tool for SearchFiles {
             input_schema: object_schema(
                 json!({
                     "pattern": {"type": "string", "minLength": 1},
-                    "root": {"type": "string"},
+                    "root": {"type": "string", "description": DIRECTORY_HINT},
                     "max_results": {"type": "integer", "minimum": 1, "maximum": 500},
                     "case_insensitive": {"type": "boolean"}
                 }),
@@ -218,6 +228,10 @@ impl Tool for SearchFiles {
             .and_then(Value::as_str)
             .map(|path| vec![path.to_string()])
             .unwrap_or_default()
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize(arguments, "root", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {

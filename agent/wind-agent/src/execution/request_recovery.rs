@@ -7,19 +7,131 @@
 //! * a provider error that killed the request *before* it committed anything
 //!   does not finalize the turn — the uncommitted-failure streak is bounded by
 //!   `max_request_timeouts` and every retry gets a nudge ([`request_failure`]);
-//! * the deadline of a request is the turn's own remaining wall clock divided
-//!   by the calls it may still make ([`derived_request_timeouts`]), and the
-//!   model-call budget stops the run only when it is not still changing the
-//!   workspace ([`ProgressMark`] feeding [`budget_stop_reason`]).
+//! * the deadline of a request is the smaller of the turn's remaining wall clock
+//!   and the deadline the operator configured ([`derived_request_timeouts`]),
+//!   and the model-call budget stops the run only when it is not still changing
+//!   the workspace ([`ProgressMark`] feeding [`budget_stop_reason`]).
 //!
 //! A committed failure still ends the turn: the user already saw the streamed
 //! content, and hiding it would be a lie.
+//!
+//! G3 adds the axis those two lifecycles were missing: *time*. A request that
+//! died having occupied 362 s of a 780 s turn is not the same event as a
+//! connection error that returned in 200 ms, and a count of failures cannot
+//! tell them apart — the measured `a-mimo-10` turn lost 2 446 s of 6 989 s
+//! (35.0 %) to requests that returned no answer, with every one of them
+//! counting as a single uncommitted failure. So:
+//!
+//! * the deadline of the attempt *after* a failure decays from what the failed
+//!   one actually burned, instead of repeating a number already proven too
+//!   generous ([`derived_request_timeouts_after_failure`]);
+//! * a failure carries what it cost and why ([`FailureCost`]), and the two
+//!   causes get different consequences ([`request_failure_with_cost`]);
+//! * the turn's dead request time is accounted per turn in
+//!   [`crate::budget::BudgetLedger`] and vetoes the next request
+//!   ([`DeadTimeVerdict`]).
 
+use crate::budget::DeadTimeVerdict;
 use crate::domain::budget::{budget_verdict, CodingBudget, Limit, Verdict};
 use crate::execution::run_state::RunState;
 use crate::termination::stop_condition;
+use std::fmt;
 use wind_model::domain::RequestTimeouts;
 
+/// The wall clock one retry may occupy before its own failure counts as evidence
+/// that the deadline is too generous.
+///
+/// ponytail: measured, not chosen. The harness already prices a dead request
+/// with this figure — `recover_s += max(0.0, d - 60.0)`, "time a bound would
+/// have handed back" (`benchmark_runs/harness/analyze_run.py:132`) — and the
+/// G1+G3 acceptance gate is a median failed request of at most 60 s
+/// (`docs/bench-remediation-plan.md:330`), measured at 78.9 s in process today.
+///
+/// The direction matters as much as the number. A failure that came back
+/// *inside* the allowance is not evidence about latency: the provider did not
+/// hold the request, it just did not answer, so shrinking the next deadline on
+/// that evidence would repeat exactly the mistake documented on
+/// [`derived_request_timeouts`].
+pub(crate) const RETRY_ALLOWANCE_MS: u64 = 60_000;
+
+/// The elapsed figure a failed request hands the next attempt, or `None` when
+/// the failure is not evidence about latency.
+const fn decay_evidence_ms(elapsed_ms: u64) -> Option<u64> {
+    if elapsed_ms >= RETRY_ALLOWANCE_MS {
+        Some(elapsed_ms)
+    } else {
+        None
+    }
+}
+
+/// The decayed overall deadline for the next attempt, halved from what the last
+/// one burned and never below [`RETRY_ALLOWANCE_MS`].
+///
+/// Halving rather than a fixed cut is what makes the sequence converge: a
+/// request that died holding 362 s gets 181 s, one that dies holding 181 s
+/// gets 90 s, and the next one gets the 60 s allowance. A fixed cut would let a
+/// turn alternate between 362 s and 181 s indefinitely inside the same streak.
+///
+/// The acknowledged cost: a request that would have succeeded at 190 s after
+/// one that failed at 362 s is now cut at 181 s. That is the trade G3 asks for
+/// — the alternative is spending 362 s again to learn the same thing — and
+/// [`request_failure_with_cost`] bounds the total with the turn's dead-time
+/// ledger, which is the number that actually caps the downside.
+const fn decayed_retry_ms(last_failure_elapsed_ms: Option<u64>) -> Option<u64> {
+    match last_failure_elapsed_ms {
+        Some(last) => match decay_evidence_ms(last) {
+            Some(burned) => {
+                let halved = burned / 2;
+                Some(if halved < RETRY_ALLOWANCE_MS {
+                    RETRY_ALLOWANCE_MS
+                } else {
+                    halved
+                })
+            }
+            None => None,
+        },
+        None => None,
+    }
+}
+
+/// The overall deadline the turn would give this request, before any failure
+/// evidence: `min(turn wall clock left, configured overall)`. `None` when the
+/// turn is out of time and there is nothing left to hand a request.
+fn effective_overall_ms(
+    budget: &CodingBudget,
+    elapsed_ms: u64,
+    configured: &RequestTimeouts,
+) -> Option<u64> {
+    let remaining = budget.max_wall_ms.checked_sub(elapsed_ms)?;
+    if remaining == 0 {
+        // The turn is out of time; `budget_stop_reason` ends it before the next
+        // step, so there is nothing to hand this request.
+        return None;
+    }
+    Some(match configured.overall_timeout_ms {
+        Some(configured_ms) => remaining.min(configured_ms),
+        // The operator set no deadline, so the only bound is the turn itself.
+        None => remaining,
+    })
+}
+
+/// G3.1: the per-request deadline for an attempt that follows a failed one.
+///
+/// `last_failure_elapsed_ms` is how long the previous request in this turn
+/// burned before it died, and `None` when nothing has failed yet. The deadline
+/// it produces is the *decayed* one, `min` the turn's own bound and half of
+/// what the last request actually spent, floored at [`RETRY_ALLOWANCE_MS`].
+///
+/// The reason is arithmetic, not taste: with the harness's 300 s deadline, a
+/// turn with 600 s left would otherwise hand the retry the same 300 s, and the
+/// measured `a-mimo-10` run contains four requests that ran the full 362 s and
+/// returned nothing. A deadline that has already been proven too generous is
+/// not evidence to repeat it.
+///
+/// The no-evidence case is untouched on purpose. With `last_failure_elapsed_ms
+/// = None` this is byte-for-byte the pre-G3 derivation, including the rule that
+/// a first request keeps the operator's configured deadline.
+///
 /// Phase C: the per-request deadline may never outlive the turn that contains
 /// it, and may never be tighter than the deadline the operator configured for
 /// the provider instance.
@@ -39,29 +151,29 @@ use wind_model::domain::RequestTimeouts;
 /// 60 s and reported `FAIL_MODEL_LATENCY` — reproducing the exact failure this
 /// phase exists to remove. Never add a floor below a measured latency; add the
 /// per-request latency distribution to the harness and derive from that.
-pub(crate) fn derived_request_timeouts(
+pub(crate) fn derived_request_timeouts_after_failure(
     budget: &CodingBudget,
     elapsed_ms: u64,
     configured: &RequestTimeouts,
+    last_failure_elapsed_ms: Option<u64>,
 ) -> Option<RequestTimeouts> {
-    let remaining = budget.max_wall_ms.checked_sub(elapsed_ms)?;
-    if remaining == 0 {
-        // The turn is out of time; `budget_stop_reason` ends it before the next
-        // step, so there is nothing to hand this request.
+    let mut overall = effective_overall_ms(budget, elapsed_ms, configured)?;
+    if overall == 0 {
         return None;
     }
-    let overall = match configured.overall_timeout_ms {
-        Some(configured_ms) => remaining.min(configured_ms),
-        // The operator set no deadline, so the only bound is the turn itself.
-        None => remaining,
-    };
-    if overall == 0 || configured.overall_timeout_ms == Some(overall) {
-        // Nothing to tighten: the configured deadline already fits in the turn.
+    if let Some(decayed) = decayed_retry_ms(last_failure_elapsed_ms) {
+        // The turn's own bound still wins: decaying a deadline must never
+        // *extend* the turn's remaining wall clock.
+        overall = overall.min(decayed);
+    }
+    if configured.overall_timeout_ms == Some(overall) {
+        // Nothing to tighten: the resulting deadline already is the configured
+        // one, so the agent adds no opinion.
         return None;
     }
     Some(RequestTimeouts {
         overall_timeout_ms: Some(overall),
-        ..configured.clone()
+        ..*configured
     })
 }
 
@@ -110,6 +222,10 @@ pub(crate) fn budget_stop_reason(
 }
 
 /// What one failed model request means for the turn.
+///
+/// Deliberately unchanged in shape by G3: the time axis travels beside it in
+/// [`RequestRecovery`] rather than inside it, so the decision a caller already
+/// matches on keeps matching while the loop is migrated to the costed call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RequestFailure {
     /// The request already streamed visible content: the turn ends here.
@@ -120,207 +236,206 @@ pub(crate) enum RequestFailure {
     Nudge { streak: u32 },
 }
 
-/// Phase A: the request died, the turn lives. `streak` is the uncommitted
-/// failure count *including* this failure; a request that already committed
-/// content ends the turn whatever the streak is.
+/// Why a request died. The two cases cost a turn differently, so collapsing
+/// them into one failure count throws away the only evidence the turn has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureCause {
+    /// The request occupied wall clock and died there: a first-token, idle or
+    /// overall timeout, a stream that broke after it had been running, or a
+    /// kind the taxonomy cannot rule out as fast. This is evidence about
+    /// *latency* — the next attempt will occupy its deadline the same way.
+    Deadline,
+    /// The request provably never held a deadline: the connection did not
+    /// establish, or the provider rejected it before streaming. Cheap in wall
+    /// clock, and evidence about *reachability*, not about how long the model
+    /// needs to think.
+    Refused,
+}
+
+impl FailureCause {
+    /// Map the taxonomy the repository already speaks.
+    ///
+    /// `error_kind` is what reaches the coding loop as
+    /// `TurnOutcome::Failed::error_kind`, written from
+    /// `ProviderErrorKind::as_str` (`execution/failure_commit.rs:51`).
+    ///
+    /// The provider-side kinds (`SERVICE_UNAVAILABLE`, `PROVIDER_INTERNAL`,
+    /// `OVERLOADED`, `MALFORMED_RESPONSE`, `UNKNOWN`) are mapped to
+    /// [`FailureCause::Deadline`] even though they look like refusals, because
+    /// §3.1 of the plan records that twelve in-process failures carried
+    /// `SERVICE_UNAVAILABLE` while having actually run out the 360 s deadline —
+    /// `dispatch.rs` fabricated that kind after the budget rejection. Trusting
+    /// it to mean "fast" would exempt exactly the failures G3 exists for.
+    /// G4.1/G4.2 removes the fabrication; until then the fail-closed reading is
+    /// the correct one, and the elapsed time is charged either way.
+    ///
+    /// An unrecognised kind maps to [`FailureCause::Deadline`] for the same
+    /// reason: a smaller deadline spends less of the turn.
+    pub fn from_error_kind(error_kind: &str) -> Self {
+        match error_kind {
+            "CONNECTION"
+            | "AUTHENTICATION"
+            | "PERMISSION"
+            | "RATE_LIMIT"
+            | "QUOTA"
+            | "INVALID_REQUEST"
+            | "CAPABILITY_UNSUPPORTED"
+            | "CONTEXT_OVERFLOW"
+            | "CANCELLED"
+            | "MODEL_UNAVAILABLE"
+            | "MODEL_NOT_FOUND"
+            | "CONTENT_FILTERED"
+            | "PROTOCOL_VIOLATION"
+            | "MODEL_ACCESS_DENIED" => Self::Refused,
+            _ => Self::Deadline,
+        }
+    }
+}
+
+impl fmt::Display for FailureCause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Deadline => "the request held a deadline",
+            Self::Refused => "the request was refused before it held a deadline",
+        })
+    }
+}
+
+/// What one dead request cost the turn, in the terms the turn can be charged
+/// for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FailureCost {
+    /// How long this request held the turn before it failed.
+    pub elapsed_ms: u64,
+    /// The turn's dead request time including this failure — the figure
+    /// [`crate::budget::BudgetLedger::charge_dead_time`] charges, repeated here
+    /// so the caller passes one number and cannot charge one figure while the
+    /// decision reasons about another.
+    pub turn_waste_ms: u64,
+    /// Why it failed.
+    pub cause: FailureCause,
+}
+
+impl fmt::Display for FailureCost {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "dead time burned in this turn: {} ms (last request: {} ms, {})",
+            self.turn_waste_ms, self.elapsed_ms, self.cause
+        )
+    }
+}
+
+/// What the turn does about a failed request, and what the next one may spend.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RequestRecovery {
+    pub outcome: RequestFailure,
+    /// The elapsed figure the next request's deadline decays from, or `None`
+    /// when this failure is not evidence about latency and the next attempt
+    /// keeps the operator's allowance. Hand this straight to
+    /// [`derived_request_timeouts_after_failure`].
+    pub decay_from_ms: Option<u64>,
+}
+
+/// G3.2: the request died, and the turn has to pay for it.
+///
+/// Three bounds, checked in this order, and the order is the rule:
+///
+/// 1. content the user already saw ends the turn, whatever it cost;
+/// 2. the turn's dead-time allowance ([`DeadTimeVerdict`]) outranks the streak,
+///    because a count cannot see that a turn has already spent 368 900 ms on
+///    requests that returned nothing while `max_request_timeouts` says two;
+/// 3. the streak is the historical bound and still applies on its own.
+///
+/// The cause changes the consequence for the *next* attempt rather than for
+/// this one. A [`FailureCause::Refused`] request provably never held a
+/// deadline, so it says nothing about how long the model needs and the retry
+/// keeps the operator's allowance; a [`FailureCause::Deadline`] request burned
+/// its allowance doing nothing, so `decay_from_ms` hands
+/// [`derived_request_timeouts_after_failure`] the evidence to cut it. Both
+/// still count against the streak — a provider that is simply unreachable
+/// returns `CONNECTION` forever, and that must not become an unbounded loop.
+pub(crate) fn request_failure_with_cost(
+    committed: bool,
+    streak: u32,
+    max_request_timeouts: u32,
+    cost: FailureCost,
+    dead_time: DeadTimeVerdict,
+    message_safe: &str,
+) -> RequestRecovery {
+    if committed {
+        return RequestRecovery {
+            outcome: RequestFailure::EndTurn,
+            decay_from_ms: None,
+        };
+    }
+    if let Some(veto) = dead_time.veto() {
+        return RequestRecovery {
+            outcome: RequestFailure::Fail {
+                reason: format!(
+                    "{veto} (max_request_timeouts = {max_request_timeouts} was not reached \
+                     first); last: {message_safe}"
+                ),
+            },
+            decay_from_ms: None,
+        };
+    }
+    if streak > max_request_timeouts {
+        // The count alone is what the operator used to get, and it is not
+        // enough to act on: "failed 3 times" reads the same whether the three
+        // attempts cost 0.6 s or 1 086 s. Report the dead time too, whenever the
+        // caller measured it — the pre-G3 path passes zero and must not claim
+        // a figure it never had.
+        let burned = if cost.turn_waste_ms == 0 {
+            String::new()
+        } else {
+            format!("; {cost} ")
+        };
+        return RequestRecovery {
+            outcome: RequestFailure::Fail {
+                reason: format!(
+                    "model request failed {streak} times in a row without a usable response \
+                     (max_request_timeouts = {max_request_timeouts}{burned}); last: {message_safe}"
+                ),
+            },
+            decay_from_ms: None,
+        };
+    }
+    RequestRecovery {
+        outcome: RequestFailure::Nudge { streak },
+        decay_from_ms: match cost.cause {
+            FailureCause::Refused => None,
+            FailureCause::Deadline => decay_evidence_ms(cost.elapsed_ms),
+        },
+    }
+}
+
+/// The pre-G3 view, kept only for the tests that pin the count-only bound: the
+/// same rules with the time axis absent, which is what shipped before the loop
+/// had a ledger to charge. Production passes a real cost and a real verdict —
+/// see the call in `execution_loop.rs`. A test that wants the count-only
+/// behaviour says so here rather than getting it by accident.
+#[cfg(test)]
 pub(crate) fn request_failure(
     committed: bool,
     streak: u32,
     max_request_timeouts: u32,
     message_safe: &str,
 ) -> RequestFailure {
-    if committed {
-        return RequestFailure::EndTurn;
-    }
-    if streak > max_request_timeouts {
-        return RequestFailure::Fail {
-            reason: format!(
-                "model request failed {} times in a row without a usable response \
-                 (max_request_timeouts = {}); last: {}",
-                streak, max_request_timeouts, message_safe
-            ),
-        };
-    }
-    RequestFailure::Nudge { streak }
+    request_failure_with_cost(
+        committed,
+        streak,
+        max_request_timeouts,
+        FailureCost {
+            elapsed_ms: 0,
+            turn_waste_ms: 0,
+            cause: FailureCause::Deadline,
+        },
+        DeadTimeVerdict::Proceed,
+        message_safe,
+    )
+    .outcome
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Phase C: `budget_verdict` is what gates the model-call dimension, and
-    /// `ProgressMark` is what decides `progressing`. Before this the loop used
-    /// the flat `used >= max` predicate, so a run still changing the workspace
-    /// died exactly like one that only talks.
-    #[test]
-    fn the_model_call_budget_gates_on_work_done_not_on_call_count() {
-        let budget = CodingBudget {
-            max_model_calls: 4,
-            ..CodingBudget::default()
-        };
-        let soft = budget.max_model_calls;
-
-        // A check that saw real work since the last one keeps the stretch band.
-        let after_write = ProgressMark {
-            effect_revision: 2,
-            tool_calls: 3,
-        };
-        let before_write = ProgressMark {
-            effect_revision: 1,
-            tool_calls: 3,
-        };
-        assert!(after_write.advanced_from(before_write));
-        assert_eq!(
-            budget_verdict(
-                Limit::ModelCalls,
-                &budget,
-                soft,
-                after_write.advanced_from(before_write)
-            ),
-            Verdict::Continue,
-            "a run that changed the workspace may cross the soft limit"
-        );
-
-        // A check with no work since the last one is not progress, even though a
-        // model call did happen in between.
-        let prose = ProgressMark {
-            effect_revision: 1,
-            tool_calls: 3,
-        };
-        assert!(!prose.advanced_from(before_write));
-        assert!(
-            matches!(
-                budget_verdict(
-                    Limit::ModelCalls,
-                    &budget,
-                    soft,
-                    prose.advanced_from(before_write)
-                ),
-                Verdict::Stop(_)
-            ),
-            "a run that only talks dies at the soft limit"
-        );
-
-        // A tool call alone counts as work: reading is not nothing when the
-        // verdict it feeds has not been run yet.
-        let after_read = ProgressMark {
-            effect_revision: 1,
-            tool_calls: 4,
-        };
-        assert!(after_read.advanced_from(before_write));
-    }
-
-    /// Phase C: the per-request deadline is bounded by the turn, never by a
-    /// constant that would cut a healthy slow stream. This is the regression
-    /// guard for the real failure: the benchmark harness configures 300 s
-    /// because a hard task needed 263.6 s to its first visible token, so any
-    /// agent-side floor under that turns a good run into `FAIL_MODEL_LATENCY`.
-    #[test]
-    fn the_request_deadline_never_gets_tighter_than_the_operator_configured_one() {
-        let budget = CodingBudget {
-            max_model_calls: 48,
-            max_wall_ms: 900_000,
-            ..CodingBudget::default()
-        };
-        let configured = RequestTimeouts {
-            // The harness's measured value.
-            overall_timeout_ms: Some(300_000),
-            first_token_timeout_ms: Some(300_000),
-            ..RequestTimeouts::default()
-        };
-
-        // A fresh turn with 900 s left: the configured 300 s already fits, so
-        // the agent adds no opinion at all.
-        assert_eq!(
-            derived_request_timeouts(&budget, 0, &configured),
-            None,
-            "the operator's deadline must stand, whatever the call count"
-        );
-
-        // Mid-turn, with 600 s left: still room for the configured 300 s.
-        assert_eq!(
-            derived_request_timeouts(&budget, 300_000, &configured),
-            None
-        );
-
-        // Late in the turn, 100 s left: the request may not outlive the turn.
-        let late = derived_request_timeouts(&budget, 800_000, &configured)
-            .expect("the turn is the binding constraint late in the run");
-        assert_eq!(late.overall_timeout_ms, Some(100_000));
-        assert_eq!(
-            late.first_token_timeout_ms, configured.first_token_timeout_ms,
-            "tightening the overall deadline must not discard the other timeouts"
-        );
-
-        // Out of wall clock: no override, the configured timeouts stand and the
-        // wall-clock stop ends the run.
-        assert_eq!(
-            derived_request_timeouts(&budget, 900_000, &configured),
-            None
-        );
-        assert_eq!(
-            derived_request_timeouts(&budget, 950_000, &configured),
-            None
-        );
-    }
-
-    /// Phase C with no configured deadline at all (the current composition root
-    /// leaves `AgentConfig::timeouts` empty): the turn's remaining wall clock is
-    /// the only bound, and it must be generous rather than a small constant.
-    #[test]
-    fn without_a_configured_deadline_the_turn_is_the_only_bound() {
-        let budget = CodingBudget {
-            max_wall_ms: 900_000,
-            ..CodingBudget::default()
-        };
-        let none = RequestTimeouts::default();
-        let fresh = derived_request_timeouts(&budget, 0, &none)
-            .expect("a fresh turn has a bound")
-            .overall_timeout_ms
-            .expect("an overall deadline");
-        assert_eq!(
-            fresh, 900_000,
-            "a first request must not be cut to a fraction of the turn it belongs to"
-        );
-        assert!(fresh > 300_000);
-    }
-
-    /// Phase C: the wall clock outranks the model-call budget — a run that is
-    /// still changing the workspace still stops when the turn is out of time.
-    #[test]
-    fn the_wall_clock_stops_the_run_before_the_model_call_budget() {
-        let budget = CodingBudget {
-            max_model_calls: 4,
-            ..CodingBudget::default()
-        };
-        assert_eq!(
-            budget_stop_reason(&budget, 0, true, true),
-            Some(stop_condition::WALL_CLOCK_REASON.to_string())
-        );
-    }
-
-    /// Phase A: a committed failure ends the turn, an uncommitted one is
-    /// retried, and the streak is bounded by `max_request_timeouts`.
-    #[test]
-    fn an_uncommitted_request_failure_is_nudged_until_the_streak_is_spent() {
-        assert_eq!(
-            request_failure(true, 1, 2, "stream reset"),
-            RequestFailure::EndTurn,
-            "content the user already saw must not be retried away"
-        );
-        assert_eq!(
-            request_failure(false, 1, 2, "stream reset"),
-            RequestFailure::Nudge { streak: 1 }
-        );
-        assert_eq!(
-            request_failure(false, 2, 2, "stream reset"),
-            RequestFailure::Nudge { streak: 2 }
-        );
-        let RequestFailure::Fail { reason } = request_failure(false, 3, 2, "stream reset") else {
-            panic!("a spent streak must fail the turn");
-        };
-        assert!(reason.contains("failed 3 times in a row"), "{reason}");
-        assert!(reason.contains("max_request_timeouts = 2"), "{reason}");
-        assert!(reason.contains("stream reset"), "{reason}");
-    }
-}
+mod tests;

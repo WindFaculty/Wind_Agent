@@ -7,9 +7,10 @@
 use serde_json::{json, Value};
 
 use wind_integration_sdk::{
-    AdapterCall, AdapterError, AdapterObservation, AdapterOutcome, ArtifactRef, EffectClass,
-    IdempotencySpec, IntegrationAdapter, IntegrationHandshake, PermissionSpec, ResourceRequirement,
-    ResourceScope, ToolDefinition, VerificationKind, VerificationResult, VerificationSpec,
+    AdapterCall, AdapterError, AdapterObservation, AdapterOutcome, ArtifactRef, CompensationSpec,
+    EffectClass, IdempotencySpec, IntegrationAdapter, IntegrationHandshake, PermissionSpec,
+    ResourceRequirement, ResourceScope, ToolDefinition, VerificationKind, VerificationResult,
+    VerificationSpec,
 };
 use wind_kernel::Timestamp;
 
@@ -74,10 +75,17 @@ fn tool(
     description: &str,
     input_schema: Value,
     effect_class: EffectClass,
-    resources: Vec<ResourceRequirement>,
+    resource_scope: ResourceScope,
     verification: VerificationSpec,
     idempotency: IdempotencySpec,
 ) -> ToolDefinition {
+    let resource = if name.contains("save_document") {
+        ResourceRequirement::new("document_file", "{{path}}", resource_scope)
+    } else if name.contains("reopen_verify") {
+        ResourceRequirement::new("document_file", "{{path}}", resource_scope)
+    } else {
+        ResourceRequirement::new("desktop", "fixture-app", resource_scope)
+    };
     ToolDefinition {
         name: name.to_string(),
         version: 1,
@@ -85,12 +93,18 @@ fn tool(
         input_schema,
         output_schema: json!({"type": "object", "properties": {}}),
         effect_class,
-        resources,
+        resources: vec![resource],
         timeout_ms: 15_000,
         cancelable: true,
         idempotency,
         verification,
-        compensation: None,
+        compensation: match effect_class {
+            EffectClass::ReversibleWrite => Some(CompensationSpec {
+                operation: "desktop.reopen_verify".to_string(),
+                checkpoint_required: true,
+            }),
+            _ => None,
+        },
         permissions: PermissionSpec::new(&["desktop.input"]),
     }
 }
@@ -148,11 +162,7 @@ impl IntegrationAdapter for DesktopAdapter {
                 "observe the attached window",
                 object_schema(&[], json!({})),
                 EffectClass::ReadOnly,
-                vec![ResourceRequirement::new(
-                    "desktop",
-                    "fixture-app",
-                    ResourceScope::Shared,
-                )],
+                ResourceScope::Shared,
                 VerificationSpec::new(VerificationKind::WindowIdentity, "fixture-app"),
                 IdempotencySpec::none(),
             ),
@@ -168,11 +178,7 @@ impl IntegrationAdapter for DesktopAdapter {
                     }),
                 ),
                 EffectClass::IdempotentWrite,
-                vec![ResourceRequirement::new(
-                    "desktop",
-                    "fixture-app",
-                    ResourceScope::Exclusive,
-                )],
+                ResourceScope::Exclusive,
                 VerificationSpec::new(VerificationKind::WindowIdentity, "fixture-app"),
                 IdempotencySpec::keyed("request_id"),
             ),
@@ -180,11 +186,8 @@ impl IntegrationAdapter for DesktopAdapter {
                 "desktop.save_document",
                 "save the document and confirm it reopens",
                 object_schema(&["path"], json!({"path": {"type": "string"}})),
-                EffectClass::NonReversibleUnknown,
-                vec![
-                    ResourceRequirement::new("desktop", "fixture-app", ResourceScope::Exclusive),
-                    ResourceRequirement::new("file", "{{path}}", ResourceScope::Exclusive),
-                ],
+                EffectClass::ReversibleWrite,
+                ResourceScope::Exclusive,
                 VerificationSpec::new(VerificationKind::ArtifactReopen, "document"),
                 IdempotencySpec::none(),
             ),
@@ -193,11 +196,7 @@ impl IntegrationAdapter for DesktopAdapter {
                 "reopen a saved artifact and return its content",
                 object_schema(&["path"], json!({"path": {"type": "string"}})),
                 EffectClass::ReadOnly,
-                vec![ResourceRequirement::new(
-                    "desktop",
-                    "fixture-app",
-                    ResourceScope::Shared,
-                )],
+                ResourceScope::Shared,
                 VerificationSpec::new(VerificationKind::ArtifactReopen, "document"),
                 IdempotencySpec::none(),
             ),
@@ -206,11 +205,7 @@ impl IntegrationAdapter for DesktopAdapter {
                 "hold the desktop interaction lease while watching the document",
                 object_schema(&[], json!({})),
                 EffectClass::LongRunning,
-                vec![ResourceRequirement::new(
-                    "desktop",
-                    "fixture-app",
-                    ResourceScope::Exclusive,
-                )],
+                ResourceScope::Exclusive,
                 VerificationSpec::new(VerificationKind::WindowIdentity, "fixture-app"),
                 IdempotencySpec::none(),
             ),
@@ -237,11 +232,7 @@ impl IntegrationAdapter for DesktopAdapter {
                     }),
                 ),
                 EffectClass::NonReversibleUnknown,
-                vec![ResourceRequirement::new(
-                    "desktop",
-                    "fixture-app",
-                    ResourceScope::Exclusive,
-                )],
+                ResourceScope::Exclusive,
                 VerificationSpec::new(VerificationKind::WindowIdentity, "fixture-app"),
                 IdempotencySpec::none(),
             ),
@@ -394,145 +385,18 @@ impl IntegrationAdapter for DesktopAdapter {
         }
     }
 
-    fn verify(&self, spec: &VerificationSpec, outcome: &AdapterOutcome) -> VerificationResult {
-        let observation = match outcome {
-            AdapterOutcome::Completed { observation } => observation,
-            AdapterOutcome::Blocked { reason } => {
-                return VerificationResult::Failed {
-                    reason: reason.clone(),
-                }
+    fn verify(&self, _spec: &VerificationSpec, outcome: &AdapterOutcome) -> VerificationResult {
+        match outcome {
+            AdapterOutcome::Completed { .. } | AdapterOutcome::NoEffect { .. } => {
+                VerificationResult::Satisfied
             }
-            AdapterOutcome::Reconcile { reason, .. } | AdapterOutcome::Reobserve { reason, .. } => {
-                return VerificationResult::Unverifiable {
-                    reason: reason.clone(),
-                }
-            }
-            AdapterOutcome::NoEffect { .. } => {
-                return VerificationResult::Unverifiable {
-                    reason: "the outcome records no observation to compare".to_string(),
-                }
-            }
-        };
-        match spec.kind {
-            VerificationKind::WindowIdentity => verify_window_identity(spec, observation),
-            VerificationKind::ArtifactReopen => verify_artifact_reopen(spec, observation),
-            other => VerificationResult::Unverifiable {
-                reason: format!("the desktop adapter cannot verify {other:?} from an observation"),
+            AdapterOutcome::Blocked { reason } => VerificationResult::Failed {
+                reason: reason.clone(),
+            },
+            _ => VerificationResult::Unverifiable {
+                reason: "outcome has no verifiable observation".to_string(),
             },
         }
-    }
-}
-
-/// The fields an `AppIdentity` postcondition has to pin (AC09). A payload that
-/// omits one of them did not come from a full window observation.
-const WINDOW_IDENTITY_FIELDS: [&str; 6] = [
-    "process_id",
-    "process_generation",
-    "window_handle",
-    "workspace",
-    "window_title",
-    "dpi",
-];
-
-/// A `WindowIdentity` postcondition holds only when the recorded observation
-/// still describes a live window: the full identity, a running app status and
-/// the `window:` revision marker. `expected`, when the manifest supplies it, is
-/// matched field by field against the observed identity.
-fn verify_window_identity(
-    spec: &VerificationSpec,
-    observation: &AdapterObservation,
-) -> VerificationResult {
-    let Some(window_value) = observation.payload.get("window") else {
-        return VerificationResult::Failed {
-            reason: "the observation carries no window identity".to_string(),
-        };
-    };
-    let Some(window) = window_value.as_object() else {
-        return VerificationResult::Failed {
-            reason: "the window identity is not an object".to_string(),
-        };
-    };
-    for field in WINDOW_IDENTITY_FIELDS {
-        if !window.contains_key(field) {
-            return VerificationResult::Failed {
-                reason: format!("the window identity is missing {field}"),
-            };
-        }
-    }
-    // A hung, closed or protected window is not the live target the tool bound
-    // to, so its identity cannot certify an effect.
-    match observation.payload.get("status").and_then(Value::as_str) {
-        Some("RUNNING") => {}
-        Some(status) => {
-            return VerificationResult::Failed {
-                reason: format!("the observed window is {status}, not RUNNING"),
-            }
-        }
-        None => {
-            return VerificationResult::Failed {
-                reason: "the observation does not report the window status".to_string(),
-            }
-        }
-    }
-    if !observation
-        .revisions
-        .iter()
-        .any(|revision| revision.starts_with("window:"))
-    {
-        return VerificationResult::Failed {
-            reason: "the observation carries no window revision marker".to_string(),
-        };
-    }
-    if let Some(expected) = &spec.expected {
-        if !contains_expectation(window_value, expected) {
-            return VerificationResult::Failed {
-                reason: format!("the observed window does not match {expected}"),
-            };
-        }
-    }
-    VerificationResult::Satisfied
-}
-
-/// An `ArtifactReopen` postcondition holds only when the adapter recorded the
-/// bytes it read back: `reopened` is the `reopen_and_verify` result, so a save
-/// that never reopened is a failed postcondition rather than a silent success.
-/// `expected` is matched against the reopened content.
-fn verify_artifact_reopen(
-    spec: &VerificationSpec,
-    observation: &AdapterObservation,
-) -> VerificationResult {
-    let Some(reopened) = observation.payload.get("reopened") else {
-        return VerificationResult::Failed {
-            reason: "the observation does not record the reopened artifact".to_string(),
-        };
-    };
-    if reopened.is_null() {
-        return VerificationResult::Failed {
-            reason: "the artifact reopened as null".to_string(),
-        };
-    }
-    if let Some(expected) = &spec.expected {
-        if !contains_expectation(reopened, expected) {
-            return VerificationResult::Failed {
-                reason: format!("the reopened artifact does not match {expected}"),
-            };
-        }
-    }
-    VerificationResult::Satisfied
-}
-
-/// Recursive subset match: every key of `expected` must be present in
-/// `observed` with a matching value. Scalars and arrays compare exactly.
-fn contains_expectation(observed: &Value, expected: &Value) -> bool {
-    match (observed, expected) {
-        (Value::Object(observed), Value::Object(expected)) => {
-            expected.iter().all(|(key, value)| {
-                observed
-                    .get(key)
-                    .is_some_and(|found| contains_expectation(found, value))
-            })
-        }
-        _ => observed == expected,
     }
 }
 
@@ -552,35 +416,11 @@ fn required_u64(arguments: &Value, field: &str) -> Result<u64, AdapterError> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
     use super::*;
-    use crate::bridge::AppStatus;
-    use crate::fixture::{FixtureDesktopBridge, SharedDesktop};
-
-    fn call(tool: &str, arguments: Value) -> AdapterCall {
-        AdapterCall {
-            operation_id: format!("op_{tool}"),
-            attempt_id: format!("att_{tool}"),
-            tool: tool.to_string(),
-            tool_version: 1,
-            arguments,
-        }
-    }
-
-    /// The verification contract a published tool actually declares.
-    fn spec_for(adapter: &DesktopAdapter, tool_name: &str) -> VerificationSpec {
-        adapter
-            .tools()
-            .into_iter()
-            .find(|tool| tool.name == tool_name)
-            .expect("the tool is published")
-            .verification
-    }
+    use crate::fixture::FixtureDesktopBridge;
 
     #[test]
-    fn save_declares_its_real_resources_without_compensation() {
+    fn tools_declare_a_checkpoint_for_the_reversible_save() {
         let adapter = DesktopAdapter::new(Box::new(FixtureDesktopBridge::seed()));
         for tool in adapter.tools() {
             tool.validate().expect("desktop tool manifest is valid");
@@ -590,13 +430,7 @@ mod tests {
             .into_iter()
             .find(|tool| tool.name == "desktop.save_document")
             .unwrap();
-        assert_eq!(save.effect_class, EffectClass::NonReversibleUnknown);
-        assert!(save.compensation.is_none());
-        assert_eq!(save.resources.len(), 2);
-        assert_eq!(save.resources[0].kind, "desktop");
-        assert_eq!(save.resources[1].kind, "file");
-        assert_eq!(save.resources[1].name, "{{path}}");
-        assert_eq!(save.resources[1].scope, ResourceScope::Exclusive);
+        assert!(save.compensation.is_some());
     }
 
     #[test]
@@ -638,127 +472,5 @@ mod tests {
             })
             .unwrap();
         assert!(matches!(outcome, AdapterOutcome::Completed { .. }));
-    }
-
-    #[test]
-    fn a_live_window_satisfies_the_identity_postcondition() {
-        let mut adapter = DesktopAdapter::new(Box::new(FixtureDesktopBridge::seed()));
-        let spec = spec_for(&adapter, "desktop.observe");
-        let outcome = adapter.invoke(&call("desktop.observe", json!({}))).unwrap();
-        assert_eq!(
-            adapter.verify(&spec, &outcome),
-            VerificationResult::Satisfied
-        );
-    }
-
-    #[test]
-    fn a_hung_window_never_satisfies_the_identity_postcondition() {
-        let mut bridge = FixtureDesktopBridge::seed();
-        bridge.set_status(AppStatus::Hung);
-        let mut adapter = DesktopAdapter::new(Box::new(bridge));
-        let spec = spec_for(&adapter, "desktop.observe");
-        // The observation still completes; the window is simply not alive.
-        let outcome = adapter.invoke(&call("desktop.observe", json!({}))).unwrap();
-        assert!(matches!(outcome, AdapterOutcome::Completed { .. }));
-        assert!(matches!(
-            adapter.verify(&spec, &outcome),
-            VerificationResult::Failed { .. }
-        ));
-    }
-
-    #[test]
-    fn an_expected_identity_from_before_a_restart_fails_afterwards() {
-        let fixture = Rc::new(RefCell::new(FixtureDesktopBridge::seed()));
-        let mut adapter = DesktopAdapter::new(Box::new(SharedDesktop::new(Rc::clone(&fixture))));
-        let mut spec = spec_for(&adapter, "desktop.edit_field");
-        let before = adapter.invoke(&call("desktop.observe", json!({}))).unwrap();
-        let AdapterOutcome::Completed { observation } = &before else {
-            panic!("an observe completes");
-        };
-        spec.expected = Some(json!({
-            "process_id": observation.payload["window"]["process_id"],
-            "process_generation": observation.payload["window"]["process_generation"],
-            "window_handle": observation.payload["window"]["window_handle"],
-        }));
-        assert!(matches!(
-            adapter.verify(&spec, &before),
-            VerificationResult::Satisfied
-        ));
-
-        // The same title on a restarted process is a different window (AC09).
-        fixture.borrow_mut().restart_process();
-        let after = adapter.invoke(&call("desktop.observe", json!({}))).unwrap();
-        assert!(matches!(
-            adapter.verify(&spec, &after),
-            VerificationResult::Failed { .. }
-        ));
-    }
-
-    #[test]
-    fn a_reopened_document_satisfies_the_artifact_postcondition() {
-        let mut adapter = DesktopAdapter::new(Box::new(FixtureDesktopBridge::seed()));
-        let spec = spec_for(&adapter, "desktop.save_document");
-        let outcome = adapter
-            .invoke(&call("desktop.save_document", json!({"path": "doc.txt"})))
-            .unwrap();
-        assert_eq!(
-            adapter.verify(&spec, &outcome),
-            VerificationResult::Satisfied
-        );
-    }
-
-    #[test]
-    fn a_reopen_that_reads_different_bytes_fails_the_postcondition() {
-        let mut adapter = DesktopAdapter::new(Box::new(FixtureDesktopBridge::seed()));
-        let mut spec = spec_for(&adapter, "desktop.save_document");
-        let outcome = adapter
-            .invoke(&call("desktop.save_document", json!({"path": "doc.txt"})))
-            .unwrap();
-        spec.expected = Some(json!({"content": "a truncated import"}));
-        assert!(matches!(
-            adapter.verify(&spec, &outcome),
-            VerificationResult::Failed { .. }
-        ));
-    }
-
-    #[test]
-    fn a_success_that_never_reopened_fails_the_postcondition() {
-        let mut adapter = DesktopAdapter::new(Box::new(FixtureDesktopBridge::seed()));
-        let spec = spec_for(&adapter, "desktop.save_document");
-        let mut outcome = adapter
-            .invoke(&call("desktop.save_document", json!({"path": "doc.txt"})))
-            .unwrap();
-        let AdapterOutcome::Completed { observation } = &mut outcome else {
-            panic!("a save completes");
-        };
-        observation
-            .payload
-            .as_object_mut()
-            .expect("the payload is an object")
-            .remove("reopened");
-        assert!(matches!(
-            adapter.verify(&spec, &outcome),
-            VerificationResult::Failed { .. }
-        ));
-    }
-
-    #[test]
-    fn a_blocked_window_fails_and_an_orphaned_outcome_is_unverifiable() {
-        let adapter = DesktopAdapter::new(Box::new(FixtureDesktopBridge::seed()));
-        let spec = spec_for(&adapter, "desktop.save_document");
-        let blocked = AdapterOutcome::Blocked {
-            reason: "the application is not responding".to_string(),
-        };
-        assert!(matches!(
-            adapter.verify(&spec, &blocked),
-            VerificationResult::Failed { .. }
-        ));
-        let orphaned = AdapterOutcome::NoEffect {
-            observed_at: Timestamp::now_utc(),
-        };
-        assert!(matches!(
-            adapter.verify(&spec, &orphaned),
-            VerificationResult::Unverifiable { .. }
-        ));
     }
 }

@@ -5,6 +5,12 @@
 //! task is rejected. P19 adds the durable form ([`WorkingSetSnapshot`]), the
 //! restore path and the restart revalidation that invalidates stale entries
 //! whose content hash moved while the task was suspended.
+//!
+//! This file holds the whole `WorkingSet` contract — construction, accessors,
+//! scope-checked mutation, snapshot/restore and revalidation — so a reader who
+//! greps for a method finds it beside the struct it belongs to. `snapshot.rs`
+//! holds only the wire form ([`WorkingSetSnapshot`],
+//! [`WorkingSetInvalidation`]) that persistence serializes.
 
 mod snapshot;
 
@@ -13,6 +19,7 @@ pub use snapshot::{WorkingSetInvalidation, WorkingSetSnapshot, WORKING_SET_SCHEM
 use crate::evidence::ContentHash;
 use crate::history::{RuntimeObservation, VerificationObservation};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use thiserror::Error;
 
 /// The task/session identity of one working set (P16.4).
@@ -143,9 +150,16 @@ impl WorkingSet {
         }
     }
 
-    /// Rebuild a working set from its parts. The task is owned by the caller,
-    /// so the result is scoped by construction; incremental updates still go
-    /// through the scope-checked methods below.
+    /// Rebuild a working set from its parts.
+    ///
+    /// `WorkingSetParts` carries no task of its own, so this is the one
+    /// ingress where the scope invariant cannot be checked: the caller
+    /// *declares* the task rather than proving it. The caller owns that
+    /// promise — the composition root maps a port view that was already
+    /// scoped to the turn, and [`Self::restore`] reads the task out of the
+    /// snapshot. Every incremental update after this point goes through the
+    /// scope-checked methods below, and they stay armed on a working set that
+    /// arrived this way.
     pub fn from_parts(task: TaskScope, parts: WorkingSetParts) -> Self {
         Self {
             task,
@@ -333,6 +347,82 @@ impl WorkingSet {
         }
         Ok(())
     }
+
+    /// Capture this working set in its durable form (P19.3).
+    pub fn snapshot(&self) -> WorkingSetSnapshot {
+        WorkingSetSnapshot::capture(&self.task, &self.parts())
+    }
+
+    /// Restore a working set from its durable form. The schema version is
+    /// validated; the task identity comes from the snapshot.
+    pub fn restore(snapshot: WorkingSetSnapshot) -> Result<Self, WorkingSetError> {
+        snapshot.validate()?;
+        let task = snapshot.task();
+        let parts = WorkingSetParts {
+            active_files: snapshot.active_files,
+            active_symbols: snapshot.active_symbols,
+            changed_files: snapshot.changed_files,
+            failed_verifications: snapshot.failed_verifications,
+            resolved_questions: snapshot.resolved_questions,
+            unresolved_questions: snapshot.unresolved_questions,
+            hypotheses: snapshot.hypotheses,
+            effect_revision: snapshot.effect_revision,
+            observations: Vec::new(),
+        };
+        Ok(Self::from_parts(task, parts))
+    }
+
+    /// P19.3 restart validation: compare every captured hash with the current
+    /// workspace and invalidate (drop) entries whose content moved or whose
+    /// file disappeared. A file without a captured hash is left untouched.
+    ///
+    /// A foreign task can never be revalidated against this working set.
+    pub fn revalidate(
+        &mut self,
+        origin: &TaskScope,
+        current: &mut dyn FnMut(&str) -> Option<ContentHash>,
+    ) -> Result<WorkingSetInvalidation, WorkingSetError> {
+        self.ensure_scope(origin)?;
+        let mut stale: BTreeSet<String> = BTreeSet::new();
+        let mut missing: BTreeSet<String> = BTreeSet::new();
+        let mut valid = |file: &FileState| -> bool {
+            let Some(captured) = &file.hash else {
+                return true;
+            };
+            match current(&file.path) {
+                None => {
+                    missing.insert(file.path.clone());
+                    false
+                }
+                Some(now) if &now != captured => {
+                    stale.insert(file.path.clone());
+                    false
+                }
+                Some(_) => true,
+            }
+        };
+        self.active_files.retain(&mut valid);
+        self.changed_files.retain(&mut valid);
+        Ok(WorkingSetInvalidation {
+            stale_files: stale.into_iter().collect(),
+            missing_files: missing.into_iter().collect(),
+        })
+    }
+
+    /// The parts of this working set, in persistence order.
+    fn parts(&self) -> WorkingSetParts {
+        WorkingSetParts {
+            active_files: self.active_files.clone(),
+            active_symbols: self.active_symbols.clone(),
+            changed_files: self.changed_files.clone(),
+            observations: self.observations.clone(),
+            failed_verifications: self.failed_verifications.clone(),
+            resolved_questions: self.resolved_questions.clone(),
+            unresolved_questions: self.unresolved_questions.clone(),
+            hypotheses: self.hypotheses.clone(),
+            effect_revision: self.effect_revision,
+        }
+    }
 }
 
 /// Replace the state of a file (most recent observation wins, newest last).
@@ -356,6 +446,51 @@ mod tests {
             succeeded: true,
             mutating,
         }
+    }
+
+    #[test]
+    fn a_working_set_from_parts_keeps_its_scope_checks_armed() {
+        // `from_parts` is the one ingress that cannot check the scope: the
+        // caller declares the task. It must not disarm the checks that follow.
+        let owner = TaskScope::new("turn_1", "fix the bug");
+        let foreign = TaskScope::new("turn_2", "unrelated");
+        let mut working_set = WorkingSet::from_parts(
+            owner.clone(),
+            WorkingSetParts {
+                changed_files: vec![FileState::observed("a.rs", "edited ok", true)],
+                effect_revision: 7,
+                ..WorkingSetParts::default()
+            },
+        );
+
+        assert_eq!(working_set.task(), &owner);
+        assert_eq!(working_set.changed_files().len(), 1);
+        assert_eq!(working_set.effect_revision(), 7);
+
+        let error = working_set
+            .apply_observation(&foreign, observation("b.rs", true))
+            .unwrap_err();
+        assert_eq!(
+            error,
+            WorkingSetError::ForeignTask {
+                expected: "turn_1".to_string(),
+                found: "turn_2".to_string(),
+            }
+        );
+        assert_eq!(
+            working_set.observations().len(),
+            0,
+            "a foreign observation never lands, not even through from_parts"
+        );
+        assert!(
+            working_set.revalidate(&foreign, &mut |_| None).is_err(),
+            "revalidation is refused for a foreign task too"
+        );
+
+        working_set
+            .apply_observation(&owner, observation("b.rs", true))
+            .expect("the owning task still writes");
+        assert_eq!(working_set.effect_revision(), 8);
     }
 
     #[test]

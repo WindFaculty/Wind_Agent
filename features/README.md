@@ -44,7 +44,7 @@ tree; the split and the reason for it are documented in
 | Encoder probe and bounded encoder selection | `features/recording/wind-capture/src/encoding/mod.rs` |
 | Segment ledger, staging, atomic publish | `features/recording/wind-capture/src/segments/mod.rs` |
 | Crash recovery reconciliation for segments | `features/recording/wind-capture/src/segments/recovery.rs` |
-| Native media path (real H.264/MP4 via pinned FFmpeg) | `features/recording/wind-capture/src/native/mod.rs` |
+| Native media path (real H.264/MP4 via pinned FFmpeg — codec and container are real, the source is not) | `features/recording/wind-capture/src/native/mod.rs` |
 | Research source records, provenance and snapshot hash | `features/research/wind-integration-research/src/source.rs` |
 | Normalization lineage and unit conversion | `features/research/wind-integration-research/src/normalize.rs` |
 | Claim model (fact/estimate/inference/unknown) | `features/research/wind-integration-research/src/claim.rs` |
@@ -71,6 +71,14 @@ tree; the split and the reason for it are documented in
 | Recording acceptance gates (WA06) | `tests/system/recording/gates.rs` |
 | Research + engine recovery gates (WA07) | `tests/system/engine_recovery/gates.rs` |
 | Film pipeline gates (WP09/WP10/WP11/WP13) | `tests/system/wp09_meshy_asset.rs` |
+
+The recording row owns the encode, staging, atomic-publish and export path only.
+It does not record your screen: `FFmpegTool::encode_motion_clip`
+(`features/recording/wind-capture/src/media/mod.rs`) builds its source from
+FFmpeg's own `testsrc2` pattern plus a `sine` tone, and `NativeRecorder::record_segment`
+passes no frame to it, so the bytes are genuine H.264/MP4 but the *content* is a
+test card. No screen or microphone device is opened anywhere in the crate — see
+its `compatibility.md`, which marks WGC and WASAPI `CONTRACT`.
 
 ## Ownership
 

@@ -10,13 +10,19 @@ pub fn completion_output(response: &ModelResponse) -> CompletionOutput {
     if !response.tool_calls.is_empty() {
         return CompletionOutput::ToolCalls;
     }
+    // Truncation is checked before the text channel because a response cut off
+    // by the output limit always carries partial text. Letting the text
+    // short-circuit win classified a half-written answer as a final answer:
+    // the turn ended with a fragment and the bounded nudge never ran.
+    if response.finish_reason == FinishReason::Length {
+        return CompletionOutput::Truncated;
+    }
     let has_text = !response.text.trim().is_empty();
     let has_reasoning = !response.reasoning.trim().is_empty();
     if has_text {
         return CompletionOutput::Text;
     }
     match response.finish_reason {
-        FinishReason::Length => CompletionOutput::Truncated,
         FinishReason::ContentFilter => CompletionOutput::Filtered,
         _ if has_reasoning => CompletionOutput::ReasoningOnly,
         _ => CompletionOutput::Empty,
@@ -56,4 +62,63 @@ pub(crate) fn unusable_completion_error(
         ),
     };
     (kind, code, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wind_kernel::Timestamp;
+    use wind_model::domain::{ModelResponse, ProviderMetadata};
+
+    fn response(text: &str, finish_reason: FinishReason) -> ModelResponse {
+        ModelResponse {
+            request_id: "mreq_classifier".to_string(),
+            text: text.to_string(),
+            reasoning: String::new(),
+            tool_calls: Vec::new(),
+            structured_output: None,
+            usage: Default::default(),
+            finish_reason,
+            provider: ProviderMetadata {
+                provider: "test".to_string(),
+                model_id: "test/model".to_string(),
+                provider_model_id: "model".to_string(),
+                provider_request_id: None,
+                raw_finish_reason: None,
+                extra: Default::default(),
+            },
+            commitment: wind_model::domain::CommitmentState::Uncommitted,
+            started_at: Timestamp::from_unix_seconds(0).unwrap(),
+            finished_at: Timestamp::from_unix_seconds(1).unwrap(),
+        }
+    }
+
+    #[test]
+    fn a_cut_off_response_with_partial_text_is_not_a_final_answer() {
+        // Truncation always ships partial text. The `has_text` short-circuit used
+        // to win over `finish_reason`, so a response cut off by the output limit
+        // was classified as a complete answer: the turn ended with half a
+        // sentence and the bounded nudge path in the execution loop never ran.
+        let output = completion_output(&response(
+            "The fix is to add a guard in the loop and then",
+            FinishReason::Length,
+        ));
+        assert_eq!(output, CompletionOutput::Truncated);
+        assert!(!output.is_usable());
+    }
+
+    #[test]
+    fn a_stop_response_with_text_is_still_text() {
+        // The other half of the invariant: making `Length` win must not demote
+        // a provider that finished normally.
+        let output = completion_output(&response("Done.", FinishReason::Stop));
+        assert_eq!(output, CompletionOutput::Text);
+        assert!(output.is_usable());
+    }
+
+    #[test]
+    fn a_cut_off_response_without_text_is_still_truncated() {
+        let output = completion_output(&response("", FinishReason::Length));
+        assert_eq!(output, CompletionOutput::Truncated);
+    }
 }

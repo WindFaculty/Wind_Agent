@@ -3,17 +3,17 @@
 //! at P05 without behavior changes.
 
 use super::error::FailurePhase;
-use super::limits::Permit;
+use super::timeout_gate::TimeoutGate;
+use super::worker_support::{ChannelSink, PermitReaper};
 use super::ModelGatewayService;
 use crate::domain::{
     CancelToken, CommitmentReason, CredentialMaterial, ModelRequest, ModelResponse,
     ModelStreamEvent, ProviderError, ProviderErrorKind, RequestTimeouts,
 };
-use crate::ports::{AdapterRequest, ProviderPort, SinkOutcome, StreamSink};
+use crate::ports::{AdapterRequest, ProviderPort};
 use crate::streaming::StreamAssembler;
-use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender, TrySendError};
+use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::sync::Arc;
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub(crate) struct AttemptFailure {
@@ -104,7 +104,7 @@ impl ModelGatewayService {
         let idle_timeout = Duration::from_millis(timeouts.idle_timeout_ms.unwrap_or(60_000));
         let mut last_activity = Instant::now();
         let mut consumer_stopped = false;
-        let mut timeout_hit = false;
+        let mut timeout_hit: Option<TimeoutGate> = None;
         let mut terminal_error: Option<ProviderError> = None;
         let mut first_token_recorded = false;
 
@@ -114,7 +114,7 @@ impl ModelGatewayService {
                 break;
             }
             if Instant::now() >= deadline {
-                timeout_hit = true;
+                timeout_hit = Some(TimeoutGate::OverallDeadline);
                 break;
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -167,15 +167,31 @@ impl ModelGatewayService {
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    // The assembler owns the notion of activity and excludes
-                    // `Started`, so a provider that accepted the request then
-                    // went silent dies at the first-token timeout, not the idle one.
-                    if !assembler.saw_activity() && last_activity.elapsed() >= first_token_timeout {
-                        timeout_hit = true;
+                    // First token means something the user can see — text or a
+                    // tool call — so this gate reads `saw_visible_output`, not
+                    // `saw_activity`. Reasoning is billed and forwarded, but a
+                    // model that thinks for five minutes before its first token
+                    // has not produced one; armed off `saw_activity` (which
+                    // reasoning sets on the first delta) this branch was dead
+                    // code for every reasoning model, and the only way to bound
+                    // them was to shrink `overall_timeout_ms`, killing healthy
+                    // streams too. `Started` is excluded from both flags, so a
+                    // provider that accepted the request and went silent still
+                    // dies here rather than waiting out the idle budget.
+                    if !assembler.saw_visible_output()
+                        && last_activity.elapsed() >= first_token_timeout
+                    {
+                        timeout_hit = Some(TimeoutGate::FirstToken);
                         break;
                     }
+                    // Idle keeps the looser notion on purpose: reasoning counts
+                    // as activity, so a model that is visibly working through a
+                    // long silent stretch is never killed here. Switching this
+                    // branch to `saw_visible_output` too would reintroduce the
+                    // original bug for any model that thinks longer than the
+                    // idle budget.
                     if assembler.saw_activity() && last_activity.elapsed() >= idle_timeout {
-                        timeout_hit = true;
+                        timeout_hit = Some(TimeoutGate::Idle);
                         break;
                     }
                 }
@@ -231,11 +247,18 @@ impl ModelGatewayService {
 
         let error: Option<ProviderError> = if consumer_stopped {
             Some(ProviderError::cancelled())
-        } else if timeout_hit {
-            Some(ProviderError::new(
-                ProviderErrorKind::Timeout,
-                "model request timeout expired",
-            ))
+        } else if let Some(gate) = timeout_hit {
+            // A deadline that fires after minutes of streamed reasoning is not
+            // free: the provider billed those tokens. Dropping them on the
+            // floor made a run's cost invisible to accounting, so a request
+            // could burn 362 s and leave no usage row behind. `details_safe`
+            // carries the partial usage up; the agent persists it. Which of
+            // the three timeouts fired rides along in the message, because the
+            // kind is `Timeout` either way.
+            Some(
+                ProviderError::new(ProviderErrorKind::Timeout, gate.message())
+                    .with_details(partial_usage_details(&assembler, elapsed_ms, gate)),
+            )
         } else if let Some(error) = terminal_error {
             Some(error)
         } else if let Some(Err(error)) = &worker_result {
@@ -309,6 +332,42 @@ impl ModelGatewayService {
     }
 }
 
+/// Whatever usage the stream had accumulated when it died, packaged for the
+/// error's `details_safe`.
+///
+/// An attempt that runs to its deadline after streaming reasoning has already
+/// been billed for those tokens. Without this, the caller sees a timeout and no
+/// cost, and a turn can burn its whole budget with nothing in `model_usage` to
+/// show for it — the failure looked free.
+///
+/// The usage is serialized exactly as the assembler holds it, all-null fields
+/// included. A caller that wants "the provider reported nothing" can read
+/// `is_empty` on the parsed value; collapsing that into an absent block here
+/// would make it indistinguishable from an error that carried no usage at all.
+///
+/// `gate` is recorded as its own field, not only inside the message: a
+/// classifier reading structured details should never have to substring-match
+/// prose to learn which timeout fired.
+fn partial_usage_details(
+    assembler: &StreamAssembler,
+    elapsed_ms: u64,
+    gate: TimeoutGate,
+) -> serde_json::Value {
+    let usage = assembler.usage();
+    let mut details = serde_json::Map::new();
+    details.insert(
+        "partial_usage".to_string(),
+        serde_json::to_value(usage).unwrap_or(serde_json::Value::Null),
+    );
+    details.insert("elapsed_ms".to_string(), serde_json::json!(elapsed_ms));
+    details.insert("timeout_gate".to_string(), serde_json::json!(gate.as_str()));
+    details.insert(
+        "saw_visible_output".to_string(),
+        serde_json::json!(assembler.saw_visible_output()),
+    );
+    serde_json::Value::Object(details)
+}
+
 /// A terminal event the consumer refused to accept is not a stream outcome we
 /// can recover from, but swallowing it makes a failed delivery (full disk,
 /// closed SSE pipe) indistinguishable from a landed request. The attempt still
@@ -329,104 +388,5 @@ fn report_undelivered_terminal(
             error = %error,
             "consumer rejected the terminal stream event; the request outcome is invisible downstream"
         );
-    }
-}
-
-/// Bounded adapter -> gateway channel. `try_send` with a short retry loop gives
-/// explicit backpressure without blocking cancellation.
-struct ChannelSink {
-    tx: SyncSender<ModelStreamEvent>,
-    cancel: CancelToken,
-}
-
-impl ChannelSink {
-    fn send(&self, event: ModelStreamEvent) -> SinkOutcome {
-        loop {
-            if self.cancel.is_cancelled() {
-                return SinkOutcome::Stop;
-            }
-            match self.tx.try_send(event.clone()) {
-                Ok(()) => return SinkOutcome::Continue,
-                Err(TrySendError::Full(_)) => {
-                    std::thread::sleep(Duration::from_millis(2));
-                }
-                Err(TrySendError::Disconnected(_)) => return SinkOutcome::Stop,
-            }
-        }
-    }
-
-    fn send_terminal_error(&self, error: ProviderError) {
-        let event = ModelStreamEvent::Error { error };
-        loop {
-            // Same cancel check as `send`: on a full channel the retry loop
-            // would otherwise spin for the whole grace window on a worker whose
-            // request nobody is waiting for any more.
-            if self.cancel.is_cancelled() {
-                return;
-            }
-            match self.tx.try_send(event.clone()) {
-                Ok(()) => return,
-                Err(TrySendError::Full(_)) => std::thread::sleep(Duration::from_millis(2)),
-                Err(TrySendError::Disconnected(_)) => return,
-            }
-        }
-    }
-}
-
-impl StreamSink for ChannelSink {
-    fn emit(&mut self, event: ModelStreamEvent) -> Result<SinkOutcome, ProviderError> {
-        Ok(self.send(event))
-    }
-}
-
-/// Retains the concurrency permit until every detached provider worker has
-/// actually terminated. Without this, a worker that ignores cancellation past
-/// the join grace window would release its slot while still running, letting
-/// repeated requests accumulate live provider workers beyond
-/// `max_concurrent_requests`.
-pub(crate) struct PermitReaper {
-    permit: Option<Permit>,
-    workers: Vec<JoinHandle<Result<(), ProviderError>>>,
-}
-
-impl PermitReaper {
-    pub(crate) fn new(permit: Permit) -> Self {
-        Self {
-            permit: Some(permit),
-            workers: Vec::new(),
-        }
-    }
-
-    pub(crate) fn detach(&mut self, worker: JoinHandle<Result<(), ProviderError>>) {
-        self.workers.push(worker);
-    }
-}
-
-impl Drop for PermitReaper {
-    fn drop(&mut self) {
-        if self.workers.is_empty() {
-            return;
-        }
-        let permit = self.permit.take();
-        let workers = std::mem::take(&mut self.workers);
-        let spawned = std::thread::Builder::new()
-            .name("wind-provider-reaper".to_string())
-            .spawn(move || {
-                for worker in workers {
-                    let _ = worker.join();
-                }
-                drop(permit);
-            });
-        if let Err(error) = spawned {
-            // Spawn failure is effectively resource exhaustion; log loudly.
-            // The permit is dropped with the failed closure, the only path
-            // where the slot can be returned before the worker terminated.
-            tracing::error!(
-                component = "wind-model",
-                event = "provider.reaper_spawn_failed",
-                error = %error,
-                "cannot spawn provider worker reaper; concurrency slot may be released early"
-            );
-        }
     }
 }

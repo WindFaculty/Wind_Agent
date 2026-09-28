@@ -11,18 +11,26 @@
 //! Logical request deadline        acceptance -> queue + quota wait + attempts
 //!                                 (starts at acceptance, never reset on retry)
 //! Attempt timeout                 one physical provider call (up to 360s)
-//! First meaningful event timeout  wait for the first useful model chunk
+//! First visible output timeout    wait for the first text/tool output
 //! Stream idle timeout             max gap between two useful chunks
 //! Transport cleanup grace         bounded wait to stop the worker and free I/O
 //! ```
 //!
 //! Two more pieces live here:
 //!
-//! * [`AttemptProgress`] — the per-attempt progress tracker. `ReasoningDelta`
-//!   (thinking tokens) counts as progress even before any visible text, while
-//!   internal events (`Started`) and pure SSE keepalives do **not**. It records
-//!   the first byte, first/last meaningful chunk, largest idle gap and the
-//!   reasoning/content/tool chunk counts.
+//! * [`AttemptProgress`] — the per-attempt progress tracker. It keeps **two**
+//!   deliberately different notions of progress apart, because collapsing them
+//!   into one flag is what let a hung first-token bound go unnoticed:
+//!   * *meaningful* ([`is_meaningful_event`]) — any model chunk, `ReasoningDelta`
+//!     included, and that is what keeps the **idle** bound satisfied. Internal
+//!     events (`Started`) and pure SSE keepalives are not progress.
+//!   * *visible output* ([`is_visible_output_event`]) — text or tool output, the
+//!     only thing a user can actually see. This is what releases the
+//!     **first-token** bound, so a model that thinks for minutes without
+//!     emitting a token is still caught instead of streaming happily forever.
+//!
+//!   It records the first byte, first/last meaningful chunk, first visible
+//!   output, largest idle gap and the reasoning/content/tool chunk counts.
 //! * [`TimeoutDiagnostics`] — the typed explanation of a stop: which
 //!   [`TimeoutKind`] fired plus the telemetry above. It rides inside
 //!   [`ProviderError::details_safe`] so the frozen `wind-model` contract does
@@ -51,8 +59,9 @@ pub enum TimeoutKind {
     QueueTimeout,
     /// Exceeded the logical deadline while waiting for a credential/quota.
     QuotaWaitTimeout,
-    /// The provider accepted the request but never produced a useful chunk.
-    FirstMeaningfulEventTimeout,
+    /// The provider accepted the request but never produced a chunk the user
+    /// can see (text or tool output). Reasoning deltas do not satisfy this.
+    FirstVisibleOutputTimeout,
     /// The stream stalled between two useful chunks for too long.
     StreamIdleTimeout,
     /// One physical attempt exceeded its per-attempt ceiling.
@@ -66,7 +75,7 @@ impl TimeoutKind {
     pub const ALL: [TimeoutKind; 6] = [
         TimeoutKind::QueueTimeout,
         TimeoutKind::QuotaWaitTimeout,
-        TimeoutKind::FirstMeaningfulEventTimeout,
+        TimeoutKind::FirstVisibleOutputTimeout,
         TimeoutKind::StreamIdleTimeout,
         TimeoutKind::AttemptDurationTimeout,
         TimeoutKind::LogicalDeadlineExceeded,
@@ -76,7 +85,7 @@ impl TimeoutKind {
         match self {
             TimeoutKind::QueueTimeout => "queue_timeout",
             TimeoutKind::QuotaWaitTimeout => "quota_wait_timeout",
-            TimeoutKind::FirstMeaningfulEventTimeout => "first_meaningful_event_timeout",
+            TimeoutKind::FirstVisibleOutputTimeout => "first_visible_output_timeout",
             TimeoutKind::StreamIdleTimeout => "stream_idle_timeout",
             TimeoutKind::AttemptDurationTimeout => "attempt_duration_timeout",
             TimeoutKind::LogicalDeadlineExceeded => "logical_deadline_exceeded",
@@ -103,9 +112,14 @@ pub struct TimeoutProfile {
     /// Per physical attempt ceiling. Large enough for long reasoning models;
     /// always bounded by the remaining logical deadline.
     pub attempt_timeout_ms: u64,
-    /// How long to wait for the first useful model chunk before giving up.
-    pub first_meaningful_event_timeout_ms: u64,
+    /// How long to wait for the first *visible* model chunk (text or tool
+    /// output) before giving up. Reasoning deltas deliberately do not satisfy
+    /// it — a model that thinks for minutes and never emits a token is a
+    /// failure the operator must see, not a healthy stream. Size this bound
+    /// above the longest expected reasoning phase of the model in use.
+    pub first_visible_output_timeout_ms: u64,
     /// Maximum silence between two useful chunks before the stream is stopped.
+    /// Unlike the bound above, reasoning deltas *do* reset this one.
     pub stream_idle_timeout_ms: u64,
     /// Bounded wait to stop the worker and free the transport after a timeout.
     pub transport_cleanup_grace_ms: u64,
@@ -119,7 +133,7 @@ impl Default for TimeoutProfile {
     fn default() -> Self {
         Self {
             attempt_timeout_ms: 360_000,
-            first_meaningful_event_timeout_ms: 45_000,
+            first_visible_output_timeout_ms: 45_000,
             stream_idle_timeout_ms: 30_000,
             transport_cleanup_grace_ms: 4_000,
             min_viable_attempt_budget_ms: 500,
@@ -136,7 +150,7 @@ pub struct TimeoutHierarchy {
     /// task deadline. Starts at acceptance and never resets on retry.
     pub logical_deadline_utc: Timestamp,
     pub attempt_timeout: Duration,
-    pub first_meaningful_event_timeout: Duration,
+    pub first_visible_output_timeout: Duration,
     pub stream_idle_timeout: Duration,
     pub transport_cleanup_grace: Duration,
 }
@@ -165,18 +179,44 @@ impl RouterClock for RealClock {
     }
 }
 
-/// Whether one canonical stream event is *useful model progress*.
+/// Whether one canonical stream event is *useful model progress* — the notion
+/// that manages the **idle** bound, and only that one.
 ///
 /// `ReasoningDelta` (thinking tokens) counts even before any visible text, as do
 /// content deltas and tool-call fragments. The internal lifecycle events
 /// (`Started`), usage ticks, commitment/completion markers, errors and cancels
 /// carry no model progress; pure SSE keepalive comments never even reach this
 /// layer, so they cannot reset an idle timer either.
+///
+/// Do not use this predicate to decide whether the user has seen anything: an
+/// endlessly reasoning model satisfies it forever, which is exactly the trap
+/// the first-token bound used to fall into. Use
+/// [`is_visible_output_event`] for that question.
 pub fn is_meaningful_event(event: &ModelStreamEvent) -> bool {
     matches!(
         event,
         ModelStreamEvent::TextDelta { .. }
             | ModelStreamEvent::ReasoningDelta { .. }
+            | ModelStreamEvent::ToolCallStarted { .. }
+            | ModelStreamEvent::ToolCallArgumentsDelta { .. }
+            | ModelStreamEvent::ToolCallCompleted { .. }
+    )
+}
+
+/// Whether one canonical stream event is *output the user can actually see* —
+/// the notion that manages the **first-token** bound.
+///
+/// Text and tool-call fragments only. `ReasoningDelta` is explicitly excluded:
+/// thinking tokens are real work, but a stream that only thinks has shown the
+/// user nothing, and must not be read as "the first token arrived". Usage ticks
+/// and the internal lifecycle events (`Started`, commit/complete/cancel/error)
+/// are not output either. `ToolCallCompleted` counts: a tool the user can see
+/// being invoked is visible output, even though the assembler ignores that event
+/// entirely (adapters do not emit it — the assembler owns completion).
+pub fn is_visible_output_event(event: &ModelStreamEvent) -> bool {
+    matches!(
+        event,
+        ModelStreamEvent::TextDelta { .. }
             | ModelStreamEvent::ToolCallStarted { .. }
             | ModelStreamEvent::ToolCallArgumentsDelta { .. }
             | ModelStreamEvent::ToolCallCompleted { .. }
@@ -206,7 +246,15 @@ struct ProgressState {
     first_byte_at_utc: Option<Timestamp>,
     first_meaningful_chunk_at_utc: Option<Timestamp>,
     last_meaningful_chunk_at_utc: Option<Timestamp>,
+    /// Drives the idle bound: any model chunk, reasoning included.
     last_meaningful_monotonic_ms: Option<u64>,
+    /// Set by the first text/tool chunk. `None` is the *only* correct way to
+    /// ask "has the user seen anything yet" — `last_meaningful_monotonic_ms`
+    /// answers a different question and is set by reasoning too.
+    first_visible_output_at_utc: Option<Timestamp>,
+    /// Visible counterpart of `last_meaningful_monotonic_ms`, for callers that
+    /// need to know how long ago the last thing the user could see arrived.
+    last_visible_output_monotonic_ms: Option<u64>,
     max_idle_ms: u64,
     reasoning_chunks_count: u64,
     content_chunks_count: u64,
@@ -242,11 +290,14 @@ impl AttemptProgress {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Observe one canonical event. Returns whether it was useful progress.
+    /// Observe one canonical event. Returns whether it was useful progress
+    /// (see [`is_meaningful_event`]); note that a `true` here does **not** mean
+    /// the user has seen anything — that is [`is_visible_output_event`].
     pub fn observe(&self, event: &ModelStreamEvent) -> bool {
         let now_monotonic = self.clock.monotonic_ms();
         let now_utc = self.clock.now_utc();
         let class = classify_chunk(event);
+        let visible = is_visible_output_event(event);
         let mut state = self.lock();
         if state.first_byte_at_utc.is_none() {
             state.first_byte_at_utc = Some(now_utc);
@@ -269,7 +320,21 @@ impl AttemptProgress {
         let idle = now_monotonic.saturating_sub(previous);
         state.max_idle_ms = state.max_idle_ms.max(idle);
         state.last_meaningful_monotonic_ms = Some(now_monotonic);
+        if visible {
+            if state.first_visible_output_at_utc.is_none() {
+                state.first_visible_output_at_utc = Some(now_utc);
+            }
+            state.last_visible_output_monotonic_ms = Some(now_monotonic);
+        }
         true
+    }
+
+    /// Monotonic timestamp of the last text/tool chunk, or `None` when the
+    /// stream has produced nothing visible yet. Lets a caller tell "never showed
+    /// anything" apart from "showed something, then went quiet" without
+    /// reaching into the mutex.
+    pub fn last_visible_output_monotonic_ms(&self) -> Option<u64> {
+        self.lock().last_visible_output_monotonic_ms
     }
 
     /// Elapsed attempt time in milliseconds.
@@ -280,7 +345,7 @@ impl AttemptProgress {
     }
 
     /// The first time bound that has been exceeded, if any. Deadline takes
-    /// precedence, then first-event/idle, then the per-attempt ceiling.
+    /// precedence, then idle/first-visible-output, then the per-attempt ceiling.
     pub fn evaluate(
         &self,
         profile: &TimeoutProfile,
@@ -293,11 +358,21 @@ impl AttemptProgress {
         let elapsed = now.saturating_sub(self.started_monotonic_ms);
         let state = self.lock();
         match state.last_meaningful_monotonic_ms {
+            // Idle is asked first: a stream that has gone quiet is a stall even
+            // if it never showed anything, and the stall is the actionable fact.
             Some(last) if now.saturating_sub(last) >= profile.stream_idle_timeout_ms => {
                 Some(TimeoutKind::StreamIdleTimeout)
             }
-            None if elapsed >= profile.first_meaningful_event_timeout_ms => {
-                Some(TimeoutKind::FirstMeaningfulEventTimeout)
+            // The first-token bound keys on the *visible* flag, not on the
+            // meaningful one, and it is `_` rather than `None` because a stream
+            // that thinks for minutes keeps resetting the idle timer above
+            // without ever releasing this bound. Measuring it from the attempt
+            // start is deliberate: the visible-output wait is one bound for the
+            // whole attempt, not restarted by reasoning.
+            _ if state.first_visible_output_at_utc.is_none()
+                && elapsed >= profile.first_visible_output_timeout_ms =>
+            {
+                Some(TimeoutKind::FirstVisibleOutputTimeout)
             }
             _ if elapsed >= profile.attempt_timeout_ms => Some(TimeoutKind::AttemptDurationTimeout),
             _ => None,
@@ -334,6 +409,7 @@ impl AttemptProgress {
             first_byte_at_utc: state.first_byte_at_utc,
             first_meaningful_chunk_at_utc: state.first_meaningful_chunk_at_utc,
             last_meaningful_chunk_at_utc: state.last_meaningful_chunk_at_utc,
+            first_visible_output_at_utc: state.first_visible_output_at_utc,
             max_idle_ms,
             reasoning_chunks_count: state.reasoning_chunks_count,
             content_chunks_count: state.content_chunks_count,
@@ -362,6 +438,12 @@ pub struct TimeoutDiagnostics {
     pub first_meaningful_chunk_at_utc: Option<Timestamp>,
     #[serde(default)]
     pub last_meaningful_chunk_at_utc: Option<Timestamp>,
+    /// When the first text/tool chunk arrived. `None` next to a non-zero
+    /// `reasoning_chunks_count` is the fingerprint of a model that thought for a
+    /// long time and never showed a token — the log reader can tell that case
+    /// apart from an idle stall without replaying the stream.
+    #[serde(default)]
+    pub first_visible_output_at_utc: Option<Timestamp>,
     pub max_idle_ms: u64,
     pub reasoning_chunks_count: u64,
     pub content_chunks_count: u64,
@@ -388,6 +470,7 @@ impl TimeoutDiagnostics {
             first_byte_at_utc: None,
             first_meaningful_chunk_at_utc: None,
             last_meaningful_chunk_at_utc: None,
+            first_visible_output_at_utc: None,
             max_idle_ms: 0,
             reasoning_chunks_count: 0,
             content_chunks_count: 0,
@@ -474,6 +557,8 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
 
+    use wind_model::domain::{CommitmentReason, ToolCallStatus};
+
     #[derive(Debug, Default)]
     struct ManualClock {
         monotonic_ms: AtomicU64,
@@ -520,6 +605,20 @@ mod tests {
         }
     }
 
+    /// A finished tool call. The assembler ignores this event outright, but a
+    /// user watching the stream can see the tool being invoked, so it still
+    /// counts as visible output.
+    fn tool_completed() -> ModelStreamEvent {
+        ModelStreamEvent::ToolCallCompleted {
+            index: 0,
+            call_id: wind_kernel::ToolCallId::new("tl_1").expect("valid tool call id"),
+            provider_call_id: None,
+            tool_name: "read".to_string(),
+            arguments: Value::Null,
+            status: ToolCallStatus::ArgumentsComplete,
+        }
+    }
+
     #[test]
     fn only_model_chunks_count_as_meaningful_progress() {
         assert!(is_meaningful_event(&reasoning("t")));
@@ -535,6 +634,7 @@ mod tests {
                 arguments_delta: "{".to_string(),
             }
         ));
+        assert!(is_meaningful_event(&tool_completed()));
         // Internal lifecycle events and terminal markers are not model tokens.
         assert!(!is_meaningful_event(&started()));
         assert!(!is_meaningful_event(&ModelStreamEvent::UsageUpdate {
@@ -544,36 +644,153 @@ mod tests {
     }
 
     #[test]
-    fn reasoning_deltas_are_progress_and_reset_the_idle_counter() {
+    fn visible_output_is_text_and_tool_only() {
+        // Reasoning is real work and therefore progress, but it is not something
+        // the user can see — it must not release the first-token bound.
+        assert!(!is_visible_output_event(&reasoning("thinking")));
+        assert!(is_visible_output_event(&text("t")));
+        assert!(is_visible_output_event(
+            &ModelStreamEvent::ToolCallStarted {
+                index: 0,
+                provider_call_id: None,
+                tool_name: Some("read".to_string()),
+            }
+        ));
+        assert!(is_visible_output_event(
+            &ModelStreamEvent::ToolCallArgumentsDelta {
+                index: 0,
+                arguments_delta: "{".to_string(),
+            }
+        ));
+        assert!(is_visible_output_event(&tool_completed()));
+        // Nothing a user could look at.
+        assert!(!is_visible_output_event(&started()));
+        assert!(!is_visible_output_event(&ModelStreamEvent::UsageUpdate {
+            usage: Default::default(),
+        }));
+        assert!(!is_visible_output_event(&ModelStreamEvent::Cancelled));
+        assert!(!is_visible_output_event(&ModelStreamEvent::Committed {
+            reason: CommitmentReason::UserVisibleContent,
+            at: Timestamp::now_utc(),
+        }));
+    }
+
+    /// The core invariant of the split: a stream that only thinks is *alive*
+    /// (so the idle bound never fires) yet has shown the user nothing. The bound
+    /// that must fire is the first-visible-output one — reporting
+    /// `StreamIdleTimeout` here would blame a stall that never happened, and
+    /// reporting nothing at all (the old behaviour) is the bug this fixes.
+    #[test]
+    fn reasoning_only_stream_dies_of_the_first_visible_output_bound() {
         let clock = Arc::new(ManualClock::default());
         let progress = AttemptProgress::new(clock.clone());
         let profile = TimeoutProfile {
-            first_meaningful_event_timeout_ms: 1_000,
+            attempt_timeout_ms: 60_000,
+            first_visible_output_timeout_ms: 1_000,
+            stream_idle_timeout_ms: 2_000,
+            ..TimeoutProfile::default()
+        };
+        let deadline = clock.now_utc().plus_seconds(600).unwrap();
+
+        // 1.2s of unbroken thinking, a delta every 100ms: no idle gap ever
+        // reaches 2s, so only the visible-output bound can fire. Nothing fires
+        // while the attempt is still under 1s.
+        for index in 0..12 {
+            clock.advance_ms(100);
+            assert!(progress.observe(&reasoning(&format!("think {index}"))));
+            if index < 9 {
+                assert_eq!(progress.evaluate(&profile, deadline), None);
+            }
+        }
+        assert_eq!(
+            progress.evaluate(&profile, deadline),
+            Some(TimeoutKind::FirstVisibleOutputTimeout),
+            "reasoning alone must not satisfy the first-token bound"
+        );
+
+        assert!(
+            progress.last_visible_output_monotonic_ms().is_none(),
+            "no text or tool chunk ever arrived"
+        );
+        let diagnostics = progress.diagnostics(TimeoutKind::FirstVisibleOutputTimeout);
+        assert_eq!(diagnostics.reasoning_chunks_count, 12);
+        assert!(
+            diagnostics.first_meaningful_chunk_at_utc.is_some(),
+            "the model was busy the whole time"
+        );
+        assert!(
+            diagnostics.first_visible_output_at_utc.is_none(),
+            "…and busy is not the same as visible"
+        );
+    }
+
+    /// The mirror image of the test above: one text delta releases the
+    /// first-token bound for good, while a later silence is still caught by the
+    /// idle bound. Elapsed time alone never re-arms the first-token bound.
+    #[test]
+    fn text_output_clears_the_first_visible_bound_while_idle_still_fires() {
+        let clock = Arc::new(ManualClock::default());
+        let progress = AttemptProgress::new(clock.clone());
+        let profile = TimeoutProfile {
+            attempt_timeout_ms: 60_000,
+            first_visible_output_timeout_ms: 1_000,
+            stream_idle_timeout_ms: 2_000,
+            ..TimeoutProfile::default()
+        };
+        let deadline = clock.now_utc().plus_seconds(600).unwrap();
+
+        assert!(progress.observe(&reasoning("think")));
+        clock.advance_ms(600);
+        assert_eq!(progress.evaluate(&profile, deadline), None);
+
+        assert!(progress.observe(&text("answer")));
+        assert_eq!(progress.last_visible_output_monotonic_ms(), Some(600));
+
+        // Past the first-token bound (1s) but still talking: the first-token
+        // bound is released and must not fire again, and the 1.2s gap is under
+        // the idle bound.
+        clock.advance_ms(1_200);
+        assert_eq!(progress.evaluate(&profile, deadline), None);
+
+        // A further 1s of silence crosses the 2s idle bound: that is the bound
+        // that owns a stall after output.
+        clock.advance_ms(1_000);
+        assert_eq!(
+            progress.evaluate(&profile, deadline),
+            Some(TimeoutKind::StreamIdleTimeout)
+        );
+        assert!(progress
+            .diagnostics(TimeoutKind::StreamIdleTimeout)
+            .first_visible_output_at_utc
+            .is_some());
+    }
+
+    /// The idle half of the split, on its own: thinking keeps a stream alive
+    /// across gaps that would otherwise read as a stall. The first-token bound
+    /// is pushed out of the way on purpose (visible output arrives first), so
+    /// this test only ever exercises the idle timer.
+    #[test]
+    fn reasoning_deltas_reset_the_idle_counter() {
+        let clock = Arc::new(ManualClock::default());
+        let progress = AttemptProgress::new(clock.clone());
+        let profile = TimeoutProfile {
+            attempt_timeout_ms: 60_000,
+            first_visible_output_timeout_ms: 1_000,
             stream_idle_timeout_ms: 2_000,
             ..TimeoutProfile::default()
         };
         let deadline = clock.now_utc().plus_seconds(60).unwrap();
 
-        // No meaningful chunk yet: the first-event bound fires.
-        clock.advance_ms(1_100);
-        assert_eq!(
-            progress.evaluate(&profile, deadline),
-            Some(TimeoutKind::FirstMeaningfulEventTimeout)
-        );
-
-        // An internal Started event is not progress.
+        // An internal Started event is not progress and cannot start the idle
+        // countdown.
         assert!(!progress.observe(&started()));
-        clock.advance_ms(1_100);
-        assert_eq!(
-            progress.evaluate(&profile, deadline),
-            Some(TimeoutKind::FirstMeaningfulEventTimeout)
-        );
-
-        // Reasoning progress keeps the stream alive past the first-event bound.
-        assert!(progress.observe(&reasoning("think")));
+        assert!(progress.observe(&text("hello")));
+        clock.advance_ms(1_500);
         assert_eq!(progress.evaluate(&profile, deadline), None);
 
-        // A 1.5s reasoning gap is under the idle bound; a further 2.1s is not.
+        // Thinking mid-stream still counts: a 1.5s reasoning gap is under the
+        // idle bound, a further 0.6s is not.
+        assert!(progress.observe(&reasoning("think")));
         clock.advance_ms(1_500);
         assert_eq!(progress.evaluate(&profile, deadline), None);
         clock.advance_ms(600);
@@ -589,13 +806,16 @@ mod tests {
         let progress = AttemptProgress::new(clock.clone());
         let profile = TimeoutProfile {
             attempt_timeout_ms: 10_000,
-            first_meaningful_event_timeout_ms: 5_000,
+            // Deliberately above the attempt ceiling: this stream never emits a
+            // visible token, so the point of the test is which of the two
+            // whole-attempt bounds gets there first.
+            first_visible_output_timeout_ms: 30_000,
             stream_idle_timeout_ms: 5_000,
             ..TimeoutProfile::default()
         };
         let deadline = clock.now_utc().plus_seconds(3_600).unwrap();
-        // Progress every second: neither first-event nor idle fires, but the
-        // attempt ceiling eventually does.
+        // Progress every second: neither first-visible-output nor idle fires,
+        // but the attempt ceiling eventually does.
         for _ in 0..10 {
             clock.advance_ms(1_000);
             progress.observe(&reasoning("tick"));
@@ -646,6 +866,10 @@ mod tests {
         assert!(diagnostics.first_byte_at_utc.is_some());
         assert!(diagnostics.first_meaningful_chunk_at_utc.is_some());
         assert!(diagnostics.last_meaningful_chunk_at_utc.is_some());
+        assert!(
+            diagnostics.first_visible_output_at_utc.is_some(),
+            "the text delta is the first thing the user could see"
+        );
         assert_eq!(diagnostics.kind, TimeoutKind::StreamIdleTimeout);
 
         let error = diagnostics.to_error("router stream idle timeout");

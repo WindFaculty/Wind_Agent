@@ -6,6 +6,7 @@
 //! switches, and it refuses to re-enter a route that was already abandoned for
 //! another candidate (no `A -> B -> A` ping-pong).
 
+use crate::domain::ProviderErrorKind;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
@@ -72,6 +73,24 @@ impl BudgetRejection {
             BudgetRejection::RouteAlreadyAbandoned => {
                 "route was already abandoned; refusing to re-enter it"
             }
+        }
+    }
+
+    /// How a rejection is classified when it *is* the reported outcome.
+    ///
+    /// A deadline is a timeout. Reporting it as a provider outage classifies the
+    /// request as `PROVIDER_INTERNAL`, which is a different fact: it says the
+    /// provider is broken rather than that the caller ran out of time, and it
+    /// hides the cause from every metric keyed on the public error code.
+    pub const fn error_kind(self) -> ProviderErrorKind {
+        match self {
+            BudgetRejection::DeadlineExceeded => ProviderErrorKind::Timeout,
+            // Every remaining rejection means "no compatible route left to try",
+            // which is what an exhausted service is.
+            BudgetRejection::TotalAttemptsExhausted
+            | BudgetRejection::ProviderSwitchesExhausted
+            | BudgetRejection::ModelSwitchesExhausted
+            | BudgetRejection::RouteAlreadyAbandoned => ProviderErrorKind::ServiceUnavailable,
         }
     }
 }
@@ -189,6 +208,30 @@ mod tests {
 
     fn route(instance: &str, provider: &str, model: &str) -> RouteKey {
         RouteKey::new(instance, provider, model)
+    }
+
+    /// G4.2: a deadline refusal is a timeout, not a provider outage. Reporting
+    /// it as `ServiceUnavailable` filed it as `PROVIDER_INTERNAL`, which says
+    /// the provider is broken rather than that the caller ran out of time.
+    #[test]
+    fn a_deadline_refusal_is_classified_as_a_timeout() {
+        assert_eq!(
+            BudgetRejection::DeadlineExceeded.error_kind(),
+            ProviderErrorKind::Timeout
+        );
+        for rejection in [
+            BudgetRejection::TotalAttemptsExhausted,
+            BudgetRejection::ProviderSwitchesExhausted,
+            BudgetRejection::ModelSwitchesExhausted,
+            BudgetRejection::RouteAlreadyAbandoned,
+        ] {
+            assert_eq!(
+                rejection.error_kind(),
+                ProviderErrorKind::ServiceUnavailable,
+                "{} means no compatible route was left to try",
+                rejection.reason()
+            );
+        }
     }
 
     #[test]

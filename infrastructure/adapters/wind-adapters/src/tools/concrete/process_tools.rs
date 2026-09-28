@@ -1,7 +1,9 @@
 //! Process tools: `exec`, `stdin`, `process_status` (G04-07).
 
 use crate::tools::concrete::object_schema;
+use crate::tools::concrete::DIRECTORY_HINT;
 use crate::tools::error::ToolError;
+use crate::tools::paths::relativize;
 use crate::tools::registry::{Tool, ToolOutcome, ToolRunContext};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -9,6 +11,7 @@ use wind_platform::process::{sanitized_environment, ProcessSpec};
 use wind_tooling::domain::{
     EffectStatus, PolicyClass, SideEffectClass, ToolDefinition, ToolOutputPolicy, ToolTimeoutPolicy,
 };
+use wind_workspace::ResolvedWorkspaceContext;
 
 const INLINE_CAP: u64 = 64 * 1024;
 const TOTAL_CAP: u64 = 10 * 1024 * 1024;
@@ -28,7 +31,7 @@ impl Tool for Exec {
                 json!({
                     "executable": {"type": "string", "minLength": 1},
                     "args": {"type": "array", "items": {"type": "string"}, "maxItems": 128},
-                    "cwd": {"type": "string"},
+                    "cwd": {"type": "string", "description": DIRECTORY_HINT},
                     "timeout_ms": {"type": "integer", "minimum": 1, "maximum": 900000},
                     "stdin": {"type": "string", "maxLength": 1048576},
                     "env": {
@@ -77,6 +80,10 @@ impl Tool for Exec {
             None | Some("") | Some(".") => Vec::new(),
             Some(path) => vec![path.to_string()],
         }
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize(arguments, "cwd", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {

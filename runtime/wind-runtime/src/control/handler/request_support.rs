@@ -74,7 +74,10 @@ pub(super) fn verify_plan(
     Ok(Some((command.to_string(), args)))
 }
 
-pub(super) fn to_value<T: serde::Serialize>(
+// `pub(crate)` rather than `pub(super)`: `control::usage` is a sibling module
+// (like `control::integration`) and needs the same encode and error mapping, so
+// the helpers live at the level that both can see instead of being re-declared.
+pub(crate) fn to_value<T: serde::Serialize>(
     request: &ControlRequest,
     value: &T,
 ) -> Result<Value, RuntimeError> {
@@ -115,7 +118,7 @@ pub(super) fn session_id_from_receipt(
     })
 }
 
-pub(super) fn map_app(request: &ControlRequest, app: AppError) -> RuntimeError {
+pub(crate) fn map_app(request: &ControlRequest, app: AppError) -> RuntimeError {
     let correlation = request.request_id.as_str();
     match app {
         AppError::Rejected(error) => error,

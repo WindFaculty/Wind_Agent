@@ -165,16 +165,17 @@ pub fn build_plan(analysis: &TaskAnalysis, request: PlanRequest) -> RetrievalPla
         .collect();
 
     if request.failure {
-        if !primary.iter().any(|need| need.level == Authority::L2) {
-            primary.push(RetrievalNeed {
+        // Every phase mix already carries L2, so a failure never adds a level:
+        // it records *why* L2 stays. Pushing a second L2 instead would make
+        // `primary` a tally rather than the level mix it claims to be.
+        match primary.iter_mut().find(|need| need.level == Authority::L2) {
+            Some(need) => {
+                need.reason = format!("{}; previous attempt failed: expand relations", need.reason);
+            }
+            None => primary.push(RetrievalNeed {
                 level: Authority::L2,
                 reason: "previous attempt failed: expand relations".to_string(),
-            });
-        } else {
-            primary.push(RetrievalNeed {
-                level: Authority::L2,
-                reason: "previous attempt failed: expand relations (L2)".to_string(),
-            });
+            }),
         }
     }
     if request.architectural_surprise {
@@ -328,5 +329,41 @@ mod tests {
         );
         assert!(plan.verification.is_empty());
         assert_eq!(plan.budget.max_files, 6);
+    }
+
+    /// `primary` is a level mix, not a tally: a replan after a failure must
+    /// not list the same authority twice. Every phase mix already contains
+    /// L2, so the failure signal has to be recorded on the existing need.
+    #[test]
+    fn a_failed_replan_never_duplicates_an_authority_level() {
+        for phase in AgentPhase::ALL {
+            let plan = build_plan(
+                &analysis(ScopeLevel::File, RiskProfile::low()),
+                PlanRequest {
+                    phase,
+                    failure: true,
+                    architectural_surprise: false,
+                },
+            );
+            let mut levels: Vec<Authority> = plan.primary.iter().map(|need| need.level).collect();
+            let before = levels.len();
+            levels.sort();
+            levels.dedup();
+            assert_eq!(
+                levels.len(),
+                before,
+                "{phase} replan duplicates a level: {:?}",
+                plan.primary
+            );
+            assert_eq!(
+                plan.primary
+                    .iter()
+                    .filter(|need| need.reason.contains("failed"))
+                    .count(),
+                1,
+                "{phase} must record the failure exactly once: {:?}",
+                plan.primary
+            );
+        }
     }
 }

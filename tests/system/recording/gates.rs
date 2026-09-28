@@ -10,7 +10,7 @@ use wind_capture::fixture;
 use wind_capture::segments::container;
 use wind_capture::segments::recovery;
 use wind_capture::{
-    AcceptanceThresholds, BufferLimits, CaptureConfig, CaptureWorker, DiskReserve,
+    AcceptanceThresholds, BufferLimits, CaptureConfig, CaptureError, CaptureWorker, DiskReserve,
     InMemorySegmentStore, QualityProfile, RecordingState, SegmentId, SegmentState, SegmentStore,
     StopReason,
 };
@@ -175,12 +175,26 @@ fn wa06_t03_a_host_crash_keeps_recording_and_control_paths_still_reach_capture()
         .expect("finalized on revoke");
     assert!(container::decode(&store.published(&finalized.segment_id).unwrap()).is_ok());
 
-    // Emergency stop is a second, independent control path.
+    // A stopped recording id is never reused: the ledger and metrics of a
+    // finished recording must survive a second start attempt.
+    let reused = fixture::spec("ses_t03", true);
+    assert!(matches!(
+        worker.start(&mut store, &reused, &grants, "req_reuse", 800),
+        Err(CaptureError::RecordingExists { .. })
+    ));
+    assert_eq!(
+        worker.status("ses_t03", 800).unwrap().stop_reason,
+        Some(StopReason::GrantRevoked),
+        "the revoked recording is still there after the refused reuse"
+    );
+
+    // Emergency stop is a second, independent control path, on its own recording.
+    let second = fixture::spec("ses_t03_b", true);
     worker
-        .start(&mut store, &spec, &grants, "req_start_2", 800)
+        .start(&mut store, &second, &grants, "req_start_2", 800)
         .unwrap();
-    worker.emergency_stop(&mut store, "ses_t03", 900).unwrap();
-    let status = worker.status("ses_t03", 900).unwrap();
+    worker.emergency_stop(&mut store, "ses_t03_b", 900).unwrap();
+    let status = worker.status("ses_t03_b", 900).unwrap();
     assert_eq!(status.stop_reason, Some(StopReason::EmergencyStop));
 }
 
@@ -298,7 +312,7 @@ fn wa06_t05_a_long_burst_stays_bounded_and_is_scored_by_the_profile_oracle() {
         now += 100;
     }
 
-    worker.verify_finalized(&store, "ses_t05").unwrap();
+    worker.verify_finalized(&mut store, "ses_t05").unwrap();
     let metrics = worker.run_metrics("ses_t05", now).unwrap();
     assert_eq!(metrics.total_frames, burst);
     assert_eq!(metrics.dropped_frames, dropped);

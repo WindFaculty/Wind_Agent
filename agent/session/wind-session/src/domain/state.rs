@@ -25,6 +25,14 @@ impl SessionState {
     }
 }
 
+// `SessionState::Failed` is a RESERVED value, not a missing implementation.
+// It is read (persisted rows, `session.failed` in `history/projection.rs`) and
+// treated as terminal, but no `SessionCommand` produces it: a session only ends
+// as `COMPLETED` or `CANCELLED`. It exists so a future `session.fail` command
+// has a wire value to target without changing the persisted vocabulary. Do not
+// read `FAILED` as "this session failed today" — nothing in the codebase can
+// write it yet. `no_command_produces_failed_state` (below) pins that.
+
 wind_kernel::string_enum!(
     /// Whether a session starts fresh or attaches to existing workspace state.
     SessionMode {
@@ -94,10 +102,22 @@ fn invalid_transition(from: SessionState, command: SessionCommand) -> wind_kerne
     wind_kernel::DomainError::Conflict { reason }
 }
 
-/// Evaluate a session lifecycle command against the authoritative state.
+/// Evaluate an IN-PLACE session lifecycle command against the authoritative
+/// state.
 ///
-/// `Fork` is special: it creates a *new* session in `CREATED` and never mutates
-/// the source, so it is legal from any existing source state at G02.
+/// # `Fork` is deliberately not accepted
+///
+/// Forking mints a *new* `SessionId` and inserts a *new* `CREATED` row; the
+/// source row is never written. There is therefore no `(from -> to)` pair to
+/// return, and this function has no way to name the new session. Returning
+/// `(Created, false)` here would invite a caller to write `CREATED` over the
+/// source row — which is exactly what `apply_command` used to do, overwriting an
+/// `ACTIVE` session with a bogus `CREATED` and emitting an empty `session.forked`
+/// event on the source's stream.
+///
+/// Forking goes through [`crate::lifecycle::SessionService::fork_session`],
+/// which loads the source, checks ownership and inserts the child row.
+/// `apply_command` rejects it before reading anything.
 pub fn session_transition(
     from: SessionState,
     command: SessionCommand,
@@ -110,11 +130,23 @@ pub fn session_transition(
         Cmd::Resume if from == St::Paused => (St::Active, false),
         Cmd::Complete if from == St::Active => (St::Completed, false),
         Cmd::Cancel if matches!(from, St::Active | St::Paused) => (St::Cancelled, false),
-        Cmd::Fork => (St::Created, false),
+        Cmd::Fork => return Err(fork_is_not_an_in_place_transition()),
         Cmd::Archive if from.is_terminal() || from == St::Paused => (from, true),
         _ => return Err(invalid_transition(from, command)),
     };
     Ok(SessionTransition { state, archived })
+}
+
+/// The rejection every in-place entry point must return for `Fork`.
+///
+/// Kept in the domain module so `session_transition` and `apply_command` cannot
+/// drift into disagreeing about why a fork was refused.
+pub fn fork_is_not_an_in_place_transition() -> wind_kernel::DomainError {
+    wind_kernel::DomainError::Conflict {
+        reason: "SESSION_FORK_NOT_IN_PLACE: fork creates a new session and must go through \
+                  SessionService::fork_session, not an in-place lifecycle command"
+            .to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -163,12 +195,57 @@ mod tests {
                 .state,
             SessionState::Paused
         );
-        assert_eq!(
-            session_transition(SessionState::Active, SessionCommand::Fork)
-                .unwrap()
-                .state,
-            SessionState::Created
-        );
+    }
+
+    /// `Fork` must never resolve to an in-place state: returning `Created` here
+    /// is what let `apply_command` write `CREATED` over a live source session.
+    #[test]
+    fn fork_is_rejected_as_an_in_place_transition() {
+        for from in SessionState::ALL {
+            let error = session_transition(*from, SessionCommand::Fork).unwrap_err();
+            let wind_kernel::DomainError::Conflict { reason } = error else {
+                panic!("{from} + Fork must be a Conflict");
+            };
+            assert!(
+                reason.starts_with("SESSION_FORK_NOT_IN_PLACE"),
+                "{from} + Fork: {reason}"
+            );
+        }
+    }
+
+    /// `SessionState::Failed` is reserved: nothing may produce it yet, so a
+    /// future `session.fail` command has to be a conscious addition rather than
+    /// an accident. If this test starts failing, a Fail command landed — update
+    /// the `SessionState::Failed` note at the same time.
+    ///
+    /// Illegal pairs are skipped (they return `Err`, which is also not
+    /// "producing FAILED"), and `Archive` is skipped because it is
+    /// state-preserving and legitimately carries `FAILED` through unchanged.
+    #[test]
+    fn no_command_produces_failed_state() {
+        for from in SessionState::ALL {
+            for command in [
+                SessionCommand::Start,
+                SessionCommand::Pause,
+                SessionCommand::Resume,
+                SessionCommand::Complete,
+                SessionCommand::Cancel,
+                SessionCommand::Archive,
+            ] {
+                let Ok(transition) = session_transition(*from, command) else {
+                    continue;
+                };
+                if *from == SessionState::Failed {
+                    continue;
+                }
+                assert_ne!(
+                    transition.state,
+                    SessionState::Failed,
+                    "{from} + {} must not produce FAILED",
+                    command.as_str()
+                );
+            }
+        }
     }
 
     #[test]

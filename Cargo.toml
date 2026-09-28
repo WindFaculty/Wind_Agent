@@ -38,6 +38,7 @@ members = [
     "features/research/wind-integration-research",
     "features/film/meshy/wind-integration-meshy",
     "features/film/blender/wind-integration-blender",
+    "features/film/resolve/wind-integration-resolve",
 ]
 
 [workspace.package]
@@ -131,6 +132,7 @@ wind-integration-unreal = { path = "features/film/unreal/wind-integration-unreal
 wind-integration-research = { path = "features/research/wind-integration-research" }
 wind-integration-meshy = { path = "features/film/meshy/wind-integration-meshy" }
 wind-integration-blender = { path = "features/film/blender/wind-integration-blender" }
+wind-integration-resolve = { path = "features/film/resolve/wind-integration-resolve" }
 
 [profile.dev]
 debug = "line-tables-only"

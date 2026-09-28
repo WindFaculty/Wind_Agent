@@ -4,15 +4,26 @@ id = "memory"
 root = "agent/memory"
 crates = ["agent/memory/wind-memory"]
 public_entrypoints = ["wind-memory"]
-owned_tables = ["memory_entries", "evidence_links"]
+# Crate này không tạo bảng nào trong schema SQLite.
+# grep -rn "memory_entries\|evidence_links" migrations/ -> 0 hit.
+# Lesson sống trong BTreeMap in-memory (src/lessons/mod.rs:308), không adapter nào persist.
+owned_tables = []
+# Tên thật của state machine trong source:
+#   LessonStatus   -> src/lessons/mod.rs:17
+#   BundleStatus   -> src/collection/mod.rs:52
+#   Classification -> src/collection/privacy.rs:36
+# (Tên cũ evidence_collection/lesson_lifecycle/memory_retrieval/memory_invalidation
+#  chỉ còn sót trong ARCHITECTURE.md, đã sửa.)
 owned_state_machines = [
-  "evidence_collection",
-  "lesson_lifecycle",
-  "memory_retrieval",
-  "memory_invalidation",
+  "LessonStatus",
+  "BundleStatus",
+  "Classification",
 ]
+# Chưa có production call site: grep "wind_memory" trong agent/wind-agent/src và
+# agent/context/wind-context/src ra 0 hit. Xem ARCHITECTURE.md mục "Trạng thái wiring".
 dependencies = ["kernel"]
 test_commands = [
   "cargo test -p wind-memory --locked",
-  "cargo test -p wind-runtime --test memory_skills_gates --locked",
+  # Thiếu --features system-gates thì cargo lỗi "target requires the features".
+  "cargo test -p wind-runtime --features system-gates --test memory_skills_gates --locked",
 ]

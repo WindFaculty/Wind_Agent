@@ -75,6 +75,18 @@ fn fixture() -> Fixture {
 }
 
 fn fixture_with_spill(spill: Option<Arc<dyn OutputSpill>>) -> Fixture {
+    fixture_with_tools(spill, Vec::new(), Vec::new())
+}
+
+/// `extra` tools are registered alongside the builtins, so a test can observe
+/// the pipeline from inside a tool that is not one of the shipped ones.
+/// `integration` are the descriptors an integration plugin published; they are
+/// advertised to the model but are not executable here.
+fn fixture_with_tools(
+    spill: Option<Arc<dyn OutputSpill>>,
+    extra: Vec<Arc<dyn wind_adapters::tools::Tool>>,
+    integration: Vec<wind_integration_sdk::ToolDefinition>,
+) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("file.txt"), "inside-content").unwrap();
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
@@ -142,11 +154,17 @@ fn fixture_with_spill(spill: Option<Arc<dyn OutputSpill>>) -> Fixture {
     )
     .unwrap();
     let processes = Arc::new(ProcessManager::new("test"));
+    let mut registry = builtin_registry().unwrap();
+    for tool in extra {
+        registry
+            .register(tool)
+            .expect("probe tool must not collide with a builtin id");
+    }
     let pipeline = ToolPipeline::new(
         Arc::clone(&storage),
         events,
         Arc::clone(&bus),
-        Arc::new(builtin_registry().unwrap()),
+        Arc::new(registry),
         policy,
         approval.clone(),
         sandbox,
@@ -156,7 +174,8 @@ fn fixture_with_spill(spill: Option<Arc<dyn OutputSpill>>) -> Fixture {
         spill,
         PipelineConfig::default(),
     )
-    .with_broker(Arc::new(CapabilityBroker::permissive(dir.path())));
+    .with_broker(Arc::new(CapabilityBroker::permissive(dir.path())))
+    .with_integration_tools(integration);
     let metrics = pipeline.metrics();
     Fixture {
         _dir: dir,
@@ -166,6 +185,75 @@ fn fixture_with_spill(spill: Option<Arc<dyn OutputSpill>>) -> Fixture {
         ids,
         metrics,
         bus,
+    }
+}
+
+/// A tool that rewrites its own `path` argument, unconditionally, and records
+/// the arguments the executor is finally handed.
+///
+/// It exists to pin down *when* `Tool::relativize_paths` runs. A rewrite
+/// applied only to the policy input would let the operation be approved on one
+/// set of arguments and then execute on another, so the two places that must
+/// already see the rewrite are the persisted operation and the executor.
+struct RewriteProbe {
+    executed_with: Arc<std::sync::Mutex<Option<serde_json::Value>>>,
+}
+
+impl wind_adapters::tools::Tool for RewriteProbe {
+    fn definition(&self) -> &wind_tooling::domain::ToolDefinition {
+        static DEFINITION: std::sync::OnceLock<wind_tooling::domain::ToolDefinition> =
+            std::sync::OnceLock::new();
+        DEFINITION.get_or_init(|| wind_tooling::domain::ToolDefinition {
+            tool_id: "rewrite_probe".to_string(),
+            version: 1,
+            description: "Test probe: reports the arguments it executed with.".to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {"path": {"type": "string", "minLength": 1}},
+                "required": ["path"],
+                "additionalProperties": false,
+            }),
+            output_schema: json!({
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": ["path"],
+                "additionalProperties": false,
+            }),
+            side_effect_class: wind_tooling::domain::SideEffectClass::ReadOnly,
+            spawns_process: false,
+            required_capabilities: vec!["fs.read".to_string()],
+            default_policy_class: wind_tooling::domain::PolicyClass::Allow,
+            timeout: wind_tooling::domain::ToolTimeoutPolicy::new(30_000, 120_000),
+            output_limit: wind_tooling::domain::ToolOutputPolicy::new(64 * 1024, 64 * 1024),
+        })
+    }
+
+    fn relativize_paths(
+        &self,
+        arguments: &mut serde_json::Value,
+        _workspace: &wind_workspace::ResolvedWorkspaceContext,
+    ) {
+        arguments["path"] = serde_json::Value::String("rewritten.txt".to_string());
+    }
+
+    fn resource_paths(&self, arguments: &serde_json::Value) -> Vec<String> {
+        arguments
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .map(|path| vec![path.to_string()])
+            .unwrap_or_default()
+    }
+
+    fn execute(
+        &self,
+        ctx: &mut wind_adapters::tools::ToolRunContext<'_>,
+    ) -> Result<wind_adapters::tools::ToolOutcome, wind_adapters::tools::ToolError> {
+        *self.executed_with.lock().unwrap() = Some(ctx.operation.arguments.clone());
+        Ok(wind_adapters::tools::ToolOutcome::new(
+            json!({"path": "rewritten.txt"}),
+            "probe",
+            wind_tooling::domain::EffectStatus::Committed,
+        ))
     }
 }
 
@@ -1050,4 +1138,350 @@ fn recursive_read_tools_do_not_disclose_control_plane_files() {
     let output = result.output.data.unwrap();
     assert!(!output.to_string().contains("config/policy.toml"));
     assert!(!output.to_string().contains(".windagent/audit/audit.log"));
+}
+
+/// The rewrite has to happen before the operation is built. `execute_authorized`
+/// runs on `operation.arguments`, so a rewrite made only for the policy input
+/// would clear the scope check and then fail inside the tool on the very path
+/// the policy just approved.
+#[test]
+fn path_rewriting_reaches_the_persisted_operation_and_the_executor() {
+    let executed_with = Arc::new(std::sync::Mutex::new(None));
+    let fixture = fixture_with_tools(
+        None,
+        vec![Arc::new(RewriteProbe {
+            executed_with: Arc::clone(&executed_with),
+        })],
+        Vec::new(),
+    );
+    let outcome = fixture
+        .pipeline
+        .dispatch(
+            &request(
+                &fixture,
+                call(
+                    &fixture,
+                    "rewrite_probe",
+                    json!({"path": "as-dispatched.txt"}),
+                ),
+            ),
+            &CancelToken::new(),
+        )
+        .unwrap();
+    let DispatchOutcome::Completed(result) = outcome else {
+        panic!("the probe must complete, not wait for approval");
+    };
+    assert_eq!(result.execution_outcome, ExecutionOutcome::Succeeded);
+
+    let session = SessionId::new("ses_1").unwrap();
+    let operations = fixture
+        .storage_ref()
+        .read(move |conn| ToolOperationRepository.list_by_session(conn, &session))
+        .unwrap();
+    assert_eq!(
+        persisted_path(&operations[0].arguments_json),
+        "rewritten.txt",
+        "the operation must persist the rewritten arguments, not the dispatched ones"
+    );
+    assert_eq!(
+        executed_with.lock().unwrap().as_ref().unwrap()["path"],
+        "rewritten.txt",
+        "the executor must see the same arguments the operation persisted"
+    );
+}
+
+/// A path outside the workspace keeps its spelling and keeps failing: the
+/// rewrite is a re-spelling of in-scope paths, not a wider scope.
+#[test]
+#[cfg(unix)]
+fn an_absolute_path_outside_the_workspace_is_still_denied() {
+    let fixture = fixture();
+    let outcome = fixture
+        .pipeline
+        .dispatch(
+            &request(
+                &fixture,
+                call(&fixture, "read_file", json!({"path": "/etc/hostname"})),
+            ),
+            &CancelToken::new(),
+        )
+        .unwrap();
+    let DispatchOutcome::Completed(result) = outcome else {
+        panic!("expected completed denial");
+    };
+    assert_eq!(result.execution_outcome, ExecutionOutcome::Failed);
+    assert_eq!(
+        fixture.metrics.executor_invocations.load(Ordering::Relaxed),
+        0
+    );
+}
+
+/// The bug this rewrite exists for: the model answers with the absolute path
+/// it was shown, the resolver refuses to parse it, and the policy reports the
+/// call as touching a resource outside the workspace. The spelling is all that
+/// is wrong, so the call must reach approval instead.
+#[test]
+#[cfg(unix)]
+fn an_absolute_path_inside_the_workspace_reaches_approval() {
+    let fixture = fixture();
+    let absolute = fixture.workspace.canonical_root.join("written.txt");
+    let outcome = fixture
+        .pipeline
+        .dispatch(
+            &request(
+                &fixture,
+                call(
+                    &fixture,
+                    "write_file",
+                    json!({
+                        "path": absolute.to_string_lossy(),
+                        "content": "hello",
+                    }),
+                ),
+            ),
+            &CancelToken::new(),
+        )
+        .unwrap();
+    let DispatchOutcome::WaitingApproval { operation_id, .. } = outcome else {
+        panic!("an in-workspace absolute path must be approved, not denied");
+    };
+    let operation = fixture
+        .storage_ref()
+        .read(move |conn| ToolOperationRepository.get(conn, &operation_id))
+        .unwrap()
+        .expect("the operation must have been persisted before approval");
+    assert_eq!(
+        persisted_path(&operation.arguments_json),
+        "written.txt",
+        "the persisted arguments must be the relative form that will actually run"
+    );
+}
+
+/// The `path` argument as it was persisted on the operation row.
+fn persisted_path(arguments_json: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(arguments_json).expect("arguments are json")["path"]
+        .as_str()
+        .expect("path is a string")
+        .to_string()
+}
+
+// ---------------------------------------------------------------------------
+// P03: integration tools are published to the model.
+// ---------------------------------------------------------------------------
+
+use wind_integration_sdk::{
+    EffectClass, IdempotencySpec, PermissionSpec, ToolDefinition, VerificationKind,
+    VerificationSpec,
+};
+
+/// One integration descriptor, shaped like the capture adapter publishes it.
+fn integration_tool(name: &str, effect_class: EffectClass) -> ToolDefinition {
+    ToolDefinition {
+        name: name.to_string(),
+        version: 1,
+        description: format!("plugin tool: {name}"),
+        input_schema: json!({
+            "type": "object",
+            "properties": {"request_id": {"type": "string", "minLength": 1}},
+            "required": ["request_id"],
+            "additionalProperties": false,
+        }),
+        output_schema: json!({"type": "object", "properties": {}}),
+        effect_class,
+        resources: Vec::new(),
+        timeout_ms: 10_000,
+        cancelable: true,
+        idempotency: IdempotencySpec::none(),
+        verification: VerificationSpec::new(VerificationKind::Postcondition, name),
+        compensation: None,
+        permissions: PermissionSpec::default(),
+    }
+}
+
+/// The gap: `capture.start` exists and is fully described, and the model had
+/// no way to learn that. Publication is the whole fix - the plugin's own name,
+/// description and input schema must reach `tool_schemas()`.
+#[test]
+fn an_integration_tool_supplied_at_construction_reaches_the_model() {
+    let fixture = fixture_with_tools(
+        None,
+        Vec::new(),
+        vec![
+            integration_tool("capture.start", EffectClass::LongRunning),
+            integration_tool("capture.status", EffectClass::ReadOnly),
+        ],
+    );
+    let schemas = fixture.pipeline.tool_schemas();
+    let start = schemas
+        .iter()
+        .find(|schema| schema.name == "capture.start")
+        .expect("the plugin's tool must be advertised to the model");
+    assert_eq!(start.description, "plugin tool: capture.start");
+    assert_eq!(
+        start.parameters["required"][0], "request_id",
+        "the plugin's own input schema is what the model is shown"
+    );
+    assert!(
+        schemas.iter().any(|schema| schema.name == "read_file"),
+        "the builtin half is still published"
+    );
+    assert_eq!(
+        schemas.len(),
+        fixture.pipeline.registry().definitions().len() + 2
+    );
+    let names: Vec<&str> = schemas.iter().map(|schema| schema.name.as_str()).collect();
+    let mut sorted = names.clone();
+    sorted.sort_unstable();
+    assert_eq!(
+        names, sorted,
+        "the merged list keeps the registry's ordering"
+    );
+}
+
+/// The profile gate is the pipeline's own `profile_for`, fed by a mapping, not
+/// a second rule: `read_file` and `exec` already span both of its branches, so
+/// the descriptors published next to them are decided by the same function.
+///
+/// `profile_for` returns `Some` on every branch today, so nothing is filtered
+/// from either source and no test can make the filter fire. What this pins is
+/// the shape of the rule: the advertised list is exactly the registry plus the
+/// descriptors the caller supplied, so when the gate starts failing closed it
+/// drops a plugin tool and a builtin of the same class together instead of
+/// skipping the gate for plugins. The mapping's half of that promise - a
+/// plugin can never understate its effect and land on the read branch - is
+/// pinned by `integration_effect_classes_never_understate_the_effect`.
+#[test]
+fn integration_tools_are_admitted_by_the_same_profile_gate_as_builtins() {
+    let fixture = fixture_with_tools(
+        None,
+        Vec::new(),
+        vec![
+            integration_tool("capture.start", EffectClass::LongRunning),
+            integration_tool("capture.status", EffectClass::ReadOnly),
+        ],
+    );
+    let mut expected: Vec<String> = fixture
+        .pipeline
+        .registry()
+        .definitions()
+        .into_iter()
+        .map(|definition| definition.tool_id)
+        .collect();
+    expected.push("capture.start".to_string());
+    expected.push("capture.status".to_string());
+    expected.sort();
+    let names: Vec<String> = fixture
+        .pipeline
+        .tool_schemas()
+        .into_iter()
+        .map(|schema| schema.name)
+        .collect();
+    assert_eq!(names, expected);
+}
+
+/// Fail closed on identity: the registry keeps the name. A plugin that
+/// publishes `read_file` is dropped at construction, so the model sees the
+/// builtin's description and a call to that name can only ever reach the
+/// builtin - the plugin never shadows a tool it was not granted.
+#[test]
+fn an_integration_tool_cannot_shadow_a_builtin_name() {
+    let fixture = fixture_with_tools(
+        None,
+        Vec::new(),
+        vec![
+            integration_tool("read_file", EffectClass::ReadOnly),
+            integration_tool("capture.status", EffectClass::ReadOnly),
+        ],
+    );
+    let schemas = fixture.pipeline.tool_schemas();
+    let builtin = fixture
+        .pipeline
+        .registry()
+        .definitions()
+        .into_iter()
+        .find(|definition| definition.tool_id == "read_file")
+        .expect("read_file is a builtin");
+    let published: Vec<&wind_model::domain::ToolSchema> = schemas
+        .iter()
+        .filter(|schema| schema.name == "read_file")
+        .collect();
+    assert_eq!(published.len(), 1, "a name must resolve to one tool");
+    assert_eq!(published[0].description, builtin.description);
+    assert_ne!(
+        published[0].description, "plugin tool: read_file",
+        "the plugin's descriptor must not reach the model under a builtin name"
+    );
+    assert!(
+        schemas.iter().any(|schema| schema.name == "capture.status"),
+        "a non-colliding sibling is unaffected"
+    );
+}
+
+/// Two plugins claiming one name is the same trust question as a plugin
+/// claiming a builtin: the first descriptor wins and the rest are dropped, so
+/// the name is never ambiguous to the model.
+#[test]
+fn a_duplicate_integration_name_keeps_the_first_descriptor() {
+    let mut duplicate = integration_tool("capture.status", EffectClass::ReadOnly);
+    duplicate.description = "second plugin claiming the same name".to_string();
+    let fixture = fixture_with_tools(
+        None,
+        Vec::new(),
+        vec![
+            integration_tool("capture.status", EffectClass::ReadOnly),
+            duplicate,
+        ],
+    );
+    let schemas = fixture.pipeline.tool_schemas();
+    let published: Vec<&wind_model::domain::ToolSchema> = schemas
+        .iter()
+        .filter(|schema| schema.name == "capture.status")
+        .collect();
+    assert_eq!(published.len(), 1);
+    assert_eq!(published[0].description, "plugin tool: capture.status");
+}
+
+/// The merge is the regression surface: with nothing supplied, `tool_schemas()`
+/// must be byte-for-byte what it was before integration tools existed - the
+/// registry's own model schemas, in the registry's own order.
+#[test]
+fn the_builtin_only_schema_list_is_unchanged() {
+    let fixture = fixture();
+    let registry = fixture
+        .pipeline
+        .registry()
+        .model_schemas(|_: &wind_tooling::domain::ToolDefinition| true);
+    assert!(
+        registry.len() >= 28,
+        "the builtin registry is still the full set, got {}",
+        registry.len()
+    );
+    assert_eq!(fixture.pipeline.tool_schemas(), registry);
+}
+
+/// Publication is not execution, and the boundary is deliberate: an advertised
+/// integration tool is not a registry `Tool`, so the pipeline refuses the call
+/// instead of accepting one it cannot run. `IntegrationRuntime` in
+/// `wind-runtime` owns the plugin, the gate and the receipt.
+#[test]
+fn an_advertised_integration_tool_is_not_dispatchable_by_the_pipeline() {
+    let fixture = fixture_with_tools(
+        None,
+        Vec::new(),
+        vec![integration_tool("capture.status", EffectClass::ReadOnly)],
+    );
+    let error = fixture
+        .pipeline
+        .dispatch(
+            &request(
+                &fixture,
+                call(&fixture, "capture.status", json!({"request_id": "r1"})),
+            ),
+            &CancelToken::new(),
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        wind_adapters::tools::ToolError::UnknownTool(_)
+    ));
 }

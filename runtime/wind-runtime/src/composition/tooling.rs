@@ -292,6 +292,7 @@ impl Tooling {
         intelligence: Option<Arc<WorkspaceIntelligence>>,
         context_planner: Option<Arc<IntelligencePlanner>>,
         mutation_gate: Option<Arc<dyn wind_agent::MutationGatePort>>,
+        integration_tools: Vec<wind_integration_sdk::ToolDefinition>,
     ) -> Result<Self, AppError> {
         let config = ToolingConfig::load(workspace_root)?;
         let processes = broker.process_manager();
@@ -356,6 +357,13 @@ impl Tooling {
         // P03: every dispatch routes its decision and audit through the one
         // shared broker, so tool effects cannot bypass the capability authority.
         pipeline = pipeline.with_broker(Arc::clone(&broker));
+        // Plugin tools reach the model through the same gate as the builtins.
+        // Publication is not execution: a dispatched integration call still
+        // goes out through the integration host, so nothing here can run a
+        // plugin effect behind the broker's back.
+        if !integration_tools.is_empty() {
+            pipeline = pipeline.with_integration_tools(integration_tools);
+        }
         let pipeline = Arc::new(pipeline);
         let dispatch = Arc::new(DispatchAdapter::new(Arc::clone(&pipeline)));
         let repository = Arc::new(StorageTurnRepository::new(

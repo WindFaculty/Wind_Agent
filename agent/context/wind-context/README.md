@@ -19,7 +19,7 @@ an adapter-mapped `ArchitectureFacts` bundle and never touches the filesystem.
 
 | IF YOU NEED TO CHANGE | Open |
 |---|---|
-| Delegation proposals + compaction contract (WA04) | `src/planning/` |
+| Delegation task-graph proposals + compaction contract (WA04) — **không phải** `src/planner/` | `src/planning/mod.rs` |
 | Canonical message list / system-vs-history rules | `src/context_builder.rs` |
 | Truncation policy (reject vs drop oldest history) | `src/context_builder.rs` |
 | Token estimate (bytes/4) and input budget math | `src/budget/token_budget.rs` |
@@ -36,6 +36,7 @@ an adapter-mapped `ArchitectureFacts` bundle and never touches the filesystem.
 | Deterministic compaction order (P19.5) | `src/pack/compact.rs` |
 | Pack construction from evidence/work-set/architecture (P19.1) | `src/pack/build.rs` |
 | Agent phase vocabulary (P16.5/P18.7) | `src/agent_phase.rs` |
+| — hết vùng `src/planner/`, xem phân biệt `planner/` vs `planning/` bên dưới — | — |
 | Task intent classification (P18.1) | `src/planner/intent.rs` |
 | Task scope S0..S4 (P18.1) | `src/planner/scope.rs` |
 | Risk dimensions and severity (P18.2) | `src/planner/risk.rs` |
@@ -46,15 +47,28 @@ an adapter-mapped `ArchitectureFacts` bundle and never touches the filesystem.
 | Instruction precedence scopes (product → workspace → session → task/turn) | `src/instruction/scope.rs` |
 | Instruction ordering invariant + `source_ref` provenance | `src/instruction/set.rs` |
 | Re-export surface của crate (một import duy nhất) | `src/lib.rs` |
-| Agent-facing port contract (`ContextPort`) | `agent/wind-agent/src/ports/context_port.rs` |
+| Agent-facing port contract (`ContextPort`) | `agent/wind-agent/src/ports/context_port/mod.rs` |
 | Adapter mapping agent port → this engine | `infrastructure/adapters/wind-adapters/src/agent/context.rs` |
 | Adapter mapping index facts → planner `ArchitectureFacts` (P18.4) | `infrastructure/adapters/wind-adapters/src/intelligence/architecture.rs` |
 | Durable working-set store over SQLite (P19.3) | `infrastructure/adapters/wind-adapters/src/agent/working_set.rs` |
-| History rows / turn messages storage | `agent/wind-agent/src/ports/turn_repository.rs` + `infrastructure/adapters/wind-adapters/src/persistence/agent/` |
+| History rows / turn messages storage | `agent/wind-agent/src/ports/turn_repository/port.rs` + `infrastructure/adapters/wind-adapters/src/persistence/agent/` |
 | P16 acceptance suite (7 invariants) | `tests/evidence_foundation.rs` |
 | P18 acceptance suite (planner exit gate) | `tests/context_planner.rs` |
 | P19 acceptance suite (pack + durable working set) | `tests/context_pack.rs` |
 | Canonical assembly + truncation regression | `tests/context_assembly.rs` |
+
+### `src/planner/` khác `src/planning/` — hai thư mục, hai việc
+
+Bảng trên có **hai** thư mục tên gần giống nhau, cùng cấp, không liên quan:
+
+| Thư mục | Mố | Câu hỏi trả lời | Không thuộc về |
+|---|---|---|---|
+| `src/planner/` | P18 | "Với task text này, cần đọc file/symbol nào?" — intent, scope S0..S4, risk, L3 architecture, `RetrievalPlan` | không đề xuất task graph, không compaction |
+| `src/planning/` | WA04.P4.T3/T4 | "Chia task graph thế nào và nén context thế nào?" — `ProposedTask`, delegation proposals, compaction contract | không phân tích task text, không chọn file để đọc |
+
+`planner/` **đọc** task text và sinh ra *danh sách cần đọc*; `planning/` **nhận**
+task graph đã được scheduler validate rồi định nghĩa cách nén nó. Sửa nhầm hai
+chỗ này là hai lỗi khác nhau, không phải một.
 
 ## Ownership
 

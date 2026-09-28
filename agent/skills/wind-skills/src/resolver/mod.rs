@@ -1,10 +1,13 @@
 //! Skill resolver (WA08.P3.T2).
 //!
-//! The resolver turns a set of manifests into an immutable [`ResolvedSet`]
-//! that a task or release pins. Every rejection carries the dependency path so
-//! a driver can explain *why* the set does not resolve: a missing tool, an
-//! incompatible version, a hash mismatch, a dependency cycle or an
-//! exclusive-tool conflict.
+//! The resolver turns a set of manifests into an immutable [`ResolvedSet`].
+//! Every rejection carries the dependency path so a driver can explain *why* the
+//! set does not resolve: a missing tool, an incompatible version, a hash
+//! mismatch, a dependency cycle or an exclusive-tool conflict.
+//!
+//! The pin format inside a [`ResolvedSet`] is `id@version#digest`, but **no
+//! task or release stores that set today** — nothing in this crate is on the
+//! turn execution path. See the "Wiring status" section in `lib.rs`.
 
 use std::collections::BTreeMap;
 
@@ -110,7 +113,8 @@ impl ResolvedSet {
         &self.order
     }
 
-    /// Digest of the whole set; the value a release records.
+    /// Digest of the whole set. No release records it yet — see the wiring
+    /// status in `lib.rs`.
     pub fn digest(&self) -> &str {
         &self.digest
     }
@@ -173,9 +177,9 @@ pub fn resolve(
                 manifests
                     .get(&dependency.id)
                     .copied()
-                    .ok_or_else(|| SkillError::MissingTool {
+                    .ok_or_else(|| SkillError::MissingSkill {
                         skill: manifest.id.clone(),
-                        tool: dependency.id.clone(),
+                        dependency: dependency.id.clone(),
                         path: dependency_path(&manifests, roots, &manifest.id),
                     })?;
             if dep.version != dependency.version {
@@ -268,14 +272,19 @@ fn visit(
         return Err(SkillError::DependencyCycle { path });
     }
 
-    let manifest = manifests
-        .get(id)
-        .copied()
-        .ok_or_else(|| SkillError::MissingTool {
-            skill: visiting.last().cloned().unwrap_or_default(),
-            tool: id.to_string(),
-            path: visiting.clone(),
-        })?;
+    let manifest = match manifests.get(id).copied() {
+        Some(manifest) => manifest,
+        // A root that is not in the graph is a caller mistake, not a tool gap:
+        // name it as the missing skill it is.
+        None if visiting.is_empty() => return Err(SkillError::NotFound(id.to_string())),
+        None => {
+            return Err(SkillError::MissingSkill {
+                skill: visiting.last().cloned().unwrap_or_default(),
+                dependency: id.to_string(),
+                path: visiting.clone(),
+            })
+        }
+    };
 
     visiting.push(id.to_string());
     for dependency in &manifest.dependencies {
@@ -338,9 +347,24 @@ pub fn digest(manifest: &SkillManifest) -> String {
     format!("{:x}", hasher.finalize())
 }
 
+/// Digest of the whole set. The value a release *would* record; no release
+/// carries it today (see the wiring status in `lib.rs`).
+///
+/// The pins are hashed in a canonical order, so the digest identifies the
+/// *set* and not the order the roots happened to be declared in. Without this,
+/// the same package resolved from two equivalent root lists would produce two
+/// digests, and every cache, pin and receipt comparison between them would
+/// disagree about whether anything changed.
 fn set_digest(pins: &[SkillPin]) -> String {
+    let mut canonical: Vec<&SkillPin> = pins.iter().collect();
+    canonical.sort_by(|left, right| {
+        left.id
+            .cmp(&right.id)
+            .then_with(|| left.version.cmp(&right.version))
+            .then_with(|| left.digest.cmp(&right.digest))
+    });
     let mut hasher = Sha256::new();
-    for pin in pins {
+    for pin in canonical {
         hasher.update(pin.id.as_bytes());
         hasher.update(b"@");
         hasher.update(pin.version.as_bytes());
@@ -352,127 +376,4 @@ fn set_digest(pins: &[SkillPin]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::manifest::tests::base_manifest;
-    use crate::manifest::{SkillDependency, ToolRequirement};
-
-    fn env() -> ResolverEnvironment {
-        let mut env = ResolverEnvironment::new("1.0.0");
-        env.tools
-            .insert(AvailableTool::new("repo.read", 1, "hash-read"));
-        env
-    }
-
-    #[test]
-    fn a_simple_set_resolves_deterministically() {
-        let mut leaf = base_manifest("leaf");
-        leaf.description = "leaf".to_string();
-        let mut root = base_manifest("root");
-        root.dependencies = vec![SkillDependency {
-            id: "leaf".to_string(),
-            version: "1.0.0".to_string(),
-            hash: None,
-        }];
-        let first = resolve(&[leaf.clone(), root.clone()], &["root"], &env()).unwrap();
-        let second = resolve(&[root, leaf], &["root"], &env()).unwrap();
-        assert_eq!(first.digest(), second.digest());
-        assert_eq!(first.order(), &["leaf".to_string(), "root".to_string()]);
-        assert!(first.contains("leaf"));
-    }
-
-    #[test]
-    fn a_cycle_reports_the_dependency_path() {
-        let mut a = base_manifest("a");
-        a.dependencies = vec![SkillDependency {
-            id: "b".to_string(),
-            version: "1.0.0".to_string(),
-            hash: None,
-        }];
-        let mut b = base_manifest("b");
-        b.dependencies = vec![SkillDependency {
-            id: "a".to_string(),
-            version: "1.0.0".to_string(),
-            hash: None,
-        }];
-        let error = resolve(&[a, b], &["a"], &env()).unwrap_err();
-        match error {
-            SkillError::DependencyCycle { path } => {
-                assert_eq!(
-                    path,
-                    vec!["a".to_string(), "b".to_string(), "a".to_string()]
-                );
-            }
-            other => panic!("expected a cycle, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn a_missing_tool_reports_the_dependency_path() {
-        let mut root = base_manifest("root");
-        root.required_tools = vec![ToolRequirement::new("editor.mutate", 1)];
-        let error = resolve(&[root], &["root"], &env()).unwrap_err();
-        match error {
-            SkillError::MissingTool { tool, path, .. } => {
-                assert_eq!(tool, "editor.mutate");
-                assert_eq!(path, vec!["root".to_string()]);
-            }
-            other => panic!("expected a missing tool, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn a_tool_hash_mismatch_is_reported() {
-        let mut root = base_manifest("root");
-        root.required_tools = vec![ToolRequirement {
-            name: "repo.read".to_string(),
-            min_version: 1,
-            hash: Some("deadbeef".to_string()),
-            exclusive: false,
-        }];
-        assert!(matches!(
-            resolve(&[root], &["root"], &env()),
-            Err(SkillError::HashMismatch { .. })
-        ));
-    }
-
-    #[test]
-    fn an_incompatible_dependency_version_is_reported() {
-        let mut leaf = base_manifest("leaf");
-        leaf.version = "1.0.0".to_string();
-        let mut root = base_manifest("root");
-        root.dependencies = vec![SkillDependency {
-            id: "leaf".to_string(),
-            version: "2.0.0".to_string(),
-            hash: None,
-        }];
-        assert!(matches!(
-            resolve(&[leaf, root], &["root"], &env()),
-            Err(SkillError::IncompatibleVersion { .. })
-        ));
-    }
-
-    #[test]
-    fn an_exclusive_tool_conflict_is_reported() {
-        let mut a = base_manifest("a");
-        a.required_tools = vec![ToolRequirement::new("editor.mutate", 1).exclusive()];
-        let mut b = base_manifest("b");
-        b.required_tools = vec![ToolRequirement::new("editor.mutate", 1).exclusive()];
-        let mut toolenv = env();
-        toolenv
-            .tools
-            .insert(AvailableTool::new("editor.mutate", 1, "h"));
-        let error = resolve(&[a, b], &["a", "b"], &toolenv).unwrap_err();
-        assert!(matches!(error, SkillError::Conflict { .. }));
-    }
-
-    #[test]
-    fn an_unsupported_app_version_is_reported() {
-        let mut root = base_manifest("root");
-        root.supported_app_versions = vec!["2.0.0".to_string()];
-        assert!(matches!(
-            resolve(&[root], &["root"], &env()),
-            Err(SkillError::UnsupportedAppVersion { .. })
-        ));
-    }
-}
+mod tests;

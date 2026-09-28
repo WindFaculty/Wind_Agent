@@ -1,11 +1,45 @@
 //! Beta Lab view (WA09.P4.T3).
 //!
-//! The Beta Lab is a contract shell: it renders the candidate a user is about to
-//! try — change summary, baseline comparison, risk/maturity and the exact
-//! digests — and turns an explicit user action into an acceptance intent. It
-//! holds no release authority: the supervisor authenticates the action and
-//! verifies the digest, so a forged UI event cannot promote anything, and an
-//! acceptance only ever refers to the artifact whose digest is on screen.
+//! The Beta Lab is a contract shell: it is *shaped* to render the candidate a
+//! user is about to try — change summary, baseline comparison, risk/maturity
+//! and the exact digests — and to turn an explicit user action into an
+//! acceptance intent. It holds no release authority: the supervisor
+//! authenticates the action and verifies the digest
+//! (`apps/supervisor/src/promotion.rs:147-177` checks `actor.is_user()`, the
+//! acceptance identity, and both digests against the requested release), so a
+//! forged UI event cannot promote anything, and an acceptance only ever refers
+//! to the artifact whose digest is on screen.
+//!
+//! # Nothing renders this yet
+//!
+//! This is the fourth view struct in this crate with **no producer** — the
+//! same shape as `features/skills`, `features/memory` and
+//! `features/recording`. Verified 2026-09-28:
+//!
+//! * `ControlPlaneClient` (`apps/desktop/src/plane.rs:15-102`) declares
+//!   sixteen methods and **none of them is about a candidate, a release or a
+//!   baseline**. There is no wire shape to decode a `CandidateSummaryView`
+//!   from.
+//! * A repo-wide grep for `BetaLabView`, `CandidateSummaryView`,
+//!   `AcceptanceIntent` and `BetaAction` outside this file returns exactly two
+//!   hits, both re-exports: `features/mod.rs:12` and `lib.rs:34`. Nothing in
+//!   production code constructs any of them; the only constructor calls are
+//!   the `from_candidate` / `unavailable` calls in the tests below.
+//! * The shipped renderer does not reference this crate's feature types at
+//!   all. `apps/desktop-app` (Tauri/React, the binary that actually ships) has
+//!   no beta panel: its command list is `RENDERER_COMMANDS` in
+//!   `apps/desktop-app/src/commands.ts:18-45`, and none of the 27 names is a
+//!   beta or promotion call. See `docs/architecture/desktop-renderers.md`.
+//! * The supervisor side that would supply this data is real and tested
+//!   (`apps/supervisor/src/promotion.rs`, gates WA09-T02 in
+//!   `tests/system/promotion/gates.rs`) — it is the *desktop side* that has no
+//!   producer, not the promotion authority.
+//!
+//! So the guarantee this file states is real (the supervisor verifies), but the
+//! panel that is supposed to surface it is not reachable. Do not read
+//! `BetaLabView` as a screen: it is a typed contract with a renderer-shaped API
+//! and no data behind it. [`BetaLabView::unavailable`] is the honest state, and
+//! it too has no caller.
 
 use serde::{Deserialize, Serialize};
 

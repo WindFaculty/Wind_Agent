@@ -41,6 +41,14 @@ pub enum TurnOutcome {
         message_safe: String,
         partial_text: String,
         committed: bool,
+        /// How long this request held the turn before it failed.
+        ///
+        /// G3: this is the figure the turn's dead-time budget is charged and the
+        /// figure the next attempt's deadline decays from. It travels with the
+        /// outcome because the loop has no other clock for the request it just
+        /// lost — the request record it would have to query is written after
+        /// this is built.
+        elapsed_ms: u64,
     },
 }
 
@@ -142,6 +150,8 @@ impl AgentRuntime {
                 &context,
                 outcome,
                 stream.partial_text,
+                stream.first_token_at,
+                stream.time_to_first_token,
                 report_events,
                 started,
             ),
@@ -150,6 +160,7 @@ impl AgentRuntime {
                 &context,
                 error,
                 stream.partial_text,
+                stream.first_token_at,
                 report_events,
                 started,
             ),

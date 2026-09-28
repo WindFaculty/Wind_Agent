@@ -36,6 +36,42 @@ const MIN_APPLY_DWELL_MS: u64 = 300;
 /// Typing above this many characters per second reads as a blur.
 const MAX_TYPING_CPS: u32 = 40;
 
+/// The composition root's adapter for the free-space port.
+///
+/// `wind-capture` cannot make the OS call itself — `wind-platform` is not one of
+/// its allowed edges (`apps/cli/src/deps.rs:447`) and `windows_sys::` belongs to
+/// `wind-platform` alone (`tests/architecture/forbidden_imports.rs:63-66`) — so
+/// the capability takes the answer through `FreeSpaceProbe`
+/// (`features/recording/wind-capture/src/disk.rs:44`). `OsSpaceProbe` is a
+/// foreign type behind a foreign trait, so this newtype is the whole bridge:
+/// one method forwarded, no translation layer.
+struct PlatformSpaceProbe(wind_platform::filesystem::OsSpaceProbe);
+
+impl wind_capture::disk::FreeSpaceProbe for PlatformSpaceProbe {
+    fn available_bytes(&self, path: &Path) -> Option<u64> {
+        wind_platform::filesystem::SpaceProbe::available_bytes(&self.0, path)
+    }
+}
+
+/// Open the segment store for one take, with the volume's real free space
+/// measured.
+///
+/// Without a probe the store *carries* its 64 MiB floor but measures nothing,
+/// so `admit` passes every write and invariant 7 (below the floor the worker
+/// finalizes and stops with `low_disk`) is enforced nowhere on this path — the
+/// defect this closes. Attaching the probe object rather than a number also
+/// keeps the path choice with the store: `DiskSegmentStore::available_bytes`
+/// hands the probe the store's own root (`segments/disk.rs:206-209`), which is
+/// this take's directory on the volume the media is actually written to. A
+/// probe of the system volume would be the wrong answer for a `root` on any
+/// other drive.
+fn open_take_store(store_dir: &Path) -> Result<DiskSegmentStore, CourseError> {
+    Ok(DiskSegmentStore::open(store_dir, SegmentFormat::Mp4)?
+        .with_free_space_probe(Box::new(PlatformSpaceProbe(
+            wind_platform::filesystem::OsSpaceProbe,
+        ))))
+}
+
 /// One chapter's prepare result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -360,7 +396,7 @@ impl CoursePipeline {
         let spec = self.episode.profile.media_spec(seconds);
         let start_ms = self.timeline_ms;
 
-        let mut store = DiskSegmentStore::open(&store_dir, SegmentFormat::Mp4)?;
+        let mut store = open_take_store(&store_dir)?;
         let mut recorder = NativeRecorder::start(self.tool.clone(), spec.clone(), start_ms)?;
         let record = recorder.record_segment(&mut store, start_ms)?;
         let path = store.published_path(&record.segment_id).ok_or_else(|| {
@@ -697,5 +733,56 @@ pub fn rehearse_chapter(chapter: &Chapter) -> ChapterRehearsal {
         max_typing_cps,
         needs_revision: !issues.is_empty(),
         issues,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wind_capture::disk::DEFAULT_RESERVE_BYTES;
+    use wind_capture::CaptureError;
+
+    /// The take store the pipeline actually builds must measure free space.
+    /// A store that only carries the floor admits every write, which is how a
+    /// 64 MiB reserve stays unenforced without anything failing loudly.
+    #[test]
+    fn the_take_store_carries_a_free_space_probe() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = open_take_store(dir.path()).unwrap();
+        assert!(
+            store.has_free_space_probe(),
+            "a take store with no probe reports free space as unknown and admits every write"
+        );
+        // The probe is asked about the store's own root, so the answer is about
+        // the volume the take is written to rather than the system volume.
+        assert_eq!(store.root(), dir.path());
+    }
+
+    /// The floor is enforced against a measured answer, in both directions, and
+    /// the refusal is the typed one.
+    ///
+    /// Uses the store's own virtual free-space limit, not a real volume: no disk
+    /// is filled, and the outcome does not depend on how full the CI machine is.
+    /// The limit also wins over the real probe, so this asserts the production
+    /// store's own `reserve` and `admit` rather than the platform's answer.
+    #[test]
+    fn the_take_store_refuses_below_its_floor_and_admits_above_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = open_take_store(dir.path()).unwrap();
+
+        // Exactly at the floor is not below it: a 1-byte write would leave less
+        // than the reserve, so it is refused.
+        store.set_available_bytes(DEFAULT_RESERVE_BYTES);
+        let error = store.admit(1).unwrap_err();
+        assert!(
+            matches!(error, CaptureError::DiskReserve { .. }),
+            "a volume holding only the reserve must refuse a write: {error:?}"
+        );
+
+        store.set_available_bytes(DEFAULT_RESERVE_BYTES + 1);
+        assert!(
+            store.admit(1).is_ok(),
+            "one byte above the floor admits a 1-byte write"
+        );
     }
 }

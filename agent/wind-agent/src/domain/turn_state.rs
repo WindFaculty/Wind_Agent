@@ -123,6 +123,13 @@ impl TurnStateMachine {
 
 /// Event kind for a finalized turn state. Every state that is neither
 /// COMPLETED nor CANCELLED is reported as a failure.
+///
+/// This is the one place the domain layer names an event string. It lives here
+/// rather than in [`crate::events`] because the mapping is a *consequence of
+/// the state machine* — it is part of what "this state became terminal" means
+/// — and moving it would make the caller responsible for picking the right
+/// kind. The vocabulary of event names is otherwise owned by
+/// [`crate::events`].
 pub(crate) fn terminal_event_kind(state: TurnState) -> &'static str {
     match state {
         TurnState::Completed => "turn.completed",

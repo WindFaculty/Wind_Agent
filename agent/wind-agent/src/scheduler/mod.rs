@@ -1,12 +1,27 @@
-//! Durable scheduler, worker lifecycle and lease fencing (WA04.P2).
+//! Durable scheduler, lease fencing and retry decisions (WA04.P2).
+//!
+//! The delegation capability is four directories, not one. Read the table
+//! before assuming a file is where you think it is:
+//!
+//! | Directory | Holds |
+//! |---|---|
+//! | `scheduler/` (here) | dispatch state machine, leases, retry decisions, restart reconcile |
+//! | [`crate::tasks`] | task/edge/assignment contracts, DAG validation, task store |
+//! | [`crate::workers`] | the worker slot registry and its occupancy rules |
 //!
 //! ```text
 //! ready_queue  bounded, fair FIFO of ready tasks
 //! lease        generation + CAS fencing per assignment
 //! dispatch     Scheduler state machine (dispatch/complete/verify/cancel)
-//! lifecycle    retry/replace/accept_partial/... decisions
+//!              tests live in dispatch_tests.rs
+//! lifecycle    retry/replace/accept_partial/... DECISIONS — not the
+//!              worker lifecycle, which is `workers::WorkerRegistry`
 //! restart      parent-restart reconciliation before new assignments
 //! ```
+//!
+//! Nothing renews a lease on its own. A task that runs longer than
+//! `SchedulerConfig::lease_ttl_ms` must call [`Scheduler::heartbeat`] or it
+//! will be fenced on the next dispatch.
 
 pub mod dispatch;
 pub mod lease;
@@ -18,6 +33,6 @@ pub use dispatch::{
     AttemptReceipt, Completion, FenceError, Scheduler, SchedulerConfig, SchedulerError,
 };
 pub use lease::{AssignmentLease, LeaseError, LeaseTable};
-pub use lifecycle::{decide, LifecycleDecision};
+pub use lifecycle::{decide, decide_worker_death, LifecycleDecision};
 pub use ready_queue::{QueueError, ReadyQueue};
 pub use restart::{reconcile, ChildObservation, RestartAction, RestartDecision, RestartPlan};

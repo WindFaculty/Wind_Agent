@@ -1,12 +1,31 @@
-//! Renderer contract for the unbundled UI in `ui/`.
+//! Renderer contract.
 //!
-//! The renderer ships as plain files (`frontendDist` -> `ui`), so nothing in the
-//! compile graph notices a renamed `id`, a dropped `data-control` button or a
-//! `csp` that went back to `null`. These tests are the missing link: they read
-//! the real `index.html` / `ui/*.js` / `tauri.conf.json` off disk and assert the
-//! three files still agree with each other.
+//! Two gates, and what they replaced is worth writing down.
+//!
+//! - The command surface (`every_renderer_command_is_registered`,
+//!   `every_registered_command_is_used_or_declared_unused`,
+//!   `every_registered_command_has_a_typed_binding`,
+//!   `command_arguments_match_the_rust_signatures`) reconciles
+//!   `src/commands.ts` and `src/bindings.ts` against `src/main.rs`. Types
+//!   cannot close this gap on their own -- a command name is a plain string on
+//!   the wire, and so is an argument key -- so it needs a real check.
+//! - `tauri_config_keeps_the_ui_frontend_and_a_real_csp` guards the build
+//!   config and is independent of the renderer.
+//!
+//! Two tests that used to live here are **gone, not moved**, and that is the
+//! point of the rewrite. `every_id_app_js_looks_up_exists_in_index_html` and
+//! `data_attributes_app_js_relies_on_exist_in_index_html` existed because the
+//! old renderer put `getElementById("x")` in one file and `id="x"` in another,
+//! with nothing in the compile graph connecting them. In JSX the element and
+//! the string that finds it are one tree: `TABS` is a string-literal union
+//! paired with `Record<TabName, ...>` of panels (`src/App.tsx`), so a tab with
+//! no panel is a compile error, and `CONTROL_HANDLERS: Record<RowControl, ...>`
+//! (`src/panels/RunPanel.tsx`) does the same for a control the backend accepts
+//! but the UI forgot. Both are stronger than a regex and cost nothing at
+//! runtime, so a test of the old shape could now only assert that a file
+//! exists.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
@@ -18,166 +37,355 @@ fn read(relative: &str) -> String {
         .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()))
 }
 
-/// Every renderer script, concatenated in load order. The UI ships unbundled,
-/// so the contract spans all of `ui/*.js` — reading only `app.js` would leave
-/// the other files unchecked.
-fn read_ui_js() -> String {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui");
-    let mut files: Vec<PathBuf> = fs::read_dir(&dir)
-        .unwrap_or_else(|error| panic!("cannot list {}: {error}", dir.display()))
-        .map(|entry| entry.expect("readable dir entry").path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "js"))
-        .collect();
-    files.sort();
+/// Command names registered with Tauri, read out of the `generate_handler!`
+/// block in `src/main.rs`.
+fn registered_commands() -> BTreeSet<String> {
+    let source = read("src/main.rs");
+    let (_, tail) = source
+        .split_once("tauri::generate_handler![")
+        .unwrap_or_else(|| {
+            panic!("src/main.rs no longer calls tauri::generate_handler![...]; update this test")
+        });
+    let (block, _) = tail
+        .split_once("])")
+        .unwrap_or_else(|| panic!("the generate_handler! list is no longer terminated; update this test"));
+
+    let mut names = BTreeSet::new();
+    for line in block.lines() {
+        let name = line.trim().trim_end_matches(',').trim();
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+            continue;
+        }
+        assert!(
+            names.insert(name.to_string()),
+            "generate_handler! registers `{name}` twice"
+        );
+    }
+    // Anchors rather than a count: a count can be satisfied by a partially
+    // working extractor, whereas the first and last registration must both be
+    // found for the block to have been read start to finish.
+    for anchor in ["app_status", "diagnostic_export"] {
+        assert!(
+            names.contains(anchor),
+            "`{anchor}` is missing from the {}-command set parsed out of generate_handler! - \
+             the extractor, not main.rs, is broken",
+            names.len()
+        );
+    }
+    names
+}
+
+/// The double-quoted entries of a `const NAME = [...] as const satisfies ...;`
+/// block, as a set. Only literal strings count; an identifier there would be a
+/// computed list this test cannot verify, so it fails rather than pass quietly.
+fn declared_commands(source: &str, const_name: &str) -> BTreeSet<String> {
+    let needle = format!("const {const_name} = [");
+    let (_, tail) = source
+        .split_once(&needle)
+        .unwrap_or_else(|| panic!("no `const {const_name} = [` found; update this test"));
+    let (block, _) = tail
+        .split_once("]")
+        .unwrap_or_else(|| panic!("`{const_name}` is no longer an array literal; update this test"));
+
+    let mut names = BTreeSet::new();
+    for line in block.lines() {
+        let name = line
+            .trim()
+            .trim_end_matches(',')
+            .trim()
+            .trim_start_matches('"')
+            .trim_end_matches('"')
+            .trim();
+        if name.is_empty() {
+            continue;
+        }
+        assert!(
+            name.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+            "`{const_name}` holds a computed entry `{name}`; this test only reads string literals"
+        );
+        assert!(
+            names.insert(name.to_string()),
+            "`{const_name}` lists `{name}` twice"
+        );
+    }
     assert!(
-        !files.is_empty(),
-        "no renderer script found in {}",
-        dir.display()
+        !names.is_empty(),
+        "no entries parsed from `{const_name}`; the extractor is broken"
     );
-    files
-        .iter()
-        .map(|path| {
-            let source = fs::read_to_string(path)
-                .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
-            format!("\n// {}\n{source}", path.display())
+    names
+}
+
+#[test]
+fn every_renderer_command_is_registered() {
+    let declared = declared_commands(&read("src/commands.ts"), "RENDERER_COMMANDS");
+    let registered = registered_commands();
+    let missing: Vec<&str> = declared.difference(&registered).map(String::as_str).collect();
+    assert!(
+        missing.is_empty(),
+        "src/commands.ts calls {} command(s) main.rs does not register: {}",
+        missing.len(),
+        missing.join(", ")
+    );
+}
+
+#[test]
+fn every_registered_command_is_used_or_declared_unused() {
+    let registered = registered_commands();
+    let mut known = declared_commands(&read("src/commands.ts"), "RENDERER_COMMANDS");
+    known.extend(declared_commands(
+        &read("src/commands.ts"),
+        "UNUSED_COMMANDS",
+    ));
+
+    let orphans: Vec<&str> = registered.difference(&known).map(String::as_str).collect();
+    assert!(
+        orphans.is_empty(),
+        "main.rs registers {} command(s) the renderer never calls and does not declare in \
+         UNUSED_COMMANDS: {} - add the call site, or list it there so the dead surface is a \
+         decision rather than an accident",
+        orphans.len(),
+        orphans.join(", ")
+    );
+}
+
+/// The `CommandMap` in `bindings.ts` must describe every registered command.
+/// The `satisfies` clause in `commands.ts` proves the reverse direction at
+/// compile time, but only the Rust list knows the true surface.
+#[test]
+fn every_registered_command_has_a_typed_binding() {
+    let source = read("src/bindings.ts");
+    let (_, tail) = source
+        .split_once("export interface CommandMap {")
+        .unwrap_or_else(|| {
+            panic!("src/bindings.ts no longer declares `export interface CommandMap {{`; update this test")
+        });
+    let (block, _) = tail
+        .split_once("\n}")
+        .unwrap_or_else(|| panic!("CommandMap is no longer terminated; update this test"));
+
+    let described: BTreeSet<String> = block
+        .lines()
+        .filter_map(|line| {
+            let name = line.trim().trim_end_matches(';').trim();
+            let (name, _ty) = name.split_once(':')?;
+            let name = name.trim();
+            name.chars()
+                .all(|c| c.is_ascii_lowercase() || c == '_')
+                .then(|| name.to_string())
+        })
+        .collect();
+
+    let registered = registered_commands();
+    let untyped: Vec<&str> = registered.difference(&described).map(String::as_str).collect();
+    assert!(
+        untyped.is_empty(),
+        "{} of the {} registered commands have no entry in CommandMap, so a page calling them \
+         gets `undefined` at runtime with no compiler complaint: {}",
+        untyped.len(),
+        registered.len(),
+        untyped.join(", ")
+    );
+}
+
+/// Every `#[tauri::command]` in `src/main.rs` mapped to its Rust parameter
+/// names, with Tauri-injected `state` removed. Signatures span lines in several
+/// places (`set_privacy_mode`), so the parameter list is read with a paren
+/// balance rather than line by line.
+fn command_parameters() -> BTreeMap<String, BTreeSet<String>> {
+    let source = read("src/main.rs");
+    let attribute = "#[tauri::command]";
+    let mut commands = BTreeMap::new();
+    let mut rest = source.as_str();
+
+    while let Some(at) = rest.find(attribute) {
+        rest = &rest[at + attribute.len()..];
+        let Some(open) = rest.find('(') else { break };
+        let name = rest[..open]
+            .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .find(|part| !part.is_empty())
+            .unwrap_or_default()
+            .to_string();
+
+        let mut depth = 0usize;
+        let mut close = None;
+        for (offset, ch) in rest[open..].char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(open + offset);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(close) = close else { break };
+
+        let parameters: BTreeSet<String> = rest[open + 1..close]
+            .split(',')
+            .filter_map(|parameter| {
+                let (name, _ty) = parameter.split_once(':')?;
+                let name = name.trim();
+                // `state` is injected by Tauri, not sent by the renderer.
+                (!name.is_empty() && name != "state").then(|| name.to_string())
+            })
+            .collect();
+        assert!(
+            commands.insert(name.clone(), parameters).is_none(),
+            "main.rs declares two command fns named `{name}`"
+        );
+        rest = &rest[close..];
+    }
+
+    assert!(
+        commands.len() >= 25,
+        "only {} #[tauri::command] fns parsed from main.rs - the extractor is broken",
+        commands.len()
+    );
+    commands
+}
+
+/// The keys declared per command in the `CommandArgs` interface of
+/// `bindings.ts`. A command whose args are `undefined` maps to an empty set.
+fn declared_arguments() -> BTreeMap<String, BTreeSet<String>> {
+    let source = read("src/bindings.ts");
+    let (_, tail) = source
+        .split_once("export interface CommandArgs {")
+        .unwrap_or_else(|| {
+            panic!("src/bindings.ts no longer declares `export interface CommandArgs {{`; update this test")
+        });
+    let (block, _) = tail
+        .split_once("\n}")
+        .unwrap_or_else(|| panic!("CommandArgs is no longer terminated; update this test"));
+
+    let mut arguments: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut open: Option<String> = None;
+
+    for line in block.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+
+        if indent == 2 {
+            // `  command_name: <type>;`: either a command taking no arguments,
+            // or one whose object type opens here and closes further down.
+            let Some((name, value)) = trimmed.split_once(':') else {
+                continue;
+            };
+            let name = name.trim();
+            if !name.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+                continue;
+            }
+            let value = value.trim().trim_end_matches(';').trim();
+            let inline = value
+                .strip_prefix('{')
+                .and_then(|rest| rest.strip_suffix('}'))
+                .unwrap_or("");
+            let mut keys: BTreeSet<String> = BTreeSet::new();
+            if value == "{" {
+                open = Some(name.to_string());
+            } else {
+                keys.extend(object_keys(inline));
+            }
+            arguments.insert(name.to_string(), keys);
+            continue;
+        }
+
+        let Some(name) = open.as_ref() else { continue };
+        if trimmed.starts_with('}') {
+            open = None;
+        } else if let Some(keys) = arguments.get_mut(name) {
+            keys.extend(object_keys(trimmed.trim_end_matches(',')));
+        }
+    }
+
+    assert!(
+        arguments.len() >= 25,
+        "only {} commands parsed from CommandArgs; the extractor is broken",
+        arguments.len()
+    );
+    arguments
+}
+
+/// `path: string;`, `constraints?: string[]` and a two-field one-liner like
+/// `apply_control: { taskId: string; control: TaskControlName }` all yield the
+/// key alone. Splitting on `;` as well as `,` is what keeps the last field of a
+/// one-liner from being swallowed into the previous field's type.
+fn object_keys(fragment: &str) -> BTreeSet<String> {
+    fragment
+        .split([',', ';'])
+        .filter_map(|field| {
+            let field = field.trim();
+            let (key, _ty) = field.split_once(':')?;
+            let key = key.trim().trim_end_matches('?').trim();
+            (!key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric()))
+                .then(|| key.to_string())
         })
         .collect()
 }
 
-/// The double-quoted first argument of every `<prefix>` occurrence, e.g. `$("x")`.
-/// Whitespace before the string is skipped: several call sites wrap a long id
-/// onto its own line (`text(\n  "run-tree-summary",`).
-fn quoted_args(source: &str, prefix: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    let mut rest = source;
-    while let Some(at) = rest.find(prefix) {
-        rest = rest[at + prefix.len()..].trim_start();
-        if !rest.starts_with('"') {
+/// `budgetUsd` -> `budget_usd`. The inverse of what `#[tauri::command]` does to
+/// the name on the way out (`tauri-macros` `command/wrapper.rs:507`).
+fn to_snake_case(key: &str) -> String {
+    let mut out = String::with_capacity(key.len() + 4);
+    for (index, ch) in key.chars().enumerate() {
+        if ch.is_ascii_uppercase() {
+            if index > 0 {
+                out.push('_');
+            }
+            out.push(ch.to_ascii_lowercase());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// The single most expensive mismatch in this bridge: `CommandArgs` is
+/// camelCase while every payload in `bindings.ts` is snake_case, because
+/// `#[tauri::command]` rewrites the argument name (`tauri-macros`
+/// `command/wrapper.rs:52` and `:507`) but serde does not touch the responses.
+/// Nothing in either language's compiler connects the two -- a wrong key is a
+/// runtime "missing argument" error on the first click, in the shipped app.
+#[test]
+fn command_arguments_match_the_rust_signatures() {
+    let parameters = command_parameters();
+    let declared = declared_arguments();
+
+    let mut mismatched: Vec<String> = Vec::new();
+    for (command, keys) in &declared {
+        let Some(expected) = parameters.get(command) else {
+            mismatched.push(format!("{command}: not a #[tauri::command] in main.rs"));
             continue;
-        }
-        let Some(end) = rest[1..].find('"') else {
-            break;
         };
-        found.push(rest[1..1 + end].to_string());
-        rest = &rest[end + 1..];
-    }
-    found
-}
-
-/// Every `<name>="value"` in the markup, as a set.
-fn attributes(html: &str, name: &str) -> BTreeSet<String> {
-    let needle = format!("{name}=\"");
-    let mut values = BTreeSet::new();
-    let mut cursor = 0usize;
-    while let Some(at) = html[cursor..].find(&needle) {
-        let start = cursor + at;
-        let value_start = start + needle.len();
-        let Some(end) = html[value_start..].find('"') else {
-            break;
-        };
-        // `data-id="x"` is not an `id`: skip when the name is glued to a longer one.
-        if !html[..start].ends_with(|c: char| c.is_alphanumeric() || c == '-' || c == '_') {
-            values.insert(html[value_start..value_start + end].to_string());
+        for key in keys {
+            let rust_name = to_snake_case(key);
+            if !expected.contains(&rust_name) {
+                mismatched.push(format!(
+                    "{command}: CommandArgs sends `{key}`, which main.rs does not declare \
+                     (expected one of {:?})",
+                    expected.iter().collect::<Vec<_>>()
+                ));
+            }
         }
-        cursor = value_start + end + 1;
-    }
-    values
-}
-
-#[test]
-fn every_id_app_js_looks_up_exists_in_index_html() {
-    let html = read("ui/index.html");
-    let js = read_ui_js();
-
-    // `$(id)` is the renderer helper (app.js:20). `text` and `renderDeliverable`
-    // take an id as their first argument and funnel it into the same lookup.
-    let mut used = BTreeSet::new();
-    for prefix in [
-        "$(",
-        "document.getElementById(",
-        "text(",
-        "renderDeliverable(",
-    ] {
-        used.extend(quoted_args(&js, prefix));
-    }
-
-    // Guard against a broken extractor passing vacuously.
-    assert!(
-        used.len() >= 10,
-        "only {} ids found across ui/*.js - the extractor is broken, not the UI",
-        used.len()
-    );
-
-    let declared = attributes(&html, "id");
-    let missing: Vec<&str> = used.difference(&declared).map(String::as_str).collect();
-    assert!(
-        missing.is_empty(),
-        "{} of the {} ids used by the renderer scripts are missing from ui/index.html: {}",
-        missing.len(),
-        used.len(),
-        missing.join(", ")
-    );
-}
-
-#[test]
-fn data_attributes_app_js_relies_on_exist_in_index_html() {
-    let html = read("ui/index.html");
-    let js = read_ui_js();
-
-    let tabs = attributes(&html, "data-tab");
-    let rendered_controls = attributes(&html, "data-control");
-    assert!(
-        !tabs.is_empty(),
-        "no data-tab in ui/index.html; app.js toggles .tab panels"
-    );
-    assert!(
-        !rendered_controls.is_empty(),
-        "no data-control in ui/index.html; app.js drives button[data-control]"
-    );
-
-    // Each key of the `controls` map in updateControlAvailability must be a
-    // rendered button, else it falls back to "Unsupported control." forever.
-    let map = js
-        .split_once("const controls = {")
-        .unwrap_or_else(|| {
-            panic!("the renderer scripts no longer declare `const controls = {{`; update this test")
-        })
-        .1
-        .split_once("};")
-        .unwrap_or_else(|| panic!("the `controls` map is no longer terminated; update this test"))
-        .0;
-    let mut declared_controls = BTreeSet::new();
-    for line in map.lines() {
-        if let Some((key, _)) = line.trim().split_once(": [") {
-            declared_controls.insert(key.trim().to_string());
+        // And the other direction: a Rust parameter the renderer never sends.
+        for rust_name in expected {
+            if !keys.iter().any(|key| to_snake_case(key) == *rust_name) {
+                mismatched.push(format!("{command}: main.rs declares `{rust_name}`, CommandArgs has no key for it"));
+            }
         }
     }
-    assert!(
-        !declared_controls.is_empty(),
-        "no control keys parsed from the `controls` map"
-    );
-    let missing: Vec<&str> = declared_controls
-        .difference(&rendered_controls)
-        .map(String::as_str)
-        .collect();
-    assert!(
-        missing.is_empty(),
-        "app.js handles these controls but ui/index.html renders no button for them: {}",
-        missing.join(", ")
-    );
 
-    // Tabs app.js can activate, and the `#tab-<name>` panel activateTab reveals.
-    let ids = attributes(&html, "id");
-    for name in quoted_args(&js, "activateTab(")
-        .iter()
-        .map(String::as_str)
-        .chain(tabs.iter().map(String::as_str))
-    {
-        assert!(
-            tabs.contains(name) && ids.contains(&format!("tab-{name}")),
-            "tab `{name}` is not a complete tab: ui/index.html needs both data-tab=\"{name}\" and id=\"tab-{name}\""
-        );
-    }
+    assert!(
+        mismatched.is_empty(),
+        "{} argument mismatch(es) between bindings.ts and main.rs:\n  {}",
+        mismatched.len(),
+        mismatched.join("\n  ")
+    );
 }
 
 #[test]

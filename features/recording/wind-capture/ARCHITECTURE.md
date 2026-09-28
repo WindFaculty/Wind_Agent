@@ -31,8 +31,39 @@ media buffers never travel through the event JSON.
 9. The native media path is not the internal framing container. Production
    segments and the exported master are real H.264/MP4 bytes produced by the
    pinned external FFmpeg; `ffprobe` and `ffmpeg -f null -` are the only
-   accepted oracle. A `.wseg` file is never reported as a decodable video.
+   accepted oracle. A `.wseg` file is never reported as a decodable video, and a
+   real segment is published verbatim rather than wrapped — `finalize_container`
+   skips the framing, and `container::validate` refuses a record whose declared
+   container contradicts its bytes.
 10. The persistent disk store publishes by atomic rename from `.part`; every
-    published segment carries a sha256 and the manifest is persisted
-    atomically. Disk admission is a hard reserve floor backed by a virtual
-    free-space limit in tests, never by filling the real volume.
+     published segment carries a sha256 and the manifest is persisted
+     atomically. Disk admission is a hard reserve floor backed by a virtual
+     free-space limit in tests, never by filling the real volume. A store with
+     no free-space probe reports *unknown*, not infinite space.
+11. A segment id is minted from the *store*, not from a counter, so two
+    recordings over one store and a process restart both skip ids that already
+    exist. A published segment is never replaced.
+12. A tool that cannot be measured is refused. Acceptance thresholds report an
+    undefined metric as an error, a broken oracle is a tool error rather than a
+    verdict about the data, and recovery surfaces a file it cannot explain
+    instead of leaving it invisible. Recovery never deletes.
+13. Capture runs in its own process (`src/bin/wind-capture-plugin.rs`). A
+    capture that faults takes its process down, not the runtime.
+14. Screen and microphone capture are approval-gated capabilities
+    (`screen.capture`, `audio.capture`). The grant pins the exact resource the
+    worker will use, and the token is read from the call arguments — a schema
+    that refused the token would make the approval impossible to present.
+15. A segment's `frame_count` and `dropped_frames` are the *source's* measurements.
+    A synthetic segment says so in its `finalize_reason`; a zero there reads as
+    "nothing was dropped" in a manifest treated as evidence, which is a claim
+    the synthetic arm cannot support.
+16. A source that goes quiet is reported, not silently held. `stale_at_ms` and
+    `degraded` say when the capture stopped changing and how much of it was one
+    held frame. Neither stops the encode: real pixels already on disk are worth
+    more than an error that discards them.
+17. Reclamation is never inferred. A published segment is removed only when it
+    has a record, recovery does not classify it as a tail, and no live
+    reference or TTL protects it — and the record is dropped before the bytes,
+    so a crash between the two leaves a surfaced orphan rather than a record
+    claiming media that does not exist.
+

@@ -15,8 +15,12 @@ pub mod lifecycle;
 pub mod ports;
 pub mod recovery;
 
+#[cfg(test)]
+mod testing;
+
 pub use domain::state::{
-    session_transition, SessionCommand, SessionMode, SessionState, SessionTransition,
+    fork_is_not_an_in_place_transition, session_transition, SessionCommand, SessionMode,
+    SessionState, SessionTransition,
 };
 pub use domain::{SessionMutation, SessionSummary, SessionView, TurnFixture};
 pub use error::SessionError;

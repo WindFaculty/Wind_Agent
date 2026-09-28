@@ -53,18 +53,27 @@ WindAgent/
 │   │   ├── CAPABILITY.toml
 │   │   └── src/  14 .rs phẳng: args baseline bootstrap bundle health holdout
 │   │              promotion recovery releases rollback runbook updates lib main
-│   ├── desktop/                 wind-desktop — contract shell: mission/run/settings
+│   ├── desktop/                 wind-desktop — view model + CLI, KHÔNG phải renderer
 │   │   ├── CAPABILITY.toml
 │   │   └── src/
 │   │       ├── features/        beta_lab  memory  recording  skills
+│   │       │                    (4 module struct KHÔNG có producer — xem
+│   │       │                     docs/architecture/desktop-renderers.md)
 │   │       └── 13 .rs: mission runs settings shell plane reconnect onboarding
 │   │                    delegation deliverable integrations testing lib main
-│   └── desktop-app/             wind-desktop-app — Tauri v2 shell
+│   └── desktop-app/             wind-desktop-app — Tauri v2, RENDERER THẬT SỰ SHIP
 │       ├── tauri.conf.json  tauri.package.conf.json  build.rs
+│       ├── package.json  package-lock.json  tsconfig.json  vite.config.ts  .nvmrc
+│       ├── index.html          # Vite entry, nạp /src/main.tsx
 │       ├── capabilities/default.json
 │       ├── gen/  icons/
-│       ├── src/  core.rs + core/ (contract shell đã tách sang apps/desktop/wind-desktop)
-│       ├── ui/   index.html  app.js  styles.css
+│       ├── src/
+│       │   ├── core.rs + core/ (8 .rs: AppCore, view model dùng thật)
+│       │   ├── main.rs         # Tauri command
+│       │   ├── panels/         MissionPanel RunPanel SettingsPanel SetupPanel TasksPanel
+│       │   ├── components/ lib/  (React 19 + TS)
+│       │   └── App.tsx  bindings.ts  commands.ts  main.tsx  styles.css
+│       ├── ui/                 KHÔNG tồn tại — bị xoá ở ADR-021
 │       └── binaries/            KHÔNG tồn tại; .gitignore wind-host-*, wind-router-*
 
 

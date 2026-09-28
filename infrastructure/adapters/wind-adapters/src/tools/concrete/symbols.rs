@@ -7,7 +7,9 @@
 //! reported as empty/unknown instead of being guessed.
 
 use crate::tools::concrete::object_schema;
+use crate::tools::concrete::PATH_HINT;
 use crate::tools::error::ToolError;
+use crate::tools::paths::relativize;
 use crate::tools::registry::{Tool, ToolOutcome, ToolRunContext};
 use serde_json::{json, Value};
 use wind_code_intelligence::{
@@ -16,6 +18,7 @@ use wind_code_intelligence::{
 use wind_tooling::domain::{
     EffectStatus, PolicyClass, SideEffectClass, ToolDefinition, ToolOutputPolicy, ToolTimeoutPolicy,
 };
+use wind_workspace::ResolvedWorkspaceContext;
 
 const INLINE_CAP: u64 = 64 * 1024;
 const TOTAL_CAP: u64 = 10 * 1024 * 1024;
@@ -136,7 +139,7 @@ impl Tool for FindSymbol {
                     json!({
                         "query": {"type": "string", "minLength": 1},
                         "kind": {"type": "string"},
-                        "path": {"type": "string"},
+                        "path": {"type": "string", "description": PATH_HINT},
                         "limit": {"type": "integer", "minimum": 1, "maximum": 100}
                     }),
                     &["query"],
@@ -154,6 +157,10 @@ impl Tool for FindSymbol {
 
     fn resource_paths(&self, arguments: &Value) -> Vec<String> {
         optional_string(arguments, "path").into_iter().collect()
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize(arguments, "path", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {
@@ -202,7 +209,7 @@ impl Tool for FindDefinition {
                 object_schema(
                     json!({
                         "name": {"type": "string", "minLength": 1},
-                        "path": {"type": "string"},
+                        "path": {"type": "string", "description": PATH_HINT},
                         "kinds": {"type": "array", "items": {"type": "string"}},
                         "limit": {"type": "integer", "minimum": 1, "maximum": 100}
                     }),
@@ -221,6 +228,10 @@ impl Tool for FindDefinition {
 
     fn resource_paths(&self, arguments: &Value) -> Vec<String> {
         optional_string(arguments, "path").into_iter().collect()
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize(arguments, "path", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {
@@ -287,7 +298,7 @@ impl Tool for FindReferences {
                 object_schema(
                     json!({
                         "name": {"type": "string", "minLength": 1},
-                        "path": {"type": "string"}
+                        "path": {"type": "string", "description": PATH_HINT}
                     }),
                     &["name"],
                 ),
@@ -305,6 +316,10 @@ impl Tool for FindReferences {
 
     fn resource_paths(&self, arguments: &Value) -> Vec<String> {
         optional_string(arguments, "path").into_iter().collect()
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize(arguments, "path", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {
@@ -359,7 +374,7 @@ impl Tool for Callers {
                 object_schema(
                     json!({
                         "name": {"type": "string", "minLength": 1},
-                        "path": {"type": "string"}
+                        "path": {"type": "string", "description": PATH_HINT}
                     }),
                     &["name"],
                 ),
@@ -377,6 +392,10 @@ impl Tool for Callers {
 
     fn resource_paths(&self, arguments: &Value) -> Vec<String> {
         optional_string(arguments, "path").into_iter().collect()
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize(arguments, "path", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {
@@ -420,7 +439,7 @@ impl Tool for Callees {
                 object_schema(
                     json!({
                         "name": {"type": "string", "minLength": 1},
-                        "path": {"type": "string"}
+                        "path": {"type": "string", "description": PATH_HINT}
                     }),
                     &["name"],
                 ),
@@ -438,6 +457,10 @@ impl Tool for Callees {
 
     fn resource_paths(&self, arguments: &Value) -> Vec<String> {
         optional_string(arguments, "path").into_iter().collect()
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize(arguments, "path", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {
@@ -585,7 +608,7 @@ impl Tool for FindTests {
                 object_schema(
                     json!({
                         "name": {"type": "string"},
-                        "path": {"type": "string"}
+                        "path": {"type": "string", "description": PATH_HINT}
                     }),
                     &[],
                 ),
@@ -603,6 +626,10 @@ impl Tool for FindTests {
 
     fn resource_paths(&self, arguments: &Value) -> Vec<String> {
         optional_string(arguments, "path").into_iter().collect()
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize(arguments, "path", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {

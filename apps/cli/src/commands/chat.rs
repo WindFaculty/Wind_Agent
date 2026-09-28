@@ -416,6 +416,7 @@ fn run_report_json(report: &TurnRunReport) -> Value {
             message_safe,
             partial_text,
             committed,
+            elapsed_ms,
         } => json!({
             "status": "FAILED",
             "request_id": request_id,
@@ -423,6 +424,7 @@ fn run_report_json(report: &TurnRunReport) -> Value {
             "error_code": error_code,
             "message_safe": message_safe,
             "partial_text": partial_text,
+            "elapsed_ms": elapsed_ms,
             "committed": committed,
         }),
     };

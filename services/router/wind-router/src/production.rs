@@ -123,9 +123,9 @@ impl RouterConfig {
             attempt_timeout_ms: layer
                 .attempt_timeout_ms
                 .unwrap_or(defaults.attempt_timeout_ms),
-            first_meaningful_event_timeout_ms: layer
-                .first_meaningful_event_timeout_ms
-                .unwrap_or(defaults.first_meaningful_event_timeout_ms),
+            first_visible_output_timeout_ms: layer
+                .first_visible_output_timeout_ms
+                .unwrap_or(defaults.first_visible_output_timeout_ms),
             stream_idle_timeout_ms: layer
                 .stream_idle_timeout_ms
                 .unwrap_or(defaults.stream_idle_timeout_ms),
@@ -366,8 +366,11 @@ fn validate_service_layer(service: &ServiceLayer) -> Result<(), ProductionError>
         timeouts.attempt_timeout_ms == Some(0),
     )?;
     reject_zero(
-        "service.timeouts.first_meaningful_event_timeout_ms",
-        timeouts.first_meaningful_event_timeout_ms == Some(0),
+        // The legacy JSON key is named first so the message points at the knob
+        // an operator most likely has in their config file; the alias is in
+        // parentheses so either spelling is findable.
+        "service.timeouts.first_meaningful_event_timeout_ms (alias of first_visible_output_timeout_ms)",
+        timeouts.first_visible_output_timeout_ms == Some(0),
     )?;
     reject_zero(
         "service.timeouts.stream_idle_timeout_ms",

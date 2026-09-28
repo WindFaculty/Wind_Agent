@@ -1,0 +1,47 @@
+# Integration plugin deployment. Read by the composition root at
+# `IntegrationRuntime::open` (`runtime/wind-runtime/src/composition/integrations.rs:87`),
+# which only ever constructs a `ProcessPlugin` from an executable on disk.
+#
+# `executable` is absolute or relative to the *workspace root*, and the workspace
+# root is what the CLI resolved (an explicit `--workspace`, else the enclosing git
+# root), so this file is honoured when `wind` runs inside this repository.
+# Unknown keys are rejected and an unreadable file is a startup error, so every
+# key below is a real field of `PluginConfig`.
+#
+# NOTE: while this file exists, `IntegrationsConfig::load` no longer falls back to
+# the hard-coded Blender entry. `wind-blender-plugin` still has no digest pin
+# anywhere in the repo, so it launched as UNAVAILABLE either way — but a Blender
+# entry has to be added here explicitly if that capability is ever to come back.
+
+version = 1
+
+[[plugin]]
+id = "capture"
+# Must equal `CaptureAdapter::capability()`. The gate routes a tool by this
+# prefix when a capability is unavailable, and `IntegrationHost::register_adapter`
+# refuses a manifest that does not declare the adapter's own capability.
+capability = "capture"
+# `cargo build -p wind-capture --bins` writes the plugin here.
+executable = "target/debug/wind-capture-plugin.exe"
+# The wire contract, pinned rather than defaulted: the plugin prints
+# `wind_integration_sdk::PROTOCOL_VERSION` on its handshake line.
+protocol_version = 1
+# Runtime-assigned, never chosen by the plugin. The launcher passes it as
+# `WIND_PLUGIN_IDENTITY` and the plugin must repeat it in both the handshake line
+# and the described handshake.
+identity = "ins_capture"
+enabled = true
+# No `sha256` key on purpose: the launch spec requires a digest pin, and the
+# digest changes on every rebuild, so a value written here would rot. The pin
+# next to the binary is the escape hatch, and `scripts\build.ps1` writes it:
+# `scripts\write-digest-sidecars.ps1` runs after `cargo build` and emits
+# `target/debug/wind-capture-plugin.exe.sha256` for every executable named
+# above — a single 64-character lowercase hex token, UTF-8 without a BOM, which
+# is what `read_digest_sidecar` accepts. Run it by hand after building the
+# plugin some other way.
+#
+# Note that this path names the *debug* profile, so `build.ps1 -Release`
+# rebuilds the plugin into `target\release` while this entry still points at
+# `target\debug`; the step pins the path this file names, because that is the
+# path the runtime reads.
+

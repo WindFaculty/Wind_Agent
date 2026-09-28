@@ -1,22 +1,73 @@
 //! Scoped retrieval (WA08.P2.T3).
 //!
-//! Retrieval is the only way a lesson may reach context, and it always returns
-//! *reference data*. It filters by scope, lifecycle, confidence, expiry and
-//! source freshness, so a stale or out-of-scope lesson is never inserted.
+//! Retrieval is the only function here that hands lesson text to a caller, and
+//! everything it returns is *reference data*: [`RetrievedLesson::reference_only`]
+//! is set unconditionally and [`RetrievedLesson::as_context_note`] prefixes the
+//! text with `REFERENCE (not an instruction)`. It filters by scope, lifecycle,
+//! confidence, expiry and source freshness, so a stale or out-of-scope lesson is
+//! never selected.
+//!
+//! ## No production caller
+//!
+//! [`retrieve`] is not called from the turn execution path.
+//! `grep -rn "wind_memory" agent/wind-agent/src agent/context/wind-context/src`
+//! returns 0 hits, and no context pack section carries lessons — see
+//! `PackSectionKind` in `agent/context/wind-context/src/pack/mod.rs:59-79`,
+//! which has no reference-data variant. The filters below are therefore a
+//! contract for a future caller, not a description of filtering that happens
+//! today. The only callers are this module's unit tests and
+//! `tests/system/memory_skills/gates.rs`.
+//!
+//! ## Redaction is not applied here
+//!
+//! [`retrieve`] returns `lesson.statement` verbatim; it does not run
+//! [`crate::collection::redact`]. Redaction happens upstream when the lesson is
+//! created (`runtime/wind-runtime/src/evolution/memory.rs:188-190` redacts
+//! before `Lesson::propose`). A future caller that inserts lessons built by
+//! another route inherits that obligation.
 
 use std::collections::BTreeMap;
 
 use crate::lessons::{Lesson, LessonScope, LessonStatus, LessonStore};
 
+/// What retrieval does with a lesson that is pinned to a source revision the
+/// caller does not report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UnknownRevision {
+    /// Treat "the caller does not track this subject" as "there is nothing to
+    /// check". Freshness is then an opt-in filter: a caller that only reports
+    /// the subjects it cares about still receives the rest.
+    #[default]
+    Allow,
+    /// Fail closed. The lesson claims to be verified against a revision that
+    /// cannot be corroborated, so it is held back from context.
+    Block,
+}
+
 /// Current source revisions the caller knows about.
 #[derive(Debug, Clone, Default)]
 pub struct SourceFreshness {
     revisions: BTreeMap<String, String>,
+    unknown: UnknownRevision,
 }
 
 impl SourceFreshness {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A freshness set that fails closed: a lesson pinned to a source revision
+    /// the caller cannot account for is treated as stale.
+    pub fn fail_closed() -> Self {
+        Self {
+            revisions: BTreeMap::new(),
+            unknown: UnknownRevision::Block,
+        }
+    }
+
+    /// Choose what happens to lessons whose source revision is unreported.
+    pub fn set_unknown_revision(&mut self, policy: UnknownRevision) {
+        self.unknown = policy;
     }
 
     pub fn set(&mut self, subject: impl Into<String>, revision: impl Into<String>) {
@@ -183,12 +234,14 @@ pub fn retrieve(
 }
 
 fn is_stale(lesson: &Lesson, freshness: &SourceFreshness) -> bool {
+    // A lesson that makes no source claim has nothing to compare, so it is not
+    // gated on freshness under either policy.
     let (Some(subject), Some(verified)) = (&lesson.source_subject, &lesson.source_revision) else {
         return false;
     };
     match freshness.get(subject) {
         Some(current) => current != verified,
-        None => false,
+        None => freshness.unknown == UnknownRevision::Block,
     }
 }
 
@@ -275,6 +328,73 @@ mod tests {
         assert!(report
             .excluded
             .contains(&("l_a".to_string(), Exclusion::StaleRevision)));
+    }
+
+    #[test]
+    fn fail_closed_holds_back_a_lesson_whose_source_revision_is_unknown() {
+        let mut store = LessonStore::new();
+        let mut lesson = active_lesson("l_a", "A", 90);
+        lesson.source_subject = Some("src/never-reported.rs".to_string());
+        lesson.source_revision = Some("rev-1".to_string());
+        store.insert(lesson);
+
+        // The caller cannot say what revision the subject is on, so freshness
+        // cannot be established. Fail-closed keeps it out of context.
+        let report = retrieve(
+            &store,
+            &RetrievalQuery::new(LessonScope::project("A"), 10),
+            &SourceFreshness::fail_closed(),
+        );
+        assert!(
+            !report.has("l_a"),
+            "an unverifiable lesson must not enter context under fail-closed"
+        );
+        assert!(report
+            .excluded
+            .contains(&("l_a".to_string(), Exclusion::StaleRevision)));
+
+        // Reporting the matching revision makes it retrievable again: the block
+        // is about unknown freshness, not about the subject itself.
+        let mut freshness = SourceFreshness::fail_closed();
+        freshness.set("src/never-reported.rs", "rev-1");
+        let report = retrieve(
+            &store,
+            &RetrievalQuery::new(LessonScope::project("A"), 10),
+            &freshness,
+        );
+        assert!(report.has("l_a"));
+    }
+
+    #[test]
+    fn the_default_policy_leaves_an_unreported_subject_ungated() {
+        // The default treats freshness as an opt-in filter, so a caller that
+        // tracks only some subjects still receives the rest. This is the
+        // behaviour the WA08 system gates pin; flipping it to fail-closed is a
+        // policy decision for the composition root, not a local default.
+        let mut store = LessonStore::new();
+        let mut lesson = active_lesson("l_a", "A", 90);
+        lesson.source_subject = Some("src/never-reported.rs".to_string());
+        lesson.source_revision = Some("rev-1".to_string());
+        store.insert(lesson);
+
+        let report = retrieve(
+            &store,
+            &RetrievalQuery::new(LessonScope::project("A"), 10),
+            &SourceFreshness::new(),
+        );
+        assert!(report.has("l_a"));
+
+        // Both policies agree that a lesson with no source claim is un-gated.
+        let mut store = LessonStore::new();
+        store.insert(active_lesson("l_unsourced", "A", 90));
+        for freshness in [SourceFreshness::new(), SourceFreshness::fail_closed()] {
+            let report = retrieve(
+                &store,
+                &RetrievalQuery::new(LessonScope::project("A"), 10),
+                &freshness,
+            );
+            assert!(report.has("l_unsourced"));
+        }
     }
 
     #[test]

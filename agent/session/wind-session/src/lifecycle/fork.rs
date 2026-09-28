@@ -1,17 +1,21 @@
 //! `session fork`: create a new session with lineage, never mutate the source.
 
-use super::{payload, SessionService};
+use super::{payload, MutationOutcome, SessionService};
 use crate::domain::rows::SessionRow;
 use crate::domain::{SessionMode, SessionMutation, SessionState};
 use crate::error::SessionError;
 use serde_json::json;
 use wind_kernel::IdKind;
 use wind_kernel::{CorrelationId, PrincipalId, SessionId};
-use wind_platform::database::{crash_if, FaultPoint, StorageError, WriteTx};
+use wind_platform::database::{StorageError, WriteTx};
 
 impl SessionService {
     /// Fork a session into a new `CREATED` session with lineage. The source is
     /// never mutated and no historical side effect is re-executed.
+    ///
+    /// This is the ONLY entry point for `SessionCommand::Fork`; `apply_command`
+    /// rejects it. ARCHITECTURE invariant "Fork is side-effect free" is upheld
+    /// by the fact that the only write below targets the freshly minted id.
     pub fn fork_session(
         &self,
         tx: &WriteTx<'_>,
@@ -43,25 +47,20 @@ impl SessionService {
             updated_at: now,
         };
         self.store.insert_session(tx, &row)?;
-        crash_if(FaultPoint::AfterMutation);
-        let event = self.events.append(
+        self.commit_mutation(
             tx,
-            self.events.draft(
-                "session.forked",
-                &session_id,
-                correlation_id,
-                payload([
-                    ("source_session_id", json!(source_id.as_str())),
-                    ("workspace_id", json!(source.workspace_id.as_str())),
-                ]),
-            )?,
-        )?;
-        Ok(SessionMutation {
-            session_id,
-            state: SessionState::Created,
-            revision: 0,
-            archived_at: None,
-            event,
-        })
+            MutationOutcome {
+                session_id,
+                state: SessionState::Created,
+                revision: 0,
+                archived_at: None,
+            },
+            "session.forked",
+            payload([
+                ("source_session_id", json!(source_id.as_str())),
+                ("workspace_id", json!(source.workspace_id.as_str())),
+            ]),
+            correlation_id,
+        )
     }
 }

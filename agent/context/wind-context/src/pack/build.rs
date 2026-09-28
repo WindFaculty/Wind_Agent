@@ -35,7 +35,11 @@ const DEFAULT_MAX_SYMBOLS: usize = 12;
 pub struct PackRequest<'a> {
     /// The task text the pack is built for.
     pub task: String,
-    /// Agent phase driving relevance (P18.7).
+    /// Agent phase of the turn.
+    ///
+    /// Carried for the caller's benefit: `build_pack` does not read it. The
+    /// phase reaches the mix through the plan (`PlanRequest`, P18.7), which is
+    /// the one place depth is decided.
     pub phase: AgentPhase,
     pub scope: Option<ScopeLevel>,
     pub intent: Option<TaskIntent>,
@@ -223,6 +227,17 @@ fn add_working_set(candidates: &mut Vec<PackCandidate>, working_set: Option<&Wor
     }
 }
 
+/// One authoritative evidence unit contributes exactly one candidate, in the
+/// section its kind belongs to.
+///
+/// It used to contribute a second one under [`PackSectionKind::Evidence`] —
+/// the "evidence index". Both entries carried the *same* capped payload and
+/// the *same* [`PackRef`] tag, so the second one repeated the first verbatim
+/// and was pure token cost: measured on a 12-unit pack it was 1578 of 3590
+/// rendered bytes (43.9%), all of it a repeat. The kind section already shows
+/// the authority, the source, the path, the symbol, the content hash, the
+/// confidence and the retrieval reason, so the index carried no information
+/// the reader did not already have.
 fn add_evidence(candidates: &mut Vec<PackCandidate>, evidence: &EvidenceSet) {
     for unit in evidence.authoritative() {
         let Some(reference) = pack_ref(unit) else {
@@ -230,23 +245,16 @@ fn add_evidence(candidates: &mut Vec<PackCandidate>, evidence: &EvidenceSet) {
         };
         let text = cap(unit.payload());
         let section = section_for_kind(unit.kind());
-        candidates.push(
-            PackCandidate::new(
-                section,
-                PackEntry::new(text.clone()).with_reference(reference.clone()),
-                CandidateSubject::new(
-                    unit.payload(),
-                    reference.path.clone(),
-                    reference.symbol.clone(),
-                ),
-            )
-            .with_identity(unit.id()),
+        let subject = CandidateSubject::new(
+            unit.payload(),
+            reference.path.clone(),
+            reference.symbol.clone(),
         );
         candidates.push(
             PackCandidate::new(
-                PackSectionKind::Evidence,
+                section,
                 PackEntry::new(text).with_reference(reference),
-                CandidateSubject::new(unit.payload(), None, Some(unit.id().to_string())),
+                subject,
             )
             .with_identity(unit.id()),
         );

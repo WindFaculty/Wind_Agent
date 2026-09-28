@@ -222,6 +222,7 @@ const ACCEPTANCE_CASES: &[AcceptanceCase] = &[
             "services/router/wind-model/README.md",
             "services/router/wind-model/src/streaming/assembler.rs",
             "services/router/wind-model/src/routing/timeouts.rs",
+            "services/router/wind-model/src/application/timeout_gate.rs",
             "services/router/wind-model/src/application/attempt.rs",
             "services/router/wind-model/tests/stream_invariants.rs",
         ],
@@ -559,6 +560,7 @@ fn acceptance_cases_fit_navigation_budget() {
         }
 
         let mut context_loc = 0usize;
+        let mut per_file: Vec<(&str, usize)> = Vec::new();
         let mut capabilities: BTreeSet<&str> = BTreeSet::new();
         let mut areas: BTreeSet<&str> = BTreeSet::new();
         for file in case.navigation_files {
@@ -567,7 +569,9 @@ fn acceptance_cases_fit_navigation_budget() {
                 failures.push(format!("{}: missing navigation file {file}", case.id));
                 continue;
             }
-            context_loc += count_lines(&path);
+            let loc = count_lines(&path);
+            context_loc += loc;
+            per_file.push((file, loc));
             capabilities.insert(capability_of(file));
             areas.insert(file.split('/').next().expect("file path has a segment"));
             for forbidden in case.forbidden_prefixes {
@@ -599,8 +603,19 @@ fn acceptance_cases_fit_navigation_budget() {
             ));
         }
         if context_loc > MAX_CONTEXT_LOC {
+            // Name the files that consumed the budget. "context is N LOC" alone
+            // sends the reader hunting through the navigation set; the split is
+            // what says whether the case needs a smaller set or the set needs
+            // splitting in the source tree.
+            per_file.sort_by(|left, right| right.1.cmp(&left.1));
+            let breakdown = per_file
+                .iter()
+                .map(|(file, loc)| format!("{loc:>6}  {file}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            println!("[P14] {} context breakdown (LOC desc):\n{breakdown}", case.id);
             failures.push(format!(
-                "{}: context is {context_loc} LOC (max {MAX_CONTEXT_LOC})",
+                "{}: context is {context_loc} LOC (max {MAX_CONTEXT_LOC})\n{breakdown}",
                 case.id
             ));
         }

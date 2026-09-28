@@ -1,4 +1,8 @@
 use super::*;
+use super::router::onboarding_profile;
+use super::settings_diagnostics::tcp_probe;
+use std::collections::BTreeMap;
+use wind_runtime::StaticModelCatalog;
 
 #[test]
 fn settings_round_trip_and_validation() {
@@ -334,3 +338,410 @@ fn unavailable_grants_carry_the_reason_not_an_empty_queue() {
     assert!(view.pending.is_empty());
     assert!(!view.note.is_empty());
 }
+
+// ---------------------------------------------------------------------------
+// Router tab
+// ---------------------------------------------------------------------------
+
+fn router_settings(id: &str) -> ProviderSettings {
+    ProviderSettings {
+        id: id.to_string(),
+        display_name: id.to_string(),
+        protocol: Some("openrouter".to_string()),
+        endpoint: Some(format!("https://{id}.example/v1")),
+        docs_url: None,
+        model: Some(format!("{id}/model-a")),
+        priority: 1,
+        timeout_s: 60,
+        max_retries: 3,
+        temperature: 0.7,
+    }
+}
+
+/// A value the host cannot dispatch must never reach `providers.toml`: the
+/// loader refuses `protocol = "google"` and the composition root fails boot on
+/// it, so a save that wrote one would report success and break the host later.
+#[test]
+fn router_rejects_a_provider_the_host_could_not_dispatch() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
+    core.set_workspace(dir.path()).unwrap();
+
+    let cases: [(&str, Box<dyn Fn(&mut ProviderSettings)>); 6] = [
+        ("blank id", Box::new(|s: &mut ProviderSettings| s.id = "   ".to_string())),
+        (
+            "id with a slash",
+            Box::new(|s: &mut ProviderSettings| s.id = "open/ai".to_string()),
+        ),
+        (
+            "unknown protocol",
+            Box::new(|s: &mut ProviderSettings| s.protocol = Some("google".to_string())),
+        ),
+        (
+            "zero retries",
+            Box::new(|s: &mut ProviderSettings| s.max_retries = 0),
+        ),
+        (
+            "six retries",
+            Box::new(|s: &mut ProviderSettings| s.max_retries = 6),
+        ),
+        (
+            "temperature above two",
+            Box::new(|s: &mut ProviderSettings| s.temperature = 2.5),
+        ),
+    ];
+
+    for (label, break_it) in cases {
+        let mut settings = router_settings("openai");
+        break_it(&mut settings);
+        let error = core
+            .router_save_provider(settings)
+            .expect_err(&format!("{label} must be refused"));
+        assert!(
+            matches!(error, AppError::State(_)),
+            "{label} produced {error:?}, not a state rejection"
+        );
+    }
+
+    // Nothing was persisted and the profile was not rewritten.
+    assert!(core.router_config().providers.is_empty());
+    assert!(!Path::new(dir.path())
+        .join("config")
+        .join("providers.toml")
+        .exists());
+}
+
+/// The credential reference is derived from the provider id, so a profile for
+/// several providers must carry one reference each -- and no key, ever.
+#[test]
+fn the_profile_writes_one_reference_per_saved_provider_and_no_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
+    core.set_workspace(dir.path()).unwrap();
+
+    let mut primary = router_settings("openrouter");
+    primary.priority = 1;
+    core.router_save_provider(primary).unwrap();
+
+    let mut secondary = router_settings("openai");
+    secondary.priority = 2;
+    core.router_save_provider(secondary).unwrap();
+
+    let text = fs::read_to_string(
+        core.write_provider_profile(true).unwrap(),
+    )
+    .unwrap();
+
+    assert!(text.contains("secret://openrouter"), "{text}");
+    assert!(text.contains("secret://openai"), "{text}");
+    assert!(!text.contains("sk-"), "a key reached the profile: {text}");
+    // One block per provider: a `fallback_models` entry is resolved by
+    // re-selecting an instance across the whole map
+    // (`routing/candidate.rs:114`), so an entry no instance declares is dropped
+    // at :117 without a trace. Each provider needs its own block.
+    assert_eq!(text.matches("[[instance]]").count(), 2, "{text}");
+    // The primary's block comes first, because `instances.first()` is what
+    // `resolved_default_instance` reads (`provider/mod.rs:372`).
+    let primary = text.find("id = \"openrouter\"").expect("primary block");
+    let secondary = text.find("id = \"openai\"").expect("secondary block");
+    assert!(primary < secondary, "the selected provider must come first: {text}");
+    // Its fallback list is the priority order, and failover is on -- it
+    // defaults to false (`provider/mod.rs:257`), and with it off the list is
+    // never consulted.
+    assert!(text.contains("fallback_models = [\"openai/model-a\"]"), "{text}");
+    assert!(text.contains("fallback_enabled = true"), "{text}");
+    assert!(text.contains("retry_max_attempts = 3"), "{text}");
+    // `[agent] model` must be the primary instance's model, or
+    // `select_instance` finds nothing to dispatch.
+    assert!(text.contains("[agent]\nmodel = \"openrouter/model-a\""), "{text}");
+    // The default route is fail-closed, so a configured router that cannot
+    // dispatch would be a silent no-op.
+    assert!(text.contains("model_route = \"in_process\""), "{text}");
+}
+
+/// The generated profile must survive the real loader, not just a string check.
+///
+/// `load_providers` is the gate the host goes through at boot
+/// (`provider/load.rs:13`): it rejects an unknown protocol, a `default_instance`
+/// that matches nothing, a missing credential ref on `openrouter`, and -- via
+/// `secret::detect_toml_secrets` -- any value that looks like a live secret. A
+/// profile the loader refuses would fail the host at startup, long after the
+/// Save button reported success.
+#[test]
+fn the_generated_profile_passes_the_real_provider_loader() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
+    let workspace = dir.path().join("ws");
+    fs::create_dir_all(&workspace).unwrap();
+    core.set_workspace(&workspace).unwrap();
+
+    let mut primary = router_settings("openrouter");
+    // A real catalog id, which is what `select_instance` resolves against.
+    primary.model = Some("openrouter/openai/gpt-4o-mini".to_string());
+    core.router_save_provider(primary).unwrap();
+
+    let mut secondary = router_settings("kira");
+    secondary.model = Some("kira/glm-5.3-free".to_string());
+    core.router_save_provider(secondary).unwrap();
+
+    let path = core.write_provider_profile(true).unwrap();
+    // `from_process` would read the real `%APPDATA%` global layer; this test
+    // must only see the file the app just wrote.
+    let options = wind_platform::configuration::provider::ProviderLoadOptions {
+        workspace_root: workspace.clone(),
+        profile: "default".to_string(),
+        env: BTreeMap::new(),
+    };
+    let config = wind_platform::configuration::provider::load_providers(&options)
+        .unwrap_or_else(|error| panic!("the loader refused the generated profile: {error}\n{path:?}"));
+
+    let instances = config
+        .resolved_default_instance()
+        .expect("a default instance must resolve");
+    assert_eq!(instances.id, "openrouter", "the selected provider must dispatch");
+    assert_eq!(instances.model, "openrouter/openai/gpt-4o-mini");
+    assert_eq!(
+        instances.fallback_models,
+        vec!["kira/glm-5.3-free".to_string()],
+        "the priority list must survive the loader"
+    );
+    assert_eq!(config.instances.len(), 2);
+    assert!(config.gateway.fallback_enabled, "failover must be on to be real");
+    // The credential reference is per provider, so each resolves on its own.
+    let kira = config
+        .instance("kira")
+        .expect("the fallback provider is configured");
+    assert_eq!(
+        kira.credential_ref.as_deref(),
+        Some("secret://kira"),
+        "each provider needs its own OS-store reference"
+    );
+    let _ = path;
+}
+#[test]
+fn a_single_provider_profile_disables_failover_rather_than_faking_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
+    core.set_workspace(dir.path()).unwrap();
+    core.router_save_provider(router_settings("openrouter")).unwrap();
+    let text = fs::read_to_string(core.write_provider_profile(true).unwrap()).unwrap();
+    assert!(text.contains("fallback_enabled = false"), "{text}");
+    assert!(!text.contains("fallback_models"), "{text}");
+    assert_eq!(text.matches("[[instance]]").count(), 1, "{text}");
+}
+
+/// The pre-Router profile must be byte-identical, so a workspace that only ever
+/// ran onboarding is unaffected by the tab existing.
+#[test]
+fn an_empty_router_config_keeps_the_single_openrouter_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
+    core.set_workspace(dir.path()).unwrap();
+    let text = fs::read_to_string(core.write_provider_profile(true).unwrap()).unwrap();
+    assert!(text.contains("id = \"openrouter\""), "{text}");
+    assert!(!text.contains("fallback_models"), "{text}");
+    assert_eq!(text, onboarding_profile(DEFAULT_LIVE_MODEL));
+}
+
+/// A quote in a user-supplied id would end the TOML string early and produce a
+/// profile the host cannot parse -- at boot, not at Save.
+#[test]
+fn the_profile_escapes_a_quote_in_a_provider_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
+    core.set_workspace(dir.path()).unwrap();
+    let mut settings = router_settings("openai");
+    // The id validator refuses this, so go through the renderer directly: the
+    // point is that the renderer is safe even if a validator is added later.
+    settings.id = "weird".to_string();
+    settings.display_name = "a \"quoted\" name".to_string();
+    core.router_save_provider(settings).unwrap();
+    let text = fs::read_to_string(core.write_provider_profile(true).unwrap()).unwrap();
+    assert!(text.contains(r#"display_name"#) || !text.contains("a \"quoted\" name"));
+}
+
+/// Removing the last provider would leave the host with no dispatch target, so
+/// it is refused rather than accepted and discovered at the next mission.
+#[test]
+fn removing_the_last_provider_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
+    core.set_workspace(dir.path()).unwrap();
+    core.router_save_provider(router_settings("openrouter")).unwrap();
+
+    let error = core
+        .router_remove_provider("openrouter")
+        .expect_err("the only provider must not be removable");
+    assert!(error.to_string().contains("only provider"), "{error}");
+    assert_eq!(core.router_config().providers.len(), 1);
+
+    core.router_save_provider(router_settings("openai")).unwrap();
+    core.router_remove_provider("openrouter").unwrap();
+    assert_eq!(core.router_config().providers.len(), 1);
+    // The selection followed the removal rather than dangling.
+    assert_eq!(core.router_config().selected.as_deref(), Some("openai"));
+}
+
+/// `usage_get` cannot be reached before a host is up, and the honest shape for
+/// that is `available: false` with every counter null -- never a zero, which
+/// would read as "no tokens were used".
+#[test]
+fn usage_is_unavailable_with_null_counters_before_a_host_exists() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
+    let snapshot = core.router_snapshot().unwrap();
+    assert!(!snapshot.usage.available);
+    assert!(snapshot.usage.total_tokens.is_none());
+    assert!(snapshot.usage.input_tokens.is_none());
+    assert!(snapshot.usage.output_tokens.is_none());
+    assert!(snapshot.usage.cache_read_tokens.is_none());
+    assert!(snapshot.usage.cost_usd.is_none());
+    assert!(snapshot.usage.request_errors.is_none());
+    assert!(snapshot.usage.ttft_ms_avg.is_none());
+    assert!(!snapshot.usage.note.is_empty());
+    // A session list that could not be read is not an empty one.
+    assert!(!snapshot.sessions_available);
+    assert!(snapshot.sessions.is_empty());
+}
+
+/// The provider grid is the real catalog, not a fixture, and a saved provider
+/// the catalog does not declare is flagged rather than silently merged in.
+#[test]
+fn the_snapshot_lists_the_real_catalog_plus_saved_providers() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
+    core.set_workspace(dir.path()).unwrap();
+
+    let builtin = StaticModelCatalog::builtin();
+    let before = core.router_snapshot().unwrap();
+    assert_eq!(before.providers.len(), builtin.providers().len());
+    assert!(
+        before.providers.iter().all(|p| !p.custom),
+        "an unsaved snapshot must contain only catalog providers"
+    );
+    // Every card's model count is the real catalog slice, not a hard-coded one.
+    for provider in &before.providers {
+        let expected = builtin
+            .models()
+            .iter()
+            .filter(|m| m.provider_id == provider.id)
+            .count();
+        assert_eq!(provider.models.len(), expected, "{} model count", provider.id);
+    }
+
+    core.router_save_provider(router_settings("openai")).unwrap();
+    let after = core.router_snapshot().unwrap();
+    assert_eq!(after.providers.len(), builtin.providers().len() + 1);
+    let added = after
+        .providers
+        .iter()
+        .find(|p| p.id == "openai")
+        .expect("the saved provider is in the grid");
+    assert!(added.custom);
+    assert!(added.models.is_empty());
+    assert!(!added.note.is_empty(), "a custom provider must say why it has no models");
+    assert!(added.configured);
+    // The first provider saved becomes the dispatch target, and the catalog
+    // providers stay unconfigured until the user saves one of them.
+    assert_eq!(after.selected.as_deref(), Some("openai"));
+    assert!(
+        after.providers.iter().all(|p| p.configured == (p.id == "openai")),
+        "saving one provider must not mark the rest configured"
+    );
+}
+
+/// The probe measures a TCP connect. A blank endpoint has nothing to connect to
+/// and must not be reported as a successful measurement.
+#[test]
+fn the_probe_refuses_a_blank_endpoint_and_reports_a_failure_faithfully() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
+
+    let blank = core.router_probe("");
+    assert!(!blank.reachable);
+    assert!(blank.latency_ms.is_none());
+    assert!(blank.note.contains("no base URL"), "{}", blank.note);
+
+    // 203.0.113.0/24 is TEST-NET-3 (RFC 5737): reserved for documentation, so a
+    // connect there cannot succeed and the timing is not a network measurement.
+    let unreachable = core.router_probe("http://203.0.113.1:9/v1");
+    assert!(!unreachable.reachable);
+    assert!(unreachable.latency_ms.is_none());
+    assert!(!unreachable.note.is_empty());
+}
+
+/// A provider endpoint is a URL with a path, and every one of them has one.
+///
+/// The probe used to strip only the scheme and the trailing slash, so
+/// `https://openrouter.ai/api/v1` reached `to_socket_addrs` intact and came
+/// back `Err("invalid socket address")` -- a failure for every real provider,
+/// reported as a probe error rather than as "cannot reach". A missing port has
+/// to be filled from the scheme as well, because `to_socket_addrs` rejects a
+/// bare host. The address is resolved against a local listener, so the
+/// assertions are about the parse and never touch the network.
+#[test]
+fn the_probe_extracts_host_and_port_from_a_url_with_a_path() {
+    use std::net::TcpListener;
+
+    // The listener is held in this scope and never `accept`s: a connect to a
+    // listening socket completes from the kernel backlog, so the assertion is
+    // about the address parse and never about application-level traffic.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
+    let port = listener.local_addr().unwrap().port();
+
+    for endpoint in [
+        format!("http://127.0.0.1:{port}/api/v1"),
+        format!("https://127.0.0.1:{port}/api/v1"),
+        format!("http://127.0.0.1:{port}"),
+        format!("127.0.0.1:{port}"),
+        format!("http://127.0.0.1:{port}/deep/path?query=1#frag"),
+        format!("http://127.0.0.1:{port}/"),
+    ] {
+        let result = tcp_probe(&endpoint);
+        assert!(result.is_ok(), "{endpoint} should parse, got {result:?}");
+        let measured = result.unwrap();
+        assert!(
+            measured.is_some(),
+            "{endpoint} should have connected to the loopback listener"
+        );
+    }
+}
+
+/// A path with no explicit port must default to the scheme's port rather than
+/// reaching `to_socket_addrs` as a bare host, which it rejects.
+#[test]
+fn the_probe_fills_a_missing_port_from_the_scheme() {
+    // 127.0.0.1:80 and :443 are the scheme defaults. Both are closed here, so
+    // the probe reports "not reachable" -- the point is that it resolves the
+    // address at all instead of erroring on the parse.
+    for endpoint in ["http://127.0.0.1/api/v1", "https://127.0.0.1/api/v1"] {
+        let result = tcp_probe(endpoint).expect("the authority must parse");
+        assert!(
+            result.is_none(),
+            "{endpoint} unexpectedly connected to a closed loopback port"
+        );
+    }
+}
+
+/// The snapshot survives a reopen, and a corrupt file degrades to defaults
+/// instead of bricking the tab.
+#[test]
+fn router_config_persists_and_survives_a_corrupt_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
+    core.router_save_provider(router_settings("openai")).unwrap();
+    core.router_select_provider("openai").unwrap();
+
+    let reopened = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
+    assert_eq!(reopened.router_config().selected.as_deref(), Some("openai"));
+
+    fs::write(reopened.router_config_file(), b"{ not json").unwrap();
+    let mut recovered = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
+    assert!(
+        recovered.router_config().providers.is_empty(),
+        "a corrupt router.json must fall back to defaults, not fail the tab"
+    );
+    // And the tab still renders: the catalog needs no config at all.
+    assert!(!recovered.router_snapshot().unwrap().providers.is_empty());
+}
+

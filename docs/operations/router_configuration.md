@@ -221,12 +221,27 @@ Hai nhóm knob tinh chỉnh hành vi service (`with_timeout_profile`,
 | Trường | Mặc định | Ý nghĩa |
 |---|---|---|
 | `attempt_timeout_ms` | `360000` | Trần một physical attempt (luôn bị chặn bởi deadline logical). |
-| `first_meaningful_event_timeout_ms` | `45000` | Chờ chunk hữu ích đầu tiên. |
-| `stream_idle_timeout_ms` | `30000` | Khoảng lặng tối đa giữa hai chunk hữu ích. |
+| `first_meaningful_event_timeout_ms` | `45000` | Chờ **output nhìn thấy** đầu tiên (text hoặc tool call). Xem ghi chú bên dưới. |
+| `stream_idle_timeout_ms` | `30000` | Khoảng lặng tối đa giữa hai chunk **bất kỳ**, kể cả reasoning. |
 | `transport_cleanup_grace_ms` | `4000` | Thời gian dừng worker và thu hồi slot sau timeout. |
 | `min_viable_attempt_budget_ms` | `500` | Không mở attempt nếu còn ít hơn mức này trước deadline. |
 
-Mặc định lấy từ `impl Default for TimeoutProfile` (`timeout.rs:117-125`). **Không có
+**Tên key và `alias` (G2.4).** Tên trong JSON là hợp đồng wire: nó được bốn nơi
+ngoài crate `wind-router` viết ra, trong đó có chính harness benchmark
+(`benchmark_runs/harness/wind_harbor/wind_agent.py:378`). Vì vậy field Rust tên
+`first_visible_output_timeout_ms` nhưng serialize/deserialize bằng
+`#[serde(rename = "first_meaningful_event_timeout_ms", alias = "first_visible_output_timeout_ms")]`
+(`production/schema.rs:94-95`). **Cả hai cách viết đều hợp lệ**; còn mọi tên khác thì
+bị `deny_unknown_fields` chặn. Đổi tên key trong file cấu hình của bạn thì được,
+nhưng đừng đổi nó trong code.
+
+**Sau G2.4, `45000` là một con số có hiệu lực với model reasoning.** Trước đây
+`ReasoningDelta` được tính là "hữu ích", nên một model chỉ suy nghĩ sẽ không bao giờ
+chạm ngưỡng này. Nay first-token chỉ nhìn output nhìn thấy, còn
+`stream_idle_timeout_ms` mới là ngưỡng mà reasoning vẫn đẩy được. Một model
+reasoning cần hơn 45 s trước token nhìn thấy đầu tiên sẽ bị giết.
+
+Mặc định lấy từ `impl Default for TimeoutProfile` (`timeout.rs:132-141`). **Không có
 hàm dựng sẵn `TimeoutProfile::reasoning()`** — muốn siết timeout cho model suy
 luận thì truyền `with_timeout_profile` (`router.rs:249`) với profile tự dựng. Hai
 con số `120000` / `60000` từng xuất hiện trong bản sửa đợi này chỉ là giá trị của
@@ -235,9 +250,27 @@ con số `120000` / `60000` từng xuất hiện trong bản sửa đợi này c
 Request/task deadline: `RequestBudget::time_budget_ms` (deadline logical, bắt đầu
 khi service nhận và **không reset** khi retry — ROUTER-10) và
 `task_deadline_ms` (từ Wind, chặn cả task); deadline hiệu lực là giá trị sớm hơn.
-Timeout luôn trả về loại cụ thể (`queue`/`quota_wait`/`first_meaningful_event`/
-`stream_idle`/`attempt_duration`/`logical_deadline`) kèm telemetry, và timeout
-local **không** làm hỏng health của provider/credential.
+Timeout luôn trả về loại cụ thể kèm telemetry, và timeout local **không** làm hỏng
+health của provider/credential. Sáu chuỗi đó đi ra ngoài ở **hai** chỗ, và cả hai đều
+là hợp đồng quan sát — đổi một chuỗi là đổi cả alert cũ:
+
+- nhãn metrics `wind_router_timeouts_total{kind="…"}` lấy từ `TimeoutKind::as_str()`
+  (`timeout.rs:84-93`, dùng ở `metrics.rs:168`);
+- `details_safe["router_timeout"]` (`timeout.rs:455`, chèn ở `:489`) — trường `kind`
+  serialize bằng `#[serde(rename_all = "snake_case")]`, cho **đúng cùng sáu chuỗi**.
+
+| `TimeoutKind` | chuỗi ngoài wire |
+|---|---|
+| `QueueTimeout` | `queue_timeout` |
+| `QuotaWaitTimeout` | `quota_wait_timeout` |
+| `FirstVisibleOutputTimeout` | `first_visible_output_timeout` |
+| `StreamIdleTimeout` | `stream_idle_timeout` |
+| `AttemptDurationTimeout` | `attempt_duration_timeout` |
+| `LogicalDeadlineExceeded` | `logical_deadline_exceeded` |
+
+Sau G2.4 chuỗi thứ ba đổi từ `first_meaningful_event_timeout` sang
+`first_visible_output_timeout`; nó là **chuỗi quan sát**, khác hẳn key cấu hình
+`first_meaningful_event_timeout_ms` ở §5.1 — cái sau được giữ nguyên có chủ đích.
 
 ### 5.2 `DispatchPolicy` (Phase 4)
 

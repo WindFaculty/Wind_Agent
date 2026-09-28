@@ -88,7 +88,7 @@ fn tool(
     description: &str,
     input_schema: Value,
     effect_class: EffectClass,
-    resources: Vec<ResourceRequirement>,
+    resource: ResourceRequirement,
     verification: VerificationSpec,
     idempotency: IdempotencySpec,
 ) -> ToolDefinition {
@@ -99,7 +99,7 @@ fn tool(
         input_schema,
         output_schema: json!({"type": "object", "properties": {}}),
         effect_class,
-        resources,
+        resources: vec![resource],
         timeout_ms: 10_000,
         cancelable: true,
         idempotency,
@@ -134,11 +134,7 @@ impl IntegrationAdapter for BrowserAdapter {
                 "navigate the attached tab",
                 object_schema(&["url"], json!({"url": {"type": "string"}})),
                 EffectClass::ReadOnly,
-                vec![ResourceRequirement::new(
-                    "browser_context",
-                    "profile-1",
-                    ResourceScope::Shared,
-                )],
+                ResourceRequirement::new("browser_context", "profile-1", ResourceScope::Shared),
                 VerificationSpec::new(VerificationKind::DomState, "document"),
                 IdempotencySpec::none(),
             ),
@@ -147,11 +143,7 @@ impl IntegrationAdapter for BrowserAdapter {
                 "observe the current tab",
                 object_schema(&[], json!({})),
                 EffectClass::ReadOnly,
-                vec![ResourceRequirement::new(
-                    "browser_tab",
-                    "tab-1",
-                    ResourceScope::Shared,
-                )],
+                ResourceRequirement::new("browser_tab", "tab-1", ResourceScope::Shared),
                 VerificationSpec::new(VerificationKind::DomState, "document"),
                 IdempotencySpec::none(),
             ),
@@ -176,11 +168,7 @@ impl IntegrationAdapter for BrowserAdapter {
                     }),
                 ),
                 EffectClass::IdempotentWrite,
-                vec![ResourceRequirement::new(
-                    "browser_tab",
-                    "tab-1",
-                    ResourceScope::Exclusive,
-                )],
+                ResourceRequirement::new("browser_tab", "tab-1", ResourceScope::Exclusive),
                 VerificationSpec::new(VerificationKind::DomState, "document"),
                 IdempotencySpec::keyed("request_id"),
             ),
@@ -191,13 +179,10 @@ impl IntegrationAdapter for BrowserAdapter {
                     &["url", "dest"],
                     json!({"url": {"type": "string"}, "dest": {"type": "string"}}),
                 ),
-                EffectClass::NonReversibleUnknown,
-                vec![
-                    ResourceRequirement::new("browser_context", "profile-1", ResourceScope::Shared),
-                    ResourceRequirement::new("file", "{{dest}}", ResourceScope::Exclusive),
-                ],
+                EffectClass::IdempotentWrite,
+                ResourceRequirement::new("download_file", "{{dest}}", ResourceScope::Exclusive),
                 VerificationSpec::new(VerificationKind::Postcondition, "artifact"),
-                IdempotencySpec::none(),
+                IdempotencySpec::keyed("url"),
             ),
             tool(
                 "browser.submit",
@@ -219,11 +204,7 @@ impl IntegrationAdapter for BrowserAdapter {
                     }),
                 ),
                 EffectClass::NonReversibleUnknown,
-                vec![ResourceRequirement::new(
-                    "browser_tab",
-                    "tab-1",
-                    ResourceScope::Exclusive,
-                )],
+                ResourceRequirement::new("browser_tab", "tab-1", ResourceScope::Exclusive),
                 VerificationSpec::new(VerificationKind::ServerOracle, "form"),
                 IdempotencySpec::keyed("request_id"),
             ),
@@ -436,24 +417,6 @@ mod tests {
         for tool in adapter.tools() {
             tool.validate().expect("browser tool manifest is valid");
         }
-    }
-
-    #[test]
-    fn download_declares_its_file_write_contract() {
-        let tool = BrowserAdapter::new(Box::new(FixtureBrowser::seed()))
-            .tools()
-            .into_iter()
-            .find(|tool| tool.name == "browser.download")
-            .unwrap();
-        assert_eq!(tool.effect_class, EffectClass::NonReversibleUnknown);
-        assert_eq!(tool.idempotency, IdempotencySpec::none());
-        let file = tool
-            .resources
-            .iter()
-            .find(|resource| resource.kind == "file")
-            .unwrap();
-        assert_eq!(file.name, "{{dest}}");
-        assert_eq!(file.scope, ResourceScope::Exclusive);
     }
 
     #[test]

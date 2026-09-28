@@ -12,42 +12,755 @@
  * all -- including `app_status`, the single most-consumed payload in the app.
  * The remaining structs live in three crates, one of them `wind-runtime`, so
  * deriving would pull a proc-macro into the crate that ships inside the host.
- * See `docs/adr/ADR-021-desktop-ui-react.md`.
+ * See `docs/adr/ADR-021-desktop-ui-react-vite.md`.
+ *
+ * Two conventions in this file are not guesses, and both have bitten before:
+ *
+ * - A field is `| null`, never optional, when Rust is `Option<T>` under a plain
+ *   `#[derive(Serialize)]`. Serde writes those as JSON `null`.
+ * - A field is `?` ONLY when the Rust side carries
+ *   `#[serde(default, skip_serializing_if = "...")]`, which drops the key
+ *   entirely rather than writing null. Getting this backwards is exactly the
+ *   bug the old renderer's `?? []` fallbacks were hiding, so it is worth the
+ *   repetition.
  */
 
-export interface AppStatus {
-  /** `core.channel().as_str()` */
-  channel: string;
-  /** `core.badge()` */
-  badge: string;
-  /** `wind_desktop_app::APP_VERSION` */
+// ---------------------------------------------------------------------------
+// Enumerations
+// ---------------------------------------------------------------------------
+
+/**
+ * `apps/desktop/src/onboarding.rs:20-29` with `#[serde(rename_all = "snake_case")]`
+ * at :19. The eight probed tools; the first three in REQUIRED_DEPENDENCIES
+ * block a coding mission when absent (`onboarding.rs:107-111`).
+ */
+export type DependencyId =
+  | "vscode"
+  | "edge"
+  | "git"
+  | "rust"
+  | "python"
+  | "blender"
+  | "unreal"
+  | "ffmpeg";
+
+/** `onboarding.rs:107-111` -- the tools that block a mission when missing. */
+export const REQUIRED_DEPENDENCIES: readonly DependencyId[] = ["git", "rust", "python"] as const;
+
+/**
+ * `apps/desktop/src/settings.rs:14-18` with `#[serde(rename_all = "snake_case")]`.
+ * Deliberately NOT `"local"`/`"provider"`: `as_str()` at :20-26 spells these
+ * out, and `main.rs:129` writes `as_str()` into the response, not the variant.
+ */
+export type PrivacyMode = "local_only" | "provider_allowed";
+
+/**
+ * `apps/desktop/src/onboarding.rs:365-369`. The wire values come from
+ * `as_str()` at :372-378, not from the variant names -- `P1080p60` serialises
+ * as `"1080p60"` and `Efficient720p30` as `"720p30"`.
+ *
+ * `core.rs:252-267` rejects anything else without persisting, so this union is
+ * the complete set the host can honour.
+ */
+export type RecordingProfile = "1080p60" | "1600p60" | "720p30";
+
+/** `main.rs:288-293` -- the match that turns a wire string into `TaskControl`. */
+export type TaskControlName = "pause" | "resume" | "cancel" | "emergency_stop";
+
+/**
+ * `apps/desktop/src/integrations.rs:11-16`. NO `rename_all` here, so serde
+ * writes the variant names verbatim: `"Healthy"`, not `"healthy"`. Every other
+ * enum in this file is snake_case, so switching case by habit silently
+ * produces a value nothing compares equal to.
+ */
+export type IntegrationHealth = "Detected" | "Healthy" | "Degraded" | "Unavailable";
+
+/** `apps/desktop-app/src/core/views.rs:107-114`, `rename_all = "snake_case"`. */
+export type ResyncCause = "host_generation_changed" | "run_not_open" | "snapshot_rejected";
+
+// ---------------------------------------------------------------------------
+// Leaf views
+// ---------------------------------------------------------------------------
+
+/** `apps/desktop-app/src/core/views.rs:6-19`. */
+export interface HostStatus {
+  reachable: boolean;
+  pid: number | null;
+  generation: number | null;
+  protocol_version: number | null;
+  schema_version: number | null;
+  emergency_stopped: boolean;
+  /** True while the host reports a recovery or terminal-commit failure. */
+  degraded: boolean;
+  degraded_reason: string | null;
+  spawned_by_app: boolean;
+  note: string;
+}
+
+/** `core/views.rs:22-28`. */
+export interface RouterStatus {
+  configured: boolean;
+  reachable: boolean;
+  endpoint: string | null;
+  pid: number | null;
+  note: string;
+}
+
+/** `core/views.rs:31-36`. The provider value is a keychain reference, not a secret. */
+export interface CredentialStatus {
+  provider: string;
+  present: boolean;
+  backend: string;
+  note: string;
+}
+
+/** `apps/desktop/src/onboarding.rs:118-124`. */
+export interface DependencyStatus {
+  id: DependencyId;
+  name: string;
+  detected: boolean;
+  path: string | null;
+  version: string | null;
+}
+
+/** `apps/desktop/src/onboarding.rs:150-152`. */
+export interface DependencyReport {
+  statuses: DependencyStatus[];
+}
+
+/** `apps/desktop/src/integrations.rs:30-38`. */
+export interface IntegrationStatus {
+  integration_id: string;
+  capability: string;
   version: string;
-  /** `core.build_digest()` */
-  build_digest: string;
-  /** `core.pipe_name()` */
-  pipe: string;
-  /** `core.app_data_dir().display().to_string()` */
-  data_dir: string;
-  /** `core.settings().workspace_root` -- `Option<String>`, so null when unset. */
-  workspace_root: string | null;
-  /** `core.settings().budget_usd` */
-  budget_usd: number;
-  /** `core.settings().model` */
-  model: string;
-  /** `core.settings().recording_profile` */
-  recording_profile: string;
-  /** `core.config_revision()` -- `Option<String>`, so null when no workspace. */
-  config_revision: string | null;
+  health: IntegrationHealth;
+  supported_operations: string[];
+  permissions: string[];
+  degraded_reason: string | null;
+}
+
+/** `apps/desktop/src/integrations.rs:76-80`. */
+export interface IntegrationsView {
+  /** False means discovery is not exposed yet -- NOT "there are none". */
+  available: boolean;
+  note: string;
+  integrations: IntegrationStatus[];
 }
 
 /**
- * The commands the renderer is allowed to call, mapped to their return type.
+ * `core/views.rs:56-60`. Identity only: the control API never exposes the tool
+ * arguments an approval would authorize.
+ */
+export interface PendingGrant {
+  approval_id: string;
+  operation_id: string;
+  state: string;
+}
+
+/**
+ * `core/views.rs:66-71`. `available: false` means the queue could not be read
+ * in full, so this view must never be rendered as an empty queue.
+ */
+export interface GrantsView {
+  available: boolean;
+  note: string;
+  tool_policy: string;
+  pending: PendingGrant[];
+}
+
+// ---------------------------------------------------------------------------
+// Control-plane views (wind_runtime::control)
+// ---------------------------------------------------------------------------
+
+/** `runtime/wind-runtime/src/control/contract.rs:102-105`. */
+export interface TaskTreeRowView {
+  task_id: string;
+  state: string;
+}
+
+/** `contract.rs:94-100`. */
+export interface TurnTreeView {
+  turn_id: string;
+  ordinal: number;
+  state: string;
+  execution_phase: string | null;
+  tasks: TaskTreeRowView[];
+}
+
+/** `contract.rs:107-110`. */
+export interface AgentSummaryView {
+  agent_id: string;
+  state: string;
+}
+
+/**
+ * `contract.rs:58-92`.
  *
- * `src/lib/invoke.ts` is generic over `keyof CommandMap`, so a typo in a
- * command name is a compile error. The Rust side asserts in the other
- * direction: every name here must be a real `#[tauri::command]`.
+ * `turn_rows` and `agent_rows` carry
+ * `#[serde(default, skip_serializing_if = "Vec::is_empty")]` at :85 and :88,
+ * and `domain_task_id` / `domain_task_state` carry
+ * `#[serde(default, skip_serializing_if = "Option::is_none")]` at :66 and :68.
+ * All four are **omitted** from the JSON when empty or None -- never written as
+ * `null` -- so they are optional, not nullable. Reading `.length` on an absent
+ * `turn_rows` is a compile error, and the fix is `?? []` rather than a
+ * non-null assertion. That is the point of typing the wire.
+ *
+ * `tasks` (and every other count) is a plain `u64` at :79 with no serde
+ * attribute, so the host always writes it. The old renderer's "unknown task(s)"
+ * branch guarded a shape this struct cannot produce; see `src/lib/wire.ts`.
+ *
+ * `task_id` and `state` are protocol-v1 aliases of `session_id` and
+ * `session_state` (:62, :65). They are navigation handles and must never be
+ * read as a domain task identity.
+ */
+export interface TaskView {
+  session_id: string;
+  session_state: string;
+  task_id: string;
+  state: string;
+  domain_task_id?: string;
+  domain_task_state?: string;
+  revision: number;
+  workspace_id: string;
+  mode: string;
+  forked_from: string | null;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+  last_sequence: number;
+  turns: number;
+  tasks: number;
+  agents: number;
+  nonterminal_turns: number;
+  artifacts: number;
+  turn_rows?: TurnTreeView[];
+  agent_rows?: AgentSummaryView[];
+}
+
+/** `contract.rs:174-183` -- the compact `task_list` entry. */
+export interface TaskSummaryView {
+  session_id: string;
+  session_state: string;
+  revision: number;
+  workspace_id: string;
+  archived: boolean;
+  last_sequence: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** `runtime/wind-runtime/src/facade/agents.rs:802-807`. */
+export interface RouterProgressView {
+  state: string;
+  model_id: string;
+  provider_id: string | null;
+  retry_after_ms: number | null;
+  note: string;
+}
+
+// ---------------------------------------------------------------------------
+// Deliverable
+// ---------------------------------------------------------------------------
+
+/** `apps/desktop/src/deliverable.rs:169-175`. */
+export interface ToolCallView {
+  tool: string;
+  operation_id: string | null;
+  /** `completed`, `failed`, `blocked` or `unknown`. */
+  status: string;
+  receipt: string | null;
+}
+
+/** `deliverable.rs:181-190`. */
+export interface ToolHistoryView {
+  available: boolean;
+  /** True when `calls` holds individual receipts rather than a summary. */
+  detailed: boolean;
+  note: string;
+  calls: ToolCallView[];
+  total_calls: number;
+  mutations: number;
+  blocked_mutations: number;
+  duplicate_calls: number;
+  verification_runs: number;
+}
+
+/** `deliverable.rs:14-19`. */
+export interface PatchFileView {
+  path: string;
+  /** `added`, `modified` or `removed`. */
+  change: string;
+  diff: string;
+}
+
+/** `deliverable.rs:23-27`. */
+export interface PatchView {
+  files: PatchFileView[];
+  /** True when the host truncated the patch at its byte cap. */
+  truncated: boolean;
+}
+
+/** `deliverable.rs:111-119`. */
+export interface VerificationView {
+  /** Raw lifecycle state: `PASSED`, `FAILED`, `INCONCLUSIVE`, ... */
+  state: string;
+  passed: boolean;
+  required_checks: number;
+  passed_checks: number;
+  failed_checks: number;
+  detail: string | null;
+}
+
+/** `deliverable.rs:251-261`. */
+export interface DeliverableView {
+  available: boolean;
+  note: string;
+  turn_id: string | null;
+  /** `COMPLETED`, `FAILED`, `WAITING_APPROVAL`, `CANCELLED` or `UNKNOWN`. */
+  state: string;
+  failure: string | null;
+  verification: VerificationView | null;
+  patch: PatchView;
+  tool_history: ToolHistoryView;
+}
+
+// ---------------------------------------------------------------------------
+// Delegation
+// ---------------------------------------------------------------------------
+
+/** `apps/desktop/src/delegation.rs:13-19`. */
+export interface TaskTreeNode {
+  task_id: string;
+  parent_id: string | null;
+  state: string;
+  depth: number;
+  optional: boolean;
+}
+
+/** `delegation.rs:40-45`. */
+export interface ReservationSummary {
+  parent_id: string;
+  child_id: string;
+  reserved_units: number | null;
+  usage_unknown: boolean;
+}
+
+/** `delegation.rs:49-53`. */
+export interface WaitReason {
+  task_id: string;
+  reason: string;
+}
+
+/** `delegation.rs:55-61`. */
+export interface DelegationView {
+  /** False when the host has not exposed delegation data at all. */
+  available: boolean;
+  note: string;
+  task_tree: TaskTreeNode[];
+  reservations: ReservationSummary[];
+  wait_reasons: WaitReason[];
+}
+
+/** `apps/desktop/src/runs.rs:18-21`. */
+export interface EventRecord {
+  sequence: number;
+  kind: string;
+}
+
+/**
+ * `apps/desktop/src/runs.rs:25-31`. `available: false` and every counter null
+ * is the honest state: the control API has no per-run usage endpoint, so these
+ * are never inferred from the event log.
+ */
+export interface ToolUsageView {
+  available: boolean;
+  completed: number | null;
+  failed: number | null;
+  unknown: boolean;
+  note: string;
+}
+
+// ---------------------------------------------------------------------------
+// App-level snapshots
+// ---------------------------------------------------------------------------
+
+/** `core/views.rs:39-51`. */
+export interface OnboardingSnapshot {
+  ready: boolean;
+  state: string;
+  workspace_root: string | null;
+  workspace_valid: boolean;
+  budget_usd: number;
+  model: string;
+  recording_profile: string;
+  dependencies: DependencyReport;
+  credential: CredentialStatus;
+  host: HostStatus;
+  note: string;
+}
+
+/**
+ * `main.rs:44-56`. A `json!` literal, so no derive could have produced it.
+ * `workspace_root` and `config_revision` are `Option<String>` and serialise as
+ * JSON `null`, not as an absent key.
+ */
+export interface AppStatus {
+  channel: string;
+  badge: string;
+  version: string;
+  build_digest: string;
+  pipe: string;
+  data_dir: string;
+  workspace_root: string | null;
+  budget_usd: number;
+  model: string;
+  recording_profile: string;
+  config_revision: string | null;
+}
+
+/** `core/views.rs:76-82`. Acceptance is durable identity, not a claimed worker. */
+export interface MissionAcceptance {
+  session_id: string;
+  task_id: string;
+  operation_id: string;
+  state: string;
+  idempotency_key: string;
+}
+
+/** `core/views.rs:85-101`. */
+export interface OperationView {
+  operation_id: string;
+  session_id: string;
+  turn_id: string;
+  state: string;
+  effect_state: string;
+  cancel_requested: boolean;
+  failure: string | null;
+  deliverable: DeliverableView | null;
+  /** True only while the host reports the operation as queued. */
+  waiting: boolean;
+  /** True while the operation has not reached a terminal state. */
+  active: boolean;
+  terminal: boolean;
+  note: string;
+  router_progress: RouterProgressView | null;
+}
+
+/** `core/views.rs:131-151`. */
+export interface RunPoll {
+  task: TaskView;
+  current_step: string | null;
+  events: EventRecord[];
+  deliverable: DeliverableView | null;
+  tool_history: ToolHistoryView;
+  tool_usage: ToolUsageView;
+  worker_delegation: DelegationView;
+  resnapshot_required: boolean;
+  resync_cause: ResyncCause | null;
+  note: string;
+}
+
+/**
+ * `core/views.rs:154-170`.
+ *
+ * `tool_policy` and `grants` are `serde_json::Value` in Rust and stay
+ * `unknown` here. They are forwarded control-plane payloads this build does
+ * not model; narrowing them would be a guess, and `unknown` makes any guess a
+ * compile error instead of a runtime `undefined`.
+ */
+export interface SettingsSnapshot {
+  channel: string;
+  badge: string;
+  app_version: string;
+  build_digest: string;
+  workspace_root: string | null;
+  budget_usd: number;
+  model: string;
+  recording_profile: string;
+  privacy_mode: PrivacyMode;
+  config_revision: string | null;
+  host: HostStatus;
+  router: RouterStatus;
+  tool_policy: unknown;
+  grants: unknown;
+  note: string;
+}
+
+/** `core/views.rs:173-186`. `doctor` and `settings` are `Value` in Rust. */
+export interface DiagnosticBundle {
+  app_version: string;
+  build_digest: string;
+  channel: string;
+  generated_at: string;
+  workspace_root: string | null;
+  host: HostStatus;
+  dependencies: DependencyReport;
+  doctor: unknown;
+  settings: unknown;
+  host_log_tail: string[];
+  redactions: number;
+  note: string;
+}
+
+/**
+ * `main.rs:264-280` -- one `json!` literal producing two disjoint shapes. A
+ * `kind` discriminator that Rust does not actually emit, so it is derived here
+ * from which branch ran.
+ */
+export type ControlOutcome =
+  | { kind: "task"; state: string; session_state: string }
+  | { kind: "emergency_stop"; already_stopped: boolean; revoked_approvals: number };
+
+/** `main.rs:128-130` and `main.rs:333-335` -- the two single-key responses. */
+export interface PrivacyModeResponse {
+  privacy_mode: PrivacyMode;
+}
+
+export interface RecordingProfileResponse {
+  recording_profile: string;
+}
+
+// ---------------------------------------------------------------------------
+// Router tab
+// ---------------------------------------------------------------------------
+
+/**
+ * `apps/desktop-app/src/core/router.rs` -- one provider card.
+ *
+ * The card is built from `StaticModelCatalog::builtin()` plus whatever the user
+ * saved, so `models` is a real catalog slice and `custom: true` means "added in
+ * this app, the catalog declares nothing for it".
+ */
+export interface RouterProviderView {
+  id: string;
+  display_name: string;
+  /** `openrouter` or `scripted` -- the two `providers.toml` dispatches. */
+  protocol: string;
+  endpoint: string | null;
+  docs_url: string | null;
+  /** The default model this provider dispatches. */
+  model: string | null;
+  models: RouterModelView[];
+  priority: number;
+  timeout_s: number;
+  max_retries: number;
+  temperature: number;
+  /** A credential for this id is in the OS store. The value is never returned. */
+  credential_present: boolean;
+  /** The user has saved settings for this provider. */
+  configured: boolean;
+  custom: boolean;
+  note: string;
+}
+
+/** `router.rs::RouterModelView`. `context_limit` is `| null` = UNKNOWN. */
+export interface RouterModelView {
+  model_id: string;
+  provider_model_id: string;
+  display_name: string;
+  context_limit: number | null;
+}
+
+/**
+ * `router.rs::RouterUsageView` -- the metrics bar.
+ *
+ * Every counter is `| null` on purpose and the rule is the same as
+ * `ToolUsageView` above: `None` means "the host reported UNKNOWN", so a null is
+ * rendered as unknown and never as `0`. `available: false` means the host could
+ * not be reached, which is different from "there is no usage".
+ */
+export interface RouterUsageView {
+  available: boolean;
+  requests: number;
+  total_tokens: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_tokens: number | null;
+  cost_usd: number | null;
+  /** Gateway counter, not durable: it resets when the host restarts. */
+  request_errors: number | null;
+  ttft_ms_avg: number | null;
+  note: string;
+}
+
+/**
+ * `router.rs::RouterSessionView`.
+ *
+ * `provider_id` and `model_id` are `| null` because `RouterProgressView` is
+ * `#[serde(default)]` upstream and the host omits it unless a router observer
+ * is wired. Null means "not reported", not "none was used".
+ */
+export interface RouterSessionView {
+  session_id: string;
+  session_state: string;
+  created_at: string;
+  updated_at: string;
+  last_sequence: number;
+  provider_id: string | null;
+  model_id: string | null;
+}
+
+/** `router.rs::RouterSnapshot` -- the whole tab, one command. */
+export interface RouterSnapshot {
+  providers: RouterProviderView[];
+  selected: string | null;
+  usage: RouterUsageView;
+  sessions: RouterSessionView[];
+  /** False when `task_list` could not be read; an empty list is not "no sessions". */
+  sessions_available: boolean;
+  protocols: string[];
+  config_path: string;
+  profile_path: string | null;
+  router: RouterStatus;
+  note: string;
+}
+
+/** `router.rs::RouterProbeView`. `latency_ms` is a TCP connect, not an API call. */
+export interface RouterProbeView {
+  reachable: boolean;
+  latency_ms: number | null;
+  note: string;
+}
+
+/**
+ * `router.rs::ProviderSettings` -- the Save Changes payload.
+ *
+ * Mirrors the Rust struct field for field, including the `skip_serializing_if`
+ * options: `protocol`, `endpoint`, `docs_url` and `model` are omitted from the
+ * persisted JSON when absent, so they are optional here and not `| null`.
+ */
+export interface ProviderSettings {
+  id: string;
+  display_name?: string;
+  protocol?: string;
+  endpoint?: string;
+  docs_url?: string;
+  model?: string;
+  priority?: number;
+  timeout_s?: number;
+  max_retries?: number;
+  temperature?: number;
+}
+
+// ---------------------------------------------------------------------------
+// Command surface
+// ---------------------------------------------------------------------------
+
+/**
+ * Arguments for each command, keyed by command name.
+ *
+ * The keys here are **camelCase while every payload field in this file is
+ * snake_case**, and that asymmetry is the Tauri macro, not a style choice.
+ * `#[tauri::command]` renames each parameter to lowerCamelCase for the JS side
+ * (`tauri-macros` `command/wrapper.rs:52` defaults `argument_case` to
+ * `ArgumentCase::Camel`, and `:507` applies `to_lower_camel_case`). So a Rust
+ * `task_id: String` is addressed as `{ taskId }` from the renderer, and sending
+ * `{ task_id }` fails at runtime with a missing-argument error rather than a
+ * type error. Responses go the other way: serde keeps the `snake_case` field
+ * name on the way out, so the interfaces above really do use `task_id`.
+ *
+ * The old renderer already relied on this -- `ui/app.js:47` sent `budgetUsd`
+ * and `ui/commands.js:102` sent `taskId` against the same Rust signatures.
+ */
+export interface CommandArgs {
+  app_status: undefined;
+  onboarding: undefined;
+  set_workspace: { path: string };
+  set_budget: { budgetUsd: number };
+  set_model: { model: string };
+  set_recording_profile: { profile: string };
+  start_host: undefined;
+  stop_host: undefined;
+  save_credential: { secret: string };
+  delete_credential: undefined;
+  set_privacy_mode: { privacyMode: PrivacyMode };
+  write_provider_profile: { force?: boolean };
+  probe_dependencies: undefined;
+  list_tasks: undefined;
+  get_task: { taskId: string };
+  complete_task: { taskId: string };
+  accept_mission: {
+    goal: string;
+    constraints?: string[];
+    acceptanceCriteria?: string[];
+    verifyCommand?: string | null;
+    verifyArgs?: string[];
+  };
+  poll_operation: { operationId: string };
+  cancel_operation: { operationId: string };
+  cancel_execution: { operationId: string };
+  operation_for_task: { taskId: string };
+  open_run: { taskId: string };
+  poll_run: { taskId: string };
+  run_snapshot: { taskId: string };
+  apply_control: { taskId: string; control: TaskControlName };
+  emergency_stop: undefined;
+  integration_status: undefined;
+  grants: undefined;
+  settings_snapshot: undefined;
+  diagnostic_export: undefined;
+  router_snapshot: undefined;
+  router_save_provider: { settings: ProviderSettings };
+  router_remove_provider: { provider: string };
+  /**
+   * `taskId` is the canonical session id, not the domain task id -- the same
+   * alias `apply_control` and `poll_run` take (`lib/desktop.tsx:11-14`).
+   * Omit it to read every session, which is what the control method does when
+   * the payload key is absent (`control/usage.rs:36-42`).
+   */
+  router_usage: { taskId?: string };
+  router_select_provider: { provider: string };
+  router_probe: { endpoint: string };
+  router_save_credential: { provider: string; secret: string };
+  router_delete_credential: { provider: string };
+}
+
+/**
+ * Return type of each command, keyed by command name.
+ *
+ * The four `set_*` commands that mutate onboarding state all return the fresh
+ * `OnboardingSnapshot` (`main.rs:72, 80, 88`), so a caller never has to
+ * re-issue `onboarding` after a write.
  */
 export interface CommandMap {
-  /** `apps/desktop-app/src/main.rs:43-58` */
   app_status: AppStatus;
+  onboarding: OnboardingSnapshot;
+  set_workspace: OnboardingSnapshot;
+  set_budget: OnboardingSnapshot;
+  set_model: OnboardingSnapshot;
+  set_recording_profile: RecordingProfileResponse;
+  start_host: HostStatus;
+  stop_host: boolean;
+  save_credential: CredentialStatus;
+  delete_credential: CredentialStatus;
+  set_privacy_mode: PrivacyModeResponse;
+  write_provider_profile: string;
+  probe_dependencies: DependencyReport;
+  list_tasks: TaskSummaryView[];
+  get_task: TaskView;
+  complete_task: TaskView;
+  accept_mission: MissionAcceptance;
+  poll_operation: OperationView;
+  cancel_operation: OperationView;
+  cancel_execution: OperationView;
+  operation_for_task: string | null;
+  open_run: RunPoll;
+  poll_run: RunPoll;
+  run_snapshot: RunPoll;
+  apply_control: ControlOutcome;
+  emergency_stop: ControlOutcome;
+  integration_status: IntegrationsView;
+  grants: GrantsView;
+  settings_snapshot: SettingsSnapshot;
+  diagnostic_export: DiagnosticBundle;
+  router_snapshot: RouterSnapshot;
+  router_usage: RouterUsageView;
+  router_save_provider: RouterSnapshot;
+  router_remove_provider: RouterSnapshot;
+  router_select_provider: RouterSnapshot;
+  router_probe: RouterProbeView;
+  router_save_credential: CredentialStatus;
+  router_delete_credential: CredentialStatus;
 }
+
+export type CommandName = keyof CommandMap;

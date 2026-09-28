@@ -4,6 +4,30 @@ Trạng thái: lập ở G00 (G00-08). Mỗi invariant có owner, giai đoạn, 
 
 Nguồn: [100 invariants](../14-production-invariants.md), các [spike G00](spikes/). Bảng `owned_tables`/`owned_state_machines` hiện hành: `capability-catalog.json`.
 
+> ### Đọc cột "Evidence dự kiến" — đừng tin đường dẫn, hãy tin cột "Trạng thái"
+>
+> Bảng này lập ở G00, khi kế hoạch còn dự kiến cây test Rust hình thành. **Các
+> đường dẫn sau đây KHÔNG tồn tại trong repo** (kiểm bằng `ls` — không có):
+>
+> ```text
+> tests/rust/…      (unit/ security/ contracts/ providers/ component/ recovery/ …)
+> tests/ipc/
+> tests/security/
+> scripts/dependency-check
+> ```
+>
+> Mọi ô trong bảng chứa một trong các đường dẫn trên đều được đánh dấu
+> **`[CHƯA CÓ]`**. Đó là **kế hoạch vị trí đặt test**, không phải nơi có test.
+> Không dùng chúng làm bằng chứng.
+>
+> Test Rust thật của repo nằm ở: `tests/architecture/` (gate kiến trúc),
+> `tests/system/` (system gate, cần `--features system-gates`),
+> `tests/contracts/`, `tests/support/`, và thư mục `tests/` riêng của từng crate
+> (`agent/wind-agent/tests/`, `services/router/wind-model/tests/`, …).
+>
+> Quy tắc của repo: **không đánh dấu `evidence` nếu chưa có evidence thật.**
+> Một dòng `planned` là lời hứa, không phải kết quả.
+
 ## 1. Trạng thái
 
 | Nhãn | Nghĩa |
@@ -35,35 +59,35 @@ Nguồn: [100 invariants](../14-production-invariants.md), các [spike G00](spik
 
 | ID | Nội dung chính | Owner | Phase | Loại kiểm chứng | Case ID đề xuất | Evidence dự kiến | Trạng thái |
 |---|---|---|---|---|---|---|---|
-| 1 | Rust Core là execution authority duy nhất | wind-runtime | G00→G04 | Component/integration + security | INV-001-single-execution-authority | docs/architecture/authority-boundaries.md; tests/rust/security/ | planned |
-| 2 | Python Intelligence chỉ advisory | wind-runtime + wind-platform | G05 | Component/integration | INV-002-python-advisory-only | tests/ipc/; docs/architecture/spikes/SP-05-python-ipc.md | planned |
+| 1 | Rust Core là execution authority duy nhất | wind-runtime | G00→G04 | Component/integration + security | INV-001-single-execution-authority | docs/architecture/authority-boundaries.md; [CHƯA CÓ] tests/rust/security/ | planned |
+| 2 | Python Intelligence chỉ advisory | wind-runtime + wind-platform | G05 | Component/integration | INV-002-python-advisory-only | [CHƯA CÓ] tests/ipc/; docs/architecture/spikes/SP-05-python-ipc.md | planned |
 | 3 | Session là durable execution boundary | wind-session + wind-adapters | G02 | Component/integration + recovery | INV-003-session-durable-boundary | runtime/wind-runtime/tests/durable_runtime.rs (scenario 01, restart); apps/cli/tests/crash_recovery.rs; evidence/g02/run.json | evidence |
 | 4 | Turn là ranh giới conversational atomic | wind-session + wind-platform | G02 | Unit/contract | INV-004-turn-atomic-boundary | agent/session/wind-session/src/domain/state.rs (tests); infrastructure/platform/wind-platform/tests/migrations.rs (một non-terminal turn/session); execution đầy đủ ở G03 | evidence |
-| 5 | Task là đơn vị công việc schedulable | wind-agent | G02→G07 | Unit/contract | INV-005-task-schedulable-unit | tests/rust/unit/ | planned |
-| 6 | Agent là actor, không phải persistence authority | wind-agent | G02→G07 | Component/integration | INV-006-agent-not-persistence-authority | tests/rust/component/ | planned |
-| 7 | Mỗi agent thuộc đúng một session | wind-agent + wind-workspace | G02→G07 | Unit/contract | INV-007-agent-single-session | tests/rust/unit/ | planned |
-| 8 | Mỗi agent run có workspace authority immutable | wind-agent + wind-workspace | G02→G04 | Component/integration | INV-008-immutable-workspace-authority | tests/rust/security/; docs/architecture/spikes/SP-01-windows-sandbox.md | planned |
+| 5 | Task là đơn vị công việc schedulable | wind-agent | G02→G07 | Unit/contract | INV-005-task-schedulable-unit | [CHƯA CÓ] tests/rust/unit/ | planned |
+| 6 | Agent là actor, không phải persistence authority | wind-agent | G02→G07 | Component/integration | INV-006-agent-not-persistence-authority | [CHƯA CÓ] tests/rust/component/ | planned |
+| 7 | Mỗi agent thuộc đúng một session | wind-agent + wind-workspace | G02→G07 | Unit/contract | INV-007-agent-single-session | [CHƯA CÓ] tests/rust/unit/ | planned |
+| 8 | Mỗi agent run có workspace authority immutable | wind-agent + wind-workspace | G02→G04 | Component/integration | INV-008-immutable-workspace-authority | [CHƯA CÓ] tests/rust/security/; docs/architecture/spikes/SP-01-windows-sandbox.md | planned |
 | 9 | Workspace authority resolve đúng một lần | wind-workspace | G02→G04 | Unit/contract | INV-009-resolve-once | runtime/workspace/wind-workspace/src/lib.rs (canonical root + principal scope tests); runtime/wind-runtime/tests/durable_runtime.rs | evidence |
-| 10 | Request body không override workspace authority | wind-workspace | G04 | Security/integration | INV-010-request-body-no-override | tests/rust/security/; docs/operations/evidence/UC-05/ | planned |
-| 11 | Query params không override authority | wind-workspace | G04 | Security/integration | INV-011-query-no-override | tests/rust/security/ | planned |
-| 12 | Headers không override authority | wind-workspace | G04 | Security/integration | INV-012-header-no-override | tests/rust/security/ | planned |
-| 13 | Python không override workspace authority | wind-workspace + wind-platform | G04/G05 | Security/integration | INV-013-python-no-override | tests/security/; docs/operations/evidence/UC-05/ | planned |
-| 14 | Mọi tool call mutating qua Policy Engine | wind-security | G04 | Component/integration | INV-014-policy-pipeline | tests/rust/security/; docs/operations/evidence/UC-04/ | planned |
-| 15 | Policy Engine không thực thi tool | wind-security | G04 | Unit/contract | INV-015-policy-no-execution | tests/rust/unit/ | planned |
-| 16 | Approval Engine không thực thi tool | wind-security | G04 | Unit/contract | INV-016-approval-no-execution | tests/rust/unit/; docs/operations/evidence/UC-04/ | planned |
-| 17 | Sandbox không quyết định authorization | wind-security | G04 | Component/integration | INV-017-sandbox-not-authorizer | tests/rust/security/ | planned |
-| 18 | Executor chỉ chạy operation đã authorize | wind-tooling | G04 | Security/integration | INV-018-executor-pre-authorized-only | tests/rust/security/; docs/operations/evidence/UC-05/ | planned |
-| 19 | Python không thực thi tool trực tiếp | wind-security + wind-adapters | G04/G05 | Security/integration | INV-019-python-no-tool-exec | tests/security/ | planned |
+| 10 | Request body không override workspace authority | wind-workspace | G04 | Security/integration | INV-010-request-body-no-override | [CHƯA CÓ] tests/rust/security/; docs/operations/evidence/UC-05/ | planned |
+| 11 | Query params không override authority | wind-workspace | G04 | Security/integration | INV-011-query-no-override | [CHƯA CÓ] tests/rust/security/ | planned |
+| 12 | Headers không override authority | wind-workspace | G04 | Security/integration | INV-012-header-no-override | [CHƯA CÓ] tests/rust/security/ | planned |
+| 13 | Python không override workspace authority | wind-workspace + wind-platform | G04/G05 | Security/integration | INV-013-python-no-override | [CHƯA CÓ] tests/security/; docs/operations/evidence/UC-05/ | planned |
+| 14 | Mọi tool call mutating qua Policy Engine | wind-security | G04 | Component/integration | INV-014-policy-pipeline | [CHƯA CÓ] tests/rust/security/; docs/operations/evidence/UC-04/ | planned |
+| 15 | Policy Engine không thực thi tool | wind-security | G04 | Unit/contract | INV-015-policy-no-execution | [CHƯA CÓ] tests/rust/unit/ | planned |
+| 16 | Approval Engine không thực thi tool | wind-security | G04 | Unit/contract | INV-016-approval-no-execution | [CHƯA CÓ] tests/rust/unit/; docs/operations/evidence/UC-04/ | planned |
+| 17 | Sandbox không quyết định authorization | wind-security | G04 | Component/integration | INV-017-sandbox-not-authorizer | [CHƯA CÓ] tests/rust/security/ | planned |
+| 18 | Executor chỉ chạy operation đã authorize | wind-tooling | G04 | Security/integration | INV-018-executor-pre-authorized-only | [CHƯA CÓ] tests/rust/security/; docs/operations/evidence/UC-05/ | planned |
+| 19 | Python không thực thi tool trực tiếp | wind-security + wind-adapters | G04/G05 | Security/integration | INV-019-python-no-tool-exec | [CHƯA CÓ] tests/security/ | planned |
 | 20 | Python không sở hữu provider credentials | wind-platform + wind-security | G05 | Security/integration | INV-020-python-no-credentials | docs/architecture/spikes/SP-05-python-ipc.md (IPC-08); spikes/SP-05-ipc/evidence/run.json | evidence |
-| 21 | Agent Runtime không sở hữu credentials | wind-runtime + wind-model | G03 | Security/integration | INV-021-agent-no-credentials | tests/security/ | planned |
+| 21 | Agent Runtime không sở hữu credentials | wind-runtime + wind-model | G03 | Security/integration | INV-021-agent-no-credentials | [CHƯA CÓ] tests/security/ | planned |
 | 22 | Provider secrets chỉ ở Gateway/Secret Store | wind-security + wind-model | G03 | Security/integration | INV-022-secrets-behind-gateway | docs/architecture/spikes/SP-05-python-ipc.md (IPC-08/09) + docs/architecture/spikes/SP-06-provider.md | evidence |
-| 23 | Agent Runtime không gọi provider SDK trực tiếp | wind-runtime | G03 | Dependency/contract | INV-023-no-direct-sdk | tests/rust/contracts/; scripts/dependency-check | planned |
-| 24 | Python không gọi provider thay runtime | wind-platform + wind-model | G05 | Security/integration | INV-024-python-no-provider-call | tests/ipc/; docs/architecture/spikes/SP-05-python-ipc.md (IPC-09) | planned |
-| 25 | Model Gateway không thực thi tool | wind-model | G03 | Unit/contract | INV-025-gateway-no-tools | tests/rust/unit/ | planned |
-| 26 | Provider-specific fields được schema validate | wind-model + wind-adapters | G03 | Unit/contract | INV-026-provider-field-schema | tests/rust/providers/ | planned |
-| 27 | Passthrough provider field tùy ý bị cấm mặc định | wind-model + wind-adapters | G03 | Unit/contract | INV-027-no-arbitrary-passthrough | tests/rust/contracts/ | planned |
-| 28 | Fallback chỉ trước visible stream commitment | wind-model + wind-adapters | G03 | Component/integration | INV-028-fallback-before-commit | tests/rust/providers/; docs/operations/evidence/UC-08/ | planned |
-| 29 | Không stitch provider stream sau token đầu | wind-model + wind-adapters | G03 | Component/integration | INV-029-no-stream-stitching | tests/rust/providers/; docs/architecture/spikes/SP-06-provider.md (C6) | planned |
+| 23 | Agent Runtime không gọi provider SDK trực tiếp | wind-runtime | G03 | Dependency/contract | INV-023-no-direct-sdk | [CHƯA CÓ] tests/rust/contracts/; [CHƯA CÓ] scripts/dependency-check | planned |
+| 24 | Python không gọi provider thay runtime | wind-platform + wind-model | G05 | Security/integration | INV-024-python-no-provider-call | [CHƯA CÓ] tests/ipc/; docs/architecture/spikes/SP-05-python-ipc.md (IPC-09) | planned |
+| 25 | Model Gateway không thực thi tool | wind-model | G03 | Unit/contract | INV-025-gateway-no-tools | [CHƯA CÓ] tests/rust/unit/ | planned |
+| 26 | Provider-specific fields được schema validate | wind-model + wind-adapters | G03 | Unit/contract | INV-026-provider-field-schema | [CHƯA CÓ] tests/rust/providers/ | planned |
+| 27 | Passthrough provider field tùy ý bị cấm mặc định | wind-model + wind-adapters | G03 | Unit/contract | INV-027-no-arbitrary-passthrough | [CHƯA CÓ] tests/rust/contracts/ | planned |
+| 28 | Fallback chỉ trước visible stream commitment | wind-model + wind-adapters | G03 | Component/integration | INV-028-fallback-before-commit | [CHƯA CÓ] tests/rust/providers/; docs/operations/evidence/UC-08/ | planned |
+| 29 | Không stitch provider stream sau token đầu | wind-model + wind-adapters | G03 | Component/integration | INV-029-no-stream-stitching | [CHƯA CÓ] tests/rust/providers/; docs/architecture/spikes/SP-06-provider.md (C6) | planned |
 | 30 | SQLite authoritative cho structured state | wind-platform | G02 | Component/integration | INV-030-sqlite-authoritative | docs/architecture/spikes/SP-03-sqlite-durability.md (T1–T6); spikes/SP-03-sqlite/evidence/run.json | evidence |
 | 31 | Filesystem authoritative cho binary payload lớn | wind-adapters | G02 | Component/integration | INV-031-filesystem-authoritative | docs/architecture/spikes/SP-04-artifact-atomic-write.md (T1/T4); spikes/SP-04-artifact/evidence/run.json | evidence |
 | 32 | SQLite lưu path/hash/metadata artifact | wind-adapters | G02 | Component/integration | INV-032-artifact-metadata | docs/architecture/spikes/SP-04-artifact-atomic-write.md (T1/T6) | evidence |
@@ -77,52 +101,52 @@ Nguồn: [100 invariants](../14-production-invariants.md), các [spike G00](spik
 | 40 | Snapshots là derived state | wind-session | G02 | Recovery/chaos | INV-040-snapshot-derived | runtime/wind-runtime/tests/durable_runtime.rs (snapshot corruption rebuild); docs/architecture/session-runtime.md | evidence |
 | 41 | Recovery tái dựng state không cần Python memory | wind-session + wind-adapters | G02/G05 | Recovery/chaos | INV-041-recovery-without-python | runtime/wind-runtime/tests/durable_runtime.rs (recovery hold); apps/cli/tests/crash_recovery.rs; evidence/g02/run.json | evidence |
 | 42 | Python worker failure không phá session state | wind-platform + wind-adapters | G05 | Recovery/chaos | INV-042-worker-failure-state-safe | docs/architecture/spikes/SP-05-python-ipc.md (IPC-06/07); spikes/SP-05-ipc/evidence/run.json | evidence |
-| 43 | Python worker failure không corrupt tool execution | wind-platform + wind-adapters | G05 | Recovery/chaos | INV-043-worker-failure-tools-safe | tests/ipc/ | planned |
+| 43 | Python worker failure không corrupt tool execution | wind-platform + wind-adapters | G05 | Recovery/chaos | INV-043-worker-failure-tools-safe | [CHƯA CÓ] tests/ipc/ | planned |
 | 44 | Python workers restart độc lập | wind-platform | G05 | Component/integration | INV-044-worker-restart | docs/architecture/spikes/SP-05-python-ipc.md (IPC-06/07) | evidence |
-| 45 | Python outputs được validate trước khi dùng | wind-platform | G05 | Unit/contract | INV-045-validate-python-output | tests/ipc/ | planned |
-| 46 | Plan Python non-authoritative tới khi Rust accept | wind-context | G05 | Component/integration | INV-046-plan-non-authoritative | tests/ipc/ | planned |
-| 47 | Model recommendation Python non-authoritative | wind-model | G05/G08 | Unit/contract | INV-047-recommendation-advisory | tests/rust/providers/ | planned |
-| 48 | Memory candidate Python non-authoritative | wind-memory | G06 | Unit/contract | INV-048-memory-candidate-advisory | tests/rust/component/ | planned |
-| 49 | Child agent quyền không vượt parent delegated | wind-agent | G07 | Security/integration | INV-049-child-authority-subset | tests/rust/orchestration/ | planned |
-| 50 | Child budget không vượt delegated budget | wind-agent | G07 | Unit/contract | INV-050-child-budget-subset | tests/rust/orchestration/ | planned |
-| 51 | Recursive delegation có max depth rõ | wind-agent | G07 | Unit/contract | INV-051-delegation-max-depth | tests/rust/orchestration/ | planned |
-| 52 | Agent concurrency có giới hạn rõ | wind-agent | G07 | Component/integration | INV-052-agent-concurrency-limit | tests/rust/concurrency/ | planned |
-| 53 | Tool concurrency có giới hạn rõ | wind-tooling | G04 | Component/integration | INV-053-tool-concurrency-limit | tests/rust/concurrency/ | planned |
-| 54 | Model concurrency có giới hạn rõ | wind-model | G03 | Component/integration | INV-054-model-concurrency-limit | tests/rust/concurrency/ | planned |
-| 55 | Python intelligence concurrency có giới hạn | wind-platform | G05 | Component/integration | INV-055-ipc-concurrency-limit | tests/ipc/ | planned |
-| 56 | Parallel coding agents dùng workspace isolation | wind-workspace | G07 | Security/integration | INV-056-workspace-isolation | tests/rust/orchestration/ | planned |
-| 57 | Git worktrees mặc định cho parallel mutating agents | wind-workspace | G07 | Component/integration | INV-057-worktree-default | tests/rust/orchestration/ | planned |
+| 45 | Python outputs được validate trước khi dùng | wind-platform | G05 | Unit/contract | INV-045-validate-python-output | [CHƯA CÓ] tests/ipc/ | planned |
+| 46 | Plan Python non-authoritative tới khi Rust accept | wind-context | G05 | Component/integration | INV-046-plan-non-authoritative | [CHƯA CÓ] tests/ipc/ | planned |
+| 47 | Model recommendation Python non-authoritative | wind-model | G05/G08 | Unit/contract | INV-047-recommendation-advisory | [CHƯA CÓ] tests/rust/providers/ | planned |
+| 48 | Memory candidate Python non-authoritative | wind-memory | G06 | Unit/contract | INV-048-memory-candidate-advisory | [CHƯA CÓ] tests/rust/component/ | planned |
+| 49 | Child agent quyền không vượt parent delegated | wind-agent | G07 | Security/integration | INV-049-child-authority-subset | [CHƯA CÓ] tests/rust/orchestration/ | planned |
+| 50 | Child budget không vượt delegated budget | wind-agent | G07 | Unit/contract | INV-050-child-budget-subset | [CHƯA CÓ] tests/rust/orchestration/ | planned |
+| 51 | Recursive delegation có max depth rõ | wind-agent | G07 | Unit/contract | INV-051-delegation-max-depth | [CHƯA CÓ] tests/rust/orchestration/ | planned |
+| 52 | Agent concurrency có giới hạn rõ | wind-agent | G07 | Component/integration | INV-052-agent-concurrency-limit | [CHƯA CÓ] tests/rust/concurrency/ | planned |
+| 53 | Tool concurrency có giới hạn rõ | wind-tooling | G04 | Component/integration | INV-053-tool-concurrency-limit | [CHƯA CÓ] tests/rust/concurrency/ | planned |
+| 54 | Model concurrency có giới hạn rõ | wind-model | G03 | Component/integration | INV-054-model-concurrency-limit | [CHƯA CÓ] tests/rust/concurrency/ | planned |
+| 55 | Python intelligence concurrency có giới hạn | wind-platform | G05 | Component/integration | INV-055-ipc-concurrency-limit | [CHƯA CÓ] tests/ipc/ | planned |
+| 56 | Parallel coding agents dùng workspace isolation | wind-workspace | G07 | Security/integration | INV-056-workspace-isolation | [CHƯA CÓ] tests/rust/orchestration/ | planned |
+| 57 | Git worktrees mặc định cho parallel mutating agents | wind-workspace | G07 | Component/integration | INV-057-worktree-default | [CHƯA CÓ] tests/rust/orchestration/ | planned |
 | 58 | Task không COMPLETED trước verification pass | wind-agent | G04 | E2E/acceptance | INV-058-no-complete-without-pass | docs/operations/evidence/UC-11/ | planned |
-| 59 | Verification fail → repair/replan/escalation/failure | wind-agent | G04 | Component/integration | INV-059-verification-fail-paths | tests/rust/recovery/; docs/operations/evidence/UC-11/ | planned |
-| 60 | External side effects được audit | wind-adapters | G04 | Component/integration | INV-060-side-effect-audit | tests/rust/security/ | planned |
-| 61 | Tool call IDs unique | wind-tooling | G04 | Unit/contract | INV-061-tool-call-id-unique | tests/rust/unit/ | planned |
-| 62 | Mỗi ToolResult tham chiếu đúng một ToolCall | wind-tooling | G04 | Unit/contract | INV-062-result-references-call | tests/rust/unit/ | planned |
-| 63 | Mỗi approval tham chiếu operation cụ thể | wind-security + wind-tooling | G04 | Unit/contract | INV-063-approval-operation-bound | tests/rust/security/; docs/operations/evidence/UC-04/ | planned |
-| 64 | Approval scope không tự mở rộng | wind-security | G04 | Security/integration | INV-064-approval-scope-fixed | tests/rust/security/ | planned |
-| 65 | Secrets không vào standard event payload | wind-platform | G01/G03 | Unit/contract | INV-065-no-secrets-in-events | tests/rust/security/redaction | review-required |
-| 66 | Logs redact credentials tự động | wind-platform | G01 | Unit/contract | INV-066-log-redaction | tests/rust/security/redaction | review-required |
-| 67 | MCP tools qua cùng policy pipeline | wind-integration-mcp | G09 | Security/integration | INV-067-mcp-policy-pipeline | tests/rust/security/ | planned |
-| 68 | Plugin tools qua cùng policy pipeline | wind-integration-host | G09 | Security/integration | INV-068-plugin-policy-pipeline | tests/rust/security/ | planned |
+| 59 | Verification fail → repair/replan/escalation/failure | wind-agent | G04 | Component/integration | INV-059-verification-fail-paths | [CHƯA CÓ] tests/rust/recovery/; docs/operations/evidence/UC-11/ | planned |
+| 60 | External side effects được audit | wind-adapters | G04 | Component/integration | INV-060-side-effect-audit | [CHƯA CÓ] tests/rust/security/ | planned |
+| 61 | Tool call IDs unique | wind-tooling | G04 | Unit/contract | INV-061-tool-call-id-unique | [CHƯA CÓ] tests/rust/unit/ | planned |
+| 62 | Mỗi ToolResult tham chiếu đúng một ToolCall | wind-tooling | G04 | Unit/contract | INV-062-result-references-call | [CHƯA CÓ] tests/rust/unit/ | planned |
+| 63 | Mỗi approval tham chiếu operation cụ thể | wind-security + wind-tooling | G04 | Unit/contract | INV-063-approval-operation-bound | [CHƯA CÓ] tests/rust/security/; docs/operations/evidence/UC-04/ | planned |
+| 64 | Approval scope không tự mở rộng | wind-security | G04 | Security/integration | INV-064-approval-scope-fixed | [CHƯA CÓ] tests/rust/security/ | planned |
+| 65 | Secrets không vào standard event payload | wind-platform | G01/G03 | Unit/contract | INV-065-no-secrets-in-events | [CHƯA CÓ] tests/rust/security/redaction | review-required |
+| 66 | Logs redact credentials tự động | wind-platform | G01 | Unit/contract | INV-066-log-redaction | [CHƯA CÓ] tests/rust/security/redaction | review-required |
+| 67 | MCP tools qua cùng policy pipeline | wind-integration-mcp | G09 | Security/integration | INV-067-mcp-policy-pipeline | [CHƯA CÓ] tests/rust/security/ | planned |
+| 68 | Plugin tools qua cùng policy pipeline | wind-integration-host | G09 | Security/integration | INV-068-plugin-policy-pipeline | [CHƯA CÓ] tests/rust/security/ | planned |
 | 69 | Browser actions cùng authority model như tools | wind-integration-browser | G11 | Security/integration | INV-069-browser-authority | tests/system/integration_gate/browser.rs | planned |
 | 70 | Desktop actions theo UI-action policy rõ | wind-integration-desktop | G11 | Security/integration | INV-070-desktop-ui-policy | tests/system/integration_gate/desktop.rs | review-required |
 | 71 | Recording không bypass desktop automation policy | wind-capture | G12 | Security/integration | INV-071-recording-policy-bypass | tests/system/recording/gates.rs | review-required |
 | 72 | Cancellation propagate parent→child trừ detached | wind-agent | G04 | Recovery/chaos | INV-072-cancel-propagation | docs/architecture/spikes/SP-02-process-tree.md (T1/T3); spikes/SP-02-process-tree/evidence/run.json | evidence |
-| 73 | Parent completion chờ child resolution policy | wind-agent | G07 | Unit/contract | INV-073-parent-waits-children | tests/rust/orchestration/ | planned |
-| 74 | Detached agents vẫn durable và observable | wind-agent + wind-session | G07 | Component/integration | INV-074-detached-durable | tests/rust/orchestration/ | planned |
-| 75 | Lease ownership dùng fencing tokens | wind-workspace | G07 | Concurrency/recovery | INV-075-lease-fencing | tests/rust/concurrency/ | planned |
-| 76 | Expired local leases recover an toàn | wind-workspace | G07 | Recovery/chaos | INV-076-expired-lease-recovery | tests/rust/recovery/ | planned |
-| 77 | Restart không nhân bản external side effects | wind-tooling | G04/G13 | Recovery/chaos | INV-077-no-duplicate-side-effects | docs/operations/evidence/UC-07/; tests/rust/recovery/ | planned |
-| 78 | Tool side effects có idempotency metadata khi có thể | wind-tooling | G04 | Unit/contract | INV-078-side-effect-idempotency-meta | tests/rust/unit/ | planned |
-| 79 | Context compaction không mutate authoritative state | wind-context | G06 | Unit/contract | INV-079-compaction-read-only | tests/rust/component/ | planned |
-| 80 | Memory không cấp permission | wind-memory | G06 | Security/integration | INV-080-memory-no-permission | tests/rust/security/ | planned |
-| 81 | Model output không cấp permission | wind-model | G04 | Security/integration | INV-081-model-no-permission | tests/rust/security/ | planned |
-| 82 | Python output không cấp permission | wind-platform | G05 | Security/integration | INV-082-python-no-permission | tests/ipc/; docs/architecture/spikes/SP-05-python-ipc.md | planned |
-| 83 | Skills không cấp permission | wind-skills | G09 | Security/integration | INV-083-skills-no-permission | tests/rust/security/ | planned |
-| 84 | Plugins không mở rộng authority thiếu cấu hình rõ | wind-integration-host | G09 | Security/integration | INV-084-plugin-authority-explicit | tests/rust/security/ | planned |
-| 85 | Hooks không bypass Policy Engine | wind-integration-host | G09 | Security/integration | INV-085-hooks-no-bypass | tests/rust/security/ | planned |
-| 86 | Provider adapters chỉ dịch transport | wind-adapters + wind-model | G03/G08 | Unit/contract | INV-086-adapter-transport-only | tests/rust/providers/ | planned |
-| 87 | Canonical request/response types thuộc Wind Agent | wind-model + wind-adapters | G03 | Unit/contract | INV-087-canonical-types | tests/rust/contracts/; docs/architecture/protocol-v1.md | planned |
-| 88 | SQLite implementation không rò vào Domain | wind-kernel | G01 | Dependency/contract | INV-088-domain-purity | scripts/dependency-check; tests/rust/contracts/ | planned |
+| 73 | Parent completion chờ child resolution policy | wind-agent | G07 | Unit/contract | INV-073-parent-waits-children | [CHƯA CÓ] tests/rust/orchestration/ | planned |
+| 74 | Detached agents vẫn durable và observable | wind-agent + wind-session | G07 | Component/integration | INV-074-detached-durable | [CHƯA CÓ] tests/rust/orchestration/ | planned |
+| 75 | Lease ownership dùng fencing tokens | wind-workspace | G07 | Concurrency/recovery | INV-075-lease-fencing | [CHƯA CÓ] tests/rust/concurrency/ | planned |
+| 76 | Expired local leases recover an toàn | wind-workspace | G07 | Recovery/chaos | INV-076-expired-lease-recovery | [CHƯA CÓ] tests/rust/recovery/ | planned |
+| 77 | Restart không nhân bản external side effects | wind-tooling | G04/G13 | Recovery/chaos | INV-077-no-duplicate-side-effects | docs/operations/evidence/UC-07/; [CHƯA CÓ] tests/rust/recovery/ | planned |
+| 78 | Tool side effects có idempotency metadata khi có thể | wind-tooling | G04 | Unit/contract | INV-078-side-effect-idempotency-meta | [CHƯA CÓ] tests/rust/unit/ | planned |
+| 79 | Context compaction không mutate authoritative state | wind-context | G06 | Unit/contract | INV-079-compaction-read-only | [CHƯA CÓ] tests/rust/component/ | planned |
+| 80 | Memory không cấp permission | wind-memory | G06 | Security/integration | INV-080-memory-no-permission | [CHƯA CÓ] tests/rust/security/ | planned |
+| 81 | Model output không cấp permission | wind-model | G04 | Security/integration | INV-081-model-no-permission | [CHƯA CÓ] tests/rust/security/ | planned |
+| 82 | Python output không cấp permission | wind-platform | G05 | Security/integration | INV-082-python-no-permission | [CHƯA CÓ] tests/ipc/; docs/architecture/spikes/SP-05-python-ipc.md | planned |
+| 83 | Skills không cấp permission | wind-skills | G09 | Security/integration | INV-083-skills-no-permission | [CHƯA CÓ] tests/rust/security/ | planned |
+| 84 | Plugins không mở rộng authority thiếu cấu hình rõ | wind-integration-host | G09 | Security/integration | INV-084-plugin-authority-explicit | [CHƯA CÓ] tests/rust/security/ | planned |
+| 85 | Hooks không bypass Policy Engine | wind-integration-host | G09 | Security/integration | INV-085-hooks-no-bypass | [CHƯA CÓ] tests/rust/security/ | planned |
+| 86 | Provider adapters chỉ dịch transport | wind-adapters + wind-model | G03/G08 | Unit/contract | INV-086-adapter-transport-only | [CHƯA CÓ] tests/rust/providers/ | planned |
+| 87 | Canonical request/response types thuộc Wind Agent | wind-model + wind-adapters | G03 | Unit/contract | INV-087-canonical-types | [CHƯA CÓ] tests/rust/contracts/; docs/architecture/protocol-v1.md | planned |
+| 88 | SQLite implementation không rò vào Domain | wind-kernel | G01 | Dependency/contract | INV-088-domain-purity | [CHƯA CÓ] scripts/dependency-check; [CHƯA CÓ] tests/rust/contracts/ | planned |
 | 89 | Paths canonicalize trước authorization | wind-workspace | G04 | Security/integration | INV-089-canonical-before-authz | docs/architecture/spikes/SP-01-windows-sandbox.md (T1); spikes/SP-01-sandbox/evidence/run.json | evidence |
 | 90 | Symlink traversal checked trước mutation | wind-workspace | G04 | Security/integration | INV-090-reparse-check-before-mutation | docs/architecture/spikes/SP-01-windows-sandbox.md (T1) | evidence |
 | 91 | Process spawning do Rust kiểm soát | wind-platform | G04 | Security/integration | INV-091-rust-controlled-spawn | docs/architecture/spikes/SP-02-process-tree.md (spawn suspended + assign job) | evidence |

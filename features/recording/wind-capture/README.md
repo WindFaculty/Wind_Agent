@@ -27,21 +27,82 @@ it never depends on the UI or the model loop.
 | Retention classes, references and TTL | `src/retention.rs` |
 | Integration adapter over the recording commands | `src/adapter.rs` |
 | Deterministic fixtures | `src/fixture.rs` |
+| Real screen capture (WGC), audio capture (WASAPI) | `src/wgc/` |
+| Plugin process entry point | `src/bin/wind-capture-plugin.rs` |
 
 ## Test entrypoint
 
 ```powershell
 cargo test -p wind-capture --locked
-cargo test -p wind-runtime --test recording_gates --locked
-cargo test -p wind-runtime --test wp06_recording --locked
+cargo test -p wind-runtime --features system-gates --test recording_gates --locked
+cargo test -p wind-runtime --features system-gates --test wp06_recording --locked
 ```
+
+The `--features system-gates` is not optional: without it `cargo test -p
+wind-runtime` compiles **zero** of those tests.
+
+One test inside this crate drives real hardware — a display, a microphone and the
+pinned FFmpeg — and **panics rather than skips** when a prerequisite is missing,
+so it is feature-gated and `#[ignore]`d out of an unattended run:
+
+```powershell
+cargo test -p wind-capture --features capture-hardware-probe -- --ignored --test-threads=1
+```
+
+## Which path produces which file
+
+`CaptureWorker` takes a `SegmentSource` (`src/worker/recording.rs`). The two arms
+are not interchangeable and neither is a recording by accident:
+
+| Arm | The segment is | Used by |
+|---|---|---|
+| `Synthetic` | a `WSEG` header plus 16 bytes of frame metadata per frame | CI and every machine with no display. Not video — and the record's `finalize_reason` says exactly that, because its `frame_count`/`dropped_frames` are queue counters, not a capture's |
+| `Real` | a real H.264/AAC MP4 from `wgc::run`, published verbatim | the product |
+
+A real segment is **not** wrapped in the internal framing container:
+`SegmentLedger::finalize_container` publishes the staged bytes as they are, and
+`container::validate` cross-checks the manifest's declared container against the
+bytes. A record that claims `mp4` over `WSEG` bytes is refused rather than
+published.
 
 ## Backends
 
-The Windows Graphics Capture, WASAPI and hardware encoder backends are behind
-the worker's ports and store port. This crate ships the contract, the worker,
-the segment/recovery logic, deterministic fixtures and the native media path:
-`src/media/` bridges a pinned external FFmpeg (8.1.2) for real 1080p60 H.264
-encode/remux plus an external decode oracle, and `src/native/` records real
-segments to `src/segments/disk.rs` with crash isolation. See `compatibility.md`
-for what is advertised as supported today.
+`src/wgc/` is the real capture backend: Windows Graphics Capture through
+`windows-capture` 2.0.1 for frames (monitor, window, and a crop of either) and
+WASAPI through `wasapi` 0.24.0 for microphone and system loopback. It was
+measured running — 2560x1600 RGBA at 30/1 fps encoded to H.264 by `h264_nvenc`,
+confirmed by `ffprobe` and `ffmpeg -f null -`. Two limits are known and load
+bearing: WGC has no region primitive, so a region is a crop of the captured item
+in the item's own coordinates; and `WGC → WASAPI → WGC` in one process has faulted
+with `STATUS_ACCESS_VIOLATION`, so a recording that interleaves audio and video
+across segments is refused rather than attempted. Both are in
+`compatibility.md`, which is the authoritative list of what is measured versus
+what is only a contract.
+
+WGC is change-driven, so a static screen delivers nothing. `src/wgc/cadence.rs`
+turns that into two reported facts rather than a silent freeze: `stale_at_ms`
+when the source goes quiet, and `degraded` when the held-frame share crosses the
+limit. Neither is an error, and neither stops the encode — discarding 30 s of
+real video to make a point would be the larger lie, and the byte counter in
+`AudioTrack` still works. A still screen and a vanished window are *not*
+distinguishable from the consumer side, and `cadence.rs` says so rather than
+implying it can tell them apart.
+
+`src/media/` bridges a pinned external FFmpeg (major 8) for the encode and the
+remux, plus an external decode oracle. The pin is enforced at runtime:
+`discover()` refuses a binary that is not FFmpeg 8, or whose banner cannot
+prove a major. The H.264 encoder choice is **probed**, not guessed: a hardware
+encoder that FFmpeg advertises but cannot run (no GPU) is reported as a
+downgrade to software with a reason, and an encoder list that cannot be read is
+an error rather than a silent pick.
+
+`src/native/` is the **synthetic** device-free path: it drives the same encoder,
+muxer, segment store and crash recovery with FFmpeg's own test pattern as the
+source. It is what `wp06_recording.rs` proves the machinery with, and it is not a
+recording of anyone's screen. Do not delete it — CI depends on it.
+
+`src/bin/wind-capture-plugin.rs` runs the whole crate as a separate process so
+the host can drive it through the existing `ProcessPlugin` transport; a capture
+that faults takes its process down, not the runtime.
+
+

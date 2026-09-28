@@ -116,11 +116,13 @@ fn test_ac14_crashed_tail_recovery_keeps_finalized_segments_decodable() {
     let finalized_sha = finalized.sha256.clone();
 
     // Kill mid-segment: half of a real segment lands in `.part` and nothing is
-    // published for it.
+    // published for it. A kill writes the file and no manifest row — the row
+    // `begin` wrote stays `writing` — so recovery finds the tail on its own
+    // instead of a test hand-authoring evidence of a crash that never happened.
     let real = store.published_file_bytes(&finalized.segment_id).unwrap();
     let tail = &real[..real.len() / 2];
-    recorder
-        .simulate_crash_tail(&mut store, media.segment_ms(), tail)
+    store
+        .write_staged(&wind_capture::SegmentId::new(2), tail)
         .unwrap();
     assert!(!store.is_published(&wind_capture::SegmentId::new(2)));
 

@@ -211,6 +211,79 @@ fn select_model_port(
     }
 }
 
+/// The model the agent asks for: the explicit `[agent] model` pin, else the
+/// default instance's model.
+fn selected_model_id(providers: &ProviderConfig) -> String {
+    providers
+        .agent
+        .model
+        .clone()
+        .or_else(|| {
+            providers
+                .resolved_default_instance()
+                .map(|instance| instance.model.clone())
+        })
+        .unwrap_or_default()
+}
+
+/// The instance that owns `model_id`.
+///
+/// The timeouts an agent request runs under must come from THIS instance, not
+/// from the default one: `AgentConfig.timeouts` is copied into every
+/// `ModelRequest` (`agent/wind-agent/src/execution/model_step.rs:94`) and then
+/// dispatched to the instance that serves `model_id`. Borrowing instance A's
+/// deadlines for instance B's request would cut — or stall — B on a number the
+/// operator never chose for it, which is the silent misconfiguration this
+/// function exists to prevent.
+///
+/// `None` means no instance can be attributed: an empty model with no default
+/// instance, or an `[agent] model` that matches no declared instance. The caller
+/// then keeps `RequestTimeouts::default()` and lets the error surface — the
+/// gateway's own instance-level timeouts still apply, and `wind doctor` reports
+/// the unattributable model as a `provider_timeouts` FAIL. Falling back to a
+/// neighbouring instance's deadlines would trade a loud failure for a silent
+/// wrong deadline.
+fn instance_for_model<'a>(
+    providers: &'a ProviderConfig,
+    model_id: &str,
+) -> Option<&'a wind_platform::configuration::ProviderInstanceSettings> {
+    if model_id.is_empty() {
+        return None;
+    }
+    // `wind_model::routing::select_instance` breaks an exact-model tie by
+    // instance id (it scans a `BTreeMap` keyed by id, returning the first
+    // match). Mirror that order so the deadlines come from the instance that
+    // will actually be selected; two instances declaring one model is legal.
+    providers
+        .instances
+        .iter()
+        .filter(|instance| instance.model == model_id)
+        .min_by(|left, right| left.id.cmp(&right.id))
+}
+
+/// The request timeouts the agent's `AgentConfig` will carry, plus the instance
+/// they came from (`None` when no instance owns the selected model).
+///
+/// [`crate::diagnostics::doctor::run_doctor`] calls this too, so the doctor's
+/// verdict describes the deadlines the runtime will actually use instead of
+/// re-deriving them from a second copy of the rule.
+pub(crate) fn agent_request_timeouts(
+    providers: &ProviderConfig,
+) -> (RequestTimeouts, Option<String>) {
+    match instance_for_model(providers, &selected_model_id(providers)) {
+        Some(instance) => (
+            RequestTimeouts {
+                connect_timeout_ms: instance.connect_timeout_ms,
+                first_token_timeout_ms: instance.first_token_timeout_ms,
+                idle_timeout_ms: instance.idle_timeout_ms,
+                overall_timeout_ms: instance.overall_timeout_ms,
+            },
+            Some(instance.id.clone()),
+        ),
+        None => (RequestTimeouts::default(), None),
+    }
+}
+
 /// Composed model runtime.
 pub struct ModelRuntime {
     catalog: Arc<StaticModelCatalog>,
@@ -453,20 +526,40 @@ impl ModelRuntime {
             requires_router,
         )?;
 
-        let model_id = providers
-            .agent
-            .model
-            .clone()
-            .or_else(|| {
-                providers
-                    .resolved_default_instance()
-                    .map(|instance| instance.model.clone())
-            })
-            .unwrap_or_default();
+        let model_id = selected_model_id(&providers);
         let strategy = match providers.agent.context_strategy.as_str() {
             "drop_oldest_history" => ContextStrategy::DropOldestHistory,
             _ => ContextStrategy::Reject,
         };
+        // G1: the request timeouts must come from the instance that owns
+        // `model_id`. They used to be `RequestTimeouts::default()` here, which
+        // discarded the `*_timeout_ms` parsed a few lines above at the
+        // `ProviderInstanceConfig` literal and left every agent request with
+        // no configured deadline of its own. Fail-closed: when no instance can
+        // be attributed, this stays `default()` and the request falls through
+        // to the gateway's own instance timeouts — never another instance's.
+        let (timeouts, timeout_source) = agent_request_timeouts(&providers);
+        if timeouts == RequestTimeouts::default() {
+            tracing::debug!(
+                component = "wind-runtime",
+                event = "runtime.agent_timeouts.unattributed",
+                model_id,
+                "no provider instance owns the agent model; request timeouts stay at the \
+                 built-in default",
+            );
+        } else if let Some(source) = timeout_source {
+            tracing::debug!(
+                component = "wind-runtime",
+                event = "runtime.agent_timeouts.resolved",
+                model_id,
+                instance_id = source,
+                connect_timeout_ms = ?timeouts.connect_timeout_ms,
+                first_token_timeout_ms = ?timeouts.first_token_timeout_ms,
+                idle_timeout_ms = ?timeouts.idle_timeout_ms,
+                overall_timeout_ms = ?timeouts.overall_timeout_ms,
+                "agent request timeouts resolved from the instance that owns the model",
+            );
+        }
         let agent_config = AgentConfig {
             model_id,
             strategy: wind_agent::AgentStrategy::Direct,
@@ -481,7 +574,7 @@ impl ModelRuntime {
             safety_reserve_tokens: providers.agent.safety_reserve_tokens,
             context_strategy: strategy,
             max_input_tokens: providers.gateway.max_input_tokens,
-            timeouts: RequestTimeouts::default(),
+            timeouts,
         };
         let agent = Arc::new(AgentRuntime::new(
             Arc::new(StorageTurnRepository::new(
@@ -736,5 +829,119 @@ mod tests {
             "scripted",
             Some(MODEL_ROUTE_IN_PROCESS)
         )));
+    }
+
+    /// Build a config whose `main` instance declares the benchmark harness's
+    /// deadlines, so a test can say whether they reach the agent request.
+    fn config_with_timeouts(
+        agent_model: Option<&str>,
+        timeouts: (Option<u64>, Option<u64>, Option<u64>, Option<u64>),
+    ) -> ProviderConfig {
+        let mut config = provider_config("openrouter", Some(MODEL_ROUTE_IN_PROCESS));
+        config.agent.model = agent_model.map(str::to_string);
+        let instance = &mut config.instances[0];
+        instance.connect_timeout_ms = timeouts.0;
+        instance.first_token_timeout_ms = timeouts.1;
+        instance.idle_timeout_ms = timeouts.2;
+        instance.overall_timeout_ms = timeouts.3;
+        config
+    }
+
+    /// G1: the agent's request timeouts must be the ones configured on the
+    /// instance that serves the agent's model. They used to be
+    /// `RequestTimeouts::default()`, which threw away the values parsed a few
+    /// lines above into the `ProviderInstanceConfig` literal — the operator's
+    /// `first_token_timeout_ms` / `idle_timeout_ms` / `overall_timeout_ms` never
+    /// entered the `ModelRequest`.
+    #[test]
+    fn agent_timeouts_come_from_the_instance_that_owns_the_model() {
+        let (connect, first, idle, overall) =
+            (Some(15_000), Some(300_000), Some(180_000), Some(300_000));
+
+        // The harness shape: `[agent] model` names the same model the single
+        // instance declares, so the deadlines must travel with it.
+        let harness =
+            config_with_timeouts(Some("openai/gpt-4o-mini"), (connect, first, idle, overall));
+        assert_eq!(
+            agent_request_timeouts(&harness).0,
+            RequestTimeouts {
+                connect_timeout_ms: connect,
+                first_token_timeout_ms: first,
+                idle_timeout_ms: idle,
+                overall_timeout_ms: overall,
+            },
+            "the agent request must carry the instance's configured deadlines"
+        );
+        assert_eq!(agent_request_timeouts(&harness).1.as_deref(), Some("main"));
+
+        // No `[agent] model`: `model_id` comes from the default instance, so the
+        // default instance is the one whose deadlines apply.
+        let unpinned = config_with_timeouts(None, (connect, first, idle, overall));
+        assert_eq!(
+            agent_request_timeouts(&unpinned).0,
+            RequestTimeouts {
+                connect_timeout_ms: connect,
+                first_token_timeout_ms: first,
+                idle_timeout_ms: idle,
+                overall_timeout_ms: overall,
+            }
+        );
+    }
+
+    /// G1 fail-closed: when the agent's model belongs to no instance, the
+    /// resolution must NOT borrow another instance's deadlines. Returning the
+    /// default is the loud option — the doctor reports it and the request falls
+    /// through to the gateway's own instance timeouts — whereas silently
+    /// borrowing instance A's deadlines would bound instance B's request with a
+    /// number the operator never chose for it.
+    #[test]
+    fn an_unattributable_model_fails_closed_instead_of_borrowing() {
+        let deadlines = (Some(15_000), Some(300_000), Some(180_000), Some(300_000));
+        let mut config = config_with_timeouts(Some("kira/deepseek-v4-flash-free"), deadlines);
+
+        // The agent asks for a model no instance declares. The `main` instance
+        // still carries a full set of deadlines — borrowing them would be the
+        // silent-wrong-deadline bug.
+        let (timeouts, source) = agent_request_timeouts(&config);
+        assert_eq!(
+            timeouts,
+            RequestTimeouts::default(),
+            "an unattributable model must fail closed, not borrow another instance's timeouts"
+        );
+        assert_eq!(source, None, "no instance owns the model");
+
+        // Attributing the model to `main` is what makes the deadlines reachable.
+        config.agent.model = Some("openai/gpt-4o-mini".to_string());
+        let (timeouts, source) = agent_request_timeouts(&config);
+        assert_eq!(timeouts.first_token_timeout_ms, Some(300_000));
+        assert_eq!(source.as_deref(), Some("main"));
+    }
+
+    /// Two instances may declare the same model (a second account behind the same
+    /// model). `wind_model::routing::select_instance` breaks that tie by
+    /// instance id, so the timeouts must be taken from the SAME instance the
+    /// dispatch will pick — not from whichever happened to be declared first.
+    #[test]
+    fn a_shared_model_takes_its_timeouts_from_the_instance_dispatch_selects() {
+        let mut config = config_with_timeouts(
+            Some("openai/gpt-4o-mini"),
+            (Some(15_000), Some(300_000), Some(180_000), Some(300_000)),
+        );
+        let mut second = config.instances[0].clone();
+        second.id = "aaa-earlier".to_string();
+        second.first_token_timeout_ms = Some(7_000);
+        config.instances.push(second);
+
+        let (timeouts, source) = agent_request_timeouts(&config);
+        assert_eq!(
+            source.as_deref(),
+            Some("aaa-earlier"),
+            "the tie must break by instance id, exactly like select_instance"
+        );
+        assert_eq!(
+            timeouts.first_token_timeout_ms,
+            Some(7_000),
+            "the deadlines must come from the selected instance, not the first declared"
+        );
     }
 }

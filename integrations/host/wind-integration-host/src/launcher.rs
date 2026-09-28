@@ -22,6 +22,7 @@
 use crate::plugin::PluginError;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -36,6 +37,55 @@ use wind_platform::os::ProcessJob;
 pub const DEFAULT_HANDSHAKE_MAX_BYTES: usize = 64 * 1024;
 /// Default cap on retained plugin stderr for diagnostics (8 KiB).
 pub const DEFAULT_STDERR_CAP_BYTES: usize = 8 * 1024;
+
+/// The whole of a plugin's ambient authority.
+///
+/// The child is spawned with `env_clear`, so this list is the only way anything
+/// from the host's environment reaches a plugin. Every entry is **unconditional**
+/// — the host's value goes to every plugin, whatever the plugin is — so the
+/// list is the security boundary and stays short: a pinned toolchain the plugin
+/// has to find (`PATH`, `BLENDER_PATH`, `WIND_FFMPEG`, `WIND_FFPROBE`), the
+/// Windows directories a process cannot start without, and the fault-injection
+/// vocabulary the system tests drive plugins with. A per-plugin gate (by
+/// `plugin_id`, or a value the manifest declares) would be narrower; nothing
+/// here uses one, and adding an entry to this list is therefore a decision to
+/// hand that value to every plugin, not only to the one that needs it.
+const FORWARDED_ENV: &[&str] = &[
+    "PATH",
+    "SystemRoot",
+    "WINDIR",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "BLENDER_PATH",
+    "WIND_BLENDER_FAULT_POINT",
+    "WIND_BLENDER_FAULT_PIDFILE",
+    // The capture plugin's fault vocabulary, read at
+    // `wind-capture-plugin.rs:33`. Without this entry the value is dropped by
+    // `env_clear` and the only way to drive a capture fault point is to spawn the
+    // binary by hand - which is not a path a system gate can take, since the host
+    // is the only thing that ever starts a plugin.
+    "WIND_CAPTURE_FAULT_POINT",
+    // The pinned FFmpeg pair. `FFmpegTool::discover` reads these first and only
+    // falls back to `PATH`, and the version pin is checked against whichever
+    // binary it finds: without them an operator's `WIND_FFMPEG` pin is silently
+    // dropped and the plugin verifies a different build than the one intended.
+    "WIND_FFMPEG",
+    "WIND_FFPROBE",
+];
+
+/// Resolve [`FORWARDED_ENV`] against the host environment. A key the host does
+/// not set is not forwarded at all, and because the command was `env_clear`ed
+/// the child then has no value for it. Split out from `launch` so the gate is
+/// checkable without spawning a process.
+fn forwarded_env(lookup: impl Fn(&str) -> Option<OsString>) -> Vec<(&'static str, OsString)> {
+    FORWARDED_ENV
+        .iter()
+        .filter_map(|key| lookup(key).map(|value| (*key, value)))
+        .collect()
+}
 
 /// Everything the trusted runtime must pin before a plugin process may start.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -225,8 +275,13 @@ impl PluginProcess {
             return Ok(());
         }
         self.stopped = true;
-        let job = self.job.take();
-        cleanup_process_tree(&mut self.child, self.pid, job.as_ref());
+        if let Some(job) = self.job.take() {
+            job.terminate();
+        }
+        #[cfg(windows)]
+        terminate_process_tree(self.pid);
+        let _ = self.child.kill();
+        let _ = self.child.wait();
         self.stdin = None;
         Ok(())
     }
@@ -236,16 +291,6 @@ impl Drop for PluginProcess {
     fn drop(&mut self) {
         let _ = self.stop();
     }
-}
-
-fn cleanup_process_tree(child: &mut Child, pid: u32, job: Option<&ProcessJob>) {
-    if let Some(job) = job {
-        job.terminate();
-    }
-    #[cfg(windows)]
-    terminate_process_tree(pid);
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// Trusted launcher. One launcher can start many plugin processes; each launch
@@ -283,12 +328,16 @@ impl PluginProcessLauncher {
 
         let mut command = Command::new(&spec.executable);
         command
+            .env_clear()
             .args(&spec.arguments)
             .env("WIND_PLUGIN_IDENTITY", &spec.identity)
             .env("WIND_PLUGIN_ID", &spec.plugin_id)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        for (key, value) in forwarded_env(|key| std::env::var_os(key)) {
+            command.env(key, value);
+        }
         if let Some(working_directory) = &spec.working_directory {
             command.current_dir(working_directory);
         }
@@ -299,20 +348,21 @@ impl PluginProcessLauncher {
         let pid = child.id();
         // Own the process tree before any RPC: a plugin that spawns
         // grandchildren can never escape cleanup.
-        let job = match ProcessJob::assign(pid) {
-            Some(job) => job,
-            None => {
-                cleanup_process_tree(&mut child, pid, None);
-                return Err(PluginError::LaunchFailed(
-                    "plugin process could not be assigned to a job object".to_string(),
-                ));
-            }
-        };
+        let job = ProcessJob::assign(pid);
+        #[cfg(windows)]
+        if job.is_none() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(PluginError::LaunchFailed(
+                "process tree containment is unavailable".to_string(),
+            ));
+        }
 
         let stdout = match child.stdout.take() {
             Some(stdout) => stdout,
             None => {
-                cleanup_process_tree(&mut child, pid, Some(&job));
+                let _ = child.kill();
+                let _ = child.wait();
                 return Err(PluginError::LaunchFailed(
                     "plugin stdout was not piped".to_string(),
                 ));
@@ -328,34 +378,40 @@ impl PluginProcessLauncher {
         let handshake = match frames.recv_timeout(spec.handshake_deadline) {
             Ok(ReaderMessage::Handshake(Ok(handshake))) => handshake,
             Ok(ReaderMessage::Handshake(Err(reason))) => {
-                cleanup_process_tree(&mut child, pid, Some(&job));
+                let _ = child.kill();
+                let _ = child.wait();
                 return Err(PluginError::HandshakeFailed(reason));
             }
             Ok(ReaderMessage::Frame(_)) => {
-                cleanup_process_tree(&mut child, pid, Some(&job));
+                let _ = child.kill();
+                let _ = child.wait();
                 return Err(PluginError::HandshakeFailed(
                     "plugin sent a frame before its handshake".to_string(),
                 ));
             }
             Ok(ReaderMessage::Closed(reason)) => {
-                cleanup_process_tree(&mut child, pid, Some(&job));
+                let _ = child.kill();
+                let _ = child.wait();
                 return Err(PluginError::HandshakeFailed(reason));
             }
             Err(RecvTimeoutError::Timeout) => {
-                cleanup_process_tree(&mut child, pid, Some(&job));
+                let _ = child.kill();
+                let _ = child.wait();
                 return Err(PluginError::HandshakeFailed(
                     "plugin did not handshake before the deadline".to_string(),
                 ));
             }
             Err(RecvTimeoutError::Disconnected) => {
-                cleanup_process_tree(&mut child, pid, Some(&job));
+                let _ = child.kill();
+                let _ = child.wait();
                 return Err(PluginError::HandshakeFailed(
                     "plugin closed without a handshake".to_string(),
                 ));
             }
         };
         if let Err(error) = check_handshake(spec, &handshake) {
-            cleanup_process_tree(&mut child, pid, Some(&job));
+            let _ = child.kill();
+            let _ = child.wait();
             return Err(error);
         }
 
@@ -365,7 +421,7 @@ impl PluginProcessLauncher {
             stdin,
             frames,
             stderr_tail,
-            job: Some(job),
+            job,
             pid,
             launch_id: self.launches,
             executable_digest: digest,
@@ -593,7 +649,7 @@ mod tests {
         launch.arguments = vec![
             "-NoProfile".to_string(),
             "-Command".to_string(),
-            "Write-Output '{\"version\":\"1.0.0\",\"protocol_version\":999,\"capabilities\":[\"browser\"],\"identity\":\"ins_browser\"}'; Start-Sleep -Seconds 5"
+            "Write-Output '{\"version\":\"1.0.0\",\"protocol_version\":999,\"capabilities\":[\"browser\"],\"identity\":\"ins_browser\"}'"
                 .to_string(),
         ];
         let error = launcher.launch(&launch).unwrap_err();
@@ -612,7 +668,7 @@ mod tests {
         launch.arguments = vec![
             "-NoProfile".to_string(),
             "-Command".to_string(),
-            "Write-Output ('x' * 4096); Start-Sleep -Seconds 5".to_string(),
+            "Write-Output ('x' * 4096)".to_string(),
         ];
         let error = launcher.launch(&launch).unwrap_err();
         match error {
@@ -633,29 +689,196 @@ mod tests {
         launch.arguments = vec![
             "-NoProfile".to_string(),
             "-Command".to_string(),
-            "Write-Output 'not-a-handshake'; Start-Sleep -Seconds 5".to_string(),
+            "Write-Output 'not-a-handshake'".to_string(),
         ];
         let error = launcher.launch(&launch).unwrap_err();
         assert!(matches!(error, PluginError::HandshakeFailed(_)), "{error}");
     }
 
+    /// The gate itself: a whitelisted key the host sets is forwarded, one the
+    /// host does not set is not, and a key outside the whitelist is not
+    /// forwarded even when the host sets it.
+    #[test]
+    fn the_ffmpeg_pins_are_forwarded_only_when_the_host_sets_them() {
+        let every_key_set = |key: &str| Some(OsString::from(format!("value-of-{key}")));
+        let forwarded = forwarded_env(every_key_set);
+        for key in ["WIND_FFMPEG", "WIND_FFPROBE"] {
+            assert_eq!(
+                forwarded
+                    .iter()
+                    .find(|(name, _)| *name == key)
+                    .map(|(_, value)| value.to_string_lossy().to_string()),
+                Some(format!("value-of-{key}")),
+                "{key} is pinned by the whitelist"
+            );
+        }
+        // A key the host has no value for is left out entirely; `env_clear`
+        // means the child then sees nothing for it, which is the point.
+        let nothing_set = |_: &str| None;
+        assert!(forwarded_env(nothing_set).is_empty());
+        // The boundary is the list, not the plugin: a variable outside it is
+        // dropped even though the host has it.
+        let all_but_ours = |key: &str| {
+            (key != "WIND_FFMPEG" && key != "WIND_FFPROBE").then(|| OsString::from(key))
+        };
+        let forwarded = forwarded_env(all_but_ours);
+        assert!(!forwarded.iter().any(|(key, _)| key.contains("FFMPEG")));
+    }
+
+    /// The same gate for the capture fault point. This one is not `cfg(windows)`
+    /// on purpose: it is the check that the fault vocabulary is *policy* - a key on
+    /// the security boundary - and it should hold on every platform, without
+    /// spawning anything.
+    #[test]
+    fn the_capture_fault_point_is_forwarded_only_when_the_host_sets_it() {
+        let every_key_set = |key: &str| Some(OsString::from(format!("value-of-{key}")));
+        let forwarded = forwarded_env(every_key_set);
+        assert_eq!(
+            forwarded
+                .iter()
+                .find(|(name, _)| *name == "WIND_CAPTURE_FAULT_POINT")
+                .map(|(_, value)| value.to_string_lossy().to_string()),
+            Some("value-of-WIND_CAPTURE_FAULT_POINT".to_string()),
+            "the capture fault point is pinned by the whitelist"
+        );
+        let nothing_set = |_: &str| None;
+        assert!(forwarded_env(nothing_set).is_empty());
+        // The list, not the plugin, is the boundary: with every other key set the
+        // capture fault point is still dropped, because `env_clear` leaves the
+        // child with nothing for it.
+        let all_but_ours = |key: &str| {
+            (key != "WIND_CAPTURE_FAULT_POINT").then(|| OsString::from(key))
+        };
+        let forwarded = forwarded_env(all_but_ours);
+        assert!(!forwarded
+            .iter()
+            .any(|(key, _)| key.contains("CAPTURE_FAULT")));
+    }
+
+    /// Restores a host variable even when the assertion fails.
+    struct EnvGuard {
+        key: &'static str,
+        saved: Option<OsString>,
+    }
+
+    impl EnvGuard {
+        fn set(key: &'static str, value: &str) -> Self {
+            let guard = Self {
+                key,
+                saved: std::env::var_os(key),
+            };
+            std::env::set_var(key, value);
+            guard
+        }
+
+        fn unset(key: &'static str) -> Self {
+            let guard = Self {
+                key,
+                saved: std::env::var_os(key),
+            };
+            std::env::remove_var(key);
+            guard
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match self.saved.take() {
+                Some(value) => std::env::set_var(self.key, value),
+                None => std::env::remove_var(self.key),
+            };
+        }
+    }
+
+    /// End to end: the variable the operator pinned reaches the plugin process
+    /// when the host has it, and the child sees nothing when it does not. The
+    /// powershell child answers the handshake, then reports what it was handed.
     #[cfg(windows)]
     #[test]
-    fn a_live_plugin_is_job_bound_and_stop_is_idempotent() {
+    fn a_pinned_ffmpeg_path_reaches_the_child_and_an_unset_one_does_not() {
         let exe = powershell();
         let digest = PluginProcessLauncher::verify_binary(&exe).unwrap();
         let mut launcher = PluginProcessLauncher::new();
         let mut launch = spec(exe, digest);
+        launch.plugin_id = "capture".to_string();
+        launch.identity = "ins_capture".to_string();
         launch.arguments = vec![
             "-NoProfile".to_string(),
             "-Command".to_string(),
-            "Write-Output '{\"version\":\"1.0.0\",\"protocol_version\":1,\"capabilities\":[\"browser\"],\"identity\":\"ins_browser\"}'; Start-Sleep -Seconds 30"
-                .to_string(),
+            concat!(
+                "Write-Output '{\"version\":\"1.0.0\",\"protocol_version\":1,",
+                "\"capabilities\":[\"capture\"],\"identity\":\"ins_capture\"}'; ",
+                "$v = if ($null -eq $env:WIND_FFMPEG) { '' } else { $env:WIND_FFMPEG }; ",
+                "[Console]::Out.Flush(); ",
+                "$b = [Text.Encoding]::UTF8.GetBytes($v); ",
+                "$o = [Console]::OpenStandardOutput(); ",
+                "$o.Write([BitConverter]::GetBytes([Int32]$b.Length), 0, 4); ",
+                "$o.Write($b, 0, $b.Length); $o.Flush()",
+            )
+            .to_string(),
         ];
-        let mut process = launcher.launch(&launch).unwrap();
-        assert!(process.job.is_some());
-        process.stop().unwrap();
-        assert!(!process.is_alive());
-        process.stop().unwrap();
+        let read_back = |launcher: &mut PluginProcessLauncher| {
+            let mut process = launcher.launch(&launch).expect("the plugin handshakes");
+            let frame = process
+                .recv_frame(Duration::from_secs(5), &AtomicBool::new(false))
+                .expect("the plugin reports its environment");
+            process.stop().expect("cleanup");
+            // The frame is a 4-byte little-endian length prefix plus the body.
+            String::from_utf8_lossy(&frame[4..]).to_string()
+        };
+
+        let pinned = EnvGuard::set("WIND_FFMPEG", "C:/pinned/bin/ffmpeg.exe");
+        assert_eq!(read_back(&mut launcher), "C:/pinned/bin/ffmpeg.exe");
+        drop(pinned);
+        let absent = EnvGuard::unset("WIND_FFMPEG");
+        assert_eq!(read_back(&mut launcher), "");
+        drop(absent);
+    }
+
+    /// The capture half of that gate, and the only way a system gate can reach
+    /// `WIND_CAPTURE_FAULT_POINT`: the host is the sole thing that starts a
+    /// plugin, so a fault point the whitelist drops is a fault point no test can
+    /// drive. `exit_before_effect` is a real value of the plugin's vocabulary
+    /// (`wind-capture-plugin.rs:312`), not an arbitrary token.
+    #[cfg(windows)]
+    #[test]
+    fn a_capture_fault_point_reaches_the_child_and_an_unset_one_does_not() {
+        let exe = powershell();
+        let digest = PluginProcessLauncher::verify_binary(&exe).unwrap();
+        let mut launcher = PluginProcessLauncher::new();
+        let mut launch = spec(exe, digest);
+        launch.plugin_id = "capture".to_string();
+        launch.identity = "ins_capture".to_string();
+        launch.arguments = vec![
+            "-NoProfile".to_string(),
+            "-Command".to_string(),
+            concat!(
+                "Write-Output '{\"version\":\"1.0.0\",\"protocol_version\":1,",
+                "\"capabilities\":[\"capture\"],\"identity\":\"ins_capture\"}'; ",
+                "$v = if ($null -eq $env:WIND_CAPTURE_FAULT_POINT) { '' } else { $env:WIND_CAPTURE_FAULT_POINT }; ",
+                "[Console]::Out.Flush(); ",
+                "$b = [Text.Encoding]::UTF8.GetBytes($v); ",
+                "$o = [Console]::OpenStandardOutput(); ",
+                "$o.Write([BitConverter]::GetBytes([Int32]$b.Length), 0, 4); ",
+                "$o.Write($b, 0, $b.Length); $o.Flush()"
+            )
+            .to_string(),
+        ];
+        let read_back = |launcher: &mut PluginProcessLauncher| {
+            let mut process = launcher.launch(&launch).expect("the plugin handshakes");
+            let frame = process
+                .recv_frame(Duration::from_secs(5), &AtomicBool::new(false))
+                .expect("the plugin reports its environment");
+            process.stop().expect("cleanup");
+            // The frame is a 4-byte little-endian length prefix plus the body.
+            String::from_utf8_lossy(&frame[4..]).to_string()
+        };
+
+        let pinned = EnvGuard::set("WIND_CAPTURE_FAULT_POINT", "exit_before_effect");
+        assert_eq!(read_back(&mut launcher), "exit_before_effect");
+        drop(pinned);
+        let absent = EnvGuard::unset("WIND_CAPTURE_FAULT_POINT");
+        assert_eq!(read_back(&mut launcher), "");
+        drop(absent);
     }
 }

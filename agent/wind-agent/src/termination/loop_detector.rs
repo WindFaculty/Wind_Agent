@@ -15,6 +15,9 @@
 use crate::execution::duplicate_calls::ToolCallFingerprint;
 use std::collections::VecDeque;
 
+/// Display budget for one tool call's canonical arguments inside a loop signal.
+const DISPLAY_BUDGET_BYTES: usize = 60;
+
 /// One model step, reduced to what decides a loop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StepSignature {
@@ -144,8 +147,11 @@ fn describe_calls(fingerprints: &[ToolCallFingerprint]) -> String {
     let mut parts = Vec::new();
     for fingerprint in fingerprints.iter().take(3) {
         let arguments = fingerprint.canonical_arguments();
-        let arguments = if arguments.len() > 60 {
-            format!("{}...", &arguments[..60])
+        let arguments = if arguments.len() > DISPLAY_BUDGET_BYTES {
+            format!(
+                "{}...",
+                truncate_at_char_boundary(arguments, DISPLAY_BUDGET_BYTES)
+            )
         } else {
             arguments.to_string()
         };
@@ -155,6 +161,22 @@ fn describe_calls(fingerprints: &[ToolCallFingerprint]) -> String {
         parts.push(format!("+{} more", fingerprints.len() - 3));
     }
     parts.join(", ")
+}
+
+/// Longest prefix of `value` that is at most `max_bytes` bytes and ends on a
+/// UTF-8 character boundary.
+///
+/// A byte slice like `&value[..60]` panics when byte 60 lands inside a
+/// multi-byte character, which is the normal case for non-ASCII tool
+/// arguments. This path is a diagnostic that runs precisely when the agent is
+/// looping, so a panic there kills the process and takes the durable transcript
+/// with it.
+fn truncate_at_char_boundary(value: &str, max_bytes: usize) -> &str {
+    let mut end = max_bytes.min(value.len());
+    while end > 0 && !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    &value[..end]
 }
 
 #[cfg(test)]
@@ -217,5 +239,39 @@ mod tests {
         assert!(detector.observe_step(StepSignature::FinalText).is_none());
         assert!(detector.observe_step(read("a.rs")).is_none());
         assert!(detector.observe_step(read("a.rs")).is_none());
+    }
+
+    #[test]
+    fn multibyte_arguments_never_split_a_character_in_the_detail() {
+        // `describe_calls` used to cut the canonical argument string at a fixed
+        // 60-byte offset. That offset lands inside a multi-byte character for
+        // ordinary non-ASCII paths (a Vietnamese file name is not exotic), and
+        // the byte slice panicked. This is a diagnostic path that runs exactly
+        // when the agent is looping, so the panic killed the process instead of
+        // just the turn and lost the durable transcript.
+        let mut split_at_budget = 0usize;
+        for filler in 40..60 {
+            let path = format!("{}ệ{}", "a".repeat(filler), "b".repeat(30));
+            let fingerprint = ToolCallFingerprint::new("read_file", &json!({ "path": path }));
+            let arguments = fingerprint.canonical_arguments().to_string();
+            if arguments.len() <= 60 || arguments.is_char_boundary(60) {
+                continue;
+            }
+            split_at_budget += 1;
+
+            let mut detector = LoopDetector::new(8, 2);
+            detector.observe_step(StepSignature::ToolCalls(vec![fingerprint.clone()]));
+            let signal = detector
+                .observe_step(StepSignature::ToolCalls(vec![fingerprint]))
+                .expect("the second identical step is a loop");
+            assert!(
+                signal.reason().contains("read_file"),
+                "the loop detail must still name the tool"
+            );
+        }
+        assert!(
+            split_at_budget > 0,
+            "fixture never split a character at byte 60, so the sweep proved nothing"
+        );
     }
 }

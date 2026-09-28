@@ -32,7 +32,11 @@ pub enum TruncationStrategy {
 pub struct ContextBuildRequest {
     /// Task/session scope. `None` for a task-less direct turn.
     pub task: Option<TaskScope>,
-    /// Agent phase driving the level mix (P16.5/P18.7).
+    /// Agent phase of the turn.
+    ///
+    /// Carried for the caller's benefit: `build_context` does not read it. The
+    /// assembled message list is phase-independent by design — what the model
+    /// sees changes through the pack, not through the assembly.
     pub agent_state: AgentPhase,
     pub instructions: InstructionSet,
     pub history: Vec<HistoryMessage>,
@@ -87,6 +91,10 @@ pub enum ContextError {
 ///   system message, after the instructions;
 /// * truncation only drops the oldest history units; the current input and the
 ///   pack are never dropped;
+/// * under [`TruncationStrategy::DropOldestHistory`] history is truncated down
+///   to [`PackBudget::history_cap`], so it can never grow into the slices the
+///   pack reserved; under [`TruncationStrategy::Reject`] nothing is dropped,
+///   so only the whole-budget check applies;
 /// * a working set never crosses tasks (P16.4).
 pub fn build_context(request: ContextBuildRequest) -> Result<BuiltContext, ContextError> {
     if request.current_input.trim().is_empty() {
@@ -127,45 +135,57 @@ pub fn build_context(request: ContextBuildRequest) -> Result<BuiltContext, Conte
     let system_tokens = estimate_tokens(&system_text);
     let input_tokens = estimate_tokens(&request.current_input);
     let fixed = system_tokens.saturating_add(input_tokens);
+    let history_ceiling = history_ceiling(request.pack.as_ref(), fixed, available);
 
     let (mut history_messages, estimated, dropped) = match units_from_history(&request.history) {
         Ok(units) => {
             let mut units = compact_units(units);
-            let mut dropped = 0u64;
             let mut total: u64 = units.iter().map(ContextUnit::token_estimate).sum();
-            if fixed.saturating_add(total) > available {
-                match request.strategy {
-                    TruncationStrategy::Reject => {
-                        return Err(ContextError::BudgetExceeded {
-                            estimated: fixed.saturating_add(total),
-                            available,
-                        });
+            match request.strategy {
+                // The history share is a truncation target, not a rejection
+                // threshold. `DropOldestHistory` asks for drops, so the oldest
+                // units go until history fits its own share — which is never
+                // more room than the whole budget allowed.
+                TruncationStrategy::DropOldestHistory => {
+                    let dropped = drop_oldest_units(&mut units, fixed, history_ceiling);
+                    total = units.iter().map(ContextUnit::token_estimate).sum();
+                    let mut messages: Vec<ChatMessage> = Vec::new();
+                    for unit in &units {
+                        messages.extend(unit.to_messages());
                     }
-                    TruncationStrategy::DropOldestHistory => {
-                        dropped = drop_oldest_units(&mut units, fixed, available);
-                        total = units.iter().map(ContextUnit::token_estimate).sum();
+                    (messages, fixed.saturating_add(total), dropped)
+                }
+                // `Reject` refuses to drop, so it is judged against the whole
+                // budget: running over the history share costs no turn.
+                TruncationStrategy::Reject => {
+                    let mut messages: Vec<ChatMessage> = Vec::new();
+                    for unit in &units {
+                        messages.extend(unit.to_messages());
                     }
+                    (messages, fixed.saturating_add(total), 0)
                 }
             }
-            if fixed.saturating_add(total) > available {
-                return Err(ContextError::BudgetExceeded {
-                    estimated: fixed.saturating_add(total),
-                    available,
-                });
-            }
-            let mut messages: Vec<ChatMessage> = Vec::new();
-            for unit in &units {
-                messages.extend(unit.to_messages());
-            }
-            (messages, fixed.saturating_add(total), dropped)
         }
         Err(_) => {
             // Malformed history (an unpaired tool call/result) cannot be
             // compacted atomically; fall back to per-message truncation.
-            let legacy = legacy_history(&request.history, fixed, available, request.strategy)?;
+            let legacy = legacy_history(
+                &request.history,
+                fixed,
+                available,
+                history_ceiling,
+                request.strategy,
+            )?;
             (legacy.messages, legacy.estimated, legacy.dropped)
         }
     };
+
+    if estimated > available {
+        return Err(ContextError::BudgetExceeded {
+            estimated,
+            available,
+        });
+    }
 
     let mut messages_out = Vec::with_capacity(history_messages.len() + 2);
     if !system_text.is_empty() {
@@ -206,31 +226,46 @@ struct LegacyHistory {
     dropped: u64,
 }
 
+/// The token ceiling history may occupy once the pack has taken its own.
+///
+/// [`PackBudget::history_cap`] is the one place the share is written down, so
+/// the share is read back from the pack that reserves it rather than restated
+/// here. Without a pack there is no reserved share and history is bounded by
+/// `available` alone.
+fn history_ceiling(pack: Option<&ContextPack>, fixed: u64, available: u64) -> u64 {
+    match pack {
+        Some(pack) => available.min(fixed.saturating_add(pack.budget().history_cap())),
+        None => available,
+    }
+}
+
 /// Per-message truncation for history that cannot be paired into units.
 fn legacy_history(
     history: &[HistoryMessage],
     fixed: u64,
     available: u64,
+    history_ceiling: u64,
     strategy: TruncationStrategy,
 ) -> Result<LegacyHistory, ContextError> {
     let history_tokens: Vec<u64> = history.iter().map(HistoryMessage::token_estimate).collect();
     let mut start = 0usize;
     let mut total: u64 = history_tokens.iter().sum();
     let mut dropped: u64 = 0;
-    if fixed.saturating_add(total) > available {
-        match strategy {
-            TruncationStrategy::Reject => {
+    match strategy {
+        // Same rule as the paired path: the share bounds what is dropped.
+        TruncationStrategy::DropOldestHistory => {
+            while start < history.len() && fixed.saturating_add(total) > history_ceiling {
+                total = total.saturating_sub(history_tokens[start]);
+                start += 1;
+                dropped += 1;
+            }
+        }
+        TruncationStrategy::Reject => {
+            if fixed.saturating_add(total) > available {
                 return Err(ContextError::BudgetExceeded {
                     estimated: fixed.saturating_add(total),
                     available,
                 });
-            }
-            TruncationStrategy::DropOldestHistory => {
-                while start < history.len() && fixed.saturating_add(total) > available {
-                    total = total.saturating_sub(history_tokens[start]);
-                    start += 1;
-                    dropped += 1;
-                }
             }
         }
     }
@@ -246,7 +281,26 @@ fn legacy_history(
         // A provider may complete with no text, no reasoning and no tool call.
         // Such a message carries no information and the model request contract
         // rejects empty blocks, so it is dropped instead of aborting the turn.
-        if message.blocks.is_empty() {
+        //
+        // A message holding nothing but Reasoning is dropped for the same
+        // reason one step further on. Reasoning is discarded at the wire
+        // boundary (openrouter_body.rs:122), so such a message serializes to
+        // an assistant turn with an empty `content` and no `tool_calls`, which
+        // OpenAI-compatible providers reject with "missing required parameter:
+        // 'messages[N].content'" - and because the turn stays in history, every
+        // later request in the same run fails the same way. Measured on
+        // cohere/north-mini-code:free. units_from_history applies the same rule
+        // on the structured path; this is the fallback for when it errors.
+        let replayable = match message.role {
+            ChatRole::Assistant => message.blocks.iter().any(|block| match block {
+                ContentBlock::Text { text } => !text.is_empty(),
+                ContentBlock::ToolCall { .. } | ContentBlock::ToolResult { .. } => true,
+                // Reasoning alone is not replayed to the provider.
+                ContentBlock::Reasoning { .. } => false,
+            }),
+            _ => !message.blocks.is_empty(),
+        };
+        if !replayable {
             continue;
         }
         messages.push(message.to_message());
@@ -265,6 +319,76 @@ mod tests {
     use crate::instruction::InstructionScope;
     use crate::pack::{build_pack, PackBudget, PackRequest};
     use wind_model::domain::ChatRole;
+
+    /// The fallback path must drop a reasoning-only assistant turn for the same
+    /// reason units_from_history does on the structured path. Reasoning is
+    /// discarded at the wire boundary, so keeping such a turn serializes an
+    /// assistant message with an empty `content` and no `tool_calls`, and every
+    /// OpenAI-compatible provider rejects it - measured on
+    /// cohere/north-mini-code:free, which lost all 5 model calls that way.
+    #[test]
+    fn legacy_history_drops_a_reasoning_only_turn() {
+        let history = vec![
+            HistoryMessage {
+                role: ChatRole::User,
+                blocks: vec![ContentBlock::Text {
+                    text: "go".to_string(),
+                }],
+            },
+            HistoryMessage {
+                role: ChatRole::Assistant,
+                blocks: vec![ContentBlock::Reasoning {
+                    text: "I should look around first.".to_string(),
+                }],
+            },
+        ];
+        let built = legacy_history(
+            &history,
+            0,
+            100_000,
+            100_000,
+            TruncationStrategy::DropOldestHistory,
+        )
+        .unwrap();
+        assert_eq!(
+            built.messages.len(),
+            1,
+            "the reasoning-only turn must not reach the provider"
+        );
+        assert_eq!(built.messages[0].role, ChatRole::User);
+    }
+
+    /// The rule must not swallow an assistant turn the model can act on: a
+    /// tool call is what makes the turn worth replaying.
+    #[test]
+    fn legacy_history_keeps_an_assistant_turn_with_a_tool_call() {
+        let history = vec![HistoryMessage {
+            role: ChatRole::Assistant,
+            blocks: vec![
+                ContentBlock::Reasoning {
+                    text: "read it".to_string(),
+                },
+                ContentBlock::ToolCall {
+                    provider_call_id: Some("call_1".to_string()),
+                    tool_name: "read_file".to_string(),
+                    arguments: serde_json::json!({"path": "a.rs"}),
+                },
+            ],
+        }];
+        let built = legacy_history(
+            &history,
+            0,
+            100_000,
+            100_000,
+            TruncationStrategy::DropOldestHistory,
+        )
+        .unwrap();
+        assert_eq!(built.messages.len(), 1);
+        assert!(built.messages[0]
+            .blocks
+            .iter()
+            .any(|block| matches!(block, ContentBlock::ToolCall { .. })));
+    }
 
     fn request(history: Vec<HistoryMessage>, input: &str) -> ContextBuildRequest {
         let mut instructions = InstructionSet::new();
@@ -459,11 +583,9 @@ mod tests {
         let built = build_context(request).unwrap();
         assert_eq!(
             built.pack_sections,
-            vec![
-                PackSectionKind::Task,
-                PackSectionKind::Primary,
-                PackSectionKind::Evidence
-            ]
+            vec![PackSectionKind::Task, PackSectionKind::Primary],
+            "the pack no longer renders a separate evidence index: the kind section \
+             already carries the same payload and the same provenance tag"
         );
         assert!(built.pack_tokens > 0);
         assert_eq!(

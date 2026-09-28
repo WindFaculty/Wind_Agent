@@ -460,8 +460,15 @@ jobs:
       # `devUrl` set in tauri.conf.json, omitting it sends codegen down
       # `EmbeddedAssets::default()` (tauri-codegen context.rs) and the binary
       # ships with no assets at all - a green build and a blank window.
+      #
+      # `github.workspace` rather than `.`: the job's `defaults.run` points at
+      # `apps/desktop-app`, and a bare `.` here would read as a way back up to
+      # the repository root to anyone editing it. A step-level `working-directory`
+      # is anchored at the workspace, not at the default, so the two are not the
+      # same path spelled two ways - and this is a cargo invocation, which has
+      # no say in where it runs.
       - name: Build the shell with the renderer embedded
-        working-directory: .
+        working-directory: ${{ github.workspace }}
         run: cargo build --locked --release -p wind-desktop-app --features custom-protocol
       # A green `vite build` proves nothing about the binary. Tauri stores the
       # assets brotli-compressed, so their content is not greppable; the asset
@@ -469,7 +476,7 @@ jobs:
       # ties the shipped binary to this exact build, so a placeholder, a stale
       # dist or a missing embed all fail here rather than at first launch.
       - name: Assert the release binary embeds this build's renderer
-        working-directory: .
+        working-directory: ${{ github.workspace }}
         run: |
           $html = Get-Content "apps\desktop-app\dist\index.html" -Raw
           if ($html -notmatch '/assets/index-[A-Za-z0-9_-]+\.js') {

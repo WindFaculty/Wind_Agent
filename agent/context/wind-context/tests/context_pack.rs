@@ -11,12 +11,12 @@
 //! ```
 
 use wind_context::{
-    build_context, build_pack, compact_candidates, compact_units, render_pack, units_from_history,
-    AgentPhase, CandidateSubject, ContentHash, ContextBuildRequest, ContextLimits, Evidence,
-    EvidenceKind, EvidenceSet, EvidenceSource, FileState, HistoryMessage, Hypothesis,
-    InstructionScope, InstructionSet, PackBudget, PackCandidate, PackEntry, PackRequest,
-    PackSectionKind, Provenance, RuntimeObservation, TaskScope, TruncationStrategy, UnitError,
-    VerificationObservation, WorkingSet, WorkingSetInvalidation,
+    build_context, build_pack, compact_candidates, compact_units, estimate_tokens, render_pack,
+    units_from_history, AgentPhase, CandidateSubject, ContentHash, ContextBuildRequest,
+    ContextLimits, Evidence, EvidenceKind, EvidenceSet, EvidenceSource, FileState, HistoryMessage,
+    Hypothesis, InstructionScope, InstructionSet, PackBudget, PackCandidate, PackEntry,
+    PackRequest, PackSectionKind, Provenance, RuntimeObservation, TaskScope, TruncationStrategy,
+    UnitError, VerificationObservation, WorkingSet, WorkingSetInvalidation,
 };
 use wind_model::domain::{ChatRole, ContentBlock};
 
@@ -308,6 +308,42 @@ fn source_budget_is_not_eaten_by_history() {
 }
 
 #[test]
+fn history_never_exceeds_its_declared_share() {
+    let mut evidence = EvidenceSet::new();
+    evidence.insert(code_evidence(
+        "ev_l1",
+        EvidenceKind::File,
+        EvidenceSource::SourceAst,
+        "execution_loop.rs",
+        "CodingLoop::try_complete decides completion",
+        "h1",
+    ));
+    let pack = pack_of(&evidence, Some(&working_set()), 2_000);
+    let history_share = pack.budget().history_cap();
+    let mut request = base_request(Some(pack));
+    request.history = (0..20)
+        .map(|index| HistoryMessage {
+            role: ChatRole::User,
+            blocks: vec![ContentBlock::Text {
+                text: format!("old turn {index} {}", "x".repeat(400)),
+            }],
+        })
+        .collect();
+    let built = build_context(request).expect("history is droppable");
+
+    let system = match &built.messages[0].blocks[0] {
+        ContentBlock::Text { text } => text.clone(),
+        other => panic!("the system message must stay text: {other:?}"),
+    };
+    let fixed = estimate_tokens(&system) + estimate_tokens("Fix the duplicate tool execution");
+    let history_tokens = built.estimated_input_tokens.saturating_sub(fixed);
+    assert!(
+        history_tokens <= history_share,
+        "history kept {history_tokens} tokens but its declared share is {history_share}"
+    );
+}
+
+#[test]
 fn working_set_state_and_hypotheses_are_preserved() {
     let evidence = EvidenceSet::new();
     let working_set = working_set();
@@ -381,6 +417,40 @@ fn duplicate_context_evidence_stays_below_five_percent() {
     assert!(
         ratio < 0.05,
         "duplicate context evidence ratio {ratio} must stay under 5%"
+    );
+}
+
+#[test]
+fn a_huge_working_set_cannot_overflow_its_section_budget() {
+    let task = task();
+    let mut working_set = WorkingSet::new(task.clone());
+    for index in 0..50 {
+        working_set
+            .apply_observation(
+                &task,
+                RuntimeObservation {
+                    path: Some(format!("src/file_{index}.rs")),
+                    detail: format!("edited ok {}", "d".repeat(200)),
+                    succeeded: true,
+                    mutating: true,
+                },
+            )
+            .expect("fresh observation");
+    }
+    let budget = PackBudget::for_available(2_000);
+    let pack = pack_of(&EvidenceSet::new(), Some(&working_set), 2_000);
+    let changed = pack
+        .section(PackSectionKind::ChangedState)
+        .expect("the changed state section");
+    let cap = budget.mandatory_cap(PackSectionKind::ChangedState);
+    assert!(
+        changed.token_estimate() <= cap,
+        "50 changed files occupy {} tokens against a mandatory quota of {cap}",
+        changed.token_estimate()
+    );
+    assert!(
+        pack.dropped_entries() > 0,
+        "the lines the quota left out are reported, not silently lost"
     );
 }
 

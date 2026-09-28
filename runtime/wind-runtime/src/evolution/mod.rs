@@ -1,7 +1,23 @@
 //! Memory, skill and beta self-improvement loop (WP12, Milestone M5).
 //!
-//! This module is the production call site for the WA08/WA09 capabilities. It
-//! wires four decisions into one controlled loop and exposes nothing else:
+//! ## Not wired to the turn path
+//!
+//! This module is the *composition point* for the WA08/WA09 capabilities — it
+//! is where those four policies meet. It is **not** a production call site:
+//! outside this module's own `#[cfg(test)]` unit tests, the only caller of
+//! [`EvolutionLoop`], [`MemoryLearningLoop`], [`IndependentEvaluator`] and
+//! [`RollbackManager`] is `tests/system/wp12_evolution_memory.rs`. The single
+//! production import out of this module is [`SecretRedactor`], at
+//! `facade/executions.rs:17`.
+//!
+//! So read the four items below as the rule a future caller must implement,
+//! not as behaviour that has run. Nothing here promotes to stable: that is a
+//! separate, authenticated user authority.
+//!
+//! It wires four decisions into one controlled loop and exposes nothing else.
+//! The four are the ones [`EvolutionLoop`] holds a field of — [`memory`],
+//! [`skills`], [`grader`], [`rollback`]. The fifth bullet below is not a fifth
+//! policy: it is the filter [`memory`] applies on their behalf.
 //!
 //! * [`redaction`]: every secret is removed before a lesson is persisted;
 //! * [`memory`]: a failure, repair, tool pattern or reviewer note becomes a
@@ -14,9 +30,6 @@
 //!   touches the stable channel, the grader, ground truth or the harness;
 //! * [`rollback`]: a promoted beta release that fails activation is rolled back
 //!   to the last-good release with a durable [`rollback::RollbackEvent`] (AC23).
-//!
-//! Nothing here promotes to stable: that is a separate, authenticated user
-//! authority.
 
 pub mod grader;
 pub mod memory;
@@ -24,6 +37,18 @@ pub mod redaction;
 pub mod rollback;
 pub mod skills;
 
+// The file is `loop.rs` but the module is `evolution_loop`, and this `#[path]`
+// attribute is what reconciles the two. `loop` is a strict Rust keyword, so
+// `mod loop;` does not parse and `r#loop` is rejected too — raw identifiers are
+// only allowed for non-keyword names. A file called `loop.rs` therefore cannot
+// declare a module called `loop`.
+//
+// The file name is a leftover from before the module was renamed. Renaming the
+// file to `evolution_loop.rs` would let this attribute go, but that would also
+// invalidate doc references to `evolution/loop.rs` in other capabilities
+// (`agent/memory/wind-memory/src/lib.rs`, `agent/memory/ARCHITECTURE.md`),
+// which this crate does not own. The attribute stays; the reason is recorded
+// here so the mismatch does not read as a mistake.
 #[path = "loop.rs"]
 pub mod evolution_loop;
 

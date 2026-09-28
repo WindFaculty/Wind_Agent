@@ -183,28 +183,32 @@ impl ModelRequestRepository {
         )
     }
 
-    pub fn mark_streaming(
+    /// Record when the request produced its first *visible* output.
+    ///
+    /// The agent cannot call this while the stream is open: it needs a
+    /// `&WriteTx`, and G03 §49 forbids a transaction around the network call.
+    /// So the agent stamps the moment in memory and the commit transaction
+    /// writes it here, next to the terminal state it belongs to.
+    ///
+    /// This replaces `mark_streaming`, which wrote `state = 'STREAMING'` and
+    /// had no caller — the only honest writer of a terminal-state column is
+    /// the one running in the transaction that sets that state. A row that
+    /// never leaves the request open never reaches `STREAMING`, and
+    /// `model_requests_nonterminal_idx` does not pretend otherwise.
+    ///
+    /// `COALESCE` keeps the earliest stamp: a re-commit must not move it.
+    pub fn record_first_token(
         &self,
         tx: &WriteTx<'_>,
         request_id: &str,
-        first_token: bool,
         at: Timestamp,
     ) -> Result<bool> {
-        if first_token {
-            self.transition(
-                tx,
-                request_id,
-                "state = 'STREAMING', first_token_at = COALESCE(first_token_at, ?2)",
-                &[("?2", at.to_rfc3339_utc())],
-            )
-        } else {
-            self.transition(
-                tx,
-                request_id,
-                "state = 'STREAMING'",
-                &[("?2", at.to_rfc3339_utc())],
-            )
-        }
+        self.transition(
+            tx,
+            request_id,
+            "first_token_at = COALESCE(first_token_at, ?2)",
+            &[("?2", at.to_rfc3339_utc())],
+        )
     }
 
     pub fn mark_committed(

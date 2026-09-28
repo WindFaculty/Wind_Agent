@@ -23,6 +23,7 @@ pub mod profile;
 pub mod retention;
 pub mod segments;
 pub mod video;
+pub mod wgc;
 pub mod worker;
 
 pub use adapter::{CaptureAdapter, CAPTURE_OPERATIONS};

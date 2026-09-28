@@ -43,11 +43,17 @@ impl RecordingCommand {
     }
 }
 
-/// Records the first receipt for each request id. A replay returns it without
-/// running the command again.
+/// Records the first receipt for each command. The key is the operation
+/// together with the request id, so a replay of the *same* command returns its
+/// first receipt while a different command that reuses the id is a different
+/// command and is never swallowed.
+///
+/// In-process only: the ledger is not `Serialize`, so a restarted capture
+/// process forgets every key. It grows without bound for the life of the
+/// worker; neither is addressed here.
 #[derive(Debug, Clone, Default)]
 pub struct IdempotencyLedger {
-    receipts: BTreeMap<String, ControlReceipt>,
+    receipts: BTreeMap<(String, String), ControlReceipt>,
 }
 
 impl IdempotencyLedger {
@@ -55,14 +61,19 @@ impl IdempotencyLedger {
         Self::default()
     }
 
-    pub fn lookup(&self, request_id: &str) -> Option<ControlReceipt> {
-        self.receipts.get(request_id).cloned()
+    /// The first receipt `operation` produced under `request_id`, if it ran.
+    pub fn lookup(&self, operation: &str, request_id: &str) -> Option<ControlReceipt> {
+        self.receipts
+            .get(&(operation.to_string(), request_id.to_string()))
+            .cloned()
     }
 
-    /// Remember a receipt. Returns the existing receipt when `request_id` was
-    /// already applied, so callers can short-circuit the effect.
+    /// Remember a receipt under `operation` + `request_id`. A second receipt for
+    /// the same pair is dropped so the first one stays authoritative, and a
+    /// reused `request_id` under another operation gets its own entry.
     pub fn record(
         &mut self,
+        operation: &str,
         request_id: &str,
         receipt: ControlReceipt,
     ) -> Result<(), CaptureError> {
@@ -72,7 +83,7 @@ impl IdempotencyLedger {
             ));
         }
         self.receipts
-            .entry(request_id.to_string())
+            .entry((operation.to_string(), request_id.to_string()))
             .or_insert(receipt);
         Ok(())
     }
@@ -94,15 +105,16 @@ mod tests {
     fn a_replayed_request_returns_the_first_receipt() {
         let mut ledger = IdempotencyLedger::new();
         let receipt = ControlReceipt::new("ses_1", "start", RecordingState::Recording, true);
-        ledger.record("req_1", receipt.clone()).unwrap();
+        ledger.record("start", "req_1", receipt.clone()).unwrap();
         // A second record keeps the first receipt.
         ledger
             .record(
+                "start",
                 "req_1",
                 ControlReceipt::new("ses_1", "start", RecordingState::Recording, true),
             )
             .unwrap();
-        assert_eq!(ledger.lookup("req_1"), Some(receipt));
+        assert_eq!(ledger.lookup("start", "req_1"), Some(receipt));
         assert_eq!(ledger.len(), 1);
     }
 
@@ -113,9 +125,36 @@ mod tests {
         assert!(!RecordingCommand::Status.requires_request_id());
         assert!(ledger
             .record(
+                "start",
                 "",
                 ControlReceipt::new("ses_1", "start", RecordingState::Recording, true)
             )
             .is_err());
+    }
+
+    /// A request id reused by a different command is a different command: the
+    /// earlier receipt must not swallow it.
+    #[test]
+    fn a_reused_request_id_under_another_operation_is_not_swallowed() {
+        let mut ledger = IdempotencyLedger::new();
+        ledger
+            .record(
+                "pause",
+                "req_1",
+                ControlReceipt::new("ses_1", "pause", RecordingState::Paused, true),
+            )
+            .unwrap();
+        assert!(ledger.lookup("pause", "req_1").is_some());
+        assert_eq!(ledger.lookup("stop", "req_1"), None);
+
+        let stopped = ControlReceipt::new("ses_1", "stop", RecordingState::Stopped, true);
+        ledger.record("stop", "req_1", stopped.clone()).unwrap();
+        assert_eq!(ledger.lookup("stop", "req_1"), Some(stopped));
+        // The pause receipt is still its own command's first receipt.
+        assert_eq!(
+            ledger.lookup("pause", "req_1").map(|receipt| receipt.state),
+            Some(RecordingState::Paused)
+        );
+        assert_eq!(ledger.len(), 2);
     }
 }

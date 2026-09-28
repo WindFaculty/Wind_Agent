@@ -22,7 +22,11 @@ pub struct ModelUsageRow {
 }
 
 /// Aggregate usage. `None` means every row had UNKNOWN for that field.
-#[derive(Debug, Clone, Default, PartialEq)]
+///
+/// `Serialize` so `usage_get` can return the aggregate verbatim over the control
+/// plane. `Option` becomes JSON `null`, which is the honest wire form for
+/// UNKNOWN here -- the same rule the rest of this file's rows follow.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct UsageTotals {
     pub requests: u64,
     pub input_tokens: Option<u64>,

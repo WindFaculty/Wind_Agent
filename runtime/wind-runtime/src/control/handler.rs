@@ -234,6 +234,7 @@ impl RuntimeControl {
             ControlMethod::TaskSubscribe => self.task_subscribe(request),
             ControlMethod::SettingsGet => self.settings_get(request),
             ControlMethod::GrantsGet => self.grants_get(request),
+            ControlMethod::UsageGet => crate::control::usage::totals(&self.runtime, request),
             ControlMethod::CredentialPut => self.credential_put(request),
             ControlMethod::CredentialStatus => self.credential_status(request),
             ControlMethod::CredentialDelete => self.credential_delete(request),
@@ -878,7 +879,9 @@ impl ControlService for RuntimeControl {
     }
 }
 
-mod request_support;
+// `pub(crate)` so `control::usage` can reuse `map_app`/`to_value` instead of
+// growing this file past the 1000-LOC gate in `tests/architecture/file_size.rs`.
+pub(crate) mod request_support;
 use request_support::*;
 
 #[cfg(test)]

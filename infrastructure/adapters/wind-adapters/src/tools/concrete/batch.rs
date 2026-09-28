@@ -7,7 +7,9 @@
 
 use crate::tools::concrete::object_schema;
 use crate::tools::concrete::symbols::{resolve_symbol, symbol_json};
+use crate::tools::concrete::PATH_HINT;
 use crate::tools::error::ToolError;
+use crate::tools::paths::relativize_each;
 use crate::tools::registry::{Tool, ToolOutcome, ToolRunContext};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -16,6 +18,7 @@ use wind_code_intelligence::SymbolRecord;
 use wind_tooling::domain::{
     EffectStatus, PolicyClass, SideEffectClass, ToolDefinition, ToolOutputPolicy, ToolTimeoutPolicy,
 };
+use wind_workspace::ResolvedWorkspaceContext;
 
 const INLINE_CAP: u64 = 64 * 1024;
 const TOTAL_CAP: u64 = 10 * 1024 * 1024;
@@ -44,7 +47,7 @@ impl Tool for ReadFiles {
                         "items": {
                             "type": "object",
                             "properties": {
-                                "path": {"type": "string", "minLength": 1},
+                                "path": {"type": "string", "minLength": 1, "description": PATH_HINT},
                                 "symbol": {"type": "string", "minLength": 1},
                                 "start_line": {"type": "integer", "minimum": 1},
                                 "max_bytes": {"type": "integer", "minimum": 1, "maximum": 1048576}
@@ -84,6 +87,10 @@ impl Tool for ReadFiles {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize_each(arguments, "files", "path", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {

@@ -50,6 +50,21 @@ Limitations, stated on purpose:
 * ``owned_state_machines`` is compared against the capability's own source
   files only. A machine implemented in another crate reads as absent, which is
   reported as ``not_found`` rather than as an error.
+* ``owned_state_machines`` names are labels, not identifiers: manifests mix
+  both styles (``agent/CAPABILITY.toml`` writes ``TurnState``,
+  ``features/CAPABILITY.toml`` writes ``segment_ledger``), and the Rust type is
+  CamelCase. Each name is therefore resolved to an identifier first (see
+  ``rust_identifier``) and the identifier is searched, not the raw string. The
+  resolved identifier is reported next to the name so the mapping is auditable,
+  and a name that resolves to nothing is reported as absent rather than guessed
+  at. A descriptive label with no matching type stays ``false``, which is the
+  honest answer and not a search failure -- ``features/ARCHITECTURE.md`` lists
+  which of its labels those are.
+* The search is a whole-word regex over the same lines the ``code`` metric
+  counts, so whole-line ``//`` comments and ``///`` docs do not count as
+  evidence. Trailing comments and string literals are NOT excluded -- that
+  needs a Rust lexer, and the known residue is one entry repo-wide
+  (``router``'s ``retry``, matching the word inside a string).
 * ``--check`` trusts the catalog. A stale catalog yields a stale inventory, not
   a failure; run ``generate-capability-catalog.py --check`` first.
 
@@ -107,6 +122,16 @@ def rust_files(directory: Path) -> list[Path]:
     return sorted(p for p in directory.rglob("*.rs") if "target" not in p.parts)
 
 
+def is_code_line(stripped: str) -> bool:
+    """The ``code`` rule: not blank, and not a whole-line ``//`` comment."""
+    return bool(stripped) and not stripped.startswith("//")
+
+
+def code_text(text: str) -> str:
+    """Keep only the lines ``count_lines`` would credit to ``code``."""
+    return "\n".join(line for line in text.splitlines() if is_code_line(line.strip()))
+
+
 def count_lines(path: Path) -> tuple[int, int]:
     """Return ``(loc, code)`` for one file.
 
@@ -117,8 +142,7 @@ def count_lines(path: Path) -> tuple[int, int]:
     code = 0
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         loc += 1
-        stripped = line.strip()
-        if stripped and not stripped.startswith("//"):
+        if is_code_line(line.strip()):
             code += 1
     return loc, code
 
@@ -190,6 +214,41 @@ def parse_test_commands(commands: list[str]) -> list[tuple[str | None, str]]:
                 for package in packages or [None]:
                     pairs.append((package, name))
     return pairs
+
+
+def rust_identifier(name: str) -> str:
+    """Map a manifest state-machine label to the Rust identifier to search for.
+
+    The repo mixes two styles in ``owned_state_machines``: ``agent`` writes the
+    real identifier (``TurnState``), ``features`` writes a snake_case label
+    (``segment_ledger``) for the type ``SegmentLedger``. So a name that already
+    carries an upper-case letter is taken as the identifier it is, and a
+    snake_case name is capitalised per ``_``-separated part. Nothing else is
+    attempted: a label that does not name a type simply does not resolve, and
+    reporting that is the point.
+    """
+    if any(character.isupper() for character in name):
+        return name
+    return "".join(part[:1].upper() + part[1:] for part in name.split("_") if part)
+
+
+def machine_entry(owner: dict, name: str, source_code: list[str]) -> dict:
+    """One ``owned_state_machines`` row: the manifest name, the identifier it
+    resolved to, and whether that identifier occurs in the capability's code.
+
+    All three are reported so a reader can audit the mapping instead of trusting
+    it, and so ``found_in_capability_source`` keeps its meaning for existing
+    consumers: it is a whole-word match on ``identifier``, not a verdict that a
+    state machine exists.
+    """
+    identifier = rust_identifier(name)
+    pattern = re.compile(rf"\b{re.escape(identifier)}\b")
+    return {
+        "owner": owner.get("id"),
+        "name": name,
+        "identifier": identifier,
+        "found_in_capability_source": any(pattern.search(text) for text in source_code),
+    }
 
 
 def build(root: Path, capability_id: str) -> dict:
@@ -286,14 +345,9 @@ def build(root: Path, capability_id: str) -> dict:
 
     crate_files = [root / c["path"] for c in crates]
     sources = [p for directory in crate_files for p in rust_files(directory)]
+    source_code = [code_text(p.read_text(encoding="utf-8", errors="replace")) for p in sources]
     machines = [
-        {
-            "owner": owner.get("id"),
-            "name": name,
-            "found_in_capability_source": any(
-                name in p.read_text(encoding="utf-8", errors="replace") for p in sources
-            ),
-        }
+        machine_entry(owner, name, source_code)
         for owner in scope
         for name in owner.get("owned_state_machines", [])
     ]

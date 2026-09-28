@@ -727,6 +727,12 @@ struct AuthorizedResource {
     lease_grant: Option<LeaseGrant>,
 }
 
+/// Map a tool's declared resource kind onto the canonical [`ResourceKind`].
+///
+/// A tool declares the kind as a string so an adapter can be written without
+/// linking this crate; this is the one place that string becomes an identity,
+/// and both the grant check and the lease arbiter are built from the result, so
+/// a kind that is missing here can never be granted *or* leased.
 fn resource_kind(kind: &str) -> Option<ResourceKind> {
     match kind {
         "editor" => Some(ResourceKind::Editor),
@@ -739,6 +745,9 @@ fn resource_kind(kind: &str) -> Option<ResourceKind> {
         "gpu" => Some(ResourceKind::Gpu),
         "encoder" => Some(ResourceKind::Encoder),
         "disk" => Some(ResourceKind::Disk),
+        "screen" => Some(ResourceKind::Screen),
+        "audio" => Some(ResourceKind::Audio),
+        "recording" => Some(ResourceKind::Recording),
         _ => None,
     }
 }
@@ -922,3 +931,7 @@ pub fn unknown_receipt(
         diagnostics: SafeDiagnostics::new(reason).redacted(),
     }
 }
+
+#[cfg(test)]
+#[path = "gate_tests.rs"]
+mod tests;

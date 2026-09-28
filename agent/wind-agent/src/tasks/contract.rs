@@ -290,11 +290,15 @@ impl std::error::Error for TransitionError {}
 /// Explicit task transition table. `PAUSED` and `VERIFYING` are first-class
 /// non-terminal states; terminal tasks have no outgoing edge, so they can never
 /// be resumed.
+///
+/// `Pending` and `Queued` may also reach `FAILED`: a task whose required
+/// producer is terminal-failed can never run, and leaving it `PENDING`
+/// forever would be a silent dead end in the graph.
 pub const fn can_transition(from: TaskState, to: TaskState) -> bool {
     use TaskState::*;
     match from {
-        Pending => matches!(to, Queued | Cancelled),
-        Queued => matches!(to, Claimed | Paused | Cancelled),
+        Pending => matches!(to, Queued | Failed | Cancelled),
+        Queued => matches!(to, Claimed | Paused | Failed | Cancelled),
         Claimed => matches!(to, Running | RetryPending | WaitingApproval | Cancelled),
         Running => matches!(
             to,
@@ -373,6 +377,19 @@ mod tests {
             TaskState::Running
         ));
         assert!(!can_transition(TaskState::Pending, TaskState::Completed));
+    }
+
+    #[test]
+    fn a_task_that_can_never_run_can_still_fail() {
+        // A consumer of a terminal-failed producer is not cancelled by anyone
+        // and cannot be dispatched; the table must let it reach a terminal
+        // state so the graph never dead-ends in Pending.
+        assert!(can_transition(TaskState::Pending, TaskState::Failed));
+        assert!(can_transition(TaskState::Queued, TaskState::Failed));
+        assert!(TaskState::Failed.is_terminal());
+        // It still must not be completed by that path.
+        assert!(!can_transition(TaskState::Pending, TaskState::Completed));
+        assert!(!can_transition(TaskState::Queued, TaskState::Completed));
     }
 
     #[test]

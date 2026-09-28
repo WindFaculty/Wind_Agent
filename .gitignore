@@ -63,3 +63,12 @@ node_modules/
 /apps/desktop-app/dist/
 *.tsbuildinfo
 
+# Scratch at the repo root. The committed audit/report artifact lives under
+# `docs/` (see the `/docs/audit/.report-data.json` rule above); these are the
+# regenerating intermediates and one-off run outputs that land in the root
+# because that is where the tool was invoked. Same policy, different path.
+/benchmark_runs/
+/.claude/fix-agents-journal.py
+/.git-commit-msg-*.txt
+/*.html
+

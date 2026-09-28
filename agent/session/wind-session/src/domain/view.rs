@@ -29,6 +29,13 @@ pub struct SessionSummary {
 }
 
 /// Full session view for `session show`.
+///
+/// The first ten fields mirror [`SessionRow`] one for one; only the five
+/// collections and the two counts are new. That duplication is deliberate and
+/// has to change in pairs: `SessionRow` is what the store returns, `SessionView`
+/// is what a caller reads, and they are built independently in
+/// `lifecycle::query::show_session`. If you add a field to one, add it to the
+/// other or a stored value will silently stop being visible.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionView {
     pub session_id: SessionId,
@@ -46,6 +53,15 @@ pub struct SessionView {
     pub tasks: Vec<TaskRow>,
     pub agents: Vec<AgentRow>,
     pub nonterminal_turns: u64,
+    /// ALWAYS `0`. A placeholder, not a count.
+    ///
+    /// This capability has no access to the artifact store, so nothing ever
+    /// increments it. The value is copied verbatim into the control-plane
+    /// `TaskView` (`runtime/wind-runtime/src/control/contract.rs`), which is a
+    /// published wire shape — so it cannot be deleted from here alone. Treat a
+    /// read of this field as "unknown", never as "this session produced no
+    /// artifacts". Removing it needs the runtime and the desktop client
+    /// changed in the same commit.
     pub artifacts: u64,
 }
 

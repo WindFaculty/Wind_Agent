@@ -4,11 +4,14 @@
 
 use crate::tools::concrete::object_schema;
 use crate::tools::concrete::verify::{cargo_args, run_process, verification_definition};
+use crate::tools::concrete::PATH_HINT;
 use crate::tools::error::ToolError;
+use crate::tools::paths::relativize;
 use crate::tools::registry::{Tool, ToolOutcome, ToolRunContext};
 use serde_json::{json, Value};
 use wind_code_intelligence::NodeRef;
 use wind_tooling::domain::{EffectStatus, ToolDefinition};
+use wind_workspace::ResolvedWorkspaceContext;
 
 // ---------------------------------------------------------------------------
 // run_targeted_tests
@@ -28,7 +31,7 @@ impl Tool for RunTargetedTests {
                     json!({
                         "package": {"type": "string"},
                         "test": {"type": "string"},
-                        "path": {"type": "string"}
+                        "path": {"type": "string", "description": PATH_HINT}
                     }),
                     &[],
                 ),
@@ -54,6 +57,10 @@ impl Tool for RunTargetedTests {
             .map(str::to_string)
             .into_iter()
             .collect()
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize(arguments, "path", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {

@@ -16,7 +16,8 @@ use crate::ports::turn_repository::{
 };
 use serde_json::json;
 use std::sync::atomic::{AtomicU64, Ordering};
-use wind_kernel::{CorrelationId, SessionId, TurnId};
+use std::time::{Duration, Instant};
+use wind_kernel::{Clock, CorrelationId, SessionId, Timestamp, TurnId};
 use wind_model::domain::{
     CancelToken, GenerationOptions, ModelCapability, ModelRequest, ModelStreamEvent, ProviderError,
     RequestTimeouts, TokenBudget, ToolSchema,
@@ -43,6 +44,15 @@ pub(crate) struct ModelStepPlan {
 pub(crate) struct ModelStream {
     pub(crate) result: Result<ModelOutcome, ModelError>,
     pub(crate) partial_text: String,
+    /// When the request first streamed visible output, if it ever did. `None`
+    /// for a request that died before any user-facing token, which is the
+    /// signal P40 needed and could not get.
+    pub(crate) first_token_at: Option<Timestamp>,
+    /// Wall time from entering the provider to that first visible token.
+    /// Measured here rather than derived from a timestamp difference because
+    /// the two stamps come from different clocks: `started_at` is taken before
+    /// TX2 and the stream, and the transport is the only thing in between.
+    pub(crate) time_to_first_token: Option<Duration>,
 }
 
 impl AgentRuntime {
@@ -213,11 +223,17 @@ impl AgentRuntime {
         let mut run_consumer = RunConsumer {
             sink: consumer,
             text: String::new(),
+            clock: self.clock.as_ref(),
+            opened_at: Instant::now(),
+            first_token_at: None,
+            time_to_first_token: None,
         };
         let result = self.model.stream(&plan.request, &mut run_consumer, &token);
         ModelStream {
             result,
             partial_text: run_consumer.text,
+            time_to_first_token: run_consumer.time_to_first_token,
+            first_token_at: run_consumer.first_token_at,
         }
     }
 
@@ -240,16 +256,54 @@ fn model_request_id(unix_seconds: i64, process_id: u32, counter: u64) -> String 
     format!("mreq_{unix_seconds}_{process_id:x}_{counter:x}")
 }
 
-/// Wraps the caller's consumer to accumulate partial text.
+/// Wraps the caller's consumer to accumulate partial text and to stamp the
+/// moment the request first produced *visible* output.
+///
+/// The stamp is the measurement G0 asked for, and it is deliberately **not**
+/// written from here: `record_first_token` needs a `&WriteTx`, and G03 §49 keeps
+/// the network call outside every transaction. Writing per event would also
+/// mean one SQLite transaction per stream chunk — the write amplification
+/// `wind-router` already pays for. So the agent observes the moment here and the
+/// commit transaction persists it.
+///
+/// "Visible" is text and tool traffic only. Reasoning deltas keep the transport
+/// alive but reach no user, and P40's root-cause evidence (`first_token_at=None`
+/// — no visible token yet, stream alive) could never be true or false because
+/// the column was never written; recording them would only rebuild the same
+/// ambiguity under a different name.
 struct RunConsumer<'a> {
     sink: &'a mut dyn ModelStreamConsumer,
     text: String,
+    clock: &'a dyn Clock,
+    opened_at: Instant,
+    first_token_at: Option<Timestamp>,
+    time_to_first_token: Option<Duration>,
+}
+
+impl RunConsumer<'_> {
+    /// Stamp the first visible token exactly once, on arrival. Both stamps are
+    /// taken here, while the event is in hand; a later read of the clock would
+    /// measure the end of the stream instead of its start.
+    fn note_first_visible_token(&mut self) {
+        if self.first_token_at.is_none() {
+            self.first_token_at = Some(self.clock.now());
+            self.time_to_first_token = Some(self.opened_at.elapsed());
+        }
+    }
 }
 
 impl ModelStreamConsumer for RunConsumer<'_> {
     fn on_event(&mut self, event: &ModelStreamEvent) -> Result<ConsumeOutcome, ProviderError> {
-        if let ModelStreamEvent::TextDelta { text } = event {
-            self.text.push_str(text);
+        match event {
+            ModelStreamEvent::TextDelta { text } => {
+                self.note_first_visible_token();
+                self.text.push_str(text);
+            }
+            ModelStreamEvent::ToolCallStarted { .. }
+            | ModelStreamEvent::ToolCallArgumentsDelta { .. } => {
+                self.note_first_visible_token();
+            }
+            _ => {}
         }
         self.sink.on_event(event)
     }

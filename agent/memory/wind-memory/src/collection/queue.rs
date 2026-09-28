@@ -7,9 +7,15 @@
 
 use std::collections::VecDeque;
 
-/// Why a learning pass was proposed.
+/// Why an analysis request was enqueued.
+///
+/// Named `QueueTrigger`, not `LearningTrigger`: `wind-runtime` has its own
+/// `evolution::memory::LearningTrigger` (`MissionFailure`, `RepairSucceeded`,
+/// `ToolUsagePattern`, `ReviewerFeedback`) with no relationship to this type.
+/// Reusing the name made a reader assume this was the memory-learning trigger;
+/// the two carry different meaning and never cross.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LearningTrigger {
+pub enum QueueTrigger {
     /// A newly observed failure.
     NewFailure,
     /// A failure pattern seen again (worth generalizing).
@@ -18,21 +24,21 @@ pub enum LearningTrigger {
     Success,
 }
 
-impl LearningTrigger {
+impl QueueTrigger {
     pub const fn as_str(self) -> &'static str {
         match self {
-            LearningTrigger::NewFailure => "new_failure",
-            LearningTrigger::RepeatedFailure => "repeated_failure",
-            LearningTrigger::Success => "success",
+            QueueTrigger::NewFailure => "new_failure",
+            QueueTrigger::RepeatedFailure => "repeated_failure",
+            QueueTrigger::Success => "success",
         }
     }
 
     /// Success runs never justify more than one look.
     pub const fn priority(self) -> u8 {
         match self {
-            LearningTrigger::NewFailure => 3,
-            LearningTrigger::RepeatedFailure => 2,
-            LearningTrigger::Success => 1,
+            QueueTrigger::NewFailure => 3,
+            QueueTrigger::RepeatedFailure => 2,
+            QueueTrigger::Success => 1,
         }
     }
 }
@@ -42,7 +48,7 @@ impl LearningTrigger {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LearningRequest {
     pub run_id: String,
-    pub trigger: LearningTrigger,
+    pub trigger: QueueTrigger,
     pub depth: u32,
 }
 
@@ -169,7 +175,7 @@ impl LearningQueue {
 mod tests {
     use super::*;
 
-    fn request(run: &str, trigger: LearningTrigger, depth: u32) -> LearningRequest {
+    fn request(run: &str, trigger: QueueTrigger, depth: u32) -> LearningRequest {
         LearningRequest {
             run_id: run.to_string(),
             trigger,
@@ -181,12 +187,12 @@ mod tests {
     fn a_chain_cannot_grow_past_the_depth_ceiling() {
         let mut queue = LearningQueue::new(LearningBudget::default());
         assert!(queue
-            .enqueue(request("r1", LearningTrigger::NewFailure, 0))
+            .enqueue(request("r1", QueueTrigger::NewFailure, 0))
             .is_admitted());
         assert!(queue
-            .enqueue(request("r2", LearningTrigger::NewFailure, 2))
+            .enqueue(request("r2", QueueTrigger::NewFailure, 2))
             .is_admitted());
-        let too_deep = queue.enqueue(request("r3", LearningTrigger::NewFailure, 3));
+        let too_deep = queue.enqueue(request("r3", QueueTrigger::NewFailure, 3));
         assert!(!too_deep.is_admitted());
         assert_eq!(
             too_deep,
@@ -201,18 +207,18 @@ mod tests {
             ..LearningBudget::default()
         });
         assert!(queue
-            .enqueue(request("r1", LearningTrigger::NewFailure, 0))
+            .enqueue(request("r1", QueueTrigger::NewFailure, 0))
             .is_admitted());
         assert!(!queue
-            .enqueue(request("r2", LearningTrigger::NewFailure, 0))
+            .enqueue(request("r2", QueueTrigger::NewFailure, 0))
             .is_admitted());
     }
 
     #[test]
     fn repeated_failures_are_served_before_successes() {
         let mut queue = LearningQueue::new(LearningBudget::default());
-        queue.enqueue(request("success", LearningTrigger::Success, 0));
-        queue.enqueue(request("repeat", LearningTrigger::RepeatedFailure, 0));
+        queue.enqueue(request("success", QueueTrigger::Success, 0));
+        queue.enqueue(request("repeat", QueueTrigger::RepeatedFailure, 0));
         assert_eq!(queue.take_next().unwrap().run_id, "repeat");
         assert_eq!(queue.take_next().unwrap().run_id, "success");
     }

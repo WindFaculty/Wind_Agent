@@ -24,6 +24,12 @@ use wind_tooling::domain::{
     CanonicalToolCall, ExecutionOutcome, SideEffectClass, ToolCallScope, ToolResult,
 };
 
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+mod latency_probe;
+
 /// Everything a batch needs from the current loop iteration.
 pub(crate) struct ToolBatchRequest<'a> {
     pub(crate) turn_id: &'a TurnId,
@@ -68,6 +74,45 @@ pub(crate) enum ToolBatchExit {
     },
 }
 
+/// Execute one batch of validated tool calls.
+///
+/// ## Why this loop is sequential, and what would have to change first
+///
+/// A batch costs `N x per-call latency`: `latency_probe` measures 40.9/80.8/
+/// 162.8/324.3 ms for N = 1/2/4/8 against a 40 ms dispatch, i.e. a flat
+/// ~40.5 ms per call with no overlap. Dispatching the batch concurrently is
+/// therefore the obvious optimization, and it is blocked by four properties of
+/// this loop, each of which is a decision a call makes about the calls before
+/// it:
+///
+/// 1. **The duplicate window is invalidated by the first effectful call**
+///    (`duplicates.invalidate()` below). A read that ran before a write is not
+///    equivalent to the same read after it, so a concurrent read could be
+///    answered from a cache the write already invalidated — a stale result
+///    reported as current.
+/// 2. **The P21.2 mutation gate reads the working set** (`tracker.observed_file`
+///    in `evaluate_mutation_gate`). A `read_file` and the `edit_file` that
+///    depends on its hash routinely arrive in the *same* batch. The gate allows
+///    the edit only because the read already published the hash; concurrently,
+///    the edit can be adjudicated against a target nobody has read, and the
+///    model is told to go read a file it already asked for and that already ran.
+///    `reversing_the_read_and_the_mutation_changes_the_gate_verdict` shows the
+///    verdict really does hinge on this order.
+/// 3. **The budget verdict is recomputed per call** against a revision counter
+///    that only advances in call order, so "did this batch do work" is itself a
+///    function of the order the calls ran in.
+/// 4. **A `WaitingApproval` exit abandons the rest of the batch.** Calls after
+///    an approval-gated one must not have run; concurrent dispatch would already
+///    have executed them.
+///
+/// Grouping *consecutive read-only calls* and keeping effectful calls as
+/// barriers is the safe subset, and it is what the duplicate-suppression
+/// invariant already implies. It is not implemented here: `ToolDispatch` is a
+/// sync trait, so it would need threads, and the read path is already the cheap
+/// side of the batch — the tools that dominate latency are the process-spawning
+/// ones (`exec`, `verify`, `git_*`), which are effectful and stay serial
+/// regardless. The measurement apparatus is in `tool_step/latency_probe.rs` so
+/// the next person to consider this has numbers instead of an assumption.
 pub(crate) fn execute_tool_batch(
     runtime: &AgentRuntime,
     dispatch: &dyn ToolDispatch,
@@ -273,9 +318,16 @@ pub(crate) fn execute_tool_batch(
 
 fn parse_arguments(row: &ModelToolCall) -> Result<Value, AgentError> {
     serde_json::from_str(&row.arguments_json).map_err(|error| {
+        // The arguments were written by the model, so unparseable JSON here is
+        // a provider problem. Reporting it as `StorageError` under "database
+        // integrity check failed" sends an operator to investigate storage for
+        // a fault in the prompt or the provider's decoder.
         RuntimeError::new(
-            ErrorCode::StorageError,
-            format!("database integrity check failed: tool arguments: {error}"),
+            ErrorCode::ProviderMalformedStream,
+            format!(
+                "provider emitted unparseable tool arguments for tool {:?}: {error}",
+                row.tool_name
+            ),
             "corr_agent",
         )
         .into()
@@ -361,9 +413,15 @@ fn canonical_call(
 ) -> Result<CanonicalToolCall, AgentError> {
     Ok(CanonicalToolCall {
         tool_call_id: ToolCallId::new(row.call_id.clone()).map_err(|error| {
+            // The call id came from the provider's response. A row that does
+            // not parse as a `ToolCallId` is malformed output, not a corrupt
+            // record — see `parse_arguments` for the same reasoning.
             RuntimeError::new(
-                ErrorCode::StorageError,
-                format!("database integrity check failed: {error}"),
+                ErrorCode::ProviderMalformedStream,
+                format!(
+                    "provider emitted a malformed tool call id {:?}: {error}",
+                    row.call_id
+                ),
                 "corr_agent",
             )
         })?,

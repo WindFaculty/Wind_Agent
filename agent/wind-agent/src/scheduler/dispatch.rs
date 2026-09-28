@@ -6,7 +6,7 @@
 //! keeps every attempt receipt.
 
 use super::lease::{LeaseError, LeaseTable};
-use super::lifecycle::{decide, LifecycleDecision};
+use super::lifecycle::{decide, decide_worker_death, LifecycleDecision};
 use super::ready_queue::{QueueError, ReadyQueue};
 use crate::domain::state::TaskState;
 use crate::tasks::contract::{
@@ -178,6 +178,23 @@ impl Scheduler {
         &self.leases
     }
 
+    /// Extend the lease of a task whose worker is still alive.
+    ///
+    /// Nothing renews a lease automatically: a task that runs longer than
+    /// [`SchedulerConfig::lease_ttl_ms`] *must* call this or it will be fenced
+    /// on the next [`Scheduler::dispatch`]. A heartbeat from a superseded
+    /// attempt is refused, so a fenced worker cannot resurrect its lease.
+    pub fn heartbeat(
+        &mut self,
+        task: &TaskId,
+        generation: u64,
+        now_ms: u64,
+    ) -> Result<(), SchedulerError> {
+        self.leases
+            .renew(task, generation, now_ms, self.config.lease_ttl_ms)
+            .map_err(SchedulerError::Lease)
+    }
+
     pub fn assignment_of(&self, task: &TaskId) -> Option<&Assignment> {
         self.assignments.get(task)
     }
@@ -189,6 +206,11 @@ impl Scheduler {
 
     /// Queue tasks whose dependencies are satisfied. Terminal, cancelled,
     /// actively leased and already queued tasks are skipped.
+    ///
+    /// A task whose *required* producer has reached a terminal state other
+    /// than `Completed` can never run, so it is failed here with a receipt
+    /// instead of being left to wait forever. The graph is walked in
+    /// topological order, so one pass cascades the whole subtree.
     pub fn refresh_ready(&mut self) {
         for task in self.dag.order().to_vec() {
             if self.cancelled.contains(&task) {
@@ -198,6 +220,10 @@ impl Scheduler {
                 continue;
             };
             if state.is_terminal() {
+                continue;
+            }
+            if let Some(producer) = self.dead_dependency(&task) {
+                self.fail_on_dependency(&task, &producer.0, producer.1);
                 continue;
             }
             if self.queue.contains(&task) {
@@ -213,21 +239,82 @@ impl Scheduler {
             if !self.dependencies_satisfied(&task) {
                 continue;
             }
+            let newly_queued = state != TaskState::Queued;
             if self.transition_to(&task, TaskState::Queued).is_err() {
                 continue;
             }
             if let Err(error) = self.queue.push(task.clone()) {
-                let attempt = *self.attempts.get(&task).unwrap_or(&0);
-                self.receipts.push(AttemptReceipt {
-                    task_id: task,
-                    attempt,
-                    generation: 0,
-                    status: "QUEUE_REJECTED".to_string(),
-                    reason: error.to_string(),
-                    fenced: false,
-                });
+                if newly_queued {
+                    // One receipt per queue episode. Re-recording on every
+                    // refresh would grow this Vec without bound while the
+                    // queue stays full.
+                    let attempt = *self.attempts.get(&task).unwrap_or(&0);
+                    self.receipts.push(AttemptReceipt {
+                        task_id: task,
+                        attempt,
+                        generation: 0,
+                        status: "QUEUE_REJECTED".to_string(),
+                        reason: error.to_string(),
+                        fenced: false,
+                    });
+                }
             }
         }
+    }
+
+    /// The first required producer that can never deliver: terminal and not
+    /// `Completed`. A producer missing from scheduler state counts as dead —
+    /// we do not guess that it is merely slow.
+    fn dead_dependency(&self, task: &TaskId) -> Option<(TaskId, TaskState)> {
+        self.dag
+            .dependencies_of(task)
+            .iter()
+            .filter(|edge| !edge.optional)
+            .find_map(|edge| {
+                let state = self.states.get(&edge.from).copied();
+                let dead = match state {
+                    Some(state) => state.is_terminal() && state != TaskState::Completed,
+                    None => true,
+                };
+                dead.then(|| (edge.from.clone(), state.unwrap_or(TaskState::Pending)))
+            })
+    }
+
+    /// Fail a task that can never run because a required producer is dead.
+    fn fail_on_dependency(&mut self, task: &TaskId, producer: &TaskId, state: TaskState) {
+        let attempt = *self.attempts.get(task).unwrap_or(&0);
+        let generation = self
+            .leases
+            .current(task)
+            .map(|lease| lease.generation)
+            .unwrap_or(0);
+        let reason = format!("required dependency {producer} is {state}; this task can never run");
+        // A queued copy of this task can never be dispatched now.
+        self.queue.remove(task);
+        let status = match self.transition_to(task, TaskState::Failed) {
+            Ok(()) => "DEPENDENCY_FAILED",
+            // Unreachable while a task can only be Claimed/Running after its
+            // producers completed, but never silently: record it.
+            Err(error) => {
+                self.receipts.push(AttemptReceipt {
+                    task_id: task.clone(),
+                    attempt,
+                    generation,
+                    status: "RECOVERY_BLOCKED".to_string(),
+                    reason: format!("{reason}, but the task could not be failed: {error}"),
+                    fenced: false,
+                });
+                return;
+            }
+        };
+        self.receipts.push(AttemptReceipt {
+            task_id: task.clone(),
+            attempt,
+            generation,
+            status: status.to_string(),
+            reason,
+            fenced: false,
+        });
     }
 
     /// Dispatch one ready task, if a worker slot is free.
@@ -432,22 +519,23 @@ impl Scheduler {
             let _ = self.leases.fence(&task);
             let _ = self.queue.remove(&task);
             self.cancelled.insert(task.clone());
-            if let Some(state) = self.states.get(&task).copied() {
-                if !state.is_terminal() && transition(state, TaskState::Cancelled).is_ok() {
-                    self.states.insert(task.clone(), TaskState::Cancelled);
-                    self.receipts.push(AttemptReceipt {
-                        task_id: task.clone(),
-                        attempt: *self.attempts.get(&task).unwrap_or(&0),
-                        generation: self
-                            .leases
-                            .current(&task)
-                            .map(|lease| lease.generation)
-                            .unwrap_or(0),
-                        status: "CANCELLED".to_string(),
-                        reason: "cancellation propagated to consumer".to_string(),
-                        fenced: false,
-                    });
-                }
+            if !self.is_terminal(&task) {
+                // Cancellation always goes through the transition table, so a
+                // state the table does not allow surfaces as an error instead
+                // of being silently dropped.
+                self.transition_to(&task, TaskState::Cancelled)?;
+                self.receipts.push(AttemptReceipt {
+                    task_id: task.clone(),
+                    attempt: *self.attempts.get(&task).unwrap_or(&0),
+                    generation: self
+                        .leases
+                        .current(&task)
+                        .map(|lease| lease.generation)
+                        .unwrap_or(0),
+                    status: "CANCELLED".to_string(),
+                    reason: "cancellation propagated to consumer".to_string(),
+                    fenced: false,
+                });
             }
             cancelled.push(task.clone());
             for edge in self.dag.consumers_of(&task) {
@@ -472,8 +560,11 @@ impl Scheduler {
 
     fn expire_due(&mut self, now_ms: u64) -> Result<(), SchedulerError> {
         let expired = self.leases.expire_due(now_ms);
+        let mut reached_terminal = false;
         for task in expired {
-            if let Some(lease) = self.leases.current(&task).cloned() {
+            let lease = self.leases.current(&task).cloned();
+            let generation = lease.as_ref().map(|lease| lease.generation).unwrap_or(0);
+            if let Some(lease) = lease {
                 let _ = self.workers.mark_unconfirmed_dead(&lease.holder);
                 self.receipts.push(AttemptReceipt {
                     task_id: task.clone(),
@@ -485,11 +576,52 @@ impl Scheduler {
                     fenced: true,
                 });
             }
-            if let Some(state) = self.states.get(&task).copied() {
-                if !state.is_terminal() && transition(state, TaskState::RetryPending).is_ok() {
-                    self.states.insert(task.clone(), TaskState::RetryPending);
-                }
+            if self.is_terminal(&task) {
+                continue;
             }
+            // A worker that stops answering is the `Unknown` outcome and costs
+            // an attempt like any other. Routing through the same decision
+            // table as a reported result is what keeps `max_attempts` a real
+            // bound instead of an aspiration.
+            let policy = self.policies.get(&task).cloned().unwrap_or_default();
+            let attempt = self.attempts.get(&task).copied().unwrap_or(1);
+            let optional = self
+                .dag
+                .nodes()
+                .find(|node| node.task_id == task)
+                .is_some_and(|node| node.optional);
+            let decision = decide_worker_death(&task, &policy, attempt, optional);
+            if let Err(error) = self.transition_to(&task, decision.next) {
+                self.receipts.push(AttemptReceipt {
+                    task_id: task.clone(),
+                    attempt,
+                    generation,
+                    status: "RECOVERY_BLOCKED".to_string(),
+                    reason: format!(
+                        "lease expired but {error}; the task needs an operator \
+                         decision and will not be retried"
+                    ),
+                    fenced: true,
+                });
+                continue;
+            }
+            if decision.next.is_terminal() {
+                reached_terminal = true;
+                self.receipts.push(AttemptReceipt {
+                    task_id: task.clone(),
+                    attempt,
+                    generation,
+                    status: "RETRY_EXHAUSTED".to_string(),
+                    reason: decision.reason,
+                    fenced: false,
+                });
+            }
+        }
+        if reached_terminal {
+            // A task that just became terminal can strand its consumers, so
+            // resolve the cascade here rather than waiting for a dispatch that
+            // a full worker pool may never reach.
+            self.refresh_ready();
         }
         Ok(())
     }
@@ -526,185 +658,5 @@ impl Scheduler {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::tasks::contract::{OutputContract, TaskEdge, WorkerOutput, WorkerStatus};
-    use crate::tasks::dag::{validate, DagLimits, TaskNode};
-
-    fn task(id: &str) -> TaskId {
-        TaskId::new(id).unwrap()
-    }
-
-    fn contract(name: &str) -> OutputContract {
-        OutputContract {
-            name: name.to_string(),
-            kind: "patch".to_string(),
-            required: true,
-        }
-    }
-
-    fn edge(from: &str, to: &str) -> TaskEdge {
-        TaskEdge {
-            from: task(from),
-            to: task(to),
-            optional: false,
-            output: contract("out"),
-            input: contract("in"),
-        }
-    }
-
-    fn dag(nodes: &[&str], edges: &[(&str, &str)]) -> ValidatedDag {
-        let nodes: Vec<TaskNode> = nodes.iter().map(|id| TaskNode::new(task(id))).collect();
-        let edges: Vec<TaskEdge> = edges.iter().map(|(a, b)| edge(a, b)).collect();
-        validate(&nodes, &edges, DagLimits::default()).unwrap()
-    }
-
-    fn result(assignment: &Assignment, status: WorkerStatus) -> WorkerResult {
-        WorkerResult {
-            assignment_id: assignment.assignment_id.clone(),
-            task_id: assignment.task_id.clone(),
-            attempt_id: assignment.attempt_id.clone(),
-            generation: assignment.generation,
-            status,
-            artifacts: vec![WorkerOutput {
-                name: "out".to_string(),
-                artifact_id: wind_kernel::ArtifactId::new("art_1").unwrap(),
-                kind: "patch".to_string(),
-                content_hash: "deadbeef".to_string(),
-                bytes: 12,
-            }],
-            evidence: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn worker_count_is_bounded_by_config() {
-        let mut scheduler = Scheduler::new(
-            dag(&["tsk_a", "tsk_b", "tsk_c"], &[]),
-            SchedulerConfig {
-                max_workers: 2,
-                ..SchedulerConfig::default()
-            },
-        );
-        assert!(scheduler.dispatch(0).unwrap().is_some());
-        assert!(scheduler.dispatch(1).unwrap().is_some());
-        assert!(
-            scheduler.dispatch(2).unwrap().is_none(),
-            "two workers is the configured cap"
-        );
-        assert_eq!(scheduler.occupancy(), 2);
-    }
-
-    #[test]
-    fn late_result_is_fenced_and_the_winner_is_not_overwritten() {
-        let mut scheduler = Scheduler::new(
-            dag(&["tsk_a"], &[]),
-            SchedulerConfig {
-                lease_ttl_ms: 100,
-                ..SchedulerConfig::default()
-            },
-        );
-        let first = scheduler.dispatch(0).unwrap().unwrap();
-        let winner = scheduler.dispatch(150).unwrap().unwrap();
-        assert!(winner.generation > first.generation);
-
-        let error = scheduler
-            .complete(&result(&first, WorkerStatus::Succeeded), 160)
-            .unwrap_err();
-        assert_eq!(error.generation, first.generation);
-        assert_eq!(scheduler.state_of(&task("tsk_a")), Some(TaskState::Running));
-        assert!(scheduler
-            .complete(&result(&winner, WorkerStatus::Succeeded), 160)
-            .is_ok());
-    }
-
-    #[test]
-    fn a_hanging_process_keeps_its_occupancy() {
-        let mut scheduler = Scheduler::new(
-            dag(&["tsk_a", "tsk_b"], &[]),
-            SchedulerConfig {
-                max_workers: 1,
-                lease_ttl_ms: 100,
-                ..SchedulerConfig::default()
-            },
-        );
-        let assignment = scheduler.dispatch(0).unwrap().unwrap();
-        let worker = scheduler
-            .leases()
-            .current(&assignment.task_id)
-            .unwrap()
-            .holder
-            .clone();
-        assert!(scheduler.dispatch(100).unwrap().is_none());
-        assert_eq!(scheduler.occupancy(), 1, "hanging process keeps the slot");
-
-        let error = scheduler
-            .complete(&result(&assignment, WorkerStatus::Succeeded), 101)
-            .unwrap_err();
-        assert_eq!(error.generation, assignment.generation);
-        assert_eq!(scheduler.occupancy(), 1);
-
-        scheduler.confirm_worker_stopped(&worker).unwrap();
-        assert_eq!(scheduler.occupancy(), 0);
-        assert!(scheduler.dispatch(200).unwrap().is_some());
-    }
-
-    #[test]
-    fn a_child_waits_for_its_dependency_to_complete() {
-        let mut scheduler = Scheduler::new(
-            dag(&["tsk_parent", "tsk_child"], &[("tsk_parent", "tsk_child")]),
-            SchedulerConfig::default(),
-        );
-        let parent = scheduler.dispatch(0).unwrap().unwrap();
-        assert_eq!(parent.task_id, task("tsk_parent"));
-        assert!(scheduler.dispatch(1).unwrap().is_none());
-
-        scheduler
-            .complete(&result(&parent, WorkerStatus::Succeeded), 2)
-            .unwrap();
-        assert_eq!(
-            scheduler.state_of(&task("tsk_parent")),
-            Some(TaskState::Verifying)
-        );
-        assert!(scheduler.dispatch(3).unwrap().is_none());
-
-        scheduler.verify(&task("tsk_parent"), true, 4).unwrap();
-        assert_eq!(
-            scheduler.state_of(&task("tsk_parent")),
-            Some(TaskState::Completed)
-        );
-        let child = scheduler.dispatch(5).unwrap().unwrap();
-        assert_eq!(child.task_id, task("tsk_child"));
-    }
-
-    #[test]
-    fn cancellation_propagates_and_terminates() {
-        let mut scheduler = Scheduler::new(
-            dag(
-                &["tsk_a", "tsk_b", "tsk_c"],
-                &[("tsk_a", "tsk_b"), ("tsk_b", "tsk_c")],
-            ),
-            SchedulerConfig::default(),
-        );
-        let cancelled = scheduler.cancel_tree(&task("tsk_a"), 0).unwrap();
-        assert_eq!(cancelled.len(), 3);
-        for id in ["tsk_a", "tsk_b", "tsk_c"] {
-            assert_eq!(scheduler.state_of(&task(id)), Some(TaskState::Cancelled));
-        }
-    }
-
-    #[test]
-    fn budget_and_attempt_receipts_are_recorded_on_failure() {
-        let mut scheduler = Scheduler::new(dag(&["tsk_a"], &[]), SchedulerConfig::default());
-        let assignment = scheduler.dispatch(0).unwrap().unwrap();
-        scheduler
-            .complete(&result(&assignment, WorkerStatus::Failed), 1)
-            .unwrap();
-        assert_eq!(scheduler.state_of(&task("tsk_a")), Some(TaskState::Queued));
-        assert!(scheduler
-            .receipts()
-            .iter()
-            .any(|receipt| receipt.status == "FAILED"));
-        assert!(scheduler.dispatch(2).unwrap().is_some());
-    }
-}
+#[path = "dispatch_tests.rs"]
+mod tests;

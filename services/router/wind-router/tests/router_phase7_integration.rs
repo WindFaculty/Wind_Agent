@@ -1638,7 +1638,7 @@ async fn a_transport_that_refuses_to_stop_holds_its_slot_until_retirement() {
             })
             .with_timeout_profile(TimeoutProfile {
                 attempt_timeout_ms: 5_000,
-                first_meaningful_event_timeout_ms: 2_000,
+                first_visible_output_timeout_ms: 2_000,
                 stream_idle_timeout_ms: 120,
                 transport_cleanup_grace_ms: 100,
                 min_viable_attempt_budget_ms: 50,

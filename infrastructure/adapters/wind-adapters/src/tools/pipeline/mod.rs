@@ -38,7 +38,7 @@ use wind_security::{
     ApprovalService, PolicyEngine, PolicyInput, PolicyOutcome, SandboxProfile, SandboxService,
 };
 use wind_tooling::domain::{
-    arguments_hash, CanonicalToolCall, ToolDefinition, ToolOperation, ToolResult,
+    arguments_hash, CanonicalToolCall, SideEffectClass, ToolOperation, ToolResult,
 };
 use wind_tooling::ToolOperationState;
 use wind_workspace::ResolvedWorkspaceContext;
@@ -115,6 +115,13 @@ pub struct ToolPipeline {
     /// authorized dispatch asks the broker for a typed decision and appends an
     /// audit record, so tool effects route through the one authority.
     broker: Option<Arc<wind_security::CapabilityBroker>>,
+    /// P03: the descriptors an integration plugin published, kept for
+    /// `tool_schemas()` only. They are not `Tool`s: the plugin process, the
+    /// gate and the receipt belong to `IntegrationRuntime` in `wind-runtime`,
+    /// so registering them here would let `validate()` accept a call this
+    /// pipeline cannot execute. Fixed at construction - nothing here probes or
+    /// launches a plugin.
+    integration_tools: Vec<wind_integration_sdk::ToolDefinition>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -149,6 +156,7 @@ impl ToolPipeline {
             metrics: Arc::new(PipelineMetrics::default()),
             intelligence: None,
             broker: None,
+            integration_tools: Vec::new(),
         }
     }
 
@@ -168,6 +176,50 @@ impl ToolPipeline {
         self
     }
 
+    /// P03: also publish the tools an integration plugin already describes, so
+    /// `tool_schemas()` can tell the model they exist. `IntegrationRuntime`
+    /// in `wind-runtime` owns the process, the gate and the receipt; the
+    /// pipeline only needs the descriptor.
+    ///
+    /// Fail closed on identity: a name the registry already owns stays with
+    /// the registry, and a repeated name keeps its first occurrence. A plugin
+    /// cannot shadow a builtin it was not granted, and misconfigured plugin
+    /// metadata must not be able to stop the runtime from starting, so a
+    /// shadowed descriptor is dropped with a warning rather than returned as an
+    /// error. Both name sets are fixed at construction, so the check runs once
+    /// here and never again per model turn.
+    pub fn with_integration_tools(
+        mut self,
+        tools: impl IntoIterator<Item = wind_integration_sdk::ToolDefinition>,
+    ) -> Self {
+        for tool in tools {
+            if self.registry.contains(&tool.name) {
+                tracing::warn!(
+                    component = "wind-tools",
+                    event = "tool.integration_name_collision",
+                    tool = %tool.name,
+                    "integration tool dropped: the tool registry already owns this name"
+                );
+                continue;
+            }
+            if self
+                .integration_tools
+                .iter()
+                .any(|kept| kept.name == tool.name)
+            {
+                tracing::warn!(
+                    component = "wind-tools",
+                    event = "tool.integration_duplicate",
+                    tool = %tool.name,
+                    "integration tool dropped: an earlier tool already publishes this name"
+                );
+                continue;
+            }
+            self.integration_tools.push(tool);
+        }
+        self
+    }
+
     pub fn metrics(&self) -> Arc<PipelineMetrics> {
         Arc::clone(&self.metrics)
     }
@@ -181,17 +233,55 @@ impl ToolPipeline {
     }
 
     /// Model-facing schemas for tools that pass registry+capability filtering.
+    ///
+    /// Integration tools are decided by the same `profile_for` gate as the
+    /// registry's, so publishing one can never skip the capability check a
+    /// builtin would have had to pass.
     pub fn tool_schemas(&self) -> Vec<wind_model::domain::ToolSchema> {
-        self.registry
-            .model_schemas(|definition| self.profile_for(definition).is_some())
+        let mut schemas = self.registry.model_schemas(|definition| {
+            self.profile_for(definition.spawns_process, definition.side_effect_class)
+                .is_some()
+        });
+        // An integration tool is executed by a plugin process the integration
+        // host already launched and confined when the plugin was prepared,
+        // never spawned per call from here: the per-operation `spawns_process`
+        // flag is therefore false and the mapped effect class alone picks the
+        // profile, exactly as for a builtin that does not spawn.
+        schemas.extend(
+            self.integration_tools
+                .iter()
+                .filter(|tool| {
+                    self.profile_for(false, integration_side_effect(tool.effect_class))
+                        .is_some()
+                })
+                .map(|tool| wind_model::domain::ToolSchema {
+                    name: tool.name.clone(),
+                    description: tool.description.clone(),
+                    parameters: tool.input_schema.clone(),
+                }),
+        );
+        // `model_schemas` sorted the registry half; the merged set is sorted
+        // again with the same key, which is a no-op when no integration tool
+        // is published.
+        schemas.sort_by(|left, right| left.name.cmp(&right.name));
+        schemas
     }
 
-    fn profile_for(&self, definition: &ToolDefinition) -> Option<SandboxProfile> {
-        if definition.spawns_process
+    /// The sandbox profile a tool is dispatched under, and the gate
+    /// `tool_schemas()` applies before the model is told the tool exists:
+    /// `None` withholds the schema.
+    ///
+    /// Takes the two attributes the decision reads so a builtin descriptor and
+    /// an integration descriptor are gated by this one function.
+    fn profile_for(
+        &self,
+        spawns_process: bool,
+        side_effect_class: SideEffectClass,
+    ) -> Option<SandboxProfile> {
+        if spawns_process
             || matches!(
-                definition.side_effect_class,
-                wind_tooling::domain::SideEffectClass::Process
-                    | wind_tooling::domain::SideEffectClass::Network
+                side_effect_class,
+                SideEffectClass::Process | SideEffectClass::Network
             )
         {
             Some(self.config.process_sandbox_profile)
@@ -210,7 +300,7 @@ impl ToolPipeline {
             return Err(ToolError::Cancelled);
         }
         let call = &request.tool_call;
-        let (tool, canonical_arguments) = match self
+        let (tool, mut canonical_arguments) = match self
             .registry
             .validate(&call.tool_name, &call.normalized_arguments)
         {
@@ -221,6 +311,11 @@ impl ToolPipeline {
                 return Err(error);
             }
         };
+        // Before the hash, before the persisted operation and before the scope
+        // check: `execute_authorized` below runs on `operation.arguments`, so a
+        // rewrite made only for the policy would let a call be approved and
+        // then fail inside the tool on the very path the policy just cleared.
+        tool.relativize_paths(&mut canonical_arguments, &request.workspace);
         let definition = tool.definition().clone();
         let hash = arguments_hash(&canonical_arguments)?;
         let now = self.clock.now();
@@ -249,7 +344,7 @@ impl ToolPipeline {
         let resource_paths = tool.resource_paths(&canonical_arguments);
         let paths_in_scope = self.paths_in_scope(&request.workspace, &resource_paths);
         let profile = self
-            .profile_for(&definition)
+            .profile_for(definition.spawns_process, definition.side_effect_class)
             .unwrap_or(self.config.default_sandbox_profile);
         let sandbox_available = self.sandbox.available_for_operation(
             profile,
@@ -392,7 +487,7 @@ impl ToolPipeline {
             .definition()
             .clone();
         let profile = self
-            .profile_for(&definition)
+            .profile_for(definition.spawns_process, definition.side_effect_class)
             .unwrap_or(self.config.default_sandbox_profile);
         let sandbox_plan = self.sandbox.preflight_operation(
             profile,
@@ -459,5 +554,51 @@ impl ToolPipeline {
             .and_then(|intelligence| intelligence.index().ok())
             .map(|index| index.snapshot().files().len())
             .unwrap_or(0)
+    }
+}
+
+/// The integration effect class expressed in the vocabulary `profile_for`
+/// reads. The two vocabularies answer different questions - the SDK class
+/// says what may happen after an unknown outcome, the tool class says what the
+/// call does to the world - so the mapping is deliberately conservative: only
+/// `READ_ONLY` is trusted to be a read, and every other class lands on a
+/// class that is not the read profile's.
+///
+/// `LONG_RUNNING` is the case that matters today: `capture.start` declares it,
+/// and it must not become a read. The plugin process is confined by the
+/// integration host at prepare time, so the pipeline adds no per-call process
+/// isolation, and the call still reaches the policy engine with a non-read
+/// class when the dispatch bridge lands.
+fn integration_side_effect(effect: wind_integration_sdk::EffectClass) -> SideEffectClass {
+    use wind_integration_sdk::EffectClass;
+    match effect {
+        EffectClass::ReadOnly => SideEffectClass::ReadOnly,
+        EffectClass::IdempotentWrite | EffectClass::ReversibleWrite => {
+            SideEffectClass::WorkspaceMutation
+        }
+        EffectClass::NonReversibleUnknown | EffectClass::LongRunning => {
+            SideEffectClass::ExternalSideEffect
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The mapping may only ever *raise* the declared effect. A plugin that
+    /// says `LONG_RUNNING` or `NON_REVERSIBLE_UNKNOWN` would otherwise inherit
+    /// the read profile and the read policy class, which is the one way a
+    /// published schema could understate what the call does.
+    #[test]
+    fn integration_effect_classes_never_understate_the_effect() {
+        for effect in wind_integration_sdk::EffectClass::ALL {
+            let mapped = integration_side_effect(*effect);
+            assert_eq!(
+                mapped.mutates(),
+                effect.mutates(),
+                "{effect} maps to {mapped:?}, which changes what the gate believes"
+            );
+        }
     }
 }

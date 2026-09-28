@@ -8,6 +8,6 @@
 mod ledger;
 
 pub use ledger::{
-    BudgetAccount, BudgetAmount, BudgetError, BudgetLedger, ReservationId, ReservationRecord,
-    ReservationState,
+    BudgetAccount, BudgetAmount, BudgetError, BudgetLedger, DeadTime, DeadTimeVerdict,
+    DeadTimeVeto, ReservationId, ReservationRecord, ReservationState,
 };

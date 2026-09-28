@@ -63,7 +63,7 @@ Sửa, tái dùng máy móc đã có:
 
 ### Phase C — Budget khớp thực tế
 
-`budget_verdict` đã có (soft limit + ceiling 4×, chỉ nới khi run còn tiến bộ) nhưng **chưa được nối**. Nối vào `check_budget` + `tool_step`.
+`budget_verdict` đã có (soft limit + ceiling 4×, chỉ nới khi run còn tiến bộ) và **đã được nối** — `budget_stop_reason` gọi nó cho chiều model-call (`request_recovery.rs:106`), `derived_request_timeouts` cho phần còn lại (`:174`, `:193`), `tool_step.rs:87` cho chiều tool-call. Phần còn thiếu là trục **thời gian** (xem `docs/bench-remediation-plan.md` G3.3).
 
 Deadline per-request cũng phải suy ra từ ngân sách turn, không đặt hằng số: TTFT đo được **2.28s** trên prompt đơn giản nhưng vượt **300s** trên task khó — biến thiên 100×, hằng số là mô hình sai. 2 ngày.
 
@@ -82,7 +82,7 @@ Codex công bố: giữ reasoning + compaction đưa ARC-AGI-3 từ 13.3% → 38
 Forensics cho thấy `verification runs: []` — gate chưa từng chạy, nên nó là **bề mặt fail chứ không phải giá trị**: không có plan + có side-effect = `FAILED` → ném sạch công đã làm.
 
 - Self-detect: không có plan thì loop tự dò lệnh test từ workspace (`cargo test` / `pytest` / `package.json scripts.test`) qua `ToolPort` — tất định, không cần index.
-- Outcome `UNVERIFIED` thay vì `FAILED` khi không suy ra được plan: giữ kết quả, gắn cờ, **không** giả làm pass.
+- Outcome `INCONCLUSIVE` thay vì `FAILED` khi không suy ra được plan: giữ kết quả, gắn cờ, **không** giả làm pass. Biến thể này **đã có sẵn** (`agent/wind-agent/src/domain/state.rs:116`) và đã nằm trong CHECK constraint (`migrations/sqlite/0004_tool_runtime.sql:113-114`) — không cần thêm `UNVERIFIED` như bản thảo trước đề xuất.
 
 1 tuần.
 

@@ -175,6 +175,27 @@ pub(crate) fn sanitize_message(message: &str) -> String {
     truncated
 }
 
+/// Provider messages that name no cause.
+///
+/// Kept lowercase because `GENERIC_PROVIDER_MESSAGES` is compared against the
+/// output of [`sanitize_message`], which preserves the provider's casing — the
+/// comparisons are case-insensitive via [`is_generic_provider_message`].
+const GENERIC_PROVIDER_MESSAGES: &[&str] = &[
+    "provider returned error",
+    "internal error",
+    "error",
+    "unknown error",
+];
+
+/// True when a provider message says nothing an operator can act on, so a
+/// better-worded one from elsewhere in the body should win.
+fn is_generic_provider_message(message: &str) -> bool {
+    let lowered = message.to_lowercase();
+    GENERIC_PROVIDER_MESSAGES
+        .iter()
+        .any(|generic| lowered == *generic)
+}
+
 /// Map the OpenRouter usage shape into canonical usage.
 pub fn map_usage(raw: &Value) -> Usage {
     let details = |key: &str| raw.get(key);
@@ -230,6 +251,24 @@ pub(crate) fn map_http_error(
         .and_then(Value::as_str)
         .map(sanitize_message)
         .filter(|value| !value.is_empty());
+    // OpenRouter puts the actionable text in `error.metadata.raw` and leaves
+    // `error.message` as the constant "Provider returned error". A live 429 read
+    // "Provider returned error" while the body three fields over said
+    // "<model> is temporarily rate-limited upstream. Please retry shortly, or
+    // add your own key…" — the one sentence that tells an operator whether to
+    // wait, switch model, or change billing. It is provider-controlled free
+    // text, so it goes through the same sanitizer and length cap as
+    // `error.message` rather than being trusted.
+    let detail = parsed
+        .get("error")
+        .and_then(|error| error.get("metadata"))
+        .and_then(|metadata| metadata.get("raw"))
+        .and_then(Value::as_str)
+        .map(sanitize_message)
+        .filter(|value| !value.is_empty() && !is_generic_provider_message(value));
+    let message = message
+        .filter(|value| !is_generic_provider_message(value))
+        .or(detail);
     normalize_http_failure(
         status,
         provider_code.as_deref(),
@@ -284,6 +323,46 @@ mod tests {
         assert_eq!(
             map_http_error(503, b"{}", None).kind,
             ProviderErrorKind::ServiceUnavailable
+        );
+    }
+
+    #[test]
+    fn an_actionable_detail_replaces_a_contentless_provider_message() {
+        // The exact shape a live OpenRouter 429 returned during the fault run:
+        // `message` names no cause, `metadata.raw` says the model is throttled
+        // upstream and to retry shortly. Kept on one line — a raw string does
+        // not process a backslash line-continuation, so a wrapped copy would be
+        // invalid JSON and this test would silently assert the fallback path.
+        let body = br#"{"error":{"message":"Provider returned error","code":429,"metadata":{"raw":"vendor/model:free is temporarily rate-limited upstream. Please retry shortly, or add your own key to accumulate your rate limits."}}}"#;
+        let error = map_http_error(429, body, None);
+        assert_eq!(error.kind, ProviderErrorKind::RateLimit);
+        assert!(
+            error.message_safe.contains("rate-limited upstream"),
+            "the actionable text must survive: {:?}",
+            error.message_safe
+        );
+        assert!(
+            !error.message_safe.contains("Provider returned error"),
+            "the contentless message must be replaced, not prefixed: {:?}",
+            error.message_safe
+        );
+    }
+
+    #[test]
+    fn a_specific_provider_message_still_wins_over_the_detail() {
+        let body = br#"{"error":{"message":"context length exceeded","code":400,"metadata":{"raw":"some other upstream detail"}}}"#;
+        let error = map_http_error(400, body, None);
+        assert_eq!(error.message_safe, "context length exceeded");
+    }
+
+    #[test]
+    fn a_detail_is_still_redacted_before_it_is_reported() {
+        let body = br#"{"error":{"message":"Provider returned error","code":429,"metadata":{"raw":"upstream said: sk-or-v1-abcdef0123456789abcdef0123456789"}}}"#;
+        let error = map_http_error(429, body, None);
+        assert!(
+            !error.message_safe.contains("sk-or-v1-abcdef0123456789"),
+            "provider-controlled free text must go through the redactor: {:?}",
+            error.message_safe
         );
     }
 

@@ -2,18 +2,35 @@
 //!
 //! The pack never dumps levels. It renders one deterministic document with a
 //! fixed section order — task, architecture, flow, primary implementation,
-//! symbols, dependencies, changed state, failed verification, invariants, open
-//! questions, hypotheses and the evidence index:
+//! symbols, dependencies, invariants, then the four working-set sections
+//! (changed state, failed verification, open questions, hypotheses):
 //!
 //! ```text
 //! candidate evidence ──► selector (P19.2) ──► compaction (P19.5) ──► pack
 //! ```
 //!
+//! The order is a cache contract, not decoration. A provider caches the
+//! *longest byte prefix* of the request, so every section that changes from
+//! step to step must sit behind every section that does not. The four
+//! working-set sections are the only ones rebuilt from live runtime state, so
+//! they render last; the task, routing, source and invariant lines render
+//! first and form a byte-stable prefix. Measured on two consecutive steps of
+//! the same turn (rig in `pack::prefix`): the stable prefix of the rendered
+//! system message went from 54.50% to 90.30%, and dropping the duplicated
+//! evidence index cut its total size from 3725 to 2248 bytes (-39.6%).
+//!
 //! Invariants:
 //! * only authoritative evidence (fresh hash, complete provenance, conflict
 //!   winner) can enter; stale evidence never reaches the model (P16.2/P19);
-//! * a section budget can never be eaten by another section; history is not
-//!   part of the pack and can never displace source evidence (P19.2);
+//! * each authoritative evidence unit renders exactly once, in the section its
+//!   kind belongs to — that entry already carries the full provenance tag, so
+//!   a second copy under an index section was a pure repeat of the same bytes;
+//! * no section draws on a share the pack did not reserve for it, and history
+//!   is not part of the pack and can never displace source evidence (P19.2).
+//!   Kinds that share a ceiling — `Primary`/`Symbols`, `Architecture`/`Flow`/
+//!   `Invariants`, the four working-set kinds — do draw on the same share, so
+//!   `PackBudget::pack_cap` reports the real total rather than the sum of the
+//!   shares alone;
 //! * the same facts produce the same pack, independent of insertion order;
 //! * failing verification, current changes and open questions are preserved
 //!   through selection (P19.5).
@@ -22,6 +39,8 @@ mod budget;
 mod build;
 mod candidate;
 mod compact;
+#[cfg(test)]
+mod prefix;
 mod render;
 
 pub use budget::PackBudget;
@@ -49,24 +68,37 @@ pub enum PackSectionKind {
     Invariants,
     OpenQuestions,
     Hypotheses,
+    /// The former evidence index.
+    ///
+    /// Kept as a variant so existing `match` arms and callers keep compiling,
+    /// but no pack renders it: an authoritative unit already renders once in
+    /// the section its kind belongs to, carrying the same [`PackRef`] tag, so
+    /// a second copy under an index repeated the identical bytes and cost
+    /// tokens for nothing. It is deliberately left out of [`Self::ALL`].
     Evidence,
 }
 
 impl PackSectionKind {
-    /// Every section, in canonical render order.
-    pub const ALL: [Self; 12] = [
+    /// Every section a pack can actually carry, in canonical render order.
+    ///
+    /// The order is split by volatility: everything that is derived from the
+    /// task, the routing, the code and the architecture model comes first, and
+    /// the four working-set sections — the only ones rebuilt from live state
+    /// between steps — come last. A provider caches the longest byte prefix of
+    /// the request, so this is what keeps the cacheable prefix from collapsing
+    /// to a few bytes on every step.
+    pub const ALL: [Self; 11] = [
         Self::Task,
         Self::Architecture,
         Self::Flow,
         Self::Primary,
         Self::Symbols,
         Self::Dependencies,
+        Self::Invariants,
         Self::ChangedState,
         Self::FailedVerification,
-        Self::Invariants,
         Self::OpenQuestions,
         Self::Hypotheses,
-        Self::Evidence,
     ];
 
     /// The deterministic position of this section (ties break by it).
@@ -78,9 +110,9 @@ impl PackSectionKind {
             Self::Primary => 3,
             Self::Symbols => 4,
             Self::Dependencies => 5,
-            Self::ChangedState => 6,
-            Self::FailedVerification => 7,
-            Self::Invariants => 8,
+            Self::Invariants => 6,
+            Self::ChangedState => 7,
+            Self::FailedVerification => 8,
             Self::OpenQuestions => 9,
             Self::Hypotheses => 10,
             Self::Evidence => 11,
@@ -227,7 +259,8 @@ impl ContextPack {
         &self.budget
     }
 
-    /// Entries dropped by the selector because a section budget was full.
+    /// Entries the selector left out because a section budget — or, for a
+    /// mandatory line past the first, its mandatory quota — was full.
     pub fn dropped_entries(&self) -> u32 {
         self.dropped_entries
     }

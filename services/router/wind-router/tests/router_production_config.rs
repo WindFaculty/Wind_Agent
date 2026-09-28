@@ -439,6 +439,35 @@ fn validation_accepts_a_zero_minimum_viable_attempt_budget() {
     .expect("zero is the documented no-minimum value");
 }
 
+/// The first-token bound is `first_visible_output_timeout_ms` in Rust (it waits
+/// for text or tool output, not for thinking) while deployed configs — the
+/// live-smoke fixture and the desktop system test — still spell it
+/// `first_meaningful_event_timeout_ms`. Both keys configure the same knob; the
+/// legacy one has to keep parsing because the layer is `deny_unknown_fields`.
+#[test]
+fn the_first_token_bound_accepts_both_config_spellings() {
+    for key in [
+        "first_meaningful_event_timeout_ms",
+        "first_visible_output_timeout_ms",
+    ] {
+        let patched = merge_into_config(
+            CONFIG_JSON,
+            &format!(r#"{{ "service": {{ "timeouts": {{ "{key}": 1234 }} }} }}"#),
+        );
+        validate_config(&patched).expect("both spellings are valid config");
+        assert_eq!(
+            patched.timeout_profile().first_visible_output_timeout_ms,
+            1_234,
+            "{key} must configure the first-token bound"
+        );
+    }
+    // Left out of the config entirely: the compiled default applies.
+    assert_eq!(
+        config().timeout_profile().first_visible_output_timeout_ms,
+        wind_router::TimeoutProfile::default().first_visible_output_timeout_ms
+    );
+}
+
 /// `CONFIG_JSON` with `patch` deep-merged into it, parsed as a config.
 fn merge_into_config(base: &str, patch: &str) -> RouterConfig {
     let mut value: serde_json::Value = serde_json::from_str(base).unwrap();

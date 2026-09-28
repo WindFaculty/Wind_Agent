@@ -10,6 +10,7 @@ Thiết lập môi trường phát triển WindAgent trên Windows reference mac
 | Rust | 1.97.1 MSVC | `rustup` + `rust-toolchain.toml` tự chọn |
 | Python | 3.11.15 | uv quản lý; `.python-version` pin |
 | uv | 0.11+ | `uv sync --locked` |
+| Node | 22.23.1 | Chỉ cần cho renderer desktop. Pin ở `apps/desktop-app/.nvmrc`; `scripts/build.ps1` gọi `npm run build` ở chế độ `-Optional` nên thiếu Node vẫn build được (xem §3) |
 | Git | 2.55+ | |
 
 ## 2. Bootstrap
@@ -27,10 +28,16 @@ Bootstrap validate toolchain trước khi mutate; thiếu tool → fail rõ, kh�
 ```powershell
 powershell -File scripts/lint.ps1     # fmt + clippy -D warnings
 powershell -File scripts/build.ps1    # npm run build + cargo build --workspace --locked
-powershell -File scripts/test.ps1     # Rust + dependency + schema + Python
+powershell -File scripts/test.ps1     # Rust + renderer + dependency + schema + Python
 powershell -File scripts/check.ps1    # gate tổng + wind doctor
 powershell -File scripts/acceptance.ps1  # G01-11 clean acceptance + evidence JSON
 ```
+
+`scripts/test.ps1` chạy cả renderer: `tsc --noEmit` rồi `vitest run`, qua
+`scripts/test-frontend.ps1`. Bỏ qua bằng `-SkipRenderer` khi máy không có Node —
+nhưng lúc đó renderer là **chưa được kiểm tra**, và script in ra đúng điều đó
+chứ không báo xanh im lặng. Nếu không có `-SkipRenderer` mà thiếu `npm` thì
+fail, không skip: đây là cùng lập luận `build-frontend.ps1` dùng cho build.
 
 `scripts/build.ps1` build renderer trước khi build Rust. Lý do không phải tuỳ
 thích: Tauri chỉ đọc `build.beforeBuildCommand` qua CLI `tauri` ngoài, còn script
@@ -47,6 +54,9 @@ npm test                  # vitest run
 npm run build             # tsc --noEmit && vite build -> dist/
 npx vite                  # dev server, http://localhost:5173
 ```
+
+`typecheck` và `test` đã nằm trong `scripts/test.ps1`, nên không cần chạy tay khi
+làm việc Rust.
 
 Node ghim ở `apps/desktop-app/.nvmrc`. Muốn chạy app với hot reload thì dùng
 `cargo tauri dev` (nó tự chạy `beforeDevCommand`); `run.ps1 -Target app` thì build

@@ -4,15 +4,24 @@ id = "evolution"
 root = "agent/evolution"
 crates = ["agent/evolution/wind-evolution"]
 public_entrypoints = ["wind-evolution"]
+# Crate này không tạo bảng nào trong schema SQLite.
 owned_tables = []
+# Tên thật của state machine trong source (đổi tên ở đây = phải đổi cả type).
+# Số dòng trỏ tới dòng khai báo tên type trong macro string_enum!, đã đo bằng grep:
+#   CandidateState      -> src/candidates.rs:47
+#   ProposalStatus      -> src/proposals.rs:28
+#   HealthStatus        -> src/activation.rs:25
+#   ComparisonVerdict   -> src/experiments.rs:153
 owned_state_machines = [
-  "candidate_lifecycle",
-  "experiment_lifecycle",
-  "beta_activation",
-  "proposal_lifecycle",
+  "CandidateState",
+  "ProposalStatus",
+  "HealthStatus",
+  "ComparisonVerdict",
 ]
 dependencies = ["kernel"]
 test_commands = [
   "cargo test -p wind-evolution --locked",
-  "cargo test -p wind-runtime --test beta_isolation_gates --test promotion_gates --locked",
+  # Mọi [[test]] của wind-runtime đều mang required-features = ["system-gates"],
+  # nên thiếu --features thì cargo báo lỗi, không phải chạy 0 test.
+  "cargo test -p wind-runtime --features system-gates --test beta_isolation_gates --test promotion_gates --locked",
 ]

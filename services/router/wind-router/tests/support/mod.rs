@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+use std::io::{Read, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -54,6 +55,54 @@ pub enum FaultMode {
         rate_limited_key: String,
         text: String,
     },
+
+    // -- Fault surface added for the failure-matrix work ---------------------
+    //
+    // Every variant below produces a fault that no variant above can, and each
+    // one reaches the router through the real `OpenRouterAdapter` over real
+    // TCP. The pre-existing set only ever returned 200-with-SSE, 401, 403, 400
+    // or 429, so a 5xx, a stalled socket, a torn stream or a malformed frame
+    // had no way to be observed end to end.
+
+    /// Any status with an explicit body and optional `Retry-After` header.
+    ///
+    /// Covers the codes no other variant emits (402, 408, 413, 500, 502, 503,
+    /// 504, 529) and the 429 shapes that carry an HTTP-date instead of
+    /// delta-seconds — a header the router is supposed to reject, not honour.
+    HttpStatus {
+        status: u16,
+        body: String,
+        retry_after: Option<String>,
+    },
+    /// 3xx with a `Location` header. The adapter is built with
+    /// `redirect::Policy::none()`, so this must surface as a status, never be
+    /// followed.
+    Redirect { location: String },
+    /// Accept the request, then never write a single response byte.
+    ///
+    /// The TCP connect succeeds, so this is a *read* stall: it is what the
+    /// first-visible-output and overall timeouts exist to bound.
+    NeverRespond,
+    /// 200 + `text/event-stream`, one content delta, then the body stream
+    /// fails — the connection is torn down part-way through a response that had
+    /// already begun.
+    DropMidStream { text: String },
+    /// 200 with a body that is not an HTTP response at all.
+    GarbageBody { bytes: Vec<u8> },
+    /// One oversized content delta.
+    HugeChunk { bytes: usize },
+    /// Well-formed chunks, then a clean EOF with no `[DONE]`.
+    MissingDone { text: String },
+    /// A `data:` line carrying invalid JSON.
+    MalformedData { text: String },
+    /// A provider `error` event part-way through the stream.
+    StreamErrorEvent { text: String },
+    /// A `data:` payload that is not valid UTF-8.
+    NonUtf8Data { text: String },
+    /// Only SSE comment lines and a `retry:` field, then `[DONE]`.
+    CommentsOnly,
+    /// Terminates with `finish_reason: "length"` instead of `"stop"`.
+    FinishLength { text: String },
 }
 
 struct FaultState {
@@ -181,6 +230,46 @@ async fn chat(State(state): State<Arc<FaultState>>, headers: axum::http::HeaderM
                 .unwrap_or_else(|error| panic!("read replay fixture {}: {error}", path.display()));
             sse(String::from_utf8_lossy(&bytes).to_string())
         }
+        FaultMode::HttpStatus {
+            status,
+            body,
+            retry_after,
+        } => {
+            let mut response = Response::builder()
+                .status(
+                    StatusCode::from_u16(status)
+                        .unwrap_or_else(|_| panic!("test used a non-HTTP status {status}")),
+                )
+                .header(header::CONTENT_TYPE, "application/json");
+            if let Some(retry_after) = retry_after {
+                response = response.header(header::RETRY_AFTER, retry_after);
+            }
+            response
+                .body(Body::from(body))
+                .expect("status response")
+        }
+        FaultMode::Redirect { location } => Response::builder()
+            .status(StatusCode::FOUND)
+            .header(header::LOCATION, location)
+            .header(header::CONTENT_TYPE, "text/html")
+            .body(Body::from("<html>moved</html>"))
+            .expect("redirect response"),
+        FaultMode::NeverRespond => std::future::pending::<Response>().await,
+        FaultMode::DropMidStream { text } => drop_mid_stream(text),
+        FaultMode::GarbageBody { .. } => raw_response(
+            StatusCode::OK,
+            "text/event-stream",
+            b"\x00\x01\x02 not an http response at all \xff\xfe".to_vec(),
+        ),
+        FaultMode::HugeChunk { bytes } => sse(huge_chunk_stream(bytes)),
+        FaultMode::MissingDone { text } => sse(missing_done_stream(&text)),
+        FaultMode::MalformedData { text } => sse(malformed_data_stream(&text)),
+        FaultMode::StreamErrorEvent { text } => sse(stream_error_event(&text)),
+        FaultMode::NonUtf8Data { text } => {
+            raw_response(StatusCode::OK, "text/event-stream", non_utf8_stream(&text))
+        }
+        FaultMode::CommentsOnly => sse(comments_only_stream()),
+        FaultMode::FinishLength { text } => sse(finish_length_stream(&text)),
     }
 }
 
@@ -289,6 +378,218 @@ fn slow_response(text: String) -> Response {
         .header(header::CONTENT_TYPE, "text/event-stream")
         .body(Body::from_stream(first.chain(hang)))
         .expect("slow stream response")
+}
+
+// ---------------------------------------------------------------------------
+// Fault responses added for the failure matrix
+// ---------------------------------------------------------------------------
+
+/// One `chat.completion.chunk` SSE frame.
+fn chunk_frame(id: &str, delta: serde_json::Value, finish: Option<&str>) -> String {
+    format!(
+        "data: {}\n\n",
+        json!({
+            "id": id,
+            "object": "chat.completion.chunk",
+            "created": 1758500000,
+            "model": "openai/gpt-5.1",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]
+        })
+    )
+}
+
+/// A response whose body is opaque bytes rather than a `String`, so a fault
+/// can carry byte sequences a Rust `String` could never hold.
+fn raw_response(status: StatusCode, content_type: &str, bytes: Vec<u8>) -> Response {
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, content_type)
+        .body(Body::from(bytes))
+        .expect("raw response")
+}
+
+/// Content delta, then the body stream errors out — the connection dies after
+/// the response has already started flowing.
+fn drop_mid_stream(text: String) -> Response {
+    let chunk = chunk_frame(
+        "gen-drop",
+        json!({"role": "assistant", "content": text}),
+        None,
+    );
+    let first = futures_util::stream::once(async move {
+        Ok::<_, std::io::Error>(axum::body::Bytes::from(chunk))
+    });
+    let torn = futures_util::stream::once(async move {
+        Err::<axum::body::Bytes, std::io::Error>(std::io::Error::new(
+            std::io::ErrorKind::ConnectionAborted,
+            "fault: connection dropped mid-stream",
+        ))
+    });
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/event-stream")
+        .body(Body::from_stream(first.chain(torn)))
+        .expect("dropped stream response")
+}
+
+/// A single content delta far larger than any sane `max_output_tokens`.
+fn huge_chunk_stream(bytes: usize) -> String {
+    let mut body = chunk_frame(
+        "gen-huge",
+        json!({"role": "assistant", "content": "x".repeat(bytes)}),
+        None,
+    );
+    body.push_str(&chunk_frame("gen-huge", json!({}), Some("stop")));
+    body.push_str("data: [DONE]\n\n");
+    body
+}
+
+/// Valid frames, then an orderly EOF with no `[DONE]`: the peer hung up
+/// politely, which is a different failure from a torn connection.
+fn missing_done_stream(text: &str) -> String {
+    let mut body = chunk_frame(
+        "gen-nodone",
+        json!({"role": "assistant", "content": text}),
+        None,
+    );
+    body.push_str(&chunk_frame("gen-nodone", json!({}), Some("stop")));
+    body
+}
+
+/// A `data:` line that is not JSON at all.
+fn malformed_data_stream(text: &str) -> String {
+    let mut body = chunk_frame(
+        "gen-badjson",
+        json!({"role": "assistant", "content": text}),
+        None,
+    );
+    body.push_str("data: {this is not json,,,\n\n");
+    body.push_str("data: [DONE]\n\n");
+    body
+}
+
+/// A provider `error` event delivered in-band, after content has started.
+fn stream_error_event(text: &str) -> String {
+    let mut body = chunk_frame(
+        "gen-streameerr",
+        json!({"role": "assistant", "content": text}),
+        None,
+    );
+    body.push_str(&format!(
+        "data: {}\n\n",
+        json!({"error": {"message": "upstream exploded", "type": "server_error", "code": 500}})
+    ));
+    body.push_str("data: [DONE]\n\n");
+    body
+}
+
+/// A `data:` payload holding a byte sequence that is not valid UTF-8.
+fn non_utf8_stream(text: &str) -> Vec<u8> {
+    let mut bytes = chunk_frame(
+        "gen-nonutf8",
+        json!({"role": "assistant", "content": text}),
+        None,
+    )
+    .into_bytes();
+    bytes.extend_from_slice(b"data: {\"id\":\"gen-nonutf8\",\"choices\":[{\"delta\":{\"content\":\"");
+    // 0xff/0xfe/0x80 can never appear in well-formed UTF-8.
+    bytes.extend_from_slice(&[0xff, 0xfe, 0x80]);
+    bytes.extend_from_slice(b"\"}}]}\n\n");
+    bytes.extend_from_slice(b"data: [DONE]\n\n");
+    bytes
+}
+
+/// Only SSE comment lines and a `retry:` field, then `[DONE]` — a well-formed
+/// stream that carries no content whatsoever.
+fn comments_only_stream() -> String {
+    let mut body = String::from(": keepalive\n\n");
+    body.push_str("retry: 1000\n\n");
+    body.push_str(": keepalive\n\n");
+    body.push_str("data: [DONE]\n\n");
+    body
+}
+
+/// Terminates on `finish_reason: "length"` — truncated by the provider, not by
+/// the transport.
+fn finish_length_stream(text: &str) -> String {
+    let mut body = chunk_frame(
+        "gen-length",
+        json!({"role": "assistant", "content": text}),
+        None,
+    );
+    body.push_str(&chunk_frame("gen-length", json!({}), Some("length")));
+    body.push_str("data: [DONE]\n\n");
+    body
+}
+
+// ---------------------------------------------------------------------------
+// Raw transport fault server
+// ---------------------------------------------------------------------------
+
+/// Transport failures that no axum handler can express, because they happen
+/// below HTTP: the socket is accepted, read, and then misbehaves.
+#[derive(Clone, Debug)]
+pub enum RawMode {
+    /// Accept, then close immediately without reading the request.
+    CloseOnAccept,
+    /// Accept, read the request, then close without ever writing a response.
+    ///
+    /// An orderly FIN, not a RST: forcing `SO_LINGER 0` needs `libc`, and the
+    /// router's error classification cannot tell the two apart anyway — both
+    /// surface as a connection failure. What this variant does pin down is
+    /// that the exchange was already underway, which `CloseOnAccept` is not.
+    CloseAfterRequest,
+    /// Accept, read, then hold the socket open forever without writing a
+    /// response. The client has to give up on its own timeout.
+    StallAfterRequest,
+    /// Accept, read, then write bytes that are not an HTTP response.
+    GarbageResponse,
+}
+
+/// A raw TCP provider double, one connection at a time.
+pub struct RawFaultServer {
+    addr: SocketAddr,
+}
+
+impl RawFaultServer {
+    pub fn start(mode: RawMode) -> Self {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind raw fault server");
+        let addr = listener.local_addr().expect("raw fault server addr");
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut scratch = [0u8; 4096];
+                match mode {
+                    RawMode::CloseOnAccept => {
+                        let _ = stream.shutdown(std::net::Shutdown::Both);
+                    }
+                    RawMode::CloseAfterRequest => {
+                        // Drain the request first, so this is a close *after*
+                        // the peer committed to the exchange — not merely a
+                        // connect that was refused.
+                        let _ = stream.read(&mut scratch);
+                        let _ = stream.shutdown(std::net::Shutdown::Both);
+                    }
+                    RawMode::StallAfterRequest => {
+                        let _ = stream.read(&mut scratch);
+                        std::thread::sleep(Duration::from_secs(600));
+                    }
+                    RawMode::GarbageResponse => {
+                        let _ = stream.read(&mut scratch);
+                        let _ = stream.write_all(b"\x00\x01\x02 definitely not http \xff\xfe");
+                        let _ = stream.flush();
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                }
+            }
+        });
+        Self { addr }
+    }
+
+    /// The provider endpoint a router config can point at.
+    pub fn endpoint(&self) -> String {
+        format!("http://{}/v1", self.addr)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -498,6 +799,34 @@ pub fn create_request(
     .with_computed_hash()
 }
 
+/// Timeout overrides for [`write_router_config_with`].
+///
+/// The defaults are generous enough for a well-behaved provider but would make
+/// a "provider never answers" test sit idle for eight seconds. Fault tests
+/// that are *about* a timeout shorten it; everything else leaves it alone.
+#[derive(Clone, Copy, Debug)]
+pub struct Timeouts {
+    pub attempt_ms: u64,
+    pub first_visible_output_ms: u64,
+    pub stream_idle_ms: u64,
+    pub provider_overall_ms: u64,
+    pub provider_first_token_ms: u64,
+    pub provider_idle_ms: u64,
+}
+
+impl Default for Timeouts {
+    fn default() -> Self {
+        Self {
+            attempt_ms: 15000,
+            first_visible_output_ms: 8000,
+            stream_idle_ms: 8000,
+            provider_overall_ms: 15000,
+            provider_first_token_ms: 8000,
+            provider_idle_ms: 8000,
+        }
+    }
+}
+
 /// Write a router config that points at the fault server.
 ///
 /// The paid model is authorized on `openrouter` so the budget path with
@@ -513,12 +842,38 @@ pub fn write_router_config(
     max_inflight: usize,
     max_total_attempts: u32,
 ) -> PathBuf {
+    write_router_config_with(
+        dir,
+        endpoint,
+        model,
+        cooldown_ms,
+        ledger,
+        cap_usd,
+        max_inflight,
+        max_total_attempts,
+        Timeouts::default(),
+    )
+}
+
+/// The same config with caller-chosen timeouts.
+#[allow(clippy::too_many_arguments)]
+pub fn write_router_config_with(
+    dir: &Path,
+    endpoint: &str,
+    model: &str,
+    cooldown_ms: u64,
+    ledger: &Path,
+    cap_usd: f64,
+    max_inflight: usize,
+    max_total_attempts: u32,
+    timeouts: Timeouts,
+) -> PathBuf {
     let config = json!({
         "service": {
             "timeouts": {
-                "attempt_timeout_ms": 15000,
-                "first_meaningful_event_timeout_ms": 8000,
-                "stream_idle_timeout_ms": 8000,
+                "attempt_timeout_ms": timeouts.attempt_ms,
+                "first_meaningful_event_timeout_ms": timeouts.first_visible_output_ms,
+                "stream_idle_timeout_ms": timeouts.stream_idle_ms,
                 "transport_cleanup_grace_ms": 1000,
                 "min_viable_attempt_budget_ms": 100
             },
@@ -539,10 +894,10 @@ pub fn write_router_config(
             "endpoint": endpoint,
             "credential_ref": "env://P02_TEST_KEY",
             "model": model,
-            "connect_timeout_ms": 5000,
-            "first_token_timeout_ms": 8000,
-            "idle_timeout_ms": 8000,
-            "overall_timeout_ms": 15000,
+            "connect_timeout_ms": timeouts.provider_overall_ms.min(5000),
+            "first_token_timeout_ms": timeouts.provider_first_token_ms,
+            "idle_timeout_ms": timeouts.provider_idle_ms,
+            "overall_timeout_ms": timeouts.provider_overall_ms,
             "max_output_tokens": 128
         }],
         "credentials": [{

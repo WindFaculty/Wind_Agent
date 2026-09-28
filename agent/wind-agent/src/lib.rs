@@ -46,11 +46,11 @@ pub use domain::agent::{
     MAX_TURN_INPUT_BYTES,
 };
 pub use domain::budget::CodingBudget;
+pub use domain::delegation_state::{AgentState, AgentStrategy, TaskState};
+pub use domain::evidence::{ContextAuthority, ContextEvidenceSource};
 pub use domain::loop_policy::LoopPolicy;
-pub use domain::state::{
-    AgentState, AgentStrategy, TaskState, TurnPhase, TurnState, VerificationState,
-};
-pub use domain::turn::{InterruptReport, TurnCancellation, TurnCreation, TurnInput};
+pub use domain::state::{TurnPhase, TurnState, VerificationState};
+pub use domain::turn::{message_id, InterruptReport, TurnCancellation, TurnCreation, TurnInput};
 pub use domain::turn_state::{TransitionIntent, TransitionResult, TurnSnapshot, TurnStateMachine};
 pub use domain::verification::{
     VerificationCheckResult, VerificationCriterion, VerificationMode, VerificationRequest,
@@ -66,10 +66,10 @@ pub use execution::execution_loop::{CodingLoop, CodingOutcome, CodingReport};
 pub use execution::working_set_tracker::WorkingSetTracker;
 pub use facade::{AgentRuntime, NullConsumer};
 pub use ports::context_port::{
-    BuiltContextView, ContextAgentState, ContextAuthority, ContextEvidence, ContextEvidenceKind,
-    ContextEvidenceSource, ContextFileState, ContextHistoryMessage, ContextHypothesis,
-    ContextLimitsView, ContextObservation, ContextPort, ContextProvenance, ContextRequest,
-    ContextStepState, ContextTask, ContextVerification, ContextWorkingSet,
+    BuiltContextView, ContextAgentState, ContextEvidence, ContextEvidenceKind, ContextFileState,
+    ContextHistoryMessage, ContextHypothesis, ContextLimitsView, ContextObservation, ContextPort,
+    ContextProvenance, ContextRequest, ContextStepState, ContextTask, ContextVerification,
+    ContextWorkingSet,
 };
 pub use ports::event_publisher::EventPublisher;
 pub use ports::model_port::{
@@ -82,11 +82,12 @@ pub use ports::mutation_gate::{
 pub use ports::session_reader::{SessionReader, SessionRunState, SessionSnapshot};
 pub use ports::tool_port::{ToolDispatch, ToolDispatchOutcome, WorkspaceContext};
 pub use ports::turn_repository::{
-    CommitResult, CompleteResponseRequest, DispatchModelStepRequest, DispatchModelStepResult,
-    FailOutcome, FailResponseRequest, FinalizeTurnRequest, FinalizeTurnResult,
-    InterruptRequestRequest, InterruptRequestResult, ModelRequestInfo, ModelToolCall, NewTurn,
-    SetPhaseRequest, SetPhaseResult, StartModelStepRequest, StartModelStepResult, TurnMessage,
-    TurnRepository, TurnTransaction, UsageRecord, VerificationRun,
+    ClearHoldRequest, ClearHoldResult, CommitResult, CompleteResponseRequest,
+    DispatchModelStepRequest, DispatchModelStepResult, FailOutcome, FailResponseRequest,
+    FinalizeTurnRequest, FinalizeTurnResult, InterruptRequestRequest, InterruptRequestResult,
+    ModelRequestInfo, ModelToolCall, NewModelRequest, NewTurn, RequestRoute, SetPhaseRequest,
+    SetPhaseResult, StartModelStepRequest, StartModelStepResult, TurnMessage, TurnRepository,
+    TurnTransaction, UsageRecord, VerificationRun,
 };
 pub use ports::verification_targets::{VerificationTarget, VerificationTargetPort};
 pub use ports::verifier_port::VerifierPort;

@@ -56,6 +56,10 @@ pub enum ControlMethod {
     TaskSubscribe,
     SettingsGet,
     GrantsGet,
+    /// Durable model usage totals, optionally scoped to one session. Added for
+    /// the desktop Router tab, which previously could only render usage as
+    /// "not exposed" because the facade was unreachable across the pipe.
+    UsageGet,
     CredentialPut,
     CredentialStatus,
     CredentialDelete,
@@ -67,7 +71,7 @@ pub enum ControlMethod {
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 26] = [
+    pub const ALL: [ControlMethod; 27] = [
         ControlMethod::Health,
         ControlMethod::MissionSubmit,
         ControlMethod::TaskCreate,
@@ -86,6 +90,7 @@ impl ControlMethod {
         ControlMethod::TaskSubscribe,
         ControlMethod::SettingsGet,
         ControlMethod::GrantsGet,
+        ControlMethod::UsageGet,
         ControlMethod::CredentialPut,
         ControlMethod::CredentialStatus,
         ControlMethod::CredentialDelete,
@@ -116,6 +121,7 @@ impl ControlMethod {
             ControlMethod::TaskSubscribe => "task_subscribe",
             ControlMethod::SettingsGet => "settings_get",
             ControlMethod::GrantsGet => "grants_get",
+        ControlMethod::UsageGet => "usage_get",
             ControlMethod::CredentialPut => "credential_put",
             ControlMethod::CredentialStatus => "credential_status",
             ControlMethod::CredentialDelete => "credential_delete",
@@ -164,6 +170,7 @@ impl ControlMethod {
             | ControlMethod::TaskList
             | ControlMethod::SettingsGet
             | ControlMethod::GrantsGet
+            | ControlMethod::UsageGet
             | ControlMethod::EmergencyStop
             | ControlMethod::IntegrationStatus => &[],
             ControlMethod::CredentialPut => &["provider", "secret"],
@@ -197,6 +204,10 @@ impl ControlMethod {
             ControlMethod::TaskList => &["include_archived"],
             ControlMethod::TaskSubscribe => &["max_events", "retention"],
             ControlMethod::GrantsGet => &["task_id"],
+            // `task_id` on the wire is the canonical `SessionId` (see
+            // `contract.rs:62`), so this reuses the validation at :343 rather
+            // than inventing a second spelling for the same id.
+            ControlMethod::UsageGet => &["task_id"],
             ControlMethod::EmergencyStop => &["reason"],
             ControlMethod::IntegrationStatus => &["integration_id"],
             ControlMethod::IntegrationDispatch => &[

@@ -1,4 +1,7 @@
 //! Session reads: load in a transaction, show/list and event history.
+//!
+//! `history` is the REAL event-log read (`session history`); the folder
+//! `src/history/` is the derived projection instead. See that module's docs.
 
 use super::SessionService;
 use crate::domain::rows::SessionRow;
@@ -58,6 +61,8 @@ impl SessionService {
                 turns,
                 tasks,
                 agents,
+                // Placeholder, see `SessionView::artifacts` — this capability
+                // cannot count artifacts and must not pretend it did.
                 artifacts: 0,
             })
         })?;
@@ -74,9 +79,22 @@ impl SessionService {
             let rows = self
                 .store
                 .list_sessions_by_principal(conn, &principal, include_archived)?;
+            // One batched cursor read for the whole page. The previous
+            // `for row in rows { last_event_sequence(..) }` issued one query per
+            // row, so a 50-session list cost 51 round trips.
+            let cursors = self.store.last_event_sequences(
+                conn,
+                &rows
+                    .iter()
+                    .map(|row| row.session_id.clone())
+                    .collect::<Vec<_>>(),
+            )?;
             let mut summaries = Vec::with_capacity(rows.len());
             for row in rows {
-                let last_sequence = self.store.last_event_sequence(conn, &row.session_id)?;
+                // A store that answers the batch authoritatively omits a
+                // session it has no cursor for; a missing entry means "no
+                // events yet" (sequence 0), not "unknown".
+                let last_sequence = cursors.get(&row.session_id).copied().unwrap_or(0);
                 summaries.push(SessionSummary {
                     session_id: row.session_id,
                     state: row.state,

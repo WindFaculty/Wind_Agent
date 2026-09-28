@@ -7,13 +7,15 @@
 //! the same validation but writes nothing.
 
 use crate::tools::concrete::object_schema;
+use crate::tools::concrete::PATH_HINT;
 use crate::tools::error::ToolError;
+use crate::tools::paths::{relativize, relativize_each};
 use crate::tools::registry::{Tool, ToolOutcome, ToolRunContext};
 use serde_json::{json, Value};
 use wind_tooling::domain::{
     EffectStatus, PolicyClass, SideEffectClass, ToolDefinition, ToolOutputPolicy, ToolTimeoutPolicy,
 };
-use wind_workspace::sha256_hex;
+use wind_workspace::{sha256_hex, ResolvedWorkspaceContext};
 
 const MAX_CONTENT_BYTES: u64 = 10 * 1024 * 1024;
 
@@ -53,7 +55,7 @@ impl Tool for WriteFile {
                 "Create or replace a workspace file. Replacing an existing file requires its expected content hash.",
                 object_schema(
                     json!({
-                        "path": {"type": "string", "minLength": 1},
+                        "path": {"type": "string", "minLength": 1, "description": PATH_HINT},
                         "content": {"type": "string"},
                         "expected_hash": {"type": "string"},
                         "create": {"type": "boolean"}
@@ -66,6 +68,10 @@ impl Tool for WriteFile {
 
     fn resource_paths(&self, arguments: &Value) -> Vec<String> {
         paths(arguments, "path")
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize(arguments, "path", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {
@@ -140,7 +146,7 @@ impl Tool for EditFile {
                 "Replace an exact snippet in an existing file after verifying its content hash.",
                 object_schema(
                     json!({
-                        "path": {"type": "string", "minLength": 1},
+                        "path": {"type": "string", "minLength": 1, "description": PATH_HINT},
                         "expected_hash": {"type": "string", "minLength": 1},
                         "find": {"type": "string", "minLength": 1},
                         "replace": {"type": "string"},
@@ -154,6 +160,10 @@ impl Tool for EditFile {
 
     fn resource_paths(&self, arguments: &Value) -> Vec<String> {
         paths(arguments, "path")
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize(arguments, "path", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {
@@ -244,7 +254,7 @@ impl Tool for ApplyPatch {
                             "items": {
                                 "type": "object",
                                 "properties": {
-                                    "path": {"type": "string", "minLength": 1},
+                                    "path": {"type": "string", "minLength": 1, "description": PATH_HINT},
                                     "expected_hash": {"type": "string"},
                                     "content": {"type": "string"},
                                     "find": {"type": "string"},
@@ -274,6 +284,10 @@ impl Tool for ApplyPatch {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize_each(arguments, "edits", "path", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {
@@ -429,7 +443,7 @@ impl Tool for PreviewPatch {
                             "items": {
                                 "type": "object",
                                 "properties": {
-                                    "path": {"type": "string", "minLength": 1},
+                                    "path": {"type": "string", "minLength": 1, "description": PATH_HINT},
                                     "expected_hash": {"type": "string"},
                                     "content": {"type": "string"},
                                     "find": {"type": "string"},
@@ -465,6 +479,10 @@ impl Tool for PreviewPatch {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize_each(arguments, "edits", "path", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {

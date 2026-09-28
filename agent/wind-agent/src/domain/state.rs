@@ -1,9 +1,16 @@
-//! Durable state vocabulary owned by the agent capability (P13).
+//! Durable state vocabulary of the turn path (P13).
 //!
-//! Moved from `wind-domain`: turn/task/agent lifecycle states, execution
-//! phases, strategy and verification states. The transition *rules* stay in
-//! [`super::turn_state`] and the verification domain; this module only owns the
-//! persisted representation (uppercase strings, total parsing, serde).
+//! Moved from `wind-domain`: turn lifecycle state, execution phase and the
+//! deterministic-verification state. The transition *rules* stay in
+//! [`super::turn_state`]; this module only owns the persisted representation
+//! (uppercase strings, total parsing, serde).
+//!
+//! The other half of the lifecycle vocabulary — `TaskState`, `AgentStrategy`
+//! and `AgentState`, which describe delegated work — is in
+//! [`super::delegation_state`]. Both are re-exported here, so
+//! `domain::state::TaskState` still resolves.
+
+pub use super::delegation_state::{AgentState, AgentStrategy, TaskState};
 
 wind_kernel::string_enum!(
     /// Turn lifecycle state (lifecycle-contracts §3).
@@ -42,71 +49,6 @@ wind_kernel::string_enum!(
 );
 
 wind_kernel::string_enum!(
-    /// Task lifecycle state (lifecycle-contracts §4).
-    TaskState {
-        Pending => "PENDING",
-        Queued => "QUEUED",
-        Claimed => "CLAIMED",
-        Running => "RUNNING",
-        Blocked => "BLOCKED",
-        Ready => "READY",
-        WaitingApproval => "WAITING_APPROVAL",
-        WaitingChildren => "WAITING_CHILDREN",
-        Verifying => "VERIFYING",
-        Paused => "PAUSED",
-        RetryPending => "RETRY_PENDING",
-        Completed => "COMPLETED",
-        Failed => "FAILED",
-        Cancelled => "CANCELLED",
-    }
-);
-
-impl TaskState {
-    pub const fn is_terminal(self) -> bool {
-        matches!(
-            self,
-            TaskState::Completed | TaskState::Failed | TaskState::Cancelled
-        )
-    }
-}
-
-wind_kernel::string_enum!(
-    /// Agent execution strategy. G03 ships `DIRECT` only; later phases add
-    /// PLAN_EXECUTE/REACT/DELEGATE/ADAPTIVE without changing this vocabulary.
-    AgentStrategy {
-        Direct => "DIRECT",
-    }
-);
-
-wind_kernel::string_enum!(
-    /// Agent actor state (lifecycle-contracts §5).
-    AgentState {
-        Created => "CREATED",
-        Ready => "READY",
-        Running => "RUNNING",
-        WaitingModel => "WAITING_MODEL",
-        WaitingTool => "WAITING_TOOL",
-        WaitingApproval => "WAITING_APPROVAL",
-        WaitingChild => "WAITING_CHILD",
-        WaitingIntelligence => "WAITING_INTELLIGENCE",
-        Paused => "PAUSED",
-        Recovering => "RECOVERING",
-        Completed => "COMPLETED",
-        Cancelled => "CANCELLED",
-        Failed => "FAILED",
-    }
-);
-
-impl AgentState {
-    pub const fn is_terminal(self) -> bool {
-        matches!(
-            self,
-            AgentState::Completed | AgentState::Cancelled | AgentState::Failed
-        )
-    }
-}
-
-wind_kernel::string_enum!(
     /// Deterministic verification lifecycle (G04 §15).
     VerificationState {
         NotStarted => "NOT_STARTED",
@@ -131,16 +73,17 @@ mod tests {
     }
 
     #[test]
-    fn state_strings_roundtrip() {
+    fn turn_states_roundtrip() {
         for state in TurnState::ALL {
             assert_eq!(TurnState::parse(state.as_str()), Some(*state));
         }
+        for phase in TurnPhase::ALL {
+            assert_eq!(TurnPhase::parse(phase.as_str()), Some(*phase));
+        }
+        for state in VerificationState::ALL {
+            assert_eq!(VerificationState::parse(state.as_str()), Some(*state));
+        }
         assert_eq!(TurnState::parse("RUNNING"), Some(TurnState::Running));
-        assert_eq!(TaskState::parse("VERIFYING"), Some(TaskState::Verifying));
-        assert_eq!(
-            AgentState::parse("RECOVERING"),
-            Some(AgentState::Recovering)
-        );
         assert_eq!(TurnState::parse("nonsense"), None);
     }
 }

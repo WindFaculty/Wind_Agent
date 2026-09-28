@@ -330,6 +330,7 @@ pub mod diagnostics;
 pub mod host;
 pub mod mission;
 pub mod onboarding;
+pub mod router;
 pub mod runs;
 mod settings_diagnostics;
 mod views;
@@ -343,6 +344,10 @@ pub use views::{
     CredentialStatus, DiagnosticBundle, GrantsView, HostStatus, MissionAcceptance,
     OnboardingSnapshot, OperationView, PendingGrant, ResyncCause, RouterStatus, RunPoll,
     SettingsSnapshot,
+};
+pub use router::{
+    ProviderSettings, RouterConfig, RouterModelView, RouterProbeView, RouterProviderView,
+    RouterSessionView, RouterSnapshot, RouterUsageView, SUPPORTED_PROTOCOLS,
 };
 
 #[cfg(test)]

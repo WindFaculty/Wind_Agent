@@ -4,6 +4,12 @@
 //! suspended turn and to store it after every change. Persistence itself is
 //! infrastructure: this crate owns only the contract and the task-scoped view
 //! types.
+//!
+//! Two names that are easy to confuse, and neither is the implementation:
+//! this file owns the *port*; the live working set is accumulated in memory by
+//! [`crate::execution::working_set_tracker::WorkingSetTracker`] and mirrored
+//! here. The `ContextWorkingSet` type it stores is owned by
+//! [`crate::ports::context_port`], not here.
 
 use crate::ports::context_port::ContextWorkingSet;
 use wind_kernel::{RuntimeError, TurnId};

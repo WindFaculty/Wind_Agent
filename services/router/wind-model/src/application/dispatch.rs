@@ -13,8 +13,8 @@
 //! budget consumption. No reliability path (retry, fallback, cooldown probe,
 //! circuit recovery) can bypass it.
 
-use super::attempt::PermitReaper;
 use super::error::{AttemptRecord, FailurePhase, GatewayError};
+use super::worker_support::PermitReaper;
 use super::{GatewayConsumer, GatewayOutcome, ModelGatewayService};
 use crate::domain::{
     CancelToken, ModelAccessSkipReason, ModelCostClass, ModelRequest, ModelStreamEvent,
@@ -363,6 +363,13 @@ impl ModelGatewayService {
                         last_directive = Some(directive);
                         last_failed_provider = Some(provider_id.to_string());
                         last_failed_model = Some(candidate.model_id().to_string());
+                        // Record the cause *before* the retry decision. A same-route
+                        // retry leaves this candidate without a terminal error, and
+                        // whatever ends the request afterwards — a budget rejection,
+                        // a health gate, an exhausted candidate list — must still be
+                        // able to report the failure that got us here instead of
+                        // fabricating a summary that names no cause at all.
+                        last_error = Some(failure.error.clone());
 
                         // A failure that just opened the circuit or changed the
                         // credential state must not be immediately retried on
@@ -374,8 +381,21 @@ impl ModelGatewayService {
                                 | HealthEvent::AuthFailed { .. }
                         );
 
-                        if directive.same_route
-                            && failure.error.retryable
+                        // A provider gateway 504 is transient infrastructure, not a
+                        // verdict on the request: the provider took the request and
+                        // its own upstream stalled, and it answered before any
+                        // stream activity, so a replay cannot duplicate committed
+                        // work. Adapters fail closed and clear `retryable` for every
+                        // kind outside a narrow allow-list, which lumps a 504 in
+                        // with the genuinely ambiguous transport failures where a
+                        // replay is unsafe. The router is the layer that knows the
+                        // route budget and the overall deadline, so it — not the
+                        // adapter — grants the bounded extra attempt, and both the
+                        // retry ceiling and the ledger keep it bounded.
+                        let gateway_timeout = is_provider_gateway_timeout(&failure.error);
+
+                        if (directive.same_route || gateway_timeout)
+                            && (failure.error.retryable || gateway_timeout)
                             && !route_cooling
                             && route_attempt < self.retry.max_attempts
                         {
@@ -418,16 +438,28 @@ impl ModelGatewayService {
                 .all(|candidate| !candidate.access.is_eligible());
         let error = if !dispatched_any && all_candidates_denied {
             access_denied_error(candidates, access)
+        } else if let Some(cause) = last_error {
+            // A budget rejection is a *consequence* of an earlier failure, never a
+            // cause: the loop ran out of attempts or out of time because an attempt
+            // failed, so reporting the rejection replaces the cause with its own
+            // symptom. That is not cosmetic — the summary is classified as
+            // `ServiceUnavailable`, so the failure ledger records every deadline
+            // that killed a retried request as an internal provider error instead
+            // of a timeout, and the real cause is unrecoverable from the row.
+            cause
+        } else if let Some(rejection) = budget_rejection {
+            // Nothing was ever dispatched and nothing failed, so the rejection is
+            // the whole outcome — but it must still be classified as what it is. A
+            // deadline is a timeout, not a provider outage.
+            ProviderError::new(
+                rejection.error_kind(),
+                format!("provider routes exhausted: {}", rejection.reason()),
+            )
         } else {
-            last_error.unwrap_or_else(|| {
-                let reason = budget_rejection
-                    .map(BudgetRejection::reason)
-                    .unwrap_or("every compatible route failed or is cooling down");
-                ProviderError::new(
-                    ProviderErrorKind::ServiceUnavailable,
-                    format!("provider routes exhausted: {reason}"),
-                )
-            })
+            ProviderError::new(
+                ProviderErrorKind::ServiceUnavailable,
+                "provider routes exhausted: every compatible route failed or is cooling down",
+            )
         };
         tracing::warn!(
             component = "wind-model",
@@ -449,6 +481,16 @@ impl ModelGatewayService {
             exhausted: true,
         })
     }
+}
+
+/// A provider gateway that answered `504 Gateway Timeout`.
+///
+/// The HTTP status is what separates this from Wind's own request deadline,
+/// which the attempt loop produces locally and never carries a status. Here the
+/// provider took the request and *its* upstream stalled — a transient
+/// infrastructure condition, not a verdict on the request.
+fn is_provider_gateway_timeout(error: &ProviderError) -> bool {
+    error.kind == ProviderErrorKind::Timeout && error.http_status == Some(504)
 }
 
 fn skipped_record(candidate: &RouteCandidate, error: Option<ProviderError>) -> AttemptRecord {

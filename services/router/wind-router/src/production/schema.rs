@@ -83,7 +83,18 @@ pub struct RetentionLayer {
 #[serde(deny_unknown_fields, default)]
 pub struct TimeoutLayer {
     pub attempt_timeout_ms: Option<u64>,
-    pub first_meaningful_event_timeout_ms: Option<u64>,
+    /// Wait for the first *visible* output (text or tool) before giving up.
+    /// Reasoning deltas do not satisfy it.
+    ///
+    /// The serialized key keeps its historical `first_meaningful_event_timeout_ms`
+    /// spelling because deployed configs (and the live-smoke fixture) already
+    /// use it and `deny_unknown_fields` would reject them otherwise; the honest
+    /// name is accepted as an alias so a config can be spelled either way.
+    #[serde(
+        rename = "first_meaningful_event_timeout_ms",
+        alias = "first_visible_output_timeout_ms"
+    )]
+    pub first_visible_output_timeout_ms: Option<u64>,
     pub stream_idle_timeout_ms: Option<u64>,
     pub transport_cleanup_grace_ms: Option<u64>,
     pub min_viable_attempt_budget_ms: Option<u64>,

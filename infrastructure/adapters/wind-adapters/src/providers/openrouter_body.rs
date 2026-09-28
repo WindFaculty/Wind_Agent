@@ -133,8 +133,7 @@ pub(crate) fn map_messages(messages: &[wind_model::domain::ChatMessage]) -> Vec<
                             "type": "function",
                             "function": {
                                 "name": tool_name,
-                                "arguments": serde_json::to_string(arguments)
-                                    .unwrap_or_else(|_| "{}".to_string()),
+                                "arguments": wire_arguments(arguments),
                             }
                         }));
                     }
@@ -156,6 +155,30 @@ pub(crate) fn map_messages(messages: &[wind_model::domain::ChatMessage]) -> Vec<
             vec![Value::Object(object)]
         })
         .collect()
+}
+
+/// `function.arguments` must be a string holding a JSON **object**.
+///
+/// A provider can hand back arguments that are themselves a JSON string - the
+/// object encoded a second time. `validate_arguments` in the stream assembler
+/// correctly marks such a call `ToolCallStatus::Invalid`, and it is never
+/// executed, but it stays in history: serializing that `Value::String` directly
+/// nests it once more and the provider rejects every later request with "tool
+/// arguments must be a stringified JSON object". The refusal is permanent for
+/// the turn, so one malformed call costs the run all of its remaining calls.
+///
+/// This only makes the replay legal. The call keeps its invalid status and is
+/// still never run; a value that is not an object either way serializes to `{}`
+/// for the same reason.
+fn wire_arguments(arguments: &Value) -> String {
+    match arguments {
+        Value::String(raw) => match serde_json::from_str::<Value>(raw) {
+            Ok(inner) if inner.is_object() => raw.clone(),
+            _ => "{}".to_string(),
+        },
+        other if other.is_object() => serde_json::to_string(other).unwrap_or_default(),
+        _ => "{}".to_string(),
+    }
 }
 
 /// OpenAI-compatible providers require one `tool` message per tool call with
@@ -233,6 +256,46 @@ mod tests {
             .insert("magic_flag".to_string(), Value::Bool(true));
         request.provider_options = Some(options);
         assert!(OpenRouterAdapter::build_body(&request).is_err());
+    }
+
+    /// A provider that returns arguments already stringified hands the adapter a
+    /// `Value::String` holding the object. Re-encoding it verbatim would nest the
+    /// JSON twice and the provider refuses the whole turn, so the inner object
+    /// text is what goes on the wire.
+    #[test]
+    fn stringified_tool_arguments_are_unwrapped_to_the_object_text() {
+        let messages = vec![ChatMessage {
+            role: ChatRole::Assistant,
+            blocks: vec![ContentBlock::ToolCall {
+                provider_call_id: Some("call_x".to_string()),
+                tool_name: "exec".to_string(),
+                arguments: Value::String(r#"{"args":["ls"]}"#.to_string()),
+            }],
+        }];
+        let mapped = map_messages(&messages);
+        let arguments = &mapped[0]["tool_calls"][0]["function"]["arguments"];
+        assert_eq!(arguments, r#"{"args":["ls"]}"#);
+        assert!(
+            serde_json::from_str::<Value>(arguments.as_str().unwrap())
+                .unwrap()
+                .is_object(),
+            "the wire value must be a stringified JSON object"
+        );
+    }
+
+    /// A string that is not an object text cannot be repaired, and replaying it
+    /// would reproduce the rejection. The call stays in history as a zero-argument
+    /// call so the rest of the turn survives.
+    #[test]
+    fn tool_arguments_that_are_not_an_object_serialize_as_empty() {
+        for arguments in [
+            Value::String("not json at all".to_string()),
+            Value::String("[1,2,3]".to_string()),
+            json!(42),
+            Value::Null,
+        ] {
+            assert_eq!(wire_arguments(&arguments), "{}", "{arguments:?}");
+        }
     }
 
     #[test]

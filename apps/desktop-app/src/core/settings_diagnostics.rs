@@ -129,15 +129,60 @@ pub(super) fn detach(command: &mut Command) {
 }
 
 pub(super) fn tcp_reachable(endpoint: &str) -> std::io::Result<bool> {
+    Ok(tcp_probe(endpoint)?.is_some())
+}
+
+/// Timed TCP connect, the only network measurement this app makes without a
+/// provider client.
+///
+/// It is deliberately a **connect** and not an API round trip: `latency_ms` is
+/// the time to complete the handshake with the endpoint's host, so the label the
+/// renderer puts on it has to say so. Returning `None` covers both "the name did
+/// not resolve" and "the connect timed out", which the caller cannot tell apart
+/// and must not present as a successful probe.
+///
+/// The authority has to be extracted properly, not just un-schemed. A provider
+/// endpoint is a URL with a path -- `https://openrouter.ai/api/v1` -- and
+/// handing the whole remainder to `to_socket_addrs` yields "invalid socket
+/// address" for every real provider. A missing port is filled from the scheme
+/// rather than left off, because `to_socket_addrs` rejects a bare host too.
+pub(super) fn tcp_probe(endpoint: &str) -> std::io::Result<Option<u64>> {
     use std::net::{TcpStream, ToSocketAddrs};
-    let authority = endpoint
-        .trim_start_matches("http://")
-        .trim_start_matches("https://")
-        .trim_end_matches('/');
-    let Some(address) = authority.to_socket_addrs()?.next() else {
-        return Ok(false);
+    let trimmed = endpoint.trim();
+    let (secure, rest) = if let Some(rest) = trimmed.strip_prefix("https://") {
+        (true, rest)
+    } else if let Some(rest) = trimmed.strip_prefix("http://") {
+        (false, rest)
+    } else {
+        // No scheme: the caller gave a bare authority. `https` is the safer
+        // default for a provider, and it only picks the port, not the protocol.
+        (true, trimmed)
     };
-    Ok(TcpStream::connect_timeout(&address, Duration::from_millis(250)).is_ok())
+    // Everything from the first path/query/fragment separator is not part of
+    // the host.
+    let authority = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default()
+        .trim();
+    if authority.is_empty() {
+        return Ok(None);
+    }
+    // A bracketed IPv6 literal keeps its colons; only a bare host gets a port.
+    let has_port = authority.rfind(':').is_some_and(|at| at > authority.rfind(']').unwrap_or(0));
+    let hostport = if has_port {
+        authority.to_string()
+    } else {
+        format!("{authority}:{}", if secure { 443 } else { 80 })
+    };
+    let Some(address) = hostport.to_socket_addrs()?.next() else {
+        return Ok(None);
+    };
+    let started = Instant::now();
+    if TcpStream::connect_timeout(&address, Duration::from_millis(250)).is_err() {
+        return Ok(None);
+    }
+    Ok(Some(started.elapsed().as_millis() as u64))
 }
 
 pub(super) fn build_digest() -> String {

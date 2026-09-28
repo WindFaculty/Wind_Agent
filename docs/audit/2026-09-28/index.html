@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WindAgent — Audit 2026-09-28</title>
+<meta name="description" content="Danh mục báo cáo audit ngày 2026-09-28: capability features/recording.">
+<style>
+/* Token viết một lần, phần dưới chỉ tiêu thụ. Dùng light-dark() nên cả sáng và tối
+   đọc được từ cùng một khai báo, không cần hai bảng màu. */
+:root {
+  color-scheme: light dark;
+  --ground:   light-dark(#F4F6F5, #0E1312);
+  --surface:  light-dark(#FFFFFF, #161D1C);
+  --surface2: light-dark(#EDF1EF, #1D2624);
+  --ink:      light-dark(#161C1B, #E6ECEA);
+  --ink2:     light-dark(#384341, #C2CCCA);
+  --muted:    light-dark(#5E6B68, #93A09D);
+  --faint:    light-dark(#8A9693, #6E7B78);
+  --rule:     light-dark(#D8E0DD, #29332F);
+  --accent:   light-dark(#0D6B60, #4ECFBE);
+  --accentS:  light-dark(#DCEDE9, #16302C);
+  --crit:     light-dark(#A8201A, #FF7A6D);
+  --critS:    light-dark(#FAE3E1, #331714);
+  --high:     light-dark(#8F4A08, #F0A65C);
+  --highS:    light-dark(#F8E9D8, #33220F);
+  --med:      light-dark(#6E6410, #D6C768);
+  --medS:     light-dark(#F5F0D6, #2C2910);
+  --good:     light-dark(#1F6B44, #6FCF97);
+  --goodS:    light-dark(#DDEDE3, #14291D);
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  --sans: "IBM Plex Sans", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 40px 24px 72px;
+  background: var(--ground); color: var(--ink);
+  font: 16px/1.7 var(--sans);
+}
+.wrap { max-width: 920px; margin: 0 auto; }
+
+header.bar {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; gap: 16px;
+  padding: 10px 0; margin-bottom: 28px;
+  background: var(--ground); border-bottom: 1px solid var(--rule);
+}
+.brand { font: 600 13px var(--mono); color: var(--muted); letter-spacing: .04em; }
+.bar-stat { margin-left: auto; font: 400 13px var(--mono); color: var(--muted); }
+.bar-stat b { color: var(--ink); font-weight: 600; }
+.tbtn {
+  font: 500 12px var(--mono); padding: 5px 11px; cursor: pointer;
+  color: var(--ink2); background: var(--surface);
+  border: 1px solid var(--rule); border-radius: 6px;
+}
+.tbtn:hover { border-color: var(--accent); color: var(--accent); }
+
+.eyebrow {
+  font: 600 12px var(--mono); letter-spacing: .12em;
+  text-transform: uppercase; color: var(--accent); margin: 0 0 8px;
+}
+h1 { font-size: clamp(30px, 5vw, 46px); line-height: 1.12; margin: 0 0 12px; letter-spacing: -.01em; }
+.lede { font-size: 18px; color: var(--ink2); max-width: 68ch; margin: 0 0 8px; }
+.meta { font: 400 13px var(--mono); color: var(--muted); margin: 0 0 28px; }
+
+h2 {
+  font-size: 21px; margin: 40px 0 14px; padding-bottom: 8px;
+  border-bottom: 1px solid var(--rule);
+}
+h3 { font-size: 16px; margin: 22px 0 8px; }
+p  { max-width: 72ch; }
+code, .cite { font-family: var(--mono); font-size: .88em; }
+.cite { color: var(--faint); word-break: break-word; }
+
+ul.tight { margin: 8px 0 0; padding-left: 20px; }
+ul.tight li { margin: 5px 0; color: var(--ink2); }
+
+.tiles {
+  display: grid; gap: 12px; margin: 0 0 8px;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+}
+.tiles div {
+  background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 8px; padding: 12px 14px;
+}
+.tiles dt {
+  font: 500 11px var(--mono); letter-spacing: .07em;
+  text-transform: uppercase; color: var(--muted); margin: 0 0 4px;
+}
+.tiles dd { margin: 0; font: 600 24px var(--mono); color: var(--ink); }
+.tiles div[data-tone="crit"] dd { color: var(--crit); }
+.tiles div[data-tone="good"] dd { color: var(--good); }
+
+a.card {
+  display: block; text-decoration: none; color: inherit;
+  background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 10px; padding: 18px 20px; margin: 0 0 12px;
+}
+a.card:hover { border-color: var(--accent); }
+a.card h3 { margin: 0 0 4px; color: var(--accent); }
+a.card .path { font: 400 12px var(--mono); color: var(--faint); margin: 0 0 8px; }
+a.card p { margin: 0; color: var(--ink2); font-size: 15px; }
+
+table { width: 100%; border-collapse: collapse; margin: 12px 0 0; font-size: 14px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font: 500 11px var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+td.num { text-align: right; font-family: var(--mono); }
+tbody tr[data-sev="crit"] td:first-child { box-shadow: inset 3px 0 0 var(--crit); }
+tbody tr[data-sev="high"] td:first-child { box-shadow: inset 3px 0 0 var(--high); }
+tbody tr[data-sev="med"]  td:first-child { box-shadow: inset 3px 0 0 var(--med); }
+tbody tr[data-sev="good"] td:first-child { box-shadow: inset 3px 0 0 var(--good); }
+
+.sev {
+  font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase;
+  padding: 2px 7px; border-radius: 4px; white-space: nowrap;
+}
+.sev.crit { color: var(--crit); background: var(--critS); }
+.sev.high { color: var(--high); background: var(--highS); }
+.sev.med  { color: var(--med);  background: var(--medS); }
+.sev.good { color: var(--good); background: var(--goodS); }
+
+.callout {
+  background: var(--surface2); border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0; padding: 14px 18px; margin: 16px 0;
+}
+.callout p { margin: 0 0 8px; }
+.callout p:last-child { margin: 0; }
+
+footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--rule); color: var(--faint); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="bar">
+  <span class="brand">audit / 2026-09-28</span>
+  <span class="bar-stat"><b>1</b> báo cáo · <b>1</b> capability</span>
+  <button class="tbtn" id="themebtn" type="button">Đổi nền</button>
+</header>
+
+<p class="eyebrow">Danh mục báo cáo audit</p>
+<h1>Audit capability — 2026-09-28</h1>
+<p class="lede">
+  Ngày này soi một capability: <code>features/recording</code>. Quy trình theo
+  <a href="../checklist.md">docs/audit/checklist.md</a>; mọi số liệu đến từ
+  <code>docs/audit/inventory.py</code>, mọi tuyên bố truy được về một
+  <code>file:line</code> đã mở đọc.
+</p>
+<p class="meta">commit 7164cf455dde · catalog up to date (20 capability) · 228 file sửa sẵn trong working tree</p>
+
+<h2>Báo cáo</h2>
+
+<a class="card" href="01-recording.html">
+  <h3>01 · Audit capability <code>features/recording</code></h3>
+  <p class="path">features/recording/wind-capture — 1 crate, 6.850 dòng, 84 unit test, 10 system gate</p>
+  <p>
+    <b>Kết luận một dòng:</b> cơ chế thì đúng và chắc — state machine, publish
+    nguyên tử, oracle FFmpeg ngoài, không có byte media nào đi qua control plane.
+    Nhưng sản phẩm chưa tồn tại: không có backend quay màn hình (nó encode
+    <code>testsrc2</code> của FFmpeg), adapter không được register ở đâu, model
+    không nhìn thấy tool nào, và <code>wind-security</code> chưa có khái niệm quyền
+    quay màn hình. Hai system gate xanh mà không tồn tại một frame màn hình nào.
+    <b>Đợt 2026-09-28:</b> đã đóng 14 dòng sổ rủi ro trong đợt này —
+    <code>crit</code> 11→8, <code>high</code> 15→11, 47→84 test, clippy 0 issue.
+  </p>
+</a>
+
+<h2>Số liệu nền</h2>
+<dl class="tiles">
+  <div><dt>Crate</dt><dd>1</dd></div>
+  <div><dt>Dòng Rust</dt><dd>6.850</dd></div>
+  <div><dt>Unit test</dt><dd>84</dd></div>
+  <div><dt>System gate</dt><dd>10</dd></div>
+  <div data-tone="crit"><dt>Rủi ro cao</dt><dd>19</dd></div>
+  <div data-tone="good"><dt>Gate đã chạy</dt><dd>3/3</dd></div>
+</dl>
+<p class="cite">
+  python scripts/generate-capability-catalog.py --check → up to date ·
+  python docs/audit/inventory.py --capability features → 10 crate, 30.214 loc, 261 unit test, 16 gate test ·
+  cargo test -p wind-capture --locked -- --test-threads=1 → 84 passed ·
+  cargo clippy -p wind-capture --all-targets → 0 issue ·
+  cargo test -p wind-runtime --features system-gates --test recording_gates --test wp06_recording → 10 passed
+</p>
+
+<h2>11 rủi ro mức <code>crit</code></h2>
+<p>
+  Cột mức cao của báo cáo là <em>sai hành vi hoặc mất dữ liệu</em>, không phải
+  \"thiếu việc\". Sáu cái đầu là những thứ đã hỏng; năm cái sau là những thứ
+  chưa từng tồn tại.
+</p>
+<table>
+  <thead>
+    <tr><th></th><th>Vấn đề</th><th>Ở đâu</th></tr>
+  </thead>
+  <tbody>
+    <tr data-sev="crit">
+      <td><span class="sev crit">crit</span></td>
+      <td>Không tồn tại backend quay màn hình. Video dựng từ <code>testsrc2</code>, audio từ <code>sine</code> — mẫu thử FFmpeg. <code>Cargo.toml</code> không có dependency Windows nào.</td>
+      <td class="cite">media/mod.rs:134-149<br>native/mod.rs:83-85</td>
+    </tr>
+    <tr data-sev="crit">
+      <td><span class="sev crit">crit</span></td>
+      <td><code>CaptureAdapter</code> không có call site production nào. Composition root chỉ register <code>ProcessPlugin</code>; crate không có <code>[[bin]]</code>, repo không có <code>integrations.toml</code>.</td>
+      <td class="cite">adapter.rs:294<br>integrations.rs:274-311</td>
+    </tr>
+    <tr data-sev="crit">
+      <td><span class="sev crit">crit</span></td>
+      <td>Model không thấy tool capture nào — <code>tool_schemas()</code> chỉ đọc registry tĩnh 28 tool coding. Thêm nữa, resource kind <code>"screen"</code> không được map nên gate sẽ trả <code>Denied</code>.</td>
+      <td class="cite">pipeline/mod.rs:184-187<br>integrations.rs:668-685</td>
+    </tr>
+    <tr data-sev="crit">
+      <td><span class="sev crit">crit</span></td>
+      <td><code>wind-security</code> chưa có capability screen capture. <code>Capability::ALL</code> chỉ có 7 biến thể. Không chỉ chưa map — chưa có khái niệm.</td>
+      <td class="cite">capability.rs:18-44</td>
+    </tr>
+    <tr data-sev="crit">
+      <td><span class="sev crit">crit</span></td>
+      <td>Disk reserve là no-op ở production: <code>reserve = 0</code> và <code>available_bytes = u64::MAX</code> khiến <code>admit()</code> luôn <code>Ok</code>. Hai setter duy nhất chỉ được test gọi.</td>
+      <td class="cite">segments/disk.rs:104-105,116,131</td>
+    </tr>
+    <tr data-sev="crit">
+      <td><span class="sev crit">crit</span></td>
+      <td>Mất dữ liệu khi restart: <code>next_index</code> khởi tạo 0 và <code>SegmentLedger::adopt</code> có 0 call site, nên <code>seg-000001</code> được tái tạo và rename thay thế file đang publish.</td>
+      <td class="cite">segments/mod.rs:252-269,285-296<br>segments/disk.rs:239-241</td>
+    </tr>
+    <tr data-sev="crit">
+      <td><span class="sev crit">crit</span></td>
+      <td>Publish không two-phase: rename xong rồi mới ghi manifest. Nếu ghi manifest lỗi, file hợp lệ bị đánh dấu <code>recovery_required</code> và không xuất hiện trong báo cáo nào.</td>
+      <td class="cite">segments/mod.rs:346-360<br>segments/recovery.rs:82-86</td>
+    </tr>
+    <tr data-sev="crit">
+      <td><span class="sev crit">crit</span></td>
+      <td>Drift audio là hằng số giả: <code>ingest</code> bỏ đồng hồ và không có call site production, nên <code>drift_ms == -elapsed</code>. <code>AcceptanceThresholds::evaluate</code> cũng chỉ chạy trong test.</td>
+      <td class="cite">audio/mod.rs:88-89,95-101<br>profile.rs:166-198</td>
+    </tr>
+    <tr data-sev="crit">
+      <td><span class="sev crit">crit</span></td>
+      <td><code>start</code> trên recording terminal rơi xuống <code>insert</code> và thay thế toàn bộ ledger/marker/metrics. <code>CaptureError::RecordingExists</code> được khai đúng để chặn và có 0 hit.</td>
+      <td class="cite">worker/mod.rs:160-182<br>error.rs:16</td>
+    </tr>
+    <tr data-sev="crit">
+      <td><span class="sev crit">crit</span></td>
+      <td>Schema của chính adapter chặn nó: <code>additionalProperties: false</code> chỉ cho 2 trường trong khi <code>start_spec</code> đọc 4 trường nữa. Qua cổng thật chỉ ghi được <code>monitor-1</code>/<code>Monitor</code>/<code>efficient</code>.</td>
+      <td class="cite">adapter.rs:32-58,122-152</td>
+    </tr>
+    <tr data-sev="crit">
+      <td><span class="sev crit">crit</span></td>
+      <td>Số liệu bằng chứng bị bịa: <code>frame_count = fps × seconds</code> bỏ qua <code>nb_frames</code> mà ffprobe đã trả, <code>dropped_frames</code> cứng 0. Chảy thẳng vào manifest và evidence bundle.</td>
+      <td class="cite">native/mod.rs:184-185<br>course/pipeline.rs:388,400</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Điều đáng giữ</h2>
+<div class="callout">
+  <p>
+    <b>11 điểm mạnh</b> được ghi lại trong báo cáo để người sau không dọn nhầm. Đáng
+    nhớ nhất:
+  </p>
+  <ul class="tight">
+    <li>Không một byte media nào đi qua control plane — đã kiểm chứng, giữ sạch hoàn toàn.</li>
+    <li>Publish là nguyên tử <em>thật</em>: <code>sync_all</code> rồi <code>fs::rename</code>, không phải <code>fs::write</code> rồi đổi tên.</li>
+    <li>Bounded-ness của frame queue có test hai tầng — gỡ bound là đỏ CI, không phải đỏ lý thuyết.</li>
+    <li>Fail-closed ở biên grant, và đường thu hồi cố ý chạy độc lập với grant.</li>
+    <li>Zero <code>unwrap</code>/<code>panic</code> trên đường JSON — lệnh hỏng trả <code>Err</code>, không sập tiến trình.</li>
+    <li><code>compatibility.md</code> thành thật hơn cả mã nguồn nó mô tả: tự đánh dấu <code>NOT_RUN</code> cho đúng những thứ chưa chạy.</li>
+  </ul>
+  <p class="cite">Xem mục 7 của báo cáo — mỗi điểm có <code>file:line</code>.</p>
+</div>
+
+<h2>Phạm vi và giới hạn</h2>
+<ul class="tight">
+  <li>Chỉ soi <code>features/recording</code> (1 crate) cộng 5 vùng host/UI nó cần. Không soi 8 crate còn lại của <code>features</code>.</li>
+  <li>Không chạy soak, không đo hiệu năng, không đo drift/drop trên phần cứng thật.</li>
+  <li>Không thử WGC/WASAPI/NVENC — đề xuất P3-1 dựa trên tài liệu crate, chưa có API nào được gọi trong repo.</li>
+  <li>Không compile bản vá nào; mọi phát hiện là quan sát tĩnh trên <code>7164cf455dde</code>.</li>
+  <li>3 lần rút lại tuyên bố của sub-agent được ghi công khai ở mục 1 của báo cáo.</li>
+</ul>
+
+<footer>
+  Quy trình: <a href="../README.md">docs/audit/README.md</a> ·
+  Checklist: <a href="../checklist.md">checklist.md</a> ·
+  Đính chính: <a href="../correction-log.md">correction-log.md</a> ·
+  Lần trước: <a href="../2026-09-26/index.html">2026-09-26</a>
+</footer>
+
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var root = document.documentElement;
+  var currentDark = function () {
+    return root.getAttribute("data-theme")
+      ? root.getAttribute("data-theme") === "dark"
+      : window.matchMedia("(prefers-color-scheme: dark)").matches;
+  };
+  try {
+    var saved = localStorage.getItem("windagent-audit-theme");
+    if (saved) { root.setAttribute("data-theme", saved); }
+  } catch (e) { /* private mode: giữ theme hệ thống */ }
+  document.getElementById("themebtn").addEventListener("click", function () {
+    var next = currentDark() ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("windagent-audit-theme", next); } catch (e) { /* bỏ qua */ }
+  });
+})();
+</script>
+</body>
+</html>

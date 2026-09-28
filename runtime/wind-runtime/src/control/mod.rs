@@ -6,6 +6,7 @@
 //! ```text
 //! contract   typed service boundary + task/health DTOs
 //! handler    RuntimeControl: request -> runtime facade calls
+//! usage      usage_get: durable token/cost totals + gateway counters
 //! server     transport-agnostic frame decode/dispatch/encode
 //! client     shared typed client (desktop shell + CLI + tests)
 //! transport  transport port + loopback double
@@ -23,6 +24,7 @@ pub mod pipe_transport;
 pub mod projection;
 pub mod server;
 pub mod transport;
+pub mod usage;
 
 pub use client::{Backoff, ControlClient, ControlClientError};
 pub use contract::{

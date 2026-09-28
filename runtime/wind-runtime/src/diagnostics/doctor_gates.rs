@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use wind_model::domain::RequestTimeouts;
 use wind_platform::configuration::provider::MODEL_ROUTE_IN_PROCESS;
 use wind_platform::configuration::{ProviderConfig, ProviderInstanceSettings};
 use wind_security::NetworkPolicy;
@@ -130,7 +131,7 @@ pub(crate) fn check_model_route(
     }
 }
 
-/// B5: the gateway clamps the request deadline to
+/// B5/G1: the gateway clamps the request deadline to
 /// `gateway.max_request_duration_ms` and applies it to the whole dispatch, so
 /// the effective deadline is `min(overall_timeout_ms, cap)`. When the cap is at
 /// or above the instance deadline, the clamp is a no-op and a per-request
@@ -138,7 +139,109 @@ pub(crate) fn check_model_route(
 /// hard tasks, so one request can spend the entire allowance before a first
 /// token exists. The per-request cap must therefore stay strictly below the
 /// instance deadline.
+///
+/// The second half of this gate is the reachability check (G1). A deadline that
+/// never reaches the request is not a deadline, and a gate that only compared
+/// numbers reported `[PASS]` on configuration that bound nothing. The agent's
+/// `ModelRequest` carries `AgentConfig.timeouts`; this asks the composition root
+/// what it actually resolved rather than re-reading the instance, so the check
+/// and the runtime cannot disagree.
 pub(crate) fn check_provider_timeouts(providers: &ProviderConfig) -> Check {
+    let halves = [
+        check_timeout_reachability(providers),
+        clamp_check(providers),
+    ];
+    // Any failing half fails the gate, and every failing half is reported: a
+    // deadline that never reaches the request and a cap that overrides it are
+    // different diseases, and an operator fixing one still has to see the other.
+    let failures: Vec<&str> = halves
+        .iter()
+        .filter(|check| check.status == CheckStatus::Fail)
+        .map(|check| check.detail.as_str())
+        .collect();
+    if !failures.is_empty() {
+        return Check {
+            status: CheckStatus::Fail,
+            detail: failures.join(" | "),
+        };
+    }
+    Check {
+        status: CheckStatus::Pass,
+        detail: halves
+            .iter()
+            .map(|check| check.detail.as_str())
+            .collect::<Vec<_>>()
+            .join("; "),
+    }
+}
+
+/// Does the agent's model resolve to an instance whose deadlines it can carry?
+///
+/// This detects the dead-configuration disease directly: the resolved timeouts
+/// are all-`None` while the instance that owns the model declares specific
+/// values. A field merely being *present* is not the test — the values have to
+/// be the ones that reach the request.
+fn check_timeout_reachability(providers: &ProviderConfig) -> Check {
+    let (timeouts, source) = crate::composition::providers::agent_request_timeouts(providers);
+    if timeouts != RequestTimeouts::default() {
+        return Check {
+            status: CheckStatus::Pass,
+            detail: format!(
+                "agent model \"{}\" resolves to instance {} and its timeouts reach the request",
+                providers
+                    .agent
+                    .model
+                    .as_deref()
+                    .unwrap_or("<default instance model>"),
+                source.as_deref().unwrap_or("<unknown>"),
+            ),
+        };
+    }
+    // Fail-closed: only report a disease when a real deadline was configured
+    // and then lost. A configuration that never asked for specific timeouts is
+    // using the built-in defaults on purpose, not misconfigured.
+    let declaring: Vec<&wind_platform::configuration::ProviderInstanceSettings> = providers
+        .instances
+        .iter()
+        .filter(|instance| {
+            instance.connect_timeout_ms.is_some()
+                || instance.first_token_timeout_ms.is_some()
+                || instance.idle_timeout_ms.is_some()
+                || instance.overall_timeout_ms.is_some()
+        })
+        .collect();
+    if declaring.is_empty() {
+        return Check {
+            status: CheckStatus::Pass,
+            detail: "no instance configures specific timeouts; the built-in defaults apply"
+                .to_string(),
+        };
+    }
+    Check {
+        status: CheckStatus::Fail,
+        detail: format!(
+            "instance(s) {} configure specific timeouts, but the agent model \
+             \"{}\" does not resolve to any of them, so the agent request carries no deadline and \
+             every timeout falls back to the transport default instead. Point [agent] model at a \
+             model declared by one of these instances, or move the timeouts onto the instance that \
+             actually serves the agent model",
+            declaring
+                .iter()
+                .map(|instance| instance.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+            providers
+                .agent
+                .model
+                .as_deref()
+                .unwrap_or("<default instance model>"),
+        ),
+    }
+}
+
+/// The numeric half of [`check_provider_timeouts`]: `min(overall, cap)` and who
+/// actually wins.
+fn clamp_check(providers: &ProviderConfig) -> Check {
     let cap = providers.gateway.max_request_duration_ms;
     // The effective deadline is `min(overall_timeout_ms, cap)`, so the
     // instance deadline only takes effect while it is at or below the cap. A cap
@@ -239,6 +342,84 @@ mod tests {
             },
             loaded_files: Vec::new(),
         }
+    }
+
+    /// G1: the doctor's `provider_timeouts` gate must be RED on configuration
+    /// whose deadlines never reach the request, and GREEN once they are wired.
+    ///
+    /// This is the exact shape the benchmark harness ran: an instance declaring
+    /// `first_token_timeout_ms` / `idle_timeout_ms` / `overall_timeout_ms`, and
+    /// an `[agent] model` that no instance declares. Before G1 the gate only
+    /// compared `overall_timeout_ms` against the cap, so it printed `[PASS]`
+    /// while the agent request carried no deadline at all.
+    #[test]
+    fn provider_timeouts_fail_when_the_deadlines_never_reach_the_request() {
+        let deadline_instance = || ProviderInstanceSettings {
+            connect_timeout_ms: Some(15_000),
+            first_token_timeout_ms: Some(300_000),
+            idle_timeout_ms: Some(180_000),
+            ..instance("kira-main", "openrouter", None, Some(300_000))
+        };
+
+        // DEAD: the instance declares a full set of deadlines but serves a
+        // DIFFERENT model, so the deadlines cannot reach the agent's request.
+        let mut dead = config(vec![deadline_instance()], 360_000, "in_process");
+        dead.instances[0].model = "openai/gpt-4o-mini".to_string();
+        dead.agent.model = Some("kira/deepseek-v4-flash-free".to_string());
+        let check = check_provider_timeouts(&dead);
+        assert_eq!(
+            check.status,
+            CheckStatus::Fail,
+            "a deadline that never reaches the request is not a deadline: {}",
+            check.detail
+        );
+        assert!(
+            check.detail.contains("kira-main") && check.detail.contains("[agent] model"),
+            "the message must name the instance and the remedy: {}",
+            check.detail
+        );
+
+        // WIRED: the same instance and the same deadlines, with the instance now
+        // declaring the model the agent asks for. The gate must be green.
+        let mut wired = dead.clone();
+        wired.instances[0].model = "kira/deepseek-v4-flash-free".to_string();
+        let check = check_provider_timeouts(&wired);
+        assert_eq!(
+            check.status,
+            CheckStatus::Pass,
+            "the deadlines now reach the request: {}",
+            check.detail
+        );
+        assert!(
+            check.detail.contains("kira-main"),
+            "a pass must still say which instance won: {}",
+            check.detail
+        );
+    }
+
+    /// G1 fail-closed is not a licence to fail a configuration that never asked
+    /// for specific timeouts. The scripted fixtures (`p30_doctor_errors_debug`)
+    /// declare no timeouts at all and must keep passing — using the transport
+    /// defaults is a choice, not a disease.
+    #[test]
+    fn a_configuration_with_no_declared_timeouts_is_not_reported_as_broken() {
+        let bare = config(
+            vec![instance("scripted-main", "scripted", None, None)],
+            120_000,
+            "in_process",
+        );
+        let check = check_provider_timeouts(&bare);
+        assert_eq!(
+            check.status,
+            CheckStatus::Pass,
+            "no configured deadline is nothing to lose: {}",
+            check.detail
+        );
+        assert!(
+            check.detail.contains("built-in defaults"),
+            "{}",
+            check.detail
+        );
     }
 
     /// B5: the effective deadline is `min(overall_timeout_ms, cap)`, so the cap

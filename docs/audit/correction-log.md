@@ -165,7 +165,7 @@ cả năm đều đúng vì doc **tự nói trước** nó là hợp đồng, ch
 |---|---|
 | `docs/05-event-model.md` `*.state`/`*.mode` không có producer | **Claim sai.** Cả sáu đều có producer: `session.state` 3 hit, `task.state` 2, `agent.state` 2, `turn.state` / `verification.state` / `session.mode` 1 hit mỗi loại (loại `/tests/`). `05-event-model.md:6-7` tự ghi catalog là loại `kind` code **thực sự phát** |
 | `docs/07-model-gateway.md` `ModelRecommendation` không có code | Claim đúng, doc vẫn đúng: `07-model-gateway.md:38` ghi "Python **may** provide" — ngữ pháp cho phép, không phải khẳng định hiện thực |
-| `docs/14` invariant 57 (git worktree) không có code | Claim đúng, doc vẫn đúng: không có `worktree add` (chỉ chữ "worktree" trong doc comment, `wind-evolution/src/candidates/mod.rs:93`). Traceability đánh dấu `planned`; `14-production-invariants.md:8-11` tự nói "does not claim they are all verified" |
+| `docs/14` invariant 57 (git worktree) không có code | Claim đúng, doc vẫn đúng: không có `worktree add` (chỉ chữ "worktree" trong doc comment, `wind-evolution/src/candidates.rs:138`). Traceability đánh dấu `planned`; `14-production-invariants.md:8-11` tự nói "does not claim they are all verified" |
 | `docs/14` invariant 70/71 (desktop/recording policy) không có policy | Claim đúng, doc vẫn đúng: `DesktopActionPolicy` không tồn tại. Traceability đã đánh dấu cả hai `review-required` — tức đã nói trước là chưa có |
 | `docs/contracts/ipc-v1.md` worker không có `model.request` | Claim đúng, doc vẫn đúng: `worker.py:40-46` chỉ cài `handshake`/`health`/`create_plan`, nhưng `worker.py:1-5` tự viết "This is a **fixture**, not the production intelligence worker". Doc là spec wire-format đã đóng băng |
 | `docs/contracts/commands.md` `task.retry`/`approval.decide` không có code | Claim đúng, doc vẫn đúng: có enum + serde (`core/protocol/wind-protocol/src/command.rs:34,36,68,69`) nhưng **không handler nào dispatch tới**. `commands.md:27` liệt kê "Command kinds v1" của contract |
@@ -222,3 +222,235 @@ Bài học về quy trình. ...
 ```
 
 Cột `Nguồn` là bắt buộc. Dòng "Bài học về quy trình" là bắt buộc — nó chỉ ra mẫu hình chung, để người đọc không phải tự tìm xem sáu lỗi này có liên quan gì nhau không.
+
+
+## Đính chính 2026-09-27 (lần 5): một hàm dựng sẵn không tồn tại, và nó đã được ghi
+vào báo cáo audit như sự thật
+
+Phát hiện trong lúc kiểm chứng G2.4 (tách `is_meaningful_event` của `wind-router`).
+Đây không phải tài liệu lỗi thời vì code đã đổi — tuyên bố này **chưa bao giờ đúng**,
+kể cả vào ngày bản audit 2026-09-26 được viết.
+
+| Tuyên bố | Thực tế | Nguồn |
+|---|---|---|
+| "`TimeoutProfile` có preset `reasoning()` cho model suy nghĩ lâu" | **Sai, và chưa bao giờ có.** Không có hàm dựng sẵn nào cả. `grep -rn "TimeoutProfile::reasoning\|profile.reasoning()" --include=*.rs` → **0 hit toàn repo**. `git show HEAD:.../timeout.rs \| grep "fn reasoning"` chỉ ra hai hàm trùng tên, và **cả hai đều nằm trong `mod tests`**: một hàm dựng event reasoning, một tên test. Muốn siết timeout cho model suy luận phải tự dựng `TimeoutProfile` rồi truyền qua `with_timeout_profile` | `docs/audit/2026-09-26/02-runtime-services.html:815`; `services/router/wind-router/src/timeout.rs:586,684` (helper trong test); `services/router/wind-router/src/router.rs:249` (`with_timeout_profile`) |
+
+**Bài học về quy trình.** Đây là lần thứ năm cùng một mẫu, và lần này mẫu nằm ở
+**tên hàm quá tròn tròn**. `reasoning()` nghe như một preset hợp lý, nên khi đọc lại
+`timeout.rs` — file có phần lớn thân là test — thấy đúng hai symbol trùng tên và ghép
+chúng thành một preset. Không một lần nào hỏi *hàm này nằm trong `mod tests` không*.
+Bản audit ghi nó như sự thật về API công khai, và vì nó nghe hợp lý nên nó lọt qua.
+
+Cách chặn: khi một tài liệu khẳng định *"có hàm X()"*, phải trả lời được **X nằm ở đâu
+và ai gọi nó** — không chỉ *"có symbol trùng tên"*. `grep` trả về tên hàm mà không
+phân biệt `mod tests` với API công khai, và trong `timeout.rs` ranh giới đó nằm
+ngay giữa những gì người đọc tưởng là cùng một loại.
+
+
+## Đính chính 2026-09-28 (lần 6): probe hỏng bị đọc như bằng chứng, và một bản sửa
+"đã xong" được kiểm chứng bằng nhầm binary cũ
+
+Phát hiện trong lúc điều tra gốc rễ vì Terminal-Bench 2.1 chạy `write_file` 70 lần
+và bị `hard.deny.outside_workspace` chặn, `read_file` 3 lần. Ba lỗi dưới đây đều
+là **bằng chứng giả do chính tôi dựng ra**, không phải do hệ thống. Chúng cùng một
+mẫu: tôi tin một tín hiệu thu được vì nó *trông như* kết quả, trước khi kiểm
+xem tín hiệu đó có được tạo ra như tôi tưởng không.
+
+| Tuyên bố | Thực tế | Nguồn |
+|---|---|---|
+| "Provider từ chối vì `tool` message thiếu `tool_call_id`, cả ba biến thể đều lỗi" | **Probe của tôi hỏng, không phải bằng chứng gì về request thật.** Tôi dựng lại message `tool` mà quên `tool_call_id`, nên cả ba lỗi đều là lỗi của chính probe. Đã rút lại tường minh ngay khi nhận ra | `infrastructure/adapters/wind-adapters/src/providers/openrouter_body.rs:187-209` (bản wire đúng, luôn kèm `tool_call_id`) |
+| "0 request nào parse được — có thể adapter gửi body rỗng" | **Lỗi JSON của tôi.** Tôi gọi `dec.raw_decode(s, strict=False)`, nhưng `raw_decode` không nhận tham số `strict`; mọi request rơi vào nhánh `except` và bị đếm là unparsed. Phải dựng `json.JSONDecoder(strict=False).raw_decode(s)` thì mới parse được | không phải lỗi code sản phẩm; lỗi ở script phân tích cục bộ, đã sửa và đo lại (79 request, 4 message rỗng) |
+| "Bản vá rỗng-message không có tác dụng" | **Chạy nhầm binary cũ.** Build #2 dùng `CARGO_TARGET_DIR=/tgt` **kèm** `--target x86_64-unknown-linux-musl`, nên artifact nằm ở `/tgt/x86_64-unknown-linux-musl/release/wind`; tôi lại copy `/tgt/release/wind` — binary của build #1, không có bản vá. Message rỗng vẫn còn và suýt thành bằng chứng ngược lại | `agent/context/wind-context/src/history/unit.rs:259-265` (bản vá thật); bẫy đường artifact: volume `wind-musl-target` chứa **cả** `release/` lẫn `x86_64-unknown-linux-musl/release/` |
+| "Chuẩn hóa path cho policy là đủ" | **Sai, và suýt biến một lỗi thành hai.** `execute_authorized` chạy trên `operation.arguments`, tức **arguments gốc**. Chuẩn hóa chỉ ở policy input sẽ khiến policy ALLOW rồi executor nổ ngay trên chính path vừa được duyệt | `infrastructure/adapters/wind-adapters/src/tools/pipeline/mod.rs:228` (đặt trước `arguments_hash` và trước khi dựng operation); `infrastructure/adapters/wind-adapters/src/tools/pipeline/mod.rs:352` (`execute_authorized(&operation, ...)`) |
+| "Bản vá đầu tiên cho lỗi #1 giữ lại turn reasoning-only" | **Bản vá sai, và test của tôi hợp thức hoá sai lầm.** Vế `\|\| !calls.is_empty()` là do tôi thêm: tool call đi riêng qua `pending` → `ToolExchange`, nên giữ turn reasoning-only là thừa. Test `a_turn_with_a_tool_call_is_kept_alongside_its_reasoning` khoá chính hành vi sai đó, và phải bị thay bằng `a_turn_with_a_tool_call_keeps_the_exchange_and_drops_the_reasoning` | `agent/context/wind-context/src/history/unit.rs:259-265` |
+| "Lỗi message rỗng đến từ nhánh `legacy_history`" | **Sai chỗ, đúng triệu chứng.** Nhánh đó map 1 message → 1 wire message, nên `[Reasoning, ToolCall]` ra `content: null` + `tool_calls`, hợp lệ với provider. Nó không phải nguồn | `agent/context/wind-context/src/context_builder.rs:259-268` (đường này đúng, giữ nguyên); nguồn thật là `unit.rs:259-265` |
+
+**Bài học về quy trình.** Đây là lần thứ sáu, và lần này mẫu chưa từng được ghi là
+**probe của tôi tạo ra tín hiệu, rồi tôi dùng chính tín hiệu đó để kết luận về
+hệ thống**. Ba trong sáu lỗi nằm ở đây. Khác với lần trước (đọc `mod tests` như
+API công khai), ở đây tôi **có** mở file, chỉ là mở file của chính mình: đọc script
+phân tích rồi tin nó, đọc log build rồi copy nhầm đường, đọc lại test mình vừa viết
+rồi tưởng nó là bằng chứng.
+
+Cách chặn cụ thể cho loại lỗi này: **trước khi dùng một tín hiệu làm bằng chứng,
+hỏi tín hiệu đó được tạo ra bởi ai.** Cụ thể ở đây:
+
+1. Với script phân tích: in ra **một** mẫu thô trước khi đếm. Một bộ đếm về 0 mà
+   kèm `except` là dấu hiệu của chính người viết, không phải của dữ liệu.
+2. Với build: đọc **timestamp và kích thước** artifact trước khi copy, và so với
+   file đích. Build có nhiều đường artifact thì đường đúng phải được xác nhận, không
+   phải đoán.
+3. Với test do chính mình viết: một test mới **hợp thức hoá hành vi** thì phải hỏi
+   hành vi đó có đúng không, trước khi hỏi nó có đúng với lỗi không. Ở đây test
+   khoá hành vi sai trước khi tôi kịp hiểu vì sao nó sai.
+4. Khi một sửa đổi kết luận, kiểm lại **đường đi của dữ liệu sau điểm sửa** chứ
+   đừng chỉ kiểm điểm sửa. Sửa ở `policy_input` mà không sửa ở `operation.arguments`
+   là loại lỗi mà test "deny không tới executor" hiện có không bắt được.
+
+
+## Đính chính 2026-09-28 (lần 7): một comment tôi viết bị bằng chứng phủ nhận, và năm
+`description` bị bỏ sót
+
+Phát hiện trong lúc kiểm chứng bản vá lỗi #3 trên task `regex-log` của
+Terminal-Bench 2.1 (job `p43-abs-path`). Lần này **hệ thống đúng, tài liệu của tôi sai**
+— chiều ngược với sáu lần trước.
+
+| Tuyên bố | Thực tế | Nguồn |
+|---|---|---|
+| "`.` là cách viết mà *mọi* tool nhận path đã hiểu là workspace root" | **Sai — chỉ đúng với các tool nhận *thư mục*.** `read::resolve_root` là helper **cục bộ của `search_files`**, tự special-case `.`; nó không nằm trong `wind-workspace` và không phải resolver. `write_file` với `path="."` bị **DENY** thật trong run kiểm chứng. Đã sửa comment để nói đúng phạm vi | `infrastructure/adapters/wind-adapters/src/tools/concrete/read.rs:298-310` (helper cục bộ); `infrastructure/adapters/wind-adapters/src/tools/paths.rs:62-69` (comment đã sửa) |
+| "Phần B đã phủ `description` cho mọi tham số path trong input schema" | **Thiếu 5 chỗ.** `symbols.rs` có 6 tool nhận `path` nhưng chỉ 2 có `description`; `search_files` có `root` trong input schema mà không có. Tôi đếm theo *số tool* (`symbols.rs ×6`) thay vì theo *vị trí thực tế trong file*, nên tự tin ghi "×6" cho cả nhóm | `infrastructure/adapters/wind-adapters/src/tools/concrete/symbols.rs:301,377,442,611`; `infrastructure/adapters/wind-adapters/src/tools/concrete/read.rs:202` |
+
+**Bằng chứng xác nhận lỗi #3 đã sửa.** Trước khi vá: **70 lần `write_file` bị DENY**,
+3 lần `read_file` bị DENY, agent không ghi được byte nào, kết thúc bằng
+`no verification plan was provided`. Sau khi vá (cùng task, cùng model
+`north-mini-code:free`; số đếm lấy từ `tool_operations` **lúc phút 12** của run, không
+phải số cuối — container đã bị xoá nên không đọc lại được): `write_file` **ALLOW 24 /
+DENY 1**, `read_file` ALLOW 10 / **DENY 0**, `edit_file` ALLOW 5, và trong container có
+thật `/app/regex.txt` 246 byte cùng `/app/test_log.txt`. `arguments_json` của các lần
+ghi thành công chứa đường dẫn **tương đối** (`"path":"regex.txt"`), đúng như thiết kế.
+
+**Trial vẫn đỏ: reward 0,0** (23m46s). Verifier đọc `/app/regex.txt` và
+`re.findall` ra `[]`, cần 9 ngày. File chỉ được ghi **đúng một lần** rồi đóng băng —
+22 lần tinh chỉnh sau đó đều chết ở `PRECONDITION_MISMATCH`, nên test đọc phải **bản
+nháp đầu tiên**. Đây là lý do đỏ, **không** phải hồi quy của lỗi path. Chi tiết ở
+`docs/bench-remediation-plan.md` §3.10–3.11.
+
+Hai loại thất bại còn lại không phải hồi quy của lỗi path: `PRECONDITION_MISMATCH` là
+hành vi **đúng** của chốt chặn ghi đè, và lần `DENY` duy nhất là `path="."` — ghi vào
+chính thư mục gốc, cũng đúng.
+
+**Bài học về quy trình.** Đây là lần thứ bảy, và lần này mẫu là **con số trong ghi
+chú của chính mình được viết từ trí nhớ thay vì từ grep**. Bảng tổng kết cuối phiên
+trước ghi "`symbols.rs` ×6" về `description`; con số 6 là số `relativize_paths` impl
+(chặt chẽ, đã kiểm bằng `grep -c`), và tôi đã mang nhầm nó sang cột `description`
+mà không đếm lại. Bằng chứng đáng lẽ phải bắt được sai sót này sớm hơn — nhưng nó
+chỉ xuất hiện *sau* khi chạy thật, vì tôi đã ghi "phủ hết" vào bảng tổng kết rồi
+tin bảng đó.
+
+Cách chặn: **một bảng tổng kết cuối phiên là một tuyên bố chờ kiểm chứng, không
+phải bằng chứng.** Mỗi ô đếm số trong đó phải trả lời được *"bằng lệnh nào"*. Ở
+đây lệnh là `grep -nE '"(path|root|cwd|paths|files|edits)": *\{ *"type": *"..." *\}'`
+trên toàn bộ `src/tools/concrete/`, rồi đọc từng kết quả để phân biệt **input**
+với **output** schema — phân biệt này không làm được bằng mắt, vì output schema
+cũng có `path` và `root` và phải **cố ý** không ghi `description` (giá trị trả về
+không phải tham số mà model điền).
+
+## Đính chính 2026-09-28 (lần 8): bốn bảng không tồn tại, và "renderer" chỉ có một chỗ
+
+Hai ảo giác cùng một họ, và cùng đáng lo vì chúng đọc rất tự tin.
+
+| Tuyên bố sai | Thực tế | Nguồn |
+|---|---|---|
+| `wind-memory` sở hữu `memory_entries`, `evidence_links` | **Hai bảng này không tồn tại.** Không có câu `CREATE TABLE` nào trong `migrations/sqlite/*.sql` tạo ra chúng — 36 tên bảng phân biệt, không có bốn tên đã nêu. Cả hai manifest tự nói `owned_tables = []` | `agent/memory/CAPABILITY.toml:9`; `agent/skills/CAPABILITY.toml` (`owned_tables = []`); `grep -rhoi "CREATE TABLE[^(]*" migrations/sqlite/` → 36 tên |
+| `wind-skills` sở hữu `skill_versions`, `skill_installations` | Như trên. Cả hai state machine sống trong RAM, không adapter nào persist | như trên |
+| `ARCHITECTURE.md:195-196` liệt kê hai capability đó trong cột "Owns (schema)" | Sửa thành "(không; state machine in-memory, `owned_tables = []`)" kèm mục giải thích vì sao, thay vì xoá im lặng | `ARCHITECTURE.md:195-196` (đã sửa), giải thích ở `ARCHITECTURE.md:217-224` |
+| `ARCHITECTURE.md:173` "UI: `wind-desktop::features::beta_lab` renders the exact artifact" | **Quá mạnh — không có gì render cả.** Struct view có, producer thì không | xem dưới |
+
+**Về `beta_lab`.** Đây là ảo giác thứ tư trong cùng một thư mục, sau
+`features/skills`, `features/memory` và `features/recording`. Grep
+`BetaLabView|CandidateSummaryView|AcceptanceIntent|BetaAction` ngoài chính file định
+nghĩa ra **đúng hai hit, đều là re-export**: `features/mod.rs:12` và `lib.rs:34`.
+Không production code nào construct chúng. `ControlPlaneClient`
+(`apps/desktop/src/plane.rs:15-102`) khai 16 method, không cái nào về candidate,
+release hay baseline — nên không có wire shape để decode. Ba file kia đã tự ghi
+tình trạng này trong doc comment từ trước; `beta_lab` thì không, và `ARCHITECTURE.md:173`
+lại mô tả nó như đang chạy. Đã sửa cả hai.
+
+Điểm cần phân biệt, vì dễ đọc ngược: **bảo đảm mà `beta_lab` nêu là thật.** "UI
+không thể promote giả" không nằm ở renderer mà nằm ở
+`wind-supervisor::promotion::promote` (`apps/supervisor/src/promotion.rs:147-177` kiểm
+`actor.is_user()`, khớp identity, và khớp cả hai digest). Cái không có là *màn
+hình* để gọi tới nó. Sửa sai theo hướng kia — xoá luôn phần bảo đảm — cũng là xoá
+sự thật.
+
+**Về "renderer".** Ba owner trước đều soi `apps/desktop/src/features/` và kết
+luận sai vì giả định đó là UI. Không phải. Bằng chứng:
+
+- `scripts/build.ps1:43` gọi `build-frontend.ps1` (chạy npm) rồi `build.ps1:65` build
+  `-p wind-desktop-app --features custom-protocol`. Không có lệnh npm nào trỏ vào
+  `apps/desktop`.
+- `apps/desktop-app/tauri.conf.json:8-10` đặt `frontendDist: "dist"`,
+  `beforeBuildCommand: npm run build`; `package.json` khai `react 19.3.0`.
+- `.github/workflows/ci.yml:472` build `wind-desktop-app`; `ci.yml:481-497` đọc bytes
+  của `target\release\wind-desktop-app.exe` và assert nó chứa đúng tên file hash
+  `/assets/index-*.js` lấy từ `dist/index.html`. Đây là bằng chứng mạnh nhất:
+  renderer đi kèm binary.
+- `scripts/package-desktop.ps1` chỉ gom sidecar `wind-host` + `wind-router` rồi
+  `cargo tauri build --bundles nsis` trong `apps/desktop-app`. `wind-desktop` không
+  có trong danh sách.
+- `apps/desktop/src/main.rs:1-12` tự mô tả là CLI: `--probe` in view ra stdout, không
+  vẽ cửa sổ.
+
+`wind-desktop` **không chết** và phần view model của nó **được dùng thật** —
+`apps/desktop-app/src/core.rs:23-28` import `DeliverableView`, `MissionDraft`,
+`RunTracker`, `TaskControl`… Chỉ có thư mục `features/` là phần chưa ai dùng. Đã viết
+kết luận vào `docs/architecture/desktop-renderers.md` và nối từ `docs/README.md`;
+`cây_thư_mục.md` cũng còn liệt kê `apps/desktop-app/ui/` (đã bị xoá ở ADR-021) nên
+đã sửa luôn.
+
+**Bài học về quy trình.** Lần này mẫu là **suy ra từ tên thư mục**. `features/` trông
+như tên của một tầng UI nên cả ba owner đọc nó như UI và đếm `Beta Lab` là panel thứ
+tư, mà không mở `tauri.conf.json` để xem cửa sổ thật được dựng từ đâu. Tên thư mục
+không phải bằng chứng cấu trúc.
+
+Cách chặn: trước khi kết luận "cái này là UI", trả lời **cửa sổ người dùng mở ra
+được dựng từ đâu** — bằng cách tìm `frontendDist`, entry point, và lệnh build có
+tham chiếu tới nó. Ở đây câu trả lời dẫn thẳng ra `apps/desktop-app` và loại trừ
+`apps/desktop` ngay. Điều này cũng là lý do phần [68](#cùng-lỗi-đó-một-lần-nữa-crate-không-có-use-nghĩa-là-crate-chết)
+nói "không có `use` nghĩa là chưa ai gọi" **chưa đủ**: `skills`, `memory`, `recording`
+đều không có `use` mà vẫn bị gọi gián tiếp qua barrel `mod.rs`. Ở đây chúng *không*
+bị gọi, nhưng phải kiểm tới tận renderer mới biết — và kiểm tới đó thì ra
+`apps/desktop-app`.
+
+## Ba lan rut lai, 2026-09-28 (audit features/recording)
+
+| # | Tuyen ban sai | Thuc te |
+|---|---|---|
+| 1 | `docs/audit/inventory.py` bao `segment_ledger` khong co trong ma nguon, nen `features/CAPABILITY.toml:36` khai ten state machine bia | Sai. `SegmentLedger` co that tai `features/recording/wind-capture/src/segments/mod.rs:252`, dung production tai `src/worker/recording.rs:43,84`, va `features/ARCHITECTURE.md:68` da map dung. Nguyen nhan `found_in_capability_source: false` la script lam substring search ten snake_case trong text file `.rs` (`docs/audit/inventory.py:293-295`) — ma `segment_ledger` khong xuat hien trong file `.rs` nao. Day la **false negative cua script**, khong phai manifest stale |
+| 2 | `features/ARCHITECTURE.md` va `features/README.md` mo ta mot capability khong ton tai, ca hai sai | Sai mot nua. `features/README.md:41-46` dien dat can thac va **dung**: "The Windows Graphics Capture, WASAPI and hardware encoder backends are behind the worker's ports". `compatibility.md:3-5` con trung thuc hon — tu danh dau `NOT_RUN` cho dung nhung thu chua chay (dong 14, 19, 21). Chi `features/ARCHITECTURE.md:102-103` (claim "capture chay o tien trinh rieng") va `:107` (claim "FFmpeg khoa major 8") la claim sai |
+| 3 | `tests/system/recording/gates.rs` va `wp06_recording.rs` la bang chung end-to-end | Sai. 5 test trong `recording/gates.rs` can **khong gi** — store in-memory (`:35`), frame tu `fixture::frame_stream` (`:48`), `container::decode` la parser Rust thuan. 5 test trong `wp06_recording.rs` can FFmpeg that va dia that, nhung chung encode `testsrc2` (`features/recording/wind-capture/src/media/mod.rs:134-149`). Ca 10 deu la contract proof. Da chay ca hai: 10/10 xanh tren may nay voi FFmpeg 8.1.2 |
+
+### Bai hoc cua lan nay: khai bao phu dinh phai mo doi tuong phan
+
+Ca ba lan rut lai deu di theo **huong nghiem khac hoi thuc te** — danh gia thap chat luong tai lieu, danh gia cao muc do end-to-end cua test. Khong con so sai do doc kem, ma do khong mo doc **co che sinh ra su kien** truoc khi viet ra.
+
+Cu the, ba duong phu dinh deu bo qua mot tang:
+
+- `segment_ledger` "khong ton tai" → bo qua rang `inventory.py` dang substring snake_case nen khong resolve `segment_ledger` → `SegmentLedger`.
+- "doc sai ca hai" → bo qua `compatibility.md`, thu tai lieu trung thuc nhat trong capability, va bo qua `README.md:41-46` noi dung backend tu xuyen sau port.
+- "bang chung end-to-end" → bo qua `media/mod.rs:134-149` noi nguon hinh anh la `testsrc2`.
+
+**Quy tac them** vao quy tac 1 o tren: khi mot ket luan la **phu dinh** ("khong co", "khong ton tai", "khong phai end-to-end"), `file:line` la bat buoc **va** phai mo them co che sinh ra ket luan do. Doc `file:line` cua ket luan chi chung minh ket luan do dung mot lan, khong chung minh ket luan do dung **lan nua**.
+
+**Cau hoi chuan** truoc khi gui bao cao: *neu phu dinh nay sai, thi tang nao to ra?* Neu khong tra loi duoc bang `file:line`, do la phu dinh chua du chung minh — ghi la `CHUA XAC MINH` nhu quy trinh yeu cau.
+
+## Đính chính 2026-09-28 (lần 9): một phép cộng đúng dẫn tới một kết luận quá mạnh
+
+| # | Tuyên bố cũ | Thực tế |
+|---|---|---|
+| 1 | "**Tách file không giúp**, vì vấn đề là khối lượng fixture chứ không phải vị trí" (`docs/bench-remediation-plan.md:1256`) | Phép cộng 1212 > 969 **đúng**; kết luận **quá mạnh**. Nó chỉ tính cho *một* cách tách: giữ cả hai file test trong nav set và để 244 dòng fixture nằm trong một trong hai file — tức là fixture bị đếm lần thứ hai. Chưa ai thử đưa fixture ra `tests/support/mod.rs` (cargo chỉ coi `tests/*.rs` **ở cấp đầu** là test target, nên `support/mod.rs` không sinh target mới) rồi không đưa nó vào nav set. Làm vậy: `stream_invariants.rs` 969 → 596, context của case 2444 → **1675 < 2000**, cổng xanh 5/5, `wind-model` 205/0 |
+
+Đây là **quá mạnh, không phải sai** — đúng theo quy tắc 3 ở trên. Người đọc nên giữ
+nguyên phép cộng và bỏ kết luận.
+
+### Bài học: một con số đúng không tự mang theo phạm vi
+
+`1212 > 969` là một mệnh đề về *một cách sắp xếp file cụ thể*, được viết ra như
+một mệnh đề về *không gian sắp xếp nào*. Muốn nói "cách này không đủ" thì phải
+kiểm đủ các cách, hoặc phải nói rõ là "cách tôi thử không đủ". Câu hỏi chuẩn ở
+đây khác câu hỏi chuẩn của phủ định ở mục trên: *con số này đang đo phạm vi nào,
+và có phạm vi nào nó không đo không?*
+
+### Cùng ngày, một lần nữa: đọc `tail` của một lệnh nhiều test binary
+
+`cargo test -p wind-architecture-tests` chạy **7 binary riêng** và dừng ở binary
+đỏ đầu tiên; `... | tail` chỉ thấy binary cuối. Tôi đã kết luận "cổng dependency
+đang pass" rồi mới phát hiện nó **có** fail — phải chạy riêng
+`--test dependency_direction` mới thấy. Đây là lần thứ hai trong dự án này một
+lần đọc ở vị trí sai dẫn tới kết luận ngược hẳn.
+
+**Quy tắc thêm**: với lệnh sinh nhiều test binary, không kết luận từ `tail`/`head`.
+Chạy `--no-fail-fast` rồi lọc theo **tên test**, hoặc chạy từng `--test <name>`
+riêng. Đây là dạng thứ hai của "tin tóm tắt": `tail` là một bản tóm tắt không tự
+nói mình đã cắt mất gì.
+

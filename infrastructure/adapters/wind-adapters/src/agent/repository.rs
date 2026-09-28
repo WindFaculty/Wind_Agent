@@ -342,6 +342,13 @@ impl TurnRepository for StorageTurnRepository {
                         return Ok((TransitionResult::no_change(transition.previous), Vec::new()));
                     }
                     let mut pointers = Vec::new();
+                    if let Some(first_token_at) = request.first_token_at {
+                        ModelRequestRepository.record_first_token(
+                            tx,
+                            &request.request_id,
+                            first_token_at,
+                        )?;
+                    }
                     if request.committed {
                         ModelRequestRepository.mark_committed(tx, &request.request_id, now)?;
                     }
@@ -477,6 +484,35 @@ impl TurnRepository for StorageTurnRepository {
                 };
                 let cancelled =
                     matches!(request.outcome, FailOutcome::Finish(TurnState::Cancelled));
+                if let Some(first_token_at) = request.first_token_at {
+                    ModelRequestRepository.record_first_token(
+                        tx,
+                        &request.request_id,
+                        first_token_at,
+                    )?;
+                }
+                // A failed request still spent provider tokens. Recording them
+                // is what keeps a 362 s timeout from reading as a free failure
+                // in every cost report downstream.
+                if let Some(usage) = request.partial_usage {
+                    ModelUsageRepository.upsert(
+                        tx,
+                        &ModelUsageRow {
+                            request_id: usage.request_id,
+                            input_tokens: usage.input_tokens,
+                            output_tokens: usage.output_tokens,
+                            cache_read_tokens: usage.cache_read_tokens,
+                            cache_write_tokens: usage.cache_write_tokens,
+                            reasoning_tokens: usage.reasoning_tokens,
+                            total_tokens: usage.total_tokens,
+                            cost_usd: usage.cost_usd,
+                            cost_source: usage.cost_source,
+                            pricing_source: usage.pricing_source,
+                            pricing_version: usage.pricing_version,
+                            recorded_at: usage.recorded_at,
+                        },
+                    )?;
+                }
                 if cancelled {
                     ModelRequestRepository.cancel(tx, &request.request_id, now)?;
                 } else {

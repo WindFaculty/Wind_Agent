@@ -170,8 +170,13 @@ user action, verified by the supervisor, moves a tested artifact to stable.
 - authority: `wind-supervisor::releases`/`promotion`/`rollback`
   (`ReleaseRegistry` atomic selection, `promote` digest/identity/schema checks,
   `attempt_activation` crash recovery, `rehearse`/`rollback` with RPO/data-loss);
-- UI: `wind-desktop::features::beta_lab` renders the exact artifact and turns an
-  explicit action into an acceptance intent.
+- UI: `wind-desktop::features::beta_lab` **có hợp đồng** để hiện đúng artifact và
+  biến một hành động tường minh thành acceptance intent — nhưng **chưa có
+  producer**: `ControlPlaneClient` (`apps/desktop/src/plane.rs:15-102`) không có
+  method nào về candidate, và renderer thật (`apps/desktop-app`) không có panel
+  beta. Bảo đảm "UI không thể promote giả" là có thật, vì nó nằm ở
+  `wind-supervisor::promotion::promote` chứ không ở renderer. Chi tiết:
+  `apps/desktop/src/features/beta_lab/mod.rs`.
 
 Invariants: a candidate can write neither stable, the grader, secrets nor
 promotion records; an accepted digest that does not match the artifact blocks
@@ -192,8 +197,8 @@ Nguồn chuẩn là `CAPABILITY.toml` cạnh mỗi owner, kiểm chứng bằng
 | execution | `wind-tooling` | tool_operations, tool_attempts, tool_results, process_registry, file_checkpoints, verification_runs | `cargo test -p wind-tooling --locked` |
 | workspace | `wind-workspace` | workspaces, principals, artifacts, artifact_orphans, resource_leases | `cargo test -p wind-workspace --locked` |
 | security | `wind-security` | approval_requests, approval_decisions, resource_grants | `cargo test -p wind-security --locked` |
-| memory | `wind-memory` | memory_entries, evidence_links | `cargo test -p wind-memory --locked` |
-| skills | `wind-skills` | skill_versions, skill_installations | `cargo test -p wind-skills --locked` |
+| memory | `wind-memory` | (không; state machine in-memory, `owned_tables = []`) | `cargo test -p wind-memory --locked` |
+| skills | `wind-skills` | (không; registry in-memory, `owned_tables = []`) | `cargo test -p wind-skills --locked` |
 | evolution | `wind-evolution` | (không; candidate/experiment/proposal state machine) | `cargo test -p wind-evolution --locked` |
 | intelligence | `wind-code-intelligence` | (không; L1/L2 index là read model) | `cargo test -p wind-code-intelligence --locked` |
 | evaluation | `wind-evaluation` | (không; task/grade/regression record) | `cargo test -p wind-evaluation --locked` |
@@ -208,6 +213,22 @@ Nguồn chuẩn là `CAPABILITY.toml` cạnh mỗi owner, kiểm chứng bằng
 `infrastructure/adapters/wind-adapters` vẫn implement phần persistence/providers/tools
 của mọi capability; nó **không** giữ business authority. Đây là crate adapter tập
 trung cuối cùng còn lại và được đánh dấu `legacy` trong `CAPABILITY.toml`.
+
+### Vì sao memory và skills không có bảng
+
+Bản nháp trước đây ghi `memory_entries`, `evidence_links`, `skill_versions`,
+`skill_installations` cho hai capability này. **Bốn tên đó không tồn tại.** Cột
+`Owns (schema)` ở trên chỉ liệt kê bảng có thật trong
+`migrations/sqlite/*.sql` — 36 bảng phân biệt (`control_executions` bị `CREATE`
+hai lần ở `0007` và `0010`), không có bốn tên này. Cột đó **không** phủ hết 36
+bảng: `integration_operations` và `integration_receipts` không xuất hiện ở dòng
+nào, vì chưa xác minh được capability nào sở hữu chúng — đừng đọc bảng trên là
+danh sách đầy đủ. Cả hai manifest memory và skills cũng tự nói rõ:
+`agent/memory/CAPABILITY.toml:10` và `agent/skills/CAPABILITY.toml`
+đều là `owned_tables = []`.
+
+State machine của cả hai crate sống trong RAM, không có adapter nào persist nó.
+Đừng đọc `owned_state_machines` trong manifest là lời hứa sẽ có bảng.
 
 ## Navigation budget (contract của gate)
 

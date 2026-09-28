@@ -106,8 +106,18 @@ impl AppCore {
     }
 
     /// Write the workspace provider profile (`config/providers.toml`) for the
-    /// selected live model. The file holds a `secret://openrouter` reference,
+    /// selected live model. The file holds a `secret://<provider>` reference,
     /// never a key. Existing files are only replaced when `force` is set.
+    ///
+    /// Two shapes, chosen by whether the Router tab has saved anything:
+    ///
+    /// - **No router config**: the single `openrouter` instance below. Byte for
+    ///   byte what this function always wrote, so an onboarding-only workspace
+    ///   produces the same profile it did before the Router tab existed.
+    /// - **Router config present**: one `[[instance]]` per saved provider, the
+    ///   selected one first and the rest as `fallback_models` on it in priority
+    ///   order. `providers.toml` has no priority key, so ordering is the only
+    ///   way to express it (`routing/candidate.rs:88` walks the fallback list).
     pub fn write_provider_profile(&mut self, force: bool) -> Result<PathBuf, AppError> {
         let workspace = self.workspace_root()?;
         let config_dir = Path::new(&workspace).join("config");
@@ -117,41 +127,11 @@ impl AppCore {
             return Ok(path);
         }
         let model = self.settings.model.clone();
-        let text = format!(
-            r#"# WindAgent provider profile written by the desktop onboarding (P04).
-# The credential is a reference: the value lives in the OS credential store
-# under `secret://openrouter` and is never written here.
-
-config_version = 1
-
-[gateway]
-max_concurrent_requests = 1
-max_request_duration_ms = 300000
-max_input_tokens = 32000
-max_output_tokens = 4096
-retry_max_attempts = 3
-fallback_enabled = false
-buffer_events = 64
-
-[agent]
-model = "{model}"
-reserved_output_tokens = 2048
-safety_reserve_tokens = 256
-context_strategy = "reject"
-
-[[instance]]
-id = "openrouter"
-provider = "openrouter"
-protocol = "openrouter"
-endpoint = "https://openrouter.ai/api/v1"
-credential_ref = "secret://openrouter"
-model = "{model}"
-connect_timeout_ms = 15000
-first_token_timeout_ms = 60000
-idle_timeout_ms = 120000
-overall_timeout_ms = 300000
-"#
-        );
+        let text = if self.router_config().providers.is_empty() {
+            super::router::onboarding_profile(&model)
+        } else {
+            self.router_profile(&model)
+        };
         fs::write(&path, text)?;
         Ok(path)
     }

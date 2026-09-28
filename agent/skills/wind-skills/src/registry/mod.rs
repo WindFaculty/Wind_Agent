@@ -1,11 +1,28 @@
 //! Skill registry: install/disable/rollback with atomic events
 //! (WA08.P3.T3).
 //!
-//! The registry owns the durable installation state. Every mutation appends an
-//! event in the same call, so a crash cannot leave a version installed without
-//! its event. A running task keeps its pinned resolved set: only an emergency
-//! [`SkillRegistry::revoke`] overrides the pins, otherwise the task must
-//! checkpoint and start a new attempt.
+//! The registry owns the installation state *for the lifetime of the process*.
+//! Every mutation appends an event in the same call, so a crash cannot leave a
+//! version installed without its event — but the state is RAM, not a table: no
+//! `migrations/sqlite/*.sql` creates a skill table, so everything is lost when
+//! the process exits.
+//!
+//! The intended contract for a pinned set is: a running task keeps its pinned
+//! resolved set, and only an emergency [`SkillRegistry::revoke`] overrides the
+//! pins, otherwise the task must checkpoint and start a new attempt. **No task
+//! holds a pin set today** — [`SkillRegistry::effective_pins`] has no caller
+//! outside tests. Treat it as the rule a future caller must uphold, not a
+//! running guarantee. See the "Wiring status" section in `lib.rs`.
+//!
+//! Two transitions are deliberately *not* symmetric, because a symmetric pair
+//! is a way around a safety gate:
+//!
+//! * [`SkillRegistry::revoke`] outranks everything. Neither
+//!   [`SkillRegistry::rollback`], [`SkillRegistry::enable`] nor
+//!   [`SkillRegistry::install`] can undo it — only an operator can.
+//! * [`SkillRegistry::disable`] then [`SkillRegistry::enable`] returns a
+//!   package to the status it held before, so the round trip is not a route
+//!   from beta staging to a stable install.
 
 use std::collections::BTreeMap;
 
@@ -47,6 +64,12 @@ pub struct SkillInstallation {
     pub installed_at_ms: u64,
     #[serde(default)]
     pub reason: Option<String>,
+    /// The status this record held before it was disabled. `enable` restores
+    /// it, so a staged beta returns to beta instead of being promoted to a
+    /// stable install. `None` means "was not disabled" — or that the record
+    /// predates this field, in which case `enable` refuses rather than guess.
+    #[serde(default)]
+    pub previous_status: Option<InstallationStatus>,
 }
 
 /// An append-only registry event.
@@ -111,36 +134,108 @@ impl SkillRegistry {
 
     /// Install (or upgrade) a validated skill. A downgrade must go through
     /// [`SkillRegistry::rollback`].
+    ///
+    /// Fail-closed on permissions: a manifest that declares any permission is
+    /// rejected, because this entry point carries no evidence that the grant
+    /// exists. Use [`SkillRegistry::install_granted`] for such a package.
     pub fn install(
         &mut self,
         manifest: &SkillManifest,
         at_ms: u64,
     ) -> Result<&SkillInstallation, SkillError> {
-        self.install_with(manifest, InstallationStatus::Installed, at_ms, "installed")
+        self.install_granted(manifest, &[], at_ms)
+    }
+
+    /// Install a package whose every declared permission the caller lists in
+    /// `granted`. A permission outside that set aborts the install: a skill
+    /// never widens an effective grant by being written down.
+    ///
+    /// `granted` is the caller's *attestation*, not a verified grant. This
+    /// registry holds no grant store, so it cannot confirm the grant exists —
+    /// a caller that passes `&manifest.permissions` passes the check. What the
+    /// check buys is that the registry never silently records a permission as
+    /// installable on its own authority: someone has to say out loud which
+    /// grants they are relying on, and that list is what a reviewer audits.
+    /// The authority that actually issues a grant lives outside this crate, so
+    /// do not read a successful `install_granted` as "the grant was verified".
+    pub fn install_granted(
+        &mut self,
+        manifest: &SkillManifest,
+        granted: &[&str],
+        at_ms: u64,
+    ) -> Result<&SkillInstallation, SkillError> {
+        self.install_with(
+            manifest,
+            InstallationStatus::Installed,
+            granted,
+            at_ms,
+            "installed",
+        )
     }
 
     /// Stage a generated package for beta; it is not a stable install.
+    ///
+    /// Staging deliberately does not consult a grant set: beta is the stage a
+    /// package occupies *before* its permissions are granted.
     pub fn stage_beta(
         &mut self,
         manifest: &SkillManifest,
         at_ms: u64,
     ) -> Result<&SkillInstallation, SkillError> {
-        self.install_with(manifest, InstallationStatus::Beta, at_ms, "staged beta")
+        self.install_with(
+            manifest,
+            InstallationStatus::Beta,
+            &[],
+            at_ms,
+            "staged beta",
+        )
     }
 
     fn install_with(
         &mut self,
         manifest: &SkillManifest,
         status: InstallationStatus,
+        granted: &[&str],
         at_ms: u64,
         detail: &str,
     ) -> Result<&SkillInstallation, SkillError> {
         manifest.validate()?;
+        // A stable install must not carry a permission the caller cannot show
+        // a grant for. Beta is exempt: it is not a stable install.
+        if status == InstallationStatus::Installed {
+            let ungranted: Vec<String> = manifest
+                .permissions
+                .iter()
+                .filter(|permission| !granted.contains(&permission.as_str()))
+                .cloned()
+                .collect();
+            if !ungranted.is_empty() {
+                return Err(SkillError::PermissionNotGranted {
+                    skill: manifest.id.clone(),
+                    permissions: ungranted,
+                });
+            }
+        }
         if let Some(existing) = self.current.get(&manifest.id) {
             if existing.status == InstallationStatus::Revoked {
                 return Err(SkillError::IllegalState {
                     skill: manifest.id.clone(),
                     detail: "a revoked skill must be re-enabled by an operator".to_string(),
+                });
+            }
+            // A disable is an operator decision, so installing over one would
+            // undo it without anyone deciding to. It would also promote the
+            // record to whatever status this call carries, which is exactly
+            // the promotion the `disable` -> `enable` round trip exists to
+            // prevent: `enable` restores the *previous* status, and install
+            // never reads it. Refuse before touching history, so a refused
+            // install leaves the registry and its event log untouched.
+            if existing.status == InstallationStatus::Disabled {
+                return Err(SkillError::IllegalState {
+                    skill: manifest.id.clone(),
+                    detail: "this skill is disabled; enable it to restore the status it \
+                             held before, or reinstall it deliberately"
+                        .to_string(),
                 });
             }
             if let (Some(old), Some(new)) = (
@@ -163,6 +258,7 @@ impl SkillRegistry {
             status,
             installed_at_ms: at_ms,
             reason: None,
+            previous_status: None,
         };
         self.current.insert(manifest.id.clone(), installation);
         self.record(
@@ -176,6 +272,9 @@ impl SkillRegistry {
     }
 
     /// Disable an installed skill; it stays on disk but is not resolved.
+    ///
+    /// The status being left behind is recorded so [`SkillRegistry::enable`]
+    /// can return the package to where it was rather than to `Installed`.
     pub fn disable(
         &mut self,
         id: &str,
@@ -194,6 +293,9 @@ impl SkillRegistry {
                     detail: "a revoked skill cannot be disabled".to_string(),
                 });
             }
+            if installation.status != InstallationStatus::Disabled {
+                installation.previous_status = Some(installation.status);
+            }
             installation.status = InstallationStatus::Disabled;
             installation.reason = Some(reason.clone());
             installation.version.clone()
@@ -202,7 +304,9 @@ impl SkillRegistry {
         Ok(())
     }
 
-    /// Re-enable a disabled skill.
+    /// Re-enable a disabled skill, restoring the status it held before it was
+    /// disabled. A staged beta returns to `Beta`; it is never promoted to a
+    /// stable install by the round trip.
     pub fn enable(&mut self, id: &str, at_ms: u64) -> Result<(), SkillError> {
         let version = {
             let installation = self
@@ -215,7 +319,21 @@ impl SkillRegistry {
                     detail: "only a disabled skill can be enabled".to_string(),
                 });
             }
-            installation.status = InstallationStatus::Installed;
+            // Fail-closed: `None` means this record never recorded what it was
+            // before it was disabled — a store written before the field existed.
+            // Guessing `Installed` here would promote an unknown record to a
+            // stable install, which is the one promotion this round trip exists
+            // to prevent. Unknown stays unknown; an operator reinstalls.
+            let previous = installation.previous_status.take().ok_or_else(|| {
+                SkillError::IllegalState {
+                    skill: id.to_string(),
+                    detail: "this record has no previous_status, so the status it \
+                             held before it was disabled is unknown; it cannot be \
+                             enabled by guessing. Reinstall the package."
+                        .to_string(),
+                }
+            })?;
+            installation.status = previous;
             installation.reason = None;
             installation.version.clone()
         };
@@ -224,29 +342,57 @@ impl SkillRegistry {
     }
 
     /// Roll back to a previously installed version.
+    ///
+    /// The restored record keeps the status that version held when it was
+    /// installed, so rolling back cannot promote a staged beta to stable.
+    /// A revoked skill has no rollback: the emergency revoke outranks every
+    /// other transition and only an operator can clear it.
     pub fn rollback(
         &mut self,
         id: &str,
         target_version: &str,
         at_ms: u64,
     ) -> Result<&SkillInstallation, SkillError> {
+        // Fail closed *before* touching history, so a refused rollback leaves
+        // the registry and its event log exactly as they were.
+        let current = self
+            .current
+            .get(id)
+            .cloned()
+            .ok_or_else(|| SkillError::NotFound(id.to_string()))?;
+        if current.status == InstallationStatus::Revoked {
+            return Err(SkillError::IllegalState {
+                skill: id.to_string(),
+                detail: "a revoked skill cannot be rolled back; an operator must re-enable it"
+                    .to_string(),
+            });
+        }
         let target = self
             .history
             .iter()
             .find(|entry| entry.id == id && entry.version == target_version)
             .cloned()
             .ok_or_else(|| SkillError::NotFound(format!("{id}@{target_version}")))?;
-        let current = self
-            .current
-            .get(id)
-            .cloned()
-            .ok_or_else(|| SkillError::NotFound(id.to_string()))?;
+        // A disabled target would be restored as a record that nothing can
+        // move again: `enable` refuses a record with no `previous_status`
+        // rather than guess one, and `install` will not walk past a disable.
+        // Refusing here keeps rollback from manufacturing that dead end.
+        if target.status == InstallationStatus::Disabled {
+            return Err(SkillError::IllegalState {
+                skill: id.to_string(),
+                detail: "that version was recorded while disabled, so restoring it would \
+                         leave a record no transition can move; install it deliberately \
+                         instead"
+                    .to_string(),
+            });
+        }
         self.history
             .retain(|entry| !(entry.id == id && entry.version == target_version));
         self.history.push(current);
         let restored = SkillInstallation {
-            status: InstallationStatus::Installed,
+            status: target.status,
             reason: None,
+            previous_status: None,
             ..target
         };
         self.current.insert(id.to_string(), restored);
@@ -260,7 +406,9 @@ impl SkillRegistry {
         Ok(self.current.get(id).expect("just inserted"))
     }
 
-    /// Emergency revoke. A running task's pins are overridden immediately.
+    /// Emergency revoke, and terminal: no other transition undoes it. A running
+    /// task's pins would be overridden immediately — no task holds pins today
+    /// (see the wiring status in `lib.rs`).
     pub fn revoke(
         &mut self,
         id: &str,
@@ -275,6 +423,7 @@ impl SkillRegistry {
                 .ok_or_else(|| SkillError::NotFound(id.to_string()))?;
             installation.status = InstallationStatus::Revoked;
             installation.reason = Some(reason.clone());
+            installation.previous_status = None;
             installation.version.clone()
         };
         self.record(RegistryEventKind::Revoked, id, &version, at_ms, &reason);
@@ -316,79 +465,4 @@ impl SkillRegistry {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::manifest::tests::base_manifest;
-
-    fn install(registry: &mut SkillRegistry, version: &str, at_ms: u64) {
-        let mut manifest = base_manifest("demo");
-        manifest.version = version.to_string();
-        registry.install(&manifest, at_ms).unwrap();
-    }
-
-    #[test]
-    fn install_then_disable_records_events() {
-        let mut registry = SkillRegistry::new();
-        install(&mut registry, "1.0.0", 1);
-        assert_eq!(
-            registry.get("demo").unwrap().status,
-            InstallationStatus::Installed
-        );
-        registry.disable("demo", 2, "operator").unwrap();
-        assert_eq!(
-            registry.get("demo").unwrap().status,
-            InstallationStatus::Disabled
-        );
-        assert_eq!(registry.events().len(), 2);
-        assert_eq!(registry.events()[1].kind, RegistryEventKind::Disabled);
-    }
-
-    #[test]
-    fn a_downgrade_requires_rollback() {
-        let mut registry = SkillRegistry::new();
-        install(&mut registry, "1.0.0", 1);
-        install(&mut registry, "2.0.0", 2);
-        let mut old = base_manifest("demo");
-        old.version = "1.0.0".to_string();
-        assert!(matches!(
-            registry.install(&old, 3),
-            Err(SkillError::IllegalState { .. })
-        ));
-        registry.rollback("demo", "1.0.0", 4).unwrap();
-        assert_eq!(registry.get("demo").unwrap().version, "1.0.0");
-        assert_eq!(
-            registry.events().last().unwrap().kind,
-            RegistryEventKind::RolledBack
-        );
-    }
-
-    #[test]
-    fn revoke_overrides_a_running_tasks_pins() {
-        let mut registry = SkillRegistry::new();
-        install(&mut registry, "1.0.0", 1);
-        let pin = SkillPin {
-            id: "demo".to_string(),
-            version: "1.0.0".to_string(),
-            digest: "d".to_string(),
-        };
-        let effective = registry.effective_pins(std::slice::from_ref(&pin));
-        assert_eq!(effective.active, vec![pin.clone()]);
-        assert!(effective.revoked.is_empty());
-
-        registry.revoke("demo", 2, "emergency").unwrap();
-        let effective = registry.effective_pins(std::slice::from_ref(&pin));
-        assert!(effective.active.is_empty());
-        assert_eq!(effective.revoked, vec!["demo".to_string()]);
-    }
-
-    #[test]
-    fn beta_staging_is_not_a_stable_install() {
-        let mut registry = SkillRegistry::new();
-        let manifest = base_manifest("demo");
-        registry.stage_beta(&manifest, 1).unwrap();
-        assert_eq!(
-            registry.get("demo").unwrap().status,
-            InstallationStatus::Beta
-        );
-    }
-}
+mod tests;

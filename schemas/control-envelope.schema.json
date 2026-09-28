@@ -45,6 +45,7 @@
         "task_subscribe",
         "settings_get",
         "grants_get",
+        "usage_get",
         "credential_put",
         "credential_status",
         "credential_delete",

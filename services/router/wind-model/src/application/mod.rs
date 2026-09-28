@@ -8,6 +8,8 @@ pub mod error;
 pub mod gateway;
 pub mod limits;
 pub mod metrics;
+pub mod timeout_gate;
+pub mod worker_support;
 
 pub use config::{GatewayConfig, GatewayLimits, ProviderInstanceConfig, RetryPolicy};
 pub use error::{preflight_error, AttemptRecord, FailurePhase, GatewayError};

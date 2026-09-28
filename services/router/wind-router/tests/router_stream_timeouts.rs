@@ -4,9 +4,10 @@
 //! The six mandatory scenarios:
 //!
 //! 1. a continuous reasoning stream longer than the legacy 120s cap completes
-//!    when the budget allows it (reasoning deltas are progress)
+//!    when the budget allows it (reasoning deltas keep the idle bound
+//!    satisfied, and the first-token bound is sized above the reasoning phase)
 //! 2. a provider that only sends internal/heartbeat events never produces a
-//!    useful chunk -> `FirstMeaningfulEventTimeout`
+//!    visible chunk -> `FirstVisibleOutputTimeout`
 //! 3. a stream that emits a few tokens then stalls -> `StreamIdleTimeout`
 //! 4. a quota wait that leaves less than the minimum viable budget does not
 //!    open a physical attempt -> immediate `Expired`
@@ -311,10 +312,12 @@ async fn continuous_reasoning_past_the_legacy_120s_cap_completes() {
     });
 
     // The legacy cap was 120s; the reasoning attempt ceiling is 360s, and
-    // reasoning deltas keep the idle bound satisfied.
+    // reasoning deltas keep the idle bound satisfied. The first-token bound is
+    // a different question — "has the user seen a token yet" — so it is sized
+    // above the 130s reasoning phase instead of being satisfied by it.
     let profile = TimeoutProfile {
         attempt_timeout_ms: 360_000,
-        first_meaningful_event_timeout_ms: 10_000,
+        first_visible_output_timeout_ms: 300_000,
         stream_idle_timeout_ms: 5_000,
         ..TimeoutProfile::default()
     };
@@ -349,11 +352,11 @@ async fn continuous_reasoning_past_the_legacy_120s_cap_completes() {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Heartbeats alone never satisfy the first meaningful event bound
+// 2. Heartbeats alone never satisfy the first visible output bound
 // ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn heartbeat_without_progress_triggers_first_meaningful_event_timeout() {
+async fn heartbeat_without_progress_triggers_first_visible_output_timeout() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("router.db");
 
@@ -375,7 +378,7 @@ async fn heartbeat_without_progress_triggers_first_meaningful_event_timeout() {
 
     let profile = TimeoutProfile {
         attempt_timeout_ms: 5_000,
-        first_meaningful_event_timeout_ms: 150,
+        first_visible_output_timeout_ms: 150,
         stream_idle_timeout_ms: 400,
         ..TimeoutProfile::default()
     };
@@ -402,7 +405,7 @@ async fn heartbeat_without_progress_triggers_first_meaningful_event_timeout() {
     let diagnostics = terminal
         .timeout_diagnostics()
         .expect("a typed timeout is recorded");
-    assert_eq!(diagnostics.kind, TimeoutKind::FirstMeaningfulEventTimeout);
+    assert_eq!(diagnostics.kind, TimeoutKind::FirstVisibleOutputTimeout);
     assert_eq!(diagnostics.reasoning_chunks_count, 0);
     assert_eq!(diagnostics.content_chunks_count, 0);
     assert!(
@@ -412,6 +415,10 @@ async fn heartbeat_without_progress_triggers_first_meaningful_event_timeout() {
     assert!(
         diagnostics.first_meaningful_chunk_at_utc.is_none(),
         "no useful chunk ever arrived"
+    );
+    assert!(
+        diagnostics.first_visible_output_at_utc.is_none(),
+        "no text or tool chunk ever arrived either"
     );
     assert!(diagnostics.elapsed_ms >= 150, "{}", diagnostics.elapsed_ms);
 }
@@ -449,7 +456,7 @@ async fn stalled_stream_triggers_stream_idle_timeout() {
 
     let profile = TimeoutProfile {
         attempt_timeout_ms: 10_000,
-        first_meaningful_event_timeout_ms: 1_000,
+        first_visible_output_timeout_ms: 1_000,
         stream_idle_timeout_ms: 150,
         ..TimeoutProfile::default()
     };
@@ -627,7 +634,7 @@ async fn timeouts_are_explained_by_kind_and_timestamps() {
 
     let profile = TimeoutProfile {
         attempt_timeout_ms: 10_000,
-        first_meaningful_event_timeout_ms: 1_000,
+        first_visible_output_timeout_ms: 1_000,
         stream_idle_timeout_ms: 150,
         ..TimeoutProfile::default()
     };
@@ -702,7 +709,7 @@ async fn task_deadline_bounds_a_long_running_attempt() {
     // deadline is the task deadline, and the attempt is opened then stopped.
     let profile = TimeoutProfile {
         attempt_timeout_ms: 60_000,
-        first_meaningful_event_timeout_ms: 5_000,
+        first_visible_output_timeout_ms: 5_000,
         stream_idle_timeout_ms: 5_000,
         min_viable_attempt_budget_ms: 50,
         ..TimeoutProfile::default()
@@ -761,8 +768,11 @@ async fn attempt_ceiling_stops_an_endlessly_progressing_stream() {
 
     let profile = TimeoutProfile {
         attempt_timeout_ms: 200,
-        first_meaningful_event_timeout_ms: 1_000,
-        stream_idle_timeout_ms: 1_000,
+        // Both whole-attempt bounds are deliberately above the 200ms ceiling:
+        // this stream never emits a visible token, and the point of the test is
+        // that the attempt ceiling — not the token bound — is what stops it.
+        first_visible_output_timeout_ms: 5_000,
+        stream_idle_timeout_ms: 5_000,
         ..TimeoutProfile::default()
     };
     let service = Arc::new(
@@ -784,6 +794,100 @@ async fn attempt_ceiling_stops_an_endlessly_progressing_stream() {
     let diagnostics = terminal.timeout_diagnostics().expect("typed timeout");
     assert_eq!(diagnostics.kind, TimeoutKind::AttemptDurationTimeout);
     assert!(diagnostics.reasoning_chunks_count > 0);
+}
+
+// ---------------------------------------------------------------------------
+// A reasoning-only stream is stopped by the first-token bound, not the idle one
+// ---------------------------------------------------------------------------
+
+/// The end-to-end half of the `is_meaningful_event` / `is_visible_output_event`
+/// split. Thinking keeps the idle timer satisfied forever, so before the split
+/// the first-token bound could never fire and the request ran until the attempt
+/// ceiling. The verdict here must name the reason the user would recognise:
+/// nothing was ever shown.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reasoning_only_stream_dies_of_the_first_visible_output_timeout() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("router.db");
+
+    let clock = Arc::new(AcceleratedClock::default());
+    let backend = FnBackend::new({
+        let clock = Arc::clone(&clock);
+        move |request, consumer, cancel| {
+            emit_started(consumer, request);
+            // 2s of simulated thinking, a delta every 50ms: the widest gap is
+            // 50ms against a 5s idle bound, so idle is never in play.
+            for index in 0..40 {
+                clock.advance(50);
+                emit(
+                    consumer,
+                    ModelStreamEvent::ReasoningDelta {
+                        text: format!("think {index}"),
+                    },
+                );
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            let give_up = Instant::now() + Duration::from_secs(5);
+            while !cancel.is_cancelled() && Instant::now() < give_up {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(cancelled())
+        }
+    });
+
+    let profile = TimeoutProfile {
+        attempt_timeout_ms: 60_000,
+        first_visible_output_timeout_ms: 1_000,
+        stream_idle_timeout_ms: 5_000,
+        ..TimeoutProfile::default()
+    };
+    let injected: Arc<dyn RouterClock> = clock.clone();
+    let service = Arc::new(
+        RouterService::open(Arc::new(backend), None, &db)
+            .unwrap()
+            .with_pool(single_key_pool())
+            .with_clock(injected)
+            .with_timeout_profile(profile),
+    );
+
+    service
+        .submit(&create_request(
+            "mreq_thinking",
+            "idem-thinking",
+            Some(60_000),
+        ))
+        .unwrap();
+
+    let terminal = wait_for(&service, "mreq_thinking", |status| {
+        status.state.is_terminal()
+    })
+    .await;
+    assert_eq!(terminal.state, RequestState::Failed);
+    let diagnostics = terminal
+        .timeout_diagnostics()
+        .expect("a typed timeout is recorded");
+    assert_eq!(
+        diagnostics.kind,
+        TimeoutKind::FirstVisibleOutputTimeout,
+        "nothing visible ever arrived; a stall is not what happened here"
+    );
+    assert!(
+        diagnostics.reasoning_chunks_count > 0,
+        "the model was thinking"
+    );
+    assert!(
+        diagnostics.first_meaningful_chunk_at_utc.is_some(),
+        "…and thinking counts as progress"
+    );
+    assert!(
+        diagnostics.first_visible_output_at_utc.is_none(),
+        "…but never as visible output"
+    );
+    assert!(
+        diagnostics.elapsed_ms >= 1_000,
+        "{}",
+        diagnostics.elapsed_ms
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -810,7 +914,7 @@ async fn a_worker_that_ignores_cancellation_is_abandoned_after_the_grace() {
 
     let profile = TimeoutProfile {
         attempt_timeout_ms: 5_000,
-        first_meaningful_event_timeout_ms: 1_000,
+        first_visible_output_timeout_ms: 1_000,
         stream_idle_timeout_ms: 100,
         transport_cleanup_grace_ms: 100,
         ..TimeoutProfile::default()
@@ -941,7 +1045,7 @@ fn the_timeout_taxonomy_has_exactly_six_kinds() {
     assert!(TimeoutKind::QueueTimeout.is_deadline_exhaustion());
     assert!(TimeoutKind::QuotaWaitTimeout.is_deadline_exhaustion());
     assert!(TimeoutKind::LogicalDeadlineExceeded.is_deadline_exhaustion());
-    assert!(!TimeoutKind::FirstMeaningfulEventTimeout.is_deadline_exhaustion());
+    assert!(!TimeoutKind::FirstVisibleOutputTimeout.is_deadline_exhaustion());
     assert!(!TimeoutKind::StreamIdleTimeout.is_deadline_exhaustion());
     assert!(!TimeoutKind::AttemptDurationTimeout.is_deadline_exhaustion());
 }

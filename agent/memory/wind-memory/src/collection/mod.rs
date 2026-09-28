@@ -1,9 +1,35 @@
 //! Run-evidence collection (WA08.P1).
 //!
-//! A [`RunEvidenceBundle`] is the durable, redacted record of one run. The
+//! A [`RunEvidenceBundle`] is the redacted record of one attempt. The
 //! [`EvidenceCollector`] fills it after a terminal or interrupted run and is
-//! idempotent per `(run_id, bundle_version)`: collecting the same run again
-//! returns the stored bundle and never re-adds records or cost.
+//! idempotent per `(run_id, attempt_id, bundle_version)`: re-delivering the same
+//! attempt returns the stored bundle and never re-adds records or cost, while a
+//! new `attempt_id` is a real retry and is recorded on its own, reported with
+//! [`CollectionOutcome::cost_recorded`] = `true`.
+//!
+//! ## No production caller
+//!
+//! The collector is filled by nobody on the turn path. The only importer of
+//! `wind_memory::collection` outside this crate is
+//! `tests/system/memory_skills/gates.rs:20`. It is also in-memory only — the
+//! bundles live in `EvidenceCollector::bundles`, one `BTreeMap` — and survive no
+//! restart.
+//!
+//! ## Retention is the caller's job — there is no bound here
+//!
+//! [`EvidenceCollector::bundles`] has **no capacity limit, no prune and no
+//! `remove`** (see the `impl` block: `new`, `len`, `is_empty`, `bundle`,
+//! `bundles`, `collect` — that is all). Every distinct
+//! `(run_id, attempt_id, bundle_version)` adds one entry and it stays until the
+//! collector is dropped. Putting `attempt_id` in the key therefore made the map
+//! grow with *retries* rather than only with runs, which is the intended fix —
+//! a retry is real evidence — but the map is still unbounded. A caller that
+//! keeps one collector for a long-lived process must drop or replace it; nothing
+//! in this crate will do that for them.
+//!
+//! [`CollectionOutcome::cost_recorded`] is a per-call flag, **not** an
+//! accumulator: this crate keeps no running cost total, so "every new attempt
+//! is recorded" costs one map entry, not an ever-growing number.
 
 pub mod privacy;
 pub mod queue;
@@ -14,7 +40,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub use privacy::{redact, Classification, Redaction};
-pub use queue::{Admission, LearningBudget, LearningQueue, LearningRequest, LearningTrigger};
+pub use queue::{Admission, LearningBudget, LearningQueue, LearningRequest, QueueTrigger};
 pub use retention::{ArtifactRetention, HolderKind, RetentionHold};
 
 /// Version of the bundle schema itself.
@@ -177,6 +203,11 @@ pub struct RunEvidenceBundle {
     pub status: BundleStatus,
     pub classification: Classification,
     /// `true` when redaction replaced something in this bundle.
+    ///
+    /// This reports only that [`redact`] matched a marker or credential prefix
+    /// it knows. It is **not** a statement that the bundle is secret-free:
+    /// `false` means "nothing matched", not "nothing sensitive is here". See
+    /// the `privacy` module doc for what the matcher does not cover.
     pub redacted: bool,
     /// Fields the collector could not observe.
     #[serde(default)]
@@ -247,9 +278,15 @@ pub struct RunSignals {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CollectionOutcome {
     pub bundle: RunEvidenceBundle,
-    /// `true` when this `(run_id, bundle_version)` was already collected.
+    /// `true` when this `(run_id, attempt_id, bundle_version)` was already
+    /// collected. A different `attempt_id` is a different key, so a genuine
+    /// retry is a first collection, not a duplicate.
     pub duplicate: bool,
     /// `false` on a duplicate; the cost is not counted twice.
+    ///
+    /// This is a flag for *this call only*. The collector holds no running cost
+    /// total and never sums anything, so a caller must not read a sequence of
+    /// `true` values as a growing charge.
     pub cost_recorded: bool,
 }
 
@@ -257,7 +294,14 @@ pub struct CollectionOutcome {
 /// concern; this collector owns the idempotency rule.
 #[derive(Debug, Clone, Default)]
 pub struct EvidenceCollector {
-    bundles: BTreeMap<(String, u32), RunEvidenceBundle>,
+    /// Keyed by `(run_id, attempt_id, bundle_version)`. `attempt_id` must be
+    /// part of the key: it is the only thing that distinguishes a genuine retry
+    /// of the same run from a re-delivery of the same attempt, and dropping it
+    /// would report the retry as a duplicate and discard its evidence.
+    ///
+    /// Unbounded: there is no cap, no prune and no `remove`. `collect` only
+    /// inserts. See the module doc, "Retention is the caller's job".
+    bundles: BTreeMap<(String, String, u32), RunEvidenceBundle>,
 }
 
 impl EvidenceCollector {
@@ -273,18 +317,30 @@ impl EvidenceCollector {
         self.bundles.is_empty()
     }
 
-    pub fn bundle(&self, run_id: &str, bundle_version: u32) -> Option<&RunEvidenceBundle> {
-        self.bundles.get(&(run_id.to_string(), bundle_version))
+    pub fn bundle(
+        &self,
+        run_id: &str,
+        attempt_id: &str,
+        bundle_version: u32,
+    ) -> Option<&RunEvidenceBundle> {
+        self.bundles
+            .get(&(run_id.to_string(), attempt_id.to_string(), bundle_version))
     }
 
     pub fn bundles(&self) -> Vec<RunEvidenceBundle> {
         self.bundles.values().cloned().collect()
     }
 
-    /// Collect one run. Re-collecting the same `(run_id, bundle_version)`
-    /// returns the stored bundle with `duplicate = true`.
+    /// Collect one attempt. Re-collecting the same
+    /// `(run_id, attempt_id, bundle_version)` returns the stored bundle with
+    /// `duplicate = true`; a different `attempt_id` is a new attempt and is
+    /// recorded and charged separately.
     pub fn collect(&mut self, signals: RunSignals) -> CollectionOutcome {
-        let key = (signals.run_id.clone(), signals.bundle_version);
+        let key = (
+            signals.run_id.clone(),
+            signals.attempt_id.clone(),
+            signals.bundle_version,
+        );
         if let Some(existing) = self.bundles.get(&key) {
             return CollectionOutcome {
                 bundle: existing.clone(),
@@ -333,7 +389,11 @@ impl EvidenceCollector {
             excluded.push("model.private_chain_of_thought".to_string());
         }
 
-        let (feedback, feedback_redacted) = redact_feedback(signals.feedback);
+        let (feedback, verdict, receipts, free_text_redacted) = redact_free_text(
+            signals.feedback,
+            signals.verdict,
+            signals.receipts,
+        );
         let mut classification = signals
             .classification_hint
             .unwrap_or(Classification::Internal);
@@ -355,16 +415,16 @@ impl EvidenceCollector {
             spec: signals.spec,
             versions: signals.versions,
             revisions: signals.revisions,
-            receipts: signals.receipts,
+            receipts,
             model_requests: signals.model_requests,
             artifacts: signals.artifacts,
             cost: signals.cost,
             timing: signals.timing,
-            verdict: signals.verdict,
+            verdict,
             feedback,
             status,
             classification,
-            redacted: feedback_redacted,
+            redacted: free_text_redacted,
             unknown_fields: unknown,
             excluded_private_fields: excluded,
         };
@@ -383,22 +443,58 @@ fn push_unknown(unknown: &mut Vec<String>, field: &str, missing: bool) {
     }
 }
 
-fn redact_feedback(feedback: Vec<FeedbackNote>) -> (Vec<FeedbackNote>, bool) {
+/// Redact every model/provider-authored free-text field that is persisted
+/// verbatim.
+///
+/// `feedback.text`, `verdict.detail` and `receipts[].diagnostics` are all
+/// prose written by the model or the provider, landing in the bundle as-is, so
+/// all three pass through [`redact`]. Returns the rewritten values and whether
+/// anything was replaced.
+///
+/// The boundary is authorship, not "is it a string". `spec.criteria` and
+/// `spec.constraints` are persisted verbatim too and are *not* redacted,
+/// because they are the operator's acceptance criteria: rewriting them would
+/// change what the run is being judged against, and an evidence bundle whose
+/// criteria no longer match the spec it was collected against is worse than one
+/// holding a string that looked like a secret. A caller that puts
+/// model-authored text in `spec` is misusing the field, not relying on this
+/// function.
+fn redact_free_text(
+    feedback: Vec<FeedbackNote>,
+    verdict: Option<VerdictEvidence>,
+    receipts: Vec<ReceiptSummary>,
+) -> (Vec<FeedbackNote>, Option<VerdictEvidence>, Vec<ReceiptSummary>, bool) {
     let mut any = false;
-    let redacted: Vec<FeedbackNote> = feedback
+    let mut redact_field = |value: &mut String| {
+        let result = redact(value);
+        if result.redacted > 0 {
+            any = true;
+        }
+        *value = result.text;
+    };
+
+    let feedback: Vec<FeedbackNote> = feedback
         .into_iter()
-        .map(|note| {
-            let result = redact(&note.text);
-            if result.redacted > 0 {
-                any = true;
-            }
-            FeedbackNote {
-                author: note.author,
-                text: result.text,
-            }
+        .map(|mut note| {
+            redact_field(&mut note.text);
+            note
         })
         .collect();
-    (redacted, any)
+
+    let verdict = verdict.map(|mut verdict| {
+        redact_field(&mut verdict.detail);
+        verdict
+    });
+
+    let receipts: Vec<ReceiptSummary> = receipts
+        .into_iter()
+        .map(|mut receipt| {
+            redact_field(&mut receipt.diagnostics);
+            receipt
+        })
+        .collect();
+
+    (feedback, verdict, receipts, any)
 }
 
 #[cfg(test)]
@@ -500,6 +596,78 @@ mod tests {
     }
 
     #[test]
+    fn verdict_detail_and_receipt_diagnostics_are_redacted() {
+        let mut collector = EvidenceCollector::new();
+        let mut input = signals("run_leak");
+        input.verdict = Some(VerdictEvidence {
+            outcome: "FAILED".to_string(),
+            detail: "provider rejected api_key=sk-live-12345abc".to_string(),
+        });
+        input.receipts[0].diagnostics = "sent AKIAIOSFODNN7EXAMPLE upstream".to_string();
+
+        let bundle = collector.collect(input).bundle;
+        let detail = &bundle.verdict.as_ref().unwrap().detail;
+        assert!(
+            !detail.contains("sk-live-12345abc"),
+            "verdict detail is free text and must not be persisted verbatim"
+        );
+        assert!(
+            !bundle.receipts[0].diagnostics.contains("AKIAIOSFODNN7EXAMPLE"),
+            "receipt diagnostics is free text and must not be persisted verbatim"
+        );
+        assert!(
+            bundle.redacted,
+            "the bundle must record that redaction replaced something"
+        );
+    }
+
+    #[test]
+    fn a_second_attempt_of_the_same_run_is_not_a_duplicate() {
+        let mut collector = EvidenceCollector::new();
+
+        let mut first = signals("run_1");
+        first.attempt_id = "att_1".to_string();
+        first.bundle_version = 1;
+        first.verdict = Some(VerdictEvidence {
+            outcome: "FAILED".to_string(),
+            detail: "transient".to_string(),
+        });
+        let outcome = collector.collect(first);
+        assert!(!outcome.duplicate);
+        assert!(outcome.cost_recorded);
+
+        // A genuine retry: same run, same bundle version, different attempt.
+        let mut retry = signals("run_1");
+        retry.attempt_id = "att_2".to_string();
+        retry.bundle_version = 1;
+        retry.verdict = Some(VerdictEvidence {
+            outcome: "SUCCEEDED".to_string(),
+            detail: "worked on the second attempt".to_string(),
+        });
+        let outcome = collector.collect(retry);
+        assert!(
+            !outcome.duplicate,
+            "attempt_id distinguishes two real attempts of one run"
+        );
+        assert!(outcome.cost_recorded, "a real attempt still costs");
+        assert_eq!(collector.len(), 2, "both attempts are kept as evidence");
+        assert_eq!(outcome.bundle.attempt_id, "att_2");
+        assert_eq!(
+            outcome.bundle.verdict.as_ref().unwrap().outcome,
+            "SUCCEEDED"
+        );
+
+        // Re-collecting the very same attempt is still idempotent.
+        let mut again = signals("run_1");
+        again.attempt_id = "att_2".to_string();
+        again.bundle_version = 1;
+        let outcome = collector.collect(again);
+        assert!(outcome.duplicate);
+        assert!(!outcome.cost_recorded);
+        assert_eq!(collector.len(), 2);
+    }
+
+    #[test]
     fn a_sensitive_source_is_not_shareable() {
         let mut collector = EvidenceCollector::new();
         let mut input = signals("run_sensitive");
@@ -507,5 +675,32 @@ mod tests {
         let bundle = collector.collect(input).bundle;
         assert_eq!(bundle.classification, Classification::Sensitive);
         assert!(!bundle.is_shareable());
+    }
+
+    /// The collector has no eviction: every distinct attempt stays until the
+    /// collector is dropped. This is what makes `bundles` unbounded, and it is
+    /// the reason a long-lived caller must replace the collector. If a cap is
+    /// ever added, this test and the module doc change together — a silent
+    /// eviction here would drop evidence that invariant 2 requires keeping.
+    #[test]
+    fn bundles_are_never_evicted() {
+        let mut collector = EvidenceCollector::new();
+        for attempt in 0..32u32 {
+            let mut input = signals("run_many");
+            input.attempt_id = format!("att_{attempt}");
+            assert!(
+                collector.collect(input).cost_recorded,
+                "each distinct attempt is a first collection"
+            );
+        }
+        assert_eq!(collector.len(), 32);
+
+        // The very first attempt is still the stored bundle, not an LRU victim.
+        let mut first_again = signals("run_many");
+        first_again.attempt_id = "att_0".to_string();
+        let outcome = collector.collect(first_again);
+        assert!(outcome.duplicate);
+        assert!(!outcome.cost_recorded);
+        assert_eq!(collector.len(), 32);
     }
 }

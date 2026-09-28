@@ -5,9 +5,12 @@
 Capability owner: `evolution` → `wind-evolution`
 (`agent/evolution/CAPABILITY.toml`).
 
-- Owns the `candidate_lifecycle`, `experiment_lifecycle`, `beta_activation` and
-  `proposal_lifecycle` state machines. It owns no database table and no
-  release: `activation`/`promotion` authority stays in `wind-supervisor`, the
+- Owns four state machines. Tên thật của chúng trong source (đổi tên ở đây =
+  phải đổi cả type): `CandidateState` (`src/candidates.rs:47`),
+  `ProposalStatus` (`src/proposals.rs:28`), `HealthStatus`
+  (`src/activation.rs:25`) và `ComparisonVerdict` (`src/experiments.rs:153`).
+  Crate này không tạo bảng nào trong schema SQLite và không sở hữu release:
+  `activation`/`promotion` authority stays in `wind-supervisor`, the
   independent verdict in `wind-evaluation` and the OS boundary in
   `wind-platform`.
 - A candidate is identified by the SHA-256 of its manifest content. The digest

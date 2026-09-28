@@ -45,6 +45,7 @@ const DEFAULT_DB: &str = ".wind/router.db";
 const SCRIPTED_MODEL: &str = "scripted/main";
 
 fn main() -> std::io::Result<()> {
+    init_tracing();
     let addr = bind_address()?;
     let env_token = std::env::var("WIND_ROUTER_TOKEN")
         .ok()
@@ -177,6 +178,40 @@ fn start_retention(service: Arc<RouterService>, interval_ms: u64) {
 
 fn invalid_input(message: impl std::fmt::Display) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidInput, message.to_string())
+}
+
+/// Install a `tracing` subscriber, but only when `RUST_LOG` asks for one.
+///
+/// The crate emits 22 `tracing::` events (see `grep -rc 'tracing::' src/`) that
+/// used to be discarded, because a subscriber that is never installed makes
+/// every one of them a no-op. Installing one unconditionally would change what
+/// the binary writes to stderr for every existing caller, so the default stays
+/// silent and the operator opts in with `RUST_LOG` — for example
+/// `RUST_LOG=wind_router=debug`. This must run before the `block_on` below, so
+/// the startup events in `serve_production` / `http::serve` are not lost.
+fn init_tracing() {
+    let Ok(raw) = std::env::var("RUST_LOG") else {
+        return;
+    };
+    if raw.trim().is_empty() {
+        return;
+    }
+    // `EnvFilter::new` cannot report a bad directive — it falls back to a
+    // default filter, which reads as "the logs are empty" rather than "the
+    // filter is wrong". Say so on stderr and stay silent instead.
+    let filter = match tracing_subscriber::EnvFilter::try_new(&raw) {
+        Ok(filter) => filter,
+        Err(error) => {
+            eprintln!("wind-router: ignoring invalid RUST_LOG {raw:?}: {error}");
+            return;
+        }
+    };
+    // `try_init` rather than `init`: a subscriber installed by an embedding
+    // process must be left alone instead of aborting this one.
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .try_init();
 }
 
 fn bind_address() -> std::io::Result<SocketAddr> {

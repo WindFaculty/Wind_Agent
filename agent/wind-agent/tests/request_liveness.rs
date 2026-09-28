@@ -76,12 +76,23 @@ enum Answer {
         kind: ProviderErrorKind,
         committed: bool,
     },
+    /// A failure that first *occupies* a deadline, the way a real timeout
+    /// does. G3.3 charges the elapsed, so this is the only answer that can tell
+    /// a turn that spent its budget apart from one that merely failed often.
+    SlowFail {
+        kind: ProviderErrorKind,
+        delay_ms: u64,
+    },
     Text(&'static str),
 }
 
 struct FakeModel {
     answers: Mutex<Vec<Answer>>,
     calls: AtomicU32,
+    /// The overall deadline each dispatch was actually handed, in call order.
+    /// G3.1 is about that number, so the test reads it rather than inferring
+    /// it from a message.
+    deadlines: Mutex<Vec<Option<u64>>>,
 }
 
 impl FakeModel {
@@ -89,11 +100,16 @@ impl FakeModel {
         Self {
             answers: Mutex::new(answers),
             calls: AtomicU32::new(0),
+            deadlines: Mutex::new(Vec::new()),
         }
     }
 
     fn call_count(&self) -> u32 {
         self.calls.load(Ordering::SeqCst)
+    }
+
+    fn deadlines(&self) -> Vec<Option<u64>> {
+        self.deadlines.lock().expect("deadlines").clone()
     }
 }
 
@@ -122,6 +138,10 @@ impl ModelPort for FakeModel {
         _cancel: &CancelToken,
     ) -> Result<ModelOutcome, ModelError> {
         let index = self.calls.fetch_add(1, Ordering::SeqCst) as usize;
+        self.deadlines
+            .lock()
+            .expect("deadlines")
+            .push(request.timeouts.overall_timeout_ms);
         let answer = {
             let answers = self.answers.lock().expect("fake model answers");
             answers
@@ -160,6 +180,15 @@ impl ModelPort for FakeModel {
                     error: ProviderError::new(kind, "fake provider failure"),
                     committed,
                     commitment_reason: committed.then_some(CommitmentReason::UserVisibleContent),
+                    attempts: vec![attempt],
+                })
+            }
+            Answer::SlowFail { kind, delay_ms } => {
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                Err(ModelError {
+                    error: ProviderError::new(kind, "fake provider timeout"),
+                    committed: false,
+                    commitment_reason: None,
                     attempts: vec![attempt],
                 })
             }
@@ -216,6 +245,11 @@ struct Memory {
     /// finalized between steps and not merely that it ended up somewhere.
     turn_history: Mutex<Vec<TurnState>>,
     events: Mutex<Vec<String>>,
+    /// `request_id -> first_token_at` as the commit transaction recorded it.
+    /// This is the column P40's root-cause evidence leaned on and that nothing
+    /// ever wrote, so the assertion belongs on the commit path, not on the
+    /// stream loop.
+    first_tokens: Mutex<Vec<(String, Option<Timestamp>)>>,
     sequence: AtomicU32,
 }
 
@@ -230,8 +264,16 @@ impl Memory {
             messages: Mutex::new(Vec::new()),
             turn_history: Mutex::new(vec![TurnState::Running]),
             events: Mutex::new(Vec::new()),
+            first_tokens: Mutex::new(Vec::new()),
             sequence: AtomicU32::new(0),
         }
+    }
+
+    fn record_first_token(&self, request_id: &str, at: Option<Timestamp>) {
+        self.first_tokens
+            .lock()
+            .expect("first_tokens")
+            .push((request_id.to_string(), at));
     }
 
     fn push_event(&self, kind: &str) -> EventPointer {
@@ -386,6 +428,8 @@ impl TurnRepository for MemoryRepository {
         request: CompleteResponseRequest,
     ) -> Result<CommitResult, RuntimeError> {
         let mut events = Vec::new();
+        self.memory
+            .record_first_token(&request.request_id, request.first_token_at);
         for event in request.tool_call_events {
             events.push(self.memory.push_event(&event.kind));
         }
@@ -405,6 +449,11 @@ impl TurnRepository for MemoryRepository {
     }
 
     fn fail_response(&self, request: FailResponseRequest) -> Result<CommitResult, RuntimeError> {
+        // A failed request records the stamp too: "died before any visible
+        // token" is the case a first-token deadline has to recognize, and it
+        // is only visible if the failure path writes the column.
+        self.memory
+            .record_first_token(&request.request_id, request.first_token_at);
         // Mirrors `StorageTurnRepository::fail_response`: `KeepRunning` records
         // the request failure and leaves the turn exactly where it was — the
         // request event is emitted either way.
@@ -799,10 +848,104 @@ fn the_request_failure_bound_stops_the_turn_and_names_itself() {
     );
 }
 
-/// Phase C, end to end: the model-call dimension really runs through
-/// `budget_verdict` with the loop's own `progressing` flag, and the reason an
-/// operator reads carries the numbers. A zero soft limit makes the very first
-/// check decide, which is the "no work since the last check" case.
+/// G3.3: a turn that keeps *timing out* is stopped by the seconds it burned,
+/// not by how many times it failed.
+///
+/// This is the test that would have caught G3 shipping unwired. The count-only
+/// bound cannot see the difference between two instant failures and two 200 s
+/// ones — it allows `max_request_timeouts` of each. The ledger sees the seconds,
+/// and the seconds are what a turn actually has.
+///
+/// The budget is chosen so the two bounds disagree: a 1 s wall clock gives the
+/// ledger an allowance of 300 ms (`DEAD_TIME_SHARE` 3/10), so the second timeout
+/// exhausts it, while the failure *count* is still one short of the streak
+/// bound of 3. Only the dead-time verdict can end this turn.
+#[test]
+fn the_dead_time_budget_stops_a_turn_before_the_failure_count_is_spent() {
+    let fixture = fixture(
+        vec![Answer::SlowFail {
+            kind: ProviderErrorKind::Timeout,
+            delay_ms: 200,
+        }],
+        CodingBudget {
+            max_model_calls: 200,
+            max_request_timeouts: 3,
+            max_wall_ms: 1_000,
+            ..CodingBudget::default()
+        },
+    );
+    let report = run(&fixture);
+
+    let reason = match &report.outcome {
+        CodingOutcome::Failed { reason } => reason.clone(),
+        other => panic!("a turn that keeps timing out must fail: {other:?}"),
+    };
+    assert!(
+        reason.contains("dead time") && reason.contains("was not reached first"),
+        "the dead-time budget must be the bound that fired, and the reason must \
+         say so against the streak bound: {reason}"
+    );
+    assert!(
+        reason.contains("300 ms allowance"),
+        "the reason must carry the numbers an operator needs: {reason}"
+    );
+    assert_eq!(
+        fixture.model.call_count(),
+        2,
+        "the second timeout exhausts the allowance; a third must never be dispatched"
+    );
+}
+
+/// G3.1, end to end: the retry's deadline decays from what the last request
+/// actually burned.
+///
+/// Ignored on purpose. A decay is only evidence once the failure has passed
+/// `RETRY_ALLOWANCE_MS` (60 s), and that figure comes from a real `Instant`, so
+/// proving this link honestly costs a real 61-second failure. It is opt-in
+/// rather than deleted, because it is the only test that covers the two lines
+/// carrying `decay_from_ms` from the decision into the next iteration — and a
+/// capability that ships unwired is exactly what the other 9 tests in this file
+/// failed to catch.
+///
+/// Run it deliberately:
+/// ```text
+/// cargo test -p wind-agent --locked --test request_liveness \
+///   -- --ignored --test-threads=1 a_retry_decays
+/// ```
+#[test]
+#[ignore = "costs a real 61 s provider failure; run deliberately"]
+fn a_retry_decays_its_deadline_from_what_the_last_request_burned() {
+    let fixture = fixture(
+        vec![Answer::SlowFail {
+            kind: ProviderErrorKind::Timeout,
+            // Past the 60 s allowance, so it is evidence about latency.
+            delay_ms: 61_000,
+        }],
+        CodingBudget {
+            max_model_calls: 200,
+            max_request_timeouts: 3,
+            // Far longer than the failure, so the turn never runs out of clock
+            // and the decay is the only thing that can shorten the retry.
+            max_wall_ms: 3_600_000,
+            ..CodingBudget::default()
+        },
+    );
+    run(&fixture);
+
+    let deadlines = fixture.model.deadlines();
+    assert!(
+        deadlines.len() >= 2,
+        "the turn must have retried: {deadlines:?}"
+    );
+    // Halved from ~61 s and floored at the allowance: 60 s, not another 61 s
+    // and not the full configured deadline again.
+    assert_eq!(
+        deadlines[1],
+        Some(60_000),
+        "a 61 s failure decays to the allowance floor: {deadlines:?}"
+    );
+}
+
 #[test]
 fn a_run_with_no_work_is_stopped_by_the_two_tier_model_budget() {
     let fixture = fixture(
@@ -826,5 +969,119 @@ fn a_run_with_no_work_is_stopped_by_the_two_tier_model_budget() {
         fixture.model.call_count(),
         0,
         "the budget is checked before the next model call, never after"
+    );
+}
+
+/// G0: `first_token_at` finally has a writer.
+///
+/// P40's root-cause evidence read `first_token_at=None` as "no visible token
+/// yet, stream alive", and that line could never be wrong because **nothing
+/// ever wrote the column** — `mark_streaming` had no caller. So a dead
+/// measurement shaped a live conclusion.
+///
+/// The agent cannot write it mid-stream: the column needs a transaction and
+/// G03 §49 keeps the network call outside one. The stamp is taken in memory by
+/// the consumer and persisted by the commit transaction, which is why these
+/// tests assert on `MemoryRepository` — the value that reaches storage.
+#[test]
+fn a_visible_token_is_stamped_on_the_commit_that_stores_the_request() {
+    let fixture = fixture(
+        vec![Answer::Text("hello")],
+        CodingBudget {
+            max_model_calls: 4,
+            ..CodingBudget::default()
+        },
+    );
+    run(&fixture);
+
+    let stamps = fixture
+        .memory
+        .first_tokens
+        .lock()
+        .expect("first_tokens")
+        .clone();
+    assert_eq!(stamps.len(), 1, "one request, one recorded stamp");
+    assert_eq!(
+        stamps[0].1,
+        Some(now()),
+        "a text delta must produce a first_token_at on the completed request"
+    );
+}
+
+/// The informative case: a request that died before any visible token records
+/// `None`, and a request that streamed then died records the stamp. This is the
+/// distinction a first-token deadline exists to make, and it only exists if the
+/// failure path writes the column too — a stamp written solely on success could
+/// never distinguish "slow" from "never started".
+#[test]
+fn a_failed_request_records_whether_it_ever_produced_a_visible_token() {
+    let fixture = fixture(
+        vec![
+            // Visible content first, then the provider dies.
+            Answer::Fail {
+                kind: ProviderErrorKind::Timeout,
+                committed: true,
+            },
+        ],
+        CodingBudget {
+            max_model_calls: 4,
+            ..CodingBudget::default()
+        },
+    );
+    run(&fixture);
+
+    let stamps = fixture
+        .memory
+        .first_tokens
+        .lock()
+        .expect("first_tokens")
+        .clone();
+    assert!(
+        !stamps.is_empty(),
+        "the failed request must still record a stamp"
+    );
+    assert_eq!(
+        stamps[0].1,
+        Some(now()),
+        "a request that streamed before failing keeps its first-token stamp"
+    );
+}
+
+/// The other half of the same distinction, and the one P40 actually needed: a
+/// request that dies before any visible token must record `None`, not inherit
+/// the previous request's stamp or a placeholder.
+///
+/// This is the case a first-token deadline has to recognize. It is also the
+/// case that Phase A made common — 16 of 130 requests in `a-mimo-10` — and the
+/// reason the column has to be written by the failure path.
+#[test]
+fn a_request_that_dies_before_any_visible_token_records_no_stamp() {
+    let fixture = fixture(
+        // `committed: false` emits no TextDelta, so the request never produces
+        // a user-facing token before dying.
+        vec![Answer::Fail {
+            kind: ProviderErrorKind::Timeout,
+            committed: false,
+        }],
+        CodingBudget {
+            max_model_calls: 8,
+            ..CodingBudget::default()
+        },
+    );
+    run(&fixture);
+
+    let stamps = fixture
+        .memory
+        .first_tokens
+        .lock()
+        .expect("first_tokens")
+        .clone();
+    assert!(
+        !stamps.is_empty(),
+        "the failed request must still record a stamp"
+    );
+    assert!(
+        stamps.iter().all(|(_, at)| at.is_none()),
+        "a request that never streamed a visible token records None, not a stamp: {stamps:?}"
     );
 }

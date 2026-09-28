@@ -485,7 +485,7 @@ impl CapabilityBroker {
                     )
                 }
             }
-            Capability::DesktopAction => {
+            Capability::DesktopAction | Capability::ScreenCapture | Capability::AudioCapture => {
                 let token = request
                     .arguments
                     .get("approval_id")
@@ -493,34 +493,13 @@ impl CapabilityBroker {
                     .and_then(Value::as_str)
                     .map(str::trim)
                     .filter(|s| !s.is_empty());
-                if let Some(token) = token {
-                    if self.approvals.verify_request(token, request) {
-                        CapabilityDecision::allow(
-                            Capability::DesktopAction,
-                            request.resource.clone(),
-                            "allow.desktop.approved",
-                            format!("desktop action approved with verified token {token}"),
-                            RiskLevel::High,
-                        )
-                    } else {
-                        CapabilityDecision::deny(
-                            Capability::DesktopAction,
-                            request.resource.clone(),
-                            "deny.desktop.unverified_approval",
-                            format!("approval token '{token}' is unverified, expired, or not granted for {}", request.resource),
-                            RiskLevel::High,
-                        )
-                    }
-                } else {
-                    CapabilityDecision::require_approval(
-                        Capability::DesktopAction,
-                        request.resource.clone(),
-                        "ask.desktop.action",
-                        "desktop actions require user approval",
-                        RiskLevel::High,
-                        ApprovalRequirement::User,
-                    )
-                }
+                let verified = token.is_some_and(|t| self.approvals.verify_request(t, request));
+                capability::approval_gated_decision(
+                    request.capability,
+                    token,
+                    verified,
+                    &request.resource,
+                )
             }
             Capability::RemotePublish => {
                 let token = request

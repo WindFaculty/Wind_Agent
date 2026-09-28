@@ -4,6 +4,14 @@
 //! depended on it becomes stale and is deprecated, and any cached context
 //! reference is invalidated. A pinned task is *not* silently rewritten: it is
 //! marked for revalidation, because the current attempt still holds its pins.
+//!
+//! ## No production caller
+//!
+//! The "cached context reference" above is [`ContextRefs`], a `BTreeMap` that
+//! lives and dies inside a caller. There is no context cache to invalidate:
+//! `grep -rn "wind_memory" agent/wind-agent/src agent/context/wind-context/src`
+//! returns 0 hits, and the only importer outside this crate is
+//! `tests/system/memory_skills/gates.rs:21`.
 
 use std::collections::BTreeMap;
 
@@ -169,7 +177,17 @@ pub fn invalidate(
             lesson.deprecate(format!("source changed: {}", change.reason), now_ms);
             result.deprecated.push(lesson_id);
         }
-        if !change.new_revision.is_empty() {
+        // A revision rebase is only legitimate for a lesson that actually holds
+        // a verification claim. `hypothesis` is cleared by `validate()` and never
+        // set back, so it is exactly "was validated at least once". Rebasing a
+        // lesson that was never validated would relabel evidence gathered at the
+        // old revision as verified against the new one, and the freshness gate in
+        // `retrieve` would then wave it straight into context. A revoked lesson
+        // is terminal and is never rebased either.
+        if !change.new_revision.is_empty()
+            && !lesson.hypothesis
+            && !matches!(lesson.status, LessonStatus::Revoked)
+        {
             lesson.refresh(change.new_revision.clone(), now_ms);
         }
     }
@@ -329,6 +347,46 @@ mod tests {
         let result = revoke_lesson(&mut store, &mut refs, "l1", "user revoke", 5);
         assert_eq!(result.revoked, vec!["l1".to_string()]);
         assert_eq!(result.invalidated_refs, vec!["ctx_1".to_string()]);
+    }
+
+    #[test]
+    fn a_never_validated_lesson_is_not_rebased_onto_the_new_revision() {
+        let mut store = LessonStore::new();
+        // Still `Proposed`: one observation, never verified against rev-1.
+        let mut lesson = crate::lessons::Lesson::propose(
+            "l_proposed",
+            "prefer the new API",
+            LessonScope::project("p1"),
+            LessonEvidence {
+                run_id: "run_1".to_string(),
+                kind: EvidenceKind::Success,
+                unknown: false,
+                detail: String::new(),
+            },
+            0,
+        );
+        // The lesson does depend on the subject, so it *is* in `affected`.
+        lesson.source_subject = Some("src/lib.rs".to_string());
+        store.insert(lesson);
+        let mut refs = ContextRefs::new();
+
+        let change = SourceChange::revision_changed("src/lib.rs", "rev-2");
+        let result = invalidate(&mut store, &mut refs, &change, 10);
+        assert!(result.is_empty(), "a proposal is neither deprecated nor revoked");
+
+        let lesson = store.get("l_proposed").unwrap();
+        assert_eq!(lesson.status, LessonStatus::Proposed);
+        // The evidence came from rev-1 and nothing re-verified it, so the
+        // lesson must not claim to have been checked against rev-2.
+        assert_eq!(
+            lesson.source_revision, None,
+            "old evidence must not be relabelled as verified against the new revision"
+        );
+        assert_eq!(
+            lesson.last_verified_ms, 0,
+            "an unverified lesson must not be stamped as verified"
+        );
+        assert!(lesson.hypothesis);
     }
 
     #[test]

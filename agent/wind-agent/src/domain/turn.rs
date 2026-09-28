@@ -41,3 +41,42 @@ impl InterruptReport {
         })
     }
 }
+
+/// The one formula for a transcript message id.
+///
+/// Transcript uniqueness is `UNIQUE(turn_id, ordinal)`, so every writer of a
+/// `TurnMessage` must derive the same string or it will silently write a
+/// second row for the same ordinal. The formula used to be written out three
+/// times — `facade::create_turn` (ordinal 0), `facade::message_id` and
+/// `execution/response_commit.rs` — and changing one did not change the
+/// others.
+pub fn message_id(turn_id: &TurnId, ordinal: u64) -> String {
+    format!(
+        "msg_{}_{ordinal}",
+        turn_id.as_str().trim_start_matches(TurnId::PREFIX)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn message_id_formula_is_fixed() {
+        let turn = TurnId::new("trn_01JABCDEF").expect("well-formed turn id");
+        assert_eq!(message_id(&turn, 0), "msg_01JABCDEF_0");
+        assert_eq!(message_id(&turn, 7), "msg_01JABCDEF_7");
+    }
+
+    /// Every ordinal of one turn must produce a distinct id, so
+    /// `UNIQUE(turn_id, ordinal)` is never violated by the id itself.
+    #[test]
+    fn message_ids_do_not_collide_within_a_turn() {
+        let turn = TurnId::new("trn_01JABCDEF").expect("well-formed turn id");
+        let mut ids: Vec<String> = (0..64).map(|ordinal| message_id(&turn, ordinal)).collect();
+        let before = ids.len();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(before, ids.len(), "two ordinals produced the same id");
+    }
+}

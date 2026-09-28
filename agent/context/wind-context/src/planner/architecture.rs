@@ -255,6 +255,13 @@ impl AreaVocabulary {
             RouteSource::Path => self.path.contains(token),
         }
     }
+
+    /// How many distinct tokens this area knows. Used only to break exact
+    /// score ties: the narrower the area, the more a matched token says about
+    /// it (see [`ArchitectureModel::route`]).
+    fn len(&self) -> usize {
+        self.package.len() + self.responsibility.len() + self.symbol.len() + self.path.len()
+    }
 }
 
 /// P18.4: the deterministic architecture model.
@@ -488,14 +495,24 @@ impl ArchitectureModel {
     }
 
     /// P18.4: rank capabilities for a task text. Only areas with at least one
-    /// matched token are returned, ordered by score (then area) ascending.
+    /// matched token are returned, ordered by score descending.
+    ///
+    /// Exact score ties are real: two areas that know the same task tokens at
+    /// the same [`RouteSource`] weight accumulate the same `weight × idf`
+    /// sum, and `idf` only knows how *many* areas share a token, never how
+    /// much the token means *inside* one area. A catch-all area that happens
+    /// to own the words is indistinguishable from a focused area those words
+    /// define. So the tie breaks on vocabulary breadth: the narrower area
+    /// wins, because a token is stronger evidence in the area it characterises
+    /// than in the area it merely appears in. The area name stays the last key
+    /// so the order is total and reproducible.
     pub fn route(&self, task: &str) -> Vec<CapabilityMatch> {
         let task_tokens = routing_tokens(task);
         if task_tokens.is_empty() {
             return Vec::new();
         }
         let total_areas = self.vocabulary.len();
-        let mut matches = Vec::new();
+        let mut ranked: Vec<(CapabilityMatch, usize)> = Vec::new();
         for (area, vocabulary) in &self.vocabulary {
             let mut score = 0.0f64;
             let mut evidence = Vec::new();
@@ -519,19 +536,23 @@ impl ArchitectureModel {
                 });
             }
             if score > 0.0 {
-                matches.push(CapabilityMatch {
-                    area: area.clone(),
-                    score,
-                    evidence,
-                });
+                ranked.push((
+                    CapabilityMatch {
+                        area: area.clone(),
+                        score,
+                        evidence,
+                    },
+                    vocabulary.len(),
+                ));
             }
         }
-        matches.sort_by(|a, b| {
+        ranked.sort_by(|(a, a_vocabulary), (b, b_vocabulary)| {
             b.score
                 .total_cmp(&a.score)
+                .then_with(|| a_vocabulary.cmp(b_vocabulary))
                 .then_with(|| a.area.cmp(&b.area))
         });
-        matches
+        ranked.into_iter().map(|(matched, _)| matched).collect()
     }
 
     fn document_frequency(&self, token: &str) -> usize {
@@ -591,10 +612,26 @@ pub fn routing_tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Words that never route, in both languages the task text may use.
+///
+/// The list is deliberately two-sided because the two sides used to disagree.
+/// A Vietnamese task says `sửa lỗi cache sau khi file đổi` and every one of
+/// those meta-words was dropped, while the English `fix the cache after the
+/// file changes` kept `after` and `changes` — the same two words, in the other
+/// language. Those survivors then earned a high `idf` against whatever crate
+/// happened to contain a matching identifier, so a task about one capability
+/// routed to another. Keep the two halves equivalent: a word belongs here on
+/// one side if its counterpart is already here on the other.
 const ROUTING_STOPWORDS: &[&str] = &[
     "the", "and", "for", "with", "from", "into", "that", "this", "are", "was", "not", "but", "its",
     "has", "have", "can", "may", "one", "two", "use", "used", "all", "any", "out", "own", "via",
-    "per", "non", "pre", "sub", "new", "old", "bug", "fix", "task", "issue",
+    "per", "non", "pre", "sub", "new", "old", "bug", "fix", "task", "issue", "then", "than",
+    "when", "while", "during", "because", "should", "must", "need", "needs", "make", "made",
+    "after", "before", "back", "later", "earlier",
+    "again", "same", "still", "also", "about", "only", "each", "every", "other", "another",
+    "change", "changes", "changed", "add", "added", "create", "created", "delete", "deleted",
+    "remove", "removed", "check", "checked", "verify", "verified", "find", "found", "understand",
+    "solve", "correct", "correctly", "wrong", "broken", "call", "called", "repeat", "repeated",
     // Vietnamese task meta-words: they describe the action, not the domain.
     "sửa", "lỗi", "hỏng", "sai", "thêm", "tạo", "đổi", "xóa", "xoá", "kiểm", "tra", "tìm", "hiểu",
     "giải", "thích", "gọi", "lặp", "cùng", "nhưng", "đúng", "khi", "sau", "trước", "hoạt", "động",
@@ -645,6 +682,18 @@ mod tests {
     }
 
     #[test]
+    fn routing_drops_meta_words_in_either_language() {
+        // The same instruction in both languages must route on the same tokens.
+        // A one-sided stopword list lets the surviving side earn an idf against
+        // whatever crate owns the word, which is how a task about one
+        // capability silently routes to another.
+        let english = routing_tokens("fix working set hash after a file changes");
+        let vietnamese = routing_tokens("sửa working set hash sau khi một file đổi");
+        assert_eq!(english, vec!["file", "hash", "set", "working"]);
+        assert_eq!(english, vietnamese);
+    }
+
+    #[test]
     fn derivation_is_order_independent() {
         let mut facts = ArchitectureFacts::new("ws");
         facts
@@ -684,8 +733,81 @@ mod tests {
         assert_eq!(by_name[0].area, "core/beta");
         assert_eq!(by_name[0].evidence[0].source, RouteSource::Package);
 
+        // Both areas know the path token at the same weight, so the scores are
+        // exactly equal; the two areas are equally narrow, so the area name is
+        // the last key that keeps the order total.
         let tie = model.route("widget");
         assert_eq!(tie.len(), 2, "both areas know the path token");
-        assert_eq!(tie[0].area, "core/alpha", "ties break by area");
+        assert_eq!(tie[0].score, tie[1].score, "the tie is exact");
+        assert_eq!(
+            tie[0].area, "core/alpha",
+            "equal breadth falls back to area"
+        );
+    }
+
+    /// A focused capability beats a catch-all that owns the same words: with
+    /// equal evidence, the token means more where it characterises the area.
+    #[test]
+    fn exact_ties_prefer_the_narrower_area_over_the_catch_all() {
+        let mut facts = ArchitectureFacts::new("ws");
+
+        // `infrastructure/adapters`-shaped catch-all: a very broad area that
+        // happens to mention every routing word.
+        let mut broad = fact_capability(
+            "wind-adapters",
+            "infrastructure/adapters",
+            "infrastructure/adapters/wind-adapters",
+        );
+        for index in 0..40 {
+            broad.files.push(FactFile {
+                path: format!("infrastructure/adapters/wind-adapters/src/broad_module_{index}.rs"),
+                content_hash: "h".to_string(),
+                test: false,
+            });
+        }
+        broad.documents.push(FactDocument {
+            path: "infrastructure/adapters/wind-adapters/README.md".to_string(),
+            headings: Vec::new(),
+            responsibilities: vec![FactResponsibility {
+                label: "tool file protected adapter".to_string(),
+                targets: vec!["infrastructure/adapters/wind-adapters/src/lib.rs".to_string()],
+            }],
+            invariants: Vec::new(),
+        });
+
+        // `runtime/security`-shaped focused area: the same words, and almost
+        // nothing else.
+        let mut focused = fact_capability(
+            "wind-security",
+            "runtime/security",
+            "runtime/security/wind-security",
+        );
+        focused.documents.push(FactDocument {
+            path: "runtime/security/wind-security/README.md".to_string(),
+            headings: Vec::new(),
+            responsibilities: vec![FactResponsibility {
+                label: "tool file protected security".to_string(),
+                targets: vec!["runtime/security/wind-security/src/lib.rs".to_string()],
+            }],
+            invariants: Vec::new(),
+        });
+
+        facts.capabilities.push(broad);
+        facts.capabilities.push(focused);
+        let model = ArchitectureModel::derive(facts);
+
+        let ranked = model.route("tool file protected");
+        assert_eq!(ranked.len(), 2, "both areas know every task token");
+        assert_eq!(
+            ranked[0].score, ranked[1].score,
+            "same tokens at the same weight must score exactly equal: {:?}",
+            ranked
+        );
+        assert_eq!(
+            ranked[0].area, "runtime/security",
+            "the focused area wins the tie; alphabetical order would pick the catch-all"
+        );
+        // Deterministic: the same facts always rank the same way.
+        assert_eq!(model.route("tool file protected"), ranked);
     }
 }

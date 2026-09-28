@@ -46,43 +46,73 @@ domain/  ports/              (inner)
    ^
 completion/ termination/ verification/ recovery/ cancellation/
    ^
-execution/ -> facade.rs
+execution/  facade.rs        (outer)
 ```
 
+Mũi tên `^` nghĩa là "tầng dưới được phép phụ thuộc tầng trên", không phải
+ngược lại. `ports/` và `domain/` là hai tầng trong cùng: chúng ngang hàng nhau,
+không phụ thuộc lẫn nhau. `facade.rs` là cửa vào công khai, nó nằm ngoài cùng và
+phụ thuộc cả `ports/` lẫn `execution/`.
+
+Lưu ý khi grep: `src/ports/` **có** nhắc tới `crate::facade` và
+`crate::execution`, nhưng chỉ trong doc comment (`//!`), không phải `use` thật.
+Gate `module_boundaries` có `strip_comments` nên không bắt những dòng đó — và
+đó là chủ ý, không phải lỗ hổng.
+
 - Files under `src/domain/` and `src/ports/` must not import outer capability
-  modules; enforced by `tests/architecture/module_boundaries.rs`.
+  modules. Gate: `cargo test -p wind-architecture-tests --test module_boundaries`
+  (nguồn: `tests/architecture/module_boundaries.rs` — đây là `[[test]]` của crate
+  `wind-architecture-tests`, **không** phải test của `wind-agent`; chạy
+  `cargo test -p wind-agent --test module_boundaries` sẽ không tồn tại).
 - The crate is forbidden to depend on provider adapters, model gateway/catalog
-  implementations, `rusqlite`, `reqwest` or OS APIs. Verified by
-  `tests/architecture/forbidden_imports.rs` and the per-crate policy in
-  `apps/cli/src/deps.rs`.
-- File-size policy: every production file is `<= 700 LOC`.
+  implementations, `rusqlite`, `reqwest` or OS APIs. Gate:
+  `cargo test -p wind-architecture-tests --test forbidden_imports`
+  (`tests/architecture/forbidden_imports.rs` quét toàn workspace; danh sách crate
+  được phép import nằm trong chính file đó, `wind-agent` không có mặt trong đó).
+  Per-crate policy: `apps/cli/src/deps.rs`.
+- File-size policy: every production file is `<= 700 LOC`. Gate:
+  `cargo test -p wind-architecture-tests --test file_size`.
 
 ## Runtime invariants kept by this capability
 
 | Invariant | Where |
 |---|---|
 | I08/I09: a terminal/cancelled turn is never resurrected to RUNNING | `TurnStateMachine` + repository CAS (`StartRunning`, `PhaseIfRunning`) |
-| I15: empty / reasoning-only / truncated direct response is FAILED, never COMPLETED | `completion/classifier.rs`, `execution/response_commit.rs` |
+| I15: empty / reasoning-only / truncated direct response is FAILED, never COMPLETED | `src/completion/classifier.rs`, `src/execution/response_commit.rs` |
 | Exactly one terminal turn event | repository commits return `TransitionResult.changed == false` → empty pointers |
 | Stale tool transition emits no second terminal event (P00.2) | `TransitionResult.changed` guard before any write |
 | Cancelled request cannot complete (P00.3) | guarded `StartRunning`/`PhaseIfRunning`/`Finish` intents |
-| G04-12: side-effecting coding task without verification is FAILED | `execution/execution_loop.rs` (`effects_observed`) |
-| P15: a suppressed duplicate never hides an effect | `execution/tool_step.rs` (suppression only when `!effectful`, cache invalidated by every effectful call) |
-| P15: a loop never completes a turn | `termination/loop_detector.rs` + `execution_loop.rs` (nudge once, then `FAILED` with a loop reason) |
-| Usage durable even when the provider omitted it | `response_commit.rs` (NULL = UNKNOWN) |
+| G04-12: side-effecting coding task without verification is FAILED | `src/execution/execution_loop.rs` (`effects_observed`) |
+| P15: a suppressed duplicate never hides an effect | `src/execution/tool_step.rs` (suppression only when `!effectful`, cache invalidated by every effectful call) |
+| P15: a loop never completes a turn | `src/termination/loop_detector.rs` + `src/execution/execution_loop.rs` (nudge once, then `FAILED` with a loop reason) |
+| Usage durable even when the provider omitted it | `src/execution/response_commit.rs` (NULL = UNKNOWN) |
 | Crash points: AfterMutation / AfterModelRequest / AfterFirstModelToken / AfterProviderCompleted | caller-tx checkpoint + adapters in `infrastructure/adapters/wind-adapters/src/agent/` |
 
 ## Ports (composition-root responsibilities)
 
+Cả 10 port dưới đây đều là trait mà composition root phải implement; adapter
+thật nằm ở `infrastructure/adapters/wind-adapters/src/agent/`. Danh sách này
+khớp với `src/ports/mod.rs` (10 `pub mod`); thêm/bớt một module thì sửa cả hai.
+
 ```text
-model_port.rs        resolve/pricing/instance/stream (single model entry point)
-context_port.rs      build the model-facing prompt + budget accounting
-tool_port.rs         dispatch every tool call (incl. verification criteria)
-turn_repository.rs   reads + atomic units of work + caller transactions
-session_reader.rs    session state that gates turn execution
-event_publisher.rs   publish committed event pointers
-verifier_port.rs     deterministic verification verdict
+model_port.rs             resolve/pricing/instance/stream (single model entry point)
+context_port/             build the model-facing prompt + budget accounting
+                          mod.rs = trait ContextPort, vocabulary.rs = request/view types
+tool_port.rs              dispatch every tool call (incl. verification criteria)
+turn_repository/          reads + atomic units of work + caller transactions
+                          port.rs = trait, commits.rs = unit of work, records.rs = persisted rows
+session_reader.rs         session state that gates turn execution
+event_publisher.rs        publish committed event pointers
+verifier_port.rs          deterministic verification verdict
+mutation_gate.rs          P21.2 anti-hallucination gate trước khi dispatch mutation
+verification_targets.rs   P20.4/P20.5 chọn criterion có mục tiêu cho file/symbol đổi
+working_set_store.rs      P19.3 nạp/lưu working set bền vững của một turn
 ```
+
+Đây là 10 port, không phải 7: `src/ports/mutation_gate.rs`,
+`src/ports/verification_targets.rs` và `src/ports/working_set_store.rs` từng bị
+thiếu khỏi bảng này trong khi `src/ports/` đã có chúng từ P19/P20/P21. Tên trong
+khối code ở trên chỉ là basename; đường dẫn đầy đủ luôn là `src/ports/<tên>`.
 
 ## Decomposition note (P03 → P04)
 
@@ -113,7 +143,7 @@ tool state changed since the model last saw it
           `wind-context` renders it back to the model
 ```
 
-Every knob lives in `domain/loop_policy.rs` (`LoopPolicy`), so a future config
+Every knob lives in `src/domain/loop_policy.rs` (`LoopPolicy`), so a future config
 file or a test can disable one optimization without touching the loop. The
 correctness gates are unchanged: tool-call budgets still count every proposed
 call (suppressed included), verification still decides completion, and a loop

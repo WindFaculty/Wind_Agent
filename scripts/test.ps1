@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Run the full WindAgent test suite (Rust + Python + schema + dependency).
+    Run the full WindAgent test suite (Rust + renderer + Python + schema + dependency).
 
 .DESCRIPTION
     Reports which suites ran and fails on the first broken suite. No provider
@@ -8,11 +8,18 @@
 
 .PARAMETER SkipPython
     Skip the Python protocol/contract suites (used when Python is unavailable).
+
+.PARAMETER SkipRenderer
+    Skip the desktop renderer's TypeScript gate and Vitest suites (used when
+    Node is unavailable). The skip is reported, never silent: these suites only
+    run in CI's `ci-desktop-ui` job otherwise, so skipping them here is how a
+    broken renderer reaches a green `wind check`.
 #>
 [CmdletBinding()]
 param(
     [switch]$SkipPython,
-    [switch]$SkipDependency
+    [switch]$SkipDependency,
+    [switch]$SkipRenderer
 )
 
 $ErrorActionPreference = "Stop"
@@ -30,6 +37,22 @@ try {
         exit 1
     }
     $ran.Add("rust") | Out-Null
+
+    # The renderer is part of the app, so its two gates belong here. Without
+    # them `wind check` reports PASS while a renderer that does not compile has
+    # never been seen by anything except CI's `ci-desktop-ui`.
+    if ($SkipRenderer) {
+        Write-Host "[test] renderer suite: NOT APPLICABLE (requested skip; Node pinned in apps\desktop-app\.nvmrc)"
+    }
+    else {
+        Write-Host "== renderer: tsc --noEmit =="
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "test-frontend.ps1")
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "[test][FAIL] desktop renderer suite failed" -ForegroundColor Red
+            exit 1
+        }
+        $ran.Add("renderer") | Out-Null
+    }
 
     if (-not $SkipDependency) {
         Write-Host "== dependency checks =="

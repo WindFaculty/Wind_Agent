@@ -1,0 +1,9 @@
+command: cargo test --workspace --locked --no-fail-fast
+exit_code: 101
+elapsed_seconds: 454.4
+test_targets_with_result: 213
+passed: 1765
+failed: 1
+ignored: 9
+failure_blocks:
+- p01_a07_takeover_requeues_and_fences_the_stale_generation

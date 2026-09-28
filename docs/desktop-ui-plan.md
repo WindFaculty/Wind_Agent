@@ -1,7 +1,7 @@
 # Kế hoạch xây dựng giao diện desktop — WindAgent
 
 - Ngày: 2026-09-26
-- Phạm vi: `apps/desktop-app/ui` (renderer) + `apps/desktop-app/src` (Tauri commands)
+- Phạm vi: `apps/desktop-app/src` — renderer (TS/TSX, xem ADR-021) + Tauri commands (`main.rs`). ~~`apps/desktop-app/ui`~~ đã bị xoá.
 - Không đổi: `apps/desktop` (view model), `runtime/wind-runtime/src/control` (control API)
 - Cổng chặn: `P04-A01..A06` trong `tests/system/p04_desktop_alpha.rs`
 - Ràng buộc: ADR-020 §2 — renderer chỉ gọi Tauri command, không viết lại logic trình bày
@@ -33,7 +33,7 @@ nhất của desktop. Mỗi trang = một nhóm method có lifecycle riêng.
 
 | Mục | Lý do |
 |---|---|
-| `features/skills`, `features/memory`, `features/recording`, `features/beta_lab` | 16 type + 4 state machine đã viết và test, nhưng `composition/` không dựng `evolution/`; `unavailable()` là UI trung thực, không phải trang |
+| `features/skills`, `features/memory`, `features/recording`, `features/beta_lab` | 16 type + 4 state machine đã viết và test, nhưng **không có producer nào dựng chúng** — không có control method nào về skill/lesson/candidate (`apps/desktop/src/plane.rs:15-102`, 16 method), và `apps/desktop` không phụ thuộc `wind-memory`/`wind-skills`/`wind-evaluation`/`wind-supervisor` (`apps/desktop/Cargo.toml:18-22`). `unavailable()` là UI trung thống, không phải trang. Chi tiết: [architecture/desktop-renderers.md](architecture/desktop-renderers.md) |
 | Usage / cost | `settings.budget_usd` là input, không có method đọc spend |
 | Artifacts / backup / restore | CLI-only (`apps/cli/src/commands/artifact.rs`, `backup.rs`) |
 | Router admin | CLI-only (`router.rs`), và `AppCore` đã tự lo |
@@ -111,8 +111,13 @@ UI là asset tĩnh, sửa phải build lại, hot reload không tồn tại.~~
 > (Vite) thì "UI là asset tĩnh" không còn đúng, nên quyết định "không dựng
 > Playwright" phải được xem lại chứ không phải coi là đã chốt. ADR-021 giữ lựa chọn
 > rẻ — Vitest + Testing Library — nhưng ghi rõ đó là lựa chọn lại, không phải kế
-> thừa lập luận cũ. `ui_contract.rs` sẽ bị thay bằng exhaustiveness typing khi
-> cây `ui/` bị xoá; xem ADR-021 §6.
+> thừa lập luận cũ. ~~`ui_contract.rs` sẽ bị thay bằng exhaustiveness typing khi
+> cây `ui/` bị xoá; xem ADR-021 §6.~~ **Đã xong:** hai test parse `ui/index.html` bị
+> xoá, và chỗ chúng chốt trước đây giờ do kiểu bắt — `Record<TabName, ...>` ở
+> `src/App.tsx` cho tab, `Record<RowControl, ...>` ở `src/panels/RunPanel.tsx` cho
+> control. `ui_contract.rs` giữ lại phần *còn thật sự hở*: bề mặt command, vì tên
+> command và tên key argument chỉ là chuỗi trên wire, không kiểu nào nối được chúng
+> với `main.rs`.
 
 ### 0.5 CSP
 
@@ -128,8 +133,15 @@ P0 của audit này đã được đóng bằng commit khác, không phải bằ
 
 ### 0.6 `escapeHtml` thiếu escape dấu nháy
 
-`app.js:146-151` chỉ escape `& < >`. Hiện chưa lộ vì không có giá trị nào rơi vào attribute, nhưng 5 trang
-mới chắc chắn sẽ có (`title=`, `data-=`). Sửa **trước** khi viết trang mới, không phải sau.
+~~`app.js:146-151` chỉ escape `& < >`. Hiện chưa lộ vì không có giá trị nào rơi vào attribute, nhưng 5 trang
+mới chắc chắn sẽ có (`title=`, `data-=`). Sửa **trước** khi viết trang mới, không phải sau.~~
+
+> **Hết hiệu lực, theo cách khác với hai mục trên: đây không phải tuyên bố sai, mà là
+> một vấn đề đã bị xoá cùng với thứ gây ra nó.** `escapeHtml` tồn tại để dựng chuỗi
+> HTML; React nội suy vào text node và không bao giờ parse, nên không còn gì để escape.
+> ADR-021 §6 cấm rõ `dangerouslySetInnerHTML` khi port và ghi `escapeHtml` là **xoá,
+> không được port**. Lỗi "thiếu escape dấu nháy" vì vậy không thể tái diễn: muốn lỗi
+> này phải cố tình quay lại `innerHTML`.
 
 ---
 
@@ -257,12 +269,19 @@ free-text `note`. Mỗi nhánh cần một thông điệp khác nhau cho ngườ
 | A05 | `:494` | `DelegationView.wait_reasons` hiện ra — trang 4 |
 | A06 | `:614` | phân biệt offline / credential / verify fail — trang 4 |
 
-Tất cả test trên gọi `AppCore` trực tiếp, **không đụng `main.rs`, `tauri.conf.json`, `ui/`**. Nghĩa là UI
-có sai mà test vẫn xanh. Cần tối thiểu 1 ảnh chụp màn hình làm evidence — hiện `evidence/` chỉ có
-text/JSON, không có ảnh.
+~~Tất cả test trên gọi `AppCore` trực tiếp, **không đụng `main.rs`, `tauri.conf.json`, `ui/`**. Nghĩa là UI
+có sai mà test vẫn xanh.~~ — **đã sai.** `apps/desktop-app/tests/ui_contract.rs` nay đọc `main.rs`,
+`tauri.conf.json`, `src/bindings.ts` và `src/commands.ts` rồi assert chúng khớp nhau; `ci-desktop-ui`
+(build, nhúng asset, bơm CSP) phủ phần còn lại. Phần **còn đúng**: chưa có ảnh chụp màn hình nào —
+`evidence/` vẫn chỉ có text/JSON.
 
-`scripts/package-desktop.ps1:13-15` hard-fail nếu thiếu `cargo-tauri`, và CI không có → NSIS bundle
-chưa từng build. Cần cài `cargo-tauri` hoặc chấp nhận gate A01 fail.
+~~`scripts/package-desktop.ps1:13-15` hard-fail nếu thiếu `cargo-tauri`, và CI không có → NSIS bundle
+chưa từng build. Cần cài `cargo-tauri` hoặc chấp nhận gate A01 fail.~~ — **đã sai theo nghĩa khác.**
+ADR-021 §5.1 ghi rõ bước `cargo tauri build --no-bundle` trong kế hoạch gốc **không còn
+cần**, vì `cargo tauri build` không chạy asset pipeline tương đương `generate_context!`; CI
+dùng `cargo build --features custom-protocol` rồi assert binary có nhúng `dist/assets/index-*.js`.
+**CI vẫn không build NSIS bundle** — phần đó thuộc P14B, và nó là khoản nợ còn mở, không phải
+việc đã xong.
 
 ---
 
@@ -270,7 +289,7 @@ chưa từng build. Cần cài `cargo-tauri` hoặc chấp nhận gate A01 fail.
 
 | Mục | Lý do |
 |---|---|
-| 4 trang Skills/Memory/Recording/Beta Lab | 0 control method, `composition/` không dựng `evolution/`. Làm trang = trang toàn `unavailable()`. |
+| 4 trang Skills/Memory/Recording/Beta Lab | 0 control method, và không producer nào dựng chúng. Làm trang = trang toàn `unavailable()`. Xem [architecture/desktop-renderers.md](architecture/desktop-renderers.md). |
 | Usage / cost | 0 control method đọc spend |
 | Artifacts / backup | CLI-only |
 | Browser / Recording Mode / Course / Film / Scheduler / Unity | P05–P14B |
@@ -294,8 +313,16 @@ Rủi ro chính:
 
 - `AppState` là một `Mutex<AppCore>` toàn cục (`main.rs:15-27`) — lệnh chậm chặn **mọi** trang.
   `poll_run` timeout 3 s ⇒ tab khác đứng đựng. Thêm trang không làm nặng thêm nhưng có trần.
-- `app.js` sẽ vượt 1000 dòng mà **không có gate nào** cho JS (`production_rs_files()` chỉ thu `.rs`).
-- Chia `app.js` thành module ES cần `import()` qua custom protocol của Tauri — chưa thử ở đâu.
+- ~~`app.js` sẽ vượt 1000 dòng mà **không có gate nào** cho JS (`production_rs_files()` chỉ thu `.rs`).~~
+  **Đã đóng theo cách khác:** không còn `app.js`. `tsc --noEmit` với `strict` +
+  `noUnusedLocals` + `noUnusedParameters` là gate cho toàn bộ renderer, và nó chạy trong
+  `ci-desktop-ui`. `production_rs_files()` vẫn chỉ thu `.rs` — điều đó vẫn đúng, chỉ là
+  nó không còn là khoảng trống nữa.
+- ~~Chia `app.js` thành module ES cần `import()` qua custom protocol của Tauri — chưa thử ở đâu.~~
+  **Đã thử, và Vite giải quyết nó:** `vite build` xuất `dist/assets/index-*.js` và
+  `tauri-codegen` nhúng thẳng ra. `ci-desktop-ui` assert đúng tên file asset đó xuất hiện
+  trong `wind-desktop-app.exe` — dùng **đường dẫn** chứ không nội dung, vì Tauri nén brotli
+  nên so byte trong binary sẽ không bao giờ khớp (ADR-021 §5.2).
 
 ---
 

@@ -2,12 +2,25 @@
 //!
 //! The capture contract treats media generation as a port. This module is the
 //! real implementation behind that port: it locates the pinned external FFmpeg
-//! build (8.1.2 on the reference machine), generates a real moving 1080p60
-//! H.264/AAC source, remuxes finalized segments into a master with the concat
-//! demuxer, and — the point of FND-05 — verifies its own output with an
-//! *external* oracle (`ffprobe` + `ffmpeg -f null -`). Nothing here renames an
-//! internal framing container to `.mp4`; the bytes are produced by FFmpeg's
-//! muxer and validated by FFmpeg's decoder.
+//! build (8.1.2 on the reference machine), encodes a source into real 1080p60
+//! H.264/AAC, remuxes finalized segments into a master with the concat demuxer,
+//! and — the point of FND-05 — verifies its own output with an *external* oracle
+//! (`ffprobe` + `ffmpeg -f null -`). Nothing here renames an internal framing
+//! container to `.mp4`; the bytes are produced by FFmpeg's muxer and validated by
+//! FFmpeg's decoder.
+//!
+//! Two input sources, and they are not interchangeable:
+//!
+//! * [`FFmpegTool::encode_motion_clip`] generates a *synthetic* test pattern
+//!   (`testsrc2` + a `sine` tone) inside FFmpeg. It proves the encoder, the
+//!   muxer, the segment ledger and the oracle all work without a device. It is a
+//!   fixture, and it is named as one.
+//! * [`FFmpegTool::encode_from_frames`] takes *real* RGBA frames on stdin and a
+//!   real WAV on disk. This is what `crate::wgc` drives.
+//!
+//! Neither ever falls back to the other. A device that cannot be opened is an
+//! error, never a quiet downgrade to the test pattern: a synthetic clip
+//! reported as a recording is the failure mode this split exists to prevent.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,6 +31,99 @@ use crate::error::CaptureError;
 
 /// The FFmpeg major version the reference machine pins (gyan.dev 8.1.2).
 pub const PINNED_FFMPEG_MAJOR: u32 = 8;
+
+/// Returned by [`FFmpegTool::select_h264_encoder`] when FFmpeg advertised no
+/// H.264 encoder it could prove usable. Deliberately *not* a name any build has,
+/// so the encode fails at once instead of running with a substitute nobody
+/// asked for.
+pub const NO_H264_ENCODER: &str = "";
+
+/// The hardware H.264 encoder. Compiled into the Windows FFmpeg build whether or
+/// not a GPU is present, so it is the only candidate that needs a functional
+/// probe.
+const NVENC_NAME: &str = "h264_nvenc";
+
+/// The software H.264 encoder. It has no device to be missing, so its presence
+/// in `ffmpeg -encoders` is proof enough.
+const SOFTWARE_NAME: &str = "libx264";
+
+/// The H.264 encoders this module will use, most preferred first. The `bool` is
+/// `true` for hardware, which is exactly the set that must survive a probe.
+const H264_CANDIDATES: &[(&str, bool)] = &[(NVENC_NAME, true), (SOFTWARE_NAME, false)];
+
+/// The probe input: one frame of a solid colour. The smallest thing that forces
+/// the encoder to initialise, because the only question is "can this run at all".
+const PROBE_SIZE: &str = "64x64";
+
+/// One chosen H.264 encoder, with the evidence behind the choice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct H264EncoderChoice {
+    /// What to pass to `ffmpeg -c:v`. Always a name this FFmpeg advertised.
+    pub name: &'static str,
+    /// True only for a hardware encoder that passed the one-frame probe.
+    pub hardware: bool,
+    /// Why a more preferred encoder was dropped, carrying the failing encoder's
+    /// own diagnostic. `None` when nothing was dropped, so a software choice on
+    /// a software-only machine is not reported as a downgrade.
+    pub reason: Option<String>,
+}
+
+impl H264EncoderChoice {
+    fn new(name: &'static str, hardware: bool, reason: Option<String>) -> Self {
+        Self {
+            name,
+            hardware,
+            reason,
+        }
+    }
+}
+
+/// The decision, given what FFmpeg advertised and what the hardware candidate's
+/// probe reported. Pure, so it is testable without the pinned FFmpeg installed.
+///
+/// A candidate that was not advertised is not a candidate: an FFmpeg that cannot
+/// offer H.264 at all yields an error rather than a name it never mentioned. The
+/// probe verdict is only read when `NVENC_NAME` advertised itself, so the caller
+/// pays for it only when it can change the answer.
+fn choose_h264_encoder(
+    advertised: &[String],
+    nvenc_probe: Result<(), String>,
+) -> Result<H264EncoderChoice, CaptureError> {
+    let mut reason: Option<String> = None;
+    for &(name, hardware) in H264_CANDIDATES {
+        if !advertised.iter().any(|found| found.as_str() == name) {
+            continue;
+        }
+        if hardware {
+            if let Err(diagnostic) = &nvenc_probe {
+                reason = Some(format!(
+                    "{name} is advertised but would not encode one frame: {diagnostic}"
+                ));
+                continue;
+            }
+        }
+        return Ok(H264EncoderChoice::new(name, hardware, reason));
+    }
+    Err(CaptureError::EncoderUnavailable {
+        // `EncoderUnavailable` carries only a profile name, so the evidence
+        // rides in that field and reaches the caller through the message. Without
+        // it "the list was never read" and "the list held no H.264" are the same
+        // error, which is the ambiguity this whole function exists to remove.
+        profile: format!("h264; ffmpeg advertised: {}", advertised.join(", ")),
+    })
+}
+
+/// Read the major version out of an `ffmpeg -version` banner, which always
+/// starts `ffmpeg version <major>...`. Anything else is not provably the pinned
+/// build — another program, a truncated line, or a git build that reports
+/// `N-<rev>` and no release number — so it yields `None` and the caller refuses.
+fn ffmpeg_major(banner: &str) -> Option<u32> {
+    let mut tokens = banner.split_whitespace();
+    if tokens.next()? != "ffmpeg" || tokens.next()? != "version" {
+        return None;
+    }
+    tokens.next()?.split('.').next()?.parse().ok()
+}
 
 /// Locate an executable by explicit env override or by PATH.
 fn locate(env_var: &str, fallback: &str) -> PathBuf {
@@ -34,7 +140,8 @@ fn run(program: &Path, args: &[String]) -> Result<std::process::Output, CaptureE
         .map_err(|error| CaptureError::FFmpegUnavailable(format!("{}: {error}", program.display())))
 }
 
-fn first_line(bytes: &[u8]) -> String {
+/// Shared with `super::real` for the same reason as [`first_error`].
+pub(crate) fn first_line(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes)
         .lines()
         .next()
@@ -53,7 +160,8 @@ pub struct FFmpegTool {
 
 impl FFmpegTool {
     /// Discover FFmpeg from `WIND_FFMPEG`/`WIND_FFPROBE` or the PATH, failing
-    /// explicitly when the binary cannot be executed.
+    /// explicitly when the binary cannot be executed, exits non-zero, or does
+    /// not report the pinned major.
     pub fn discover() -> Result<Self, CaptureError> {
         let ffmpeg = locate("WIND_FFMPEG", "ffmpeg");
         let ffprobe = locate("WIND_FFPROBE", "ffprobe");
@@ -66,6 +174,13 @@ impl FFmpegTool {
             )));
         }
         let version = first_line(&output.stdout);
+        let found = ffmpeg_major(&version);
+        if found != Some(PINNED_FFMPEG_MAJOR) {
+            return Err(CaptureError::FFmpegUnavailable(format!(
+                "{} is not the pinned FFmpeg {PINNED_FFMPEG_MAJOR} (major {found:?}): {version:?}",
+                ffmpeg.display()
+            )));
+        }
         Ok(Self {
             ffmpeg,
             ffprobe,
@@ -87,31 +202,107 @@ impl FFmpegTool {
     }
 
     pub fn version_major(&self) -> Option<u32> {
-        self.version
-            .split_whitespace()
-            .find_map(|token| token.split('.').next()?.parse::<u32>().ok())
+        ffmpeg_major(&self.version)
     }
 
-    /// The encoder names FFmpeg advertises.
+    /// The encoder names FFmpeg advertises, or an empty list when FFmpeg could
+    /// not be asked.
+    ///
+    /// An empty list means **unknown**, not "none": a binary that could not be
+    /// spawned and a binary that advertises nothing are indistinguishable here,
+    /// so this is not a licence to pick a name. Callers that need an encoder use
+    /// [`FFmpegTool::h264_encoder`], which turns both cases into errors.
     pub fn encoders(&self) -> Vec<String> {
+        self.advertised_encoders().unwrap_or_default()
+    }
+
+    /// The advertised encoder names, or the reason the list is unavailable.
+    /// A non-zero exit is refused rather than parsed: the list is truncated or
+    /// wrong on exactly the machines where it matters most.
+    fn advertised_encoders(&self) -> Result<Vec<String>, CaptureError> {
         let args = vec!["-hide_banner".to_string(), "-encoders".to_string()];
-        let Ok(output) = run(&self.ffmpeg, &args) else {
-            return Vec::new();
-        };
-        String::from_utf8_lossy(&output.stdout)
+        let output = run(&self.ffmpeg, &args)?;
+        if !output.status.success() {
+            return Err(CaptureError::FFmpegUnavailable(format!(
+                "{} -encoders exited with {}",
+                self.ffmpeg.display(),
+                output.status
+            )));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
             .lines()
             .filter_map(|line| line.split_whitespace().nth(1))
             .map(str::to_string)
-            .collect()
+            .collect())
     }
 
-    /// Prefer the proven hardware NVENC H.264 path, fall back to libx264.
-    pub fn select_h264_encoder(&self) -> String {
-        let encoders = self.encoders();
-        if encoders.iter().any(|name| name == "h264_nvenc") {
-            "h264_nvenc".to_string()
+    /// Can FFmpeg actually run `encoder` right now? One frame of a solid 64x64
+    /// pattern, through the real encoder, discarded to null.
+    ///
+    /// Advertising is not usability: the Windows FFmpeg build carries
+    /// `h264_nvenc` compiled in whether or not an NVIDIA GPU exists, so a name
+    /// lookup hands hardware to a machine that has none and every encode then
+    /// fails at run time. One frame through the encoder is the only cheap way to
+    /// tell those apart, and it is proportionate here: well under a second, and
+    /// paid once per recorder rather than once per segment. A full-length encode
+    /// probe would answer the same question far more expensively.
+    fn probe_encoder(&self, encoder: &str) -> Result<(), String> {
+        let args = vec![
+            "-hide_banner".to_string(),
+            "-v".to_string(),
+            "error".to_string(),
+            "-f".to_string(),
+            "lavfi".to_string(),
+            "-i".to_string(),
+            format!("color=size={}:rate=1", PROBE_SIZE),
+            "-frames:v".to_string(),
+            "1".to_string(),
+            "-c:v".to_string(),
+            encoder.to_string(),
+            "-f".to_string(),
+            "null".to_string(),
+            "-".to_string(),
+        ];
+        let output = run(&self.ffmpeg, &args)
+            .map_err(|error| format!("{}: {error}", self.ffmpeg.display()))?;
+        if output.status.success() {
+            return Ok(());
+        }
+        Err(first_error(&output.stderr))
+    }
+
+    /// The H.264 encoder this machine can actually run, or why it has none.
+    ///
+    /// Hardware first, but only once a one-frame probe clears it. A software
+    /// encoder has no device to be missing, so its advertised name is proof
+    /// enough — and when hardware was dropped for it, that comes back as
+    /// `hardware: false` *with* a reason, never as a silent swap. No usable
+    /// candidate is an error; this never returns a name FFmpeg did not report.
+    pub fn h264_encoder(&self) -> Result<H264EncoderChoice, CaptureError> {
+        let advertised = self.advertised_encoders()?;
+        // Probing costs a process spawn, so it is asked for only when there is a
+        // hardware candidate that advertised itself.
+        let nvenc_probe = if advertised.iter().any(|name| name.as_str() == NVENC_NAME) {
+            self.probe_encoder(NVENC_NAME)
         } else {
-            "libx264".to_string()
+            Err(format!("{} was not advertised", NVENC_NAME))
+        };
+        choose_h264_encoder(&advertised, nvenc_probe)
+    }
+
+    /// The H.264 encoder name to pass to `-c:v`, or [`NO_H264_ENCODER`] when
+    /// FFmpeg advertised none it could prove usable.
+    ///
+    /// This is the compatibility shim for the call sites that want a bare name
+    /// and cannot carry a `Result`. It cannot report *why* it has nothing, so it
+    /// hands back a value no FFmpeg build has: `-c:v ""` fails immediately with
+    /// `Unknown encoder`. That is louder and safer than quietly encoding with a
+    /// different encoder, and it is still not a guess. New code should call
+    /// [`FFmpegTool::h264_encoder`].
+    pub fn select_h264_encoder(&self) -> String {
+        match self.h264_encoder() {
+            Ok(choice) => choice.name.to_string(),
+            Err(_) => NO_H264_ENCODER.to_string(),
         }
     }
 
@@ -291,7 +482,9 @@ impl FFmpegTool {
     }
 }
 
-fn first_error(stderr: &[u8]) -> String {
+/// Shared with `super::real`: a failing encode is reported by the child's own
+/// first diagnostic line, not by a guess.
+pub(crate) fn first_error(stderr: &[u8]) -> String {
     let text = String::from_utf8_lossy(stderr);
     let line = text
         .lines()
@@ -300,6 +493,9 @@ fn first_error(stderr: &[u8]) -> String {
         .unwrap_or("no diagnostic");
     line.to_string()
 }
+
+pub mod real;
+pub use real::{real_capture_args, rgba_frame_bytes, PipedEncode};
 
 fn parse_probe(path: &Path, bytes: &[u8]) -> Result<MediaInfo, CaptureError> {
     let value: serde_json::Value =
@@ -512,5 +708,153 @@ mod tests {
         assert_eq!(parse_ratio("60/1"), (60, 1));
         assert_eq!(parse_ratio("30000/1001"), (30000, 1001));
         assert_eq!(parse_ratio("garbage"), (0, 1));
+    }
+
+    fn is_pinned(banner: &str) -> bool {
+        ffmpeg_major(banner) == Some(PINNED_FFMPEG_MAJOR)
+    }
+
+    fn release_banner(major: u32) -> String {
+        format!("ffmpeg version {major}.1.2 Copyright (c) 2000-2024 the FFmpeg developers")
+    }
+
+    #[test]
+    fn a_release_banner_reports_its_major_and_only_8_is_pinned() {
+        assert_eq!(ffmpeg_major(&release_banner(8)), Some(8));
+        assert_eq!(ffmpeg_major(&release_banner(7)), Some(7));
+        assert_eq!(ffmpeg_major(&release_banner(9)), Some(9));
+        assert_eq!(ffmpeg_major("ffmpeg version 8.1.2"), Some(8));
+
+        assert!(is_pinned(&release_banner(8)));
+        assert!(!is_pinned(&release_banner(7)));
+        assert!(!is_pinned(&release_banner(9)));
+    }
+
+    #[test]
+    fn an_unreadable_banner_is_refused_rather_than_assumed_pinned() {
+        for banner in ["", "   ", "no version here", "8.1.2", "version 8.1.2"] {
+            assert_eq!(ffmpeg_major(banner), None, "{banner:?} must not parse");
+            assert!(!is_pinned(banner), "{banner:?} must not be accepted");
+        }
+    }
+
+    #[test]
+    fn another_program_is_not_mistaken_for_the_pinned_ffmpeg() {
+        // `curl 8.1.1` parses as major 8 under a scan-the-tokens rule, so the
+        // banner identity is what actually rejects it.
+        assert!(!is_pinned(
+            "curl 8.1.1 (x86_64-pc-windows-msvc) libcurl/8.1.1"
+        ));
+        assert!(!is_pinned("Python 3.11.5"));
+        assert!(!is_pinned("ffprobe version 8.1.2 Copyright (c) 2000-2024"));
+        assert!(!is_pinned("ffmpeg 8.1.2"));
+    }
+
+    #[test]
+    fn a_git_build_reports_no_release_number_and_is_refused() {
+        let git = "ffmpeg version N-108022-g7bf5f4c Copyright (c) 2000-2024";
+        assert_eq!(ffmpeg_major(git), None);
+        assert!(
+            !is_pinned(git),
+            "a git build proves no major, so it is refused"
+        );
+    }
+
+    // --- encoder selection: an advertised name is not a usable encoder ---
+
+    fn advertised(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_string()).collect()
+    }
+
+    /// The defect, restated as the number a caller used to be handed: an
+    /// unreadable list still produced `"libx264"`, a name nobody had checked.
+    /// The list being empty is now an error, and its message carries the
+    /// evidence so "could not be read" is not confused with "held no H.264".
+    #[test]
+    fn an_absent_encoder_list_is_an_error_not_a_guess() {
+        for list in [Vec::new(), advertised(&["h264_qsv", "mpeg4", "libx265"])] {
+            let error = choose_h264_encoder(&list, Err("never probed".to_string()))
+                .expect_err("no usable H.264 encoder is not a choice");
+            assert!(matches!(error, CaptureError::EncoderUnavailable { .. }));
+            let message = error.to_string();
+            assert!(
+                message.contains("advertised"),
+                "the message must report what was actually seen: {message}"
+            );
+            for candidate in H264_CANDIDATES {
+                assert!(
+                    !message.contains(candidate.0),
+                    "{candidate:?} must not be offered when it was not advertised"
+                );
+            }
+        }
+    }
+
+    /// The shim's "nothing" value must be a name no build has, or it becomes
+    /// the guess all over again. `-c:v ""` fails at once, so this is fail-closed.
+    #[test]
+    fn the_nothing_value_is_not_an_encoder_name() {
+        assert_eq!(NO_H264_ENCODER, "");
+        for &(name, _) in H264_CANDIDATES {
+            assert_ne!(NO_H264_ENCODER, name);
+        }
+    }
+
+    /// A machine with no NVIDIA GPU still has `h264_nvenc` in its FFmpeg build.
+    /// With the probe failing, hardware must be dropped in favour of the
+    /// software encoder *and the reason recorded* — the old code returned NVENC
+    /// here and every encode failed at run time.
+    #[test]
+    fn an_unusable_hardware_encoder_becomes_a_reported_software_downgrade() {
+        let choice = choose_h264_encoder(
+            &advertised(&["h264_nvenc", "libx264"]),
+            Err("Cannot load library nvcuda.dll".to_string()),
+        )
+        .expect("libx264 is advertised and needs no device");
+        assert_eq!(choice.name, "libx264");
+        assert!(!choice.hardware);
+        let reason = choice.reason.expect("a downgrade must say why");
+        assert!(reason.contains("h264_nvenc"), "{reason}");
+        assert!(reason.contains("nvcuda"), "{reason}");
+    }
+
+    /// Hardware that passes its probe is still preferred, and nothing was
+    /// dropped, so there is no reason to invent.
+    #[test]
+    fn a_probed_hardware_encoder_wins_with_no_downgrade() {
+        let choice = choose_h264_encoder(&advertised(&["libx264", "h264_nvenc"]), Ok(()))
+            .expect("the probe cleared NVENC");
+        assert_eq!(choice.name, "h264_nvenc");
+        assert!(choice.hardware);
+        assert_eq!(choice.reason, None);
+    }
+
+    /// A software-only machine is a labelled software choice, not a downgrade:
+    /// nothing was offered up and taken away, so claiming one would be a lie
+    /// about what happened.
+    #[test]
+    fn software_only_is_a_labelled_choice_not_a_downgrade() {
+        let choice = choose_h264_encoder(
+            &advertised(&["libx264"]),
+            Err("h264_nvenc was not advertised".to_string()),
+        )
+        .expect("libx264 needs no device");
+        assert_eq!(choice.name, "libx264");
+        assert!(!choice.hardware);
+        assert_eq!(choice.reason, None);
+    }
+
+    /// NVENC advertised and unusable, with no software fallback: there is
+    /// nothing left to offer, so it is an error rather than a silent drop to a
+    /// name FFmpeg never reported.
+    #[test]
+    fn an_unusable_hardware_encoder_with_no_fallback_is_refused() {
+        assert!(matches!(
+            choose_h264_encoder(
+                &advertised(&["h264_nvenc"]),
+                Err("no CUDA device".to_string())
+            ),
+            Err(CaptureError::EncoderUnavailable { .. })
+        ));
     }
 }

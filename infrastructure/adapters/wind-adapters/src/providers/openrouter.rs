@@ -34,19 +34,37 @@ pub struct OpenRouterAdapter {
     broker: Option<Arc<wind_security::CapabilityBroker>>,
 }
 
+/// Downgrade a provider error to "not retryable" unless the domain already
+/// vouches for the kind, or the provider demonstrably answered.
+///
+/// The two questions are separate, and conflating them is what used to make
+/// every server-side failure terminal in production:
+///
+/// * **Did the provider answer?** An `http_status` means it replied with a
+///   complete rejection before any completion stream began. A 500/502/503/504
+///   is an answer, not a lost response, so the domain's own verdict
+///   (`default_retryable`) stands and the router may try another credential.
+/// * **Did we get an answer at all?** Without a status the request never came
+///   back — a refused connection, a stalled socket, a stream torn down
+///   mid-flight. Whether the provider ran the model is unknown, and
+///   `docs/architecture/router-contract.md` is explicit that such a result is
+///   ambiguous and must not be retried blindly. That stays fail-closed.
 fn fail_closed(mut error: ProviderError) -> ProviderError {
-    if !matches!(
-        error.kind,
-        ProviderErrorKind::RateLimit
-            | ProviderErrorKind::Quota
-            | ProviderErrorKind::Authentication
-            | ProviderErrorKind::Permission
-            | ProviderErrorKind::InvalidRequest
-            | ProviderErrorKind::ContextOverflow
-            | ProviderErrorKind::ContentFiltered
-            | ProviderErrorKind::ModelAccessDenied
-            | ProviderErrorKind::Cancelled
-    ) {
+    let answered = error.http_status.is_some();
+    if !answered
+        && !matches!(
+            error.kind,
+            ProviderErrorKind::RateLimit
+                | ProviderErrorKind::Quota
+                | ProviderErrorKind::Authentication
+                | ProviderErrorKind::Permission
+                | ProviderErrorKind::InvalidRequest
+                | ProviderErrorKind::ContextOverflow
+                | ProviderErrorKind::ContentFiltered
+                | ProviderErrorKind::ModelAccessDenied
+                | ProviderErrorKind::Cancelled
+        )
+    {
         error.retryable = false;
     }
     error

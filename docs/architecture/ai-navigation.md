@@ -48,7 +48,7 @@ Nếu một bug bình thường bắt coding agent đọc 8 crates / 15 files / 
 | Turn state / valid transitions | `agent/wind-agent/src/domain/turn_state.rs` |
 | Model interaction (port) | `agent/wind-agent/src/ports/model_port.rs` |
 | Tool interaction (port) | `agent/wind-agent/src/ports/tool_port.rs` |
-| Persistence/commit port (atomic CAS) | `agent/wind-agent/src/ports/turn_repository.rs` |
+| Persistence/commit port (atomic CAS) | `agent/wind-agent/src/ports/turn_repository/port.rs` |
 | Primitive runtime vocab (ID / error / time / cancel) | `core/kernel/wind-kernel/src/` |
 | Wire envelopes (command/event/receipt) / protocol error | `core/protocol/wind-protocol/src/` |
 | Committed JSON Schema artifacts | `core/protocol/wind-protocol/src/schema.rs` (+ `services/router/wind-model/src/schema.rs`) |
@@ -134,7 +134,7 @@ Mỗi case khai báo vùng kỳ vọng. P14 đo theo budget ở §1.
 | 4 | Provider parser bug (response sai schema) | `adapters/providers/<provider>/` | `infrastructure/adapters/wind-adapters/src/providers/openrouter_parse.rs` | 1 |
 | 5 | Session recovery bug sau restart | `agent/session/wind-session/src/recovery/` | `agent/session/wind-session/src/{recovery,lifecycle,history}/` (P07); `infrastructure/platform/wind-platform/src/database` chỉ còn là persistence primitive | 1 |
 | 6 | Tool chạy đúng nhưng protected file bị sửa | `runtime/security/` + `runtime/workspace/` + `infrastructure/adapters/wind-adapters/src/tools/pipeline/` | `runtime/security/wind-security/src/{policy,sandbox}/`, `runtime/workspace/wind-workspace/src/{authority,path}.rs`, `infrastructure/platform/wind-platform/src/filesystem/` (P09) | 3 |
-| 7 | Sai context/history đưa vào model | `agent/context/wind-context/` | `agent/context/wind-context/src/{instruction,history,budget}/` + `agent/context/wind-context/src/context_builder.rs` (P08); agent chỉ gửi request + nhận message qua `agent/wind-agent/src/ports/context_port.rs` | 1 |
+| 7 | Sai context/history đưa vào model | `agent/context/wind-context/` | `agent/context/wind-context/src/{instruction,history,budget}/` + `agent/context/wind-context/src/context_builder.rs` (P08); agent chỉ gửi request + nhận message qua `agent/wind-agent/src/ports/context_port/mod.rs` | 1 |
 | 8 | Cancelled request lại chuyển COMPLETED | `agent/wind-agent/src/cancellation/` + `agent/wind-agent/src/domain/turn_state.rs` | `agent/wind-agent/src/{cancellation,domain}/` (P04) + `infrastructure/adapters/wind-adapters/src/agent/repository.rs` (CAS) | 2 |
 
 Baseline (P01) chưa đạt budget cho hầu hết case — đây là lý do migration. P14 là

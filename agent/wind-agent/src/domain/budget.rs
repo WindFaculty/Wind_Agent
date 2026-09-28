@@ -9,6 +9,18 @@
 //!
 //! [`budget_verdict`] is the whole rule. It is pure: no clock, no I/O, so the
 //! loop decides what "progressing" means and passes the flag in.
+//!
+//! ## Not to be confused with `crate::budget`
+//!
+//! This crate has two unrelated budgets and they live one directory apart:
+//!
+//! * **this module** — [`CodingBudget`]: "how many model calls, tool calls and
+//!   repair rounds may ONE turn spend". Pure data, no I/O, no clock.
+//! * [`crate::budget`] — [`BudgetLedger`](crate::budget::BudgetLedger): WA04
+//!   delegation money, tracked per node of a parent-child tree across turns.
+//!
+//! `use crate::domain::budget::CodingBudget` next to
+//! `use crate::budget::BudgetAmount` in one file is normal, not a bug.
 
 /// Model/tool/repair/wall-clock budget for a single coding turn.
 #[derive(Debug, Clone)]

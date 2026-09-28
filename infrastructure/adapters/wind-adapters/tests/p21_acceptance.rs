@@ -21,7 +21,7 @@
 //! This suite runs deterministically against the code index: it never calls a
 //! model, so it is a routing/evidence gate, not a benchmark.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use wind_adapters::agent::planner::{IntelligencePlanner, PlannerContext};

@@ -44,6 +44,7 @@ Nguồn chuẩn cho ranh giới sản phẩm: [architecture/desktop-runtime.md](
 | File | Nội dung |
 |---|---|
 | [architecture/authority-boundaries.md](architecture/authority-boundaries.md) | Ma trận ownership và luồng quyền hạn |
+| [architecture/desktop-renderers.md](architecture/desktop-renderers.md) | **Renderer nào thật sự ship** — `apps/desktop-app` (Tauri/React); `apps/desktop/src/features/` là struct không có producer |
 | [architecture/mission-contract.md](architecture/mission-contract.md) | Mission — đơn vị công việc người dùng thấy |
 | [architecture/capability-api.md](architecture/capability-api.md) | API capability dùng chung |
 | [architecture/execution-broker.md](architecture/execution-broker.md) | Broker/audit cho mọi side effect |
@@ -65,7 +66,7 @@ Nguồn chuẩn cho ranh giới sản phẩm: [architecture/desktop-runtime.md](
 
 ## Quyết định kiến trúc (ADR)
 
-[adr/](adr/) — ADR-001 … ADR-020. Tóm tắt:
+[adr/](adr/) — ADR-001 … ADR-021. Tóm tắt:
 
 | ADR | Quyết định |
 |---|---|
@@ -89,6 +90,7 @@ Nguồn chuẩn cho ranh giới sản phẩm: [architecture/desktop-runtime.md](
 | 018 | Baseline target v1 (chương trình đã hoàn tất) |
 | 019 | Production release + installer |
 | 020 | Desktop shell Tauri |
+| 021 | Desktop renderer React + TypeScript + Vite (sửa §2.1/§3/§4 của ADR-020) |
 
 ## Hợp đồng
 

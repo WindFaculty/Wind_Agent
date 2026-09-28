@@ -193,6 +193,22 @@ pub trait Tool: Send + Sync {
     fn resource_paths(&self, _arguments: &Value) -> Vec<String> {
         Vec::new()
     }
+
+    /// Re-spell path arguments the model wrote as absolute paths inside the
+    /// workspace into the workspace-relative form the resolver requires. See
+    /// `crate::tools::paths` for why, and for the limits of the rewrite.
+    ///
+    /// The pipeline calls this on the canonical arguments **before** it builds
+    /// the operation, so the persisted `arguments`, `arguments_hash`, the
+    /// policy resource paths and the eventual `execute` all see the same
+    /// value. Rewriting later would leave the hash and the audit record
+    /// describing arguments the tool never saw.
+    ///
+    /// The default is no rewrite. Tools that take paths opt in, and only for
+    /// the fields `resource_paths` reads - a blanket rewrite of every string
+    /// that looks like a path would also rewrite an unrelated argument that
+    /// happens to hold the same text.
+    fn relativize_paths(&self, _arguments: &mut Value, _workspace: &ResolvedWorkspaceContext) {}
 }
 
 /// Registry of enabled tools.

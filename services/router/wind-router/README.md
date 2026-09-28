@@ -21,7 +21,8 @@ The service never executes tools and never hands provider credentials to Wind.
 | Credential pool: `CredentialConfig`, quota groups, cooldowns, concurrency, half-open probe leases, audit | `src/pool.rs` |
 | Credential config parsing/validation cho `WIND_ROUTER_CONFIG` | `src/credential_config.rs` |
 | `DispatchPolicy` (dual attempt budget, backoff, bounded queue), the canonical failure table, the session-fair transport gate | `src/dispatch.rs` |
-| Canonical failure classification + typed router errors | `src/fault.rs` |
+| Budget crash-injection points (`WIND_ROUTER_FAULT_POINT`) | `src/fault.rs` |
+| Typed provider errors: kind taxonomy, `default_retryable`, `AttemptRecord`, `FailurePhase` | `wind-model/src/domain/error.rs` |
 | SQLite store (WAL): requests, attempts, events, ownership + fencing + terminal prune | `src/persistence.rs` |
 | DDL / schema của store | `src/persistence/schema.rs` |
 | Durable `RequestRegistry`, state machine, event log and startup recovery sweep | `src/state.rs` |
@@ -105,6 +106,15 @@ round-robin by `session_id`, and a turn is held only while a blocking provider
 worker is actually running — cooldown and backoff sleeps release both the turn
 and the credential lease. Every wait observes the `CancelToken`, so cancel or
 expiry interrupts a long cooldown immediately.
+
+**The cause survives every synthesis.** A request that ends after its budget or
+its pool is spent reports a synthesized error, and so does a request whose later
+attempts were all skipped because the provider scope was cooling. In both cases
+the synthesized error carries the real failure's `http_status`, `provider_code`
+and retry hint (`runner_support.rs`: `budget_exhausted_error`,
+`pool_unavailable_error`, `remember_cause`). A summary that reached no provider
+— no status, no code — never replaces an answer the router already holds, so
+"out of credit" is never reported as "routes exhausted".
 
 ## Lifecycle and recovery
 

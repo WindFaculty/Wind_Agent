@@ -1,13 +1,13 @@
 //! `session create`: insert a session in `CREATED` plus its durable event.
 
-use super::{payload, SessionService};
+use super::{payload, MutationOutcome, SessionService};
 use crate::domain::rows::SessionRow;
 use crate::domain::{SessionMode, SessionMutation, SessionState};
 use crate::error::SessionError;
 use serde_json::json;
 use wind_kernel::IdKind;
 use wind_kernel::{CorrelationId, PrincipalId, SessionId, WorkspaceId};
-use wind_platform::database::{crash_if, FaultPoint, StorageError, WriteTx};
+use wind_platform::database::{StorageError, WriteTx};
 
 impl SessionService {
     /// Insert a session in `CREATED` plus its `session.created` event.
@@ -35,26 +35,21 @@ impl SessionService {
             updated_at: now,
         };
         self.store.insert_session(tx, &row)?;
-        crash_if(FaultPoint::AfterMutation);
-        let event = self.events.append(
+        self.commit_mutation(
             tx,
-            self.events.draft(
-                "session.created",
-                &session_id,
-                correlation_id,
-                payload([
-                    ("workspace_id", json!(workspace_id.as_str())),
-                    ("principal_id", json!(principal_id.as_str())),
-                    ("mode", json!(mode.as_str())),
-                ]),
-            )?,
-        )?;
-        Ok(SessionMutation {
-            session_id,
-            state: SessionState::Created,
-            revision: 0,
-            archived_at: None,
-            event,
-        })
+            MutationOutcome {
+                session_id,
+                state: SessionState::Created,
+                revision: 0,
+                archived_at: None,
+            },
+            "session.created",
+            payload([
+                ("workspace_id", json!(workspace_id.as_str())),
+                ("principal_id", json!(principal_id.as_str())),
+                ("mode", json!(mode.as_str())),
+            ]),
+            correlation_id,
+        )
     }
 }

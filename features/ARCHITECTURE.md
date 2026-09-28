@@ -45,7 +45,7 @@ Xem [`coding/ARCHITECTURE.md`](coding/ARCHITECTURE.md) §Dependency position.
 |---|---|
 | Capability này gồm crate nào, entrypoint nào? | `features/CAPABILITY.toml` |
 | Một vertical có được phép làm gì với app ngoài? | allowlist trong bridge crate (`features/coding/wind-integration-vscode/src/bridge.rs` `EXTENSION_COMMANDS`) |
-| Có backend thật hay chỉ fixture? | `README.md` compatibility matrix của từng crate |
+| Có backend thật hay chỉ fixture? | ma trận tương thích của từng crate: `compatibility.md` (wind-capture, research, unity, unreal, resolve) hoặc mục `## Compatibility matrix` trong `README.md` (browser, vscode, desktop); blender và meshy **chưa có** ma trận nào |
 | Tác động bên ngoài được ghi lại trước hay sau? | operation id / request id trong `features/film/unity/wind-integration-unity/src/bridge.rs` và `features/recording/wind-capture/src/control/recording.rs` |
 | Artifact, retention, workspace authority | `runtime/workspace/wind-workspace` — không phải ở đây |
 | Allow/ask/deny, risk, approval, grant | `runtime/security/wind-security` — không phải ở đây |
@@ -59,19 +59,19 @@ Xem [`coding/ARCHITECTURE.md`](coding/ARCHITECTURE.md) §Dependency position.
 SQLite. Chúng trả về path + hash + receipt; persistence thuộc
 `wind-adapters`/`wind-workspace`.
 
-`owned_state_machines` khai 7 tên, nhưng **chỉ một phần được hỗ trợ bằng code**:
+`owned_state_machines` khai 7 tên; 4 tên có kiểu/enum thật, 3 tên không:
 
 | Tên khai trong manifest | Có kiểu/enum tương ứng trong mã nguồn |
 |---|---|
 | `encoder_selection` | `EncoderSelection` — `features/recording/wind-capture/src/encoding/mod.rs` |
 | `interaction_lease` | `InteractionLease` — `features/desktop-control/wind-integration-desktop/src/lease.rs` |
+| `recording_state` | `RecordingState` — `features/recording/wind-capture/src/control/recording.rs` |
 | `segment_ledger` | `SegmentLedger` — `features/recording/wind-capture/src/segments/mod.rs` |
-| `capture_session` | không có; máy trạng thái thật là `RecordingState` ở `features/recording/wind-capture/src/control/recording.rs` |
 | `research_provenance` | không có; provenance là thuộc tính của `SourceRecord` ở `features/research/wind-integration-research/src/source.rs` |
 | `unity_bridge_recovery` | không có; recovery là hành vi `RECONCILE` mô tả ở `features/film/unity/wind-integration-unity/src/bridge.rs` |
 | `unreal_bridge_recovery` | không có; cùng hình dạng với Unity, ở `features/film/unreal/wind-integration-unreal/src/bridge.rs` |
 
-Bốn tên cuối là **nhãn mô tả**, không phải định danh có thể resolve: không test
+Ba tên cuối là **nhãn mô tả**, không phải định danh có thể resolve: không test
 hay script nào đọc `owned_state_machines` và đối chiếu nó với mã nguồn, nên
 manifest không tự bắt được sự lệch này. Khi sửa manifest hoặc thêm state
 machine mới, hãy dùng tên khớp với một kiểu thật và thêm một test resolve tên
@@ -83,8 +83,8 @@ machine mới, hãy dùng tên khớp với một kiểu thật và thêm một 
    ship fixture tất định sau port đó. CI chạy được không cần browser thật,
    không cần UI Automation, không cần credit.
 2. **Thiếu backend là capability gap** — không bao giờ đoán API và không bao giờ
-   báo thành công giả. Ma trận tương thích của từng crate nói rõ backend nào
-   thật, backend nào chưa có.
+   báo thành công giả. Ma trận tương thích của crate nào có (xem dòng trên) nói
+   rõ backend nào thật, backend nào chưa có.
 3. **Trạng thái thật là oracle** — sau một tác động, trạng thái được đọc lại từ
    hệ thống đích (scene serialize, buffer revision, hash asset), không tin vào
    ảnh chụp màn hình hay log của chính mình.
@@ -99,15 +99,26 @@ machine mới, hãy dùng tên khớp với một kiểu thật và thêm một 
 7. **Đường dẫn bị từ chối trước khi mở** — authority và protected path do
    `wind-workspace` quyết trong tool pipeline, trước khi crate feature được
    gọi; feature crate không tự quyết lại và không tự mở handle ngoài scope.
-8. **Media không đi qua control plane** — capture chạy ở tiến trình riêng; event
-   JSON mang command và metadata, không mang buffer media.
+8. **Media không đi qua control plane** — control mang command và metadata, không
+   mang buffer: schema khai `request_id`/`recording_id`/`target_id`/`state` và
+   không khai byte nào (`features/recording/wind-capture/src/adapter.rs`),
+   `ControlReceipt` chỉ có id, state và cờ applied/replayed
+   (`.../src/control/recording.rs`), còn `Frame` mang timestamp chứ không mang
+   pixel (`.../src/video/mod.rs`). Media đi port khác và được ghi theo path
+   (`FFmpegTool::encode_motion_clip` nhận `out: &Path`). Capture hiện chạy
+   **trong tiến trình** — xem §Deferred.
 9. **Idempotent theo request id** — mọi control call có tác động mang request id;
    replay trả lại receipt đầu tiên, không hiệu lực lần hai.
 10. **Không giả định engine ngoài version lock** — Blender khoá series 4.5.x và
-    Unreal khoá 5.8.x (`LOCKED_SERIES_MAJOR`/`MINOR`), FFmpeg khoá major 8; đều
-    probe trước và trả lỗi có mã khi lệch. Unity không khoá tuyệt đối mà khoá
-    *series tối thiểu* cộng ma trận operation được hỗ trợ, nên một operation chưa
-    được probe là capability gap chứ không phải lời gọi đoán.
+    Unreal 5.8.x (`LOCKED_SERIES_MAJOR`/`MINOR`); cả hai probe rồi trả
+    `VersionLocked` khi lệch. `FFmpegTool::discover` của `wind-capture` cũng
+    khoá major 8 (`PINNED_FFMPEG_MAJOR`) và từ chối cả banner không chứng minh
+    được major. **Nhưng `MasterEncoder::discover` bên Unreal không kiểm phiên
+    bản** (`features/film/unreal/wind-integration-unreal/src/timeline.rs` chỉ
+    cần `ffmpeg -version` exit 0), nên "FFmpeg khoá major 8" không phải luật
+    chung của capability. Unity không khoá tuyệt đối mà khoá *series tối thiểu*
+    cộng ma trận operation được hỗ trợ, nên một operation chưa được probe là
+    capability gap chứ không phải lời gọi đoán.
 11. **Không credit nào bị trả hai lần vô tình** — ngân sách Meshy là credit
     ledger riêng, tác động ngoài đã có id thì chỉ resume, không re-render.
 
@@ -166,6 +177,12 @@ một lần chạy xanh không phải bằng chứng gate đã chạy.
 
 - Bridge thật cho browser (CDP/Playwright) và UI Automation: chưa có, đã ghi
   rõ trong compatibility matrix.
+- Capture ở tiến trình riêng: **ý định, chưa xây**. `wind-capture` không khai
+  `[[bin]]`, repo không có `config/integrations.toml` nào, và `prepare_plugin`
+  (`runtime/wind-runtime/src/composition/integrations.rs`) chỉ dựng
+  `ProcessPlugin` cho plugin được cấu hình — lúc thiếu file cấu hình nó trỏ về
+  `wind-blender-plugin.exe`, không phải capture. `CaptureAdapter` implement
+  `IntegrationAdapter` trong tiến trình và hiện không được register ở đâu cả.
 - Validator resolve `owned_state_machines`/`owned_tables` tới định danh thật:
   chưa có test nào làm việc này; đó là lý do bảng ở §Owned state tồn tại bằng
   văn bản thay vì bằng gate.

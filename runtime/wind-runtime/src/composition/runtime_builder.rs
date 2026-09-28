@@ -315,6 +315,24 @@ impl WindRuntime {
         // restart; reconcile them to INTERRUPTED with an honest event.
         let interrupt_report = model.agent().reconcile_interrupted(&correlation_id)?;
 
+        // WA05/P03: integration plugins are real processes registered behind
+        // the single execution gate. A missing backend is unavailable; no
+        // fixture adapter is ever substituted. Interrupted operations are
+        // reconciled from durable evidence inside `open`.
+        //
+        // This runs before `Tooling::build` because the model can only be told
+        // about a plugin tool that has already described itself; publishing a
+        // schema list that a later-open plugin could change would make the
+        // model's view of the world depend on call order.
+        let integrations = IntegrationRuntime::open_with(
+            &options.workspace_root,
+            Arc::clone(&storage),
+            1,
+            Arc::clone(&broker),
+            options.integrations.clone(),
+        )?;
+        let integration_tools = integrations.tool_definitions();
+
         // G04 composition: one tool pipeline + coding loop over the same
         // storage/event/authority substrate.
         let tooling = Tooling::build(
@@ -333,6 +351,7 @@ impl WindRuntime {
             intelligence,
             planner,
             options.mutation_gate.clone(),
+            integration_tools,
         )?;
 
         let tool_reconcile = tooling.reconcile()?;
@@ -355,13 +374,6 @@ impl WindRuntime {
         // the single execution gate. A missing backend is unavailable; no
         // fixture adapter is ever substituted. Interrupted operations are
         // reconciled from durable evidence inside `open`.
-        let integrations = IntegrationRuntime::open_with(
-            &options.workspace_root,
-            Arc::clone(&storage),
-            1,
-            Arc::clone(&broker),
-            options.integrations.clone(),
-        )?;
         if !integrations.capabilities().is_empty() {
             for capability in integrations.capabilities() {
                 eprintln!(

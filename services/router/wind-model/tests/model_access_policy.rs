@@ -751,9 +751,16 @@ fn cost11_skipped_paid_candidates_do_not_consume_attempt_budget() {
     let (outcome, _) = stream(&service, OR_FREE);
     let error = outcome.unwrap_err();
     assert!(error.exhausted);
-    assert!(
-        error.error.message_safe.contains("total attempt budget"),
-        "the free retry consumed the budget: {}",
+    // G4.2: the reported error is the free route's own failure, not the budget
+    // refusal that followed it. This assertion used to require the fabricated
+    // "total attempt budget" summary, which is exactly what the exhaustion
+    // branch no longer reports. The Group H claim — a skipped candidate
+    // consumed no budget — is proved by the dispatch counts and the attempt
+    // record below, which this test still asserts unchanged.
+    assert_eq!(
+        error.error.kind,
+        ProviderErrorKind::Connection,
+        "the refusal is a consequence of the free route's failure, not the cause: {}",
         error.error.message_safe
     );
     assert_eq!(port.calls("free-a"), 1, "exactly one physical dispatch");

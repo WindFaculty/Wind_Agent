@@ -1,4 +1,4 @@
-//! P19.3 durable working set: snapshot, restore and restart revalidation.
+//! P19.3 durable working set: the wire form persistence serializes.
 //!
 //! The working set survives a suspended task as a [`WorkingSetSnapshot`]. On
 //! resume the snapshot is restored and every file that captured a content hash
@@ -6,14 +6,14 @@
 //! that disappeared both invalidate the entry (it is dropped, never silently
 //! kept). Entries without a captured hash cannot be compared and stay as they
 //! were.
+//!
+//! The `snapshot`/`restore`/`revalidate` methods themselves live in
+//! `super`, beside the `WorkingSet` they belong to; this file is the
+//! serializable shape and its validation.
 
-use super::{
-    FileState, Hypothesis, SymbolRef, TaskScope, WorkingSet, WorkingSetError, WorkingSetParts,
-};
-use crate::evidence::ContentHash;
+use super::{FileState, Hypothesis, SymbolRef, TaskScope, WorkingSetError, WorkingSetParts};
 use crate::history::VerificationObservation;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 
 /// Snapshot schema of the durable working set (P19.3).
 pub const WORKING_SET_SCHEMA_VERSION: u32 = 1;
@@ -88,88 +88,12 @@ impl WorkingSetInvalidation {
     }
 }
 
-impl WorkingSet {
-    /// Capture this working set in its durable form.
-    pub fn snapshot(&self) -> WorkingSetSnapshot {
-        WorkingSetSnapshot::capture(&self.task, &self.parts())
-    }
-
-    /// Restore a working set from its durable form. The schema version is
-    /// validated; the task identity comes from the snapshot.
-    pub fn restore(snapshot: WorkingSetSnapshot) -> Result<Self, WorkingSetError> {
-        snapshot.validate()?;
-        let task = snapshot.task();
-        let parts = WorkingSetParts {
-            active_files: snapshot.active_files,
-            active_symbols: snapshot.active_symbols,
-            changed_files: snapshot.changed_files,
-            failed_verifications: snapshot.failed_verifications,
-            resolved_questions: snapshot.resolved_questions,
-            unresolved_questions: snapshot.unresolved_questions,
-            hypotheses: snapshot.hypotheses,
-            effect_revision: snapshot.effect_revision,
-            observations: Vec::new(),
-        };
-        Ok(Self::from_parts(task, parts))
-    }
-
-    /// P19.3 restart validation: compare every captured hash with the current
-    /// workspace and invalidate (drop) entries whose content moved or whose
-    /// file disappeared. A file without a captured hash is left untouched.
-    ///
-    /// A foreign task can never be revalidated against this working set.
-    pub fn revalidate(
-        &mut self,
-        origin: &TaskScope,
-        current: &mut dyn FnMut(&str) -> Option<ContentHash>,
-    ) -> Result<WorkingSetInvalidation, WorkingSetError> {
-        self.ensure_scope(origin)?;
-        let mut stale: BTreeSet<String> = BTreeSet::new();
-        let mut missing: BTreeSet<String> = BTreeSet::new();
-        let mut valid = |file: &FileState| -> bool {
-            let Some(captured) = &file.hash else {
-                return true;
-            };
-            match current(&file.path) {
-                None => {
-                    missing.insert(file.path.clone());
-                    false
-                }
-                Some(now) if &now != captured => {
-                    stale.insert(file.path.clone());
-                    false
-                }
-                Some(_) => true,
-            }
-        };
-        self.active_files.retain(&mut valid);
-        self.changed_files.retain(&mut valid);
-        Ok(WorkingSetInvalidation {
-            stale_files: stale.into_iter().collect(),
-            missing_files: missing.into_iter().collect(),
-        })
-    }
-
-    /// The parts of this working set, in persistence order.
-    fn parts(&self) -> WorkingSetParts {
-        WorkingSetParts {
-            active_files: self.active_files.clone(),
-            active_symbols: self.active_symbols.clone(),
-            changed_files: self.changed_files.clone(),
-            observations: self.observations.clone(),
-            failed_verifications: self.failed_verifications.clone(),
-            resolved_questions: self.resolved_questions.clone(),
-            unresolved_questions: self.unresolved_questions.clone(),
-            hypotheses: self.hypotheses.clone(),
-            effect_revision: self.effect_revision,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::evidence::ContentHash;
     use crate::history::{RuntimeObservation, VerificationObservation};
+    use crate::working_set::WorkingSet;
 
     fn hash(value: &str) -> ContentHash {
         ContentHash::new(value).unwrap()

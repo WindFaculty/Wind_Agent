@@ -95,4 +95,28 @@ pub trait SessionStore: Send + Sync {
         conn: &ReadConn<'_>,
         session_id: &SessionId,
     ) -> Result<u64, StorageError>;
+
+    /// Batched sibling of [`SessionStore::last_event_sequence`].
+    ///
+    /// `list_sessions` needs a cursor for every row it returns, so calling the
+    /// singular method per row is an N+1 round trip — one `MAX(sequence)` query
+    /// per session, on top of the page query. A store that can answer the whole
+    /// page in one statement overrides this.
+    ///
+    /// The default body loops over the singular method, so a store that has not
+    /// overridden it keeps the old behaviour and stays correct. The override is
+    /// an optimisation seam, not a correctness requirement — and the capability
+    /// must not depend on it, which is why the loop lives here and not in
+    /// `lifecycle::query`.
+    fn last_event_sequences(
+        &self,
+        conn: &ReadConn<'_>,
+        session_ids: &[SessionId],
+    ) -> Result<std::collections::BTreeMap<SessionId, u64>, StorageError> {
+        let mut sequences = std::collections::BTreeMap::new();
+        for session_id in session_ids {
+            sequences.insert(session_id.clone(), self.last_event_sequence(conn, session_id)?);
+        }
+        Ok(sequences)
+    }
 }

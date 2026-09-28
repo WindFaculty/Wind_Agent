@@ -7,5 +7,7 @@
 //! reset).
 
 mod coordinator;
+#[cfg(test)]
+mod tests;
 
 pub use coordinator::{SessionRecovery, SessionRecoveryReport};

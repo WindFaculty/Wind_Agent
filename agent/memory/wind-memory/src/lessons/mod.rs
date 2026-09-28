@@ -271,7 +271,14 @@ impl Lesson {
     }
 
     /// Demote an active/validated lesson. Deprecated lessons are not retrieved.
+    ///
+    /// [`LessonStatus::Revoked`] is terminal: demoting a revoked lesson would
+    /// walk it back into a merely deprecated state and erase the record that it
+    /// was withdrawn, so the call is refused and leaves the lesson untouched.
     pub fn deprecate(&mut self, reason: impl Into<String>, now_ms: u64) -> LessonStatus {
+        if self.status == LessonStatus::Revoked {
+            return self.status;
+        }
         self.status = LessonStatus::Deprecated;
         self.deprecation_reason = Some(reason.into());
         self.last_verified_ms = now_ms;
@@ -414,6 +421,34 @@ mod tests {
         lesson.expires_at_ms = Some(100);
         assert!(lesson.is_expired(100));
         assert!(!lesson.is_usable(100));
+    }
+
+    #[test]
+    fn deprecating_a_revoked_lesson_does_not_resurrect_it() {
+        let mut lesson = Lesson::propose(
+            "l1",
+            "prefer X",
+            LessonScope::project("p1"),
+            evidence("run_1", EvidenceKind::Success),
+            0,
+        );
+        lesson.observe(evidence("run_2", EvidenceKind::Success));
+        lesson.validate(1).unwrap();
+        lesson.activate(1).unwrap();
+        assert_eq!(lesson.revoke("withdrawn", 2), LessonStatus::Revoked);
+        let version_after_revoke = lesson.version;
+
+        // `revoke` is terminal: a later `deprecate` must not walk it back into
+        // a merely demoted state, which would erase the record that it was
+        // withdrawn.
+        assert_eq!(
+            lesson.deprecate("resurrect", 3),
+            LessonStatus::Revoked,
+            "a revoked lesson must stay revoked"
+        );
+        assert_eq!(lesson.status, LessonStatus::Revoked);
+        assert_eq!(lesson.version, version_after_revoke, "a rejected demotion is not a state change");
+        assert_eq!(lesson.deprecation_reason.as_deref(), Some("withdrawn"));
     }
 
     #[test]

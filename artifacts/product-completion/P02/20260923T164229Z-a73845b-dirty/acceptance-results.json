@@ -1,0 +1,95 @@
+{
+  "phase": "P02",
+  "run_id": "20260923T164229Z-a73845b-dirty",
+  "candidate_sha": "a73845b93959c0d5910cd198b4032a3a0d9144ae",
+  "dirty": true,
+  "results": [
+    {
+      "id": "P02-U1",
+      "attribute": ["UNIT"],
+      "expected": "A policy/broker denial never reports the check as executed and preserves the typed reason: executed = false, detail names POLICY_DENIED, no `exited None` placeholder.",
+      "actual": "The verification runner classified the denial receipt as not-executed, kept the policy-decision evidence and produced an INCONCLUSIVE verdict whose detail contains POLICY_DENIED and not `exited None`.",
+      "verdict": "PASS",
+      "evidence": "outputs/g4-verifier-denial.log (test policy_denied_check_is_not_executed_and_names_the_reason)"
+    },
+    {
+      "id": "P02-U2",
+      "attribute": ["UNIT"],
+      "expected": "A startup recovery failure is surfaced, not swallowed: the control plane reports DEGRADED with the root cause instead of claiming READY.",
+      "actual": "With durable writes failing, RuntimeControl construction recorded the recovery failure; health returned status DEGRADED with degraded = true and the recovery reason.",
+      "verdict": "PASS",
+      "evidence": "outputs/g4-recovery-degraded.log (test failed_startup_recovery_reports_degraded_health)"
+    },
+    {
+      "id": "P02-U3",
+      "attribute": ["UNIT"],
+      "expected": "A terminal delivery that cannot be committed is retried, then surfaced; the worker never treats the job as complete.",
+      "actual": "With the storage writer shut down, commit_terminal_delivery retried, marked the runtime degraded with the operation id and left the durable row non-terminal.",
+      "verdict": "PASS",
+      "evidence": "outputs/g4-recovery-degraded.log (test terminal_commit_failure_degrades_the_runtime_instead_of_being_dropped)"
+    },
+    {
+      "id": "P02-U4",
+      "attribute": ["UNIT"],
+      "expected": "A model request id stays unique when a runtime restarts inside the same clock second (no UNIQUE collision on model_requests.request_id).",
+      "actual": "The id now carries the process identity and a process-wide monotonic counter; the restart, later-second and in-process cases all produce distinct ids.",
+      "verdict": "PASS",
+      "evidence": "logs/g3-unit-component.log (test execution::model_step::tests::request_ids_stay_unique_across_a_process_restart_in_the_same_second)"
+    },
+    {
+      "id": "P02-R1",
+      "attribute": ["REAL"],
+      "expected": "A task executed after a host restart runs in the workspace recorded in durable state, never in the host root.",
+      "actual": "The task was created against workspace B while the host root was A; after killing and restarting wind-host, task_execute ran in B (bug.txt rewritten to fixed, patch named bug.txt) and A was untouched.",
+      "verdict": "PASS",
+      "evidence": "outputs/g4-p02-durable-execution.log (test p02_a01_task_execute_after_restart_uses_the_task_workspace)"
+    },
+    {
+      "id": "P02-R2",
+      "attribute": ["REAL"],
+      "expected": "A workspace that durable state cannot resolve is rejected with WORKSPACE_UNRESOLVED; there is no host-root fallback and no accepted work.",
+      "actual": "After deleting the task workspace and reopening the runtime, task_execute returned a typed WORKSPACE_UNRESOLVED rejection; the task stayed CREATED with 0 turns and the host root was not touched.",
+      "verdict": "PASS",
+      "evidence": "outputs/g4-p02-durable-execution.log (test p02_a02_unresolved_workspace_is_rejected_not_host_fallback)"
+    },
+    {
+      "id": "P02-R3",
+      "attribute": ["REAL"],
+      "expected": "A denied verification is delivered as executed = false with the POLICY_DENIED reason, never `exited None state=\"\"`.",
+      "actual": "With a policy rule denying the exec tool, the real host ran the mission, mutated bug.txt through the allowed file tools, and delivered a FAILED execution whose verification check was executed = false with detail POLICY_DENIED (no `exited None`).",
+      "verdict": "PASS",
+      "evidence": "outputs/g4-p02-durable-execution.log (test p02_a03_denied_verification_is_not_executed_and_names_policy_denied)"
+    },
+    {
+      "id": "P02-R4",
+      "attribute": ["REAL"],
+      "expected": "A crash between the verifier and the terminal commit resumes in the same workspace and finishes without duplicating the external effect.",
+      "actual": "The after_verify_before_terminal crash left the execution non-terminal; the restarted host classified it NEEDS_RECONCILIATION, reconciliation resolved it to COMPLETED from durable evidence, claim_generation stayed 1, turns stayed 1, the task workspace file stayed fixed once, and the host root was untouched.",
+      "verdict": "PASS",
+      "evidence": "outputs/g4-p02-durable-execution.log (test p02_a04_crash_after_verifier_resumes_in_the_same_workspace)"
+    },
+    {
+      "id": "P02-REG-FULL",
+      "attribute": ["PROCESS"],
+      "expected": "Full workspace regression on the candidate has a clean verdict.",
+      "actual": "cargo test --workspace --locked --no-fail-fast: 213 targets, 1767 passed, 0 failed, 9 ignored, exit 0 (P01 baseline: 1759 passed / 0 failed / 9 ignored). Run 1 (kept as evidence) caught defect D4; run 2 is clean.",
+      "verdict": "PASS",
+      "evidence": "logs/full-regression.counts.txt, logs/full-regression.raw.log"
+    }
+  ],
+  "gates": {
+    "G1": { "command": "cargo check --workspace --locked", "verdict": "PASS", "evidence": "logs/g1-workspace-check.log" },
+    "G2": { "command": "cargo test -p wind-architecture-tests --locked; wind schema check; scripts/check-deps.ps1 -SelfTest", "verdict": "PASS", "evidence": "logs/g2-architecture-tests.log, logs/g2-schema-drift.log, logs/g2-dependency-selfcheck.log" },
+    "G3": { "command": "cargo test -p wind-kernel -p wind-agent -p wind-runtime -p wind-protocol -p wind-adapters -p wind-desktop --locked --lib", "verdict": "PASS", "evidence": "logs/g3-unit-component.log" },
+    "G4": { "command": "cargo test -p wind-host --test p02_durable_execution --locked; cargo test -p wind-host --test p01_execution_lifecycle --locked; cargo test -p wind-host --test p01_mission_contract --locked; cargo test -p wind-adapters --test verification --locked", "verdict": "PASS", "evidence": "outputs/g4-*.log" },
+    "G5": { "command": "cargo test --workspace --locked --no-fail-fast", "verdict": "PASS", "evidence": "logs/full-regression.counts.txt" }
+  },
+  "totals": {
+    "acceptance_passed": 9,
+    "acceptance_failed": 0,
+    "acceptance_blocked": 0,
+    "ignored_explained": 9,
+    "timeouts": 0
+  },
+  "verdict": "PASS"
+}

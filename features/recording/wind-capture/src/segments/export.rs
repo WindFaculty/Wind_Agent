@@ -1,9 +1,10 @@
 //! Export finalized segments into a new artifact (WA06.P4.T3).
 //!
 //! Export reads only finalized, non-`recovery_required` segments, validates
-//! each source by decoding it, and writes a *new* artifact. The original
-//! segments are never modified or deleted; a failed export keeps sources and
-//! never overwrites an existing artifact.
+//! each source by decoding it *and* re-hashing it against the manifest, and
+//! writes a *new* artifact. The original segments are never modified or
+//! deleted; a failed export keeps sources and never overwrites an existing
+//! artifact.
 
 use crate::error::CaptureError;
 use crate::segments::container;
@@ -20,7 +21,8 @@ pub struct ExportedArtifact {
 }
 
 /// Merge `sources` into `artifact_id`. Returns an explicit error when a source
-/// is not finalized, requires recovery, is missing or fails to decode.
+/// is not finalized, requires recovery, is missing, fails to decode, or no
+/// longer hashes to the checksum the manifest recorded.
 pub fn export_finalized(
     store: &mut dyn SegmentStore,
     sources: &[SegmentId],
@@ -56,9 +58,18 @@ pub fn export_finalized(
             .ok_or_else(|| CaptureError::SegmentMissing {
                 segment_id: id.0.clone(),
             })?;
-        container::decode(&bytes).map_err(|_| CaptureError::VerificationFailed {
-            segment_id: id.0.clone(),
-        })?;
+        // `validate` checks the record's declared container against the bytes
+        // and reports a real container as `ExportRejected` — the honest name for
+        // "this is a finished MP4, join it with the remuxer", not
+        // `VerificationFailed`, which means the bytes are damaged.
+        container::validate(&bytes, record.format())?;
+        // A decodable header proves nothing about the payload, so the bytes must
+        // also hash to what the manifest recorded.
+        if sha256_hex(&bytes) != record.sha256 {
+            return Err(CaptureError::VerificationFailed {
+                segment_id: id.0.clone(),
+            });
+        }
         blobs.push(bytes);
     }
 
@@ -136,5 +147,23 @@ mod tests {
                 | Err(CaptureError::RecoveryRequired { .. })
         ));
         assert!(store.artifact("art_x").is_none());
+    }
+
+    #[test]
+    fn export_refuses_a_source_whose_bytes_do_not_match_its_checksum() {
+        let mut store = InMemorySegmentStore::new();
+        let mut ledger = SegmentLedger::new();
+        let id = finalized_segment(&mut store, &mut ledger, 0);
+
+        // The container still decodes, but the payload was swapped underneath.
+        let mut records = store.load_manifest();
+        records[0].sha256 = sha256_hex(b"not-the-published-bytes");
+        store.overwrite_manifest_for_test(records);
+
+        assert!(matches!(
+            export_finalized(&mut store, &[id], "art_bad"),
+            Err(CaptureError::VerificationFailed { .. })
+        ));
+        assert!(store.artifact("art_bad").is_none());
     }
 }

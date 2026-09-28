@@ -135,9 +135,14 @@ pub fn rank_candidates(
     candidates
 }
 
-/// Spend each section's own budget. Mandatory candidates always enter;
-/// optional candidates enter while the section cap allows. Returns the
-/// selected candidates and how many optional candidates were dropped.
+/// Spend each section's own budget.
+///
+/// Mandatory candidates enter first and up to [`PackBudget::mandatory_cap`];
+/// the first one enters whatever the budget says, so a starved pack still
+/// states what changed. Optional candidates enter while the section cap
+/// allows, competing with the mandatory lines already taken. Returns the
+/// selected candidates and how many were dropped — a mandatory line the quota
+/// left out is counted, never dropped silently.
 pub fn select_candidates(
     candidates: Vec<PackCandidate>,
     budget: &PackBudget,
@@ -161,11 +166,22 @@ pub fn select_candidates(
                 .then_with(|| a.entry.text.cmp(&b.entry.text))
         });
         let cap = budget.section_cap(section);
+        let mandatory_cap = budget.mandatory_cap(section);
         let mut used = 0u64;
+        let mut mandatory_used = 0u64;
+        let mut mandatory_taken = 0u32;
         for member in members {
             let tokens = member.tokens();
-            let fits = used.saturating_add(tokens) <= cap;
-            if member.mandatory || fits {
+            let fits = if member.mandatory {
+                mandatory_taken == 0 || mandatory_used.saturating_add(tokens) <= mandatory_cap
+            } else {
+                used.saturating_add(tokens) <= cap
+            };
+            if fits {
+                if member.mandatory {
+                    mandatory_taken += 1;
+                    mandatory_used = mandatory_used.saturating_add(tokens);
+                }
                 used = used.saturating_add(tokens);
                 selected.push(member);
             } else {
@@ -302,6 +318,36 @@ mod tests {
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].entry.text, "verify failed");
         assert_eq!(dropped, 1);
+    }
+
+    #[test]
+    fn mandatory_candidates_are_bounded_but_never_fully_starved() {
+        let budget = PackBudget::for_available(2_000);
+        let cap = budget.mandatory_cap(PackSectionKind::ChangedState);
+        let flood: Vec<PackCandidate> = (0..40)
+            .map(|index| {
+                candidate(
+                    PackSectionKind::ChangedState,
+                    &format!("file_{index}.rs {}", "d".repeat(200)),
+                    3,
+                )
+                .mandatory()
+            })
+            .collect();
+        let (selected, dropped) = select_candidates(flood, &budget);
+        let used: u64 = selected.iter().map(PackCandidate::tokens).sum();
+        assert!(
+            used <= cap,
+            "mandatory lines stay inside their own quota, used {used} cap {cap}"
+        );
+        assert!(
+            !selected.is_empty(),
+            "a mandatory line is never fully starved"
+        );
+        assert!(
+            dropped > 0,
+            "what the quota left out is reported, never silent"
+        );
     }
 
     #[test]

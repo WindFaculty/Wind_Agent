@@ -163,31 +163,37 @@ impl Default for AcceptanceThresholds {
 impl AcceptanceThresholds {
     /// Evaluate a soak result. `dropped_frames / total_frames` and
     /// `verified_segments / finalized_segments` are compared in ppm.
+    ///
+    /// Fail-closed: a zero denominator makes the ratio *undefined*, not perfect,
+    /// so a run that captured nothing is rejected rather than scored 0%/100%.
     pub fn evaluate(&self, metrics: &RunMetrics) -> Result<(), CaptureError> {
-        let drop_ppm = if metrics.total_frames == 0 {
-            0
-        } else {
-            ((metrics.dropped_frames as u128 * 1_000_000) / metrics.total_frames as u128) as u32
-        };
+        if metrics.total_frames == 0 {
+            return Err(CaptureError::InvalidRequest(
+                "drop ratio undefined: total_frames is 0".to_string(),
+            ));
+        }
+        let drop_ppm =
+            ((metrics.dropped_frames as u128 * 1_000_000) / metrics.total_frames as u128) as u32;
         if drop_ppm > self.max_drop_ratio_ppm {
             return Err(CaptureError::InvalidRequest(format!(
                 "drop ratio {drop_ppm}ppm exceeds {}ppm",
                 self.max_drop_ratio_ppm
             )));
         }
-        let drift = metrics.drift_ms.unsigned_abs() as u32;
-        if drift > self.max_drift_ms {
+        let drift = metrics.drift_ms.unsigned_abs();
+        if drift > u64::from(self.max_drift_ms) {
             return Err(CaptureError::InvalidRequest(format!(
                 "drift {drift}ms exceeds {}ms",
                 self.max_drift_ms
             )));
         }
-        let coverage_ppm = if metrics.finalized_segments == 0 {
-            1_000_000
-        } else {
-            ((metrics.verified_segments as u128 * 1_000_000) / metrics.finalized_segments as u128)
-                as u32
-        };
+        if metrics.finalized_segments == 0 {
+            return Err(CaptureError::InvalidRequest(
+                "decode coverage undefined: finalized_segments is 0".to_string(),
+            ));
+        }
+        let coverage_ppm = ((metrics.verified_segments as u128 * 1_000_000)
+            / metrics.finalized_segments as u128) as u32;
         if coverage_ppm < self.min_decode_coverage_ppm {
             return Err(CaptureError::InvalidRequest(format!(
                 "decode coverage {coverage_ppm}ppm below {}ppm",
@@ -271,5 +277,65 @@ mod tests {
             ..good
         };
         assert!(thresholds.evaluate(&unverified).is_err());
+    }
+
+    /// Zero frames captured is an undefined ratio, never a perfect 0% drop.
+    #[test]
+    fn zero_total_frames_is_undefined_not_a_zero_drop_pass() {
+        let thresholds = AcceptanceThresholds::default();
+        let nothing = RunMetrics {
+            total_frames: 0,
+            finalized_segments: 1,
+            verified_segments: 1,
+            ..RunMetrics::default()
+        };
+        let err = thresholds
+            .evaluate(&nothing)
+            .expect_err("0 frames is not a pass");
+        assert!(
+            err.to_string().contains("undefined"),
+            "message must say the metric is undefined, got: {err}"
+        );
+    }
+
+    /// Zero finalized segments is an undefined coverage, never a perfect 100%.
+    #[test]
+    fn zero_finalized_segments_is_undefined_not_a_full_coverage_pass() {
+        let thresholds = AcceptanceThresholds::default();
+        let nothing = RunMetrics {
+            total_frames: 1_000,
+            finalized_segments: 0,
+            verified_segments: 0,
+            ..RunMetrics::default()
+        };
+        let err = thresholds
+            .evaluate(&nothing)
+            .expect_err("0 segments is not a pass");
+        assert!(
+            err.to_string().contains("undefined"),
+            "message must say the metric is undefined, got: {err}"
+        );
+    }
+
+    /// 4_294_967_396ms truncates to 100ms as a `u32` and would slip past a
+    /// 200ms ceiling; the comparison must keep the full `u64` magnitude.
+    #[test]
+    fn drift_beyond_u32_range_does_not_truncate_into_a_pass() {
+        let thresholds = AcceptanceThresholds {
+            max_drop_ratio_ppm: 1_000_000,
+            max_drift_ms: 200,
+            min_decode_coverage_ppm: 1_000_000,
+        };
+        let mut metrics = RunMetrics {
+            total_frames: 1_000,
+            finalized_segments: 1,
+            verified_segments: 1,
+            drift_ms: 4_294_967_396,
+            ..RunMetrics::default()
+        };
+        assert!(thresholds.evaluate(&metrics).is_err());
+        // Same magnitude, negative: `unsigned_abs` must not lose the sign.
+        metrics.drift_ms = -4_294_967_396;
+        assert!(thresholds.evaluate(&metrics).is_err());
     }
 }

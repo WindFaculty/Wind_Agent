@@ -4,7 +4,9 @@
 
 use crate::tools::concrete::object_schema;
 use crate::tools::concrete::read::glob_match;
+use crate::tools::concrete::DIRECTORY_HINT;
 use crate::tools::error::ToolError;
+use crate::tools::paths::relativize;
 use crate::tools::registry::{Tool, ToolOutcome, ToolRunContext};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -12,6 +14,7 @@ use wind_code_intelligence::language::normalize_path;
 use wind_tooling::domain::{
     EffectStatus, PolicyClass, SideEffectClass, ToolDefinition, ToolOutputPolicy, ToolTimeoutPolicy,
 };
+use wind_workspace::ResolvedWorkspaceContext;
 
 const INLINE_CAP: u64 = 64 * 1024;
 const TOTAL_CAP: u64 = 10 * 1024 * 1024;
@@ -76,7 +79,7 @@ impl Tool for RepositoryTree {
                  parse status, plus the directories they live in.",
                 object_schema(
                     json!({
-                        "root": {"type": "string"},
+                        "root": {"type": "string", "description": DIRECTORY_HINT},
                         "depth": {"type": "integer", "minimum": 1, "maximum": 32},
                         "max_entries": {"type": "integer", "minimum": 1, "maximum": 2000}
                     }),
@@ -103,6 +106,10 @@ impl Tool for RepositoryTree {
             None | Some("") | Some(".") => Vec::new(),
             Some(path) => vec![path.to_string()],
         }
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize(arguments, "root", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {

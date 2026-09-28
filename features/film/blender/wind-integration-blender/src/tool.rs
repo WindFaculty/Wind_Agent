@@ -8,9 +8,9 @@
 
 use serde_json::json;
 use wind_integration_sdk::{
-    check_definition, ConformanceIssue, EffectClass, Health, IdempotencySpec, IntegrationError,
-    IntegrationHandshake, PermissionSpec, ResourceRequirement, ResourceScope, ToolDefinition,
-    VerificationKind, VerificationSpec, PROTOCOL_VERSION,
+    check_definition, CompensationSpec, ConformanceIssue, EffectClass, Health, IdempotencySpec,
+    IntegrationError, IntegrationHandshake, PermissionSpec, ResourceRequirement, ResourceScope,
+    ToolDefinition, VerificationKind, VerificationSpec, PROTOCOL_VERSION,
 };
 
 /// Qualified operation names.
@@ -25,6 +25,8 @@ pub const BLENDER_WRITE_PERMISSION: &str = "blender:write";
 
 /// The `.blend` resource that must be held exclusively while writing.
 pub const BLEND_RESOURCE_KIND: &str = "blend_file";
+pub const ASSET_RESOURCE_KIND: &str = "asset_file";
+pub const TARGET_RESOURCE_KIND: &str = "binary_asset";
 
 fn inspect_definition() -> ToolDefinition {
     ToolDefinition {
@@ -90,17 +92,27 @@ fn normalize_definition() -> ToolDefinition {
                 "defects": {"type": "array"}
             }
         }),
-        effect_class: EffectClass::IdempotentWrite,
-        resources: vec![ResourceRequirement::new(
-            BLEND_RESOURCE_KIND,
-            "{{blend_path}}",
-            ResourceScope::Exclusive,
-        )],
+        effect_class: EffectClass::ReversibleWrite,
+        resources: vec![
+            ResourceRequirement::new(
+                BLEND_RESOURCE_KIND,
+                "{{blend_path}}",
+                ResourceScope::Exclusive,
+            ),
+            ResourceRequirement::new(
+                ASSET_RESOURCE_KIND,
+                "{{source_path}}",
+                ResourceScope::Shared,
+            ),
+        ],
         timeout_ms: 600_000,
         cancelable: true,
         idempotency: IdempotencySpec::keyed("asset_revision"),
         verification: VerificationSpec::new(VerificationKind::ArtifactReopen, "blend_revision"),
-        compensation: None,
+        compensation: Some(CompensationSpec {
+            operation: "blender.restore_checkpoint".to_string(),
+            checkpoint_required: true,
+        }),
         permissions: PermissionSpec::new(&[BLENDER_READ_PERMISSION, BLENDER_WRITE_PERMISSION]),
     }
 }
@@ -131,11 +143,18 @@ fn export_definition() -> ToolDefinition {
             }
         }),
         effect_class: EffectClass::IdempotentWrite,
-        resources: vec![ResourceRequirement::new(
-            BLEND_RESOURCE_KIND,
-            "{{blend_path}}",
-            ResourceScope::Shared,
-        )],
+        resources: vec![
+            ResourceRequirement::new(
+                BLEND_RESOURCE_KIND,
+                "{{blend_path}}",
+                ResourceScope::Shared,
+            ),
+            ResourceRequirement::new(
+                TARGET_RESOURCE_KIND,
+                "{{target_path}}",
+                ResourceScope::Exclusive,
+            ),
+        ],
         timeout_ms: 600_000,
         cancelable: true,
         idempotency: IdempotencySpec::keyed("asset_revision"),
@@ -185,7 +204,11 @@ pub fn handshake(instance_id: impl Into<String>) -> IntegrationHandshake {
             BLENDER_READ_PERMISSION.to_string(),
             BLENDER_WRITE_PERMISSION.to_string(),
         ],
-        resource_model: vec![format!("{BLEND_RESOURCE_KIND}:{{blend_path}}")],
+        resource_model: vec![
+            format!("{BLEND_RESOURCE_KIND}:{{blend_path}}"),
+            format!("{ASSET_RESOURCE_KIND}:{{source_path}}"),
+            format!("{TARGET_RESOURCE_KIND}:{{target_path}}"),
+        ],
         health: Health::Healthy,
     }
 }
@@ -207,8 +230,8 @@ mod tests {
             .iter()
             .find(|definition| definition.name == BLENDER_NORMALIZE_TOOL_NAME)
             .unwrap();
-        assert_eq!(normalize.effect_class, EffectClass::IdempotentWrite);
-        assert!(normalize.compensation.is_none());
+        assert_eq!(normalize.effect_class, EffectClass::ReversibleWrite);
+        assert!(normalize.compensation.is_some());
         assert_eq!(normalize.resources[0].scope, ResourceScope::Exclusive);
 
         let export = definitions

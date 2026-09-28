@@ -35,6 +35,8 @@ crates, so an agent change never opens a bridge crate.
 | Duplicate read-only call suppression (P15.1) | `src/execution/duplicate_calls.rs` |
 | Repeated-step / alternating-cycle loop detection (P15.2) | `src/termination/loop_detector.rs` |
 | Early completion (cached deterministic verification, P15.3) | `src/execution/execution_loop.rs` (`try_complete`) |
+| Deadline probe: bounded verification when the turn runs out of wall clock (G5.1) | `src/execution/execution_loop/deadline_probe.rs` (`probe_deadline`) |
+| Verification plan shared by the completion path and the deadline probe | `src/execution/execution_loop.rs` (`completion_plan`) |
 | Working-set tracking: files, hashes, failing verification (P19.4) | `src/execution/working_set_tracker.rs` |
 | Durable working set load/save on resume (P19.3) | `src/execution/execution_loop.rs`, `src/ports/working_set_store.rs` |
 | Dynamic agent phase / context level mix (P21.1) | `src/execution/execution_loop.rs` (`next_phase`) |
@@ -53,9 +55,9 @@ crates, so an agent change never opens a bridge crate.
 | Turn creation inside a caller transaction | `src/facade.rs` |
 | Model interaction (port) | `src/ports/model_port.rs` |
 | Tool interaction (port) | `src/ports/tool_port.rs` |
-| Persistence / atomic commit (port) | `src/ports/turn_repository.rs` |
-| Context assembly (port) | `src/ports/context_port.rs` |
-| Context request task/phase/working set/evidence (P16.5/P19.3) | `src/ports/context_port.rs` |
+| Persistence / atomic commit (port trait) | `src/ports/turn_repository/port.rs` |
+| Context assembly (port trait) | `src/ports/context_port/mod.rs` |
+| Context request task/phase/working set/evidence (P16.5/P19.3) | `src/ports/context_port/vocabulary.rs` |
 | Durable working-set contract (port) | `src/ports/working_set_store.rs` |
 | Anti-hallucination gate (port) | `src/ports/mutation_gate.rs` |
 | Session state read (port) | `src/ports/session_reader.rs` |
@@ -104,3 +106,8 @@ cargo test -p wind-adapters                # agent adapters + verification
 cargo test --workspace --all-features      # behavior is exercised from wind-runtime (G03/G04)
 cargo test -p wind-architecture-tests      # dependency direction, file size, boundaries
 ```
+
+Gate của crate này nằm ở `wind-architecture-tests`, không phải `wind-agent`:
+`cargo test -p wind-architecture-tests --test module_boundaries`,
+`--test forbidden_imports`, `--test file_size`, `--test ai_navigation`. Cùng một
+lý do, mọi `[[test]]` của `wind-runtime` đều cần `--features system-gates`.

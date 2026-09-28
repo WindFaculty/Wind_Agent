@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use wind_model::application::{AttemptRecord, GatewayError, GatewayOutcome};
+use wind_model::application::{AttemptRecord, FailurePhase, GatewayError, GatewayOutcome};
 use wind_model::domain::{CancelToken, ProviderError, ProviderErrorKind, Timestamp};
 
 use crate::dispatch::{DispatchScheduler, TurnGuard};
@@ -15,6 +15,10 @@ use crate::persistence::StoreError;
 use crate::pool::{CredentialLease, CredentialPool, PoolError, PoolWaitReason};
 use crate::state::RequestRegistry;
 use crate::timeout::{AttemptProgress, RouterClock, TimeoutDiagnostics, TimeoutKind};
+
+/// Stands in for the provider instance of an attempt the runner could not
+/// observe to completion — see [`abandoned_attempt_record`].
+const UNKNOWN_INSTANCE: &str = "unknown";
 
 /// How one blocking dispatch finished (Phase 5).
 #[allow(clippy::large_enum_variant)]
@@ -78,22 +82,79 @@ pub(crate) fn stop_boundary(
     Ok(())
 }
 
+/// The typed error a timeout stop produces for `model_id`, paired with the
+/// attempt time it reports.
+///
+/// Built once and used twice where that matters: as the request's terminal
+/// error, and — for an attempt abandoned in flight — as the error recorded on
+/// that attempt. Building it twice would let the two disagree about the instant
+/// the bound fired, which is the first field an operator reads.
+pub(crate) fn timeout_error(
+    progress: &AttemptProgress,
+    kind: TimeoutKind,
+    model_id: &str,
+) -> (ProviderError, u64) {
+    let diagnostics = progress.diagnostics(kind);
+    let elapsed_ms = diagnostics.elapsed_ms;
+    (
+        diagnostics.to_error(format!("router {} for {model_id}", kind.as_str())),
+        elapsed_ms,
+    )
+}
+
+/// The attempt record for an attempt abandoned while still in flight.
+///
+/// A worker that ignored cancellation past the cleanup grace never returns, so
+/// the gateway produces no `AttemptRecord` for it and the request would end
+/// `Failed` with an *empty* attempt list. The same provider hanging would then
+/// leave no evidence it was ever contacted, while the same provider dropping
+/// the connection is recorded normally — an operator chasing a hang would have
+/// nothing to go on.
+///
+/// The instance id is reported as `"unknown"` on purpose: it is chosen inside
+/// the gateway, and the runner never learns it, because the call that would
+/// have returned it is the call that is stuck. Guessing the provider's primary
+/// instance would put a plausible-looking id in a persisted audit record, which
+/// is worse than an honest gap.
+///
+/// The record carries timeout diagnostics only: no provider internals, no
+/// credential. It is deliberately still not counted against provider health,
+/// because a client-side bound firing is not the provider misbehaving.
+pub(crate) fn abandoned_attempt_record(
+    provider_id: &str,
+    model_id: &str,
+    attempt: u32,
+    error: ProviderError,
+    elapsed_ms: u64,
+) -> AttemptRecord {
+    AttemptRecord {
+        instance_id: UNKNOWN_INSTANCE.to_string(),
+        model_id: model_id.to_string(),
+        provider_id: provider_id.to_string(),
+        attempt,
+        committed: false,
+        error: Some(error),
+        elapsed_ms,
+        fallback: false,
+        skipped: false,
+        phase: Some(FailurePhase::RequestSent),
+        cost_class: None,
+        access_skip_reason: None,
+    }
+}
+
 /// Commit a first-event / idle / attempt timeout. Deadline-exhaustion kinds end
 /// as durable `Expired`; stream/attempt bounds end as `Failed` (terminal, never
 /// retried and never recorded against provider health).
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn finalize_attempt_timeout(
     registry: &RequestRegistry,
     request_id: &str,
     generation: u64,
-    progress: &AttemptProgress,
     kind: TimeoutKind,
-    model_id: &str,
+    error: ProviderError,
     attempts: Vec<AttemptRecord>,
 ) -> Result<(), StoreError> {
     registry.metrics().timeout(kind);
-    let diagnostics = progress.diagnostics(kind);
-    let error = diagnostics.to_error(format!("router {} for {model_id}", kind.as_str()));
     if kind.is_deadline_exhaustion() {
         registry.expire_with(request_id, generation, error)?;
     } else {
@@ -148,23 +209,126 @@ pub(crate) fn is_terminal(
         .is_some_and(|status| status.state.is_terminal()))
 }
 
+/// The request-level error to report when the attempt budget is spent.
+///
+/// The cause's HTTP metadata is carried through for the same reason
+/// [`pool_unavailable_error`] carries it: this path is reached *because* a real
+/// provider answer consumed the budget, and dropping that answer's status left
+/// the caller with "every credential spent its per-key attempt budget" and no
+/// way to tell a 429 from a 503. Observed live against OpenRouter, where the
+/// budget message arrived with `http_status: None` while the attempt record
+/// correctly held the 429.
 pub(crate) fn budget_exhausted_error(
     last_error: Option<&ProviderError>,
     model_id: &str,
     reason: &str,
 ) -> ProviderError {
-    match last_error {
-        Some(error) => ProviderError::new(
-            error.kind,
-            format!(
-                "{reason} for {model_id}; last failure: {}",
-                error.message_safe
-            ),
-        ),
-        None => ProviderError::new(
+    let Some(error) = last_error else {
+        return ProviderError::new(
             ProviderErrorKind::ServiceUnavailable,
             format!("{reason} for {model_id}"),
+        );
+    };
+    let mut exhausted = ProviderError::new(
+        error.kind,
+        format!(
+            "{reason} for {model_id}; last failure: {}",
+            error.message_safe
         ),
+    );
+    if let Some(status) = error.http_status {
+        exhausted = exhausted.with_status(status);
+    }
+    if let Some(code) = error.provider_code.as_deref() {
+        exhausted = exhausted.with_provider_code(code);
+    }
+    if let Some(retry_after) = error.retry_after_ms {
+        exhausted = exhausted.with_retry_after_ms(retry_after);
+    }
+    exhausted
+}
+
+/// The request-level error to report when the pool cannot offer another
+/// credential.
+///
+/// When nothing has been dispatched yet the pool's own error is the whole
+/// story, and it is returned untouched. Once a physical attempt *has* run, the
+/// pool being empty is a **consequence** of that attempt — a 401 quarantines
+/// the key, a 429 cools it — so the pool's "no credential available" is a
+/// symptom and reporting it as the failure replaces the diagnosis with a
+/// misleading one.
+///
+/// Observed live against OpenRouter with a deliberately invalid key: the
+/// attempt was classified correctly (`Authentication`, HTTP 401, "User not
+/// found."), the key was quarantined, and the request then surfaced
+/// `ModelAccessDenied: no credential available for model …` with no status at
+/// all. An operator reading that goes looking for a model or pool
+/// misconfiguration when the cause was a bad credential the whole time. The
+/// real error survived only in the attempt records.
+///
+/// So the cause's kind, status, provider code and retry hint are carried
+/// through, and the pool's reason is appended as context rather than replacing
+/// it.
+pub(crate) fn pool_unavailable_error(
+    pool_error: ProviderError,
+    last_error: Option<&ProviderError>,
+) -> ProviderError {
+    let Some(last) = last_error else {
+        return pool_error;
+    };
+    let mut error = ProviderError::new(
+        last.kind,
+        format!(
+            "{}; last failure: {}",
+            pool_error.message_safe, last.message_safe
+        ),
+    );
+    if let Some(status) = last.http_status {
+        error = error.with_status(status);
+    }
+    if let Some(code) = last.provider_code.as_deref() {
+        error = error.with_provider_code(code);
+    }
+    if let Some(retry_after) = last.retry_after_ms {
+        error = error.with_retry_after_ms(retry_after);
+    }
+    error
+}
+
+/// Whether a dispatch result is worth remembering as *the* cause, or is only a
+/// summary of what earlier failures already caused.
+///
+/// A gateway call whose every candidate was skipped because the provider scope
+/// is cooling down learned nothing new: it never reached a provider. It reports
+/// `exhausted` with `ServiceUnavailable: provider routes exhausted …` and no
+/// HTTP status (`dispatch.rs:458-462`), because its `last_error` is local to one
+/// call and the failure that opened the cooldown happened in the *previous*
+/// call. Remembering that summary would erase the real answer.
+///
+/// Observed through the local fault server on a 402: the attempt record held
+/// `Quota`/402 and the request ended `ServiceUnavailable` with no status, so
+/// "out of credit" was reported as "routes exhausted" — the same substitution
+/// [`pool_unavailable_error`] exists to prevent, one layer up.
+///
+/// The asymmetry is deliberate. An exhausted summary that still carries a
+/// status got it from a provider in *this* call, so it is the newest cause. An
+/// exhausted summary with no status never reached one, and a non-exhausted
+/// error without a status (a socket that died before the response) is a real
+/// answer of its own — newer, so it wins.
+pub(crate) fn worth_remembering(error: &GatewayError) -> bool {
+    !(error.exhausted
+        && error.error.http_status.is_none()
+        && error.error.provider_code.is_none())
+}
+
+/// Keep the cause the runner already holds, when the dispatch just reported a
+/// summary rather than a new failure. See [`worth_remembering`].
+pub(crate) fn remember_cause(
+    last_error: &mut Option<ProviderError>,
+    error: &GatewayError,
+) {
+    if worth_remembering(error) || last_error.is_none() {
+        *last_error = Some(error.error.clone());
     }
 }
 

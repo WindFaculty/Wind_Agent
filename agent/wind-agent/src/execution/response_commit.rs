@@ -17,8 +17,8 @@ use crate::ports::turn_repository::{
     CompleteResponseRequest, ModelToolCall, RequestRoute, TurnMessage, UsageRecord,
 };
 use serde_json::json;
-use std::time::Instant;
-use wind_kernel::{ErrorCode, RuntimeError, TurnId};
+use std::time::{Duration, Instant};
+use wind_kernel::{ErrorCode, RuntimeError, Timestamp, TurnId};
 use wind_model::domain::{ContentBlock, ModelResponse, ToolCallStatus};
 
 impl AgentRuntime {
@@ -28,6 +28,8 @@ impl AgentRuntime {
         context: &TurnStepContext,
         outcome: ModelOutcome,
         partial_text: String,
+        first_token_at: Option<Timestamp>,
+        time_to_first_token: Option<Duration>,
         mut report_events: Vec<EventPointer>,
         started: Instant,
     ) -> Result<TurnRunReport, AgentError> {
@@ -97,6 +99,35 @@ impl AgentRuntime {
                 ("finish_reason", json!(finish_reason)),
                 ("committed", json!(committed)),
                 ("usage_complete", json!(usage_row.total_tokens.is_some())),
+                // G0: this event was the only terminal signal a successful
+                // request emitted, and it carried no duration — so a completed
+                // request's latency had nowhere to live and the gateway cap was
+                // set from a single TTFT number instead of a distribution.
+                ("elapsed_ms", json!(started.elapsed().as_millis() as u64)),
+                (
+                    "ttft_ms",
+                    json!(time_to_first_token.map(|d| d.as_millis() as u64)),
+                ),
+                // `model_requests.attempt` is structurally always 1: the loop
+                // opens a new request per model step. The gateway's own retries
+                // are invisible in that column, so the per-attempt record has
+                // to reach the event stream or a run that retried four times
+                // looks exactly like one that did not.
+                ("attempts", json!(attempt_records.len())),
+                (
+                    "attempt_details",
+                    json!(attempt_records
+                        .iter()
+                        .map(|attempt| json!({
+                            "attempt": attempt.attempt,
+                            "instance_id": attempt.instance_id,
+                            "model_id": attempt.model_id,
+                            "fallback": attempt.fallback,
+                            "committed": attempt.committed,
+                            "elapsed_ms": attempt.elapsed_ms,
+                        }))
+                        .collect::<Vec<_>>()),
+                ),
             ]),
         );
         let terminal_event = match action {
@@ -138,6 +169,7 @@ impl AgentRuntime {
                 provider_model_id: response.provider.provider_model_id.clone(),
             },
             finish_reason: finish_reason.clone(),
+            first_token_at,
             response_json,
             usage: usage_row,
             assistant_message: TurnMessage {
@@ -178,6 +210,7 @@ impl AgentRuntime {
                 message_safe: failure_message.to_string(),
                 partial_text: partial_text.clone(),
                 committed,
+                elapsed_ms: started.elapsed().as_millis() as u64,
             }
         } else {
             TurnOutcome::Completed {

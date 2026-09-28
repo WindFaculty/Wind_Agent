@@ -21,6 +21,9 @@ pub enum ResourceKind {
     Gpu,
     Encoder,
     Disk,
+    Screen,
+    Audio,
+    Recording,
 }
 
 impl ResourceKind {
@@ -36,6 +39,9 @@ impl ResourceKind {
             ResourceKind::Gpu => "gpu",
             ResourceKind::Encoder => "encoder",
             ResourceKind::Disk => "disk",
+            ResourceKind::Screen => "screen",
+            ResourceKind::Audio => "audio",
+            ResourceKind::Recording => "recording",
         }
     }
 

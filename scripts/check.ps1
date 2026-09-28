@@ -9,7 +9,8 @@
 #>
 [CmdletBinding()]
 param(
-    [switch]$SkipPython
+    [switch]$SkipPython,
+    [switch]$SkipRenderer
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,6 +29,7 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
 Write-Host "== wind check: tests =="
 $testArguments = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $PSScriptRoot "test.ps1"))
 if ($SkipPython) { $testArguments += "-SkipPython" }
+if ($SkipRenderer) { $testArguments += "-SkipRenderer" }
 & powershell @testArguments
 if ($LASTEXITCODE -ne 0) { exit 1 }
 

@@ -1,11 +1,20 @@
 //! Failure/repair/feedback to sourced lesson (WP12).
 //!
-//! A [`MemoryLearningLoop`] is the production call site that turns a terminal
-//! run into a lesson: a failed mission, a successful repair, a freshly observed
-//! tool-usage pattern or a reviewer note. Every field is redacted first, the
-//! lesson keeps its scope and source runs, and consolidation later dedupes
-//! identical statements, expires stale lessons and deprecates contradicted ones
-//! so a single observation never becomes a universal rule.
+//! A [`MemoryLearningLoop`] turns a terminal run into a lesson: a failed
+//! mission, a successful repair, a freshly observed tool-usage pattern or a
+//! reviewer note. Every field is redacted first, the lesson keeps its scope and
+//! source runs, and consolidation later dedupes identical statements, expires
+//! stale lessons and deprecates contradicted ones so a single observation never
+//! becomes a universal rule.
+//!
+//! ## Not wired to the turn path
+//!
+//! This is the rule, not a running behaviour. Outside this module's own
+//! `#[cfg(test)]` block, the only callers of [`MemoryLearningLoop`] are
+//! [`super::EvolutionLoop`] and `tests/system/wp12_evolution_memory.rs:250`;
+//! `EvolutionLoop` itself has no production caller either. So no turn has ever
+//! produced a lesson through this code — read it as the policy a future caller
+//! must invoke.
 
 use wind_memory::lessons::{
     EvidenceKind, Lesson, LessonEvidence, LessonScope, LessonStatus, LessonStore,

@@ -4,11 +4,21 @@
 //! Execution, cancellation, termination, recovery and verification extend
 //! this type with their own `impl` blocks. All persistence, model transport,
 //! context assembly and event publication cross the crate through [`crate::ports`].
+//!
+//! ## This is HALF the contract with the composition root
+//!
+//! [`AgentRuntime`] holds five of the ten ports: `turn_repository`,
+//! `session_reader`, the `EventPublisher` half of `dispatch`, `model_port` and
+//! `context_port`. The other five — `ToolDispatch`, `VerifierPort`,
+//! `WorkingSetStore`, `VerificationTargetPort` and `MutationGatePort` — are held
+//! by [`crate::execution::execution_loop::CodingLoop`], not here. Nothing in
+//! this file mentions them, and a reader who stops here will miss them.
+//! [`crate::ports`] has the full two-column map.
 
 use crate::cancellation::registry::ActiveTurn;
 use crate::domain::agent::{AgentConfig, MAX_TURN_INPUT_BYTES};
 use crate::domain::state::{TurnPhase, TurnState};
-use crate::domain::turn::{TurnCreation, TurnInput};
+use crate::domain::turn::{message_id, TurnCreation, TurnInput};
 use crate::error::AgentError;
 use crate::events::{payload, EventSpec};
 use crate::ports::context_port::ContextPort;
@@ -117,10 +127,7 @@ impl AgentRuntime {
                 correlation_id.as_str(),
             )
         })?;
-        let message_id = format!(
-            "msg_{}_0",
-            turn_id.as_str().trim_start_matches(TurnId::PREFIX)
-        );
+        let message_id = message_id(&turn_id, 0);
         tx.insert_turn(NewTurn {
             turn_id: turn_id.clone(),
             session_id: session_id.clone(),
@@ -311,14 +318,18 @@ impl AgentRuntime {
     }
 
     fn message_id(&self, turn_id: &TurnId, ordinal: u64) -> String {
-        format!(
-            "msg_{}_{ordinal}",
-            turn_id.as_str().trim_start_matches(TurnId::PREFIX)
-        )
+        message_id(turn_id, ordinal)
     }
 }
 
-/// Re-export for tests and callers that need a no-op consumer.
+/// A stream consumer that ignores every event and always wants the request to
+/// continue.
+///
+/// Not test-only: `wind-runtime` constructs this in production where a caller
+/// needs a `ModelStreamConsumer` but renders nothing. It lives here rather than
+/// in its own module because it implements no part of the agent's behaviour —
+/// only the port-side half of a stream — and putting it above the agent handle
+/// keeps it from looking like a trailing detail of `AgentRuntime`.
 pub struct NullConsumer;
 
 impl ModelStreamConsumer for NullConsumer {

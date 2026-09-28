@@ -5,6 +5,15 @@
 //! revoke a lesson; both actions produce a new version plus an audit entry, so
 //! the renderer never mutates memory in place and never holds secrets or a
 //! database handle.
+//!
+//! ## No producer yet
+//!
+//! These are plain view structs with no wiring behind them. `wind-desktop`
+//! does not depend on `wind-memory` (`apps/desktop/Cargo.toml:18-22`), and
+//! nothing outside this file's own tests constructs a [`MemoryView`] —
+//! `MemoryView::unavailable()` is the honest state, and its `note` says so.
+//! The types exist so a future control-API call has a shape to fill; do not
+//! read them as a panel that currently lists lessons.
 
 use serde::{Deserialize, Serialize};
 

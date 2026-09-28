@@ -13,6 +13,18 @@ pub enum SkillError {
         tool: String,
         path: Vec<String>,
     },
+    /// A declared skill dependency is absent from the graph.
+    ///
+    /// Distinct from [`SkillError::MissingTool`]: a missing *skill* is not a
+    /// missing *tool*, and reporting one as the other sends an operator
+    /// looking for a system tool that was never involved.
+    MissingSkill {
+        /// The skill that declares the dependency.
+        skill: String,
+        /// The dependency id that could not be found.
+        dependency: String,
+        path: Vec<String>,
+    },
     /// A tool or dependency version is incompatible.
     IncompatibleVersion {
         skill: String,
@@ -42,6 +54,12 @@ pub enum SkillError {
     },
     /// A lifecycle action is not legal.
     IllegalState { skill: String, detail: String },
+    /// A stable install would widen the effective grant: the manifest declares
+    /// a permission that the caller's grant set does not cover.
+    PermissionNotGranted {
+        skill: String,
+        permissions: Vec<String>,
+    },
     /// The skill does not exist in the registry.
     NotFound(String),
 }
@@ -59,6 +77,15 @@ impl fmt::Display for SkillError {
                     path.join(" -> ")
                 )
             }
+            SkillError::MissingSkill {
+                skill,
+                dependency,
+                path,
+            } => write!(
+                f,
+                "skill {skill} depends on missing skill {dependency} (path {})",
+                path.join(" -> ")
+            ),
             SkillError::IncompatibleVersion {
                 skill,
                 dependency,
@@ -95,6 +122,11 @@ impl fmt::Display for SkillError {
             SkillError::IllegalState { skill, detail } => {
                 write!(f, "illegal registry state for {skill}: {detail}")
             }
+            SkillError::PermissionNotGranted { skill, permissions } => write!(
+                f,
+                "skill {skill} declares permissions no grant covers: {}",
+                permissions.join(", ")
+            ),
             SkillError::NotFound(skill) => write!(f, "skill not found: {skill}"),
         }
     }

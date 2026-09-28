@@ -3,7 +3,9 @@
 
 use crate::tools::concrete::object_schema;
 use crate::tools::concrete::symbols::{resolve_symbol, symbol_json};
+use crate::tools::concrete::PATH_HINT;
 use crate::tools::error::ToolError;
+use crate::tools::paths::relativize;
 use crate::tools::registry::{Tool, ToolOutcome, ToolRunContext};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -11,6 +13,7 @@ use wind_code_intelligence::SymbolRecord;
 use wind_tooling::domain::{
     EffectStatus, PolicyClass, SideEffectClass, ToolDefinition, ToolOutputPolicy, ToolTimeoutPolicy,
 };
+use wind_workspace::ResolvedWorkspaceContext;
 
 const INLINE_CAP: u64 = 64 * 1024;
 const TOTAL_CAP: u64 = 10 * 1024 * 1024;
@@ -31,7 +34,7 @@ impl Tool for ReadSymbol {
             input_schema: object_schema(
                 json!({
                     "symbol": {"type": "string", "minLength": 1},
-                    "path": {"type": "string"},
+                    "path": {"type": "string", "description": PATH_HINT},
                     "context_lines": {"type": "integer", "minimum": 0, "maximum": 40},
                     "max_bytes": {"type": "integer", "minimum": 1, "maximum": 1048576}
                 }),
@@ -68,6 +71,10 @@ impl Tool for ReadSymbol {
 
     fn resource_paths(&self, arguments: &Value) -> Vec<String> {
         optional_string(arguments, "path").into_iter().collect()
+    }
+
+    fn relativize_paths(&self, arguments: &mut Value, workspace: &ResolvedWorkspaceContext) {
+        relativize(arguments, "path", workspace);
     }
 
     fn execute(&self, ctx: &mut ToolRunContext<'_>) -> Result<ToolOutcome, ToolError> {

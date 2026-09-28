@@ -14,11 +14,11 @@
 //! Retry and fallback are only allowed before stream commitment (G03 §42/§79)
 //! and only in the directions the canonical failure kind permits (P35).
 
-use super::attempt::PermitReaper;
 use super::config::{GatewayConfig, ProviderInstanceConfig};
 use super::error::{AttemptRecord, GatewayError};
 use super::limits::BoundedSemaphore;
 use super::metrics::GatewayMetrics;
+use super::worker_support::PermitReaper;
 use crate::catalog::{ResolvedModel, StaticModelCatalog};
 use crate::domain::{
     CancelToken, CredentialError, CredentialMaterial, ModelRequest, ModelResponse,

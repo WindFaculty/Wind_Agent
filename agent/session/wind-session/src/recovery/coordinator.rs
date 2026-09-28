@@ -1,7 +1,7 @@
 //! Session-scoped recovery coordinator.
 
 use crate::error::SessionError;
-use crate::history::{SnapshotLoad, SnapshotService};
+use crate::history::SnapshotService;
 use crate::lifecycle::SessionService;
 use std::sync::Arc;
 use wind_kernel::CorrelationId;
@@ -19,6 +19,11 @@ pub struct SessionRecoveryReport {
     pub snapshots_missing: u64,
     pub projections_rebuilt: u64,
     pub events_replayed: u64,
+    /// Sessions whose rebuilt projection disagrees with the authoritative row
+    /// state. The event log and the row have drifted apart, which is invisible
+    /// everywhere else in the system. Additive: older consumers that build this
+    /// report with `Default` are unaffected.
+    pub projection_state_mismatches: u64,
 }
 
 /// Session recovery coordinator.
@@ -36,22 +41,46 @@ impl SessionRecovery {
     ) -> Result<SessionRecoveryReport, SessionError> {
         let mut report = SessionRecoveryReport::default();
 
-        // 1. Load authoritative non-terminal state.
-        let nonterminal = storage.read(|conn| sessions.store.list_nonterminal_sessions(conn))?;
+        // 1. Load authoritative non-terminal state through the service, not by
+        //    reaching past it into the store — one reader, one owner.
+        let nonterminal = sessions.nonterminal_sessions()?;
         report.sessions_scanned = nonterminal.len() as u64;
 
         for session in &nonterminal {
             // 2. Validate the derived snapshot and rebuild the projection.
-            match snapshots.load_latest(&session.session_id)? {
-                SnapshotLoad::Valid { .. } => report.snapshots_valid += 1,
-                SnapshotLoad::Rejected { .. } => report.snapshots_rejected += 1,
-                SnapshotLoad::Missing => report.snapshots_missing += 1,
-            }
+            //
+            //    `projection` already loads and validates the latest snapshot
+            //    internally, so calling `load_latest` here as well used to
+            //    read and hash-check the same file twice per session and threw
+            //    one answer away. The classification is recoverable from the
+            //    report it hands back, so read it once and use it.
             let projection = snapshots.projection(&session.session_id)?;
+            match (&projection.snapshot_used, &projection.snapshot_rejected) {
+                (Some(_), _) => report.snapshots_valid += 1,
+                (_, Some(_)) => report.snapshots_rejected += 1,
+                (None, None) => report.snapshots_missing += 1,
+            }
             report.projections_rebuilt += 1;
             report.events_replayed += projection.events_replayed;
 
-            // 3. Mark unsafe in-flight phases; never reset task/budget state.
+            // 3. Compare the replayed projection against the authoritative row.
+            // The row stays authority (see `history::snapshot`), so a
+            // disagreement is reported and logged, never acted on: recovery
+            // classifies, it does not repair.
+            if projection.projection.state != session.state {
+                report.projection_state_mismatches += 1;
+                tracing::error!(
+                    component = "wind-session",
+                    event = "recovery.projection_state_mismatch",
+                    session_id = %session.session_id,
+                    row_state = %session.state,
+                    projected_state = %projection.projection.state,
+                    "replayed projection disagrees with the authoritative session row; \
+                     the event log and the row have drifted"
+                );
+            }
+
+            // 4. Mark unsafe in-flight phases; never reset task/budget state.
             let has_nonterminal_turn = {
                 let session_id = session.session_id.clone();
                 storage
