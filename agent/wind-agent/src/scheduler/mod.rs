@@ -17,11 +17,15 @@
 //! lifecycle    retry/replace/accept_partial/... DECISIONS — not the
 //!              worker lifecycle, which is `workers::WorkerRegistry`
 //! restart      parent-restart reconciliation before new assignments
+//! driver       the loop that drives the state machine: reap, drain the
+//!              inbox, self-fence, dispatch, sleep when idle
 //! ```
 //!
 //! Nothing renews a lease on its own. A task that runs longer than
 //! `SchedulerConfig::lease_ttl_ms` must call [`Scheduler::heartbeat`] or it
-//! will be fenced on the next dispatch.
+//! will be fenced on the next dispatch. [`Driver`] is the supervisor-side half
+//! of the answer: it tells a holder that has gone quiet for
+//! `renew_deadline_ms` that it must stop.
 //!
 //! Three deadlines have to be told apart, because they answer different
 //! questions and are validated as a set by [`SchedulerConfig::validate`]:
@@ -33,6 +37,7 @@
 //! | quarantine (derived, `2 × lease_ttl_ms`) | how long a dead-but-unconfirmed slot is held |
 
 pub mod dispatch;
+pub mod driver;
 pub mod lease;
 pub mod lifecycle;
 pub mod ready_queue;
@@ -42,6 +47,10 @@ pub use dispatch::{
     AttemptReceipt, Completion, ConfigError, FenceError, Scheduler, SchedulerConfig,
     SchedulerError, HEARTBEATS_PER_RENEW_DEADLINE, MAX_LEASE_TTL_MS, MIN_LEASE_TTL_MS,
     QUARANTINE_TTL_MULTIPLIER,
+};
+pub use driver::{
+    AppliedEvent, Driver, DriverConfig, DriverError, FenceNotice, InMemoryInbox, InboxError,
+    InboxEvent, InboxOutcome, TaskEventInbox, IDLE_SLEEP_MS, INBOX_BATCH, MAX_DISPATCH_PER_TICK,
 };
 pub use lease::{AssignmentLease, LeaseError, LeaseTable};
 pub use lifecycle::{decide, decide_worker_death, LifecycleDecision};

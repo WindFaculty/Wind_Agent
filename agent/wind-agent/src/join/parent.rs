@@ -1,0 +1,695 @@
+//! The parent side of a fan-out: spawn, wait, aggregate, verify (milestone M5).
+//!
+//! ```text
+//! RUNNING ──spawn children (bounded width)──▶ WAITING_CHILDREN
+//! WAITING_CHILDREN ──drain, cap width, apply each result as it lands──▶
+//!   ├─ required dep, producer terminal-failed  → cascade FAIL
+//!   ├─ optional dep, producer absent            → tolerated, mark absent
+//!   ├─ run_timeout OR idle_timeout exceeded     → kill child, status Unknown,
+//!   │                                            VOID its contributions
+//!   └─ all children terminal AND every required contract satisfied
+//!        └─ VERIFYING → verify() → Completed | Reject{feedback} | Fatal | Escalate
+//! ```
+//!
+//! # The one thing this type may not do
+//!
+//! Move the parent to `Completed` by any route but the scheduler's `verify`.
+//! There is no method here that writes a terminal state, and the whole type
+//! exists to make the shortcut unnecessary: `Completed` is reached by
+//! [`ParentJoin::finish`], which does nothing but hand `Scheduler::verify` a
+//! boolean the join did not choose — the verifier's — and then report what the
+//! scheduler decided. The scheduler refuses the call unless the parent is in
+//! `Verifying`, so even a caller that reaches for it early is turned away.
+//!
+//! # What it drives
+//!
+//! A real [`Scheduler`] and nothing else. Children are spawned with the
+//! scheduler's own `dispatch_batch`, results are admitted with `complete` (which
+//! is where generation fencing happens), and completion goes through `verify`.
+//! There is no shadow copy of task state here to drift from the real machine.
+//!
+//! One consequence is worth stating: a fan-out child's edge from its parent must
+//! be **optional** in the DAG. A required edge means "this task cannot start
+//! until its producer has `Completed`", so a required parent -> child edge would
+//! make every child wait for a parent that is itself waiting for them.
+
+use super::aggregate::{Aggregation, Claim};
+use super::arbitration::{arbitrate, Arbitration, FailureRecord};
+use super::clock::{InFlight, JoinClock};
+use super::error::JoinError;
+use super::record::{ChildRecord, KillReason};
+use super::requeue::ChildPrompt;
+use super::spec::{ChildSlot, JoinSpec};
+use super::stall::{StallCounter, StallSignal, StallTurn};
+use super::step::{JoinPhase, JoinStep};
+use super::verdict::{Verdict, VerdictParseError, VerifyOutcome};
+use super::verifier::VerifierInput;
+use crate::domain::state::TaskState;
+use crate::scheduler::{Scheduler, SchedulerError};
+use crate::tasks::contract::{Assignment, WorkerResult, WorkerStatus};
+use wind_kernel::TaskId;
+
+/// A child roster entry reduced to what the aggregation needs:
+/// `(task, required, declared_absent, contract names)`.
+type RosterEntry = (TaskId, bool, bool, Vec<String>);
+
+/// A parent waiting on its children.
+#[derive(Debug)]
+pub struct ParentJoin {
+    scheduler: Scheduler,
+    spec: JoinSpec,
+    phase: JoinPhase,
+    records: Vec<ChildRecord>,
+    prompts: Vec<ChildPrompt>,
+    in_flight: Vec<InFlight>,
+    clock: JoinClock,
+    stall: StallCounter,
+    claims: Vec<Claim>,
+    arbitration: Arbitration,
+}
+
+impl ParentJoin {
+    /// Take ownership of a scheduler that is already running the parent.
+    ///
+    /// The parent must be in `RUNNING`: it got there by being dispatched, and a
+    /// join is what it does once it is running. Refusing any other state keeps
+    /// the join from being used to walk a task around the scheduler's own
+    /// lifecycle.
+    pub fn new(scheduler: Scheduler, spec: JoinSpec, now_ms: u64) -> Result<Self, JoinError> {
+        spec.validate()?;
+        if scheduler.state_of(&spec.parent) != Some(TaskState::Running) {
+            return Err(JoinError::NotInPhase {
+                want: JoinPhase::Spawning,
+                got: match scheduler.state_of(&spec.parent) {
+                    Some(TaskState::Verifying) => JoinPhase::Verifying,
+                    Some(TaskState::WaitingChildren) => JoinPhase::WaitingChildren,
+                    _ => JoinPhase::Finished,
+                },
+            });
+        }
+        let stall = StallCounter::new(spec.stall_limit);
+        let spec_timeouts = spec.timeouts;
+        let prompts = spec
+            .children
+            .iter()
+            .map(|child| ChildPrompt::first_attempt(child.task_id.clone()))
+            .collect();
+        let mut join = Self {
+            scheduler,
+            spec,
+            phase: JoinPhase::Spawning,
+            records: Vec::new(),
+            prompts,
+            // Nothing is dispatched yet. A child the parent declared absent
+            // never enters this list, so an optional producer that does not
+            // exist is never a timeout and never a gap.
+            in_flight: Vec::new(),
+            clock: JoinClock::new(now_ms, spec_timeouts),
+            stall,
+            claims: Vec::new(),
+            arbitration: Arbitration::default(),
+        };
+        join.arbitration = join.arbitrate_now();
+        Ok(join)
+    }
+
+    /// The join's wall clocks, for the two-timeout assertions a caller wants to
+    /// make about its own run.
+    pub fn clock(&self) -> &JoinClock {
+        &self.clock
+    }
+
+    pub fn scheduler(&self) -> &Scheduler {
+        &self.scheduler
+    }
+
+    pub fn scheduler_mut(&mut self) -> &mut Scheduler {
+        &mut self.scheduler
+    }
+
+    pub fn phase(&self) -> JoinPhase {
+        self.phase
+    }
+
+    pub fn spec(&self) -> &JoinSpec {
+        &self.spec
+    }
+
+    pub fn records(&self) -> &[ChildRecord] {
+        &self.records
+    }
+
+    pub fn prompts(&self) -> &[ChildPrompt] {
+        &self.prompts
+    }
+
+    pub fn arbitration(&self) -> &Arbitration {
+        &self.arbitration
+    }
+
+    /// Spawn children up to the width cap, in roster order.
+    ///
+    /// Bounded on purpose: a parent with forty children and a four-slot pool
+    /// that dispatches all forty asks the pool to hold forty leases and hands
+    /// the operator a wall of timeouts. The cap is the same shape as the
+    /// scheduler's own `max_dispatch_per_tick`.
+    pub fn spawn(&mut self, now_ms: u64) -> Result<JoinStep, JoinError> {
+        if self.phase == JoinPhase::Finished {
+            return Err(JoinError::Finished);
+        }
+        if self.phase == JoinPhase::Verifying {
+            return Ok(JoinStep::Waiting);
+        }
+        Ok(JoinStep::Spawn(self.try_spawn(now_ms)?))
+    }
+
+    /// The assignment the join issued for a child, generation included. The
+    /// executor needs it to build a result the scheduler will not fence, and a
+    /// result is the only way a child reports anything.
+    pub fn assignment_of(&self, task: &TaskId) -> Option<&Assignment> {
+        self.scheduler.assignment_of(task)
+    }
+
+    /// Fill the fan-out up to the width cap. An empty batch is the answer, not
+    /// an error: it means the scheduler had nothing left to give, which is the
+    /// only authority on that question this type has.
+    fn try_spawn(&mut self, now_ms: u64) -> Result<Vec<Assignment>, JoinError> {
+        if self.in_flight.len() >= self.spec.max_in_flight {
+            return Ok(Vec::new());
+        }
+        let batch = self
+            .scheduler
+            .dispatch_batch(now_ms, self.spec.max_in_flight - self.in_flight.len())?;
+        for assignment in &batch {
+            self.in_flight
+                .push(InFlight::new(assignment.task_id.clone(), now_ms));
+            if self.prompt_for(&assignment.task_id).is_none() {
+                self.prompts
+                    .push(ChildPrompt::first_attempt(assignment.task_id.clone()));
+            }
+        }
+        if !batch.is_empty() {
+            self.touch(now_ms);
+            // The parent has handed work out; from here only results and the
+            // two clocks move it.
+            self.phase = JoinPhase::WaitingChildren;
+        }
+        Ok(batch)
+    }
+
+    /// Admit one child's result: fence it through the scheduler, record it
+    /// raw, and re-arbitrate.
+    ///
+    /// The record is made from the worker's own [`WorkerResult`] before any
+    /// parent opinion is applied, so nothing downstream can be the sole source
+    /// of what the child said.
+    pub fn submit(
+        &mut self,
+        result: &WorkerResult,
+        now_ms: u64,
+    ) -> Result<JoinStep, JoinError> {
+        if self.phase == JoinPhase::Finished {
+            return Err(JoinError::Finished);
+        }
+        self.require_in_flight(&result.task_id)?;
+        let completion = self
+            .scheduler
+            .complete(result, now_ms)
+            .map_err(|error| JoinError::Fenced {
+                task_id: result.task_id.clone(),
+                reason: error.to_string(),
+            })?;
+        self.in_flight
+            .retain(|flight| flight.task != result.task_id);
+        let index = self.index_of(&result.task_id);
+        // A retried child keeps the index of its roster slot, so arbitration
+        // ties still break on the declaration order and not on the attempt.
+        self.records.retain(|record| record.task_id() != &result.task_id);
+        self.records.push(ChildRecord::from_result(
+            index,
+            result,
+            completion.action,
+            completion.reason,
+            now_ms,
+        ));
+        self.sort_records();
+        self.touch(now_ms);
+        self.arbitration = self.arbitrate_now();
+        self.decide(now_ms)
+    }
+
+    /// Fold work a running child produced without letting it claim anything.
+    ///
+    /// This is the write that a timeout has to be able to take back. It is also
+    /// the one call that does **not** reset the idle clock: a stream frame that
+    /// carries no result is not progress, and treating chatter as progress is
+    /// exactly how a child that is stuck while talking keeps a fan-out waiting
+    /// forever. The run clock and the idle clock both keep running across these,
+    /// which is what makes the distinction testable.
+    pub fn submit_partial(
+        &mut self,
+        result: &WorkerResult,
+        now_ms: u64,
+    ) -> Result<(), JoinError> {
+        if self.phase == JoinPhase::Finished {
+            return Err(JoinError::Finished);
+        }
+        self.require_in_flight(&result.task_id)?;
+        let index = self.index_of(&result.task_id);
+        self.records
+            .retain(|record| record.task_id() != &result.task_id);
+        self.records
+            .push(ChildRecord::partial(index, result, now_ms));
+        self.sort_records();
+        self.arbitration = self.arbitrate_now();
+        Ok(())
+    }
+
+    /// Fold one turn of the parent's own loop into the stall counter.
+    ///
+    /// Reaching the limit asks for a replan. It is deliberately **not** a
+    /// failure: the parent has not learned the task is impossible, only that
+    /// this plan is not working.
+    pub fn observe_turn(&mut self, turn: StallTurn) -> StallSignal {
+        self.stall.observe(turn)
+    }
+
+    pub fn stall(&self) -> &StallCounter {
+        &self.stall
+    }
+
+    /// Advance the clocks and kill whatever has stopped making progress.
+    ///
+    /// Two independent deadlines, and the idle one resets on **any** child
+    /// event — a result, a heartbeat, a kill. A child that streams while stuck
+    /// is worse than a slow one, and only the idle clock catches it.
+    pub fn tick(&mut self, now_ms: u64) -> Result<JoinStep, JoinError> {
+        if self.phase == JoinPhase::Finished {
+            return Err(JoinError::Finished);
+        }
+        let killed = self.due_timeouts(now_ms);
+        let killed_any = !killed.is_empty();
+        for (task_id, reason) in killed {
+            self.kill(&task_id, reason, now_ms);
+        }
+        if killed_any {
+            self.touch(now_ms);
+            self.arbitration = self.arbitrate_now();
+        }
+        self.decide(now_ms)
+    }
+
+    /// Children whose deadline has passed, as `(task, reason)`. The clocks
+    /// themselves live in [`JoinClock`]; this is the join's one-line adapter.
+    fn due_timeouts(&self, now_ms: u64) -> Vec<(TaskId, KillReason)> {
+        self.clock.due(&self.in_flight, now_ms)
+    }
+
+    /// Kill one child: void its contributions, tell the scheduler, and let the
+    /// voided record stand as evidence of what was discarded.
+    fn kill(&mut self, task: &TaskId, reason: KillReason, now_ms: u64) {
+        if let Some(record) = self
+            .records
+            .iter_mut()
+            .find(|record| record.task_id() == task && record.contributed())
+        {
+            record.kill(reason);
+        } else if !self.records.iter().any(|record| record.task_id() == task) {
+            let limit = match reason {
+                KillReason::RunTimeout { limit_ms } | KillReason::IdleTimeout { limit_ms } => {
+                    limit_ms
+                }
+            };
+            self.records.push(ChildRecord::timed_out(
+                self.index_of(task),
+                task.clone(),
+                reason,
+                limit,
+                now_ms,
+            ));
+        }
+        self.in_flight.retain(|flight| &flight.task != task);
+        // The scheduler's own cancellation is what stops the worker; the join
+        // only records that it will not be counted.
+        let _ = self.scheduler.cancel_tree(task, now_ms);
+        self.sort_records();
+    }
+
+    /// The parent's synthesis, rebuilt from the raw records every time.
+    pub fn aggregation(&self) -> Aggregation {
+        Aggregation::fold(
+            self.spec.parent.clone(),
+            &self.roster(),
+            &self.records,
+        )
+        .with_claims(self.claims.clone())
+    }
+
+    /// What the verifier is handed. Raw records plus the synthesis, and the
+    /// caller cannot omit the raw half.
+    pub fn verifier_input(&self) -> VerifierInput {
+        VerifierInput::build(self.spec.parent.clone(), &self.records, &self.aggregation())
+    }
+
+    fn roster(&self) -> Vec<RosterEntry> {
+        self.spec
+            .children
+            .iter()
+            .map(|child| {
+                (
+                    child.task_id.clone(),
+                    child.required,
+                    child.absent,
+                    child
+                        .contracts
+                        .iter()
+                        .map(|contract| contract.name.clone())
+                        .collect(),
+                )
+            })
+            .collect()
+    }
+
+    /// Route the join forward, once per call, by whichever gate it is at.
+    fn decide(&mut self, now_ms: u64) -> Result<JoinStep, JoinError> {
+        if self.phase == JoinPhase::Finished {
+            return Err(JoinError::Finished);
+        }
+        if self.phase == JoinPhase::Verifying {
+            return Ok(JoinStep::AwaitVerification(Box::new(self.verifier_input())));
+        }
+        // Top the fan-out up first: a child the scheduler re-queued after a
+        // failed attempt is not settled, and it gets a new generation before
+        // the join can judge the round.
+        let batch = self.try_spawn(now_ms)?;
+        if !batch.is_empty() {
+            return Ok(JoinStep::Spawn(batch));
+        }
+        // The parent has handed out everything it could; from here only results
+        // and the two clocks move it.
+        if self.phase == JoinPhase::Spawning {
+            self.phase = JoinPhase::WaitingChildren;
+        }
+        if let Some(root) = self.arbitration.root_cause().cloned() {
+            let reason = format!("required work failed: {root}");
+            let cancelled = self.cancel_siblings(&root, now_ms);
+            return Ok(JoinStep::Failed {
+                root: Some(root),
+                cancelled,
+                reason,
+            });
+        }
+        // A fatal cascades immediately — the work it invalidates is not worth
+        // waiting for. Everything below is a judgement about a *finished* round,
+        // so it waits for the round to be finished. A child the policy is
+        // retrying is not a failure to escalate over: it is coming back.
+        if !self.all_terminal() {
+            return Ok(JoinStep::Waiting);
+        }
+        if self.arbitration.requires_escalation() {
+            // Fail-closed, and the shape invariant 4 asks for: a required
+            // producer that went `Unknown` has no `Fatal` to point at, so the
+            // join refuses to name a cause and hands it to a human instead.
+            return Ok(JoinStep::Escalate {
+                reason: format!(
+                    "no fatal failure explains this outcome, so no child may be named the \
+                     root cause: {}",
+                    self.arbitration.report()
+                ),
+            });
+        }
+        let aggregation = self.aggregation();
+        if !aggregation.missing_required().is_empty() {
+            let names: Vec<String> = aggregation
+                .missing_required()
+                .iter()
+                .map(|gap| format!("{}:{}", gap.task_id, gap.reason))
+                .collect();
+            return Ok(JoinStep::Failed {
+                root: self.arbitration.root_cause().cloned(),
+                cancelled: Vec::new(),
+                reason: format!("required outputs are missing: {}", names.join("; ")),
+            });
+        }
+        // The parent's own attempt: it reports itself PARTIAL, which is the
+        // existing vocabulary for "my work is here, verify it". The scheduler's
+        // lifecycle table moves that to VERIFYING and nowhere else.
+        self.enter_verifying(now_ms)?;
+        Ok(JoinStep::AwaitVerification(Box::new(self.verifier_input())))
+    }
+
+    /// Move the scheduler's parent from `RUNNING` to `VERIFYING`.
+    ///
+    /// The one place the join writes a task state, and it writes it through the
+    /// scheduler's own result path rather than around it: the parent reports
+    /// itself `PARTIAL`, which is the existing vocabulary for "my work is here,
+    /// verify it", and the lifecycle table moves that to `VERIFYING` and nowhere
+    /// else. Inventing a private transition here would be a second state
+    /// machine, and the one guarantee this milestone rests on is that there is
+    /// only ever one.
+    fn enter_verifying(&mut self, now_ms: u64) -> Result<(), JoinError> {
+        let parent = self.spec.parent.clone();
+        if self.scheduler.state_of(&parent) == Some(TaskState::Verifying) {
+            self.phase = JoinPhase::Verifying;
+            return Ok(());
+        }
+        let Some(assignment) = self.scheduler.assignment_of(&parent).cloned() else {
+            return Err(JoinError::NotInPhase {
+                want: JoinPhase::Verifying,
+                got: self.phase,
+            });
+        };
+        let request = WorkerResult {
+            assignment_id: assignment.assignment_id.clone(),
+            task_id: parent.clone(),
+            attempt_id: assignment.attempt_id.clone(),
+            generation: assignment.generation,
+            status: WorkerStatus::Partial,
+            artifacts: Vec::new(),
+            evidence: Vec::new(),
+        };
+        self.scheduler
+            .complete(&request, now_ms)
+            .map_err(|error| JoinError::Scheduler(SchedulerError::Id(error.to_string())))?;
+        self.phase = JoinPhase::Verifying;
+        Ok(())
+    }
+
+    /// Every child has reported, been killed, or was declared absent.
+    fn all_terminal(&self) -> bool {
+        self.spec
+            .children
+            .iter()
+            .all(|child| child.absent || self.settled(child))
+    }
+
+    /// Whether a child is done with, for this round.
+    ///
+    /// "Has a record" is not enough: the scheduler re-queues a child whose
+    /// attempt failed and whose policy allows a retry, so a child can have a
+    /// record and still be about to run again. The scheduler's own state is the
+    /// authority on that, and reading it is what keeps a retrying child from
+    /// being mistaken for a settled one.
+    ///
+    /// `Verifying` counts as settled because a leaf child stops there: it
+    /// reported, and the parent — not the child — is what gets verified. A
+    /// child that is still `Queued`, `Claimed`, `Running` or `RetryPending` is
+    /// not settled, whatever the join's own bookkeeping says.
+    fn settled(&self, child: &ChildSlot) -> bool {
+        if !self
+            .records
+            .iter()
+            .any(|record| record.task_id() == &child.task_id && record.settled())
+        {
+            return false;
+        }
+        matches!(
+            self.scheduler.state_of(&child.task_id),
+            Some(TaskState::Verifying)
+                | Some(TaskState::Completed)
+                | Some(TaskState::Failed)
+                | Some(TaskState::Cancelled)
+        )
+    }
+
+    fn cancel_siblings(&mut self, root: &FailureRecord, now_ms: u64) -> Vec<TaskId> {
+        let mut cancelled: Vec<TaskId> = Vec::new();
+        let mut victims: Vec<TaskId> = self
+            .records
+            .iter()
+            .map(|record| record.task_id().clone())
+            .collect();
+        victims.extend(self.in_flight.iter().map(|flight| flight.task.clone()));
+        for task in victims {
+            if &task == &root.task_id || cancelled.contains(&task) {
+                continue;
+            }
+            let _ = self.scheduler.cancel_tree(&task, now_ms);
+            cancelled.push(task);
+        }
+        self.in_flight
+            .retain(|flight| flight.task == root.task_id);
+        cancelled.sort();
+        cancelled
+    }
+
+    /// Hand a verdict to the parent. The **only** way this join can end in
+    /// `Completed`.
+    ///
+    /// `Err` here — an unparseable verdict — escalates. It is not a fail: a
+    /// coerced fail destroys work and asserts the model said something it did
+    /// not. It is not a pass either: that completes a task on a message nobody
+    /// read.
+    pub fn finish(
+        &mut self,
+        verdict: Result<Verdict, VerdictParseError>,
+        now_ms: u64,
+    ) -> Result<JoinStep, JoinError> {
+        if self.phase == JoinPhase::Finished {
+            return Err(JoinError::Finished);
+        }
+        if self.phase != JoinPhase::Verifying {
+            return Err(JoinError::NotInPhase {
+                want: JoinPhase::Verifying,
+                got: self.phase,
+            });
+        }
+        let outcome = match &verdict {
+            Ok(verdict) => VerifyOutcome::from_verdict(verdict),
+            Err(error) => {
+                self.phase = JoinPhase::Finished;
+                return Ok(JoinStep::Escalate {
+                    reason: format!(
+                        "the verdict could not be read ({error}); escalating instead of \
+                         guessing a pass or a fail"
+                    ),
+                });
+            }
+        };
+        match outcome {
+            VerifyOutcome::Accept => {
+                // The one path to `Completed`, and it is not ours: the boolean
+                // is the verifier's and the decision is the scheduler's.
+                let state = self
+                    .scheduler
+                    .verify(&self.spec.parent, true, now_ms)?;
+                self.phase = JoinPhase::Finished;
+                if state == TaskState::Completed {
+                    Ok(JoinStep::Completed)
+                } else {
+                    Err(JoinError::Scheduler(SchedulerError::NotVerifying(
+                        self.spec.parent.clone(),
+                    )))
+                }
+            }
+            VerifyOutcome::Reject { feedback } => Ok(JoinStep::Requeue {
+                children: self.requeue(&feedback, now_ms),
+            }),
+            VerifyOutcome::Fatal => {
+                let _ = self
+                    .scheduler
+                    .verify(&self.spec.parent, false, now_ms)?;
+                self.phase = JoinPhase::Finished;
+                Ok(JoinStep::Escalate {
+                    reason: "the verifier returned no usable answer; a human decides".to_string(),
+                })
+            }
+        }
+    }
+
+    /// Re-queue every child with the verifier's message attached to its next
+    /// prompt, and reopen the fan-out.
+    fn requeue(&mut self, feedback: &str, now_ms: u64) -> Vec<ChildPrompt> {
+        for prompt in self.prompts.iter_mut() {
+            if feedback.trim().is_empty() {
+                continue;
+            }
+            *prompt = prompt.retry_of(feedback);
+        }
+        // The rejected work is not evidence any more. Drop the records so the
+        // next round's aggregation is built from the new attempts only.
+        self.records.clear();
+        self.arbitration = Arbitration::default();
+        // A child that reported sits in `VERIFYING`, and the table has no edge
+        // from there back to `QUEUED`. The retry therefore goes through the
+        // scheduler's own `verify`: `VERIFYING -> RETRY_PENDING -> QUEUED`, which
+        // is bounded by the child's own `max_attempts`. A child whose attempts
+        // are spent lands in `FAILED` instead and is not re-queued, so the
+        // caller sees in this list exactly which children are coming back.
+        for child in self.spec.children.iter() {
+            if child.absent {
+                continue;
+            }
+            if self.scheduler.state_of(&child.task_id) == Some(TaskState::Verifying) {
+                let _ = self.scheduler.verify(&child.task_id, false, now_ms);
+            }
+        }
+        // The children are *queued* in the scheduler, not in flight. Leaving
+        // them out of `in_flight` is what leaves room to re-dispatch them: they
+        // get an `InFlight` entry — and a run clock — at the moment they are
+        // actually dispatched, which is the only honest origin for that clock.
+        self.in_flight.clear();
+        self.phase = JoinPhase::WaitingChildren;
+        self.clock.touch(now_ms);
+        self.stall = StallCounter::new(self.spec.stall_limit);
+        self.prompts
+            .iter()
+            .filter(|prompt| {
+                self.scheduler.state_of(&prompt.task_id) == Some(TaskState::Queued)
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Attach the parent's claims to the next verifier input.
+    pub fn set_claims(&mut self, claims: Vec<Claim>) {
+        self.claims = claims;
+        self.arbitration = self.arbitrate_now();
+    }
+
+    fn arbitrate_now(&self) -> Arbitration {
+        arbitrate(&self.records, &self.aggregation())
+    }
+
+    fn require_in_flight(&self, task: &TaskId) -> Result<(), JoinError> {
+        if self
+            .spec
+            .children
+            .iter()
+            .any(|child| &child.task_id == task)
+        {
+            Ok(())
+        } else {
+            Err(JoinError::NotAChild(task.clone()))
+        }
+    }
+
+    fn index_of(&self, task: &TaskId) -> usize {
+        self.spec
+            .children
+            .iter()
+            .position(|child| &child.task_id == task)
+            .unwrap_or(usize::MAX)
+    }
+
+    fn prompt_for(&self, task: &TaskId) -> Option<&ChildPrompt> {
+        self.prompts.iter().find(|prompt| &prompt.task_id == task)
+    }
+
+    /// Any child event resets the idle clock. A run that is only quiet because
+    /// the executor is not ticking is a different problem from a run whose
+    /// children have gone silent, and conflating them is what makes a single
+    /// timeout useless.
+    fn touch(&mut self, now_ms: u64) {
+        self.clock.touch(now_ms);
+    }
+
+    fn sort_records(&mut self) {
+        self.records
+            .sort_by_key(|record| (record.index(), record.task_id().clone()));
+    }
+}
+
+#[cfg(test)]
+#[path = "parent_tests.rs"]
+mod tests;

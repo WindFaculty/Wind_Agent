@@ -639,6 +639,76 @@ fn a_config_that_could_wedge_the_scheduler_is_refused() {
 }
 
 #[test]
+fn a_bounded_drain_stops_at_the_batch_bound_and_leaves_the_rest_queued() {
+    // 10 ready tasks, 2 free slots, bound 4: the POOL is the limit, not the
+    // bound, and the surplus must stay queued rather than be dropped.
+    let nodes = [
+        "tsk_a", "tsk_b", "tsk_c", "tsk_d", "tsk_e", "tsk_f", "tsk_g", "tsk_h", "tsk_i", "tsk_j",
+    ];
+    let mut scheduler = Scheduler::new(
+        dag(&nodes, &[]),
+        SchedulerConfig {
+            max_workers: 2,
+            ..SchedulerConfig::default()
+        },
+    );
+    let queued_before = scheduler.ready_queue();
+    assert_eq!(queued_before.len(), 10);
+
+    let passes_before = scheduler.refresh_passes();
+    let batch = scheduler.dispatch_batch(0, 4).unwrap();
+
+    assert_eq!(
+        batch.len(),
+        2,
+        "min(max_dispatch_per_tick = 4, free slots = 2) = 2"
+    );
+    assert_eq!(
+        scheduler.refresh_passes() - passes_before,
+        1,
+        "one whole-graph readiness walk per batch, not one per task: draining \
+         two tasks here costs the same as dispatching one"
+    );
+    assert_eq!(batch[0].task_id, queued_before[0]);
+    assert_eq!(batch[1].task_id, queued_before[1]);
+    assert_eq!(scheduler.occupancy(), 2);
+    assert_eq!(
+        scheduler.ready_queue(),
+        queued_before[2..],
+        "the rest of the batch is still queued, in order, not dropped"
+    );
+}
+
+#[test]
+fn the_batch_bound_is_what_stops_a_tick_when_the_pool_is_not_the_limit() {
+    let nodes = ["tsk_a", "tsk_b", "tsk_c", "tsk_d", "tsk_e", "tsk_f"];
+    let mut scheduler = Scheduler::new(
+        dag(&nodes, &[]),
+        SchedulerConfig {
+            max_workers: 6,
+            ..SchedulerConfig::default()
+        },
+    );
+    let queued_before = scheduler.ready_queue();
+    assert_eq!(queued_before.len(), 6);
+
+    let batch = scheduler.dispatch_batch(0, 2).unwrap();
+    assert_eq!(batch.len(), 2, "6 free slots, a bound of 2");
+    assert_eq!(scheduler.ready_queue(), queued_before[2..]);
+    assert!(
+        scheduler.dispatch_batch(0, 0).unwrap().is_empty(),
+        "a zero bound dispatches nothing: a cap that silently exceeded itself \
+         would not be a cap"
+    );
+    assert_eq!(
+        scheduler.dispatch_batch(0, 6).unwrap().len(),
+        4,
+        "the next tick drains the remainder behind a single walk"
+    );
+    assert!(scheduler.ready_queue().is_empty());
+}
+
+#[test]
 fn the_default_timing_keeps_the_kubernetes_ratio() {
     let config = SchedulerConfig::default();
     // 30 s lease / 20 s renew deadline / 4 s heartbeat == K8s 15 s / 10 s / 2 s.

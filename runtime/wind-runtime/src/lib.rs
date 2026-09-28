@@ -24,6 +24,7 @@ pub mod bootstrap;
 pub(crate) mod composition;
 pub mod control;
 pub mod course;
+pub mod delegation;
 pub mod diagnostics;
 pub mod evolution;
 pub mod facade;

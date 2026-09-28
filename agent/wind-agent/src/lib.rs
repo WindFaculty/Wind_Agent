@@ -33,6 +33,7 @@ pub mod domain;
 pub mod error;
 pub mod execution;
 pub mod facade;
+pub mod join;
 pub mod ports;
 pub mod recovery;
 pub mod scheduler;
@@ -65,6 +66,13 @@ pub use execution::execute_turn::{TurnOutcome, TurnRunReport};
 pub use execution::execution_loop::{CodingLoop, CodingOutcome, CodingReport};
 pub use execution::working_set_tracker::WorkingSetTracker;
 pub use facade::{AgentRuntime, NullConsumer};
+pub use join::{
+    arbitrate, parse_verdict, Aggregation, Arbitration, ChildPrompt, ChildRecord, ChildSlot, Claim,
+    ClaimGrounding, FailureClass, FailureRecord, InFlight, JoinClock, JoinError, JoinPhase,
+    JoinSpec, JoinStep, JoinTimeouts, KillReason, MissingContract, MissingReason, ParentJoin,
+    SpecError, StallCounter, StallSignal, StallTurn, Verdict, VerdictParseError, VerifierInput,
+    VerifyOutcome,
+};
 pub use ports::context_port::{
     BuiltContextView, ContextAgentState, ContextEvidence, ContextEvidenceKind, ContextFileState,
     ContextHistoryMessage, ContextHypothesis, ContextLimitsView, ContextObservation, ContextPort,

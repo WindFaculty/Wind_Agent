@@ -273,6 +273,10 @@ pub struct Scheduler {
     queue: ReadyQueue,
     cancelled: BTreeSet<TaskId>,
     receipts: Vec<AttemptReceipt>,
+    /// Count of [`Scheduler::refresh_ready`] passes. `refresh_ready` is a
+    /// topological walk over the whole graph, so a caller that dispatches N
+    /// tasks in a row pays for N of them; the counter makes that cost observable.
+    refresh_passes: u64,
 }
 
 impl Scheduler {
@@ -337,6 +341,7 @@ impl Scheduler {
             workers,
             cancelled: BTreeSet::new(),
             receipts: Vec::new(),
+            refresh_passes: 0,
         };
         scheduler.refresh_ready();
         scheduler
@@ -356,6 +361,15 @@ impl Scheduler {
         self.states.get(task).copied()
     }
 
+    /// Every task in the graph, in topological order.
+    ///
+    /// The driver sweeps this to find live leases, because
+    /// [`super::lease::LeaseTable`] has no iterator: this costs one chase per
+    /// task, walking the leases would cost one per *dispatched* task.
+    pub fn tasks(&self) -> &[TaskId] {
+        self.dag.order()
+    }
+
     pub fn is_terminal(&self, task: &TaskId) -> bool {
         self.states
             .get(task)
@@ -364,6 +378,12 @@ impl Scheduler {
 
     pub fn receipts(&self) -> &[AttemptReceipt] {
         &self.receipts
+    }
+
+    /// Readiness passes run so far, so a batch caller can prove it paid for one
+    /// walk instead of one per task. Not a metric.
+    pub fn refresh_passes(&self) -> u64 {
+        self.refresh_passes
     }
 
     pub fn leases(&self) -> &LeaseTable {
@@ -408,6 +428,7 @@ impl Scheduler {
     /// instead of being left to wait forever. The graph is walked in
     /// topological order, so one pass cascades the whole subtree.
     pub fn refresh_ready(&mut self) {
+        self.refresh_passes += 1;
         for task in self.dag.order().to_vec() {
             if self.cancelled.contains(&task) {
                 continue;
@@ -520,7 +541,43 @@ impl Scheduler {
             return Ok(None);
         }
         self.refresh_ready();
+        self.dispatch_one(now_ms)
+    }
 
+    /// Dispatch up to `max` ready tasks behind ONE [`Scheduler::refresh_ready`].
+    ///
+    /// [`Scheduler::dispatch`] pops one task and re-runs the full readiness walk
+    /// every call, so draining M tasks costs `O(M * N)`: M whole-graph
+    /// topological walks plus M linear `queue.contains()` scans. This is the
+    /// bounded form, and the same shape as Airflow's `max_tis_per_query` (16):
+    /// one query per loop iteration, capped at how many task instances it may
+    /// return. Whatever is left stays queued for the next call -- a cap that
+    /// silently exceeded `max` would not be a cap.
+    pub fn dispatch_batch(
+        &mut self,
+        now_ms: u64,
+        max: usize,
+    ) -> Result<Vec<Assignment>, SchedulerError> {
+        self.reap_due(now_ms)?;
+        self.refresh_ready();
+        let mut batch = Vec::new();
+        while batch.len() < max {
+            if !self.workers.has_capacity() {
+                break;
+            }
+            match self.dispatch_one(now_ms)? {
+                Some(assignment) => batch.push(assignment),
+                None => break,
+            }
+        }
+        Ok(batch)
+    }
+
+    /// Pop ready tasks until one is dispatched or none can be. The pop loop is
+    /// unchanged from the original single-shot `dispatch`: a queued task that is
+    /// already terminal or cancelled is skipped, and one that cannot be given a
+    /// worker right now is pushed back untouched.
+    fn dispatch_one(&mut self, now_ms: u64) -> Result<Option<Assignment>, SchedulerError> {
         while let Some(task) = self.queue.pop() {
             let Some(state) = self.states.get(&task).copied() else {
                 continue;
