@@ -70,6 +70,11 @@ pub const MIGRATIONS: &[Migration] = &[
             "../../../../../migrations/sqlite/0010_control_execution_waiting_approval.sql"
         ),
     },
+    Migration {
+        version: 11,
+        name: "0011_delegation_writer",
+        sql: include_str!("../../../../../migrations/sqlite/0011_delegation_writer.sql"),
+    },
 ];
 
 pub fn latest_version() -> u32 {
@@ -431,5 +436,429 @@ mod tests {
             .unwrap();
         let error = migrate(&mut connection, None).unwrap_err();
         assert!(matches!(error, StorageError::Corrupt(_)));
+    }
+
+    /// principals -> workspaces -> sessions, the FK chain every `tasks` row hangs
+    /// off. Returns the session id so each test names its own rows.
+    fn seed_session(connection: &Connection, suffix: &str) {
+        connection
+            .execute_batch(&format!(
+                "INSERT INTO principals(principal_id, kind, created_at)
+                 VALUES ('prn_{suffix}', 'local_user', '2026-09-29T00:00:00Z');
+                 INSERT INTO workspaces(workspace_id, principal_id, canonical_root, created_at)
+                 VALUES ('wsp_{suffix}', 'prn_{suffix}', 'c:/{suffix}', '2026-09-29T00:00:00Z');
+                 INSERT INTO sessions(session_id, principal_id, workspace_id, state, created_at, updated_at)
+                 VALUES ('ses_{suffix}', 'prn_{suffix}', 'wsp_{suffix}', 'ACTIVE',
+                         '2026-09-29T00:00:00Z', '2026-09-29T00:00:00Z');"
+            ))
+            .unwrap();
+    }
+
+    fn query_plan(connection: &Connection, sql: &str) -> String {
+        let mut statement = connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap();
+        let details = statement
+            .query_map([], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<String>, _>>()
+            .unwrap();
+        details.join(" | ")
+    }
+
+    #[test]
+    fn delegation_writer_indexes_exist_at_head() {
+        let mut connection = memory();
+        migrate(&mut connection, None).unwrap();
+        for index in [
+            "tasks_ready_idx",
+            "tasks_ready_due_idx",
+            "task_assignments_lease_idx",
+            "task_event_inbox_unconsumed_idx",
+        ] {
+            let count: i64 = connection
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?1",
+                    rusqlite::params![index],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(count, 1, "missing delegation writer index {index}");
+        }
+        for table in ["task_event_inbox", "task_attempt_history"] {
+            let count: i64 = connection
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                    rusqlite::params![table],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(count, 1, "missing delegation writer table {table}");
+        }
+        // The two columns the hot queries order by, and no datetime in sight.
+        for (table, column) in [
+            ("tasks", "dispatch_at_ms"),
+            ("task_assignments", "lease_expires_at_ms"),
+        ] {
+            let declared: String = connection
+                .query_row(
+                    "SELECT type FROM pragma_table_info(?1) WHERE name = ?2",
+                    rusqlite::params![table, column],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(declared, "INTEGER", "{table}.{column} must be epoch ms");
+        }
+    }
+
+    #[test]
+    fn delegation_migration_preserves_existing_rows() {
+        let mut connection = memory();
+        migrate(&mut connection, Some(10)).unwrap();
+        seed_session(&connection, "keep");
+        connection
+            .execute_batch(
+                "INSERT INTO tasks(task_id, session_id, state, created_at, updated_at)
+                 VALUES ('tsk_keep', 'ses_keep', 'RUNNING', '2026-09-29T00:00:00Z', '2026-09-29T00:00:00Z');
+                 INSERT INTO task_attempts(attempt_id, task_id, attempt_number, state, created_at, updated_at)
+                 VALUES ('att_keep_1', 'tsk_keep', 1, 'ACTIVE', '2026-09-29T00:00:00Z', '2026-09-29T00:00:00Z');
+                 INSERT INTO task_assignments(assignment_id, task_id, attempt_id, role, generation, state,
+                     created_at, updated_at)
+                 VALUES ('asg_keep_1', 'tsk_keep', 'att_keep_1', 'coder', 1, 'RUNNING',
+                     '2026-09-29T00:00:00Z', '2026-09-29T00:00:00Z');",
+            )
+            .unwrap();
+
+        migrate(&mut connection, None).unwrap();
+        assert_eq!(current_version(&connection).unwrap(), latest_version());
+
+        // All three pre-0011 rows survive, byte for byte.
+        let task_state: String = connection
+            .query_row(
+                "SELECT state FROM tasks WHERE task_id = 'tsk_keep'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(task_state, "RUNNING");
+        let attempt_number: i64 = connection
+            .query_row(
+                "SELECT attempt_number FROM task_attempts WHERE attempt_id = 'att_keep_1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(attempt_number, 1);
+        let generation: i64 = connection
+            .query_row(
+                "SELECT generation FROM task_assignments WHERE assignment_id = 'asg_keep_1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(generation, 1);
+
+        // A row written before 0011 lands with NULL dispatch time and is
+        // invisible to the due sweep: fail-closed, never run by surprise.
+        let due_before: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM tasks
+                 WHERE state = 'READY' AND dispatch_at_ms IS NOT NULL
+                   AND (dispatch_at_ms, task_id) > (-1, '') AND dispatch_at_ms <= 999",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(due_before, 0, "an unstamped task is never due");
+
+        // Same for the lease: the released TEXT column is not orderable, so
+        // until lease_expires_at_ms is stamped the reaper sweep is empty.
+        let lease_before: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM task_assignments
+                 WHERE lease_expires_at_ms IS NOT NULL AND lease_expires_at_ms <= 999",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(lease_before, 0, "an unstamped lease is never expired");
+
+        // Now the pre-0011 rows are stamped and both new indexes see them.
+        connection
+            .execute_batch(
+                "UPDATE tasks SET state = 'READY', dispatch_at_ms = 500 WHERE task_id = 'tsk_keep';
+                 UPDATE task_assignments SET lease_expires_at_ms = 400 WHERE assignment_id = 'asg_keep_1';",
+            )
+            .unwrap();
+
+        // The documented due query, verbatim, page one from the (-1, '') cursor.
+        let due: String = connection
+            .query_row(
+                "SELECT task_id FROM tasks
+                 WHERE state = 'READY'
+                   AND dispatch_at_ms IS NOT NULL
+                   AND (dispatch_at_ms, task_id) > (-1, '')
+                   AND dispatch_at_ms <= 999
+                 ORDER BY dispatch_at_ms, task_id
+                 LIMIT 10",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(due, "tsk_keep");
+
+        // ... and it does not re-read that row on the next page.
+        let next_page: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM tasks
+                 WHERE state = 'READY'
+                   AND dispatch_at_ms IS NOT NULL
+                   AND (dispatch_at_ms, task_id) > (500, 'tsk_keep')
+                   AND dispatch_at_ms <= 999",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(next_page, 0, "row-value cursor must not repeat a page");
+
+        let expired: String = connection
+            .query_row(
+                "SELECT assignment_id FROM task_assignments
+                 WHERE lease_expires_at_ms IS NOT NULL
+                   AND (lease_expires_at_ms, assignment_id) > (-1, '')
+                   AND lease_expires_at_ms <= 999
+                 ORDER BY lease_expires_at_ms, assignment_id
+                 LIMIT 10",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(expired, "asg_keep_1");
+    }
+
+    #[test]
+    fn due_and_lease_sweeps_are_ordered_index_scans() {
+        let mut connection = memory();
+        migrate(&mut connection, None).unwrap();
+        let plan = query_plan(
+            &connection,
+            "SELECT task_id FROM tasks
+             WHERE state = 'READY'
+               AND dispatch_at_ms IS NOT NULL
+               AND (dispatch_at_ms, task_id) > (-1, '')
+               AND dispatch_at_ms <= 999
+             ORDER BY dispatch_at_ms, task_id
+             LIMIT 10",
+        );
+        assert!(
+            plan.contains("COVERING INDEX tasks_ready_due_idx"),
+            "due sweep must be a covering index scan, got: {plan}"
+        );
+        assert!(
+            !plan.contains("TEMP B-TREE"),
+            "due sweep must not sort, got: {plan}"
+        );
+
+        let plan = query_plan(
+            &connection,
+            "SELECT assignment_id, task_id, attempt_id, generation FROM task_assignments
+             WHERE lease_expires_at_ms IS NOT NULL
+               AND (lease_expires_at_ms, assignment_id) > (-1, '')
+               AND lease_expires_at_ms <= 999
+             ORDER BY lease_expires_at_ms, assignment_id
+             LIMIT 10",
+        );
+        assert!(
+            plan.contains("INDEX task_assignments_lease_idx"),
+            "lease sweep must be an index scan, got: {plan}"
+        );
+        assert!(
+            !plan.contains("TEMP B-TREE"),
+            "lease sweep must not sort, got: {plan}"
+        );
+
+        let plan = query_plan(
+            &connection,
+            "SELECT seq, task_id, generation, kind, payload, received_at_ms
+             FROM task_event_inbox
+             WHERE task_id = 'tsk_keep' AND consumed_at_ms IS NULL
+             ORDER BY seq
+             LIMIT 10",
+        );
+        assert!(
+            plan.contains("task_event_inbox_unconsumed_idx"),
+            "inbox drain must use the unconsumed index, got: {plan}"
+        );
+        assert!(
+            !plan.contains("TEMP B-TREE"),
+            "inbox drain must not sort, got: {plan}"
+        );
+    }
+
+    #[test]
+    fn early_worker_result_is_retrievable_until_consumed() {
+        let mut connection = memory();
+        migrate(&mut connection, None).unwrap();
+        seed_session(&connection, "inbox");
+        connection
+            .execute_batch(
+                "INSERT INTO tasks(task_id, session_id, state, created_at, updated_at)
+                 VALUES ('tsk_inbox', 'ses_inbox', 'WAITING_CHILDREN', '2026-09-29T00:00:00Z', '2026-09-29T00:00:00Z');",
+            )
+            .unwrap();
+        // The worker reports before the parent advanced. The report is stored,
+        // not dropped, and not written to worker_results where nobody looks.
+        connection
+            .execute_batch(
+                "INSERT INTO task_event_inbox(task_id, generation, kind, payload, received_at_ms)
+                 VALUES ('tsk_inbox', 1, 'WORKER_RESULT', '{\"status\":\"ok\"}', 700);
+                 INSERT INTO task_event_inbox(task_id, generation, kind, payload, received_at_ms)
+                 VALUES ('tsk_inbox', 1, 'HEARTBEAT', '{}', 710);",
+            )
+            .unwrap();
+        // A second task's backlog must not bleed into the first's drain.
+        connection
+            .execute(
+                "INSERT INTO tasks(task_id, session_id, state, created_at, updated_at)
+                 VALUES ('tsk_other', 'ses_inbox', 'WAITING_CHILDREN', '2026-09-29T00:00:00Z', '2026-09-29T00:00:00Z')",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO task_event_inbox(task_id, generation, kind, payload, received_at_ms)
+                 VALUES ('tsk_other', 1, 'WORKER_RESULT', '{\"status\":\"ok\"}', 705)",
+                [],
+            )
+            .unwrap();
+
+        let pending = |connection: &Connection, task_id: &str| -> Vec<(i64, String)> {
+            let mut statement = connection
+                .prepare(
+                    "SELECT seq, kind FROM task_event_inbox
+                     WHERE task_id = ?1 AND consumed_at_ms IS NULL
+                     ORDER BY seq
+                     LIMIT 10",
+                )
+                .unwrap();
+            let rows = statement
+                .query_map(rusqlite::params![task_id], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            rows
+        };
+
+        let backlog = pending(&connection, "tsk_inbox");
+        assert_eq!(
+            backlog,
+            vec![
+                (1, "WORKER_RESULT".to_string()),
+                (2, "HEARTBEAT".to_string())
+            ],
+            "an early result must be retrievable in order, for its own task only"
+        );
+        assert_eq!(pending(&connection, "tsk_other").len(), 1);
+
+        // Draining marks the rows consumed; a re-drain is empty, and the row
+        // count never changed.
+        connection
+            .execute(
+                "UPDATE task_event_inbox SET consumed_at_ms = 800
+                 WHERE task_id = 'tsk_inbox' AND consumed_at_ms IS NULL",
+                [],
+            )
+            .unwrap();
+        assert!(pending(&connection, "tsk_inbox").is_empty());
+        let total: i64 = connection
+            .query_row("SELECT COUNT(*) FROM task_event_inbox", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(total, 3, "draining marks rows consumed, it never deletes");
+
+        // A re-delivery of the same (task, generation, kind) is a no-op, not an
+        // error, so a worker retrying its report cannot fail the DAG.
+        connection
+            .execute(
+                "INSERT OR IGNORE INTO task_event_inbox(task_id, generation, kind, payload, received_at_ms)
+                 VALUES ('tsk_inbox', 1, 'WORKER_RESULT', '{\"status\":\"ok\"}', 900)",
+                [],
+            )
+            .unwrap();
+        let total: i64 = connection
+            .query_row("SELECT COUNT(*) FROM task_event_inbox", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(total, 3);
+    }
+
+    #[test]
+    fn duplicate_attempt_generation_is_rejected_so_replay_is_a_no_op() {
+        let mut connection = memory();
+        migrate(&mut connection, None).unwrap();
+        seed_session(&connection, "hist");
+        connection
+            .execute_batch(
+                "INSERT INTO tasks(task_id, session_id, state, created_at, updated_at)
+                 VALUES ('tsk_hist', 'ses_hist', 'RUNNING', '2026-09-29T00:00:00Z', '2026-09-29T00:00:00Z');
+                 INSERT INTO task_attempts(attempt_id, task_id, attempt_number, state, created_at, updated_at)
+                 VALUES ('att_hist_1', 'tsk_hist', 1, 'ACTIVE', '2026-09-29T00:00:00Z', '2026-09-29T00:00:00Z');
+                 INSERT INTO task_attempt_history(task_id, generation, attempt_id, from_state, to_state, recorded_at_ms)
+                 VALUES ('tsk_hist', 1, 'att_hist_1', 'PENDING', 'CLAIMED', 600);",
+            )
+            .unwrap();
+
+        // A replayed record for the same (task_id, generation) is refused by
+        // the UNIQUE constraint. A second generation for the same task is not:
+        // UNIQUE(task_id, generation) is not UNIQUE(task_id).
+        let duplicate = connection.execute(
+            "INSERT INTO task_attempt_history(task_id, generation, attempt_id, from_state, to_state, recorded_at_ms)
+             VALUES ('tsk_hist', 1, 'att_hist_1', 'CLAIMED', 'RUNNING', 601)",
+            [],
+        );
+        assert!(
+            duplicate.is_err(),
+            "one attempt record per (task_id, generation)"
+        );
+
+        connection
+            .execute(
+                "INSERT OR IGNORE INTO task_attempt_history(task_id, generation, attempt_id, from_state, to_state, recorded_at_ms)
+                 VALUES ('tsk_hist', 1, 'att_hist_1', 'CLAIMED', 'RUNNING', 601)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO task_attempts(attempt_id, task_id, attempt_number, state, created_at, updated_at)
+                 VALUES ('att_hist_2', 'tsk_hist', 2, 'ACTIVE', '2026-09-29T00:00:00Z', '2026-09-29T00:00:00Z');
+                 INSERT OR IGNORE INTO task_attempt_history(task_id, generation, attempt_id, from_state, to_state, recorded_at_ms)
+                 VALUES ('tsk_hist', 2, 'att_hist_2', 'RETRY_PENDING', 'CLAIMED', 700);",
+            )
+            .unwrap();
+
+        let history: Vec<(i64, String)> = {
+            let mut statement = connection
+                .prepare(
+                    "SELECT generation, to_state FROM task_attempt_history
+                     WHERE task_id = 'tsk_hist' ORDER BY generation",
+                )
+                .unwrap();
+            let rows = statement
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            rows
+        };
+        assert_eq!(
+            history,
+            vec![(1, "CLAIMED".to_string()), (2, "CLAIMED".to_string()),],
+            "a replay is a no-op and a retry appends"
+        );
     }
 }

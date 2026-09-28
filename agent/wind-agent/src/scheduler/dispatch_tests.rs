@@ -424,3 +424,233 @@ fn a_heartbeat_keeps_a_slow_task_alive_past_its_ttl() {
         "a heartbeat from a superseded attempt must be refused"
     );
 }
+
+#[test]
+fn two_expiries_wedge_the_pool_until_the_quarantine_deadline() {
+    let mut scheduler = Scheduler::new(
+        dag(&["tsk_a", "tsk_b"], &[]),
+        SchedulerConfig {
+            max_workers: 2,
+            lease_ttl_ms: 100,
+            ..SchedulerConfig::default()
+        },
+    );
+    assert!(scheduler.dispatch(0).unwrap().is_some());
+    assert!(scheduler.dispatch(0).unwrap().is_some());
+
+    // t = ttl: both leases expire and both slots stay occupied. Nothing in the
+    // repo confirms a stopped process, so the pool is stuck — silently, with no
+    // error and no way to recover, which is the defect this backstop closes.
+    assert!(scheduler.dispatch(100).unwrap().is_none());
+    assert_eq!(scheduler.occupancy(), 2);
+    assert!(
+        scheduler.dispatch(199).unwrap().is_none(),
+        "still inside the quarantine window"
+    );
+    assert_eq!(scheduler.occupancy(), 2);
+
+    // t = 2 * ttl: the backstop frees both slots and the pool moves again.
+    assert!(scheduler.dispatch(300).unwrap().is_some());
+    let quarantined: Vec<_> = scheduler
+        .receipts()
+        .iter()
+        .filter(|receipt| receipt.status == "WORKER_QUARANTINED")
+        .collect();
+    assert_eq!(quarantined.len(), 2, "a force-freed slot is never silent");
+    assert!(
+        quarantined.iter().all(|receipt| receipt.fenced),
+        "the receipt is a fence record, not a progress record"
+    );
+}
+
+#[test]
+fn quarantine_frees_a_slot_without_requeueing_or_unfencing() {
+    let mut scheduler = Scheduler::new(
+        dag(&["tsk_a", "tsk_b"], &[("tsk_a", "tsk_b")]),
+        SchedulerConfig {
+            max_workers: 1,
+            lease_ttl_ms: 100,
+            ..SchedulerConfig::default()
+        },
+    );
+    let first = scheduler.dispatch(0).unwrap().unwrap();
+    assert_eq!(first.task_id, task("tsk_a"));
+    let holder = scheduler
+        .leases()
+        .current(&task("tsk_a"))
+        .unwrap()
+        .holder
+        .clone();
+
+    // First expiry: attempt 1 of 2, so the *expiry* path gives tsk_a a retry and
+    // the slot becomes dead-but-unconfirmed.
+    assert!(scheduler.dispatch(100).unwrap().is_none());
+    assert_eq!(
+        scheduler.state_of(&task("tsk_a")),
+        Some(TaskState::RetryPending)
+    );
+
+    // Operator confirmation is the primary path; using it here reaches the
+    // second expiry, where tsk_a runs out of attempts.
+    scheduler.confirm_worker_stopped(&holder).unwrap();
+    let second = scheduler.dispatch(150).unwrap().unwrap();
+    assert_eq!(second.task_id, task("tsk_a"));
+    assert_eq!(second.generation, 2);
+
+    assert!(scheduler.dispatch(250).unwrap().is_none());
+    assert_eq!(
+        scheduler.state_of(&task("tsk_a")),
+        Some(TaskState::Failed),
+        "precondition: tsk_a is terminal, so it can never be re-queued again"
+    );
+
+    // Inside the quarantine window the safety property still holds: the slot is
+    // held because its holder was never confirmed stopped.
+    assert!(scheduler.dispatch(449).unwrap().is_none());
+    assert_eq!(scheduler.occupancy(), 1);
+
+    // t = expiry + 2 * ttl: the backstop frees the slot, which is the only
+    // thing it was allowed to do.
+    assert!(
+        scheduler.dispatch(450).unwrap().is_none(),
+        "nothing is dispatchable: the whole graph is terminal-failed now"
+    );
+    assert_eq!(scheduler.occupancy(), 0, "the pool recovered");
+    assert_eq!(scheduler.state_of(&task("tsk_a")), Some(TaskState::Failed));
+    assert_eq!(
+        scheduler.state_of(&task("tsk_b")),
+        Some(TaskState::Failed),
+        "the freed slot let the cascade resolve instead of stranding tsk_b"
+    );
+    let after = scheduler.leases().current(&task("tsk_a")).unwrap();
+    assert_eq!(
+        after.state,
+        crate::tasks::contract::LeaseState::Expired,
+        "a quarantined slot does not unfence its lease"
+    );
+    assert_eq!(
+        after.generation, 2,
+        "the generation stays consumed, so a zombie on it is still fenced"
+    );
+    assert_eq!(
+        scheduler
+            .leases()
+            .current(&task("tsk_b"))
+            .map(|lease| lease.generation),
+        None,
+        "quarantine issues no lease of its own"
+    );
+    let fenced = scheduler
+        .complete(&result(&second, WorkerStatus::Succeeded), 451)
+        .unwrap_err();
+    assert_eq!(fenced.generation, 2);
+    assert_eq!(fenced.scheduler_epoch, scheduler.scheduler_epoch());
+    assert_eq!(
+        scheduler
+            .receipts()
+            .iter()
+            .filter(|receipt| receipt.status == "WORKER_QUARANTINED")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_result_from_a_previous_incarnation_is_fenced_at_the_scheduler() {
+    let mut scheduler =
+        Scheduler::try_new(dag(&["tsk_a"], &[]), SchedulerConfig::default(), 4).unwrap();
+    let assignment = scheduler.dispatch(0).unwrap().unwrap();
+    assert_eq!(scheduler.scheduler_epoch(), 4);
+    assert_eq!(
+        scheduler
+            .leases()
+            .current(&task("tsk_a"))
+            .unwrap()
+            .scheduler_epoch,
+        4
+    );
+
+    // A zombie from before the restart presents the same task, the same
+    // generation counter and an epoch the new incarnation never issued.
+    let error = scheduler
+        .complete_from(&result(&assignment, WorkerStatus::Succeeded), 3, 1)
+        .unwrap_err();
+    assert_eq!(error.scheduler_epoch, 3);
+    assert!(error.reason.contains("previous incarnation"));
+    assert_eq!(
+        scheduler.state_of(&task("tsk_a")),
+        Some(TaskState::Running),
+        "a stale-incarnation result must not consume the live lease"
+    );
+    assert!(scheduler
+        .complete_from(&result(&assignment, WorkerStatus::Succeeded), 4, 1)
+        .is_ok());
+}
+
+#[test]
+fn a_config_that_could_wedge_the_scheduler_is_refused() {
+    let graph = dag(&["tsk_a"], &[]);
+    // Kubernetes `NewLeaderElector` validates in its constructor and refuses to
+    // start; a 1 ms lease is the same mistake with a scheduler instead of a
+    // leader.
+    for lease_ttl_ms in [1, MIN_LEASE_TTL_MS - 1, MAX_LEASE_TTL_MS + 1] {
+        let config = SchedulerConfig {
+            lease_ttl_ms,
+            ..SchedulerConfig::default()
+        };
+        assert!(
+            matches!(
+                Scheduler::try_new(graph.clone(), config, 0),
+                Err(ConfigError::LeaseTtlOutOfRange { .. })
+            ),
+            "lease_ttl_ms {lease_ttl_ms} must be refused"
+        );
+    }
+
+    // A renew deadline at or past the expiry would let a worker hold a lease the
+    // scheduler has already given up on.
+    let dead = SchedulerConfig {
+        renew_deadline_ms: Some(30_000),
+        ..SchedulerConfig::default()
+    };
+    assert!(matches!(
+        Scheduler::try_new(graph.clone(), dead, 0),
+        Err(ConfigError::RenewDeadlineNotBeforeExpiry { .. })
+    ));
+
+    // One heartbeat per renew deadline is not the five consecutive failed
+    // renewals the Kubernetes ratio buys.
+    for (heartbeat_interval_ms, heartbeats) in [(0, 0), (5_000, 4)] {
+        let config = SchedulerConfig {
+            heartbeat_interval_ms: Some(heartbeat_interval_ms),
+            ..SchedulerConfig::default()
+        };
+        assert!(
+            matches!(
+                Scheduler::try_new(graph.clone(), config, 0),
+                Err(ConfigError::HeartbeatTooSlow { .. })
+            ),
+            "heartbeat_interval_ms {heartbeat_interval_ms} leaves {heartbeats} \
+             renewals inside the deadline"
+        );
+    }
+
+    assert!(SchedulerConfig::default().validate().is_ok());
+}
+
+#[test]
+fn the_default_timing_keeps_the_kubernetes_ratio() {
+    let config = SchedulerConfig::default();
+    // 30 s lease / 20 s renew deadline / 4 s heartbeat == K8s 15 s / 10 s / 2 s.
+    assert_eq!(config.effective_renew_deadline_ms(), 20_000);
+    assert_eq!(config.effective_heartbeat_interval_ms(), 4_000);
+    assert_eq!(
+        config.effective_renew_deadline_ms() / config.effective_heartbeat_interval_ms(),
+        HEARTBEATS_PER_RENEW_DEADLINE
+    );
+    assert_eq!(
+        config.effective_renew_deadline_ms() * 3 / 2,
+        config.lease_ttl_ms,
+        "the renew deadline is 2/3 of the lease"
+    );
+}
