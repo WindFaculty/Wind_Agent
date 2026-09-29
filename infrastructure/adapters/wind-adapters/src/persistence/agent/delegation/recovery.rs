@@ -108,6 +108,11 @@ impl DelegationRecovery {
                     attempt_id: attempt.attempt_id.clone(),
                     from_state: INTERRUPTED_FROM_STATE.to_string(),
                     to_state: INTERRUPTED_TO_STATE.to_string(),
+                    // The reason is a column, not a log field (migration 0013).
+                    // The `INTERRUPTED -> FAILED` pair is synthetic — nobody
+                    // made that transition, the process stopped — so the pair
+                    // alone would say an attempt failed and stop there.
+                    reason: Some(INTERRUPTED_BY_RESTART.to_string()),
                     recorded_at_ms: dispatch_at_ms,
                 },
             )?;

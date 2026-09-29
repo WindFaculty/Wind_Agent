@@ -80,6 +80,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0012_delegation_inbox_epoch",
         sql: include_str!("../../../../../migrations/sqlite/0012_delegation_inbox_epoch.sql"),
     },
+    Migration {
+        version: 13,
+        name: "0013_delegation_attempt_reason",
+        sql: include_str!("../../../../../migrations/sqlite/0013_delegation_attempt_reason.sql"),
+    },
 ];
 
 pub fn latest_version() -> u32 {
@@ -690,6 +695,14 @@ mod tests {
              ORDER BY seq
              LIMIT 10",
         );
+        // The per-task drain below is RETAINED, NOT PENDING. 0011 shipped
+        // `task_event_inbox_unconsumed_idx` and its reader; the reader was deleted
+        // once the driver moved to the whole-backlog `backlog` query served by
+        // `task_event_inbox_backlog_idx` (0012). The index cannot be dropped — 0011
+        // is released (ADR-012) — so this assertion stays as a shape check. Do
+        // NOT read it as "someone still needs the per-task query": nothing issues
+        // it, and re-adding the reader would be re-introducing the at-least-once
+        // confusion the inbox docs now rule out.
         assert!(
             plan.contains("task_event_inbox_unconsumed_idx"),
             "inbox drain must use the unconsumed index, got: {plan}"
@@ -895,6 +908,8 @@ mod tests {
             plan.contains("task_event_inbox_unconsumed_idx"),
             "the per-task drain must keep its index, got: {plan}"
         );
+        // Retained shape check, not a pending task - see the note on the sibling
+        // assertion in the 0011 migration tests.
     }
 
     #[test]

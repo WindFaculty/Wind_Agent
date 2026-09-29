@@ -22,6 +22,60 @@ pub(crate) const ATTEMPT_OPEN_STATES: &str = "'CREATED','DISPATCHED','RUNNING'";
 /// `terminal_state_list_matches_the_task_state_vocabulary`.
 pub(crate) const TASK_TERMINAL_STATES: &str = "'COMPLETED','FAILED','CANCELLED'";
 
+/// There is deliberately **no** `update_state(id, state)` on `TaskRepository`.
+///
+/// One existed: no `from` CAS, no `state NOT IN (...)`, zero callers. A
+/// CAS-less state writer is the single shape that can resurrect a terminal task,
+/// and adding a `from` plus the guard would make it byte-for-byte
+/// [`TaskRepository::transition_state`], which already existed. If you need to
+/// move a task, use `transition_state` (guarded, CAS on `from`) or
+/// `DelegationWriter::advance_state` (guarded, CAS on generation **and** epoch).
+#[cfg(test)]
+mod terminal_state_list_tests {
+    use super::TASK_TERMINAL_STATES;
+    use wind_agent::TaskState;
+
+    /// The SQL literal and the Rust vocabulary are two spellings of one fact, and
+    /// a `TaskState` variant that is terminal in Rust but absent from the
+    /// literal would silently resurrect every terminal task in the tree.
+    #[test]
+    fn terminal_state_list_matches_the_task_state_vocabulary() {
+        let literal: std::collections::BTreeSet<String> = TASK_TERMINAL_STATES
+            .split(',')
+            .map(|value| value.trim().trim_matches('\'').to_string())
+            .collect();
+        let vocabulary: std::collections::BTreeSet<String> = TaskState::ALL
+            .iter()
+            .filter(|state| state.is_terminal())
+            .map(|state| state.as_str().to_string())
+            .collect();
+
+        assert_eq!(
+            literal, vocabulary,
+            "TASK_TERMINAL_STATES drifted from TaskState::is_terminal; a terminal \
+             state missing from the literal lets a fenced writer move a terminal \
+             task"
+        );
+    }
+
+    /// A guard is only worth having if it refuses. Prove the literal, pasted
+    /// into the `WHERE` clause the five writers use, actually excludes every
+    /// terminal state.
+    #[test]
+    fn the_guard_excludes_every_terminal_state_and_nothing_else() {
+        let guard = format!("state NOT IN ({TASK_TERMINAL_STATES})");
+        for state in TaskState::ALL {
+            let rendered = format!("state = '{}'", state.as_str());
+            let excluded = guard.contains(&format!("'{}'", state.as_str()));
+            assert_eq!(
+                excluded,
+                state.is_terminal(),
+                "{rendered} disagrees with the guard: excluded={excluded}"
+            );
+        }
+    }
+}
+
 /// The `tasks` row a delegated [`TaskSpec`] needs.
 ///
 /// SCOPE — read this before adding a second task creator. This exists for one
@@ -130,30 +184,6 @@ impl TaskRepository {
             out.push(row.map_err(StorageError::from)??);
         }
         Ok(out)
-    }
-
-    pub fn update_state(
-        &self,
-        tx: &WriteTx<'_>,
-        id: &TaskId,
-        state: TaskState,
-        updated_at: Timestamp,
-    ) -> Result<()> {
-        let changed = tx
-            .raw()
-            .execute(
-                "UPDATE tasks SET state = ?2, revision = revision + 1, updated_at = ?3
-                 WHERE task_id = ?1",
-                rusqlite::params![id.as_str(), state.as_str(), updated_at.to_rfc3339_utc()],
-            )
-            .map_err(StorageError::from)?;
-        if changed == 0 {
-            return Err(StorageError::NotFound {
-                kind: "task",
-                id: id.to_string(),
-            });
-        }
-        Ok(())
     }
 
     pub fn count_nonterminal(&self, conn: &ReadConn<'_>, session: &SessionId) -> Result<u64> {

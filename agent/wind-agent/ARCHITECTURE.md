@@ -74,9 +74,13 @@ join/                          <- phía parent: chờ, tổng hợp, rồi verif
 ```
 
 `driver` nằm TRÊN `dispatch` vì nó không thay thế dispatch: nó quyết định *khi
-nào* gọi, còn `dispatch` quyết định *cái gì*. `join/` nằm trên `scheduler`
-vì nó **sở hữu** một `Scheduler` (`ParentJoin::new(scheduler, ..)`) chứ không
-gọi vào nó — một join chạy trên máy thật, không trên bản sao.
+nào* gọi, còn `dispatch` quyết định *cái gì*.
+
+`join/` nằm trên `scheduler` vì nó **cần** một `Scheduler`, không phải vì nó
+sở hữu: `ParentJoin::new(&Scheduler, ..)` **mượn** máy theo từng lần gọi. Trước
+đây nó nhận `Scheduler` **theo giá trị**, và điều đó làm nó không thể chạy cùng
+driver — driver và join sẽ chạy hai máy trên cùng một đồ thị. Sở hữu là *hệ quả*
+của chữ ký hàm, không phải một thuộc tính của join.
 
 Mũi tên `^` nghĩa là "tầng dưới được phép phụ thuộc tầng trên", không phải
 ngược lại. `ports/` và `domain/` là hai tầng trong cùng: chúng ngang hàng nhau,

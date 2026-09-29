@@ -14,6 +14,22 @@ pub enum StoreError {
     DuplicateTask(TaskId),
     DuplicateAssignment(AssignmentId),
     UnknownTask(TaskId),
+    /// The store itself failed — I/O, a closed or locked database, a foreign-key
+    /// violation, a busy writer. Carries the backend's own message.
+    ///
+    /// This is NOT a variant of the three above wearing a different name. Every
+    /// other variant is a statement about the GRAPH ("this identity already
+    /// exists", "that one does not"); this one is a statement about the STORE,
+    /// and conflating them forces every caller to reason from a lie. A caller
+    /// that retries an `UnknownTask` and gives up on a storage error is making
+    /// a decision — give up rather than retry — on the belief that the graph was
+    /// consulted, and it was not. Both mean "do not proceed", so nothing here is
+    /// unsafe, but only this variant tells the caller whether re-reading can
+    /// change the answer.
+    ///
+    /// The in-memory reference store cannot produce it: it has no backend to
+    /// fail. It exists for the SQL implementation of the port.
+    Storage(String),
 }
 
 impl fmt::Display for StoreError {
@@ -22,6 +38,7 @@ impl fmt::Display for StoreError {
             StoreError::DuplicateTask(task) => write!(f, "duplicate task {task}"),
             StoreError::DuplicateAssignment(id) => write!(f, "duplicate assignment {id}"),
             StoreError::UnknownTask(task) => write!(f, "unknown task {task}"),
+            StoreError::Storage(reason) => write!(f, "task graph store failure: {reason}"),
         }
     }
 }

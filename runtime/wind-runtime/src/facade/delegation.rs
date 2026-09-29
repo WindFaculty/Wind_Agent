@@ -446,7 +446,6 @@ fn map_delegation_error(error: DelegationError) -> AppError {
         DelegationError::Budget(_)
         | DelegationError::SpawnDenied { .. }
         | DelegationError::WorkersLive { .. }
-        | DelegationError::Join(_)
         | DelegationError::Storage(_) => ErrorCode::PreconditionMismatch,
     };
     AppError::Rejected(RuntimeError::new(

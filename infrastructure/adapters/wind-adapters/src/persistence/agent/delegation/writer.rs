@@ -22,10 +22,29 @@ pub struct DispatchRequest {
     pub assignment: Assignment,
     /// `task_attempts.attempt_number` (0002:21), 1 for the first attempt.
     pub attempt_number: u64,
-    /// Orderable lease deadline. Written to BOTH the `lease_expires_at` audit
-    /// copy and the `lease_expires_at_ms` integer the reaper orders by
-    /// (0011:69-83) — a writer that sets only one leaves the reaper sweeping
-    /// nothing or sweeping a string it must not compare.
+    /// Orderable dispatch deadline. Written to BOTH the `lease_expires_at` audit
+    /// copy and the `lease_expires_at_ms` integer (0011:69-83) — a writer that
+    /// sets only one leaves the two columns disagreeing about one instant.
+    ///
+    /// It is a DEADLINE, not a liveness signal, and nothing consults it as one.
+    /// It is written once here, at dispatch, and never extended: a worker that
+    /// renews its lease for an hour does not move this number. No query in the
+    /// tree compares it to "now" — the authority on whether a lease is still
+    /// held is the in-memory `LeaseTable` plus the generation/epoch CAS in
+    /// [`DelegationWriter::advance_state`], which is durable on its own
+    /// (`task_assignments.state`, `UNIQUE(task_id, generation)`).
+    ///
+    /// The consequence an operator must understand: a healthy task running ten
+    /// times the TTL shows a `lease_expires_at_ms` long in the past, and that is
+    /// CORRECT, not a leak. Any future reaper that reads this column as liveness
+    /// will fence live workers. If one is ever written, the first thing it owes
+    /// is a renewal that extends this column in the same transaction.
+    ///
+    /// `task_assignments_lease_idx` (0011:154-156) is the index this column was
+    /// given and it currently serves ZERO production queries; only a migration
+    /// test asserts that a sweep "must be an index scan" that no code issues.
+    /// It is not dropped — 0011 is released (ADR-012) — but the index is not
+    /// evidence that a reaper exists.
     pub lease_expires_at: Timestamp,
     /// The task must be in one of these states to be dispatched.
     pub from: TaskState,
@@ -339,9 +358,10 @@ impl DelegationWriter {
     }
 
     /// Release an assignment. NULLs BOTH lease clocks, which is the whole
-    /// release contract: a released lease has no time left in it, and leaving
-    /// `lease_expires_at_ms` set would keep the row in the reaper's index
-    /// (0011:144-146).
+    /// release contract: a released lease has no time left in it. The `state`
+    /// column is what actually fences the released assignment; NULLing the
+    /// clocks is what removes the row from `task_assignments_lease_idx` for
+    /// whoever ends up reading that index.
     pub fn release(
         &self,
         tx: &WriteTx<'_>,

@@ -62,26 +62,14 @@
 //!   (task row, budget, grants, depth) but is not dispatched by this scheduler.
 //!   Run it by opening a `DelegationRuntime` for the extended plan.
 //!
-//! # What the composition root has to supply
-//!
-//! Three things, and nothing else:
-//!
-//! 1. the plan ([`DelegationPlan`]) - the task forest the planner validated;
-//! 2. a [`DelegationConfig`] - bounds, role policy, the workspace root;
-//! 3. a [`SubAgentTurn`] body, if [`AgentLoopTurn`] is not the one you want.
-//!    The default is one real coding turn through `AgentFacade::coding_task`.
-//!
-//! Who calls [`DelegationRuntime::open`] is
-//! `crate::composition::DelegationService`, and the loop that drives it is that
-//! service's driver thread. The three honest gaps above are stated there too,
-//! next to the code that has to live with them.
-//!
 //! One design decision is load-bearing and is easier to read here than at its
 //! call sites: the [`wind_agent::scheduler::Driver`] OWNS the scheduler. One
 //! machine, not two — the inbox can only be applied to the scheduler that holds
 //! the leases, and a second scheduler over the same graph is a split brain.
 //! Everything else borrows it through one operation at a time
-//! (`DelegationCore::with_scheduler`).
+//! (`DelegationCore::with_scheduler`), including the parent-side join table:
+//! a [`wind_agent::join::ParentJoin`] holds no scheduler and is handed one per
+//! call, so a join and the driver loop are never two machines over one graph.
 
 mod core;
 mod error;

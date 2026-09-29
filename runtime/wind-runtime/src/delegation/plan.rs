@@ -2,9 +2,11 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use wind_agent::{
-    Assignment, BudgetAmount, DagLimits, OutputContract, RecoveryPolicy, ReservationId,
-    SchedulerConfig, TaskEdge, TaskSpec, VersionPin, WorkerId, WorkerRole,
+    Assignment, BudgetAmount, DagLimits, JoinTimeouts, OutputContract, RecoveryAction,
+    RecoveryPolicy, ReservationId, SchedulerConfig, TaskEdge, TaskSpec, VersionPin, WorkerId,
+    WorkerRole,
 };
+use wind_agent::join::{ChildSlot, JoinSpec};
 use wind_kernel::{SessionId, TaskId};
 
 /// Bounded retries for the worker's terminal record. A delivery that cannot be
@@ -110,6 +112,15 @@ pub struct DelegationConfig {
     /// The workspace every sub-agent turn runs in. The composition root knows
     /// it; `WindRuntime` does not expose it.
     pub workspace_root: PathBuf,
+    /// The two clocks every parent-side join runs under.
+    ///
+    /// Unbounded by default, and that is the honest default rather than a
+    /// convenient one: the alternative is a fan-out that waits forever for a
+    /// child that will never answer, and this milestone has no reaper that
+    /// would notice. An operator who wants a bound sets one here rather than
+    /// discovering a hidden default later. `idle` longer than `run` is refused by
+    /// `JoinSpec::validate`, not silently clamped.
+    pub join_timeouts: JoinTimeouts,
 }
 
 impl Default for DelegationConfig {
@@ -121,6 +132,7 @@ impl Default for DelegationConfig {
             role_policies: BTreeMap::new(),
             root_grants: BTreeMap::new(),
             workspace_root: PathBuf::from("."),
+            join_timeouts: JoinTimeouts::UNBOUNDED,
         }
     }
 }
@@ -172,6 +184,14 @@ pub struct ChildPlan {
     pub deadline_ms: Option<u64>,
     /// Deterministic verification for this role's turn.
     pub verify_command: Option<(String, Vec<String>)>,
+    /// Whether a parent may go on without this child.
+    ///
+    /// `false` — required — is the fail-closed default, and it is the only value
+    /// that means anything before a caller asks for the other one: a required
+    /// child that dies takes the parent down with it. This is the supervision
+    /// sense of "optional", and it is NOT the same thing as an optional
+    /// [`TaskEdge`], which says a *consumer* may run without an input.
+    pub optional: bool,
 }
 
 impl ChildPlan {
@@ -189,11 +209,19 @@ impl ChildPlan {
             reservation: BudgetAmount::ZERO,
             deadline_ms: None,
             verify_command: None,
+            optional: false,
         }
     }
 
     pub fn child_of(mut self, parent: TaskId) -> Self {
         self.parent = Some(parent);
+        self
+    }
+
+    /// A parent may finish without this child. Opt-in, because the default
+    /// answer has to be the one that fails closed.
+    pub fn optional(mut self) -> Self {
+        self.optional = true;
         self
     }
 
@@ -256,6 +284,87 @@ impl DelegationPlan {
     pub fn with_edges(mut self, edges: Vec<TaskEdge>) -> Self {
         self.edges = edges;
         self
+    }
+
+    /// One [`JoinSpec`] per parent that has children, keyed by that parent.
+    ///
+    /// This is the whole translation from "a plan" to "a parent that waits":
+    ///
+    /// * a child is `required` unless its [`ChildPlan::optional`] says otherwise,
+    ///   and a required child that fails takes the parent down with it;
+    /// * the contracts a child owes are the outputs of the edges that run
+    ///   `parent -> that child` — filtered to the child, because a roster slot
+    ///   that owed its sibling's contract would report a gap nobody can close;
+    /// * `max_in_flight` is the pool size, because a fan-out wider than the pool
+    ///   asks it to hold more leases than it has slots;
+    /// * the two clocks come from [`DelegationConfig::join_timeouts`], unbounded
+    ///   unless an operator said otherwise.
+    ///
+    /// It lives on [`DelegationPlan`] rather than beside `parent_first` in
+    /// `tree.rs` because it reads the plan, the plan's edges and the config, and
+    /// `tree.rs` deliberately knows about none of the third.
+    ///
+    /// # Orphans, self-parents and cycles
+    ///
+    /// **Skipped, not defaulted and not refused.** A task whose declared parent
+    /// is not in `tasks` is nobody's roster entry: it is not waiting on anything
+    /// and nothing is waiting on it, and inventing a parent for it would be a
+    /// graph the caller never described. A task declared its own parent is
+    /// skipped for the same reason — a parent that is also its own child would
+    /// wait for itself forever — even though `validate` already refuses both
+    /// shapes before this function is reached in production. A parent cycle does
+    /// produce a spec per node, because each of them really does declare the
+    /// other as a child; `wind_agent::validate` is what refuses the plan, and
+    /// this function is a pure read that must not panic on any input at all.
+    pub fn join_specs(&self, config: &DelegationConfig) -> BTreeMap<TaskId, JoinSpec> {
+        // The pool size, floored at 1: `JoinSpec::validate` refuses a width of
+        // zero, and a config that would build one has already been rejected by
+        // `Scheduler::try_new` before this runs in production.
+        let width = config.scheduler.max_workers.max(1);
+        // The set of tasks that could be a parent at all. A child that names a
+        // parent outside this set is an orphan, and an orphan gets no roster:
+        // inventing the missing parent would be a graph nobody described.
+        let declared: std::collections::BTreeSet<&TaskId> =
+            self.tasks.iter().map(|task| &task.task_id).collect();
+        let mut rosters: BTreeMap<TaskId, Vec<ChildSlot>> = BTreeMap::new();
+        for child in &self.tasks {
+            let Some(parent) = child.parent.clone() else {
+                continue;
+            };
+            if parent == child.task_id || !declared.contains(&parent) {
+                continue;
+            }
+            // An edge `parent -> child` names the contract the hop carries.
+            let contracts: Vec<OutputContract> = self
+                .edges
+                .iter()
+                .filter(|edge| edge.from == parent && edge.to == child.task_id)
+                .map(|edge| edge.output.clone())
+                .collect();
+            rosters
+                .entry(parent)
+                .or_default()
+                .push(ChildSlot {
+                    task_id: child.task_id.clone(),
+                    required: !child.optional,
+                    contracts,
+                    absent: false,
+                    on_failure: if child.optional {
+                        RecoveryAction::SkipOptional
+                    } else {
+                        RecoveryAction::FailParent
+                    },
+                });
+        }
+        rosters
+            .into_iter()
+            .map(|(parent, children)| {
+                let spec = JoinSpec::new(parent.clone(), children)
+                    .with_width(width)
+                    .with_timeouts(config.join_timeouts);
+                (parent, spec)
+            })
+            .collect()
     }
 }
 

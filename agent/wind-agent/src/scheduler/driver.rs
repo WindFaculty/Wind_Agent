@@ -281,11 +281,21 @@ pub struct AppliedEvent {
 /// The durable side of the lost-wakeup guard.
 ///
 /// Mirrors `TaskEventInboxRepository` in the SQLite adapter. Two methods on
-/// purpose: `unconsumed` is a read, `consume` is the stamp that must land in the
-/// SAME transaction as the task advance. The adapter is expected to take its own
-/// `WriteTx` and commit both together -- `consume_with_advance` already does
-/// that in one transaction, and a driver-visible split between "applied" and
-/// "consumed" is exactly the state that is not reachable today.
+/// purpose: `unconsumed` is a read, `consume` is the stamp.
+///
+/// The inbox carries **liveness, not the answer**, and that decides how far the
+/// durability has to go. `apply_event` calls `Scheduler::complete_from`, which
+/// is pure in-memory — receipts, `LeaseTable`, `dag`, `workers`, zero SQL. So
+/// the **row** is at-least-once and the **decision** is at-most-once and never
+/// durable. That is not a defect to be wired away: the answer is already stored
+/// in `worker_results` with `fenced = 1` before any buffering happens, so a
+/// crash between apply and consume costs **duplicated work, never a lost
+/// answer**.
+///
+/// Do **not** route the apply through a transactional advance-and-consume to
+/// "fix" it. That would write an in-memory scheduler decision into
+/// `tasks.state` — a third source of truth beside the durable state machine and
+/// the `LeaseTable` — to protect a property nothing depends on.
 pub trait TaskEventInbox {
     /// Pending rows, oldest sequence first, at most `batch`.
     fn unconsumed(&mut self, batch: u32) -> Result<Vec<InboxEvent>, InboxError>;
@@ -661,13 +671,14 @@ impl<I: TaskEventInbox> Driver<I> {
     ///
     /// # What this trait does NOT give you
     ///
-    /// The advance and the consume are two calls here, so a crash between them
-    /// leaves the row pending. That is safe -- replaying it hits the generation
-    /// CAS and is fenced -- but it is *at-least-once*, not exactly-once. The
-    /// SQLite adapter is expected to close that by routing the apply through
-    /// `TaskEventInboxRepository::consume_with_advance`, which advances the task
-    /// and stamps the row in ONE transaction. Until it does, this is a
-    /// correctness-preserving approximation and not a durability claim.
+      /// The advance and the consume are two calls here, so a crash between them
+      /// leaves the row pending. That is safe -- replaying it hits the generation
+      /// CAS and is fenced -- and the cost is **duplicated work, never a lost
+      /// answer**, because the result itself is already durable in
+      /// `worker_results`. This is deliberately NOT closed by a transactional
+      /// advance-and-consume: see the `TaskEventInbox` doc. It is a liveness
+      /// guard, and making its decision durable would add a source of truth that
+      /// can disagree with the scheduler.
     fn apply_inbox(&mut self, now_ms: u64) -> Result<Vec<AppliedEvent>, DriverError> {
         let events = self.inbox.unconsumed(INBOX_BATCH)?;
         let mut applied = Vec::with_capacity(events.len());

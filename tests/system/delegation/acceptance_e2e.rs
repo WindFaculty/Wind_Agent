@@ -667,6 +667,62 @@ fn plan_for(session: SessionId) -> DelegationPlan {
     DelegationPlan::new(session, vec![parent, child_a, child_b])
 }
 
+/// The join table is seeded at `open`, and the driver still dispatches.
+///
+/// The claim is about the BORROW, not about the join. `open` builds one
+/// `ParentJoin` per parent while holding the scheduler, publishes it, and drops
+/// the scheduler before returning; if it kept the machine, the first `pump`
+/// below would block or find nothing. Three tasks in the first pump is the
+/// evidence that the lock came back.
+///
+/// The second half pins where the milestone actually stops. The plan DOES become
+/// a spec — one for `tsk_parent`, two roster slots — and the runtime's table is
+/// still empty, because a join attaches to a `RUNNING` parent and at `open`
+/// every node is `Pending`. Seeding the table the moment a parent starts
+/// running is the next step of this milestone, and until it lands a production
+/// run has a roster it is not yet driving.
+#[test]
+fn acceptance_seeding_the_join_table_leaves_the_driver_able_to_dispatch() {
+    let dir = tempfile::tempdir().unwrap();
+    write_workspace(dir.path(), "g04-no-verify");
+    let runtime = open_runtime(dir.path(), "g04-no-verify");
+    let session = start_session(&runtime, dir.path(), "WA04-JOINSEED");
+
+    let plan = plan_for(session.clone());
+    let settings = config(dir.path(), 3);
+    let specs = plan.join_specs(&settings);
+    assert_eq!(
+        specs.keys().cloned().collect::<Vec<_>>(),
+        vec![task("tsk_parent")],
+        "the plan becomes exactly one spec: the parent is the only task with children"
+    );
+    assert_eq!(specs[&task("tsk_parent")].children.len(), 2);
+    assert_eq!(specs[&task("tsk_parent")].validate(), Ok(()));
+
+    let delegation =
+        DelegationRuntime::open(Arc::clone(&runtime), plan, settings).expect("open the runtime");
+    assert_eq!(
+        delegation.join_phase(&task("tsk_parent")),
+        None,
+        "nothing is seeded yet, and the reason is the precondition, not a bug: \
+         a join attaches to a RUNNING parent and nothing has been dispatched"
+    );
+
+    let report = delegation.pump(delegation.now_ms()).expect("pump");
+    assert_eq!(
+        report.dispatched.len(),
+        3,
+        "the scheduler borrow taken while seeding is released: the driver still \
+         dispatches the whole plan in its first tick"
+    );
+    assert!(report.refused.is_empty(), "{:?}", report.refused);
+    assert_eq!(
+        delegation.task_state(&task("tsk_parent")),
+        Some(TaskState::Running),
+        "and the parent is now the `RUNNING` parent a join is allowed to attach to"
+    );
+}
+
 /// The pool sizing the join cases need, with no workspace at all: they drive a
 /// bare `Scheduler` and never run a turn, so there is no directory to name.
 fn pool(max_workers: usize) -> SchedulerConfig {
@@ -765,9 +821,9 @@ fn acceptance_parent_completes_only_through_verify_on_raw_artifacts() {
         ],
     )
     .with_width(2);
-    let mut join = ParentJoin::new(scheduler, spec, 1_000).expect("the join accepts a RUNNING parent");
+    let mut join = ParentJoin::new(&scheduler, spec, 1_000).expect("the join accepts a RUNNING parent");
 
-    let spawned = join.spawn(1_100).expect("spawn");
+    let spawned = join.spawn(&mut scheduler, 1_100).expect("spawn");
     let wind_agent::join::JoinStep::Spawn(spawned) = spawned else {
         panic!("a first spawn hands out the children, got {spawned:?}");
     };
@@ -776,23 +832,29 @@ fn acceptance_parent_completes_only_through_verify_on_raw_artifacts() {
         2,
         "both children were handed out at once, which is the fan-out"
     );
-    let a = join.assignment_of(&task("tsk_child_a")).unwrap().clone();
-    let b = join.assignment_of(&task("tsk_child_b")).unwrap().clone();
+    let a = join.assignment_of(&scheduler, &task("tsk_child_a")).unwrap().clone();
+    let b = join.assignment_of(&scheduler, &task("tsk_child_b")).unwrap().clone();
 
     // Each child reports a DIFFERENT artifact, so the verifier check is about
     // which content reached it.
     let result_a = worker_result(&a, "raw-a", WorkerStatus::Succeeded);
     let result_b = worker_result(&b, "raw-b", WorkerStatus::Succeeded);
-    join.submit(&result_a, 1_200).expect("child a reports");
-    join.submit(&result_b, 1_300).expect("child b reports");
+    join.submit(&mut scheduler, &result_a, 1_200)
+        .expect("child a reports");
+    join.submit(&mut scheduler, &result_b, 1_300)
+        .expect("child b reports");
+    // The parent's OWN turn is what moved it to VERIFYING, never the join: a
+    // worker success is a claim and the lifecycle table is the only thing that
+    // says so. See `join/parent.rs` — the join no longer writes this row.
+    report_parent(&mut scheduler, "tsk_parent", 1_350);
 
-    let step = join.tick(1_400).expect("the round is finished");
+    let step = join.tick(&mut scheduler, 1_400).expect("the round is finished");
     let wind_agent::join::JoinStep::AwaitVerification(input) = step else {
         panic!("a finished round asks for verification, got {step:?}");
     };
     assert_eq!(join.phase(), wind_agent::join::JoinPhase::Verifying);
     assert_eq!(
-        join.scheduler().state_of(&task("tsk_parent")),
+        scheduler.state_of(&task("tsk_parent")),
         Some(TaskState::Verifying),
         "the parent is VERIFYING and nothing else: no result of its own completed it"
     );
@@ -808,33 +870,34 @@ fn acceptance_parent_completes_only_through_verify_on_raw_artifacts() {
     // scheduler can genuinely refuse.
     let child = task("tsk_child_b");
     assert_eq!(
-        join.scheduler().state_of(&child),
+        scheduler.state_of(&child),
         Some(TaskState::Verifying),
         "a reported child waits in VERIFYING, where only a verdict may move it"
     );
     // A `Verifying` child verified false leaves `Verifying` (here: re-queued for
     // a retry, which is the scheduler's own recovery policy and not this test's
     // to assert on). All that matters for the claim is that the state moved.
-    join.scheduler_mut()
+    scheduler
         .verify(&child, false, 1_405)
         .expect("a child can be failed through its own verify");
     assert_ne!(
-        join.scheduler().state_of(&child),
+        scheduler.state_of(&child),
         Some(TaskState::Verifying),
         "the child left VERIFYING, so there is a state left to be refused"
     );
     assert!(
-        join.scheduler_mut().verify(&child, true, 1_410).is_err(),
+        scheduler.verify(&child, true, 1_410).is_err(),
         "verify refuses any state that is not VERIFYING, so a settled task is \
          immutable: the shortcut is not merely unused, it is closed"
     );
     assert_eq!(
-        join.scheduler().state_of(&task("tsk_parent")),
+        scheduler.state_of(&task("tsk_parent")),
         Some(TaskState::Verifying),
         "the parent is still waiting for its verdict"
     );
     let finished = join
         .finish(
+            &mut scheduler,
             Ok(wind_agent::join::parse_verdict(
                 "answer=PASSED; reason=both children reported and the check passed",
             )
@@ -847,15 +910,16 @@ fn acceptance_parent_completes_only_through_verify_on_raw_artifacts() {
         "an accepted verdict completes the parent: {finished:?}"
     );
     assert_eq!(
-        join.scheduler().state_of(&task("tsk_parent")),
+        scheduler.state_of(&task("tsk_parent")),
         Some(TaskState::Completed),
         "Completed was reached, and only via verify()"
     );
 
     // A rejection is the other half of the same claim: the parent's own claim
     // cannot talk its way past the verifier.
+    let mut scheduler = scheduler_reopened();
     let mut join = ParentJoin::new(
-        scheduler_reopened(),
+        &scheduler,
         JoinSpec::new(
             task("tsk_parent"),
             vec![ChildSlot::required(task("tsk_child_a"), vec![])],
@@ -863,13 +927,17 @@ fn acceptance_parent_completes_only_through_verify_on_raw_artifacts() {
         1_000,
     )
     .expect("a second join over a fresh machine");
-    join.spawn(1_100).expect("spawn");
-    let c = join.assignment_of(&task("tsk_child_a")).unwrap().clone();
-    join.submit(&worker_result(&c, "raw-c", WorkerStatus::Succeeded), 1_200)
+    join.spawn(&mut scheduler, 1_100).expect("spawn");
+    let c = join
+        .assignment_of(&scheduler, &task("tsk_child_a"))
+        .unwrap()
+        .clone();
+    join.submit(&mut scheduler, &worker_result(&c, "raw-c", WorkerStatus::Succeeded), 1_200)
         .expect("child a reports");
-    join.tick(1_300).expect("the round is finished");
+    join.tick(&mut scheduler, 1_300).expect("the round is finished");
     let rejected = join
         .finish(
+            &mut scheduler,
             Ok(wind_agent::join::parse_verdict(
                 "answer=FAILED; reason=the patch does not build",
             )
@@ -882,10 +950,35 @@ fn acceptance_parent_completes_only_through_verify_on_raw_artifacts() {
         "a failed verdict requeues rather than completing: {rejected:?}"
     );
     assert_ne!(
-        join.scheduler().state_of(&task("tsk_parent")),
+        scheduler.state_of(&task("tsk_parent")),
         Some(TaskState::Completed),
         "a parent whose children failed cannot reach Completed"
     );
+}
+
+/// The parent's own worker result, and the only thing that moves it to
+/// `VERIFYING`. The join used to fabricate this itself; a second
+/// `scheduler.complete` on the parent's row is exactly the write a parent-side
+/// milestone must not have two of.
+fn report_parent(scheduler: &mut Scheduler, parent: &str, now_ms: u64) {
+    let assignment = scheduler
+        .assignment_of(&task(parent))
+        .expect("the parent was dispatched")
+        .clone();
+    scheduler
+        .complete(
+            &WorkerResult {
+                assignment_id: assignment.assignment_id.clone(),
+                task_id: task(parent),
+                attempt_id: assignment.attempt_id.clone(),
+                generation: assignment.generation,
+                status: WorkerStatus::Partial,
+                artifacts: Vec::new(),
+                evidence: Vec::new(),
+            },
+            now_ms,
+        )
+        .expect("the parent's own result is accepted");
 }
 
 /// The verifier's raw half carries every child's own artifacts and evidence, and

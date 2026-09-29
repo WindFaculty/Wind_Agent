@@ -1,10 +1,12 @@
 /// The reason an in-flight attempt is closed as `INTERRUPTED -> FAILED`.
 ///
-/// It is a constant and a log field, not a column: `task_attempt_history`
-/// (0011:228) has `from_state`/`to_state` and no `reason`. The pair the brief
-/// asks for is written verbatim; the distinct reason has no place to live and
-/// needs a migration to get one. Recorded here so the next reader does not
-/// grep for it.
+/// It is the one closure that is not a transition anybody made: the attempt row
+/// was still open when the process stopped, so there is no `from` and no `to`
+/// that says why. The synthetic pair keeps the row the same shape as every
+/// other, and the reason itself lives in `task_attempt_history.reason`
+/// (migration 0013) — a column, written in the same transaction as the row, so
+/// it survives rotation and can be queried. It used to be a `tracing` field
+/// only, which is an audit trail nobody can ask a question of.
 pub const INTERRUPTED_BY_RESTART: &str = "interrupted_by_restart";
 
 /// The two states a restart-closed attempt moves between.

@@ -11,7 +11,7 @@ use crate::domain::state::TaskState;
 use crate::join::{ChildSlot, JoinSpec, JoinTimeouts, ParentJoin};
 use crate::scheduler::{Scheduler, SchedulerConfig};
 use crate::tasks::contract::{
-    EvidenceRef, OutputContract, TaskEdge, WorkerOutput, WorkerResult, WorkerStatus,
+    Assignment, EvidenceRef, OutputContract, TaskEdge, WorkerOutput, WorkerResult, WorkerStatus,
 };
 use crate::tasks::dag::{validate, DagLimits, TaskNode, ValidatedDag};
 use wind_kernel::{ArtifactId, TaskId};
@@ -97,6 +97,36 @@ pub fn scheduler_for(dag: ValidatedDag) -> Scheduler {
     .unwrap()
 }
 
+/// Two independent parents, each with its own child.
+///
+/// The shape the borrow has to survive: one `Scheduler`, two `ParentJoin`s that
+/// never hold it at the same time. Nothing about the two fans-out overlaps, so
+/// a test that drives them in sequence is really asking whether the second
+/// borrow sees the first one's writes intact.
+pub fn two_parents() -> ValidatedDag {
+    let nodes: Vec<TaskNode> = ["tsk_left", "tsk_left_a", "tsk_right", "tsk_right_a"]
+        .iter()
+        .map(|id| {
+            let mut node = TaskNode::new(task(id));
+            if id.ends_with("_a") {
+                node.parent_id = Some(task(id.trim_end_matches("_a")));
+            }
+            node
+        })
+        .collect();
+    let edges: Vec<TaskEdge> = ["tsk_left_a", "tsk_right_a"]
+        .iter()
+        .map(|child| TaskEdge {
+            from: task(child.trim_end_matches("_a")),
+            to: task(child),
+            optional: true,
+            output: contract("out"),
+            input: contract("in"),
+        })
+        .collect();
+    validate(&nodes, &edges, DagLimits::default()).unwrap()
+}
+
 /// A parent that has been dispatched and is therefore `RUNNING`, ready to join.
 pub fn running_parent(dag: ValidatedDag, parent: &str, now_ms: u64) -> Scheduler {
     let mut scheduler = scheduler_for(dag);
@@ -118,45 +148,80 @@ pub fn optional_child(id: &str) -> ChildSlot {
     ChildSlot::optional(task(id))
 }
 
-pub fn joined(scheduler: Scheduler, spec: JoinSpec, now_ms: u64) -> ParentJoin {
-    ParentJoin::new(scheduler, spec, now_ms).unwrap()
+/// A parent join over a scheduler the caller keeps.
+///
+/// The join borrows the machine, so the caller keeps it: a test that wants to
+/// read `state_of` afterwards has to hold the `Scheduler` itself, and the join
+/// has to hand it back on every call. Returning both is the only shape that
+/// says that out loud.
+pub fn joined(scheduler: Scheduler, spec: JoinSpec, now_ms: u64) -> (Scheduler, ParentJoin) {
+    let join = ParentJoin::new(&scheduler, spec, now_ms).unwrap();
+    (scheduler, join)
+}
+
+/// What production does to the parent's own row, and this join deliberately does
+/// not: the parent's worker turn reports `PARTIAL`, and the lifecycle table
+/// moves the parent to `VERIFYING`. Every other test below needs that to have
+/// happened before `finish` may ask the scheduler to verify anything.
+pub fn report_parent(scheduler: &mut Scheduler, parent: &str, now_ms: u64) {
+    let id = task(parent);
+    let assignment = scheduler
+        .assignment_of(&id)
+        .unwrap_or_else(|| panic!("{parent} was dispatched"))
+        .clone();
+    let request = WorkerResult {
+        assignment_id: assignment.assignment_id.clone(),
+        task_id: id,
+        attempt_id: assignment.attempt_id.clone(),
+        generation: assignment.generation,
+        status: WorkerStatus::Partial,
+        artifacts: Vec::new(),
+        evidence: Vec::new(),
+    };
+    scheduler
+        .complete(&request, now_ms)
+        .expect("the parent's own result is accepted");
+}
+
+/// The assignment the join actually issued for a child, cloned out before the
+/// scheduler is handed back to the join. A result must quote the generation its
+/// own assignment was issued under, or the scheduler fences it.
+pub fn issued(scheduler: &Scheduler, join: &ParentJoin, child: &str) -> Assignment {
+    join.assignment_of(scheduler, &task(child))
+        .unwrap_or_else(|| panic!("{child} was never assigned"))
+        .clone()
+}
+
+pub fn succeeded(assignment: &Assignment, artifacts: Vec<WorkerOutput>) -> WorkerResult {
+    report(assignment, WorkerStatus::Succeeded, artifacts, Vec::new())
+}
+
+pub fn failed(assignment: &Assignment) -> WorkerResult {
+    report(assignment, WorkerStatus::Failed, Vec::new(), Vec::new())
+}
+
+pub fn cancelled(assignment: &Assignment) -> WorkerResult {
+    report(assignment, WorkerStatus::Cancelled, Vec::new(), Vec::new())
 }
 
 /// A result carrying the assignment the join actually issued, so the scheduler
 /// does not fence it. A hard-coded generation only works for attempt 1, and a
 /// test that quietly stops exercising the CAS is a test that stops testing.
 pub fn report(
-    join: &ParentJoin,
-    child: &str,
+    assignment: &Assignment,
     status: WorkerStatus,
     artifacts: Vec<WorkerOutput>,
     evidence: Vec<EvidenceRef>,
 ) -> WorkerResult {
-    let id = task(child);
-    let assignment = join
-        .assignment_of(&id)
-        .unwrap_or_else(|| panic!("{child} was never assigned"));
     WorkerResult {
         assignment_id: assignment.assignment_id.clone(),
-        task_id: id,
+        task_id: assignment.task_id.clone(),
         attempt_id: assignment.attempt_id.clone(),
         generation: assignment.generation,
         status,
         artifacts,
         evidence,
     }
-}
-
-pub fn succeeded(join: &ParentJoin, child: &str, artifacts: Vec<WorkerOutput>) -> WorkerResult {
-    report(join, child, WorkerStatus::Succeeded, artifacts, Vec::new())
-}
-
-pub fn failed(join: &ParentJoin, child: &str) -> WorkerResult {
-    report(join, child, WorkerStatus::Failed, Vec::new(), Vec::new())
-}
-
-pub fn cancelled(join: &ParentJoin, child: &str) -> WorkerResult {
-    report(join, child, WorkerStatus::Cancelled, Vec::new(), Vec::new())
 }
 
 pub const UNBOUNDED: JoinTimeouts = JoinTimeouts::UNBOUNDED;

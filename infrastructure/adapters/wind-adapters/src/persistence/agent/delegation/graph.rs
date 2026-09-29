@@ -237,10 +237,10 @@ impl TaskGraphStore for SqliteTaskGraphStore {
         // replay a no-op.
         //
         // This is the SHAPE half of a dispatch, not the lifecycle half: no lease
-        // is taken, so `lease_expires_at_ms` stays NULL and the reaper's index
-        // (0011:154) never holds the row. `DelegationWriter::dispatch` is the
-        // other half, and using both for one assignment is the caller's error —
-        // the second one loses the primary key.
+        // is taken, so `lease_expires_at_ms` stays NULL and the row never enters
+        // `task_assignments_lease_idx` (0011:154). `DelegationWriter::dispatch`
+        // is the other half, and using both for one assignment is the caller's
+        // error — the second one loses the primary key.
         let now = Timestamp::now_utc();
         let for_tx = assignment.clone();
         let on_error = assignment.task_id.clone();
@@ -311,23 +311,25 @@ impl TaskGraphStore for SqliteTaskGraphStore {
     }
 }
 
-/// Map a storage failure onto the port's three-variant error vocabulary.
+/// Map a storage failure onto the port's error vocabulary.
 ///
-/// `StoreError` has no storage variant and the capability owns the port, so a
-/// genuine I/O failure is logged in full and reported as the closest typed
-/// error rather than swallowed. A caller that retries on it re-reads and
-/// converges; it cannot mistake a failed write for a stored one. Adding a
-/// `StoreError::Storage` variant needs a change in `agent/`, outside this file.
+/// The port has a variant for this ([`StoreError::Storage`]), so nothing is
+/// lost in translation: the backend's own message travels in the error, and the
+/// `task_id` and the operation that failed travel in the log, which is where
+/// a message with structure in it belongs. A caller matching on
+/// `StoreError::UnknownTask` to mean "the graph does not know this task" now
+/// means it.
 fn store_failure(operation: &str, task: TaskId, error: StorageError) -> StoreError {
+    let reason = error.to_string();
     tracing::error!(
         component = "wind-adapters",
         event = "delegation.store_failure",
         operation,
         task_id = %task,
-        error = %error,
+        error = %reason,
         "delegation store write failed"
     );
-    StoreError::UnknownTask(task)
+    StoreError::Storage(reason)
 }
 
 fn map_spec(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<TaskSpec>> {

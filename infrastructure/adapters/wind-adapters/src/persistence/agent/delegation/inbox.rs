@@ -232,42 +232,17 @@ impl TaskEventInboxRepository {
         Ok(changed == 1)
     }
 
-    /// The unconsumed backlog for one task. The query is copied verbatim from
-    /// migration 0011:204-209 — an ordered walk of exactly the unconsumed rows,
-    /// no sort and no scan of the consumed ones.
-    pub fn unconsumed(
-        &self,
-        conn: &ReadConn<'_>,
-        task_id: &TaskId,
-        batch: u32,
-    ) -> Result<Vec<InboxEventRow>> {
-        let mut statement = conn
-            .raw()
-            .prepare(
-                "SELECT seq, task_id, generation, kind, payload, received_at_ms, scheduler_epoch
-                 FROM task_event_inbox
-                 WHERE task_id = :task_id
-                   AND consumed_at_ms IS NULL
-                 ORDER BY seq
-                 LIMIT :batch",
-            )
-            .map_err(StorageError::from)?;
-        let rows = statement
-            .query_map(
-                rusqlite::named_params! {":task_id": task_id.as_str(), ":batch": batch},
-                map_row,
-            )
-            .map_err(StorageError::from)?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(row.map_err(StorageError::from)??);
-        }
-        Ok(out)
-    }
-
     /// The driver's drain: the WHOLE unconsumed backlog in `seq` order, not one
     /// task's. The query is migration 0012's documented walk verbatim, so it is
     /// an ordered index scan with no sort.
+    ///
+    /// This is the only inbox read production has. There is deliberately no
+    /// per-task variant: the driver has no way to name one task's backlog, and a
+    /// `pub` per-task query on a re-exported type is API surface waiting for a
+    /// caller that would be reading the wrong set. The released index
+    /// `task_event_inbox_unconsumed_idx` (0011:213-215) therefore has no
+    /// production query behind it; it is not dropped, because 0011 is released
+    /// (ADR-012), and a repair tool that does know its task id can still use it.
     pub fn backlog(&self, conn: &ReadConn<'_>, batch: u32) -> Result<Vec<InboxEventRow>> {
         let mut statement = conn
             .raw()
@@ -310,6 +285,14 @@ impl TaskEventInboxRepository {
     /// the event is only stamped consumed when it landed. A crash before commit
     /// replays the batch; a crash after commit has already applied it. Neither
     /// "consumed without applying" nor "applied without consuming" is reachable.
+    ///
+    /// RETAINED FOR OTHER CALLERS — this is NOT a pending wiring job.
+    /// `SqliteInbox` does not call it and must not: the driver's decision is
+    /// in-memory, so a driver route through here would make `tasks.state` a
+    /// third source of truth for the same fact. See the type-level note on
+    /// [`SqliteInbox`] for the full argument. A caller that already knows both
+    /// states in SQL — a repair tool, a fixture, a store that owns the
+    /// transition — is exactly the caller this is for.
     pub fn consume_with_advance(
         &self,
         tx: &WriteTx<'_>,
@@ -383,16 +366,34 @@ fn map_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<InboxEventRow>> {
 /// `InboxEvent::Heartbeat`, and the row's `scheduler_epoch` is the incarnation
 /// token the driver refuses stale results with.
 ///
-/// # What this does NOT give you
+/// # Why the apply is NOT made transactional
 ///
 /// `Driver::apply_inbox` reads a batch, decides, and only then stamps it
-/// consumed — three statements, and the apply is an in-memory scheduler
-/// decision that SQL cannot make. A crash in the window leaves the row pending,
-/// which is **at-least-once**, not exactly-once. That is correctness-preserving
-/// (a replay hits the generation CAS and is fenced) but it is not a durability
-/// claim. `consume_with_advance` above is the transactional form; wiring the
-/// scheduler's decision into it needs a decision made in SQL, which is a
-/// different design.
+/// consumed. A crash in that window leaves the row pending, so the ROW is
+/// **at-least-once**. That used to be written up here as a gap the adapter
+/// should close with `consume_with_advance`, and it should not be.
+///
+/// The failure direction is the opposite of what that framing assumed. What
+/// `apply_event` calls is `Scheduler::complete_from`, which is pure in-memory —
+/// receipts, the `LeaseTable`, the DAG, the worker pool, zero SQL. So the
+/// **decision is at-most-once and not durable at all**: a crash before the
+/// consume loses the advance, and nothing in the database ever recorded that it
+/// happened. Routing the apply through `consume_with_advance` would not make
+/// that decision durable — it would write an in-memory scheduler verdict into
+/// `tasks.state`, a THIRD source of truth beside the durable state machine and
+/// the `LeaseTable`, to protect a property nothing depends on.
+///
+/// And the answer is not at risk. The inbox carries LIVENESS, not the answer:
+/// `buffer_early_result` only runs after `record_result` has already stored the
+/// result (with `fenced = 1` if the CAS lost, because a zombie is evidence). A
+/// redelivered row therefore re-runs a decision that has no answer to lose, and
+/// the generation CAS fences it. The cost when the process stops between apply
+/// and consume is DUPLICATED WORK, never a lost answer — which is the cheap
+/// direction.
+///
+/// So [`TaskEventInboxRepository::consume_with_advance`] is retained because
+/// other callers use it, not as a pending task. Do not "finish" it by wiring it
+/// into the driver.
 pub struct SqliteInbox {
     storage: Arc<Storage>,
 }

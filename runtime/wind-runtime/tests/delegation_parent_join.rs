@@ -1,10 +1,10 @@
-//! Parent-side delegation (milestone M5), exercised across the crate boundary.
+﻿//! Parent-side delegation (milestone M5), exercised across the crate boundary.
 //!
 //! The mechanism-level facts live next to the code they are about
 //! (`agent/wind-agent/src/join/`). What this file proves is the thing a unit
 //! test inside that crate cannot: that the whole thing is reachable and
-//! drivable through the public surface alone — `Scheduler`, `ParentJoin`,
-//! `VerifierInput` — with no clock, no thread and no sleep. Every deadline is
+//! drivable through the public surface alone â€” `Scheduler`, `ParentJoin`,
+//! `VerifierInput` â€” with no clock, no thread and no sleep. Every deadline is
 //! an integer argument, so the run clock, the idle clock and the lease TTL are
 //! all stepped over exactly.
 //!
@@ -13,7 +13,16 @@
 //! half-finished child (6, 7), failure attribution is deterministic and never
 //! blames a victim (4, 5, 10), a rejection carries its reason into the next
 //! prompt (3), an unreadable verdict escalates (8), and a stall counter
-//! forgets (9).
+//! forgets (9). The last four are about the join table the runtime holds: the
+//! specs a plan becomes, the relations it refuses to invent, and the two
+//! entry points the ownership change deleted.
+//!
+//! One thing every test below now has to do for itself: the join does **not**
+//! write the parent's own task state. `report_parent` is what production's
+//! parent's worker turn does, and a test that skipped it would be testing a join
+//! that completes a task its parent never reported.
+
+use std::path::Path;
 
 use wind_agent::join::{
     arbitrate, parse_verdict, Aggregation, Arbitration, ChildRecord, ChildSlot, Claim, FailureClass,
@@ -27,8 +36,9 @@ use wind_agent::tasks::contract::{
     WorkerResult, WorkerStatus,
 };
 use wind_agent::tasks::dag::{validate, DagLimits, TaskNode, ValidatedDag};
-use wind_kernel::{ArtifactId, TaskAttemptId, TaskId};
+use wind_kernel::{ArtifactId, SessionId, TaskAttemptId, TaskId};
 use wind_agent::TaskState;
+use wind_runtime::delegation::{ChildPlan, DelegationConfig, DelegationPlan};
 
 // ---------------------------------------------------------------------------
 // Harness. No clock is read anywhere in this file; `now_ms` is always a
@@ -126,42 +136,82 @@ fn required_child(id: &str, contracts: &[&str]) -> ChildSlot {
     ChildSlot::required(task(id), contracts.iter().map(|name| contract(name)).collect())
 }
 
-fn join_for(children: Vec<ChildSlot>, now_ms: u64) -> ParentJoin {
+/// The join and the machine it borrows.
+///
+/// Both come back because the caller keeps the machine: the join holds no
+/// scheduler, so a test that wants to read `state_of` afterwards has to be
+/// holding it.
+fn join_for(children: Vec<ChildSlot>, now_ms: u64) -> (Scheduler, ParentJoin) {
     join_with(children, JoinTimeouts::UNBOUNDED, now_ms)
 }
 
-fn join_with(children: Vec<ChildSlot>, timeouts: JoinTimeouts, now_ms: u64) -> ParentJoin {
+fn join_with(
+    children: Vec<ChildSlot>,
+    timeouts: JoinTimeouts,
+    now_ms: u64,
+) -> (Scheduler, ParentJoin) {
     let ids: Vec<&str> = children
         .iter()
         .map(|child| child.task_id.as_str())
         .collect();
     let scheduler = running_parent(&ids, now_ms);
-    ParentJoin::new(
-        scheduler,
+    let join = ParentJoin::new(
+        &scheduler,
         JoinSpec::new(task(PARENT), children)
             .with_timeouts(timeouts)
             .with_stall_limit(2),
         now_ms,
     )
-    .unwrap()
+    .unwrap();
+    (scheduler, join)
+}
+
+/// The parent's own worker result, and the only thing that moves the parent to
+/// `VERIFYING`.
+///
+/// The join used to fabricate this itself â€” a second `scheduler.complete` on
+/// the parent â€” and that is exactly the write a parent-side milestone must not
+/// have two of. A test that reaches `AwaitVerification` without calling this is
+/// a test asserting the parent is `Running` at the gate, which is what the
+/// scheduler would say for real.
+fn report_parent(scheduler: &mut Scheduler, now_ms: u64) {
+    let assignment = scheduler
+        .assignment_of(&task(PARENT))
+        .expect("the parent was dispatched")
+        .clone();
+    let request = WorkerResult {
+        assignment_id: assignment.assignment_id.clone(),
+        task_id: task(PARENT),
+        attempt_id: assignment.attempt_id.clone(),
+        generation: assignment.generation,
+        status: WorkerStatus::Partial,
+        artifacts: Vec::new(),
+        evidence: Vec::new(),
+    };
+    scheduler
+        .complete(&request, now_ms)
+        .expect("the parent's own result is accepted");
+}
+
+/// The assignment the join issued for a child, cloned out before the machine is
+/// handed back to the join.
+fn issued(scheduler: &Scheduler, join: &ParentJoin, child: &str) -> Assignment {
+    join.assignment_of(scheduler, &task(child))
+        .unwrap_or_else(|| panic!("{child} was never assigned"))
+        .clone()
 }
 
 /// A result carrying the assignment the join actually issued, so the
 /// scheduler's generation CAS is exercised rather than bypassed.
 fn report(
-    join: &ParentJoin,
-    child: &str,
+    assignment: &Assignment,
     status: WorkerStatus,
     artifacts: Vec<WorkerOutput>,
     evidence: Vec<EvidenceRef>,
 ) -> WorkerResult {
-    let id = task(child);
-    let assignment = join
-        .assignment_of(&id)
-        .unwrap_or_else(|| panic!("{child} was never assigned"));
     WorkerResult {
         assignment_id: assignment.assignment_id.clone(),
-        task_id: id,
+        task_id: assignment.task_id.clone(),
         attempt_id: assignment.attempt_id.clone(),
         generation: assignment.generation,
         status,
@@ -170,24 +220,28 @@ fn report(
     }
 }
 
-fn succeeded(join: &ParentJoin, child: &str, artifacts: Vec<WorkerOutput>) -> WorkerResult {
-    report(join, child, WorkerStatus::Succeeded, artifacts, Vec::new())
+fn succeeded(assignment: &Assignment, artifacts: Vec<WorkerOutput>) -> WorkerResult {
+    report(assignment, WorkerStatus::Succeeded, artifacts, Vec::new())
 }
 
-fn failed(join: &ParentJoin, child: &str) -> WorkerResult {
-    report(join, child, WorkerStatus::Failed, Vec::new(), Vec::new())
+fn failed(assignment: &Assignment) -> WorkerResult {
+    report(assignment, WorkerStatus::Failed, Vec::new(), Vec::new())
 }
 
-fn cancelled(join: &ParentJoin, child: &str) -> WorkerResult {
-    report(join, child, WorkerStatus::Cancelled, Vec::new(), Vec::new())
+fn cancelled(assignment: &Assignment) -> WorkerResult {
+    report(assignment, WorkerStatus::Cancelled, Vec::new(), Vec::new())
 }
 
-fn partial_work(join: &ParentJoin, child: &str, artifacts: Vec<WorkerOutput>) -> WorkerResult {
-    report(join, child, WorkerStatus::Partial, artifacts, Vec::new())
+fn partial_work(assignment: &Assignment, artifacts: Vec<WorkerOutput>) -> WorkerResult {
+    report(assignment, WorkerStatus::Partial, artifacts, Vec::new())
 }
 
-fn dispatch_all(join: &mut ParentJoin, now_ms: u64) -> Vec<Assignment> {
-    let JoinStep::Spawn(batch) = join.spawn(now_ms).unwrap() else {
+fn dispatch_all(
+    join: &mut ParentJoin,
+    scheduler: &mut Scheduler,
+    now_ms: u64,
+) -> Vec<Assignment> {
+    let JoinStep::Spawn(batch) = join.spawn(scheduler, now_ms).unwrap() else {
         panic!("the first call must dispatch");
     };
     batch
@@ -222,14 +276,25 @@ fn dead_child(index: usize, id: &str) -> ChildRecord {
 }
 
 /// Bring a parent to `AwaitVerification` and return the input the verifier gets.
-fn to_verification(join: &mut ParentJoin, now_ms: u64) -> VerifierInput {
-    dispatch_all(join, now_ms);
+///
+/// The parent is reported inside here, so a caller that goes on to `finish`
+/// does not have to remember: reaching the verifier is the parent's own state,
+/// not the join's.
+fn to_verification(
+    join: &mut ParentJoin,
+    scheduler: &mut Scheduler,
+    now_ms: u64,
+) -> VerifierInput {
+    dispatch_all(join, scheduler, now_ms);
+    let assignment = issued(scheduler, join, "tsk_a");
     let step = join
         .submit(
-            &succeeded(join, "tsk_a", vec![output("out_a", 10)]),
+            scheduler,
+            &succeeded(&assignment, vec![output("out_a", 10)]),
             now_ms + 1,
         )
         .unwrap();
+    report_parent(scheduler, now_ms + 2);
     let JoinStep::AwaitVerification(input) = step else {
         panic!("a satisfied required child must reach the verifier: {step:?}");
     };
@@ -243,7 +308,7 @@ fn to_verification(join: &mut ParentJoin, now_ms: u64) -> VerifierInput {
 
 #[test]
 fn three_successful_children_complete_only_through_verify() {
-    let mut join = join_for(
+    let (mut scheduler, mut join) = join_for(
         vec![
             required_child("tsk_a", &["out_a"]),
             required_child("tsk_b", &["out_b"]),
@@ -251,16 +316,28 @@ fn three_successful_children_complete_only_through_verify() {
         ],
         0,
     );
-    assert_eq!(dispatch_all(&mut join, 0).len(), 3, "all three may run at once");
+    assert_eq!(
+        dispatch_all(&mut join, &mut scheduler, 0).len(),
+        3,
+        "all three may run at once"
+    );
 
     let mut verifier: Option<VerifierInput> = None;
     for (child, name) in [("tsk_a", "out_a"), ("tsk_b", "out_b"), ("tsk_c", "out_c")] {
-        let step = join.submit(&succeeded(&join, child, vec![output(name, 10)]), 10).unwrap();
+        let assignment = issued(&scheduler, &join, child);
+        let step = join
+            .submit(
+                &mut scheduler,
+                &succeeded(&assignment, vec![output(name, 10)]),
+                10,
+            )
+            .unwrap();
         if let JoinStep::AwaitVerification(input) = step {
             verifier = Some(*input);
         }
     }
     let input = verifier.expect("three satisfied children must reach the verifier");
+    report_parent(&mut scheduler, 11);
 
     // Mechanism 1, positive half: the verifier is holding the children's own
     // artifacts, not the parent's roll-up of them.
@@ -273,21 +350,49 @@ fn three_successful_children_complete_only_through_verify() {
 
     assert_eq!(join.phase(), JoinPhase::Verifying);
     assert_eq!(
-        join.scheduler().state_of(&task(PARENT)),
+        scheduler.state_of(&task(PARENT)),
         Some(TaskState::Verifying),
         "a worker success is a claim; the parent is asking to be verified"
     );
     assert_ne!(
-        join.scheduler().state_of(&task(PARENT)),
+        scheduler.state_of(&task(PARENT)),
         Some(TaskState::Completed),
         "three children saying OK is not a completion"
     );
 
-    assert_eq!(join.finish(pass(), 20).unwrap(), JoinStep::Completed);
+    assert_eq!(join.finish(&mut scheduler, pass(), 20).unwrap(), JoinStep::Completed);
     assert_eq!(
-        join.scheduler().state_of(&task(PARENT)),
+        scheduler.state_of(&task(PARENT)),
         Some(TaskState::Completed),
         "and completion is the scheduler's verify, reached only now"
+    );
+}
+
+/// The join's own phase says nothing about the parent's row, and the scheduler
+/// is the one that refuses. This is the negative half of mechanism 1's shape:
+/// there is no route by which reaching `AwaitVerification` moved a task.
+#[test]
+fn reaching_verification_does_not_write_the_parents_own_row() {
+    let (mut scheduler, mut join) = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
+    let input = to_verification(&mut join, &mut scheduler, 0);
+    assert_eq!(join.phase(), JoinPhase::Verifying);
+    assert_eq!(input.aggregation().artifact_count(), 1);
+
+    // A second, fresh join over the same machine and the same round: the parent
+    // is `Verifying`, so the join refuses to attach at all. That refusal is the
+    // join's; the one below is the scheduler's.
+    let refused = ParentJoin::new(
+        &scheduler,
+        JoinSpec::new(task(PARENT), vec![required_child("tsk_a", &["out_a"])]),
+        15,
+    )
+    .expect_err("a verifying parent is not joining");
+    assert_eq!(
+        refused,
+        JoinError::NotInPhase {
+            want: JoinPhase::Spawning,
+            got: JoinPhase::Verifying,
+        }
     );
 }
 
@@ -298,11 +403,11 @@ fn three_successful_children_complete_only_through_verify() {
 
 #[test]
 fn a_claim_no_child_produced_is_visible_to_the_verifier() {
-    let mut join = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
-    to_verification(&mut join, 0);
+    let (mut scheduler, mut join) = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
+    to_verification(&mut join, &mut scheduler, 0);
 
     // The parent asserts two things. One the child actually produced; one it
-    // invented. Both are in the synthesis — and only one is in the ground truth.
+    // invented. Both are in the synthesis â€” and only one is in the ground truth.
     join.set_claims(vec![
         Claim::from_child("out_a was produced", "out_a", task("tsk_a")),
         Claim::invented(
@@ -325,7 +430,7 @@ fn a_claim_no_child_produced_is_visible_to_the_verifier() {
     assert!(ungrounded[0].asserted_by.is_none());
 
     // The report is internally consistent: every claim is in it, and the
-    // document contradicts nothing. That is precisely why reading the synthesis
+    // document contradicts nothing. This is precisely why reading the synthesis
     // alone is not verification.
     assert!(input
         .aggregation()
@@ -345,11 +450,11 @@ fn a_claim_no_child_produced_is_visible_to_the_verifier() {
 
 #[test]
 fn a_rejection_re_queues_with_the_verifiers_feedback_on_the_next_prompt() {
-    let mut join = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
-    to_verification(&mut join, 0);
+    let (mut scheduler, mut join) = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
+    to_verification(&mut join, &mut scheduler, 0);
 
     let step = join
-        .finish(reject("tsk_a never wrote the migration"), 20)
+        .finish(&mut scheduler, reject("tsk_a never wrote the migration"), 20)
         .unwrap();
     let JoinStep::Requeue { children } = &step else {
         panic!("a failed verdict must re-queue, not fail: {step:?}");
@@ -368,10 +473,12 @@ fn a_rejection_re_queues_with_the_verifiers_feedback_on_the_next_prompt() {
 
     // And the retry is a real second round, not a label.
     assert_eq!(join.phase(), JoinPhase::WaitingChildren);
-    assert_eq!(dispatch_all(&mut join, 30).len(), 1);
+    assert_eq!(dispatch_all(&mut join, &mut scheduler, 30).len(), 1);
+    let assignment = issued(&scheduler, &join, "tsk_a");
     let step = join
         .submit(
-            &succeeded(&join, "tsk_a", vec![output("out_a", 10)]),
+            &mut scheduler,
+            &succeeded(&assignment, vec![output("out_a", 10)]),
             40,
         )
         .unwrap();
@@ -379,7 +486,10 @@ fn a_rejection_re_queues_with_the_verifiers_feedback_on_the_next_prompt() {
         panic!("the retried child must be verifiable again: {step:?}");
     };
     assert_eq!(input.aggregation().artifact_count(), 1);
-    assert_eq!(join.finish(pass(), 50).unwrap(), JoinStep::Completed);
+    assert_eq!(
+        join.finish(&mut scheduler, pass(), 50).unwrap(),
+        JoinStep::Completed
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -388,22 +498,20 @@ fn a_rejection_re_queues_with_the_verifiers_feedback_on_the_next_prompt() {
 
 #[test]
 fn a_child_cancelled_because_a_sibling_failed_is_never_the_root_cause() {
-    let mut join = join_for(
+    let (mut scheduler, mut join) = join_for(
         vec![
             required_child("tsk_a", &["out_a"]),
             required_child("tsk_b", &["out_b"]),
         ],
         0,
     );
-    dispatch_all(&mut join, 0);
-    let first_generation = join
-        .assignment_of(&task("tsk_a"))
-        .expect("tsk_a was assigned")
-        .generation;
+    dispatch_all(&mut join, &mut scheduler, 0);
+    let first_generation = issued(&scheduler, &join, "tsk_a").generation;
 
     // The victim reports cancellation first, so it is on the record before the
     // failure that caused it.
-    let step = join.submit(&cancelled(&join, "tsk_b"), 10).unwrap();
+    let b = issued(&scheduler, &join, "tsk_b");
+    let step = join.submit(&mut scheduler, &cancelled(&b), 10).unwrap();
     assert_ne!(step, JoinStep::Completed);
     assert!(
         join.arbitration().root_cause().is_none(),
@@ -412,9 +520,10 @@ fn a_child_cancelled_because_a_sibling_failed_is_never_the_root_cause() {
 
     // tsk_a fails on its first attempt: the lifecycle table calls that RETRY, a
     // Signal, not a Fatal. A retryable failure is not something to escalate
-    // over — the child is coming back, and the join re-dispatches it in the same
+    // over â€” the child is coming back, and the join re-dispatches it in the same
     // step that recorded the failure.
-    let step = join.submit(&failed(&join, "tsk_a"), 20).unwrap();
+    let a = issued(&scheduler, &join, "tsk_a");
+    let step = join.submit(&mut scheduler, &failed(&a), 20).unwrap();
     let JoinStep::Spawn(batch) = step else {
         panic!("a child the policy allows a retry for must be re-queued: {step:?}");
     };
@@ -432,7 +541,8 @@ fn a_child_cancelled_because_a_sibling_failed_is_never_the_root_cause() {
         batch[0].generation
     );
 
-    let step = join.submit(&failed(&join, "tsk_a"), 40).unwrap();
+    let a = issued(&scheduler, &join, "tsk_a");
+    let step = join.submit(&mut scheduler, &failed(&a), 40).unwrap();
     let JoinStep::Failed { root, cancelled, reason } = step else {
         panic!("a dead required branch must fail the parent: {step:?}");
     };
@@ -491,14 +601,19 @@ fn two_failures_in_one_tick_report_the_same_cause_every_run() {
 
 #[test]
 fn a_run_timeout_yields_unknown_and_voids_the_partial_work() {
-    let mut join = join_with(vec![required_child("tsk_a", &["out_a"])], JoinTimeouts::new(Some(500), None), 0);
-    dispatch_all(&mut join, 0);
+    let (mut scheduler, mut join) = join_with(
+        vec![required_child("tsk_a", &["out_a"])],
+        JoinTimeouts::new(Some(500), None),
+        0,
+    );
+    dispatch_all(&mut join, &mut scheduler, 0);
+    let a = issued(&scheduler, &join, "tsk_a");
 
     // A child that is genuinely part-way through: it has written two files and
     // said nothing about whether it is done.
-    join.submit_partial(&partial_work(&join, "tsk_a", vec![output("half_1", 5), output("half_2", 5)]), 100)
+    join.submit_partial(&partial_work(&a, vec![output("half_1", 5), output("half_2", 5)]), 100)
         .unwrap();
-    join.submit_partial(&partial_work(&join, "tsk_a", vec![output("half_1", 5)]), 400)
+    join.submit_partial(&partial_work(&a, vec![output("half_1", 5)]), 400)
         .unwrap();
     assert_eq!(
         join.aggregation().artifact_count(),
@@ -506,7 +621,7 @@ fn a_run_timeout_yields_unknown_and_voids_the_partial_work() {
         "the in-flight bytes are visible to the parent while the child lives"
     );
 
-    let step = join.tick(500).unwrap();
+    let step = join.tick(&mut scheduler, 500).unwrap();
     let JoinStep::Escalate { reason } = step else {
         panic!("a required child that went silent must escalate, not be \
                 reported as a failure it never claimed: {step:?}");
@@ -550,23 +665,24 @@ fn a_run_timeout_yields_unknown_and_voids_the_partial_work() {
 fn a_child_that_streams_without_progress_trips_the_idle_clock() {
     // A generous run budget and a tight idle budget: only the idle clock can
     // fire here, which is the point of having two.
-    let mut join = join_with(
+    let (mut scheduler, mut join) = join_with(
         vec![required_child("tsk_a", &["out_a"])],
         JoinTimeouts::new(Some(60_000), Some(1_000)),
         0,
     );
-    dispatch_all(&mut join, 0);
+    dispatch_all(&mut join, &mut scheduler, 0);
+    let a = issued(&scheduler, &join, "tsk_a");
 
-    // Frames keep arriving — 400 ms apart, four of them — and every one of them
+    // Frames keep arriving â€” 400 ms apart, four of them â€” and every one of them
     // resets the *run* clock's apparent activity while the child is going
     // nowhere. A single total clock would wait 60 s for this.
     for at in [400_u64, 800, 1_200, 1_600] {
-        join.submit_partial(&partial_work(&join, "tsk_a", vec![output("half_1", 1)]), at)
+        join.submit_partial(&partial_work(&a, vec![output("half_1", 1)]), at)
             .unwrap();
     }
     assert!(join.clock().elapsed_ms(1_600) < 60_000);
 
-    let step = join.tick(2_000).unwrap();
+    let step = join.tick(&mut scheduler, 2_000).unwrap();
     let JoinStep::Escalate { reason } = step else {
         panic!("an idle child must escalate: {step:?}");
     };
@@ -599,24 +715,27 @@ fn an_unparseable_verdict_escalates_rather_than_guessing() {
     ] {
         // A fresh join per verdict: an escalation ends the run, because a human
         // now owns the decision.
-        let mut join = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
-        to_verification(&mut join, 0);
-        assert_eq!(join.scheduler().state_of(&task(PARENT)), Some(TaskState::Verifying));
+        let (mut scheduler, mut join) = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
+        to_verification(&mut join, &mut scheduler, 0);
+        assert_eq!(
+            scheduler.state_of(&task(PARENT)),
+            Some(TaskState::Verifying)
+        );
 
         let unreadable = parse_verdict(raw).expect_err(raw);
-        let step = join.finish(Err(unreadable), 20).unwrap();
+        let step = join.finish(&mut scheduler, Err(unreadable), 20).unwrap();
         let JoinStep::Escalate { reason } = step else {
             panic!("{raw:?} must escalate, not be coerced into one of the three \
                     outcomes: {why}");
         };
         assert!(reason.contains("escalating"), "{reason}");
         assert_ne!(
-            join.scheduler().state_of(&task(PARENT)),
+            scheduler.state_of(&task(PARENT)),
             Some(TaskState::Completed),
             "an unreadable verdict must never complete a task: {why}"
         );
         assert_ne!(
-            join.scheduler().state_of(&task(PARENT)),
+            scheduler.state_of(&task(PARENT)),
             Some(TaskState::Failed),
             "and it must not destroy the work either: {why}"
         );
@@ -647,14 +766,14 @@ fn a_stall_counter_decays_so_one_bad_turn_does_not_poison_the_run() {
     assert_eq!(counter.observe(StallTurn::InLoop), StallSignal::Replan);
 
     // A replan is not a failure, and the parent keeps running.
-    let mut join = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
+    let (mut scheduler, mut join) = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
     assert_eq!(join.observe_turn(StallTurn::Stalled), StallSignal::Continue);
     assert_eq!(join.observe_turn(StallTurn::Progress), StallSignal::Continue);
     assert_eq!(join.observe_turn(StallTurn::Stalled), StallSignal::Continue);
     assert_eq!(join.observe_turn(StallTurn::Stalled), StallSignal::Replan);
     assert_eq!(join.stall().stalled(), 2);
     assert_eq!(
-        join.scheduler().state_of(&task(PARENT)),
+        scheduler.state_of(&task(PARENT)),
         Some(TaskState::Running),
         "a parent that asked to replan is not a parent that failed"
     );
@@ -663,9 +782,10 @@ fn a_stall_counter_decays_so_one_bad_turn_does_not_poison_the_run() {
         "the replan state must be a non-terminal one"
     );
     // ...and the run continues from there.
-    dispatch_all(&mut join, 10);
+    dispatch_all(&mut join, &mut scheduler, 10);
+    let a = issued(&scheduler, &join, "tsk_a");
     let step = join
-        .submit(&succeeded(&join, "tsk_a", vec![output("out_a", 1)]), 20)
+        .submit(&mut scheduler, &succeeded(&a, vec![output("out_a", 1)]), 20)
         .unwrap();
     let JoinStep::AwaitVerification(_) = step else {
         panic!("a replan must not end the run");
@@ -689,75 +809,86 @@ fn only_a_fatal_failure_cancels_siblings() {
     }
     assert!(FailureClass::classify(WorkerStatus::Failed, RecoveryAction::FailParent).cancels_siblings());
 
-    // End to end: a child that reports `PARTIAL` — the same ACCEPT_PARTIAL the
-    // lifecycle table returns for it — leaves its siblings running.
-    let mut join = join_for(
+    // End to end: a child that reports `PARTIAL` â€” the same ACCEPT_PARTIAL the
+    // lifecycle table returns for it â€” leaves its siblings running.
+    let (mut scheduler, mut join) = join_for(
         vec![
             required_child("tsk_a", &["out_a"]),
             required_child("tsk_b", &["out_b"]),
         ],
         0,
     );
-    dispatch_all(&mut join, 0);
+    dispatch_all(&mut join, &mut scheduler, 0);
+    let a = issued(&scheduler, &join, "tsk_a");
     let step = join
         .submit(
-            &report(&join, "tsk_a", WorkerStatus::Partial, vec![output("out_a", 3)], Vec::new()),
+            &mut scheduler,
+            &report(&a, WorkerStatus::Partial, vec![output("out_a", 3)], Vec::new()),
             10,
         )
         .unwrap();
     assert_eq!(step, JoinStep::Waiting, "the sibling is still running");
     assert_eq!(
-        join.scheduler().state_of(&task("tsk_b")),
+        scheduler.state_of(&task("tsk_b")),
         Some(TaskState::Running),
         "a handled outcome must not stop a sibling that is still working"
     );
-    assert!(join.scheduler().receipts().iter().all(|receipt| {
-        receipt.task_id != task("tsk_b")
-    }));
+    assert!(scheduler
+        .receipts()
+        .iter()
+        .all(|receipt| receipt.task_id != task("tsk_b")));
 
     // The sibling then finishes, and the parent reaches the verifier: a handled
     // outcome did not cost the fan-out anything.
+    let b = issued(&scheduler, &join, "tsk_b");
     let step = join
-        .submit(&succeeded(&join, "tsk_b", vec![output("out_b", 3)]), 20)
+        .submit(&mut scheduler, &succeeded(&b, vec![output("out_b", 3)]), 20)
         .unwrap();
     let JoinStep::AwaitVerification(_) = step else {
         panic!("a partial sibling must not sink the parent: {step:?}");
     };
     assert_eq!(join.phase(), JoinPhase::Verifying);
 
-    // `FAIL_PARENT` does cancel. Driving `tsk_b` to its second failed attempt
+    // `FAIL_PARENT` does cancel. Driving `tsk_a` to its second failed attempt
     // is what produces it: attempt 1 is RETRY (a Signal), attempt 2 with the
     // default `max_attempts = 2` is FAIL_PARENT.
-    let mut join = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
-    dispatch_all(&mut join, 0);
-    let step = join.submit(&failed(&join, "tsk_a"), 10).unwrap();
+    let (mut scheduler, mut join) = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
+    dispatch_all(&mut join, &mut scheduler, 0);
+    let a = issued(&scheduler, &join, "tsk_a");
+    let step = join.submit(&mut scheduler, &failed(&a), 10).unwrap();
     let JoinStep::Spawn(_) = step else {
         panic!("a retryable failure re-queues the child: {step:?}");
     };
-    let step = join.submit(&failed(&join, "tsk_a"), 30).unwrap();
+    let a = issued(&scheduler, &join, "tsk_a");
+    let step = join.submit(&mut scheduler, &failed(&a), 30).unwrap();
     let JoinStep::Failed { root, .. } = step else {
         panic!("a dead required branch must fail the parent: {step:?}");
     };
     assert_eq!(root.expect("a fatal has a cause").class, FailureClass::Fatal);
-    assert_eq!(
-        join.scheduler().state_of(&task("tsk_a")),
-        Some(TaskState::Failed)
-    );
+    assert_eq!(scheduler.state_of(&task("tsk_a")), Some(TaskState::Failed));
 }
 
 // ---------------------------------------------------------------------------
 // Invariant 1, at the public boundary: `finish` before the children are in is
-// refused, and the parent does not move.
+//    refused, and the parent does not move.
 // ---------------------------------------------------------------------------
 
 #[test]
 fn a_verdict_before_the_children_are_in_is_refused() {
-    let mut join = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
-    dispatch_all(&mut join, 0);
-    let error = join.finish(pass(), 10).expect_err("the parent is not verifying");
+    let (mut scheduler, mut join) = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
+    dispatch_all(&mut join, &mut scheduler, 0);
+    let error = join
+        .finish(&mut scheduler, pass(), 10)
+        .expect_err("the parent is not verifying");
     assert!(matches!(error, JoinError::NotInPhase { .. }), "{error:?}");
-    assert_eq!(join.scheduler().state_of(&task(PARENT)), Some(TaskState::Running));
-    assert_ne!(join.scheduler().state_of(&task(PARENT)), Some(TaskState::Completed));
+    assert_eq!(
+        scheduler.state_of(&task(PARENT)),
+        Some(TaskState::Running)
+    );
+    assert_ne!(
+        scheduler.state_of(&task(PARENT)),
+        Some(TaskState::Completed)
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -767,13 +898,15 @@ fn a_verdict_before_the_children_are_in_is_refused() {
 
 #[test]
 fn a_success_without_its_required_output_is_never_a_pass_candidate() {
-    let mut join = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
-    dispatch_all(&mut join, 0);
+    let (mut scheduler, mut join) = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
+    dispatch_all(&mut join, &mut scheduler, 0);
 
     // The child says SUCCEEDED and writes something that is not what it owed.
+    let a = issued(&scheduler, &join, "tsk_a");
     let step = join
         .submit(
-            &succeeded(&join, "tsk_a", vec![output("something_else", 4)]),
+            &mut scheduler,
+            &succeeded(&a, vec![output("something_else", 4)]),
             10,
         )
         .unwrap();
@@ -787,11 +920,14 @@ fn a_success_without_its_required_output_is_never_a_pass_candidate() {
     assert_eq!(gaps[0].contract, "out_a");
     assert_eq!(gaps[0].status, WorkerStatus::Succeeded);
     assert_eq!(
-        join.arbitration().root_cause().expect("a broken claim is fatal").class,
+        join.arbitration()
+            .root_cause()
+            .expect("a broken claim is fatal")
+            .class,
         FailureClass::Fatal
     );
     assert_eq!(
-        join.scheduler().state_of(&task(PARENT)),
+        scheduler.state_of(&task(PARENT)),
         Some(TaskState::Running),
         "and the parent is not completed by a child's optimism"
     );
@@ -857,9 +993,13 @@ fn the_reported_root_cause_is_the_highest_priority_failure() {
 
 #[test]
 fn a_required_producer_in_unknown_escalates_and_does_not_satisfy_its_contract() {
-    let mut join = join_with(vec![required_child("tsk_a", &["out_a"])], JoinTimeouts::new(Some(300), None), 0);
-    dispatch_all(&mut join, 0);
-    let step = join.tick(300).unwrap();
+    let (mut scheduler, mut join) = join_with(
+        vec![required_child("tsk_a", &["out_a"])],
+        JoinTimeouts::new(Some(300), None),
+        0,
+    );
+    dispatch_all(&mut join, &mut scheduler, 0);
+    let step = join.tick(&mut scheduler, 300).unwrap();
     let JoinStep::Escalate { reason } = step else {
         panic!("a silent required producer must escalate: {step:?}");
     };
@@ -880,7 +1020,10 @@ fn a_required_producer_in_unknown_escalates_and_does_not_satisfy_its_contract() 
 fn the_verify_outcome_is_three_way() {
     let verdict = pass().unwrap();
     assert_eq!(VerifyOutcome::from_verdict(&verdict), VerifyOutcome::Accept);
-    assert_eq!(VerifyOutcome::from_verdict(&verdict).recovery_action(), RecoveryAction::AcceptPartial);
+    assert_eq!(
+        VerifyOutcome::from_verdict(&verdict).recovery_action(),
+        RecoveryAction::AcceptPartial
+    );
 
     let failed_verdict = reject("the patch does not apply").unwrap();
     assert_eq!(
@@ -902,18 +1045,19 @@ fn the_verify_outcome_is_three_way() {
 
 // ---------------------------------------------------------------------------
 // The evidence channel: the verifier reads a child's evidence, not only its
-// artifacts.
+//    artifacts.
 // ---------------------------------------------------------------------------
 
 #[test]
 fn the_verifier_reads_child_evidence_and_claims() {
-    let mut join = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
-    dispatch_all(&mut join, 0);
+    let (mut scheduler, mut join) = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
+    dispatch_all(&mut join, &mut scheduler, 0);
+    let a = issued(&scheduler, &join, "tsk_a");
     let step = join
         .submit(
+            &mut scheduler,
             &report(
-                &join,
-                "tsk_a",
+                &a,
                 WorkerStatus::Succeeded,
                 vec![output("out_a", 1)],
                 vec![evidence("test_run", "cargo test -p wind-agent")],
@@ -935,4 +1079,195 @@ fn the_verifier_reads_child_evidence_and_claims() {
         "evidence grounds a claim exactly as an artifact does"
     );
     assert_eq!(input.raw_children()[0].evidence().len(), 1);
+}
+
+// ---------------------------------------------------------------------------
+// The plan -> join translation. A `DelegationPlan` is the only thing the runtime
+//    reads, so this is where a fan-out becomes a roster.
+// ---------------------------------------------------------------------------
+
+fn plan_task(id: &str) -> ChildPlan {
+    ChildPlan::new(task(id), wind_agent::WorkerRole::Implementer, format!("do {id}"))
+}
+
+/// A three-node plan: a parent and two children, with one parent -> child edge
+/// per child carrying that hop's output contract.
+fn three_node_plan() -> DelegationPlan {
+    let parent = plan_task("tsk_root");
+    let a = plan_task("tsk_a").child_of(task("tsk_root"));
+    let b = plan_task("tsk_b").child_of(task("tsk_root"));
+    let edge = |child: &str| TaskEdge {
+        from: task("tsk_root"),
+        to: task(child),
+        optional: true,
+        output: contract(&format!("{child}-hop")),
+        input: contract("unused-input"),
+    };
+    DelegationPlan::new(
+        SessionId::new("ses_plan").unwrap(),
+        vec![parent, a, b],
+    )
+    .with_edges(vec![edge("tsk_a"), edge("tsk_b")])
+}
+
+#[test]
+fn a_plan_becomes_one_spec_per_parent_with_the_roster_the_plan_describes() {
+    let config = DelegationConfig {
+        scheduler: SchedulerConfig {
+            max_workers: 3,
+            ..SchedulerConfig::default()
+        },
+        ..DelegationConfig::default()
+    };
+    let specs = three_node_plan().join_specs(&config);
+
+    assert_eq!(
+        specs.keys().cloned().collect::<Vec<_>>(),
+        vec![task("tsk_root")],
+        "only a task with children joins; the leaves wait for nobody"
+    );
+    let spec = &specs[&task("tsk_root")];
+    assert_eq!(spec.parent, task("tsk_root"));
+    assert_eq!(
+        spec.max_in_flight, 3,
+        "the width is the pool: a fan-out wider than the pool asks for more \
+         leases than there are slots"
+    );
+    assert_eq!(
+        spec.timeouts,
+        JoinTimeouts::UNBOUNDED,
+        "an absent timeout is an honest absent, not a hidden 30 s"
+    );
+    assert_eq!(spec.validate(), Ok(()), "the spec is one that can finish");
+
+    let roster: Vec<(&str, bool, Vec<&str>)> = spec
+        .children
+        .iter()
+        .map(|child| {
+            (
+                child.task_id.as_str(),
+                child.required,
+                child
+                    .contracts
+                    .iter()
+                    .map(|contract| contract.name.as_str())
+                    .collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        roster,
+        vec![
+            ("tsk_a", true, vec!["tsk_a-hop"]),
+            ("tsk_b", true, vec!["tsk_b-hop"]),
+        ],
+        "a required child, owing the output of ITS OWN edge and not its \
+         sibling's"
+    );
+    for child in &spec.children {
+        assert_eq!(
+            child.on_failure,
+            RecoveryAction::FailParent,
+            "a required child that dies takes the parent with it"
+        );
+    }
+}
+
+#[test]
+fn an_optional_child_is_the_only_thing_that_makes_a_roster_slot_optional() {
+    let mut plan = three_node_plan();
+    plan.tasks[2] = plan.tasks[2].clone().optional();
+    let specs = plan.join_specs(&DelegationConfig::default());
+    let spec = &specs[&task("tsk_root")];
+    let b = spec
+        .children
+        .iter()
+        .find(|child| child.task_id == task("tsk_b"))
+        .expect("tsk_b is in the roster");
+    assert!(!b.required);
+    assert_eq!(
+        b.on_failure,
+        RecoveryAction::SkipOptional,
+        "an optional child's failure is skipped, not escalated over"
+    );
+    assert!(!b.contracts.is_empty(), "its own contract still stands");
+}
+
+/// A relation the plan cannot mean is **skipped**, never defaulted into a roster
+/// and never a panic.
+///
+/// An orphan's declared parent is not a task, so there is no parent to attach
+/// it to and no one is waiting on it. A self-parent is a parent that would wait
+/// on itself. Neither is invented into a graph the caller never described; both
+/// are already refused by `wind_agent::validate` before this runs in production,
+/// and `join_specs` is a pure read that must survive any input at all.
+#[test]
+fn an_orphan_and_a_self_parent_produce_no_spec_and_no_panic() {
+    let orphan = plan_task("tsk_orphan").child_of(task("tsk_nowhere"));
+    let selfish = plan_task("tsk_selfish").child_of(task("tsk_selfish"));
+    let root = plan_task("tsk_root");
+    let child = plan_task("tsk_a").child_of(task("tsk_root"));
+    let plan = DelegationPlan::new(
+        SessionId::new("ses_orphan").unwrap(),
+        vec![root, child, orphan, selfish],
+    );
+    let specs = plan.join_specs(&DelegationConfig::default());
+    assert_eq!(
+        specs.keys().cloned().collect::<Vec<_>>(),
+        vec![task("tsk_root")],
+        "one real fan-out, and nothing invented for the orphan or the self-parent"
+    );
+    assert_eq!(specs[&task("tsk_root")].children.len(), 1);
+}
+
+/// A parent cycle does produce a spec per node, because each of them really does
+/// declare the other as a child. The plan is refused upstream by
+/// `wind_agent::validate`; this test says the translation itself terminates and
+/// answers rather than spinning or panicking.
+#[test]
+fn a_parent_cycle_terminates_and_answers_rather_than_spinning() {
+    let a = plan_task("tsk_a").child_of(task("tsk_b"));
+    let b = plan_task("tsk_b").child_of(task("tsk_a"));
+    let plan = DelegationPlan::new(SessionId::new("ses_cycle").unwrap(), vec![a, b]);
+    let specs = plan.join_specs(&DelegationConfig::default());
+    assert_eq!(specs.len(), 2);
+    for (parent, spec) in &specs {
+        assert_eq!(spec.parent, *parent);
+        assert_eq!(spec.children.len(), 1);
+        assert_ne!(
+            spec.children[0].task_id, *parent,
+            "a parent is never its own child, even in a cycle: each of the two \
+             waits for the OTHER one"
+        );
+    }
+    // And the two specs are real ones a scheduler would accept, not a shape that
+    // only this function tolerates.
+    for spec in specs.values() {
+        assert_eq!(spec.validate(), Ok(()));
+    }
+}
+
+/// The two entry points that would have made a join and a driver into two
+/// machines over one graph are gone, and nothing in this crate brings them back.
+#[test]
+fn the_runtime_cannot_hand_out_its_scheduler() {
+    let module = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/delegation");
+    for name in ["core.rs", "runtime.rs", "error.rs", "mod.rs", "plan.rs"] {
+        let source = std::fs::read_to_string(module.join(name))
+            .unwrap_or_else(|error| panic!("read {}: {error}", module.join(name).display()));
+        for gone in [
+            "into_join",
+            "owns_scheduler",
+            "take_scheduler",
+            "scheduler_taken",
+            "was taken by",
+            "Option<DelegationScheduler>",
+        ] {
+            assert!(
+                !source.contains(gone),
+                "{name} mentions `{gone}` again: a join borrows the scheduler and \
+                 the driver keeps it, so there is no way to take it out"
+            );
+        }
+    }
 }

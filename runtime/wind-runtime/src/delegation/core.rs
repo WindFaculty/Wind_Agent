@@ -5,10 +5,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use wind_adapters::persistence::{
     DelegationWriter, Fence, SqliteBudgetLedger, SqliteInbox, TaskRepository, WorkerResultRequest,
 };
+use wind_agent::join::ParentJoin;
 use wind_agent::scheduler::driver::{DriverError, TickReport};
 use wind_agent::scheduler::Driver;
 use wind_agent::tasks::LeaseState;
-use wind_agent::{AssignmentId, Scheduler, TaskState};
+use wind_agent::{AssignmentId, JoinSpec, Scheduler, TaskState};
 use wind_kernel::{SessionId, TaskId};
 use wind_platform::database::{Storage, StorageError};
 
@@ -30,11 +31,16 @@ pub type DelegationScheduler = Driver<SqliteInbox>;
 pub(crate) struct DelegationCore {
     pub runtime: Arc<WindRuntime>,
     pub storage: Arc<Storage>,
-    /// The one scheduler, boxed as an `Option` for one reason only:
-    /// [`DelegationRuntime::into_join`] takes it out by value when a parent-side
-    /// join takes ownership of the machine. `None` afterwards, and every
-    /// accessor below names that state rather than papering over it.
-    pub scheduler: Mutex<Option<DelegationScheduler>>,
+    /// The one scheduler, owned here for the whole life of the runtime. Nothing
+    /// takes it: a parent-side join BORROWS it, one call at a time, so the driver
+    /// loop and a join never contend for a machine.
+    pub scheduler: Mutex<DelegationScheduler>,
+    /// One [`ParentJoin`] per parent that has children, keyed by the parent.
+    ///
+    /// A join is pure join state — a roster, a roster of records, two clocks —
+    /// and holds no scheduler, so this table is a `Mutex` of ordinary values and
+    /// never participates in the scheduler's own borrow.
+    pub joins: Mutex<BTreeMap<TaskId, ParentJoin>>,
     pub budget: Mutex<SqliteBudgetLedger>,
     pub cancels: Arc<DelegationCancels>,
     pub config: DelegationConfig,
@@ -74,33 +80,70 @@ impl DelegationCore {
     /// across a storage commit would be holding the one scheduler hostage to a
     /// second thread's turn. Every accessor below returns owned data for exactly
     /// that reason.
-    ///
-    /// `None` means [`DelegationRuntime::into_join`](super::DelegationRuntime::into_join)
-    /// has taken the machine; `scheduler_taken` says so out loud rather than
-    /// returning a default-constructed scheduler that would look alive.
     pub fn with_scheduler<R>(&self, f: impl FnOnce(&mut Scheduler) -> R) -> R {
-        let mut guard = self.scheduler.lock().unwrap_or_else(|p| p.into_inner());
-        f(guard
-            .as_mut()
-            .expect("the delegation scheduler was taken by into_join")
+        f(self
+            .scheduler
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
             .scheduler_mut())
     }
 
-    /// Whether the scheduler is still owned by this core.
-    pub fn scheduler_taken(&self) -> bool {
-        self.scheduler
+    /// Read one parent-side join, for exactly one operation. The same no-guard-
+    /// escapes rule as [`DelegationCore::with_scheduler`], and for the same
+    /// reason: a join is read by the driver loop and written by nobody else, so
+    /// holding one across a scheduler borrow would be a lock the machine does not
+    /// need.
+    ///
+    /// # Lock order
+    ///
+    /// `joins` before `scheduler`, never the other way round. The one place that
+    /// builds joins ([`DelegationCore::seed_joins`]) collects them inside
+    /// `with_scheduler` and inserts them AFTER the scheduler lock is released,
+    /// which is what keeps the order total. A future caller that locks the
+    /// scheduler first and then this table inverts it, and two threads doing that
+    /// in opposite orders deadlock.
+    pub fn join_of<R>(&self, task: &TaskId, f: impl FnOnce(Option<&ParentJoin>) -> R) -> R {
+        f(self
+            .joins
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .is_none()
+            .get(task))
     }
 
-    /// Take the scheduler out, leaving this core without one. `None` when it was
-    /// already taken — one owner, one machine.
-    pub fn take_scheduler(&self) -> Option<DelegationScheduler> {
-        self.scheduler
+    /// [`DelegationCore::join_of`], mutably. Take the scheduler lock *inside*
+    /// `f`, never before.
+    pub fn join_mut<R>(&self, task: &TaskId, f: impl FnOnce(Option<&mut ParentJoin>) -> R) -> R {
+        f(self
+            .joins
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .take()
+            .get_mut(task))
+    }
+
+    /// Build one join per spec and put it in the table. How many were built is
+    /// returned, because the honest answer at `open` is usually none: a join
+    /// attaches to a `RUNNING` parent, and a freshly built scheduler has every
+    /// node `Pending`. A parent that is not running yet is skipped, not
+    /// defaulted — a join is not a declaration, it is a machine with a roster.
+    pub fn seed_joins(&self, specs: &BTreeMap<TaskId, JoinSpec>, now_ms: u64) -> usize {
+        // Built inside the scheduler borrow, published after it: see the lock
+        // order note on `join_of`.
+        let built: Vec<(TaskId, ParentJoin)> = self.with_scheduler(|scheduler| {
+            specs
+                .iter()
+                .filter_map(|(parent, spec)| {
+                    ParentJoin::new(scheduler, spec.clone(), now_ms)
+                        .ok()
+                        .map(|join| (parent.clone(), join))
+                })
+                .collect()
+        });
+        let mut joins = self.joins.lock().unwrap_or_else(|p| p.into_inner());
+        let seeded = built.len();
+        for (parent, join) in built {
+            joins.insert(parent, join);
+        }
+        seeded
     }
 
     /// One driver tick: reap, drain the durable inbox, self-fence, dispatch.
@@ -108,8 +151,6 @@ impl DelegationCore {
         self.scheduler
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .as_mut()
-            .expect("the delegation scheduler was taken by into_join")
             .tick(now_ms)
     }
 

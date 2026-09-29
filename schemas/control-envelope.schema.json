@@ -53,7 +53,10 @@
         "integration_status",
         "integration_dispatch",
         "integration_get",
-        "integration_reconcile"
+        "integration_reconcile",
+        "delegation_submit",
+        "delegation_get",
+        "delegation_cancel"
       ],
       "type": "string"
     },
@@ -77,7 +80,8 @@
         "credential_delete",
         "emergency_stop",
         "integration_dispatch",
-        "integration_reconcile"
+        "integration_reconcile",
+        "delegation_submit"
       ]
     },
     "request": {

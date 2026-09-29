@@ -22,14 +22,20 @@ Nguồn: `infrastructure/platform/wind-platform/src/database/paths.rs`
 không bao giờ thành authority. `StoragePaths::ensure()` tạo layout idempotent và
 fail closed khi vị trí không dùng được.
 
-## 2. Schema authority: 10 forward-only migration
+## 2. Schema authority: 13 forward-only migration
 
-`migrations/sqlite/0001_initial.sql` … `migrations/sqlite/0010_control_execution_waiting_approval.sql`,
+`migrations/sqlite/0001_initial.sql` … `migrations/sqlite/0013_delegation_attempt_reason.sql`,
 embed lúc build qua
 `infrastructure/platform/wind-platform/src/database/migration.rs` (`MIGRATIONS`).
 Migration đã release là bất biến: checksum (chuẩn hoá LF) lệch thì startup dừng,
 không tự sửa lịch sử. Mỗi migration chạy trong transaction `BEGIN IMMEDIATE` riêng
 và ghi vào bảng `schema_versions` (version, name, checksum, applied_at).
+
+> Cạm bẫt checksum: `migrate()` re-hash **mọi** dòng đã apply so với tập embed
+> được. Một file `.sql` có trong `migrations/sqlite/` mà không khai trong
+> `MIGRATIONS` thì ở lần `migrate()` kế tiếp nó không phải "chưa apply" — nó là
+> dòng `schema_versions` không có trong tập embed, nên `migrate()` trả
+> `StorageError::Corrupt` và **dừng startup**. Đăng ký file và mảng là một việc.
 
 | # | File | Nhóm bảng |
 |---|---|---|
@@ -45,6 +51,49 @@ và ghi vào bảng `schema_versions` (version, name, checksum, applied_at).
 | 10 | `migrations/sqlite/0010_control_execution_waiting_approval.sql` | Rebuild `control_executions` để thêm `WAITING_APPROVAL`: `RENAME` bảng cũ → `CREATE TABLE` với `CHECK` mới → `INSERT…SELECT` toàn bộ dữ liệu → `DROP` bảng cũ → tạo lại 3 index. Không phải `ALTER`, vì SQLite không `ALTER` được ràng buộc `CHECK` (`0010:1,3,32,47,49-54`) |
 | 11 | `migrations/sqlite/0011_delegation_writer.sql` | `ALTER TABLE tasks` thêm `dispatch_at_ms`; `ALTER TABLE task_assignments` thêm `lease_expires_at_ms`; 3 index partial cho scheduler (`tasks_ready_idx`, `tasks_ready_due_idx`, `task_assignments_lease_idx`); `CREATE TABLE task_event_inbox`, `task_event_inbox` và `task_attempt_history`. Cột TEXT `lease_expires_at` có sẵn từ 0006 **không** dùng để so sánh thứ tự: `to_rfc3339_utc` bỏ số 0 thập phân cuối, nên `'…:00Z' > '…:00.5Z'` như hai chuỗi trong khi ngược lại về thời điểm (`0011:69-83`) |
 | 12 | `migrations/sqlite/0012_delegation_inbox_epoch.sql` | `ALTER TABLE task_event_inbox` thêm `scheduler_epoch`; `CREATE INDEX task_event_inbox_backlog_idx` partial `(seq) WHERE consumed_at_ms IS NULL`. Cột này **không suy diễn được** (`0012:1-27`): epoch là hằng số theo incarnation mà writer đó chạy, còn giá trị derive (`1 + MAX(generation)`) tăng *trong* cùng một incarnation, nên derive sẽ từ chối lần dispatch thứ 5 của một scheduler hoàn toàn khỏe. `NULL` = dòng ghi trước khi có cột, và driver từ chối nó thay vì đoán |
+| 13 | `migrations/sqlite/0013_delegation_attempt_reason.sql` | `ALTER TABLE task_attempt_history` thêm `reason TEXT` (nullable, không `DEFAULT`, không `CHECK`). Thao tác metadata-only: SQLite không viết lại bảng, dòng cũ đọc ra `NULL`, FK vẫn còn. `NULL` là giá trị hạng nhất = **"không ghi lý do"**, tuyệt đối không phải một lý do tên `"unknown"` — `COALESCE(reason, 'unknown')` bịa ra nguyên nhân mà dòng không có |
+
+### 2.1 `task_attempt_history.reason` — vì sao NULL là hạng nhất
+
+`from_state`/`to_state` nói hết mọi kết cục bình thường. Đúng **một** lý do không
+phải một cặp state: `interrupted_by_restart` — dòng attempt còn mở lúc process
+dừng, nên không có transition nào, không có ai quyết định, và không có state nào
+nói ra lý do. Recovery ghi cặp tổng hợp `INTERRUPTED -> FAILED` để dòng có
+đúng hình dạng như mọi dòng khác, còn lý do thật trước đây chỉ tới được một field
+`tracing::warn!` (`delegation/recovery.rs`). **Một dòng log không phải audit
+trail** — nó xoay vòng, không query được, và không nằm cùng transaction với dòng
+nó giải thích. Sau 0013, lý do là một cột, ghi trong cùng transaction với dòng
+(`DelegationRecovery::recover` → `AttemptHistoryRow.reason`).
+
+Không `CHECK` vì tập lý do là text tự do do code đóng attempt viết, đúng như
+`from_state`/`to_state` — vocabulary thuộc Rust (`AttemptState::as_str`), không
+thuộc SQL.
+
+Nếu một câu query cần gộp về một nhóm, hãy đặt tên nhóm theo đúng cái nó là:
+"dòng ghi trước 0013" hoặc "không có lý do riêng", không phải `"unknown"`.
+
+### 2.2 `task_assignments.lease_expires_at_ms` là hạn chót dispatch, không phải tín hiệu còn sống
+
+Cột này được ghi **một lần** lúc dispatch và không bao giờ được gia hạn. Worker
+renew lease một tiếng không làm con số này nhích. **Không câu query nào trong cây
+so nó với "hiện tại"**: authority về "lease còn giữ không" là `LeaseTable` in-memory
+cộng CAS generation/epoch trong `DelegationWriter::advance_state`, vốn tự nó đã
+durable (`task_assignments.state`, `UNIQUE(task_id, generation)`).
+
+Hệ quả mà operator phải hiểu: một task khỏe chạy dài gấp 10 lần TTL sẽ hiện
+`lease_expires_at_ms` nằm xa trong quá khứ, và điều đó **đúng**, không phải rò
+rỉ. Bất kỳ reaper tương lai nào đọc cột này như tín hiệu còn sống sẽ fence cả
+worker còn sống.
+
+`task_assignments_lease_idx` (`0011:154-156`) là index dành cho cột này và hiện
+**không có câu query production nào** dùng tới — chỉ một test migration khẳng
+định một sweep "phải là index scan" mà không code nào phát ra. Index không bị
+drop (0011 đã release, ADR-012), nhưng **index không phải bằng chứng rằng reaper
+tồn tại**.
+
+Tương tự: `task_event_inbox_unconsumed_idx` (`0011:213-215`) không còn câu query
+Rust nào đứng sau (per-task `unconsumed` đã bị bỏ; production chỉ có drain toàn
+bộ backlog qua `task_event_inbox_backlog_idx`).
 
 Ngoài migration, `schema_versions` được tạo bởi runner và `writer.lock.db` là
 lock ownership, không nằm trong SQL migration.

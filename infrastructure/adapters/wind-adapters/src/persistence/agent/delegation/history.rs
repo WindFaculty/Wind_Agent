@@ -13,6 +13,17 @@ pub struct AttemptHistoryRow {
     pub attempt_id: TaskAttemptId,
     pub from_state: String,
     pub to_state: String,
+    /// Why the attempt moved, when the state pair does not say it.
+    ///
+    /// `None` means "no reason recorded" and ONLY that — a row written before
+    /// migration 0013, or a row whose closure is fully explained by
+    /// `from_state`/`to_state`. It is never a reason named "unknown", and
+    /// `COALESCE(reason, 'unknown')` is a lie: it invents a cause the row does
+    /// not have and makes the column unfalsifiable. The only value any writer
+    /// sets today is [`INTERRUPTED_BY_RESTART`](super::INTERRUPTED_BY_RESTART),
+    /// because the restart is the one closure that is not a transition anybody
+    /// made.
+    pub reason: Option<String>,
     pub recorded_at_ms: u64,
 }
 
@@ -31,14 +42,16 @@ impl TaskAttemptHistoryRepository {
             .raw()
             .execute(
                 "INSERT OR IGNORE INTO task_attempt_history(task_id, generation, attempt_id,
-                                                            from_state, to_state, recorded_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                                                            from_state, to_state, reason,
+                                                            recorded_at_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 rusqlite::params![
                     row.task_id.as_str(),
                     row.generation as i64,
                     row.attempt_id.as_str(),
                     row.from_state,
                     row.to_state,
+                    row.reason,
                     row.recorded_at_ms as i64
                 ],
             )
@@ -54,7 +67,8 @@ impl TaskAttemptHistoryRepository {
         let mut statement = conn
             .raw()
             .prepare(
-                "SELECT task_id, generation, attempt_id, from_state, to_state, recorded_at_ms
+                "SELECT task_id, generation, attempt_id, from_state, to_state, reason,
+                        recorded_at_ms
                  FROM task_attempt_history WHERE task_id = ?1 ORDER BY generation",
             )
             .map_err(StorageError::from)?;
@@ -66,13 +80,14 @@ impl TaskAttemptHistoryRepository {
                     row.get::<_, String>(2)?,
                     row.get::<_, String>(3)?,
                     row.get::<_, String>(4)?,
-                    row.get::<_, i64>(5)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, i64>(6)?,
                 ))
             })
             .map_err(StorageError::from)?;
         let mut out = Vec::new();
         for row in rows {
-            let (task_id, generation, attempt_id, from_state, to_state, recorded_at_ms) =
+            let (task_id, generation, attempt_id, from_state, to_state, reason, recorded_at_ms) =
                 row.map_err(StorageError::from)?;
             out.push(AttemptHistoryRow {
                 task_id: TaskId::new(task_id).map_err(|e| corrupt("task_id", e.to_string()))?,
@@ -81,6 +96,7 @@ impl TaskAttemptHistoryRepository {
                     .map_err(|e| corrupt("attempt_id", e.to_string()))?,
                 from_state,
                 to_state,
+                reason,
                 recorded_at_ms: recorded_at_ms.max(0) as u64,
             });
         }

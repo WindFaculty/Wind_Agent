@@ -21,7 +21,9 @@ use wind_agent::{
     TaskState, WorkerResult, WorkerRole, WorkerStatus,
 };
 use wind_kernel::{PrincipalId, SessionId, TaskAttemptId, TaskId, Timestamp, WorkspaceId};
-use wind_platform::database::{OwnerInfo, Storage, StorageError, StorageOptions, StoragePaths};
+use wind_platform::database::{
+    migration, OwnerInfo, Storage, StorageError, StorageOptions, StoragePaths,
+};
 use wind_session::domain::rows::SessionRow;
 use wind_session::{SessionMode, SessionState};
 use wind_workspace::{PrincipalRow, WorkspaceRow};
@@ -713,11 +715,21 @@ fn append_event(
         .unwrap()
 }
 
+/// The unconsumed rows of one task, as a caller that knows its task id sees
+/// them.
+///
+/// Production has no per-task read — the driver drains the WHOLE backlog
+/// (`TaskEventInboxRepository::backlog`) and there is no way for it to name one
+/// task — so this filters the production query rather than keeping a second
+/// public accessor alive for tests. Same rows, same order.
 fn backlog(storage: &Storage, task_id: &str) -> Vec<wind_adapters::persistence::InboxEventRow> {
-    let id = task(task_id);
+    let wanted = task(task_id);
     storage
-        .read(move |conn| TaskEventInboxRepository.unconsumed(conn, &id, 10))
+        .read(move |conn| TaskEventInboxRepository.backlog(conn, 100))
         .unwrap()
+        .into_iter()
+        .filter(|row| row.task_id == wanted)
+        .collect()
 }
 
 fn consume(storage: &Storage, seq: i64, from: TaskState, to: TaskState) -> Fence {
@@ -753,6 +765,7 @@ fn a_replayed_attempt_record_is_a_no_op_and_not_a_duplicate() {
         attempt_id: first.attempt_id.clone(),
         from_state: AttemptState::Running.as_str().to_string(),
         to_state: AttemptState::Completed.as_str().to_string(),
+        reason: None,
         recorded_at_ms: DISPATCH_AT_MS,
     };
     let written = storage
@@ -767,6 +780,7 @@ fn a_replayed_attempt_record_is_a_no_op_and_not_a_duplicate() {
         attempt_id: first.attempt_id.clone(),
         from_state: AttemptState::Running.as_str().to_string(),
         to_state: AttemptState::Failed.as_str().to_string(),
+        reason: None,
         recorded_at_ms: DISPATCH_AT_MS + 1,
     };
     let replayed = storage
@@ -782,6 +796,7 @@ fn a_replayed_attempt_record_is_a_no_op_and_not_a_duplicate() {
         attempt_id: first.attempt_id.clone(),
         from_state: AttemptState::Running.as_str().to_string(),
         to_state: AttemptState::Completed.as_str().to_string(),
+        reason: None,
         recorded_at_ms: DISPATCH_AT_MS + 2,
     };
     let written = storage
@@ -1209,4 +1224,126 @@ fn unknown_usage_holds_the_reservation_across_a_restart() {
             "releasing twice must not evaporate a different hold"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// 8. Migration 0013 -- `task_attempt_history.reason`.
+// ---------------------------------------------------------------------------
+
+/// A log line is not an audit trail: it rotates and nobody can query it. The one
+/// attempt closure that is not a state pair -- the process stopped, so nobody
+/// made a transition -- used to reach only a `tracing::warn!` field. Migration
+/// 0013 gives it a column, and this pins the three properties that make the
+/// column honest.
+///
+/// Phase 1 drives a real 0012 database up to head, so the upgrade path is
+/// exercised on the actual runner and not simulated.
+#[test]
+fn the_attempt_reason_upgrades_an_existing_database_and_round_trips() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = StoragePaths::from_workspace(root.path(), ".wind").unwrap();
+    paths.ensure().unwrap();
+    let mut connection = rusqlite::Connection::open(paths.database_path()).unwrap();
+    connection
+        .pragma_update(None, "foreign_keys", "ON")
+        .unwrap();
+    migration::migrate(&mut connection, Some(12)).unwrap();
+    assert_eq!(migration::current_version(&connection).unwrap(), 12);
+
+    // A history row exactly as 0012-era code wrote it: no reason column, because
+    // there was none.
+    connection
+        .execute_batch(
+            "INSERT INTO principals(principal_id, kind, created_at)
+                 VALUES ('prn_r13', 'local_user', '2026-09-29T00:00:00Z');
+             INSERT INTO workspaces(workspace_id, principal_id, canonical_root, created_at)
+                 VALUES ('wsp_r13', 'prn_r13', 'C:/r13', '2026-09-29T00:00:00Z');
+             INSERT INTO sessions(session_id, principal_id, workspace_id, state, created_at, updated_at)
+                 VALUES ('ses_r13', 'prn_r13', 'wsp_r13', 'ACTIVE', '2026-09-29T00:00:00Z',
+                         '2026-09-29T00:00:00Z');
+             INSERT INTO tasks(task_id, session_id, state, created_at, updated_at)
+                 VALUES ('tsk_r13', 'ses_r13', 'RUNNING', '2026-09-29T00:00:00Z',
+                         '2026-09-29T00:00:00Z');
+             INSERT INTO task_attempts(attempt_id, task_id, attempt_number, state, created_at, updated_at)
+                 VALUES ('tatt_r13', 'tsk_r13', 1, 'DISPATCHED', '2026-09-29T00:00:00Z',
+                         '2026-09-29T00:00:00Z');
+             INSERT INTO task_attempt_history(task_id, generation, attempt_id, from_state,
+                                              to_state, recorded_at_ms)
+                 VALUES ('tsk_r13', 1, 'tatt_r13', 'RUNNING', 'FAILED', 1780000000000);",
+        )
+        .unwrap();
+
+    let applied = migration::migrate(&mut connection, None).unwrap();
+    assert_eq!(
+        applied.iter().map(|m| m.version).collect::<Vec<_>>(),
+        vec![13],
+        "an existing 0012 database must take exactly 0013 and nothing else"
+    );
+    assert_eq!(migration::current_version(&connection).unwrap(), 13);
+
+    // The row survived, and its reason reads NULL. NULL means "no reason was
+    // recorded" -- the state pair is the whole account, exactly as in 0011. It
+    // is NOT a reason named "unknown", and nothing may coalesce it into one.
+    let (from_state, to_state, reason): (String, String, Option<String>) = connection
+        .query_row(
+            "SELECT from_state, to_state, reason FROM task_attempt_history
+             WHERE task_id = 'tsk_r13' AND generation = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!((from_state.as_str(), to_state.as_str()), ("RUNNING", "FAILED"));
+    assert_eq!(reason, None, "a pre-0013 row carries no reason at all");
+
+    // The ADD COLUMN was metadata-only: the table's foreign keys still refuse a
+    // dangling attempt_id, so nothing about the constraint surface moved.
+    let dangling = connection.execute(
+        "INSERT INTO task_attempt_history(task_id, generation, attempt_id, from_state, to_state,
+                                           reason, recorded_at_ms)
+         VALUES ('tsk_r13', 2, 'tatt_missing', 'RUNNING', 'FAILED', NULL, 1780000000001)",
+        [],
+    );
+    assert!(dangling.is_err(), "0013 must not relax the attempt FK");
+    drop(connection);
+
+    // Phase 2: through the real store, a reason round-trips in both directions.
+    let (_root, storage) = storage();
+    seed_session(&storage);
+    create_task(&storage, &spec("tsk_r13b", None), TaskState::Queued);
+    let dispatched = assignment("tsk_r13b", "tatt_r13b", 1);
+    assert!(dispatch(&storage, dispatched.clone()).is_applied());
+
+    // Recovery is the only writer that sets one, and it sets this one.
+    let _ = storage
+        .commit(move |tx| DelegationRecovery.recover(tx, DISPATCH_AT_MS, now()))
+        .unwrap();
+    let history = history_for(&storage, "tsk_r13b");
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].from_state, "INTERRUPTED");
+    assert_eq!(history[0].to_state, "FAILED");
+    assert_eq!(
+        history[0].reason.as_deref(),
+        Some(wind_adapters::persistence::INTERRUPTED_BY_RESTART),
+        "the reason that is not a state pair must be queryable, not just logged"
+    );
+
+    // And a write that names no reason stays NULL rather than inventing one.
+    let plain = AttemptHistoryRow {
+        task_id: task("tsk_r13b"),
+        generation: 7,
+        attempt_id: dispatched.attempt_id,
+        from_state: AttemptState::Running.as_str().to_string(),
+        to_state: AttemptState::Completed.as_str().to_string(),
+        reason: None,
+        recorded_at_ms: DISPATCH_AT_MS + 3,
+    };
+    assert!(storage
+        .commit(move |tx| TaskAttemptHistoryRepository.append(tx, &plain))
+        .unwrap());
+    let history = history_for(&storage, "tsk_r13b");
+    assert_eq!(history[1].generation, 7);
+    assert_eq!(
+        history[1].reason, None,
+        "no reason recorded must read as NULL, never as a reason named 'unknown'"
+    );
 }

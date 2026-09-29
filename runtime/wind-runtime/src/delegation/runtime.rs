@@ -148,10 +148,15 @@ impl DelegationRuntime {
         }
 
         let turn: Arc<dyn SubAgentTurn> = Arc::new(AgentLoopTurn::new(Arc::clone(&runtime)));
+        // The parent-side join specs, read off the plan BEFORE `config` moves
+        // into the core. This is the only place a plan becomes join state, and
+        // it is a pure read of the plan plus the bounds.
+        let specs = plan.join_specs(&config);
         let core = Arc::new(DelegationCore {
             runtime,
             storage,
-            scheduler: Mutex::new(Some(driver)),
+            scheduler: Mutex::new(driver),
+            joins: Mutex::new(BTreeMap::new()),
             budget: Mutex::new(budget),
             cancels: Arc::new(DelegationCancels::new()),
             config,
@@ -164,6 +169,12 @@ impl DelegationRuntime {
             heartbeats: Mutex::new(BTreeMap::new()),
             live: (Mutex::new(0), Condvar::new()),
         });
+        // Seed the join table through the core, so the scheduler borrow is
+        // taken and released here and nowhere else. The count is normally zero:
+        // a join attaches to a `RUNNING` parent and nothing has been dispatched
+        // yet. The pump is what makes it non-zero, and that wiring is the next
+        // step of this milestone.
+        core.seed_joins(&specs, core.now_ms());
         Ok(Arc::new(Self { core }))
     }
 
@@ -690,46 +701,33 @@ impl DelegationRuntime {
             }))
     }
 
-    /// Hand this runtime's scheduler to a parent-side join, consuming the
-    /// runtime.
+    /// Where a parent's join is, if this runtime holds one.
     ///
-    /// This is where `wind_agent::join::ParentJoin` becomes reachable: the
-    /// parent's own turn is the join, and a join drives a real `Scheduler` by
-    /// ownership (`ParentJoin::new(scheduler, ..)`). Consuming the runtime is
-    /// what makes that honest — there is exactly one scheduler, and taking it
-    /// leaves no second machine behind to drift from the first.
-    ///
-    /// The caller owns everything from here, including any worker threads it
-    /// started: `wait_idle` is not callable on a consumed runtime, so a caller
-    /// that has live workers must stop them through the join's own
-    /// `cancel_tree` before dropping it. Refused while a worker is live, rather
-    /// than handing out a scheduler whose other half is still in use.
-    pub fn into_join(
-        self,
-        spec: wind_agent::join::JoinSpec,
-        now_ms: u64,
-    ) -> Result<wind_agent::join::ParentJoin, DelegationError> {
-        let live = self.core.cancels.live_tasks();
-        if !live.is_empty() {
-            return Err(DelegationError::WorkersLive { tasks: live });
-        }
-        // The scheduler is boxed as an `Option` precisely so it can be taken by
-        // value here. A join drives a `Scheduler` by ownership, and a driver
-        // that kept polling the same graph would be a second machine over it.
-        let driver = self.core.take_scheduler().ok_or_else(|| {
-            DelegationError::Join(
-                "this runtime's scheduler was already handed to a join".to_string(),
-            )
-        })?;
-        wind_agent::join::ParentJoin::new(driver.into_scheduler(), spec, now_ms)
-            .map_err(|error| DelegationError::Join(error.to_string()))
+    /// A read, so a caller can see whether the table is populated without
+    /// borrowing the machine: `None` means either "no children" or "not seeded
+    /// yet", and only the join itself can tell those apart.
+    pub fn join_phase(&self, parent: &TaskId) -> Option<wind_agent::join::JoinPhase> {
+        self.core.join_of(parent, |join| join.map(|join| join.phase()))
     }
 
-    /// Whether the scheduler is still owned by this runtime. `false` after
-    /// [`DelegationRuntime::into_join`], and every accessor below panics in
-    /// that state rather than inventing one.
-    pub fn owns_scheduler(&self) -> bool {
-        !self.core.scheduler_taken()
+    /// Drive one parent's join for exactly one operation, with the machine in
+    /// hand.
+    ///
+    /// The whole point of the design: the driver keeps the scheduler and a join
+    /// borrows it, so the two can never be two machines over one graph. Locks are
+    /// taken `joins` then `scheduler` and released before this returns — see
+    /// [`DelegationCore::join_of`] for why that order is total.
+    ///
+    /// `None` when this runtime holds no join for `parent`.
+    pub fn with_join<R>(
+        &self,
+        parent: &TaskId,
+        f: impl FnOnce(&mut wind_agent::join::ParentJoin, &mut Scheduler) -> R,
+    ) -> Option<R> {
+        self.core.join_mut(parent, |join| match join {
+            Some(join) => Some(self.core.with_scheduler(|scheduler| f(join, scheduler))),
+            None => None,
+        })
     }
 
     /// Block until no worker thread is running, or the timeout expires.
