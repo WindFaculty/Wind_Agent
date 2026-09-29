@@ -46,11 +46,16 @@ pub use composition::{
 };
 pub use composition::{ChatCommandHandler, RuntimeOptions, SessionCommandHandler, WindRuntime};
 
+// Sub-agent delegation: the durable inbox writer, so an out-of-process driver (or
+// a test) can put a row where the real one would go.
+pub use delegation::delegation_inbox_append;
+
 // Public facades.
 pub use facade::{
     AcceptedCodingExecution, AgentFacade, ArtifactFacade, CancelTurnOutcome, ChatOutcome,
     CodingExecutionCancelAck, CodingExecutionClaim, CodingExecutionOutcome,
-    CodingExecutionReconcileView, CodingExecutionView, CodingTaskOutcome, ModelFacade,
+    CodingExecutionReconcileView, CodingExecutionView, CodingTaskOutcome, DelegatedTask,
+    DelegationBudgetView, DelegationOutcome, DelegationTaskView, DelegationView, ModelFacade,
     SessionFacade, ToolFacade, ToolLedgerSummary,
 };
 

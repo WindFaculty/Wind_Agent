@@ -22,6 +22,15 @@
 | Startup recovery | `src/recovery/reconciliation.rs` | interrupt non-terminal requests |
 | Deterministic verification | `src/verification/` | criteria run through the tool port, persisted |
 | Event transport | `ports::EventPublisher` | publish after commit only |
+| Task state validity + dispatch readiness | `src/tasks/dag.rs` (`validate`), `src/scheduler/dispatch.rs` | only place that decides which task may start and which transition is legal |
+| Lease validity (generation + epoch + CAS) | `src/scheduler/lease.rs` | `complete_from` refuses a superseded or pre-restart result without consuming the lease |
+| Worker slot occupancy + quarantine backstop | `src/workers/mod.rs` | a dead-but-unconfirmed slot is held for `2 x lease_ttl_ms`, then force-freed with a receipt |
+| The four driver phases and their order | `src/scheduler/driver.rs` (`tick`) | reap, drain inbox, self-fence, dispatch; the caller owns the clock and the sleep |
+| Durable inbox projection (port) | `src/scheduler/driver.rs` (`TaskEventInbox`, `InboxEvent`) | implemented by the SQLite adapter; the epoch is the writer's, never derived |
+| Parent-side fan-out completion | `src/join/parent.rs` (`ParentJoin`) | reaches `Completed` only by handing a verdict to `Scheduler::verify` |
+| What the verifier is allowed to read | `src/join/verifier.rs` (`VerifierInput`) | raw child records AND the synthesis; the raw half cannot be synthesised |
+| Child capability derivation (grants) | `src/join/` is read-only here; the policy lives in `wind-runtime::delegation` | this crate decides the *decision rules*, not who holds what |
+| Parent/child budget rules | `src/budget/ledger.rs` (`BudgetLedger`) | exhaustion and the `usage_unknown` hold are decisions, not persistence |
 
 Model: the **agent decides validity**, the **adapter/repository guarantees
 atomicity**:
@@ -42,12 +51,32 @@ event is emitted only when `changed == true`.
 ## Dependency direction
 
 ```text
-domain/  ports/              (inner)
+domain/  ports/  tasks/       (inner)
    ^
 completion/ termination/ verification/ recovery/ cancellation/
+scheduler/  join/  workers/  budget/
    ^
 execution/  facade.rs        (outer)
 ```
+
+Nhánh delegation (WA04) là một nhánh song song, không nằm trên đường đi của
+execution loop:
+
+```text
+tasks/  contracts + DAG        <- validate(): cái gì được start, cái gì là edge hợp lệ
+   ^
+scheduler/dispatch             <- state machine + refresh_ready
+scheduler/lease                <- generation + epoch + CAS: cái gì được chấp nhận
+workers/                       <- slot occupancy + quarantine backstop
+scheduler/driver               <- 4 phase theo thứ tự: reap, drain inbox, self-fence, dispatch
+   ^
+join/                          <- phía parent: chờ, tổng hợp, rồi verify()
+```
+
+`driver` nằm TRÊN `dispatch` vì nó không thay thế dispatch: nó quyết định *khi
+nào* gọi, còn `dispatch` quyết định *cái gì*. `join/` nằm trên `scheduler`
+vì nó **sở hữu** một `Scheduler` (`ParentJoin::new(scheduler, ..)`) chứ không
+gọi vào nó — một join chạy trên máy thật, không trên bản sao.
 
 Mũi tên `^` nghĩa là "tầng dưới được phép phụ thuộc tầng trên", không phải
 ngược lại. `ports/` và `domain/` là hai tầng trong cùng: chúng ngang hàng nhau,

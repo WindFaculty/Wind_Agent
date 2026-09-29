@@ -16,8 +16,10 @@ crates, so an agent change never opens a bridge crate.
 |---|---|
 | Task/assignment contracts + DAG validation (WA04) | `src/tasks/` |
 | Scheduler, lease fencing, worker occupancy (WA04) | `src/scheduler/` |
+| Scheduler driver loop: reap / drain inbox / self-fence / dispatch (WA04) | `src/scheduler/driver.rs` |
+| Parent-side join + verify (fan-out completion, WA04) | `src/join/` |
 | Parent-child budget ledger (WA04) | `src/budget/` |
-| Worker lifecycle registry (WA04) | `src/workers/` |
+| Worker lifecycle registry + quarantine backstop (WA04) | `src/workers/mod.rs` |
 | Turn / agent / run vocabulary (domain) | `src/domain/turn.rs`, `src/domain/agent.rs`, `src/domain/state.rs` |
 | Turn budget vocabulary (domain) | `src/domain/budget.rs` |
 | Execution loop (model -> tool -> model) | `src/execution/execution_loop.rs` |

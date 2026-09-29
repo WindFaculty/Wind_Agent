@@ -72,3 +72,11 @@ path = "../../tests/system/p03_integration_dispatch.rs"
 [[test]]
 name = "p03_execution_broker"
 path = "../../tests/system/p03_execution_broker.rs"
+
+# WA04 M6 acceptance: the end-to-end delegation run — concurrent sub-agents,
+# one durable record each, verify-only completion, restart durability, fencing
+# and budget containment. Lives here, like the other real-process tests, because
+# property 4 spawns the production `wind-host` executable.
+[[test]]
+name = "delegation_acceptance_e2e"
+path = "../../tests/system/delegation/acceptance_e2e.rs"

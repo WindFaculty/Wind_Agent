@@ -68,10 +68,18 @@ pub enum ControlMethod {
     IntegrationDispatch,
     IntegrationGet,
     IntegrationReconcile,
+    /// Sub-agent delegation (WA04). `delegation_submit` opens a task plan for a
+    /// session and starts draining it; the workers outlive the request, exactly
+    /// as a `mission_submit` execution does.
+    DelegationSubmit,
+    /// Live delegation view: scheduler state plus the durable rows.
+    DelegationGet,
+    /// Request cancellation of a whole worker tree. Signals, never transitions.
+    DelegationCancel,
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 27] = [
+    pub const ALL: [ControlMethod; 30] = [
         ControlMethod::Health,
         ControlMethod::MissionSubmit,
         ControlMethod::TaskCreate,
@@ -99,6 +107,9 @@ impl ControlMethod {
         ControlMethod::IntegrationDispatch,
         ControlMethod::IntegrationGet,
         ControlMethod::IntegrationReconcile,
+        ControlMethod::DelegationSubmit,
+        ControlMethod::DelegationGet,
+        ControlMethod::DelegationCancel,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -130,6 +141,9 @@ impl ControlMethod {
             ControlMethod::IntegrationDispatch => "integration_dispatch",
             ControlMethod::IntegrationGet => "integration_get",
             ControlMethod::IntegrationReconcile => "integration_reconcile",
+            ControlMethod::DelegationSubmit => "delegation_submit",
+            ControlMethod::DelegationGet => "delegation_get",
+            ControlMethod::DelegationCancel => "delegation_cancel",
         }
     }
 
@@ -160,6 +174,15 @@ impl ControlMethod {
                 | ControlMethod::EmergencyStop
                 | ControlMethod::IntegrationDispatch
                 | ControlMethod::IntegrationReconcile
+                // `delegation_submit` writes a durable plan and starts workers
+                // that outlive the request, so it needs the same key a
+                // `mission_submit` does. `delegation_get` is a read and
+                // `delegation_cancel` only signals an in-process token, so
+                // neither is idempotency-gated here: cancel is not a durable
+                // mutation (there is no `cancelled_at` column, ADR-012), and a
+                // replayed cancel is by construction a repeat of the same
+                // request to the same fixpoint.
+                | ControlMethod::DelegationSubmit
         )
     }
 
@@ -184,6 +207,11 @@ impl ControlMethod {
             | ControlMethod::IntegrationGet
             | ControlMethod::IntegrationReconcile => &["operation_id"],
             ControlMethod::IntegrationDispatch => &["tool", "arguments"],
+            // `task_id` on the wire is the canonical `SessionId` for a
+            // delegation too: a plan belongs to a session, not to a client.
+            ControlMethod::DelegationSubmit
+            | ControlMethod::DelegationGet
+            | ControlMethod::DelegationCancel => &["task_id"],
             ControlMethod::TaskGet
             | ControlMethod::TaskStart
             | ControlMethod::TaskPause
@@ -219,6 +247,11 @@ impl ControlMethod {
                 "integration_id",
             ],
             ControlMethod::IntegrationReconcile => &["reason"],
+            ControlMethod::DelegationSubmit => &["tasks", "workspace_root", "max_workers"],
+            // `durable` forces the SQLite read over the live view, so a client
+            // can compare what the scheduler believes with what survived.
+            ControlMethod::DelegationGet => &["durable"],
+            ControlMethod::DelegationCancel => &["root_task_id"],
             _ => &[],
         }
     }

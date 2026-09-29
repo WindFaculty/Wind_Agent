@@ -37,6 +37,11 @@
 //! 3. a [`SubAgentTurn`] body, if [`AgentLoopTurn`] is not the one you want.
 //!    The default is one real coding turn through `AgentFacade::coding_task`.
 //!
+//! Who calls [`DelegationRuntime::open`] is
+//! `crate::composition::DelegationService`, and the loop that drives it is that
+//! service's driver thread. The three honest gaps below are stated there too,
+//! next to the code that has to live with them.
+//!
 //! # Honest gaps
 //!
 //! * **The durable assignment lease is never extended.** `DelegationWriter` has
@@ -56,6 +61,27 @@
 //!   at runtime by [`DelegationRuntime::submit_child`] is admitted durably
 //!   (task row, budget, grants, depth) but is not dispatched by this scheduler.
 //!   Run it by opening a `DelegationRuntime` for the extended plan.
+//!
+//! # What the composition root has to supply
+//!
+//! Three things, and nothing else:
+//!
+//! 1. the plan ([`DelegationPlan`]) - the task forest the planner validated;
+//! 2. a [`DelegationConfig`] - bounds, role policy, the workspace root;
+//! 3. a [`SubAgentTurn`] body, if [`AgentLoopTurn`] is not the one you want.
+//!    The default is one real coding turn through `AgentFacade::coding_task`.
+//!
+//! Who calls [`DelegationRuntime::open`] is
+//! `crate::composition::DelegationService`, and the loop that drives it is that
+//! service's driver thread. The three honest gaps above are stated there too,
+//! next to the code that has to live with them.
+//!
+//! One design decision is load-bearing and is easier to read here than at its
+//! call sites: the [`wind_agent::scheduler::Driver`] OWNS the scheduler. One
+//! machine, not two — the inbox can only be applied to the scheduler that holds
+//! the leases, and a second scheduler over the same graph is a split brain.
+//! Everything else borrows it through one operation at a time
+//! (`DelegationCore::with_scheduler`).
 
 mod core;
 mod error;
@@ -81,4 +107,35 @@ pub use supervisor::{HeartbeatReport, LeaseSupervisor, RenewOutcome};
 pub use tree::derive_grants;
 pub use worker::{AgentLoopTurn, SubAgentOutcome, SubAgentRequest, SubAgentTurn};
 
+/// Buffer one early worker result in the durable inbox, exactly the way
+/// [`DelegationRuntime`] does when a terminal commit loses a race.
+///
+/// Exposed so a test (or an out-of-process driver) can put a row where the real
+/// one would go and let the driver loop drain it. It is the same repository call
+/// [`DelegationRuntime::pump`] reads back, so a row written here is a row the
+/// production loop has to answer.
+pub fn delegation_inbox_append(
+    tx: &wind_platform::database::WriteTx<'_>,
+    task_id: &wind_kernel::TaskId,
+    generation: u64,
+    epoch: u64,
+    payload: &str,
+    received_at_ms: u64,
+) -> Result<bool, wind_platform::database::StorageError> {
+    wind_adapters::persistence::TaskEventInboxRepository.append(
+        tx,
+        task_id,
+        generation,
+        epoch,
+        "worker_result",
+        payload,
+        received_at_ms,
+    )
+}
+
 pub(crate) use core::DelegationCore;
+
+/// Thread name of the composition root's delegation driver loop. Named so a
+/// thread dump says which loop is spinning without a symbol lookup.
+pub const DRIVER_THREAD_NAME: &str = "wind-delegation-driver";
+

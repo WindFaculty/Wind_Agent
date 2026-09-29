@@ -6,6 +6,7 @@
 
 pub mod agents;
 pub mod artifacts;
+pub mod delegation;
 pub mod executions;
 pub mod models;
 pub mod sessions;
@@ -16,6 +17,9 @@ pub use agents::{
     CodingExecutionOutcome, CodingExecutionView, CodingTaskOutcome, RouterProgressView,
 };
 pub use artifacts::ArtifactFacade;
+pub use delegation::{
+    DelegatedTask, DelegationBudgetView, DelegationOutcome, DelegationTaskView, DelegationView,
+};
 pub use executions::{CodingExecutionCancelAck, CodingExecutionReconcileView};
 pub use models::ModelFacade;
 pub use sessions::SessionFacade;

@@ -6,6 +6,7 @@
 //! callers can never reach storage, providers or the gateway directly.
 
 use crate::bootstrap::error::AppError;
+use crate::composition::delegation_service::DelegationService;
 use crate::composition::providers::ModelRuntime;
 use crate::composition::tooling::Tooling;
 use serde_json::{json, Map};
@@ -118,6 +119,10 @@ pub(crate) struct RuntimeCore {
     pub(crate) tooling: Tooling,
     pub(crate) providers: ProviderConfig,
     pub(crate) commands: CommandDispatcher,
+    /// Sub-agent delegation: startup recovery already ran, live runtimes are
+    /// registered here, and the driver loop pumps them. `Arc` because the driver
+    /// thread and the facade both hold it and neither owns the other.
+    pub(crate) delegation: Arc<DelegationService>,
 }
 
 impl RuntimeCore {

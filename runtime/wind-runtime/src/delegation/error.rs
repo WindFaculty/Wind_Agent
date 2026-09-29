@@ -24,6 +24,14 @@ pub enum DelegationError {
         reason: String,
     },
     DepthExceeded { task: TaskId, depth: u32, max: u32 },
+    /// Startup recovery was asked for while this runtime still has live workers.
+    /// Recovery releases every lease and requeues every task, so it would fence
+    /// healthy workers; the correct behaviour is to say so.
+    WorkersLive { tasks: Vec<TaskId> },
+    /// The parent-side join refused the state it was handed. Carried as text
+    /// because `JoinError` already renders it and each of its variants has
+    /// exactly one reason to exist; wrapping it would only re-export the type.
+    Join(String),
     /// The budget ledger refused. Never swallowed: a reservation that could not
     /// be taken and a child that was created anyway is a spend nobody accounts
     /// for.
@@ -62,6 +70,18 @@ impl fmt::Display for DelegationError {
             DelegationError::DepthExceeded { task, depth, max } => {
                 write!(f, "sub-agent {task} would sit at depth {depth}, past the cap {max}")
             }
+            DelegationError::WorkersLive { tasks } => write!(
+                f,
+                "startup recovery requeues every leased task, so it is refused while {} \
+                 worker(s) of this runtime are live: {}",
+                tasks.len(),
+                tasks
+                    .iter()
+                    .map(TaskId::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            DelegationError::Join(reason) => write!(f, "the parent join refused: {reason}"),
             DelegationError::Budget(reason) => {
                 write!(f, "the budget ledger refused the reservation: {reason}")
             }

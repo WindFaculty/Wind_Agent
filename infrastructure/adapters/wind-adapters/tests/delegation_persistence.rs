@@ -571,10 +571,22 @@ fn an_early_result_survives_in_the_inbox_and_consuming_it_applies_the_advance() 
     );
 
     // The child reports while the parent is still WAITING_CHILDREN.
-    let appended = append_event(&storage, "tsk_parent2", 1);
+    let appended = append_event(
+        &storage,
+        "tsk_parent2",
+        1,
+        epoch(&storage),
+        &early_result("tsk_parent2", 1),
+    );
     assert!(appended, "the first write of (task, generation, kind) wins");
     assert!(
-        !append_event(&storage, "tsk_parent2", 1),
+        !append_event(
+            &storage,
+            "tsk_parent2",
+            1,
+            epoch(&storage),
+            &early_result("tsk_parent2", 1)
+        ),
         "a re-delivery of the same event must be ignored, not duplicated"
     );
 
@@ -583,6 +595,11 @@ fn an_early_result_survives_in_the_inbox_and_consuming_it_applies_the_advance() 
     assert_eq!(events.len(), 1, "the report must not have been dropped");
     assert_eq!(events[0].kind, "worker_result");
     assert_eq!(events[0].generation, 1);
+    assert_eq!(
+        events[0].epoch,
+        Some(epoch(&storage)),
+        "the row carries the incarnation that wrote it (0012)"
+    );
     assert_eq!(
         task_state(&storage, "tsk_parent2").0,
         TaskState::WaitingChildren,
@@ -612,7 +629,13 @@ fn an_early_result_survives_in_the_inbox_and_consuming_it_applies_the_advance() 
 
     // A refused advance must NOT consume: the event stays for the retry, so a
     // crash between the two cannot lose it.
-    assert!(append_event(&storage, "tsk_parent2", 2));
+    assert!(append_event(
+        &storage,
+        "tsk_parent2",
+        2,
+        epoch(&storage),
+        &early_result("tsk_parent2", 2)
+    ));
     let pending = backlog(&storage, "tsk_parent2");
     assert_eq!(pending.len(), 1);
     let refused = consume(
@@ -648,16 +671,42 @@ fn an_early_result_survives_in_the_inbox_and_consuming_it_applies_the_advance() 
     assert!(backlog(&storage, "tsk_parent2").is_empty());
 }
 
-fn append_event(storage: &Storage, task_id: &str, generation: u64) -> bool {
+/// A well-formed result for `task_id`, so the payload the driver decodes is a
+/// real `WorkerResult` and not a summary that only this file could read.
+fn early_result(task_id: &str, generation: u64) -> WorkerResult {
+    WorkerResult {
+        assignment_id: wind_agent::AssignmentId::new(format!("asn_{task_id}_{generation}")),
+        task_id: task(task_id),
+        attempt_id: TaskAttemptId::new(format!("tatt_{task_id}_{generation}")).unwrap(),
+        generation,
+        status: WorkerStatus::Succeeded,
+        artifacts: Vec::new(),
+        evidence: Vec::new(),
+    }
+}
+
+/// Append one early result. `epoch` is the incarnation the writer ran under
+/// (migration 0012); the payload is the `WorkerResult` itself, because the
+/// driver's `InboxEvent::WorkerResult` hands it straight to
+/// `LeaseTable::complete_from` — a summary is not a result.
+fn append_event(
+    storage: &Storage,
+    task_id: &str,
+    generation: u64,
+    epoch: u64,
+    result: &WorkerResult,
+) -> bool {
     let id = task(task_id);
+    let payload = serde_json::to_string(result).unwrap();
     storage
         .commit(move |tx| {
             TaskEventInboxRepository.append(
                 tx,
                 &id,
                 generation,
+                epoch,
                 "worker_result",
-                r#"{"status":"SUCCEEDED"}"#,
+                &payload,
                 DISPATCH_AT_MS,
             )
         })

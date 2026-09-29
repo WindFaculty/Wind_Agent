@@ -15,6 +15,7 @@ use crate::bootstrap::error::AppError;
 use crate::bootstrap::id_source::SystemIdSource;
 use crate::composition::chat_commands::ChatCommandHandler;
 use crate::composition::core_modules::{CommandDispatcher, RuntimeCore};
+use crate::composition::delegation_service::DelegationService;
 use crate::composition::health::RuntimeHealth;
 use crate::composition::integrations::IntegrationRuntime;
 use crate::composition::providers::{resolve_router_endpoint, ModelRuntime, RouterSettings};
@@ -398,6 +399,27 @@ impl WindRuntime {
             );
         }
 
+        // WA04: sub-agent delegation. Constructed here, after the storage,
+        // tooling and model layers exist and BEFORE `RuntimeCore`, because its
+        // constructor is the one place startup recovery may run: a
+        // `DelegationRuntime` needs an `Arc<WindRuntime>`, and that only exists
+        // after this function returns, so no worker can be live while recovery
+        // requeues every leased task. A recovery failure degrades health rather
+        // than taking the runtime down — see `DelegationService::open`.
+        let delegation = Arc::new(DelegationService::open(
+            Arc::clone(&storage),
+            Arc::clone(&health),
+        ));
+        if let Some(reason) = delegation.recovery_error() {
+            tracing::error!(
+                component = "wind-app",
+                event = "delegation.recovery_failed",
+                reason = %reason,
+                "delegation is unavailable in this process; chat, coding and control \
+                 executions are unaffected"
+            );
+        }
+
         let commands = CommandRuntime::new(Arc::clone(&storage), Arc::clone(&clock));
         let session_handler =
             SessionCommandHandler::new(Arc::clone(&storage), sessions.clone(), workspace.clone());
@@ -441,6 +463,7 @@ impl WindRuntime {
             tooling,
             providers,
             commands: dispatcher,
+            delegation,
         });
 
         Ok(Self {
@@ -524,8 +547,27 @@ impl WindRuntime {
         self.interrupted_requests
     }
 
-    /// Graceful shutdown: drain the writer and release ownership.
+    /// Stop the delegation driver loop without consuming the runtime.
+    ///
+    /// `shutdown` takes `self`, which an embedder holding an `Arc<WindRuntime>`
+    /// — the host, the CLI, every test harness here — can never call. Without
+    /// this the loop would only ever end with the process, which is exactly the
+    /// "nothing owns this thread" state the loop was built to avoid. Returns
+    /// once the tick in flight has finished.
+    pub fn stop_delegation_driver(&self) {
+        self.core.delegation.stop_driver_loop();
+    }
+
+    /// Graceful shutdown: stop the delegation driver loop, drain the writer and
+    /// release ownership.
+    ///
+    /// The driver loop is stopped first and joined, so no tick can touch storage
+    /// after `shutdown` closes it. Sub-agent worker threads are NOT joined: they
+    /// belong to a `DelegationRuntime` that outlives the composition root, and
+    /// blocking shutdown on a long turn would be a worse lie than letting the
+    /// process exit (the same choice `spawn_execution_worker` already makes).
     pub fn shutdown(mut self) -> Result<(), AppError> {
+        self.core.delegation.stop_driver_loop();
         self.core.storage.shutdown();
         self.app.shutdown()
     }

@@ -534,6 +534,72 @@ impl<T: ControlTransport> ControlClient<T> {
             Some(idempotency_key),
         )
     }
+
+    /// Open a sub-agent delegation plan for a session.
+    ///
+    /// `tasks` is the plan: one entry per task, each with `task_id`, `goal`, an
+    /// optional `parent` and an optional `role`. The workers outlive this request
+    /// — read [`ControlClient::delegation_get`] until the run settles.
+    #[allow(clippy::too_many_arguments)]
+    pub fn delegation_submit(
+        &mut self,
+        session_id: &str,
+        tasks: Value,
+        workspace_root: Option<&str>,
+        max_workers: Option<u32>,
+        idempotency_key: &str,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert("task_id".into(), Value::String(session_id.to_string()));
+        payload.insert("tasks".into(), tasks);
+        if let Some(root) = workspace_root {
+            payload.insert("workspace_root".into(), Value::String(root.to_string()));
+        }
+        if let Some(max_workers) = max_workers {
+            payload.insert("max_workers".into(), Value::from(max_workers));
+        }
+        self.request(
+            ControlMethod::DelegationSubmit,
+            payload,
+            Some(idempotency_key),
+        )
+    }
+
+    /// The delegation view: the live one while this process owns the session's
+    /// runtime, the durable one otherwise.
+    pub fn delegation_get(&mut self, session_id: &str) -> Result<Value, ControlClientError> {
+        self.delegation_get_view(session_id, false)
+    }
+
+    /// [`ControlClient::delegation_get`], with `durable` forcing the SQLite read
+    /// even while a live runtime exists — which is how a caller compares the two.
+    pub fn delegation_get_view(
+        &mut self,
+        session_id: &str,
+        durable: bool,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert("task_id".into(), Value::String(session_id.to_string()));
+        if durable {
+            payload.insert("durable".into(), Value::Bool(true));
+        }
+        self.request(ControlMethod::DelegationGet, payload, None)
+    }
+
+    /// Request cancellation of a whole worker tree. Signals, never transitions.
+    pub fn delegation_cancel(
+        &mut self,
+        session_id: &str,
+        root_task_id: &str,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert("task_id".into(), Value::String(session_id.to_string()));
+        payload.insert(
+            "root_task_id".into(),
+            Value::String(root_task_id.to_string()),
+        );
+        self.request(ControlMethod::DelegationCancel, payload, None)
+    }
 }
 
 fn task_payload(task_id: &str) -> Map<String, Value> {

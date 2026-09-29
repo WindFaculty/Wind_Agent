@@ -4,8 +4,9 @@ use std::time::Duration;
 
 use wind_adapters::persistence::{
     DelegatedTaskRow, DelegationRecovery, DelegationRecoveryReport, DelegationWriter,
-    SqliteBudgetLedger,
+    SqliteBudgetLedger, SqliteInbox,
 };
+use wind_agent::scheduler::{Driver, DriverConfig};
 use wind_agent::tasks::LeaseState;
 use wind_agent::{
     Assignment, AssignmentId, DagError, DagLimits, ReservationId, Scheduler, TaskNode, TaskState,
@@ -105,6 +106,17 @@ impl DelegationRuntime {
         let epoch = storage.read(|conn| DelegationWriter.scheduler_epoch(conn))?;
         let scheduler =
             Scheduler::try_new(dag, config.scheduler, epoch).map_err(DelegationError::Config)?;
+        // The driver owns the scheduler from here on: it is the only place the
+        // four phases (reap, drain the durable inbox, self-fence, dispatch) are
+        // ordered correctly, and a second scheduler over this graph would be a
+        // split brain. The inbox is this process's shared `task_event_inbox`,
+        // so a result buffered for one task is drained by the tick that owns it.
+        let driver = Driver::new(
+            scheduler,
+            SqliteInbox::new(Arc::clone(&storage)),
+            DriverConfig::default(),
+        )
+        .map_err(|error| DelegationError::Storage(error.to_string()))?;
 
         let mut budget = SqliteBudgetLedger::open(Arc::clone(&storage))?;
         let mut plans: BTreeMap<TaskId, ChildPlan> = BTreeMap::new();
@@ -139,7 +151,7 @@ impl DelegationRuntime {
         let core = Arc::new(DelegationCore {
             runtime,
             storage,
-            scheduler: Mutex::new(scheduler),
+            scheduler: Mutex::new(Some(driver)),
             budget: Mutex::new(budget),
             cancels: Arc::new(DelegationCancels::new()),
             config,
@@ -163,7 +175,7 @@ impl DelegationRuntime {
     /// The incarnation token this runtime stamps on every lease and requires on
     /// every accepted write.
     pub fn epoch(&self) -> u64 {
-        self.core.scheduler().scheduler_epoch()
+        self.core.scheduler_epoch()
     }
 
     /// The storage handle, for the composition root's own queries.
@@ -184,10 +196,19 @@ impl DelegationRuntime {
     /// attempt as `INTERRUPTED -> FAILED` and hands back the epoch the next
     /// incarnation must use.
     ///
-    /// Call it before any worker is started. Calling it while workers are live
-    /// fences every one of them, which is the correct behaviour for a restart
-    /// and a bug in a running process.
+    /// Refused while a worker of THIS runtime is live: recovery releases every
+    /// lease and requeues every task, so calling it on a running process fences
+    /// its own healthy workers. The composition root therefore calls the
+    /// recovery pass once, from the constructor of the delegation service, before
+    /// any runtime — and therefore any worker — exists; this method is the
+    /// reachable form of the same statement and says no rather than doing it.
     pub fn recover(&self) -> Result<DelegationRecoveryReport, DelegationError> {
+        let live = self.core.cancels.live_tasks();
+        if !live.is_empty() {
+            return Err(DelegationError::WorkersLive {
+                tasks: live,
+            });
+        }
         let dispatch_at_ms = self.now_ms();
         let now = Timestamp::now_utc();
         self.core
@@ -199,18 +220,39 @@ impl DelegationRuntime {
     /// Dispatch everything the pool has room for, and start one worker thread
     /// per assignment.
     ///
-    /// Bound 1 of 3 is here: a full pool returns `queued`, it never refuses.
-    /// `Scheduler::dispatch_batch` leaves the rest in its ready queue and the
-    /// next call drains it.
+    /// One driver tick, not a bare `dispatch_batch`: the tick also reaps expired
+    /// leases, drains the durable inbox (a result that arrived early is applied
+    /// before the readiness walk, so the consumer it unblocks is visible in this
+    /// same tick) and tells holders that stopped proving they are alive to stop.
+    /// Bound 1 of 3 is here: a full pool returns `queued`, it never refuses —
+    /// whatever the pool could not take stays in the driver's ready queue and the
+    /// next tick drains it.
     pub fn pump(&self, now_ms: u64) -> Result<PumpReport, DelegationError> {
         let mut report = PumpReport::default();
-        let max = self.core.config.scheduler.max_workers.max(1);
-        let scheduled = self.core.scheduler().dispatch_batch(now_ms, max)?;
+        let tick = self.core.tick(now_ms).map_err(|error| DelegationError::Storage(error.to_string()))?;
+
+        // A holder that stopped renewing is told to stop, durably and in memory.
+        // The lease is NOT released here: the self-fence deliberately leaves the
+        // expiry running so the quarantine backstop still has a clock to watch
+        // (`driver.rs`, "This is NOT the quarantine backstop").
+        for notice in &tick.fence_notices {
+            report.fenced_workers.push(notice.task_id.clone());
+            self.fence_task(&notice.task_id, now_ms);
+        }
+        for applied in &tick.applied {
+            report.inbox.push(format!(
+                "{} {} {}: {}",
+                applied.kind,
+                applied.task_id,
+                applied.outcome.as_str(),
+                applied.reason
+            ));
+        }
 
         // One durable read for the whole batch: the lifetime backstop counts
         // children in the `task_specs` rows, not in memory.
         let tree = self.core.read_task_tree()?;
-        for assignment in scheduled {
+        for assignment in tick.dispatched {
             let task_id = assignment.task_id.clone();
             let (ticket, durable) = match self.build_ticket(&assignment, &tree, now_ms) {
                 Ok(pair) => pair,
@@ -243,7 +285,9 @@ impl DelegationRuntime {
             self.start_worker(ticket.clone());
             report.dispatched.push(ticket);
         }
-        report.queued = self.core.scheduler().ready_queue().len();
+        report.queued = self
+            .core
+            .with_scheduler(|scheduler| scheduler.ready_queue().len());
         Ok(report)
     }
 
@@ -432,10 +476,12 @@ impl DelegationRuntime {
 
         let worker_id = self
             .core
-            .scheduler()
-            .leases()
-            .current(&task_id)
-            .map(|lease| lease.holder.clone())
+            .with_scheduler(|scheduler| {
+                scheduler
+                    .leases()
+                    .current(&task_id)
+                    .map(|lease| lease.holder.clone())
+            })
             .unwrap_or_else(|| WorkerId::new("w0"));
         let durable = self.core.read_task_state(&task_id)?.unwrap_or(TaskState::Pending);
         let ticket = SubAgentTicket {
@@ -626,19 +672,64 @@ impl DelegationRuntime {
                 )
             })
             .unwrap_or(false);
-        let _ = self.core.scheduler().cancel_tree(task, now_ms);
+        let _ = self
+            .core
+            .with_scheduler(|scheduler| scheduler.cancel_tree(task, now_ms));
         durable
     }
 
     /// Expire due leases and force-free the slots that were never confirmed
     /// stopped. Runs on every pump, exactly like `Scheduler::dispatch` runs it.
     pub fn reap(&self, now_ms: u64) -> Result<usize, DelegationError> {
-        let before = self.core.scheduler().receipts().len();
-        self.core
-            .scheduler()
-            .reap_due(now_ms)
-            .map_err(|error| DelegationError::Storage(error.to_string()))?;
-        Ok(self.core.scheduler().receipts().len() - before)
+        Ok(self
+            .core
+            .with_scheduler(|scheduler| {
+                let before = scheduler.receipts().len();
+                let _ = scheduler.reap_due(now_ms);
+                scheduler.receipts().len() - before
+            }))
+    }
+
+    /// Hand this runtime's scheduler to a parent-side join, consuming the
+    /// runtime.
+    ///
+    /// This is where `wind_agent::join::ParentJoin` becomes reachable: the
+    /// parent's own turn is the join, and a join drives a real `Scheduler` by
+    /// ownership (`ParentJoin::new(scheduler, ..)`). Consuming the runtime is
+    /// what makes that honest — there is exactly one scheduler, and taking it
+    /// leaves no second machine behind to drift from the first.
+    ///
+    /// The caller owns everything from here, including any worker threads it
+    /// started: `wait_idle` is not callable on a consumed runtime, so a caller
+    /// that has live workers must stop them through the join's own
+    /// `cancel_tree` before dropping it. Refused while a worker is live, rather
+    /// than handing out a scheduler whose other half is still in use.
+    pub fn into_join(
+        self,
+        spec: wind_agent::join::JoinSpec,
+        now_ms: u64,
+    ) -> Result<wind_agent::join::ParentJoin, DelegationError> {
+        let live = self.core.cancels.live_tasks();
+        if !live.is_empty() {
+            return Err(DelegationError::WorkersLive { tasks: live });
+        }
+        // The scheduler is boxed as an `Option` precisely so it can be taken by
+        // value here. A join drives a `Scheduler` by ownership, and a driver
+        // that kept polling the same graph would be a second machine over it.
+        let driver = self.core.take_scheduler().ok_or_else(|| {
+            DelegationError::Join(
+                "this runtime's scheduler was already handed to a join".to_string(),
+            )
+        })?;
+        wind_agent::join::ParentJoin::new(driver.into_scheduler(), spec, now_ms)
+            .map_err(|error| DelegationError::Join(error.to_string()))
+    }
+
+    /// Whether the scheduler is still owned by this runtime. `false` after
+    /// [`DelegationRuntime::into_join`], and every accessor below panics in
+    /// that state rather than inventing one.
+    pub fn owns_scheduler(&self) -> bool {
+        !self.core.scheduler_taken()
     }
 
     /// Block until no worker thread is running, or the timeout expires.

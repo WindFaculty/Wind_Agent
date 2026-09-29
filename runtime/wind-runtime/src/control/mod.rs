@@ -7,6 +7,7 @@
 //! contract   typed service boundary + task/health DTOs
 //! handler    RuntimeControl: request -> runtime facade calls
 //! usage      usage_get: durable token/cost totals + gateway counters
+//! delegation delegation_submit/get/cancel: sub-agent fan-out over the pipe
 //! server     transport-agnostic frame decode/dispatch/encode
 //! client     shared typed client (desktop shell + CLI + tests)
 //! transport  transport port + loopback double
@@ -16,6 +17,7 @@
 
 pub mod client;
 pub mod contract;
+pub mod delegation;
 pub mod deliverable;
 pub mod execution;
 pub mod handler;

@@ -101,6 +101,11 @@ impl RuntimeControl {
             cancels: Arc::clone(&cancels),
             router_progress,
         };
+        // WA04: the delegation driver loop, on the same evidence and for the
+        // same reason as the control-execution drain below — a sub-agent worker
+        // thread must outlive the IPC request that asked for it. The reasoning
+        // and the failure handling live in `control::delegation::start_driver`.
+        crate::control::delegation::start_driver(&control.runtime);
         // A host restart drains submissions that were durably QUEUED. Work
         // observed RUNNING is classified by the facade as reconciliation-only
         // and is never blindly re-executed. A recovery or spawn failure is
@@ -243,6 +248,13 @@ impl RuntimeControl {
             ControlMethod::IntegrationDispatch => self.integration_dispatch(request),
             ControlMethod::IntegrationGet => self.integration_get(request),
             ControlMethod::IntegrationReconcile => self.integration_reconcile(request),
+            ControlMethod::DelegationSubmit => {
+                crate::control::delegation::submit(&self.runtime, &self.workspace_root, request)
+            }
+            ControlMethod::DelegationGet => crate::control::delegation::get(&self.runtime, request),
+            ControlMethod::DelegationCancel => {
+                crate::control::delegation::cancel(&self.runtime, request)
+            }
         }
     }
 

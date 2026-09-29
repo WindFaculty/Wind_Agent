@@ -42,7 +42,6 @@ use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::Arc;
 
-use serde_json::json;
 use wind_adapters::persistence::{
     Fence, FenceLoss, TaskEventInboxRepository, WorkerResultRequest,
 };
@@ -374,14 +373,13 @@ pub(crate) fn run_sub_agent(
     }
 
     let result = outcome.to_result(&ticket.assignment);
-    let committed = commit_terminal(&core, &ticket, &result, &outcome);
+    let committed = commit_terminal(&core, &ticket, &result);
     settle_budget(&core, &ticket, &outcome, committed);
-
     // (c) was `commit_terminal`. (d) is this: the thread has finished, which is
     // a fact about the thread and not about the row. It is idempotent, so the
     // first caller in the repository being a worker that may already have been
     // idled by `complete_from` is fine.
-    if let Err(error) = core.scheduler().confirm_worker_stopped(&ticket.worker_id) {
+    if let Err(error) = core.with_scheduler(|scheduler| scheduler.confirm_worker_stopped(&ticket.worker_id)) {
         tracing::warn!(
             component = "wind-delegation",
             event = "delegation.worker.confirm_stopped_failed",
@@ -423,7 +421,6 @@ fn commit_terminal(
     core: &Arc<DelegationCore>,
     ticket: &SubAgentTicket,
     result: &WorkerResult,
-    outcome: &SubAgentOutcome,
 ) -> bool {
     let now_ms = core.now_ms();
     let from = core
@@ -436,9 +433,8 @@ fn commit_terminal(
     // incarnation is refused here, before it can consume the current lease:
     // `LeaseTable::complete_from` checks the epoch first and returns without
     // touching the lease.
-    let completion = core
-        .scheduler()
-        .complete_from(result, ticket.epoch, now_ms);
+    let completion =
+        core.with_scheduler(|scheduler| scheduler.complete_from(result, ticket.epoch, now_ms));
     let (chain, fenced_note) = match &completion {
         Ok(completion) => (advance_chain(from, completion.state), None),
         Err(error) => {
@@ -457,7 +453,18 @@ fn commit_terminal(
         }
     };
 
-    let payload = serde_json::to_string(&terminal_payload(result, outcome)).unwrap_or_default();
+    let payload = match serde_json::to_string(result) {
+        Ok(payload) => payload,
+        Err(error) => {
+            // An unencodable result cannot be buffered, and dropping it silently
+            // is the one thing this module must never do.
+            core.degrade(format!(
+                "worker result for {} could not be encoded for the inbox: {error}",
+                result.task_id
+            ));
+            String::new()
+        }
+    };
     let mut last_error = String::new();
     for attempt in 1..=TERMINAL_COMMIT_ATTEMPTS {
         let request = WorkerResultRequest {
@@ -494,7 +501,7 @@ fn commit_terminal(
                 // A lost race is a dropped *wakeup*, not a lost write: the row
                 // exists and no consumer knows it yet. Buffer it.
                 if loss == FenceLoss::LostRace {
-                    buffer_early_result(core, result, &payload, now_ms);
+                    buffer_early_result(core, result, &payload, ticket.epoch, now_ms);
                 }
                 return false;
             }
@@ -541,17 +548,35 @@ fn advance_chain(from: TaskState, to: TaskState) -> Vec<TaskState> {
 /// than being dropped. The table exists for exactly this (0011:171-197) and its
 /// uniqueness rule is the fencing rule: the first write of a
 /// `(task, generation, kind)` wins, so a retried flush cannot grow the table.
+///
+/// The payload is the [`WorkerResult`] itself, not a summary of it: the driver's
+/// `InboxEvent::WorkerResult` hands it straight to `LeaseTable::complete_from`,
+/// and a summary is not a result. `epoch` is the incarnation this turn ran
+/// under (migration 0012) — the only token a restarted `LeaseTable` cannot
+/// re-issue, so it is the only thing that can refuse a pre-restart zombie.
 fn buffer_early_result(
     core: &Arc<DelegationCore>,
     result: &WorkerResult,
     payload: &str,
+    epoch: u64,
     now_ms: u64,
 ) {
+    if payload.is_empty() {
+        return;
+    }
     let task_id = result.task_id.clone();
     let generation = result.generation;
     let payload = payload.to_string();
     let buffered = core.storage.commit(move |tx| {
-        TaskEventInboxRepository.append(tx, &task_id, generation, "worker_result", &payload, now_ms)
+        TaskEventInboxRepository.append(
+            tx,
+            &task_id,
+            generation,
+            epoch,
+            "worker_result",
+            &payload,
+            now_ms,
+        )
     });
     match buffered {
         Ok(true) => {}
@@ -610,18 +635,6 @@ fn settle_budget(
     }
 }
 
-fn terminal_payload(result: &WorkerResult, outcome: &SubAgentOutcome) -> serde_json::Value {
-    json!({
-        "assignment_id": result.assignment_id.as_str(),
-        "task_id": result.task_id.as_str(),
-        "generation": result.generation,
-        "status": result.status.as_str(),
-        "artifacts": result.artifacts.len(),
-        "evidence": result.evidence,
-        "usage_known": !matches!(outcome, SubAgentOutcome::UsageUnknown { .. }),
-    })
-}
-
 /// Redacted and bounded, exactly like `control/execution.rs:340-341`. A provider
 /// error is attacker-influenced text; a durable row is not a place to put an
 /// unbounded copy of it.
@@ -651,16 +664,17 @@ pub(crate) fn spawn_heartbeat(
             move || core.now_ms()
         },
         move |observed_at_ms| {
-            let mut scheduler = core.scheduler();
-            let generation = scheduler
-                .leases()
-                .current(&task_id)
-                .map(|lease| lease.generation)
-                .unwrap_or(0);
-            match scheduler.heartbeat(&task_id, generation, observed_at_ms) {
-                Ok(()) => RenewOutcome::Renewed,
-                Err(error) => RenewOutcome::Lost(error.to_string()),
-            }
+            core.with_scheduler(|scheduler| {
+                let generation = scheduler
+                    .leases()
+                    .current(&task_id)
+                    .map(|lease| lease.generation)
+                    .unwrap_or(0);
+                match scheduler.heartbeat(&task_id, generation, observed_at_ms) {
+                    Ok(()) => RenewOutcome::Renewed,
+                    Err(error) => RenewOutcome::Lost(error.to_string()),
+                }
+            })
         },
     )
 }

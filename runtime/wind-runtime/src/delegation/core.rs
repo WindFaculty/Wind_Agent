@@ -3,8 +3,10 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use wind_adapters::persistence::{
-    DelegationWriter, Fence, SqliteBudgetLedger, TaskRepository, WorkerResultRequest,
+    DelegationWriter, Fence, SqliteBudgetLedger, SqliteInbox, TaskRepository, WorkerResultRequest,
 };
+use wind_agent::scheduler::driver::{DriverError, TickReport};
+use wind_agent::scheduler::Driver;
 use wind_agent::tasks::LeaseState;
 use wind_agent::{AssignmentId, Scheduler, TaskState};
 use wind_kernel::{SessionId, TaskId};
@@ -14,11 +16,25 @@ use super::supervisor::HeartbeatReport;
 use super::{ChildPlan, DelegationCancels, DelegationConfig, SubAgentTurn};
 use crate::WindRuntime;
 
+/// The scheduler this runtime runs, plus the durable inbox that feeds it.
+///
+/// One machine, not two. `Driver::tick` is the only place the four phases are
+/// ordered correctly (reap, drain the inbox, self-fence, dispatch), and the
+/// phase that matters most here — the inbox — can only be applied to the SAME
+/// scheduler that holds the leases. A second scheduler over the same graph would
+/// be a split brain, so there is none: everything else borrows the scheduler
+/// through [`DelegationCore::with_scheduler`].
+pub type DelegationScheduler = Driver<SqliteInbox>;
+
 /// The shared state every worker thread touches.
 pub(crate) struct DelegationCore {
     pub runtime: Arc<WindRuntime>,
     pub storage: Arc<Storage>,
-    pub scheduler: Mutex<Scheduler>,
+    /// The one scheduler, boxed as an `Option` for one reason only:
+    /// [`DelegationRuntime::into_join`] takes it out by value when a parent-side
+    /// join takes ownership of the machine. `None` afterwards, and every
+    /// accessor below names that state rather than papering over it.
+    pub scheduler: Mutex<Option<DelegationScheduler>>,
     pub budget: Mutex<SqliteBudgetLedger>,
     pub cancels: Arc<DelegationCancels>,
     pub config: DelegationConfig,
@@ -51,10 +67,55 @@ pub(crate) struct DelegationCore {
 }
 
 impl DelegationCore {
-    pub fn scheduler(&self) -> MutexGuard<'_, Scheduler> {
+    /// Borrow the scheduler for exactly one operation.
+    ///
+    /// No guard escapes, on purpose: the driver loop, the supervisor thread and
+    /// every worker thread take this same lock, and a caller that held a guard
+    /// across a storage commit would be holding the one scheduler hostage to a
+    /// second thread's turn. Every accessor below returns owned data for exactly
+    /// that reason.
+    ///
+    /// `None` means [`DelegationRuntime::into_join`](super::DelegationRuntime::into_join)
+    /// has taken the machine; `scheduler_taken` says so out loud rather than
+    /// returning a default-constructed scheduler that would look alive.
+    pub fn with_scheduler<R>(&self, f: impl FnOnce(&mut Scheduler) -> R) -> R {
+        let mut guard = self.scheduler.lock().unwrap_or_else(|p| p.into_inner());
+        f(guard
+            .as_mut()
+            .expect("the delegation scheduler was taken by into_join")
+            .scheduler_mut())
+    }
+
+    /// Whether the scheduler is still owned by this core.
+    pub fn scheduler_taken(&self) -> bool {
         self.scheduler
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(|p| p.into_inner())
+            .is_none()
+    }
+
+    /// Take the scheduler out, leaving this core without one. `None` when it was
+    /// already taken — one owner, one machine.
+    pub fn take_scheduler(&self) -> Option<DelegationScheduler> {
+        self.scheduler
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+    }
+
+    /// One driver tick: reap, drain the durable inbox, self-fence, dispatch.
+    pub fn tick(&self, now_ms: u64) -> Result<TickReport, DriverError> {
+        self.scheduler
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_mut()
+            .expect("the delegation scheduler was taken by into_join")
+            .tick(now_ms)
+    }
+
+    /// Epoch this incarnation stamps on every lease it issues.
+    pub fn scheduler_epoch(&self) -> u64 {
+        self.with_scheduler(|scheduler| scheduler.scheduler_epoch())
     }
 
     pub fn budget(&self) -> MutexGuard<'_, SqliteBudgetLedger> {

@@ -75,6 +75,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0011_delegation_writer",
         sql: include_str!("../../../../../migrations/sqlite/0011_delegation_writer.sql"),
     },
+    Migration {
+        version: 12,
+        name: "0012_delegation_inbox_epoch",
+        sql: include_str!("../../../../../migrations/sqlite/0012_delegation_inbox_epoch.sql"),
+    },
 ];
 
 pub fn latest_version() -> u32 {
@@ -794,6 +799,102 @@ mod tests {
             })
             .unwrap();
         assert_eq!(total, 3);
+    }
+
+    #[test]
+    fn inbox_backlog_drain_is_an_ordered_index_scan_and_keeps_the_per_task_one() {
+        let mut connection = memory();
+        migrate(&mut connection, None).unwrap();
+        // The new column exists and the released per-task index is still there.
+        for index in [
+            "task_event_inbox_backlog_idx",
+            "task_event_inbox_unconsumed_idx",
+        ] {
+            let count: i64 = connection
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?1",
+                    rusqlite::params![index],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(count, 1, "missing inbox index {index}");
+        }
+        seed_session(&connection, "epoch");
+        connection
+            .execute_batch(
+                "INSERT INTO tasks(task_id, session_id, state, created_at, updated_at)
+                 VALUES ('tsk_epoch', 'ses_epoch', 'WAITING_CHILDREN', '2026-09-29T00:00:00Z',
+                         '2026-09-29T00:00:00Z');",
+            )
+            .unwrap();
+
+        // A row written before 0012 lands with a NULL epoch. NULL is "unknown",
+        // not "any epoch": the driver refuses it, so it must stay distinguishable.
+        connection
+            .execute(
+                "INSERT INTO task_event_inbox(task_id, generation, kind, payload, received_at_ms)
+                 VALUES ('tsk_epoch', 1, 'worker_result', '{}', 10)",
+                [],
+            )
+            .unwrap();
+        let pre: Option<i64> = connection
+            .query_row(
+                "SELECT scheduler_epoch FROM task_event_inbox WHERE task_id = 'tsk_epoch'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(pre, None, "a pre-0012 row carries no epoch at all");
+        connection
+            .execute(
+                "UPDATE task_event_inbox SET scheduler_epoch = 4, consumed_at_ms = 20
+                 WHERE task_id = 'tsk_epoch'",
+                [],
+            )
+            .unwrap();
+        let post: Option<i64> = connection
+            .query_row(
+                "SELECT scheduler_epoch FROM task_event_inbox WHERE task_id = 'tsk_epoch'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(post, Some(4));
+
+        // The whole-backlog drain is the driver's query verbatim: ordered by seq,
+        // no temp b-tree, and the kind filter does not push it off the index.
+        let plan = query_plan(
+            &connection,
+            "SELECT seq, task_id, generation, kind, payload, received_at_ms, scheduler_epoch
+             FROM task_event_inbox
+             WHERE consumed_at_ms IS NULL
+               AND kind IN ('worker_result', 'worker_heartbeat')
+             ORDER BY seq
+             LIMIT 10",
+        );
+        assert!(
+            plan.contains("task_event_inbox_backlog_idx"),
+            "the backlog drain must be an index scan, got: {plan}"
+        );
+        assert!(
+            !plan.contains("TEMP B-TREE"),
+            "the backlog drain must not sort, got: {plan}"
+        );
+
+        // The released per-task query still uses its own index (ADR-012: nothing
+        // released is dropped to make room for the new one).
+        let plan = query_plan(
+            &connection,
+            "SELECT seq, task_id, generation, kind, payload, received_at_ms
+             FROM task_event_inbox
+             WHERE task_id = 'tsk_epoch' AND consumed_at_ms IS NULL
+             ORDER BY seq
+             LIMIT 10",
+        );
+        assert!(
+            plan.contains("task_event_inbox_unconsumed_idx"),
+            "the per-task drain must keep its index, got: {plan}"
+        );
     }
 
     #[test]

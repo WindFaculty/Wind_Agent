@@ -16,6 +16,27 @@ pub struct PumpReport {
     /// Tasks a cancel had already reached when the pool reached them. They were
     /// not started; their lease was fenced instead.
     pub cancelled_before_start: Vec<TaskId>,
+    /// Holders the driver told to stop because they stopped renewing their
+    /// lease. Fenced durably and in memory; their slot stays held until the
+    /// quarantine backstop frees it.
+    pub fenced_workers: Vec<TaskId>,
+    /// One line per durable inbox row this tick applied, refused or recorded.
+    /// A result that arrived early is reported here even when the scheduler
+    /// itself left no receipt for it.
+    pub inbox: Vec<String>,
+}
+
+impl PumpReport {
+    /// Whether this tick changed anything. The driver loop's hot/idle decision,
+    /// exactly like `Driver::TickReport::idle`: spin while there is work, sleep
+    /// only when the tick proved it did nothing.
+    pub fn did_work(&self) -> bool {
+        !self.dispatched.is_empty()
+            || !self.refused.is_empty()
+            || !self.cancelled_before_start.is_empty()
+            || !self.fenced_workers.is_empty()
+            || !self.inbox.is_empty()
+    }
 }
 
 /// What [`DelegationRuntime::submit_child`](super::runtime::DelegationRuntime::submit_child) admitted.

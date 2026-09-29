@@ -469,6 +469,22 @@ impl<I: TaskEventInbox> Driver<I> {
         })
     }
 
+    /// Take the scheduler back out, leaving the driver inert.
+    ///
+    /// For the one caller that needs to OWN the machine instead of tick it: a
+    /// parent-side join drives a `Scheduler` by ownership, and a driver that
+    /// keeps polling the same graph would be a second scheduler over it. The
+    /// inbox is returned with it — it is this process's durable inbox, not the
+    /// driver's — so nothing is lost.
+    pub fn into_scheduler(self) -> Scheduler {
+        self.scheduler
+    }
+
+    /// The durable inbox, taken out alongside the scheduler.
+    pub fn into_parts(self) -> (Scheduler, I) {
+        (self.scheduler, self.inbox)
+    }
+
     pub fn config(&self) -> DriverConfig {
         self.config
     }

@@ -77,6 +77,13 @@
 //! `ALTER TABLE task_assignments ADD COLUMN scheduler_epoch INTEGER` in a new
 //! migration and drop the derivation; 0011 is released (ADR-012) and is not
 //! edited here.
+//!
+//! Migration 0012 did exactly that for the one place the derivation is NOT
+//! sound: `task_event_inbox.scheduler_epoch`. An inbox row is written by a
+//! worker that knows the epoch it ran under, and the derived value is not it —
+//! the derived epoch grows *within* one incarnation, so it would refuse the
+//! fifth dispatch of a healthy scheduler. A NULL there means "written before
+//! the column existed" and is refused, never guessed.
 
 mod budget;
 mod fence;
@@ -93,7 +100,10 @@ pub use fence::{
 };
 pub use graph::SqliteTaskGraphStore;
 pub use history::{AttemptHistoryRow, TaskAttemptHistoryRepository};
-pub use inbox::{InboxEventRow, TaskEventInboxRepository};
+pub use inbox::{
+    DelegationSnapshot, DurableAssignmentRow, DurableTaskRow, InboxEventRow, SqliteInbox,
+    TaskEventInboxRepository, WORKER_HEARTBEAT_KIND, WORKER_RESULT_KIND,
+};
 pub use recovery::{DelegationRecovery, DelegationRecoveryReport, RequeuedTask};
 pub use results::{WorkerResultRepository, WorkerResultRow};
 pub use writer::{DelegationWriter, DispatchRequest, WorkerResultRequest};
