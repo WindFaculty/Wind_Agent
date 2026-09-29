@@ -933,6 +933,20 @@ fn record_from(
     status: WorkerStatus,
     from: TaskState,
 ) -> Fence {
+    record_advancing(storage, assignment, status, from, TaskState::Completed)
+}
+
+/// `record_result` with the advance the caller names. `record` above is this
+/// with the one advance the other tests want; a parent's terminal commit moves
+/// to `VERIFYING` and not to `COMPLETED` (`delegation/core.rs:207-255`), and
+/// that is the state `verify_parent` exists for.
+fn record_advancing(
+    storage: &Storage,
+    assignment: &Assignment,
+    status: WorkerStatus,
+    from: TaskState,
+    to: TaskState,
+) -> Fence {
     let result = WorkerResult {
         assignment_id: assignment.assignment_id.clone(),
         task_id: assignment.task_id.clone(),
@@ -948,7 +962,7 @@ fn record_from(
                 tx,
                 &WorkerResultRequest {
                     result,
-                    advance_to: Some(TaskState::Completed),
+                    advance_to: Some(to),
                     from,
                     now: now(),
                 },
@@ -956,6 +970,352 @@ fn record_from(
         })
         .unwrap()
 }
+
+/// Release a lease the way `commit_terminal_record` does: after the terminal
+/// record, in the same unit of work.
+fn release(storage: &Storage, assignment: &Assignment) -> bool {
+    let assignment_id = assignment.assignment_id.clone();
+    storage
+        .commit(move |tx| {
+            DelegationWriter.release(
+                tx,
+                &assignment_id,
+                LeaseState::Active,
+                LeaseState::Released,
+                now(),
+            )
+        })
+        .unwrap()
+}
+
+/// One `verify_parent` call. Returns the error rather than unwrapping it, because
+/// a `to` outside the vocabulary is an `Err` and the test has to see it.
+fn verify_parent(
+    storage: &Storage,
+    task_id: &str,
+    generation: u64,
+    to: TaskState,
+) -> Result<Fence, StorageError> {
+    let id = task(task_id);
+    storage.commit(move |tx| {
+        DelegationWriter.verify_parent(tx, &id, generation, to, now())
+    })
+}
+
+/// Every generation this task has ever been dispatched under, read back. This is
+/// what makes "a competing assignment exists" a checked fact rather than a
+/// comment.
+fn assignment_generations(storage: &Storage, task_id: &str) -> Vec<i64> {
+    let id = task_id.to_string();
+    storage
+        .read(move |conn| {
+            let mut statement = conn
+                .raw()
+                .prepare(
+                    "SELECT generation FROM task_assignments
+                     WHERE task_id = ?1 ORDER BY generation",
+                )
+                .map_err(StorageError::from)?;
+            let rows = statement
+                .query_map(rusqlite::params![id], |row| row.get::<_, i64>(0))
+                .map_err(StorageError::from)?;
+            rows.collect::<std::result::Result<Vec<i64>, _>>()
+                .map_err(StorageError::from)
+        })
+        .unwrap()
+}
+
+// ---------------------------------------------------------------------------
+// 9. A parent's own verification is the one advance `advance_state` cannot make.
+// ---------------------------------------------------------------------------
+
+/// The positive path, in the shape the runtime produces it: the parent's worker
+/// reported a claim, the durable row reached `VERIFYING`, and the lease was
+/// RELEASED in the same unit of work. That release is exactly why this needs its
+/// own writer — `advance_state` demands an `ACTIVE` assignment and this one has
+/// none.
+#[test]
+fn a_current_generation_verification_moves_the_task_durably() {
+    let (_root, storage) = storage();
+    seed_session(&storage);
+    create_task(&storage, &spec("tsk_vfy", None), TaskState::Queued);
+
+    let parent = assignment("tsk_vfy", "tatt_v1", 1);
+    assert!(dispatch(&storage, parent.clone()).is_applied());
+    assert!(
+        record_advancing(
+            &storage,
+            &parent,
+            WorkerStatus::Partial,
+            TaskState::Claimed,
+            TaskState::Verifying
+        )
+        .is_applied()
+    );
+    assert!(release(&storage, &parent));
+    assert_eq!(
+        assignment_row(&storage, parent.assignment_id.as_str()).2,
+        LeaseState::Released.as_str(),
+        "the parent's assignment is RELEASED before any verification exists"
+    );
+    let before = task_state(&storage, "tsk_vfy");
+    assert_eq!(before.0, TaskState::Verifying);
+
+    let fence = verify_parent(&storage, "tsk_vfy", 1, TaskState::Completed).unwrap();
+    assert!(fence.is_applied(), "{fence:?}");
+
+    let after = task_state(&storage, "tsk_vfy");
+    assert_eq!(after.0, TaskState::Completed, "read back out of SQLite");
+    assert_eq!(
+        after.1,
+        before.1 + 1,
+        "the revision moves with the state, as every fenced writer does"
+    );
+
+    // `FAILED` is the other verdict this writer settles, and it settles the same
+    // way.
+    create_task(&storage, &spec("tsk_vfy2", None), TaskState::Queued);
+    let doomed = assignment("tsk_vfy2", "tatt_v2", 1);
+    assert!(dispatch(&storage, doomed.clone()).is_applied());
+    assert!(
+        record_advancing(
+            &storage,
+            &doomed,
+            WorkerStatus::Partial,
+            TaskState::Claimed,
+            TaskState::Verifying
+        )
+        .is_applied()
+    );
+    assert!(release(&storage, &doomed));
+    assert!(verify_parent(&storage, "tsk_vfy2", 1, TaskState::Failed)
+        .unwrap()
+        .is_applied());
+    assert_eq!(task_state(&storage, "tsk_vfy2").0, TaskState::Failed);
+}
+
+/// The one that matters: a verdict issued under generation N cannot complete a
+/// task that has since been re-dispatched at N+1.
+///
+/// Every step is a production writer. The window the crash lands in is the only
+/// window that exists: recovery requeues a task that still HOLDS a lease
+/// (`recovery.rs:148-168`), so a task sitting in `VERIFYING` with a live lease is
+/// exactly the pre-restart state recovery takes over. The state CAS in `dispatch`
+/// then carries the row `READY -> CLAIMED -> VERIFYING` again, which is what a
+/// re-dispatched parent looks like.
+#[test]
+fn a_stale_verification_after_a_re_dispatch_is_refused_and_the_row_does_not_move() {
+    let (_root, storage) = storage();
+    seed_session(&storage);
+    create_task(&storage, &spec("tsk_retry", None), TaskState::Queued);
+
+    // Generation 1. The lease is deliberately NOT released: the verdict that
+    // goes stale below is one the verifier was still holding when the process
+    // stopped.
+    let first = assignment("tsk_retry", "tatt_r1", 1);
+    assert!(dispatch(&storage, first.clone()).is_applied());
+    assert!(
+        record_advancing(
+            &storage,
+            &first,
+            WorkerStatus::Partial,
+            TaskState::Claimed,
+            TaskState::Verifying
+        )
+        .is_applied()
+    );
+    assert_eq!(
+        assignment_row(&storage, first.assignment_id.as_str()).2,
+        LeaseState::Active.as_str()
+    );
+    assert_eq!(task_state(&storage, "tsk_retry").0, TaskState::Verifying);
+
+    // The process stops. Recovery requeues the leased task and names the
+    // generation the next dispatch must use.
+    let report = storage
+        .commit(move |tx| DelegationRecovery.recover(tx, DISPATCH_AT_MS, now()))
+        .unwrap();
+    assert_eq!(report.requeued.len(), 1);
+    assert_eq!(
+        report.requeued[0].next_generation, 2,
+        "the replacement is issued strictly above the abandoned one"
+    );
+    assert_eq!(task_state(&storage, "tsk_retry").0, TaskState::Ready);
+
+    // The new incarnation dispatches it, and it reaches VERIFYING again.
+    let second = assignment("tsk_retry", "tatt_r2", 2);
+    assert!(dispatch_from(&storage, second.clone(), TaskState::Ready, 2).is_applied());
+    assert!(
+        record_advancing(
+            &storage,
+            &second,
+            WorkerStatus::Partial,
+            TaskState::Claimed,
+            TaskState::Verifying
+        )
+        .is_applied()
+    );
+    assert!(release(&storage, &second));
+
+    // The competing assignment is a fact in the database, not a claim in a
+    // comment: two rows, two generations.
+    assert_eq!(
+        assignment_generations(&storage, "tsk_retry"),
+        vec![1, 2],
+        "the re-dispatch really created a competing assignment"
+    );
+    let current = task_state(&storage, "tsk_retry");
+    assert_eq!(
+        current.0,
+        TaskState::Verifying,
+        "and the row is back where a bare `WHERE state = 'VERIFYING'` would let the \
+         stale verdict through"
+    );
+
+    // The pre-restart verdict arrives late.
+    let fence = verify_parent(&storage, "tsk_retry", 1, TaskState::Completed).unwrap();
+    assert_eq!(
+        fence,
+        Fence::Refused(FenceLoss::StaleGeneration {
+            presented: 1,
+            current: 2
+        }),
+        "a verdict from a superseded generation must be refused with both numbers"
+    );
+    assert_eq!(
+        task_state(&storage, "tsk_retry"),
+        current,
+        "the refused verification must leave the row byte-for-byte as it was"
+    );
+
+    // The generation that IS current settles it, so the refusal above was the
+    // generation fence and not a task that could never be verified.
+    let fence = verify_parent(&storage, "tsk_retry", 2, TaskState::Completed).unwrap();
+    assert!(fence.is_applied(), "{fence:?}");
+    assert_eq!(task_state(&storage, "tsk_retry").0, TaskState::Completed);
+}
+
+/// The state CAS half, on a task that was never verified. A verdict presented
+/// against a task in any other state loses, and losing is not an error.
+#[test]
+fn a_verification_against_a_task_that_is_not_verifying_is_refused() {
+    let (_root, storage) = storage();
+    seed_session(&storage);
+    create_task(&storage, &spec("tsk_live", None), TaskState::Queued);
+
+    let parent = assignment("tsk_live", "tatt_l1", 1);
+    assert!(dispatch(&storage, parent.clone()).is_applied());
+    let before = task_state(&storage, "tsk_live");
+    assert_eq!(before.0, TaskState::Claimed);
+
+    let fence = verify_parent(&storage, "tsk_live", 1, TaskState::Completed).unwrap();
+    assert_eq!(
+        fence,
+        Fence::Refused(FenceLoss::LostRace),
+        "the generation is current and the task is not terminal, so the state CAS \
+         is what refused"
+    );
+    assert_eq!(task_state(&storage, "tsk_live"), before);
+
+    // And once it IS in VERIFYING the same call applies — same assignment, same
+    // generation, one state apart.
+    assert!(
+        record_advancing(
+            &storage,
+            &parent,
+            WorkerStatus::Partial,
+            TaskState::Claimed,
+            TaskState::Verifying
+        )
+        .is_applied()
+    );
+    assert!(release(&storage, &parent));
+    assert!(verify_parent(&storage, "tsk_live", 1, TaskState::Completed)
+        .unwrap()
+        .is_applied());
+    assert_eq!(task_state(&storage, "tsk_live").0, TaskState::Completed);
+}
+
+/// The `TASK_TERMINAL_STATES` guard, with a real terminal row rather than a
+/// comment about one. `state = 'VERIFYING'` already refuses a `COMPLETED` task,
+/// so the guard is belt-and-braces — and the read-back is what names the
+/// refusal as `Terminal` instead of `LostRace`.
+#[test]
+fn a_verification_against_a_terminal_task_is_refused() {
+    let (_root, storage) = storage();
+    seed_session(&storage);
+    create_task(&storage, &spec("tsk_settled", None), TaskState::Queued);
+
+    let parent = assignment("tsk_settled", "tatt_s1", 1);
+    assert!(dispatch(&storage, parent.clone()).is_applied());
+    assert!(record(&storage, &parent, WorkerStatus::Succeeded).is_applied());
+    assert!(release(&storage, &parent));
+    let terminal = task_state(&storage, "tsk_settled");
+    assert_eq!(terminal.0, TaskState::Completed);
+
+    let fence = verify_parent(&storage, "tsk_settled", 1, TaskState::Failed).unwrap();
+    assert_eq!(
+        fence,
+        Fence::Refused(FenceLoss::Terminal),
+        "a terminal row is frozen, and the refusal says so"
+    );
+    assert_eq!(task_state(&storage, "tsk_settled"), terminal);
+}
+
+/// The vocabulary is enforced in Rust, before the statement runs, and loudly.
+/// `CANCELLED` is in this list on purpose: it is terminal, so it would also be
+/// refused by the SQL — the point is that it is refused as a CALLER mistake,
+/// not as a race somebody should retry.
+#[test]
+fn verify_parent_refuses_a_state_outside_its_vocabulary() {
+    let (_root, storage) = storage();
+    seed_session(&storage);
+    create_task(&storage, &spec("tsk_vocab", None), TaskState::Queued);
+
+    let parent = assignment("tsk_vocab", "tatt_o1", 1);
+    assert!(dispatch(&storage, parent.clone()).is_applied());
+    assert!(
+        record_advancing(
+            &storage,
+            &parent,
+            WorkerStatus::Partial,
+            TaskState::Claimed,
+            TaskState::Verifying
+        )
+        .is_applied()
+    );
+    assert!(release(&storage, &parent));
+
+    // Everything `Verifying ->` allows except the two this writer settles
+    // (`tasks/contract.rs:320`), plus the state itself.
+    for to in [
+        TaskState::Running,
+        TaskState::Queued,
+        TaskState::RetryPending,
+        TaskState::Blocked,
+        TaskState::Cancelled,
+        TaskState::Verifying,
+    ] {
+        let refused = verify_parent(&storage, "tsk_vocab", 1, to)
+            .expect_err("a state outside the vocabulary must not be written");
+        assert!(
+            matches!(refused, StorageError::Invariant(_)),
+            "{to} must be refused as a caller mistake, got {refused:?}"
+        );
+    }
+    assert_eq!(
+        task_state(&storage, "tsk_vocab").0,
+        TaskState::Verifying,
+        "a refused `to` writes nothing at all"
+    );
+
+    // The two it does settle, one after the other on a fresh row each.
+    assert!(verify_parent(&storage, "tsk_vocab", 1, TaskState::Completed)
+        .unwrap()
+        .is_applied());
+    assert_eq!(task_state(&storage, "tsk_vocab").0, TaskState::Completed);
+}
+
 
 // ---------------------------------------------------------------------------
 // 7. The graph store.

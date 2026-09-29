@@ -34,6 +34,7 @@
 //! rather than smuggled through a `Weak` that would be unset for every caller
 //! that is not the host.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -41,7 +42,9 @@ use serde_json::json;
 
 use crate::bootstrap::error::AppError;
 use crate::facade::AgentFacade;
-use crate::delegation::{ChildPlan, DelegationConfig, DelegationError, DelegationPlan};
+use crate::delegation::{
+    ChildPlan, DelegationConfig, DelegationError, DelegationPlan, RolePolicy, SPAWN_SUBAGENT,
+};
 use wind_adapters::persistence::{
     DelegationRecoveryReport, DelegationSnapshot, WorkerResultRow,
 };
@@ -251,15 +254,13 @@ impl AgentFacade {
                 "a delegation plan must hold at least one task".to_string(),
             ));
         }
-        let config = DelegationConfig {
-            scheduler: SchedulerConfig {
-                max_workers: max_workers.max(1),
-                ..SchedulerConfig::default()
-            },
-            workspace_root: workspace_root.to_path_buf(),
-            ..DelegationConfig::default()
-        };
         let declared: Vec<TaskId> = tasks.iter().map(|task| task.task_id.clone()).collect();
+        let roots: Vec<TaskId> = tasks
+            .iter()
+            .filter(|task| task.parent.is_none())
+            .map(|task| task.task_id.clone())
+            .collect();
+        let config = delegation_config(workspace_root, max_workers, &roots);
         let plan = DelegationPlan::new(
             session_id.clone(),
             tasks.into_iter().map(DelegatedTask::into_plan).collect(),
@@ -429,6 +430,65 @@ impl AgentFacade {
             .map_err(map_delegation_error)?
             .requested)
     }
+}
+
+/// The [`DelegationConfig`] every `delegate` call opens its plan with.
+///
+/// `pub` because the choice of roles is a decision an operator reads, and a
+/// decision nobody can name is a decision nobody re-checks. The test that
+/// proves `submit_child` is reachable uses this function, not a hand-built
+/// config, so it tests what production builds.
+///
+/// `roots` are the tasks of the plan with no parent — the only ones
+/// [`DelegationConfig::root_grants`] is ever consulted for.
+pub fn delegation_config(
+    workspace_root: &Path,
+    max_workers: usize,
+    roots: &[TaskId],
+) -> DelegationConfig {
+    let mut root_grants: BTreeMap<TaskId, Vec<String>> = BTreeMap::new();
+    for root in roots {
+        root_grants.insert(root.clone(), vec![SPAWN_SUBAGENT.to_string()]);
+    }
+    DelegationConfig {
+        scheduler: SchedulerConfig {
+            max_workers: max_workers.max(1),
+            ..SchedulerConfig::default()
+        },
+        workspace_root: workspace_root.to_path_buf(),
+        role_policies: spawn_capable_roles(),
+        root_grants,
+        ..DelegationConfig::default()
+    }
+}
+
+/// Who is allowed to fork a sub-agent of its own.
+///
+/// `RolePolicy::default()` is `read_only()`, and an absent role resolves to it
+/// (`DelegationConfig::policy`), so an EMPTY `role_policies` made
+/// [`RolePolicy::may_spawn`] constant-false in production and
+/// `DelegationRuntime::submit_child` refused every role. Fail-closed is the
+/// right default for a role nobody thought about; a fan-out needs it to stop
+/// being the answer for everyone.
+///
+/// * **Integrator may spawn.** Forking is what an integrator is for: it is the
+///   only role that outlives the children it started, so it is the only one
+///   whose verdict can be about the whole subtree.
+/// * **Implementer may not.** An implementer that forks another implementer puts
+///   work in the tree that nobody above it will look at. `max_depth`
+///   (`SchedulerConfig::default` = 8) bounds the recursion but is a number, not
+///   a judgement, and nothing in production needs an implementer to fork.
+/// * **Verifier may not, ever.** A verifier that forks an implementer writes the
+///   code it exists to check, and the role separation stops being a boundary.
+///
+/// `grants` stays empty on every role: `derive_grants` intersects the parent's
+/// set with the role's, so an empty list hands down nothing, and
+/// `SPAWN_SUBAGENT` survives on the role's own `may_spawn` alone
+/// (`delegation/tree.rs:21`) — when the parent granted it, which only roots do.
+fn spawn_capable_roles() -> BTreeMap<WorkerRole, RolePolicy> {
+    let mut policies = BTreeMap::new();
+    policies.insert(WorkerRole::Integrator, RolePolicy::read_only().spawning());
+    policies
 }
 
 /// A delegation refusal is a rejected command, not an internal fault, and the

@@ -309,6 +309,118 @@ impl DelegationWriter {
         )?))
     }
 
+    /// The one durable transition a PARENT's own verification settles, and it is
+    /// not [`DelegationWriter::advance_state`]: a parent's assignment is
+    /// `RELEASED` at terminal commit (`delegation/core.rs:203`), so the
+    /// `state = 'ACTIVE'` half of `advance_state` can never hold for it.
+    ///
+    /// `ParentJoin::finish` (`agent/wind-agent/src/join/parent.rs:571-575`)
+    /// mutates the in-memory `Scheduler` only, so without this method a parent
+    /// that reached verification sits in `VERIFYING` durably forever.
+    ///
+    /// `to` is [`TaskState::Completed`] or [`TaskState::Failed`] and nothing
+    /// else. The real table allows `Verifying -> {Completed, Failed,
+    /// RetryPending, Blocked, Cancelled}` (`tasks/contract.rs:320`), and the
+    /// other three are left out on purpose: a REJECTED verdict requeues the
+    /// CHILDREN and leaves the parent in `VERIFYING` (`finish` returns
+    /// `JoinStep::Requeue` without touching the parent), and the retry the
+    /// scheduler does on a failed verdict is a TWO-hop chain
+    /// `RetryPending -> Queued` (`scheduler/dispatch.rs:742`) that a
+    /// `VERIFYING`-pinned single-hop writer cannot express. Admitting them here
+    /// would let a caller write a state no scheduler agreed to.
+    ///
+    /// An illegal `to` is an `Err`, not a `Refused`: nothing raced, the caller
+    /// asked for something this method does not do, and folding that into a
+    /// lost-race verdict is how a caller retries a verdict it never had.
+    ///
+    /// # The fence
+    ///
+    /// `state = 'VERIFYING'` alone is unsound. Startup recovery requeues a
+    /// leased task and the replacement is dispatched at `MAX(generation) + 1`
+    /// (`recovery.rs:49-114`), so a verifier still holding a verdict from the
+    /// pre-restart attempt would complete the re-dispatched task's row. The
+    /// presented generation must therefore still be the newest this task ever
+    /// issued.
+    ///
+    /// That is read from `task_assignments`, not from a column on `tasks`:
+    /// `UNIQUE(task_id, generation)` (0006:57) makes `MAX` well-defined, and
+    /// `dispatch` already refuses to re-issue a generation at or below the
+    /// current one (`writer.rs:157-163`), so `MAX` IS the task's current
+    /// generation. A column would be a second copy of a fact that is already
+    /// durable and unique, written by a second writer, free to drift — and
+    /// migrations 0011-0013 are released (ADR-012).
+    ///
+    /// The two generation clauses are one fact stated twice; the `EXISTS` is
+    /// what makes the predicate readable as "the generation this verification
+    /// was issued under still exists", and it costs one index lookup on
+    /// `UNIQUE(task_id, generation)`.
+    pub fn verify_parent(
+        &self,
+        tx: &WriteTx<'_>,
+        task_id: &TaskId,
+        verifying_generation: u64,
+        to: TaskState,
+        now: Timestamp,
+    ) -> Result<Fence> {
+        if !matches!(to, TaskState::Completed | TaskState::Failed) {
+            return Err(StorageError::Invariant(format!(
+                "verify_parent settles a parent in VERIFYING to COMPLETED or FAILED, not {}",
+                to.as_str()
+            )));
+        }
+        let changed = tx
+            .raw()
+            .execute(
+                &format!(
+                    "UPDATE tasks
+                     SET state = ?2, revision = revision + 1, updated_at = ?3
+                     WHERE task_id = ?1
+                       AND state = 'VERIFYING'
+                       AND state NOT IN ({TASK_TERMINAL_STATES})
+                       AND ?4 = (SELECT MAX(a.generation) FROM task_assignments a
+                                 WHERE a.task_id = ?1)
+                       AND EXISTS (SELECT 1 FROM task_assignments b
+                                   WHERE b.task_id = ?1 AND b.generation = ?4)"
+                ),
+                rusqlite::params![
+                    task_id.as_str(),
+                    to.as_str(),
+                    now.to_rfc3339_utc(),
+                    verifying_generation as i64,
+                ],
+            )
+            .map_err(StorageError::from)?;
+        if changed == 1 {
+            return Ok(Fence::Applied);
+        }
+        // House idiom: only a lost write pays for the read-back that names why.
+        let conn = tx.as_read();
+        let state: Option<String> = conn
+            .raw()
+            .query_row(
+                "SELECT state FROM tasks WHERE task_id = ?1",
+                rusqlite::params![task_id.as_str()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(StorageError::from)?;
+        let Some(state) = state else {
+            return Ok(Fence::Refused(FenceLoss::LostRace));
+        };
+        if TaskState::parse(&state).is_some_and(|state| state.is_terminal()) {
+            return Ok(Fence::Refused(FenceLoss::Terminal));
+        }
+        let current = self.current_generation(&conn, task_id)?;
+        Ok(Fence::Refused(if current > verifying_generation {
+            FenceLoss::StaleGeneration {
+                presented: verifying_generation,
+                current,
+            }
+        } else {
+            FenceLoss::LostRace
+        }))
+    }
+
     /// Store a worker result and, in the same transaction, apply the state
     /// advance it justifies.
     ///
