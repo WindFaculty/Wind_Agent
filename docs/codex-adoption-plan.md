@@ -182,12 +182,12 @@ cancel *đã nối* mà lệnh huỷ vẫn cưỡng ép ghi `CANCELLED` — tứ
 chỉ hỏng theo kiểu khác.
 
 **Đo latency (`infrastructure/platform/wind-platform/tests/cancel_channel_latency.rs`,
-Windows 11, build debug, 3 lần chạy ổn định):**
+Windows 11, build debug, 6 lần chạy):**
 
 | Đường | p50 | p95 | p99 | max |
 |---|---|---|---|---|
-| Round-trip trên kết nối đã mở (n=500) | 7,7–8,0 µs | 17,3–21,8 µs | 38–86 µs | 101–148 µs |
-| Kết nối lạnh + round-trip (n=40) | ~10,5 ms | ~10,7 ms | ~10,7 ms | ~10,7 ms |
+| Round-trip trên kết nối đã mở (n=500) | 7,7–16,4 µs | 17,3–26,3 µs | 32–86 µs | 101–244 µs |
+| Kết nối lạnh + round-trip (n=40) | 10,4–10,5 ms | 10,7–10,8 ms | 10,8–10,9 ms | 10,8–10,9 ms |
 
 Kết quả quan trọng nhất: **kết nối lạnh đều đặn ~10,5 ms ở mọi phân vị** — đây
 không phải tranh chấp. Nó là `NamedPipeClient::connect` lùi 10 ms cố định khi
@@ -195,8 +195,17 @@ gặp `ERROR_FILE_NOT_FOUND` rồi thử lại (`infrastructure/platform/wind-pl
 Bản đo đồng bộ (server đã đứng trong `accept`) mới lộ ra điều này; bản đo
 không đồng bộ ra phân vố nhị phân, p50 41 µs, dễ đọc nhầm thành "rẻ".
 
+**Số nào đáng tin — và đây là đính chính so với bản nháp trước.** Bản nháp ghi
+"3 lần chạy ổn định" cho cả hai hàng. Ba lần chạy lại 2026-09-30 cho thấy
+chỉ một hàng giữ được: **kết nối lạnh**, vì nó là một `sleep(10ms)` cộng phần
+trăm µs nên phẳng (10,37 / 10,50 / 10,54 ms). Hàng **kết nối đã mở** là đo việc
+thật và p50 của nó **nhảy 7,7 → 16,4 µs**, hơn gấp đôi, giữa các lần chạy trên
+cùng máy. Đừng trích nó ra làm hằng. Cái đọc được từ hàng đó là *thứ tự* —
+~10 µp so với ~10 ms — chứ không phải giá trị tuyệt đối.
+
 Hệ quả cho P2.1: **transport không phải kẻ quyết định hằng grace.** Kênh dài
-hạn tốn ~20 µp; kênh mở-mới-tắt tốn ~10,5 ms trước khi gửi được byte đầu. Hằng
+hạn tốn ~10 µp (thứ tự, không phải hằng — xem đính chính trên); kênh
+mở-mới-tắt tốn ~10,5 ms trước khi gửi được byte đầu. Hằng
 grace phải đến từ **thời gian unwind** (từ `token.cancel()` đến lúc model stream
 dừng thật), không phải từ pipe.
 
@@ -477,7 +486,14 @@ grace" không phải chỉnh một con số, mà là **tạo ra** chỗ đọc n
 
 `runtime/wind-runtime/tests/p04_cancel_unwind.rs`. Bốn nhánh, n=20 mỗi nhánh,
 Windows 11, build debug, một lần chạy tuần tự. Đo từ lúc `CancelToken::cancel()`
-trả về tới lúc turn **đã terminal trên đĩa** (không phải "được báo là xong"):
+trả về tới lúc turn **đã terminal trên đĩa** (không phải "được báo là xong").
+
+**Bảng dưới đo *trước* khi P2.1c dựng cancel bridge.** Không phải chi tiết trang
+sức: nó là phép đo chứng minh lát 50 ms của `attempt.rs` (nay là `:208-210`) nằm
+*trên* đường huỷ, và chính phép đo đó là lý do bridge được dựng. Bridge đã nằm
+trong `HEAD`; số *sau* bridge được ghi ngay trong
+`services/router/wind-model/src/application/attempt.rs:126-134`
+(`cross_thread` p50 67.25 ms → 10.87 ms). Đọc bảng này như số hiện tại là đọc sai.
 
 | Nhánh | p50 | p95 | p99 | max |
 |---|---|---|---|---|
@@ -491,21 +507,50 @@ mọi nhánh. Nhánh `hot_thread` sinh ra để phân biệt "có thread thứ h
 dựng thread": nó ra 68.10 ms so với 67.25 ms của `cross_thread`, tức **chi phí là
 thread chạy song song, không phải thời gian dựng thread**.
 
+**Đo lại 2026-09-30 trên `HEAD` sau bridge**, hai lần chạy liên tiếp cùng máy:
+
+| Nhánh | p50 (lần 1) | p50 (lần 2) | max (lần 1) | max (lần 2) |
+|---|---|---|---|---|
+| `armed` | 7.10 ms | 6.89 ms | 7.53 ms | 8.07 ms |
+| `in_flight` | 17.13 ms | 17.17 ms | 22.50 ms | 22.61 ms |
+| `cross_thread` | 16.45 ms | 16.65 ms | 22.33 ms | 22.31 ms |
+| `hot_thread` | 16.41 ms | 16.52 ms | 22.57 ms | 21.83 ms |
+
+Hai kết luận từ bảng này, và kết luận thứ nhất không dễ chịu:
+
+* **`armed` không tái lập.** 1.33 ms ở bảng trên, ~6.9 ms ở đây, cùng mã, cùng máy.
+  Nhánh này không đi qua bridge — cờ đã bật trước khi turn chạy — nên chênh lệch
+  không đến từ thay đổi nào trên đường huỷ; nó là nhiễu của máy. Hệ quả thẳng:
+  **đừng trích hai chữ số p50 ra làm hằng.** Cái đọc được từ bài test này là thứ
+  tự giữa các nhánh, không phải giá trị tuyệt đối.
+* **`cross_thread` và `hot_thread` vẫn dính nhau** (16.4 vs 16.5, chênh dưới
+  0.2 ms — nhỏ hơn nhiễu), nên kết luận "chi phí là thread chạy song song, không
+  phải thời gian dựng thread" vẫn đúng *sau* bridge. Phần bàn giao cờ vẫn chỉ
+  11–12 µs ở hai nhánh đó.
+
 Nguyên nhân phần dư không nằm ở chỗ nào đoán được, mà ở một hằng:
-`services/router/wind-model/src/application/attempt.rs:121-122` —
+`services/router/wind-model/src/application/attempt.rs:208-210` —
 `rx.recv_timeout(remaining.min(Duration::from_millis(50)))`. Vòng lặp chỉ đọc
-cờ ở đầu mỗi lượt (`:112`), nên 50 ms là trần của *thời gian phát hiện*. Trần đó
+cờ ở đầu mỗi lượt (`:200`), nên 50 ms là trần của *thời gian phát hiện*. Trần đó
 không tránh được bằng cách chờ hết: khi provider trả `Err(Cancelled)`,
-`attempt.rs:82-88` **cố ý không gửi event terminal**, nên không có gì đánh thức
+`attempt.rs:91-96` **cố ý không gửi event terminal**, nên không có gì đánh thức
 lát `recv_timeout`. Đây chính là nửa "bọc `ModelPort::stream`" mà P2.1 yêu cầu.
+
+> Ba dòng dẫn `attempt.rs:121-122`, `:112` và `:82-88` mà bản nháp trước ghi ở
+> đoạn này đã **lỗi thời**: khối comment P2.1c chèn vào giữa file đã dịch chúng.
+> Số đúng ở `HEAD` lần này là `:208-210`, `:200` và `:91-96`, đã mở ra đọc.
 
 Hai ghi chú về code, đều đọc từ file:
 - `CancelToken::wait_timeout` **có sẵn** (`core/kernel/wind-kernel/src/cancellation.rs:70-85`,
   có `Condvar`) và `wind-model` đã re-export nó
-  (`services/router/wind-model/src/domain/cancel.rs:35-37`) — nhưng trên đường
-  stream nó **không có caller nào**. Ba tầng poll cứng: `providers/scripted.rs:243-252`
-  ngủ 10 ms/lát, `providers/openrouter.rs:422-426` ngủ 20 ms, `attempt.rs:121-122`
-  50 ms. Số đo ở trên bị chi phối bởi tầng thứ ba, không phải hai tầng đầu.
+  (`services/router/wind-model/src/domain/cancel.rs:35-37`). Bản nháp trước ghi nó
+  "không có caller nào trên đường stream" — **sai**, và sai theo đúng kiểu mà
+  `windagent-plan-citations-go-stale` ghi lại: khẳng định đó viết *trước* khi P2.1c
+  dựng bridge, rồi không được rà lại. Bridge gọi nó tại `attempt.rs:172` để chuyển
+  cờ của caller sang `worker_cancel`, và vì nó condvar nên **thức ngay khi có tín
+  hiệu** — không phải 50 ms. Ba tầng poll cứng vẫn còn nguyên
+  (`providers/scripted.rs:243-252` ngủ 10 ms/lát, `providers/openrouter.rs:422-426`
+  ngủ 20 ms), và chúng mới là thứ chi phối số đo *sau* bridge.
 - `assert` trong `p04_cancel_unwind.rs` cố ý **chỉ** chặn trần 5 s, không chặn
   phân phối. Cổng latency trên máy CI dùng chung là cách tự tạo flake; giá trị của
   bài test là con số nó in ra, và hằng grace được đọc tay từ đó.
@@ -537,6 +582,11 @@ không nhanh. Nguyên nhân: đường spawn + observer + ngủ 100 ms mất g�
 Đúng hình dạng lý thuyết: chờ tới hết lát 50 ms của `launcher.rs:137`, cộng
 ~13–15 ms cho `TerminateJobObject` và vòng dọn `:159-169`. Con số này là **65 ms
 tệ nhất quan sát được, không phải trần** — trần trong code vẫn là 5 s.
+
+Đo lại 2026-09-30 sau khi commit `f58dfa6`, ba lần chạy: p50 **31.1 / 33.7 /
+35.6 ms**, max **61.6 / 66.0 / 67.6 ms**. Cùng hình dạng, lệch ~10% — cùng một loại
+nhiễu máy như `armed` ở T.8.1. Đủ để nhắc: đây là **số đo của một lần chạy trên một
+máy**, không phải hằng.
 
 Một giới hạn phải nói thẳng: tiến trình con trong bài này là `cmd /C ping -n 40`,
 **không phải `cargo test` thật**. Nó cùng cơ chế (Job Object, kill-on-close, kill
@@ -2592,7 +2642,7 @@ thuộc** — mỗi hạng mục chỉ mở được khi hạng trước có b�
 | P0.1 | Pin SHA đầy đủ cả hai repo vào đầu tài liệu này | SHA có trong tài liệu | ~~0,5 ngày~~ → **XONG** (kiểm lại 2026-09-30: `d592aa05…` **tồn tại thật** — `git cat-file -t` → `commit`, resolve ra `d592aa0 feat(delegation): verify cha ben vung + mo kha may may_spawn`. Đầu tài liệu dòng 6–13 pin cả hai repo và ghi rõ đây là SHA **nền**, không phải HEAD) |
 | P0.2 | Nối `mark_streaming`; định nghĩa `first_token_at` = **first visible content event** | `ttft_coverage > 90%` — **ĐẠT: 17/17 run đã nối cột** (mẫu số `COMPLETED`; kém nhất 93,3%, đa số 100%). Con số gộp toàn corpus (19,0%) **không dùng được** — trộn 37 run binary chưa nối với 17 run đã nối, và không run nào rơi vào khoảng giữa. TTFT p50 6,9 s, p95 78,0 s *nearest-rank n = 57*, max 216,9 s, **0** vượt 300 s. Xem T.17 §17.4 và §17.7 | ~~1–2 ngày~~ → **XONG** (cổng đo lại theo `COMPLETED` và `met` tính thật, commit `688ff93`; còn tồn đọng một **quan sát**: `first_token_at IS NULL` nay giải mã được thành "model chỉ sinh reasoning rồi bị cắt ở trần" — chế độ hỏng chưa có tên) |
 | P0.3 | Lưu baseline có thể tái chạy: **fix `.gitignore`** | Cổng **đã viết ngược chiều**, đã sửa: `git check-ignore` phải trả **1** cho `benchmark_runs/harness/wind_harbor/wind_agent.py` (muốn track) và **0** cho `benchmark_runs/terminal_bench_2_1/compare_20260928` (muốn ignore). Xem T.2 mục 3 | **CỔNG ĐẠT, VIỆC CÒN DỞ** — vá `.gitignore` xong (hai tầng, commit `2b18f25`), đo lại 2026-09-30: `1/1` và `0/1`, cả hai đúng. Nhưng 24 file harness vẫn **chưa commit**, nên baseline vẫn chưa nằm trong bản theo; chốt P0.3 khi đợt commit gộp chạy xong |
-| P0.4 | Trace đường truyền cancel cross-process thật; **chốt hằng grace sau khi đo** | Có bản đồ 3 đường cancel + đo latency trên Windows | **CỔNG ĐẠT, CÒN 1 VIỆC** — bản đồ 3 đường ở T.4; đo ở T.8 (unwind p50 `armed` 1,33 ms, cây tiến trình p50 32,5–33,1 ms); hằng đã chốt: `POLLER_JOIN_GRACE = 500 ms` tại `agent/wind-agent/src/cancellation/in_flight.rs:94` (đọc lại 2026-09-30, đúng như §0.1 dẫn). **Nhưng hai file test đo — `runtime/wind-runtime/tests/p04_cancel_unwind.rs` và `infrastructure/platform/wind-platform/tests/cancel_kill_latency.rs` — chưa hề được commit**, nên phép đo chưa nằm trong bản theo. Chốt khi đợt commit gộp chạy xong |
+| P0.4 | Trace đường truyền cancel cross-process thật; **chốt hằng grace sau khi đo** | Có bản đồ 3 đường cancel + đo latency trên Windows | **CỔNG ĐẠT** — bản đồ 3 đường ở T.4; đo ở T.8; hằng đã chốt: `POLLER_JOIN_GRACE = 500 ms` tại `agent/wind-agent/src/cancellation/in_flight.rs:94` (đọc lại 2026-09-30, đúng như §0.1 dẫn). **Ba file test đo đã commit** (`f58dfa6`): `runtime/wind-runtime/tests/p04_cancel_unwind.rs`, `infrastructure/platform/wind-platform/tests/cancel_kill_latency.rs`, `cancel_channel_latency.rs`; 5 test xanh. Số trong bảng T.8.1 phải đọc cùng nhãn "trước bridge" của nó — xem T.8.1 |
 | P0.5 | **Sửa build musl**: `wind-capture` thành dep target Windows của `wind-runtime`, gate `mod course` theo `cfg(windows)` | `cargo build --release --target x86_64-unknown-linux-musl -p wind-cli` xanh từ một checkout sạch, và `first_token_at` ghi được trên binary đó (`ttft_coverage > 0`) | **đạt** trong worktree (cross-compile `Finished release` 2m46s, artifact 21.692.024 B, `ttft_coverage = 0,846`) — về **Windows**: `cargo check -p wind-runtime --locked --all-targets --features system-gates` xanh 38,05 s, `wind-capture`/`wasapi`/`windows-capture` vẫn vào danh sách build ⇒ `cfg(windows)` giữ nguyên module `course` và cả 30 test gated đều compile. **Đã commit `6d93a71`** |
 
 > **Đã đo một nửa, và nửa đó làm đảo thứ tự của P2.1.** Bản đồ 3 đường cancel
