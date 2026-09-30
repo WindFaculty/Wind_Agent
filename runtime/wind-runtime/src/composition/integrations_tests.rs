@@ -216,3 +216,80 @@ fn a_sidecar_the_build_script_writes_is_accepted_and_a_bom_is_not() {
         }
     }
 }
+
+/// The regression behind `approval_spent`: a tool that declares two resources
+/// is dispatched under ONE approval token, and the token is spent once.
+///
+/// `capture.start` declares both `screen` and `recording`. Before the fix the
+/// first requirement spent the token and every later requirement of the same
+/// call was denied with "approval is expired, revoked, or already consumed" —
+/// so the tool could not be dispatched at all, approved or not.
+///
+/// The test grants the token against the FIRST requirement's own request, which
+/// is what an operator's approval produces. It is deliberately the only grant:
+/// `GrantedApprovalRegistry::grant` retains one entry per token, so a second
+/// grant for the same token is unreachable by construction. That is the shape of
+/// the bug, not a shortcut around it — the fix has to stop asking twice.
+#[test]
+fn one_approval_token_serves_every_resource_of_one_dispatch() {
+    use wind_integration_sdk::{
+        IdempotencySpec, PermissionSpec, ResourceRequirement, ResourceScope, ToolDefinition,
+        VerificationKind, VerificationSpec,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let broker = CapabilityBroker::permissive(dir.path());
+    let tool = ToolDefinition {
+        name: "capture.start".to_string(),
+        version: 1,
+        description: "start a screen recording".to_string(),
+        input_schema: serde_json::json!({"type": "object"}),
+        output_schema: serde_json::json!({"type": "object"}),
+        effect_class: wind_integration_sdk::EffectClass::NonReversibleUnknown,
+        resources: vec![
+            ResourceRequirement::new("screen", "screen-0", ResourceScope::Shared),
+            ResourceRequirement::new("recording", "clip-0.mp4", ResourceScope::Shared),
+        ],
+        timeout_ms: 1_000,
+        cancelable: true,
+        idempotency: IdempotencySpec::keyed("capture_revision"),
+        verification: VerificationSpec::new(VerificationKind::ArtifactReopen, "recording"),
+        compensation: None,
+        permissions: PermissionSpec::new(&["screen:capture", "file:write"]),
+    };
+    let arguments = serde_json::json!({
+        "capture_revision": "rev-1",
+        "approval_id": "apr_capture_1",
+    });
+
+    // The approval the operator would have granted: the token bound to the
+    // first requirement's capability, its canonical resource, and the arguments
+    // as they stand before dispatch.
+    let screen = wind_security::CapabilityRequest::new(
+        "integration:capture.start".to_string(),
+        wind_security::Capability::ScreenCapture,
+        wind_integration_host::gate::canonical_resource("screen", "screen-0").unwrap(),
+        arguments.clone(),
+    )
+    .with_session("iop_capture")
+    .with_task("att_capture");
+    broker
+        .approvals()
+        .grant("apr_capture_1", &screen, 60);
+
+    let grants = grants_for(&broker, &tool, &arguments, "iop_capture", "att_capture")
+        .expect("one token must cover every resource of the same dispatch");
+    assert_eq!(
+        grants.grants.len(),
+        2,
+        "both resources are still granted: {grants:?}"
+    );
+
+    // The token is single-use and it is now gone, so a second dispatch of the
+    // same call finds nothing to verify.
+    let replay = grants_for(&broker, &tool, &arguments, "iop_capture", "att_capture");
+    assert!(
+        replay.is_err(),
+        "a spent token must not authorize a second dispatch, got {replay:?}"
+    );
+}

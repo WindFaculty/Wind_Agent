@@ -701,6 +701,17 @@ fn grants_for(
         )));
     }
     let mut grants = Vec::new();
+    // One approval token authorizes one dispatch, but a tool may declare several
+    // resources and the broker's `consume_approval` is single-use. Without this
+    // the first requirement spends the token and every later requirement of the
+    // same call fails with "already consumed", which made `capture.start` — it
+    // declares both `screen` and `recording` — impossible to dispatch at all.
+    //
+    // The token is dropped from the arguments after the broker has accepted it,
+    // so later requirements are decided by policy alone. Nothing widens: the
+    // grant is already gone from the registry, so a second call finds no token
+    // to verify and no grant to consume.
+    let mut approval_spent = false;
     for requirement in &tool.resources {
         let capability = match requirement.kind.as_str() {
             "file" | "binary_asset" | "blend_file" | "asset_file" => match tool.effect_class {
@@ -750,16 +761,36 @@ fn grants_for(
                 ))
             })?,
         };
+        // The first requirement verifies the token; later ones see it already
+        // spent and are decided on policy alone. `approval_spent` is set only
+        // after the broker accepted the call, so a denied first requirement
+        // still fails the whole dispatch.
+        let mut scoped = arguments.clone();
+        if approval_spent {
+            if let Some(object) = scoped.as_object_mut() {
+                object.remove("approval_id");
+                object.remove("approval_token");
+            }
+        }
         let request = wind_security::CapabilityRequest::new(
             format!("integration:{}", tool.name),
             capability,
             resource,
-            arguments.clone(),
+            scoped,
         )
         .with_session(operation_id)
         .with_task(attempt_id);
         match broker.authorize_request(&request) {
-            Ok(_) => {}
+            Ok(_) => {
+                if !approval_spent
+                    && arguments
+                        .get("approval_id")
+                        .or_else(|| arguments.get("approval_token"))
+                        .is_some()
+                {
+                    approval_spent = true;
+                }
+            }
             Err(wind_security::BrokerError::ApprovalRequired { reason: _, .. })
                 if requirement.optional =>
             {
