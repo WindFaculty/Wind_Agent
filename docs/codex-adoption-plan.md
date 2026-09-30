@@ -2094,6 +2094,21 @@ Kết luận: một turn `chat` hiện tại **không đi tới được nhánh 
 mutation**. Đó là lý do vế "chat phát lại tool call" của T.14 không thành lập, và
 cũng là lý do `AfterToolEffect` **không nổ** trên canary.
 
+> **ĐÍNH CHÍNH PHẠM VI (2026-09-30): kết luận trên chỉ đúng cho `chat`.**
+> Nhánh `coding_step = true` **có sống trong production**, và tôi đã từng đoán
+> ngược lại trước khi mở đọc. Ba mắt xích, đều đã mở và đọc:
+>
+> | mắt xích | `file:line` |
+> |---|---|
+> | coding loop truyền `coding_step = true` | `agent/wind-agent/src/execution/execution_loop/step.rs:172` |
+> | composition **dựng** loop: `CodingLoop::new(...)`, giữ ở `pub coding` | `runtime/wind-runtime/src/composition/tooling.rs:380`, `:270` |
+> | facade **gọi** nó: `self.core.tooling.coding.run(...)` | `runtime/wind-runtime/src/facade/agents.rs:253`, `:417`, `:689` |
+>
+> Nên vế ngăn `chat` phát lại tool call **không đại diện cho toàn bộ sản phẩm**.
+> Benchmark Terminal-Bench đi qua `chat`, nên nó **về nguyên tắc không quan sát
+> được** rủi ro mà P2.2 nêu — không phải vì rủi ro không có, mà vì phép đo nằm
+> ngoài đường đi của nó. Đây là dạng lệch phạm vi đo đã gặp ở §17.2 (Lỗi A/B/C).
+
 > **Một claim của sub-agent là sai, tôi đã tự kiểm và ghi lại vì nó lọt vào tài liệu
 > khác.** `p2_2_effect_dedup_probe.rs:209` viết `execute_tool_batch` là *"the sole
 > caller of `ToolDispatch::dispatch_call`*. Sai: `verification/runner.rs:129` là
@@ -2103,21 +2118,36 @@ cũng là lý do `AfterToolEffect` **không nổ** trên canary.
 > không dispatch gì cả"*.
 
 Vậy **vế nào của T.14 còn là việc**: cột dấu vết effect trên hàng `request`, và
-một bộ chặn ở mức tool call. Trạng thái là **quyết định treo**, không phải "còn 1–2
-ngày" — phần việc không còn bị key chặn, nó còn lại vì **chưa ai quyết có dựng hay
-không**.
+một bộ chặn ở mức tool call.
+
+**Quyết định (2026-09-30, đã chốt — người dùng giao quyền hoàn thiện mà không hỏi):
+DỰNG.** Lập luận, theo đúng thứ tự sức mạnh:
+
+1. **Nhánh có sống trong production** (bảng ba mắt xích ở trên). Dựng chặn cho một
+   nhánh chết là lãng phí; dựng cho một nhánh sống là thu hẹp đúng chỗ hở.
+2. **Phép đo hiện tại không thấy được rủi ro này.** `lost_work_turns = 0` được đo trên
+   Terminal-Bench, mà Terminal-Bench đi qua `chat`. Cổng xanh **không** phải bằng
+   chứng rằng cơ chế chống phát lại effect hoạt động — nó chỉ nói rằng trên một đường
+   đi mà vấn đề không xảy ra. Gọi cổng đó là bằng chứng cho cơ chế là **tự lừa mình**.
+3. **Không dựng thì rủi ro chỉ chờ một thay đổi dây chuyền.** Chỉ cần ai đó nối
+   `coding` vào một entry point thứ hai là lỗ hổng mở ra, và không có gì chặn.
+
+Điều này **không** có nghĩa P2.2 nên chen ngang P0/P1. Thứ tự đúng: làm nó **sau
+P1**, và làm nó ở **đường `coding`**, vì đó là nơi rủi ro nằm. Một probe trên `chat`
+sẽ **xanh giả** — đó chính là cái bẫy mà `p2_2_effect_dedup_probe.rs:28-31` đã
+tự cảnh báo bằng dòng chữ *"NOT RUN"*.
 
 #### 17.9 Trạng thái cổng sau T.17
 
 | cổng | trước | sau |
 |---|---|---|
-| `lost_work_turns = 0` | "bị key chặn, chưa đo" | **đo rồi, đạt** — `eligible 161, value 0, met: true` (`gates.json:7-12`). Còn thiếu ≥3 lần chạy, và 12 task hôm nay là lần 1. |
+| `lost_work_turns = 0` | "bị key chặn, chưa đo" | **đo rồi, đạt** — `eligible 191, value 0, met: true` (`gates.json`, sinh lại 2026-09-30; bản in cũ ghi 161). Còn thiếu ≥3 lần chạy, và campaign 12 task `mimo12-r1-20260930` là lần 1. |
 | `ttft_coverage > 90%` | "chưa có cột, không đo được" | **ĐẠT — 17/17 run đã nối cột** (mẫu số `COMPLETED`, commit `688ff93`; kém nhất 93,3%, đa số 100%). Con số gộp 19,0% trên toàn corpus là **vô nghĩa**: nó trộn 37 run binary chưa nối cột (0%) với 17 run đã nối. Ngày 2026-09-30 gộp ra 82,5% nhưng quy hết 66 request hụt: 50 + 13 thuộc hai run đối chứng `7164cf4`, 3 thuộc HEAD. Loại 63 → **311/314 = 99,0%**. Ba request còn lại là reasoning bị cắt ở trần, đúng theo thiết kế `model_step.rs:311-319`. Xem §17.7 |
 | TTFT trong ngân sách 300 s | "chưa đo" | max 216,9 s, **0** vượt. |
 | `tool_call_id` lặp | "chưa biết `chat` tái vào có lặp không" | **0 lặp** trên 3298 / 3236 / 2699 dòng, `databases_with_repeats: []` (`tool_call_id_repeats.json`). Tiền đề thiết kế của vế 3 **đã đo**. |
 | `precondition_repeat_rate` | "bị key chặn" | **Đỏ khi gộp: 0,130** (13/100) — nhưng **87/100 sự kiện đến từ ba run cũ** (`p43-abs-path` 68, `p37-union-30` 13, `p37-union-smoke` 6), và `p43-abs-path` chính là run dùng chẩn đoán lỗi absolute path, nên 68 lỗi đó là triệu chứng của bug **đã sửa**. Theo ngày: 09-16 = 0,318; 09-27 = 0,097; **09-30 = 0,000**. Bỏ ba run cũ: 0,077. **Không kết luận "đạt"** — n=2 không đủ lập tỉ lệ. Đây là **nợ đo**, không phải bug đỏ. Xem §3 mục 2 |
 | `stale_overwrite_incidents` | "bị key chặn" | `value: null` vì corpus có **0 dòng** `file_checkpoints` — `"không quan sát được"`, **không** phải `"đạt"`. |
-| `cost_per_success` | "bị key chặn" | `cost_usd 0,0147666` trên 2751 dòng usage, nhưng `value: null` vì **không có task nào đạt** để lấy mẫu số. Vướng là tử số bằng 0, không phải key. |
+| `cost_per_success` | "bị key chặn" | `cost_usd 0,0148` trên **3121** dòng usage (bản in cũ: 0,0147666 trên 2751 — `gates.json` đã sinh lại 2026-09-30), nhưng `value: null` vì **không có task nào đạt** để lấy mẫu số. Vướng là tử số bằng 0, không phải key. |
 | OpenRouter | (không nhắc) | **đã đóng** — 0 bản ghi `xiaomi`, chết trước network. |
 
 Dòng tóm lại: **không cổng nào còn bị key chặn.** Cái còn lại là cổng đỏ thật
@@ -2534,7 +2564,7 @@ liệu không lường trước. Không cần benchmark để biết là sai.
 | # | Việc | Cổng | Ước lượng |
 |---|---|---|---|
 | P2.1 | Cancellation: nối kênh, bọc `ModelPort::stream`, đặt grace đo được | Interrupt p95 trên cây thật; test dừng `cargo test` dài | **Ước lượng lại sau P0.4** |
-| P2.2 | **Recovery** (mới tách ra): phân biệt request retry được vs đã có effect; resume không lặp effect | Test lỗi tại **từng điểm commit** (**đã đủ 14/14**); `lost_work_turns = 0` — **đã đạt** `eligible 161, value 0, met: true` (`gates.json:7-12`), còn thiếu **≥3 lần chạy** (campaign 12 task là lần 1) | ~~3–5 ngày~~ → ~~1–2 ngày~~ → **một quyết định thiết kế, không phải một hạng công** |
+| P2.2 | **Recovery**: phân biệt request retry được vs đã có effect; resume không lặp effect | Test lỗi tại **từng điểm commit** (**đã đủ 14/14**); `lost_work_turns = 0` — **đã đạt** `eligible 191, value 0, met: true`, còn thiếu **≥3 lần chạy** (campaign `mimo12-r1-20260930` là lần 1) | **ĐÃ CHỐT: DỰNG** (2026-09-30). Nhánh `coding_step = true` **sống trong production** — `execution_loop/step.rs:172`, dựng ở `composition/tooling.rs:380`, gọi ở `facade/agents.rs:253/417/689` — nên chặn ở `chat` là chặn nhầm chỗ. Cổng `lost_work_turns = 0` **không** phải bằng chứng cho cơ chế này vì nó đo trên đường `chat`, nơi vấn đề không phát sinh. Làm ở **đường `coding`**; probe trên `chat` sẽ xanh giả | ~~3–5 ngày~~ → **sau P1** |
 | P2.3 | Ngừng nhận kết quả đến muộn sau khi turn huỷ | Kết quả đến sau huỷ không ghi đè state đã commit | 1–2 ngày |
 | P2.4 | Tách `TerminalError` khỏi abort → `TurnComplete{error}` vs `TurnAborted{reason}` | Renderer phân biệt 2 tone; test cho cả hai | 1 ngày |
 
