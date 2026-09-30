@@ -359,7 +359,7 @@ fn g03_tool_calls_are_normalized_persisted_and_not_executed() {
 }
 
 #[test]
-fn g03_durable_turn_cancel_command_marks_turn_cancelled() {
+fn g03_durable_turn_cancel_records_a_request_and_leaves_the_state_alone() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = open(
         dir.path(),
@@ -392,10 +392,84 @@ fn g03_durable_turn_cancel_command_marks_turn_cancelled() {
         other => panic!("expected durable cancel, got {other:?}"),
     }
     let view = runtime.sessions.show(&session).unwrap();
-    assert!(view
+    let turn = view
         .turns
         .iter()
-        .any(|turn| turn.turn_id == turn_id && turn.state == TurnState::Cancelled));
+        .find(|turn| turn.turn_id == turn_id)
+        .expect("turn is in the session view");
+    // P2.1a: the cancel is recorded, the turn is not finished. Writing
+    // `CANCELLED` here from a process that does not run the turn is what left
+    // a streaming turn declared-finished; only the turn's own runner may write
+    // a terminal state.
+    assert_eq!(
+        turn.state, TurnState::Created,
+        "a cancel from another process must not finish the turn"
+    );
+    assert!(
+        turn.cancel_requested_at.is_some(),
+        "the cancel request is recorded on the turn"
+    );
+    assert_eq!(turn.cancel_reason.as_deref(), Some("user_cancel"));
+    let events = runtime.sessions.history(&session, 0, 1_000).unwrap();
+    assert!(events
+        .iter()
+        .any(|event| event.kind.as_str() == "turn.cancel_requested"));
+    assert!(
+        !events
+            .iter()
+            .any(|event| event.kind.as_str() == "turn.cancelled"),
+        "`turn.cancelled` is the runner's own terminal event, not a request"
+    );
+    runtime.shutdown().unwrap();
+}
+
+#[test]
+fn g03_a_turn_cancelled_before_it_runs_stops_at_its_first_model_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = open(
+        dir.path(),
+        scripted_config("text-basic", "scripted/main"),
+        BTreeMap::new(),
+    );
+    let session = active_session(&runtime, dir.path());
+
+    let mut payload = BTreeMap::new();
+    payload.insert("session_id", serde_json::json!(session.as_str()));
+    payload.insert(
+        "input",
+        serde_json::json!({"kind": "text", "text": "answer me"}),
+    );
+    let created = command(&runtime, CommandKind::TurnSubmit, payload);
+    let turn_id = wind_runtime::TurnId::new(created["turn_id"].as_str().unwrap()).unwrap();
+
+    // The cross-process case: the turn is requested to stop before anyone runs
+    // it. This is what `wind cancel` does against a turn another process owns.
+    runtime
+        .agents
+        .cancel_turn(&turn_id, Some("user_cancel"))
+        .unwrap();
+
+    let mut consumer = Collect::default();
+    let cancel = wind_model::domain::CancelToken::new();
+    let report = runtime
+        .agents
+        .run_turn(&turn_id, &mut consumer, &cancel)
+        .expect("the loop still returns a report, not an error");
+
+    assert!(
+        matches!(report.outcome, wind_runtime::TurnOutcome::Cancelled { .. }),
+        "a requested cancel stops the turn, got {:?}",
+        report.outcome
+    );
+    // The turn is finished by the process that was actually running it, and by
+    // the same `finalize` path every other terminal state takes.
+    let view = runtime.sessions.show(&session).unwrap();
+    let turn = view
+        .turns
+        .iter()
+        .find(|turn| turn.turn_id == turn_id)
+        .expect("turn is in the session view");
+    assert_eq!(turn.state, TurnState::Cancelled);
     let events = runtime.sessions.history(&session, 0, 1_000).unwrap();
     assert!(events
         .iter()
