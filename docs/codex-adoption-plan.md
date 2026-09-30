@@ -2091,7 +2091,34 @@ phải khiếm khuyết đã sửa.
 Bằng chứng quyết định nằm trong chính file probe:
 `apps/cli/tests/p2_2_effect_dedup_probe.rs:28-31` tự ghi *"**NOT RUN.** This file
 was written without executing it... every assertion below is a prediction derived
-from the call chain"*. Mọi dòng dưới đây thuộc loại đó:
+from the call chain"*.
+
+> **[Cập nhật 2026-09-30: file đã CHẠY lần đầu, 2/2 xanh.]** Dòng "NOT RUN" ở
+> trên **giờ sai** — nó mô tả trạng thái trước khi chạy. Lưu ý bên dưới vẫn đúng về
+> mặt phương pháp: đây là **bằng chứng đầu tiên**, không phải kết luận đã đo đạc
+> đầy đủ. Nhưng nó **có bằng chứng dương**, nên không rỗng:
+>
+> | mắt xích | kết quả chạy |
+> |---|---|
+> | `chat_never_dispatches_a_tool_call` | **xanh** — abort ở `after_tool_effect` không nổ trên `chat`, đúng như dự đoán |
+> | `reentry_after_effect_crash_does_not_dispatch_twice` | **xanh** — và đây mới là phép đo thật |
+>
+> Phép đo thật diễn ra thế này: run 1 abort **giữa lúc effect đã xảy ra và lúc
+> receipt được ghi** (`stderr` chứa `after_tool_effect`, file đã bị ghi đúng một
+> lần — `tool_operations` = 1, `COUNT(DISTINCT tool_call_id)` = 1,
+> `model_tool_calls` = 1, `tool_results` = **0**). Người dùng sửa lại file đó. Run 2
+> gửi **đúng request cũ, đúng idempotency key cũ**. Kết quả: các đếm không đổi, và
+> nội dung file vẫn là bản sửa của người dùng.
+>
+> **Điều này không lật kết luận P2.2 — nó làm kết luận sắc hơn.** Cơ chế đang có
+> **từ chối ở cấp turn**, không phải dedup ở cấp tool call: run 2 fail đúng như
+> mong đợi (*"re-entry onto a finalized turn is expected to fail closed"*). Nghĩa
+> là turn vừa chết sau effect **không resume được nữa**, thay vì resume và bỏ qua
+> cái đã xong. Đó đúng là hình dạng T.14 mô tả, giờ **có số** thay vì suy luận.
+> Cái còn thiếu vẫn nguyên vẹn: cột dấu vết effect trên hàng `request` và bộ chặn
+> mức tool call.
+
+Bảng dưới đây là **suy luận từ chuỗi gọi**, chưa phải kết quả đo:
 
 | mắt xích | `file:line` |
 |---|---|
@@ -2588,7 +2615,7 @@ liệu không lường trước. Không cần benchmark để biết là sai.
 | # | Việc | Cổng | Ước lượng |
 |---|---|---|---|
 | P2.1 | Cancellation: nối kênh, bọc `ModelPort::stream`, đặt grace đo được | Interrupt p95 trên cây thật; test dừng `cargo test` dài | **Ước lượng lại sau P0.4** |
-| P2.2 | **Recovery**: phân biệt request retry được vs đã có effect; resume không lặp effect | Test lỗi tại **từng điểm commit** (**đã đủ 14/14**); `lost_work_turns = 0` — **đã đạt** `eligible 191, value 0, met: true`, còn thiếu **≥3 lần chạy** (campaign `mimo12-r1-20260930` là lần 1) | **ĐÃ CHỐT: DỰNG** (2026-09-30). Nhánh `coding_step = true` **sống trong production** — `execution_loop/step.rs:172`, dựng ở `composition/tooling.rs:380`, gọi ở `facade/agents.rs:253/417/689` — nên chặn ở `chat` là chặn nhầm chỗ. Cổng `lost_work_turns = 0` **không** phải bằng chứng cho cơ chế này vì nó đo trên đường `chat`, nơi vấn đề không phát sinh. Làm ở **đường `coding`**; probe trên `chat` sẽ xanh giả | ~~3–5 ngày~~ → **sau P1** |
+| P2.2 | **Recovery**: phân biệt request retry được vs đã có effect; resume không lặp effect | Test lỗi tại **từng điểm commit** (**đã đủ 14/14**); `lost_work_turns = 0` — **đã đạt** `eligible 191, value 0, met: true`, còn thiếu **≥3 lần chạy** (campaign `mimo12-r1-20260930` là lần 1) | **ĐÃ CHỐT: DỰNG** (2026-09-30). Nhánh `coding_step = true` **sống trong production** — `execution_loop/step.rs:172`, dựng ở `composition/tooling.rs:380`, gọi ở `facade/agents.rs:253/417/689` — nên chặn ở `chat` là chặn nhầm chỗ. Cổng `lost_work_turns = 0` **không** phải bằng chứng cho cơ chế này vì nó đo trên đường `chat`, nơi vấn đề không phát sinh. Làm ở **đường `coding`**; probe trên `chat` sẽ xanh giả | ~~3–5 ngày~~ → **sau P1, và probe đã chạy lần đầu 2/2 xanh (2026-09-30)** |
 | P2.3 | Ngừng nhận kết quả đến muộn sau khi turn huỷ | Kết quả đến sau huỷ không ghi đè state đã commit | 1–2 ngày |
 | P2.4 | Tách `TerminalError` khỏi abort → `TurnComplete{error}` vs `TurnAborted{reason}` | Renderer phân biệt 2 tone; test cho cả hai | 1 ngày |
 
