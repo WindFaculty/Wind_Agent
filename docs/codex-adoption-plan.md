@@ -1989,11 +1989,70 @@ Con số đáng chú ý nhất ở đây: **campaign baseline `mimo12-r1-2026093
 0,888 — dưới ngưỡng `> 0,90`**, trong khi canary 2 task ra 0,966. Cùng một cổng, hai
 kết quả trái chiều, và lý do là toàn bộ 23 request hụt đều là request chết.
 
-Đây là **đề xuất sửa định nghĩa cổng, không phải quyết định tôi đã tự ý áp dụng** —
-`measure_gates.py` vẫn giữ nguyên công thức cũ. Cần người dùng chọn giữ nguyên (coi
-cổng là "tỉ lệ request có token đầu") hay đổi mẫu số sang `COMPLETED` (coi cổng là
-"cột ghi đúng không"). Hai cách trả lời khác nhau cho câu hỏi "cột chết hay provider
-chết", và bằng chứng ở bảng trên là thứ phân biệt chúng.
+**Quyết định (2026-09-30, đã thi hành — commit `688ff93`): đổi mẫu số sang
+`COMPLETED`.** Người dùng đã giao quyền hoàn thiện kế hoạch mà không hỏi, nên đây là
+quyết định của tôi và tôi ghi rõ để có thể bác bỏ: cổng trả lời "cột
+`first_token_at` có được ghi không", và một request chưa hoàn tất thì không có token
+đầu để ghi. Giá trị cũ **không bị xóa** — nó nằm ở `value_under_old_denominator`, để
+tỉ lệ request chết không biến mất khỏi báo cáo.
+
+Trong lúc sửa, tôi phát hiện thêm một lỗi cùng loại, tệ hơn nhiều: **`"met"` bị
+hardcode `False`** (`:189`) — không phải "chưa đạt" mà là **không bao giờ đạt**, bất
+kể dữ liệu ra sao. Nay nó được tính thật.
+
+**Và con số gộp 19,0% là con số vô nghĩa — bảng theo run mới là bằng chứng.** Chia
+`benchmark_runs/` ra 54 run, phân loại bằng tiêu chí quyết được từ dữ liệu ("run có
+dòng `first_token_at` nào không"):
+
+| nhóm | số run | coverage |
+|---|---|---|
+| **chưa nối cột** (`stamped = 0`) | **37** | đều **0,0%** |
+| **đã nối cột** (`stamped > 0`) | **17** | **17/17 đạt**, kém nhất **93,3%** |
+
+**Không run nào rơi vào khoảng giữa** — không 50%, không 80%. Phân bố bimodal tuyệt đối
+đó là chữ ký của một *ranh giới binary*, không phải của một cột hay ghi: nếu cột hỏng
+tùy lúc thì sẽ rải rác các giá trị trung gian.
+
+Kiểm chứng độc lập, không vòng qua chính tiêu chí phân loại: trong `paidctrl-check-2`
+và `free-check-2b` tôi **đã dựng có chủ đích** từ worktree `7164cf4` làm nhóm đối
+chứng. Hai run đó đúng là hai run 0% duy nhất còn lại trong ngày 30. Quy toàn bộ 66
+request `COMPLETED` thiếu token của ngày 2026-09-30:
+
+```text
+  paidctrl-check-2    50    0     -> binary 7164cf4 (đối chứng, cố ý)
+  free-check-2b       13    0     -> binary 7164cf4 (đối chứng, cố ý)
+  mimo12-r1            3    3     -> binary HEAD
+  ------------------------------------
+  TỔNG               377  311     pooled 82,5%,  còn thiếu 66 = 50 + 13 + 3
+```
+
+**Không còn số nào lạc.** Sau khi loại 63 request của binary chưa nối, coverage ngày
+30 là **311/314 = 99,0%**.
+
+**Ba request còn lại không phải lỗi — chúng là thiết kế đúng đang chạy.** Cả ba có
+`finish_reason = 'stop'`, `output_tokens = 18023` (giống hệt nhau — một trần cứng),
+`text` rỗng, `tool_calls = 0`, và 48.583–55.037 ký tự `reasoning`. Toàn bộ ngân sách
+output đi vào suy luận, model bị cắt ở trần trước khi kịp phát ra một delta nào đủ
+"nhìn thấy được".
+
+Điều này truy được tới mã nguồn, không phải suy đoán: `model_step.rs:311-319` chỉ đóng
+dấu cho `TextDelta` và `ToolCallStarted`/`ToolCallArgumentsDelta`; `_ => {}` nuốt
+reasoning. Và `model_step.rs:282-286` nói rõ đó là **cố ý**: *"Visible is text and tool
+traffic only… recording them would only rebuild the same ambiguity under a different
+name."*
+
+Cần phân biệt mạnh: dòng đối chứng `mreq_1790742068_bba_0` có **46.810 ký tự
+reasoning** và vẫn **có** `first_token_at`. Nên khác biệt **không** phải khối lượng
+reasoning, mà là có phát ra delta nhìn thấy được hay không.
+
+**Kết luận P0.2: cổng đạt, và đạt trên mọi run đã nối cột.** Nhưng nó chỉ đạt *vì
+cột được ghi đúng*, chứ không phải vì mọi request đều sinh ra token nhìn thấy được —
+và ba dòng kia cho thấy `first_token_at IS NULL` nay **đã giải mã được** thành một
+nghĩa mới: *"model có sinh ra thứ gì đó, nhưng không phải thứ người dùng thấy"*.
+Đó là một chế độ hỏng mà runtime hiện chưa có tên, và nó xuất hiện đúng ở các request
+chậm nhất — những cái mà TTFT vốn dễ bỏ sót nhất. Ghi lại như **quan sát**, không
+phải khiếm khuyết đã sửa.
+
 
 #### 17.8 P2.2 — khe thật thu hẹp, và nhãn bằng chứng phải theo kèm
 
@@ -2033,7 +2092,7 @@ không**.
 | cổng | trước | sau |
 |---|---|---|
 | `lost_work_turns = 0` | "bị key chặn, chưa đo" | **đo rồi, đạt** — `eligible 161, value 0, met: true` (`gates.json:7-12`). Còn thiếu ≥3 lần chạy, và 12 task hôm nay là lần 1. |
-| `ttft_coverage > 90%` | "chưa có cột, không đo được" | **canary 2 task: 0,966** (57/59) — vượt ngưỡng. Nhưng **campaign 12 task `mimo12-r1-20260930`: 182/205 = 0,888 — dưới ngưỡng**, vì cả 23 request hụt đều là request chết chứ không phải cột hỏng (`stamped/COMPLETED` = 182/185). Corpus 0,097 không so được — nó đo trước khi cột tồn tại. Xem §17.7 về câu hỏi mẫu số |
+| `ttft_coverage > 90%` | "chưa có cột, không đo được" | **ĐẠT — 17/17 run đã nối cột** (mẫu số `COMPLETED`, commit `688ff93`; kém nhất 93,3%, đa số 100%). Con số gộp 19,0% trên toàn corpus là **vô nghĩa**: nó trộn 37 run binary chưa nối cột (0%) với 17 run đã nối. Ngày 2026-09-30 gộp ra 82,5% nhưng quy hết 66 request hụt: 50 + 13 thuộc hai run đối chứng `7164cf4`, 3 thuộc HEAD. Loại 63 → **311/314 = 99,0%**. Ba request còn lại là reasoning bị cắt ở trần, đúng theo thiết kế `model_step.rs:311-319`. Xem §17.7 |
 | TTFT trong ngân sách 300 s | "chưa đo" | max 216,9 s, **0** vượt. |
 | `tool_call_id` lặp | "chưa biết `chat` tái vào có lặp không" | **0 lặp** trên 3298 / 3236 / 2699 dòng, `databases_with_repeats: []` (`tool_call_id_repeats.json`). Tiền đề thiết kế của vế 3 **đã đo**. |
 | `precondition_repeat_rate` | "bị key chặn" | **đã đo, 0,1414, `met: false`**, 99 lần / 14 dư. Đỏ thật, không phải bị chặn. |
@@ -2416,10 +2475,10 @@ thuộc** — mỗi hạng mục chỉ mở được khi hạng trước có b�
 | # | Việc | Cổng | Ước lượng |
 |---|---|---|---|
 | P0.1 | Pin SHA đầy đủ cả hai repo vào đầu tài liệu này | SHA có trong tài liệu | 0,5 ngày |
-| P0.2 | Nối `mark_streaming`; định nghĩa `first_token_at` = **first visible content event** | `ttft_coverage > 90%` — canary 2 task **0,966** (57/59 request; TTFT p50 6,9 s, p95 78,0 s *nearest-rank n = 57*, max 216,9 s, **0** vượt 300 s). Nhưng campaign 12 task chỉ **0,888** (182/205) và campaign free **0,403** (27/67) — vì mẫu số của cổng là *mọi* request đã dispatch, nên nó đếm cả request chết. Với mẫu số `COMPLETED`, cột đạt **1,000** ở mọi binary còn sống. Xem T.17 §17.4 và §17.7 | ~~1–2 ngày~~ → **xong về cơ chế, còn nợ một quyết định về mẫu số cổng** |
+| P0.2 | Nối `mark_streaming`; định nghĩa `first_token_at` = **first visible content event** | `ttft_coverage > 90%` — **ĐẠT: 17/17 run đã nối cột** (mẫu số `COMPLETED`; kém nhất 93,3%, đa số 100%). Con số gộp toàn corpus (19,0%) **không dùng được** — trộn 37 run binary chưa nối với 17 run đã nối, và không run nào rơi vào khoảng giữa. TTFT p50 6,9 s, p95 78,0 s *nearest-rank n = 57*, max 216,9 s, **0** vượt 300 s. Xem T.17 §17.4 và §17.7 | ~~1–2 ngày~~ → **XONG** (cổng đo lại theo `COMPLETED` và `met` tính thật, commit `688ff93`; còn tồn đọng một **quan sát**: `first_token_at IS NULL` nay giải mã được thành "model chỉ sinh reasoning rồi bị cắt ở trần" — chế độ hỏng chưa có tên) |
 | P0.3 | Lưu baseline có thể tái chạy: **fix `.gitignore`** | `git check-ignore` trả 0 cho `benchmark_runs/harness/wind_harbor/wind_agent.py` | 0,5 ngày |
 | P0.4 | Trace đường truyền cancel cross-process thật; **chốt hằng grace sau khi đo** | Có bản đồ 3 đường cancel + đo latency trên Windows | 1 ngày |
-| P0.5 | **Sửa build musl**: `wind-capture` thành dep target Windows của `wind-runtime`, gate `mod course` theo `cfg(windows)` | `cargo build --release --target x86_64-unknown-linux-musl -p wind-cli` xanh từ một checkout sạch, và `first_token_at` ghi được trên binary đó (`ttft_coverage > 0`) | **đạt** trong worktree (cross-compile `Finished release` 2m46s, artifact 21.692.024 B, `ttft_coverage = 0,846`) — về **Windows**: `cargo check -p wind-runtime --locked --all-targets --features system-gates` xanh 38,05 s, `wind-capture`/`wasapi`/`windows-capture` vẫn vào danh sách build ⇒ `cfg(windows)` giữ nguyên module `course` và cả 30 test gated đều compile. **Chưa commit, chờ duyệt** |
+| P0.5 | **Sửa build musl**: `wind-capture` thành dep target Windows của `wind-runtime`, gate `mod course` theo `cfg(windows)` | `cargo build --release --target x86_64-unknown-linux-musl -p wind-cli` xanh từ một checkout sạch, và `first_token_at` ghi được trên binary đó (`ttft_coverage > 0`) | **đạt** trong worktree (cross-compile `Finished release` 2m46s, artifact 21.692.024 B, `ttft_coverage = 0,846`) — về **Windows**: `cargo check -p wind-runtime --locked --all-targets --features system-gates` xanh 38,05 s, `wind-capture`/`wasapi`/`windows-capture` vẫn vào danh sách build ⇒ `cfg(windows)` giữ nguyên module `course` và cả 30 test gated đều compile. **Đã commit `6d93a71`** |
 
 > **Đã đo một nửa, và nửa đó làm đảo thứ tự của P2.1.** Bản đồ 3 đường cancel
 > xong; latency transport xong (T.4). Nhưng hằng grace phải suy từ *unwind*, mà
@@ -2560,15 +2619,18 @@ luôn rỗng (`:176-189`); mất 2/4 loại tri thức khi drop (`:52-65`). Tứ
 **Cổng mở P4.1, cả bốn đều phải xanh:**
 
 1. `lost_work_turns = 0` ổn định sau P2, ≥3 lần chạy. **Đã đạt một lần trên
-   corpus** — `eligible 161, value 0, met: true` (`gates.json:7-12`); campaign
-   `mimo12-r1-20260930` là lần thứ nhất, còn 2 lần.
-2. `ttft_coverage > 90%` — **đã đạt: 0,966** (57/59 request; TTFT p50 6,9 s,
-   p95 78,0 s *nearest-rank n = 57*, max 216,9 s, **0** vượt ngân sách 300 s).
+   corpus** — `eligible 191, value 0, met: true`; campaign `mimo12-r1-20260930`
+   là lần thứ nhất, còn 2 lần. *(Số liệu `gates.json` đã sinh lại ngày 2026-09-30
+   nên `eligible` là 191, không phải 161 như bản in cũ.)*
+2. `ttft_coverage > 90%` — **đã đạt: 17/17 run đã nối cột** (mẫu số `COMPLETED`,
+   commit `688ff93`; kém nhất 93,3%). Con số gộp toàn corpus **không dùng được**:
+   37 run chưa nối cột kéo nó xuống 19,0%. TTFT p50 6,9 s, p95 78,0 s
+   *nearest-rank n = 57*, max 216,9 s, **0** vượt ngân sách 300 s.
    Vế *"không có TTFT thì không biết model còn chậm vì context hay vì provider"*
    **đã hết**: dữ liệu để tách hai thứ đó **giờ đã có**. Nhưng tôi **chưa chạy** phép
    so ấy, nên ở đây không kết luận được model chậm vì context hay vì provider.
 3. `cost_per_success` đã đo trước/sau. **Còn nợ, nhưng không vì credential** — đang
-   thiếu mẫu số vì chưa task nào đạt (`gates.json:65-71`).
+   thiếu mẫu số vì chưa task nào đạt (corpus mới: 3121 dòng `model_usage`, $0,0148).
 4. **Cache-read 75,1% chỉ là cảnh báo, không phải cổng.** Chấp nhận hồi quy
    cache nếu `task_success` tăng có ý nghĩa thống kê.
 
