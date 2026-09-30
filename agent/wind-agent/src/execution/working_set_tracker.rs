@@ -108,9 +108,29 @@ impl WorkingSetTracker {
     }
 
     /// Keep the latest action per file, bounded by the working-set limit.
+    ///
+    /// `mutating` is **sticky**. Reading a file back after editing it is the
+    /// correct thing for a model to do, and the read used to erase the edit:
+    /// `record` is retain-by-path plus push, so a read replaced the mutating
+    /// entry with a non-mutating one. Since `working_set` *derives*
+    /// `changed_files` by filtering this list on `mutating` (the `working_set`
+    /// builder does the filtering), the
+    /// derived list went empty — and the completion gate reads that list to
+    /// derive verification targets (`execution_loop/complete.rs:29-34`), so an
+    /// edited-then-read file stopped having a completion plan at all.
+    ///
+    /// Sticky rather than "keep both", because the list is one entry per path
+    /// by contract (`observed_file` and the pack's one-section-per-
+    /// file rendering both rely on it). Every field except `mutating` is still
+    /// last-write-wins: a read legitimately updates `detail` to "read ok".
     fn record(&mut self, entry: FileEntry) {
+        let mutating = entry.mutating
+            || self
+                .files
+                .iter()
+                .any(|known| known.path == entry.path && known.mutating);
         self.files.retain(|known| known.path != entry.path);
-        self.files.push_back(entry);
+        self.files.push_back(FileEntry { mutating, ..entry });
         while self.files.len() > self.limit {
             self.files.pop_front();
         }
@@ -144,6 +164,12 @@ impl WorkingSetTracker {
     /// P19.3: continue from a working set that was stored before the turn was
     /// suspended. Restored files keep their captured hashes so a restart can
     /// revalidate them against the workspace.
+    ///
+    /// Only `active_files` is read, never `changed_files` — and that is sound
+    /// *because* `mutating` is sticky in `record`: the changed set is
+    /// then exactly the restored entries with `mutating` set, which is what
+    /// `working_set` derives. If `record` were last-write-wins on `mutating`,
+    /// this would silently drop every changed file a restart inherited.
     pub fn restore(&mut self, working_set: &ContextWorkingSet) {
         if !self.enabled {
             return;
@@ -283,6 +309,97 @@ mod tests {
         assert_eq!(working_set.active_files[0].detail, "edited ok");
         assert_eq!(working_set.active_files[0].hash.as_deref(), Some("h2"));
         assert_eq!(working_set.changed_files.len(), 1);
+    }
+
+    /// Reading a file back after editing it is the *correct* thing for a model
+    /// to do, and it used to erase the edit from the changed set. `record` is
+    /// retain-by-path plus push, so the read replaced the mutating entry with a
+    /// non-mutating one; `working_set` derives `changed_files` by filtering on
+    /// `mutating`, so the derived list went empty — and the completion gate
+    /// reads that list to derive verification targets
+    /// (`execution_loop/complete.rs:29-34`), leaving an edited-then-read file
+    /// with no completion plan at all.
+    #[test]
+    fn reading_a_file_back_does_not_erase_the_edit_that_producing_it() {
+        let mut tracker = WorkingSetTracker::new(true, 4);
+        tracker.observe_tool_call(
+            "edit_file",
+            &json!({"path": "a.rs"}),
+            true,
+            Some("h2".into()),
+        );
+        tracker.observe_tool_call(
+            "read_file",
+            &json!({"path": "a.rs"}),
+            true,
+            Some("h2".into()),
+        );
+
+        let working_set = tracker.working_set(1);
+        assert_eq!(working_set.active_files.len(), 1);
+        assert_eq!(
+            working_set.changed_files.len(),
+            1,
+            "a file that was edited and then read back is still a changed file"
+        );
+        assert_eq!(working_set.changed_files[0].path, "a.rs");
+        // `mutating` is the one field that does not follow last-write-wins.
+        // Everything else still does, or the read would be pointless.
+        assert_eq!(
+            working_set.active_files[0].detail, "read ok",
+            "the read is still the latest action for this path"
+        );
+    }
+
+    /// The counterweight to the test above. Without it, "mark every file
+    /// mutating" would satisfy that one — and hand the completion gate a changed
+    /// set containing every file the turn ever looked at.
+    #[test]
+    fn a_file_that_was_only_ever_read_is_not_a_changed_file() {
+        let mut tracker = WorkingSetTracker::new(true, 4);
+        tracker.observe_tool_call(
+            "read_file",
+            &json!({"path": "a.rs"}),
+            true,
+            Some("h1".into()),
+        );
+        tracker.observe_tool_call(
+            "read_file",
+            &json!({"path": "a.rs"}),
+            true,
+            Some("h1".into()),
+        );
+        let working_set = tracker.working_set(0);
+        assert_eq!(working_set.active_files.len(), 1);
+        assert!(working_set.changed_files.is_empty());
+    }
+
+    /// `restore` reads only `active_files` and never `changed_files`, so the
+    /// stickiness decided above is what makes a restart safe: without it, a
+    /// changed file inherited across a suspend would be silently dropped from the
+    /// derived set that the completion gate then reads.
+    #[test]
+    fn a_restart_keeps_the_file_the_turn_edited_and_read_back() {
+        let mut original = WorkingSetTracker::new(true, 4);
+        original.observe_tool_call(
+            "edit_file",
+            &json!({"path": "a.rs"}),
+            true,
+            Some("h2".into()),
+        );
+        original.observe_tool_call(
+            "read_file",
+            &json!({"path": "a.rs"}),
+            true,
+            Some("h2".into()),
+        );
+
+        let mut resumed = WorkingSetTracker::new(true, 4);
+        resumed.restore(&original.working_set(1));
+
+        let working_set = resumed.working_set(1);
+        assert_eq!(working_set.changed_files.len(), 1);
+        assert_eq!(working_set.changed_files[0].path, "a.rs");
     }
 
     #[test]
