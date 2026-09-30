@@ -100,8 +100,12 @@ fn fixture() -> Fixture {
     let root = tempfile::tempdir().expect("temp dir");
     let paths = StoragePaths::from_workspace(root.path(), ".wind").expect("storage paths");
     let storage = Arc::new(
-        Storage::open(paths, StorageOptions::default(), OwnerInfo::new("p23-stale"))
-            .expect("storage opens"),
+        Storage::open(
+            paths,
+            StorageOptions::default(),
+            OwnerInfo::new("p23-stale"),
+        )
+        .expect("storage opens"),
     );
     let events = EventStore::new(
         Arc::clone(&storage),

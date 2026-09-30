@@ -127,10 +127,7 @@ impl Tool for WriteFile {
         if content.len() as u64 > MAX_CONTENT_BYTES {
             return Err(ToolError::OutputTooLarge);
         }
-        let expected = ctx
-            .arguments()
-            .get("expected_hash")
-            .and_then(Value::as_str);
+        let expected = ctx.arguments().get("expected_hash").and_then(Value::as_str);
         let current = ctx.read_file_optional(&path)?;
         let before_hash = current.as_deref().map(sha256_hex);
         check_write_precondition(&path, before_hash.as_deref(), expected)?;
@@ -595,9 +592,9 @@ mod tests {
     #[test]
     fn every_advertised_write_file_key_is_read() {
         let mut expected = vec![
-            "content",          // WriteFile::execute
-            "expected_hash",    // WriteFile::execute -> check_write_precondition
-            "path",             // WriteFile::execute
+            "content",       // WriteFile::execute
+            "expected_hash", // WriteFile::execute -> check_write_precondition
+            "path",          // WriteFile::execute
         ];
         expected.sort();
         assert_eq!(schema_keys(&WriteFile.definition().input_schema), expected);
@@ -606,11 +603,11 @@ mod tests {
     #[test]
     fn every_advertised_patch_edit_key_is_read() {
         let mut expected = vec![
-            "content",   // prepare_edits: full-content branch
+            "content",       // prepare_edits: full-content branch
             "expected_hash", // prepare_edits: both branches
-            "find",      // prepare_edits: find/replace branch
-            "path",      // prepare_edits
-            "replace",   // prepare_edits: find/replace branch
+            "find",          // prepare_edits: find/replace branch
+            "path",          // prepare_edits
+            "replace",       // prepare_edits: find/replace branch
         ];
         expected.sort();
         assert_eq!(patch_edit_keys(), expected);
@@ -620,10 +617,7 @@ mod tests {
     /// it created must be told how to proceed, not merely that it failed.
     #[test]
     fn a_create_escape_is_not_advertised_by_any_mutation_schema() {
-        for schema in [
-            &WriteFile.definition().input_schema,
-            &patch_schema(),
-        ] {
+        for schema in [&WriteFile.definition().input_schema, &patch_schema()] {
             let blob = schema.to_string();
             assert!(
                 !blob.contains("\"create\""),
