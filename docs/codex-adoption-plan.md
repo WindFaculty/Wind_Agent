@@ -2980,3 +2980,63 @@ bẫy mà `windagent-plan-citations-go-stale` ghi lại. Kiểm mở từng dòn
 Sửa tại nguồn trong file, **không** sửa trong plan — theo đúng lý do đã ghi:
 chép `file:line` từ plan vào code mới là cách tự đẩy ảo giác vào comment của
 chính mình.
+
+### 13.4 Cổng `cargo fmt` **đã đỏ sẵn**, không phải do việc này
+
+`cargo fmt --all -- --check` là cổng CI (`.github/workflows/ci.yml:39-40`,
+`scripts/lint.ps1:18`, `scripts/release-gate.ps1:49`). Chạy trên cây hiện tại:
+**89 file lệch**. Trong 89 file đó có **77 file sạch ngay ở `HEAD`** — tức là cổng
+fmt **đã đỏ sẵn trước khi chuỗi commit này bắt đầu**, không phải do nó. 12 file
+còn lại là WIP delegation đang dở trong worktree (7 file tracked đang sửa + 5
+file untracked), nên chúng không nằm ở `HEAD` và không được tính vào cổng.
+
+Hai số này **đo được**, không phải ước lượng:
+
+```bash
+cargo fmt --all -- --check 2>&1 | python -c "
+import sys, re, subprocess, os
+root = os.getcwd().replace(chr(92), '/') + '/'
+def norm(p):
+    p = p.replace(chr(92), '/')
+    for pre in ('//?/', '//'):
+        if p.startswith(pre): p = p[len(pre):]; break
+    return p[len(root):] if p.startswith(root) else p
+f = {norm(re.match(r'Diff in (.+):\d+:\s*$', l.strip()).group(1))
+     for l in sys.stdin if l.strip().startswith('Diff in ')}
+d = {norm(l[3:].strip()) for l in subprocess.run(
+     ['git', 'status', '--porcelain'], capture_output=True, text=True).stdout.splitlines()}
+print('fmt-failing =', len(f), '| also in worktree =', len(f & d), '| clean at HEAD =', len(f - d))
+"
+# -> fmt-failing = 89 | also in worktree = 12 | clean at HEAD = 77
+```
+
+Bản nháp trước ghi **104 file lệch**. Sai — 89 mới là số đo được. **77** thì
+trùng khớp, nhưng là con số khác: nó đếm từ *giao của hai tập*, không phải từ
+*89 trừ 12*.
+
+Kiểm là vi phạm thật, không phải CRLF: `agent/evolution/wind-evolution/
+src/candidates.rs:424` là một dòng dài hơn 100 ký tự mà rustfmt muốn bẻ.
+
+**Vì vậy các commit tính năng ở đây không chạy `cargo fmt`.** Lý do: `cargo fmt`
+sẽ viết lại cả những đoạn lệch có sẵn trong file đó, trộn việc trang sức vào
+commit có ý nghĩa khác — đúng thứ quy ước "mỗi commit một ý nghĩa đơn lệ" cấm.
+Cách đúng: **một commit riêng `style: cargo fmt` ở cuối chuỗi**, và nó phải
+loại 11 file delegation trước khi chạy. Đến lúc đó cổng fmt mới xanh được.
+
+Cùng kiểu lý do đó: `git status` còn hiện `f_list.txt` (rỗng, untracked) và
+`benchmark_runs/harness/wind_harbor/`.
+
+### 13.5 Hai tàn dự còn lại
+
+`f_list.txt` — **0 byte**, untracked, không bị ignore. Không commit. Một lần
+`rm -f` trước đó bị bộ phân loại quyền **từ chối**, và tôi **không** đi vòng qua
+bằng công cụ, interpreter hay encoding khác — nên nó vẫn nằm đó cho tới khi bạn
+xóa hoặc duyệt. Ghi ra đây để nó không biến thành bí mật của tôi.
+
+`benchmark_runs/harness/wind_harbor/` — adapter Harbor cho terminal-bench
+(`wind_agent.py` 44 KB, `__init__.py`, một `.bak`, và `__pycache__`). Đi kèm
+nhóm harness ở N13, vì các script `probe_*`/`build_*` chạy qua nó; commit
+script mà thiếu adapter thì không chạy được. Cơ sở để coi là *nên* track: các
+quy tắc un-ignore ở `.gitignore:53,55` là cố ý, và comment ngay trên chúng
+(`:45-47`) ghi rõ lý do sửa. `.bak` và `__pycache__/` bị chính các quy tắc đó
+chặn nên không đi theo.
