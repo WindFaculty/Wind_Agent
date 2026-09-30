@@ -2118,6 +2118,31 @@ from the call chain"*.
 > Cái còn thiếu vẫn nguyên vẹn: cột dấu vết effect trên hàng `request` và bộ chặn
 > mức tool call.
 
+> **Phép đo còn thêm một vế, và vế này quyết định cách dựng (2026-09-30).**
+> Probe bây giờ đọc cả trạng thái mà dòng `tool_operations` còn lại sau khi crash.
+> Kết quả:
+>
+> ```
+> P2.2 effect-trace probe: at crash, tool_operations.state = "DISPATCHING",
+>                                      side_effect_class = "WORKSPACE_MUTATION"
+> ```
+>
+> Trong khi `approved.txt` trên đĩa **đã chứa nội dung được ghi**. Tức là sổ
+> **không** ghi rằng effect đã xảy ra — vì trạng thái terminal được ghi cùng lúc
+> với receipt, mà receipt thì không bao giờ tới.
+>
+> **Điều này loại bỏ cách dựng rẻ.** Một turn resume **không** thể bỏ qua effect
+> bằng phép join `state = 'Succeeded'`, vì dòng đó là `DISPATCHING` cho một
+> mutation đã hoàn tất. Cột dấu vết effect vì thế **không phải tối ưu, mà là
+> điều kiện cần** — nó phải được ghi **tại lúc mutation xảy ra**, độc lập với
+> việc có kết quả trả về hay không.
+>
+> Nó cũng giải thích vì sao `composition/recovery.rs:127-134` từ chối resume:
+> `DISPATCHING` là một trong ba trạng thái bị chặn, và sự từ chối đó **đúng** —
+> vì trong dòng ghi thế, *"có thể chưa xảy ra gì"* và *"đã xảy ra, mất
+> receipt"* là **một** trạng thái không phân biệt được. P2.2 là việc làm chúng
+> phân biệt được.
+
 Bảng dưới đây là **suy luận từ chuỗi gọi**, chưa phải kết quả đo:
 
 | mắt xích | `file:line` |
@@ -2615,7 +2640,7 @@ liệu không lường trước. Không cần benchmark để biết là sai.
 | # | Việc | Cổng | Ước lượng |
 |---|---|---|---|
 | P2.1 | Cancellation: nối kênh, bọc `ModelPort::stream`, đặt grace đo được | Interrupt p95 trên cây thật; test dừng `cargo test` dài | **Ước lượng lại sau P0.4** |
-| P2.2 | **Recovery**: phân biệt request retry được vs đã có effect; resume không lặp effect | Test lỗi tại **từng điểm commit** (**đã đủ 14/14**); `lost_work_turns = 0` — **đã đạt** `eligible 191, value 0, met: true`, còn thiếu **≥3 lần chạy** (campaign `mimo12-r1-20260930` là lần 1) | **ĐÃ CHỐT: DỰNG** (2026-09-30). Nhánh `coding_step = true` **sống trong production** — `execution_loop/step.rs:172`, dựng ở `composition/tooling.rs:380`, gọi ở `facade/agents.rs:253/417/689` — nên chặn ở `chat` là chặn nhầm chỗ. Cổng `lost_work_turns = 0` **không** phải bằng chứng cho cơ chế này vì nó đo trên đường `chat`, nơi vấn đề không phát sinh. Làm ở **đường `coding`**; probe trên `chat` sẽ xanh giả | ~~3–5 ngày~~ → **sau P1, và probe đã chạy lần đầu 2/2 xanh (2026-09-30)** |
+| P2.2 | **Recovery**: phân biệt request retry được vs đã có effect; resume không lặp effect | Test lỗi tại **từng điểm commit** (**đã đủ 14/14**); `lost_work_turns = 0` — **đã đạt** `eligible 191, value 0, met: true`, còn thiếu **≥3 lần chạy** (campaign `mimo12-r1-20260930` là lần 1) | **ĐÃ CHỐT: DỰNG** (2026-09-30). Nhánh `coding_step = true` **sống trong production** — `execution_loop/step.rs:172`, dựng ở `composition/tooling.rs:380`, gọi ở `facade/agents.rs:253/417/689` — nên chặn ở `chat` là chặn nhầm chỗ. Cổng `lost_work_turns = 0` **không** phải bằng chứng cho cơ chế này vì nó đo trên đường `chat`, nơi vấn đề không phát sinh. Làm ở **đường `coding`**; probe trên `chat` sẽ xanh giả | ~~3–5 ngày~~ → **sau P1. Probe đã chạy 2/2 xanh, và đo ra điều quyết định cách dựng (2026-09-30):** lúc crash, `tool_operations.state = "DISPATCHING"` trong khi `side_effect_class = "WORKSPACE_MUTATION"` **và file đã bị ghi**. Sổ không ghi effect đã xảy ra, vì trạng thái terminal đi cùng receipt mà receipt không tới. ⇒ **Cột dấu vết effect là điều kiện cần, không phải tối ưu**: phải ghi lúc mutation, không ghi lúc kết quả. Join `state='Succeeded'` sẽ **bỏ sót** một mutation đã hoàn tất — đúng ca nguy hiểm. Xem §17.8 |
 | P2.3 | Ngừng nhận kết quả đến muộn sau khi turn huỷ | Kết quả đến sau huỷ không ghi đè state đã commit | 1–2 ngày |
 | P2.4 | Tách `TerminalError` khỏi abort → `TurnComplete{error}` vs `TurnAborted{reason}` | Renderer phân biệt 2 tone; test cho cả hai | 1 ngày |
 

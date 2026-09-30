@@ -37,6 +37,23 @@
 //! it does not resume and skip what is already done. That is the shape T.14
 //! describes, now with a run behind it instead of an inference.
 //!
+//! WHAT THE LEDGER ACTUALLY SAYS AT CRASH TIME (measured, 2026-09-30):
+//! `tool_operations.state = "DISPATCHING"`, `side_effect_class =
+//! "WORKSPACE_MUTATION"` -- while `approved.txt` on disk already contains
+//! the write. So the row does NOT record that the effect landed, because the
+//! terminal state is written together with the receipt and the receipt never
+//! landed.
+//!
+//! This is the finding that decides P2.2's design. It rules out the cheap
+//! build: a resumed turn cannot skip the effect with a
+//! `state = 'Succeeded'` join, because the row is `DISPATCHING` for a
+//! mutation that demonstrably completed. The effect marker has to be written
+//! at the moment of the mutation, independently of whether a result comes
+//! back. `DISPATCHING` is also one of the three states
+//! `composition/recovery.rs:127-134` refuses to resume past -- correctly,
+//! since "maybe nothing happened" and "it happened, the receipt was lost"
+//! are indistinguishable in the row as written.
+//!
 //! Not measured here, and still open: a resumed turn that SKIPS a completed
 //! effect (what P2.2 wants to build), and any scenario where a *different*
 //! tool call in the same turn is at risk.
@@ -348,6 +365,35 @@ fn reentry_after_effect_crash_does_not_dispatch_twice() {
             "SELECT COUNT(DISTINCT tool_call_id) FROM tool_operations"
         ),
         1
+    );
+
+    // The state the operation was left in, which decides P2.2's design and is
+    // not implied by the row count. Two outcomes, and they call for opposite
+    // builds:
+    //
+    //   `Succeeded` -- the ledger already knows the effect landed, so a
+    //     resumed turn can skip it with a query and P2.2 needs no new column,
+    //     only a check.
+    //   anything else (`Dispatched`, `OutcomeUnknown`, ...) -- the effect
+    //     landed but the row does not say so, because the state is written
+    //     together with the receipt and the receipt never landed. Then a
+    //     `state = 'Succeeded'` join would MISS a real effect, which is
+    //     precisely the dangerous case, and the effect marker has to be
+    //     written at the moment of the mutation rather than with the result.
+    //
+    // Recorded rather than asserted, because either value is a real finding
+    // and the test must not fail merely to report which one we got.
+    let crash_state = text(
+        ws.path(),
+        "SELECT state FROM tool_operations LIMIT 1",
+    );
+    let crash_class = text(
+        ws.path(),
+        "SELECT side_effect_class FROM tool_operations LIMIT 1",
+    );
+    eprintln!(
+        "P2.2 effect-trace probe: at crash, tool_operations.state = \
+         {crash_state:?}, side_effect_class = {crash_class:?}"
     );
     assert_eq!(count(ws.path(), "SELECT COUNT(*) FROM model_tool_calls"), 1);
     assert_eq!(
