@@ -43,7 +43,7 @@ ghi dự kiến.
 | P2.4 | `TurnAborted` / `CodingAborted`: turn đã đi thì báo abort, không báo failed — xem T.11 | `wind-agent/src/execution/execute_turn.rs:69-75`; `execution_loop.rs:106-111`; `chat.rs:485-503` |
 | P3.1 | Cổng: hash cũ bị từ chối **và** sự từ chối đó bền vững — xem T.12 | `infrastructure/adapters/wind-adapters/tests/tool_pipeline.rs` (`a_file_changed_between_read_and_write_is_caught_and_not_overwritten`, `a_fresh_hash_still_writes_and_replaces_the_file`) |
 | P3.2 | **Đóng — CLOSE-AS-SUPERSEDED.** Chi phí *khi đã gọi* đo rồi: gộp call thắng không cần thread (3.186 ms so với 7.675 ms). Tần suất *thật* cũng đo rồi: **chỉ 4,4% tool call** nằm trong nhóm mà `read_files` gộp thật được (141/3.218) — con số 68,6% nếu tính mọi read-only là **thổi phồng**, vì `grep_text`/`search_files`/`git_status`/`repository_tree` không mang đường dẫn. Nhánh song song hoá không còn gì đủ lớn để sửa. Cổng 28/28 xanh — xem T.15 | `benchmark_runs/harness/measure_read_grouping.py`; `tools/concrete/read.rs:37-39`; `tool_pipeline.rs` (`the_cost_of_a_read_only_call_is_measured_against_the_cost_of_overlapping_it`, `the_ledger_is_marked_dispatching_before_the_tool_body_runs`, `a_pending_approval_is_resumable_by_a_pipeline_that_did_not_create_it`) |
-| P3.3 | **Xong — nối `active_files` vào pack, có bằng chứng biến dị.** Pack giờ đọc `changed_files` **∪** phần `active_files` có `mutating`. Vòng trước lấy `active_files` trần, nên một lần *đọc lại file vừa sửa* xoá mất mục trong `changed_files` mà lặp lại cùng đường đó sẽ giữ. Test mới **đỏ khi dùng cách chia naively** — bộ cũ không thể bắt được lỗi này. 18/18 xanh — xem T.13 | `agent/context/wind-context/src/pack/build.rs`; `agent/context/wind-context/tests/context_pack.rs` (`reading_a_file_back_does_not_erase_the_edit_that_producing_it`) |
+| P3.3 | **Xong — nối `active_files` vào pack, có bằng chứng biến dị.** Pack giờ đọc `changed_files` **∪** phần `active_files` có `mutating`. Vòng trước lấy `active_files` trần, nên một lần *đọc lại file vừa sửa* xoá mất mục trong `changed_files` mà lặp lại cùng đường đó sẽ giữ. Test mới **đỏ khi dùng cách chia naively** — bộ cũ không thể bắt được lỗi này. 18/18 xanh — xem T.13. **Vế cuối (bất biến resume) cũng xong:** 2/2 xanh, có chống thoái — xem dưới | `agent/context/wind-context/src/pack/build.rs`; `agent/context/wind-context/tests/context_pack.rs` (`reading_a_file_back_does_not_erase_the_edit_that_producing_it`); `tests/resume_pack_invariant.rs` |
 | P2.2 | **Rà xong → kết luận là KHÔNG DỰNG** — 14/14 failpoint đã có test crash. Ba mảnh ghép dedup đã có mà không ai nối; khe thật thu hẹp còn **legibility** (duyệt hai lần cho *một* hành động, không có gì báo trùng), không phải double-effect. Test đo vế 3 **xanh**. Tiền đề thiết kế của vế 3 **đã đo**: **0** `tool_call_id` lặp trên 3298/3236/2699 dòng — nhưng turn thường không tái vào, nên con số đó **không** trả lời được câu hỏi; phép đo còn treo và **không còn bị key chặn** (T.17). Cần một quyết định thiết kế, không cần thêm việc — xem T.14 | `infrastructure/platform/wind-platform/src/database/fault.rs:9-40`; `tool_pipeline.rs` (`re_dispatching_the_same_tool_call_id_runs_the_effect_again`); `benchmark_runs/tool_call_id_repeats.json` |
 
 **Số đo cuối, một lần chạy tuần tự duy nhất, không tranh chấp:**
@@ -2648,11 +2648,18 @@ của P2.2.
 > | không được render vào pack | `agent/context/wind-context/src/pack/build.rs:200-203` | **cố ý** — chúng mang cùng trường với file state trừ content hash, nên pack sẽ in cùng một bảng hai lần, lần thứ hai ít hơn |
 > | không bền qua snapshot | `agent/context/wind-context/src/working_set/snapshot.rs:160-163` | **cố ý** — test khẳng định `restored.observations().is_empty()` |
 >
-> **Hệ quả còn treo, và đây mới là việc thật:** một turn bị resume sẽ **giữ** hai bảng
-> file (`active_files`, `changed_files`) nhưng **mất** dấu vết quan sát. Nội dung pack
-> sau resume vẫn đúng — nó chỉ không còn biết *đã thấy gì*. Vế còn lại của P3.3 là một
-> bất biến: **resume phải giữ nguyên nội dung pack**, và nó chưa có test nào phát ra
-> sự lệch này.
+> **Hệ quả, và đây là việc thật:** một turn bị resume **giữ** hai bảng file
+> (`active_files`, `changed_files`) nhưng **mất** dấu vết quan sát. Nội dung pack
+> sau resume vẫn đúng — nó chỉ không còn biết *đã thấy gì*.
+>
+> **Đã có test (2026-09-30), `agent/context/wind-context/tests/resume_pack_invariant.rs`,
+> 2/2 xanh.** Bất biến *"resume phải giữ nguyên nội dung pack"* được khẳng định
+> byte-for-byte. Nhưng chỉ khẳng định thế thì **thoái**: vì `observations` vốn không
+> được render, hai pack luôn bằng nhau kể cả khi resume mất sạch mọi thứ mà pack
+> tình cờ không in. Nên test có thêm phép đối chứng — pack phải **khác** đi khi
+> working set khác — và một test thứ hai ghi tên khoảng hở: hai bảng file sống sót,
+> dấu vết quan sát thì không, **đặt thành khẳng định có tên** để khi ai làm nó bền
+> thì biết lật đúng chỗ.
 >
 > **Hai lần tôi kết luận sai trong lúc tra, ghi lại vì chúng cùng một dạng:**
 > `apply_observation` có 12 call site và **không** call site nào ở production — nên tôi
@@ -2667,7 +2674,7 @@ của P2.2.
 |---|---|---|---|
 | P3.1 | Ghi file: 4 tầng bảo đảm (§3.2) | **Một nửa đã xanh, một nửa là nợ đo.** Vế *test cố tình sửa file giữa đọc–ghi bị bắt* → **xanh** (`a_file_changed_between_read_and_write_is_caught_and_not_overwritten`, `a_fresh_hash_still_writes_and_replaces_the_file`). Vế `precondition_repeat_rate ≈ 0` → **0,130 khi gộp nhưng ngày gần nhất 0,000**; cái đỏ nằm ở ba run cũ, `p43-abs-path` chiếm 68/100 và là run dùng chẩn đoán chính lỗi đó. **Chưa kết luận "đạt"**: n=2. Vế `stale_overwrite_incidents = 0` → **không quan sát được** (0 dòng `file_checkpoints`) | ~~3–4 ngày~~ → **còn nợ một corpus có dòng `file_checkpoints` + một campaign đủ lớn để lập tỉ lệ** |
 | P3.2 | Tool song song theo nhóm read-only, concurrency hữu hạn | Latency N=4 giảm; 4 test tuần tự-hóa vẫn xanh; test ledger từng call; test resume giữa approval | 3–5 ngày → **đóng, xem T.15** |
-| P3.3 | Working set: nối `observations`/`active_files`, kiểm tuổi dữ liệu | **`active_files` xong** (+ sửa lỗi `changed_files` tầng tracker). Vế `observations`: **không phải "treo"** — nó được đổ đầy, không được render, và không bền. Chi tiết dưới. Vế `cost_per_success` **không có mẫu số** — $0,0148 trên 3121 dòng usage nhưng `value: null` vì *"không có task đạt để lấy mẫu số"* | 1–2 ngày → **còn 1 vế thật**: bất biến *resume giữ nguyên nội dung pack* |
+| P3.3 | Working set: nối `observations`/`active_files`, kiểm tuổi dữ liệu | **`active_files` xong** (+ sửa lỗi `changed_files` tầng tracker). Vế `observations`: **không phải "treo"** — nó được đổ đầy, không được render, và không bền. Chi tiết dưới. Vế `cost_per_success` **không có mẫu số** — $0,0148 trên 3121 dòng usage nhưng `value: null` vì *"không có task đạt để lấy mẫu số"* | 1–2 ngày → **XONG** — bất biến *resume giữ nguyên nội dung pack* đã có test: `agent/context/wind-context/tests/resume_pack_invariant.rs` (`a_resumed_turn_renders_the_pack_it_resumed_from`, `a_resume_keeps_the_file_tables_and_drops_the_observation_trail`), **2/2 xanh**. Test thứ nhất có chống thoái: nó khẳng định pack **khác** đi khi working set khác, nên phép bằng qua resume không trở thành điều hiển nhiên đúng với mọi cặp pack. Test thứ hai ghi tên **khoảng hở đã biết** (mất dấu vết quan sát) thành một khẳng định có tên, để khi ai sửa thì biết lật khẳng định nào |
 
 > **P3.2 đo trước, và số đo đã đổi câu trả lời (T.15).** Cổng gốc đòi song song
 > hoá; đo thật trên pipeline thật thì **gộp call đã thắng mà không cần thread**:
