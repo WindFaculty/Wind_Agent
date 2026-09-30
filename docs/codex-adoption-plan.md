@@ -108,9 +108,11 @@ Các suite khác đã xanh khi chạy **đơn lẻ**: `mutate` 8/8, `normalize_r
 7. **Bảng ở §0.1 và roadmap §7 hàm ý P2.2 phải dựng mới.** Cơ chế resume có
    điều kiện (WA01.P1.T3/T4) **đã có và đã nối vào `chat`**. Tệ hơn nữa, fault
    injection *theo từng điểm commit* cũng **đã đủ 14/14** — nó không phải cái
-   thiếu. Cái thiếu thật là dấu vết effect ở cấp request và dedup mức tool call,
-   và cả hai đều là **quyết định treo**, không phải việc bị key chặn. Xem T.14
-   và T.17.
+   thiếu. Cái thiếu thật là dấu vết effect ở cấp request và dedup mức tool call.
+   **Cả hai đã được chốt (2026-09-30), không còn là quyết định treo**: P2.2 **dựng**
+   — và dựng ở đường `coding`, không phải `chat`, vì nhánh `coding_step = true` sống
+   trong production còn nhánh `chat` thì không; dedup thì **không dựng chốt chặn** vì
+   sự kiện cần chặn **không xảy ra trong corpus**. Xem T.14, §17.8 và T.17.
 
 ### T.3 P0.3 — bug có hai tầng
 
@@ -2150,10 +2152,12 @@ tự cảnh báo bằng dòng chữ *"NOT RUN"*.
 | `cost_per_success` | "bị key chặn" | `cost_usd 0,0148` trên **3121** dòng usage (bản in cũ: 0,0147666 trên 2751 — `gates.json` đã sinh lại 2026-09-30), nhưng `value: null` vì **không có task nào đạt** để lấy mẫu số. Vướng là tử số bằng 0, không phải key. |
 | OpenRouter | (không nhắc) | **đã đóng** — 0 bản ghi `xiaomi`, chết trước network. |
 
-Dòng tóm lại: **không cổng nào còn bị key chặn.** Cái còn lại là cổng đỏ thật
-(`precondition_repeat_rate`), cổng không quan sát được (`stale_overwrite_incidents`,
-`cost_per_success` — cả hai cần một task đạt, tức cần agent mạnh hơn chứ không cần
-credential), và P2.2 là quyết định treo.
+Dòng tóm lại: **không cổng nào còn bị key chặn.** Cái còn lại là cổng đỏ khi
+gộp nhưng bằng 0 ở ngày gần nhất (`precondition_repeat_rate` — xem §3 mục 2), và
+hai cổng không quan sát được (`stale_overwrite_incidents` cần một corpus có dòng
+`file_checkpoints`; `cost_per_success` cần một task đạt, tức cần agent mạnh hơn chứ
+không cần credential). **P2.2 không còn là quyết định treo** — đã chốt **dựng**, ở
+đường `coding`; xem §17.8.
 
 ---
 
@@ -2600,8 +2604,9 @@ của P2.2.
 > và bản sửa của người dùng sau crash được giữ qua hai lần mở lại runtime). Phần
 > còn lại là **rà** + dấu vết effect trên hàng request + dedup mức tool call.
 > ~~Ước lượng còn lại: **1–2 ngày**, và một nửa bị key thu hồi chặn.~~ Cả hai vế đó
-> đã lỗi thời: key không chết (T.17), và sau khi rà tiếp **hai vế còn lại đều là
-> quyết định treo, không phải việc chờ** — xem T.14.
+> đã lỗi thời: key không chết (T.17), và sau khi rà tiếp **hai vế còn lại đã được
+> chốt** (2026-09-30) — dấu vết effect thì **dựng**, dedup thì **không dựng**; xem
+> T.14 và §17.8.
 >
 > **Vế dedup đã đo, và khe thật hẹp hơn một bản kế hoạch dựng chốt chặn.** Khoá
 > (`UNIQUE(tool_call_id)`), hàm tra cứu (`get_by_call`) và chỗ cần gọi (`dispatch`)
