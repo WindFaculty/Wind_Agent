@@ -350,7 +350,7 @@ impl ScriptedScenario {
                 tool_turn(vec![tool_call(
                     "call_g04_create",
                     "write_file",
-                    r#"{"path":"created.txt","content":"created","create":true}"#,
+                    r#"{"path":"created.txt","content":"created"}"#,
                 )]),
                 final_turn("Done."),
             ],

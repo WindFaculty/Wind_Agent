@@ -96,13 +96,13 @@ fn describe_action(tool_name: &str, arguments: &Value) -> String {
                 format!("list {path}")
             }
         }
-        "write_file" => {
-            if arguments.get("create").and_then(Value::as_bool) == Some(true) {
-                format!("create {path}")
-            } else {
-                format!("modified {path}")
-            }
-        }
+        // P1.1: this used to branch on a `create` argument. That argument is no
+        // longer part of the write_file contract (`create` was advertised by
+        // three schemas and read by none), so branching on it here described an
+        // intent the tool could not act on. The caller's arguments alone cannot
+        // say whether the write creates or replaces -- that is only known after
+        // the precondition check -- so the label states what is certain.
+        "write_file" => format!("wrote {path}"),
         "edit_file" => format!("edited {path}"),
         "apply_patch" => format!("patched {path}"),
         "exec" => {
@@ -731,6 +731,36 @@ pub(crate) fn parse_command(command: &str) -> (String, Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// P1.1: the one-liner must not claim an outcome the tool cannot act on.
+    ///
+    /// It used to branch on a `create` argument to decide between "create" and
+    /// "modified" — an argument no code path read, and one that cannot decide
+    /// the question anyway: whether a write creates or replaces is only known
+    /// after the precondition check, which happens in the tool, not here.
+    ///
+    /// The label is pinned from the `path` alone so the claim is exactly what
+    /// the caller's arguments support.
+    #[test]
+    fn the_write_file_one_liner_never_guesses_create_or_replace() {
+        let create = json!({"path": "a.txt", "content": "x", "create": true});
+        let no_flag = json!({"path": "a.txt", "content": "x"});
+        assert_eq!(describe_action("write_file", &create), "wrote a.txt");
+        assert_eq!(
+            describe_action("write_file", &no_flag),
+            describe_action("write_file", &create),
+            "the label must not depend on an argument nothing reads"
+        );
+        for label in [
+            describe_action("write_file", &create),
+            describe_action("write_file", &no_flag),
+        ] {
+            assert!(
+                !label.starts_with("create ") && !label.starts_with("modified "),
+                "the label claims an outcome that is only known inside the tool: {label}"
+            );
+        }
+    }
 
     /// PHASE 8: `Y` approves once, `A` records a session rule, everything else
     /// (including EOF/empty input) denies.

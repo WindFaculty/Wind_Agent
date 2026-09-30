@@ -46,19 +46,62 @@ fn definition(tool_id: &str, description: &str, input_schema: Value) -> ToolDefi
 
 pub struct WriteFile;
 
+/// The precondition `write_file` enforces before it writes anything.
+///
+/// Split out of `execute` so the rule is testable without a capability broker,
+/// and so the message the model reads when it trips lives next to the rule that
+/// produced it.
+///
+/// **Why the message carries the way out.** P1.1: a scripted run had the model
+/// call `write_file` on a file it had just created, once per revision, 22 times
+/// -- every call ending in `PRECONDITION_MISMATCH` with the message *"expected
+/// hash is required to replace it"*. That sentence states the rule and not the
+/// remedy, so the model had nothing to act on and kept refining a file that was
+/// never replaced. The remedy is one tool call away (`read_file` returns
+/// `content_hash`), so the message now names it, and a stale hash carries the
+/// current one so the retry is a copy-paste rather than a re-read.
+fn check_write_precondition(
+    path: &str,
+    before_hash: Option<&str>,
+    expected: Option<&str>,
+) -> Result<(), ToolError> {
+    match (before_hash, expected) {
+        // Absent file: writing is a create and needs no precondition. A
+        // supplied hash for a file that does not exist is a stale *read* --
+        // somebody deleted it -- so it is a conflict, not a create.
+        (None, None) => Ok(()),
+        (None, Some(_)) => Err(ToolError::PreconditionChanged(format!(
+            "{path} does not exist; the expected_hash was for a file that has since been deleted. \
+             Re-read it if you meant to create it, or write without expected_hash."
+        ))),
+        (Some(hash), Some(want)) if hash == want => Ok(()),
+        (Some(hash), Some(_)) => Err(ToolError::PreconditionChanged(format!(
+            "{path} changed since you read it (its content_hash is now {hash}). \
+             Pass that as expected_hash to overwrite it, or re-read the file first."
+        ))),
+        (Some(_), None) => Err(ToolError::PreconditionChanged(format!(
+            "{path} already exists. Call read_file and pass its content_hash as expected_hash \
+             to replace it, or use edit_file to change a snippet in place."
+        ))),
+    }
+}
+
 impl Tool for WriteFile {
     fn definition(&self) -> &ToolDefinition {
         static DEFINITION: std::sync::OnceLock<ToolDefinition> = std::sync::OnceLock::new();
         DEFINITION.get_or_init(|| {
             definition(
                 "write_file",
-                "Create or replace a workspace file. Replacing an existing file requires its expected content hash.",
+                "Create or replace a workspace file. Writing a file that does not exist needs no \
+                 precondition. Replacing one that does requires expected_hash: call read_file and \
+                 pass its content_hash, or use edit_file to change a snippet in place.",
                 object_schema(
                     json!({
                         "path": {"type": "string", "minLength": 1, "description": PATH_HINT},
                         "content": {"type": "string"},
-                        "expected_hash": {"type": "string"},
-                        "create": {"type": "boolean"}
+                        "expected_hash": {"type": "string", "description": "Content hash of the \
+                            existing file, as returned by read_file. Required to replace an existing \
+                            file; omit it only to create a file that does not exist."}
                     }),
                     &["path", "content"],
                 ),
@@ -87,30 +130,10 @@ impl Tool for WriteFile {
         let expected = ctx
             .arguments()
             .get("expected_hash")
-            .and_then(Value::as_str)
-            .map(str::to_string);
+            .and_then(Value::as_str);
         let current = ctx.read_file_optional(&path)?;
         let before_hash = current.as_deref().map(sha256_hex);
-        if current.is_some() {
-            match (&before_hash, &expected) {
-                (Some(hash), Some(want)) if hash == want => {}
-                (Some(_), Some(_)) => {
-                    return Err(ToolError::PreconditionChanged(format!(
-                        "{path} changed since it was read (expected hash mismatch)"
-                    )))
-                }
-                (Some(_), None) => {
-                    return Err(ToolError::PreconditionChanged(format!(
-                        "{path} already exists; expected_hash is required to replace it"
-                    )))
-                }
-                _ => {}
-            }
-        } else if expected.is_some() {
-            return Err(ToolError::PreconditionChanged(format!(
-                "{path} does not exist but an expected_hash was supplied"
-            )));
-        }
+        check_write_precondition(&path, before_hash.as_deref(), expected)?;
         ctx.write_file(&path, content.as_bytes())?;
         let after_hash = ctx
             .read_file_optional(&path)?
@@ -245,29 +268,7 @@ impl Tool for ApplyPatch {
             definition(
                 "apply_patch",
                 "Apply a structured multi-file patch with per-file preconditions.",
-                object_schema(
-                    json!({
-                        "edits": {
-                            "type": "array",
-                            "minItems": 1,
-                            "maxItems": 50,
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "path": {"type": "string", "minLength": 1, "description": PATH_HINT},
-                                    "expected_hash": {"type": "string"},
-                                    "content": {"type": "string"},
-                                    "find": {"type": "string"},
-                                    "replace": {"type": "string"},
-                                    "create": {"type": "boolean"}
-                                },
-                                "required": ["path"],
-                                "additionalProperties": false
-                            }
-                        }
-                    }),
-                    &["edits"],
-                ),
+                patch_schema(),
             )
         })
     }
@@ -352,6 +353,50 @@ impl Tool for ApplyPatch {
     }
 }
 
+/// The `edits` argument schema, shared verbatim by `apply_patch` and
+/// `preview_patch`.
+///
+/// They are two tools with different effects and one contract: `preview_patch`
+/// exists to tell the model what `apply_patch` would do, and a preview that
+/// validated a different shape than the thing it previews would be worse than
+/// no preview. One function is the cheapest way to keep that true.
+///
+/// P1.1: the schema used to advertise `create`, which no code path read. The
+/// flag is gone because creating a file needs no flag here -- an edit whose
+/// path does not exist is applied as a create, and one whose path does exist
+/// requires `expected_hash` whether or not the model asked to "create" it.
+/// Advertising an escape that silently did nothing cost a real run 22 identical
+/// failures.
+fn patch_schema() -> Value {
+    object_schema(
+        json!({
+            "edits": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "minLength": 1, "description": PATH_HINT},
+                        "expected_hash": {"type": "string", "description": "Content hash of the \
+                            existing file, as returned by read_file. Required to replace an existing \
+                            file; omit it only to create a file that does not exist."},
+                        "content": {"type": "string", "description": "Full new file content. Mutually \
+                            exclusive with find/replace."},
+                        "find": {"type": "string", "description": "Snippet to replace. Pairs with \
+                            replace; requires expected_hash."},
+                        "replace": {"type": "string", "description": "Replacement for find. The first \
+                            occurrence is replaced."}
+                    },
+                    "required": ["path"],
+                    "additionalProperties": false
+                }
+            }
+        }),
+        &["edits"],
+    )
+}
+
 /// One edit resolved into the exact bytes it would write. Shared by
 /// `apply_patch` (which writes them) and `preview_patch` (which does not).
 struct PreparedEdit {
@@ -434,29 +479,7 @@ impl Tool for PreviewPatch {
                 "preview_patch",
                 "Validate a multi-file patch without applying it: per-file existence, \
                  expected-hash preconditions and resulting hashes.",
-                object_schema(
-                    json!({
-                        "edits": {
-                            "type": "array",
-                            "minItems": 1,
-                            "maxItems": 50,
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "path": {"type": "string", "minLength": 1, "description": PATH_HINT},
-                                    "expected_hash": {"type": "string"},
-                                    "content": {"type": "string"},
-                                    "find": {"type": "string"},
-                                    "replace": {"type": "string"},
-                                    "create": {"type": "boolean"}
-                                },
-                                "required": ["path"],
-                                "additionalProperties": false
-                            }
-                        }
-                    }),
-                    &["edits"],
-                ),
+                patch_schema(),
             );
             definition.side_effect_class = SideEffectClass::ReadOnly;
             definition.default_policy_class = PolicyClass::Allow;
@@ -533,4 +556,124 @@ fn paths(arguments: &Value, field: &str) -> Vec<String> {
         .and_then(Value::as_str)
         .map(|path| vec![path.to_string()])
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn schema_keys(schema: &Value) -> Vec<String> {
+        let mut keys: Vec<String> = schema["properties"]
+            .as_object()
+            .expect("object_schema always emits a properties map")
+            .keys()
+            .cloned()
+            .collect();
+        keys.sort();
+        keys
+    }
+
+    fn patch_edit_keys() -> Vec<String> {
+        let schema = patch_schema();
+        let mut keys: Vec<String> = schema["properties"]["edits"]["items"]["properties"]
+            .as_object()
+            .expect("patch_schema always emits an items schema")
+            .keys()
+            .cloned()
+            .collect();
+        keys.sort();
+        keys
+    }
+
+    /// P1.1 gate: every key a mutation tool advertises is one its code reads.
+    ///
+    /// The lists below are the contract, written out. `create` was advertised
+    /// by all three schemas and read by none, and the failure was silent and
+    /// expensive: a run looped the same failing `write_file` 22 times. A key
+    /// added to a schema without a read shows up here as a test failure; a
+    /// key added here without a read is a lie the next reader has to debug.
+    #[test]
+    fn every_advertised_write_file_key_is_read() {
+        let mut expected = vec![
+            "content",          // WriteFile::execute
+            "expected_hash",    // WriteFile::execute -> check_write_precondition
+            "path",             // WriteFile::execute
+        ];
+        expected.sort();
+        assert_eq!(schema_keys(&WriteFile.definition().input_schema), expected);
+    }
+
+    #[test]
+    fn every_advertised_patch_edit_key_is_read() {
+        let mut expected = vec![
+            "content",   // prepare_edits: full-content branch
+            "expected_hash", // prepare_edits: both branches
+            "find",      // prepare_edits: find/replace branch
+            "path",      // prepare_edits
+            "replace",   // prepare_edits: find/replace branch
+        ];
+        expected.sort();
+        assert_eq!(patch_edit_keys(), expected);
+    }
+
+    /// The regression that named P1.1, kept as a test: a model refining a file
+    /// it created must be told how to proceed, not merely that it failed.
+    #[test]
+    fn a_create_escape_is_not_advertised_by_any_mutation_schema() {
+        for schema in [
+            &WriteFile.definition().input_schema,
+            &patch_schema(),
+        ] {
+            let blob = schema.to_string();
+            assert!(
+                !blob.contains("\"create\""),
+                "no mutation schema may advertise a `create` flag: nothing reads it"
+            );
+        }
+    }
+
+    #[test]
+    fn writing_a_file_that_does_not_exist_needs_no_precondition() {
+        assert!(check_write_precondition("new.txt", None, None).is_ok());
+    }
+
+    #[test]
+    fn replacing_a_file_without_a_hash_names_the_way_out() {
+        let error = check_write_precondition("regex.txt", Some("abc"), None)
+            .expect_err("a replace without a hash is a conflict");
+        let message = error.to_string();
+        // The 22-call loop stopped on a message that stated the rule and not
+        // the remedy. These two are the remedy, in the words the model must
+        // act on.
+        assert!(message.contains("read_file"), "message was: {message}");
+        assert!(message.contains("content_hash"), "message was: {message}");
+        assert!(message.contains("edit_file"), "message was: {message}");
+    }
+
+    #[test]
+    fn a_stale_hash_carries_the_current_one_so_the_retry_is_a_copy() {
+        let error = check_write_precondition("a.txt", Some("current"), Some("stale"))
+            .expect_err("a stale hash is a conflict");
+        let message = error.to_string();
+        assert!(
+            message.contains("current"),
+            "the retry needs the live hash, message was: {message}"
+        );
+    }
+
+    #[test]
+    fn a_matching_hash_passes() {
+        assert!(check_write_precondition("a.txt", Some("same"), Some("same")).is_ok());
+    }
+
+    #[test]
+    fn a_hash_for_a_deleted_file_is_a_conflict_not_a_create() {
+        let error =
+            check_write_precondition("gone.txt", None, Some("somehash")).expect_err("stale read");
+        let message = error.to_string();
+        assert!(
+            message.contains("deleted"),
+            "the model must learn the file vanished, message was: {message}"
+        );
+    }
 }
