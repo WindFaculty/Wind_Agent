@@ -1943,8 +1943,11 @@ Nên con số **0/12 không tách được** "qwen-free yếu" khỏi "campaign 
 con số rồi đọc nó thành phẩm chất của đối tượng đang đo. Run baseline trả phí cùng
 `-Concurrent 4` có tốc độ trung bình 3,1 req/min trên 3.945 s — thấp hơn, nhưng nó
 **không có trần**. Muốn đo qwen-free cho ra ý nghĩa thì phải hạ `Concurrent` xuống 1–2
-và chạy lại, hoặc chấp nhận nó là phép đo "WindAgent dưới tải vượt trần". **Chưa chạy
-lần thứ hai — đây là nợ đo, không phải kết luận.**
+và chạy lại, hoặc chấp nhận nó là phép đo "WindAgent dưới tải vượt trần".
+
+**Lần chạy sạch đã được khởi động** (`qwenfree12-c1-20260930`, 12 task, `Concurrent 1`,
+cùng danh sách task, cùng model) để lấy con số tách được. Chưa có kết quả — mục này
+sẽ cập nhật khi nó xong.
 
 **Còn một phát hiện về chính cổng `ttft_coverage`, và nó không thuộc về model nào.**
 
