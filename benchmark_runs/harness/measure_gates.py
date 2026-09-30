@@ -67,6 +67,7 @@ def main() -> int:
         lambda: {"model_calls": 0, "effectful": 0, "states": []}
     )
     precond_groups = collections.Counter()
+    precond_by_day = collections.Counter()
     precond_total = 0
     op_states = collections.Counter()
     precond_messages = collections.Counter()
@@ -120,6 +121,17 @@ def main() -> int:
                     precond_groups[(turn_id, tool_id, args_hash)] += 1
                 for (_, _, _, message) in rows:
                     precond_messages[(message or "(null)")[:120]] += 1
+
+            # The same repeat key, plus the day, so the rate can be read per
+            # day. A pooled rate across a fix boundary reads as a live defect
+            # when it is a fossil of one that was already repaired.
+            dated = q(
+                conn,
+                "SELECT substr(created_at,1,10), turn_id, tool_id, arguments_hash "
+                "FROM tool_operations WHERE error_kind='PRECONDITION_MISMATCH'",
+            )
+            for day, turn_id, tool_id, args_hash in dated or []:
+                precond_by_day[(day, turn_id, tool_id, args_hash)] += 1
 
             checkpoints += len(q(conn, "SELECT 1 FROM file_checkpoints") or [])
 
@@ -196,6 +208,13 @@ def main() -> int:
     redundant = sum((n - 1) * count for n, count in repeat_sizes.items() if n > 1)
     repeat_rate = redundant / precond_total if precond_total else 0.0
 
+    # Same rate, bucketed by day: [occurrences, redundant_repeats].
+    per_day = collections.defaultdict(lambda: [0, 0])
+    for (day, _turn, _tool, _hash), count in precond_by_day.items():
+        per_day[day][0] += count
+        if count > 1:
+            per_day[day][1] += count - 1
+
     report = {
         "corpus": {
             "databases": len(paths),
@@ -251,6 +270,14 @@ def main() -> int:
             "gate": "~ 0",
             "met": repeat_rate < 0.05,
             "top_messages": precond_messages.most_common(5),
+            "by_day": {
+                day: {
+                    "occurrences": values[0],
+                    "redundant": values[1],
+                    "value": (values[1] / values[0]) if values[0] else 0.0,
+                }
+                for day, values in sorted(per_day.items())
+            },
         },
         "stale_overwrite_incidents": {
             "file_checkpoint_rows": checkpoints,
@@ -335,6 +362,17 @@ def main() -> int:
     print("\n--- precondition_repeat_rate: cac thong diep gan nhat ---")
     for message, count in precond_messages.most_common(5):
         print(f"  [{count:>3}] {message}")
+
+    print("\n--- precondition_repeat_rate theo ngay ---")
+    print("  Gop qua ranh gioi mot con loi da sua se doc nhu lo hong con song.")
+    if per_day:
+        for day, values in sorted(per_day.items()):
+            occurrences, red = values
+            rate = red / occurrences if occurrences else 0.0
+            mark = "  <-- ngay moi nhat" if day == max(per_day) else ""
+            print(f"  {day}  lap {red:>3}/{occurrences:<5} = {rate:5.3f}{mark}")
+    else:
+        print("  (khong co su kien precondition nao)")
 
     with open(OUT, "w", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2, ensure_ascii=False)
