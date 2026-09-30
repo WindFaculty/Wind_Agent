@@ -1,11 +1,19 @@
 """Router-vs-in_process campaign report (one HTML file, any number of jobs).
 
-Reads the per-trial `wind.db` rather than `result.json`, for the reason §13.7 of
-docs/codex-adoption-plan.md records: a reward 0.0 is produced both by an agent
-that worked and by an agent that never ran, and only the request table tells
-them apart. Trials with no completed request are labelled by CAUSE and excluded
-from the denominator, because averaging them states something untrue about the
-agent.
+Where each number comes from, stated exactly because §13.7 makes provenance
+load-bearing:
+
+- The REWARD comes from `result.json` (`verifier_result.rewards.reward`). It is
+  the only place reward is read. `agent_result.reward` is always None and is
+  never touched.
+- Everything the report uses to judge whether that reward MEANS anything —
+  completed/failed request counts, first-request time, failure causes — comes
+  from `model_requests` in the per-trial `wind.db`.
+
+A reward 0.0 is produced both by an agent that worked and by an agent that never
+ran, and only the request table tells them apart. Trials with no completed
+request are labelled by CAUSE and excluded from the denominator, because
+averaging them states something untrue about the agent.
 
 Every conclusion in the output is derived from the runs passed on the command
 line. Provider cutoffs are opt-in via --wallet-drain: a cutoff is a fact about
@@ -18,9 +26,13 @@ report in this directory so the two read as the same artifact.
 
 Usage:
     python build_router_report.py --out report.html \\
-        --job mimo12-r1-20260930:mimo-v2.6-flash \\
-        --job mimo12-router-20260930:mimo-v2.6-flash \\
-        --wallet-drain 2026-09-30T16:10:52
+        --job "Baseline:$PWD/benchmark_runs/terminal_bench_2_1/cred_check/mimo12-r1-20260930:mimo-v2.6-flash" \\
+        --job "Campaign:$PWD/benchmark_runs/terminal_bench_2_1/cred_check/mimo12-router-20260930:mimo-v2.6-flash" \\
+        --wallet-drain 2026-09-30T16:08:44
+
+--job is NAME:PATH:MODEL, three fields. The model name is used only to tell the
+free tier from the paid one, since a provider cutoff does not apply to the free
+tier. Any run directory that does not exist is an error, not an empty row.
 """
 
 from __future__ import annotations
@@ -29,10 +41,8 @@ import argparse
 import html
 import json
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
-
-JOBS = Path("benchmark_runs/terminal_bench_2_1/cred_check")
 
 # Not a default. Without an explicit --wallet-drain the report makes no claim
 # about a provider cutoff, because only the caller knows whether one happened.
@@ -41,6 +51,84 @@ DEFAULT_WALLET_DRAIN: str | None = None
 
 def esc(value: object) -> str:
     return html.escape(str(value if value is not None else ""))
+
+
+def parse_ts(value: str | None) -> datetime | None:
+    """Parse an RFC3339 stamp, or None if it is not one.
+
+    Comparing timestamps as strings is wrong: '...T16:10:52.500000Z' sorts
+    against '...T16:10:52' by the character after the seconds, and a '+07:00'
+    offset sorts as if its wall-clock digits were UTC. Both name a different
+    instant than the reader meant, and the report would then assert a provider
+    cutoff at the wrong time.
+    """
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    # Naive stamps are UTC here: the store writes to_rfc3339_utc, so a stamp
+    # arriving without an offset is a stamp that lost its suffix, not a local
+    # time. Comparing naive to aware raises, so normalise both sides.
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def validate_cutoff(wallet_drain: str | None) -> datetime | None:
+    """Parse --wallet-drain once, up front, or refuse it.
+
+    Slicing the raw string at fixed offsets rendered a confident provider-cutoff
+    conclusion with a blank timestamp for any input shorter than a timestamp.
+    Checking it late was worse than not checking it: read_trial had already
+    compared `parse_ts(first) >= parse_ts("16:10")` and raised TypeError against
+    None, so a typo in the flag crashed the run instead of naming the flag.
+    """
+    if not wallet_drain:
+        return None
+    parsed = parse_ts(wallet_drain)
+    if parsed is None:
+        raise SystemExit(
+            f"--wallet-drain {wallet_drain!r} không phải mốc thời gian RFC3339, "
+            "ví dụ 2026-09-30T16:10:52. Bỏ hẳn tham số nếu không có mốc cạn."
+        )
+    return parsed
+
+
+def read_result_json(result: Path) -> tuple[float | None, str | None, str | None]:
+    """Read result.json as (reward, complaint about the reward, exception).
+
+    The schema is not guaranteed by anything the report controls, and the
+    reward is the only one in the whole file. A string reward used to reach
+    `f'{reward:.1f}'` and raise TypeError, killing the report; a top-level `[]`
+    raised AttributeError on `.get`. Both turn one malformed trial into a lost
+    run, which is the loss this report exists to prevent. So every level is
+    checked, and a rejected value names itself in the row instead.
+    """
+    try:
+        data = json.loads(result.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as err:
+        return None, f"result.json không đọc được ({type(err).__name__})", None
+    if not isinstance(data, dict):
+        return None, f"result.json là {type(data).__name__}, không phải object", None
+
+    stats = data.get("exception_stats")
+    exception = stats if isinstance(stats, str) else (str(stats)[:60] if stats else None)
+
+    verifier = data.get("verifier_result")
+    if not isinstance(verifier, dict):
+        return None, "thiếu verifier_result", exception
+    rewards = verifier.get("rewards")
+    if not isinstance(rewards, dict):
+        return None, "thiếu verifier_result.rewards", exception
+    reward = rewards.get("reward")
+    # bool is a subclass of int; a reward of True is a schema change, not a 1.0.
+    if reward is None:
+        return None, None, exception
+    if isinstance(reward, bool) or not isinstance(reward, (int, float)):
+        return None, f"reward kiểu {type(reward).__name__}, không phải số", exception
+    return float(reward), None, exception
 
 
 def read_trial(trial_dir: Path, paid_model: bool = True, wallet_drain: str | None = None) -> dict | None:
@@ -60,24 +148,23 @@ def read_trial(trial_dir: Path, paid_model: bool = True, wallet_drain: str | Non
 
     record: dict = {
         "task": trial_dir.name.split("__")[0],
+        "dir": trial_dir.name,
         "completed": 0,
         "failed": 0,
         "first": None,
         "causes": [],
         "reward": None,
+        "reward_error": None,
         "exception": None,
-        "seconds": 0.0,
+        # None until proven otherwise: "no wind.db at all" is not the same
+        # fact as "wind.db present but unreadable", and neither is the same as
+        # "wind.db read fine and holds no completed request".
+        "db_readable": None,
+        "db_error": None,
     }
 
     if result is not None:
-        try:
-            data = json.loads(result.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            data = {}
-        verifier = data.get("verifier_result") or {}
-        record["reward"] = (verifier.get("rewards") or {}).get("reward")
-        stats = data.get("exception_stats")
-        record["exception"] = stats if isinstance(stats, str) else (str(stats)[:60] if stats else None)
+        record["reward"], record["reward_error"], record["exception"] = read_result_json(result)
 
     if db is not None:
         try:
@@ -97,28 +184,31 @@ def read_trial(trial_dir: Path, paid_model: bool = True, wallet_drain: str | Non
             ):
                 causes.append(classify(str(message or "")))
             record["causes"] = causes
-
-            total = 0.0
-            for started, finished in con.execute(
-                "select requested_at, finished_at from model_requests"
-            ):
-                try:
-                    a = datetime.fromisoformat(started.replace("Z", "+00:00"))
-                    b = datetime.fromisoformat(finished.replace("Z", "+00:00"))
-                    total += (b - a).total_seconds()
-                except (ValueError, TypeError):
-                    continue
-            record["seconds"] = total
+            record["db_readable"] = True
             con.close()
-        except sqlite3.Error:
-            pass
+        except sqlite3.Error as err:
+            # Fail closed. Leaving completed=0 here would render a corrupt,
+            # locked or schema-drifted database as "0 ok / 0 fail" — identical to
+            # an agent that never made a request — and the report would assert
+            # something about the agent it knows nothing about.
+            record["db_readable"] = False
+            record["db_error"] = type(err).__name__
 
     # A trial whose agent never got one completed request has no evidence about
     # the agent at all — a 0.0 there is vacuous, not a result. But vacuous zeros
     # have DIFFERENT causes across these jobs, and flattening them into one cause
     # would state something false: the campaign died of an empty wallet, the free
     # run dies of the 60s ceiling. Keep them apart.
-    if record["completed"] == 0:
+    if record["db_readable"] is None:
+        # No wind.db in the trial at all — a different fact from a database
+        # that exists but would not open.
+        record["verdict"] = "NO-DB"
+    elif record["db_readable"] is False:
+        # Not evidence about the agent, and not evidence about the provider
+        # either. Excluded like the vacuous ones, but named differently so a
+        # broken database is never read as a quiet agent.
+        record["verdict"] = "DB-UNREADABLE"
+    elif record["completed"] == 0:
         # Vacuous branch. The names here must stay distinct from the clean
         # branch below: "ran fine, then the wallet drained" is evidence about
         # the agent, "never produced a request" is not. Sharing a name made the
@@ -131,7 +221,7 @@ def read_trial(trial_dir: Path, paid_model: bool = True, wallet_drain: str | Non
             record["verdict"] = "504-CEILING"
         else:
             record["verdict"] = "NO-COMPLETED"
-    elif wallet_drain and paid_model and record["first"] and record["first"] >= wallet_drain:
+    elif wallet_drain and paid_model and record["first"] and parse_ts(record["first"]) >= parse_ts(wallet_drain):
         record["verdict"] = "WALLET"
     elif "WALLET" in record["causes"]:
         record["verdict"] = "WALLET-MID"
@@ -141,29 +231,78 @@ def read_trial(trial_dir: Path, paid_model: bool = True, wallet_drain: str | Non
 
 
 def classify(message: str) -> str:
-    """Reduce a full error_message_safe to the cause a reader cares about."""
-    if "wallet" in message.lower() or "Insufficient VND" in message:
+    """Reduce a full error_message_safe to the cause a reader cares about.
+
+    Every failure from the routed provider arrives wrapped in the same KiraAI
+    envelope — "every credential spent its per-key attempt budget for <model>;
+    last failure: <REAL CAUSE>". Classifying the raw text meant the 34-char
+    prefix was returned for all of them, so a rate limit, a 504 and an empty
+    wallet printed as the identical "cause" and the column said nothing. The
+    envelope is peeled first; the cause is what follows "last failure:".
+    """
+    text = message.strip()
+    if "last failure:" in text:
+        text = text.rsplit("last failure:", 1)[1].strip()
+
+    low = text.lower()
+    if "insufficient vnd" in low or "wallet balance" in low or "ví" in low:
         return "WALLET"
-    if "first_visible_output_timeout" in message:
+    if "first_visible_output_timeout" in low:
         return "300s-VIS"
-    if "overall deadline" in message:
+    if "overall deadline" in low or "timeout expired" in low:
         return "OVERALL"
-    if "504" in message:
+    if "rate limit" in low or "giới hạn cuộc gọi" in low:
+        # A distinct limit from the length ceiling: it fires on short requests
+        # too, which is why §13.9 lists the two separately.
+        return "THROTTLE"
+    if "504" in text:
         return "PROVIDER-504"
-    if "routes exhausted" in message:
+    if "routes exhausted" in low:
         return "ROUTES"
-    return message[:34] or "?"
+    if "stream failed" in low:
+        return "STREAM"
+    if "decoding" in low or "decode" in low:
+        return "DECODE"
+    if "cannot build http client" in low:
+        return "CLIENT-BUILD"
+    # Unrecognised: name it, but mark it as not a diagnosis rather than letting a
+    # truncated fragment sit in a column of real cause codes.
+    return f"? {text[:44]}" if text else "?"
 
 
 def load(job_dir: Path, paid_model: bool = True, wallet_drain: str | None = None) -> dict[str, dict]:
+    """Read every trial directory, keyed by its directory name.
+
+    Keyed by directory rather than by task name on purpose. Task names collide
+    when a run is retried or when two runs share a task, and a dict keyed by task
+    silently overwrites one of them — a smaller denominator with no trace. A
+    dropped trial is the one loss this report's whole argument is about, so it
+    must never happen quietly.
+    """
     if not job_dir.is_dir():
         return {}
     out: dict[str, dict] = {}
     for trial in sorted(job_dir.iterdir()):
-        if trial.is_dir():
-            record = read_trial(trial, paid_model, wallet_drain)
-            if record:
-                out[record["task"]] = record
+        if not trial.is_dir():
+            continue
+        record = read_trial(trial, paid_model, wallet_drain)
+        if record is None:
+            # No result.json and no wind.db. Counted, not dropped.
+            out[trial.name] = {
+                "task": trial.name.split("__")[0],
+                "dir": trial.name,
+                "completed": 0,
+                "failed": 0,
+                "first": None,
+                "causes": [],
+                "reward": None,
+                "exception": None,
+                "db_readable": None,
+                "db_error": None,
+                "verdict": "NO-DB",
+            }
+        else:
+            out[trial.name] = record
     return out
 
 
@@ -171,13 +310,33 @@ def badge(text: str, kind: str) -> str:
     return f'<span class="badge {kind}">{esc(text)}</span>'
 
 
+# A trial whose agent never completed a request has no verdict to average in,
+# even when result.json hands it a reward. Counting those inflated the baseline
+# to 2/11; the honest denominator is the trials that actually ran. NO-DB and
+# DB-UNREADABLE are in here because a database we could not read is not evidence
+# that the agent was quiet.
+VACUOUS = {
+    "NO-REQUEST",
+    "WALLET-EMPTY",
+    "504-CEILING",
+    "NO-COMPLETED",
+    "NO-DB",
+    "DB-UNREADABLE",
+}
+
+# The badge colour for each verdict. Wired into badge() at the call site: an
+# earlier version kept this map and then passed the class as a string literal,
+# so adding a verdict here would have changed nothing at all.
 VERDICT_KIND = {
     "clean": "pass",
     "WALLET": "provider",
     "WALLET-MID": "provider",
-    "NO-REQUEST": "unknown",
+    "WALLET-EMPTY": "provider",
     "504-CEILING": "provider",
+    "NO-REQUEST": "unknown",
     "NO-COMPLETED": "unknown",
+    "NO-DB": "unknown",
+    "DB-UNREADABLE": "provider",
 }
 
 
@@ -197,16 +356,26 @@ def render(job_sets: list[tuple[str, Path, str]], out: Path, wallet_drain: str |
             if record is None:
                 cells.append('<td class="muted">—</td>')
                 continue
-            if record["exception"]:
-                mark = badge("EXC", "provider")
+            verdict = record["verdict"]
+            kind = VERDICT_KIND.get(verdict, "unknown")
+            if verdict in VACUOUS:
+                # The reward is real but says nothing here, so showing a plain
+                # 0.0 next to a measured one invites exactly the comparison the
+                # report exists to prevent. Name the verdict instead.
+                mark = badge(verdict, kind)
+            elif record["exception"]:
+                mark = badge("EXC", kind)
             elif record["reward"] is None:
                 mark = '<span class="muted">—</span>'
             elif record["reward"] >= 1.0:
-                mark = badge("PASS", "pass")
+                mark = badge("PASS", kind)
             else:
-                mark = badge("0.0", "model")
-            verdict = record["verdict"]
+                mark = badge(f'{record["reward"]:.1f}', "model")
             detail = f'{record["completed"]} ok / {record["failed"]} fail'
+            if record["db_error"]:
+                detail += f' · DB lỗi {record["db_error"]}'
+            if record["reward_error"]:
+                detail += f' · {record["reward_error"]}'
             # The <br> is markup, not content: escaping the whole string would
             # print it literally.
             inner = esc(detail)
@@ -215,22 +384,30 @@ def render(job_sets: list[tuple[str, Path, str]], out: Path, wallet_drain: str |
             cells.append(f'<td>{mark}<div class="muted sm">{inner}</div></td>')
         rows.append(f'<tr><th class="tk">{esc(task)}</th>{"".join(cells)}</tr>')
 
-    # A trial that never completed a request has no verdict to average in, even
-    # when result.json hands it a reward. Counting those inflated the baseline
-    # to 2/11; the honest denominator is the trials that actually ran.
-    VACUOUS = {"NO-REQUEST", "WALLET-EMPTY", "504-CEILING", "NO-COMPLETED"}
-
     head = "".join(f"<th>{esc(name)}</th>" for name, _, _ in loaded)
     # Count vacuous zeros per job, with the cause kept distinct. The two jobs
     # lost trials for unrelated reasons and a single number would hide that.
     vacuous_rows = []
+    per_run_reasons: dict[str, set[str]] = {}
     for name, _, data in loaded:
         vac = [r for r in data.values() if r["verdict"] not in ("clean", "WALLET", "WALLET-MID")]
         reasons: dict[str, int] = {}
         for r in vac:
             reasons[r["verdict"]] = reasons.get(r["verdict"], 0) + 1
+        per_run_reasons[name] = set(reasons)
         detail = ", ".join(f"{n}× {k}" for k, n in sorted(reasons.items())) or "—"
         vacuous_rows.append(f"<tr><th class='tk'>{esc(name)}</th><td>{len(vac)}</td><td>{esc(detail)}</td></tr>")
+
+    # "mỗi run rơi vào nó vì lý do khác nhau" is a claim about the jobs on THIS
+    # command line. A report pointed at one run, or at two runs that died the
+    # same way, used to print it anyway — asserting a contrast that was not in
+    # the data.
+    _reason_sets = [s for s in per_run_reasons.values() if s]
+    distinct_reasons = len({tuple(sorted(s)) for s in _reason_sets})
+    heading_claim = (
+        "mỗi run rơi vào nó vì lý do khác nhau" if len(_reason_sets) > 1 and distinct_reasons > 1
+        else "bảng dưới giữ lý do riêng cho từng run"
+    )
 
     summary_rows = []
     for name, _, data in loaded:
@@ -240,11 +417,15 @@ def render(job_sets: list[tuple[str, Path, str]], out: Path, wallet_drain: str |
         ]
         wins = [r for r in scored if r["reward"] >= 1.0]
         clean = [r for r in data.values() if r["verdict"] == "clean"]
-        mean = sum(r["reward"] for r in scored) / len(scored) if scored else 0.0
+        # "—" not 0.0000 when nothing is scorable: a run with no evidence must
+        # not print the same cell as a run whose agent worked and averaged zero.
+        mean_cell = (
+            f"{sum(r['reward'] for r in scored) / len(scored):.4f}" if scored else "—"
+        )
         clean_wins = [r for r in clean if r["reward"] is not None and r["reward"] >= 1.0]
         summary_rows.append(
             f"<tr><th class='tk'>{esc(name)}</th><td>{len(data)}</td>"
-            f"<td>{len(scored)}</td><td>{len(wins)}</td><td>{mean:.4f}</td>"
+            f"<td>{len(scored)}</td><td>{len(wins)}</td><td>{mean_cell}</td>"
             f"<td>{len(clean)}</td><td>{len(clean_wins)}</td></tr>"
         )
 
@@ -254,20 +435,43 @@ def render(job_sets: list[tuple[str, Path, str]], out: Path, wallet_drain: str |
     # for build_campaign_html.py, where frozen prose asserted an interrupted
     # campaign regardless of which run the script was pointed at.
     totals = [len(d) for _, _, d in loaded]
-    scored_tot = [n for n in totals if n]
     all_scored = [r for _, _, d in loaded for r in d.values()
                   if r["reward"] is not None and not r["exception"] and r["verdict"] not in VACUOUS]
     all_wins = [r for r in all_scored if r["reward"] >= 1.0]
 
+    # "Tổng số thắng" summed every run's wins into one number. That is exactly
+    # the pooling §6 forbids — it adds a win from a paid model to a win from the
+    # free one and reports a total that no run produced. With a single model in
+    # play the sum is honest, so keep it; with more than one, drop it.
+    models_used = {model for _, _, model in job_sets}
+    if len(models_used) > 1:
+        wins_kpi = (
+            '<div class="kpi">Tổng số thắng<b class="muted">không gộp</b>'
+            '<span class="muted sm">nhiều model — xem cột "Reward = 1.0" từng run</span></div>'
+        )
+    else:
+        wins_kpi = f'<div class="kpi">Tổng số thắng<b>{len(all_wins)}</b></div>'
+
+    # Already validated in main(). Kept as a backstop because render() is also
+    # the entry point for anyone importing it, and an unvalidated cutoff would
+    # raise TypeError deep inside read_trial — comparing a datetime to None.
+    # None is the ordinary case here: no cutoff was declared.
+    parsed_cutoff = validate_cutoff(wallet_drain)
+    cutoff_label = parsed_cutoff.strftime("%Y-%m-%d %H:%M:%S UTC") if parsed_cutoff else ""
+
     if wallet_drain:
         cutoff_prose = f"""<p><b>Mốc cạn ví</b> được khai báo lúc
-  <b>{esc(wallet_drain[11:19])} UTC</b> (tham số <code>--wallet-drain</code>).
-  Mọi request thất bại <i>trước</i> mốc đó là <code>TIMEOUT</code>; <i>sau</i> mốc
-  đó là <code>QUOTA</code> với thông điệp nguyên văn:</p>
-  <pre>Insufficient VND wallet balance (0 VND remaining)</pre>
+  <b>{esc(cutoff_label)}</b> (tham số <code>--wallet-drain</code>). Triệu chứng
+  mà <code>classify()</code> nhận ra ở các trial chạy <i>sau</i> mốc đó là:</p>
+  <pre>every credential spent its per-key attempt budget for mimo-v2.6-flash;
+last failure: Insufficient VND wallet balance (0 VND remaining).
+Please top up your wallet at https://kiraai.vn to continue.</pre>
+  <p class="muted sm">Nguyên văn <code>error_message_safe</code> trong
+  <code>wind.db</code>, kể cả vỏ bọc quanh câu giữa — không phải riêng câu
+  <code>Insufficient VND…</code>.</p>
   <p>Quy tắc này chỉ áp cho <b>tầng trả phí</b> — cùng một ví. Run free đi qua
   tầng riêng nên không cutoff nào áp lên nó.</p>"""
-        cutoff_kpi = f'<div class="kpi">Mốc cạn ví<b>{esc(wallet_drain[11:16])} UTC</b></div>'
+        cutoff_kpi = f'<div class="kpi">Mốc cạn ví<b>{esc(cutoff_label[11:16])} UTC</b></div>'
         clean_note = "chạy trước mốc cạn ví đã khai báo và có ít nhất một request"
     else:
         cutoff_prose = (
@@ -281,38 +485,83 @@ def render(job_sets: list[tuple[str, Path, str]], out: Path, wallet_drain: str |
     # Section 4 makes claims about whichever run used a free-tier model. Derive
     # every number in it: the earlier hardcoded "5/5, 0/5, 12, 6, 4, 4, 1" would
     # describe a different run as though it were this one.
-    free_name, free_data = "", {}
-    for name, _, model in job_sets:
-        if model.endswith("-free"):
-            free_name, free_data = name, loaded[[n for n, _, _ in loaded].index(name)][2]
-    if free_data:
+    #
+    # Pair job_sets with loaded by index instead of looking the name up. The old
+    # `loaded[[n for n, _, _ in loaded].index(name)]` silently took the FIRST
+    # job of that name, so passing the same --job name twice showed section 4
+    # the other run's numbers under the right-looking heading.
+    free_jobs = [
+        (name, data) for (name, _, model), (_, _, data) in zip(job_sets, loaded)
+        if model.endswith("-free") and data
+    ]
+    free_sections = []
+    for free_name, free_data in free_jobs:
         f_scored = [r for r in free_data.values()
                     if r["reward"] is not None and not r["exception"] and r["verdict"] not in VACUOUS]
         f_wins = [r for r in f_scored if r["reward"] >= 1.0]
         f_ran = [r for r in free_data.values() if r["completed"] > 0]
         f_ok = ", ".join(str(r["completed"]) for r in sorted(f_ran, key=lambda r: -r["completed"]))
-        f_504 = sum(1 for r in free_data.values() if "PROVIDER-504" in r["causes"])
-        free_block = f"""<p><b><code>{esc(free_name)}</code> hoàn tất:
-  {len(f_ran)}/{len(free_data)} trial có việc thật, {len(f_wins)}/{len(f_scored)} thắng.</b>
-  Số request <code>COMPLETED</code> lần lượt: {esc(f_ok)}. Nên không trial nào
-  rơi vào nhóm số 0 rỗng.</p>"""
-        free_ceiling = (
-            f"<p><b>Trong chính run này</b>, {f_504} trial gặp "
-            f"<code>provider returned HTTP 504</code>.</p>"
-            if f_504
-            else ""
+        f_vac = len(free_data) - len(f_ran)
+        free_sections.append(
+            f"""<li><b><code>{esc(free_name)}</code>: {len(f_ran)}/{len(free_data)} trial
+  có việc thật, {len(f_wins)}/{len(f_scored)} thắng.</b>
+  Số request <code>COMPLETED</code> lần lượt: {esc(f_ok) or "—"}."""
+            + (f" {f_vac} trial rơi vào nhóm số 0 rỗng (mục 1)." if f_vac else "")
+            + "</li>"
         )
-    else:
-        free_block = (
+    free_block = (
+        f"<ul>{''.join(free_sections)}</ul>"
+        if free_sections
+        else (
             "<p class='muted'>Không run nào dùng model hậu tố <code>-free</code>, "
             "nên báo cáo này không đưa kết luận nào về tầng miễn phí.</p>"
         )
+    )
+
+    # The legend used to gloss PROVIDER-504 as "đặc trưng của tầng free" for
+    # every run on the page. A 504 is what the provider returned; it says
+    # nothing about which tier the request came from, and one paid run in the
+    # table would have inherited a free-tier explanation it cannot support.
+    legend_504 = (
+        " — <span class='muted'>mã này không nói lên tầng nào; ở lần đo này nó "
+        "chỉ xuất hiện ở tầng free</span>"
+        if free_jobs
+        else " — <span class='muted'>mã này không nói lên tầng nào</span>"
+    )
+
+    # Section 4 used to carry a hardcoded transcript: "đo ba lần", "HTTP 504 đúng
+    # 60,1 s", "4/4 thành công, first_event 4,5–15,8 s", "không bao giờ dính cổng
+    # 300 s", "bị throttle theo tần suất". Those came from one probe against one
+    # model on one day and were printed for every run this script was ever
+    # pointed at — the §13.6 failure mode, reproduced inside the report that was
+    # written to fix it. What stays is what these runs actually show.
+    if free_jobs:
+        free_heading = "Tầng free trong các run này"
+        _lines = []
+        for name, data in free_jobs:
+            n504 = sum(1 for r in data.values() if "PROVIDER-504" in r["causes"])
+            if n504:
+                _lines.append(
+                    f"<li><code>{esc(name)}</code>: <b>{n504}/{len(data)}</b> trial có "
+                    f"request <code>FAILED</code> với <code>provider returned HTTP 504</code>.</li>"
+                )
+        free_ceiling = (
+            f"<p><b>504 trong các run này</b></p><ul>{''.join(_lines)}</ul>"
+            "<p class='muted sm'>Con số này là số trial, không phải số lần gặp 504 — "
+            "một trial có thể hỏng nhiều request. Nó không đo độ dài trần: một 504 "
+            "không mang theo thời điểm. Đo trần cần probe riêng, xem "
+            "<code>docs/codex-adoption-plan.md</code> §13.9.</p>"
+            if _lines else
+            "<p class='muted'>Không run free nào trong báo cáo này gặp 504.</p>"
+        )
+    else:
+        free_heading = "Tầng free — không có run nào trong báo cáo này"
         free_ceiling = ""
 
     body = f"""<!doctype html>
 <html lang="vi"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Báo cáo router vs in_process — Terminal-Bench 2.1</title>
+<title>Báo cáo so sánh các run benchmark</title>
 <style>
   :root {{ --bg:#0f172a; --panel:#16213d; --panel2:#1d2b4d; --txt:#e8eefc; --muted:#9db0d0;
            --pass:#22c55e; --model:#f59e0b; --provider:#ef4444; --wind:#a855f7; --harness:#38bdf8;
@@ -362,14 +611,16 @@ def render(job_sets: list[tuple[str, Path, str]], out: Path, wallet_drain: str |
   }}
 </style></head><body>
 <header>
-  <h1>Router so với in_process — Terminal-Bench 2.1</h1>
-  <p class="sub">Sinh lúc {esc(now)} · nguồn: <code>model_requests</code> trong
-  <code>wind.db</code> từng trial, không đọc <code>result.json</code> cho phần điểm</p>
+  <h1>So sánh các run benchmark</h1>
+  <p class="sub">Sinh lúc {esc(now)} · <b>điểm</b> đọc từ
+  <code>result.json</code> (<code>verifier_result.rewards.reward</code>) ·
+  <b>số request và nguyên nhân lỗi</b> đọc từ <code>model_requests</code> trong
+  <code>wind.db</code> từng trial</p>
 </header>
 
 <div class="wrap">
 
-<h2>1. Số 0 rỗng không phải kết quả — và mỗi run rơi vào nó vì lý do khác nhau</h2>
+<h2>1. Số 0 rỗng không phải kết quả — và {esc(heading_claim)}</h2>
 <div class="card warn">
   <p>Reward <code>0.0</code> do agent làm hỏng việc và reward <code>0.0</code> do
   agent <b>chưa từng chạy</b> trông giống nhau trong <code>result.json</code>. Chỉ
@@ -391,11 +642,11 @@ def render(job_sets: list[tuple[str, Path, str]], out: Path, wallet_drain: str |
   {cutoff_kpi}
   <div class="kpi">Run trong báo cáo<b>{len(loaded)}</b></div>
   <div class="kpi">Trial có bằng chứng<b>{len(all_scored)} / {sum(totals)}</b></div>
-  <div class="kpi">Tổng số thắng<b>{len(all_wins)}</b></div>
+  {wins_kpi}
 </div>
 
 <table>
-  <thead><tr><th class="tk">Run</th><th>Trial</th><th>Có reward</th>
+  <thead><tr><th class="tk">Run</th><th>Trial</th><th>Có bằng chứng</th>
   <th>Reward = 1.0</th><th>Mean</th><th>Trial sạch</th><th>Sạch &amp; thắng</th></tr></thead>
   <tbody>{"".join(summary_rows)}</tbody>
 </table>
@@ -408,31 +659,28 @@ là con số dùng được để so sánh.</p>
   <thead><tr><th class="tk">Task</th>{head}</tr></thead>
   <tbody>{"".join(rows)}</tbody>
 </table>
-<p class="muted sm">Mỗi ô ghi <code>N ok / M fail</code> rồi nguyên nhân thất bại:
+<p class="muted sm">Mỗi ô ghi <code>N ok / M fail</code> rồi nguyên nhân thất bại. Nguyên
+nhân là phần sau <code>last failure:</code> trong thông điệp, không phải vỏ bọc
+<code>every credential spent its per-key attempt budget…</code> mà mọi lỗi đều
+chia sẻ:
 <code>300s-VIS</code> = hết cổng first-visible-output,
 <code>OVERALL</code> = hết deadline của instance,
-<code>PROVIDER-504</code> = provider trả 504 (đặc trưng của tầng free),
-<code>ROUTES</code> = hết route dự phòng, <code>WALLET</code> = ví hết tiền.
+<code>PROVIDER-504</code> = provider trả HTTP 504{legend_504},
+<code>THROTTLE</code> = provider chặn theo tần suất,
+<code>ROUTES</code> = hết route dự phòng, <code>STREAM</code> = stream bị provider
+cắt, <code>DECODE</code> = không đọc nổi body, <code>CLIENT-BUILD</code> = không
+dựng được HTTP client, <code>WALLET</code> = ví hết tiền.
+Mã bắt đầu bằng <code>?</code> là thông điệp chưa ai phân loại — hiện nguyên văn
+đoạn cuối, không phải chẩn đoán.
 Ô <code>0 ok / 0 fail</code> nghĩa là agent không tạo ra request nào — số 0 ấy rỗng.</p>
 
-<h2>4. Trần 60 s của model free — đo ba lần</h2>
+<h2>4. {esc(free_heading)}</h2>
 <div class="card note">
-  <p>Câu "model free có trần 60 s phía provider" từng nằm trong ghi chú của tôi
-  và được ghi là đến từ một comment trong adapter — <code>grep</code> không tìm
-  thấy ở đó. Đo lại từ đầu, ba nguồn độc lập cùng kết luận:</p>
-  <ol>
-    <li>Ép một lần sinh dài (<code>max_tokens=4000</code>) →
-        <b>HTTP 504 đúng 60,1 s</b>.</li>
-    <li>Stream ngắn 4 lần → <b>4/4 thành công</b>, <code>first_event</code> 4,5–15,8 s.</li>
-    <li>{free_ceiling}</li>
-  </ol>
-  <p>Quan sát thêm từ <code>router.db</code> sống: event stream của model free
-  <b>không có <code>text_delta</code> lẫn <code>reasoning_delta</code></b> — chỉ
-  <code>tool_call_*</code>. Nên nó không bao giờ dính cổng 300 s, nhưng cũng không
-  sinh text.</p>
   {free_block}
-  <p><b>Ngoài ra tầng free còn bị throttle theo tần suất</b>, độc lập với giới
-  hạn theo độ dài. Hai giới hạn tách biệt cùng phá một trial.</p>
+  <p class="muted sm">Số trong mục này đến từ <code>model_requests</code> của chính các
+  run trên trang. Những gì <b>không</b> suy ra được từ chúng thì không in ở
+  đây.</p>
+  {free_ceiling}
 </div>
 
 <h2>5. Một giả thuyết đã bị bác</h2>
@@ -445,8 +693,10 @@ là con số dùng được để so sánh.</p>
     <tbody>
       <tr><th class="tk">in_process</th><td><code>attempt.rs:269</code></td>
           <td><code>!assembler.saw_visible_output()</code></td></tr>
-      <tr><th class="tk">router</th><td><code>timeout.rs:300</code></td>
-          <td><code>is_visible_output_event(event)</code></td></tr>
+      <tr><th class="tk">router</th><td><code>timeout.rs:372-375</code><br>
+          <span class="muted sm">trong <code>evaluate()</code></span></td>
+          <td><code>is_visible_output_event(event)</code><br>
+          <span class="muted sm">đọc ở <code>timeout.rs:300</code></span></td></tr>
     </tbody>
   </table>
   <p><code>assembler.rs:242-244</code>: <code>ReasoningDelta</code> chỉ set
@@ -454,6 +704,12 @@ là con số dùng được để so sánh.</p>
   <code>attempt.rs:258-267</code> nói rõ đây là quyết định có chủ đích, và
   <code>wind_agent.py:378-388</code> giữ hai route tương đương có chủ ý.
   <b>Đây là hành vi đúng, không phải hồi quy.</b></p>
+  <p class="muted sm">Cần phân biệt hai dòng: <code>timeout.rs:300</code> là chỗ
+  <em>đọc</em> cờ <code>is_visible_output_event</code> trong
+  <code>observe()</code>; <b>cổng</b> nằm ở <code>timeout.rs:372-375</code> trong
+  <code>evaluate()</code>, chỗ trả <code>TimeoutKind::FirstVisibleOutputTimeout</code>.
+  Một bản trước của báo cáo này trích <code>:300</code> cho cột "cổng" — sai
+  loại tham chiếu.</p>
 </div>
 
 <h2>6. Điều báo cáo này không chứng minh được</h2>
@@ -542,7 +798,31 @@ def main() -> int:
         path, sep2, model = rest.rpartition(":")
         if not (name and sep and path and sep2 and model):
             parser.error(f"--job phải có dạng NAME:PATH:MODEL, nhận {spec!r}")
-        job_sets.append((name, Path(path), model))
+        # A two-field spec whose path holds a colon splits into a plausible
+        # name, a path of "D", and a "model" of "/some/path" — three non-empty
+        # fields, so the shape check alone let it through and the report went
+        # on to read whatever happened to sit at the drive root.
+        if "/" in model or "\\" in model:
+            parser.error(
+                f"--job {name!r}: phần MODEL {model!r} có dấu gạch chéo, nên "
+                f"thiếu trường. Định dạng đúng là NAME:PATH:MODEL"
+            )
+        # A path that does not exist used to render a complete, confident report
+        # with one row of zeros and exit 0 — indistinguishable from a real run of
+        # zero trials. Fail here instead.
+        candidate = Path(path)
+        if not candidate.is_dir():
+            parser.error(f"--job {name!r}: {candidate} không phải thư mục")
+        if not any(candidate.iterdir()):
+            parser.error(f"--job {name!r}: {candidate} rỗng, không có trial nào")
+        job_sets.append((name, candidate, model))
+
+    # Before any trial is read: read_trial compares against this value, and an
+    # unparsable one used to reach that comparison and raise TypeError.
+    try:
+        validate_cutoff(args.wallet_drain)
+    except SystemExit as err:
+        parser.error(str(err))
 
     return render(job_sets, args.out, args.wallet_drain)
 

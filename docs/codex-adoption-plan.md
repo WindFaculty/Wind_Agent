@@ -3280,17 +3280,40 @@ mimo12-router-20260930`, 12 task, `mimo-v2.6-flash`, `WIND_HARBOR_ROUTER=1`) và
 lý do ở §13.7 đã nêu, ở đây nó tái diễn nặng hơn.
 
 **Ví hết tiền, và nó xảy ra giữa campaign.** Sai lệch đầu tiên của tôi là coi
-12 reward 0.0 là kết quả của agent. Thực tế `error_message_safe` ghi rõ:
+12 reward 0.0 là kết quả của agent. Thực tế `error_message_safe` ghi:
 
 ```
-Insufficient VND wallet balance (0 VND remaining)
+every credential spent its per-key attempt budget for mimo-v2.6-flash; last failure: Insufficient VND wallet balance (0 VND remaining). Please top up your wallet at https://kiraai.vn to continue.
 ```
 
-Mốc cạn ví là **16:10:52**. Trước mốc đó mọi thất bại đều là `TIMEOUT`; từ mốc
-đó trở đi là `QUOTA`. Hệ quả trực tiếp: **4 trial có reward 0.0 nhưng agent
-chưa từng chạy được một request nào** (`caffe-cifar-10`, `circuit-fibsqrt`,
+Bản nháp của đoạn này trước đây chỉ trích câu giữa và gọi đó là "thông điệp nguyên
+văn" — **sai**. Câu giữa có thật trong DB, nhưng nó không phải toàn bộ thông điệp;
+vỏ bọc `every credential spent its per-key attempt budget…` mới là phần mà **mọi**
+lỗi của campaign đều chia sẻ, và bỏ nó đi thì đọc như thể hết tiền là nguyên nhân
+duy nhất.
+
+Có **hai** thông điệp ví khác nhau, ở hai thời điểm khác nhau:
+
+| Thông điệp | Lần đầu trong campaign |
+|---|---|
+| `Your wallet balance is below 5,000 VND. Only 1 active request is allowed at a time.` | 16:07:44 (`regex-log__zrwYNGx`) |
+| `Insufficient VND wallet balance (0 VND remaining).` | 16:08:44 (`regex-log__zrwYNGx`) |
+
+**Mốc cạn ví là 16:08:44**, không phải 16:10:52 như tôi đã ghi. 16:10:52 chỉ là
+mốc đầu tiên của riêng trial `path-tracing__pEJ74FZ` — tôi lấy timestamp của một
+trial rồi dùng làm mốc toàn campaign, tức biến sự kiện của một trial thành phép
+đo chung. Trước mốc đúng, thất bại là `300s-VIS` và `OVERALL` (cổng phía
+WindAgent); từ mốc đó, mọi trial mở mới đều hỏng ngay request đầu tiên vì ví.
+
+Nhãn `TIMEOUT` / `QUOTA` mà tôi từng viết ở đây **không tồn tại trong dữ liệu** —
+đó là hai nhãn tôi tự đặt. `state` trong `model_requests` chỉ có `COMPLETED` /
+`FAILED`; nguyên nhân thì nằm trong `error_message_safe`, không có trường nào tên
+`TIMEOUT` hay `QUOTA`.
+
+Hệ quả trực tiếp: **4 trial có reward 0.0 nhưng agent chưa từng chạy được một
+request nào** (`caffe-cifar-10`, `circuit-fibsqrt`,
 `llm-inference-batching-scheduler`, `merge-diff-arc-agi-task` — mỗi cái 4
-request, 0 `COMPLETED`). Tách ra:
+request, 0 `COMPLETED`, cả 4 đều hỏng vì ví). Tách ra:
 
 | Nhóm | Số trial | Reward | Có bằng chứng không |
 |---|---|---|---|
@@ -3310,7 +3333,13 @@ người phản biện độc lập trong workflow đều bác, và tôi tự ki
 | Route | Cổng first-token | Đọc cờ nào |
 |---|---|---|
 | in_process | `attempt.rs:269` | `!assembler.saw_visible_output()` |
-| router | `timeout.rs:300` | `is_visible_output_event(event)` |
+| router | `timeout.rs:372-375` trong `evaluate()` | `is_visible_output_event(event)` |
+
+Hai dòng này không đổi chỗ. `timeout.rs:300` là chỗ **đọc** cờ trong `observe()`,
+không phải cổng — `evaluate()` mới bắt đầu ở `timeout.rs:349`, và cổng là arm trả
+`TimeoutKind::FirstVisibleOutputTimeout` ở `:372-375`. Bản đầu của tôi trích
+`:300` cho cột "cổng first-token", tức trích nhầm loại tham chiếu: đúng dòng, sai
+vai trò.
 
 Cả hai đều **cố ý** không tính `ReasoningDelta`. `assembler.rs:242-244` cho thấy
 `ReasoningDelta` chỉ set `saw_activity`, không set `saw_visible_output`; comment ở
