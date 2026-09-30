@@ -826,19 +826,39 @@ Hai việc phát sinh:
    `execution.rs`; hàm đã ở
    `infrastructure/adapters/wind-adapters/src/tools/pipeline/execution.rs:301-308`
    — trùng số dòng, khác cây. Đã sửa trong §3.2.
-2. **Cổng đo: một đã đo và đỏ, một không quan sát được — và không còn gì bị key
-   chặn.** Bản trước ghi hai cổng này *"chỉ tồn tại trong tài liệu này; đo chúng cần
-   chạy 12 task qua benchmark, mà key đã bị thu hồi (401 từ 2026-09-28)"*. Cả hai
-   vế đó đã lỗi thời, và mục 3 ngay dưới đã mâu thuẫn với nó. Tình trạng thật:
-   `precondition_repeat_rate` **đã đo và đỏ** — 0,1414, `met: false`, 99 lần / 14
-   dư; còn `stale_overwrite_incidents` **không quan sát được**, chứ không phải đỏ:
+2. **Cổng đo: một đỏ *khi gộp* nhưng ngày gần nhất bằng 0, một không quan sát
+   được — và không còn gì bị key chặn.** Bản trước ghi hai cổng này *"chỉ tồn tại
+   trong tài liệu này; đo chúng cần chạy 12 task qua benchmark, mà key đã bị thu
+   hồi (401 từ 2026-09-28)"*. Cả hai vế đó đã lỗi thời, và mục 3 ngay dưới đã
+   mâu thuẫn với nó. Tình trạng thật:
+   `precondition_repeat_rate` **đỏ khi gộp** — 0,130 (13/100), `met: false`; còn
+   `stale_overwrite_incidents` **không quan sát được**, chứ không phải đỏ:
    corpus có **0 dòng** `file_checkpoints`, nên `value: null`, `met: null`, và
-   caveat của chính file nói rõ *"KHÔNG có nguồn bằng chứng cho cột này"*
-   (`gates.json:58-63`). **Coi `0` là "đạt" là đọc sai** — nó là "không quan sát
-   được". Hai cổng này cần **hai lý do khác nhau**, không gộp. **Không cái nào còn
-   bị key chặn** (T.17): cái đỏ thì đỏ thật, cái kia còn nợ một corpus có dòng
-   `file_checkpoints`. Vế cổng *không* cần benchmark vẫn giữ nguyên: *"một test cố
-   tình sửa file giữa đọc và ghi phải bị bắt"* — làm được ngay, nên làm trước.
+   caveat của chính file nói rõ *"KHÔNG có nguồn bằng chứng cho cột này"*.
+   **Coi `0` là "đạt" là đọc sai** — nó là "không quan sát được". Hai cổng này cần
+   **hai lý do khác nhau**, không gộp.
+
+   **Đính chính quan trọng (2026-09-30): cái đỏ ấy là vết của một bug đã sửa.**
+   Tách `precondition_repeat_rate` theo ngày (commit `da4c9c9`, dùng `created_at`
+   của `tool_operations`):
+
+   ```text
+     2026-09-16   lặp  7/22   = 0,318
+     2026-09-27   lặp  7/72   = 0,097     <- p43-abs-path
+     2026-09-30   lặp  0/2    = 0,000     <- ngày mới nhất
+   ```
+
+   87/100 sự kiện đến từ **ba run cũ**: `p43-abs-path` (68), `p37-union-30` (13),
+   `p37-union-smoke` (6). `p43-abs-path` chính là run dùng để chẩn đoán lỗi
+   absolute path — 68 lần `PRECONDITION_MISMATCH` ở đó là **triệu chứng của lỗi
+   đang sửa**, không phải hành vi còn tồn tại. Bỏ ba run đó: 1/13 = 0,077.
+
+   **Nhưng tôi không kết luận "cổng đạt".** `n = 2` ở ngày gần nhất không đủ để
+   lập một tỉ lệ. Đây là **nợ đo**, không phải bug đỏ — khác hẳn với cổng hồi quy
+   `lost_work_turns`, vốn có mẫu số lớn và cần **≥3 lần chạy** mới tin.
+
+   Vế cổng *không* cần benchmark vẫn giữ nguyên: *"một test cố tình sửa file giữa
+   đọc và ghi phải bị bắt"* — làm được ngay, và đã xanh.
 3. **Cổng đã đo được một lần — và con số đo trên một bề mặt tool đã bị bỏ.**
    `benchmark_runs/gates.json` ghi `precondition_repeat_rate = 0.141`: 14 lần dư
    trong 99, theo khoá `(turn_id, tool_id, arguments_hash)` (`harness/measure_gates.py:103-113`)
@@ -2095,7 +2115,7 @@ không**.
 | `ttft_coverage > 90%` | "chưa có cột, không đo được" | **ĐẠT — 17/17 run đã nối cột** (mẫu số `COMPLETED`, commit `688ff93`; kém nhất 93,3%, đa số 100%). Con số gộp 19,0% trên toàn corpus là **vô nghĩa**: nó trộn 37 run binary chưa nối cột (0%) với 17 run đã nối. Ngày 2026-09-30 gộp ra 82,5% nhưng quy hết 66 request hụt: 50 + 13 thuộc hai run đối chứng `7164cf4`, 3 thuộc HEAD. Loại 63 → **311/314 = 99,0%**. Ba request còn lại là reasoning bị cắt ở trần, đúng theo thiết kế `model_step.rs:311-319`. Xem §17.7 |
 | TTFT trong ngân sách 300 s | "chưa đo" | max 216,9 s, **0** vượt. |
 | `tool_call_id` lặp | "chưa biết `chat` tái vào có lặp không" | **0 lặp** trên 3298 / 3236 / 2699 dòng, `databases_with_repeats: []` (`tool_call_id_repeats.json`). Tiền đề thiết kế của vế 3 **đã đo**. |
-| `precondition_repeat_rate` | "bị key chặn" | **đã đo, 0,1414, `met: false`**, 99 lần / 14 dư. Đỏ thật, không phải bị chặn. |
+| `precondition_repeat_rate` | "bị key chặn" | **Đỏ khi gộp: 0,130** (13/100) — nhưng **87/100 sự kiện đến từ ba run cũ** (`p43-abs-path` 68, `p37-union-30` 13, `p37-union-smoke` 6), và `p43-abs-path` chính là run dùng chẩn đoán lỗi absolute path, nên 68 lỗi đó là triệu chứng của bug **đã sửa**. Theo ngày: 09-16 = 0,318; 09-27 = 0,097; **09-30 = 0,000**. Bỏ ba run cũ: 0,077. **Không kết luận "đạt"** — n=2 không đủ lập tỉ lệ. Đây là **nợ đo**, không phải bug đỏ. Xem §3 mục 2 |
 | `stale_overwrite_incidents` | "bị key chặn" | `value: null` vì corpus có **0 dòng** `file_checkpoints` — `"không quan sát được"`, **không** phải `"đạt"`. |
 | `cost_per_success` | "bị key chặn" | `cost_usd 0,0147666` trên 2751 dòng usage, nhưng `value: null` vì **không có task nào đạt** để lấy mẫu số. Vướng là tử số bằng 0, không phải key. |
 | OpenRouter | (không nhắc) | **đã đóng** — 0 bản ghi `xiaomi`, chết trước network. |
@@ -2568,7 +2588,7 @@ của P2.2.
 
 | # | Việc | Cổng | Ước lượng |
 |---|---|---|---|
-| P3.1 | Ghi file: 4 tầng bảo đảm (§3.2) | `precondition_repeat_rate ≈ 0`; **`stale_overwrite_incidents = 0`**; test cố tình sửa file giữa đọc–ghi bị bắt | 3–4 ngày |
+| P3.1 | Ghi file: 4 tầng bảo đảm (§3.2) | **Một nửa đã xanh, một nửa là nợ đo.** Vế *test cố tình sửa file giữa đọc–ghi bị bắt* → **xanh** (`a_file_changed_between_read_and_write_is_caught_and_not_overwritten`, `a_fresh_hash_still_writes_and_replaces_the_file`). Vế `precondition_repeat_rate ≈ 0` → **0,130 khi gộp nhưng ngày gần nhất 0,000**; cái đỏ nằm ở ba run cũ, `p43-abs-path` chiếm 68/100 và là run dùng chẩn đoán chính lỗi đó. **Chưa kết luận "đạt"**: n=2. Vế `stale_overwrite_incidents = 0` → **không quan sát được** (0 dòng `file_checkpoints`) | ~~3–4 ngày~~ → **còn nợ một corpus có dòng `file_checkpoints` + một campaign đủ lớn để lập tỉ lệ** |
 | P3.2 | Tool song song theo nhóm read-only, concurrency hữu hạn | Latency N=4 giảm; 4 test tuần tự-hóa vẫn xanh; test ledger từng call; test resume giữa approval | 3–5 ngày → **đóng, xem T.15** |
 | P3.3 | Working set: nối `observations`/`active_files`, kiểm tuổi dữ liệu | Section rỗng hợp lệ khi không có nguồn; `cost_per_success` không tăng | 1–2 ngày → **`active_files` xong** (+ sửa lỗi `changed_files` tầng tracker); `observations` còn treo; `cost_per_success` **không có mẫu số** — 0,0147666 USD trên 2751 dòng usage nhưng `value: null` vì *"không có task đạt để lấy mẫu số"* (`gates.json:65-71`) |
 
