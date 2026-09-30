@@ -612,7 +612,7 @@ fn facts() -> Vec<KnowledgeFact> {
     vec![
         KnowledgeFact {
             label: "mutating_observation",
-            carried_by: "working_set.changed_files -> context pack",
+            carried_by: "working_set.active_files (mutating) -> context pack",
             needle: format!("{TARGET}: edited ok"),
         },
         KnowledgeFact {
@@ -622,7 +622,7 @@ fn facts() -> Vec<KnowledgeFact> {
         },
         KnowledgeFact {
             label: "read_only_observation",
-            carried_by: "working_set.observations (add_working_set never reads it)",
+            carried_by: "working_set.active_files (non-mutating) -> context pack",
             needle: format!("{READONLY}: read ok"),
         },
         KnowledgeFact {

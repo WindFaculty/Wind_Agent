@@ -592,3 +592,237 @@ fn file_state_stays_wire_stable_for_persistence() {
     let round_tripped: FileState = serde_json::from_str(&json).expect("deserializable");
     assert_eq!(round_tripped, state);
 }
+
+/// A working set holding one file the run read and one it wrote.
+fn read_and_written_working_set() -> WorkingSet {
+    let task = task();
+    let mut working_set = WorkingSet::new(task.clone());
+    working_set
+        .apply_observation(
+            &task,
+            RuntimeObservation {
+                path: Some("src/dispatch.rs".to_string()),
+                detail: "read ok".to_string(),
+                succeeded: true,
+                // The read half: no mutation, so this is context and not a
+                // change. Before P3.3 it reached no section at all.
+                mutating: false,
+            },
+        )
+        .expect("fresh observation");
+    working_set
+        .apply_observation(
+            &task,
+            RuntimeObservation {
+                path: Some("src/duplicate.rs".to_string()),
+                detail: "edited ok".to_string(),
+                succeeded: true,
+                mutating: true,
+            },
+        )
+        .expect("fresh observation");
+    working_set
+        .record_hash(&task, "src/dispatch.rs", hash("h-read"))
+        .expect("the file was observed");
+    working_set
+}
+
+/// P3.3: a file the run *read* reaches the pack.
+///
+/// This is the capability. The pack used to read `changed_files()` alone, so a
+/// `read_file` left no trace in the next step's context — the model read four
+/// files and the pack it was handed on the next step did not say which.
+#[test]
+fn a_file_the_run_only_read_still_reaches_the_pack() {
+    let pack = pack_of(
+        &EvidenceSet::new(),
+        Some(&read_and_written_working_set()),
+        4_000,
+    );
+    let in_play = pack
+        .section(PackSectionKind::ActiveFiles)
+        .expect("the read half of the working set is packed");
+    assert!(
+        in_play
+            .entries
+            .iter()
+            .any(|entry| entry.text.contains("src/dispatch.rs: read ok")),
+        "the read file is missing from the pack: {:?}",
+        in_play.entries
+    );
+    assert!(
+        in_play
+            .entries
+            .iter()
+            .any(|entry| entry.text.contains("hash h-read")),
+        "the content hash rides along, which is the one field `observations` drops"
+    );
+}
+
+/// A file the run *wrote* says so, in the section that claims changes — and
+/// says it exactly once. Reading `active_files` and keeping the old
+/// `changed_files` loop would render it twice; calling the read half "changed
+/// state" would render a lie.
+#[test]
+fn a_changed_file_is_reported_once_and_only_as_changed() {
+    let pack = pack_of(
+        &EvidenceSet::new(),
+        Some(&read_and_written_working_set()),
+        4_000,
+    );
+    let changed = pack
+        .section(PackSectionKind::ChangedState)
+        .expect("the write half of the working set is packed");
+    assert_eq!(
+        changed.entries.len(),
+        1,
+        "exactly one file mutated, so the changed section carries exactly one line"
+    );
+    assert!(changed.entries[0]
+        .text
+        .contains("src/duplicate.rs: edited ok"));
+
+    let in_play = pack
+        .section(PackSectionKind::ActiveFiles)
+        .expect("the read half is packed");
+    assert!(
+        !in_play
+            .entries
+            .iter()
+            .any(|entry| entry.text.contains("src/duplicate.rs")),
+        "a mutated file must not also appear as merely 'in play'"
+    );
+
+    let rendered = render_pack(&pack);
+    assert_eq!(
+        rendered.matches("src/duplicate.rs").count(),
+        1,
+        "a mutated file is rendered once across the whole pack, not once per section"
+    );
+}
+
+/// T.13: `observations` is the same table as `active_files` with the content
+/// hash dropped, so packing both would render it twice for less. This fails if
+/// anyone wires the observation list into the pack.
+#[test]
+fn the_working_set_is_not_rendered_twice_through_observations() {
+    let working_set = read_and_written_working_set();
+    assert!(
+        !working_set.observations().is_empty(),
+        "the fixture must carry observations, or this proves nothing"
+    );
+    let pack = pack_of(&EvidenceSet::new(), Some(&working_set), 4_000);
+    let rendered = render_pack(&pack);
+    assert_eq!(
+        rendered.matches("src/dispatch.rs: read ok").count(),
+        1,
+        "the read file reaches the pack through `active_files` alone"
+    );
+    assert_eq!(
+        rendered.matches("src/duplicate.rs: edited ok").count(),
+        1,
+        "`observations` is a lossy copy of the same two files and adds nothing"
+    );
+}
+
+/// The read half draws on the working-set share like every other working-set
+/// section, so a run that reads many files cannot grow the pack past the split.
+#[test]
+fn a_working_set_of_reads_only_cannot_overflow_its_section_budget() {
+    let task = task();
+    let mut working_set = WorkingSet::new(task.clone());
+    for index in 0..50 {
+        working_set
+            .apply_observation(
+                &task,
+                RuntimeObservation {
+                    path: Some(format!("src/read_{index}.rs")),
+                    detail: format!("read ok {}", "d".repeat(200)),
+                    succeeded: true,
+                    mutating: false,
+                },
+            )
+            .expect("fresh observation");
+    }
+    let budget = PackBudget::for_available(2_000);
+    let pack = pack_of(&EvidenceSet::new(), Some(&working_set), 2_000);
+    let in_play = pack
+        .section(PackSectionKind::ActiveFiles)
+        .expect("50 read files are packed");
+    let cap = budget.section_cap(PackSectionKind::ActiveFiles);
+    assert!(
+        in_play.token_estimate() <= cap,
+        "50 read files occupy {} tokens against a share of {cap}",
+        in_play.token_estimate()
+    );
+    assert!(
+        pack.dropped_entries() > 0,
+        "the lines the quota left out are reported, not silently lost"
+    );
+    assert!(
+        pack.section(PackSectionKind::ChangedState).is_none(),
+        "a run that only read has changed nothing, and says so by omission"
+    );
+}
+
+/// P3.3: reading a file back after editing it does not erase the edit.
+///
+/// This is the case the other P3.3 tests cannot reach, because they observe
+/// two *disjoint* paths. Here the same path is written and then read, which is
+/// the ordinary "did my edit land?" step. `apply_observation` upserts into
+/// `active_files` on every observation but into `changed_files` only for a
+/// mutating one (`working_set/mod.rs:237-240`), so the read leaves the two
+/// lists disagreeing: `active_files` says the file is no longer mutating,
+/// `changed_files` still holds the write. A pack that split `active_files` on
+/// its own `mutating` flag would report the run as having changed nothing, and
+/// the line that replaced the change is droppable, so a starved pack would
+/// lose the fact entirely.
+#[test]
+fn reading_a_file_back_does_not_erase_the_edit_that_produced_it() {
+    let task = task();
+    let mut working_set = WorkingSet::new(task.clone());
+    for (detail, mutating) in [("edited ok", true), ("read ok", false)] {
+        working_set
+            .apply_observation(
+                &task,
+                RuntimeObservation {
+                    path: Some("src/edited.rs".to_string()),
+                    detail: detail.to_string(),
+                    succeeded: true,
+                    mutating,
+                },
+            )
+            .expect("fresh observation");
+    }
+
+    // The disagreement the pack has to survive, asserted before the pack sees
+    // it — otherwise a fix to the ingress would quietly make this test pass
+    // for the wrong reason.
+    let active = working_set.active_files();
+    assert!(
+        !active[0].mutating,
+        "the last observation of a path is the one `active_files` keeps"
+    );
+    assert_eq!(
+        working_set.changed_files().len(),
+        1,
+        "`changed_files` still holds the write the read did not erase"
+    );
+
+    let pack = pack_of(&EvidenceSet::new(), Some(&working_set), 4_000);
+    let changed = pack
+        .section(PackSectionKind::ChangedState)
+        .expect("the edit is still reported after the read");
+    assert!(
+        changed
+            .entries
+            .iter()
+            .any(|entry| entry.text.contains("edited ok")),
+        "the change half must keep the write, not the read that followed it: {:?}",
+        changed.entries
+    );
+    assert!(
+        pack.section(PackSectionKind::ActiveFiles).is_none(),
+        "a path the run edited is not also filed as merely read"
+    );
+}

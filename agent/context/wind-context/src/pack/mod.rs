@@ -2,8 +2,9 @@
 //!
 //! The pack never dumps levels. It renders one deterministic document with a
 //! fixed section order — task, architecture, flow, primary implementation,
-//! symbols, dependencies, invariants, then the four working-set sections
-//! (changed state, failed verification, open questions, hypotheses):
+//! symbols, dependencies, invariants, then the five working-set sections
+//! (changed state, files in play, failed verification, open questions,
+//! hypotheses):
 //!
 //! ```text
 //! candidate evidence ──► selector (P19.2) ──► compaction (P19.5) ──► pack
@@ -11,7 +12,7 @@
 //!
 //! The order is a cache contract, not decoration. A provider caches the
 //! *longest byte prefix* of the request, so every section that changes from
-//! step to step must sit behind every section that does not. The four
+//! step to step must sit behind every section that does not. The five
 //! working-set sections are the only ones rebuilt from live runtime state, so
 //! they render last; the task, routing, source and invariant lines render
 //! first and form a byte-stable prefix. Measured on two consecutive steps of
@@ -28,7 +29,7 @@
 //! * no section draws on a share the pack did not reserve for it, and history
 //!   is not part of the pack and can never displace source evidence (P19.2).
 //!   Kinds that share a ceiling — `Primary`/`Symbols`, `Architecture`/`Flow`/
-//!   `Invariants`, the four working-set kinds — do draw on the same share, so
+//!   `Invariants`, the five working-set kinds — do draw on the same share, so
 //!   `PackBudget::pack_cap` reports the real total rather than the sum of the
 //!   shares alone;
 //! * the same facts produce the same pack, independent of insertion order;
@@ -63,6 +64,22 @@ pub enum PackSectionKind {
     Primary,
     Symbols,
     Dependencies,
+    /// P3.3: the files the run has touched without changing them.
+    ///
+    /// [`ActiveFiles`](Self::ActiveFiles) is the read half of the working set
+    /// and [`ChangedState`](Self::ChangedState) the write half, split on the
+    /// `mutating` flag because one line that said "changed" for a file nobody
+    /// changed would be a lie the model acts on.
+    ///
+    /// What this adds is not the first trace of a read — `add_working_set`
+    /// used to read only the write half, but the L1 planner has its own,
+    /// narrower path to the same files. That path forwards the *path* under
+    /// the reason "observed file"
+    /// (`wind-adapters/src/agent/planner.rs:371-374`) and then drops any file
+    /// the code index does not carry (`:380-382`), so what survives is a fact
+    /// about the index, never the runtime observation. A file this run read,
+    /// and what that read returned, reached no pack section.
+    ActiveFiles,
     ChangedState,
     FailedVerification,
     Invariants,
@@ -83,11 +100,19 @@ impl PackSectionKind {
     ///
     /// The order is split by volatility: everything that is derived from the
     /// task, the routing, the code and the architecture model comes first, and
-    /// the four working-set sections — the only ones rebuilt from live state
+    /// the five working-set sections — the only ones rebuilt from live state
     /// between steps — come last. A provider caches the longest byte prefix of
     /// the request, so this is what keeps the cacheable prefix from collapsing
     /// to a few bytes on every step.
-    pub const ALL: [Self; 11] = [
+    ///
+    /// `ActiveFiles` sits *after* `ChangedState` for the same reason, and the
+    /// first attempt got it wrong in a way the prefix test caught: placed
+    /// ahead, the section is absent from a step that has only mutated so far
+    /// and present in the next one, so the two messages diverge at the
+    /// `## Changed state` header instead of one section later — 85.77% of the
+    /// shared prefix against 90.30% before. A section that only ever appears
+    /// late in a turn belongs as late as it can.
+    pub const ALL: [Self; 12] = [
         Self::Task,
         Self::Architecture,
         Self::Flow,
@@ -96,6 +121,7 @@ impl PackSectionKind {
         Self::Dependencies,
         Self::Invariants,
         Self::ChangedState,
+        Self::ActiveFiles,
         Self::FailedVerification,
         Self::OpenQuestions,
         Self::Hypotheses,
@@ -112,10 +138,11 @@ impl PackSectionKind {
             Self::Dependencies => 5,
             Self::Invariants => 6,
             Self::ChangedState => 7,
-            Self::FailedVerification => 8,
-            Self::OpenQuestions => 9,
-            Self::Hypotheses => 10,
-            Self::Evidence => 11,
+            Self::ActiveFiles => 8,
+            Self::FailedVerification => 9,
+            Self::OpenQuestions => 10,
+            Self::Hypotheses => 11,
+            Self::Evidence => 12,
         }
     }
 
@@ -128,6 +155,7 @@ impl PackSectionKind {
             Self::Primary => "Primary implementation",
             Self::Symbols => "Important symbols",
             Self::Dependencies => "Affected dependencies",
+            Self::ActiveFiles => "Files in play",
             Self::ChangedState => "Changed state",
             Self::FailedVerification => "Failed verification",
             Self::Invariants => "Invariants",

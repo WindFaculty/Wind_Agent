@@ -257,6 +257,7 @@ fn the_volatile_region_is_only_the_working_set_tail() {
     let divergence = &first[shared..];
     assert!(
         divergence.contains("## Changed state")
+            || divergence.contains("## Files in play")
             || divergence.contains("## Failed verification")
             || divergence.contains("## Open questions")
             || divergence.contains("## Hypotheses"),

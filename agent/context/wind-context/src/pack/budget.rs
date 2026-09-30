@@ -13,7 +13,7 @@
 //! The five shares are *shares*, not per-section slices: several section kinds
 //! draw on the same one. [`PackBudget::reserved_share`] (60% of `available`)
 //! is what the split reserves; [`PackBudget::pack_cap`] is what the selector
-//! can actually admit (393% of `available` on the fixed split). Both are
+//! can actually admit (414% of `available` on the fixed split). Both are
 //! reported, so neither can be mistaken for the other.
 
 use super::PackSectionKind;
@@ -53,7 +53,7 @@ impl PackBudget {
     ///
     /// The ceiling is a *share*, not a per-section slice: several kinds draw on
     /// the same share, so `Primary` and `Symbols` both draw on `source`,
-    /// `Architecture`/`Flow`/`Invariants` on `architecture`, and the four
+    /// `Architecture`/`Flow`/`Invariants` on `architecture`, and the five
     /// working-set kinds on `working_set`. `select_candidates` resets its
     /// running total per section, so those kinds really can each spend the
     /// whole share — see [`Self::pack_cap`] for what that adds up to.
@@ -67,7 +67,8 @@ impl PackBudget {
                 self.source
             }
             PackSectionKind::Dependencies => self.relations,
-            PackSectionKind::ChangedState
+            PackSectionKind::ActiveFiles
+            | PackSectionKind::ChangedState
             | PackSectionKind::FailedVerification
             | PackSectionKind::OpenQuestions
             | PackSectionKind::Hypotheses => self.working_set,
@@ -94,7 +95,7 @@ impl PackBudget {
     /// ([`Self::reserved_share`]) understates it, because each share is spent
     /// once per section kind that draws on it, and because a section's
     /// mandatory lines are admitted up to [`Self::mandatory_cap`]. With the
-    /// fixed split the eleven renderable kinds admit 3x131% = 393% of
+    /// fixed split the twelve renderable kinds admit 3x138% = 414% of
     /// `available` between them; the previous implementation of this function
     /// reported 60%, which no code path enforced.
     ///
@@ -137,7 +138,7 @@ impl PackBudget {
     /// fully starved. They are not unbounded either: the allowance is three
     /// times the section's own share. Note that this is *per section kind*, so
     /// it is not a promise that mandatory lines stay small next to the rest of
-    /// the pack — the four working-set kinds can each admit 3x7% = 21% of
+    /// the pack — the five working-set kinds can each admit 3x7% = 21% of
     /// `available` that way. What keeps the total honest is
     /// [`Self::pack_cap`], and what keeps a turn from silently overrunning is
     /// the whole-budget check in `build_context`. `select_candidates` still
@@ -169,7 +170,7 @@ mod tests {
         assert_eq!(budget.reserved_share(), 600);
         assert_eq!(
             budget.pack_cap(),
-            3 * 1_310,
+            3 * 1_380,
             "the real ceiling is three times the per-kind sum, not 60% of available"
         );
     }
@@ -185,8 +186,8 @@ mod tests {
             .map(|kind| budget.section_cap(*kind))
             .sum();
         assert_eq!(
-            aliased, 1_310,
-            "the eleven renderable kinds draw 131% between them on their own"
+            aliased, 1_380,
+            "the twelve renderable kinds draw 138% between them on their own"
         );
         assert_eq!(budget.pack_cap(), 3 * aliased);
         assert!(

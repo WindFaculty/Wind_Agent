@@ -142,9 +142,16 @@ fn unknown_provenance_never_blocks_the_build() {
 #[test]
 fn working_set_reaches_the_model_through_the_context_pack() {
     let mut request = request();
-    request.working_set.changed_files =
-        vec![ContextFileState::observed("bug.rs", "written ok", true)
-            .with_hash(Some("h1".to_string()))];
+    // P3.3: the pack reads `active_files` and splits it on `mutating`, because
+    // that is the set the adapter fills from the tracker — `changed_files` is
+    // its `mutating` subset (`agent/context.rs:225,232` map both from the same
+    // `WorkingSet`). A fixture that filled only `changed_files` therefore
+    // described a state the runtime cannot produce, and it kept passing only
+    // because the pack used to read that field directly.
+    let changed =
+        ContextFileState::observed("bug.rs", "written ok", true).with_hash(Some("h1".to_string()));
+    request.working_set.active_files = vec![changed.clone()];
+    request.working_set.changed_files = vec![changed];
     request.working_set.failed_verifications = vec![ContextVerification {
         verification_id: "ver_9".to_string(),
         detail: "duplicate acceptance failed".to_string(),

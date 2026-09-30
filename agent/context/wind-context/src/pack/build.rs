@@ -16,7 +16,7 @@ use crate::planner::architecture::ArchitectureModel;
 use crate::planner::intent::TaskIntent;
 use crate::planner::plan::RetrievalPlan;
 use crate::planner::scope::ScopeLevel;
-use crate::working_set::WorkingSet;
+use crate::working_set::{FileState, WorkingSet};
 use std::collections::BTreeSet;
 
 /// A single packed line never exceeds this many characters (deterministic
@@ -146,24 +146,106 @@ fn add_task(candidates: &mut Vec<PackCandidate>, request: &PackRequest<'_>) {
     );
 }
 
+/// One working-set line, in the section its role puts it in.
+///
+/// A file the run read is context; a file the run changed is an instruction.
+/// Only the second is mandatory, so a starved pack still states what changed
+/// without spending its allowance twice.
+fn working_set_candidate(
+    file: &FileState,
+    section: PackSectionKind,
+    identity: &str,
+    text: &str,
+) -> PackCandidate {
+    let candidate = PackCandidate::new(
+        section,
+        PackEntry::new(cap(text)),
+        CandidateSubject::new(&file.detail, Some(file.path.clone()), None),
+    )
+    .with_identity(format!("{identity}:{}", file.path));
+    if section == PackSectionKind::ChangedState {
+        candidate.mandatory()
+    } else {
+        candidate
+    }
+}
+
 fn add_working_set(candidates: &mut Vec<PackCandidate>, working_set: Option<&WorkingSet>) {
     let Some(working_set) = working_set else {
         return;
     };
-    for file in working_set.changed_files() {
+    // P3.3: render the read half of the working set as well as the write half.
+    //
+    // "Changed" is taken from BOTH lists, because a `WorkingSet` reaches the
+    // pack by three routes and only one of them keeps the two consistent:
+    //
+    // * `WorkingSetTracker::working_set` derives `changed_files` as the
+    //   `mutating` filter of the very deque it derives `active_files` from
+    //   (`agent/wind-agent/src/execution/working_set_tracker.rs:249-254`), so
+    //   there the change half renders byte for byte as the old
+    //   `changed_files` loop rendered it, and this adds only the read half;
+    // * `WorkingSet::apply_observation` upserts into `active_files` on every
+    //   observation but into `changed_files` only for a mutating one
+    //   (`working_set/mod.rs:237-240`), so reading a file back after editing
+    //   it leaves the two lists disagreeing about the same path;
+    // * `from_parts` and `restore` (`working_set/mod.rs:163-176`, `:358-373`)
+    //   check neither list against the other at all.
+    //
+    // Reading `active_files` alone would therefore silently DROP a change
+    // whenever a later observation overwrote the flag, and a pack that claims
+    // nothing was modified is worse than one that names a file twice. So the
+    // write half is the union of the two lists, and the read half is what is
+    // left over — a path never lands in both sections.
+    //
+    // What this does not do is render `observations`: those carry the same
+    // fields as a file state minus the content hash
+    // (`history/unit.rs:78-86`), so packing them would render the same table
+    // twice with less in the second copy.
+    let entry_text = |file: &FileState| {
         let mut text = format!("{}: {}", file.path, file.detail);
         if let Some(hash) = &file.hash {
             text.push_str(&format!(" (hash {hash})"));
         }
-        candidates.push(
-            PackCandidate::new(
-                PackSectionKind::ChangedState,
-                PackEntry::new(cap(&text)),
-                CandidateSubject::new(&file.detail, Some(file.path.clone()), None),
-            )
-            .mandatory()
-            .with_identity(format!("ws_change:{}", file.path)),
-        );
+        text
+    };
+    let mut written: BTreeSet<&str> = working_set
+        .changed_files()
+        .iter()
+        .map(|file| file.path.as_str())
+        .collect();
+    // The write half, in the order the old loop emitted it: `changed_files`
+    // first, then any file the other list alone calls mutating. The first list
+    // wins the wording, because it is the write log.
+    for file in working_set.changed_files() {
+        candidates.push(working_set_candidate(
+            file,
+            PackSectionKind::ChangedState,
+            "ws_change",
+            &entry_text(file),
+        ));
+    }
+    for file in working_set.active_files() {
+        if !file.mutating || !written.insert(file.path.as_str()) {
+            continue;
+        }
+        candidates.push(working_set_candidate(
+            file,
+            PackSectionKind::ChangedState,
+            "ws_change",
+            &entry_text(file),
+        ));
+    }
+    // The read half: every active file the write half did not already claim.
+    for file in working_set.active_files() {
+        if file.mutating || written.contains(file.path.as_str()) {
+            continue;
+        }
+        candidates.push(working_set_candidate(
+            file,
+            PackSectionKind::ActiveFiles,
+            "ws_active",
+            &entry_text(file),
+        ));
     }
     for symbol in working_set.active_symbols() {
         let text = match &symbol.path {
