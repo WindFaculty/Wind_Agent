@@ -282,6 +282,48 @@ pub fn units_from_history(messages: &[HistoryMessage]) -> Result<Vec<ContextUnit
     Ok(units)
 }
 
+/// Units that survived a window cut, and what the cut cost.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowedUnits {
+    pub units: Vec<ContextUnit>,
+    /// Tool results dropped because the window opened after their call.
+    pub orphaned_results: u64,
+}
+
+/// P1.2: pair a message window that may have been cut through an exchange.
+///
+/// [`units_from_history`] is strict on purpose: a tool result whose call is
+/// missing is corrupt history and it refuses. That is right for a whole
+/// session and wrong for a *window*, because a window is expected to land in
+/// the middle of a long exchange. The assistant message that carried the call
+/// is older than the first row; its result is not corrupt, it is headless.
+///
+/// So the leading tool messages are dropped, counted rather than silently
+/// swallowed, and the interior still goes through the strict pairing: a hole
+/// in the middle of the window is a real defect and keeps erroring.
+///
+/// Before this, the headless result reached [`units_from_history`] as
+/// `UnpairedToolResult`, and `build_context` answered that by falling back to
+/// `legacy_history` -- per-message truncation, the one path that *can* orphan
+/// a result. A window was therefore only safe while the session fit inside it.
+pub fn units_from_windowed_history(
+    messages: &[HistoryMessage],
+) -> Result<WindowedUnits, UnitError> {
+    let start = messages
+        .iter()
+        .position(|message| !matches!(&message.role, ChatRole::Tool))
+        .unwrap_or(messages.len());
+    let orphaned_results: u64 = messages[..start]
+        .iter()
+        .flat_map(|message| message.blocks.iter())
+        .filter(|block| matches!(block, ContentBlock::ToolResult { .. }))
+        .count() as u64;
+    Ok(WindowedUnits {
+        units: units_from_history(&messages[start..])?,
+        orphaned_results,
+    })
+}
+
 /// P16.3: drop whole units from the front while `fixed + total` exceeds the
 /// available budget. A tool exchange is never split: it is removed or kept as
 /// one unit. Returns the number of dropped units.
@@ -560,5 +602,133 @@ mod tests {
         let dropped = drop_oldest_units(&mut units, 0, exchange_tokens - 1);
         assert_eq!(dropped, 1, "the exchange is dropped as one unit");
         assert!(units.is_empty(), "never a half exchange");
+    }
+
+    /// The strict pass refuses a headless tool result, and that refusal is what
+    /// pushed `build_context` into per-message truncation. This is the window
+    /// shape that triggered it: the call fell before the window, the result did
+    /// not.
+    #[test]
+    fn a_window_that_opens_mid_exchange_drops_the_headless_result() {
+        let window = [
+            // The window starts here: this result's call is older than the
+            // first row, so it can never be paired.
+            tool_result("call_0", "the call is gone"),
+            HistoryMessage {
+                role: ChatRole::User,
+                blocks: vec![text_block("next request")],
+            },
+            assistant_call(Some("call_1"), "read_file"),
+            tool_result("call_1", "fn main()"),
+        ];
+        let windowed = units_from_windowed_history(&window).expect("a window is not corruption");
+        assert_eq!(
+            windowed.orphaned_results, 1,
+            "the loss is reported, not swallowed"
+        );
+        assert_eq!(windowed.units.len(), 2);
+        assert!(
+            windowed.units.iter().all(|u| u.tool_exchange().is_some()
+                || matches!(u, ContextUnit::UserTurn { .. })),
+            "no half exchange survives the cut"
+        );
+    }
+
+    /// Only the *leading* fragment is a boundary. A hole in the middle of a
+    /// window is a real defect and must keep failing, or a corrupt session
+    /// would be silently rendered as a short one.
+    #[test]
+    fn a_hole_in_the_middle_of_a_window_still_errors() {
+        let window = [
+            assistant_call(Some("call_1"), "read_file"),
+            tool_result("call_1", "ok"),
+            HistoryMessage {
+                role: ChatRole::User,
+                blocks: vec![text_block("middle")],
+            },
+            tool_result("call_404", "a result with no call in this window"),
+        ];
+        assert!(
+            units_from_windowed_history(&window).is_err(),
+            "boundary tolerance must not become general tolerance"
+        );
+    }
+
+    /// The whole session fits: nothing is dropped and the windowed pass is
+    /// indistinguishable from the strict one.
+    #[test]
+    fn a_window_entirely_inside_a_session_drops_nothing() {
+        let session = [
+            HistoryMessage {
+                role: ChatRole::User,
+                blocks: vec![text_block("go")],
+            },
+            assistant_call(Some("call_1"), "read_file"),
+            tool_result("call_1", "fn main()"),
+        ];
+        let windowed = units_from_windowed_history(&session).unwrap();
+        assert_eq!(windowed.orphaned_results, 0);
+        assert_eq!(windowed.units, units_from_history(&session).unwrap());
+    }
+
+    /// P1.2's first clause, and the one no other test in this module covers:
+    /// a session longer than the window must still show the turn that just
+    /// happened. `drop_oldest_units` drops from the front, so this holds by
+    /// construction -- and "by construction" is exactly the kind of claim that
+    /// stops being true the moment someone reorders the drop loop.
+    #[test]
+    fn a_session_longer_than_the_window_still_shows_the_newest_turn() {
+        const TURNS: usize = 300;
+        let mut session = Vec::with_capacity(TURNS * 2);
+        for index in 0..TURNS {
+            session.push(HistoryMessage {
+                role: ChatRole::User,
+                blocks: vec![text_block(&format!("request {index}"))],
+            });
+            session.push(HistoryMessage {
+                role: ChatRole::Assistant,
+                blocks: vec![text_block(&format!("reply {index}"))],
+            });
+        }
+        assert!(
+            session.len() > 500,
+            "the gate names a session over 500 messages, this one has {}",
+            session.len()
+        );
+
+        let mut units = units_from_windowed_history(&session).unwrap().units;
+        // One unit per message, not per turn: the newest unit is the assistant
+        // reply that closes the last exchange.
+        assert_eq!(units.len(), session.len());
+
+        // A budget for the last three units, so the drop loop has to run.
+        let newest: u64 = units[units.len() - 3..]
+            .iter()
+            .map(ContextUnit::token_estimate)
+            .sum();
+        let dropped = drop_oldest_units(&mut units, 0, newest);
+        assert!(
+            dropped > 0,
+            "a {} message session cannot fit a 3 unit budget", session.len()
+        );
+        assert!(
+            units.len() >= 1 && units.len() <= 3,
+            "dropping is all-or-nothing per unit, got {}",
+            units.len()
+        );
+
+        let kept: String = units
+            .iter()
+            .flat_map(ContextUnit::to_messages)
+            .flat_map(|message| message.blocks)
+            .filter_map(|block| match block {
+                ContentBlock::Text { text } => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            kept.contains(&format!("reply {}", TURNS - 1)),
+            "the newest turn must survive the window, kept only: {kept}"
+        );
     }
 }
