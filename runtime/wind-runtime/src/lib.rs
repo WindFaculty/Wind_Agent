@@ -23,6 +23,11 @@ pub(crate) mod application;
 pub mod bootstrap;
 pub(crate) mod composition;
 pub mod control;
+// The recording course binds `wind-capture`, whose real-input path is
+// Windows-only. The dependency is target-gated in Cargo.toml, so this module
+// must be gated to match -- otherwise the crate still cannot compile off
+// Windows. See the note on `[target.'cfg(windows)'.dependencies]`.
+#[cfg(windows)]
 pub mod course;
 pub mod delegation;
 pub mod diagnostics;
