@@ -68,6 +68,12 @@ const FORWARDED_ENV: &[&str] = &[
     // binary by hand - which is not a path a system gate can take, since the host
     // is the only thing that ever starts a plugin.
     "WIND_CAPTURE_FAULT_POINT",
+    // Where the capture plugin publishes segments. It falls back to
+    // `%LOCALAPPDATA%\WindAgent\recordings` when unset, so this entry is an
+    // override, not a requirement. Without it a caller cannot redirect a
+    // recording, and nothing can find the file that was just made: LOCALAPPDATA
+    // is one directory shared by every user of the machine.
+    "WIND_CAPTURE_DIR",
     // The pinned FFmpeg pair. `FFmpegTool::discover` reads these first and only
     // falls back to `PATH`, and the version pin is checked against whichever
     // binary it finds: without them an operator's `WIND_FFMPEG` pin is silently
@@ -746,9 +752,8 @@ mod tests {
         // The list, not the plugin, is the boundary: with every other key set the
         // capture fault point is still dropped, because `env_clear` leaves the
         // child with nothing for it.
-        let all_but_ours = |key: &str| {
-            (key != "WIND_CAPTURE_FAULT_POINT").then(|| OsString::from(key))
-        };
+        let all_but_ours =
+            |key: &str| (key != "WIND_CAPTURE_FAULT_POINT").then(|| OsString::from(key));
         let forwarded = forwarded_env(all_but_ours);
         assert!(!forwarded
             .iter()
@@ -880,5 +885,43 @@ mod tests {
         let absent = EnvGuard::unset("WIND_CAPTURE_FAULT_POINT");
         assert_eq!(read_back(&mut launcher), "");
         drop(absent);
+    }
+
+    /// The gate for every environment variable the bundled capture plugin reads.
+    ///
+    /// The list above is a security boundary, so the failure mode is a plugin
+    /// that reads a variable nobody added to it: the value is dropped by
+    /// `env_clear` and the plugin silently takes a fallback. This names the
+    /// contract so a new read shows up here instead of as a mystery.
+    ///
+    /// Each key carries the site that reads it, so a failure names where the
+    /// read is. The locations are labels, not assertions: nothing here re-reads
+    /// the plugin source, so a moved line goes stale silently. That is the
+    /// price of not making a unit test in the host crate parse another crate.
+    #[test]
+    fn every_variable_the_capture_plugin_reads_is_on_the_whitelist() {
+        let every_key_set = |key: &str| Some(OsString::from(format!("value-of-{key}")));
+        let forwarded: Vec<&str> = forwarded_env(every_key_set)
+            .iter()
+            .map(|(key, _)| *key)
+            .collect();
+        for (key, source) in [
+            // `segment_root`, wind-capture-plugin.rs:175.
+            ("WIND_CAPTURE_DIR", "wind-capture-plugin.rs:175"),
+            // The fallback the entry above overrides, same fn, :180.
+            ("LOCALAPPDATA", "wind-capture-plugin.rs:180"),
+            // The capture fault vocabulary, wind-capture-plugin.rs:517.
+            ("WIND_CAPTURE_FAULT_POINT", "wind-capture-plugin.rs:517"),
+            // `FFmpegTool::discover` via `locate`, media/mod.rs:130.
+            ("WIND_FFMPEG", "media/mod.rs:130"),
+            ("WIND_FFPROBE", "media/mod.rs:130"),
+        ] {
+            assert!(
+                forwarded.contains(&key),
+                "{key} is read by the capture plugin ({source}) but is not on \
+                 FORWARDED_ENV, so `env_clear` drops it and the plugin takes its \
+                 fallback without saying so"
+            );
+        }
     }
 }
