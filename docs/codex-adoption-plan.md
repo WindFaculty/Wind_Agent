@@ -116,11 +116,20 @@ Các suite khác đã xanh khi chạy **đơn lẻ**: `mutate` 8/8, `normalize_r
 
 ### T.3 P0.3 — bug có hai tầng
 
-Tầng một là `/.gitignore:70` `/benchmark_runs/` (có dấu slash) đè lên chuỗi
-re-include ở `:32-38`. Nhưng sửa riêng dòng 70 **không đủ**: `/benchmark_runs/harness/*`
+Tầng một là `/benchmark_runs/` (có dấu slash) đè lên chuỗi re-include. Bản
+nháp trích nó ở `.gitignore:70`; **dòng 70 nay trống** — luật đã dời lên
+`:48-55`, và dòng `:87` giữ lại dòng chú thích ghi nó từng ở đó. Trích theo vị
+trí cũ là trích vào một dòng rỗng, tức trích vào cái không có.
+
+Nhưng sửa riêng luật `/benchmark_runs/` **không đủ**: `/benchmark_runs/harness/*`
 cũng loại chính thư mục `wind_harbor`, nên `!` bên trong thành chết. Đã thêm
-`!/benchmark_runs/harness/wind_harbor/`. Bằng chứng: `git add -An` đưa lên
-được 20 file harness nguồn.
+`!/benchmark_runs/harness/wind_harbor/`.
+
+Bằng chứng phải là **exit code**, không phải đếm file: bản nháp ghi "`git add -An`
+đưa lên được 20 file", và con số đó chết ngay lần probe kế tiếp ra đời — nay là
+24, không phải vì còn hơn mà vì `measure_gates.py`/`rate_check.py` đã được track
+nên `git add -An` không liệt kê chúng. Phép kiểm ổn định là cặp `check-ignore` ở
+T.2 mục 3, và nó đúng trên cả hai vế kể từ 2026-09-30.
 
 ### T.4 P0.4 — chuỗi cancel: **một đường đúng, một đường đứt, một đường nguy hiểm**
 
@@ -2528,9 +2537,9 @@ thuộc** — mỗi hạng mục chỉ mở được khi hạng trước có b�
 
 | # | Việc | Cổng | Ước lượng |
 |---|---|---|---|
-| P0.1 | Pin SHA đầy đủ cả hai repo vào đầu tài liệu này | SHA có trong tài liệu | 0,5 ngày |
+| P0.1 | Pin SHA đầy đủ cả hai repo vào đầu tài liệu này | SHA có trong tài liệu | ~~0,5 ngày~~ → **XONG** (kiểm lại 2026-09-30: `d592aa05…` **tồn tại thật** — `git cat-file -t` → `commit`, resolve ra `d592aa0 feat(delegation): verify cha ben vung + mo kha may may_spawn`. Đầu tài liệu dòng 6–13 pin cả hai repo và ghi rõ đây là SHA **nền**, không phải HEAD) |
 | P0.2 | Nối `mark_streaming`; định nghĩa `first_token_at` = **first visible content event** | `ttft_coverage > 90%` — **ĐẠT: 17/17 run đã nối cột** (mẫu số `COMPLETED`; kém nhất 93,3%, đa số 100%). Con số gộp toàn corpus (19,0%) **không dùng được** — trộn 37 run binary chưa nối với 17 run đã nối, và không run nào rơi vào khoảng giữa. TTFT p50 6,9 s, p95 78,0 s *nearest-rank n = 57*, max 216,9 s, **0** vượt 300 s. Xem T.17 §17.4 và §17.7 | ~~1–2 ngày~~ → **XONG** (cổng đo lại theo `COMPLETED` và `met` tính thật, commit `688ff93`; còn tồn đọng một **quan sát**: `first_token_at IS NULL` nay giải mã được thành "model chỉ sinh reasoning rồi bị cắt ở trần" — chế độ hỏng chưa có tên) |
-| P0.3 | Lưu baseline có thể tái chạy: **fix `.gitignore`** | `git check-ignore` trả 0 cho `benchmark_runs/harness/wind_harbor/wind_agent.py` | 0,5 ngày |
+| P0.3 | Lưu baseline có thể tái chạy: **fix `.gitignore`** | Cổng **đã viết ngược chiều**, đã sửa: `git check-ignore` phải trả **1** cho `benchmark_runs/harness/wind_harbor/wind_agent.py` (muốn track) và **0** cho `benchmark_runs/terminal_bench_2_1/compare_20260928` (muốn ignore). Xem T.2 mục 3 | **CỔNG ĐẠT, VIỆC CÒN DỞ** — vá `.gitignore` xong (hai tầng, commit `2b18f25`), đo lại 2026-09-30: `1/1` và `0/1`, cả hai đúng. Nhưng 24 file harness vẫn **chưa commit**, nên baseline vẫn chưa nằm trong bản theo; chốt P0.3 khi đợt commit gộp chạy xong |
 | P0.4 | Trace đường truyền cancel cross-process thật; **chốt hằng grace sau khi đo** | Có bản đồ 3 đường cancel + đo latency trên Windows | 1 ngày |
 | P0.5 | **Sửa build musl**: `wind-capture` thành dep target Windows của `wind-runtime`, gate `mod course` theo `cfg(windows)` | `cargo build --release --target x86_64-unknown-linux-musl -p wind-cli` xanh từ một checkout sạch, và `first_token_at` ghi được trên binary đó (`ttft_coverage > 0`) | **đạt** trong worktree (cross-compile `Finished release` 2m46s, artifact 21.692.024 B, `ttft_coverage = 0,846`) — về **Windows**: `cargo check -p wind-runtime --locked --all-targets --features system-gates` xanh 38,05 s, `wind-capture`/`wasapi`/`windows-capture` vẫn vào danh sách build ⇒ `cfg(windows)` giữ nguyên module `course` và cả 30 test gated đều compile. **Đã commit `6d93a71`** |
 
@@ -2540,11 +2549,16 @@ thuộc** — mỗi hạng mục chỉ mở được khi hạng trước có b�
 > transport — xong) và P0.4b (đo unwind — **sau** P2.1a), rồi mới chốt hằng ở
 > P2.1b.
 
-P0.3 là bug đã biết: `.gitignore:70` `/benchmark_runs/` đè lên re-include ở
-`:32-38`, nên `wind_agent.py` (44 935 byte, định nghĩa toàn bộ cấu hình
-benchmark) **vẫn untracked**. Comment ở `.gitignore:26-31` mô tả trạng thái
-không còn tồn tại — đúng loại lỗi `docs/audit/correction-log.md:195-199`
-cảnh báo: *một lý do giải thích nghe có vẻ đúng*.
+P0.3 từng là bug đã biết: `/benchmark_runs/` đè lên chuỗi re-include, nên
+`wind_agent.py` (44 935 byte, định nghĩa toàn bộ cấu hình benchmark) **vẫn
+untracked**. Cả hai tầng đã vá và commit (`2b18f25`), và `git check-ignore` giờ
+trả **1** cho nó — tức `.gitignore` đã thả. **Còn lại đúng một việc: file vẫn
+chưa được commit**, nên nó vẫn chưa nằm trong bản theo. Đó là phần đang dở của
+P0.3, và nó nằm trong đợt commit đang gộp các file chưa commit.
+
+Comment cũ ở `.gitignore:26-31` mô tả trạng thái không còn tồn tại — đúng loại
+lỗi `docs/audit/correction-log.md:195-199` cảnh báo: *một lý do giải thích nghe
+có vẻ đúng*. Bản nháp còn viết nó ở `.gitignore:70`, một dòng nay trống.
 
 ### P1 — Sửa tính đúngng
 
