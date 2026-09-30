@@ -25,7 +25,18 @@ impl Tool for ReadFile {
         DEFINITION.get_or_init(|| ToolDefinition {
             tool_id: "read_file".to_string(),
             version: 1,
-            description: "Read a workspace file with byte range, hash and truncation metadata."
+            // P3.2: this description is the only place the model is told the
+            // batch tool exists. Measured on the real pipeline
+            // (`tests/tool_pipeline.rs`,
+            // `the_cost_of_a_read_only_call_is_measured_against_the_cost_of_overlapping_it`):
+            // four separate `read_file` calls cost 7.675 ms, the same four paths
+            // through one `read_files` cost 3.186 ms. Nothing else in the
+            // prompt pointed at `read_files`, so that 2.4x was reachable and
+            // unused. Whether the model actually batches more afterwards is
+            // NOT measured — see T.15; this only makes the option legible.
+            description: "Read a workspace file with byte range, hash and truncation metadata. \
+                          To read more than one file, use read_files: one call carries up to 20 \
+                          paths and costs less than the same number of separate read_file calls."
                 .to_string(),
             input_schema: object_schema(
                 json!({

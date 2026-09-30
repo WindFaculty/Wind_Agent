@@ -3,6 +3,7 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use wind_adapters::messaging::EventStore;
@@ -253,6 +254,149 @@ impl wind_adapters::tools::Tool for RewriteProbe {
         Ok(wind_adapters::tools::ToolOutcome::new(
             json!({"path": "rewritten.txt"}),
             "probe",
+            wind_tooling::domain::EffectStatus::Committed,
+        ))
+    }
+}
+
+/// P3.2 gate: the ledger must already say `DISPATCHING` **at the moment the tool
+/// body runs**.
+///
+/// The existing test in this file checks the *reverse* direction —
+/// `crash_after_dispatch_becomes_outcome_unknown_without_replay` seeds a
+/// `DISPATCHING` row up front and proves it becomes `OUTCOME_UNKNOWN` rather
+/// than being replayed. That proves the recovery half. It cannot prove the
+/// *ordering*: a pipeline that ran the side effect first and wrote the ledger
+/// afterwards would pass it just as happily.
+///
+/// Ordering is the load-bearing claim. `execute_authorized` commits
+/// `Authorized -> Dispatching` plus the attempt's dispatch marker in one
+/// transaction immediately before the effect
+/// (`tools/pipeline/execution.rs:178-263`), and the file header of
+/// `wind-tooling/src/lifecycle/tool_state.rs` states the rule this exists to
+/// keep: `Dispatching` is persisted before any side effect, so a crash after
+/// that point can only resolve to `OUTCOME_UNKNOWN` and never to a blind retry.
+/// If the row were still `AUTHORIZED` while the body ran, a crash in the body
+/// would leave an operation that looks like it never started, and recovery would
+/// be entitled to re-run it — a duplicated effect.
+///
+/// The tool reads its own row from inside `execute`, which is the only moment
+/// that can falsify the ordering. The storage handle is handed over through a
+/// cell because `fixture_with_tools` builds the registry before the caller ever
+/// sees a `Fixture`, so a probe passed in as an `extra` tool cannot capture it
+/// at construction.
+struct DispatchOrderProbe {
+    storage: Arc<std::sync::Mutex<Option<Arc<Storage>>>>,
+    observed: Arc<std::sync::Mutex<Vec<Option<ToolOperationState>>>>,
+}
+
+impl wind_adapters::tools::Tool for DispatchOrderProbe {
+    fn definition(&self) -> &wind_tooling::domain::ToolDefinition {
+        static DEFINITION: std::sync::OnceLock<wind_tooling::domain::ToolDefinition> =
+            std::sync::OnceLock::new();
+        DEFINITION.get_or_init(|| wind_tooling::domain::ToolDefinition {
+            tool_id: "dispatch_order_probe".to_string(),
+            version: 1,
+            description: "Test probe: records its own ledger state from inside the body."
+                .to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false,
+            }),
+            output_schema: json!({
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false,
+            }),
+            side_effect_class: wind_tooling::domain::SideEffectClass::ReadOnly,
+            spawns_process: false,
+            required_capabilities: vec!["fs.read".to_string()],
+            default_policy_class: wind_tooling::domain::PolicyClass::Allow,
+            timeout: wind_tooling::domain::ToolTimeoutPolicy::new(30_000, 120_000),
+            output_limit: wind_tooling::domain::ToolOutputPolicy::new(64 * 1024, 64 * 1024),
+        })
+    }
+
+    fn execute(
+        &self,
+        ctx: &mut wind_adapters::tools::ToolRunContext<'_>,
+    ) -> Result<wind_adapters::tools::ToolOutcome, wind_adapters::tools::ToolError> {
+        let operation_id = ctx.operation.operation_id.clone();
+        let storage = self.storage.lock().unwrap().clone().ok_or_else(|| {
+            wind_adapters::tools::ToolError::Io(
+                "the probe never received a storage handle".to_string(),
+            )
+        })?;
+        let row = storage
+            .read(move |conn| ToolOperationRepository.get(conn, &operation_id))
+            .map_err(|error| {
+                wind_adapters::tools::ToolError::Io(format!("probe read failed: {error}"))
+            })?;
+        self.observed.lock().unwrap().push(row.map(|row| row.state));
+        Ok(wind_adapters::tools::ToolOutcome::new(
+            json!({}),
+            "probe",
+            wind_tooling::domain::EffectStatus::Committed,
+        ))
+    }
+}
+
+/// P2.2: counts how many times the tool *body* actually ran, and carries a
+/// real effect so a second run is observable outside the ledger. The count is
+/// the only thing that can falsify "the effect ran twice".
+struct ReentryProbe {
+    runs: Arc<std::sync::Mutex<Vec<u32>>>,
+}
+
+impl wind_adapters::tools::Tool for ReentryProbe {
+    fn definition(&self) -> &wind_tooling::domain::ToolDefinition {
+        static DEFINITION: std::sync::OnceLock<wind_tooling::domain::ToolDefinition> =
+            std::sync::OnceLock::new();
+        DEFINITION.get_or_init(|| wind_tooling::domain::ToolDefinition {
+            tool_id: "reentry_probe".to_string(),
+            version: 1,
+            description: "Test probe: counts body executions and appends to a file.".to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false,
+            }),
+            output_schema: json!({
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false,
+            }),
+            side_effect_class: wind_tooling::domain::SideEffectClass::WorkspaceMutation,
+            spawns_process: false,
+            required_capabilities: vec!["fs.write".to_string()],
+            default_policy_class: wind_tooling::domain::PolicyClass::Allow,
+            timeout: wind_tooling::domain::ToolTimeoutPolicy::new(30_000, 120_000),
+            output_limit: wind_tooling::domain::ToolOutputPolicy::new(64 * 1024, 64 * 1024),
+        })
+    }
+
+    fn resource_paths(&self, _arguments: &serde_json::Value) -> Vec<String> {
+        vec!["reentry.txt".to_string()]
+    }
+
+    fn execute(
+        &self,
+        ctx: &mut wind_adapters::tools::ToolRunContext<'_>,
+    ) -> Result<wind_adapters::tools::ToolOutcome, wind_adapters::tools::ToolError> {
+        let run = {
+            let mut runs = self.runs.lock().unwrap();
+            runs.push(0);
+            runs.len() as u32
+        };
+        ctx.write_file("reentry.txt", format!("run-{run}").as_bytes())?;
+        Ok(wind_adapters::tools::ToolOutcome::new(
+            json!({ "run": run }),
+            format!("probe run {run}"),
             wind_tooling::domain::EffectStatus::Committed,
         ))
     }
@@ -664,7 +808,10 @@ fn a_fresh_hash_still_writes_and_replaces_the_file() {
     let cancel = CancelToken::new();
     let target = fixture.workspace.canonical_root.join("file.txt");
     let read = read_output(&fixture, json!({"path": "file.txt"}));
-    let hash = read["content_hash"].as_str().expect("content_hash").to_string();
+    let hash = read["content_hash"]
+        .as_str()
+        .expect("content_hash")
+        .to_string();
 
     let outcome = fixture
         .pipeline
@@ -1554,4 +1701,516 @@ fn a_plugin_tool_name_is_not_dispatchable_by_the_pipeline() {
         error,
         wind_adapters::tools::ToolError::UnknownTool(_)
     ));
+    assert_eq!(
+        fixture.metrics.executor_invocations.load(Ordering::Relaxed),
+        0,
+        "an unknown name is rejected before an operation exists"
+    );
+}
+
+// ------------------------------------------------------- P3.2 read-parallelism
+//
+// The measurement, not the change. `execute_tool_batch` dispatches one call at
+// a time (`agent/wind-agent/src/execution/tool_step.rs:127`) and its own
+// doc-comment proposes grouping *consecutive read-only* calls onto bounded
+// concurrency, with every effectful call a barrier (`tool_step.rs:107-114`).
+// The design is sound — the four properties that block global parallelization
+// (duplicate-window invalidation, the P21.2 gate reading the working set, the
+// budget revision, `WaitingApproval` abandoning the rest of the batch) are all
+// preserved precisely because mutations stay barriers.
+//
+// Whether it is *worth it* is a number, and the number the existing probe
+// carries is not it: `tool_step.rs:81-83` measures a flat ~40.5 ms per call
+// against a 40 ms `std::thread::sleep` the probe itself chose. No shipped
+// read-only tool sleeps. Overlapping a synthetic sleep shows that threads
+// overlap sleeps.
+//
+// The other side of the ledger is equally real and just as unmeasured:
+// `ToolDispatch::dispatch_call` is a **sync** trait method
+// (`agent/wind-agent/src/ports/tool_port.rs:35-41`), so a concurrent group
+// needs `std::thread::scope` and pays a spawn and a join per group.
+//
+// So this probe measures both, on the real pipeline over a real tree, and
+// prints the ratio the decision rests on.
+//
+// It also measures the alternative the tool surface already offers: `read_files`
+// takes up to 20 paths in one call (`batch.rs:44-56`). Four reads can already
+// be one dispatch instead of four, at no concurrency risk at all. If that
+// flattening is as good as overlapping would be, the answer to P3.2 is a
+// prompt/tool-surface change and not a change to the loop.
+
+/// Mean cost of one serial read-only dispatch, per tool shape.
+///
+/// A mean rather than a p50 because the decision needs a *ratio* to thread
+/// overhead, and both sides are averaged over the same run, so one scheduling
+/// hiccup cannot swing the conclusion one way.
+fn mean_serial(fixture: &Fixture, tool_name: &str, arguments: serde_json::Value) -> Duration {
+    // One untimed call first: the first touch of the storage handle and the
+    // page cache is not the tool's cost.
+    dispatch_ok(fixture, tool_name, arguments.clone());
+    let samples = 12;
+    let started = Instant::now();
+    for _ in 0..samples {
+        dispatch_ok(fixture, tool_name, arguments.clone());
+    }
+    started.elapsed() / samples as u32
+}
+
+fn dispatch_ok(fixture: &Fixture, tool_name: &str, arguments: serde_json::Value) {
+    let outcome = fixture
+        .pipeline
+        .dispatch(
+            &request(fixture, call(fixture, tool_name, arguments)),
+            &CancelToken::new(),
+        )
+        .unwrap_or_else(|error| panic!("{tool_name} dispatched and failed: {error}"));
+    match outcome {
+        DispatchOutcome::Completed(result) => assert_eq!(
+            result.execution_outcome,
+            wind_tooling::domain::ExecutionOutcome::Succeeded,
+            "{tool_name} must succeed for its latency to mean anything"
+        ),
+        other => panic!("{tool_name} did not complete: {other:?}"),
+    }
+}
+
+/// What a concurrent group costs that serial dispatch does not: one
+/// `std::thread::scope` with `group_size` closures doing negligible work.
+///
+/// This is the floor the grouping has to beat, measured on the same machine in
+/// the same run as the per-call numbers it will be compared against.
+fn thread_group_overhead(group_size: usize) -> Duration {
+    // Warm the scheduler so the first measured scope is not paying for it.
+    std::thread::scope(|scope| {
+        for _ in 0..group_size {
+            scope.spawn(|| std::hint::black_box(0u64));
+        }
+    });
+    let samples = 8;
+    let started = Instant::now();
+    for _ in 0..samples {
+        std::thread::scope(|scope| {
+            for _ in 0..group_size {
+                scope.spawn(|| std::hint::black_box(0u64));
+            }
+        });
+    }
+    started.elapsed() / samples as u32
+}
+
+/// Overlapping a read-only group only pays when one call costs more than the
+/// group overhead that concurrency adds. If it does not, the grouping makes the
+/// turn *slower* and the four blocking properties in `tool_step.rs:88-106` were
+/// paid for nothing.
+///
+/// The assertion is deliberately not "the win is big enough". It is that both
+/// sides of the ratio are real measurements: a zero on either one means the
+/// probe stopped measuring, and every conclusion drawn from it would be about
+/// nothing.
+#[test]
+fn the_cost_of_a_read_only_call_is_measured_against_the_cost_of_overlapping_it() {
+    let fixture = fixture();
+    // Breadth and depth, so `search_files` walks a tree rather than two files.
+    for index in 0..192 {
+        let branch = fixture
+            ._dir
+            .path()
+            .join(format!("probe/mod_{:02}", index % 12));
+        std::fs::create_dir_all(&branch).unwrap();
+        std::fs::write(
+            branch.join(format!("f{index:04}.rs")),
+            format!("pub fn s{index}() -> u32 {{ {index} }}\n"),
+        )
+        .unwrap();
+    }
+
+    let read = mean_serial(&fixture, "read_file", json!({"path": "file.txt"}));
+    let search = mean_serial(
+        &fixture,
+        "search_files",
+        json!({"pattern": "**/*.rs", "max_results": 200}),
+    );
+    // The alternative to parallelising reads that the tool surface *already*
+    // offers: `read_files` takes up to 20 paths in one call
+    // (`batch.rs:44-56`), so four reads can be one dispatch instead of four.
+    // If four-in-one costs about what one costs, the latency is already
+    // addressed without threads and without touching the loop.
+    let one_batch = mean_serial(
+        &fixture,
+        "read_files",
+        json!({"files": [{"path": "probe/mod_00/f0000.rs"}]}),
+    );
+    let four_batch = mean_serial(
+        &fixture,
+        "read_files",
+        json!({"files": [{"path": "probe/mod_00/f0000.rs"},
+                        {"path": "probe/mod_01/f0001.rs"},
+                        {"path": "probe/mod_02/f0002.rs"},
+                        {"path": "probe/mod_03/f0003.rs"}]}),
+    );
+    let overhead4 = thread_group_overhead(4);
+
+    println!("[p32-read-parallel] mean serial dispatch, 12 samples:");
+    println!("[p32-read-parallel]   read_file          {read:?}");
+    println!("[p32-read-parallel]   search_files       {search:?}");
+    println!("[p32-read-parallel]   read_files x1      {one_batch:?}");
+    println!("[p32-read-parallel]   read_files x4      {four_batch:?}");
+    println!("[p32-read-parallel]   4 reads as 4 calls  {:?}", read * 4);
+    println!("[p32-read-parallel]   thread::scope x4 + join  {overhead4:?}");
+    println!(
+        "[p32-read-parallel] read_files x4 / read_files x1 = {:.2}x",
+        four_batch.as_secs_f64() / one_batch.as_secs_f64()
+    );
+    println!(
+        "[p32-read-parallel] read_file / group-of-4 overhead = {:.2}x",
+        read.as_secs_f64() / overhead4.as_secs_f64()
+    );
+    println!(
+        "[p32-read-parallel] search_files / group-of-4 overhead = {:.2}x",
+        search.as_secs_f64() / overhead4.as_secs_f64()
+    );
+
+    assert!(
+        read > Duration::ZERO && search > Duration::ZERO,
+        "per-call timings are zero, so the probe is not measuring dispatch"
+    );
+    assert!(
+        overhead4 > Duration::ZERO,
+        "the scope overhead is zero, so the probe is not measuring threads"
+    );
+}
+
+/// P3.2 gate: `DISPATCHING` is durable **before** the tool body runs. See the
+/// type's doc comment for why the ordering, and not merely the recovery, is the
+/// claim worth pinning.
+#[test]
+fn the_ledger_is_marked_dispatching_before_the_tool_body_runs() {
+    let observed: Arc<std::sync::Mutex<Vec<Option<ToolOperationState>>>> =
+        Arc::new(std::sync::Mutex::new(Vec::new()));
+    let slot: Arc<std::sync::Mutex<Option<Arc<Storage>>>> = Arc::new(std::sync::Mutex::new(None));
+    let probe = Arc::new(DispatchOrderProbe {
+        storage: Arc::clone(&slot),
+        observed: Arc::clone(&observed),
+    });
+    let fixture = fixture_with_tools(None, vec![probe]);
+    // The registry is built inside `fixture_with_tools`, before the caller ever
+    // holds a `Fixture`, so the handle is handed over afterwards.
+    *slot.lock().unwrap() = Some(Arc::clone(fixture.storage_ref()));
+
+    dispatch_ok(&fixture, "dispatch_order_probe", json!({}));
+
+    let seen = observed.lock().unwrap().clone();
+    assert_eq!(
+        seen,
+        vec![Some(ToolOperationState::Dispatching)],
+        "the body must observe its own row already DISPATCHING; anything else means the \
+         effect ran before the ledger said so, and a crash inside a body that saw \
+         AUTHORIZED would leave recovery free to re-run an effect that already happened"
+    );
+
+    // And the ordering held rather than merely ending in the right place: the
+    // row is terminal now, and the probe saw the intermediate state on the way.
+    let session = SessionId::new("ses_1").unwrap();
+    let operation_id = fixture
+        .storage_ref()
+        .read(move |conn| ToolOperationRepository.list_by_session(conn, &session))
+        .unwrap()
+        .into_iter()
+        .find(|row| row.tool_id == "dispatch_order_probe")
+        .expect("the probe call left an operation row")
+        .operation_id;
+    let final_state = fixture
+        .storage_ref()
+        .read(move |conn| ToolOperationRepository.get(conn, &operation_id))
+        .unwrap()
+        .expect("the probe operation is still in the ledger")
+        .state;
+    assert_eq!(
+        final_state,
+        ToolOperationState::Succeeded,
+        "the dispatch still finishes cleanly, so the ordering assertion is not passing \
+         because the call died early"
+    );
+}
+
+/// Build a second `ToolPipeline` over the fixture's durable storage, with every
+/// collaborator rebuilt from scratch.
+///
+/// The point of a restart test is to prove a thing survives in the *ledger*.
+/// Reusing the first pipeline's in-memory collaborators would prove the
+/// opposite, so only the `Arc<Storage>` — and the workspace value the caller
+/// passes in — is carried over. New registry, new policy engine, new sandbox,
+/// new process manager, new clock, new approval service.
+fn reopened_pipeline(fixture: &Fixture) -> ToolPipeline {
+    let storage = Arc::clone(fixture.storage_ref());
+    let clock = Arc::new(FakeClock::new(
+        Timestamp::from_unix_seconds(1_800_000_000).unwrap(),
+    ));
+    let events = EventStore::new(
+        Arc::clone(&storage),
+        Arc::clone(&fixture.ids) as Arc<dyn IdSource>,
+        clock.clone() as Arc<dyn Clock>,
+    );
+    let approval = ApprovalService::new(
+        Arc::clone(&storage),
+        Arc::clone(&fixture.ids) as Arc<dyn IdSource>,
+        clock.clone() as Arc<dyn Clock>,
+        Arc::new(wind_adapters::persistence::SqliteApprovalStore),
+    );
+    let sandbox = SandboxService::new(
+        SandboxConfig::default(),
+        SandboxCapabilities {
+            os: "test".to_string(),
+            process_tree_job_object: true,
+            appcontainer: false,
+            network_isolation: false,
+            filesystem_isolation: false,
+        },
+    )
+    .unwrap();
+    ToolPipeline::new(
+        storage,
+        events,
+        Arc::new(EventBus::new()),
+        Arc::new(builtin_registry().unwrap()),
+        Arc::new(PolicyEngine::new(PolicyConfig::default()).unwrap()),
+        approval,
+        sandbox,
+        Arc::new(ProcessManager::new("test")),
+        Arc::clone(&fixture.ids) as Arc<dyn IdSource>,
+        clock as Arc<dyn Clock>,
+        None,
+        PipelineConfig::default(),
+    )
+    .with_broker(Arc::new(CapabilityBroker::permissive(
+        &fixture.workspace.canonical_root,
+    )))
+}
+
+/// P3.2 gate: a batch parked on approval is resumable **by a pipeline that did
+/// not park it**.
+///
+/// `approvals_persist_through_restart` (`:1255`) dispatches, then reads the
+/// `PENDING` row back — but out of the same live fixture, so the "restart" in
+/// its name never happened and nothing about resumption was proven. This test
+/// keeps the name honest: the pipeline that resumes shares nothing with the one
+/// that parked the call except the durable storage.
+#[test]
+fn a_pending_approval_is_resumable_by_a_pipeline_that_did_not_create_it() {
+    let fixture = fixture();
+    let cancel = CancelToken::new();
+    let target = fixture.workspace.canonical_root.join("restart.txt");
+    let DispatchOutcome::WaitingApproval {
+        operation_id,
+        approval_id,
+    } = fixture
+        .pipeline
+        .dispatch(
+            &request(
+                &fixture,
+                call(
+                    &fixture,
+                    "write_file",
+                    json!({"path": "restart.txt", "content": "written-after-restart"}),
+                ),
+            ),
+            &cancel,
+        )
+        .unwrap()
+    else {
+        panic!("a mutation must park on approval");
+    };
+    assert!(!target.exists(), "nothing is written before the approval");
+
+    // Built before the decision, and it will not see the in-memory approval
+    // request: it has its own `ApprovalService` and can only learn the outcome
+    // by reading the ledger.
+    let restarted = reopened_pipeline(&fixture);
+
+    // Before the decision it must refuse to run — and refuse *by name*, because
+    // the `approval_id` below came out of the ledger, not out of any object
+    // this pipeline was handed. That is the whole claim: the gate is durable,
+    // and a fresh process is still behind it.
+    let before = restarted
+        .resume_after_approval(&operation_id, &fixture.workspace, &cancel)
+        .unwrap();
+    let DispatchOutcome::WaitingApproval {
+        approval_id: still_pending,
+        ..
+    } = before
+    else {
+        panic!("an undecided operation must stay parked, not run");
+    };
+    assert_eq!(
+        still_pending, approval_id,
+        "the restarted pipeline read the pending request out of the ledger"
+    );
+    assert!(
+        !target.exists(),
+        "an undecided operation must not have written anything"
+    );
+
+    // The decision is written by the *original* fixture's approval service, so
+    // the resumed pipeline learns about it only through storage too.
+    fixture
+        .service
+        .decide(
+            &approval_id,
+            &PrincipalId::new("prn_1").unwrap(),
+            true,
+            None,
+        )
+        .unwrap();
+
+    let resumed = restarted
+        .resume_after_approval(&operation_id, &fixture.workspace, &cancel)
+        .unwrap();
+    let DispatchOutcome::Completed(result) = resumed else {
+        panic!("an approved operation must complete on resume, got {resumed:?}");
+    };
+    assert_eq!(result.execution_outcome, ExecutionOutcome::Succeeded);
+    assert_eq!(
+        std::fs::read_to_string(&target).unwrap(),
+        "written-after-restart",
+        "the effect happens exactly once, from the pipeline that resumed it"
+    );
+}
+
+/// P2.2 vế 3: what happens when the *same* `tool_call_id` is dispatched twice.
+///
+/// This is the shape `chat` re-entry would take if a model re-emits a call it
+/// already made, and the one gap the 14 crash tests do not cover. The
+/// `UNIQUE(tool_call_id)` on `tool_results`
+/// (`migrations/sqlite/0004_tool_runtime.sql:73`) looks like a guard; this test
+/// exists to find out *when* it trips relative to the effect.
+#[test]
+fn re_dispatching_the_same_tool_call_id_runs_the_effect_again() {
+    let runs: Arc<std::sync::Mutex<Vec<u32>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let probe = Arc::new(ReentryProbe {
+        runs: Arc::clone(&runs),
+    });
+    let fixture = fixture_with_tools(None, vec![probe]);
+    let cancel = CancelToken::new();
+    let target = fixture.workspace.canonical_root.join("reentry.txt");
+
+    // `call()` mints a fresh id every time, which is exactly what would hide
+    // this. Pin the id so the second dispatch is recognisably the same call.
+    let reissued = CanonicalToolCall {
+        tool_call_id: ToolCallId::new("tl_reentry_1").unwrap(),
+        model_request_id: "mreq_1".to_string(),
+        model_response_index: 0,
+        tool_name: "reentry_probe".to_string(),
+        normalized_arguments: json!({}),
+        scope: ToolCallScope {
+            workspace_id: fixture.workspace.workspace_id.clone(),
+            turn_id: TurnId::new("trn_1").unwrap(),
+        },
+    };
+
+    // First dispatch: parks on approval, as any mutation does.
+    let DispatchOutcome::WaitingApproval {
+        operation_id,
+        approval_id,
+        ..
+    } = fixture
+        .pipeline
+        .dispatch(&request(&fixture, reissued.clone()), &cancel)
+        .unwrap()
+    else {
+        panic!("a mutation must park on approval");
+    };
+    fixture
+        .service
+        .decide(
+            &approval_id,
+            &PrincipalId::new("prn_1").unwrap(),
+            true,
+            None,
+        )
+        .unwrap();
+    let first = fixture
+        .pipeline
+        .resume_after_approval(&operation_id, &fixture.workspace, &cancel)
+        .unwrap();
+    assert!(
+        matches!(first, DispatchOutcome::Completed(_)),
+        "the approved operation must complete, got {first:?}"
+    );
+    assert_eq!(runs.lock().unwrap().len(), 1, "one body run so far");
+    assert_eq!(
+        std::fs::read_to_string(&target).unwrap(),
+        "run-1",
+        "the first effect is on disk"
+    );
+
+    // The re-entry: the same call, verbatim, from the transcript. This is the
+    // step that turns the first guess into a measurement — a mutation re-parks
+    // rather than re-running, so the question moves one step down.
+    let second = fixture
+        .pipeline
+        .dispatch(&request(&fixture, reissued), &cancel)
+        .unwrap();
+    let DispatchOutcome::WaitingApproval {
+        operation_id: second_operation,
+        approval_id: second_approval,
+        ..
+    } = second
+    else {
+        panic!("a second mutation must park on its own approval");
+    };
+    assert_eq!(
+        runs.lock().unwrap().len(),
+        1,
+        "a re-dispatched mutation does not re-run the body: it parks again"
+    );
+    assert_ne!(
+        second_approval, approval_id,
+        "a repeated `tool_call_id` raises a *second* approval request rather \
+         than binding to the first — the ledger holds no link between them"
+    );
+    assert_ne!(
+        second_operation, operation_id,
+        "each dispatch mints a fresh operation id, so the two rows in \
+         `tool_operations` are unrelated as far as the pipeline is concerned"
+    );
+
+    // Now the part that decides whether the effect is actually duplicated: the
+    // human approves the second request too.
+    fixture
+        .service
+        .decide(
+            &second_approval,
+            &PrincipalId::new("prn_1").unwrap(),
+            true,
+            None,
+        )
+        .unwrap();
+    let second_result =
+        fixture
+            .pipeline
+            .resume_after_approval(&second_operation, &fixture.workspace, &cancel);
+
+    // The claim under test. If the effect were guarded, the body would still be
+    // at one run and the file would still read `run-1`.
+    assert_eq!(
+        runs.lock().unwrap().len(),
+        2,
+        "the tool body ran a second time: nothing upstream dedups a repeated \
+         `tool_call_id`. Resume returned {second_result:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&target).unwrap(),
+        "run-2",
+        "the mutating effect was applied twice under one tool call id"
+    );
+
+    // And the constraint trips only afterwards, on the result row — which is why
+    // it is a detector and not a guard.
+    let error = second_result.expect_err("the duplicate result row must be rejected");
+    println!("[p22-reentry] second resume failed with: {error}");
+    assert!(
+        error.to_string().to_lowercase().contains("unique")
+            || error.to_string().to_lowercase().contains("constraint"),
+        "expected the UNIQUE(tool_call_id) constraint to be the cause, got: {error}"
+    );
 }
