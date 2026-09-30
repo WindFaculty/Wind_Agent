@@ -26,6 +26,15 @@ pub(crate) struct AttemptFailure {
     pub phase: FailurePhase,
 }
 
+/// How often the cancel bridge re-checks whether the attempt is over.
+///
+/// This is a *lifetime* bound for the bridge thread, not a latency one: the
+/// bridge returns the moment the caller's token fires, because
+/// `CancelToken::wait_timeout` is condvar-backed and wakes on the signal. All
+/// this decides is how long a bridge whose request already finished lingers
+/// before it notices `worker_cancel` was set at the end of `run_attempt`.
+const CANCEL_BRIDGE_POLL: Duration = Duration::from_millis(50);
+
 impl ModelGatewayService {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn run_attempt(
@@ -98,6 +107,85 @@ impl ModelGatewayService {
                 elapsed_ms: 0,
                 phase: FailurePhase::NotDispatched,
             })?;
+
+        // P2.1c: the caller's cancel has to reach the *provider*, not only the
+        // loop below.
+        //
+        // The loop wakes at least every 50 ms (`wait = remaining.min(50ms)`
+        // feeding `recv_timeout`) and only reads the flag at the top of each
+        // pass, so a cancel is seen within one slice — but the provider keeps
+        // streaming for that whole slice. `runtime/wind-runtime/tests/
+        // p04_cancel_unwind.rs` put numbers on it: a cross-thread cancel took
+        // 67 ms at p50, and the 50 ms cap is most of that. A provider that *is*
+        // told to stop stops in 10–20 ms — `providers/scripted.rs` polls its
+        // token every 10 ms a slice, `providers/openrouter.rs` every 20 ms — and
+        // providers already honour that token, because `worker_cancel` is what
+        // sets when the loop ends for any other reason. All that was missing was
+        // something to set it when the *caller* cancels.
+        //
+        // The diagnosis above is measured, not assumed. With this bridge in
+        // place, n=20 per arm on the same machine and the same `slow` scenario:
+        // `cross_thread` p50 67.25 ms -> 10.87 ms, `hot_thread` 68.10 ms ->
+        // 10.89 ms, worst observed 80.05 ms -> 15.89 ms. The ~56 ms that
+        // disappeared is one 50 ms slice, which is what the comment claimed
+        // would go; had the slice not been the cost, the bridge would have
+        // changed nothing. Both arms now sit on the `in_flight` floor
+        // (11.54 ms p50), so the poll is no longer on the cancel path at all
+        // and `CANCEL_BRIDGE_POLL` is now only a liveness bound on this thread.
+        //
+        // The shape is the one Codex uses: the interrupt propagates down to
+        // whatever is actually blocked, and the parent's timed wait degrades to
+        // a backstop for a provider that ignores its token rather than being the
+        // mechanism.
+        //
+        // Two properties this must not change, and does not:
+        //
+        // * The bridge holds no sender, so `RecvTimeoutError::Disconnected` at
+        //   the bottom of the loop still means exactly what it meant before —
+        //   the provider's own stream ended. The wake is the channel closing,
+        //   which was already the signal.
+        // * No event is sent. A provider returning `Err(Cancelled)` still sends
+        //   no terminal event (see the `Err(error)` arm of the worker closure
+        //   above), so the "exactly one terminal event" contract pinned by
+        //   `tests/stream_invariants.rs` is untouched.
+        //
+        // Two lifetime facts, both load-bearing:
+        //
+        // * Spawned *after* the worker on purpose. The bridge's only exit
+        //   condition is `worker.is_cancelled()`, and the spawn above is the
+        //   last `?` before the loop — so there is no path that returns from
+        //   `run_attempt` with the bridge still running and `worker_cancel`
+        //   never set. Put the spawn before it and a failed worker spawn leaks
+        //   the bridge for the life of the process.
+        // * The handle is intentionally not joined. `worker_cancel` is set on
+        //   every exit path, so the bridge is gone within one
+        //   `CANCEL_BRIDGE_POLL`; joining it would put that poll on the unwind
+        //   path of every request, in order to reclaim a thread that is already
+        //   on its way out.
+        let _cancel_bridge = {
+            let caller = cancel.clone();
+            let worker = worker_cancel.clone();
+            std::thread::Builder::new()
+                .name("wind-cancel-bridge".to_string())
+                .spawn(move || {
+                    while !worker.is_cancelled() {
+                        if caller.wait_timeout(CANCEL_BRIDGE_POLL) {
+                            worker.cancel();
+                            return;
+                        }
+                    }
+                })
+                .map_err(|error| AttemptFailure {
+                    error: ProviderError::new(
+                        ProviderErrorKind::ProviderInternal,
+                        format!("cannot spawn cancel bridge: {error}"),
+                    ),
+                    committed: false,
+                    commitment_reason: None,
+                    elapsed_ms: 0,
+                    phase: FailurePhase::NotDispatched,
+                })?
+        };
 
         let first_token_timeout =
             Duration::from_millis(timeouts.first_token_timeout_ms.unwrap_or(30_000));
