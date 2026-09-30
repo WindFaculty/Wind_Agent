@@ -9,7 +9,9 @@
 use crate::agent_phase::AgentPhase;
 use crate::budget::{estimate_tokens, ContextLimits};
 use crate::evidence::{Evidence, EvidenceSet};
-use crate::history::{drop_oldest_units, units_from_history, ContextUnit, HistoryMessage};
+use crate::history::{
+    drop_oldest_units, units_from_windowed_history, ContextUnit, HistoryMessage,
+};
 use crate::instruction::InstructionSet;
 use crate::pack::{compact_units, render_pack, ContextPack, PackSectionKind};
 use crate::working_set::{TaskScope, WorkingSet};
@@ -137,9 +139,19 @@ pub fn build_context(request: ContextBuildRequest) -> Result<BuiltContext, Conte
     let fixed = system_tokens.saturating_add(input_tokens);
     let history_ceiling = history_ceiling(request.pack.as_ref(), fixed, available);
 
-    let (mut history_messages, estimated, dropped) = match units_from_history(&request.history) {
-        Ok(units) => {
-            let mut units = compact_units(units);
+    // P1.2: `request.history` is a *window* over a session, newest-N, not the
+    // whole session. The window can open in the middle of a tool exchange, so
+    // it is paired by the window-aware pass rather than the strict one; the
+    // strict pass used to reject it, and the rejection dropped `build_context`
+    // into `legacy_history`, which truncates per message and is the one path
+    // that can orphan a tool result. Boundary losses are added to the drop
+    // count so they are visible in the built context rather than silent.
+    let (mut history_messages, estimated, dropped) = match units_from_windowed_history(
+        &request.history,
+    ) {
+        Ok(windowed) => {
+            let boundary_dropped = windowed.orphaned_results;
+            let mut units = compact_units(windowed.units);
             let mut total: u64 = units.iter().map(ContextUnit::token_estimate).sum();
             match request.strategy {
                 // The history share is a truncation target, not a rejection
@@ -147,7 +159,8 @@ pub fn build_context(request: ContextBuildRequest) -> Result<BuiltContext, Conte
                 // units go until history fits its own share — which is never
                 // more room than the whole budget allowed.
                 TruncationStrategy::DropOldestHistory => {
-                    let dropped = drop_oldest_units(&mut units, fixed, history_ceiling);
+                    let dropped =
+                        drop_oldest_units(&mut units, fixed, history_ceiling) + boundary_dropped;
                     total = units.iter().map(ContextUnit::token_estimate).sum();
                     let mut messages: Vec<ChatMessage> = Vec::new();
                     for unit in &units {
@@ -157,12 +170,14 @@ pub fn build_context(request: ContextBuildRequest) -> Result<BuiltContext, Conte
                 }
                 // `Reject` refuses to drop, so it is judged against the whole
                 // budget: running over the history share costs no turn.
+                // The window boundary is not a `Reject` concern: those units
+                // were never in the request.
                 TruncationStrategy::Reject => {
                     let mut messages: Vec<ChatMessage> = Vec::new();
                     for unit in &units {
                         messages.extend(unit.to_messages());
                     }
-                    (messages, fixed.saturating_add(total), 0)
+                    (messages, fixed.saturating_add(total), boundary_dropped)
                 }
             }
         }

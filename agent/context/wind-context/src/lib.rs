@@ -54,8 +54,9 @@ pub use evidence::{
     EvidenceSet, EvidenceSource, EvidenceSubject, Freshness, Provenance, ProvenanceError,
 };
 pub use history::{
-    drop_oldest_units, units_from_history, ContextUnit, HistoryMessage, RuntimeObservation,
-    ToolCallUnit, ToolExchange, ToolResultUnit, UnitError, VerificationObservation,
+    drop_oldest_units, units_from_history, units_from_windowed_history, ContextUnit, HistoryMessage,
+    RuntimeObservation, ToolCallUnit, ToolExchange, ToolResultUnit, UnitError,
+    VerificationObservation, WindowedUnits,
 };
 pub use instruction::{InstructionError, InstructionScope, InstructionSet, InstructionSource};
 pub use pack::{

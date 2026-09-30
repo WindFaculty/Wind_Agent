@@ -357,6 +357,19 @@ impl TurnMessageRepository {
         Ok(out)
     }
 
+    /// The newest `limit` messages of a session, oldest-first.
+    ///
+    /// P1.2: this used to be `ORDER BY created_at, turn_id, ordinal LIMIT ?2`,
+    /// which takes the *oldest* `limit` rows. A session that grew past the
+    /// window therefore never returned anything newer: every turn after the
+    /// first `limit` messages was invisible, permanently, and the agent could
+    /// not see the work it had just done. The freeze was silent -- the query
+    /// succeeded and returned plausible rows.
+    ///
+    /// Reversing the ordering and reversing again in Rust keeps the result
+    /// ascending for every caller while making the window *slide*. The window
+    /// can now open in the middle of a tool exchange, which is why the pairing
+    /// downstream is window-aware: see `units_from_windowed_history`.
     pub fn list_by_session(
         &self,
         conn: &ReadConn<'_>,
@@ -369,7 +382,7 @@ impl TurnMessageRepository {
                 "SELECT message_id, session_id, turn_id, ordinal, role, blocks_json, partial,
                         created_at
                  FROM turn_messages WHERE session_id = ?1
-                 ORDER BY created_at, turn_id, ordinal LIMIT ?2",
+                 ORDER BY created_at DESC, turn_id DESC, ordinal DESC LIMIT ?2",
             )
             .map_err(StorageError::from)?;
         let rows = statement
@@ -382,6 +395,7 @@ impl TurnMessageRepository {
         for row in rows {
             out.push(row.map_err(StorageError::from)??);
         }
+        out.reverse();
         Ok(out)
     }
 

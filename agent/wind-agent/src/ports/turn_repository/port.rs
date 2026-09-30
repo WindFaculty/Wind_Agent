@@ -81,6 +81,12 @@ pub trait TurnRepository: Send + Sync {
 
     fn turn_messages(&self, turn_id: &TurnId) -> Result<Vec<TurnMessage>, RuntimeError>;
 
+    /// The newest `limit` messages of a session, ordered oldest-first.
+    ///
+    /// P1.2: "newest", not "oldest". The ordering is ascending so the result
+    /// is directly replayable, but the window covers the *tail* of the session.
+    /// A window may open mid tool-exchange, so callers must pair it with a
+    /// window-aware pass rather than assuming every result has its call.
     fn session_messages(
         &self,
         session_id: &SessionId,
