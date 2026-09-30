@@ -252,7 +252,9 @@ impl IntegrationRuntime {
                     plugin_specs.insert(plugin.id.clone(), spec);
                     capabilities.push(view);
                 }
-                Err(error) => capabilities.push(Self::unavailable_view(plugin, error)),
+                Err(error) => {
+                    capabilities.push(Self::unavailable_view(plugin, workspace_root, error))
+                }
             }
         }
         let runtime = Self {
@@ -300,7 +302,7 @@ impl IntegrationRuntime {
             detail: "plugin handshake and tool description accepted".to_string(),
             executable: Some(prepared.executable().display().to_string()),
             executable_sha256: Some(prepared.executable_digest().to_string()),
-            digest_pinned: plugin.sha256.is_some(),
+            digest_pinned: true,
             plugin_pid: prepared.pid(),
             tools,
             application_version,
@@ -310,15 +312,25 @@ impl IntegrationRuntime {
         Ok((view, launch_spec))
     }
 
-    fn unavailable_view(plugin: &PluginConfig, reason: String) -> CapabilityView {
+    /// An unavailable plugin still reports whether a digest pin was resolvable.
+    /// The question is "is the executable pinned", not "did the config spell the
+    /// digest out" — a plugin pinned by its `.sha256` sidecar is pinned, and
+    /// reporting otherwise sends an operator hunting for a config key that was
+    /// never supposed to exist.
+    fn unavailable_view(
+        plugin: &PluginConfig,
+        workspace_root: &Path,
+        reason: String,
+    ) -> CapabilityView {
+        let spec = plugin.launch_spec(workspace_root).ok();
         CapabilityView {
             integration_id: plugin.id.clone(),
             capability: plugin.capability.clone(),
             state: "UNAVAILABLE".to_string(),
             detail: reason,
-            executable: plugin.executable.clone(),
-            executable_sha256: plugin.sha256.clone(),
-            digest_pinned: plugin.sha256.is_some(),
+            executable: spec.as_ref().map(|spec| spec.executable.display().to_string()),
+            executable_sha256: spec.as_ref().map(|spec| spec.expected_sha256.clone()),
+            digest_pinned: spec.is_some(),
             plugin_pid: None,
             tools: Vec::new(),
             application_version: None,
@@ -328,21 +340,6 @@ impl IntegrationRuntime {
     /// Capability readiness as probed during open (no live plugin probe).
     pub fn capabilities(&self) -> Vec<CapabilityView> {
         self.capabilities.clone()
-    }
-
-    /// Every tool descriptor the registered plugins published, so the model can
-    /// be told what exists. A descriptor for a plugin that later dies stays in
-    /// the catalog; dispatch then fails closed with `Unavailable` rather than
-    /// the tool quietly vanishing mid-conversation.
-    pub fn tool_definitions(&self) -> Vec<wind_integration_sdk::ToolDefinition> {
-        let Ok(host) = self.host.lock() else {
-            return Vec::new();
-        };
-        host.catalog()
-            .entries()
-            .iter()
-            .map(|entry| entry.tool.clone())
-            .collect()
     }
 
     /// Live readiness: probe the plugin process and fold the result in.

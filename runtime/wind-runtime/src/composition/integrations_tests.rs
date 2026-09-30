@@ -293,3 +293,59 @@ fn one_approval_token_serves_every_resource_of_one_dispatch() {
         "a spent token must not authorize a second dispatch, got {replay:?}"
     );
 }
+
+/// `digest_pinned` has to answer "is the executable pinned", not "did the config
+/// spell the digest out".
+///
+/// A plugin pinned by a `.sha256` sidecar is pinned. Reporting otherwise sent an
+/// operator hunting for a config key that was never supposed to exist — and, on
+/// the available path, the launcher has already compared the real bytes against
+/// `spec.expected_sha256` and refused on a mismatch, so by then the answer is
+/// known rather than assumed.
+#[test]
+fn an_unavailable_plugin_still_reports_whether_a_digest_pin_resolves() {
+    const DIGEST: &str = "e5dd30f2ce297f5b63ae9ad04db2c41bc02f214ab6fcf342eb3aca18655ff598";
+
+    let dir = tempfile::tempdir().unwrap();
+    let executable = dir.path().join("plugin.exe");
+    std::fs::write(&executable, b"not the real binary").unwrap();
+    let sidecar = dir.path().join("plugin.exe.sha256");
+    let base = PluginConfig {
+        id: "capture".to_string(),
+        executable: Some(executable.display().to_string()),
+        ..PluginConfig::default()
+    };
+
+    // 1. Pinned by sidecar alone — the case that used to report `false`.
+    std::fs::write(&sidecar, format!("{DIGEST}\n")).unwrap();
+    let view = IntegrationRuntime::unavailable_view(&base, dir.path(), "handshake failed".into());
+    assert!(
+        view.digest_pinned,
+        "a sidecar is a pin: reporting otherwise sends an operator after a config key \
+         that does not exist"
+    );
+    assert_eq!(view.executable.as_deref(), Some(executable.to_string_lossy().as_ref()));
+    assert_eq!(view.executable_sha256.as_deref(), Some(DIGEST));
+
+    // 2. Pinned by config, no sidecar.
+    std::fs::remove_file(&sidecar).unwrap();
+    let by_config = PluginConfig {
+        sha256: Some(DIGEST.to_string()),
+        ..base.clone()
+    };
+    assert!(IntegrationRuntime::unavailable_view(&by_config, dir.path(), "down".into()).digest_pinned);
+
+    // 3. No pin at all. This is the half that matters: `digest_pinned` must not
+    //    be a constant `true`, or the field says nothing.
+    let view = IntegrationRuntime::unavailable_view(&base, dir.path(), "down".into());
+    assert!(
+        !view.digest_pinned,
+        "with no config pin and no sidecar the executable is NOT pinned"
+    );
+    assert_eq!(view.executable_sha256, None);
+
+    // Whatever the pinning, the plugin is not running and must not claim a pid.
+    assert_eq!(view.state, "UNAVAILABLE");
+    assert_eq!(view.plugin_pid, None);
+    assert!(view.tools.is_empty());
+}
