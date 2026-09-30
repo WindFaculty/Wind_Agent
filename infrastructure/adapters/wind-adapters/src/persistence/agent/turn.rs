@@ -34,7 +34,7 @@ impl TurnRepository {
 
     pub fn get(&self, conn: &ReadConn<'_>, id: &TurnId) -> Result<Option<TurnRow>> {
         conn.raw()
-            .query_row(TURN_SELECT, rusqlite::params![id.as_str()], map_turn_row)
+            .query_row(&turn_select(), rusqlite::params![id.as_str()], map_turn_row)
             .optional()
             .map_err(StorageError::from)?
             .transpose()
@@ -47,11 +47,10 @@ impl TurnRepository {
     ) -> Result<Vec<TurnRow>> {
         let mut statement = conn
             .raw()
-            .prepare(
-                "SELECT turn_id, session_id, ordinal, state, execution_phase, revision,
-                        created_at, updated_at
-                 FROM turns WHERE session_id = ?1 ORDER BY ordinal",
-            )
+            .prepare(&format!(
+                "{} WHERE session_id = ?1 ORDER BY ordinal",
+                TURN_COLUMNS
+            ))
             .map_err(StorageError::from)?;
         let rows = statement
             .query_map(rusqlite::params![session.as_str()], map_turn_row)
@@ -67,12 +66,10 @@ impl TurnRepository {
     pub fn list_nonterminal(&self, conn: &ReadConn<'_>) -> Result<Vec<TurnRow>> {
         let mut statement = conn
             .raw()
-            .prepare(
-                "SELECT turn_id, session_id, ordinal, state, execution_phase, revision,
-                        created_at, updated_at
-                 FROM turns WHERE state IN ('CREATED','RUNNING')
-                 ORDER BY session_id, ordinal",
-            )
+            .prepare(&format!(
+                "{} WHERE state IN ('CREATED','RUNNING') ORDER BY session_id, ordinal",
+                TURN_COLUMNS
+            ))
             .map_err(StorageError::from)?;
         let rows = statement
             .query_map(rusqlite::params![], map_turn_row)
@@ -198,6 +195,39 @@ impl TurnRepository {
         Ok(changed > 0)
     }
 
+    /// P2.1a: record that someone asked for this turn to stop, without
+    /// finishing it. Returns `false` when the turn is already terminal, so a
+    /// cancel can never resurrect or relabel a turn that already finished.
+    ///
+    /// This deliberately does *not* touch `state`. The runner that owns the
+    /// turn writes the terminal state itself, through `finalize_turn`; a
+    /// cancellation recorded from another process is a request, and the loop
+    /// honours it at its next model step. Writing `CANCELLED` here is what made
+    /// `wind cancel` leave a streaming turn declared-finished (migration 0014).
+    ///
+    /// Re-requesting is idempotent: the first timestamp wins, because "when did
+    /// the ask arrive" is a fact about the first ask.
+    pub fn request_cancel(
+        &self,
+        tx: &WriteTx<'_>,
+        id: &TurnId,
+        reason: Option<&str>,
+        requested_at: Timestamp,
+    ) -> Result<bool> {
+        let changed = tx
+            .raw()
+            .execute(
+                "UPDATE turns
+                 SET cancel_requested_at = ?2, cancel_reason = ?3,
+                     revision = revision + 1, updated_at = ?2
+                 WHERE turn_id = ?1 AND state IN ('CREATED','RUNNING')
+                       AND cancel_requested_at IS NULL",
+                rusqlite::params![id.as_str(), requested_at.to_rfc3339_utc(), reason],
+            )
+            .map_err(StorageError::from)?;
+        Ok(changed > 0)
+    }
+
     /// Move a non-terminal turn to a terminal state exactly once. Returns
     /// `false` when the turn was already terminal (duplicate terminal states
     /// must be impossible).
@@ -226,8 +256,17 @@ impl TurnRepository {
     }
 }
 
-const TURN_SELECT: &str = "SELECT turn_id, session_id, ordinal, state, execution_phase, revision,
-        created_at, updated_at FROM turns WHERE turn_id = ?1";
+/// The turn column list every reader shares, in the order `map_turn_row`
+/// reads it. `map_turn_row` indexes by position, so a reader that names its
+/// own subset silently mis-maps rather than failing to compile — P2.1a added
+/// `cancel_requested_at`/`cancel_reason` and the session listing had to be
+/// found and fixed by a test that failed with `Invalid column index: 8`.
+const TURN_COLUMNS: &str = "SELECT turn_id, session_id, ordinal, state, execution_phase, revision,
+        created_at, updated_at, cancel_requested_at, cancel_reason FROM turns";
+
+fn turn_select() -> String {
+    format!("{TURN_COLUMNS} WHERE turn_id = ?1")
+}
 
 fn map_turn_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<TurnRow>> {
     let turn_id: String = row.get(0)?;
@@ -238,6 +277,8 @@ fn map_turn_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<TurnRow>> {
     let revision: i64 = row.get(5)?;
     let created_at: String = row.get(6)?;
     let updated_at: String = row.get(7)?;
+    let cancel_requested_at: Option<String> = row.get(8)?;
+    let cancel_reason: Option<String> = row.get(9)?;
     Ok((|| {
         Ok(TurnRow {
             turn_id: TurnId::new(turn_id).map_err(|e| corrupt("turn_id", e.to_string()))?,
@@ -253,6 +294,10 @@ fn map_turn_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<TurnRow>> {
             revision: revision as u64,
             created_at: parse_timestamp(created_at)?,
             updated_at: parse_timestamp(updated_at)?,
+            cancel_requested_at: cancel_requested_at
+                .map(|value| parse_timestamp(value))
+                .transpose()?,
+            cancel_reason,
         })
     })())
 }

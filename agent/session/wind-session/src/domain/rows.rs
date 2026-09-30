@@ -35,6 +35,10 @@ pub struct TurnRow {
     pub revision: u64,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// P2.1a: when a cancellation was asked for. `None` means no request was
+    /// ever made, not "reason unknown" - see migration 0014.
+    pub cancel_requested_at: Option<Timestamp>,
+    pub cancel_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

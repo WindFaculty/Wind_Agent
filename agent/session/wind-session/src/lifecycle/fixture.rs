@@ -50,6 +50,8 @@ impl SessionService {
                 revision: 0,
                 created_at: now,
                 updated_at: now,
+                cancel_requested_at: None,
+                cancel_reason: None,
             },
         )?;
         self.store.insert_task(

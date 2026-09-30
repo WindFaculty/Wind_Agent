@@ -88,6 +88,8 @@ fn seed_session(storage: &Storage) -> (SessionId, TurnId) {
                         revision: 0,
                         created_at: now(0),
                         updated_at: now(0),
+                        cancel_requested_at: None,
+                        cancel_reason: None,
                     },
                 )?;
                 Ok(())

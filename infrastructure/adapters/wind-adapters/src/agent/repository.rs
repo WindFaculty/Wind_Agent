@@ -74,6 +74,7 @@ fn snapshot(row: &TurnRow) -> TurnSnapshot {
         session_id: row.session_id.clone(),
         state: row.state,
         execution_phase: row.execution_phase,
+        cancel_requested: row.cancel_requested_at.is_some(),
     }
 }
 

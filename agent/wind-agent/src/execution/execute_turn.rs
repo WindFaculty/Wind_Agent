@@ -125,6 +125,22 @@ impl AgentRuntime {
     ) -> Result<TurnRunReport, AgentError> {
         let started = Instant::now();
         let context = self.prepare_turn_step(turn_id, coding_step, correlation_id, step)?;
+        // P2.1a: honour a durable cancel request before spending anything.
+        //
+        // `prepare_turn_step` already loaded the turn, so this costs no extra
+        // query, and it fires on both paths: a direct chat turn and every
+        // iteration of the coding loop. Setting the token is the whole fix —
+        // from here the request is dispatched, the provider sees a cancelled
+        // token, and `fail_response` writes the terminal state and the
+        // `turn.cancelled` event through the same path an in-process Ctrl-C
+        // takes. There is deliberately no second cancellation path to keep
+        // correct.
+        //
+        // The request row is still written. That is accurate rather than
+        // wasteful: a request was planned, and it was cancelled.
+        if context.turn.cancel_requested {
+            cancel.cancel();
+        }
         let plan = self.plan_model_step(
             &context,
             turn_id,

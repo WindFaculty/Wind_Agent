@@ -204,6 +204,7 @@ impl Memory {
                 session_id: session(),
                 state: TurnState::Running,
                 execution_phase: Some(TurnPhase::WaitingModel),
+                cancel_requested: false,
             }),
             messages: Mutex::new(Vec::new()),
             turn_history: Mutex::new(vec![TurnState::Running]),

@@ -338,7 +338,11 @@ impl CommandHandler for ChatCommandHandler {
                 });
                 let result = json!({
                     "turn_id": cancellation.turn_id.as_str(),
-                    "state": TurnState::Cancelled.as_str(),
+                    // P2.1a: the command records a *request*. The turn keeps
+                    // its own non-terminal state and its own runner writes the
+                    // terminal state, so reporting `CANCELLED` here would
+                    // claim a decision this command did not make.
+                    "cancel_requested": true,
                     "cancelled_requests": cancellation.cancelled_requests,
                 });
                 Ok(CommandOutcome {

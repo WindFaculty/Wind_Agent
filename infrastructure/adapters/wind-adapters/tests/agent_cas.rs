@@ -91,6 +91,8 @@ fn seed_turn(storage: &Storage, session: &SessionId, turn: &TurnId) {
                     revision: 0,
                     created_at: now,
                     updated_at: now,
+                    cancel_requested_at: None,
+                    cancel_reason: None,
                 },
             )
         })
@@ -211,8 +213,15 @@ fn cancelled_request_cannot_complete() {
             .unwrap();
     }
 
-    // Arm B: the durable cancel wins (turn first, then each non-terminal
-    // request — the exact order the agent cancellation path uses).
+    // Arm B: the turn reaches a terminal state, then each non-terminal request
+    // is cancelled with it.
+    //
+    // P2.1a: this is no longer the *durable cancel* path. `turn.cancel` from
+    // another process now only records a request (see
+    // `a_cancel_request_does_not_move_the_turn_state` below); the terminal
+    // write below is what the turn's own runner does when it acts on that
+    // request. What this test still pins is the compare-and-set invariant
+    // itself: once terminal, never resurrected, and the same for the request.
     {
         let turn = turn_id.clone();
         storage
@@ -268,5 +277,124 @@ fn cancelled_request_cannot_complete() {
     assert!(
         !completed_request,
         "CANCELLED -> COMPLETED must be impossible for a model request"
+    );
+}
+
+/// P2.1a: a cancel *request* records the ask and leaves the state alone.
+///
+/// `wind cancel` runs in a different process from the one executing a chat
+/// turn, so it has no token to signal and no runner to wait for. The old code
+/// answered that by writing `CANCELLED` itself, which declared a streaming turn
+/// finished; the runner never saw it and the next model step failed
+/// `TurnNotRunnable` instead of stopping. Only the turn's own runner may write
+/// a terminal state, so the request must be a flag.
+#[test]
+fn a_cancel_request_does_not_move_the_turn_state() {
+    let (_root, storage) = storage();
+    let session = seed_session(&storage);
+    let turn_id = TurnId::new("trn_cancel_request").unwrap();
+    seed_turn(&storage, &session, &turn_id);
+    let now = Timestamp::from_unix_seconds(1_800_000_002).unwrap();
+
+    {
+        let turn = turn_id.clone();
+        storage
+            .commit(move |tx| {
+                TurnRepository.start_running_if_nonterminal(
+                    tx,
+                    &turn,
+                    Some(TurnPhase::WaitingModel),
+                    now,
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    let first = {
+        let turn = turn_id.clone();
+        storage
+            .commit(move |tx| TurnRepository.request_cancel(tx, &turn, Some("user_cancel"), now))
+            .unwrap()
+    };
+    assert!(first, "the first request is recorded");
+
+    let turn = turn_id.clone();
+    let row = storage
+        .read(move |conn| TurnRepository.get(conn, &turn))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        row.state, TurnState::Running,
+        "a cancel request must not finish the turn"
+    );
+    assert_eq!(row.cancel_reason.as_deref(), Some("user_cancel"));
+    assert_eq!(row.cancel_requested_at, Some(now));
+
+    // Asking twice is not an error and does not move the first ask's timestamp:
+    // "when did the cancel arrive" is a fact about the first ask.
+    let second = {
+        let turn = turn_id.clone();
+        let later = Timestamp::from_unix_seconds(1_800_000_009).unwrap();
+        storage
+            .commit(move |tx| TurnRepository.request_cancel(tx, &turn, Some("again"), later))
+            .unwrap()
+    };
+    assert!(!second, "a repeated request is a no-op");
+    let turn = turn_id.clone();
+    let row = storage
+        .read(move |conn| TurnRepository.get(conn, &turn))
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.cancel_requested_at, Some(now));
+    assert_eq!(row.cancel_reason.as_deref(), Some("user_cancel"));
+    assert_eq!(row.state, TurnState::Running);
+}
+
+/// A cancel request against a turn that already finished is refused: the turn
+/// is gone as far as cancellation is concerned, and the request must not make
+/// it cancel-requestable after the fact.
+#[test]
+fn a_cancel_request_on_a_terminal_turn_is_refused() {
+    let (_root, storage) = storage();
+    let session = seed_session(&storage);
+    let turn_id = TurnId::new("trn_cancel_terminal").unwrap();
+    seed_turn(&storage, &session, &turn_id);
+    let now = Timestamp::from_unix_seconds(1_800_000_002).unwrap();
+
+    {
+        let turn = turn_id.clone();
+        storage
+            .commit(move |tx| {
+                TurnRepository.start_running_if_nonterminal(
+                    tx,
+                    &turn,
+                    Some(TurnPhase::WaitingModel),
+                    now,
+                )?;
+                TurnRepository.finish_state(tx, &turn, TurnState::Completed, now)
+            })
+            .unwrap();
+    }
+
+    let requested = {
+        let turn = turn_id.clone();
+        storage
+            .commit(move |tx| TurnRepository.request_cancel(tx, &turn, Some("too_late"), now))
+            .unwrap()
+    };
+    assert!(
+        !requested,
+        "a finished turn cannot be asked to stop"
+    );
+    let turn = turn_id.clone();
+    let row = storage
+        .read(move |conn| TurnRepository.get(conn, &turn))
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.state, TurnState::Completed);
+    assert!(
+        row.cancel_requested_at.is_none(),
+        "a refused request leaves no trace on the turn"
     );
 }

@@ -51,6 +51,7 @@ impl TurnTransaction for StorageTurnTx<'_, '_> {
             session_id: row.session_id,
             state: row.state,
             execution_phase: row.execution_phase,
+            cancel_requested: row.cancel_requested_at.is_some(),
         }))
     }
 
@@ -73,6 +74,8 @@ impl TurnTransaction for StorageTurnTx<'_, '_> {
                     revision: turn.revision,
                     created_at: turn.created_at,
                     updated_at: turn.updated_at,
+                    cancel_requested_at: None,
+                    cancel_reason: None,
                 },
             )
             .map_err(rt)
@@ -126,6 +129,17 @@ impl TurnTransaction for StorageTurnTx<'_, '_> {
     ) -> Result<bool, RuntimeError> {
         TurnRepository
             .finish_state(self.tx, turn_id, state, at)
+            .map_err(rt)
+    }
+
+    fn request_turn_cancel(
+        &mut self,
+        turn_id: &TurnId,
+        reason: Option<&str>,
+        at: Timestamp,
+    ) -> Result<bool, RuntimeError> {
+        TurnRepository
+            .request_cancel(self.tx, turn_id, reason, at)
             .map_err(rt)
     }
 

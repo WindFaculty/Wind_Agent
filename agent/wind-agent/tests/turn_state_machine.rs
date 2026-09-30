@@ -10,6 +10,7 @@ fn snapshot(state: TurnState, phase: Option<TurnPhase>) -> TurnSnapshot {
         session_id: SessionId::new("ses_state").unwrap(),
         state,
         execution_phase: phase,
+        cancel_requested: false,
     }
 }
 

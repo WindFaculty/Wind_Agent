@@ -309,6 +309,8 @@ fn seed_session(storage: &Storage, _ids: &DeterministicIds) {
                     revision: 0,
                     created_at: Timestamp::from_unix_seconds(0).unwrap(),
                     updated_at: Timestamp::from_unix_seconds(0).unwrap(),
+                    cancel_requested_at: None,
+                    cancel_reason: None,
                 },
             )
         })

@@ -619,6 +619,8 @@ impl Harness {
             revision: 0,
             created_at: now,
             updated_at: now,
+            cancel_requested_at: None,
+            cancel_reason: None,
         });
         turn_id
     }

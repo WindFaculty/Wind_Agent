@@ -18,6 +18,13 @@ pub struct TurnSnapshot {
     pub session_id: SessionId,
     pub state: TurnState,
     pub execution_phase: Option<TurnPhase>,
+    /// P2.1a: someone asked for this turn to stop. The turn is *not* cancelled
+    /// yet - only the runner may write that state, through `finalize`. A chat
+    /// turn runs in the foreground process, so a `turn.cancel` from another
+    /// process can only be recorded here; the running loop notices the flag at
+    /// its next model step and stops itself, exactly as it does for an
+    /// in-process cancel.
+    pub cancel_requested: bool,
 }
 
 impl TurnSnapshot {

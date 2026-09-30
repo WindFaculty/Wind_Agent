@@ -107,6 +107,75 @@ fn previous_version_fixture_upgrades_and_keeps_history() {
     );
 }
 
+/// P2.1a: 0014 adds the cancel-request columns to an existing `turns` table
+/// without touching the rows already there.
+///
+/// The pre-0014 fixture has a RUNNING turn. After the upgrade it must still be
+/// RUNNING, and its cancel columns must read NULL — NULL meaning "no cancel was
+/// ever requested", which is the truth for a row written before the column
+/// existed, and not a reason named "unknown".
+#[test]
+fn the_turn_cancel_request_columns_upgrade_an_existing_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut connection = open_writer(dir.path());
+
+    migration::migrate(&mut connection, Some(1)).unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO principals(principal_id, kind, created_at)
+               VALUES ('prn_cancel', 'local_user', '2026-09-10T00:00:00Z');
+             INSERT INTO workspaces(workspace_id, principal_id, canonical_root, created_at)
+               VALUES ('wsp_cancel', 'prn_cancel', 'C:/cancel', '2026-09-10T00:00:00Z');
+             INSERT INTO sessions(session_id, principal_id, workspace_id, state, created_at, updated_at)
+               VALUES ('ses_cancel', 'prn_cancel', 'wsp_cancel', 'ACTIVE',
+                       '2026-09-10T00:00:00Z', '2026-09-10T00:00:00Z');
+             INSERT INTO turns(turn_id, session_id, ordinal, state, revision, created_at, updated_at)
+               VALUES ('trn_cancel', 'ses_cancel', 1, 'RUNNING', 0,
+                       '2026-09-10T00:00:02Z', '2026-09-10T00:00:02Z');",
+        )
+        .unwrap();
+
+    let applied = migration::migrate(&mut connection, None).unwrap();
+    assert!(
+        applied.iter().any(|m| m.version == 14),
+        "the upgrade must include 0014"
+    );
+
+    let (state, at, reason): (String, Option<String>, Option<String>) = connection
+        .query_row(
+            "SELECT state, cancel_requested_at, cancel_reason
+             FROM turns WHERE turn_id = 'trn_cancel'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(state, "RUNNING", "0014 is additive; the row is untouched");
+    assert!(
+        at.is_none() && reason.is_none(),
+        "a pre-0014 row reads NULL, which means no cancel was requested"
+    );
+
+    // The columns are writable, and the one-non-terminal-per-session index is
+    // unaffected: it is partial on `state`, and neither new column is in it.
+    connection
+        .execute(
+            "UPDATE turns
+             SET cancel_requested_at = '2026-09-10T00:00:09Z', cancel_reason = 'user_cancel'
+             WHERE turn_id = 'trn_cancel'",
+            [],
+        )
+        .unwrap();
+    let (at, reason): (String, String) = connection
+        .query_row(
+            "SELECT cancel_requested_at, cancel_reason FROM turns WHERE turn_id = 'trn_cancel'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(at, "2026-09-10T00:00:09Z");
+    assert_eq!(reason, "user_cancel");
+}
+
 #[test]
 fn migration_rerun_is_a_no_op() {
     let dir = tempfile::tempdir().unwrap();

@@ -50,6 +50,18 @@ pub trait TurnTransaction {
         at: Timestamp,
     ) -> Result<bool, RuntimeError>;
 
+    /// P2.1a: record a request to cancel a non-terminal turn, leaving its state
+    /// untouched. `false` when the turn is already terminal or a request was
+    /// already recorded (the first ask wins). Only the turn's own runner may
+    /// write the terminal state, so a cancel raised from another process is a
+    /// request rather than a decision.
+    fn request_turn_cancel(
+        &mut self,
+        turn_id: &TurnId,
+        reason: Option<&str>,
+        at: Timestamp,
+    ) -> Result<bool, RuntimeError>;
+
     fn cancel_request(&mut self, request_id: &str, at: Timestamp) -> Result<bool, RuntimeError>;
 
     fn append_event(

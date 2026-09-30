@@ -294,6 +294,7 @@ impl crate::ports::turn_repository::TurnRepository for ProbeRepository {
             session_id: SessionId::new("ses_probe").expect("probe session id"),
             state: crate::domain::state::TurnState::Running,
             execution_phase: None,
+            cancel_requested: false,
         }))
     }
 
