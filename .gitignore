@@ -26,14 +26,31 @@ desktop.ini
 # The run outputs (trial databases, logs, the built linux binary, a full cargo
 # target dir) stay out. The harness SOURCE is the pinned benchmark
 # configuration -- the adapter docstring says "never changed between runs", so
-# leaving it untracked means a clone reproduces a different benchmark. The
-# pattern must exclude children, not the directory: git does not descend into an
-# excluded directory, so a re-include under `/benchmark_runs/` never matches.
+# leaving it untracked means a clone reproduces a different benchmark.
+#
+# RULE: a pattern ending in `/*` excludes the DIRECTORY it names, and git then
+# never descends into it, so every negation below that directory is dead. Each
+# level therefore needs its own un-ignore of the directory itself, immediately
+# before the rule that excludes that directory's children:
+#
+#     /benchmark_runs/*                  excludes the `harness` dir itself
+#     !/benchmark_runs/harness/          <- without this, line 3 wins and the
+#                                          negations under it never evaluate
+#     /benchmark_runs/harness/*          excludes the `wind_harbor` dir itself
+#     !/benchmark_runs/harness/wind_harbor/
+#     /benchmark_runs/harness/wind_harbor/*
+#     !/benchmark_runs/harness/wind_harbor/*.py
+#
+# Getting this wrong is silent: no error, the file just stays untracked. It bit
+# twice here -- a `/benchmark_runs/` rule under "Scratch at the repo root" voided
+# the whole chain, and the missing `wind_harbor/` un-ignore voided the inner
+# one. `git_agent.py`-scale damage, not a formatting nit.
 /benchmark_runs/*
 !/benchmark_runs/harness/
 /benchmark_runs/harness/*
 !/benchmark_runs/harness/*.py
 !/benchmark_runs/harness/*.ps1
+!/benchmark_runs/harness/wind_harbor/
 /benchmark_runs/harness/wind_harbor/*
 !/benchmark_runs/harness/wind_harbor/*.py
 
@@ -67,7 +84,7 @@ node_modules/
 # `docs/` (see the `/docs/audit/.report-data.json` rule above); these are the
 # regenerating intermediates and one-off run outputs that land in the root
 # because that is where the tool was invoked. Same policy, different path.
-/benchmark_runs/
+# (`/benchmark_runs/` used to be listed here and is now handled above.)
 /.claude/fix-agents-journal.py
 /.git-commit-msg-*.txt
 /*.html

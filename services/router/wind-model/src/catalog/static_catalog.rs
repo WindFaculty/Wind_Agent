@@ -321,6 +321,53 @@ impl StaticModelCatalog {
                     Timestamp::now_utc(),
                 )),
             },
+            // Free-tier MiMo V2.6 Flash and Qwen3.8 Flash Next, observed on
+            // KiraAI /api/v1/models 2026-09-30: both report `is_free = true`
+            // alongside `context_length = 1,000,000` and
+            // `max_output_tokens = 128,000`. The provider metadata declares the
+            // free tier explicitly, so this is not a name-suffix guess (P36) --
+            // the reason the two `-free` records below may be declared Free
+            // while `kira/qwen3.8-flash` and `kira/mimo-v2.6-flash`, whose
+            // metadata reports `is_free = false`, stay Paid.
+            //
+            // TOOLS was verified live against both before this declared it,
+            // because a suffix is not evidence that a model emits calls: a
+            // non-streaming request returned `finish_reason = tool_calls` with
+            // name `read_file` and arguments `{"path": "notes.md"}`, and a
+            // streaming request produced its first visible content event
+            // (mimo-v2.6-flash-free 24.6s, qwen3.8-flash-next-free 3.1s).
+            // Reproduce with:
+            //   .venv\Scripts\python.exe benchmark_runs\harness\probe_kira_models.py \
+            //       --check-tools mimo-v2.6-flash-free
+            //
+            // The VND price fields are not verified USD pricing, so `pricing`
+            // stays None, as on the other KiraAI records.
+            ModelRecord {
+                model_id: "kira/mimo-v2.6-flash-free".to_string(),
+                provider_id: "kira".to_string(),
+                provider_model_id: "mimo-v2.6-flash-free".to_string(),
+                display_name: "MiMo V2.6 Flash free (KiraAI)".to_string(),
+                aliases: vec![],
+                capabilities: text_tool_stream.clone(),
+                context_limit: Some(1_000_000),
+                max_output_tokens: Some(128_000),
+                pricing: None,
+                cost_class: ModelCostClass::Free,
+                cost_evidence: kira_evidence.clone(),
+            },
+            ModelRecord {
+                model_id: "kira/qwen3.8-flash-next-free".to_string(),
+                provider_id: "kira".to_string(),
+                provider_model_id: "qwen3.8-flash-next-free".to_string(),
+                display_name: "Qwen3.8 Flash Next free (KiraAI)".to_string(),
+                aliases: vec![],
+                capabilities: text_tool_stream.clone(),
+                context_limit: Some(1_000_000),
+                max_output_tokens: Some(128_000),
+                pricing: None,
+                cost_class: ModelCostClass::Free,
+                cost_evidence: kira_evidence.clone(),
+            },
             ModelRecord {
                 model_id: "kira/nex-agi/nex-n2.5-mini:free".to_string(),
                 provider_id: "kira".to_string(),
