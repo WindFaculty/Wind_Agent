@@ -347,7 +347,7 @@ fn g03_cli_chat_interactive_streams_and_resumes() {
 }
 
 #[test]
-fn g03_cli_cancel_marks_nonterminal_turn_cancelled() {
+fn g03_cli_cancel_records_a_request_without_finishing_the_turn() {
     let dir = tempfile::tempdir().unwrap();
     let session = seed_session(dir.path(), "text-basic");
 
@@ -387,12 +387,21 @@ fn g03_cli_cancel_marks_nonterminal_turn_cancelled() {
     );
     assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
 
+    // P2.1a: `wind cancel` is a separate process from the one that runs a chat
+    // turn, so it can only record a request. Finishing the turn from here
+    // declared a turn cancelled while its runner was still streaming.
     let runtime = open(&workspace);
     let view = runtime.sessions.show(&session).unwrap();
-    assert!(view
+    let row = view
         .turns
         .iter()
-        .any(|row| row.turn_id == turn && row.state == TurnState::Cancelled));
+        .find(|row| row.turn_id == turn)
+        .expect("the turn is in the session view");
+    assert_ne!(row.state, TurnState::Cancelled);
+    assert!(
+        row.cancel_requested_at.is_some(),
+        "the CLI cancel is recorded as a request on the turn"
+    );
     runtime.shutdown().unwrap();
 }
 
