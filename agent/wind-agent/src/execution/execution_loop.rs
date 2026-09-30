@@ -94,6 +94,21 @@ pub enum CodingOutcome {
         reason: String,
     },
     Cancelled,
+    /// P2.4: the turn reached a terminal state — by somebody else, while a
+    /// request was still in flight — so this run had nothing left to finish.
+    ///
+    /// Distinct from `Failed` and from `Cancelled`: no tool failed (so there is
+    /// nothing to report against the turn's failure budget) and nothing asked
+    /// this run to stop (so "cancelled" would blame the wrong party). The turn
+    /// already holds `terminal_state`; this run must **not** write another
+    /// terminal transition over it, which is why the `Aborted` arm of
+    /// `run_model_step` in `execution_loop/step.rs` returns through `report`
+    /// and never through `fail` — `fail` is the path that writes a second
+    /// terminal transition, `TurnState::Failed`, over a turn that has one.
+    Aborted {
+        reason: String,
+        terminal_state: TurnState,
+    },
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

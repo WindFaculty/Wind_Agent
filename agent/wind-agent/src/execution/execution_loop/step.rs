@@ -363,6 +363,30 @@ impl CodingLoop {
                 TurnOutcome::Cancelled { .. } => {
                     return Ok(self.report(turn_id, CodingOutcome::Cancelled, &state, started));
                 }
+                TurnOutcome::Aborted { terminal_state, .. } => {
+                    // P2.4: the turn is already terminal and the answer was not
+                    // written. Return without `finalize` — the turn holds a
+                    // terminal state already, and writing a second one over it
+                    // is precisely the race P2.3 exists to refuse.
+                    //
+                    // Also without charging dead time, nudging the model, or
+                    // retrying: every one of those is the recovery machinery for
+                    // a *request* that died, and here the request succeeded. It
+                    // is the turn that left. A retry would re-issue a model call
+                    // whose output has nowhere to land.
+                    return Ok(self.report(
+                        turn_id,
+                        CodingOutcome::Aborted {
+                            reason: format!(
+                                "the turn reached {state} before this answer could be recorded",
+                                state = terminal_state.as_str(),
+                            ),
+                            terminal_state,
+                        },
+                        &state,
+                        started,
+                    ));
+                }
                 TurnOutcome::Failed {
                     error_kind,
                     message_safe,

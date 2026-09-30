@@ -15,6 +15,7 @@ use crate::events::EventPointer;
 use crate::facade::AgentRuntime;
 use crate::ports::context_port::ContextStepState;
 use crate::ports::model_port::{AttemptSummary, ModelStreamConsumer};
+use crate::domain::state::TurnState;
 use std::time::Instant;
 use wind_kernel::{CorrelationId, TurnId};
 use wind_model::domain::{CancelToken, RequestTimeouts, ToolSchema, Usage};
@@ -48,6 +49,29 @@ pub enum TurnOutcome {
         /// outcome because the loop has no other clock for the request it just
         /// lost — the request record it would have to query is written after
         /// this is built.
+        elapsed_ms: u64,
+    },
+    /// P2.4: the turn reached a terminal state — by somebody else, while this
+    /// request was still in flight — and the answer arrived for a turn that no
+    /// longer exists.
+    ///
+    /// This is deliberately **not** `Failed`. `Failed` means "the request died,
+    /// the turn is alive, and the recovery machinery may retry it"; the coding
+    /// loop reads it that way — the `TurnOutcome::Failed` arm of
+    /// `run_model_step` in `execution_loop/step.rs` charges dead time, nudges
+    /// the model and re-issues the request. None of that is available here:
+    /// the turn is gone, so a retry has nothing to write to and a nudge appends
+    /// a message to a transcript nobody will read.
+    ///
+    /// `terminal_state` is the state the turn actually holds, so the caller can
+    /// name it instead of guessing — a turn cancelled out from under the stream
+    /// and a turn another writer already completed are both aborts, but they
+    /// are not the same story and they do not deserve the same exit code.
+    Aborted {
+        request_id: String,
+        terminal_state: TurnState,
+        partial_text: String,
+        committed: bool,
         elapsed_ms: u64,
     },
 }

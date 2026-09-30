@@ -36,9 +36,9 @@ use wind_agent::{
     AgentConfig, AgentRuntime, BuiltContextView, CodingBudget, CodingLoop, CodingOutcome,
     CodingReport, ContextPort, ContextRequest, EventPointer, EventPublisher, NullConsumer,
     SessionReader, SessionRunState, SessionSnapshot, ToolDispatch, ToolDispatchOutcome,
-    TransitionIntent, TransitionResult, TurnMessage as AgentTurnMessage, TurnPhase, TurnSnapshot,
-    TurnState, TurnStateMachine, VerificationCheckResult, VerificationCriterion, VerificationMode,
-    VerificationRequest, VerificationResult, VerificationState, VerificationTarget,
+    TransitionIntent, TransitionResult, TurnMessage as AgentTurnMessage, TurnOutcome, TurnPhase,
+    TurnSnapshot, TurnState, TurnStateMachine, VerificationCheckResult, VerificationCriterion,
+    VerificationMode, VerificationRequest, VerificationResult, VerificationState, VerificationTarget,
     VerificationTargetPort, VerifierPort, WorkspaceContext,
 };
 use wind_kernel::{
@@ -195,6 +195,10 @@ struct Memory {
     /// The tool call the model proposed, so the loop can dispatch it.
     tool_calls: Mutex<Vec<ModelToolCall>>,
     sequence: AtomicU32,
+    /// P2.3: make the completion's compare-and-set lose, as it does when a
+    /// concurrent writer made the turn terminal between the step starting and
+    /// the answer being committed.
+    commit_refused: AtomicBool,
 }
 
 impl Memory {
@@ -211,6 +215,7 @@ impl Memory {
             events: Mutex::new(Vec::new()),
             tool_calls: Mutex::new(Vec::new()),
             sequence: AtomicU32::new(0),
+            commit_refused: AtomicBool::new(false),
         }
     }
 
@@ -359,6 +364,35 @@ impl TurnRepository for MemoryRepository {
         &self,
         request: CompleteResponseRequest,
     ) -> Result<CommitResult, RuntimeError> {
+        // P2.3: this now mirrors the real adapter's order of operations, and the
+        // order is the whole point.
+        //
+        // `infrastructure/adapters/wind-adapters/src/agent/repository.rs:308-343`
+        // compares-and-sets the turn
+        // *first* and returns an empty event list on both refusal paths
+        // (`:322-323` the state machine refuses, `:342-343` the SQL lost the
+        // race), so a refused commit writes no message, no usage and no tool
+        // call. This fake used to push the assistant message before it even
+        // looked at the transition, which is the opposite of what production
+        // does — and it is why the phantom-`message_id` bug below was invisible
+        // to every test in this file.
+        let transition = if self.memory.commit_refused.load(Ordering::SeqCst) {
+            // A concurrent writer already moved the turn terminal; this
+            // compare-and-set is refused and must not write. The turn snapshot
+            // in `Memory` deliberately still reads RUNNING: in production the
+            // turn is terminal by the time the answer is committed, but
+            // `prepare_turn_step` already passed `ensure_runnable` before the
+            // window opened.
+            TransitionResult::no_change(Some(TurnState::Cancelled))
+        } else {
+            apply(&self.memory, request.transition)
+        };
+        if !transition.changed {
+            return Ok(CommitResult {
+                transition,
+                events: Vec::new(),
+            });
+        }
         let mut events = Vec::new();
         for event in request.tool_call_events {
             events.push(self.memory.push_event(&event.kind));
@@ -368,12 +402,9 @@ impl TurnRepository for MemoryRepository {
             .lock()
             .expect("messages")
             .push(request.assistant_message);
-        let transition = apply(&self.memory, request.transition);
-        if transition.changed {
-            events.push(self.memory.push_event(&request.response_event.kind));
-            if let Some(terminal) = &request.terminal_event {
-                events.push(self.memory.push_event(&terminal.kind));
-            }
+        events.push(self.memory.push_event(&request.response_event.kind));
+        if let Some(terminal) = &request.terminal_event {
+            events.push(self.memory.push_event(&terminal.kind));
         }
         Ok(CommitResult { transition, events })
     }
@@ -1279,5 +1310,179 @@ fn the_model_call_budget_still_fails_without_a_probe() {
         harness.verifier().call_count(),
         0,
         "only the wall clock buys a probe"
+    );
+}
+
+/// P2.3 + P2.4: a completion whose compare-and-set is refused must not report
+/// success — and must not report *failure* either.
+///
+/// The window is real and narrow: `prepare_turn_step` checks
+/// `TurnSnapshot::ensure_runnable` (`domain/turn_state.rs:33-47`) and *then* the
+/// model runs, which can take seconds. Anything that makes the turn terminal
+/// during that window — another process, a concurrent writer — leaves the
+/// answer arriving for a turn that is already gone.
+///
+/// What used to happen: `commit_successful_response` never read
+/// `commit.transition`, so it returned `TurnOutcome::Completed` carrying a
+/// `message_id` it had formatted at `:46-50` and that the refused commit never
+/// inserted. The CLI printed the answer and exited 0
+/// (`print_run_footer` + `exit_for_turn` in `apps/cli/src/commands/chat.rs`)
+/// while the transcript was empty.
+///
+/// `Aborted`, not `Failed`: this is the direct half of P2.4. The coding half —
+/// where `Failed` is the loop's signal to charge dead time, nudge the model and
+/// retry — is pinned in `agent/wind-agent/tests/aborted_coding_turn.rs`.
+#[test]
+fn a_superseded_completion_aborts_and_stores_nothing() {
+    let fixture = fixture(0);
+    fixture.memory.commit_refused.store(true, Ordering::SeqCst);
+
+    let mut consumer = NullConsumer;
+    let report = fixture
+        .runtime
+        .run_turn(
+            &turn(),
+            &correlation(),
+            &mut consumer,
+            &CancelToken::new(),
+        )
+        .expect("a refused commit is still a report, not an error");
+
+    match &report.outcome {
+        TurnOutcome::Aborted {
+            terminal_state, ..
+        } => {
+            assert_eq!(
+                *terminal_state,
+                TurnState::Cancelled,
+                "the operator has to be told which state the turn reached, not just that \
+                 something went wrong"
+            );
+        }
+        TurnOutcome::Failed { error_kind, .. } => panic!(
+            "a turn that is already terminal is not a failed request — `Failed` is the \
+             recovery machinery's retry signal and the turn cannot be retried: {error_kind}"
+        ),
+        other => panic!("a superseded commit must never report success, got {other:?}"),
+    }
+
+    let messages = fixture.memory.messages.lock().expect("messages");
+    assert!(
+        messages.iter().all(|message| message.role != "assistant"),
+        "a refused commit must store nothing, but it stored {messages:?}"
+    );
+    assert!(
+        !fixture.memory.kinds().iter().any(|kind| kind == "turn.completed"),
+        "a refused commit must not emit turn.completed either"
+    );
+}
+
+/// P2.4: the coding half — an abort must be reported as an abort.
+///
+/// **What this test found, which is not what it was written expecting.** The
+/// draft of this test claimed the loop would *retry* a superseded request, and
+/// that `Failed` would point the recovery machinery at a turn that had already
+/// stopped answering. Measured with the temporary `Failed` in place, the model
+/// was called exactly once and the transcript was not nudged — because a
+/// response that reaches `commit_successful_response` with visible content is
+/// always committed (the `TextDelta` arm of the stream assembler commits on the
+/// first user-visible content, `CommitmentReason::UserVisibleContent`), and
+/// `request_failure_with_cost` returns `EndTurn` immediately for a committed
+/// response (`request_recovery.rs:366-371`).
+///
+/// So the harm was never a retry. It was the **report**: with `Failed`, the run
+/// ended as `CodingOutcome::Failed { reason: "the turn reached CANCELLED…" }`,
+/// which the CLI printed as `[failed]` and exited 70 (`INTERNAL`) for — a turn
+/// that was cancelled. Reverting `Aborted` to `Failed` makes this test fail;
+/// that is the load it actually carries.
+///
+/// The retry and nudge assertions below stay even though this fixture cannot
+/// violate them. They are cheap, and they are the ones that would fire first if
+/// a future response shape ever reached this path uncommitted.
+#[test]
+fn a_superseded_coding_turn_reports_an_abort() {
+    let harness = Harness::new(fixture(30), Probe::Pass);
+    harness.fixture.memory.seed_write();
+    harness
+        .fixture
+        .memory
+        .commit_refused
+        .store(true, Ordering::SeqCst);
+
+    let report = harness
+        .coding(
+            // Enough clock for exactly the one model step, so a retry would be
+            // visible rather than prevented by the budget.
+            CodingBudget {
+                max_model_calls: 8,
+                max_wall_ms: 1,
+                ..CodingBudget::default()
+            },
+            Duration::from_secs(5),
+            true,
+        )
+        .run(
+            &turn(),
+            &session(),
+            &TestWorkspace,
+            &correlation(),
+            &mut NullConsumer,
+            &CancelToken::new(),
+            None,
+        )
+        .expect("the coding loop runs");
+
+    assert_eq!(
+        harness.fixture.model.call_count(),
+        1,
+        "the request was re-issued after the turn stopped existing"
+    );
+    assert_eq!(report.model_calls, 1, "one model step, reported as one");
+
+    match &report.outcome {
+        CodingOutcome::Aborted {
+            terminal_state,
+            reason,
+        } => {
+            assert_eq!(
+                *terminal_state,
+                TurnState::Cancelled,
+                "the abort must name the state the turn actually reached"
+            );
+            assert!(
+                reason.contains(TurnState::Cancelled.as_str()),
+                "the reason is what a human reads: {reason}"
+            );
+        }
+        // This is the arm that fires with the pre-P2.4 `Failed` in place, and it
+        // is the whole reason this variant exists.
+        other => panic!(
+            "a turn cancelled out from under a healthy answer is not a failed turn: {other:?}"
+        ),
+    }
+
+    let messages = harness.fixture.memory.messages.lock().expect("messages");
+    let user_messages = messages
+        .iter()
+        .filter(|message| message.role == "user")
+        .count();
+    assert_eq!(
+        user_messages, 1,
+        "the loop nudged a transcript nobody will read: {messages:?}"
+    );
+
+    let states = harness.fixture.memory.states();
+    assert!(
+        !states.contains(&TurnState::Failed),
+        "the loop wrote a second terminal state over one that already existed: {states:?}"
+    );
+    assert!(
+        !harness
+            .fixture
+            .memory
+            .kinds()
+            .iter()
+            .any(|kind| kind == "turn.failed"),
+        "an abort is not a turn failure and must not emit turn.failed"
     );
 }

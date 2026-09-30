@@ -20,7 +20,7 @@ use super::run_control::{
 use wind_runtime::{
     AppError, CancelToken, CancelTurnOutcome, CommandReceipt, ConsumeOutcome, GatewayConsumer,
     ModelStreamEvent, ProviderError, SessionId, SessionState, TurnId, TurnOutcome, TurnRunReport,
-    WindRuntime,
+    TurnState, WindRuntime,
 };
 
 /// Terminal renderer for canonical stream events.
@@ -366,6 +366,29 @@ fn print_run_footer(report: &TurnRunReport, json_output: bool) {
                 report.turn_id
             );
         }
+        TurnOutcome::Aborted {
+            request_id,
+            terminal_state,
+            committed,
+            ..
+        } => {
+            // P2.4: a third tone, and deliberately not the failure tone. The
+            // model answered and the answer was fine; the turn had already left
+            // by the time it came back. Printing `[failed]` here would blame the
+            // request for something the request did not do, and printing
+            // `[cancelled]` would blame the canceller for something they did
+            // not do either.
+            println!();
+            eprintln!(
+                "[aborted] turn={} request={request_id} terminal_state={} committed={committed}",
+                report.turn_id,
+                terminal_state.as_str(),
+            );
+            eprintln!(
+                "The turn reached {} before this answer could be recorded, so nothing was saved.",
+                terminal_state.as_str(),
+            );
+        }
         TurnOutcome::Failed {
             request_id,
             error_kind,
@@ -409,6 +432,23 @@ fn run_report_json(report: &TurnRunReport) -> Value {
             "partial_text": partial_text,
             "committed": committed,
         }),
+        TurnOutcome::Aborted {
+            request_id,
+            terminal_state,
+            partial_text,
+            committed,
+            elapsed_ms,
+        } => json!({
+            // P2.4: `ABORTED` is not a value `FAILED` was already using, so a
+            // machine consumer can tell "the request failed" from "the turn was
+            // gone" without parsing a message string.
+            "status": "ABORTED",
+            "request_id": request_id,
+            "terminal_state": terminal_state.as_str(),
+            "partial_text": partial_text,
+            "elapsed_ms": elapsed_ms,
+            "committed": committed,
+        }),
         TurnOutcome::Failed {
             request_id,
             error_kind,
@@ -446,6 +486,17 @@ fn exit_for_turn(report: &TurnRunReport) -> i32 {
     match report.outcome {
         TurnOutcome::Completed { .. } => exit::OK,
         TurnOutcome::Cancelled { .. } => exit::CANCELLED,
+        // P2.4: no new exit code. `docs/contracts/errors.md` §4 freezes the
+        // mapping at P30 and 70 is reserved for "everything else", which would
+        // file a perfectly healthy answer next to a crash. The turn's own
+        // terminal state already names the situation, so dispatch on it: a
+        // turn cancelled out from under the stream is a cancellation (12); a
+        // turn another writer already finished is a conflict (14), the same
+        // family `TURN_ALREADY_ACTIVE` and `VERSION_CONFLICT` sit in.
+        TurnOutcome::Aborted { terminal_state, .. } => match terminal_state {
+            TurnState::Cancelled => exit::CANCELLED,
+            _ => exit::CONFLICT,
+        },
         TurnOutcome::Failed { .. } => exit::INTERNAL,
     }
 }

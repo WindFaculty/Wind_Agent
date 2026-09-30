@@ -472,6 +472,17 @@ fn summarize_outcome(outcome: &CodingOutcome) -> (&'static str, Option<Value>, O
         CodingOutcome::Failed { reason } => ("FAILED", None, Some(reason.clone())),
         CodingOutcome::WaitingApproval { .. } => ("WAITING_APPROVAL", None, None),
         CodingOutcome::Cancelled => ("CANCELLED", None, None),
+        // P2.4: a status a consumer can tell apart from FAILED without reading
+        // the reason string. The reason still travels, because "the turn
+        // reached CANCELLED" is the whole content of it.
+        CodingOutcome::Aborted {
+            reason,
+            terminal_state,
+        } => (
+            "ABORTED",
+            None,
+            Some(format!("{reason} (terminal_state={})", terminal_state.as_str())),
+        ),
     }
 }
 

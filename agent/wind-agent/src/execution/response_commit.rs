@@ -202,7 +202,59 @@ impl AgentRuntime {
         let commit = self.repository.complete_response(request)?;
         report_events.extend(commit.events);
         self.events.publish(&report_events);
-        let outcome = if direct_unusable {
+        // P2.3 + P2.4: a refused compare-and-set means *nothing above was
+        // written*, and the turn is gone.
+        //
+        // `complete_response` compares-and-sets the turn before it writes
+        // anything, and bails out with an empty event list on both refusal
+        // paths (`infrastructure/adapters/wind-adapters/src/agent/repository.rs:322-323`
+        // when the state machine refuses the intent, `:342-343` when the SQL lost
+        // a race with a concurrent writer). No transcript message, no usage, no
+        // tool call.
+        //
+        // This used to fall through to `TurnOutcome::Completed` carrying a
+        // `message_id` that was computed above and never inserted — so a turn
+        // cancelled mid-stream reported success, the CLI printed the answer and
+        // exited 0, and the transcript had nothing in it. `commit.transition`
+        // existed to make that detectable and was simply never read.
+        //
+        // The two sites are named rather than numbered because this very change
+        // moves them: `print_run_footer` and `exit_for_turn` in
+        // `apps/cli/src/commands/chat.rs`, both of which gain an arm below the
+        // one that used to be the only story.
+        //
+        // Checked before `direct_unusable` on purpose: if the turn is already
+        // terminal, "your answer was not usable" is the wrong reason to report
+        // — it hides the fact that the turn is gone.
+        //
+        // `Aborted` and not `Failed` (P2.4): `Failed` is the coding loop's
+        // signal that the *request* died while the turn is still alive, and the
+        // loop charges dead time, nudges the model and re-issues on it (the
+        // `TurnOutcome::Failed` arm of `run_model_step` in
+        // `execution_loop/step.rs`, also shifted by this change). Reporting a
+        // turn that has already stopped as a failed request sent all three at a
+        // turn that was no longer listening, and the loop only noticed on the
+        // *next* iteration, when `ensure_runnable` refused
+        // (`execution_context.rs:33`).
+        let outcome = if !commit.transition.changed {
+            let terminal_state = commit.transition.current.unwrap_or(TurnState::Failed);
+            tracing::warn!(
+                component = "wind-agent",
+                event = "turn.answer_superseded",
+                turn_id = plan.turn_id.as_str(),
+                request_id = %plan.request_id,
+                terminal_state = terminal_state.as_str(),
+                "the turn reached a terminal state while this request was in flight; \
+                 nothing was written"
+            );
+            TurnOutcome::Aborted {
+                request_id: plan.request_id.clone(),
+                terminal_state,
+                partial_text: partial_text.clone(),
+                committed,
+                elapsed_ms: started.elapsed().as_millis() as u64,
+            }
+        } else if direct_unusable {
             TurnOutcome::Failed {
                 request_id: plan.request_id.clone(),
                 error_kind: failure_kind.to_string(),

@@ -7,8 +7,8 @@ use serde_json::{json, Value};
 use std::io::{IsTerminal, Write};
 use wind_runtime::{
     AppError, CancelToken, CodingOutcome, CodingReport, ConsumeOutcome, GatewayConsumer,
-    ModelStreamEvent, OperationId, ProviderError, SessionId, TurnId, VerificationResult,
-    WindRuntime,
+    ModelStreamEvent, OperationId, ProviderError, SessionId, TurnId, TurnState,
+    VerificationResult, WindRuntime,
 };
 
 /// Coarse step categories of a coding turn (`wind_agent_v4.md`, PHASE 7).
@@ -497,6 +497,29 @@ pub(crate) fn drive_outcome(
                     print_report(&report, true);
                 }
                 return exit::CANCELLED;
+            }
+            // P2.4: third tone. The work did not fail and nothing cancelled it;
+            // the turn left. `exit::CONFLICT` for the same reason as
+            // `chat.rs:496-499` — `docs/contracts/errors.md` §4 freezes the exit
+            // mapping, so a turn already in a different terminal state is filed
+            // as a conflict, not as an internal error.
+            CodingOutcome::Aborted {
+                reason,
+                terminal_state,
+            } => {
+                if args.json {
+                    print_report(&report, true);
+                } else {
+                    eprintln!(
+                        "[aborted] turn={} terminal_state={}: {reason}",
+                        report.turn_id.as_str(),
+                        terminal_state.as_str(),
+                    );
+                }
+                return match terminal_state {
+                    TurnState::Cancelled => exit::CANCELLED,
+                    _ => exit::CONFLICT,
+                };
             }
         }
     }
