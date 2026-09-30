@@ -17,7 +17,7 @@
 //! termination   finalization policy, budget stop conditions, timeout
 //! verification  deterministic verification runner + plans
 //! recovery      startup reconciliation
-//! cancellation  in-process registry + durable cancel path
+//! cancellation  in-process registry, durable cancel path, in-flight watcher
 //! ports         interfaces implemented by the composition root
 //! ```
 

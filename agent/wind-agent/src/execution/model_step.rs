@@ -5,6 +5,7 @@
 //! happens outside any transaction, and the final result commit lives in
 //! [`super::response_commit`] / [`super::failure_commit`].
 
+use crate::cancellation::in_flight::InFlightCancelWatch;
 use crate::cancellation::registry::{ActiveTurn, CancelRegistration};
 use crate::error::AgentError;
 use crate::events::{payload, EventPointer, EventSpec};
@@ -228,6 +229,18 @@ impl AgentRuntime {
             first_token_at: None,
             time_to_first_token: None,
         };
+        // P2.1b: hold the watch for exactly the duration of the network call.
+        // The reasoning, the interval, and the limit this does not remove are
+        // in `cancellation::in_flight`; do not restate them here.
+        //
+        // The binding is declared after `_registration` on purpose. Rust drops
+        // locals in reverse declaration order, so the watch — and the bounded
+        // join in its `Drop` — runs *before* `_registration` releases the
+        // registry mutex. Moving this line above `_registration` would hold
+        // that lock across the join, which is the difference between a bounded
+        // wait and a stall on the cancel path.
+        let _durable_cancel_watch =
+            InFlightCancelWatch::start(self.repository.clone(), &plan.turn_id, &token);
         let result = self.model.stream(&plan.request, &mut run_consumer, &token);
         ModelStream {
             result,
