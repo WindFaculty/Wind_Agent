@@ -115,13 +115,6 @@ pub struct ToolPipeline {
     /// authorized dispatch asks the broker for a typed decision and appends an
     /// audit record, so tool effects route through the one authority.
     broker: Option<Arc<wind_security::CapabilityBroker>>,
-    /// P03: the descriptors an integration plugin published, kept for
-    /// `tool_schemas()` only. They are not `Tool`s: the plugin process, the
-    /// gate and the receipt belong to `IntegrationRuntime` in `wind-runtime`,
-    /// so registering them here would let `validate()` accept a call this
-    /// pipeline cannot execute. Fixed at construction - nothing here probes or
-    /// launches a plugin.
-    integration_tools: Vec<wind_integration_sdk::ToolDefinition>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -156,7 +149,6 @@ impl ToolPipeline {
             metrics: Arc::new(PipelineMetrics::default()),
             intelligence: None,
             broker: None,
-            integration_tools: Vec::new(),
         }
     }
 
@@ -176,49 +168,26 @@ impl ToolPipeline {
         self
     }
 
-    /// P03: also publish the tools an integration plugin already describes, so
-    /// `tool_schemas()` can tell the model they exist. `IntegrationRuntime`
-    /// in `wind-runtime` owns the process, the gate and the receipt; the
-    /// pipeline only needs the descriptor.
-    ///
-    /// Fail closed on identity: a name the registry already owns stays with
-    /// the registry, and a repeated name keeps its first occurrence. A plugin
-    /// cannot shadow a builtin it was not granted, and misconfigured plugin
-    /// metadata must not be able to stop the runtime from starting, so a
-    /// shadowed descriptor is dropped with a warning rather than returned as an
-    /// error. Both name sets are fixed at construction, so the check runs once
-    /// here and never again per model turn.
-    pub fn with_integration_tools(
-        mut self,
-        tools: impl IntoIterator<Item = wind_integration_sdk::ToolDefinition>,
-    ) -> Self {
-        for tool in tools {
-            if self.registry.contains(&tool.name) {
-                tracing::warn!(
-                    component = "wind-tools",
-                    event = "tool.integration_name_collision",
-                    tool = %tool.name,
-                    "integration tool dropped: the tool registry already owns this name"
-                );
-                continue;
-            }
-            if self
-                .integration_tools
-                .iter()
-                .any(|kept| kept.name == tool.name)
-            {
-                tracing::warn!(
-                    component = "wind-tools",
-                    event = "tool.integration_duplicate",
-                    tool = %tool.name,
-                    "integration tool dropped: an earlier tool already publishes this name"
-                );
-                continue;
-            }
-            self.integration_tools.push(tool);
-        }
-        self
-    }
+    // P03: `with_integration_tools` was removed here rather than made to
+    // publish nothing. It used to append plugin descriptors to a list that
+    // only `tool_schemas()` read, which showed the model tools this pipeline
+    // cannot run: `dispatch` resolves through the registry alone, and a plugin
+    // tool is not a `Tool`. The model saw `blender.inspect_scene` and every
+    // call came back `UnknownTool`. Plugin tools reach the model when - and
+    // only when - there is a dispatch bridge from the tool loop to
+    // `IntegrationRuntime::dispatch`. Until then they live behind the
+    // `integration_dispatch` control method, the only path that can run them.
+    //
+    // The bridge will need the effect-class mapping this file used to carry, so
+    // it is recorded rather than rediscovered. The two vocabularies answer
+    // different questions - the SDK class says what may happen after an unknown
+    // outcome, `SideEffectClass` says what the call does to the world - so the
+    // mapping may only ever *raise* the declared effect: `ReadOnly` stays a
+    // read, and `IdempotentWrite` / `ReversibleWrite` land on
+    // `WorkspaceMutation` while `NonReversibleUnknown` / `LongRunning` land on
+    // `ExternalSideEffect`. `capture.start` declares `LongRunning` and must not
+    // become a read. The plugin process is confined by the integration host at
+    // prepare time, so the pipeline adds no per-call process isolation.
 
     pub fn metrics(&self) -> Arc<PipelineMetrics> {
         Arc::clone(&self.metrics)
@@ -234,45 +203,25 @@ impl ToolPipeline {
 
     /// Model-facing schemas for tools that pass registry+capability filtering.
     ///
-    /// Integration tools are decided by the same `profile_for` gate as the
-    /// registry's, so publishing one can never skip the capability check a
-    /// builtin would have had to pass.
+    /// The list is the registry's alone. Integration plugin tools are
+    /// deliberately absent: publishing one is not the same as being able to run
+    /// it. `dispatch` below resolves a name through the registry, and a plugin
+    /// descriptor is not a `Tool`, so an advertised integration tool was a
+    /// promise the pipeline could not keep - the model called it and got
+    /// `UnknownTool` back. The plugin process, the gate and the receipt belong
+    /// to `IntegrationRuntime` in `wind-runtime`, reached today through the
+    /// `integration_dispatch` control method. Publishing to the model has to
+    /// wait for the dispatch bridge that makes it true.
     pub fn tool_schemas(&self) -> Vec<wind_model::domain::ToolSchema> {
-        let mut schemas = self.registry.model_schemas(|definition| {
+        self.registry.model_schemas(|definition| {
             self.profile_for(definition.spawns_process, definition.side_effect_class)
                 .is_some()
-        });
-        // An integration tool is executed by a plugin process the integration
-        // host already launched and confined when the plugin was prepared,
-        // never spawned per call from here: the per-operation `spawns_process`
-        // flag is therefore false and the mapped effect class alone picks the
-        // profile, exactly as for a builtin that does not spawn.
-        schemas.extend(
-            self.integration_tools
-                .iter()
-                .filter(|tool| {
-                    self.profile_for(false, integration_side_effect(tool.effect_class))
-                        .is_some()
-                })
-                .map(|tool| wind_model::domain::ToolSchema {
-                    name: tool.name.clone(),
-                    description: tool.description.clone(),
-                    parameters: tool.input_schema.clone(),
-                }),
-        );
-        // `model_schemas` sorted the registry half; the merged set is sorted
-        // again with the same key, which is a no-op when no integration tool
-        // is published.
-        schemas.sort_by(|left, right| left.name.cmp(&right.name));
-        schemas
+        })
     }
 
     /// The sandbox profile a tool is dispatched under, and the gate
     /// `tool_schemas()` applies before the model is told the tool exists:
     /// `None` withholds the schema.
-    ///
-    /// Takes the two attributes the decision reads so a builtin descriptor and
-    /// an integration descriptor are gated by this one function.
     fn profile_for(
         &self,
         spawns_process: bool,
@@ -554,51 +503,5 @@ impl ToolPipeline {
             .and_then(|intelligence| intelligence.index().ok())
             .map(|index| index.snapshot().files().len())
             .unwrap_or(0)
-    }
-}
-
-/// The integration effect class expressed in the vocabulary `profile_for`
-/// reads. The two vocabularies answer different questions - the SDK class
-/// says what may happen after an unknown outcome, the tool class says what the
-/// call does to the world - so the mapping is deliberately conservative: only
-/// `READ_ONLY` is trusted to be a read, and every other class lands on a
-/// class that is not the read profile's.
-///
-/// `LONG_RUNNING` is the case that matters today: `capture.start` declares it,
-/// and it must not become a read. The plugin process is confined by the
-/// integration host at prepare time, so the pipeline adds no per-call process
-/// isolation, and the call still reaches the policy engine with a non-read
-/// class when the dispatch bridge lands.
-fn integration_side_effect(effect: wind_integration_sdk::EffectClass) -> SideEffectClass {
-    use wind_integration_sdk::EffectClass;
-    match effect {
-        EffectClass::ReadOnly => SideEffectClass::ReadOnly,
-        EffectClass::IdempotentWrite | EffectClass::ReversibleWrite => {
-            SideEffectClass::WorkspaceMutation
-        }
-        EffectClass::NonReversibleUnknown | EffectClass::LongRunning => {
-            SideEffectClass::ExternalSideEffect
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The mapping may only ever *raise* the declared effect. A plugin that
-    /// says `LONG_RUNNING` or `NON_REVERSIBLE_UNKNOWN` would otherwise inherit
-    /// the read profile and the read policy class, which is the one way a
-    /// published schema could understate what the call does.
-    #[test]
-    fn integration_effect_classes_never_understate_the_effect() {
-        for effect in wind_integration_sdk::EffectClass::ALL {
-            let mapped = integration_side_effect(*effect);
-            assert_eq!(
-                mapped.mutates(),
-                effect.mutates(),
-                "{effect} maps to {mapped:?}, which changes what the gate believes"
-            );
-        }
     }
 }

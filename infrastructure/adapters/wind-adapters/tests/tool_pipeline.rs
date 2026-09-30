@@ -75,17 +75,19 @@ fn fixture() -> Fixture {
 }
 
 fn fixture_with_spill(spill: Option<Arc<dyn OutputSpill>>) -> Fixture {
-    fixture_with_tools(spill, Vec::new(), Vec::new())
+    fixture_with_tools(spill, Vec::new())
 }
 
 /// `extra` tools are registered alongside the builtins, so a test can observe
 /// the pipeline from inside a tool that is not one of the shipped ones.
-/// `integration` are the descriptors an integration plugin published; they are
-/// advertised to the model but are not executable here.
+///
+/// There is no integration-descriptor parameter any more. Plugin tools used to
+/// be injected here to be advertised to the model, and the pipeline had no way
+/// to run one; the injection point is gone so the situation cannot be
+/// reconstructed.
 fn fixture_with_tools(
     spill: Option<Arc<dyn OutputSpill>>,
     extra: Vec<Arc<dyn wind_adapters::tools::Tool>>,
-    integration: Vec<wind_integration_sdk::ToolDefinition>,
 ) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("file.txt"), "inside-content").unwrap();
@@ -174,8 +176,7 @@ fn fixture_with_tools(
         spill,
         PipelineConfig::default(),
     )
-    .with_broker(Arc::new(CapabilityBroker::permissive(dir.path())))
-    .with_integration_tools(integration);
+    .with_broker(Arc::new(CapabilityBroker::permissive(dir.path())));
     let metrics = pipeline.metrics();
     Fixture {
         _dir: dir,
@@ -362,6 +363,46 @@ fn unknown_tool_is_rejected_before_any_operation() {
         fixture.metrics.executor_invocations.load(Ordering::Relaxed),
         0
     );
+}
+
+/// P1.4: the model may only ever be shown a tool that can actually run.
+///
+/// This was the gate that used to be red. `tool_schemas()` published
+/// integration descriptors while `dispatch` resolved every name through the
+/// registry, and `with_integration_tools` only ever appended to a `Vec` -- it
+/// registered nothing. The path that really executes a plugin tool is
+/// `IntegrationRuntime::dispatch`, reachable from the `integration_dispatch`
+/// control request and not from the agent's tool loop, so a configured
+/// integration put a tool in front of the model that no tool call could reach.
+/// The model spent a whole turn discovering that, every turn.
+///
+/// The fix was to un-publish: the pipeline no longer accepts plugin
+/// descriptors at all, so there is no longer a way to hand the model a tool
+/// this pipeline cannot run. The gate is asserted over the whole advertised
+/// set rather than one tool, so no future descriptor source can reopen the gap
+/// by being added to `tool_schemas` alone.
+#[test]
+fn every_advertised_tool_is_registered_for_dispatch() {
+    let fixture = fixture();
+    let advertised: Vec<String> = fixture
+        .pipeline
+        .tool_schemas()
+        .into_iter()
+        .map(|schema| schema.name)
+        .collect();
+    assert!(
+        !advertised.is_empty(),
+        "the fixture must advertise something for this gate to mean anything"
+    );
+
+    for name in &advertised {
+        assert!(
+            fixture.pipeline.registry().resolve(name).is_some(),
+            "tool_schemas() advertises {name:?} but the registry cannot resolve it, so \
+             dispatch rejects it as an unknown tool; the model is shown a tool it can \
+             never call"
+        );
+    }
 }
 
 #[test]
@@ -1154,7 +1195,6 @@ fn path_rewriting_reaches_the_persisted_operation_and_the_executor() {
         vec![Arc::new(RewriteProbe {
             executed_with: Arc::clone(&executed_with),
         })],
-        Vec::new(),
     );
     let outcome = fixture
         .pipeline
@@ -1268,184 +1308,47 @@ fn persisted_path(arguments_json: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// P03: integration tools are published to the model.
+// P1.4: integration tools are NOT published to the model.
 // ---------------------------------------------------------------------------
 
-use wind_integration_sdk::{
-    EffectClass, IdempotencySpec, PermissionSpec, ToolDefinition, VerificationKind,
-    VerificationSpec,
-};
-
-/// One integration descriptor, shaped like the capture adapter publishes it.
-fn integration_tool(name: &str, effect_class: EffectClass) -> ToolDefinition {
-    ToolDefinition {
-        name: name.to_string(),
-        version: 1,
-        description: format!("plugin tool: {name}"),
-        input_schema: json!({
-            "type": "object",
-            "properties": {"request_id": {"type": "string", "minLength": 1}},
-            "required": ["request_id"],
-            "additionalProperties": false,
-        }),
-        output_schema: json!({"type": "object", "properties": {}}),
-        effect_class,
-        resources: Vec::new(),
-        timeout_ms: 10_000,
-        cancelable: true,
-        idempotency: IdempotencySpec::none(),
-        verification: VerificationSpec::new(VerificationKind::Postcondition, name),
-        compensation: None,
-        permissions: PermissionSpec::default(),
-    }
-}
-
-/// The gap: `capture.start` exists and is fully described, and the model had
-/// no way to learn that. Publication is the whole fix - the plugin's own name,
-/// description and input schema must reach `tool_schemas()`.
+/// The pipeline has no integration-descriptor injection point any more, so the
+/// model's tool list is the registry's and nothing else.
+///
+/// Before P1.4 this test could not be written: `with_integration_tools` handed
+/// plugin descriptors to the pipeline, `tool_schemas()` published them, and
+/// `dispatch` could not run them, so the model was shown `capture.start` and
+/// got `UnknownTool` back. `with_integration_tools` is gone rather than made to
+/// publish nothing, so the situation cannot be reconstructed from a test.
 #[test]
-fn an_integration_tool_supplied_at_construction_reaches_the_model() {
-    let fixture = fixture_with_tools(
-        None,
-        Vec::new(),
-        vec![
-            integration_tool("capture.start", EffectClass::LongRunning),
-            integration_tool("capture.status", EffectClass::ReadOnly),
-        ],
-    );
+fn a_plugin_tool_name_reaches_neither_the_schema_list_nor_dispatch() {
+    let fixture = fixture();
     let schemas = fixture.pipeline.tool_schemas();
-    let start = schemas
-        .iter()
-        .find(|schema| schema.name == "capture.start")
-        .expect("the plugin's tool must be advertised to the model");
-    assert_eq!(start.description, "plugin tool: capture.start");
-    assert_eq!(
-        start.parameters["required"][0], "request_id",
-        "the plugin's own input schema is what the model is shown"
-    );
+    for plugin_name in ["capture.start", "capture.status", "blender.inspect_scene"] {
+        assert!(
+            !schemas.iter().any(|schema| schema.name == plugin_name),
+            "{plugin_name:?} is a plugin tool and the pipeline cannot run it, so it must \
+             not be advertised to the model as though it could"
+        );
+        assert!(
+            fixture.pipeline.registry().resolve(plugin_name).is_none(),
+            "{plugin_name:?} resolved in the registry; if that ever changes the \
+             publication gate has to be revisited with it"
+        );
+    }
+    // The builtin half is untouched by all of this.
     assert!(
         schemas.iter().any(|schema| schema.name == "read_file"),
-        "the builtin half is still published"
-    );
-    assert_eq!(
-        schemas.len(),
-        fixture.pipeline.registry().definitions().len() + 2
-    );
-    let names: Vec<&str> = schemas.iter().map(|schema| schema.name.as_str()).collect();
-    let mut sorted = names.clone();
-    sorted.sort_unstable();
-    assert_eq!(
-        names, sorted,
-        "the merged list keeps the registry's ordering"
+        "un-publishing plugin tools must not cost the model the builtins"
     );
 }
 
-/// The profile gate is the pipeline's own `profile_for`, fed by a mapping, not
-/// a second rule: `read_file` and `exec` already span both of its branches, so
-/// the descriptors published next to them are decided by the same function.
-///
-/// `profile_for` returns `Some` on every branch today, so nothing is filtered
-/// from either source and no test can make the filter fire. What this pins is
-/// the shape of the rule: the advertised list is exactly the registry plus the
-/// descriptors the caller supplied, so when the gate starts failing closed it
-/// drops a plugin tool and a builtin of the same class together instead of
-/// skipping the gate for plugins. The mapping's half of that promise - a
-/// plugin can never understate its effect and land on the read branch - is
-/// pinned by `integration_effect_classes_never_understate_the_effect`.
-#[test]
-fn integration_tools_are_admitted_by_the_same_profile_gate_as_builtins() {
-    let fixture = fixture_with_tools(
-        None,
-        Vec::new(),
-        vec![
-            integration_tool("capture.start", EffectClass::LongRunning),
-            integration_tool("capture.status", EffectClass::ReadOnly),
-        ],
-    );
-    let mut expected: Vec<String> = fixture
-        .pipeline
-        .registry()
-        .definitions()
-        .into_iter()
-        .map(|definition| definition.tool_id)
-        .collect();
-    expected.push("capture.start".to_string());
-    expected.push("capture.status".to_string());
-    expected.sort();
-    let names: Vec<String> = fixture
-        .pipeline
-        .tool_schemas()
-        .into_iter()
-        .map(|schema| schema.name)
-        .collect();
-    assert_eq!(names, expected);
-}
-
-/// Fail closed on identity: the registry keeps the name. A plugin that
-/// publishes `read_file` is dropped at construction, so the model sees the
-/// builtin's description and a call to that name can only ever reach the
-/// builtin - the plugin never shadows a tool it was not granted.
-#[test]
-fn an_integration_tool_cannot_shadow_a_builtin_name() {
-    let fixture = fixture_with_tools(
-        None,
-        Vec::new(),
-        vec![
-            integration_tool("read_file", EffectClass::ReadOnly),
-            integration_tool("capture.status", EffectClass::ReadOnly),
-        ],
-    );
-    let schemas = fixture.pipeline.tool_schemas();
-    let builtin = fixture
-        .pipeline
-        .registry()
-        .definitions()
-        .into_iter()
-        .find(|definition| definition.tool_id == "read_file")
-        .expect("read_file is a builtin");
-    let published: Vec<&wind_model::domain::ToolSchema> = schemas
-        .iter()
-        .filter(|schema| schema.name == "read_file")
-        .collect();
-    assert_eq!(published.len(), 1, "a name must resolve to one tool");
-    assert_eq!(published[0].description, builtin.description);
-    assert_ne!(
-        published[0].description, "plugin tool: read_file",
-        "the plugin's descriptor must not reach the model under a builtin name"
-    );
-    assert!(
-        schemas.iter().any(|schema| schema.name == "capture.status"),
-        "a non-colliding sibling is unaffected"
-    );
-}
-
-/// Two plugins claiming one name is the same trust question as a plugin
-/// claiming a builtin: the first descriptor wins and the rest are dropped, so
-/// the name is never ambiguous to the model.
-#[test]
-fn a_duplicate_integration_name_keeps_the_first_descriptor() {
-    let mut duplicate = integration_tool("capture.status", EffectClass::ReadOnly);
-    duplicate.description = "second plugin claiming the same name".to_string();
-    let fixture = fixture_with_tools(
-        None,
-        Vec::new(),
-        vec![
-            integration_tool("capture.status", EffectClass::ReadOnly),
-            duplicate,
-        ],
-    );
-    let schemas = fixture.pipeline.tool_schemas();
-    let published: Vec<&wind_model::domain::ToolSchema> = schemas
-        .iter()
-        .filter(|schema| schema.name == "capture.status")
-        .collect();
-    assert_eq!(published.len(), 1);
-    assert_eq!(published[0].description, "plugin tool: capture.status");
-}
-
-/// The merge is the regression surface: with nothing supplied, `tool_schemas()`
-/// must be byte-for-byte what it was before integration tools existed - the
+/// The merge is the regression surface: `tool_schemas()` must be exactly the
 /// registry's own model schemas, in the registry's own order.
+///
+/// This was the strongest statement the old code could make and it was vacuous,
+/// because the fixture supplied no integration tools. It is no longer possible
+/// to supply any, so the equality it asserts is now the only description of the
+/// published set rather than a special case of it.
 #[test]
 fn the_builtin_only_schema_list_is_unchanged() {
     let fixture = fixture();
@@ -1461,17 +1364,16 @@ fn the_builtin_only_schema_list_is_unchanged() {
     assert_eq!(fixture.pipeline.tool_schemas(), registry);
 }
 
-/// Publication is not execution, and the boundary is deliberate: an advertised
-/// integration tool is not a registry `Tool`, so the pipeline refuses the call
-/// instead of accepting one it cannot run. `IntegrationRuntime` in
-/// `wind-runtime` owns the plugin, the gate and the receipt.
+/// A plugin tool name is not dispatchable, and refusing it before any operation
+/// exists is the point: the pipeline never accepts a call it cannot run. The
+/// path that really executes a plugin tool is `IntegrationRuntime::dispatch` in
+/// `wind-runtime`, reached through the `integration_dispatch` control method.
+///
+/// This is the inverse of the P1.4 bug and the cheap guard against it coming
+/// back by another route: if publication ever returns, this fails first.
 #[test]
-fn an_advertised_integration_tool_is_not_dispatchable_by_the_pipeline() {
-    let fixture = fixture_with_tools(
-        None,
-        Vec::new(),
-        vec![integration_tool("capture.status", EffectClass::ReadOnly)],
-    );
+fn a_plugin_tool_name_is_not_dispatchable_by_the_pipeline() {
+    let fixture = fixture();
     let error = fixture
         .pipeline
         .dispatch(

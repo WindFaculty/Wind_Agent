@@ -321,10 +321,12 @@ impl WindRuntime {
         // fixture adapter is ever substituted. Interrupted operations are
         // reconciled from durable evidence inside `open`.
         //
-        // This runs before `Tooling::build` because the model can only be told
-        // about a plugin tool that has already described itself; publishing a
-        // schema list that a later-open plugin could change would make the
-        // model's view of the world depend on call order.
+        // Nothing here feeds the tool pipeline any more. Plugin descriptors used
+        // to be handed to `Tooling::build` so the model could be told about
+        // them, but the pipeline could not execute one - every call came back
+        // `UnknownTool`. Plugin tools reach callers through
+        // `IntegrationRuntime::dispatch` on the `integration_dispatch` control
+        // method until a tool-loop bridge exists.
         let integrations = IntegrationRuntime::open_with(
             &options.workspace_root,
             Arc::clone(&storage),
@@ -332,7 +334,6 @@ impl WindRuntime {
             Arc::clone(&broker),
             options.integrations.clone(),
         )?;
-        let integration_tools = integrations.tool_definitions();
 
         // G04 composition: one tool pipeline + coding loop over the same
         // storage/event/authority substrate.
@@ -352,7 +353,6 @@ impl WindRuntime {
             intelligence,
             planner,
             options.mutation_gate.clone(),
-            integration_tools,
         )?;
 
         let tool_reconcile = tooling.reconcile()?;
