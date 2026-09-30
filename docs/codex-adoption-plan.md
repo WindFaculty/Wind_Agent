@@ -2540,7 +2540,7 @@ thuộc** — mỗi hạng mục chỉ mở được khi hạng trước có b�
 | P0.1 | Pin SHA đầy đủ cả hai repo vào đầu tài liệu này | SHA có trong tài liệu | ~~0,5 ngày~~ → **XONG** (kiểm lại 2026-09-30: `d592aa05…` **tồn tại thật** — `git cat-file -t` → `commit`, resolve ra `d592aa0 feat(delegation): verify cha ben vung + mo kha may may_spawn`. Đầu tài liệu dòng 6–13 pin cả hai repo và ghi rõ đây là SHA **nền**, không phải HEAD) |
 | P0.2 | Nối `mark_streaming`; định nghĩa `first_token_at` = **first visible content event** | `ttft_coverage > 90%` — **ĐẠT: 17/17 run đã nối cột** (mẫu số `COMPLETED`; kém nhất 93,3%, đa số 100%). Con số gộp toàn corpus (19,0%) **không dùng được** — trộn 37 run binary chưa nối với 17 run đã nối, và không run nào rơi vào khoảng giữa. TTFT p50 6,9 s, p95 78,0 s *nearest-rank n = 57*, max 216,9 s, **0** vượt 300 s. Xem T.17 §17.4 và §17.7 | ~~1–2 ngày~~ → **XONG** (cổng đo lại theo `COMPLETED` và `met` tính thật, commit `688ff93`; còn tồn đọng một **quan sát**: `first_token_at IS NULL` nay giải mã được thành "model chỉ sinh reasoning rồi bị cắt ở trần" — chế độ hỏng chưa có tên) |
 | P0.3 | Lưu baseline có thể tái chạy: **fix `.gitignore`** | Cổng **đã viết ngược chiều**, đã sửa: `git check-ignore` phải trả **1** cho `benchmark_runs/harness/wind_harbor/wind_agent.py` (muốn track) và **0** cho `benchmark_runs/terminal_bench_2_1/compare_20260928` (muốn ignore). Xem T.2 mục 3 | **CỔNG ĐẠT, VIỆC CÒN DỞ** — vá `.gitignore` xong (hai tầng, commit `2b18f25`), đo lại 2026-09-30: `1/1` và `0/1`, cả hai đúng. Nhưng 24 file harness vẫn **chưa commit**, nên baseline vẫn chưa nằm trong bản theo; chốt P0.3 khi đợt commit gộp chạy xong |
-| P0.4 | Trace đường truyền cancel cross-process thật; **chốt hằng grace sau khi đo** | Có bản đồ 3 đường cancel + đo latency trên Windows | 1 ngày |
+| P0.4 | Trace đường truyền cancel cross-process thật; **chốt hằng grace sau khi đo** | Có bản đồ 3 đường cancel + đo latency trên Windows | **CỔNG ĐẠT, CÒN 1 VIỆC** — bản đồ 3 đường ở T.4; đo ở T.8 (unwind p50 `armed` 1,33 ms, cây tiến trình p50 32,5–33,1 ms); hằng đã chốt: `POLLER_JOIN_GRACE = 500 ms` tại `agent/wind-agent/src/cancellation/in_flight.rs:94` (đọc lại 2026-09-30, đúng như §0.1 dẫn). **Nhưng hai file test đo — `runtime/wind-runtime/tests/p04_cancel_unwind.rs` và `infrastructure/platform/wind-platform/tests/cancel_kill_latency.rs` — chưa hề được commit**, nên phép đo chưa nằm trong bản theo. Chốt khi đợt commit gộp chạy xong |
 | P0.5 | **Sửa build musl**: `wind-capture` thành dep target Windows của `wind-runtime`, gate `mod course` theo `cfg(windows)` | `cargo build --release --target x86_64-unknown-linux-musl -p wind-cli` xanh từ một checkout sạch, và `first_token_at` ghi được trên binary đó (`ttft_coverage > 0`) | **đạt** trong worktree (cross-compile `Finished release` 2m46s, artifact 21.692.024 B, `ttft_coverage = 0,846`) — về **Windows**: `cargo check -p wind-runtime --locked --all-targets --features system-gates` xanh 38,05 s, `wind-capture`/`wasapi`/`windows-capture` vẫn vào danh sách build ⇒ `cfg(windows)` giữ nguyên module `course` và cả 30 test gated đều compile. **Đã commit `6d93a71`** |
 
 > **Đã đo một nửa, và nửa đó làm đảo thứ tự của P2.1.** Bản đồ 3 đường cancel
@@ -2548,6 +2548,12 @@ thuộc** — mỗi hạng mục chỉ mở được khi hạng trước có b�
 > unwind chưa đo được khi đường huỷ cross-process còn đứt. Tách P0.4 thành P0.4a (trace +
 > transport — xong) và P0.4b (đo unwind — **sau** P2.1a), rồi mới chốt hằng ở
 > P2.1b.
+>
+> **Chuỗi phụ thuộc đó đã chạy hết (2026-09-30).** P2.1a nối kênh, P0.4b + P0.4c
+> đo được unwind và cây tiến trình, P2.1b chốt hằng — `POLLER_JOIN_GRACE = 500 ms`
+> với lý do nêu ở §0.1 (poller có thể kẹt trong `busy_timeout` của SQLite).
+> Điều kiện "chờ P2.1a mới đo" không còn ràng buộc gì. Cái còn treo **không phải
+> thứ tự**, mà là hai file test chưa commit.
 
 P0.3 từng là bug đã biết: `/benchmark_runs/` đè lên chuỗi re-include, nên
 `wind_agent.py` (44 935 byte, định nghĩa toàn bộ cấu hình benchmark) **vẫn
