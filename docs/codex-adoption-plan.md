@@ -1704,12 +1704,27 @@ Tên env thật sự sống là `KIRAAI_API_KEY`, và
 key file 401 còn `KIRAAI_API_KEY` mới là key dùng được. Tức là bằng chứng nằm sẵn
 trong repo từ bốn ngày trước; tôi chỉ không mở đúng tờ báo cáo đó.
 
-**LỖI NÀY CHƯA SỬA.** `run_bench.ps1:32` vẫn là `KIRA_API_KEY`. Tôi sửa được nó
-bằng một dòng, nhưng **không sửa** vì đổi mặc định sẽ làm im lặng mất đúng cái
-dấu hiệu đã cứu cả phiên này: dòng `[bench] credential ... loaded from <file>`
-in ra khi env không có sẵn, và dòng đó chính là thứ chỉ ra key đang chết. Cách đúng
-là ép truyền `-CredentialEnv KIRAAI_API_KEY` trên dòng lệnh (như tôi đã làm cho cả
-hai lần chạy dưới đây), và giữ nguyên mặc định làm lưới an toàn.
+**LỖI NÀY ĐÃ SỬA, và quyết định cũ ở đây là sai.** Bản nháp trước viết: để
+nguyên `run_bench.ps1:32` là `KIRA_API_KEY`, với lý do rằng dòng
+`[bench] credential ... loaded from <file>` chính là dấu hiệu đã cứu cả phiên
+này, nên giữ một mặc định hỏng là giữ lưới an toàn.
+
+Lập luận đó sai ở chỗ nó đánh đổi sai hai thứ. Nó giữ được *tín hiệu*, nhưng đổi
+bằng việc **lần chạy đúng mặc định trở thành lần chạy sai** — và đó là cái giá
+mà mọi người sau này phải trả, kể cả người không biết chuyện key file là gì.
+Mặt khác, tín hiệu không cần mặc định hỏng để tồn tại: nó nằm ở *nhánh fallback*,
+chạy bất kể mặc định là gì.
+
+Nên sửa cả hai phía:
+
+- `run_bench.ps1:32` → `KIRAAI_API_KEY`. Lần chạy đúng giờ giờ đúng **ngay cả khi
+  người vận hành không biết tới chuyện này**.
+- Nhánh đọc key file giờ có `Write-Warning` nói thẳng file đã đo 401 còn env đo
+  200, kèm hướng export. Tín hiệu cũ được nâng lên thành cảnh báo thay vì bị
+  xoá.
+
+Cái thứ hai là phần quan trọng. Nếu chỉ sửa dòng 32 thì đúng là đã mất dấu hiệu,
+và plan này sẽ ghi đúng như nó nói.
 
 #### 17.2 Hai lỗi trả exit 0, và một lỗi thứ ba trả exit 0 luôn nhưng đo **sai đối tượng**
 
@@ -3070,8 +3085,69 @@ src/candidates.rs:424` là một dòng dài hơn 100 ký tự mà rustfmt muốn
 **Vì vậy các commit tính năng ở đây không chạy `cargo fmt`.** Lý do: `cargo fmt`
 sẽ viết lại cả những đoạn lệch có sẵn trong file đó, trộn việc trang sức vào
 commit có ý nghĩa khác — đúng thứ quy ước "mỗi commit một ý nghĩa đơn lệ" cấm.
-Cách đúng: **một commit riêng `style: cargo fmt` ở cuối chuỗi**, và nó phải
-loại 11 file delegation trước khi chạy. Đến lúc đó cổng fmt mới xanh được.
+Cách đúng: **một commit riêng `style: cargo fmt` ở cuối chuỗi**. Đó là `593f0f7`,
+82 file, +1448/−724.
+
+Dùng `rustfmt --edition 2021 <file>` trên từng file, **không** dùng
+`cargo fmt -p <crate>`: lệnh sau format cả crate, và một lần chạy trước đó nó
+đã viết lại 11 file trong đó 9 file ngoài phạm vi. Còn `rustfmt <file>` thì
+đúng một file và không đụng gì khác — cũng là lý do nó không cần `git checkout --`
+để hoàn tác, vốn là thao tác bị bộ phân loại quyền từ chối trên các file WIP.
+
+**Tiêu chí chọn file — không phải "file nào fail fmt" mà là "file nào chỉ khác
+fmt".** Với mỗi file, lấy blob `HEAD`, chạy `rustfmt` trên bản sao, so byte-for-byte
+với working copy (bỏ qua CRLF). Khớp thì diff của file đó *là* rustfmt, không
+còn gì khác, nên commit vào được. Từ 83 file ứng viên còn lại:
+
+| Nhóm | Số | Xử lý |
+|---|---|---|
+| `HEAD` + rustfmt, không gì khác | **82** | commit `593f0f7` |
+| JSON, không phải Rust — `evidence/g00/contracts/run.json` | 1 | để lại, xem §13.6 |
+| WIP delegation của người dùng | 16 | để lại, không đụng |
+
+Bộ lọc này tự kiểm chứng: một file WIP *không thể* lọt vào nhóm 82, vì WIP của
+người dùng làm working copy khác `HEAD` + rustfmt. Vì vậy
+`runtime/wind-runtime/src/delegation/{cancel,error,query,tree}.rs` — cũng là
+delegation, cũng trong worktree — vẫn được commit: chúng chưa từng có WIP, chỉ
+lệch fmt ngay từ `HEAD`.
+
+**Bộ lọc này nói dối hai lần trước khi nói thật, và cả hai lần đều theo cùng một
+kiểu.** Lần một: tôi nuốt mất `returncode` của `rustfmt`, nên 15 file bị dán nhãn
+"có thay đổi thật" trong khi thực ra `rustfmt` **chưa chạy được** trên bản sao —
+15 file đó khai báo `mod con;`, mà bản sao nằm trong `%TEMP%` không có file con.
+Lần hai: dựng stub cho `mod con;` rồi vẫn còn 1 file fail, vì
+`runtime/wind-runtime/src/composition/integrations.rs` dùng
+`#[path = "integrations_tests.rs"] mod tests;` — tên file thật, không phải
+`tests.rs`. Cả 15 file đó hoá ra chỉ khác fmt. Kết luận: một bước đo mà nuốt
+`returncode` không phải là bước đo, nó chỉ là một so sánh byte im lặng.
+
+**Sai: "loại 11 file delegation thì cổng fmt xanh".** Đo lại sau `593f0f7`:
+
+```text
+cổng fmt còn lại: 8 file, tất cả đều là WIP delegation
+    runtime/wind-runtime/src/delegation/core.rs
+    runtime/wind-runtime/src/delegation/join_pump.rs
+    runtime/wind-runtime/src/delegation/join_turn.rs
+    runtime/wind-runtime/src/delegation/mod.rs
+    runtime/wind-runtime/src/delegation/plan.rs
+    runtime/wind-runtime/src/delegation/runtime.rs
+    runtime/wind-runtime/src/delegation/worker.rs
+    runtime/wind-runtime/tests/delegation_join_production.rs
+```
+
+Loại khỏi lệnh format ≠ cổng xanh. `cargo fmt --check` đọc **working tree**,
+và 8 file đó vẫn còn trong working tree, chưa format. Cổng chỉ xanh khi WIP
+được commit — tức khi `5275752` và `2280c23` hoàn tất. Trong lúc đó cổng fmt đỏ
+là **đúng**: nó đang báo đúng trạng thái thật. 89 → 8, và 8 file còn lại không
+phải việc của commit này.
+
+**Một lỗi của tôi, ghi lại để không lặp lại:** `agent/wind-agent/src/join/
+parent.rs` là WIP delegation, tôi in ra bảng `SKIP` cho nó nhưng danh sách 80 file
+thật đưa vào `rustfmt` lại chứa nó — mtime của file nằm cùng batch với
+`aggregate.rs`/`arbitration.rs`/`verdict.rs`. Tôi loại ở màn hình, không loại ở
+file. `rustfmt` không đổi ngữ nghĩa và nội dung WIP còn nguyên, nhưng file đó
+giờ mang thêm diff fmt — **không** nằm trong `593f0f7`, và nó cần được nói ra
+thay vì giấu.
 
 Cùng kiểu lý do đó: `git status` còn hiện `f_list.txt` (rỗng, untracked) và
 `benchmark_runs/harness/wind_harbor/`.
@@ -3090,3 +3166,54 @@ script mà thiếu adapter thì không chạy được. Cơ sở để coi là *
 quy tắc un-ignore ở `.gitignore:53,55` là cố ý, và comment ngay trên chúng
 (`:45-47`) ghi rõ lý do sửa. `.bak` và `__pycache__/` bị chính các quy tắc đó
 chặn nên không đi theo.
+
+### 13.6 P0.3: 24 file harness untracked — kết quả rà từng file
+
+Rà bằng workflow, **mỗi file một agent**, trên 5 trục: đọc credential nào, có
+literal secret không, có đường dẫn tuyệt đối của máy không, có hằng số timeout
+vô lý không, và — câu hỏi quyết định — **file này còn mang thông tin gì không**.
+
+| Phán quyết | Số | Nghĩa là |
+|---|---|---|
+| `track` | 6 | commit nguyên trạng |
+| `track-with-fix` | 9 | có giá trị thật, nhưng cần sửa trước |
+| `do-not-track` | 9 | không track |
+
+**Không file nào có literal secret**: `literal_secret_length = 0` trên cả 24.
+Đây là kết luận quan trọng nhất của lần rà, vì nó biện minh cho việc cứ tiếp tục
+làm việc với nhóm này thay vì dừng lại.
+
+Hai nhóm cần lưu ý vì chúng **không** có bí mật nhưng vẫn là rủi ro thật:
+
+- **7 file đọc credential** (`reads_credentials = true`): `wind_agent.py`,
+  `probe_openrouter_isolate.py`, `run_p42_free_model.ps1`, và 4 probe của nhóm
+  `do-not-track`. Chúng đọc *tên* biến rồi để giá trị đi qua, không chép giá trị
+  vào file. Nhưng 6 file trong số đó lại trỏ tới **`KIRA_API_KEY`** — tên đã
+  chết — thay vì `KIRAAI_API_KEY`.
+- **6 file có kết luận hardcode thay vì tính** (`hardcoded_timeouts_or_absurd_numbers`).
+  Nguy hiểm nhất là `build_campaign_html.py`: các mục 1, 6, 8 của báo cáo HTML
+  là **chuỗi đóng băng** về một campaign bị gián đoạn — kể cả "33 task chưa
+  khởi động" và "28/49 task lỗi vì độ trễ". Vì `run_dir` là tham số, trỏ script
+  này vào run khác vẫn ra báo cáo khẳng định campaign đó bị gián đoạn. Commit
+  một script baseline báo cáo sai trên dữ liệu khác tệ hơn không có script.
+
+Về `do-not-track`, lý do chung không phải bảo mật mà là **tái lập được**: chúng
+hoặc encode kết luận của một lần chạy, hoặc đã bị script khác thay thế, hoặc
+đọc credential cho một phép đo đã có script track sẵn làm.
+
+**Một phát hiện đáng giá hơn cả lần rà: `run_bench.ps1:32` mặc định tên env
+chết.** Nó vẫn là `KIRA_API_KEY`, trong khi `probe_kira_models.py:37`,
+`probe_both_keys.py:29` và mọi dòng `cred-check` trong plan đều dùng
+`KIRAAI_API_KEY`. Nghĩa là mọi lần chạy sau khi credential đổi đều phải tay
+truyền `-CredentialEnv` để khỏi 401 — plan ghi đúng điều đó ở dòng 1711, tức
+tín hiệu đã có từ lâu mà chưa ai sửa chỗ nó phát sinh. Đây là **file đã
+tracked**, nên nó không thuộc N13, và nó là bug thật chứ không phải tàn dự.
+Sửa tại nguồn: đổi mặc định sang `KIRAAI_API_KEY`, kèm comment nói rõ tên cũ
+và vì sao. Tiếp theo đó, hai dòng `$keyCandidates` có thêm chú thích cảnh báo
+rằng **key file** mới là thứ đã bị thu hồi (đo được 401), nên lần chạy rơi
+xuống nhánh đó sẽ chết ở provider chứ không chết ở preflight.
+
+Bài học về cách rà: đây là lần thứ hai trong phiên này một sub-agent trả lời
+đúng *kết luận* bằng *lý do sai* — nó quy `run_bench.ps1` là file untracked thuộc
+nhóm rà, trong khi nó đã tracked từ trước. Đã mở file đọc lại trước khi ghi vào
+đây.

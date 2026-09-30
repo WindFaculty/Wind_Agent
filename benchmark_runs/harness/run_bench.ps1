@@ -26,10 +26,15 @@ param(
     [int]$ExpectedTasks = 0,
     # P37.1: benchmark provider override. Defaults reproduce the P34 pinned
     # KiraAI configuration; setting any of these makes this a separate run.
+    #
+    # `KIRAAI_API_KEY` is the name that has ever worked. The shorter
+    # `KIRA_API_KEY` was the default until the credential move, and every run
+    # after it had to pass `-CredentialEnv KIRAAI_API_KEY` by hand to get past
+    # a 401 -- see docs/codex-adoption-plan.md around the `cred-check` rows.
     [string]$Model = 'deepseek-v4-flash-free',
     [string]$Provider = '',
     [string]$Endpoint = '',
-    [string]$CredentialEnv = 'KIRA_API_KEY'
+    [string]$CredentialEnv = 'KIRAAI_API_KEY'
 )
 
 $taskList = @($Tasks -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
@@ -77,6 +82,12 @@ if ($missing.Count -gt 0) {
 }
 Write-Host "[bench] preflight ok: $($taskList.Count)/$($taskList.Count) task names resolved"
 
+# Last resort, and a known-bad one: the key *files* are the credentials that
+# were rotated away. Measured 401 against both of them while
+# `KIRAAI_API_KEY` in the environment answered 200 on the same request, so a
+# run that silently falls through to here will fail at the provider rather
+# than at the preflight. Kept because the file is still the right shape for
+# anyone whose copy is current -- but if the run dies on auth, look here first.
 $keyCandidates = @(
     (Join-Path $env:TEMP 'opencode\kira.key'),
     (Join-Path $env:USERPROFILE '.windagent\model_gateway.key')
@@ -88,6 +99,11 @@ if (-not [Environment]::GetEnvironmentVariable($CredentialEnv)) {
     }
     Set-Item -Path "env:$CredentialEnv" -Value (Get-Content -LiteralPath $keyFile -Raw).Trim()
     Write-Host "[bench] credential $CredentialEnv loaded from $keyFile"
+    # Deliberately loud. This line falling through to a file is what identified
+    # a revoked credential in the first place -- keep it louder than a plain
+    # status line, because a 401 several minutes into a run is the expensive
+    # way to learn it.
+    Write-Warning "[bench] $CredentialEnv was not in the environment and came from a key FILE. Files have measured 401; the environment variable has measured 200. If this run fails on auth, export $CredentialEnv instead."
 }
 else {
     Write-Host "[bench] credential $CredentialEnv already set in the environment"
