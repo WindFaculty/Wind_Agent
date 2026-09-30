@@ -541,6 +541,172 @@ fn mutation_asks_then_approval_releases_exactly_once() {
     );
 }
 
+/// P3.1 gate: a file modified between the read and the write must be caught, and
+/// nothing may overwrite it.
+///
+/// This is the one leg of P3.1's gate that does **not** need the benchmark key:
+/// §3.2 asks for "a test cố tình sửa file giữa đọc và ghi phải bị bắt", and unlike
+/// `precondition_repeat_rate` and `stale_overwrite_incidents` it is a property of
+/// the code, not of a measured run.
+///
+/// `check_write_precondition` already has unit tests for each branch
+/// (`tools/concrete/mutate.rs`), and the TOCTOU re-validation already has a home
+/// (`tools/pipeline/execution.rs:301-308`). What neither proves is that the two
+/// are actually wired into a real dispatch: a stale hash reaching `execute` must
+/// fail *after* approval, at execution time, with the other writer's bytes still
+/// on disk.
+#[test]
+fn a_file_changed_between_read_and_write_is_caught_and_not_overwritten() {
+    let fixture = fixture();
+    let cancel = CancelToken::new();
+    let target = fixture.workspace.canonical_root.join("file.txt");
+
+    // 1. Read it, and take the hash the runtime hands the model.
+    let read = read_output(&fixture, json!({"path": "file.txt"}));
+    let hash = read["content_hash"]
+        .as_str()
+        .expect("read_file returns content_hash")
+        .to_string();
+    assert_eq!(read["content"].as_str(), Some("inside-content"));
+
+    // 2. Somebody else changes the file, behind the runtime's back. This is the
+    //    only step a precondition can catch, and the one a unit test cannot
+    //    produce.
+    std::fs::write(&target, "changed-by-someone-else").unwrap();
+
+    // 3. Write with the now-stale hash, all the way through approval.
+    let outcome = fixture
+        .pipeline
+        .dispatch(
+            &request(
+                &fixture,
+                call(
+                    &fixture,
+                    "write_file",
+                    json!({"path": "file.txt", "content": "mine", "expected_hash": hash}),
+                ),
+            ),
+            &cancel,
+        )
+        .unwrap();
+    let DispatchOutcome::WaitingApproval {
+        operation_id,
+        approval_id,
+    } = outcome
+    else {
+        panic!("a mutation must still ask, even when the hash is stale");
+    };
+    fixture
+        .service
+        .decide(
+            &approval_id,
+            &PrincipalId::new("prn_1").unwrap(),
+            true,
+            None,
+        )
+        .unwrap();
+    // A tool that refuses returns `Err`, not `Completed(Failed)`:
+    // `execute_authorized` propagates the tool error
+    // (`tools/pipeline/execution.rs:373-382`) after persisting the failed
+    // receipt. `Ok(Completed(Failed))` is the *policy denial* shape
+    // (`tools/pipeline/mod.rs:326-333`, the `PolicyOutcome::Deny` arm), and
+    // mistaking one for the other is what would let a stale write look like a
+    // clean refusal.
+    let error = fixture
+        .pipeline
+        .resume_after_approval(&operation_id, &fixture.workspace, &cancel)
+        .expect_err("a stale expected_hash must fail the write");
+    let wind_adapters::tools::ToolError::PreconditionChanged(message) = &error else {
+        panic!("a stale hash must be a precondition failure, got: {error}");
+    };
+    assert!(
+        message.contains("changed since you read it"),
+        "the refusal must say the file moved: {message}"
+    );
+
+    // The other writer's bytes are still there. This is the half that matters:
+    // `stale_overwrite_incidents = 0` is a claim about the file, not about the
+    // error message.
+    assert_eq!(
+        std::fs::read_to_string(&target).unwrap(),
+        "changed-by-someone-else",
+        "a refused write must not have touched the file"
+    );
+
+    // And the refusal is durable: the operation is terminal `FAILED`, not left
+    // replayable, and its recorded reason names the moved file.
+    let op_id = operation_id.clone();
+    let row = fixture
+        .storage_ref()
+        .read(move |conn| ToolOperationRepository.get(conn, &op_id))
+        .unwrap()
+        .expect("the refused operation is still in the ledger");
+    assert_eq!(
+        row.state,
+        ToolOperationState::Failed,
+        "a refused write must not stay replayable"
+    );
+    assert!(
+        row.error_message_safe
+            .as_deref()
+            .unwrap_or_default()
+            .contains("changed since you read it"),
+        "the durable reason names the moved file: {:?}",
+        row.error_message_safe
+    );
+}
+
+/// The control for the test above: the same write with a hash that is still
+/// current lands, so the previous test cannot pass because writes never work.
+#[test]
+fn a_fresh_hash_still_writes_and_replaces_the_file() {
+    let fixture = fixture();
+    let cancel = CancelToken::new();
+    let target = fixture.workspace.canonical_root.join("file.txt");
+    let read = read_output(&fixture, json!({"path": "file.txt"}));
+    let hash = read["content_hash"].as_str().expect("content_hash").to_string();
+
+    let outcome = fixture
+        .pipeline
+        .dispatch(
+            &request(
+                &fixture,
+                call(
+                    &fixture,
+                    "write_file",
+                    json!({"path": "file.txt", "content": "mine", "expected_hash": hash}),
+                ),
+            ),
+            &cancel,
+        )
+        .unwrap();
+    let DispatchOutcome::WaitingApproval {
+        operation_id,
+        approval_id,
+    } = outcome
+    else {
+        panic!("expected approval");
+    };
+    fixture
+        .service
+        .decide(
+            &approval_id,
+            &PrincipalId::new("prn_1").unwrap(),
+            true,
+            None,
+        )
+        .unwrap();
+    let resumed = fixture
+        .pipeline
+        .resume_after_approval(&operation_id, &fixture.workspace, &cancel)
+        .unwrap();
+    let DispatchOutcome::Completed(result) = resumed else {
+        panic!("approved operation must execute");
+    };
+    assert_eq!(result.execution_outcome, ExecutionOutcome::Succeeded);
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "mine");
+}
+
 #[test]
 fn tampered_operation_after_approval_does_not_execute() {
     let fixture = fixture();
