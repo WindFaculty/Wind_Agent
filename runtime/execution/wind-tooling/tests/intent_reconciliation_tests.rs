@@ -155,7 +155,7 @@ fn test_attempt_budgeting_and_output_capping() {
         Err(AttemptBudgetError::Exhausted { max_attempts: 0 })
     );
 
-    // Oversized outputs are replaced by a truncation marker that records the
+    // Oversized outputs keep their head and tail with a marker recording the
     // original size; the inline payload never exceeds the cap.
     let oversized = serde_json::json!({ "content": "x".repeat(MAX_RESULT_DATA_BYTES + 1) });
     let bounded = bound_output(&oversized);
@@ -163,6 +163,14 @@ fn test_attempt_budgeting_and_output_capping() {
     assert!(
         bounded["bytes"].as_u64().expect("byte count") > MAX_RESULT_DATA_BYTES as u64,
         "the marker records the oversized length"
+    );
+    assert!(
+        bounded["head"].as_str().is_some_and(|h| !h.is_empty()),
+        "P1.3: the head is where a tool's error message lives; it must survive"
+    );
+    assert!(
+        bounded["tail"].as_str().is_some_and(|t| !t.is_empty()),
+        "P1.3: the tail carries the closing status; it must survive"
     );
     assert!(
         serde_json::to_string(&bounded).expect("serialize").len() <= MAX_RESULT_DATA_BYTES,

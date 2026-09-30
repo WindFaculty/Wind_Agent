@@ -40,8 +40,10 @@ mechanics live in `infrastructure/platform/wind-platform`.
   crash path can only resolve it to `OutcomeUnknown`.
 - The attempt budget is semantic: exceeding it refuses a retry, it is not a
   storage failure.
-- Result data is bounded (`MAX_RESULT_DATA_BYTES`); oversized payloads stay
-  behind summaries and artifact refs.
+- Result data is bounded (`MAX_RESULT_DATA_BYTES`). An oversized payload keeps
+  its **head and tail** with the middle elided (P1.3): the agent could not act
+  on a payload it could not see any part of. Summaries and artifact refs still
+  carry the full output.
 
 ## Compatibility
 
