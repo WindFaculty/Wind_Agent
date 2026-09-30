@@ -1109,7 +1109,7 @@ vế dùng chung một câu hỏi.
 Cái nguy hiểm tiềm ẩn là vế 3 — nhưng **phải nói đúng mức**, và bản trước nói quá:
 *"vế 3 là vế làm cho `chat` hiện tại không an toàn"* là một tuyên bố về **hiện
 trạng** mà tôi **không đứng sau**. Lý do: một turn `chat` hiện tại **không đi tới
-được đường tái vào** (T.17 §17.7 — `execute_turn.rs:104` truyền cứng
+được đường tái vào** (T.17 §17.8 — `execute_turn.rs:104` truyền cứng
 `coding_step = false`, nên `transition.rs:25-38` trả `Complete` chứ không
 `WaitForTools`, và nhánh dispatch không mở). Cái mà vế 3 canh **chưa xảy ra** với
 code đang chạy.
@@ -1217,7 +1217,7 @@ traffic đo được: **0 lặp** — 3298 `model_tool_calls` / 3298 distinct, 3
 `databases_with_repeats: []` (`benchmark_runs/tool_call_id_repeats.json`).
 
 Nhưng con số 0 đó **gần như chắc chắn sẽ là 0 vì một lý khác**: một turn `chat`
-hiện tại **không tái vào** (T.17 §17.7 — `execute_turn.rs:104` truyền cứng
+hiện tại **không tái vào** (T.17 §17.8 — `execute_turn.rs:104` truyền cứng
 `coding_step = false`, `transition.rs:25-38` trả `Complete` chứ không
 `WaitForTools`). Nên corpus **không chứa biến cần đo**; nó xác nhận `tool_call_id`
 là duy nhất ở mọi lần chạy bình thường, và **không** nói gì về lần tái vào. Đây là
@@ -1772,7 +1772,7 @@ model, 12 task, còn 2 trial chết vì timeout — đó là một **điểm d�
 baseline. Nó đủ để chứng minh **pipeline đo được** (P0.2 có số, `lost_work_turns`
 đo được trên traffic thật), không đủ để so sánh.
 
-#### 17.6 Model free: ba lớp phải sửa, và tầng free có trần 60 s
+#### 17.6 Model free: ba lớp phải sửa, và hai model free có **hai** trần khác nhau
 
 Hai model người dùng nêu **tồn tại thật** ở provider. `probe_kira_models.py` gọi
 `kiraai.vn/api/v1/models`: cả `mimo-v2.6-flash-free` và `qwen3.8-flash-next-free` báo
@@ -1825,9 +1825,13 @@ chết vì chuỗi 504. Đọc `model_requests` trên hai trial DB:
 
 Cột FAILED của run free **không đẹp bằng một phân phối — nó là một vách**: 15/15 lỗi
 đều `PROVIDER_TIMEOUT` / `provider returned HTTP 504` trong khoảng **60,1–60,3 s**, và
-mọi request COMPLETED đều **≤ 59,5 s**. Không request nào của tầng free sống sót quá
-60 s. Tầng trả phí thì có bản 217 s (run binary 09-28). Đây là **trần phía provider**,
-không phải lỗi router.
+mọi request COMPLETED đều **≤ 59,5 s**. Tầng trả phí thì có bản 217 s (run binary
+09-28). Đây là **trần phía provider**, không phải lỗi router.
+
+> **Đính chính (2026-09-30, sau khi chạy qwen): trần 60 s là của `mimo-v2.6-flash-free`,
+> không phải của "tầng free".** Bản đầu của mục này đã đo trên mimo-free rồi kết luận
+> như thể đó là thuộc tính chung. Campaign `qwenfree12-r1-20260930` đo ngược lại — chi
+> tiết ở §17.7.
 
 Và phép so sánh phải nói thẳng chỗ nó bị nhiễu: `ttft_coverage = 0,000` xuất hiện ở
 **cả hai** model trên binary mới, kể cả model trả phí — nên nó là thuộc tính của binary
@@ -1844,6 +1848,15 @@ token đầu".
 true nên hành vi **không đổi một dòng**. Đây là thay đổi chỉ mở khoá. Nó cũng đúng
 ngữ nghĩa: `course` là đường duy nhất chạm `wind-capture`, mà `wind-capture` gọi
 `windows_capture`/`wasapi` vô điều kiện — quay hình là việc của Windows.
+
+Lập luận "không đổi một dòng trên Windows" có bằng chứng compile đi kèm:
+`cargo check -p wind-runtime --locked --all-targets --features system-gates` trong
+worktree đó **xanh 38,05 s**, và `wind-capture` / `wasapi` / `windows-capture` vẫn nằm
+trong danh sách crate được build — tức target-gate không cắt mất gì trên Windows, và
+cả 30 `[[test]]` mang `system-gates` vẫn biên dịch được. Đây là bằng chứng **biên
+dịch**, không phải bằng chứng hành vi: tôi chưa chạy test suite trên worktree, vì
+`agent/wind-agent/tests/request_liveness.rs` và `delegation_join_production.rs` đang
+là WIP của người dùng và đỏ sẵn trong cây chính.
 
 Sau khi sửa, cross-compile musl từ HEAD thành công (`Finished release` 2m46s, artifact
 21.692.024 byte, `strings` xác nhận có `mimo-v2.6-flash-free` **trước khi** copy — kiểm
@@ -1864,16 +1877,103 @@ lần 6). Chạy lại canary đối chứng với model **trả phí trên bina
 | duration max (COMPLETED) | **77,3 s** | **55,3 s** |
 | FAILED | 4 | 8 |
 
-Free chậm hơn ~4,5 lần ở p50, và **trần thực tế của nó nằm dưới 60 s**: request free
-hoàn tất được không cái nào vượt 55,3 s, trong khi bên trả phí có bản 77,3 s (và 216,9 s
-ở run binary 09-28). Đây là đặc tính của tầng free, đo trên một binary duy nhất, nên
-lần này quy được — khác với vế `ttft_coverage` ở trên.
+`mimo-v2.6-flash-free` chậm hơn ~4,5 lần ở p50, và **trần thực tế của nó nằm dưới
+60 s**: request free hoàn tất được không cái nào vượt 55,3 s, trong khi bên trả phí có
+bản 77,3 s (và 216,9 s ở run binary 09-28). Phép đo này quy được cho **mimo-free**,
+đo trên một binary duy nhất — nhưng **không** quy cho cả tầng free, và mục §17.7 ghi
+lại bằng chứng ngược lại.
 
 Vì probe dòng đầu báo `qwen3.8-flash-next-free` có token đầu **3,1 s** so với
 mimo-free **24,6 s**, campaign 12 task chạy trên **qwen** chứ không phải mimo — cùng lý
 do: đo một model mà tầng free còn gánh nổi, thay vì đo một model đã biết là quá chậm.
 
-#### 17.7 P2.2 — khe thật thu hẹp, và nhãn bằng chứng phải theo kèm
+#### 17.7 Campaign qwen free: **hai trần khác nhau**, và một rate limit mà chính campaign tự đụng vào
+
+`qwenfree12-r1-20260930` (12 task, `qwen3.8-flash-next-free`, concurrent 4). Số dưới
+đây lấy từ **4 trial đầu tiên** (`dna-assembly`, `torch-pipeline-parallelism`,
+`torch-tensor-parallelism`, `write-compressor`), 20 request đã kết thúc — campaign
+còn chạy, mục này sẽ cập nhật khi nó xong.
+
+**qwen-free không có vách 60 s.** Vách đó là của mimo-free. Ở qwen, lỗi chia làm ba
+nhóm, và **không nhóm nào nằm quanh 60 s**:
+
+| nhóm | `error_code` | thông điệp | thời lượng |
+|---|---|---|---|
+| treo tới hạn | `PROVIDER_TIMEOUT` | `model request timeout expired: overall deadline` | **160,7 – 301,0 s** |
+| bị chặn rate | `PROVIDER_RATE_LIMITED` | *"Bạn đã đạt giới hạn cuộc gọi tối đa (7 yêu cầu/phút). Vui lòng đợi 41 giây nữa."* | **0,0 – 0,1 s** |
+| hết route | `PROVIDER_INTERNAL` | `provider routes exhausted: every compatible route failed or is cooling down` | **0,0 – 0,1 s** |
+
+Phân phối **hai đỉnh**: một đỉnh tức thì (bị từ chối trước khi còn kịp làm gì), một đỉnh
+rất xa (một request treo 5 phút rồi bị hạn chót riêng của turn cắt). Không cái nào ở
+60 s. Nghĩa là **"trần 60 s" ở §17.6 là đặc tính của `mimo-v2.6-flash-free`, không
+phải của tầng free** — đã đính chính ngay tại đó.
+
+Ngược lại, **khi nó chạy thì qwen-free nhanh**. Gộp 4 trial: `COMPLETED` p50 = **8,0 s**
+— nhanh ngang model trả phí (6,7 s), và nhanh hơn hẳn mimo-free (30,4 s). Ba trial trong
+bốn có p50 dưới 9,5 s. Vậy "tầng free chậm" cũng là kết luận quá rộng: **chậm là mimo-free,
+nhanh là qwen-free**.
+
+Hai trong ba nhóm lỗi trên **không phải lỗi router**, và phân biệt là điều quan trọng:
+`provider routes exhausted` là thông điệp **của chính WindAgent** — nó nghĩa là chuỗi
+fallback của router không còn upstream nào khoẻ, tức nó **tổng hợp** 429 từ upstream chứ
+không phải upstream trả về câu đó. Còn `overall deadline` là hạn chót của agent, không
+phải của provider. Trái với `HTTP 504 @ 60 s` của mimo-free, là lỗi thật phía provider.
+
+**Và campaign này tự đụng vào rate limit của chính nó.** Provider nói rõ **7 yêu cầu/phút**.
+`run_bench.ps1` chạy `-Concurrent 4`, tức 4 agent cùng gọi — mỗi turn còn gọi nhiều lần
+nối. Tức tốc độ sinh request vượt trần **ngay từ phút đầu**, và phần lớn số `FAILED` ở
+trên là hệ quả của tham số `-Concurrent`, không phải năng lực model. Đây là **lỗi thiết
+kế phép đo**, cùng loại với Lỗi A/B/C ở §17.2: harness đặt ra một con số rồi đọc nó
+thành phẩm chất của đối tượng đang đo. Muốn đo qwen-free cho ra ý nghĩa thì phải hạ
+`Concurrent` xuống 1–2, hoặc chấp nhận nó là phép đo "WindAgent dưới tải vượt trần".
+
+**Còn một phát hiện về chính cổng `ttft_coverage`, và nó không thuộc về model nào.**
+
+Định nghĩa thật nằm ở `benchmark_runs/harness/measure_gates.py:186`:
+
+```python
+"value": (stamped_requests / dispatched_requests) if dispatched_requests else 0.0
+```
+
+tức mẫu số là **`dispatched_at IS NOT NULL`** (`:117-120`), tức **mọi** request đã đi ra,
+kể cả cái đã hỏng. Tôi từng đo bằng mẫu số "đã kết thúc" — chạy lại bằng đúng công thức
+của cổng thì các con số cũ **tái lập đúng y như cũ** (`headpaid` 22/26 = 0,846; `headfree`
+14/21 = 0,667; `cred-check-2` 57/59 = 0,966), nên phép so sánh ở §17.6 vẫn hợp lệ. Và
+`never_dispatched = 0` ở **mọi** run — bộ lọc `dispatched` thực tế là vô nghĩa, mẫu số
+chính là tổng số dòng.
+
+Nhưng cột kiểm chứng mới lộ ra điều đáng nói: **mọi request `COMPLETED` đều có
+`first_token_at`, trên mọi binary còn sống.**
+
+| run | `stamped/COMPLETED` | `stamped/dispatched` (giá trị cổng) |
+|---|---|---|
+| `cred-check-2` | **57/57 = 1,000** | 0,966 |
+| `headpaid-check-2` | **22/22 = 1,000** | 0,846 |
+| `headfree-check-2` | **13/13 = 1,000** | 0,667 |
+| `qwenfree12-r1` (5 trial) | **12/12 = 1,000** | 0,429 |
+| `paidctrl-check-2` | 0/50 = 0,000 | 0,000 |
+| `free-check-2b` | 0/13 = 0,000 | 0,000 |
+
+Nghĩa là **toàn bộ** phần dưới 1,0 là những request **chết**, chứ không phải request
+được ghi thiếu. Cột `first_token_at` không hề hỏng trên bất kỳ binary nào có wiring.
+
+Hệ quả: cổng hiện tại **trộn hai câu hỏi khác nhau** — "cột ghi được không" (mục đích
+của P0.2) và "request có thành công không" (thuộc tính provider). Nó vẫn bắt được cột
+chết — hai run `0,000` ở dưới là bằng chứng — nhưng nó **gộp thêm** tỉ lệ thất bại của
+provider vào một cổng về instrumentation. Với mẫu số `COMPLETED`, cột chết vẫn là
+`0,000` còn câu hỏi instrumentation tách ra được khỏi câu hỏi độ tin cậy.
+
+Con số đáng chú ý nhất ở đây: **campaign baseline `mimo12-r1-20260930` ra 182/205 =
+0,888 — dưới ngưỡng `> 0,90`**, trong khi canary 2 task ra 0,966. Cùng một cổng, hai
+kết quả trái chiều, và lý do là toàn bộ 23 request hụt đều là request chết.
+
+Đây là **đề xuất sửa định nghĩa cổng, không phải quyết định tôi đã tự ý áp dụng** —
+`measure_gates.py` vẫn giữ nguyên công thức cũ. Cần người dùng chọn giữ nguyên (coi
+cổng là "tỉ lệ request có token đầu") hay đổi mẫu số sang `COMPLETED` (coi cổng là
+"cột ghi đúng không"). Hai cách trả lời khác nhau cho câu hỏi "cột chết hay provider
+chết", và bằng chứng ở bảng trên là thứ phân biệt chúng.
+
+#### 17.8 P2.2 — khe thật thu hẹp, và nhãn bằng chứng phải theo kèm
 
 Đây là phần tôi **suy luận, không đo** — ghi rõ để không ai đọc như kết quả chạy.
 Bằng chứng quyết định nằm trong chính file probe:
@@ -1906,12 +2006,12 @@ một bộ chặn ở mức tool call. Trạng thái là **quyết định treo*
 ngày" — phần việc không còn bị key chặn, nó còn lại vì **chưa ai quyết có dựng hay
 không**.
 
-#### 17.8 Trạng thái cổng sau T.17
+#### 17.9 Trạng thái cổng sau T.17
 
 | cổng | trước | sau |
 |---|---|---|
 | `lost_work_turns = 0` | "bị key chặn, chưa đo" | **đo rồi, đạt** — `eligible 161, value 0, met: true` (`gates.json:7-12`). Còn thiếu ≥3 lần chạy, và 12 task hôm nay là lần 1. |
-| `ttft_coverage > 90%` | "chưa có cột, không đo được" | **0,966** trên canary 2 task (nearest-rank, n=57). Corpus 0,097 không so được — nó đo trước khi cột tồn tại. |
+| `ttft_coverage > 90%` | "chưa có cột, không đo được" | **canary 2 task: 0,966** (57/59) — vượt ngưỡng. Nhưng **campaign 12 task `mimo12-r1-20260930`: 182/205 = 0,888 — dưới ngưỡng**, vì cả 23 request hụt đều là request chết chứ không phải cột hỏng (`stamped/COMPLETED` = 182/185). Corpus 0,097 không so được — nó đo trước khi cột tồn tại. Xem §17.7 về câu hỏi mẫu số |
 | TTFT trong ngân sách 300 s | "chưa đo" | max 216,9 s, **0** vượt. |
 | `tool_call_id` lặp | "chưa biết `chat` tái vào có lặp không" | **0 lặp** trên 3298 / 3236 / 2699 dòng, `databases_with_repeats: []` (`tool_call_id_repeats.json`). Tiền đề thiết kế của vế 3 **đã đo**. |
 | `precondition_repeat_rate` | "bị key chặn" | **đã đo, 0,1414, `met: false`**, 99 lần / 14 dư. Đỏ thật, không phải bị chặn. |
@@ -2297,7 +2397,7 @@ thuộc** — mỗi hạng mục chỉ mở được khi hạng trước có b�
 | P0.2 | Nối `mark_streaming`; định nghĩa `first_token_at` = **first visible content event** | `ttft_coverage > 90%` — **đạt 0,966** (57/59 request; TTFT p50 6,9 s, p95 78,0 s *nearest-rank n = 57*, max 216,9 s, **0** vượt 300 s). Xem T.17 §17.4 | ~~1–2 ngày~~ → **xong** |
 | P0.3 | Lưu baseline có thể tái chạy: **fix `.gitignore`** | `git check-ignore` trả 0 cho `benchmark_runs/harness/wind_harbor/wind_agent.py` | 0,5 ngày |
 | P0.4 | Trace đường truyền cancel cross-process thật; **chốt hằng grace sau khi đo** | Có bản đồ 3 đường cancel + đo latency trên Windows | 1 ngày |
-| P0.5 | **Sửa build musl**: `wind-capture` thành dep target Windows của `wind-runtime`, gate `mod course` theo `cfg(windows)` | `cargo build --release --target x86_64-unknown-linux-musl -p wind-cli` xanh từ một checkout sạch, và `first_token_at` ghi được trên binary đó (`ttft_coverage > 0`) | **đạt** trong worktree (cross-compile `Finished release` 2m46s, artifact 21.692.024 B, `ttft_coverage = 0,846`) — **chưa commit, chờ duyệt** |
+| P0.5 | **Sửa build musl**: `wind-capture` thành dep target Windows của `wind-runtime`, gate `mod course` theo `cfg(windows)` | `cargo build --release --target x86_64-unknown-linux-musl -p wind-cli` xanh từ một checkout sạch, và `first_token_at` ghi được trên binary đó (`ttft_coverage > 0`) | **đạt** trong worktree (cross-compile `Finished release` 2m46s, artifact 21.692.024 B, `ttft_coverage = 0,846`) — về **Windows**: `cargo check -p wind-runtime --locked --all-targets --features system-gates` xanh 38,05 s, `wind-capture`/`wasapi`/`windows-capture` vẫn vào danh sách build ⇒ `cfg(windows)` giữ nguyên module `course` và cả 30 test gated đều compile. **Chưa commit, chờ duyệt** |
 
 > **Đã đo một nửa, và nửa đó làm đảo thứ tự của P2.1.** Bản đồ 3 đường cancel
 > xong; latency transport xong (T.4). Nhưng hằng grace phải suy từ *unwind*, mà
