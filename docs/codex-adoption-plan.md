@@ -2000,6 +2000,10 @@ Không có trial nào pending, running hay missing. Đây là lần đầu `stat
 Hai task baseline giải được (`regex-log`, `torch-tensor-parallelism`) thì run free
 **không giải được cái nào**.
 
+> Số 0 này là 0 thật, không phải 0 rỗng: 20 trial có request `COMPLETED` và output
+> token rồi vẫn ăn 0. Tách chi tiết 2 trial rỗng, mẫu số 10-vs-12 của `r1`, và
+> phép so sánh cùng `dataset ref` với `mimo` — ở §13.7.
+
 **qwen-free không có vách 60 s.** Vách đó là của mimo-free. Ở qwen, lỗi chia làm ba
 nhóm, và **không nhóm nào nằm quanh 60 s**:
 
@@ -3217,3 +3221,52 @@ Bài học về cách rà: đây là lần thứ hai trong phiên này một sub
 đúng *kết luận* bằng *lý do sai* — nó quy `run_bench.ps1` là file untracked thuộc
 nhóm rà, trong khi nó đã tracked từ trước. Đã mở file đọc lại trước khi ghi vào
 đây.
+
+### 13.7 0/12 của `qwenfree12` là số thật — và không được dùng làm cổng
+
+§17.7 đã ghi kết quả: 0/12 giải, `mean = 0,0`, so với baseline trả phí 2/12. Mục
+này không lặp lại con số đó; nó trả lời hai câu hỏi mà §17.7 chưa trả lời.
+
+**Câu 1: 0 ấy là 0 thật hay 0 rỗng?** Một reward 0 cũng sinh ra khi agent chưa
+từng chạy, và hai thứ đó gộp vào cùng một số. Đọc `model_requests` trong `wind.db`
+của từng trial:
+
+| Run | Có reward 0 | Trong đó có request `COMPLETED` | Output token |
+|---|---|---|---|
+| `qwenfree12-c1-20260930` | 12 | 11 | 290–19 327 |
+| `qwenfree12-r1-20260930` | 10 | 9 | 87–705 |
+
+Hai trial là **0 rỗng**, và phải nói ra thay vì gộp vào mẫu số: `dna-assembly` của
+`c1` và `merge-diff-arc-agi-task` của `r1`, mỗi cái 4 request, **0 `COMPLETED`**,
+0 token. Cộng lại: **20 trial có việc thật và ăn 0**; 4 trial còn lại không có bằng
+chứng gì. Riêng `caffe-cifar-10` của `c1` đốt 27 request và 19 327 token rồi vẫn
+0.0 — nên đây không phải model không được gọi.
+
+`r1` có 12 trial nhưng chỉ **10** reward: `torch-tensor-parallelism` và
+`torch-pipeline-parallelism` chết ở `VerifierTimeoutError`, tức **không có
+reward**, khác hẳn reward 0. Đọc `result.json` mà không đọc `exception_stats` sẽ
+đếm sai mẫu số.
+
+**Câu 2: 0/12 có nghĩa là harness hỏng không?** Không, và đây là phép kiểm soát:
+cùng 12 task, cùng harness, cùng dataset `ref`, chỉ đổi model.
+
+| Model | Reward | Ngoại lệ |
+|---|---|---|
+| `mimo-v2.6-flash` | **0.1667** (2/12: `regex-log`, `torch-tensor-parallelism`) | 1 `VerifierTimeoutError` + 1 `AgentTimeoutError` |
+| `qwen3.8-flash-next-free` | **0.0** (0/12, cả `r1` lẫn `c1`) | 2 `VerifierTimeoutError` |
+
+Trùng khớp đã kiểm chứng, không phải giống tên: cả hai `config.json` cùng trỏ
+`terminal-bench/terminal-bench-2-1` với `ref`
+`sha256:7d7bdc1bcedad549fc1140404bd4dc45e5fd0ea7c4186773687d177ad3a0699a`, và 12
+tên task trùng khớp tuyệt đối — union = 12, không task nào chỉ có ở một run. Nên
+harness **có** khả năng chấm điểm trên đúng bộ task này; model free thì không.
+
+**Hệ quả dùng được:** model free không phải là biến thể rẻ hơn của `mimo`, nó là
+0. Đặt một cổng chất lượng lên nó là cổng xanh vì lý do sai. Trần đo được hiện tại
+là 2/12 trên 12 task này, và đó là **trần của harness** chứ không phải trần của
+agent.
+
+Điểm oracle có thật và nằm trong repo —
+`benchmark_runs/harness/harbor-jobs/tb21-oracle-smoke/result.json`, `mean = 1.0`,
+5 trial. Nhưng nó chạy bộ task khác, nên nó chứng minh "verifier chấm được", không
+chứng minh gì về 12 task ở trên.
