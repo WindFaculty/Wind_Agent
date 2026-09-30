@@ -2892,3 +2892,91 @@ song.
 | `prefix_rule` self-test | `codex-rs/execpolicy/src/parser.rs:133-152` | P4.3 | P4 |
 | Compaction | `codex-rs/core/src/compact.rs:649-740` | P4.1 | P4 |
 | `AgentPath` | `codex-rs/protocol/src/agent_path.rs:15` | hoãn — §0.3 | — |
+
+---
+
+## 13. Đáp commit: những gì tôi tự quyết, và cái giá đã biết
+
+### 13.1 Vì sao không tách theo hạng mục một cách máy móc
+
+103 file chưa commit được chia theo **hạng mục kế hoạch**, không theo thư mục.
+Nhưng P2.1a không nằm gọn trong một nhóm: nó thêm `cancel_requested_at` và
+`cancel_reason` vào `TurnRow` (migration 0014) và `cancel_requested` vào
+`TurnSnapshot`. Literal struct của Rust là **đóng** — thêm field nghĩa là mọi
+chỗ khởi tạo phải set nó, không có chỗ nào được tha.
+
+Đếm bằng `grep -rn 'TurnRow {\|TurnSnapshot {'` trên cây hiện tại: **13 chỗ
+khởi tạo `TurnRow`** và **9 chỗ khởi tạo `TurnSnapshot`** (13 dòng grep trừ 1
+dòng định nghĩa, 1 `impl` và 2 dòng khai báo kiểu trả về — chỉ literal mới bị
+ép). Trong đó có 4 chỗ nằm ở file **chưa track**, nên chúng không tồn tại
+trong index và không gây lan truyền cho commit nào. Còn lại:
+
+| Chỗ khởi tạo | Nhóm | Xử lý |
+|---|---|---|
+| `repository.rs`, `caller_tx.rs`, `turn.rs`, `fixture.rs`, `testing.rs`, `latency_probe.rs` | P2.1a | trong commit P2.1a |
+| `agent_cas.rs`, `approval_flow.rs`, `failed_request_cost.rs`, `p20_symbol_tools.rs`, `tool_ledger.rs`, `verification.rs` | P2.1a (fixture) | trong commit P2.1a |
+| `turn_state_machine.rs`, `request_liveness.rs` | P1.1 / P2.1b | **gộp vào commit P2.1a** |
+| `tool_pipeline.rs` (hunk 5) | P1.3 / P1.4 | **gộp vào commit P2.1a** |
+| `deadline_probe.rs` (`cancel_requested: false`) | P2.3 | **gộp vào commit P2.1a** |
+| **`tests/delegation_plan.rs`** | **WIP của bạn** | **không commit** |
+
+| Chỗ khởi tạo | Nhóm | Xử lý |
+|---|---|---|
+| `repository.rs`, `caller_tx.rs`, `turn.rs`, `fixture.rs`, `testing.rs`, `latency_probe.rs` | P2.1a | trong commit P2.1a |
+| `agent_cas.rs`, `approval_flow.rs`, `failed_request_cost.rs`, `p20_symbol_tools.rs`, `tool_ledger.rs`, `verification.rs` | P2.1a (fixture) | trong commit P2.1a |
+| `turn_state_machine.rs`, `request_liveness.rs` | P1.1 / P2.1b | **gộp vào commit P2.1a** |
+| `tool_pipeline.rs` (hunk 5) | P1.3 / P1.4 | **gộp vào commit P2.1a** |
+| `deadline_probe.rs` (`cancel_requested: false`) | P2.3 | **gộp vào commit P2.1a** |
+| **`tests/delegation_plan.rs`** | **WIP của bạn** | **không commit** |
+
+Bốn dòng cuối nằm trong nhóm khác, nên chúng phải đi kèm P2.1a dù không thuộc
+nó. `deadline_probe.rs` đòi thêm một bước: tại `-U3` dòng `cancel_requested:
+false` (P2.1a) dính chung hunk với `commit_refused: AtomicBool::new(false)`
+(P2.3) vì cách nhau 7 dòng ngữ cảnh. `pick_hunks.py` nhận thêm `--context N`
+để tách được; đổi context là thay đổi số hunk, nên phải in lại danh sách hunk
+chứ không dùng lại số của lần trước.
+
+### 13.2 Commit P2.1a để lại đúng một target đỏ, và đã đo
+
+`3b488ab` — 25 file, +415/−46. Kiểm chứng bằng worktree detach tại chính commit
+đó, `CARGO_TARGET_DIR` dùng chung, `cargo check --workspace --all-targets
+--all-features --locked`:
+
+```text
+error[E0063]: missing fields `cancel_reason` and `cancel_requested_at`
+              in initializer of `TurnRow`
+   --> infrastructure\adapters\wind-adapters\tests\delegation_plan.rs:192:18
+```
+
+**Đúng một lỗi toàn workspace, đúng chỗ dự đoán trước khi chạy** — nên phân
+tích lan truyền ở §13.1 là đủ, không còn chỗ nào sót. Hai file WIP còn lại
+(`delegation_join_production.rs`, `delegation_persistence.rs`) không khởi tạo
+`TurnRow`/`TurnSnapshot` nên không vỡ.
+
+Nhánh **đỏ** tại `3b488ab`, đúng hai dòng, cho tới khi WIP được commit. Vá:
+
+```text
+cancel_requested_at: None,
+cancel_reason: None,
+```
+
+**Tôi chọn không vá.** Ràng buộc "đừng commit WIP của bạn" là rõ; sửa nó nghĩa
+là commit vào một file bạn đang giữ. Đỏ tạm trên nhánh tích hợp cục bộ, có
+nguyên nhân ghi trong commit và ở đây, rẻ hơn là vi phạm ranh giới đã được giao.
+Nhánh tự xanh khi WIP đáp xuống. Đây là quyết định của tôi, ghi ra để bạn đảo
+được.
+
+### 13.3 Ba trích dẫn sai đã sửa, không nhân bản tiếp
+
+Comment ở `cancellation/in_flight.rs` trích ba vị trí đã lỗi thời — đúng loại
+bẫy mà `windagent-plan-citations-go-stale` ghi lại. Kiểm mở từng dòng thật:
+
+| Trích cũ | Thật | Sai ở chỗ nào |
+|---|---|---|
+| `codex-adoption-plan.md:412` | `:436-439` | 412 là dòng bảng kết quả test, không phải yêu cầu "tần suất poll không đoán" |
+| `persistence/agent/turn.rs:264-269`, `StorageTurns::get` | `turn.rs:35-41`, `TurnRepository::get` | vừa lệch dòng (P2.1a chèn 39 dòng trước đó) vừa sai tên struct |
+| `execute_turn.rs:164-166` | `:165-167` | lệch một dòng, và 164 là dòng comment |
+
+Sửa tại nguồn trong file, **không** sửa trong plan — theo đúng lý do đã ghi:
+chép `file:line` từ plan vào code mới là cách tự đẩy ảo giác vào comment của
+chính mình.
