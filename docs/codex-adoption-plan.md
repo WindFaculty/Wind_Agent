@@ -3270,3 +3270,158 @@ agent.
 `benchmark_runs/harness/harbor-jobs/tb21-oracle-smoke/result.json`, `mean = 1.0`,
 5 trial. Nhưng nó chạy bộ task khác, nên nó chứng minh "verifier chấm được", không
 chứng minh gì về 12 task ở trên.
+
+### 13.8 Campaign `mimo12-router-20260930`: ví cạn giữa chừng, và một giả thuyết đã bị bác
+
+Mục này ghi kết quả campaign router chạy ngày 2026-09-30 (`job_name =
+mimo12-router-20260930`, 12 task, `mimo-v2.6-flash`, `WIND_HARBOR_ROUTER=1`) và
+**ba lần rút lại** trong quá trình đọc nó. Số liệu dưới đây lấy từ
+`model_requests` trong `wind.db` của từng trial, không lấy từ `result.json` —
+lý do ở §13.7 đã nêu, ở đây nó tái diễn nặng hơn.
+
+**Ví hết tiền, và nó xảy ra giữa campaign.** Sai lệch đầu tiên của tôi là coi
+12 reward 0.0 là kết quả của agent. Thực tế `error_message_safe` ghi rõ:
+
+```
+Insufficient VND wallet balance (0 VND remaining)
+```
+
+Mốc cạn ví là **16:10:52**. Trước mốc đó mọi thất bại đều là `TIMEOUT`; từ mốc
+đó trở đi là `QUOTA`. Hệ quả trực tiếp: **4 trial có reward 0.0 nhưng agent
+chưa từng chạy được một request nào** (`caffe-cifar-10`, `circuit-fibsqrt`,
+`llm-inference-batching-scheduler`, `merge-diff-arc-agi-task` — mỗi cái 4
+request, 0 `COMPLETED`). Tách ra:
+
+| Nhóm | Số trial | Reward | Có bằng chứng không |
+|---|---|---|---|
+| Chạy trước khi ví cạn | 6 | 0.0 (5) + 1 `VerifierTimeoutError` | có |
+| Chạy sau khi ví cạn | 4 | 0.0 | **không** — 0 `COMPLETED` |
+| Bị ví cạn giữa chừng | 2 | 0.0 | một phần |
+
+Chỉ 6 trial đầu mới đưa vào mẫu số được. Campaign đạt **0/6**, baseline
+`mimo12-r1-20260930` đạt **2/12** (`regex-log`, `torch-tensor-parallelism`),
+`mean = 0,1818` trên 11 trial có reward.
+
+**Rút lại 1 — tôi tưởng router giết request ở 300 s.** Tôi thấy 6 trial chết với
+đúng chữ ký `router first_visible_output_timeout` sau đúng 300 s, còn baseline
+không có lần nào, nên kết luận đây là hồi quy do router. **Sai.** Cả ba
+người phản biện độc lập trong workflow đều bác, và tôi tự kiểm lại bằng mắt:
+
+| Route | Cổng first-token | Đọc cờ nào |
+|---|---|---|
+| in_process | `attempt.rs:269` | `!assembler.saw_visible_output()` |
+| router | `timeout.rs:300` | `is_visible_output_event(event)` |
+
+Cả hai đều **cố ý** không tính `ReasoningDelta`. `assembler.rs:242-244` cho thấy
+`ReasoningDelta` chỉ set `saw_activity`, không set `saw_visible_output`; comment ở
+`attempt.rs:258-267` giải thích đây là quyết định có chủ đích ("armed off
+`saw_activity` ... this branch was dead code for every reasoning model"), và
+`wind_agent.py:378-388` nói rõ hai route được giữ **tương đương có chủ ý**. Đây là
+hành vi đúng, không phải hồi quy. Tôi đã dựng cả một luận điểm lên một chi tiết
+đúng (`is_visible_output_event` loại `ReasoningDelta`) — đúng cái bẫy trích dẫn
+cũ đã ghi ở §13.3.
+
+**Rút lại 2 — cơ chế chết là của cả hai bên, không riêng router.** Đối chiếu
+`torch-pipeline-parallelism` (task sạch nhất: không ví, không ngoại lệ):
+
+| Run | Request | Tổng giây | Trung bình/request | Có chết 300 s không |
+|---|---|---|---|---|
+| baseline | 54 | 698 | 12,9 s | có (1 lần 302 s) |
+| campaign | 26 | 564 | 21,7 s | có (1 lần 300 s) |
+
+Cả hai đều chết ~300 s và ~150 s. Tổng ngân sách thời gian mỗi trial gần như
+bằng nhau (~1 382 s); khác biệt là baseline tiêu nó bằng **nhiều request ngắn**,
+campaign bằng **ít request chết**. Trung bình request của campaign chậm hơn 68%.
+
+**Rút lại 3 — trần 60 s của model free là thật, nhưng tôi từng trích nó không có
+nguồn.** Câu "free model có trần 60 s phía provider" nằm trong ghi chú của tôi
+và được ghi là đến từ comment trong `wind_agent.py` — `grep` không tìm thấy ở
+đó. Đo lại từ đầu, ba nguồn độc lập cùng kết luận:
+
+1. Ép một lần sinh dài (`max_tokens=4000`): **HTTP 504 đúng 60,1 s**.
+2. Stream ngắn 4 lần: **4/4 thành công**, `first_event` 4,5–15,8 s.
+3. Trong chính run free: 5/5 lỗi đều là `provider returned HTTP 504`; trial
+   `regex-log` có **11 lỗi 504 / 2 `Succeeded`**.
+
+Điểm đáng ghi: router DB sống của trial free cho thấy event stream **không có
+`text_delta` lẫn `reasoning_delta`** — chỉ `tool_call_*`. Nên model free không
+bao giờ dính cổng 300 s, nhưng nó cũng không sinh text. Nguồn của dữ liệu này là
+`router.db` **bên trong container** (`docker cp` ra), không phải artifact trial —
+`router.db` không được giữ lại trong thư mục trial, và `wind-router.log` rỗng.
+
+**Kết luận dùng được.** 0/6 của campaign router không chứng minh gì về chất
+lượng router, vì 6 trial sạch đều chết vì lý do mà baseline cũng gặp. Nó chứng
+minh đúng một điều: **với `mimo-v2.6-flash` ở 60–120 s TTFT, ngân sách turn không
+đủ cho một turn nhiều bước** — đó là giới hạn của model, không phải của router.
+Và phép so sánh còn bị ví cạn cắt ngang, nên lần chạy lại phải kiểm tra số dư
+trước, không phải sau.
+
+### 13.9 Hai lỗi cấu hình mà quá trình xác minh phát hiện
+
+Không phải kết quả benchmark, nhưng phải ghi vì cùng nằm trong
+`wind_agent.py` và cùng quanh câu chuyện 300 s.
+
+**(a) `max_request_duration_ms` có hai nguồn, hôm nay chỉ còn trùng tên.** Tôi tự
+đọc lại thay vì tin báo cáo của sub-agent, và xác nhận:
+
+| Nơi | Cách viết | Trỏ tới |
+|---|---|---|
+| `wind_agent.py:304` (in_process) | `max_request_duration_ms = 360000` — **literal** | không có gì |
+| `wind_agent.py:453` (router) | `"{attempt_timeout_ms}"` | `ATTEMPT_TIMEOUT_MS` (`:166` = 360000) |
+
+Hai giá trị bằng nhau nên route nào cũng đang chạy đúng. Nhưng sửa
+`ATTEMPT_TIMEOUT_MS` chỉ khiến **router** đổi theo; in_process âm thầm giữ 360000.
+Comment ở `:296-303` giải thích kỹ vì sao cap phải nằm trên deadline
+(`min`, xem `wind-model gateway.stream`) — đúng lý do, nhưng ràng buộc đó không
+được *thực thi* bằng code, chỉ bằng việc hai số tình cờ bằng nhau. Đây là phép
+A/B đã lỡ bị bỏ sót, không phải hồi quy đang xảy ra. Sửa: bind cả dòng 304 vào
+`attempt_timeout_ms` như dòng 453.
+
+**(b) Model free không chỉ trần 60 s, nó còn bị throttle.** Trong run free,
+`caffe-cifar-10__kfT7qc4` chết vì `ApiRateLimitError` và log ghi rõ
+`Not retrying trial because the maximum number of retries has been reached`
+(`n_retries: 2`). Nghĩa là tầng free bị giới hạn theo *tần suất* nữa, không chỉ
+theo *độ dài*. Hai giới hạn độc lập cùng phá một trial. Hệ quả cho kế hoạch:
+model free không thể là "phương án dự phòng rẻ" cho campaign chính — nó làm
+mẫu số nhỏ hơn, chậm hơn, và thiếu ổn định hơn, đúng ba điều cần để so sánh.
+
+### 13.10 Run free `mimo5-free-20260930`: 0/5, và đây là số 0 thật
+
+Xong lúc `2026-10-01T00:23:22`, 5/5 trial, 4 lần retry.
+
+| Trial | reward | COMPLETED | FAILED |
+|---|---|---|---|
+| `caffe-cifar-10` | 0.0 | 12 | 3 |
+| `circuit-fibsqrt` | 0.0 | 1 | 3 |
+| `llm-inference-batching-scheduler` | 0.0 | 4 | 3 |
+| `merge-diff-arc-agi-task` | 0.0 | 6 | 1 |
+| `regex-log` | 0.0 | 4 | 5 |
+
+**Cả 5 đều có request `COMPLETED`.** Không trial nào rơi vào nhóm số 0 rỗng. Đây
+là khác biệt then chốt với campaign router: ở đó 0 rơi vì ví cạn và agent
+chưa chạy; ở đây 0 là agent chạy được rồi vẫn không giải được. Ba con số 0 của
+phiên này trông giống nhau và **không cùng nghĩa**:
+
+| Run | 0 | Vì sao |
+|---|---|---|
+| `qwenfree12` | 0/12 | model free trả lời rỗng (mục 13.7) |
+| `mimo12-router` | 0/12 | 4 trial rỗng vì ví cạn, 6 trial chết ở cổng 300 s mà baseline cũng gặp |
+| `mimo5-free` | 0/5 | model chạy thật, không đủ giỏi |
+
+Run free là phép so sánh **sạch duy nhất** trong ba run: không ví, không nghi vấn
+route, không suy diễn. Chỉ còn đúng một câu hỏi còn giá trị hỏi — model đủ giỏi
+hay không — và câu trả lời cho năm task này là: không.
+
+Một chi tiết đáng lưu vì ngược với trực giác: `caffe-cifar-10` có **12 request
+hoàn tất, nhiều nhất mọi trial đã chạy**, vượt xa baseline `mimo-v2.6-flash`
+(cao nhất 52 nhưng phần lớn rơi vào `OVERALL`). Trần 60 s khiến request chết
+nhanh thay vì nuốt ngân sách turn, nên model free làm được **nhiều turn hơn trong
+cùng khung thời gian** — nhanh hơn chứ không chậm hơn. Cái nó không làm được là
+giải task. Nên `"rẻ và nhanh"` ở đây chỉ đúng nửa đầu.
+
+**Sửa được từ lượt rà này:** `max_request_duration_ms` (mục 13.9a) nên bind cả
+dòng 304 vào `attempt_timeout_ms`. Chưa sửa vì nó nằm trong `wind_agent.py` — file
+harness chưa track — cùng hàng với 24 file của P0.3.
+
+**Báo cáo đầy đủ:** `benchmark_runs/terminal_bench_2_1/cred_check/router_report.html`,
+sinh bởi `benchmark_runs/harness/build_router_report.py`.
