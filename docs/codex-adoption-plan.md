@@ -2614,13 +2614,35 @@ của P2.2.
 > corpus** — turn `chat` không tái vào — nên muốn đo thì phải **tạo ra nó** bằng fault
 > injection, chứ không phải chạy thêm campaign. Xem T.14.
 
+> **[Cập nhật 2026-09-30] P3.3: `observations` không "treo" — nó được đổ đầy, không
+> được render, và không bền. Ba sự thật, đều đã mở đọc:**
+>
+> | điều | `file:line` | trạng thái |
+> |---|---|---|
+> | được đổ đầy trong production | `agent/wind-agent/src/execution/working_set_tracker.rs:254` (`observations: self.observations()`) | ✅ |
+> | không được render vào pack | `agent/context/wind-context/src/pack/build.rs:200-203` | **cố ý** — chúng mang cùng trường với file state trừ content hash, nên pack sẽ in cùng một bảng hai lần, lần thứ hai ít hơn |
+> | không bền qua snapshot | `agent/context/wind-context/src/working_set/snapshot.rs:160-163` | **cố ý** — test khẳng định `restored.observations().is_empty()` |
+>
+> **Hệ quả còn treo, và đây mới là việc thật:** một turn bị resume sẽ **giữ** hai bảng
+> file (`active_files`, `changed_files`) nhưng **mất** dấu vết quan sát. Nội dung pack
+> sau resume vẫn đúng — nó chỉ không còn biết *đã thấy gì*. Vế còn lại của P3.3 là một
+> bất biến: **resume phải giữ nguyên nội dung pack**, và nó chưa có test nào phát ra
+> sự lệch này.
+>
+> **Hai lần tôi kết luận sai trong lúc tra, ghi lại vì chúng cùng một dạng:**
+> `apply_observation` có 12 call site và **không** call site nào ở production — nên tôi
+> kết luận `observations` chết. Sai. Production dựng `ContextWorkingSet` bằng **struct
+> literal** (`working_set_tracker.rs:245-266`), **không** đi qua `apply_observation`.
+> *"Không có call site"* và *"không có dữ liệu"* là hai câu hỏi khác nhau, và câu thứ
+> hai cần nhìn cách *dựng struct*, không phải *gọi hàm*.
+
 ### P3 — Hiệu năng, sau khi P1–P2 có số
 
 | # | Việc | Cổng | Ước lượng |
 |---|---|---|---|
 | P3.1 | Ghi file: 4 tầng bảo đảm (§3.2) | **Một nửa đã xanh, một nửa là nợ đo.** Vế *test cố tình sửa file giữa đọc–ghi bị bắt* → **xanh** (`a_file_changed_between_read_and_write_is_caught_and_not_overwritten`, `a_fresh_hash_still_writes_and_replaces_the_file`). Vế `precondition_repeat_rate ≈ 0` → **0,130 khi gộp nhưng ngày gần nhất 0,000**; cái đỏ nằm ở ba run cũ, `p43-abs-path` chiếm 68/100 và là run dùng chẩn đoán chính lỗi đó. **Chưa kết luận "đạt"**: n=2. Vế `stale_overwrite_incidents = 0` → **không quan sát được** (0 dòng `file_checkpoints`) | ~~3–4 ngày~~ → **còn nợ một corpus có dòng `file_checkpoints` + một campaign đủ lớn để lập tỉ lệ** |
 | P3.2 | Tool song song theo nhóm read-only, concurrency hữu hạn | Latency N=4 giảm; 4 test tuần tự-hóa vẫn xanh; test ledger từng call; test resume giữa approval | 3–5 ngày → **đóng, xem T.15** |
-| P3.3 | Working set: nối `observations`/`active_files`, kiểm tuổi dữ liệu | Section rỗng hợp lệ khi không có nguồn; `cost_per_success` không tăng | 1–2 ngày → **`active_files` xong** (+ sửa lỗi `changed_files` tầng tracker); `observations` còn treo; `cost_per_success` **không có mẫu số** — 0,0147666 USD trên 2751 dòng usage nhưng `value: null` vì *"không có task đạt để lấy mẫu số"* (`gates.json:65-71`) |
+| P3.3 | Working set: nối `observations`/`active_files`, kiểm tuổi dữ liệu | **`active_files` xong** (+ sửa lỗi `changed_files` tầng tracker). Vế `observations`: **không phải "treo"** — nó được đổ đầy, không được render, và không bền. Chi tiết dưới. Vế `cost_per_success` **không có mẫu số** — $0,0148 trên 3121 dòng usage nhưng `value: null` vì *"không có task đạt để lấy mẫu số"* | 1–2 ngày → **còn 1 vế thật**: bất biến *resume giữ nguyên nội dung pack* |
 
 > **P3.2 đo trước, và số đo đã đổi câu trả lời (T.15).** Cổng gốc đòi song song
 > hoá; đo thật trên pipeline thật thì **gộp call đã thắng mà không cần thread**:
