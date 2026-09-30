@@ -424,7 +424,8 @@ impl CandidateBundle {
         if self.artifact_digest.is_none() || self.build_logs_digest.is_none() {
             return Err(EvolutionError::NotEligible {
                 subject: self.manifest.candidate_id.clone(),
-                reason: "candidate carries no build evidence to test a contract against".to_string(),
+                reason: "candidate carries no build evidence to test a contract against"
+                    .to_string(),
             });
         }
         if !report.passed() {
@@ -516,7 +517,11 @@ impl CandidateBundle {
                 to: CandidateState::BetaActive,
             });
         }
-        self.apply_edge(CandidateState::BetaActive, at_ms, "beta activation".to_string());
+        self.apply_edge(
+            CandidateState::BetaActive,
+            at_ms,
+            "beta activation".to_string(),
+        );
         Ok(())
     }
 
@@ -631,10 +636,7 @@ mod tests {
         for (from, to) in [
             (CandidateState::Draft, CandidateState::Built),
             (CandidateState::Built, CandidateState::ContractPassed),
-            (
-                CandidateState::ContractPassed,
-                CandidateState::Evaluating,
-            ),
+            (CandidateState::ContractPassed, CandidateState::Evaluating),
             (CandidateState::Evaluating, CandidateState::BetaReady),
             (CandidateState::BetaReady, CandidateState::BetaActive),
         ] {

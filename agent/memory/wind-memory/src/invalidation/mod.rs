@@ -372,7 +372,10 @@ mod tests {
 
         let change = SourceChange::revision_changed("src/lib.rs", "rev-2");
         let result = invalidate(&mut store, &mut refs, &change, 10);
-        assert!(result.is_empty(), "a proposal is neither deprecated nor revoked");
+        assert!(
+            result.is_empty(),
+            "a proposal is neither deprecated nor revoked"
+        );
 
         let lesson = store.get("l_proposed").unwrap();
         assert_eq!(lesson.status, LessonStatus::Proposed);

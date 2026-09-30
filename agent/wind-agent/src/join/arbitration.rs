@@ -54,7 +54,8 @@ impl FailureClass {
     /// Rank, highest priority first. Declaration order in the macro above
     /// matches, and [`Ord`] is derived from that, but the ranking is spelled
     /// out here so a reorder of the enum cannot silently reorder the policy.
-    pub const fn rank(self) -> u8 {        match self {
+    pub const fn rank(self) -> u8 {
+        match self {
             FailureClass::Fatal => 0,
             FailureClass::Signal => 1,
             FailureClass::Handled => 2,
@@ -151,7 +152,9 @@ impl Arbitration {
     /// `None` when nothing was fatal. That is **not** a licence to complete —
     /// see [`Arbitration::requires_escalation`].
     pub fn root_cause(&self) -> Option<&FailureRecord> {
-        self.ordered.iter().find(|record| record.class.is_root_cause())
+        self.ordered
+            .iter()
+            .find(|record| record.class.is_root_cause())
     }
 
     /// True when something went wrong but no `Fatal` explains it.

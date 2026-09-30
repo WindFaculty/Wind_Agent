@@ -8,7 +8,10 @@ use wind_platform::database::StorageError;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DelegationError {
     /// The per-call node cap. A hard error naming the count, by design.
-    NodeBudgetExceeded { requested: usize, max: usize },
+    NodeBudgetExceeded {
+        requested: usize,
+        max: usize,
+    },
     /// The per-parent lifetime cap, counted from durable `task_specs` rows.
     ChildrenBudgetExceeded {
         parent: TaskId,
@@ -16,18 +19,26 @@ pub enum DelegationError {
         max: u32,
     },
     /// A child that asked for a zero reservation.
-    ZeroReservation { task: TaskId },
+    ZeroReservation {
+        task: TaskId,
+    },
     /// The role cannot spawn, or the parent never granted it the capability.
     SpawnDenied {
         task: TaskId,
         role: WorkerRole,
         reason: String,
     },
-    DepthExceeded { task: TaskId, depth: u32, max: u32 },
+    DepthExceeded {
+        task: TaskId,
+        depth: u32,
+        max: u32,
+    },
     /// Startup recovery was asked for while this runtime still has live workers.
     /// Recovery releases every lease and requeues every task, so it would fence
     /// healthy workers; the correct behaviour is to say so.
-    WorkersLive { tasks: Vec<TaskId> },
+    WorkersLive {
+        tasks: Vec<TaskId>,
+    },
     /// The budget ledger refused. Never swallowed: a reservation that could not
     /// be taken and a child that was created anyway is a spend nobody accounts
     /// for.
@@ -64,7 +75,10 @@ impl fmt::Display for DelegationError {
                 write!(f, "{role} may not spawn from {task}: {reason}")
             }
             DelegationError::DepthExceeded { task, depth, max } => {
-                write!(f, "sub-agent {task} would sit at depth {depth}, past the cap {max}")
+                write!(
+                    f,
+                    "sub-agent {task} would sit at depth {depth}, past the cap {max}"
+                )
             }
             DelegationError::WorkersLive { tasks } => write!(
                 f,

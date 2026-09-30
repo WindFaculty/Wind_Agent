@@ -366,10 +366,19 @@ mod tests {
         // A provider key carries no `token=`/`secret=` marker, so marker-only
         // matching lets it straight through into the bundle.
         let cases = [
-            ("calling provider with sk-live-12345abc now", "sk-live-12345abc"),
+            (
+                "calling provider with sk-live-12345abc now",
+                "sk-live-12345abc",
+            ),
             ("AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNN7EXAMPLE"),
-            ("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig", "eyJhbGciOiJIUzI1NiJ9"),
-            ("ghp_deadbeefdeadbeefdeadbeef", "ghp_deadbeefdeadbeefdeadbeef"),
+            (
+                "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig",
+                "eyJhbGciOiJIUzI1NiJ9",
+            ),
+            (
+                "ghp_deadbeefdeadbeefdeadbeef",
+                "ghp_deadbeefdeadbeefdeadbeef",
+            ),
             ("xoxb-1234-5678-abcdef", "xoxb-1234-5678-abcdef"),
             ("AIzaSyD-0123456789abcdefghijklmnop", "AIzaSyD-0123456789"),
         ];
@@ -394,7 +403,10 @@ mod tests {
                 "sk-live-aaa and AKIAIOSFODNN7EXAMPLE",
                 &["sk-live-aaa", "AKIAIOSFODNN7EXAMPLE"],
             ),
-            ("api_key=one secret=two token=three", &["one", "two", "three"]),
+            (
+                "api_key=one secret=two token=three",
+                &["one", "two", "three"],
+            ),
             (
                 "Authorization: Bearer sk-aaa password: bbb",
                 &["sk-aaa", "bbb"],
@@ -426,7 +438,10 @@ mod tests {
     fn a_pem_private_key_block_is_redacted_whole() {
         let pem = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\nsecretbody\n-----END RSA PRIVATE KEY-----\n";
         let result = redact(pem);
-        assert!(!result.text.contains("MIIEowIBAAKCAQEA"), "key body survived");
+        assert!(
+            !result.text.contains("MIIEowIBAAKCAQEA"),
+            "key body survived"
+        );
         assert!(!result.text.contains("secretbody"), "key body survived");
     }
 

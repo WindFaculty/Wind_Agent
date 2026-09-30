@@ -335,6 +335,10 @@ pub mod runs;
 mod settings_diagnostics;
 mod views;
 
+pub use router::{
+    ProviderSettings, RouterConfig, RouterModelView, RouterProbeView, RouterProviderView,
+    RouterSessionView, RouterSnapshot, RouterUsageView, SUPPORTED_PROTOCOLS,
+};
 pub use settings_diagnostics::redact;
 use settings_diagnostics::{
     build_digest, default_base_dir, detach, emergency_outcome, hex, load_settings, locate_binary,
@@ -344,10 +348,6 @@ pub use views::{
     CredentialStatus, DiagnosticBundle, GrantsView, HostStatus, MissionAcceptance,
     OnboardingSnapshot, OperationView, PendingGrant, ResyncCause, RouterStatus, RunPoll,
     SettingsSnapshot,
-};
-pub use router::{
-    ProviderSettings, RouterConfig, RouterModelView, RouterProbeView, RouterProviderView,
-    RouterSessionView, RouterSnapshot, RouterUsageView, SUPPORTED_PROTOCOLS,
 };
 
 #[cfg(test)]

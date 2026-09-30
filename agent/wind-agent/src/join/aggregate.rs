@@ -17,7 +17,7 @@
 //! aggregating a hole.
 
 use super::record::ChildRecord;
-use crate::tasks::contract::{WorkerStatus, WorkerOutput};
+use crate::tasks::contract::{WorkerOutput, WorkerStatus};
 use wind_kernel::TaskId;
 
 /// One assertion the parent makes in its synthesis.
@@ -36,7 +36,11 @@ pub struct Claim {
 }
 
 impl Claim {
-    pub fn from_child(text: impl Into<String>, anchored_on: impl Into<String>, child: TaskId) -> Self {
+    pub fn from_child(
+        text: impl Into<String>,
+        anchored_on: impl Into<String>,
+        child: TaskId,
+    ) -> Self {
         Self {
             text: text.into(),
             anchored_on: anchored_on.into(),
@@ -76,7 +80,9 @@ impl MissingReason {
         match self {
             MissingReason::ClaimUnsupported => "claim unsupported by the child's output",
             MissingReason::RequiredProducerUnknown => "required producer is UNKNOWN",
-            MissingReason::RequiredProducerFailed => "required producer failed and is out of attempts",
+            MissingReason::RequiredProducerFailed => {
+                "required producer failed and is out of attempts"
+            }
             MissingReason::RequiredProducerCancelled => "required producer was cancelled",
             MissingReason::Escalated => "required producer escalated",
         }
@@ -168,10 +174,7 @@ impl Aggregation {
             }
             let satisfied: Vec<&WorkerOutput> = record.artifacts().iter().collect();
             for contract in contracts {
-                if satisfied
-                    .iter()
-                    .any(|output| output.name == *contract)
-                {
+                if satisfied.iter().any(|output| output.name == *contract) {
                     continue;
                 }
                 if !*required {
@@ -197,7 +200,10 @@ impl Aggregation {
                     ),
                 ));
             }
-            if matches!(record.action(), crate::tasks::contract::RecoveryAction::Escalate) && *required
+            if matches!(
+                record.action(),
+                crate::tasks::contract::RecoveryAction::Escalate
+            ) && *required
             {
                 missing.push(gap(
                     task_id.clone(),

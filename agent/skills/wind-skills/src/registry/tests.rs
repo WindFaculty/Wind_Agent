@@ -201,14 +201,15 @@ fn staging_a_beta_cannot_walk_past_a_disable_either() {
     install(&mut registry, "1.0.0", 1);
     registry.disable("demo", 2, "operator").unwrap();
 
-    let error = registry
-        .stage_beta(&base_manifest("demo"), 3)
-        .unwrap_err();
+    let error = registry.stage_beta(&base_manifest("demo"), 3).unwrap_err();
     assert!(
         matches!(&error, SkillError::IllegalState { detail, .. } if detail.contains("disabled")),
         "beta staging walked past a disable: {error:?}"
     );
-    assert_eq!(registry.get("demo").unwrap().status, InstallationStatus::Disabled);
+    assert_eq!(
+        registry.get("demo").unwrap().status,
+        InstallationStatus::Disabled
+    );
 }
 
 #[test]
@@ -227,7 +228,10 @@ fn a_newer_version_cannot_be_installed_over_a_disabled_record_either() {
         "an upgrade walked past a disable: {error:?}"
     );
     assert_eq!(registry.get("demo").unwrap().version, "1.0.0");
-    assert_eq!(registry.get("demo").unwrap().status, InstallationStatus::Disabled);
+    assert_eq!(
+        registry.get("demo").unwrap().status,
+        InstallationStatus::Disabled
+    );
 }
 
 #[test]
@@ -244,7 +248,12 @@ fn rollback_does_not_resurrect_a_version_into_an_unreachable_disabled_record() {
     registry.disable("demo", 3, "operator").unwrap();
     registry.rollback("demo", "1.0.0", 4).unwrap();
     assert_eq!(
-        registry.history().iter().find(|e| e.version == "2.0.0").unwrap().status,
+        registry
+            .history()
+            .iter()
+            .find(|e| e.version == "2.0.0")
+            .unwrap()
+            .status,
         InstallationStatus::Disabled,
         "the disabled record never reached history"
     );

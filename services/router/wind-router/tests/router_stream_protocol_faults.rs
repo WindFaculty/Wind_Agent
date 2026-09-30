@@ -88,7 +88,11 @@ fn a_malformed_data_frame_fails_without_being_retried() {
     assert_eq!(observed.state, RequestState::Failed, "{observed:?}");
     assert_eq!(hits, 1, "a broken frame is not replayed elsewhere");
     let error = observed.error.expect("typed error");
-    assert_eq!(error.kind, wind_model::ProviderErrorKind::MalformedResponse, "{error:?}");
+    assert_eq!(
+        error.kind,
+        wind_model::ProviderErrorKind::MalformedResponse,
+        "{error:?}"
+    );
 }
 
 /// A provider that reports an error *in band*, after content has started, is
@@ -258,10 +262,7 @@ fn every_malformed_stream_terminates() {
             observed.error.is_some() || observed.final_response.is_some(),
             "{label} ended with neither a response nor a typed error: {observed:?}"
         );
-        assert!(
-            hits >= 1,
-            "{label} never reached the provider at all"
-        );
+        assert!(hits >= 1, "{label} never reached the provider at all");
     }
 }
 
@@ -292,8 +293,7 @@ fn a_stream_that_started_is_never_replayed_on_another_credential() {
         let (observed, hits) = drive(label, mode);
         if observed.state == RequestState::Failed {
             assert_eq!(
-                hits,
-                1,
+                hits, 1,
                 "{label} emitted text and then failed; it must not be replayed: {observed:?}"
             );
         }

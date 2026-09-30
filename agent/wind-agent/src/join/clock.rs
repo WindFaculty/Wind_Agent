@@ -114,7 +114,10 @@ mod tests {
         // Two children dispatched at 0. One is slow but alive; the other has
         // gone quiet. A single total clock would wait for both and kill neither.
         let clock = JoinClock::new(0, JoinTimeouts::new(Some(10_000), Some(1_000)));
-        let in_flight = vec![InFlight::new(task("tsk_live"), 0), InFlight::new(task("tsk_stuck"), 0)];
+        let in_flight = vec![
+            InFlight::new(task("tsk_live"), 0),
+            InFlight::new(task("tsk_stuck"), 0),
+        ];
         assert!(clock.due(&in_flight, 999).is_empty());
         let due = clock.due(&in_flight, 1_000);
         assert_eq!(due.len(), 2);
@@ -132,7 +135,10 @@ mod tests {
         assert!(clock.due(&in_flight, 9_999).is_empty());
         assert_eq!(
             clock.due(&in_flight, 10_000),
-            vec![(task("tsk_slow"), KillReason::RunTimeout { limit_ms: 10_000 })]
+            vec![(
+                task("tsk_slow"),
+                KillReason::RunTimeout { limit_ms: 10_000 }
+            )]
         );
     }
 

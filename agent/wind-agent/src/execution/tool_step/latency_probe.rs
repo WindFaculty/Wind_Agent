@@ -206,10 +206,7 @@ fn read_batch(n: usize) -> Vec<ModelToolCall> {
 }
 
 /// Runs one batch to completion and reports how long it took.
-fn measure(
-    dispatch: &SleepingDispatch,
-    calls: &[ModelToolCall],
-) -> (Duration, ToolBatchState) {
+fn measure(dispatch: &SleepingDispatch, calls: &[ModelToolCall]) -> (Duration, ToolBatchState) {
     let (elapsed, state) = measure_with_gate(dispatch, calls, None);
     (elapsed, state)
 }
@@ -326,10 +323,7 @@ impl crate::ports::turn_repository::TurnRepository for ProbeRepository {
     ) -> Result<Vec<crate::ports::turn_repository::TurnMessage>, RuntimeError> {
         unimplemented!("the probe never reads history")
     }
-    fn tool_calls_for_turn(
-        &self,
-        _turn_id: &TurnId,
-    ) -> Result<Vec<ModelToolCall>, RuntimeError> {
+    fn tool_calls_for_turn(&self, _turn_id: &TurnId) -> Result<Vec<ModelToolCall>, RuntimeError> {
         unimplemented!("the probe never re-reads tool calls")
     }
     fn tool_calls_for_request(
@@ -558,7 +552,11 @@ fn an_effectful_call_invalidates_the_read_cache_in_order() {
     let dispatch = SleepingDispatch::new(Duration::from_millis(1));
     let calls = vec![
         call("tl_first", "read_file", json!({"path": "src/a.rs"})),
-        call("tl_write", "write_file", json!({"path": "src/a.rs", "content": "x"})),
+        call(
+            "tl_write",
+            "write_file",
+            json!({"path": "src/a.rs", "content": "x"}),
+        ),
         // Identical to the first call. The write between them makes this a
         // fresh read, not a duplicate.
         call("tl_again", "read_file", json!({"path": "src/a.rs"})),
@@ -592,11 +590,11 @@ impl ObserveBeforeMutateGate {
 }
 
 impl crate::ports::mutation_gate::MutationGatePort for ObserveBeforeMutateGate {
-    fn gate(
-        &self,
-        request: &MutationGateRequest,
-    ) -> Result<MutationVerdict, RuntimeError> {
-        self.seen.lock().expect("gate requests").push(request.clone());
+    fn gate(&self, request: &MutationGateRequest) -> Result<MutationVerdict, RuntimeError> {
+        self.seen
+            .lock()
+            .expect("gate requests")
+            .push(request.clone());
         // The real gate's FreshHash requirement: the runtime must know the
         // target's current content, which only a prior read can supply.
         if request.observed && request.observed_hash.is_some() {
@@ -634,11 +632,7 @@ fn a_mutation_is_adjudicated_against_a_read_from_the_same_batch() {
     let (_, state) = measure_with_gate(&dispatch, &calls, Some(&gate));
 
     let requests = gate.seen();
-    assert_eq!(
-        requests.len(),
-        1,
-        "only the mutation is adjudicated"
-    );
+    assert_eq!(requests.len(), 1, "only the mutation is adjudicated");
     assert!(
         requests[0].observed && requests[0].observed_hash.is_some(),
         "the gate was asked about a target it had never seen read, so the \

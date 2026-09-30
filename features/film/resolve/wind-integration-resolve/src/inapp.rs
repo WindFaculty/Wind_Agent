@@ -622,15 +622,36 @@ mod tests {
     fn the_embedded_bridge_serves_the_editing_pipeline() {
         let registered: Vec<&str> = BRIDGE_SCRIPT
             .lines()
-            .filter_map(|line| line.trim().strip_prefix("@op(\"").map(|rest| {
-                rest.split('"').next().unwrap_or_default()
-            }))
+            .filter_map(|line| {
+                line.trim()
+                    .strip_prefix("@op(\"")
+                    .map(|rest| rest.split('"').next().unwrap_or_default())
+            })
             .collect();
         for op in [
-            "list_ops", "import", "append", "timeline_list", "timeline_use", "timeline_export",
-            "timeline_import", "track_add", "items", "item_set", "item_set_many", "item_delete",
-            "color_graph", "color_cdl", "color_lut", "add_marker", "marker_list", "render_formats",
-            "render_start", "render_status", "render_stop", "still_export", "timeline_from_clips",
+            "list_ops",
+            "import",
+            "append",
+            "timeline_list",
+            "timeline_use",
+            "timeline_export",
+            "timeline_import",
+            "track_add",
+            "items",
+            "item_set",
+            "item_set_many",
+            "item_delete",
+            "color_graph",
+            "color_cdl",
+            "color_lut",
+            "add_marker",
+            "marker_list",
+            "render_formats",
+            "render_start",
+            "render_status",
+            "render_stop",
+            "still_export",
+            "timeline_from_clips",
         ] {
             assert!(
                 registered.contains(&op),

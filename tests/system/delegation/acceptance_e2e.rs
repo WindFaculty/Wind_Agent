@@ -1,4 +1,4 @@
-﻿//! WA04 acceptance: the end-to-end delegation run (M6).
+//! WA04 acceptance: the end-to-end delegation run (M6).
 //!
 //! Everything below is the composition root, the real storage, the real
 //! `DelegationWriter`, the real `SqliteBudgetLedger`, the real
@@ -382,8 +382,7 @@ impl SubAgentTurn for BlockingTurn {
         SubAgentOutcome::Succeeded {
             artifacts: vec![WorkerOutput {
                 name: format!("raw-{}", id.as_str()),
-                artifact_id: wind_kernel::ArtifactId::new(format!("art_{}", id.as_str()))
-                    .unwrap(),
+                artifact_id: wind_kernel::ArtifactId::new(format!("art_{}", id.as_str())).unwrap(),
                 kind: "patch".to_string(),
                 content_hash: format!("hash-{}", id.as_str()),
                 bytes: 1,
@@ -562,7 +561,10 @@ fn acceptance_two_children_run_concurrently_and_each_land_one_record() {
     // turns, and checking the ids rather than a count is what stops the parent's
     // turn from standing in for a child.
     assert!(
-        turn.wait_for_together(&[task("tsk_child_a"), task("tsk_child_b")], Duration::from_secs(30)),
+        turn.wait_for_together(
+            &[task("tsk_child_a"), task("tsk_child_b")],
+            Duration::from_secs(30)
+        ),
         "the two children were never inside their turns at the same time; saw {:?}",
         turn.inside_now()
     );
@@ -620,8 +622,7 @@ fn acceptance_two_children_run_concurrently_and_each_land_one_record() {
         // was retried carries a higher one, and the claim is that the record and
         // the assignment agree.
         assert_eq!(
-            landed.generation,
-            assignment.generation,
+            landed.generation, assignment.generation,
             "{id}'s record is at the generation its assignment was issued under"
         );
         assert!(!landed.fenced, "{id}'s own result was accepted: {landed:?}");
@@ -653,14 +654,32 @@ fn acceptance_two_children_run_concurrently_and_each_land_one_record() {
 
 fn plan_for(session: SessionId) -> DelegationPlan {
     use wind_runtime::delegation::ChildPlan;
-    let parent = ChildPlan::new(task("tsk_parent"), WorkerRole::Integrator, "integrate the fan-out")
-        .budgeted(BudgetAmount::new(20, 20, 20_000), BudgetAmount::ZERO);
-    let child_a = ChildPlan::new(task("tsk_child_a"), WorkerRole::Implementer, "write the change")
-        .child_of(task("tsk_parent"))
-        .budgeted(BudgetAmount::new(4, 4, 4_000), BudgetAmount::new(2, 2, 2_000));
-    let child_b = ChildPlan::new(task("tsk_child_b"), WorkerRole::Verifier, "check the change")
-        .child_of(task("tsk_parent"))
-        .budgeted(BudgetAmount::new(4, 4, 4_000), BudgetAmount::new(2, 2, 2_000));
+    let parent = ChildPlan::new(
+        task("tsk_parent"),
+        WorkerRole::Integrator,
+        "integrate the fan-out",
+    )
+    .budgeted(BudgetAmount::new(20, 20, 20_000), BudgetAmount::ZERO);
+    let child_a = ChildPlan::new(
+        task("tsk_child_a"),
+        WorkerRole::Implementer,
+        "write the change",
+    )
+    .child_of(task("tsk_parent"))
+    .budgeted(
+        BudgetAmount::new(4, 4, 4_000),
+        BudgetAmount::new(2, 2, 2_000),
+    );
+    let child_b = ChildPlan::new(
+        task("tsk_child_b"),
+        WorkerRole::Verifier,
+        "check the change",
+    )
+    .child_of(task("tsk_parent"))
+    .budgeted(
+        BudgetAmount::new(4, 4, 4_000),
+        BudgetAmount::new(2, 2, 2_000),
+    );
     // No data edge parent -> child: an integrator outlives the children it
     // forked, and a required edge would make each child wait for a parent that
     // is itself waiting for them.
@@ -806,7 +825,10 @@ fn acceptance_parent_completes_only_through_verify_on_raw_artifacts() {
         .expect("dispatch")
         .expect("the parent is dispatchable");
     assert_eq!(parent_assignment.task_id, task("tsk_parent"));
-    assert_eq!(scheduler.state_of(&task("tsk_parent")), Some(TaskState::Running));
+    assert_eq!(
+        scheduler.state_of(&task("tsk_parent")),
+        Some(TaskState::Running)
+    );
     assert!(
         scheduler.ready_queue().contains(&task("tsk_child_a")),
         "the children are still queued for the join: {:?}",
@@ -821,7 +843,8 @@ fn acceptance_parent_completes_only_through_verify_on_raw_artifacts() {
         ],
     )
     .with_width(2);
-    let mut join = ParentJoin::new(&scheduler, spec, 1_000).expect("the join accepts a RUNNING parent");
+    let mut join =
+        ParentJoin::new(&scheduler, spec, 1_000).expect("the join accepts a RUNNING parent");
 
     let spawned = join.spawn(&mut scheduler, 1_100).expect("spawn");
     let wind_agent::join::JoinStep::Spawn(spawned) = spawned else {
@@ -832,8 +855,14 @@ fn acceptance_parent_completes_only_through_verify_on_raw_artifacts() {
         2,
         "both children were handed out at once, which is the fan-out"
     );
-    let a = join.assignment_of(&scheduler, &task("tsk_child_a")).unwrap().clone();
-    let b = join.assignment_of(&scheduler, &task("tsk_child_b")).unwrap().clone();
+    let a = join
+        .assignment_of(&scheduler, &task("tsk_child_a"))
+        .unwrap()
+        .clone();
+    let b = join
+        .assignment_of(&scheduler, &task("tsk_child_b"))
+        .unwrap()
+        .clone();
 
     // Each child reports a DIFFERENT artifact, so the verifier check is about
     // which content reached it.
@@ -848,7 +877,9 @@ fn acceptance_parent_completes_only_through_verify_on_raw_artifacts() {
     // says so. See `join/parent.rs` — the join no longer writes this row.
     report_parent(&mut scheduler, "tsk_parent", 1_350);
 
-    let step = join.tick(&mut scheduler, 1_400).expect("the round is finished");
+    let step = join
+        .tick(&mut scheduler, 1_400)
+        .expect("the round is finished");
     let wind_agent::join::JoinStep::AwaitVerification(input) = step else {
         panic!("a finished round asks for verification, got {step:?}");
     };
@@ -932,16 +963,21 @@ fn acceptance_parent_completes_only_through_verify_on_raw_artifacts() {
         .assignment_of(&scheduler, &task("tsk_child_a"))
         .unwrap()
         .clone();
-    join.submit(&mut scheduler, &worker_result(&c, "raw-c", WorkerStatus::Succeeded), 1_200)
-        .expect("child a reports");
-    join.tick(&mut scheduler, 1_300).expect("the round is finished");
+    join.submit(
+        &mut scheduler,
+        &worker_result(&c, "raw-c", WorkerStatus::Succeeded),
+        1_200,
+    )
+    .expect("child a reports");
+    join.tick(&mut scheduler, 1_300)
+        .expect("the round is finished");
     let rejected = join
         .finish(
             &mut scheduler,
-            Ok(wind_agent::join::parse_verdict(
-                "answer=FAILED; reason=the patch does not build",
-            )
-            .expect("the verdict parses")),
+            Ok(
+                wind_agent::join::parse_verdict("answer=FAILED; reason=the patch does not build")
+                    .expect("the verdict parses"),
+            ),
             1_400,
         )
         .expect("a failed verdict is a rejection, not an escalation");
@@ -1018,7 +1054,11 @@ fn assert_raw_artifacts_present(input: &VerifierInput, expected: &[&str]) {
     }
 }
 
-fn worker_result(assignment: &wind_agent::Assignment, name: &str, status: WorkerStatus) -> WorkerResult {
+fn worker_result(
+    assignment: &wind_agent::Assignment,
+    name: &str,
+    status: WorkerStatus,
+) -> WorkerResult {
     WorkerResult {
         assignment_id: assignment.assignment_id.clone(),
         task_id: assignment.task_id.clone(),
@@ -1042,12 +1082,8 @@ fn worker_result(assignment: &wind_agent::Assignment, name: &str, status: Worker
 /// A second scheduler for the rejection half of property 3, built the same way
 /// the first was and with its parent dispatched.
 fn scheduler_reopened() -> Scheduler {
-    let mut scheduler = Scheduler::try_new(
-        fanout_dag("tsk_parent", &["tsk_child_a"]),
-        pool(2),
-        9,
-    )
-    .expect("config passes the deployment gate");
+    let mut scheduler = Scheduler::try_new(fanout_dag("tsk_parent", &["tsk_child_a"]), pool(2), 9)
+        .expect("config passes the deployment gate");
     scheduler
         .dispatch(1_000)
         .expect("dispatch")
@@ -1117,7 +1153,11 @@ fn acceptance_durable_delegation_rows_survive_a_host_restart() {
             "WA04-A4-PLAN",
         )
         .expect("the host accepted the delegation plan");
-    assert_eq!(accepted["epoch"].as_u64().unwrap_or(0) > 0, true, "{accepted}");
+    assert_eq!(
+        accepted["epoch"].as_u64().unwrap_or(0) > 0,
+        true,
+        "{accepted}"
+    );
     assert_eq!(
         accepted["dispatched"].as_array().map(|v| v.len()),
         Some(2),
@@ -1127,7 +1167,11 @@ fn acceptance_durable_delegation_rows_survive_a_host_restart() {
     // Read the view back over the pipe until both children have a durable
     // record. This is the same call a desktop client would make.
     let view = wait_for_records(&mut client, &session.session_id, 2);
-    assert_eq!(view["occupancy"].as_u64(), Some(0), "the pool drained: {view}");
+    assert_eq!(
+        view["occupancy"].as_u64(),
+        Some(0),
+        "the pool drained: {view}"
+    );
 
     // The host is KILLED, not shut down: the acceptance is about surviving an
     // abrupt stop, not a graceful one.
@@ -1233,9 +1277,7 @@ fn wait_for_records(
             .map(|tasks| {
                 tasks
                     .iter()
-                    .map(|task| {
-                        task["results"].as_array().map(|r| r.len()).unwrap_or(0)
-                    })
+                    .map(|task| task["results"].as_array().map(|r| r.len()).unwrap_or(0))
                     .sum()
             })
             .unwrap_or(0);
@@ -1268,9 +1310,12 @@ fn acceptance_a_fenced_worker_cannot_corrupt_the_winner() {
     let runtime = open_runtime(dir.path(), "g04-no-verify");
     let session = start_session(&runtime, dir.path(), "WA04-A5");
 
-    let delegation =
-        DelegationRuntime::open(Arc::clone(&runtime), plan_for(session.clone()), config(dir.path(), 1))
-            .expect("open the delegation runtime");
+    let delegation = DelegationRuntime::open(
+        Arc::clone(&runtime),
+        plan_for(session.clone()),
+        config(dir.path(), 1),
+    )
+    .expect("open the delegation runtime");
 
     // One worker, inside its turn, while the test expires its lease. The turn
     // blocks until it has been entered, so the expiry lands on a LIVE holder.
@@ -1348,9 +1393,7 @@ fn acceptance_a_fenced_worker_cannot_corrupt_the_winner() {
     );
     let held = non_released_assignments(&delegation);
     assert!(
-        held
-            .iter()
-            .all(|(_, state)| state == "FENCED"),
+        held.iter().all(|(_, state)| state == "FENCED"),
         "the fenced assignment stays FENCED in the durable row, and nothing \
          else is still leased: {held:?}"
     );
@@ -1371,9 +1414,12 @@ fn acceptance_a_stale_epoch_result_is_refused_through_the_durable_inbox() {
     let runtime = open_runtime(dir.path(), "g04-no-verify");
     let session = start_session(&runtime, dir.path(), "WA04-A5B");
 
-    let delegation =
-        DelegationRuntime::open(Arc::clone(&runtime), plan_for(session.clone()), config(dir.path(), 2))
-            .expect("open the delegation runtime");
+    let delegation = DelegationRuntime::open(
+        Arc::clone(&runtime),
+        plan_for(session.clone()),
+        config(dir.path(), 2),
+    )
+    .expect("open the delegation runtime");
     let current_epoch = delegation.epoch();
     assert!(current_epoch >= 1, "a fresh scheduler reports at least 1");
 
@@ -1394,16 +1440,12 @@ fn acceptance_a_stale_epoch_result_is_refused_through_the_durable_inbox() {
     };
     let payload = serde_json::to_string(&stale).unwrap();
     let written = delegation.storage().commit(move |tx| {
-        wind_runtime::delegation_inbox_append(
-            tx,
-            &child,
-            1,
-            current_epoch - 1,
-            &payload,
-            1_000,
-        )
+        wind_runtime::delegation_inbox_append(tx, &child, 1, current_epoch - 1, &payload, 1_000)
     });
-    assert!(written.expect("the inbox accepts the row"), "the row landed");
+    assert!(
+        written.expect("the inbox accepts the row"),
+        "the row landed"
+    );
 
     // The epoch is stored, and it is the one the writer ran under.
     let stored = delegation.storage().read(|conn| {
@@ -1415,7 +1457,10 @@ fn acceptance_a_stale_epoch_result_is_refused_through_the_durable_inbox() {
             .query_row([], |row| row.get::<_, Option<i64>>(0))
             .map_err(wind_runtime::StorageError::from)
     });
-    assert_eq!(stored.expect("read the epoch"), Some((current_epoch - 1) as i64));
+    assert_eq!(
+        stored.expect("read the epoch"),
+        Some((current_epoch - 1) as i64)
+    );
 
     // A tick drains it. The stale epoch is refused BEFORE the generation CAS,
     // and the refusal is reported rather than swallowed.
@@ -1425,7 +1470,10 @@ fn acceptance_a_stale_epoch_result_is_refused_through_the_durable_inbox() {
         .iter()
         .find(|line| line.starts_with("worker_result"))
         .unwrap_or_else(|| {
-            panic!("the driver read the inbox and reported nothing: {:?}", report.inbox)
+            panic!(
+                "the driver read the inbox and reported nothing: {:?}",
+                report.inbox
+            )
         });
     assert!(
         applied.contains("STALE_EPOCH"),
@@ -1448,7 +1496,10 @@ fn acceptance_a_stale_epoch_result_is_refused_through_the_durable_inbox() {
                 .map_err(wind_runtime::StorageError::from)
         })
         .expect("count the backlog");
-    assert_eq!(pending, 0, "a row that can never succeed is not redelivered");
+    assert_eq!(
+        pending, 0,
+        "a row that can never succeed is not redelivered"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1477,14 +1528,20 @@ fn acceptance_budget_containment_and_usage_unknown_hold() {
                 .budgeted(BudgetAmount::new(4, 4, 4_000), BudgetAmount::ZERO),
             ChildPlan::new(task("tsk_kid_a"), WorkerRole::Implementer, "a")
                 .child_of(task("tsk_pay"))
-                .budgeted(BudgetAmount::new(2, 2, 2_000), BudgetAmount::new(2, 2, 2_000)),
+                .budgeted(
+                    BudgetAmount::new(2, 2, 2_000),
+                    BudgetAmount::new(2, 2, 2_000),
+                ),
             ChildPlan::new(task("tsk_kid_b"), WorkerRole::Implementer, "b")
                 .child_of(task("tsk_pay"))
-                .budgeted(BudgetAmount::new(3, 3, 3_000), BudgetAmount::new(3, 3, 3_000)),
+                .budgeted(
+                    BudgetAmount::new(3, 3, 3_000),
+                    BudgetAmount::new(3, 3, 3_000),
+                ),
         ],
     );
-    let delegation =
-        DelegationRuntime::open(Arc::clone(&runtime), plan, config(dir.path(), 3)).expect("open the runtime");
+    let delegation = DelegationRuntime::open(Arc::clone(&runtime), plan, config(dir.path(), 3))
+        .expect("open the runtime");
     // `tsk_kid_a` cannot report a trustworthy measurement; everything else
     // succeeds, so the pool sees a normal settlement too.
     delegation.set_turn(Arc::new(BudgetTurn {
@@ -1516,9 +1573,7 @@ fn acceptance_budget_containment_and_usage_unknown_hold() {
         .iter()
         .find(|(refused, _)| *refused == task("tsk_kid_b"))
         .unwrap_or_else(|| {
-            panic!(
-                "the child that could not be paid for was never refused: {refused:?}"
-            )
+            panic!("the child that could not be paid for was never refused: {refused:?}")
         });
     assert!(
         reason.contains("budget") || reason.contains("exhaust") || reason.contains("Exhausted"),
@@ -1599,7 +1654,6 @@ impl SubAgentTurn for BudgetTurn {
     }
 }
 
-
 // ---------------------------------------------------------------------------
 // The production turn body is wired to something that works
 // ---------------------------------------------------------------------------
@@ -1630,7 +1684,11 @@ fn acceptance_the_production_turn_body_runs_through_the_facade() {
             1,
         )
         .expect("the facade accepted the plan");
-    assert_eq!(outcome.epoch >= 1, true, "the plan is stamped with an epoch");
+    assert_eq!(
+        outcome.epoch >= 1,
+        true,
+        "the plan is stamped with an epoch"
+    );
     assert_eq!(outcome.dispatched, vec![task("tsk_prod")]);
     assert!(outcome.refused.is_empty(), "{:?}", outcome.refused);
 

@@ -144,11 +144,7 @@ fn export_definition() -> ToolDefinition {
         }),
         effect_class: EffectClass::IdempotentWrite,
         resources: vec![
-            ResourceRequirement::new(
-                BLEND_RESOURCE_KIND,
-                "{{blend_path}}",
-                ResourceScope::Shared,
-            ),
+            ResourceRequirement::new(BLEND_RESOURCE_KIND, "{{blend_path}}", ResourceScope::Shared),
             ResourceRequirement::new(
                 TARGET_RESOURCE_KIND,
                 "{{target_path}}",

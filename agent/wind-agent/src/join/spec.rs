@@ -124,7 +124,10 @@ impl fmt::Display for SpecError {
             SpecError::NoChildren => write!(f, "a parent must declare at least one child"),
             SpecError::ZeroWidth => write!(f, "max_in_flight must be at least 1"),
             SpecError::DuplicateChild(task) => {
-                write!(f, "{task} is in the roster twice; the index would not be a key")
+                write!(
+                    f,
+                    "{task} is in the roster twice; the index would not be a key"
+                )
             }
             SpecError::IdleAfterRun { idle_ms, run_ms } => write!(
                 f,
@@ -193,10 +196,9 @@ impl JoinSpec {
                 return Err(SpecError::DuplicateChild(child.task_id.clone()));
             }
         }
-        if let (Some(idle), Some(run)) = (
-            self.timeouts.idle_timeout_ms,
-            self.timeouts.run_timeout_ms,
-        ) {
+        if let (Some(idle), Some(run)) =
+            (self.timeouts.idle_timeout_ms, self.timeouts.run_timeout_ms)
+        {
             if idle > run {
                 return Err(SpecError::IdleAfterRun {
                     idle_ms: idle,
@@ -217,7 +219,10 @@ mod tests {
     }
 
     fn spec() -> JoinSpec {
-        JoinSpec::new(task("tsk_parent"), vec![ChildSlot::required(task("tsk_a"), vec![])])
+        JoinSpec::new(
+            task("tsk_parent"),
+            vec![ChildSlot::required(task("tsk_a"), vec![])],
+        )
     }
 
     #[test]

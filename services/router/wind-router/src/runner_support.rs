@@ -316,17 +316,12 @@ pub(crate) fn pool_unavailable_error(
 /// error without a status (a socket that died before the response) is a real
 /// answer of its own — newer, so it wins.
 pub(crate) fn worth_remembering(error: &GatewayError) -> bool {
-    !(error.exhausted
-        && error.error.http_status.is_none()
-        && error.error.provider_code.is_none())
+    !(error.exhausted && error.error.http_status.is_none() && error.error.provider_code.is_none())
 }
 
 /// Keep the cause the runner already holds, when the dispatch just reported a
 /// summary rather than a new failure. See [`worth_remembering`].
-pub(crate) fn remember_cause(
-    last_error: &mut Option<ProviderError>,
-    error: &GatewayError,
-) {
+pub(crate) fn remember_cause(last_error: &mut Option<ProviderError>, error: &GatewayError) {
     if worth_remembering(error) || last_error.is_none() {
         *last_error = Some(error.error.clone());
     }

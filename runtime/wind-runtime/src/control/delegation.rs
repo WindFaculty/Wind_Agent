@@ -157,7 +157,10 @@ pub(crate) fn get(runtime: &WindRuntime, request: &ControlRequest) -> Result<Val
 /// `delegation_cancel`: request cancellation of a worker tree. Signals; it does
 /// not transition. A task with a live worker stays non-terminal until that
 /// worker flushes its own record.
-pub(crate) fn cancel(runtime: &WindRuntime, request: &ControlRequest) -> Result<Value, RuntimeError> {
+pub(crate) fn cancel(
+    runtime: &WindRuntime,
+    request: &ControlRequest,
+) -> Result<Value, RuntimeError> {
     let session_id = crate::control::contract::task_id(request)?;
     let root: TaskId = request
         .payload

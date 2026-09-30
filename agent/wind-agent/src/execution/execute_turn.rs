@@ -10,12 +10,12 @@
 //! sequence and the public report types.
 
 use crate::completion::CompletionOutput;
+use crate::domain::state::TurnState;
 use crate::error::AgentError;
 use crate::events::EventPointer;
 use crate::facade::AgentRuntime;
 use crate::ports::context_port::ContextStepState;
 use crate::ports::model_port::{AttemptSummary, ModelStreamConsumer};
-use crate::domain::state::TurnState;
 use std::time::Instant;
 use wind_kernel::{CorrelationId, TurnId};
 use wind_model::domain::{CancelToken, RequestTimeouts, ToolSchema, Usage};

@@ -39,7 +39,11 @@ fn every_phase_move_is_legal_in_the_real_table() {
 #[test]
 fn every_child_succeeded_is_still_not_completion() {
     let (mut scheduler, mut join) = joined(
-        running_parent(graph("tsk_parent", &["tsk_a", "tsk_b", "tsk_c"]), "tsk_parent", 0),
+        running_parent(
+            graph("tsk_parent", &["tsk_a", "tsk_b", "tsk_c"]),
+            "tsk_parent",
+            0,
+        ),
         spec(
             "tsk_parent",
             vec![
@@ -53,11 +57,7 @@ fn every_child_succeeded_is_still_not_completion() {
     let JoinStep::Spawn(_) = join.spawn(&mut scheduler, 0).unwrap() else {
         panic!("the first call must dispatch");
     };
-    for (child, output) in [
-        ("tsk_a", "out_a"),
-        ("tsk_b", "out_b"),
-        ("tsk_c", "out_c"),
-    ] {
+    for (child, output) in [("tsk_a", "out_a"), ("tsk_b", "out_b"), ("tsk_c", "out_c")] {
         let assignment = issued(&scheduler, &join, child);
         let step = join
             .submit(
@@ -89,10 +89,13 @@ fn a_join_only_attach_to_a_running_parent() {
         0,
     )
     .expect_err("a pending parent is not joining");
-    assert_eq!(error, JoinError::NotInPhase {
-        want: JoinPhase::Spawning,
-        got: JoinPhase::Finished,
-    });
+    assert_eq!(
+        error,
+        JoinError::NotInPhase {
+            want: JoinPhase::Spawning,
+            got: JoinPhase::Finished,
+        }
+    );
 }
 
 /// The join does not write the parent's own row. It reaches its own `Verifying`
@@ -127,7 +130,11 @@ fn the_join_does_not_write_the_parents_own_state() {
 
     // So `finish` is refused, by the scheduler's own gate and not by the join's.
     let error = join
-        .finish(&mut scheduler, parse_verdict("answer=PASSED; reason=all good"), 20)
+        .finish(
+            &mut scheduler,
+            parse_verdict("answer=PASSED; reason=all good"),
+            20,
+        )
         .expect_err("the parent is not VERIFYING, so it may not be completed");
     assert!(matches!(error, JoinError::Scheduler(_)), "{error:?}");
 
@@ -138,11 +145,18 @@ fn the_join_does_not_write_the_parents_own_state() {
         Some(TaskState::Verifying)
     );
     assert_eq!(
-        join.finish(&mut scheduler, parse_verdict("answer=PASSED; reason=all good"), 40)
-            .unwrap(),
+        join.finish(
+            &mut scheduler,
+            parse_verdict("answer=PASSED; reason=all good"),
+            40
+        )
+        .unwrap(),
         JoinStep::Completed
     );
-    assert_eq!(scheduler.state_of(&task("tsk_parent")), Some(TaskState::Completed));
+    assert_eq!(
+        scheduler.state_of(&task("tsk_parent")),
+        Some(TaskState::Completed)
+    );
 }
 
 /// `finish` before the children are in is refused, and the parent is not
@@ -158,7 +172,11 @@ fn a_verdict_arriving_early_is_refused_not_honoured() {
     );
     let _ = join.spawn(&mut scheduler, 0).unwrap();
     let error = join
-        .finish(&mut scheduler, parse_verdict("answer=PASSED; reason=all good"), 10)
+        .finish(
+            &mut scheduler,
+            parse_verdict("answer=PASSED; reason=all good"),
+            10,
+        )
         .expect_err("the parent is not verifying yet");
     assert_eq!(
         error,
@@ -196,12 +214,18 @@ fn two_joins_borrow_the_same_scheduler_without_corrupting_each_other() {
     }
     let (left, mut left_join) = joined(
         scheduler,
-        spec("tsk_left", vec![required_child("tsk_left_a", &["out_left"])]),
+        spec(
+            "tsk_left",
+            vec![required_child("tsk_left_a", &["out_left"])],
+        ),
         0,
     );
     let (mut sched, mut right_join) = joined(
         left,
-        spec("tsk_right", vec![required_child("tsk_right_a", &["out_right"])]),
+        spec(
+            "tsk_right",
+            vec![required_child("tsk_right_a", &["out_right"])],
+        ),
         0,
     );
 
@@ -247,7 +271,10 @@ fn two_joins_borrow_the_same_scheduler_without_corrupting_each_other() {
         sched.state_of(&task("tsk_right_a")),
         Some(TaskState::Verifying)
     );
-    assert_eq!(sched.state_of(&task("tsk_left_a")), Some(TaskState::Verifying));
+    assert_eq!(
+        sched.state_of(&task("tsk_left_a")),
+        Some(TaskState::Verifying)
+    );
     assert_eq!(left_join.aggregation().artifact_count(), 1);
     assert_eq!(right_join.aggregation().artifact_count(), 1);
     assert_eq!(
@@ -299,7 +326,11 @@ fn an_absent_optional_producer_is_tolerated_and_a_required_one_is_not() {
     let JoinStep::Spawn(batch) = join.spawn(&mut scheduler, 0).unwrap() else {
         panic!("the first call must dispatch");
     };
-    assert_eq!(batch.len(), 1, "the absent producer is not a task in the graph");
+    assert_eq!(
+        batch.len(),
+        1,
+        "the absent producer is not a task in the graph"
+    );
     let assignment = issued(&scheduler, &join, "tsk_a");
     let step = join
         .submit(
@@ -339,15 +370,21 @@ fn a_child_that_answers_reports_while_another_still_stall_does() {
     // so the join keeps waiting rather than killing the sibling that answered.
     let a = issued(&scheduler, &join, "tsk_a");
     let step = join
-        .submit(&mut scheduler, &succeeded(&a, vec![artifact("out_a", 5)]), 900)
+        .submit(
+            &mut scheduler,
+            &succeeded(&a, vec![artifact("out_a", 5)]),
+            900,
+        )
         .unwrap();
     assert_eq!(step, JoinStep::Waiting);
     let step = join.tick(&mut scheduler, 1_800).unwrap();
     assert_eq!(step, JoinStep::Waiting);
     let step = join.tick(&mut scheduler, 10_100).unwrap();
     let JoinStep::Escalate { reason } = step else {
-        panic!("the stalled child is a collateral casualty with no fatal sibling: \
-                it must escalate, not be attributed to the sibling that answered");
+        panic!(
+            "the stalled child is a collateral casualty with no fatal sibling: \
+                it must escalate, not be attributed to the sibling that answered"
+        );
     };
     assert!(reason.contains("tsk_b"), "{reason}");
     assert!(reason.contains("RUN_TIMEOUT"), "{reason}");
@@ -367,8 +404,10 @@ fn a_timeout_is_unknown_and_voids_what_the_child_had() {
     let _ = join.spawn(&mut scheduler, 0).unwrap();
     let step = join.tick(&mut scheduler, 500).unwrap();
     let JoinStep::Escalate { reason } = step else {
-        panic!("a required child that went silent must escalate, not be reported as a \
-                failure it never claimed");
+        panic!(
+            "a required child that went silent must escalate, not be reported as a \
+                failure it never claimed"
+        );
     };
     assert!(reason.contains("tsk_a"), "{reason}");
     let record = join

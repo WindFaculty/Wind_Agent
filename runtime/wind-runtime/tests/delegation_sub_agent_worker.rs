@@ -36,9 +36,8 @@ use wind_agent::{BudgetAmount, SchedulerConfig, TaskState, WorkerRole, WorkerSta
 use wind_fixtures::{DeterministicIds, FakeClock};
 use wind_kernel::{SessionId, TaskId};
 use wind_runtime::delegation::{
-    AgentLoopTurn, ChildPlan, ContextIsolation, DelegationConfig, DelegationError,
-    DelegationPlan, DelegationRuntime, RolePolicy, SubAgentOutcome, SubAgentRequest, SubAgentTurn,
-    SPAWN_SUBAGENT,
+    AgentLoopTurn, ChildPlan, ContextIsolation, DelegationConfig, DelegationError, DelegationPlan,
+    DelegationRuntime, RolePolicy, SubAgentOutcome, SubAgentRequest, SubAgentTurn, SPAWN_SUBAGENT,
 };
 use wind_runtime::{
     AgentSettings, Clock, CostRoutingSettings, GatewaySettings, IdSource, LoggingMode,
@@ -185,7 +184,11 @@ fn child(id: &str, role: WorkerRole, goal: &str) -> ChildPlan {
     ChildPlan::new(task(id), role, goal)
 }
 
-fn open(harness: &Harness, plan: DelegationPlan, config: DelegationConfig) -> Arc<DelegationRuntime> {
+fn open(
+    harness: &Harness,
+    plan: DelegationPlan,
+    config: DelegationConfig,
+) -> Arc<DelegationRuntime> {
     DelegationRuntime::open(Arc::clone(&harness.runtime), plan, config)
         .unwrap_or_else(|error| panic!("delegation runtime opens: {error}"))
 }
@@ -219,10 +222,7 @@ impl Observed {
             if remaining.is_zero() {
                 return false;
             }
-            let (next, _) = self
-                .entered_signal
-                .wait_timeout(guard, remaining)
-                .unwrap();
+            let (next, _) = self.entered_signal.wait_timeout(guard, remaining).unwrap();
             guard = next;
         }
         true
@@ -375,7 +375,10 @@ fn m3_a_production_turn_runs_the_coding_loop_and_lands_one_record() {
 
     let ticket = &report.dispatched[0];
     let row = runtime
-        .worker_result(&ticket.assignment.assignment_id, ticket.assignment.generation)
+        .worker_result(
+            &ticket.assignment.assignment_id,
+            ticket.assignment.generation,
+        )
         .expect("read the terminal record")
         .expect("a worker turn always lands exactly one record");
     assert!(!row.fenced, "the only writer was the accepted one: {row:?}");
@@ -387,7 +390,10 @@ fn m3_a_production_turn_runs_the_coding_loop_and_lands_one_record() {
     assert_eq!(result_rows(&runtime), 1);
     // A success is a CLAIM, not an authority: integration verification is still
     // owed before the task may complete.
-    assert_eq!(runtime.task_state(&task("tsk_prod")), Some(TaskState::Verifying));
+    assert_eq!(
+        runtime.task_state(&task("tsk_prod")),
+        Some(TaskState::Verifying)
+    );
     assert_eq!(runtime.heartbeat_report(&task("tsk_prod")).is_some(), true);
 }
 
@@ -444,7 +450,10 @@ fn m3_two_workers_run_concurrently_and_each_land_exactly_one_record() {
     let mut statuses = Vec::new();
     for ticket in &report.dispatched {
         let row = runtime
-            .worker_result(&ticket.assignment.assignment_id, ticket.assignment.generation)
+            .worker_result(
+                &ticket.assignment.assignment_id,
+                ticket.assignment.generation,
+            )
             .expect("read the terminal record")
             .unwrap_or_else(|| panic!("{} landed no record", ticket.assignment.task_id));
         assert!(!row.fenced, "a live lease accepts its own result: {row:?}");
@@ -533,7 +542,10 @@ fn m3_the_heartbeat_keeps_the_lease_alive_from_a_different_thread() {
     );
 
     let row = runtime
-        .worker_result(&ticket.assignment.assignment_id, ticket.assignment.generation)
+        .worker_result(
+            &ticket.assignment.assignment_id,
+            ticket.assignment.generation,
+        )
         .expect("read the terminal record")
         .expect("a record exists");
     assert!(!row.fenced, "a renewed lease was never given up");
@@ -551,7 +563,10 @@ fn m3_a_cancelled_worker_flushes_a_record_and_releases_its_slot() {
         .budgeted(BudgetAmount::new(10, 10, 10_000), BudgetAmount::ZERO);
     let kid = child("tsk_kid", WorkerRole::Implementer, "work")
         .child_of(task("tsk_parent"))
-        .budgeted(BudgetAmount::new(2, 2, 2_000), BudgetAmount::new(1, 1, 1_000));
+        .budgeted(
+            BudgetAmount::new(2, 2, 2_000),
+            BudgetAmount::new(1, 1, 1_000),
+        );
     // No data edge: an integrator outlives the children it forked, so the child
     // has to be runnable while the parent is still running. That is also what
     // makes the parent's non-terminal window observable.
@@ -599,7 +614,10 @@ fn m3_a_cancelled_worker_flushes_a_record_and_releases_its_slot() {
     // The child has observed the cancel but has not acknowledged it yet.
     cancel_gate.wait(Duration::from_secs(10));
     assert!(
-        !runtime.task_state(&task("tsk_parent")).unwrap().is_terminal(),
+        !runtime
+            .task_state(&task("tsk_parent"))
+            .unwrap()
+            .is_terminal(),
         "the parent stays non-terminal until the whole tree acknowledges"
     );
     assert_eq!(
@@ -607,16 +625,18 @@ fn m3_a_cancelled_worker_flushes_a_record_and_releases_its_slot() {
         Some(TaskState::Running),
         "a cancel request is not a transition: the child still owes a record"
     );
-    assert!(runtime
-        .live_workers()
-        .contains(&task("tsk_kid")),
+    assert!(
+        runtime.live_workers().contains(&task("tsk_kid")),
         "the worker is still in the process of stopping"
     );
 
     // Wait for the child alone to finish.
     let deadline = Instant::now() + Duration::from_secs(20);
     while runtime.live_workers().contains(&task("tsk_kid")) {
-        assert!(Instant::now() < deadline, "the cancelled child never stopped");
+        assert!(
+            Instant::now() < deadline,
+            "the cancelled child never stopped"
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
 
@@ -632,7 +652,10 @@ fn m3_a_cancelled_worker_flushes_a_record_and_releases_its_slot() {
         !row.fenced,
         "a cancel leaves the lease alone so the final record is accepted: {row:?}"
     );
-    assert_eq!(runtime.task_state(&task("tsk_kid")), Some(TaskState::Cancelled));
+    assert_eq!(
+        runtime.task_state(&task("tsk_kid")),
+        Some(TaskState::Cancelled)
+    );
     assert_eq!(
         runtime.occupancy(),
         1,
@@ -640,7 +663,11 @@ fn m3_a_cancelled_worker_flushes_a_record_and_releases_its_slot() {
          only the parent's is still held"
     );
     assert!(
-        observed.teardowns.lock().unwrap().contains(&task("tsk_kid")),
+        observed
+            .teardowns
+            .lock()
+            .unwrap()
+            .contains(&task("tsk_kid")),
         "the sandbox teardown ran before the record was flushed"
     );
 
@@ -662,18 +689,21 @@ fn m3_cancel_propagates_to_a_child_of_a_child_and_stops() {
                 .budgeted(BudgetAmount::new(10, 10, 10_000), BudgetAmount::ZERO),
             child("tsk_mid", WorkerRole::Implementer, "mid")
                 .child_of(task("tsk_root"))
-                .budgeted(BudgetAmount::new(2, 2, 2_000), BudgetAmount::new(1, 1, 1_000)),
+                .budgeted(
+                    BudgetAmount::new(2, 2, 2_000),
+                    BudgetAmount::new(1, 1, 1_000),
+                ),
             child("tsk_leaf", WorkerRole::Verifier, "leaf")
                 .child_of(task("tsk_mid"))
-                .budgeted(BudgetAmount::new(2, 2, 2_000), BudgetAmount::new(1, 1, 1_000)),
+                .budgeted(
+                    BudgetAmount::new(2, 2, 2_000),
+                    BudgetAmount::new(1, 1, 1_000),
+                ),
         ],
     );
     let runtime = open(&harness, plan, config(&harness, 3));
     let observed = Arc::new(Observed::default());
-    runtime.set_turn(TestTurn::new(
-        Arc::clone(&observed),
-        cancel_aware_body(),
-    ));
+    runtime.set_turn(TestTurn::new(Arc::clone(&observed), cancel_aware_body()));
 
     let report = runtime.pump(runtime.now_ms()).expect("pump");
     assert_eq!(report.dispatched.len(), 3, "all three levels are live");
@@ -690,9 +720,14 @@ fn m3_cancel_propagates_to_a_child_of_a_child_and_stops() {
 
     // A second request finds nothing new. That is the stop condition, and it is
     // what keeps a cyclic durable graph from turning a cancel into a loop.
-    let again = runtime.cancel_subtree(&task("tsk_root")).expect("cancel again");
+    let again = runtime
+        .cancel_subtree(&task("tsk_root"))
+        .expect("cancel again");
     assert_eq!(again.requested.len(), 3, "no new tasks appeared");
-    assert!(again.requested.iter().all(|id| cancel.requested.contains(id)));
+    assert!(again
+        .requested
+        .iter()
+        .all(|id| cancel.requested.contains(id)));
 
     assert!(runtime.wait_idle(Duration::from_secs(30)));
     for id in ["tsk_root", "tsk_mid", "tsk_leaf"] {
@@ -715,7 +750,10 @@ fn m3_usage_unknown_holds_the_reservation_instead_of_releasing_it() {
         .budgeted(BudgetAmount::new(10, 10, 10_000), BudgetAmount::ZERO);
     let kid = child("tsk_spender", WorkerRole::Implementer, "spend")
         .child_of(task("tsk_budget"))
-        .budgeted(BudgetAmount::new(4, 4, 4_000), BudgetAmount::new(4, 4, 4_000));
+        .budgeted(
+            BudgetAmount::new(4, 4, 4_000),
+            BudgetAmount::new(4, 4, 4_000),
+        );
     let plan = DelegationPlan::new(harness.session.clone(), vec![parent, kid]);
     let runtime = open(&harness, plan, config(&harness, 2));
     runtime.set_turn(TestTurn::new(Arc::new(Observed::default()), |_, _| {
@@ -757,7 +795,10 @@ fn m3_usage_unknown_holds_the_reservation_instead_of_releasing_it() {
         .find(|ticket| ticket.assignment.task_id == task("tsk_spender"))
         .expect("the child was dispatched");
     let row = runtime
-        .worker_result(&ticket.assignment.assignment_id, ticket.assignment.generation)
+        .worker_result(
+            &ticket.assignment.assignment_id,
+            ticket.assignment.generation,
+        )
         .expect("read the terminal record")
         .expect("a record exists");
     assert_eq!(
@@ -777,9 +818,7 @@ fn m3_a_role_may_only_spawn_when_it_opted_in_and_the_parent_granted_it() {
     let mut policies = BTreeMap::new();
     policies.insert(
         WorkerRole::Verifier,
-        RolePolicy::read_only()
-            .with_grants(["fs:read"])
-            .forked(),
+        RolePolicy::read_only().with_grants(["fs:read"]).forked(),
     );
     policies.insert(
         WorkerRole::Integrator,
@@ -805,7 +844,11 @@ fn m3_a_role_may_only_spawn_when_it_opted_in_and_the_parent_granted_it() {
     );
     root_grants.insert(
         task("tsk_strict_turn"),
-        vec!["fs:read".to_string(), "fs:write".to_string(), "admin".to_string()],
+        vec![
+            "fs:read".to_string(),
+            "fs:write".to_string(),
+            "admin".to_string(),
+        ],
     );
 
     let plan = DelegationPlan::new(
@@ -821,7 +864,9 @@ fn m3_a_role_may_only_spawn_when_it_opted_in_and_the_parent_granted_it() {
     config.role_policies = policies;
     config.root_grants = root_grants;
     let runtime = open(&harness, plan, config);
-    runtime.set_turn(TestTurn::new(Arc::new(Observed::default()), |_, _| succeeded()));
+    runtime.set_turn(TestTurn::new(Arc::new(Observed::default()), |_, _| {
+        succeeded()
+    }));
 
     runtime.pump(runtime.now_ms()).expect("pump");
     assert!(runtime.wait_idle(Duration::from_secs(30)));
@@ -850,7 +895,10 @@ fn m3_a_role_may_only_spawn_when_it_opted_in_and_the_parent_granted_it() {
     let grandchild = |id: &str, parent: &str| {
         ChildPlan::new(task(id), WorkerRole::Implementer, "forked")
             .child_of(task(parent))
-            .budgeted(BudgetAmount::new(2, 2, 2_000), BudgetAmount::new(1, 1, 1_000))
+            .budgeted(
+                BudgetAmount::new(2, 2, 2_000),
+                BudgetAmount::new(1, 1, 1_000),
+            )
     };
 
     // A role that opted in AND whose parent granted the capability: allowed.
@@ -932,7 +980,10 @@ fn m3_a_worker_fenced_mid_run_cannot_write_and_a_receipt_says_so() {
     assert!(runtime.wait_idle(Duration::from_secs(30)));
 
     let row = runtime
-        .worker_result(&ticket.assignment.assignment_id, ticket.assignment.generation)
+        .worker_result(
+            &ticket.assignment.assignment_id,
+            ticket.assignment.generation,
+        )
         .expect("read the terminal record")
         .expect("a refused result is still recorded, as evidence");
     assert!(
@@ -1034,19 +1085,26 @@ fn m3_the_lifetime_backstop_is_a_durable_count_and_zero_reservations_are_refused
         .budgeted(BudgetAmount::new(20, 20, 20_000), BudgetAmount::ZERO);
     let kid = child("tsk_life_kid", WorkerRole::Implementer, "one at a time")
         .child_of(task("tsk_life"))
-        .budgeted(BudgetAmount::new(2, 2, 2_000), BudgetAmount::new(2, 2, 2_000));
+        .budgeted(
+            BudgetAmount::new(2, 2, 2_000),
+            BudgetAmount::new(2, 2, 2_000),
+        );
     let plan = DelegationPlan::new(harness.session.clone(), vec![parent, kid]);
     let mut config = config(&harness, 2);
     config.max_children_per_parent = 1;
     config.role_policies.insert(
         WorkerRole::Integrator,
-        RolePolicy::read_only().with_grants([SPAWN_SUBAGENT]).spawning(),
+        RolePolicy::read_only()
+            .with_grants([SPAWN_SUBAGENT])
+            .spawning(),
     );
     config
         .root_grants
         .insert(task("tsk_life"), vec![SPAWN_SUBAGENT.to_string()]);
     let runtime = open(&harness, plan, config);
-    runtime.set_turn(TestTurn::new(Arc::new(Observed::default()), |_, _| succeeded()));
+    runtime.set_turn(TestTurn::new(Arc::new(Observed::default()), |_, _| {
+        succeeded()
+    }));
     runtime.pump(runtime.now_ms()).expect("pump");
     assert!(runtime.wait_idle(Duration::from_secs(30)));
 
@@ -1054,7 +1112,10 @@ fn m3_the_lifetime_backstop_is_a_durable_count_and_zero_reservations_are_refused
     // never trips a depth check. It does grow the durable `task_specs` rows,
     // and that is what the backstop counts.
     let grandchild = ChildPlan::new(task("tsk_life_grand"), WorkerRole::Implementer, "again")
-        .budgeted(BudgetAmount::new(2, 2, 2_000), BudgetAmount::new(2, 2, 2_000));
+        .budgeted(
+            BudgetAmount::new(2, 2, 2_000),
+            BudgetAmount::new(2, 2, 2_000),
+        );
     let refused = runtime
         .submit_child(&task("tsk_life"), grandchild)
         .expect_err("the lifetime cap refuses the second child");

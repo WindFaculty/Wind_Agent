@@ -51,8 +51,8 @@ fn empty_payload_reaches_validate_even_after_a_bare_deserialize() {
     // The seam, stated as a test: `serde` alone will not catch this. A caller
     // that skips `from_json_str` gets an envelope the schema rejects, and the
     // only thing standing between it and the wire is `.validate()`.
-    let envelope: CommandEnvelope =
-        serde_json::from_str(&empty_payload_json()).expect("bare deserialize does not enforce minProperties");
+    let envelope: CommandEnvelope = serde_json::from_str(&empty_payload_json())
+        .expect("bare deserialize does not enforce minProperties");
     let err = envelope
         .validate()
         .expect_err("validate() must still reject an empty payload");
@@ -87,7 +87,10 @@ fn populated_envelope_round_trips_without_drift() {
     // envelope is a fixed point -- otherwise the wire form drifts on every hop.
     let once = envelope.to_json_string().unwrap();
     let twice = round_tripped.to_json_string().unwrap();
-    assert_eq!(once, twice, "serialization must be a fixed point after one round trip");
+    assert_eq!(
+        once, twice,
+        "serialization must be a fixed point after one round trip"
+    );
 }
 
 #[test]

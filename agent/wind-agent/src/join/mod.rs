@@ -47,9 +47,9 @@ pub mod verdict;
 pub mod verifier;
 
 #[cfg(test)]
-mod harness;
-#[cfg(test)]
 mod arbitration_tests;
+#[cfg(test)]
+mod harness;
 #[cfg(test)]
 mod verifier_tests;
 

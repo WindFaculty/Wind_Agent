@@ -447,7 +447,10 @@ mod tests {
             "a revoked lesson must stay revoked"
         );
         assert_eq!(lesson.status, LessonStatus::Revoked);
-        assert_eq!(lesson.version, version_after_revoke, "a rejected demotion is not a state change");
+        assert_eq!(
+            lesson.version, version_after_revoke,
+            "a rejected demotion is not a state change"
+        );
         assert_eq!(lesson.deprecation_reason.as_deref(), Some("withdrawn"));
     }
 

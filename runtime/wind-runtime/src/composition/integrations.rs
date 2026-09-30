@@ -328,7 +328,9 @@ impl IntegrationRuntime {
             capability: plugin.capability.clone(),
             state: "UNAVAILABLE".to_string(),
             detail: reason,
-            executable: spec.as_ref().map(|spec| spec.executable.display().to_string()),
+            executable: spec
+                .as_ref()
+                .map(|spec| spec.executable.display().to_string()),
             executable_sha256: spec.as_ref().map(|spec| spec.expected_sha256.clone()),
             digest_pinned: spec.is_some(),
             plugin_pid: None,

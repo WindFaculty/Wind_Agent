@@ -207,7 +207,10 @@ fn round_trip(client: &BridgeClient, path: &std::path::Path) -> Result<(), Resol
     let name = items[0]["name"].as_str().unwrap_or("timeline").to_string();
     let document = HandoffTimeline::new(
         "wind_handoff",
-        FrameRate { rate: 24.0, drop_frame: false },
+        FrameRate {
+            rate: 24.0,
+            drop_frame: false,
+        },
         (1920, 1080),
     )
     .with_track(Track::new(&name, clips));
@@ -239,8 +242,16 @@ fn round_trip(client: &BridgeClient, path: &std::path::Path) -> Result<(), Resol
             })
             .unwrap_or(0)
     };
-    println!("before  {} clips / {} frames", count(&before), frames(&before));
-    println!("after   {} clips / {} frames", count(&after), frames(&after));
+    println!(
+        "before  {} clips / {} frames",
+        count(&before),
+        frames(&before)
+    );
+    println!(
+        "after   {} clips / {} frames",
+        count(&after),
+        frames(&after)
+    );
     if count(&before) == count(&after) && frames(&before) == frames(&after) {
         println!("ROUND TRIP OK: the interchange document reproduces the timeline");
         Ok(())

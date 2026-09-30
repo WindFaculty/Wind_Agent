@@ -308,35 +308,36 @@ impl SkillRegistry {
     /// disabled. A staged beta returns to `Beta`; it is never promoted to a
     /// stable install by the round trip.
     pub fn enable(&mut self, id: &str, at_ms: u64) -> Result<(), SkillError> {
-        let version = {
-            let installation = self
-                .current
-                .get_mut(id)
-                .ok_or_else(|| SkillError::NotFound(id.to_string()))?;
-            if installation.status != InstallationStatus::Disabled {
-                return Err(SkillError::IllegalState {
-                    skill: id.to_string(),
-                    detail: "only a disabled skill can be enabled".to_string(),
-                });
-            }
-            // Fail-closed: `None` means this record never recorded what it was
-            // before it was disabled — a store written before the field existed.
-            // Guessing `Installed` here would promote an unknown record to a
-            // stable install, which is the one promotion this round trip exists
-            // to prevent. Unknown stays unknown; an operator reinstalls.
-            let previous = installation.previous_status.take().ok_or_else(|| {
-                SkillError::IllegalState {
-                    skill: id.to_string(),
-                    detail: "this record has no previous_status, so the status it \
+        let version =
+            {
+                let installation = self
+                    .current
+                    .get_mut(id)
+                    .ok_or_else(|| SkillError::NotFound(id.to_string()))?;
+                if installation.status != InstallationStatus::Disabled {
+                    return Err(SkillError::IllegalState {
+                        skill: id.to_string(),
+                        detail: "only a disabled skill can be enabled".to_string(),
+                    });
+                }
+                // Fail-closed: `None` means this record never recorded what it was
+                // before it was disabled — a store written before the field existed.
+                // Guessing `Installed` here would promote an unknown record to a
+                // stable install, which is the one promotion this round trip exists
+                // to prevent. Unknown stays unknown; an operator reinstalls.
+                let previous = installation.previous_status.take().ok_or_else(|| {
+                    SkillError::IllegalState {
+                        skill: id.to_string(),
+                        detail: "this record has no previous_status, so the status it \
                              held before it was disabled is unknown; it cannot be \
                              enabled by guessing. Reinstall the package."
-                        .to_string(),
-                }
-            })?;
-            installation.status = previous;
-            installation.reason = None;
-            installation.version.clone()
-        };
+                            .to_string(),
+                    }
+                })?;
+                installation.status = previous;
+                installation.reason = None;
+                installation.version.clone()
+            };
         self.record(RegistryEventKind::Enabled, id, &version, at_ms, "enabled");
         Ok(())
     }

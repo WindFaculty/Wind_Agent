@@ -8,7 +8,9 @@
 use super::*;
 use crate::join::arbitration::FailureRecord;
 use crate::join::record::ChildRecord;
-use crate::tasks::contract::{AssignmentId, RecoveryAction, WorkerOutput, WorkerResult, WorkerStatus};
+use crate::tasks::contract::{
+    AssignmentId, RecoveryAction, WorkerOutput, WorkerResult, WorkerStatus,
+};
 use wind_kernel::{TaskAttemptId, TaskId};
 
 fn task(id: &str) -> TaskId {
@@ -56,8 +58,14 @@ fn only_fail_parent_is_fatal() {
     ] {
         let class = FailureClass::classify(WorkerStatus::Failed, action);
         assert_eq!(class, FailureClass::Signal, "{action} must be a Signal");
-        assert!(!class.cancels_siblings(), "{action} must not cancel siblings");
-        assert!(!class.is_root_cause(), "{action} must not be the root cause");
+        assert!(
+            !class.cancels_siblings(),
+            "{action} must not cancel siblings"
+        );
+        assert!(
+            !class.is_root_cause(),
+            "{action} must not be the root cause"
+        );
     }
     for action in [RecoveryAction::AcceptPartial, RecoveryAction::SkipOptional] {
         let class = FailureClass::classify(WorkerStatus::Failed, action);
@@ -116,8 +124,18 @@ fn a_cancelled_sibling_is_never_the_root_cause() {
     // cancelled because of it. Reporting the sibling would send the operator to
     // a child that was working.
     let records = vec![
-        record(0, "tsk_real", WorkerStatus::Failed, RecoveryAction::FailParent),
-        record(1, "tsk_victim", WorkerStatus::Cancelled, RecoveryAction::SkipOptional),
+        record(
+            0,
+            "tsk_real",
+            WorkerStatus::Failed,
+            RecoveryAction::FailParent,
+        ),
+        record(
+            1,
+            "tsk_victim",
+            WorkerStatus::Cancelled,
+            RecoveryAction::SkipOptional,
+        ),
     ];
     let arbitration = arbitrate(&records, &empty_aggregation());
     let root = arbitration.root_cause().expect("the real failure is fatal");
@@ -161,7 +179,12 @@ fn ties_break_on_the_stable_key_not_on_completion_order() {
 fn an_unexplained_failure_escalates_instead_of_being_attributed() {
     // Nothing is fatal. The join must not pick the loudest casualty and call it
     // the cause.
-    let records = vec![record(0, "tsk_a", WorkerStatus::Unknown, RecoveryAction::Replace)];
+    let records = vec![record(
+        0,
+        "tsk_a",
+        WorkerStatus::Unknown,
+        RecoveryAction::Replace,
+    )];
     let arbitration = arbitrate(&records, &empty_aggregation());
     assert!(arbitration.root_cause().is_none());
     assert!(
@@ -173,8 +196,18 @@ fn an_unexplained_failure_escalates_instead_of_being_attributed() {
 #[test]
 fn a_handled_fan_out_does_not_escalate() {
     let records = vec![
-        record(0, "tsk_a", WorkerStatus::Succeeded, RecoveryAction::AcceptPartial),
-        record(1, "tsk_b", WorkerStatus::Partial, RecoveryAction::AcceptPartial),
+        record(
+            0,
+            "tsk_a",
+            WorkerStatus::Succeeded,
+            RecoveryAction::AcceptPartial,
+        ),
+        record(
+            1,
+            "tsk_b",
+            WorkerStatus::Partial,
+            RecoveryAction::AcceptPartial,
+        ),
     ];
     let arbitration = arbitrate(&records, &empty_aggregation());
     assert!(arbitration.root_cause().is_none());
@@ -206,7 +239,12 @@ fn a_broken_claim_is_fatal_even_though_the_status_was_success() {
 
 #[test]
 fn a_gap_on_a_child_that_already_failed_is_not_a_second_failure() {
-    let records = vec![record(0, "tsk_a", WorkerStatus::Failed, RecoveryAction::FailParent)];
+    let records = vec![record(
+        0,
+        "tsk_a",
+        WorkerStatus::Failed,
+        RecoveryAction::FailParent,
+    )];
     let aggregation = Aggregation::fold(
         task("tsk_parent"),
         &[(task("tsk_a"), true, false, vec!["out_a".to_string()])],
@@ -253,7 +291,11 @@ fn a_voided_child_grounds_nothing_and_counts_for_nothing() {
     let mut killed = live.clone();
     killed.kill(KillReason::RunTimeout { limit_ms: 10 });
     let after = Aggregation::fold(task("tsk_parent"), &roster, &[killed]);
-    assert_eq!(after.artifact_count(), 0, "a voided child contributes nothing");
+    assert_eq!(
+        after.artifact_count(),
+        0,
+        "a voided child contributes nothing"
+    );
     assert_eq!(after.artifact_bytes(), 0);
     assert_eq!(after.voided(), &[task("tsk_a")]);
     assert_eq!(

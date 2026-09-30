@@ -53,10 +53,16 @@ impl fmt::Display for VerdictParseError {
         match self {
             VerdictParseError::Empty => write!(f, "the verdict was empty"),
             VerdictParseError::NoAnswer => {
-                write!(f, "the verdict carried no answer=<PASSED|FAILED|INCONCLUSIVE> field")
+                write!(
+                    f,
+                    "the verdict carried no answer=<PASSED|FAILED|INCONCLUSIVE> field"
+                )
             }
             VerdictParseError::UnknownAnswer(value) => {
-                write!(f, "the verdict answered {value:?}, which is not a verification state")
+                write!(
+                    f,
+                    "the verdict answered {value:?}, which is not a verification state"
+                )
             }
             VerdictParseError::NoReason => write!(
                 f,
@@ -94,7 +100,10 @@ pub fn parse_verdict(raw: &str) -> Result<Verdict, VerdictParseError> {
     if reason.is_empty() {
         return Err(VerdictParseError::NoReason);
     }
-    Ok(Verdict { reason, answer: parsed })
+    Ok(Verdict {
+        reason,
+        answer: parsed,
+    })
 }
 
 /// The parent's three-way response to a verdict.
@@ -124,9 +133,9 @@ impl VerifyOutcome {
             VerificationState::Failed => VerifyOutcome::Reject {
                 feedback: verdict.reason.clone(),
             },
-            VerificationState::Running | VerificationState::Inconclusive | VerificationState::NotStarted => {
-                VerifyOutcome::Fatal
-            }
+            VerificationState::Running
+            | VerificationState::Inconclusive
+            | VerificationState::NotStarted => VerifyOutcome::Fatal,
         }
     }
 
@@ -160,7 +169,8 @@ mod tests {
 
     #[test]
     fn a_failed_verdict_carries_its_reason_as_feedback() {
-        let verdict = parse_verdict("answer=FAILED; reason=child 2 never wrote the migration").unwrap();
+        let verdict =
+            parse_verdict("answer=FAILED; reason=child 2 never wrote the migration").unwrap();
         let VerifyOutcome::Reject { feedback } = VerifyOutcome::from_verdict(&verdict) else {
             panic!("a failed verdict must reject, not pass or go fatal");
         };
@@ -191,7 +201,8 @@ mod tests {
     #[test]
     fn an_unexecuted_answer_is_fatal_not_a_pass() {
         for state in ["RUNNING", "INCONCLUSIVE", "NOT_STARTED"] {
-            let verdict = parse_verdict(&format!("answer={state}; reason=check never ran")).unwrap();
+            let verdict =
+                parse_verdict(&format!("answer={state}; reason=check never ran")).unwrap();
             assert_eq!(VerifyOutcome::from_verdict(&verdict), VerifyOutcome::Fatal);
         }
     }

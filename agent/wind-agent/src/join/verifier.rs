@@ -117,7 +117,10 @@ impl VerifierInput {
         if artifacts.is_empty() && evidence.is_empty() {
             return ClaimGrounding::Ungrounded;
         }
-        ClaimGrounding::Raw { artifacts, evidence }
+        ClaimGrounding::Raw {
+            artifacts,
+            evidence,
+        }
     }
 
     /// Every claim in the parent's synthesis that the children's raw output

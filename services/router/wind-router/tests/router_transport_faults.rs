@@ -79,10 +79,14 @@ fn drive(id: &str, endpoint: &str, limit: Duration) -> RequestStatusResponse {
     let router = setup_at(dir.path(), endpoint);
     let admin = router.admin();
     admin.submit(&request(id)).expect("submit accepted");
-    wait_until(limit, || {
-        let status = admin.status(id).unwrap();
-        status.state.is_terminal().then_some(status)
-    }, id)
+    wait_until(
+        limit,
+        || {
+            let status = admin.status(id).unwrap();
+            status.state.is_terminal().then_some(status)
+        },
+        id,
+    )
     .unwrap_or_else(|error| panic!("{id}: {error}"))
 }
 
@@ -143,7 +147,11 @@ fn a_stream_dropped_mid_flight_is_attempted_exactly_once() {
 #[test]
 fn a_provider_that_closes_before_responding_is_attempted_exactly_once() {
     let raw = RawFaultServer::start(RawMode::CloseAfterRequest);
-    let status = drive("close-before-response", &raw.endpoint(), Duration::from_secs(30));
+    let status = drive(
+        "close-before-response",
+        &raw.endpoint(),
+        Duration::from_secs(30),
+    );
     assert_not_retried("closed before responding", &status);
 }
 
@@ -174,7 +182,9 @@ fn a_provider_that_never_answers_is_bounded_by_the_first_visible_output_timeout(
     let admin = router.admin();
 
     let started = Instant::now();
-    admin.submit(&request("never-answers")).expect("submit accepted");
+    admin
+        .submit(&request("never-answers"))
+        .expect("submit accepted");
     let status = wait_until(
         Duration::from_secs(30),
         || {
@@ -188,7 +198,11 @@ fn a_provider_that_never_answers_is_bounded_by_the_first_visible_output_timeout(
     let elapsed = started.elapsed();
     assert_eq!(status.state, RequestState::Failed, "{status:?}");
     assert_not_retried("silent provider", &status);
-    assert_eq!(server.hits(), 1, "the silent provider is asked exactly once");
+    assert_eq!(
+        server.hits(),
+        1,
+        "the silent provider is asked exactly once"
+    );
     assert!(
         elapsed < Duration::from_secs(25),
         "a silent provider must be bounded by the configured timeout, took {elapsed:?}"
@@ -227,7 +241,9 @@ fn an_abandoned_attempt_does_not_guess_the_provider_it_could_not_observe() {
 
     // `create_request` leaves `provider_id` unset, so routing is the
     // gateway's choice and the runner has nothing to report.
-    admin.submit(&request("unpinned-provider")).expect("submit accepted");
+    admin
+        .submit(&request("unpinned-provider"))
+        .expect("submit accepted");
     let status = wait_until(
         Duration::from_secs(30),
         || {
@@ -258,7 +274,9 @@ fn a_body_that_is_not_an_event_stream_is_attempted_exactly_once() {
     let router = setup_at(dir.path(), &server.endpoint());
     let admin = router.admin();
 
-    admin.submit(&request("garbage-body")).expect("submit accepted");
+    admin
+        .submit(&request("garbage-body"))
+        .expect("submit accepted");
     let status = wait_until(
         Duration::from_secs(30),
         || {

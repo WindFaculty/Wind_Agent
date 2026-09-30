@@ -169,7 +169,9 @@ pub(super) fn tcp_probe(endpoint: &str) -> std::io::Result<Option<u64>> {
         return Ok(None);
     }
     // A bracketed IPv6 literal keeps its colons; only a bare host gets a port.
-    let has_port = authority.rfind(':').is_some_and(|at| at > authority.rfind(']').unwrap_or(0));
+    let has_port = authority
+        .rfind(':')
+        .is_some_and(|at| at > authority.rfind(']').unwrap_or(0));
     let hostport = if has_port {
         authority.to_string()
     } else {

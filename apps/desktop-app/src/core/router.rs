@@ -107,7 +107,9 @@ impl ProviderSettings {
     fn validate(&self) -> Result<(), AppError> {
         let id = self.id.trim();
         if id.is_empty() {
-            return Err(AppError::State("a provider id must not be blank".to_string()));
+            return Err(AppError::State(
+                "a provider id must not be blank".to_string(),
+            ));
         }
         if !id
             .chars()
@@ -330,10 +332,7 @@ impl AppCore {
     /// depend on it.
     fn credential_present(&mut self, provider: &str) -> (bool, Option<String>) {
         if self.client.is_none() {
-            return (
-                false,
-                Some("host not started".to_string()),
-            );
+            return (false, Some("host not started".to_string()));
         }
         let client = match self.client.as_mut() {
             Some(client) => client,
@@ -341,7 +340,10 @@ impl AppCore {
         };
         match client.credential_status(provider) {
             Ok(value) => (
-                value.get("present").and_then(|v| v.as_bool()).unwrap_or(false),
+                value
+                    .get("present")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
                 None,
             ),
             Err(error) => (false, Some(error.to_string())),
@@ -389,9 +391,7 @@ impl AppCore {
                 models,
                 priority: saved.map(|s| s.priority).unwrap_or(default_priority()),
                 timeout_s: saved.map(|s| s.timeout_s).unwrap_or(default_timeout()),
-                max_retries: saved
-                    .map(|s| s.max_retries)
-                    .unwrap_or(default_retries()),
+                max_retries: saved.map(|s| s.max_retries).unwrap_or(default_retries()),
                 temperature: saved
                     .map(|s| s.temperature)
                     .unwrap_or(default_temperature()),
@@ -445,11 +445,13 @@ impl AppCore {
 
         let usage = self.router_usage(None);
         let (sessions, sessions_available) = self.router_sessions();
-        let profile_path = self
-            .settings
-            .workspace_root
-            .as_ref()
-            .map(|workspace| Path::new(workspace).join("config").join("providers.toml").display().to_string());
+        let profile_path = self.settings.workspace_root.as_ref().map(|workspace| {
+            Path::new(workspace)
+                .join("config")
+                .join("providers.toml")
+                .display()
+                .to_string()
+        });
 
         Ok(RouterSnapshot {
             providers,
@@ -561,13 +563,16 @@ impl AppCore {
         let mut config = self.router_config();
         if config.providers.len() <= 1 {
             return Err(AppError::State(
-                "cannot remove the only provider; the host would have no dispatch target".to_string(),
+                "cannot remove the only provider; the host would have no dispatch target"
+                    .to_string(),
             ));
         }
         let before = config.providers.len();
         config.providers.retain(|entry| entry.id != id);
         if config.providers.len() == before {
-            return Err(AppError::State(format!("no provider is configured as {id}")));
+            return Err(AppError::State(format!(
+                "no provider is configured as {id}"
+            )));
         }
         if config.selected.as_deref() == Some(id) {
             config.selected = config.providers.first().map(|p| p.id.clone());
@@ -583,7 +588,9 @@ impl AppCore {
     pub fn router_select_provider(&mut self, id: &str) -> Result<(), AppError> {
         let mut config = self.router_config();
         if config.settings_for(id).is_none() {
-            return Err(AppError::State(format!("no provider is configured as {id}")));
+            return Err(AppError::State(format!(
+                "no provider is configured as {id}"
+            )));
         }
         config.selected = Some(id.to_string());
         self.save_router_config(&config)?;
@@ -656,7 +663,10 @@ impl AppCore {
     }
 
     /// Remove one provider's credential.
-    pub fn delete_provider_credential(&mut self, provider: &str) -> Result<CredentialStatus, AppError> {
+    pub fn delete_provider_credential(
+        &mut self,
+        provider: &str,
+    ) -> Result<CredentialStatus, AppError> {
         let provider = provider.trim();
         if provider.is_empty() {
             return Err(AppError::State(
@@ -688,7 +698,10 @@ impl AppCore {
         match client.credential_status(&provider) {
             Ok(value) => CredentialStatus {
                 provider,
-                present: value.get("present").and_then(|v| v.as_bool()).unwrap_or(false),
+                present: value
+                    .get("present")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
                 backend: value
                     .get("backend")
                     .and_then(|v| v.as_str())
@@ -784,7 +797,11 @@ impl AppCore {
             toml_string(&primary_model)
         ));
         for (index, entry) in sequence.iter().enumerate() {
-            let owns_fallbacks: &[String] = if index == 0 { fallbacks.as_slice() } else { &[] };
+            let owns_fallbacks: &[String] = if index == 0 {
+                fallbacks.as_slice()
+            } else {
+                &[]
+            };
             out.push_str(&instance_section(entry, owns_fallbacks));
         }
         out
@@ -842,7 +859,10 @@ fn instance_section(entry: &ProviderSettings, fallbacks: &[String]) -> String {
     if !endpoint.is_empty() {
         out.push_str(&format!("endpoint = \"{}\"\n", toml_string(endpoint)));
     }
-    out.push_str(&format!("credential_ref = \"secret://{}\"\n", toml_string(&entry.id)));
+    out.push_str(&format!(
+        "credential_ref = \"secret://{}\"\n",
+        toml_string(&entry.id)
+    ));
     if !model.is_empty() {
         out.push_str(&format!("model = \"{}\"\n", toml_string(model)));
     }
@@ -863,4 +883,3 @@ fn instance_section(entry: &ProviderSettings, fallbacks: &[String]) -> String {
 fn toml_string(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
-

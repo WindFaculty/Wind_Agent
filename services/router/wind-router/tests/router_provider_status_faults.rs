@@ -32,16 +32,7 @@ fn request(id: &str) -> wind_router::CreateRequest {
 
 fn setup(dir: &Path, server: &FaultServer) -> ChildRouter {
     let ledger = dir.join("budget.db");
-    let config = write_router_config(
-        dir,
-        &server.endpoint(),
-        MODEL,
-        200,
-        &ledger,
-        5.0,
-        4,
-        3,
-    );
+    let config = write_router_config(dir, &server.endpoint(), MODEL, 200, &ledger, 5.0, 4, 3);
     ChildRouter::spawn(&dir.join("router.db"), &config, &[])
 }
 
@@ -77,16 +68,56 @@ fn drive(id: &str, mode: FaultMode) -> (wind_router::RequestStatusResponse, usiz
 #[test]
 fn probe_http_status_matrix() {
     let cases: Vec<(&str, u16, &str)> = vec![
-        ("402 payment required", 402, r#"{"error":{"message":"insufficient credits","code":402}}"#),
-        ("408 request timeout", 408, r#"{"error":{"message":"request timeout","code":408}}"#),
-        ("413 payload too large", 413, r#"{"error":{"message":"context too long","code":413}}"#),
-        ("500 internal", 500, r#"{"error":{"message":"internal server error","code":500}}"#),
-        ("502 bad gateway", 502, r#"{"error":{"message":"bad gateway","code":502}}"#),
-        ("503 unavailable", 503, r#"{"error":{"message":"service unavailable","code":503}}"#),
-        ("504 gateway timeout", 504, r#"{"error":{"message":"gateway timeout","code":504}}"#),
-        ("529 overloaded", 529, r#"{"error":{"message":"overloaded","code":529}}"#),
-        ("418 teapot", 418, r#"{"error":{"message":"teapot","code":418}}"#),
-        ("200 not sse", 200, r#"{"unexpected":"json instead of an event stream"}"#),
+        (
+            "402 payment required",
+            402,
+            r#"{"error":{"message":"insufficient credits","code":402}}"#,
+        ),
+        (
+            "408 request timeout",
+            408,
+            r#"{"error":{"message":"request timeout","code":408}}"#,
+        ),
+        (
+            "413 payload too large",
+            413,
+            r#"{"error":{"message":"context too long","code":413}}"#,
+        ),
+        (
+            "500 internal",
+            500,
+            r#"{"error":{"message":"internal server error","code":500}}"#,
+        ),
+        (
+            "502 bad gateway",
+            502,
+            r#"{"error":{"message":"bad gateway","code":502}}"#,
+        ),
+        (
+            "503 unavailable",
+            503,
+            r#"{"error":{"message":"service unavailable","code":503}}"#,
+        ),
+        (
+            "504 gateway timeout",
+            504,
+            r#"{"error":{"message":"gateway timeout","code":504}}"#,
+        ),
+        (
+            "529 overloaded",
+            529,
+            r#"{"error":{"message":"overloaded","code":529}}"#,
+        ),
+        (
+            "418 teapot",
+            418,
+            r#"{"error":{"message":"teapot","code":418}}"#,
+        ),
+        (
+            "200 not sse",
+            200,
+            r#"{"unexpected":"json instead of an event stream"}"#,
+        ),
     ];
 
     println!("\n=== provider HTTP status matrix (max_total_attempts=3) ===");
@@ -106,9 +137,12 @@ fn probe_http_status_matrix() {
         print_row(label, &observed, hits);
     }
 
-    let (redirect, hits) = drive("probe-redirect", FaultMode::Redirect {
-        location: "https://example.invalid/moved".to_string(),
-    });
+    let (redirect, hits) = drive(
+        "probe-redirect",
+        FaultMode::Redirect {
+            location: "https://example.invalid/moved".to_string(),
+        },
+    );
     print_row("302 redirect", &redirect, hits);
 
     let (http_date, hits) = drive(
@@ -141,7 +175,8 @@ fn print_row(label: &str, observed: &wind_router::RequestStatusResponse, hits: u
         format!("{:?}", observed.state),
         hits,
         observed.attempts_count,
-        error.map(|error| format!("{:?}", error.kind))
+        error
+            .map(|error| format!("{:?}", error.kind))
             .unwrap_or("-".into()),
         error.map(|error| error.retryable).unwrap_or(false),
         error
@@ -166,10 +201,7 @@ fn print_row(label: &str, observed: &wind_router::RequestStatusResponse, hits: u
             attempt.provider_id,
             attempt.skipped,
             attempt.committed,
-            attempt
-                .phase
-                .map(|phase| phase.as_str())
-                .unwrap_or("none"),
+            attempt.phase.map(|phase| phase.as_str()).unwrap_or("none"),
             attempt_error
                 .map(|error| format!("{:?}", error.kind))
                 .unwrap_or("-".into()),
@@ -248,7 +280,11 @@ fn the_request_level_error_keeps_the_cause_status_after_exhaustion() {
                 retry_after: None,
             },
         );
-        assert_eq!(observed.state, RequestState::Failed, "{status}: {observed:?}");
+        assert_eq!(
+            observed.state,
+            RequestState::Failed,
+            "{status}: {observed:?}"
+        );
         let error = observed
             .error
             .clone()

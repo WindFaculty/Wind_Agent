@@ -292,10 +292,7 @@ fn chat_never_dispatches_a_tool_call() {
         0,
         "no operation may exist for a direct turn"
     );
-    assert_eq!(
-        count(ws.path(), "SELECT COUNT(*) FROM tool_results"),
-        0
-    );
+    assert_eq!(count(ws.path(), "SELECT COUNT(*) FROM tool_results"), 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -383,10 +380,7 @@ fn reentry_after_effect_crash_does_not_dispatch_twice() {
     //
     // Recorded rather than asserted, because either value is a real finding
     // and the test must not fail merely to report which one we got.
-    let crash_state = text(
-        ws.path(),
-        "SELECT state FROM tool_operations LIMIT 1",
-    );
+    let crash_state = text(ws.path(), "SELECT state FROM tool_operations LIMIT 1");
     let crash_class = text(
         ws.path(),
         "SELECT side_effect_class FROM tool_operations LIMIT 1",

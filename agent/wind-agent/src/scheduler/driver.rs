@@ -120,7 +120,9 @@ pub enum DriverError {
 impl fmt::Display for DriverError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            DriverError::NoDispatchBudget { max_dispatch_per_tick } => write!(
+            DriverError::NoDispatchBudget {
+                max_dispatch_per_tick,
+            } => write!(
                 f,
                 "max_dispatch_per_tick {max_dispatch_per_tick} must be at least 1; \
                  a driver that dispatches nothing is a stall with a heartbeat"
@@ -342,8 +344,12 @@ impl InMemoryInbox {
                             InboxEvent::WorkerResult { result: right, .. },
                         ) => left.generation == right.generation,
                         (
-                            InboxEvent::Heartbeat { generation: left, .. },
-                            InboxEvent::Heartbeat { generation: right, .. },
+                            InboxEvent::Heartbeat {
+                                generation: left, ..
+                            },
+                            InboxEvent::Heartbeat {
+                                generation: right, ..
+                            },
                         ) => left == right,
                         _ => false,
                     })
@@ -363,7 +369,9 @@ impl InMemoryInbox {
             .filter(|(_, _, consumed)| consumed.is_none())
             .collect();
         rows.sort_by_key(|(seq, _, _)| *seq);
-        rows.into_iter().map(|(_, event, _)| event.clone()).collect()
+        rows.into_iter()
+            .map(|(_, event, _)| event.clone())
+            .collect()
     }
 }
 
@@ -573,11 +581,7 @@ impl<I: TaskEventInbox> Driver<I> {
     /// a clock and sleeping. A caller advances `now` by
     /// [`Driver::sleep_for`] and calls again, so a hot tick costs no time and an
     /// idle tick costs `idle_sleep_ms`, which is the behaviour being modelled.
-    pub fn run_ticks(
-        &mut self,
-        now_ms: u64,
-        ticks: usize,
-    ) -> Result<Vec<TickReport>, DriverError> {
+    pub fn run_ticks(&mut self, now_ms: u64, ticks: usize) -> Result<Vec<TickReport>, DriverError> {
         let mut now = now_ms;
         let mut reports = Vec::with_capacity(ticks);
         for _ in 0..ticks {
@@ -642,7 +646,10 @@ impl<I: TaskEventInbox> Driver<I> {
             if unrenewed_for_ms < renew_deadline_ms {
                 continue;
             }
-            if !self.fenced_generations.insert((task.clone(), lease.generation)) {
+            if !self
+                .fenced_generations
+                .insert((task.clone(), lease.generation))
+            {
                 continue;
             }
             notices.push(FenceNotice {
@@ -671,14 +678,14 @@ impl<I: TaskEventInbox> Driver<I> {
     ///
     /// # What this trait does NOT give you
     ///
-      /// The advance and the consume are two calls here, so a crash between them
-      /// leaves the row pending. That is safe -- replaying it hits the generation
-      /// CAS and is fenced -- and the cost is **duplicated work, never a lost
-      /// answer**, because the result itself is already durable in
-      /// `worker_results`. This is deliberately NOT closed by a transactional
-      /// advance-and-consume: see the `TaskEventInbox` doc. It is a liveness
-      /// guard, and making its decision durable would add a source of truth that
-      /// can disagree with the scheduler.
+    /// The advance and the consume are two calls here, so a crash between them
+    /// leaves the row pending. That is safe -- replaying it hits the generation
+    /// CAS and is fenced -- and the cost is **duplicated work, never a lost
+    /// answer**, because the result itself is already durable in
+    /// `worker_results`. This is deliberately NOT closed by a transactional
+    /// advance-and-consume: see the `TaskEventInbox` doc. It is a liveness
+    /// guard, and making its decision durable would add a source of truth that
+    /// can disagree with the scheduler.
     fn apply_inbox(&mut self, now_ms: u64) -> Result<Vec<AppliedEvent>, DriverError> {
         let events = self.inbox.unconsumed(INBOX_BATCH)?;
         let mut applied = Vec::with_capacity(events.len());
@@ -748,4 +755,3 @@ impl<I: TaskEventInbox> Driver<I> {
         }
     }
 }
-

@@ -13,10 +13,16 @@
 use std::sync::Arc;
 
 use tempfile::TempDir;
-use wind_adapters::persistence::{PrincipalRepository, TurnMessageRepository, TurnMessageRow, WorkspaceRepository};
+use wind_adapters::persistence::{
+    PrincipalRepository, TurnMessageRepository, TurnMessageRow, WorkspaceRepository,
+};
 use wind_fixtures::{DeterministicIds, FakeClock};
-use wind_kernel::{Clock, CorrelationId, IdSource, PrincipalId, SessionId, Timestamp, TurnId, WorkspaceId};
-use wind_platform::database::{OwnerInfo, Storage, StorageOptions, StoragePaths, DEFAULT_RUNTIME_DIR};
+use wind_kernel::{
+    Clock, CorrelationId, IdSource, PrincipalId, SessionId, Timestamp, TurnId, WorkspaceId,
+};
+use wind_platform::database::{
+    OwnerInfo, Storage, StorageOptions, StoragePaths, DEFAULT_RUNTIME_DIR,
+};
 use wind_session::{SessionCommand, SessionError, SessionMode, SessionService};
 use wind_workspace::{PrincipalRow, WorkspaceRow};
 

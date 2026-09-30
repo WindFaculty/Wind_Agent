@@ -38,8 +38,8 @@ use wind_agent::{
     SessionReader, SessionRunState, SessionSnapshot, ToolDispatch, ToolDispatchOutcome,
     TransitionIntent, TransitionResult, TurnMessage as AgentTurnMessage, TurnOutcome, TurnPhase,
     TurnSnapshot, TurnState, TurnStateMachine, VerificationCheckResult, VerificationCriterion,
-    VerificationMode, VerificationRequest, VerificationResult, VerificationState, VerificationTarget,
-    VerificationTargetPort, VerifierPort, WorkspaceContext,
+    VerificationMode, VerificationRequest, VerificationResult, VerificationState,
+    VerificationTarget, VerificationTargetPort, VerifierPort, WorkspaceContext,
 };
 use wind_kernel::{
     Clock, CorrelationId, ErrorCode, EventId, IdKind, IdSource, OperationId, RuntimeError,
@@ -1340,18 +1340,11 @@ fn a_superseded_completion_aborts_and_stores_nothing() {
     let mut consumer = NullConsumer;
     let report = fixture
         .runtime
-        .run_turn(
-            &turn(),
-            &correlation(),
-            &mut consumer,
-            &CancelToken::new(),
-        )
+        .run_turn(&turn(), &correlation(), &mut consumer, &CancelToken::new())
         .expect("a refused commit is still a report, not an error");
 
     match &report.outcome {
-        TurnOutcome::Aborted {
-            terminal_state, ..
-        } => {
+        TurnOutcome::Aborted { terminal_state, .. } => {
             assert_eq!(
                 *terminal_state,
                 TurnState::Cancelled,
@@ -1372,7 +1365,11 @@ fn a_superseded_completion_aborts_and_stores_nothing() {
         "a refused commit must store nothing, but it stored {messages:?}"
     );
     assert!(
-        !fixture.memory.kinds().iter().any(|kind| kind == "turn.completed"),
+        !fixture
+            .memory
+            .kinds()
+            .iter()
+            .any(|kind| kind == "turn.completed"),
         "a refused commit must not emit turn.completed either"
     );
 }

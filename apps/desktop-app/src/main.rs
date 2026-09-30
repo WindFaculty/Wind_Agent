@@ -401,7 +401,10 @@ fn router_save_provider(
 }
 
 #[tauri::command]
-fn router_remove_provider(state: State<AppState>, provider: String) -> Result<serde_json::Value, String> {
+fn router_remove_provider(
+    state: State<AppState>,
+    provider: String,
+) -> Result<serde_json::Value, String> {
     state.with(|core| {
         core.router_remove_provider(&provider)?;
         let snapshot = core.router_snapshot()?;
@@ -410,7 +413,10 @@ fn router_remove_provider(state: State<AppState>, provider: String) -> Result<se
 }
 
 #[tauri::command]
-fn router_select_provider(state: State<AppState>, provider: String) -> Result<serde_json::Value, String> {
+fn router_select_provider(
+    state: State<AppState>,
+    provider: String,
+) -> Result<serde_json::Value, String> {
     state.with(|core| {
         core.router_select_provider(&provider)?;
         let snapshot = core.router_snapshot()?;
@@ -443,7 +449,10 @@ fn router_save_credential(
 }
 
 #[tauri::command]
-fn router_delete_credential(state: State<AppState>, provider: String) -> Result<serde_json::Value, String> {
+fn router_delete_credential(
+    state: State<AppState>,
+    provider: String,
+) -> Result<serde_json::Value, String> {
     state.with(|core| {
         let status = core.delete_provider_credential(&provider)?;
         Ok(serde_json::to_value(status).unwrap_or(serde_json::Value::Null))

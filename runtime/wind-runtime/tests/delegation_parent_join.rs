@@ -1,4 +1,4 @@
-﻿//! Parent-side delegation (milestone M5), exercised across the crate boundary.
+//! Parent-side delegation (milestone M5), exercised across the crate boundary.
 //!
 //! The mechanism-level facts live next to the code they are about
 //! (`agent/wind-agent/src/join/`). What this file proves is the thing a unit
@@ -25,9 +25,9 @@
 use std::path::Path;
 
 use wind_agent::join::{
-    arbitrate, parse_verdict, Aggregation, Arbitration, ChildRecord, ChildSlot, Claim, FailureClass,
-    JoinError, JoinPhase, JoinSpec, JoinStep, JoinTimeouts, KillReason, ParentJoin, StallCounter,
-    StallSignal, StallTurn, Verdict, VerdictParseError, VerifierInput, VerifyOutcome,
+    arbitrate, parse_verdict, Aggregation, Arbitration, ChildRecord, ChildSlot, Claim,
+    FailureClass, JoinError, JoinPhase, JoinSpec, JoinStep, JoinTimeouts, KillReason, ParentJoin,
+    StallCounter, StallSignal, StallTurn, Verdict, VerdictParseError, VerifierInput, VerifyOutcome,
     FEEDBACK_HEADER,
 };
 use wind_agent::scheduler::{Scheduler, SchedulerConfig};
@@ -36,8 +36,8 @@ use wind_agent::tasks::contract::{
     WorkerResult, WorkerStatus,
 };
 use wind_agent::tasks::dag::{validate, DagLimits, TaskNode, ValidatedDag};
-use wind_kernel::{ArtifactId, SessionId, TaskAttemptId, TaskId};
 use wind_agent::TaskState;
+use wind_kernel::{ArtifactId, SessionId, TaskAttemptId, TaskId};
 use wind_runtime::delegation::{ChildPlan, DelegationConfig, DelegationPlan};
 
 // ---------------------------------------------------------------------------
@@ -133,7 +133,10 @@ fn running_parent(children: &[&str], now_ms: u64) -> Scheduler {
 }
 
 fn required_child(id: &str, contracts: &[&str]) -> ChildSlot {
-    ChildSlot::required(task(id), contracts.iter().map(|name| contract(name)).collect())
+    ChildSlot::required(
+        task(id),
+        contracts.iter().map(|name| contract(name)).collect(),
+    )
 }
 
 /// The join and the machine it borrows.
@@ -236,11 +239,7 @@ fn partial_work(assignment: &Assignment, artifacts: Vec<WorkerOutput>) -> Worker
     report(assignment, WorkerStatus::Partial, artifacts, Vec::new())
 }
 
-fn dispatch_all(
-    join: &mut ParentJoin,
-    scheduler: &mut Scheduler,
-    now_ms: u64,
-) -> Vec<Assignment> {
+fn dispatch_all(join: &mut ParentJoin, scheduler: &mut Scheduler, now_ms: u64) -> Vec<Assignment> {
     let JoinStep::Spawn(batch) = join.spawn(scheduler, now_ms).unwrap() else {
         panic!("the first call must dispatch");
     };
@@ -280,11 +279,7 @@ fn dead_child(index: usize, id: &str) -> ChildRecord {
 /// The parent is reported inside here, so a caller that goes on to `finish`
 /// does not have to remember: reaching the verifier is the parent's own state,
 /// not the join's.
-fn to_verification(
-    join: &mut ParentJoin,
-    scheduler: &mut Scheduler,
-    now_ms: u64,
-) -> VerifierInput {
+fn to_verification(join: &mut ParentJoin, scheduler: &mut Scheduler, now_ms: u64) -> VerifierInput {
     dispatch_all(join, scheduler, now_ms);
     let assignment = issued(scheduler, join, "tsk_a");
     let step = join
@@ -360,7 +355,10 @@ fn three_successful_children_complete_only_through_verify() {
         "three children saying OK is not a completion"
     );
 
-    assert_eq!(join.finish(&mut scheduler, pass(), 20).unwrap(), JoinStep::Completed);
+    assert_eq!(
+        join.finish(&mut scheduler, pass(), 20).unwrap(),
+        JoinStep::Completed
+    );
     assert_eq!(
         scheduler.state_of(&task(PARENT)),
         Some(TaskState::Completed),
@@ -454,14 +452,21 @@ fn a_rejection_re_queues_with_the_verifiers_feedback_on_the_next_prompt() {
     to_verification(&mut join, &mut scheduler, 0);
 
     let step = join
-        .finish(&mut scheduler, reject("tsk_a never wrote the migration"), 20)
+        .finish(
+            &mut scheduler,
+            reject("tsk_a never wrote the migration"),
+            20,
+        )
         .unwrap();
     let JoinStep::Requeue { children } = &step else {
         panic!("a failed verdict must re-queue, not fail: {step:?}");
     };
     assert_eq!(children.len(), 1);
     let prompt = &children[0];
-    assert_eq!(prompt.attempt, 2, "the retry is a new attempt, not the same one");
+    assert_eq!(
+        prompt.attempt, 2,
+        "the retry is a new attempt, not the same one"
+    );
     assert!(prompt.carries_feedback());
     let rendered = prompt.render();
     assert!(
@@ -527,7 +532,11 @@ fn a_child_cancelled_because_a_sibling_failed_is_never_the_root_cause() {
     let JoinStep::Spawn(batch) = step else {
         panic!("a child the policy allows a retry for must be re-queued: {step:?}");
     };
-    assert_eq!(batch.len(), 1, "tsk_a is the only child left to re-dispatch");
+    assert_eq!(
+        batch.len(),
+        1,
+        "tsk_a is the only child left to re-dispatch"
+    );
     assert_eq!(
         batch[0].task_id,
         task("tsk_a"),
@@ -543,7 +552,12 @@ fn a_child_cancelled_because_a_sibling_failed_is_never_the_root_cause() {
 
     let a = issued(&scheduler, &join, "tsk_a");
     let step = join.submit(&mut scheduler, &failed(&a), 40).unwrap();
-    let JoinStep::Failed { root, cancelled, reason } = step else {
+    let JoinStep::Failed {
+        root,
+        cancelled,
+        reason,
+    } = step
+    else {
         panic!("a dead required branch must fail the parent: {step:?}");
     };
     let root = root.expect("the failing branch is the root cause");
@@ -556,7 +570,10 @@ fn a_child_cancelled_because_a_sibling_failed_is_never_the_root_cause() {
         Some(task("tsk_b")),
         "a casualty ranks last; it is never the reported cause"
     );
-    assert_eq!(ordered.last().expect("two records").class, FailureClass::Collateral);
+    assert_eq!(
+        ordered.last().expect("two records").class,
+        FailureClass::Collateral
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -583,7 +600,10 @@ fn two_failures_in_one_tick_report_the_same_cause_every_run() {
         &Aggregation::fold(task(PARENT), &roster, &b_first),
     );
 
-    assert_eq!(first, second, "the same failures must report the same cause");
+    assert_eq!(
+        first, second,
+        "the same failures must report the same cause"
+    );
     assert_eq!(first.report(), second.report());
     let root = first.root_cause().expect("two fatals leave a root cause");
     assert_eq!(
@@ -611,8 +631,11 @@ fn a_run_timeout_yields_unknown_and_voids_the_partial_work() {
 
     // A child that is genuinely part-way through: it has written two files and
     // said nothing about whether it is done.
-    join.submit_partial(&partial_work(&a, vec![output("half_1", 5), output("half_2", 5)]), 100)
-        .unwrap();
+    join.submit_partial(
+        &partial_work(&a, vec![output("half_1", 5), output("half_2", 5)]),
+        100,
+    )
+    .unwrap();
     join.submit_partial(&partial_work(&a, vec![output("half_1", 5)]), 400)
         .unwrap();
     assert_eq!(
@@ -623,8 +646,10 @@ fn a_run_timeout_yields_unknown_and_voids_the_partial_work() {
 
     let step = join.tick(&mut scheduler, 500).unwrap();
     let JoinStep::Escalate { reason } = step else {
-        panic!("a required child that went silent must escalate, not be \
-                reported as a failure it never claimed: {step:?}");
+        panic!(
+            "a required child that went silent must escalate, not be \
+                reported as a failure it never claimed: {step:?}"
+        );
     };
     assert!(reason.contains("tsk_a"), "{reason}");
     assert!(reason.contains("RUN_TIMEOUT"), "{reason}");
@@ -640,7 +665,10 @@ fn a_run_timeout_yields_unknown_and_voids_the_partial_work() {
         "a child that stopped answering did not report a failure"
     );
     assert!(!record.contributed(), "its contributions are voided");
-    assert_eq!(record.killed(), Some(KillReason::RunTimeout { limit_ms: 500 }));
+    assert_eq!(
+        record.killed(),
+        Some(KillReason::RunTimeout { limit_ms: 500 })
+    );
 
     let aggregation = join.aggregation();
     assert_eq!(
@@ -710,7 +738,10 @@ fn a_child_that_streams_without_progress_trips_the_idle_clock() {
 fn an_unparseable_verdict_escalates_rather_than_guessing() {
     for (raw, why) in [
         ("looks good to me", "no answer field at all"),
-        ("answer=PROBABLY; reason=unsure", "an answer outside the vocabulary"),
+        (
+            "answer=PROBABLY; reason=unsure",
+            "an answer outside the vocabulary",
+        ),
         ("answer=PASSED", "an answer with no reason to audit"),
     ] {
         // A fresh join per verdict: an escalation ends the run, because a human
@@ -725,8 +756,10 @@ fn an_unparseable_verdict_escalates_rather_than_guessing() {
         let unreadable = parse_verdict(raw).expect_err(raw);
         let step = join.finish(&mut scheduler, Err(unreadable), 20).unwrap();
         let JoinStep::Escalate { reason } = step else {
-            panic!("{raw:?} must escalate, not be coerced into one of the three \
-                    outcomes: {why}");
+            panic!(
+                "{raw:?} must escalate, not be coerced into one of the three \
+                    outcomes: {why}"
+            );
         };
         assert!(reason.contains("escalating"), "{reason}");
         assert_ne!(
@@ -768,7 +801,10 @@ fn a_stall_counter_decays_so_one_bad_turn_does_not_poison_the_run() {
     // A replan is not a failure, and the parent keeps running.
     let (mut scheduler, mut join) = join_for(vec![required_child("tsk_a", &["out_a"])], 0);
     assert_eq!(join.observe_turn(StallTurn::Stalled), StallSignal::Continue);
-    assert_eq!(join.observe_turn(StallTurn::Progress), StallSignal::Continue);
+    assert_eq!(
+        join.observe_turn(StallTurn::Progress),
+        StallSignal::Continue
+    );
     assert_eq!(join.observe_turn(StallTurn::Stalled), StallSignal::Continue);
     assert_eq!(join.observe_turn(StallTurn::Stalled), StallSignal::Replan);
     assert_eq!(join.stall().stalled(), 2);
@@ -804,10 +840,18 @@ fn only_a_fatal_failure_cancels_siblings() {
     // attempts spent does, and that is the lease-expiry path.
     for action in [RecoveryAction::Escalate, RecoveryAction::AcceptPartial] {
         let class = FailureClass::classify(WorkerStatus::Failed, action);
-        assert!(!class.cancels_siblings(), "{action} must not cancel siblings");
-        assert!(!class.is_root_cause(), "{action} must not be the root cause");
+        assert!(
+            !class.cancels_siblings(),
+            "{action} must not cancel siblings"
+        );
+        assert!(
+            !class.is_root_cause(),
+            "{action} must not be the root cause"
+        );
     }
-    assert!(FailureClass::classify(WorkerStatus::Failed, RecoveryAction::FailParent).cancels_siblings());
+    assert!(
+        FailureClass::classify(WorkerStatus::Failed, RecoveryAction::FailParent).cancels_siblings()
+    );
 
     // End to end: a child that reports `PARTIAL` â€” the same ACCEPT_PARTIAL the
     // lifecycle table returns for it â€” leaves its siblings running.
@@ -823,7 +867,12 @@ fn only_a_fatal_failure_cancels_siblings() {
     let step = join
         .submit(
             &mut scheduler,
-            &report(&a, WorkerStatus::Partial, vec![output("out_a", 3)], Vec::new()),
+            &report(
+                &a,
+                WorkerStatus::Partial,
+                vec![output("out_a", 3)],
+                Vec::new(),
+            ),
             10,
         )
         .unwrap();
@@ -864,7 +913,10 @@ fn only_a_fatal_failure_cancels_siblings() {
     let JoinStep::Failed { root, .. } = step else {
         panic!("a dead required branch must fail the parent: {step:?}");
     };
-    assert_eq!(root.expect("a fatal has a cause").class, FailureClass::Fatal);
+    assert_eq!(
+        root.expect("a fatal has a cause").class,
+        FailureClass::Fatal
+    );
     assert_eq!(scheduler.state_of(&task("tsk_a")), Some(TaskState::Failed));
 }
 
@@ -881,10 +933,7 @@ fn a_verdict_before_the_children_are_in_is_refused() {
         .finish(&mut scheduler, pass(), 10)
         .expect_err("the parent is not verifying");
     assert!(matches!(error, JoinError::NotInPhase { .. }), "{error:?}");
-    assert_eq!(
-        scheduler.state_of(&task(PARENT)),
-        Some(TaskState::Running)
-    );
+    assert_eq!(scheduler.state_of(&task(PARENT)), Some(TaskState::Running));
     assert_ne!(
         scheduler.state_of(&task(PARENT)),
         Some(TaskState::Completed)
@@ -966,10 +1015,18 @@ fn the_reported_root_cause_is_the_highest_priority_failure() {
     // Collateral, so it must not win), tsk_c fails for real (a Fatal).
     let records = vec![
         build(0, "tsk_a", WorkerStatus::Failed, RecoveryAction::Escalate),
-        build(1, "tsk_b", WorkerStatus::Cancelled, RecoveryAction::SkipOptional),
+        build(
+            1,
+            "tsk_b",
+            WorkerStatus::Cancelled,
+            RecoveryAction::SkipOptional,
+        ),
         build(2, "tsk_c", WorkerStatus::Failed, RecoveryAction::FailParent),
     ];
-    let arbitration = arbitrate(&records, &Aggregation::fold(task(PARENT), &roster, &records));
+    let arbitration = arbitrate(
+        &records,
+        &Aggregation::fold(task(PARENT), &roster, &records),
+    );
     let root = arbitration.root_cause().expect("one fatal among the three");
     assert_eq!(root.task_id, task("tsk_c"));
     assert_eq!(root.class, FailureClass::Fatal);
@@ -1087,7 +1144,11 @@ fn the_verifier_reads_child_evidence_and_claims() {
 // ---------------------------------------------------------------------------
 
 fn plan_task(id: &str) -> ChildPlan {
-    ChildPlan::new(task(id), wind_agent::WorkerRole::Implementer, format!("do {id}"))
+    ChildPlan::new(
+        task(id),
+        wind_agent::WorkerRole::Implementer,
+        format!("do {id}"),
+    )
 }
 
 /// A three-node plan: a parent and two children, with one parent -> child edge
@@ -1103,11 +1164,8 @@ fn three_node_plan() -> DelegationPlan {
         output: contract(&format!("{child}-hop")),
         input: contract("unused-input"),
     };
-    DelegationPlan::new(
-        SessionId::new("ses_plan").unwrap(),
-        vec![parent, a, b],
-    )
-    .with_edges(vec![edge("tsk_a"), edge("tsk_b")])
+    DelegationPlan::new(SessionId::new("ses_plan").unwrap(), vec![parent, a, b])
+        .with_edges(vec![edge("tsk_a"), edge("tsk_b")])
 }
 
 #[test]

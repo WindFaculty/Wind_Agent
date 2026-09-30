@@ -256,9 +256,9 @@ pub fn units_from_history(messages: &[HistoryMessage]) -> Result<Vec<ContextUnit
                 // assistant message. Measured on cohere/north-mini-code:free, where
                 // this empty message was the only defect in the request body and
                 // cost the trial every model call in the turn.
-                let visible = rest.iter().any(|block| {
-                    matches!(block, ContentBlock::Text { text } if !text.is_empty())
-                });
+                let visible = rest
+                    .iter()
+                    .any(|block| matches!(block, ContentBlock::Text { text } if !text.is_empty()));
                 if visible {
                     units.push(ContextUnit::AssistantTurn { blocks: rest });
                 }
@@ -519,19 +519,17 @@ mod tests {
     /// about reasoning being unreplayable, not about turns that carry content.
     #[test]
     fn a_turn_with_text_and_reasoning_keeps_its_text() {
-        let units = units_from_history(&[
-            HistoryMessage {
-                role: ChatRole::Assistant,
-                blocks: vec![
-                    ContentBlock::Reasoning {
-                        text: "the user wants a regex".to_string(),
-                    },
-                    ContentBlock::Text {
-                        text: "Here it is.".to_string(),
-                    },
-                ],
-            },
-        ])
+        let units = units_from_history(&[HistoryMessage {
+            role: ChatRole::Assistant,
+            blocks: vec![
+                ContentBlock::Reasoning {
+                    text: "the user wants a regex".to_string(),
+                },
+                ContentBlock::Text {
+                    text: "Here it is.".to_string(),
+                },
+            ],
+        }])
         .unwrap();
         assert_eq!(units.len(), 1);
         assert!(
@@ -628,8 +626,10 @@ mod tests {
         );
         assert_eq!(windowed.units.len(), 2);
         assert!(
-            windowed.units.iter().all(|u| u.tool_exchange().is_some()
-                || matches!(u, ContextUnit::UserTurn { .. })),
+            windowed
+                .units
+                .iter()
+                .all(|u| u.tool_exchange().is_some() || matches!(u, ContextUnit::UserTurn { .. })),
             "no half exchange survives the cut"
         );
     }
@@ -709,7 +709,8 @@ mod tests {
         let dropped = drop_oldest_units(&mut units, 0, newest);
         assert!(
             dropped > 0,
-            "a {} message session cannot fit a 3 unit budget", session.len()
+            "a {} message session cannot fit a 3 unit budget",
+            session.len()
         );
         assert!(
             units.len() >= 1 && units.len() <= 3,

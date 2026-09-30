@@ -7,9 +7,9 @@ use super::runtime::DelegationRuntime;
 use super::{ChildPlan, DelegationError, HeartbeatReport};
 
 impl DelegationRuntime {
-
     pub fn task_state(&self, task: &TaskId) -> Option<TaskState> {
-        self.core.with_scheduler(|scheduler| scheduler.state_of(task))
+        self.core
+            .with_scheduler(|scheduler| scheduler.state_of(task))
     }
 
     pub fn durable_task_state(&self, task: &TaskId) -> Result<Option<TaskState>, DelegationError> {
@@ -17,7 +17,8 @@ impl DelegationRuntime {
     }
 
     pub fn assignment_of(&self, task: &TaskId) -> Option<Assignment> {
-        self.core.with_scheduler(|scheduler| scheduler.assignment_of(task).cloned())
+        self.core
+            .with_scheduler(|scheduler| scheduler.assignment_of(task).cloned())
     }
 
     /// The lease the scheduler issued for a task, if any. `expires_at_ms` is
@@ -29,7 +30,8 @@ impl DelegationRuntime {
     }
 
     pub fn ready(&self) -> Vec<TaskId> {
-        self.core.with_scheduler(|scheduler| scheduler.ready_queue())
+        self.core
+            .with_scheduler(|scheduler| scheduler.ready_queue())
     }
 
     pub fn occupancy(&self) -> usize {
@@ -37,7 +39,8 @@ impl DelegationRuntime {
     }
 
     pub fn receipts(&self) -> Vec<AttemptReceipt> {
-        self.core.with_scheduler(|scheduler| scheduler.receipts().to_vec())
+        self.core
+            .with_scheduler(|scheduler| scheduler.receipts().to_vec())
     }
 
     /// Tasks with a live worker thread in this process.
@@ -98,7 +101,8 @@ impl DelegationRuntime {
 
     /// Every task in this runtime's plan, in the scheduler's topological order.
     pub fn tasks(&self) -> Vec<TaskId> {
-        self.core.with_scheduler(|scheduler| scheduler.tasks().to_vec())
+        self.core
+            .with_scheduler(|scheduler| scheduler.tasks().to_vec())
     }
 
     /// The plan entry for one task: the role, the parent link, the budget and
@@ -139,4 +143,3 @@ impl DelegationRuntime {
             .read(move |conn| DelegationWriter.latest_role(conn, &task))?)
     }
 }
-

@@ -115,7 +115,10 @@ pub trait SessionStore: Send + Sync {
     ) -> Result<std::collections::BTreeMap<SessionId, u64>, StorageError> {
         let mut sequences = std::collections::BTreeMap::new();
         for session_id in session_ids {
-            sequences.insert(session_id.clone(), self.last_event_sequence(conn, session_id)?);
+            sequences.insert(
+                session_id.clone(),
+                self.last_event_sequence(conn, session_id)?,
+            );
         }
         Ok(sequences)
     }

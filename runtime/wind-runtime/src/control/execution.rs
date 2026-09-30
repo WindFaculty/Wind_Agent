@@ -481,7 +481,10 @@ fn summarize_outcome(outcome: &CodingOutcome) -> (&'static str, Option<Value>, O
         } => (
             "ABORTED",
             None,
-            Some(format!("{reason} (terminal_state={})", terminal_state.as_str())),
+            Some(format!(
+                "{reason} (terminal_state={})",
+                terminal_state.as_str()
+            )),
         ),
     }
 }

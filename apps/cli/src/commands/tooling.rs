@@ -7,8 +7,8 @@ use serde_json::{json, Value};
 use std::io::{IsTerminal, Write};
 use wind_runtime::{
     AppError, CancelToken, CodingOutcome, CodingReport, ConsumeOutcome, GatewayConsumer,
-    ModelStreamEvent, OperationId, ProviderError, SessionId, TurnId, TurnState,
-    VerificationResult, WindRuntime,
+    ModelStreamEvent, OperationId, ProviderError, SessionId, TurnId, TurnState, VerificationResult,
+    WindRuntime,
 };
 
 /// Coarse step categories of a coding turn (`wind_agent_v4.md`, PHASE 7).

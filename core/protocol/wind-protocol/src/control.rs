@@ -132,7 +132,7 @@ impl ControlMethod {
             ControlMethod::TaskSubscribe => "task_subscribe",
             ControlMethod::SettingsGet => "settings_get",
             ControlMethod::GrantsGet => "grants_get",
-        ControlMethod::UsageGet => "usage_get",
+            ControlMethod::UsageGet => "usage_get",
             ControlMethod::CredentialPut => "credential_put",
             ControlMethod::CredentialStatus => "credential_status",
             ControlMethod::CredentialDelete => "credential_delete",

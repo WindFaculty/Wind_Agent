@@ -99,13 +99,7 @@ impl DelegationCancels {
         } else {
             token
         };
-        live.insert(
-            task.clone(),
-            LiveWorker {
-                parent,
-                token,
-            },
-        );
+        live.insert(task.clone(), LiveWorker { parent, token });
     }
 
     /// Drop the registration. Idempotent.
@@ -237,7 +231,10 @@ mod tests {
         // The durable tree knows nothing: the only parent links are the ones
         // the workers registered.
         let report = cancels.cancel_fixpoint(&root, |_| Vec::new());
-        assert_eq!(report.requested, vec![root.clone(), child.clone(), grandchild.clone()]);
+        assert_eq!(
+            report.requested,
+            vec![root.clone(), child.clone(), grandchild.clone()]
+        );
         assert_eq!(report.signalled, 3, "every live worker was signalled");
         assert_eq!(report.passes, 3);
         assert!(cancels.is_requested(&grandchild));

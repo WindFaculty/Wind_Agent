@@ -402,7 +402,8 @@ fn g03_durable_turn_cancel_records_a_request_and_leaves_the_state_alone() {
     // a streaming turn declared-finished; only the turn's own runner may write
     // a terminal state.
     assert_eq!(
-        turn.state, TurnState::Created,
+        turn.state,
+        TurnState::Created,
         "a cancel from another process must not finish the turn"
     );
     assert!(

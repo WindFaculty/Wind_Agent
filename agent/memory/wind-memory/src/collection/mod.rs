@@ -389,11 +389,8 @@ impl EvidenceCollector {
             excluded.push("model.private_chain_of_thought".to_string());
         }
 
-        let (feedback, verdict, receipts, free_text_redacted) = redact_free_text(
-            signals.feedback,
-            signals.verdict,
-            signals.receipts,
-        );
+        let (feedback, verdict, receipts, free_text_redacted) =
+            redact_free_text(signals.feedback, signals.verdict, signals.receipts);
         let mut classification = signals
             .classification_hint
             .unwrap_or(Classification::Internal);
@@ -463,7 +460,12 @@ fn redact_free_text(
     feedback: Vec<FeedbackNote>,
     verdict: Option<VerdictEvidence>,
     receipts: Vec<ReceiptSummary>,
-) -> (Vec<FeedbackNote>, Option<VerdictEvidence>, Vec<ReceiptSummary>, bool) {
+) -> (
+    Vec<FeedbackNote>,
+    Option<VerdictEvidence>,
+    Vec<ReceiptSummary>,
+    bool,
+) {
     let mut any = false;
     let mut redact_field = |value: &mut String| {
         let result = redact(value);
@@ -612,7 +614,9 @@ mod tests {
             "verdict detail is free text and must not be persisted verbatim"
         );
         assert!(
-            !bundle.receipts[0].diagnostics.contains("AKIAIOSFODNN7EXAMPLE"),
+            !bundle.receipts[0]
+                .diagnostics
+                .contains("AKIAIOSFODNN7EXAMPLE"),
             "receipt diagnostics is free text and must not be persisted verbatim"
         );
         assert!(

@@ -194,7 +194,9 @@ fn command(
         .into_iter()
         .map(|(key, value)| (key.to_string(), value))
         .collect();
-    let envelope = runtime.build_command(kind, map, None).expect("command builds");
+    let envelope = runtime
+        .build_command(kind, map, None)
+        .expect("command builds");
     let receipt = runtime.execute(&envelope).expect("command executes");
     assert!(
         matches!(
@@ -297,7 +299,10 @@ fn sample(runtime: &WindRuntime, session: &SessionId, arm: Arm) -> (Duration, Du
         // the flag and finalizes without a stream ever opening.
         let at = Instant::now();
         cancel.cancel();
-        let _ = stamps_tx.send(Stamps { observed: at, issued: at });
+        let _ = stamps_tx.send(Stamps {
+            observed: at,
+            issued: at,
+        });
         Some(at)
     } else {
         None
@@ -369,7 +374,10 @@ fn p04b_cancel_unwind_is_measured_end_to_end() {
     runtime.shutdown().expect("runtime shuts down");
 
     let worst_armed = report("armed (no stream in flight)", collect(armed));
-    let worst_in_flight = report("in_flight (cancel set inside the stream)", collect(in_flight));
+    let worst_in_flight = report(
+        "in_flight (cancel set inside the stream)",
+        collect(in_flight),
+    );
     let worst_cross = report(
         "cross_thread (cancel set from a thread spawned at cancel time)",
         collect(cross_thread),

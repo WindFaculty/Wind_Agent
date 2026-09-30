@@ -26,7 +26,9 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use serde_json::json;
-use support::{create_request, free_port, router_binary, wait_until, ChildRouter, FaultMode, FaultServer};
+use support::{
+    create_request, free_port, router_binary, wait_until, ChildRouter, FaultMode, FaultServer,
+};
 use wind_router::RequestState;
 
 const MODEL: &str = "openrouter/stealth/union-alpha";
@@ -42,10 +44,7 @@ const MODEL: &str = "openrouter/stealth/union-alpha";
 fn assert_refuses_to_start(config: &Path, label: &str, envs: &[(&str, String)]) {
     let mut command = Command::new(router_binary());
     command
-        .env(
-            "WIND_ROUTER_ADDR",
-            format!("127.0.0.1:{}", free_port()),
-        )
+        .env("WIND_ROUTER_ADDR", format!("127.0.0.1:{}", free_port()))
         .env("WIND_ROUTER_TOKEN", "cfg-test-token")
         .env("WIND_ROUTER_DB", config.with_extension("db"))
         .env("WIND_ROUTER_CONFIG", config)
@@ -231,7 +230,11 @@ fn config_with_secret_ref(dir: &Path, endpoint: &str, secret_ref: &str) -> PathB
     path
 }
 
-fn drive_with_config(id: &str, config: &Path, envs: &[(&str, String)]) -> wind_router::RequestStatusResponse {
+fn drive_with_config(
+    id: &str,
+    config: &Path,
+    envs: &[(&str, String)],
+) -> wind_router::RequestStatusResponse {
     let dir = tempfile::tempdir().expect("tempdir");
     let _ = &dir;
     let db = config.with_extension("db");

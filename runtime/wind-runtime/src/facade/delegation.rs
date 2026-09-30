@@ -41,13 +41,11 @@ use std::sync::Arc;
 use serde_json::json;
 
 use crate::bootstrap::error::AppError;
-use crate::facade::AgentFacade;
 use crate::delegation::{
     ChildPlan, DelegationConfig, DelegationError, DelegationPlan, RolePolicy, SPAWN_SUBAGENT,
 };
-use wind_adapters::persistence::{
-    DelegationRecoveryReport, DelegationSnapshot, WorkerResultRow,
-};
+use crate::facade::AgentFacade;
+use wind_adapters::persistence::{DelegationRecoveryReport, DelegationSnapshot, WorkerResultRow};
 use wind_agent::budget::BudgetAmount;
 use wind_agent::{SchedulerConfig, TaskState, WorkerRole};
 use wind_kernel::{ErrorCode, RuntimeError, SessionId, TaskId};
@@ -101,8 +99,8 @@ impl DelegatedTask {
     }
 
     fn into_plan(self) -> ChildPlan {
-        let mut plan =
-            ChildPlan::new(self.task_id, self.role, self.goal).budgeted(self.budget, self.reservation);
+        let mut plan = ChildPlan::new(self.task_id, self.role, self.goal)
+            .budgeted(self.budget, self.reservation);
         plan.parent = self.parent;
         plan.verify_command = self.verify_command;
         plan
@@ -312,8 +310,12 @@ impl AgentFacade {
                     .map(|assignment| assignment.generation)
                     .unwrap_or(0),
                 live: live.contains(&task),
-                durable_role: delegation.durable_role(&task).map_err(map_delegation_error)?,
-                results: delegation.worker_results(&task).map_err(map_delegation_error)?,
+                durable_role: delegation
+                    .durable_role(&task)
+                    .map_err(map_delegation_error)?,
+                results: delegation
+                    .worker_results(&task)
+                    .map_err(map_delegation_error)?,
                 state: delegation.task_state(&task),
                 task_id: task,
             });

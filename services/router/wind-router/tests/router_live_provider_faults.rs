@@ -78,9 +78,10 @@ fn live_timeouts() -> Timeouts {
 /// Fail loudly rather than silently skipping: a live test that reports success
 /// without ever reaching the provider is worse than no test.
 fn live_key() -> String {
-    let key = std::env::var("OPENROUTER_API_KEY")
-        .expect("OPENROUTER_API_KEY is required; these tests are #[ignore]d, so reaching \
-                 one means the key is missing");
+    let key = std::env::var("OPENROUTER_API_KEY").expect(
+        "OPENROUTER_API_KEY is required; these tests are #[ignore]d, so reaching \
+                 one means the key is missing",
+    );
     assert!(
         key.len() > 20,
         "OPENROUTER_API_KEY looks too short to be a real credential"
@@ -462,12 +463,9 @@ fn concurrent_live_requests_each_settle_exactly_once() {
     let statuses: Vec<RequestStatusResponse> = wait_until(
         Duration::from_secs(240),
         || {
-            let seen: Vec<RequestStatusResponse> = ids
-                .iter()
-                .map(|id| admin.status(id).unwrap())
-                .collect();
-            seen
-                .iter()
+            let seen: Vec<RequestStatusResponse> =
+                ids.iter().map(|id| admin.status(id).unwrap()).collect();
+            seen.iter()
                 .all(|status| status.state.is_terminal())
                 .then_some(seen)
         },

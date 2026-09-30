@@ -197,15 +197,33 @@ fn a_sidecar_the_build_script_writes_is_accepted_and_a_bom_is_not() {
     };
 
     for (label, bytes) in [
-        ("bare hex with the script's trailing LF", format!("{DIGEST}\n").into_bytes()),
-        ("uppercase, which the comparison tolerates", format!("{}\n", DIGEST.to_uppercase()).into_bytes()),
-        ("a BOM in front of the digest", [vec![0xEF, 0xBB, 0xBF], DIGEST.as_bytes().to_vec(), b"\n".to_vec()].concat()),
-        ("a sha256: prefix, which is not 64 characters", format!("sha256:{DIGEST}\n").into_bytes()),
+        (
+            "bare hex with the script's trailing LF",
+            format!("{DIGEST}\n").into_bytes(),
+        ),
+        (
+            "uppercase, which the comparison tolerates",
+            format!("{}\n", DIGEST.to_uppercase()).into_bytes(),
+        ),
+        (
+            "a BOM in front of the digest",
+            [
+                vec![0xEF, 0xBB, 0xBF],
+                DIGEST.as_bytes().to_vec(),
+                b"\n".to_vec(),
+            ]
+            .concat(),
+        ),
+        (
+            "a sha256: prefix, which is not 64 characters",
+            format!("sha256:{DIGEST}\n").into_bytes(),
+        ),
     ] {
         std::fs::write(&sidecar, &bytes).unwrap();
         let spec = config.launch_spec(dir.path());
         match label {
-            "bare hex with the script's trailing LF" | "uppercase, which the comparison tolerates" => {
+            "bare hex with the script's trailing LF"
+            | "uppercase, which the comparison tolerates" => {
                 assert_eq!(
                     spec.as_ref().map(|spec| spec.expected_sha256.as_str()),
                     Ok(DIGEST),
@@ -273,9 +291,7 @@ fn one_approval_token_serves_every_resource_of_one_dispatch() {
     )
     .with_session("iop_capture")
     .with_task("att_capture");
-    broker
-        .approvals()
-        .grant("apr_capture_1", &screen, 60);
+    broker.approvals().grant("apr_capture_1", &screen, 60);
 
     let grants = grants_for(&broker, &tool, &arguments, "iop_capture", "att_capture")
         .expect("one token must cover every resource of the same dispatch");
@@ -324,7 +340,10 @@ fn an_unavailable_plugin_still_reports_whether_a_digest_pin_resolves() {
         "a sidecar is a pin: reporting otherwise sends an operator after a config key \
          that does not exist"
     );
-    assert_eq!(view.executable.as_deref(), Some(executable.to_string_lossy().as_ref()));
+    assert_eq!(
+        view.executable.as_deref(),
+        Some(executable.to_string_lossy().as_ref())
+    );
     assert_eq!(view.executable_sha256.as_deref(), Some(DIGEST));
 
     // 2. Pinned by config, no sidecar.
@@ -333,7 +352,9 @@ fn an_unavailable_plugin_still_reports_whether_a_digest_pin_resolves() {
         sha256: Some(DIGEST.to_string()),
         ..base.clone()
     };
-    assert!(IntegrationRuntime::unavailable_view(&by_config, dir.path(), "down".into()).digest_pinned);
+    assert!(
+        IntegrationRuntime::unavailable_view(&by_config, dir.path(), "down".into()).digest_pinned
+    );
 
     // 3. No pin at all. This is the half that matters: `digest_pinned` must not
     //    be a constant `true`, or the field says nothing.

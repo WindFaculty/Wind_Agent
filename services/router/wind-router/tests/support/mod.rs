@@ -63,7 +63,6 @@ pub enum FaultMode {
     // TCP. The pre-existing set only ever returned 200-with-SSE, 401, 403, 400
     // or 429, so a 5xx, a stalled socket, a torn stream or a malformed frame
     // had no way to be observed end to end.
-
     /// Any status with an explicit body and optional `Retry-After` header.
     ///
     /// Covers the codes no other variant emits (402, 408, 413, 500, 502, 503,
@@ -244,9 +243,7 @@ async fn chat(State(state): State<Arc<FaultState>>, headers: axum::http::HeaderM
             if let Some(retry_after) = retry_after {
                 response = response.header(header::RETRY_AFTER, retry_after);
             }
-            response
-                .body(Body::from(body))
-                .expect("status response")
+            response.body(Body::from(body)).expect("status response")
         }
         FaultMode::Redirect { location } => Response::builder()
             .status(StatusCode::FOUND)
@@ -491,7 +488,9 @@ fn non_utf8_stream(text: &str) -> Vec<u8> {
         None,
     )
     .into_bytes();
-    bytes.extend_from_slice(b"data: {\"id\":\"gen-nonutf8\",\"choices\":[{\"delta\":{\"content\":\"");
+    bytes.extend_from_slice(
+        b"data: {\"id\":\"gen-nonutf8\",\"choices\":[{\"delta\":{\"content\":\"",
+    );
     // 0xff/0xfe/0x80 can never appear in well-formed UTF-8.
     bytes.extend_from_slice(&[0xff, 0xfe, 0x80]);
     bytes.extend_from_slice(b"\"}}]}\n\n");

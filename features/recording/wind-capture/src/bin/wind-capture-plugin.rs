@@ -178,7 +178,11 @@ fn segment_root() -> std::path::PathBuf {
         }
     }
     std::env::var_os("LOCALAPPDATA")
-        .map(|base| std::path::Path::new(&base).join("WindAgent").join("recordings"))
+        .map(|base| {
+            std::path::Path::new(&base)
+                .join("WindAgent")
+                .join("recordings")
+        })
         .unwrap_or_else(|| std::path::PathBuf::from("recordings"))
 }
 
@@ -426,10 +430,7 @@ fn target_of(call: &AdapterCall) -> CaptureTarget {
 /// The store the recording is published through. Created once, on the first
 /// start: an adapter with no store refuses rather than record into the heap,
 /// and the refusal has to name a directory that exists.
-fn segment_store(
-    root: &std::path::Path,
-    arm: Arm,
-) -> Result<DiskSegmentStore, RpcError> {
+fn segment_store(root: &std::path::Path, arm: Arm) -> Result<DiskSegmentStore, RpcError> {
     DiskSegmentStore::open(root, arm.format())
         .map_err(|error| RpcError::new("PROTOCOL", error.to_string()))
 }
@@ -593,9 +594,7 @@ mod tests {
             "ins_capture".to_string(),
             None,
             Arm::Synthetic,
-            tempfile::tempdir()
-                .expect("a temp segment root")
-                .keep(),
+            tempfile::tempdir().expect("a temp segment root").keep(),
         );
         plugin.media = MediaGate {
             version: Some(FIXTURE_BANNER.to_string()),

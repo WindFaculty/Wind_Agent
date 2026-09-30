@@ -15,10 +15,10 @@
 //! half-finished child must not be able to pollute the parent's aggregation,
 //! and "drop" has to mean drop for everything downstream, not just the status.
 
+use super::arbitration::FailureClass;
 use crate::tasks::contract::{
     EvidenceRef, RecoveryAction, WorkerOutput, WorkerResult, WorkerStatus,
 };
-use super::arbitration::FailureClass;
 use wind_kernel::TaskId;
 
 /// Why a child was killed, and which clock fired.

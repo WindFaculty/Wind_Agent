@@ -46,9 +46,9 @@ fn registered_commands() -> BTreeSet<String> {
         .unwrap_or_else(|| {
             panic!("src/main.rs no longer calls tauri::generate_handler![...]; update this test")
         });
-    let (block, _) = tail
-        .split_once("])")
-        .unwrap_or_else(|| panic!("the generate_handler! list is no longer terminated; update this test"));
+    let (block, _) = tail.split_once("])").unwrap_or_else(|| {
+        panic!("the generate_handler! list is no longer terminated; update this test")
+    });
 
     let mut names = BTreeSet::new();
     for line in block.lines() {
@@ -83,9 +83,9 @@ fn declared_commands(source: &str, const_name: &str) -> BTreeSet<String> {
     let (_, tail) = source
         .split_once(&needle)
         .unwrap_or_else(|| panic!("no `const {const_name} = [` found; update this test"));
-    let (block, _) = tail
-        .split_once("]")
-        .unwrap_or_else(|| panic!("`{const_name}` is no longer an array literal; update this test"));
+    let (block, _) = tail.split_once("]").unwrap_or_else(|| {
+        panic!("`{const_name}` is no longer an array literal; update this test")
+    });
 
     let mut names = BTreeSet::new();
     for line in block.lines() {
@@ -119,7 +119,10 @@ fn declared_commands(source: &str, const_name: &str) -> BTreeSet<String> {
 fn every_renderer_command_is_registered() {
     let declared = declared_commands(&read("src/commands.ts"), "RENDERER_COMMANDS");
     let registered = registered_commands();
-    let missing: Vec<&str> = declared.difference(&registered).map(String::as_str).collect();
+    let missing: Vec<&str> = declared
+        .difference(&registered)
+        .map(String::as_str)
+        .collect();
     assert!(
         missing.is_empty(),
         "src/commands.ts calls {} command(s) main.rs does not register: {}",
@@ -176,7 +179,10 @@ fn every_registered_command_has_a_typed_binding() {
         .collect();
 
     let registered = registered_commands();
-    let untyped: Vec<&str> = registered.difference(&described).map(String::as_str).collect();
+    let untyped: Vec<&str> = registered
+        .difference(&described)
+        .map(String::as_str)
+        .collect();
     assert!(
         untyped.is_empty(),
         "{} of the {} registered commands have no entry in CommandMap, so a page calling them \
@@ -375,7 +381,9 @@ fn command_arguments_match_the_rust_signatures() {
         // And the other direction: a Rust parameter the renderer never sends.
         for rust_name in expected {
             if !keys.iter().any(|key| to_snake_case(key) == *rust_name) {
-                mismatched.push(format!("{command}: main.rs declares `{rust_name}`, CommandArgs has no key for it"));
+                mismatched.push(format!(
+                    "{command}: main.rs declares `{rust_name}`, CommandArgs has no key for it"
+                ));
             }
         }
     }
@@ -425,9 +433,9 @@ fn tauri_config_keeps_the_ui_frontend_and_a_real_csp() {
     // dev server work is to widen the *production* policy, and that passes the
     // assertion above while shipping a weakened CSP forever. The dev-only
     // relaxations must therefore appear under `devCsp` and nowhere else.
-    let dev_csp = security["devCsp"]
-        .as_str()
-        .unwrap_or_else(|| panic!("app.security.devCsp is missing; without it the production CSP is used in dev too"));
+    let dev_csp = security["devCsp"].as_str().unwrap_or_else(|| {
+        panic!("app.security.devCsp is missing; without it the production CSP is used in dev too")
+    });
     let production = csp.as_str().unwrap_or_default();
     for relaxation in ["unsafe-eval", "localhost:5173"] {
         assert!(

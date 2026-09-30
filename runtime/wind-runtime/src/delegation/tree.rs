@@ -61,7 +61,11 @@ pub(super) fn parent_first(tasks: &[ChildPlan]) -> Vec<ChildPlan> {
     ordered
 }
 
-pub(super) fn durable_children(tree: &BTreeMap<TaskId, Option<TaskId>>, task: &TaskId) -> Vec<TaskId> {    tree.iter()
+pub(super) fn durable_children(
+    tree: &BTreeMap<TaskId, Option<TaskId>>,
+    task: &TaskId,
+) -> Vec<TaskId> {
+    tree.iter()
         .filter(|(_, parent)| parent.as_ref() == Some(task))
         .map(|(child, _)| child.clone())
         .collect()
@@ -71,10 +75,7 @@ pub(super) fn durable_children(tree: &BTreeMap<TaskId, Option<TaskId>>, task: &T
 /// tree, because "per parent turn" means the turn, not the direct edge: a loop
 /// that spawns one child at a time never saturates a semaphore and never trips a
 /// depth check either.
-pub(super) fn durable_child_count(
-    tree: &BTreeMap<TaskId, Option<TaskId>>,
-    parent: &TaskId,
-) -> u32 {
+pub(super) fn durable_child_count(tree: &BTreeMap<TaskId, Option<TaskId>>, parent: &TaskId) -> u32 {
     let mut frontier = VecDeque::from([parent.clone()]);
     let mut seen: BTreeSet<TaskId> = BTreeSet::new();
     let mut count = 0_u32;

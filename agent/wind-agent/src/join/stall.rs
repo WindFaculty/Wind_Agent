@@ -77,7 +77,10 @@ impl StallCounter {
     /// executor has no progress signal to give it — a "no progress" reading
     /// from an observer that cannot see progress is not a stall.
     pub const fn disabled() -> Self {
-        Self { limit: 0, stalled: 0 }
+        Self {
+            limit: 0,
+            stalled: 0,
+        }
     }
 
     pub const fn limit(&self) -> u32 {

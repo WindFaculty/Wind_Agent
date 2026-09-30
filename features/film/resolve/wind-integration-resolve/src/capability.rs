@@ -64,7 +64,10 @@ impl OpResult {
     /// gated would repeat the exact confusion this crate's compatibility notes
     /// are about.
     fn has_no_timeline(&self) -> bool {
-        self.value.as_ref().and_then(|value| value.get("type")).and_then(Value::as_str)
+        self.value
+            .as_ref()
+            .and_then(|value| value.get("type"))
+            .and_then(Value::as_str)
             == Some("NoTimeline")
     }
 
@@ -190,7 +193,6 @@ impl Capabilities {
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -360,5 +362,4 @@ mod tests {
         };
         assert!(withheld.gated());
     }
-
 }

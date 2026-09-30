@@ -613,7 +613,10 @@ fn acceptance_cases_fit_navigation_budget() {
                 .map(|(file, loc)| format!("{loc:>6}  {file}"))
                 .collect::<Vec<_>>()
                 .join("\n");
-            println!("[P14] {} context breakdown (LOC desc):\n{breakdown}", case.id);
+            println!(
+                "[P14] {} context breakdown (LOC desc):\n{breakdown}",
+                case.id
+            );
             failures.push(format!(
                 "{}: context is {context_loc} LOC (max {MAX_CONTEXT_LOC})\n{breakdown}",
                 case.id

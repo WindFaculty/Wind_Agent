@@ -26,8 +26,8 @@ use wind_model::application::{
 use wind_model::catalog::{ProviderProtocol, StaticModelCatalog};
 use wind_model::domain::{
     CancelToken, ChatMessage, ChatRole, CredentialError, CredentialMaterial, CredentialReference,
-    FinishReason, ModelRequest, ModelStreamEvent, ProviderError, ProviderInstanceId, RequestTimeouts,
-    Usage,
+    FinishReason, ModelRequest, ModelStreamEvent, ProviderError, ProviderInstanceId,
+    RequestTimeouts, Usage,
 };
 use wind_model::ports::{AdapterRequest, CredentialResolver, ProviderPort, StreamSink};
 

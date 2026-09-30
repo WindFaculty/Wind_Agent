@@ -49,8 +49,15 @@ fn fork_command_must_not_touch_the_source_session() {
         error.message_safe
     );
 
-    let after = harness.store.session(&source).expect("source row still there");
-    assert_eq!(after.state, SessionState::Active, "source state was rewritten");
+    let after = harness
+        .store
+        .session(&source)
+        .expect("source row still there");
+    assert_eq!(
+        after.state,
+        SessionState::Active,
+        "source state was rewritten"
+    );
     assert_eq!(after.revision, before.revision, "source revision moved");
     assert_eq!(
         harness.store.calls("update_session_lifecycle"),
@@ -63,7 +70,11 @@ fn fork_command_must_not_touch_the_source_session() {
         "a child session appeared even though the call was refused"
     );
     assert!(
-        !harness.events.kinds().iter().any(|kind| kind == "session.forked"),
+        !harness
+            .events
+            .kinds()
+            .iter()
+            .any(|kind| kind == "session.forked"),
         "a session.forked event was emitted: {:?}",
         harness.events.kinds()
     );

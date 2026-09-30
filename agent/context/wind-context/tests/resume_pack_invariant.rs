@@ -119,11 +119,7 @@ fn a_resumed_turn_renders_the_pack_it_resumed_from() {
          proves nothing"
     );
 
-    assert_eq!(
-        rendered,
-        pack_of(&after),
-        "resume changed the pack content"
-    );
+    assert_eq!(rendered, pack_of(&after), "resume changed the pack content");
 }
 
 /// The other half, and the reason the first test is not enough: resume keeps

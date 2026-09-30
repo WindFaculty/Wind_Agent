@@ -141,7 +141,10 @@ pub fn spec(parent: &str, children: Vec<ChildSlot>) -> JoinSpec {
 }
 
 pub fn required_child(id: &str, contracts: &[&str]) -> ChildSlot {
-    ChildSlot::required(task(id), contracts.iter().map(|name| contract(name)).collect())
+    ChildSlot::required(
+        task(id),
+        contracts.iter().map(|name| contract(name)).collect(),
+    )
 }
 
 pub fn optional_child(id: &str) -> ChildSlot {

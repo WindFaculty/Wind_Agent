@@ -430,7 +430,11 @@ impl HandoffTimeline {
     pub fn to_edl(&self) -> Result<String, ResolveError> {
         self.validate()?;
         let mut out = format!("TITLE: {}\nFCM: ", self.name);
-        out.push_str(if self.frame_rate.drop_frame { "DROP FRAME" } else { "NON-DROP FRAME" });
+        out.push_str(if self.frame_rate.drop_frame {
+            "DROP FRAME"
+        } else {
+            "NON-DROP FRAME"
+        });
         out.push_str("\n\n");
         let mut event = 0i64;
 
@@ -818,34 +822,60 @@ mod tests {
     /// shape is pinned here rather than discovered at import time.
     #[test]
     fn the_edl_carries_source_and_record_ranges() {
-        let document = HandoffTimeline::new("reel", FrameRate { rate: 24.0, drop_frame: false }, (1920, 1080))
-            .with_track(Track::new(
-                "V1",
-                vec![
-                    Clip::new("a", r"D:\footage\probe_a.mp4", 12, 49).at(0),
-                    Clip::new("b", r"D:\footage\probe_b.mp4", 72, 120).at(37),
-                ],
-            ));
+        let document = HandoffTimeline::new(
+            "reel",
+            FrameRate {
+                rate: 24.0,
+                drop_frame: false,
+            },
+            (1920, 1080),
+        )
+        .with_track(Track::new(
+            "V1",
+            vec![
+                Clip::new("a", r"D:\footage\probe_a.mp4", 12, 49).at(0),
+                Clip::new("b", r"D:\footage\probe_b.mp4", 72, 120).at(37),
+            ],
+        ));
         let edl = document.to_edl().unwrap();
-        assert!(edl.starts_with("TITLE: reel\nFCM: NON-DROP FRAME\n"), "{edl}");
+        assert!(
+            edl.starts_with("TITLE: reel\nFCM: NON-DROP FRAME\n"),
+            "{edl}"
+        );
         // The reel comes from the file stem, because that is what Resolve
         // relinks media by.
-        assert!(edl.contains("001  PROBE_A  V     C        00:00:00:12 00:00:02:01 00:00:00:00 00:00:01:13"), "{edl}");
+        assert!(
+            edl.contains(
+                "001  PROBE_A  V     C        00:00:00:12 00:00:02:01 00:00:00:00 00:00:01:13"
+            ),
+            "{edl}"
+        );
         // Second event records where the first ended, not where it started.
-        assert!(edl.contains("002  PROBE_B  V     C        00:00:03:00 00:00:05:00 00:00:01:13 00:00:03:13"), "{edl}");
+        assert!(
+            edl.contains(
+                "002  PROBE_B  V     C        00:00:03:00 00:00:05:00 00:00:01:13 00:00:03:13"
+            ),
+            "{edl}"
+        );
     }
 
     /// Drop-frame is the silent one: a naive division writes a timecode that
     /// drifts by about 3.6 s an hour and nothing complains.
     #[test]
     fn drop_frame_timecode_skips_the_tenth_minutes() {
-        let df = FrameRate { rate: 29.97, drop_frame: true };
+        let df = FrameRate {
+            rate: 29.97,
+            drop_frame: true,
+        };
         // At 29.97 the first dropped frame number is 00:01:00;02.
         assert_eq!(timecode(1800, &df), "00:01:00;02");
         // The tenth minute keeps its numbering.
         assert_eq!(timecode(17982, &df), "00:10:00;00");
         // A non-drop rate ignores the flag rather than inventing numbers.
-        let ndf = FrameRate { rate: 24.0, drop_frame: false };
+        let ndf = FrameRate {
+            rate: 24.0,
+            drop_frame: false,
+        };
         assert_eq!(timecode(1800, &ndf), "00:01:15:00");
     }
 }

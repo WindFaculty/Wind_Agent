@@ -21,7 +21,9 @@
 
 use std::time::{Duration, Instant};
 
-use wind_platform::ipc::{control_pipe_name, NamedPipeClient, NamedPipeListener, PeerPolicy, PipeOptions};
+use wind_platform::ipc::{
+    control_pipe_name, NamedPipeClient, NamedPipeListener, PeerPolicy, PipeOptions,
+};
 
 /// Enough samples for a p95 that is not just the third-worst of three. The
 /// steady-state loop is microseconds per iteration, so this costs milliseconds.

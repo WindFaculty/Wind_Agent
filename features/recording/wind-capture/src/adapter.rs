@@ -297,9 +297,9 @@ impl CaptureAdapter {
                 let spec = self.start_spec(call)?;
                 let request_id = self.request_id(call).map_err(to_capture_error)?;
                 let store = Self::require_store(&mut self.store)?;
-                let receipt =
-                    self.worker
-                        .start(store, &spec, &self.grants, request_id, 0)?;
+                let receipt = self
+                    .worker
+                    .start(store, &spec, &self.grants, request_id, 0)?;
                 // The bytes half is attached only to a recording this call
                 // actually admitted. A replay or an already-active start
                 // created nothing, so the source stays pending for the next one
@@ -728,8 +728,12 @@ mod tests {
     #[test]
     fn an_attached_store_receives_the_segments_a_start_produces() {
         let mut adapter = adapter();
-        adapter.invoke(&call("capture.start", control("r1"))).unwrap();
-        adapter.invoke(&call("capture.stop", control("r2"))).unwrap();
+        adapter
+            .invoke(&call("capture.start", control("r1")))
+            .unwrap();
+        adapter
+            .invoke(&call("capture.stop", control("r2")))
+            .unwrap();
         let store = adapter.store().expect("a store is attached");
         assert_eq!(store.published_ids().len(), 1, "the stop published it");
         assert!(!store.load_manifest().is_empty());
@@ -741,8 +745,12 @@ mod tests {
     #[test]
     fn an_unconfigured_source_leaves_a_labelled_synthetic_recording() {
         let mut adapter = adapter();
-        adapter.invoke(&call("capture.start", control("r1"))).unwrap();
-        adapter.invoke(&call("capture.stop", control("r2"))).unwrap();
+        adapter
+            .invoke(&call("capture.start", control("r1")))
+            .unwrap();
+        adapter
+            .invoke(&call("capture.stop", control("r2")))
+            .unwrap();
         let recording = adapter.worker.recording("ses_1").expect("recording");
         assert!(!recording.source.is_real(), "no device was opened");
 

@@ -42,7 +42,10 @@ impl fmt::Display for JoinError {
                 write!(f, "result for {task_id} was fenced: {reason}")
             }
             JoinError::NotInPhase { want, got } => {
-                write!(f, "this call needs the parent in {want:?}, it is in {got:?}")
+                write!(
+                    f,
+                    "this call needs the parent in {want:?}, it is in {got:?}"
+                )
             }
             JoinError::UnmetContracts(names) => {
                 write!(f, "required outputs are missing: {}", names.join(", "))

@@ -379,7 +379,11 @@ impl AvSyncMonitor {
     /// only makes the loss explicit for the recording receipt. A device already
     /// in the set is not listed twice.
     pub fn on_device_loss(&mut self, device: &str) {
-        if self.device_losses.iter().any(|lost| lost.as_str() == device) {
+        if self
+            .device_losses
+            .iter()
+            .any(|lost| lost.as_str() == device)
+        {
             return;
         }
         if self.device_losses.len() >= Self::MAX_DEVICE_LOSSES {

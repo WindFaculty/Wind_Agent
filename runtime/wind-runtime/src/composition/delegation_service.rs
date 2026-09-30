@@ -74,7 +74,10 @@ pub(crate) struct DelegationService {
 impl std::fmt::Debug for DelegationService {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DelegationService")
-            .field("live", &self.live.lock().map(|live| live.len()).unwrap_or(0))
+            .field(
+                "live",
+                &self.live.lock().map(|live| live.len()).unwrap_or(0),
+            )
             .field("recovery", &self.recovery)
             .field("recovery_error", &self.recovery_error)
             .finish_non_exhaustive()
@@ -98,9 +101,8 @@ impl DelegationService {
         health: Arc<RuntimeHealth>,
     ) -> Self {
         let dispatch_at_ms = now_ms();
-        let attempt = storage.commit(move |tx| {
-            DelegationRecovery.recover(tx, dispatch_at_ms, Timestamp::now_utc())
-        });
+        let attempt = storage
+            .commit(move |tx| DelegationRecovery.recover(tx, dispatch_at_ms, Timestamp::now_utc()));
         let (recovery, recovery_error) = match attempt {
             Ok(report) => {
                 if !report.interrupted.is_empty() || !report.requeued.is_empty() {

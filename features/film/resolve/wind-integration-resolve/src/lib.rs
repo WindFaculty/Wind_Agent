@@ -47,13 +47,13 @@ pub mod inapp;
 pub mod interchange;
 pub mod tool;
 
+pub use capability::{
+    failed, gated, working, Capabilities, CapabilityReport, CapabilitySummary, OpResult,
+};
 pub use inapp::{
     await_arm, capabilities, inapp_bridge_script, port_file, read_arm_state, ready_file,
     script_path, state_dir, ArmState, BridgeClient, Command, Installer, Reply, ScriptInstall,
     BRIDGE_SCRIPT, SCRIPTS_ROOT_ENV, SCRIPT_FILE_NAME, SCRIPT_SUBFOLDER, STATE_DIR_ENV,
-};
-pub use capability::{
-    failed, gated, working, Capabilities, CapabilityReport, CapabilitySummary, OpResult,
 };
 
 pub use discovery::{

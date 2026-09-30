@@ -325,7 +325,8 @@ fn a_cancel_request_does_not_move_the_turn_state() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        row.state, TurnState::Running,
+        row.state,
+        TurnState::Running,
         "a cancel request must not finish the turn"
     );
     assert_eq!(row.cancel_reason.as_deref(), Some("user_cancel"));
@@ -383,10 +384,7 @@ fn a_cancel_request_on_a_terminal_turn_is_refused() {
             .commit(move |tx| TurnRepository.request_cancel(tx, &turn, Some("too_late"), now))
             .unwrap()
     };
-    assert!(
-        !requested,
-        "a finished turn cannot be asked to stop"
-    );
+    assert!(!requested, "a finished turn cannot be asked to stop");
     let turn = turn_id.clone();
     let row = storage
         .read(move |conn| TurnRepository.get(conn, &turn))

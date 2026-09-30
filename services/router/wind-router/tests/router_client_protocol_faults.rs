@@ -51,20 +51,15 @@ impl Reply {
 /// `Connection: close` makes the server end the response by closing, so there
 /// is no content-length/chunked bookkeeping to get wrong here — the test is
 /// about the router's answers, not about framing.
-fn request(
-    base: &str,
-    method: &str,
-    path: &str,
-    headers: &[(&str, &str)],
-    body: &str,
-) -> Reply {
+fn request(base: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Reply {
     let authority = base.trim_start_matches("http://");
     let mut stream = TcpStream::connect(authority).expect("connect to router");
     stream
         .set_read_timeout(Some(Duration::from_secs(20)))
         .expect("read timeout");
 
-    let mut head = format!("{method} {path} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n");
+    let mut head =
+        format!("{method} {path} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n");
     for (name, value) in headers {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
@@ -296,7 +291,12 @@ fn the_same_idempotency_key_with_the_same_payload_replays_the_original_request()
         request.request_id = "replay-a".to_string();
         request.idempotency_key = "idem_replay".to_string();
     });
-    json_post(&router.base_url, &router.token, "/v1/model-requests", &first);
+    json_post(
+        &router.base_url,
+        &router.token,
+        "/v1/model-requests",
+        &first,
+    );
 
     // Same key, same payload, different `request_id` — the canonical hash covers
     // neither field (`protocol.rs:173-185`), so this is a pure replay.
@@ -304,7 +304,12 @@ fn the_same_idempotency_key_with_the_same_payload_replays_the_original_request()
         request.request_id = "replay-b".to_string();
         request.idempotency_key = "idem_replay".to_string();
     });
-    let reply = json_post(&router.base_url, &router.token, "/v1/model-requests", &second);
+    let reply = json_post(
+        &router.base_url,
+        &router.token,
+        "/v1/model-requests",
+        &second,
+    );
     assert!(
         reply.body.contains("replay-a"),
         "a replay must resolve to the original request, not to {}: {}",
@@ -328,14 +333,24 @@ fn the_same_idempotency_key_with_a_different_payload_is_a_conflict() {
         request.request_id = "conflict-a".to_string();
         request.idempotency_key = "idem_conflict".to_string();
     });
-    json_post(&router.base_url, &router.token, "/v1/model-requests", &first);
+    json_post(
+        &router.base_url,
+        &router.token,
+        "/v1/model-requests",
+        &first,
+    );
 
     let second = typed_body(|request| {
         request.request_id = "conflict-b".to_string();
         request.idempotency_key = "idem_conflict".to_string();
         request.model_id = "openrouter/stealth/union-beta".to_string();
     });
-    let reply = json_post(&router.base_url, &router.token, "/v1/model-requests", &second);
+    let reply = json_post(
+        &router.base_url,
+        &router.token,
+        "/v1/model-requests",
+        &second,
+    );
     reply.expect(409, "the same idempotency key with a different payload");
     assert!(
         reply.body.contains("conflict-a"),
@@ -356,7 +371,8 @@ fn the_same_idempotency_key_with_a_different_payload_is_a_conflict() {
 fn a_payload_hash_the_service_cannot_reproduce_is_refused() {
     let (router, _server) = setup();
     let mut body = valid_body();
-    body["payload_hash"] = json!("0000000000000000000000000000000000000000000000000000000000000000");
+    body["payload_hash"] =
+        json!("0000000000000000000000000000000000000000000000000000000000000000");
     let reply = json_post(&router.base_url, &router.token, "/v1/model-requests", &body);
     reply.expect(400, "a hash that does not match the payload");
     assert!(

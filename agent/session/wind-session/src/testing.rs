@@ -313,11 +313,7 @@ impl SessionStore for FakeSessionStore {
         Ok(())
     }
 
-    fn insert_agent_run(
-        &self,
-        _tx: &WriteTx<'_>,
-        row: &AgentRunRow,
-    ) -> Result<(), StorageError> {
+    fn insert_agent_run(&self, _tx: &WriteTx<'_>, row: &AgentRunRow) -> Result<(), StorageError> {
         let mut state = self.lock();
         state.count("insert_agent_run");
         state.agent_runs.push(row.clone());
@@ -376,7 +372,10 @@ impl SessionStore for FakeSessionStore {
         if !self.lock().batch_override {
             let mut sequences = BTreeMap::new();
             for session_id in session_ids {
-                sequences.insert(session_id.clone(), self.last_event_sequence(conn, session_id)?);
+                sequences.insert(
+                    session_id.clone(),
+                    self.last_event_sequence(conn, session_id)?,
+                );
             }
             return Ok(sequences);
         }
@@ -384,7 +383,11 @@ impl SessionStore for FakeSessionStore {
         state.count("last_event_sequences");
         let mut out = BTreeMap::new();
         for session_id in session_ids {
-            let sequence = state.sequences.get(&session_id.to_string()).copied().unwrap_or(0);
+            let sequence = state
+                .sequences
+                .get(&session_id.to_string())
+                .copied()
+                .unwrap_or(0);
             out.insert(session_id.clone(), sequence);
         }
         Ok(out)
@@ -407,10 +410,7 @@ impl FakeEventLog {
 
     /// Every envelope appended so far, in append order.
     pub fn envelopes(&self) -> Vec<EventEnvelope> {
-        self.events
-            .lock()
-            .expect("fake event log poisoned")
-            .clone()
+        self.events.lock().expect("fake event log poisoned").clone()
     }
 
     /// Event kinds appended so far, in append order.
@@ -443,11 +443,7 @@ impl SessionEventLog for FakeEventLog {
             .filter(|envelope| envelope.session_id.as_ref() == Some(&draft.session_id))
             .count() as u64
             + 1;
-        let event_id = self
-            .ids
-            .lock()
-            .expect("fake ids poisoned")
-            .event();
+        let event_id = self.ids.lock().expect("fake ids poisoned").event();
         events.push(EventEnvelope {
             event_id: event_id.clone(),
             kind: draft.kind,

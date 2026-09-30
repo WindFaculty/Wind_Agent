@@ -165,11 +165,17 @@ fn an_idle_tick_still_reaps() {
         "a lost worker costs an attempt even when the loop had nothing to do, \
          and the same tick's readiness walk re-queues the retry"
     );
-    assert_eq!(report.new_receipts, 1, "an expiry is diagnosed, never silent");
+    assert_eq!(
+        report.new_receipts, 1,
+        "an expiry is diagnosed, never silent"
+    );
     assert!(statuses(&driver)
         .iter()
         .any(|status| status == "LEASE_EXPIRED"));
-    assert!(!report.idle, "an expiry is work: sleeping would delay the retry");
+    assert!(
+        !report.idle,
+        "an expiry is work: sleeping would delay the retry"
+    );
     assert_eq!(
         driver.scheduler().occupancy(),
         1,
@@ -251,7 +257,11 @@ fn a_silent_holder_is_told_to_stop_two_thirds_of_a_lease_before_it_dies() {
     assert_eq!(notice.unrenewed_for_ms, RENEW_DEADLINE_MS);
     assert_eq!(lease_state(&driver, "tsk_a"), LeaseState::Active);
     assert!(
-        driver.tick(now_ms(&clock)).unwrap().fence_notices.is_empty(),
+        driver
+            .tick(now_ms(&clock))
+            .unwrap()
+            .fence_notices
+            .is_empty(),
         "one notice per generation, not one per tick"
     );
 

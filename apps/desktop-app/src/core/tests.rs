@@ -1,6 +1,6 @@
-use super::*;
 use super::router::onboarding_profile;
 use super::settings_diagnostics::tcp_probe;
+use super::*;
 use std::collections::BTreeMap;
 use wind_runtime::StaticModelCatalog;
 
@@ -368,7 +368,10 @@ fn router_rejects_a_provider_the_host_could_not_dispatch() {
     core.set_workspace(dir.path()).unwrap();
 
     let cases: [(&str, Box<dyn Fn(&mut ProviderSettings)>); 6] = [
-        ("blank id", Box::new(|s: &mut ProviderSettings| s.id = "   ".to_string())),
+        (
+            "blank id",
+            Box::new(|s: &mut ProviderSettings| s.id = "   ".to_string()),
+        ),
         (
             "id with a slash",
             Box::new(|s: &mut ProviderSettings| s.id = "open/ai".to_string()),
@@ -427,10 +430,7 @@ fn the_profile_writes_one_reference_per_saved_provider_and_no_key() {
     secondary.priority = 2;
     core.router_save_provider(secondary).unwrap();
 
-    let text = fs::read_to_string(
-        core.write_provider_profile(true).unwrap(),
-    )
-    .unwrap();
+    let text = fs::read_to_string(core.write_provider_profile(true).unwrap()).unwrap();
 
     assert!(text.contains("secret://openrouter"), "{text}");
     assert!(text.contains("secret://openai"), "{text}");
@@ -444,16 +444,25 @@ fn the_profile_writes_one_reference_per_saved_provider_and_no_key() {
     // `resolved_default_instance` reads (`provider/mod.rs:372`).
     let primary = text.find("id = \"openrouter\"").expect("primary block");
     let secondary = text.find("id = \"openai\"").expect("secondary block");
-    assert!(primary < secondary, "the selected provider must come first: {text}");
+    assert!(
+        primary < secondary,
+        "the selected provider must come first: {text}"
+    );
     // Its fallback list is the priority order, and failover is on -- it
     // defaults to false (`provider/mod.rs:257`), and with it off the list is
     // never consulted.
-    assert!(text.contains("fallback_models = [\"openai/model-a\"]"), "{text}");
+    assert!(
+        text.contains("fallback_models = [\"openai/model-a\"]"),
+        "{text}"
+    );
     assert!(text.contains("fallback_enabled = true"), "{text}");
     assert!(text.contains("retry_max_attempts = 3"), "{text}");
     // `[agent] model` must be the primary instance's model, or
     // `select_instance` finds nothing to dispatch.
-    assert!(text.contains("[agent]\nmodel = \"openrouter/model-a\""), "{text}");
+    assert!(
+        text.contains("[agent]\nmodel = \"openrouter/model-a\""),
+        "{text}"
+    );
     // The default route is fail-closed, so a configured router that cannot
     // dispatch would be a silent no-op.
     assert!(text.contains("model_route = \"in_process\""), "{text}");
@@ -492,13 +501,18 @@ fn the_generated_profile_passes_the_real_provider_loader() {
         profile: "default".to_string(),
         env: BTreeMap::new(),
     };
-    let config = wind_platform::configuration::provider::load_providers(&options)
-        .unwrap_or_else(|error| panic!("the loader refused the generated profile: {error}\n{path:?}"));
+    let config =
+        wind_platform::configuration::provider::load_providers(&options).unwrap_or_else(|error| {
+            panic!("the loader refused the generated profile: {error}\n{path:?}")
+        });
 
     let instances = config
         .resolved_default_instance()
         .expect("a default instance must resolve");
-    assert_eq!(instances.id, "openrouter", "the selected provider must dispatch");
+    assert_eq!(
+        instances.id, "openrouter",
+        "the selected provider must dispatch"
+    );
     assert_eq!(instances.model, "openrouter/openai/gpt-4o-mini");
     assert_eq!(
         instances.fallback_models,
@@ -506,7 +520,10 @@ fn the_generated_profile_passes_the_real_provider_loader() {
         "the priority list must survive the loader"
     );
     assert_eq!(config.instances.len(), 2);
-    assert!(config.gateway.fallback_enabled, "failover must be on to be real");
+    assert!(
+        config.gateway.fallback_enabled,
+        "failover must be on to be real"
+    );
     // The credential reference is per provider, so each resolves on its own.
     let kira = config
         .instance("kira")
@@ -523,7 +540,8 @@ fn a_single_provider_profile_disables_failover_rather_than_faking_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
     core.set_workspace(dir.path()).unwrap();
-    core.router_save_provider(router_settings("openrouter")).unwrap();
+    core.router_save_provider(router_settings("openrouter"))
+        .unwrap();
     let text = fs::read_to_string(core.write_provider_profile(true).unwrap()).unwrap();
     assert!(text.contains("fallback_enabled = false"), "{text}");
     assert!(!text.contains("fallback_models"), "{text}");
@@ -567,7 +585,8 @@ fn removing_the_last_provider_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
     core.set_workspace(dir.path()).unwrap();
-    core.router_save_provider(router_settings("openrouter")).unwrap();
+    core.router_save_provider(router_settings("openrouter"))
+        .unwrap();
 
     let error = core
         .router_remove_provider("openrouter")
@@ -575,7 +594,8 @@ fn removing_the_last_provider_is_refused() {
     assert!(error.to_string().contains("only provider"), "{error}");
     assert_eq!(core.router_config().providers.len(), 1);
 
-    core.router_save_provider(router_settings("openai")).unwrap();
+    core.router_save_provider(router_settings("openai"))
+        .unwrap();
     core.router_remove_provider("openrouter").unwrap();
     assert_eq!(core.router_config().providers.len(), 1);
     // The selection followed the removal rather than dangling.
@@ -626,10 +646,16 @@ fn the_snapshot_lists_the_real_catalog_plus_saved_providers() {
             .iter()
             .filter(|m| m.provider_id == provider.id)
             .count();
-        assert_eq!(provider.models.len(), expected, "{} model count", provider.id);
+        assert_eq!(
+            provider.models.len(),
+            expected,
+            "{} model count",
+            provider.id
+        );
     }
 
-    core.router_save_provider(router_settings("openai")).unwrap();
+    core.router_save_provider(router_settings("openai"))
+        .unwrap();
     let after = core.router_snapshot().unwrap();
     assert_eq!(after.providers.len(), builtin.providers().len() + 1);
     let added = after
@@ -639,13 +665,19 @@ fn the_snapshot_lists_the_real_catalog_plus_saved_providers() {
         .expect("the saved provider is in the grid");
     assert!(added.custom);
     assert!(added.models.is_empty());
-    assert!(!added.note.is_empty(), "a custom provider must say why it has no models");
+    assert!(
+        !added.note.is_empty(),
+        "a custom provider must say why it has no models"
+    );
     assert!(added.configured);
     // The first provider saved becomes the dispatch target, and the catalog
     // providers stay unconfigured until the user saves one of them.
     assert_eq!(after.selected.as_deref(), Some("openai"));
     assert!(
-        after.providers.iter().all(|p| p.configured == (p.id == "openai")),
+        after
+            .providers
+            .iter()
+            .all(|p| p.configured == (p.id == "openai")),
         "saving one provider must not mark the rest configured"
     );
 }
@@ -729,7 +761,8 @@ fn the_probe_fills_a_missing_port_from_the_scheme() {
 fn router_config_persists_and_survives_a_corrupt_file() {
     let dir = tempfile::tempdir().unwrap();
     let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
-    core.router_save_provider(router_settings("openai")).unwrap();
+    core.router_save_provider(router_settings("openai"))
+        .unwrap();
     core.router_select_provider("openai").unwrap();
 
     let reopened = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
@@ -744,4 +777,3 @@ fn router_config_persists_and_survives_a_corrupt_file() {
     // And the tab still renders: the catalog needs no config at all.
     assert!(!recovered.router_snapshot().unwrap().providers.is_empty());
 }
-

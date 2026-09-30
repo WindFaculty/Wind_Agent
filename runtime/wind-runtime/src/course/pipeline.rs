@@ -66,10 +66,11 @@ impl wind_capture::disk::FreeSpaceProbe for PlatformSpaceProbe {
 /// probe of the system volume would be the wrong answer for a `root` on any
 /// other drive.
 fn open_take_store(store_dir: &Path) -> Result<DiskSegmentStore, CourseError> {
-    Ok(DiskSegmentStore::open(store_dir, SegmentFormat::Mp4)?
-        .with_free_space_probe(Box::new(PlatformSpaceProbe(
-            wind_platform::filesystem::OsSpaceProbe,
-        ))))
+    Ok(
+        DiskSegmentStore::open(store_dir, SegmentFormat::Mp4)?.with_free_space_probe(Box::new(
+            PlatformSpaceProbe(wind_platform::filesystem::OsSpaceProbe),
+        )),
+    )
 }
 
 /// One chapter's prepare result.
