@@ -1,0 +1,23 @@
+{
+  "label": "schema_check",
+  "command": [
+    "rtk",
+    "proxy",
+    "target/debug/wind.exe",
+    "schema",
+    "check",
+    "--dir",
+    "schemas"
+  ],
+  "exit_code": 0,
+  "seconds": 0.05,
+  "log": "schema_check.log",
+  "test_summaries": [],
+  "test_totals": {
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "measured": 0,
+    "filtered_out": 0
+  }
+}

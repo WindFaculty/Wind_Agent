@@ -1,0 +1,1772 @@
+[
+  {
+    "id": "AS01",
+    "claim": "Renderer invokes actual Tauri IPC and fails explicitly when bridge missing",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/lib/invoke.ts",
+        "start": 75,
+        "end": 84
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS02",
+    "claim": "Agent composer submits a new coding mission, not conversational chat",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/panels/AgentPanel.tsx",
+        "start": 184,
+        "end": 195
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS03",
+    "claim": "Mission panel forwards constraints, criteria and optional verification",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/panels/MissionPanel.tsx",
+        "start": 36,
+        "end": 49
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS04",
+    "claim": "Tauri handler calls AppCore accept_mission_with_requirements",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/main.rs",
+        "start": 175,
+        "end": 197
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS05",
+    "claim": "AppCore pins workspace, ensures host, submits via client, persists operation mapping",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/core/mission.rs",
+        "start": 40,
+        "end": 60
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS06",
+    "claim": "MissionDraft submit invokes mission_submit with goal/verification/idempotency key",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop/src/mission.rs",
+        "start": 122,
+        "end": 139
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS07",
+    "claim": "Operation polling reads host execution; cancellation awaits terminal state",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/core/mission.rs",
+        "start": 116,
+        "end": 137
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS08",
+    "claim": "Host opens WindRuntime and wraps RuntimeControl inside ControlServer",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/host/src/lib.rs",
+        "start": 89,
+        "end": 139
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS09",
+    "claim": "Host concurrent clients bounded to default 16; accepts current user policy",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/host/src/lib.rs",
+        "start": 156,
+        "end": 167
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS10",
+    "claim": "Host retains every worker JoinHandle in Vec until accept loop ends; long-lived connection churn can accumulate handles",
+    "status": "source-risk",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/host/src/lib.rs",
+        "start": 148,
+        "end": 186
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS11",
+    "claim": "Broken framing closes only one connection",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/host/src/lib.rs",
+        "start": 243,
+        "end": 259
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS12",
+    "claim": "Desktop reuses health-reachable host; otherwise spawns router then host",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/core/host.rs",
+        "start": 8,
+        "end": 15
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS13",
+    "claim": "Desktop uses sibling wind-host with channel/workspace and log files",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/core/host.rs",
+        "start": 78,
+        "end": 105
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS14",
+    "claim": "Desktop only stops child handles spawned by current app instance",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/core/host.rs",
+        "start": 166,
+        "end": 194
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS15",
+    "claim": "Desktop standalone router spawned only for explicit env config or workspace config/router.json",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/core/host.rs",
+        "start": 235,
+        "end": 253
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS16",
+    "claim": "Router readiness uses TCP connect and timeout returns Ok even if still unreachable",
+    "status": "source-risk",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/core/host.rs",
+        "start": 281,
+        "end": 290
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS17",
+    "claim": "CLI wind run prefers control host, falls back only unavailable; health error fails",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/cli/src/commands/chat.rs",
+        "start": 513,
+        "end": 537
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS18",
+    "claim": "CLI local wind run invokes coding_task and drives outcome",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/cli/src/commands/chat.rs",
+        "start": 574,
+        "end": 594
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS19",
+    "claim": "CLI interactive chat default invokes agents.chat; coding flag invokes coding_task",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/cli/src/commands/chat.rs",
+        "start": 643,
+        "end": 681
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS20",
+    "claim": "CLI chat/run configuration guard is explicit before dispatch",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/cli/src/runtime_support.rs",
+        "start": 45,
+        "end": 62
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS21",
+    "claim": "Standalone router without WIND_ROUTER_CONFIG uses scripted gateway",
+    "status": "fixture-default",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "services/router/wind-router/src/main.rs",
+        "start": 54,
+        "end": 66
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS22",
+    "claim": "Production router loads config, builds service, resumes recovery, schedules pruning",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "services/router/wind-router/src/main.rs",
+        "start": 77,
+        "end": 103
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS23",
+    "claim": "Router non-loopback bind requires nonblank token",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "services/router/wind-router/src/security.rs",
+        "start": 14,
+        "end": 24
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS24",
+    "claim": "Router v1 requests/admin/metrics protected; health endpoints outside token layer",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "services/router/wind-router/src/http.rs",
+        "start": 150,
+        "end": 172
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS25",
+    "claim": "Router token compare processes all equal-length bytes and accepts Bearer or x-wind-router-token",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "services/router/wind-router/src/http.rs",
+        "start": 182,
+        "end": 229
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS26",
+    "claim": "OpenRouter is real HTTPS-compatible reqwest chat/completions with bearer and redirect disabled",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "infrastructure/adapters/wind-adapters/src/providers/openrouter.rs",
+        "start": 230,
+        "end": 256
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS27",
+    "claim": "Google wire dispatch explicitly rejected in runtime and production router",
+    "status": "unsupported",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "services/router/wind-router/src/production.rs",
+        "start": 897,
+        "end": 906
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS28",
+    "claim": "Runtime router endpoint chooses WIND_ROUTER_URL then WIND_ROUTER_ADDR and optional token",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/composition/providers.rs",
+        "start": 66,
+        "end": 83
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS29",
+    "claim": "Live provider absent router fails closed unless explicit in_process opt-in",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/composition/providers.rs",
+        "start": 173,
+        "end": 210
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS30",
+    "claim": "Default onboarding profile omits model_route; default runtime route router means live dispatch denied without standalone endpoint; Router-tab generated profile explicitly opts in_process",
+    "status": "source-gap",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/core/router.rs",
+        "start": 791,
+        "end": 823
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS31",
+    "claim": "Onboarding READY only checks workspace, host, credential, required deps; does not check model dispatch route",
+    "status": "source-gap",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/core/onboarding.rs",
+        "start": 139,
+        "end": 163
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS32",
+    "claim": "OS credential adapter delegates Windows credential manager; non-Windows put/resolve/delete unsupported",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "infrastructure/adapters/wind-adapters/src/secrets/os_store.rs",
+        "start": 46,
+        "end": 119
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS33",
+    "claim": "Desktop credential put travels control IPC, status reports presence/backend without value",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/core/onboarding.rs",
+        "start": 57,
+        "end": 105
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS34",
+    "claim": "CLI auth reads key or stdin then models.set_credential",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/cli/src/commands/auth.rs",
+        "start": 36,
+        "end": 65
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS35",
+    "claim": "Structured log formatted records redacted before underlying writer",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "infrastructure/platform/wind-platform/src/observability/logging.rs",
+        "start": 150,
+        "end": 176
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS36",
+    "claim": "IPC frame default 4 MiB, rejects oversized length before allocation",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "infrastructure/platform/wind-platform/src/ipc/frame.rs",
+        "start": 58,
+        "end": 85
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS37",
+    "claim": "SQLite writer sets WAL, FK, configured synchronous/busy timeout and verifies WAL/FK",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "infrastructure/platform/wind-platform/src/database/connection.rs",
+        "start": 46,
+        "end": 75
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS38",
+    "claim": "Windows managed launcher starts stdout/stderr reader threads before writing stdin",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "infrastructure/platform/wind-platform/src/os/windows/launcher.rs",
+        "start": 552,
+        "end": 559
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS39",
+    "claim": "Portable launcher fails AppContainer request instead of degrading",
+    "status": "unsupported",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "infrastructure/platform/wind-platform/src/os/portable/launcher.rs",
+        "start": 130,
+        "end": 150
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS40",
+    "claim": "Supervisor real launcher waits host process and restarts failures with bounded exponential backoff/generation increment",
+    "status": "wired",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/supervisor/src/lib.rs",
+        "start": 147,
+        "end": 255
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS41",
+    "claim": "Tauri packaging NSIS includes host/router external binaries; script builds both then cargo tauri bundle",
+    "status": "configured",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "scripts/package-desktop.ps1",
+        "start": 19,
+        "end": 38
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS42",
+    "claim": "Repository default providers profile uses scripted-main text-basic",
+    "status": "fixture-default",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "config/providers.toml",
+        "start": 22,
+        "end": 33
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS43",
+    "claim": "Desktop settings save uses fs::write directly, not atomic replacement",
+    "status": "source-risk",
+    "confidence": "source-confirmed; behavior not executed",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/core.rs",
+        "start": 203,
+        "end": 207
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "AS44",
+    "claim": "Setup UI promises total monetary spending ceiling but set_budget only persists desktop settings; mission DTO and generated provider profile show no budget propagation. Enforcement wiring remains unproven.",
+    "status": "source-gap",
+    "confidence": "source-confirmed UI/data flow; no runtime spend experiment",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "apps/desktop-app/src/panels/SetupPanel.tsx",
+        "start": 150,
+        "end": 176
+      }
+    ],
+    "owner": "apps_services"
+  },
+  {
+    "id": "IQ01",
+    "claim": "Browser automation has an implemented adapter contract but the shipped backend implementations are fixtures, not CDP/Playwright.",
+    "status": "FIXTURE_ONLY",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "features/browser/wind-integration-browser/src/fixture.rs",
+        "start": 199,
+        "end": 210
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ02",
+    "claim": "Browser README correctly marks CDP/Playwright not implemented.",
+    "status": "MATCH",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "features/browser/wind-integration-browser/README.md",
+        "start": 23,
+        "end": 29
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ03",
+    "claim": "WP05 native bridge tests use in-memory VSCode rather than a live extension.",
+    "status": "FIXTURE_ONLY",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "tests/system/wp05_native_bridges.rs",
+        "start": 49,
+        "end": 58
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ04",
+    "claim": "WP05 desktop effects use FixtureDesktopBridge, not Windows UIA.",
+    "status": "FIXTURE_ONLY",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "tests/system/wp05_native_bridges.rs",
+        "start": 118,
+        "end": 130
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ05",
+    "claim": "WP05 browser interaction test runs FixtureBrowser.",
+    "status": "FIXTURE_ONLY",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "tests/system/wp05_native_bridges.rs",
+        "start": 227,
+        "end": 235
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ06",
+    "claim": "VSCode bridge is a port; inspected implementation is FixtureVscodeBridge.",
+    "status": "FIXTURE_ONLY",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "features/coding/wind-integration-vscode/src/fixture.rs",
+        "start": 108,
+        "end": 120
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ07",
+    "claim": "MCP server implementations in the inspected repository are deterministic fixture and shared-fixture wrappers.",
+    "status": "FIXTURE_ONLY",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "integrations/mcp/wind-integration-mcp/src/fixture.rs",
+        "start": 15,
+        "end": 30
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ08",
+    "claim": "Research capture ingests caller-supplied extraction text and metadata; it does not fetch the supplied URL.",
+    "status": "PARTIALLY_IMPLEMENTED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "features/research/wind-integration-research/src/adapter.rs",
+        "start": 64,
+        "end": 92
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ09",
+    "claim": "Research report verification resolves citations against the adapter source ledger.",
+    "status": "IMPLEMENTED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "features/research/wind-integration-research/src/adapter.rs",
+        "start": 144,
+        "end": 162
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ10",
+    "claim": "Meshy has a real reqwest transport in infrastructure, separate from deterministic domain fixtures.",
+    "status": "IMPLEMENTED_BUT_NOT_WIRED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "infrastructure/adapters/wind-adapters/src/meshy/transport.rs",
+        "start": 105,
+        "end": 132
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ11",
+    "claim": "Live Meshy requests require a CapabilityBroker; constructing from env alone leaves broker absent.",
+    "status": "BLOCKED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "infrastructure/adapters/wind-adapters/src/meshy/transport.rs",
+        "start": 30,
+        "end": 51
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ12",
+    "claim": "Meshy refuses network requests without a configured broker.",
+    "status": "IMPLEMENTED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "infrastructure/adapters/wind-adapters/src/meshy/transport.rs",
+        "start": 65,
+        "end": 89
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ13",
+    "claim": "Meshy API key comes from MESHY_API_KEY; no key value collected by audit.",
+    "status": "DECLARED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "features/film/meshy/wind-integration-meshy/src/client.rs",
+        "start": 18,
+        "end": 38
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ14",
+    "claim": "Meshy WP09 acceptance is explicitly fixture-only, not a paid API acceptance.",
+    "status": "FIXTURE_ONLY",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "tests/system/wp09_meshy_asset.rs",
+        "start": 13,
+        "end": 25
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ15",
+    "claim": "Blender script runner spawns the discovered executable with script and concurrent output handling.",
+    "status": "IMPLEMENTED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "features/film/blender/wind-integration-blender/src/scripting.rs",
+        "start": 195,
+        "end": 216
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ16",
+    "claim": "Blender process output drains dedicated stdout/stderr reader threads.",
+    "status": "IMPLEMENTED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "features/film/blender/wind-integration-blender/src/scripting.rs",
+        "start": 268,
+        "end": 288
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ17",
+    "claim": "Blender live integration test falls back to a fixture and prints BLOCKED_EXTERNAL if install is unavailable.",
+    "status": "PARTIALLY_IMPLEMENTED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "tests/system/wp10_blender_interchange.rs",
+        "start": 155,
+        "end": 173
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ18",
+    "claim": "Unreal includes a real headless process runner, despite fixture-only UnrealBridge implementations.",
+    "status": "PARTIALLY_IMPLEMENTED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "features/film/unreal/wind-integration-unreal/src/discovery.rs",
+        "start": 456,
+        "end": 475
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ19",
+    "claim": "Unreal placeholder frame generation belongs to FixtureFrameRenderer; it is not evidence that every Unreal path is a production stub.",
+    "status": "FIXTURE_ONLY",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "features/film/unreal/wind-integration-unreal/src/render.rs",
+        "start": 234,
+        "end": 280
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ20",
+    "claim": "WP11 discovery/headless acceptance includes a FixtureHeadlessRunner fallback.",
+    "status": "PARTIALLY_IMPLEMENTED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "tests/system/wp11_unreal_cinematic.rs",
+        "start": 95,
+        "end": 116
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ21",
+    "claim": "Actual ProcessUnityRunner reproducibly times out on a healthy child writing 256KiB stdout and stderr concurrently, while small output succeeds. Both pipes are drained only after exit.",
+    "status": "REPRODUCED",
+    "confidence": "HIGH",
+    "severity": "Medium",
+    "evidence": [
+      {
+        "path": "features/film/unity/wind-integration-unity/src/discovery.rs",
+        "start": 611,
+        "end": 634
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ22",
+    "claim": "Resolve has a real local TCP bridge client, connecting only to localhost.",
+    "status": "IMPLEMENTED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "features/film/resolve/wind-integration-resolve/src/inapp.rs",
+        "start": 439,
+        "end": 471
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ23",
+    "claim": "Resolve live edition smoke test silently returns successfully if lock-satisfying install is absent or app is stopped.",
+    "status": "TEST_COVERAGE_GAP",
+    "confidence": "HIGH",
+    "severity": "Low",
+    "evidence": [
+      {
+        "path": "features/film/resolve/wind-integration-resolve/tests/live_smoke.rs",
+        "start": 40,
+        "end": 48
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ24",
+    "claim": "Resolve live edition test asserts refusal for every running install; a scripting-capable edition can fail this machine-specific test.",
+    "status": "STATIC_RISK",
+    "confidence": "HIGH",
+    "severity": "Medium",
+    "evidence": [
+      {
+        "path": "features/film/resolve/wind-integration-resolve/tests/live_smoke.rs",
+        "start": 61,
+        "end": 70
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ25",
+    "claim": "Capture plugin defaults to Arm::Real rather than synthetic bytes.",
+    "status": "IMPLEMENTED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "features/recording/wind-capture/src/bin/wind-capture-plugin.rs",
+        "start": 206,
+        "end": 224
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ26",
+    "claim": "Capture plugin opens RealSegment for the requested target and passes no audio route.",
+    "status": "PARTIALLY_IMPLEMENTED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "features/recording/wind-capture/src/bin/wind-capture-plugin.rs",
+        "start": 364,
+        "end": 380
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ27",
+    "claim": "Default checked-in integration deployment registers only capture and names the debug plugin executable.",
+    "status": "INTEGRATED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "config/integrations.toml",
+        "start": 16,
+        "end": 33
+      },
+      {
+        "path": "runtime/wind-runtime/src/composition/integrations.rs",
+        "start": 85,
+        "end": 102
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ28",
+    "claim": "A release build does not rewrite the integration configuration debug executable path.",
+    "status": "STATIC_RISK",
+    "confidence": "HIGH",
+    "severity": "Medium",
+    "evidence": [
+      {
+        "path": "config/integrations.toml",
+        "start": 42,
+        "end": 46
+      },
+      {
+        "path": "scripts/write-digest-sidecars.ps1",
+        "start": 101,
+        "end": 136
+      },
+      {
+        "path": "scripts/build.ps1",
+        "start": 57,
+        "end": 77
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ29",
+    "claim": "Runtime loads external executable ProcessPlugins rather than creating the fixture adapters.",
+    "status": "INTEGRATED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/composition/integrations.rs",
+        "start": 280,
+        "end": 312
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ30",
+    "claim": "Plugin launcher verifies executable digest before spawn.",
+    "status": "IMPLEMENTED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "integrations/host/wind-integration-host/src/launcher.rs",
+        "start": 323,
+        "end": 345
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ31",
+    "claim": "SDK default reconciliation returns Unsupported rather than blindly replaying effects.",
+    "status": "IMPLEMENTED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "integrations/sdk/wind-integration-sdk/src/adapter.rs",
+        "start": 147,
+        "end": 164
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ32",
+    "claim": "CI workspace tests activate all features, but omit required single-thread test execution.",
+    "status": "CONFIG_DRIFT",
+    "confidence": "HIGH",
+    "severity": "Medium",
+    "evidence": [
+      {
+        "path": ".github/workflows/ci.yml",
+        "start": 68,
+        "end": 79
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ33",
+    "claim": "scripts/test.ps1 activates all features but also omits --test-threads=1.",
+    "status": "CONFIG_DRIFT",
+    "confidence": "HIGH",
+    "severity": "Medium",
+    "evidence": [
+      {
+        "path": "scripts/test.ps1",
+        "start": 31,
+        "end": 40
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ34",
+    "claim": "CI explicitly enforces capability catalog drift via --check.",
+    "status": "INTEGRATED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": ".github/workflows/ci.yml",
+        "start": 114,
+        "end": 127
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ35",
+    "claim": "CI renderer gate checks TypeScript, Vitest, Vite build and embeds renderer through custom-protocol.",
+    "status": "INTEGRATED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": ".github/workflows/ci.yml",
+        "start": 451,
+        "end": 471
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ36",
+    "claim": "Release gate lacks catalog and renderer gates present in scripts/test.ps1, and omits serialized tests.",
+    "status": "PARTIAL",
+    "confidence": "HIGH",
+    "severity": "Medium",
+    "evidence": [
+      {
+        "path": "scripts/release-gate.ps1",
+        "start": 63,
+        "end": 89
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ37",
+    "claim": "Desktop package script builds host/router sidecars and invokes NSIS packaging; no capture/blender plugin build appears in this script.",
+    "status": "PARTIALLY_IMPLEMENTED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "scripts/package-desktop.ps1",
+        "start": 20,
+        "end": 42
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "IQ38",
+    "claim": "CLI packaging is ZIP plus installer and SHA256SUMS, not MSI.",
+    "status": "IMPLEMENTED",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "scripts/package.ps1",
+        "start": 127,
+        "end": 166
+      }
+    ],
+    "owner": "integrations_quality"
+  },
+  {
+    "id": "R01",
+    "claim": "Kernel runtime dependencies are serde, serde_json, thiserror and time; protocol depends on kernel and serialization/error crates.",
+    "status": "wired",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "core/kernel/wind-kernel/Cargo.toml",
+        "start": 10,
+        "end": 17
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R03",
+    "claim": "WindRuntime::open bootstraps config, opens storage, creates session/event/artifact services, model, recovery, tooling and command dispatcher before runtime.ready.",
+    "status": "wired",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/composition/runtime_builder.rs",
+        "start": 139,
+        "end": 183
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R04",
+    "claim": "Capability broker is shared, has persistence rooted at workspace .windagent/audit, and rejection of audit-chain open fails runtime opening.",
+    "status": "wired",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/composition/runtime_builder.rs",
+        "start": 217,
+        "end": 239
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R05",
+    "claim": "An unavailable workspace intelligence index or planner logs warning and allows construction with None.",
+    "status": "wired",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/composition/runtime_builder.rs",
+        "start": 241,
+        "end": 292
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R06",
+    "claim": "Integration plugins are composed separately; source explicitly routes plugin tools via integration_dispatch until tool-loop bridge exists.",
+    "status": "wired_gap",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/composition/runtime_builder.rs",
+        "start": 319,
+        "end": 336
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R07",
+    "claim": "Tooling composes builtin_registry, PolicyEngine, ApprovalService, sandbox preflight, output spill and shared CapabilityBroker into ToolPipeline.",
+    "status": "wired",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/composition/tooling.rs",
+        "start": 307,
+        "end": 359
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R08",
+    "claim": "Production CodingLoop receives verification runner, storage-backed working set and verification mode; intelligence verification targets installed only when available.",
+    "status": "wired",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/composition/tooling.rs",
+        "start": 366,
+        "end": 401
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R09",
+    "claim": "Mutation gate auto mode with unavailable planner becomes None; tool batch explicitly permits mutation when gate absent.",
+    "status": "risk",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/composition/tooling.rs",
+        "start": 405,
+        "end": 413
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R11",
+    "claim": "ChatCommandHandler authorizes session principal ownership and requires ACTIVE for turn.submit.",
+    "status": "wired",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/composition/chat_commands.rs",
+        "start": 128,
+        "end": 189
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R12",
+    "claim": "turn.submit creates durable turn/user input and optional control execution queue row in one caller transaction; reply marks QUEUED.",
+    "status": "wired",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/composition/chat_commands.rs",
+        "start": 221,
+        "end": 315
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R13",
+    "claim": "AgentFacade chat submits durable command then runs direct turn; coding_task resolves context, refreshes index, submits command then runs CodingLoop with optional explicit command plan.",
+    "status": "wired",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/facade/agents.rs",
+        "start": 213,
+        "end": 267
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R14",
+    "claim": "Held retry refuses live model requests, unknown/dispatched tool effects, and optionally pending approvals before clear hold.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/facade/agents.rs",
+        "start": 40,
+        "end": 105
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R15",
+    "claim": "Startup recovery classifies held turn as FAILED when tool operation Dispatching/Dispatched/OutcomeUnknown could have effect; no-effect hold remains resumable.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/composition/recovery.rs",
+        "start": 85,
+        "end": 134
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R17",
+    "claim": "Coding uncommitted provider errors keep turn running; committed failures, cancellation and direct-turn errors finalize.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "agent/wind-agent/src/execution/transition.rs",
+        "start": 41,
+        "end": 68
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R19",
+    "claim": "Pending durable cancellation can lose race against successful direct completion: Finish(Completed) is selected without cancel input; transition only tests terminality and ignores cancel_requested.",
+    "status": "risk",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "agent/wind-agent/src/domain/turn_state.rs",
+        "start": 94,
+        "end": 128
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R20",
+    "claim": "In-flight cancel watch polls durable turn every 50ms, sets same CancelToken, logs spawn failure fallback, and bounds Drop join to 500ms then detaches.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "agent/wind-agent/src/cancellation/in_flight.rs",
+        "start": 78,
+        "end": 193
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R21",
+    "claim": "Tool batch iterates sequentially, cancellation and budget checked per call; rejected normalization is model-visible structured error before dispatch.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "agent/wind-agent/src/execution/tool_step.rs",
+        "start": 116,
+        "end": 171
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R22",
+    "claim": "Workspace mutation gate blocked verdict emits MUTATION_GATE_BLOCKED and continues without dispatch; effectful attempts advance revision and invalidate read duplicates.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "agent/wind-agent/src/execution/tool_step.rs",
+        "start": 173,
+        "end": 224
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R23",
+    "claim": "Duplicate suppression only caches succeeded calls; failed calls stay Fresh, and effectful tool calls clear history.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "agent/wind-agent/src/execution/duplicate_calls.rs",
+        "start": 130,
+        "end": 171
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R24",
+    "claim": "Coding completion derives plan only after effects; caches by effect_revision plus plan ID; passing verified result finalizes Completed.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "agent/wind-agent/src/execution/execution_loop/complete.rs",
+        "start": 20,
+        "end": 125
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R25",
+    "claim": "No verification plan after effects fails; no-effects turn can complete with verification=None.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "agent/wind-agent/src/execution/execution_loop/complete.rs",
+        "start": 222,
+        "end": 251
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R26",
+    "claim": "Empty or all-optional verification plans can pass by vacuous all(): runner required vector empty => Passed; VerificationResult::is_pass also all() on required results.",
+    "status": "API_edge_case_not_user_reachable_in_inspected_paths",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "agent/wind-agent/src/domain/verification.rs",
+        "start": 106,
+        "end": 115
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R28",
+    "claim": "Coding budget defaults 12 model calls, 20 tool calls, 2 repairs, 15min wall clock, 3 consecutive request errors; soft call limit can stretch up to fourfold.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "agent/wind-agent/src/domain/budget.rs",
+        "start": 25,
+        "end": 79
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R29",
+    "claim": "Working-set save errors propagate and fail loop; working-set load errors only warn and continue with fresh set.",
+    "status": "risk",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "agent/wind-agent/src/execution/execution_loop/step.rs",
+        "start": 91,
+        "end": 107
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R30",
+    "claim": "Deterministic context pack ranks candidates, applies file/symbol locality caps, compacts and selects under budget; default caps six primary and twelve symbols.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "agent/context/wind-context/src/pack/build.rs",
+        "start": 22,
+        "end": 122
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R31",
+    "claim": "Architecture inference validator rejects empty/unknown/non-authoritative evidence and clamps finite confidence; claims reconcile by evidence winner.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "agent/context/wind-context/src/planner/inference.rs",
+        "start": 55,
+        "end": 85
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R32",
+    "claim": "Memory retrieval policy exists but scoped raw search found no call in agent/context/runtime execution path; retrieved text is reference_only, unredacted, and unknown source revision defaults Allow.",
+    "status": "wired_gap",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "agent/memory/wind-memory/src/retrieval/mod.rs",
+        "start": 33,
+        "end": 80
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R33",
+    "claim": "Skills resolver and evolution memory policies exist but their inspected scope has no production turn-stage call; MemoryLearningLoop owns in-memory LessonStore and redacts before propose.",
+    "status": "wired_gap",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/src/evolution/memory.rs",
+        "start": 131,
+        "end": 153
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R34",
+    "claim": "Sandbox process preflight requires AppContainer when process isolation required, including ReadOnly spawns; full-access requires explicit allow_full_access.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/security/wind-security/src/sandbox/preflight.rs",
+        "start": 222,
+        "end": 275
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R35",
+    "claim": "Approval redemption validates tool/version/args/principal/workspace and expiry then consumes one decision inside caller WriteTx.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/security/wind-security/src/approval/runtime.rs",
+        "start": 218,
+        "end": 271
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R36",
+    "claim": "Policy precedence is hard constraints then any explicit deny then highest-priority rule then side-effect defaults; hard controls themselves configurable.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/security/wind-security/src/policy/engine.rs",
+        "start": 58,
+        "end": 164
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R37",
+    "claim": "Lease completion rejects lower scheduler epoch, mismatched generation or inactive/expired lease; renewal uses scheduler observation timestamp and never shortens expiry.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "agent/wind-agent/src/scheduler/lease.rs",
+        "start": 233,
+        "end": 264
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R39",
+    "claim": "Evaluation runner is a trait; run_suite delegates TaskRun observations and same-condition comparison checks fixed model/config/env/budget/repeat/task digests.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "evaluation/wind-evaluation/src/runner/mod.rs",
+        "start": 93,
+        "end": 152
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R40",
+    "claim": "Release status only PASS counts; NOT_RUN/BLOCKED are unknown; manifest completeness checks nonempty/nonplaceholder strings, not actual bytes hashing.",
+    "status": "implemented",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "evaluation/wind-evaluation/src/release/mod.rs",
+        "start": 134,
+        "end": 153
+      }
+    ],
+    "owner": "runtime_agent"
+  },
+  {
+    "id": "R41",
+    "claim": "wind-runtime test entries opened in Cargo.toml require system-gates; memory/skills/beta/recording gates are gated sources, not execution proof.",
+    "status": "test_wiring",
+    "confidence": "HIGH",
+    "severity": "Informational",
+    "evidence": [
+      {
+        "path": "runtime/wind-runtime/Cargo.toml",
+        "start": 70,
+        "end": 145
+      }
+    ],
+    "owner": "runtime_agent"
+  }
+]

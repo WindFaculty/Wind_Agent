@@ -1,0 +1,46 @@
+{
+  "checks": {
+    "code_intelligence": "pass",
+    "config": "pass",
+    "config_path": "pass",
+    "disk_space": "pass",
+    "git": "pass",
+    "logging": "pass",
+    "model_route": "skip",
+    "network": "pass",
+    "os": "pass",
+    "provider_credential": "pass",
+    "provider_timeouts": "pass",
+    "providers": "pass",
+    "python_fixture": "pass",
+    "runtime_root": "pass",
+    "schema": "pass",
+    "storage": "pass",
+    "version": "pass",
+    "workspace": "pass"
+  },
+  "details": {
+    "code_intelligence": "index READY; files=1338; symbols=18550; edges=75262; generation=778; indexable now=1339",
+    "config": "2 file(s) loaded; profile=local",
+    "config_path": "D:\\code_ca_nhan\\WindAgent\\config\\wind.toml; D:\\code_ca_nhan\\WindAgent\\config\\logging.toml",
+    "disk_space": "at least 67108864 bytes free at D:\\code_ca_nhan\\WindAgent\\.wind",
+    "git": "git version 2.55.0.windows.2",
+    "logging": "logging initialized with redaction enabled",
+    "model_route": "no live provider instance; the model-route gate does not apply",
+    "network": "9 domain(s) allowed [built-in default (no [network] in policy.toml)]: openai.com, anthropic.com, openrouter.ai, deepseek.com, googleapis.com, azure.com, meshy.ai, meshy.com, kiraai.vn",
+    "os": "windows x86_64 (windows reference platform)",
+    "provider_credential": "default instance does not require a credential",
+    "provider_timeouts": "no instance configures specific timeouts; the built-in defaults apply; every instance overall_timeout_ms is at or below the gateway cap (120000 ms), so the configured deadline is what binds",
+    "providers": "1 instance(s); default=scripted-main; model=scripted/main",
+    "python_fixture": "Python 3.12.10",
+    "runtime_root": "writable: D:\\code_ca_nhan\\WindAgent\\.wind",
+    "schema": "7 artifact(s) match canonical generation",
+    "storage": "schema v10 (pending migrations: 4), journal_mode=wal, foreign_keys=true, artifacts=0",
+    "version": "wind 0.1.0 (protocol 1, schema 1)",
+    "workspace": "workspace root: D:\\code_ca_nhan\\WindAgent"
+  },
+  "status": "ok",
+  "version": {
+    "wind": "wind 0.1.0 (protocol 1, schema 1)"
+  }
+}

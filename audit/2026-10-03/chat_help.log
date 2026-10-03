@@ -1,0 +1,11 @@
+Chat with the configured model (G03)
+
+Usage: wind.exe chat [OPTIONS]
+
+Options:
+      --json                  Emit machine-readable JSON on stdout
+      --session <SESSION_ID>  Resume an existing session (default: create + start a new one)
+      --debug                 Verbose debug mode: DEBUG-level logging on stderr and full, redacted error cause chains (PHASE 13)
+      --workspace <DIR>       Workspace root used for configuration discovery (default: cwd)
+      --profile <NAME>        Configuration profile override
+  -h, --help                  Print help

@@ -1,0 +1,2632 @@
+{
+  "metadata_exit": 0,
+  "internal_dependency_graph": {
+    "wind-kernel": [],
+    "wind-agent": [
+      "wind-kernel",
+      "wind-model",
+      "wind-tooling"
+    ],
+    "wind-model": [
+      "wind-kernel"
+    ],
+    "wind-tooling": [
+      "wind-kernel"
+    ],
+    "wind-session": [
+      "wind-agent",
+      "wind-kernel",
+      "wind-platform",
+      "wind-protocol"
+    ],
+    "wind-platform": [
+      "wind-kernel"
+    ],
+    "wind-protocol": [
+      "wind-kernel"
+    ],
+    "wind-fixtures": [
+      "wind-kernel",
+      "wind-model",
+      "wind-tooling"
+    ],
+    "wind-context": [
+      "wind-model"
+    ],
+    "wind-code-intelligence": [
+      "wind-kernel"
+    ],
+    "wind-memory": [
+      "wind-kernel"
+    ],
+    "wind-skills": [
+      "wind-kernel",
+      "wind-security"
+    ],
+    "wind-security": [
+      "wind-kernel",
+      "wind-platform",
+      "wind-protocol",
+      "wind-tooling"
+    ],
+    "wind-evolution": [
+      "wind-kernel"
+    ],
+    "wind-evaluation": [
+      "wind-kernel"
+    ],
+    "wind-adapters": [
+      "wind-agent",
+      "wind-code-intelligence",
+      "wind-context",
+      "wind-integration-host",
+      "wind-integration-meshy",
+      "wind-integration-sdk",
+      "wind-kernel",
+      "wind-model",
+      "wind-platform",
+      "wind-protocol",
+      "wind-security",
+      "wind-session",
+      "wind-tooling",
+      "wind-workspace"
+    ],
+    "wind-integration-host": [
+      "wind-integration-sdk",
+      "wind-kernel",
+      "wind-platform",
+      "wind-security",
+      "wind-workspace"
+    ],
+    "wind-integration-sdk": [
+      "wind-kernel"
+    ],
+    "wind-workspace": [
+      "wind-kernel",
+      "wind-platform"
+    ],
+    "wind-integration-meshy": [
+      "wind-integration-sdk"
+    ],
+    "wind-runtime": [
+      "wind-adapters",
+      "wind-agent",
+      "wind-context",
+      "wind-evaluation",
+      "wind-evolution",
+      "wind-integration-host",
+      "wind-integration-sdk",
+      "wind-kernel",
+      "wind-memory",
+      "wind-model",
+      "wind-platform",
+      "wind-protocol",
+      "wind-router",
+      "wind-security",
+      "wind-session",
+      "wind-skills",
+      "wind-tooling",
+      "wind-workspace",
+      "wind-capture"
+    ],
+    "wind-router": [
+      "wind-adapters",
+      "wind-agent",
+      "wind-kernel",
+      "wind-model",
+      "wind-security"
+    ],
+    "wind-integration-blender": [
+      "wind-integration-sdk"
+    ],
+    "wind-integration-browser": [
+      "wind-integration-sdk",
+      "wind-kernel"
+    ],
+    "wind-integration-desktop": [
+      "wind-integration-sdk",
+      "wind-kernel"
+    ],
+    "wind-integration-mcp": [
+      "wind-integration-sdk",
+      "wind-kernel"
+    ],
+    "wind-integration-research": [
+      "wind-integration-sdk",
+      "wind-kernel",
+      "wind-security"
+    ],
+    "wind-integration-unity": [
+      "wind-integration-blender",
+      "wind-integration-meshy",
+      "wind-integration-sdk",
+      "wind-kernel",
+      "wind-security"
+    ],
+    "wind-integration-unreal": [
+      "wind-integration-blender",
+      "wind-integration-meshy",
+      "wind-integration-sdk",
+      "wind-kernel",
+      "wind-security"
+    ],
+    "wind-integration-vscode": [
+      "wind-integration-sdk",
+      "wind-kernel"
+    ],
+    "wind-supervisor": [
+      "wind-evolution",
+      "wind-kernel"
+    ],
+    "wind-capture": [
+      "wind-integration-sdk",
+      "wind-kernel",
+      "wind-security"
+    ],
+    "wind-architecture-tests": [
+      "wind-cli"
+    ],
+    "wind-cli": [
+      "wind-runtime"
+    ],
+    "wind-host": [
+      "wind-platform",
+      "wind-runtime"
+    ],
+    "wind-desktop": [
+      "wind-runtime"
+    ],
+    "wind-desktop-app": [
+      "wind-desktop",
+      "wind-platform",
+      "wind-runtime"
+    ],
+    "wind-integration-resolve": [
+      "wind-integration-sdk",
+      "wind-kernel"
+    ]
+  },
+  "cycles": [],
+  "targets": [
+    {
+      "package": "wind-kernel",
+      "name": "wind_kernel",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "core/kernel/wind-kernel/src/lib.rs"
+    },
+    {
+      "package": "wind-kernel",
+      "name": "domain_contract",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "core/kernel/wind-kernel/tests/domain_contract.rs"
+    },
+    {
+      "package": "wind-kernel",
+      "name": "kernel_purity",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "core/kernel/wind-kernel/tests/kernel_purity.rs"
+    },
+    {
+      "package": "wind-agent",
+      "name": "wind_agent",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "agent/wind-agent/src/lib.rs"
+    },
+    {
+      "package": "wind-agent",
+      "name": "budget_tests",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "agent/wind-agent/tests/budget_tests.rs"
+    },
+    {
+      "package": "wind-agent",
+      "name": "completion",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "agent/wind-agent/tests/completion.rs"
+    },
+    {
+      "package": "wind-agent",
+      "name": "deadline_probe",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "agent/wind-agent/tests/deadline_probe.rs"
+    },
+    {
+      "package": "wind-agent",
+      "name": "in_flight_cancel",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "agent/wind-agent/tests/in_flight_cancel.rs"
+    },
+    {
+      "package": "wind-agent",
+      "name": "request_liveness",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "agent/wind-agent/tests/request_liveness.rs"
+    },
+    {
+      "package": "wind-agent",
+      "name": "turn_state_machine",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "agent/wind-agent/tests/turn_state_machine.rs"
+    },
+    {
+      "package": "wind-model",
+      "name": "wind_model",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-model/src/lib.rs"
+    },
+    {
+      "package": "wind-model",
+      "name": "catalog_tests",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-model/tests/catalog_tests.rs"
+    },
+    {
+      "package": "wind-model",
+      "name": "dispatch_error_classification",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-model/tests/dispatch_error_classification.rs"
+    },
+    {
+      "package": "wind-model",
+      "name": "limiter_tests",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-model/tests/limiter_tests.rs"
+    },
+    {
+      "package": "wind-model",
+      "name": "model_access_policy",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-model/tests/model_access_policy.rs"
+    },
+    {
+      "package": "wind-model",
+      "name": "model_contract",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-model/tests/model_contract.rs"
+    },
+    {
+      "package": "wind-model",
+      "name": "model_schema_drift",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-model/tests/model_schema_drift.rs"
+    },
+    {
+      "package": "wind-model",
+      "name": "provider_reliability",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-model/tests/provider_reliability.rs"
+    },
+    {
+      "package": "wind-model",
+      "name": "router_tests",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-model/tests/router_tests.rs"
+    },
+    {
+      "package": "wind-model",
+      "name": "stream_invariants",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-model/tests/stream_invariants.rs"
+    },
+    {
+      "package": "wind-model",
+      "name": "usage_estimation",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-model/tests/usage_estimation.rs"
+    },
+    {
+      "package": "wind-tooling",
+      "name": "wind_tooling",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "runtime/execution/wind-tooling/src/lib.rs"
+    },
+    {
+      "package": "wind-tooling",
+      "name": "intent_reconciliation_tests",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/execution/wind-tooling/tests/intent_reconciliation_tests.rs"
+    },
+    {
+      "package": "wind-session",
+      "name": "wind_session",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "agent/session/wind-session/src/lib.rs"
+    },
+    {
+      "package": "wind-platform",
+      "name": "wind_platform",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/platform/wind-platform/src/lib.rs"
+    },
+    {
+      "package": "wind-platform",
+      "name": "cancel_channel_latency",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/platform/wind-platform/tests/cancel_channel_latency.rs"
+    },
+    {
+      "package": "wind-platform",
+      "name": "cancel_kill_latency",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/platform/wind-platform/tests/cancel_kill_latency.rs"
+    },
+    {
+      "package": "wind-platform",
+      "name": "config_contract",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/platform/wind-platform/tests/config_contract.rs"
+    },
+    {
+      "package": "wind-platform",
+      "name": "handle_relative",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/platform/wind-platform/tests/handle_relative.rs"
+    },
+    {
+      "package": "wind-platform",
+      "name": "ipc_pipe",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/platform/wind-platform/tests/ipc_pipe.rs"
+    },
+    {
+      "package": "wind-platform",
+      "name": "log_contract",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/platform/wind-platform/tests/log_contract.rs"
+    },
+    {
+      "package": "wind-platform",
+      "name": "migrations",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/platform/wind-platform/tests/migrations.rs"
+    },
+    {
+      "package": "wind-platform",
+      "name": "transactions",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/platform/wind-platform/tests/transactions.rs"
+    },
+    {
+      "package": "wind-protocol",
+      "name": "wind_protocol",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "core/protocol/wind-protocol/src/lib.rs"
+    },
+    {
+      "package": "wind-protocol",
+      "name": "command_envelope_payload",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "core/protocol/wind-protocol/tests/command_envelope_payload.rs"
+    },
+    {
+      "package": "wind-protocol",
+      "name": "contracts",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "core/protocol/wind-protocol/tests/contracts.rs"
+    },
+    {
+      "package": "wind-protocol",
+      "name": "dependency_rules",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "core/protocol/wind-protocol/tests/dependency_rules.rs"
+    },
+    {
+      "package": "wind-protocol",
+      "name": "schema_drift",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "core/protocol/wind-protocol/tests/schema_drift.rs"
+    },
+    {
+      "package": "wind-fixtures",
+      "name": "wind_fixtures",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "tests/support/wind-fixtures/src/lib.rs"
+    },
+    {
+      "package": "wind-fixtures",
+      "name": "fixtures",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "tests/support/wind-fixtures/tests/fixtures.rs"
+    },
+    {
+      "package": "wind-context",
+      "name": "wind_context",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "agent/context/wind-context/src/lib.rs"
+    },
+    {
+      "package": "wind-context",
+      "name": "context_assembly",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "agent/context/wind-context/tests/context_assembly.rs"
+    },
+    {
+      "package": "wind-context",
+      "name": "context_pack",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "agent/context/wind-context/tests/context_pack.rs"
+    },
+    {
+      "package": "wind-context",
+      "name": "context_planner",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "agent/context/wind-context/tests/context_planner.rs"
+    },
+    {
+      "package": "wind-context",
+      "name": "evidence_foundation",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "agent/context/wind-context/tests/evidence_foundation.rs"
+    },
+    {
+      "package": "wind-context",
+      "name": "resume_pack_invariant",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "agent/context/wind-context/tests/resume_pack_invariant.rs"
+    },
+    {
+      "package": "wind-code-intelligence",
+      "name": "wind_code_intelligence",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "features/coding/wind-code-intelligence/src/lib.rs"
+    },
+    {
+      "package": "wind-memory",
+      "name": "wind_memory",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "agent/memory/wind-memory/src/lib.rs"
+    },
+    {
+      "package": "wind-skills",
+      "name": "wind_skills",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "agent/skills/wind-skills/src/lib.rs"
+    },
+    {
+      "package": "wind-security",
+      "name": "wind_security",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "runtime/security/wind-security/src/lib.rs"
+    },
+    {
+      "package": "wind-security",
+      "name": "credential_masking",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/security/wind-security/tests/credential_masking.rs"
+    },
+    {
+      "package": "wind-security",
+      "name": "policy",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/security/wind-security/tests/policy.rs"
+    },
+    {
+      "package": "wind-security",
+      "name": "sandbox_preflight",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/security/wind-security/tests/sandbox_preflight.rs"
+    },
+    {
+      "package": "wind-evolution",
+      "name": "wind_evolution",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "agent/evolution/wind-evolution/src/lib.rs"
+    },
+    {
+      "package": "wind-evaluation",
+      "name": "wind_evaluation",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "evaluation/wind-evaluation/src/lib.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "wind_adapters",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/src/lib.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "agent_cas",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/agent_cas.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "approval_flow",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/approval_flow.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "artifacts",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/artifacts.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "code_index_incremental",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/code_index_incremental.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "code_index_python",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/code_index_python.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "code_index_rust",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/code_index_rust.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "context_evidence",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/context_evidence.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "delegation_persistence",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/delegation_persistence.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "delegation_plan",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/delegation_plan.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "event_sequence",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/event_sequence.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "failed_request_cost",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/failed_request_cost.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "gateway_pipeline",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/gateway_pipeline.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "p20_symbol_tools",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/p20_symbol_tools.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "p20_verification_targets",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/p20_verification_targets.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "p21_acceptance",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/p21_acceptance.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "p21_closed_loop",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/p21_closed_loop.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "p21_mutation_gate",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/p21_mutation_gate.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "planner_routing",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/planner_routing.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "provider_fault_matrix",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/provider_fault_matrix.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "provider_health_store",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/provider_health_store.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "scripted_matrix",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/scripted_matrix.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "session_lifecycle",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/session_lifecycle.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "session_message_window",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/session_message_window.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "session_recovery",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/session_recovery.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "sqlite_bootstrap",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/sqlite_bootstrap.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "stale_commit",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/stale_commit.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "storage_handle",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/storage_handle.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "tool_ledger",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/tool_ledger.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "tool_pipeline",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/tool_pipeline.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "verification",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/verification.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "windows_sandbox",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/windows_sandbox.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "working_set_store",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/working_set_store.rs"
+    },
+    {
+      "package": "wind-adapters",
+      "name": "workspace_registry",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "infrastructure/adapters/wind-adapters/tests/workspace_registry.rs"
+    },
+    {
+      "package": "wind-integration-host",
+      "name": "wind_integration_host",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "integrations/host/wind-integration-host/src/lib.rs"
+    },
+    {
+      "package": "wind-integration-host",
+      "name": "gate_tests",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "integrations/host/wind-integration-host/tests/gate_tests.rs"
+    },
+    {
+      "package": "wind-integration-host",
+      "name": "host_tests",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "integrations/host/wind-integration-host/tests/host_tests.rs"
+    },
+    {
+      "package": "wind-integration-sdk",
+      "name": "wind_integration_sdk",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "integrations/sdk/wind-integration-sdk/src/lib.rs"
+    },
+    {
+      "package": "wind-integration-sdk",
+      "name": "rpc_tests",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "integrations/sdk/wind-integration-sdk/tests/rpc_tests.rs"
+    },
+    {
+      "package": "wind-workspace",
+      "name": "wind_workspace",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "runtime/workspace/wind-workspace/src/lib.rs"
+    },
+    {
+      "package": "wind-workspace",
+      "name": "path_authority",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/workspace/wind-workspace/tests/path_authority.rs"
+    },
+    {
+      "package": "wind-integration-meshy",
+      "name": "wind_integration_meshy",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "features/film/meshy/wind-integration-meshy/src/lib.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "wind_runtime",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/src/lib.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "app_lifecycle",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/app_lifecycle.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "beta_isolation_gates",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/beta_isolation/gates.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "context_economics_probe",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/context_economics_probe.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "control_plane",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/control_plane.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "delegation_budget",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/delegation/budget.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "delegation_driver_loop",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/delegation_driver_loop.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "delegation_facade_roles",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/delegation_facade_roles.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "delegation_join_production",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/delegation_join_production.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "delegation_parent_join",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/delegation_parent_join.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "delegation_recovery_context",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/delegation/recovery_context.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "delegation_resource_arbitration",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/delegation/resource_arbitration.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "delegation_sub_agent_worker",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/delegation_sub_agent_worker.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "delegation_task_dag",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/delegation/task_dag.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "delegation_worker_fencing",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/delegation/worker_fencing.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "dependency_rules",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/dependency_rules.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "durable_runtime",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/durable_runtime.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "engine_recovery",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/engine_recovery/gates.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "g03_chat",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/g03_chat.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "g04_e2e",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/g04_e2e.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "g04_stabilization",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/g04_stabilization.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "installation_gates",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/installation/gates.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "integration_gate",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/integration_gate/gate.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "integration_gate_browser",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/integration_gate/browser.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "integration_gate_conformance",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/integration_gate/conformance.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "integration_gate_desktop",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/integration_gate/desktop.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "integration_gate_mcp",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/integration_gate/mcp.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "memory_skills_gates",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/memory_skills/gates.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "p04_cancel_unwind",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/p04_cancel_unwind.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "p15_optimization",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/p15_optimization.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "p19_context_pack",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/p19_context_pack.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "p20_verification_auto",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/p20_verification_auto.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "p21_closed_loop",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "runtime/wind-runtime/tests/p21_closed_loop.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "promotion_gates",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/promotion/gates.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "recording_gates",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/recording/gates.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "restore_gates",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/restore/gates.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "soak_gates",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/soak/gates.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "upgrade_gates",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/upgrade/gates.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "wp01_foundation",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/wp01_foundation.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "wp05_native_bridges",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/wp05_native_bridges.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "wp06_recording",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/wp06_recording.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "wp07_course_pilot",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/wp07_course_pilot.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "wp08_schedule_recovery",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/wp08_schedule_recovery.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "wp09_meshy_asset",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/wp09_meshy_asset.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "wp10_blender_interchange",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/wp10_blender_interchange.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "wp11_unreal_cinematic",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/wp11_unreal_cinematic.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "wp12_evolution_memory",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/wp12_evolution_memory.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "wp13_unity_slice",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/wp13_unity_slice.rs"
+    },
+    {
+      "package": "wind-runtime",
+      "name": "wp14_release_v1",
+      "kind": [
+        "test"
+      ],
+      "required_features": [
+        "system-gates"
+      ],
+      "src_path": "runtime/wind-runtime/../../tests/system/wp14_release_v1.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "wind_router",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/src/lib.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "wind-router",
+      "kind": [
+        "bin"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/src/main.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "p02_budget_crash",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/p02_budget_crash.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "p02_budget_durability",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/p02_budget_durability.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "p02_capture_stream",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/p02_capture_stream.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "p02_live_probes",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/p02_live_probes.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "p02_provider_process",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/p02_provider_process.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "p02_quota_scope",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/p02_quota_scope.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "p04_store_scaling",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/p04_store_scaling.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_binary_baseline",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_binary_baseline.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_client_protocol_faults",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_client_protocol_faults.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_contract",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_contract.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_credential_config_faults",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_credential_config_faults.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_dispatch_wait",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_dispatch_wait.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_live_provider_faults",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_live_provider_faults.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_live_smoke",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_live_smoke.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_persistence_and_recovery",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_persistence_and_recovery.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_phase7_integration",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_phase7_integration.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_phase7_multiprocess",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_phase7_multiprocess.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_production_config",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_production_config.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_provider_status_faults",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_provider_status_faults.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_quota_pool",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_quota_pool.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_quota_window",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_quota_window.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_recovery_batching",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_recovery_batching.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_retention",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_retention.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_stream_protocol_faults",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_stream_protocol_faults.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_stream_timeouts",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_stream_timeouts.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_transport_faults",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_transport_faults.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "router_transport_recovery",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/tests/router_transport_recovery.rs"
+    },
+    {
+      "package": "wind-router",
+      "name": "wp02_provider_cost",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "services/router/wind-router/../../../tests/system/wp02_provider_cost.rs"
+    },
+    {
+      "package": "wind-integration-blender",
+      "name": "wind_integration_blender",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "features/film/blender/wind-integration-blender/src/lib.rs"
+    },
+    {
+      "package": "wind-integration-blender",
+      "name": "wind-blender-plugin",
+      "kind": [
+        "bin"
+      ],
+      "required_features": [],
+      "src_path": "features/film/blender/wind-integration-blender/src/bin/wind-blender-plugin.rs"
+    },
+    {
+      "package": "wind-integration-browser",
+      "name": "wind_integration_browser",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "features/browser/wind-integration-browser/src/lib.rs"
+    },
+    {
+      "package": "wind-integration-browser",
+      "name": "browser_actions_tests",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "features/browser/wind-integration-browser/tests/browser_actions_tests.rs"
+    },
+    {
+      "package": "wind-integration-desktop",
+      "name": "wind_integration_desktop",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "features/desktop-control/wind-integration-desktop/src/lib.rs"
+    },
+    {
+      "package": "wind-integration-desktop",
+      "name": "lease_tests",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "features/desktop-control/wind-integration-desktop/tests/lease_tests.rs"
+    },
+    {
+      "package": "wind-integration-mcp",
+      "name": "wind_integration_mcp",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "integrations/mcp/wind-integration-mcp/src/lib.rs"
+    },
+    {
+      "package": "wind-integration-research",
+      "name": "wind_integration_research",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "features/research/wind-integration-research/src/lib.rs"
+    },
+    {
+      "package": "wind-integration-unity",
+      "name": "wind_integration_unity",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "features/film/unity/wind-integration-unity/src/lib.rs"
+    },
+    {
+      "package": "wind-integration-unreal",
+      "name": "wind_integration_unreal",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "features/film/unreal/wind-integration-unreal/src/lib.rs"
+    },
+    {
+      "package": "wind-integration-vscode",
+      "name": "wind_integration_vscode",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "features/coding/wind-integration-vscode/src/lib.rs"
+    },
+    {
+      "package": "wind-integration-vscode",
+      "name": "presentation_tests",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "features/coding/wind-integration-vscode/tests/presentation_tests.rs"
+    },
+    {
+      "package": "wind-supervisor",
+      "name": "wind_supervisor",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "apps/supervisor/src/lib.rs"
+    },
+    {
+      "package": "wind-supervisor",
+      "name": "wind-supervisor",
+      "kind": [
+        "bin"
+      ],
+      "required_features": [],
+      "src_path": "apps/supervisor/src/main.rs"
+    },
+    {
+      "package": "wind-capture",
+      "name": "wind_capture",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "features/recording/wind-capture/src/lib.rs"
+    },
+    {
+      "package": "wind-capture",
+      "name": "wind-capture-plugin",
+      "kind": [
+        "bin"
+      ],
+      "required_features": [],
+      "src_path": "features/recording/wind-capture/src/bin/wind-capture-plugin.rs"
+    },
+    {
+      "package": "wind-architecture-tests",
+      "name": "wind_architecture_tests",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "tests/architecture/crates/wind-architecture-tests/src/lib.rs"
+    },
+    {
+      "package": "wind-architecture-tests",
+      "name": "ai_navigation",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "tests/architecture/crates/wind-architecture-tests/../../ai_navigation.rs"
+    },
+    {
+      "package": "wind-architecture-tests",
+      "name": "cyclic_dependencies",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "tests/architecture/crates/wind-architecture-tests/../../cyclic_dependencies.rs"
+    },
+    {
+      "package": "wind-architecture-tests",
+      "name": "dependency_direction",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "tests/architecture/crates/wind-architecture-tests/../../dependency_direction.rs"
+    },
+    {
+      "package": "wind-architecture-tests",
+      "name": "file_size",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "tests/architecture/crates/wind-architecture-tests/../../file_size.rs"
+    },
+    {
+      "package": "wind-architecture-tests",
+      "name": "forbidden_imports",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "tests/architecture/crates/wind-architecture-tests/../../forbidden_imports.rs"
+    },
+    {
+      "package": "wind-architecture-tests",
+      "name": "module_boundaries",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "tests/architecture/crates/wind-architecture-tests/../../module_boundaries.rs"
+    },
+    {
+      "package": "wind-architecture-tests",
+      "name": "public_surface",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "tests/architecture/crates/wind-architecture-tests/../../public_surface.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "wind_cli",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/src/lib.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "wind",
+      "kind": [
+        "bin"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/src/main.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "wind-crash-helper",
+      "kind": [
+        "bin"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/src/bin/wind-crash-helper.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "cli_contract",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/cli_contract.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "crash_recovery",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/crash_recovery.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "dependency_rules",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/dependency_rules.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "g03_cli",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/g03_cli.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "g03_live_smoke",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/g03_live_smoke.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "g04_cli",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/g04_cli.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "p22_cli_contract",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/p22_cli_contract.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "p24_workspace_bootstrap",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/p24_workspace_bootstrap.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "p25_first_run_and_auth",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/p25_first_run_and_auth.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "p26_interactive_ux",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/p26_interactive_ux.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "p27_coding_ux",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/p27_coding_ux.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "p28_intelligence_hardening",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/p28_intelligence_hardening.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "p29_session_recovery_ux",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/p29_session_recovery_ux.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "p2_2_effect_dedup_probe",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/p2_2_effect_dedup_probe.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "p30_doctor_errors_debug",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/p30_doctor_errors_debug.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "p31_performance_pass",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/p31_performance_pass.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "p32_release_packaging",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/p32_release_packaging.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "p33_windows_acceptance",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/p33_windows_acceptance.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "router_cli_integration",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/router_cli_integration.rs"
+    },
+    {
+      "package": "wind-cli",
+      "name": "session_cli",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/cli/tests/session_cli.rs"
+    },
+    {
+      "package": "wind-host",
+      "name": "wind_host",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "apps/host/src/lib.rs"
+    },
+    {
+      "package": "wind-host",
+      "name": "wind-host",
+      "kind": [
+        "bin"
+      ],
+      "required_features": [],
+      "src_path": "apps/host/src/main.rs"
+    },
+    {
+      "package": "wind-host",
+      "name": "wind-tree-helper",
+      "kind": [
+        "bin"
+      ],
+      "required_features": [],
+      "src_path": "apps/host/src/bin/wind-tree-helper.rs"
+    },
+    {
+      "package": "wind-host",
+      "name": "control_e2e",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/host/tests/control_e2e.rs"
+    },
+    {
+      "package": "wind-host",
+      "name": "delegation_acceptance_e2e",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/host/../../tests/system/delegation/acceptance_e2e.rs"
+    },
+    {
+      "package": "wind-host",
+      "name": "p01_execution_lifecycle",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/host/../../tests/system/p01_execution_lifecycle.rs"
+    },
+    {
+      "package": "wind-host",
+      "name": "p01_mission_contract",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/host/../../tests/system/p01_mission_contract.rs"
+    },
+    {
+      "package": "wind-host",
+      "name": "p02_credential_durability",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/host/../../tests/system/p02_credential_durability.rs"
+    },
+    {
+      "package": "wind-host",
+      "name": "p02_durable_execution",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/host/../../tests/system/p02_durable_execution.rs"
+    },
+    {
+      "package": "wind-host",
+      "name": "p03_execution_broker",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/host/../../tests/system/p03_execution_broker.rs"
+    },
+    {
+      "package": "wind-host",
+      "name": "p03_integration_dispatch",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/host/../../tests/system/p03_integration_dispatch.rs"
+    },
+    {
+      "package": "wind-host",
+      "name": "wp03_goal_deliverable",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/host/../../tests/system/wp03_goal_deliverable.rs"
+    },
+    {
+      "package": "wind-desktop",
+      "name": "wind_desktop",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "apps/desktop/src/lib.rs"
+    },
+    {
+      "package": "wind-desktop",
+      "name": "wind-desktop",
+      "kind": [
+        "bin"
+      ],
+      "required_features": [],
+      "src_path": "apps/desktop/src/main.rs"
+    },
+    {
+      "package": "wind-desktop",
+      "name": "wp04_desktop_app",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/desktop/../../tests/system/wp04_desktop_app.rs"
+    },
+    {
+      "package": "wind-desktop-app",
+      "name": "wind_desktop_app",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "apps/desktop-app/src/lib.rs"
+    },
+    {
+      "package": "wind-desktop-app",
+      "name": "wind-desktop-app",
+      "kind": [
+        "bin"
+      ],
+      "required_features": [],
+      "src_path": "apps/desktop-app/src/main.rs"
+    },
+    {
+      "package": "wind-desktop-app",
+      "name": "p01_desktop_mission",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/desktop-app/../../tests/system/p01_desktop_mission.rs"
+    },
+    {
+      "package": "wind-desktop-app",
+      "name": "p04_desktop_alpha",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/desktop-app/../../tests/system/p04_desktop_alpha.rs"
+    },
+    {
+      "package": "wind-desktop-app",
+      "name": "ui_contract",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "apps/desktop-app/tests/ui_contract.rs"
+    },
+    {
+      "package": "wind-desktop-app",
+      "name": "build-script-build",
+      "kind": [
+        "custom-build"
+      ],
+      "required_features": [],
+      "src_path": "apps/desktop-app/build.rs"
+    },
+    {
+      "package": "wind-integration-resolve",
+      "name": "wind_integration_resolve",
+      "kind": [
+        "lib"
+      ],
+      "required_features": [],
+      "src_path": "features/film/resolve/wind-integration-resolve/src/lib.rs"
+    },
+    {
+      "package": "wind-integration-resolve",
+      "name": "wind-resolve-bridge",
+      "kind": [
+        "bin"
+      ],
+      "required_features": [],
+      "src_path": "features/film/resolve/wind-integration-resolve/src/bin/wind-resolve-bridge.rs"
+    },
+    {
+      "package": "wind-integration-resolve",
+      "name": "live_smoke",
+      "kind": [
+        "test"
+      ],
+      "required_features": [],
+      "src_path": "features/film/resolve/wind-integration-resolve/tests/live_smoke.rs"
+    }
+  ],
+  "target_kind_counts": {
+    "lib": 38,
+    "test": 197,
+    "bin": 11,
+    "custom-build": 1
+  },
+  "migration_dry_run": [
+    {
+      "file": "migrations/sqlite/0001_initial.sql",
+      "status": "PASS"
+    },
+    {
+      "file": "migrations/sqlite/0002_task_agent_artifact_snapshot.sql",
+      "status": "PASS"
+    },
+    {
+      "file": "migrations/sqlite/0003_model_gateway.sql",
+      "status": "PASS"
+    },
+    {
+      "file": "migrations/sqlite/0004_tool_runtime.sql",
+      "status": "PASS"
+    },
+    {
+      "file": "migrations/sqlite/0005_working_set.sql",
+      "status": "PASS"
+    },
+    {
+      "file": "migrations/sqlite/0006_delegation.sql",
+      "status": "PASS"
+    },
+    {
+      "file": "migrations/sqlite/0007_control_execution.sql",
+      "status": "PASS"
+    },
+    {
+      "file": "migrations/sqlite/0008_control_execution_lifecycle.sql",
+      "status": "PASS"
+    },
+    {
+      "file": "migrations/sqlite/0009_integration_dispatch.sql",
+      "status": "PASS"
+    },
+    {
+      "file": "migrations/sqlite/0010_control_execution_waiting_approval.sql",
+      "status": "PASS"
+    },
+    {
+      "file": "migrations/sqlite/0011_delegation_writer.sql",
+      "status": "PASS"
+    },
+    {
+      "file": "migrations/sqlite/0012_delegation_inbox_epoch.sql",
+      "status": "PASS"
+    },
+    {
+      "file": "migrations/sqlite/0013_delegation_attempt_reason.sql",
+      "status": "PASS"
+    },
+    {
+      "file": "migrations/sqlite/0014_turn_cancel_requested.sql",
+      "status": "PASS"
+    }
+  ],
+  "main_tables": [
+    "agent_runs",
+    "agents",
+    "approval_decisions",
+    "approval_requests",
+    "artifact_orphans",
+    "artifacts",
+    "budget_reservations",
+    "command_idempotency",
+    "control_executions",
+    "events",
+    "file_checkpoints",
+    "integration_operations",
+    "integration_receipts",
+    "model_requests",
+    "model_tool_calls",
+    "model_usage",
+    "principals",
+    "process_registry",
+    "resource_grants",
+    "resource_leases",
+    "sessions",
+    "snapshots",
+    "task_assignments",
+    "task_attempt_history",
+    "task_attempts",
+    "task_edges",
+    "task_event_inbox",
+    "task_specs",
+    "tasks",
+    "tool_attempts",
+    "tool_operations",
+    "tool_results",
+    "turn_messages",
+    "turns",
+    "verification_runs",
+    "worker_results",
+    "working_sets",
+    "workspaces"
+  ],
+  "main_indexes": [
+    "agent_runs_agent_idx",
+    "agents_session_idx",
+    "approval_requests_operation_idx",
+    "approval_requests_pending_idx",
+    "artifacts_session_idx",
+    "command_idempotency_command_idx",
+    "control_executions_lease_idx",
+    "control_executions_ready_idx",
+    "control_executions_session_idx",
+    "events_session_sequence_idx",
+    "file_checkpoints_operation_idx",
+    "integration_operations_pending_idx",
+    "model_requests_nonterminal_idx",
+    "model_requests_session_idx",
+    "model_requests_turn_idx",
+    "model_tool_calls_request_idx",
+    "model_tool_calls_turn_idx",
+    "model_usage_request_idx",
+    "process_registry_live_idx",
+    "process_registry_session_idx",
+    "resource_leases_key_idx",
+    "sessions_principal_idx",
+    "sessions_workspace_state_idx",
+    "snapshots_session_idx",
+    "task_assignments_lease_idx",
+    "task_assignments_task_idx",
+    "task_edges_to_idx",
+    "task_event_inbox_backlog_idx",
+    "task_event_inbox_unconsumed_idx",
+    "task_specs_parent_idx",
+    "tasks_ready_due_idx",
+    "tasks_ready_idx",
+    "tasks_session_idx",
+    "tasks_turn_idx",
+    "tool_attempts_operation_idx",
+    "tool_operations_call_idx",
+    "tool_operations_nonterminal_idx",
+    "tool_operations_session_idx",
+    "tool_operations_turn_idx",
+    "tool_results_operation_idx",
+    "turn_messages_session_idx",
+    "turns_one_nonterminal_idx",
+    "verification_runs_turn_idx",
+    "workspaces_principal_idx"
+  ],
+  "main_table_count": 38,
+  "main_explicit_index_count": 44,
+  "markdown_files_scanned": 195,
+  "local_link_occurrences": 368,
+  "missing_links": [],
+  "missing_link_occurrences": 0,
+  "method": "Cargo metadata --no-deps for workspace targets; only normal internal declared dependencies in graph; SQL applied to in-memory sqlite3 (not production), excludes schema_versions created by Rust migration runner; Markdown link parser scans inline local links, excludes anchors and URI schemes; missing path does not validate anchor contents."
+}

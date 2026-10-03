@@ -1,8 +1,8 @@
 {
   "scope": "features / integrations / tests / build-CI-release",
-  "execution": "No cargo build/test executed by this agent; parent owns execution.",
-  "shell_commands_executed": 24,
-  "tool_commands_note": "24 exec_command calls including final collector run; read-only except report artifacts. Initial RTK.md read was direct to learn prefix requirement; all later commands prefixed rtk.",
+  "execution": "No cargo build/test. Actual ProcessUnityRunner linked with rustc to existing rlib and executed against a fake child in audit directory.",
+  "shell_commands_executed": 37,
+  "tool_commands_note": "37 exec_command calls through final collector run. Source tree unchanged; report/probe artifacts in audit/2026-10-03 only. No cargo invocation. One PowerShell probe-control command failed with syntax error due outer variable expansion; corrected with a local .ps1 artifact.",
   "findings": [
     {
       "id": "IQ01",
@@ -306,8 +306,8 @@
     },
     {
       "id": "IQ21",
-      "claim": "Unity has a real ProcessUnityRunner; its pipes are read only after process exit, creating a static pipe saturation timeout risk.",
-      "status": "STATIC_RISK",
+      "claim": "Actual ProcessUnityRunner reproducibly times out on a healthy child writing 256KiB stdout and stderr concurrently, while small output succeeds. Both pipes are drained only after exit.",
+      "status": "REPRODUCED",
       "severity": "Medium",
       "confidence": "HIGH",
       "evidence": [
@@ -317,7 +317,18 @@
           "end": 634,
           "snippet": "611:         let mut child = Command::new(&command[0])\n612:             .args(&command[1..])\n613:             .stdout(Stdio::piped())\n614:             .stderr(Stdio::piped())\n615:             .spawn()\n616:             .map_err(|error| UnityError::EditorNotFound(format!(\"{}: {error}\", command[0])))?;\n617:         let started = Instant::now();\n618:         loop {\n619:             match child.try_wait() {\n620:                 Ok(Some(_)) => break,\n621:                 Ok(None) => {\n622:                     if started.elapsed() > Duration::from_millis(self.timeout_ms) {\n623:                         let _ = child.kill();\n624:                         return Err(UnityError::RunnerTimeout(self.timeout_ms));\n625:                     }\n626:                     std::thread::sleep(Duration::from_millis(50));\n627:                 }\n628:                 Err(error) => return Err(UnityError::Io(error.to_string())),\n629:             }\n630:         }\n631:         let output = child\n632:             .wait_with_output()\n633:             .map_err(|error| UnityError::Io(error.to_string()))?;\n634:         let stdout = String::from_utf8_lossy(&output.stdout).to_string();"
         }
-      ]
+      ],
+      "runtime_evidence": {
+        "runner_log": "mode=small elapsed_ms=55 status=OK exit=0 stdout_bytes=24 stderr_bytes=13\nmode=large elapsed_ms=1010 status=ERR error=RunnerTimeout(1000)\n",
+        "direct_control_log": "direct_large elapsed_ms=1027 exit=0 stdout_bytes=262144 stderr_bytes=262144\n",
+        "commands": [
+          "rtk rustc --edition=2021 audit/2026-10-03/unity_pipe_child.rs -o audit/2026-10-03/mock-unity/2021.3.42f1/Editor/Unity.exe",
+          "rtk rustc --edition=2021 audit/2026-10-03/unity_pipe_probe.rs --extern wind_integration_unity=target/debug/deps/libwind_integration_unity-b04f7ea7079d4020.rlib -L dependency=target/debug/deps -o audit/2026-10-03/unity_pipe_probe.exe",
+          "rtk proxy powershell -NoProfile -ExecutionPolicy Bypass -File audit/2026-10-03/run_unity_pipe_probe.ps1"
+        ],
+        "exit_code": 0,
+        "assertions": "Small child exit0 and large child RunnerTimeout(1000) asserted; direct large child exit0 and outputs 262144 bytes on both streams."
+      }
     },
     {
       "id": "IQ22",
@@ -406,6 +417,12 @@
           "start": 16,
           "end": 33,
           "snippet": "16: version = 1\n17: \n18: [[plugin]]\n19: id = \"capture\"\n20: # Must equal `CaptureAdapter::capability()`. The gate routes a tool by this\n21: # prefix when a capability is unavailable, and `IntegrationHost::register_adapter`\n22: # refuses a manifest that does not declare the adapter's own capability.\n23: capability = \"capture\"\n24: # `cargo build -p wind-capture --bins` writes the plugin here.\n25: executable = \"target/debug/wind-capture-plugin.exe\"\n26: # The wire contract, pinned rather than defaulted: the plugin prints\n27: # `wind_integration_sdk::PROTOCOL_VERSION` on its handshake line.\n28: protocol_version = 1\n29: # Runtime-assigned, never chosen by the plugin. The launcher passes it as\n30: # `WIND_PLUGIN_IDENTITY` and the plugin must repeat it in both the handshake line\n31: # and the described handshake.\n32: identity = \"ins_capture\"\n33: enabled = true"
+        },
+        {
+          "path": "runtime/wind-runtime/src/composition/integrations.rs",
+          "start": 85,
+          "end": 102,
+          "snippet": "85:     /// Load `config/integrations.toml`; a missing file yields the packaged\n86:     /// default plugin. An unreadable or invalid file is a startup error.\n87:     pub fn load(workspace_root: &Path) -> Result<Self, AppError> {\n88:         let path = workspace_root.join(\"config\").join(\"integrations.toml\");\n89:         if !path.is_file() {\n90:             return Ok(Self {\n91:                 version: 1,\n92:                 plugin: vec![Self::default_blender_plugin()],\n93:             });\n94:         }\n95:         let raw = std::fs::read_to_string(&path).map_err(|error| {\n96:             AppError::Internal(format!(\"cannot read {}: {error}\", path.display()))\n97:         })?;\n98:         toml::from_str(&raw)\n99:             .map_err(|error| AppError::Internal(format!(\"{}: {error}\", path.display())))\n100:     }\n101: \n102:     fn default_blender_plugin() -> PluginConfig {"
         }
       ]
     },
@@ -421,6 +438,18 @@
           "start": 42,
           "end": 46,
           "snippet": "42: #\n43: # Note that this path names the *debug* profile, so `build.ps1 -Release`\n44: # rebuilds the plugin into `target\\release` while this entry still points at\n45: # `target\\debug`; the step pins the path this file names, because that is the\n46: # path the runtime reads."
+        },
+        {
+          "path": "scripts/write-digest-sidecars.ps1",
+          "start": 101,
+          "end": 136,
+          "snippet": "101:     # PluginConfig declares `executable: Option<String>` (integrations.rs:59), so\n102:     # this is the whole parse. `[ \\t]` rather than `\\s` so a match cannot run past\n103:     # the end of its own line, and the `^[ \\t]*` anchor means a commented-out\n104:     # `# executable = ...` line never matches.\n105:     $executables = @(\n106:         [regex]::Matches(\n107:             [System.IO.File]::ReadAllText($configPath),\n108:             '(?m)^[ \\t]*executable[ \\t]*=[ \\t]*\"([^\"]+)\"'\n109:         ) | ForEach-Object { $_.Groups[1].Value }\n110:     )\n111:     if ($executables.Count -eq 0) {\n112:         Write-Host \"[digest][FAIL] no executable found in $configPath - nothing would be pinned\" -ForegroundColor Red\n113:         exit 1\n114:     }\n115: \n116:     # Every plugin the config names, enabled or not: a sidecar for a plugin that\n117:     # is switched off is inert, and writing it means flipping `enabled = false`\n118:     # back to true needs no extra build step.\n119:     $pinned = 0\n120:     $skipped = 0\n121:     foreach ($raw in $executables) {\n122:         $exe = if ([System.IO.Path]::IsPathRooted($raw)) { $raw } else { Join-Path $Root $raw }\n123:         $exe = [System.IO.Path]::GetFullPath($exe)\n124:         $sidecar = \"$exe.sha256\"\n125: \n126:         if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {\n127:             if (Test-Path -LiteralPath $sidecar) {\n128:                 Remove-Item -LiteralPath $sidecar -Force\n129:                 Write-Host \"[digest] removed stale sidecar: $sidecar\" -ForegroundColor Yellow\n130:             }\n131:             Write-Host \"[digest][skip] $exe was not built - no sidecar written\" -ForegroundColor Yellow\n132:             $skipped += 1\n133:             continue\n134:         }\n135: \n136:         try {"
+        },
+        {
+          "path": "scripts/build.ps1",
+          "start": 57,
+          "end": 77,
+          "snippet": "57:     $arguments = @(\"build\", \"--workspace\", \"--locked\")\n58:     if ($Release) { $arguments += \"--release\" }\n59:     Write-Host \"[build] cargo $($arguments -join ' ')\"\n60:     & cargo @arguments\n61:     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n62: \n63:     # The digest sidecar for every plugin named in config\\integrations.toml. It\n64:     # lives here, right after the workspace build, because the sidecar is a build\n65:     # output: it must be rewritten on every build, since it pins bytes that the\n66:     # build just changed. `PluginConfig::launch_spec` requires a digest pin and\n67:     # the config deliberately sets none (a literal digest rots on every rebuild),\n68:     # so without this the integration plugins fail closed and read UNAVAILABLE.\n69:     # It runs before the wind-desktop-app rebuild below, which cannot change a\n70:     # plugin binary: that command only rebuilds the desktop app, so the plugin\n71:     # bytes are already final here.\n72:     #\n73:     # The same no-execution-policy-override reasoning as build-frontend.ps1 above\n74:     # applies - it runs only where the policy already permits local scripts.\n75:     & powershell -NoProfile -File (Join-Path $PSScriptRoot \"write-digest-sidecars.ps1\")\n76:     if ($LASTEXITCODE -ne 0) {\n77:         Write-Host \"[build][FAIL] digest sidecar step failed\" -ForegroundColor Red"
         }
       ]
     },
@@ -595,10 +624,12 @@
     "integrations/mcp/wind-integration-mcp/src/fixture.rs",
     "integrations/sdk/wind-integration-sdk/src/adapter.rs",
     "runtime/wind-runtime/src/composition/integrations.rs",
+    "scripts/build.ps1",
     "scripts/package-desktop.ps1",
     "scripts/package.ps1",
     "scripts/release-gate.ps1",
     "scripts/test.ps1",
+    "scripts/write-digest-sidecars.ps1",
     "tests/system/wp05_native_bridges.rs",
     "tests/system/wp09_meshy_asset.rs",
     "tests/system/wp10_blender_interchange.rs",
@@ -615,7 +646,14 @@
     "features/browser/wind-integration-browser/src/adapter.rs",
     "features/desktop-control/wind-integration-desktop/src/bridge.rs",
     "features/coding/wind-integration-vscode/src/bridge.rs",
-    "integrations/mcp/wind-integration-mcp/src/adapter.rs"
+    "integrations/mcp/wind-integration-mcp/src/adapter.rs",
+    "features/film/meshy/wind-integration-meshy/src/transport.rs",
+    "features/film/unreal/wind-integration-unreal/src/bridge.rs",
+    "features/film/unity/wind-integration-unity/src/bridge.rs",
+    "integrations/host/wind-integration-host/src/transport.rs",
+    "tests/architecture/ai_navigation.rs",
+    "tests/system/wp06_recording.rs",
+    "tests/system/wp13_unity_slice.rs"
   ],
   "inventory": {
     "features": {
@@ -644,10 +682,6 @@
     }
   },
   "ci_jobs": [
-    "push",
-    "pull_request",
-    "workflow_dispatch",
-    "run",
     "ci-rust-format",
     "ci-rust-clippy",
     "ci-rust-build",
@@ -893,6 +927,138 @@
     "No paid Meshy acceptance or credential interrogation performed.",
     "No live UIA/CDP/VSCode/MCP backend found in searched production areas.",
     "Installed editor/capture execution not verified by this agent.",
-    "Unity pipe saturation risk is static and not reproduced in this audit."
+    "Unity pipe saturation risk reproduced using actual runner and fake child; installed Unity execution still not performed."
+  ],
+  "coverage_note": "Inventory scans all area files; files_inspected and additional_files_read list focused contextual readings. Source attributes are static counts, not test pass counts; macro-generated, Python and JS tests excluded.",
+  "integration_matrix": [
+    {
+      "name": "Browser",
+      "status": "FIXTURE_ONLY",
+      "production_wired": false,
+      "credentials": "Browser session would be needed for authenticated sites; no real backend found",
+      "blocker": "Missing CDP/Playwright backend",
+      "evidence_ids": [
+        "IQ01",
+        "IQ02",
+        "IQ05"
+      ]
+    },
+    {
+      "name": "Desktop UIA",
+      "status": "FIXTURE_ONLY",
+      "production_wired": false,
+      "credentials": "None; interactive desktop permission would be needed",
+      "blocker": "Missing real DesktopBridge implementation",
+      "evidence_ids": [
+        "IQ04"
+      ]
+    },
+    {
+      "name": "VSCode",
+      "status": "FIXTURE_ONLY",
+      "production_wired": false,
+      "credentials": "None",
+      "blocker": "Missing extension transport implementation",
+      "evidence_ids": [
+        "IQ03",
+        "IQ06"
+      ]
+    },
+    {
+      "name": "MCP",
+      "status": "FIXTURE_ONLY",
+      "production_wired": false,
+      "credentials": "Server-specific, not inspected",
+      "blocker": "Only fixture McpServer implementations found",
+      "evidence_ids": [
+        "IQ07"
+      ]
+    },
+    {
+      "name": "Research",
+      "status": "IMPLEMENTED_BUT_NOT_WIRED",
+      "production_wired": false,
+      "credentials": "None for local metadata/calculation",
+      "blocker": "No fetch connector or default runtime registration",
+      "evidence_ids": [
+        "IQ08",
+        "IQ09",
+        "IQ27"
+      ]
+    },
+    {
+      "name": "Meshy",
+      "status": "IMPLEMENTED_BUT_NOT_WIRED",
+      "production_wired": false,
+      "credentials": "MESHY_API_KEY; credits; CapabilityBroker required",
+      "blocker": "No production constructor consumer found; paid acceptance not run",
+      "evidence_ids": [
+        "IQ10",
+        "IQ11",
+        "IQ12",
+        "IQ13",
+        "IQ14"
+      ]
+    },
+    {
+      "name": "Blender",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "production_wired": "Fallback when config absent; absent from checked-in config",
+      "credentials": "None; compatible installed executable required",
+      "blocker": "Checked-in config disables default Blender fallback; live environment not verified",
+      "evidence_ids": [
+        "IQ15",
+        "IQ16",
+        "IQ17",
+        "IQ27"
+      ]
+    },
+    {
+      "name": "Unreal",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "production_wired": false,
+      "credentials": "None for installed editor; compatible editor required",
+      "blocker": "Bridge only fixture; headless runner exists but no default plugin",
+      "evidence_ids": [
+        "IQ18",
+        "IQ19",
+        "IQ20"
+      ]
+    },
+    {
+      "name": "Unity",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "production_wired": false,
+      "credentials": "Installed compatible editor/license needed",
+      "blocker": "Bridge only fixture; runner output backpressure risk; no default plugin",
+      "evidence_ids": [
+        "IQ21"
+      ]
+    },
+    {
+      "name": "Resolve",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "production_wired": false,
+      "credentials": "Armed in-app bridge; compatible running installation and scripting capability",
+      "blocker": "No default process plugin registration; smoke skips and edition-specific assertion",
+      "evidence_ids": [
+        "IQ22",
+        "IQ23",
+        "IQ24"
+      ]
+    },
+    {
+      "name": "Capture / FFmpeg",
+      "status": "INTEGRATED",
+      "production_wired": true,
+      "credentials": "No API key; Windows target, capture grants and pinned FFmpeg required",
+      "blocker": "No live capture execution performed by this agent; plugin audio route currently None",
+      "evidence_ids": [
+        "IQ25",
+        "IQ26",
+        "IQ27",
+        "IQ28"
+      ]
+    }
   ]
 }

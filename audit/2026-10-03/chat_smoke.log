@@ -1,0 +1,71 @@
+{
+  "at": "2026-10-03T06:28:55.4677155Z",
+  "attempt": 1,
+  "model_id": "scripted/main",
+  "provider": "scripted",
+  "request_id": "mreq_1791008935_6254_0",
+  "type": "started"
+}
+{
+  "at": "2026-10-03T06:28:55.4678169Z",
+  "reason": "user_visible_content",
+  "type": "committed"
+}
+{
+  "text": "Hello",
+  "type": "text_delta"
+}
+{
+  "text": " from",
+  "type": "text_delta"
+}
+{
+  "text": " WindAgent",
+  "type": "text_delta"
+}
+{
+  "finish_reason": "stop",
+  "provider_request_id": "scripted-text-basic",
+  "type": "completed",
+  "usage": {
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "cost_source": null,
+    "cost_usd": null,
+    "input_tokens": null,
+    "output_tokens": null,
+    "reasoning_tokens": null,
+    "total_tokens": null
+  }
+}
+{
+  "attempts": [],
+  "dropped_history": 0,
+  "duration_ms": 8,
+  "estimated_input_tokens": 62,
+  "model_id": "scripted/main",
+  "outcome": {
+    "committed": true,
+    "finish_reason": "stop",
+    "message_id": "msg_001a100738e29006254000007_1",
+    "output": "text",
+    "request_id": "mreq_1791008935_6254_0",
+    "status": "COMPLETED"
+  },
+  "provider": "scripted",
+  "provider_instance": "scripted-main",
+  "turn_id": "trn_001a100738e29006254000007",
+  "usage": {
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "cost_source": null,
+    "cost_usd": null,
+    "input_tokens": null,
+    "output_tokens": null,
+    "reasoning_tokens": null,
+    "total_tokens": null
+  }
+}
+
+STDERR
+wind-runtime integration capability=blender state=UNAVAILABLE detail=plugin blender has no sha256 pin or D:\code_ca_nhan\WindAgent\target\debug\wind-blender-plugin.exe.sha256.sha256 sidecar

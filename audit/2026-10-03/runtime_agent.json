@@ -1,0 +1,603 @@
+{
+  "scope": "Read-only audit of selected core, runtime, agent and evaluation source. Bounded inspection, not complete subtree audit.",
+  "claims": [
+    {
+      "id": "R01",
+      "status": "wired",
+      "claim": "Kernel runtime dependencies are serde, serde_json, thiserror and time; protocol depends on kernel and serialization/error crates.",
+      "evidence": {
+        "file": "core/kernel/wind-kernel/Cargo.toml",
+        "start_line": 10,
+        "end_line": 17,
+        "literal": "[dependencies]"
+      },
+      "qualification": "No architectural gate was executed.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R03",
+      "status": "wired",
+      "claim": "WindRuntime::open bootstraps config, opens storage, creates session/event/artifact services, model, recovery, tooling and command dispatcher before runtime.ready.",
+      "evidence": {
+        "file": "runtime/wind-runtime/src/composition/runtime_builder.rs",
+        "start_line": 139,
+        "end_line": 183,
+        "literal": "repositories::open_storage(&config)?"
+      },
+      "qualification": "Runtime open was not executed.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R04",
+      "status": "wired",
+      "claim": "Capability broker is shared, has persistence rooted at workspace .windagent/audit, and rejection of audit-chain open fails runtime opening.",
+      "evidence": {
+        "file": "runtime/wind-runtime/src/composition/runtime_builder.rs",
+        "start_line": 217,
+        "end_line": 239,
+        "literal": "CapabilityBroker::with_persistence("
+      },
+      "qualification": "Filesystem integrity or attack resistance not tested.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R05",
+      "status": "wired",
+      "claim": "An unavailable workspace intelligence index or planner logs warning and allows construction with None.",
+      "evidence": {
+        "file": "runtime/wind-runtime/src/composition/runtime_builder.rs",
+        "start_line": 241,
+        "end_line": 292,
+        "literal": "None"
+      },
+      "qualification": "Fallback observed in source only.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R06",
+      "status": "wired_gap",
+      "claim": "Integration plugins are composed separately; source explicitly routes plugin tools via integration_dispatch until tool-loop bridge exists.",
+      "evidence": {
+        "file": "runtime/wind-runtime/src/composition/runtime_builder.rs",
+        "start_line": 319,
+        "end_line": 336,
+        "literal": "until a tool-loop bridge exists"
+      },
+      "qualification": "Integration control path may work; this does not mean all plugins are unusable.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R07",
+      "status": "wired",
+      "claim": "Tooling composes builtin_registry, PolicyEngine, ApprovalService, sandbox preflight, output spill and shared CapabilityBroker into ToolPipeline.",
+      "evidence": {
+        "file": "runtime/wind-runtime/src/composition/tooling.rs",
+        "start_line": 307,
+        "end_line": 359,
+        "literal": "pipeline = pipeline.with_broker(Arc::clone(&broker));"
+      },
+      "qualification": "Underlying adapter pipeline execution not inspected in this scope.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R08",
+      "status": "wired",
+      "claim": "Production CodingLoop receives verification runner, storage-backed working set and verification mode; intelligence verification targets installed only when available.",
+      "evidence": {
+        "file": "runtime/wind-runtime/src/composition/tooling.rs",
+        "start_line": 366,
+        "end_line": 401,
+        "literal": ".with_working_set_store(working_sets)"
+      },
+      "qualification": "Full adapter storage semantics unknown.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R09",
+      "status": "risk",
+      "claim": "Mutation gate auto mode with unavailable planner becomes None; tool batch explicitly permits mutation when gate absent.",
+      "evidence": {
+        "file": "runtime/wind-runtime/src/composition/tooling.rs",
+        "start_line": 405,
+        "end_line": 413,
+        "literal": "context_planner.map"
+      },
+      "qualification": "Supported by tool_step.rs:346-348. Policy/workspace/sandbox authority still exists; only intelligence gate is omitted.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R11",
+      "status": "wired",
+      "claim": "ChatCommandHandler authorizes session principal ownership and requires ACTIVE for turn.submit.",
+      "evidence": {
+        "file": "runtime/wind-runtime/src/composition/chat_commands.rs",
+        "start_line": 128,
+        "end_line": 189,
+        "literal": "row.principal_id != envelope.principal.principal_id"
+      },
+      "qualification": "No user identity runtime test executed.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R12",
+      "status": "wired",
+      "claim": "turn.submit creates durable turn/user input and optional control execution queue row in one caller transaction; reply marks QUEUED.",
+      "evidence": {
+        "file": "runtime/wind-runtime/src/composition/chat_commands.rs",
+        "start_line": 221,
+        "end_line": 315,
+        "literal": "ControlExecutionRepository"
+      },
+      "qualification": "Atomicity traced to same WriteTx argument; adapter SQL not reverified.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R13",
+      "status": "wired",
+      "claim": "AgentFacade chat submits durable command then runs direct turn; coding_task resolves context, refreshes index, submits command then runs CodingLoop with optional explicit command plan.",
+      "evidence": {
+        "file": "runtime/wind-runtime/src/facade/agents.rs",
+        "start_line": 213,
+        "end_line": 267,
+        "literal": "self.core.tooling.coding.run("
+      },
+      "qualification": "Separate direct chat path at :107-136.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R14",
+      "status": "implemented",
+      "claim": "Held retry refuses live model requests, unknown/dispatched tool effects, and optionally pending approvals before clear hold.",
+      "evidence": {
+        "file": "runtime/wind-runtime/src/facade/agents.rs",
+        "start_line": 40,
+        "end_line": 105,
+        "literal": "self.resume_held_if_safe"
+      },
+      "qualification": "No crash/retry execution performed.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R15",
+      "status": "implemented",
+      "claim": "Startup recovery classifies held turn as FAILED when tool operation Dispatching/Dispatched/OutcomeUnknown could have effect; no-effect hold remains resumable.",
+      "evidence": {
+        "file": "runtime/wind-runtime/src/composition/recovery.rs",
+        "start_line": 85,
+        "end_line": 134,
+        "literal": "operation_blocks_resume"
+      },
+      "qualification": "Not evidence of actual restart safety for every adapter.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R17",
+      "status": "implemented",
+      "claim": "Coding uncommitted provider errors keep turn running; committed failures, cancellation and direct-turn errors finalize.",
+      "evidence": {
+        "file": "agent/wind-agent/src/execution/transition.rs",
+        "start_line": 41,
+        "end_line": 68,
+        "literal": "FailOutcome::KeepRunning"
+      },
+      "qualification": "Retry count/deadline accounting occurs in loop.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R19",
+      "status": "risk",
+      "claim": "Pending durable cancellation can lose race against successful direct completion: Finish(Completed) is selected without cancel input; transition only tests terminality and ignores cancel_requested.",
+      "evidence": {
+        "file": "agent/wind-agent/src/domain/turn_state.rs",
+        "start_line": 94,
+        "end_line": 128,
+        "literal": "if target.is_terminal() && !state.is_terminal()"
+      },
+      "qualification": "Source-supported possible late durable-cancel completion race, not a reproduced regression. execute_turn.rs:186-197 goes directly from Ok stream to successful commit with no token/flag recheck. model_step.rs:242-250 drops watcher after stream. Repository :318-330 consults state machine then finish_state. Actual SQL in persistence/agent/turn.rs:249-252 only guards state IN CREATED/RUNNING, with no cancel predicate. Existing g03_chat test :203-247 tests slow stream cancellation; in_flight_cancel :726-783 sets durable flag after stream gate and waits for provider cut; these inspected tests do not reproduce last polling window.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R20",
+      "status": "implemented",
+      "claim": "In-flight cancel watch polls durable turn every 50ms, sets same CancelToken, logs spawn failure fallback, and bounds Drop join to 500ms then detaches.",
+      "evidence": {
+        "file": "agent/wind-agent/src/cancellation/in_flight.rs",
+        "start_line": 78,
+        "end_line": 193,
+        "literal": "Duration::from_millis(50)"
+      },
+      "qualification": "Do not quote latency measurements in comments as new audit results.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R21",
+      "status": "implemented",
+      "claim": "Tool batch iterates sequentially, cancellation and budget checked per call; rejected normalization is model-visible structured error before dispatch.",
+      "evidence": {
+        "file": "agent/wind-agent/src/execution/tool_step.rs",
+        "start_line": 116,
+        "end_line": 171,
+        "literal": "for row in request.calls"
+      },
+      "qualification": "Parallel read grouping is commentary proposal, not implementation.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R22",
+      "status": "implemented",
+      "claim": "Workspace mutation gate blocked verdict emits MUTATION_GATE_BLOCKED and continues without dispatch; effectful attempts advance revision and invalidate read duplicates.",
+      "evidence": {
+        "file": "agent/wind-agent/src/execution/tool_step.rs",
+        "start_line": 173,
+        "end_line": 224,
+        "literal": "duplicates.invalidate();"
+      },
+      "qualification": "Revision advances before actual dispatch; denotes attempted possible effects, not proof successful mutation.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R23",
+      "status": "implemented",
+      "claim": "Duplicate suppression only caches succeeded calls; failed calls stay Fresh, and effectful tool calls clear history.",
+      "evidence": {
+        "file": "agent/wind-agent/src/execution/duplicate_calls.rs",
+        "start_line": 130,
+        "end_line": 171,
+        "literal": "Some(executed) if executed.succeeded"
+      },
+      "qualification": "No benchmark run.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R24",
+      "status": "implemented",
+      "claim": "Coding completion derives plan only after effects; caches by effect_revision plus plan ID; passing verified result finalizes Completed.",
+      "evidence": {
+        "file": "agent/wind-agent/src/execution/execution_loop/complete.rs",
+        "start_line": 20,
+        "end_line": 125,
+        "literal": "state.verification_revision == Some(state.effect_revision)"
+      },
+      "qualification": "External out-of-band workspace edits not tied to revision by this code.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R25",
+      "status": "implemented",
+      "claim": "No verification plan after effects fails; no-effects turn can complete with verification=None.",
+      "evidence": {
+        "file": "agent/wind-agent/src/execution/execution_loop/complete.rs",
+        "start_line": 222,
+        "end_line": 251,
+        "literal": "verification: None"
+      },
+      "qualification": "Qualifies module blanket comments saying all completions require verification.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R26",
+      "status": "API_edge_case_not_user_reachable_in_inspected_paths",
+      "claim": "Empty or all-optional verification plans can pass by vacuous all(): runner required vector empty => Passed; VerificationResult::is_pass also all() on required results.",
+      "evidence": {
+        "file": "agent/wind-agent/src/domain/verification.rs",
+        "start_line": 106,
+        "end_line": 115,
+        "literal": ".filter(|result| result.required)"
+      },
+      "qualification": "Not a confirmed product bypass: command_plan constructs one required criterion (verification/plan.rs:169-177); request_from_targets makes every criterion required and returns None for empty targets (targeted.rs:43-58); control verify_plan accepts only command tuple (request_support.rs:47-74). Vacuous pass remains possible via direct Rust construction of public VerificationRequest/VerificationResult, not via inspected normal user path. Downgrade to API hardening observation.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R28",
+      "status": "implemented",
+      "claim": "Coding budget defaults 12 model calls, 20 tool calls, 2 repairs, 15min wall clock, 3 consecutive request errors; soft call limit can stretch up to fourfold.",
+      "evidence": {
+        "file": "agent/wind-agent/src/domain/budget.rs",
+        "start_line": 25,
+        "end_line": 79,
+        "literal": "pub const BUDGET_CEILING: u32 = 4;"
+      },
+      "qualification": "Configuration may override defaults; do not describe these as measured execution limits.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R29",
+      "status": "risk",
+      "claim": "Working-set save errors propagate and fail loop; working-set load errors only warn and continue with fresh set.",
+      "evidence": {
+        "file": "agent/wind-agent/src/execution/execution_loop/step.rs",
+        "start_line": 91,
+        "end_line": 107,
+        "literal": "working set could not be loaded; continuing fresh"
+      },
+      "qualification": "Save propagation at execution_loop.rs:344-352; asymmetry intentionally explicit.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R30",
+      "status": "implemented",
+      "claim": "Deterministic context pack ranks candidates, applies file/symbol locality caps, compacts and selects under budget; default caps six primary and twelve symbols.",
+      "evidence": {
+        "file": "agent/context/wind-context/src/pack/build.rs",
+        "start_line": 22,
+        "end_line": 122,
+        "literal": "select_candidates(compacted, &request.budget)"
+      },
+      "qualification": "Planner wiring exists; exact token budget and tokenizer accuracy unverified.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R31",
+      "status": "implemented",
+      "claim": "Architecture inference validator rejects empty/unknown/non-authoritative evidence and clamps finite confidence; claims reconcile by evidence winner.",
+      "evidence": {
+        "file": "agent/context/wind-context/src/planner/inference.rs",
+        "start_line": 55,
+        "end_line": 85,
+        "literal": "InferenceRejection::NoAuthoritativeEvidence"
+      },
+      "qualification": "Validation checks existence/authority, not semantic entailment of statement.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R32",
+      "status": "wired_gap",
+      "claim": "Memory retrieval policy exists but scoped raw search found no call in agent/context/runtime execution path; retrieved text is reference_only, unredacted, and unknown source revision defaults Allow.",
+      "evidence": {
+        "file": "agent/memory/wind-memory/src/retrieval/mod.rs",
+        "start_line": 33,
+        "end_line": 80,
+        "literal": "Allow"
+      },
+      "qualification": "Relevant implementation :171-245; no universal repo-wide absence claim.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R33",
+      "status": "wired_gap",
+      "claim": "Skills resolver and evolution memory policies exist but their inspected scope has no production turn-stage call; MemoryLearningLoop owns in-memory LessonStore and redacts before propose.",
+      "evidence": {
+        "file": "runtime/wind-runtime/src/evolution/memory.rs",
+        "start_line": 131,
+        "end_line": 153,
+        "literal": "store: LessonStore::new()"
+      },
+      "qualification": "Raw rg searched 3 source roots; skill source lib openly documents unwired status.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R34",
+      "status": "implemented",
+      "claim": "Sandbox process preflight requires AppContainer when process isolation required, including ReadOnly spawns; full-access requires explicit allow_full_access.",
+      "evidence": {
+        "file": "runtime/security/wind-security/src/sandbox/preflight.rs",
+        "start_line": 222,
+        "end_line": 275,
+        "literal": "process isolation is required but AppContainer is unavailable"
+      },
+      "qualification": "Host capability values and real OS confinement not tested.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R35",
+      "status": "implemented",
+      "claim": "Approval redemption validates tool/version/args/principal/workspace and expiry then consumes one decision inside caller WriteTx.",
+      "evidence": {
+        "file": "runtime/security/wind-security/src/approval/runtime.rs",
+        "start_line": 218,
+        "end_line": 271,
+        "literal": "ApprovalError::AlreadyConsumed"
+      },
+      "qualification": "Same transaction dispatch-marker wiring declared in docs; concrete pipeline outside scope.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R36",
+      "status": "implemented",
+      "claim": "Policy precedence is hard constraints then any explicit deny then highest-priority rule then side-effect defaults; hard controls themselves configurable.",
+      "evidence": {
+        "file": "runtime/security/wind-security/src/policy/engine.rs",
+        "start_line": 58,
+        "end_line": 164,
+        "literal": ".find(|rule| rule.decision == PolicyOutcome::Deny)"
+      },
+      "qualification": "Configuration-dependent, not hardcoded universal safety.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R37",
+      "status": "implemented",
+      "claim": "Lease completion rejects lower scheduler epoch, mismatched generation or inactive/expired lease; renewal uses scheduler observation timestamp and never shortens expiry.",
+      "evidence": {
+        "file": "agent/wind-agent/src/scheduler/lease.rs",
+        "start_line": 233,
+        "end_line": 264,
+        "literal": "scheduler_epoch < lease.scheduler_epoch"
+      },
+      "qualification": "A higher epoch is accepted if generation matches; caller integrity remains an assumption.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R39",
+      "status": "implemented",
+      "claim": "Evaluation runner is a trait; run_suite delegates TaskRun observations and same-condition comparison checks fixed model/config/env/budget/repeat/task digests.",
+      "evidence": {
+        "file": "evaluation/wind-evaluation/src/runner/mod.rs",
+        "start_line": 93,
+        "end_line": 152,
+        "literal": "pub trait EvaluationRunner"
+      },
+      "qualification": "Unit AlwaysSuccess is a fake :159-180, not live evaluation.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R40",
+      "status": "implemented",
+      "claim": "Release status only PASS counts; NOT_RUN/BLOCKED are unknown; manifest completeness checks nonempty/nonplaceholder strings, not actual bytes hashing.",
+      "evidence": {
+        "file": "evaluation/wind-evaluation/src/release/mod.rs",
+        "start_line": 134,
+        "end_line": 153,
+        "literal": "fn is_real_digest(value: &str) -> bool"
+      },
+      "qualification": "No actual release qualification executed.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    },
+    {
+      "id": "R41",
+      "status": "test_wiring",
+      "claim": "wind-runtime test entries opened in Cargo.toml require system-gates; memory/skills/beta/recording gates are gated sources, not execution proof.",
+      "evidence": {
+        "file": "runtime/wind-runtime/Cargo.toml",
+        "start_line": 70,
+        "end_line": 145,
+        "literal": "required-features = [\"system-gates\"]"
+      },
+      "qualification": "No cargo build/test invoked by this agent.",
+      "execution": "Source inspection only; no test/build/live runtime execution"
+    }
+  ],
+  "files_inspected": [
+    "C:/Users/Admin/.codex/RTK.md",
+    "runtime/wind-runtime/src/composition/runtime_builder.rs",
+    "runtime/wind-runtime/src/composition/core_modules.rs",
+    "runtime/wind-runtime/src/composition/chat_commands.rs",
+    "runtime/wind-runtime/src/composition/adapters.rs",
+    "runtime/wind-runtime/src/composition/tooling.rs",
+    "runtime/wind-runtime/src/composition/recovery.rs",
+    "agent/wind-agent/src/execution/execution_loop.rs",
+    "agent/wind-agent/src/execution/execution_loop/step.rs",
+    "agent/wind-agent/src/execution/execution_loop/complete.rs",
+    "agent/context/wind-context/src/planner/inference.rs",
+    "agent/context/wind-context/src/pack/build.rs",
+    "agent/memory/wind-memory/src/retrieval/mod.rs",
+    "agent/memory/wind-memory/src/collection/privacy.rs",
+    "evaluation/wind-evaluation/src/runner/mod.rs",
+    "core/kernel/wind-kernel/src/lib.rs",
+    "core/protocol/wind-protocol/src/command.rs",
+    "runtime/wind-runtime/src/evolution/mod.rs",
+    "runtime/wind-runtime/src/evolution/memory.rs",
+    "runtime/security/wind-security/src/policy/engine.rs",
+    "runtime/security/wind-security/src/broker/mod.rs",
+    "runtime/security/wind-security/src/sandbox/preflight.rs",
+    "runtime/security/wind-security/src/approval/runtime.rs",
+    "agent/wind-agent/src/cancellation/in_flight.rs",
+    "agent/wind-agent/src/execution/duplicate_calls.rs",
+    "agent/wind-agent/src/execution/response_commit.rs",
+    "agent/wind-agent/src/execution/transition.rs",
+    "agent/wind-agent/src/execution/model_step.rs",
+    "agent/wind-agent/src/domain/turn_state.rs",
+    "runtime/wind-runtime/src/facade/agents.rs",
+    "runtime/wind-runtime/src/control/execution.rs",
+    "agent/wind-agent/src/execution/tool_step.rs",
+    "agent/wind-agent/src/scheduler/lease.rs",
+    "agent/skills/wind-skills/src/resolver/mod.rs",
+    "evaluation/wind-evaluation/src/release/mod.rs",
+    "agent/wind-agent/src/verification/runner.rs",
+    "agent/wind-agent/src/domain/budget.rs",
+    "agent/wind-agent/src/domain/verification.rs",
+    "runtime/wind-runtime/Cargo.toml",
+    "agent/skills/wind-skills/src/lib.rs",
+    "core/kernel/wind-kernel/Cargo.toml",
+    "core/protocol/wind-protocol/Cargo.toml",
+    "agent/context/wind-context/src/pack/mod.rs",
+    "agent/wind-agent/src/execution/execute_turn.rs",
+    "infrastructure/adapters/wind-adapters/src/agent/repository.rs",
+    "runtime/wind-runtime/tests/g03_chat.rs",
+    "agent/wind-agent/tests/in_flight_cancel.rs",
+    "migrations/sqlite/0003_model_gateway.sql",
+    "migrations/sqlite/0010_control_execution_waiting_approval.sql",
+    "migrations/sqlite/0001_initial.sql",
+    "infrastructure/adapters/wind-adapters/src/persistence/agent/turn.rs",
+    "agent/wind-agent/src/verification/plan.rs",
+    "agent/wind-agent/src/verification/targeted.rs",
+    "runtime/wind-runtime/src/control/handler/request_support.rs"
+  ],
+  "inspection_note": "A path in files_inspected means at least part opened. Full-file multi-read outputs were truncated in commands 4,5,7; do not infer complete file understanding. Claims cite ranges actually visible; parent must reopen cited code before adopting claims.",
+  "commands_executed": [
+    "Get-Content -LiteralPath 'C:\\Users\\Admin\\.codex\\RTK.md'",
+    "rtk rg --files core runtime agent evaluation",
+    "rtk proxy python -c \"from pathlib import Path; paths=['runtime/wind-runtime/src/composition/runtime_builder.rs','runtime/wind-runtime/src/composition/core_modules.rs','runtime/wind-runtime/src/composition/chat_commands.rs','runtime/wind-runtime/src/composition/adapters.rs','runtime/wind-runtime/src/composition/tooling.rs','runtime/wind-runtime/src/composition/recovery.rs']; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1)]) for p in paths]\"",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; paths=['runtime/wind-runtime/src/composition/runtime_builder.rs','runtime/wind-runtime/src/composition/core_modules.rs','runtime/wind-runtime/src/composition/chat_commands.rs','runtime/wind-runtime/src/composition/adapters.rs','runtime/wind-runtime/src/composition/tooling.rs','runtime/wind-runtime/src/composition/recovery.rs']; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1)]) for p in paths]\"",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; paths=['agent/wind-agent/src/execution/execution_loop.rs','agent/wind-agent/src/execution/execution_loop/step.rs','agent/wind-agent/src/execution/execution_loop/complete.rs']; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1)]) for p in paths]\"",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; paths=['runtime/wind-runtime/src/composition/chat_commands.rs','runtime/wind-runtime/src/composition/core_modules.rs']; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1)]) for p in paths]\"",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; paths=['agent/context/wind-context/src/planner/inference.rs','agent/context/wind-context/src/pack/build.rs','agent/memory/wind-memory/src/retrieval/mod.rs','agent/memory/wind-memory/src/collection/privacy.rs']; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1)]) for p in paths]\"",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; specs=[('agent/memory/wind-memory/src/retrieval/mod.rs',1,260),('evaluation/wind-evaluation/src/runner/mod.rs',1,250),('core/kernel/wind-kernel/src/lib.rs',1,100),('core/protocol/wind-protocol/src/command.rs',1,150)]; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if lo<=i<=hi]) for p,lo,hi in specs]\"",
+    "rtk rg -n \"wind_memory|retrieve\\(|Memory|Lesson|TODO|unimplemented!|todo!\" agent/wind-agent/src agent/context/wind-context/src runtime/wind-runtime/src/composition runtime/wind-runtime/src/evolution evaluation/wind-evaluation/src",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; specs=[('runtime/wind-runtime/src/evolution/mod.rs',1,100),('runtime/wind-runtime/src/evolution/memory.rs',1,245),('runtime/security/wind-security/src/policy/engine.rs',1,240)]; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if lo<=i<=hi]) for p,lo,hi in specs]\"",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; specs=[('runtime/security/wind-security/src/broker/mod.rs',1,240),('runtime/security/wind-security/src/sandbox/preflight.rs',1,210),('runtime/security/wind-security/src/approval/runtime.rs',1,240)]; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if lo<=i<=hi]) for p,lo,hi in specs]\"",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; specs=[('runtime/security/wind-security/src/approval/runtime.rs',218,325),('runtime/security/wind-security/src/sandbox/preflight.rs',210,350),('agent/wind-agent/src/cancellation/in_flight.rs',1,225),('agent/wind-agent/src/execution/duplicate_calls.rs',1,205)]; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if lo<=i<=hi]) for p,lo,hi in specs]\"",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; specs=[('agent/wind-agent/src/execution/response_commit.rs',1,260),('agent/wind-agent/src/execution/transition.rs',1,300),('agent/wind-agent/src/execution/model_step.rs',1,240)]; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if lo<=i<=hi]) for p,lo,hi in specs]\"",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; specs=[('agent/wind-agent/src/domain/turn_state.rs',1,280),('runtime/wind-runtime/src/facade/agents.rs',1,250),('runtime/wind-runtime/src/control/execution.rs',1,200)]; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if lo<=i<=hi]) for p,lo,hi in specs]\"",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; specs=[('agent/wind-agent/src/execution/tool_step.rs',1,210),('agent/wind-agent/src/scheduler/lease.rs',1,210),('agent/skills/wind-skills/src/resolver/mod.rs',1,180),('evaluation/wind-evaluation/src/release/mod.rs',1,180)]; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if lo<=i<=hi]) for p,lo,hi in specs]\"",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; specs=[('runtime/wind-runtime/src/facade/agents.rs',245,295),('agent/wind-agent/src/execution/tool_step.rs',210,365),('agent/wind-agent/src/verification/runner.rs',1,245),('agent/wind-agent/src/domain/budget.rs',1,180)]; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if lo<=i<=hi]) for p,lo,hi in specs]\"",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; specs=[('agent/wind-agent/src/domain/verification.rs',1,240),('runtime/wind-runtime/src/composition/runtime_builder.rs',369,460),('runtime/wind-runtime/Cargo.toml',1,180),('agent/skills/wind-skills/src/lib.rs',1,110)]; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if lo<=i<=hi]) for p,lo,hi in specs]\"",
+    "rtk proxy rg -n \"wind_skills|SkillRegistry|wind_memory::retrieval|EvolutionLoop|MemoryLearningLoop|retrieve\\(\" agent/wind-agent/src agent/context/wind-context/src runtime/wind-runtime/src --glob '*.rs'",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; specs=[('agent/wind-agent/src/scheduler/lease.rs',220,290),('core/kernel/wind-kernel/Cargo.toml',1,100),('core/protocol/wind-protocol/Cargo.toml',1,100),('agent/context/wind-context/src/pack/mod.rs',45,100),('agent/wind-agent/src/execution/execution_loop/step.rs',40,175)]; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if lo<=i<=hi]) for p,lo,hi in specs]\"",
+    "rtk proxy rg -n \"cancel_requested|complete_response|Finish\\(|fn apply_transition|fn transition|CREATE TABLE.*(turns|model_requests|control_executions)|fn .*cancel\" infrastructure/adapters/wind-adapters/src/agent/repository.rs agent/wind-agent/src/execution/execute_turn.rs agent/wind-agent/src/execution/model_step.rs runtime/wind-runtime/tests/g03_chat.rs agent/wind-agent/tests/in_flight_cancel.rs migrations/sqlite",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; specs=[('agent/wind-agent/src/execution/execute_turn.rs',145,240),('agent/wind-agent/src/execution/model_step.rs',240,275),('infrastructure/adapters/wind-adapters/src/agent/repository.rs',308,370),('runtime/wind-runtime/tests/g03_chat.rs',200,265),('agent/wind-agent/tests/in_flight_cancel.rs',720,790),('migrations/sqlite/0003_model_gateway.sql',1,85),('migrations/sqlite/0010_control_execution_waiting_approval.sql',1,49),('migrations/sqlite/0001_initial.sql',30,58)]; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if lo<=i<=hi]) for p,lo,hi in specs]\"",
+    "rtk proxy rg -n \"fn finish_state|pub fn finish_state|UPDATE turns|cancel_requested\" infrastructure/adapters/wind-adapters/src/persistence/agent/turn.rs",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; p='infrastructure/adapters/wind-adapters/src/persistence/agent/turn.rs'; print('\\nFILE '+p); [print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if 203<=i<=260]\"",
+    "rtk proxy rg -n \"VerificationRequest|criteria.is_empty|criteria.*required|criterion.required|verify_command|VerificationCriterion\" runtime/wind-runtime/src/control/handler/request_support.rs runtime/wind-runtime/src/control/handler.rs agent/wind-agent/src/verification/plan.rs agent/wind-agent/src/verification/targeted.rs runtime/wind-runtime/src/facade/agents.rs agent/wind-agent/src/verification/mod.rs",
+    "rtk proxy python -X utf8 -c \"from pathlib import Path; specs=[('agent/wind-agent/src/verification/plan.rs',150,182),('agent/wind-agent/src/verification/targeted.rs',1,69),('runtime/wind-runtime/src/control/handler/request_support.rs',1,160)]; [(print('\\nFILE '+p),*[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if lo<=i<=hi]) for p,lo,hi in specs]\""
+  ],
+  "command_count": 25,
+  "command_failures": [
+    {
+      "ordinal": 3,
+      "error": "UnicodeEncodeError under cp1252; retried using python -X utf8"
+    }
+  ],
+  "tests_executed": [],
+  "builds_executed": [],
+  "runtime_unknown": [
+    "Provider/API live behavior",
+    "Sandbox host capabilities and true OS enforcement",
+    "Actual restart/cancellation race reproduction",
+    "Release digest-to-byte validation in external runners",
+    "Context tokenizer economics and performance",
+    "Full adapter pipeline, SQLite transaction and ownership behavior",
+    "Unopened scheduler DAG/delegation/join implementations"
+  ],
+  "risk_ids": [
+    "R09",
+    "R19",
+    "R29"
+  ],
+  "search_scope": "No memory-retrieval/skill-registry wiring found in three searched source roots, corroborating local comments; not a claim about every workspace file.",
+  "source_edits": [],
+  "artifact_writes": [
+    "audit/2026-10-03/runtime_agent.json"
+  ],
+  "supplemental_schema_evidence": [
+    {
+      "file": "migrations/sqlite/0001_initial.sql",
+      "lines": "37-52",
+      "facts": "turns links sessions, five states, revision; unique(session_id,ordinal); partial unique index permits at most one CREATED/RUNNING turn per session."
+    },
+    {
+      "file": "migrations/sqlite/0003_model_gateway.sql",
+      "lines": "6-81",
+      "facts": "model_requests session/turn FKs, seven states, commitment flag, request-route timestamps; model_usage one row/request; turn_messages unique turn ordinal plus role constraint; model_tool_calls validates status."
+    },
+    {
+      "file": "migrations/sqlite/0010_control_execution_waiting_approval.sql",
+      "lines": "3-30",
+      "facts": "control_executions unique turn, unique(scope,idempotency_key), payload_hash, durable goal/workspace, WAITING_APPROVAL/NEEDS_RECONCILIATION, generation, lease/heartbeat/cancel fields."
+    }
+  ],
+  "tests_source_inspected": [
+    {
+      "file": "runtime/wind-runtime/tests/g03_chat.rs",
+      "lines": "203-247",
+      "type": "Scripted slow model; CancelToken fired after 80ms; asserts TurnOutcome::Cancelled, durable cancelled turn, one user message and ACTIVE session.",
+      "execution": "NOT_RUN"
+    },
+    {
+      "file": "agent/wind-agent/tests/in_flight_cancel.rs",
+      "lines": "726-783",
+      "type": "Memory repository + gated model fake; cancel flag set after stream entry; asserts one call, provider cut, shared token and CANCELLED state.",
+      "execution": "NOT_RUN"
+    }
+  ]
+}

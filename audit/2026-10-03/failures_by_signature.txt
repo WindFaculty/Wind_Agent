@@ -1,0 +1,184 @@
+=== 57 FAIL, 41 KHAC NGUYEN NHAN KHAC NHAU ===
+
+  [ 8] ~ pinned ffmpeg on PATH: FFmpegUnavailable("ffmpeg: program not found")
+  [ 5] ~ FFmpeg 8.1.2 must be installed: FFmpegUnavailable("ffmpeg: program not found")
+  [ 4] ~ fixture task must complete: Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandb
+  [ 2] ~ nudged turn should complete: Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DENIED: sand
+  [ 2] ~ FFmpeg 8.1.2 must be installed: FFmpegUnavailable("ffmpeg: program not found") ~ note: run with `RUST_BACKTRACE=1` environment variable to display a
+  [ 1] ~ file-size policy violations: ~ apps/cli/src/commands/chat.rs is 1022 LOC (> 1000) but is not recorded in architecture-debt.toml ~ features/recording
+  [ 1] ~ pinned ffmpeg on PATH: FFmpegUnavailable("ffmpeg: program not found") ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrac
+  [ 1] ~ pinned FFmpeg 8 must be installed: FFmpegUnavailable("ffmpeg: program not found")
+  [ 1] ~ [session] ses_001a1007587060074ec000002 (ACTIVE) ~ [failed] verification could not run: required_command (verification check did not execute: POLICY
+  [ 1] ~ [fail] credential store failure: secret backend failure: CredWriteW failed with code 1312 ~ Run:
+  [ 1] ~ [fail] credential store failure: secret backend failure: CredWriteW failed with code 1312 ~ left: Some(2)
+  [ 1] ~ stdout: ● Inspecting workspace ~ read bug.txt
+  [ 1] ~ stdout: { ~ "blocked_mutations": 0, ~ "context_tokens": 2779,
+  [ 1] ~ task execution failed: ● Inspecting workspace ~ read bug.txt
+  [ 1] ~ DeliverableView { available: true, note: "", turn_id: Some("trn_001a100764cdb005be0000007"), state: "FAILED", failure: Some("verification could not 
+  [ 1] ~ verification passed: DeliverableView { available: true, note: "", turn_id: Some("trn_001a100764d64005be0000007"), state: "FAILED", failure: Some("ve
+  [ 1] ~ credential_put through the production pipe: Rejected(RuntimeError { code: Internal, message_safe: "runtime failure: credential store failure: secret
+  [ 1] ~ the plugin process is running ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+  [ 1] ~ assertion `left == right` failed: CodingExecutionView { operation_id: "cex_0d3b9c7a8a2759f4e5159686", session_id: "ses_001a1007829c50044e8000002", t
+  [ 1] ~ assertion `left == right` failed: the coding turn must complete: {"failure":"verification could not run: required_command (verification check did no
+  [ 1] ~ profile registration: "AppContainer profile WindAgent.Sandbox.Test.30528.1791009258879189700 is unavailable (create hr=0x80070002, derive hr=0x00000
+  [ 1] ~ assertion `left == right` failed: the short task must complete ~ left: "failed" ~ right: "completed"
+  [ 1] ~ the fan-out never finished; join notes so far: [] ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+  [ 1] ~ assertion failed: delegation.wait_idle(Duration::from_secs(30))
+  [ 1] ~ a rejected child is re-queued with the verifier's words in its NEXT prompt
+  [ 1] ~ assertion `left == right` failed: the parent is still asking, so nothing has completed it yet ~ left: Some(Completed) ~ right: Some(Verifying)
+  [ 1] ~ the verifier was dispatched
+  [ 1] ~ the verifier was dispatched like any other task and is inside its turn
+  [ 1] ~ the fan-out never finished; join notes so far: []
+  [ 1] ~ expected verified COMPLETED, got Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DENIED: 
+  [ 1] ~ expected CANCELLED, got Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox p
+  [ 1] ~ expected COMPLETED: Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profi
+  [ 1] ~ truncated round should be recoverable: Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DE
+  [ 1] ~ no verification feedback message: [("user", "[{\"type\":\"text\",\"text\":\"Fix the bug\"}]"), ("user", "[{\"type\":\"text\",\"text\":\"Act as a cod
+  [ 1] ~ turn should complete: Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox pro
+  [ 1] ~ expected a verification failure reason, got: verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbo
+  [ 1] ~ auto verification must complete the task: Failed { reason: "verification could not run: targeted_0 (verification check did not execute: POLICY_DENIE
+  [ 1] ~ explicit verification must complete: Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DENI
+  [ 1] ~ the loop must complete after the authorized retry: Failed { reason: "verification could not run: required_command (verification check did not execut
+  [ 1] ~ the turn must close with verification: Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DE
+  [ 1] ~ called `Result::unwrap()` on an `Err` value: Capture(FFmpegUnavailable("ffmpeg: program not found"))
+
+=== NHOM THEO TEN GIONG NHAT ===
+
+##### (8) ~ pinned ffmpeg on PATH: FFmpegUnavailable("ffmpeg: program not found")
+    lib.rs                             media::real::tests::a_frame_that_does_not_match_the_declared_size_is_r
+    lib.rs                             media::real::tests::a_piped_encode_produces_a_decodable_mp4_from_the_r
+    lib.rs                             media::real::tests::a_zero_sized_capture_is_refused_before_a_child_is_
+    lib.rs                             native::tests::a_killed_recorder_leaves_a_staged_tail_and_no_manifest_
+    lib.rs                             native::tests::a_published_file_with_no_record_is_surfaced_as_a_lost_t
+    lib.rs                             native::tests::a_restarted_recorder_never_reissues_a_published_segment
+    lib.rs                             wgc::tests::a_missing_target_is_a_named_error_and_never_a_synthetic_cl
+    lib.rs                             wgc::tests::a_zero_length_capture_is_refused_before_anything_is_opened
+
+##### (5) ~ FFmpeg 8.1.2 must be installed: FFmpegUnavailable("ffmpeg: program not found")
+    wp06_recording.rs                  test_ac14_crashed_tail_recovery_keeps_finalized_segments_decodable
+    wp06_recording.rs                  test_disk_reserve_threshold_prevents_disk_exhaustion
+    wp07_course_pilot.rs               test_ac17_retake_single_chapter_preserves_history_and_assembles_select
+    wp07_course_pilot.rs               test_course_export_bundle_contains_all_deliverables
+    wp07_course_pilot.rs               test_record_with_chapter_markers_and_vscode_actions
+
+##### (4) ~ fixture task must complete: Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandb
+    p19_context_pack.rs                completed_working_set_is_readable_through_the_repository
+    p19_context_pack.rs                stale_working_set_entries_are_invalidated_after_a_restart
+    p19_context_pack.rs                the_working_set_row_is_scoped_to_its_turn
+    p19_context_pack.rs                working_set_survives_a_restart_and_revalidates_on_load
+
+##### (2) ~ nudged turn should complete: Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DENIED: sand
+    g04_stabilization.rs               empty_completion_is_recovered_by_a_nudge
+    p15_optimization.rs                loop_nudge_lets_the_model_recover
+
+##### (2) ~ FFmpeg 8.1.2 must be installed: FFmpegUnavailable("ffmpeg: program not found") ~ note: run with `RUST_BACKTRACE=1` environment variable to display a
+    wp06_recording.rs                  test_ac12_recorder_1080p60_decode_oracle_pass
+    wp07_course_pilot.rs               test_ac13_native_1600p60_profile_independent_aspect
+
+##### (1) ~ file-size policy violations: ~ apps/cli/src/commands/chat.rs is 1022 LOC (> 1000) but is not recorded in architecture-debt.toml ~ features/recording
+    file_size.rs                       production_file_sizes_respect_policy
+
+##### (1) ~ pinned ffmpeg on PATH: FFmpegUnavailable("ffmpeg: program not found") ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrac
+    lib.rs                             media::real::tests::a_capture_that_delivered_no_frames_is_refused_and_
+
+##### (1) ~ pinned FFmpeg 8 must be installed: FFmpegUnavailable("ffmpeg: program not found")
+    lib.rs                             wgc::tests::requires_real_hardware_a_real_monitor_region_and_endpoints
+
+##### (1) ~ [session] ses_001a1007587060074ec000002 (ACTIVE) ~ [failed] verification could not run: required_command (verification check did not execute: POLICY
+    g04_cli.rs                         g04_task_with_verification_completes_and_reports_evidence
+
+##### (1) ~ [fail] credential store failure: secret backend failure: CredWriteW failed with code 1312 ~ Run:
+    p25_first_run_and_auth.rs          auth_lifecycle
+
+##### (1) ~ [fail] credential store failure: secret backend failure: CredWriteW failed with code 1312 ~ left: Some(2)
+    p25_first_run_and_auth.rs          setup_non_interactive_creates_config
+
+##### (1) ~ stdout: ● Inspecting workspace ~ read bug.txt
+    p27_coding_ux.rs                   p27_human_mode_renders_clean_steps
+
+##### (1) ~ stdout: { ~ "blocked_mutations": 0, ~ "context_tokens": 2779,
+    p27_coding_ux.rs                   p27_json_mode_is_clean_and_parseable
+
+##### (1) ~ task execution failed: ● Inspecting workspace ~ read bug.txt
+    p33_windows_acceptance.rs          ac06_coding_task_loop
+
+##### (1) ~ DeliverableView { available: true, note: "", turn_id: Some("trn_001a100764cdb005be0000007"), state: "FAILED", failure: Some("verification could not 
+    wp04_desktop_app.rs                test_desktop_mission_create_and_runs_projection
+
+##### (1) ~ verification passed: DeliverableView { available: true, note: "", turn_id: Some("trn_001a100764d64005be0000007"), state: "FAILED", failure: Some("ve
+    wp04_desktop_app.rs                test_desktop_mission_input_task_tree_streaming_and_quota_wait
+
+##### (1) ~ credential_put through the production pipe: Rejected(RuntimeError { code: Internal, message_safe: "runtime failure: credential store failure: secret
+    p02_credential_durability.rs       p02_a02_credential_survives_host_restart_and_never_lands_in_files
+
+##### (1) ~ the plugin process is running ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+    p03_integration_dispatch.rs        p03_a04_hung_child_tree_is_cleaned_up_without_success
+
+##### (1) ~ assertion `left == right` failed: CodingExecutionView { operation_id: "cex_0d3b9c7a8a2759f4e5159686", session_id: "ses_001a1007829c50044e8000002", t
+    wp03_goal_deliverable.rs           fx01_process_path_executes_and_recovers_verified_delivery
+
+##### (1) ~ assertion `left == right` failed: the coding turn must complete: {"failure":"verification could not run: required_command (verification check did no
+    wp03_goal_deliverable.rs           test_ac01_typed_goal_submission_executes_coding_task
+
+##### (1) ~ profile registration: "AppContainer profile WindAgent.Sandbox.Test.30528.1791009258879189700 is unavailable (create hr=0x80070002, derive hr=0x00000
+    lib.rs                             os::windows::sandbox::tests::existing_profile_is_reused_without_recrea
+
+##### (1) ~ assertion `left == right` failed: the short task must complete ~ left: "failed" ~ right: "completed"
+    context_economics_probe.rs         phase_d_context_economics_probe
+
+##### (1) ~ the fan-out never finished; join notes so far: [] ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+    delegation_join_production.rs      a_dead_required_child_fails_the_parent_durably
+
+##### (1) ~ assertion failed: delegation.wait_idle(Duration::from_secs(30))
+    delegation_join_production.rs      a_parent_that_may_not_spawn_runs_as_a_plain_turn
+
+##### (1) ~ a rejected child is re-queued with the verifier's words in its NEXT prompt
+    delegation_join_production.rs      a_rejection_re_queues_with_feedback_in_the_next_prompt
+
+##### (1) ~ assertion `left == right` failed: the parent is still asking, so nothing has completed it yet ~ left: Some(Completed) ~ right: Some(Verifying)
+    delegation_join_production.rs      a_superseded_verdict_does_not_complete_a_re_dispatched_parent
+
+##### (1) ~ the verifier was dispatched
+    delegation_join_production.rs      a_verifier_cannot_fork_and_the_recursion_stops_there
+
+##### (1) ~ the verifier was dispatched like any other task and is inside its turn
+    delegation_join_production.rs      the_driver_thread_returns_before_the_verdict_exists
+
+##### (1) ~ the fan-out never finished; join notes so far: []
+    delegation_join_production.rs      the_durable_parent_completes_after_the_runtime_is_dropped
+
+##### (1) ~ expected verified COMPLETED, got Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DENIED: 
+    g04_e2e.rs                         e2e_01_fix_bug_completes_with_deterministic_verification
+
+##### (1) ~ expected CANCELLED, got Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox p
+    g04_e2e.rs                         e2e_06_cancel_terminates_a_running_process
+
+##### (1) ~ expected COMPLETED: Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profi
+    g04_stabilization.rs               coding_turn_emits_turn_completed_once_after_verification
+
+##### (1) ~ truncated round should be recoverable: Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DE
+    g04_stabilization.rs               truncated_completion_is_not_treated_as_final_answer
+
+##### (1) ~ no verification feedback message: [("user", "[{\"type\":\"text\",\"text\":\"Fix the bug\"}]"), ("user", "[{\"type\":\"text\",\"text\":\"Act as a cod
+    g04_stabilization.rs               verification_failure_feedback_includes_command_output
+
+##### (1) ~ turn should complete: Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox pro
+    p15_optimization.rs                duplicate_read_is_suppressed_and_reported
+
+##### (1) ~ expected a verification failure reason, got: verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbo
+    p15_optimization.rs                repeated_verification_failure_is_not_re_executed
+
+##### (1) ~ auto verification must complete the task: Failed { reason: "verification could not run: targeted_0 (verification check did not execute: POLICY_DENIE
+    p20_verification_auto.rs           auto_mode_verifies_a_mutation_without_an_explicit_plan
+
+##### (1) ~ explicit verification must complete: Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DENI
+    p20_verification_auto.rs           explicit_plans_keep_working_in_manual_mode
+
+##### (1) ~ the loop must complete after the authorized retry: Failed { reason: "verification could not run: required_command (verification check did not execut
+    p21_closed_loop.rs                 a_blind_mutation_is_blocked_and_a_read_authorizes_the_retry
+
+##### (1) ~ the turn must close with verification: Failed { reason: "verification could not run: required_command (verification check did not execute: POLICY_DE
+    p21_closed_loop.rs                 the_coding_context_is_measured_and_the_turn_closes
+
+##### (1) ~ called `Result::unwrap()` on an `Err` value: Capture(FFmpegUnavailable("ffmpeg: program not found"))
+    wp07_course_pilot.rs               test_prepare_and_rehearsal_isolated_worktree

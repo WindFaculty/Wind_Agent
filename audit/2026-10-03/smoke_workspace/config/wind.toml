@@ -1,0 +1,27 @@
+# WindAgent workspace configuration (G01-04). Không chứa secret.
+# Precedence: defaults -> global -> workspace -> profile -> environment -> CLI.
+config_version = 1
+
+# Các feature flag phải thuộc danh sách feature owner đã đăng ký.
+features = []
+
+[runtime]
+# Đường dẫn runtime root; relative resolve theo workspace root.
+runtime_root = ".wind"
+profile = "local"
+shutdown_deadline_ms = 5000
+
+[queue]
+writer_queue_size = 1024
+enqueue_timeout_ms = 250
+
+# SQLite durability (ADR-004): normal = process-crash safe; full = power-loss.
+[storage]
+durability = "normal"
+busy_timeout_ms = 5000
+# Ngưỡng dung lượng trống tối thiểu (byte) trước khi artifact/output bị từ chối
+# với lý do hữu hạn (WA01 B07). Mặc định 67108864 (64 MiB) khi bỏ trống.
+# min_free_bytes = 67108864
+
+[diagnostics]
+telemetry = false

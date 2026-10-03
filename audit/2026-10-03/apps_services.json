@@ -460,6 +460,208 @@
     "No performance/load proof of JoinHandle accumulation impact",
     "No user-state credentials read"
   ],
+  "execution_metrics": {
+  "shell_exec_command_calls": 28,
+  "shell_command_segments": 29,
+  "build_commands": 0,
+  "test_commands": 0,
+  "failed_shell_exec_call_ordinals": [
+    4,
+    11,
+    13,
+    22
+  ],
+  "notes": [
+    "Includes initial RTK read before prefix instruction known, failed commands, and audit-JSON write invocation.",
+    "Invocation 12 contains two rtk shell command segments separated by semicolon.",
+    "No shell calls executed to append these metrics: used apply_patch tool.",
+    "Content-opened count includes RTK instructions; count excludes source file enumeration and rg-only search matches.",
+    "RG-only list records visible-match files explicitly searched or found in recursive search; listing is separate from content-opened count."
+  ],
+  "content_opened_unique_count": 46,
+  "content_opened_unique_files": [
+    "C:/Users/Admin/.codex/RTK.md",
+    "apps/cli/src/commands/auth.rs",
+    "apps/cli/src/commands/chat.rs",
+    "apps/cli/src/runtime_support.rs",
+    "apps/desktop-app/Cargo.toml",
+    "apps/desktop-app/src/core.rs",
+    "apps/desktop-app/src/core/host.rs",
+    "apps/desktop-app/src/core/mission.rs",
+    "apps/desktop-app/src/core/onboarding.rs",
+    "apps/desktop-app/src/core/router.rs",
+    "apps/desktop-app/src/core/tests.rs",
+    "apps/desktop-app/src/lib/invoke.ts",
+    "apps/desktop-app/src/main.rs",
+    "apps/desktop-app/src/panels/AgentPanel.tsx",
+    "apps/desktop-app/src/panels/MissionPanel.tsx",
+    "apps/desktop-app/src/panels/SetupPanel.tsx",
+    "apps/desktop-app/tauri.conf.json",
+    "apps/desktop-app/tauri.package.conf.json",
+    "apps/desktop/src/mission.rs",
+    "apps/host/src/lib.rs",
+    "apps/supervisor/src/lib.rs",
+    "config/providers.toml",
+    "infrastructure/adapters/wind-adapters/src/providers/openrouter.rs",
+    "infrastructure/adapters/wind-adapters/src/secrets/os_store.rs",
+    "infrastructure/platform/wind-platform/README.md",
+    "infrastructure/platform/wind-platform/src/configuration/provider/mod.rs",
+    "infrastructure/platform/wind-platform/src/database/connection.rs",
+    "infrastructure/platform/wind-platform/src/ipc/frame.rs",
+    "infrastructure/platform/wind-platform/src/ipc/pipe.rs",
+    "infrastructure/platform/wind-platform/src/observability/logging.rs",
+    "infrastructure/platform/wind-platform/src/os/portable/launcher.rs",
+    "infrastructure/platform/wind-platform/src/os/windows/launcher.rs",
+    "runtime/wind-runtime/src/composition/providers.rs",
+    "runtime/wind-runtime/src/composition/runtime_builder.rs",
+    "runtime/wind-runtime/src/control/client.rs",
+    "runtime/wind-runtime/src/control/handler.rs",
+    "scripts/package-desktop.ps1",
+    "services/router/wind-router/README.md",
+    "services/router/wind-router/src/budget.rs",
+    "services/router/wind-router/src/http.rs",
+    "services/router/wind-router/src/main.rs",
+    "services/router/wind-router/src/production.rs",
+    "services/router/wind-router/src/production/schema.rs",
+    "services/router/wind-router/src/security.rs",
+    "tests/system/p01_desktop_mission.rs",
+    "tests/system/p04_desktop_alpha.rs"
+  ],
+  "rg_visible_match_only_count": 17,
+  "rg_visible_match_only_files": [
+    "apps/cli/src/lib.rs",
+    "apps/cli/src/main.rs",
+    "apps/desktop-app/src/lib.rs",
+    "apps/desktop-app/src/lib/desktop.tsx",
+    "apps/desktop-app/src/panels/SettingsPanel.tsx",
+    "apps/desktop-app/tests/ui_contract.rs",
+    "apps/desktop/src/lib.rs",
+    "apps/desktop/src/onboarding.rs",
+    "apps/desktop/src/settings.rs",
+    "apps/desktop/src/shell.rs",
+    "apps/host/src/main.rs",
+    "apps/supervisor/src/main.rs",
+    "infrastructure/platform/wind-platform/src/ipc/peer.rs",
+    "infrastructure/platform/wind-platform/src/observability/redact.rs",
+    "infrastructure/platform/wind-platform/src/os/windows/credentials.rs",
+    "infrastructure/platform/wind-platform/src/os/windows/sandbox.rs",
+    "services/router/wind-router/src/credential_config.rs"
+  ],
+  "exact_shell_invocations": [
+    {
+      "ordinal": 1,
+      "cmd": "Get-Content -LiteralPath 'C:\\Users\\Admin\\.codex\\RTK.md'"
+    },
+    {
+      "ordinal": 2,
+      "cmd": "rtk rg --files apps services infrastructure"
+    },
+    {
+      "ordinal": 3,
+      "cmd": "rtk rg -n \"invoke_handler|generate_handler|mission|chat|fixture|mock|Host|Runtime|fn main|run\\(\" apps/desktop-app/src/lib.rs apps/desktop-app/src/core.rs apps/desktop-app/src/core/mission.rs apps/desktop-app/src/core/host.rs apps/host/src/main.rs apps/host/src/lib.rs apps/cli/src/main.rs apps/cli/src/lib.rs apps/cli/src/commands/chat.rs"
+    },
+    {
+      "ordinal": 4,
+      "cmd": "rtk proxy powershell -NoProfile -Command \"$paths=@('apps/desktop-app/src/main.rs','apps/desktop-app/src/core/mission.rs','apps/desktop-app/src/core/host.rs','apps/host/src/lib.rs','apps/cli/src/runtime_support.rs'); foreach($p in $paths){Write-Output ('FILE '+$p); $n=0; Get-Content -LiteralPath $p | ForEach-Object {$n++; '{0}: {1}' -f $n,$_}}\""
+    },
+    {
+      "ordinal": 5,
+      "cmd": "rtk proxy python -c \"from pathlib import Path; paths=['apps/desktop-app/src/main.rs','apps/desktop-app/src/core/mission.rs','apps/desktop-app/src/core/host.rs','apps/host/src/lib.rs','apps/cli/src/runtime_support.rs']; [(print('FILE '+p),[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1)]) for p in paths]\""
+    },
+    {
+      "ordinal": 6,
+      "cmd": "rtk proxy python -c \"from pathlib import Path; paths=['apps/desktop-app/src/core/mission.rs','apps/desktop-app/src/core/host.rs']; [(print('FILE '+p),[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1)]) for p in paths]\""
+    },
+    {
+      "ordinal": 7,
+      "cmd": "rtk rg -n \"acceptMission|accept_mission|invoke|mock|fixture|pollOperation|poll_operation|send|chat|coding|run_coding|reqwest|Authorization|bearer|credential|allow_remote|loopback|metrics|health\" apps/desktop-app/src/lib/invoke.ts apps/desktop-app/src/lib/desktop.tsx apps/desktop-app/src/panels/AgentPanel.tsx apps/desktop-app/src/panels/MissionPanel.tsx apps/desktop/src/mission.rs apps/cli/src/commands/chat.rs services/router/wind-router/src/main.rs services/router/wind-router/src/security.rs services/router/wind-router/src/http.rs infrastructure/adapters/wind-adapters/src/providers/openrouter.rs"
+    },
+    {
+      "ordinal": 8,
+      "cmd": "rtk proxy python -c \"from pathlib import Path; ranges={'apps/desktop-app/src/lib/invoke.ts':[(1,100)],'apps/desktop-app/src/panels/AgentPanel.tsx':[(160,215)],'apps/desktop-app/src/panels/MissionPanel.tsx':[(20,65)],'apps/desktop/src/mission.rs':[(90,155)],'apps/cli/src/commands/chat.rs':[(505,690)],'services/router/wind-router/src/main.rs':[(1,180)],'services/router/wind-router/src/http.rs':[(145,235)],'services/router/wind-router/src/security.rs':[(1,26)]}; [(print('FILE '+p),[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if any(a<=i<=b for a,b in rs)]) for p,rs in ranges.items()]\""
+    },
+    {
+      "ordinal": 9,
+      "cmd": "rtk rg -n \"pub fn|fn |Credential|cfg\\(|unsupported|Unsupported|Windows|Dpapi|CredentialStore|redact|rotate|retention|tracing|AppContainer|sandbox|deny|no_new_privs|job\" infrastructure/adapters/wind-adapters/src/secrets/os_store.rs infrastructure/platform/wind-platform/src/os/windows/credentials.rs infrastructure/platform/wind-platform/src/observability/logging.rs infrastructure/platform/wind-platform/src/observability/redact.rs infrastructure/platform/wind-platform/src/os/portable/launcher.rs infrastructure/platform/wind-platform/src/os/windows/sandbox.rs apps/supervisor/src/main.rs apps/supervisor/src/lib.rs apps/desktop-app/tauri.conf.json apps/desktop-app/tauri.package.conf.json apps/desktop-app/Cargo.toml"
+    },
+    {
+      "ordinal": 10,
+      "cmd": "rtk proxy python -c \"from pathlib import Path; ranges={'apps/supervisor/src/lib.rs':[(90,255)],'infrastructure/adapters/wind-adapters/src/secrets/os_store.rs':[(1,122)],'infrastructure/platform/wind-platform/src/observability/logging.rs':[(59,100),(143,178)],'infrastructure/platform/wind-platform/src/os/portable/launcher.rs':[(120,167)],'infrastructure/adapters/wind-adapters/src/providers/openrouter.rs':[(220,260),(510,570)],'apps/desktop-app/tauri.conf.json':[(1,150)],'apps/desktop-app/tauri.package.conf.json':[(1,100)],'apps/desktop-app/Cargo.toml':[(1,100)]}; [(print('FILE '+p),[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if any(a<=i<=b for a,b in rs)]) for p,rs in ranges.items()]\""
+    },
+    {
+      "ordinal": 11,
+      "cmd": "rtk rg -n \"pub fn|resolve|env://|secret://|put|profile|credential|WIND_ROUTER_URL|RouterModelPort|OpenRouterAdapter|ScriptedAdapter|build_service|with_broker\" apps/cli/src/commands/auth.rs apps/desktop-app/src/core/onboarding.rs services/router/wind-router/src/production.rs services/router/wind-router/src/credential_config.rs infrastructure/adapters/wind-adapters/src/providers/adapter.rs infrastructure/adapters/wind-adapters/src/providers/openrouter.rs runtime/wind-runtime/src/model/mod.rs runtime/wind-runtime/src/bootstrap.rs"
+    },
+    {
+      "ordinal": 12,
+      "cmd": "rtk rg -n \"WIND_ROUTER_URL|RouterModelPort|OpenRouterAdapter|ScriptedAdapter|with_broker\" runtime/wind-runtime/src services/router/wind-router/src/production.rs; rtk rg --files scripts .github config"
+    },
+    {
+      "ordinal": 13,
+      "cmd": "rtk proxy python -c \"from pathlib import Path; ranges={'runtime/wind-runtime/src/composition/providers.rs':[(63,98),(173,219),(350,407)],'services/router/wind-router/src/production.rs':[(861,907)],'apps/desktop-app/src/core/onboarding.rs':[(57,105),(121,172)],'apps/cli/src/commands/auth.rs':[(36,67)],'scripts/package-desktop.ps1':[(1,160)],'config/providers.toml':[(1,120)],'services/router/wind-router/README.md':[(1,65)],'infrastructure/platform/wind-platform/README.md':[(1,50)]}; [(print('FILE '+p),[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if any(a<=i<=b for a,b in rs)]) for p,rs in ranges.items()]\""
+    },
+    {
+      "ordinal": 14,
+      "cmd": "rtk rg -n \"thread::spawn|stdout|stderr|read_to_end|wait\\(|SECURITY|current_user|SID|sid|DACL|deny|length|max|WAL|journal_mode|busy_timeout|foreign_keys|synchronous|model_route\" infrastructure/platform/wind-platform/src/os/windows/launcher.rs infrastructure/platform/wind-platform/src/ipc/peer.rs infrastructure/platform/wind-platform/src/ipc/pipe.rs infrastructure/platform/wind-platform/src/ipc/frame.rs infrastructure/platform/wind-platform/src/database/connection.rs infrastructure/platform/wind-platform/src/configuration/provider/mod.rs apps/desktop-app/src/core/router.rs"
+    },
+    {
+      "ordinal": 15,
+      "cmd": "rtk proxy python -c \"import sys;sys.stdout.reconfigure(encoding='utf-8');from pathlib import Path; ranges={'infrastructure/platform/wind-platform/src/os/windows/launcher.rs':[(540,570)],'infrastructure/platform/wind-platform/src/ipc/frame.rs':[(10,15),(58,86)],'infrastructure/platform/wind-platform/src/ipc/pipe.rs':[(16,26),(223,234),(280,300)],'infrastructure/platform/wind-platform/src/database/connection.rs':[(45,76)],'apps/desktop-app/src/core/router.rs':[(785,823)],'services/router/wind-router/README.md':[(1,48)],'infrastructure/platform/wind-platform/README.md':[(1,40)]}; [(print('FILE '+p),[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if any(a<=i<=b for a,b in rs)]) for p,rs in ranges.items()]\""
+    },
+    {
+      "ordinal": 16,
+      "cmd": "rtk rg -n \"MODEL_ROUTE|model_route\" infrastructure/platform/wind-platform/src/configuration/provider/mod.rs runtime/wind-runtime/src/composition/providers.rs apps/desktop-app/src/core.rs apps/desktop-app/src/core/router.rs"
+    },
+    {
+      "ordinal": 17,
+      "cmd": "rtk proxy python -c \"import sys;sys.stdout.reconfigure(encoding='utf-8');from pathlib import Path; ranges={'infrastructure/platform/wind-platform/src/configuration/provider/mod.rs':[(281,307)],'runtime/wind-runtime/src/composition/providers.rs':[(118,172)],'apps/desktop-app/src/core.rs':[(160,240)],'apps/desktop-app/src/core/onboarding.rs':[(1,56)],'apps/desktop-app/src/core/router.rs':[(540,590)]}; [(print('FILE '+p),[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if any(a<=i<=b for a,b in rs)]) for p,rs in ranges.items()]\""
+    },
+    {
+      "ordinal": 18,
+      "cmd": "rtk rg -n \"budget_usd|max_estimated_cost|set_budget|budget\" apps/desktop-app/src/core.rs apps/desktop-app/src/core/router.rs apps/desktop-app/src/core/mission.rs apps/desktop-app/src/core/onboarding.rs apps/desktop/src/mission.rs apps/desktop-app/src/main.rs apps/desktop-app/src/panels/SetupPanel.tsx apps/desktop-app/src/panels/SettingsPanel.tsx"
+    },
+    {
+      "ordinal": 19,
+      "cmd": "rtk proxy python -c \"import sys;sys.stdout.reconfigure(encoding='utf-8');from pathlib import Path; ranges={'apps/desktop/src/mission.rs':[(1,83)],'apps/desktop-app/src/panels/SetupPanel.tsx':[(145,178)],'apps/desktop-app/src/core/router.rs':[(832,852)],'runtime/wind-runtime/src/composition/providers.rs':[(400,430)]}; [(print('FILE '+p),[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if any(a<=i<=b for a,b in rs)]) for p,rs in ranges.items()]\""
+    },
+    {
+      "ordinal": 20,
+      "cmd": "rtk proxy python -c \"import json;from pathlib import Path;p=Path('audit/2026-10-03/apps_services.json');d=json.loads(p.read_text());d['claims'].append({'id':'AS44','status':'source-gap','claim':'Setup UI promises total monetary spending ceiling but set_budget only persists desktop settings; mission DTO and generated provider profile show no budget propagation. Enforcement wiring remains unproven.','file':'apps/desktop-app/src/panels/SetupPanel.tsx','start':150,'end':176,'snippet':'Active inference model identifier and total monetary spending ceiling.','related_evidence':['apps/desktop-app/src/core.rs:231-238','apps/desktop/src/mission.rs:43-50,129-137','apps/desktop-app/src/core/router.rs:840-846'],'confidence':'source-confirmed UI/data flow; no runtime spend experiment'});p.write_text(json.dumps(d,ensure_ascii=False,indent=2)+'\\n',encoding='utf-8')\""
+    },
+    {
+      "ordinal": 21,
+      "cmd": "rtk rg -n \"onboarding_profile|model_route|requires the standalone|NOT_CONFIGURED|budget_usd|DEFAULT_BUDGET_USD|budgetUsd|set_budget\" apps/desktop-app/src/core/tests.rs apps/desktop-app/tests tests/system/p04_desktop_alpha.rs tests/system/p01_desktop_mission.rs apps/desktop/src runtime/wind-runtime/src/control apps/desktop-app/src/panels/SetupPanel.tsx apps/desktop-app/src/core.rs"
+    },
+    {
+      "ordinal": 22,
+      "cmd": "rtk rg -n \"write_provider_profile|start_host|host|configure|Save|profile|WIND_ROUTER|providers|scripted|model_route|max_estimated_cost|max_cost|budget\" apps/desktop-app/src/panels/SetupPanel.tsx apps/desktop-app/src/lib/desktop.tsx apps/desktop-app/src/core/tests.rs tests/system/p04_desktop_alpha.rs tests/system/p01_desktop_mission.rs runtime/wind-runtime/src/control/mission.rs runtime/wind-runtime/src/control/config.rs runtime/wind-runtime/src/control/settings.rs"
+    },
+    {
+      "ordinal": 23,
+      "cmd": "rtk rg --files runtime/wind-runtime/src/control"
+    },
+    {
+      "ordinal": 24,
+      "cmd": "rtk proxy python -c \"import sys;sys.stdout.reconfigure(encoding='utf-8');from pathlib import Path;ranges={'apps/desktop-app/src/core/tests.rs':[(450,480),(548,565)],'apps/desktop-app/src/panels/SetupPanel.tsx':[(274,325)],'tests/system/p04_desktop_alpha.rs':[(85,175),(308,349)],'tests/system/p01_desktop_mission.rs':[(37,66)],'apps/desktop-app/src/core.rs':[(240,276)],'runtime/wind-runtime/src/composition/providers.rs':[(799,827)]};[(print('FILE '+p),[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if any(a<=i<=b for a,b in rs)]) for p,rs in ranges.items()]\""
+    },
+    {
+      "ordinal": 25,
+      "cmd": "rtk rg -n \"mission_submit|MissionSubmit|budget|max_estimated_cost|Budget|ConfigReload|reload|providers\" runtime/wind-runtime/src/control/contract.rs runtime/wind-runtime/src/control/handler.rs runtime/wind-runtime/src/control/execution.rs runtime/wind-runtime/src/control/client.rs runtime/wind-runtime/src/composition/providers.rs services/router/wind-router/src/production.rs services/router/wind-router/src/production/schema.rs apps/desktop/src/settings.rs"
+    },
+    {
+      "ordinal": 26,
+      "cmd": "rtk proxy python -c \"import sys;sys.stdout.reconfigure(encoding='utf-8');from pathlib import Path;ranges={'runtime/wind-runtime/src/control/client.rs':[(204,223)],'runtime/wind-runtime/src/control/handler.rs':[(323,392)],'runtime/wind-runtime/src/composition/providers.rs':[(444,477)],'services/router/wind-router/src/production.rs':[(601,673)],'services/router/wind-router/src/production/schema.rs':[(178,205)],'apps/desktop-app/src/core/tests.rs':[(1,23)],'tests/system/p04_desktop_alpha.rs':[(175,220)]};[(print('FILE '+p),[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if any(a<=i<=b for a,b in rs)]) for p,rs in ranges.items()]\""
+    },
+    {
+      "ordinal": 27,
+      "cmd": "rtk rg -n \"env =|options.env|resolve_router_endpoint|router_endpoint|load_providers|providers\" runtime/wind-runtime/src/composition/runtime_builder.rs apps/desktop-app/src/core/host.rs tests/system/p04_desktop_alpha.rs runtime/wind-runtime/src/composition/providers.rs services/router/wind-router/src/budget.rs"
+    },
+    {
+      "ordinal": 28,
+      "cmd": "rtk proxy python -c \"import sys;sys.stdout.reconfigure(encoding='utf-8');from pathlib import Path;ranges={'runtime/wind-runtime/src/composition/runtime_builder.rs':[(177,222)],'services/router/wind-router/src/budget.rs':[(25,42)],'tests/system/p04_desktop_alpha.rs':[(430,487)]};[(print('FILE '+p),[print(str(i)+': '+s) for i,s in enumerate(Path(p).read_text(encoding='utf-8').splitlines(),1) if any(a<=i<=b for a,b in rs)]) for p,rs in ranges.items()]\""
+    }
+  ]
+},
   "docs_read": [
     "services/router/wind-router/README.md:1-48",
     "infrastructure/platform/wind-platform/README.md:1-40"
