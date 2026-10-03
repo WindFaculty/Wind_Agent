@@ -95,6 +95,11 @@ impl OpenRouterAdapter {
             }
         }
 
+        // Buffered completions do not accept SSE-specific usage options.
+        if body.get("stream") == Some(&Value::Bool(false)) {
+            body.remove("stream_options");
+        }
+
         Ok(Value::Object(body))
     }
 }

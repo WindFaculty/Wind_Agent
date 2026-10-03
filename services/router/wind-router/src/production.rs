@@ -148,6 +148,9 @@ impl RouterConfig {
             max_attempts_per_key: layer
                 .max_attempts_per_key
                 .unwrap_or(defaults.max_attempts_per_key),
+            alternate_stream_on_transient: layer
+                .alternate_stream_on_transient
+                .unwrap_or(defaults.alternate_stream_on_transient),
             retry: RetryPolicy {
                 max_attempts: layer
                     .retry_max_attempts
@@ -246,6 +249,13 @@ pub fn validate_config(config: &RouterConfig) -> Result<(), ProductionError> {
         }
         provider_identities.insert(provider.provider.clone(), ());
         protocol_of(provider)?;
+        if config.service.dispatch.alternate_stream_on_transient == Some(true)
+            && protocol_of(provider)? != ProviderProtocol::OpenRouter
+        {
+            return Err(ProductionError::Validation(
+                "service.dispatch.alternate_stream_on_transient requires openrouter provider protocols".into(),
+            ));
+        }
     }
     let mut credential_ids = BTreeMap::new();
     for credential in &config.credentials {

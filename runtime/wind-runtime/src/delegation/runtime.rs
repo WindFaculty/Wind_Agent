@@ -7,7 +7,6 @@ use wind_adapters::persistence::{
     SqliteBudgetLedger, SqliteInbox,
 };
 use wind_agent::scheduler::{Driver, DriverConfig};
-use wind_agent::tasks::LeaseState;
 use wind_agent::{
     Assignment, AssignmentId, DagError, DagLimits, ReservationId, Scheduler, TaskNode, TaskState,
     WorkerId, WorkerRole,
@@ -20,9 +19,9 @@ use crate::WindRuntime;
 
 use super::tree::{durable_child_count, durable_children, parent_first};
 use super::{
-    derive_grants, CancelReport, ChildAdmission, ChildPlan, DelegationCancels, DelegationConfig,
-    DelegationCore, DelegationError, DelegationPlan, PumpReport, SubAgentTicket, SubAgentTurn,
-    SPAWN_SUBAGENT,
+    derive_grants, join_pump, CancelReport, ChildAdmission, ChildPlan, DelegationCancels,
+    DelegationConfig, DelegationCore, DelegationError, DelegationPlan, PumpReport, SubAgentTicket,
+    SubAgentTurn, SPAWN_SUBAGENT,
 };
 
 /// The public face. Construct it once from the composition root and share the
@@ -48,6 +47,13 @@ impl DelegationRuntime {
         plan: DelegationPlan,
         config: DelegationConfig,
     ) -> Result<Arc<Self>, DelegationError> {
+        let mut plan = plan;
+        // The verifier is dispatched LAST, whatever order the caller wrote. It is
+        // a task like any other, so it competes for a pool slot, and the one
+        // guarantee it has is that its turn parks until the join is asking — which
+        // is only useful if the children got to run first. A stable sort keeps
+        // every other declaration order exactly as written.
+        plan.tasks.sort_by_key(|child| child.verifier);
         // Bound 2 of 3: the per-call node cap, checked before a single row is
         // written. A hard error naming the count, never a truncation.
         if plan.tasks.len() > config.max_nodes_per_call {
@@ -157,6 +163,7 @@ impl DelegationRuntime {
             storage,
             scheduler: Mutex::new(driver),
             joins: Mutex::new(BTreeMap::new()),
+            specs: Mutex::new(specs),
             budget: Mutex::new(budget),
             cancels: Arc::new(DelegationCancels::new()),
             config,
@@ -168,13 +175,13 @@ impl DelegationRuntime {
             depth: Mutex::new(depth),
             heartbeats: Mutex::new(BTreeMap::new()),
             live: (Mutex::new(0), Condvar::new()),
+            wake: (Mutex::new(()), Condvar::new()),
         });
         // Seed the join table through the core, so the scheduler borrow is
         // taken and released here and nowhere else. The count is normally zero:
         // a join attaches to a `RUNNING` parent and nothing has been dispatched
-        // yet. The pump is what makes it non-zero, and that wiring is the next
-        // step of this milestone.
-        core.seed_joins(&specs, core.now_ms());
+        // yet, which is exactly why the pump seeds it again after its tick.
+        core.seed_joins(&core.specs.lock().unwrap_or_else(|p| p.into_inner()).clone(), core.now_ms());
         Ok(Arc::new(Self { core }))
     }
 
@@ -238,6 +245,10 @@ impl DelegationRuntime {
     /// Bound 1 of 3 is here: a full pool returns `queued`, it never refuses —
     /// whatever the pool could not take stays in the driver's ready queue and the
     /// next tick drains it.
+    ///
+    /// The tick and its dispatch loop are deliberately the FIRST thing here, and
+    /// the parent-side joins are stepped only after: `ParentJoin::new` needs a
+    /// `RUNNING` parent, and only `dispatch` makes one.
     pub fn pump(&self, now_ms: u64) -> Result<PumpReport, DelegationError> {
         let mut report = PumpReport::default();
         let tick = self.core.tick(now_ms).map_err(|error| DelegationError::Storage(error.to_string()))?;
@@ -263,43 +274,107 @@ impl DelegationRuntime {
         // One durable read for the whole batch: the lifetime backstop counts
         // children in the `task_specs` rows, not in memory.
         let tree = self.core.read_task_tree()?;
+        let mut dispatched_ids: Vec<TaskId> = Vec::new();
         for assignment in tick.dispatched {
-            let task_id = assignment.task_id.clone();
-            let (ticket, durable) = match self.build_ticket(&assignment, &tree, now_ms) {
-                Ok(pair) => pair,
-                Err(error) => {
-                    report.refused.push((task_id, error.to_string()));
-                    continue;
-                }
-            };
-            if self.core.cancels.is_requested(&task_id) {
-                // Cancelled before it ever started. Nothing is acting on the
-                // critical path, so fencing now is the vacuous case Kubernetes
-                // describes - and it is the only way a cancel request stops a
-                // task that has not started yet.
-                self.fence_task(&task_id, now_ms);
-                report.cancelled_before_start.push(task_id);
-                continue;
-            }
-            match self.persist_dispatch(&ticket, durable) {
-                Ok(()) => {}
-                Err(DispatchRefusal::Fenced(reason)) => {
-                    self.return_reservation(ticket.reservation_id.clone());
-                    report.refused.push((task_id, reason));
-                    continue;
-                }
-                Err(DispatchRefusal::Storage(error)) => {
-                    self.return_reservation(ticket.reservation_id.clone());
-                    return Err(DelegationError::Storage(error));
-                }
-            }
-            self.start_worker(ticket.clone());
-            report.dispatched.push(ticket);
+            dispatched_ids.push(assignment.task_id.clone());
+            self.start_one(&assignment, &tree, now_ms, &mut report)?;
         }
+
+        // The join phase, on the same tick, after the machine has applied this
+        // tick's inbox rows and started this tick's workers. Nothing in here may
+        // block on a model: the verifier is a TASK, dispatched below like any
+        // other, and the pump returns before its answer exists.
+        let advanced = join_pump::advance(&self.core, now_ms, &dispatched_ids)?;
+        report.joins.extend(advanced.notes);
+        for assignment in advanced.extra {
+            self.start_one(&assignment, &tree, now_ms, &mut report)?;
+        }
+
         report.queued = self
             .core
             .with_scheduler(|scheduler| scheduler.ready_queue().len());
         Ok(report)
+    }
+
+    /// Turn one dispatched assignment into a lease, a worker thread and a
+    /// report entry, or refuse it and say why.
+    ///
+    /// Split out of [`DelegationRuntime::pump`] because the join phase leases
+    /// work of its own, and a second copy of "reserve, persist, start" would be a
+    /// second place for the budget and the fence to drift.
+    fn start_one(
+        &self,
+        assignment: &Assignment,
+        tree: &BTreeMap<TaskId, Option<TaskId>>,
+        now_ms: u64,
+        report: &mut PumpReport,
+    ) -> Result<(), DelegationError> {
+        let task_id = assignment.task_id.clone();
+        let (ticket, durable) = match self.build_ticket(assignment, tree, now_ms) {
+            Ok(pair) => pair,
+            Err(error) => {
+                report.refused.push((task_id, error.to_string()));
+                return Ok(());
+            }
+        };
+        if self.core.cancels.is_requested(&task_id) {
+            // Cancelled before it ever started. Nothing is acting on the critical
+            // path, so fencing now is the vacuous case Kubernetes describes - and
+            // it is the only way a cancel request stops a task that has not
+            // started yet.
+            self.fence_task(&task_id, now_ms);
+            report.cancelled_before_start.push(task_id);
+            return Ok(());
+        }
+        match self.persist_dispatch(&ticket, durable) {
+            Ok(()) => {}
+            Err(DispatchRefusal::Fenced(reason)) => {
+                self.return_reservation(ticket.reservation_id.clone());
+                report.refused.push((task_id, reason));
+                return Ok(());
+            }
+            Err(DispatchRefusal::Storage(error)) => {
+                self.return_reservation(ticket.reservation_id.clone());
+                return Err(DelegationError::Storage(error));
+            }
+        }
+        self.start_worker(
+            ticket.clone(),
+            self.turn_for(&task_id, ticket.role, ticket.parent.as_ref()),
+        );
+        report.dispatched.push(ticket);
+        Ok(())
+    }
+
+    /// Which BODY runs one task's turn.
+    ///
+    /// Three shapes, and nothing else decides it:
+    ///
+    /// * a plan's VERIFIER gets [`GatedTurn`](super::join_turn::GatedTurn), which
+    ///   parks on its own worker thread until the join is asking for a verdict —
+    ///   the driver thread never waits on one;
+    /// * a task that may fan out gets
+    ///   [`JoinTurn`](super::join_turn::JoinTurn), which is not the joining
+    ///   ([`DelegationRuntime::pump`] is) but is the two things a parent needs
+    ///   from a turn and cannot get without one: the single terminal record that
+    ///   carries its row to `VERIFYING`, and the lease heartbeat that keeps that
+    ///   row alive while its children run;
+    /// * everyone else gets the configured body, unchanged.
+    fn turn_for(&self, task: &TaskId, role: WorkerRole, parent: Option<&TaskId>) -> Arc<dyn SubAgentTurn> {
+        let configured = Arc::clone(&self.core.turn.lock().unwrap_or_else(|p| p.into_inner()));
+        if self.core.plan_of(task).is_some_and(|plan| plan.verifier) {
+            if let Some(parent) = parent {
+                return Arc::new(super::join_turn::GatedTurn::new(
+                    Arc::clone(&self.core),
+                    parent.clone(),
+                    configured,
+                ));
+            }
+        }
+        if self.core.is_fan_out(task) && self.core.config.policy(role).may_spawn {
+            return Arc::new(super::join_turn::JoinTurn::new(configured));
+        }
+        configured
     }
 
     fn persist_dispatch(
@@ -375,7 +450,7 @@ impl DelegationRuntime {
     }
 
     /// Start one worker thread and its supervisor.
-    fn start_worker(&self, ticket: SubAgentTicket) {
+    fn start_worker(&self, ticket: SubAgentTicket, turn: Arc<dyn SubAgentTurn>) {
         let core = Arc::clone(&self.core);
         let task_id = ticket.assignment.task_id.clone();
         {
@@ -393,11 +468,10 @@ impl DelegationRuntime {
             }
         };
         let worker_core = Arc::clone(&core);
-        let worker_turn = Arc::clone(&core.turn.lock().unwrap_or_else(|p| p.into_inner()));
         let name = format!("wind-sub-{}", ticket.assignment.assignment_id.as_str());
         let spawned = std::thread::Builder::new()
             .name(name)
-            .spawn(move || run_sub_agent(worker_core, worker_turn, ticket, heartbeat));
+            .spawn(move || run_sub_agent(worker_core, turn, ticket, heartbeat));
         if let Err(error) = spawned {
             core.worker_finished();
             core.degrade(format!("a worker thread for {task_id} could not start: {error}"));
@@ -654,39 +728,12 @@ impl DelegationRuntime {
     /// Fence a task's assignment, durably and in memory, without asking it to
     /// stop politely.
     ///
-    /// This is the takeover path: the worker is told nothing, its terminal record
-    /// is refused, and the row is stored anyway with `fenced = 1` so a zombie
-    /// stays visible. It is NOT the cancel path - a cancel leaves the lease
-    /// alone precisely so the worker's own final record is accepted.
+    /// This is the takeover path: the worker is told nothing, its terminal
+    /// record is refused, and the row is stored anyway with `fenced = 1` so a
+    /// zombie stays visible. It is NOT the cancel path - a cancel leaves the
+    /// lease alone precisely so the worker's own final record is accepted.
     pub fn fence_task(&self, task: &TaskId, now_ms: u64) -> bool {
-        let Some(assignment_id) = self
-            .core
-            .issued_ids
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(task)
-            .cloned()
-        else {
-            return false;
-        };
-        let writer = DelegationWriter;
-        let durable = self
-            .core
-            .storage
-            .commit(move |tx| {
-                writer.release(
-                    tx,
-                    &assignment_id,
-                    LeaseState::Active,
-                    LeaseState::Fenced,
-                    Timestamp::now_utc(),
-                )
-            })
-            .unwrap_or(false);
-        let _ = self
-            .core
-            .with_scheduler(|scheduler| scheduler.cancel_tree(task, now_ms));
-        durable
+        self.core.fence(task, now_ms)
     }
 
     /// Expire due leases and force-free the slots that were never confirmed

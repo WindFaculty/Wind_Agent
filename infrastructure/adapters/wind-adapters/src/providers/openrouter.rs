@@ -229,6 +229,12 @@ impl ProviderPort for OpenRouterAdapter {
                 );
                 let client = reqwest::Client::builder()
                     .connect_timeout(connect_timeout)
+                    .timeout(Duration::from_millis(
+                        request
+                            .timeouts
+                            .overall_timeout_ms
+                            .unwrap_or(DEFAULT_OVERALL_TIMEOUT_MS),
+                    ))
                     .redirect(reqwest::redirect::Policy::none())
                     .build()
                     .map_err(|error| {
@@ -238,15 +244,17 @@ impl ProviderPort for OpenRouterAdapter {
                         )
                     })?;
                 let url = format!("{}/chat/completions", endpoint.trim_end_matches('/'));
-                let response = client
+                let send = client
                     .post(&url)
                     .header("Authorization", format!("Bearer {}", credential.expose()))
                     .header("Content-Type", "application/json")
                     .header("User-Agent", "windagent-g03/0.1")
                     .json(&body)
-                    .send()
-                    .await
-                    .map_err(map_transport_error)?;
+                    .send();
+                let response = tokio::select! {
+                    _ = wait_for_cancel(cancel) => return Err(ProviderError::cancelled()),
+                    result = send => result.map_err(map_transport_error)?,
+                };
 
                 let status = response.status();
                 if !status.is_success() {
@@ -259,6 +267,25 @@ impl ProviderPort for OpenRouterAdapter {
                     );
                     let bytes = response.bytes().await.unwrap_or_default();
                     return Err(map_http_error(status.as_u16(), &bytes, retry_after));
+                }
+
+                // Some compatible providers also return JSON despite asking for
+                // SSE. Parse the actual response rather than silently dropping it.
+                let buffered = body.get("stream").and_then(serde_json::Value::as_bool)
+                    == Some(false)
+                    && !response
+                        .headers()
+                        .get(reqwest::header::CONTENT_TYPE)
+                        .and_then(|value| value.to_str().ok())
+                        .is_some_and(|value| value.starts_with("text/event-stream"));
+                let json_response = response
+                    .headers()
+                    .get(reqwest::header::CONTENT_TYPE)
+                    .and_then(|value| value.to_str().ok())
+                    .is_some_and(|value| value.starts_with("application/json"));
+                if buffered || json_response {
+                    return crate::providers::openrouter_buffered::consume(response, sink, cancel)
+                        .await;
                 }
 
                 let overall = Duration::from_millis(

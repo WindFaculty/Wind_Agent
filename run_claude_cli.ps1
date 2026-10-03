@@ -2,8 +2,9 @@
 #
 # Run Anthropic Claude Code CLI through OpenRouter.
 #
-# Model:
-#   stealth/space-bunny-alpha
+# Model is read from ~/.claude/settings.json; override with -Model.
+# Change the shared CLI and extension model with:
+#   python scripts/configure-claude-openrouter.py --model provider/model
 #
 # All Claude Code model roles are forced to use the same model:
 #
@@ -35,6 +36,8 @@
 
 
 param(
+    # Override the shared model for this invocation only.
+    [string]$Model,
     # Optional OpenRouter key for this invocation only.
     [string]$ApiKey,
 
@@ -51,7 +54,16 @@ $ErrorActionPreference = "Stop"
 # Configuration
 # ---------------------------------------------------------------------------
 
-$Model = "stealth/space-bunny-alpha"
+if ([string]::IsNullOrWhiteSpace($Model)) {
+    $SharedSettingsPath = Join-Path $env:USERPROFILE '.claude\settings.json'
+    if (Test-Path -LiteralPath $SharedSettingsPath) {
+        $SharedSettings = Get-Content -LiteralPath $SharedSettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $Model = $SharedSettings.model
+    }
+}
+if ([string]::IsNullOrWhiteSpace($Model)) {
+    throw 'No shared model configured. Run python scripts/configure-claude-openrouter.py --model provider/model first.'
+}
 
 # IMPORTANT:
 #
@@ -188,6 +200,7 @@ If Claude Code is not installed, install it first.
 $EnvironmentVariables = @(
 
     "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_MODEL",
     "ANTHROPIC_AUTH_TOKEN",
     "ANTHROPIC_API_KEY",
 
@@ -227,6 +240,7 @@ try {
     # -----------------------------------------------------------------------
 
     $env:ANTHROPIC_BASE_URL = $ClaudeBaseUrl
+    $env:ANTHROPIC_MODEL = $Model
 
     $env:ANTHROPIC_AUTH_TOKEN = $env:OPENROUTER_API_KEY
 
@@ -323,7 +337,7 @@ try {
     }
 
 
-    # Explicitly force the main Claude session to use Space Bunny.
+    # Use the model selected from shared settings or the invocation override.
     #
     # Environment variables above handle internal model roles and subagents.
 

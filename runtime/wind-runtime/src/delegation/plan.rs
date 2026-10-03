@@ -192,6 +192,20 @@ pub struct ChildPlan {
     /// sense of "optional", and it is NOT the same thing as an optional
     /// [`TaskEdge`], which says a *consumer* may run without an input.
     pub optional: bool,
+    /// This child is its parent's VERIFIER: the task that answers the join's
+    /// `AwaitVerification`.
+    ///
+    /// Not a role. `WorkerRole::Verifier` is a capability label and a plan is
+    /// free to hire one for ordinary work — the acceptance plan has a verifier
+    /// child that owes an artifact like any other — so the role cannot say which
+    /// child carries the verdict. This says it, and [`ChildPlan::verifying`]
+    /// sets it together with `optional`, because a verdict that never arrives
+    /// must not take the parent down with it.
+    ///
+    /// A verifier child belongs in the join's roster, because the join has to
+    /// wait for it before it can ask anybody; it is just never a required
+    /// contract.
+    pub verifier: bool,
 }
 
 impl ChildPlan {
@@ -210,6 +224,7 @@ impl ChildPlan {
             deadline_ms: None,
             verify_command: None,
             optional: false,
+            verifier: false,
         }
     }
 
@@ -221,6 +236,16 @@ impl ChildPlan {
     /// A parent may finish without this child. Opt-in, because the default
     /// answer has to be the one that fails closed.
     pub fn optional(mut self) -> Self {
+        self.optional = true;
+        self
+    }
+
+    /// This child is the parent's verifier, and nothing else in the plan can
+    /// say so. One builder for both halves because getting one without the other
+    /// is a mistake with two bad outcomes: a verifier that is also required
+    /// takes the parent down when the human it asked is slow.
+    pub fn verifying(mut self) -> Self {
+        self.verifier = true;
         self.optional = true;
         self
     }
@@ -286,12 +311,27 @@ impl DelegationPlan {
         self
     }
 
+    /// The child that carries this parent's verdict, if the plan declares one.
+    ///
+    /// A pure read of the plan, like [`DelegationPlan::join_specs`]: a plan that
+    /// names no verifier produces a parent that reaches `AwaitVerification` and
+    /// waits there, which is the honest outcome and not an error — the join has
+    /// no verdict to apply and must not invent one.
+    pub fn verifier_of(&self, parent: &TaskId) -> Option<&ChildPlan> {
+        self.tasks
+            .iter()
+            .find(|task| task.verifier && task.parent.as_ref() == Some(parent))
+    }
+
     /// One [`JoinSpec`] per parent that has children, keyed by that parent.
     ///
     /// This is the whole translation from "a plan" to "a parent that waits":
     ///
-    /// * a child is `required` unless its [`ChildPlan::optional`] says otherwise,
+    /// a child is `required` unless its [`ChildPlan::optional`] says otherwise,
     ///   and a required child that fails takes the parent down with it;
+    /// * a [`ChildPlan::verifying`] child is NOT a roster slot at all — the
+    ///   verifier is what the roster is verified BY, so listing it would make the
+    ///   join wait for the task its own `AwaitVerification` releases;
     /// * the contracts a child owes are the outputs of the edges that run
     ///   `parent -> that child` — filtered to the child, because a roster slot
     ///   that owed its sibling's contract would report a gap nobody can close;
@@ -332,6 +372,14 @@ impl DelegationPlan {
                 continue;
             };
             if parent == child.task_id || !declared.contains(&parent) {
+                continue;
+            }
+            // A verifier is the CONSUMER of this fan-out, not another producer:
+            // the join has to wait for it and refuse to wait for it in the same
+            // breath, because it can only run once the children it checks are
+            // done. Listing it in the roster would make `all_terminal` wait for a
+            // task that `AwaitVerification` is what releases.
+            if child.verifier {
                 continue;
             }
             // An edge `parent -> child` names the contract the hop carries.

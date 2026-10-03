@@ -73,6 +73,8 @@ pub enum FaultMode {
         body: String,
         retry_after: Option<String>,
     },
+    /// Reject SSE once; optionally reject buffered mode once too before recovery.
+    BufferedRecovery { fail_buffered_once: bool },
     /// 3xx with a `Location` header. The adapter is built with
     /// `redirect::Policy::none()`, so this must surface as a status, never be
     /// followed.
@@ -172,7 +174,11 @@ impl FaultServer {
     }
 }
 
-async fn chat(State(state): State<Arc<FaultState>>, headers: axum::http::HeaderMap) -> Response {
+async fn chat(
+    State(state): State<Arc<FaultState>>,
+    headers: axum::http::HeaderMap,
+    axum::Json(body): axum::Json<serde_json::Value>,
+) -> Response {
     let hit = state.hits.fetch_add(1, Ordering::SeqCst);
     let bearer = headers
         .get(header::AUTHORIZATION)
@@ -244,6 +250,30 @@ async fn chat(State(state): State<Arc<FaultState>>, headers: axum::http::HeaderM
                 response = response.header(header::RETRY_AFTER, retry_after);
             }
             response.body(Body::from(body)).expect("status response")
+        }
+        FaultMode::BufferedRecovery { fail_buffered_once } => {
+            let stream = body
+                .get("stream")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(true);
+            if (stream && hit == 0) || (!stream && fail_buffered_once && hit == 1) {
+                Response::builder()
+                    .status(StatusCode::GATEWAY_TIMEOUT)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"error":{"code":504,"message":"gateway timeout"}}"#,
+                    ))
+                    .unwrap()
+            } else if !stream {
+                assert!(body.get("stream_options").is_none());
+                axum::Json(serde_json::json!({"id":"buffered-recovery", "choices":[{
+                    "message":{"role":"assistant","content":"recovered", "tool_calls":[
+                        {"id":"tool-a","type":"function","function":{"name":"shell","arguments":"{}"}},
+                        {"id":"tool-b","type":"function","function":{"name":"shell","arguments":"{}"}}
+                    ]}, "finish_reason":"tool_calls"}], "usage":{"prompt_tokens":20,"completion_tokens":4}})).into_response()
+            } else {
+                sse(success_stream("recovered", None))
+            }
         }
         FaultMode::Redirect { location } => Response::builder()
             .status(StatusCode::FOUND)

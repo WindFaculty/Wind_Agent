@@ -119,6 +119,7 @@ pub(super) async fn run_request(
     let mut per_key: HashMap<String, u32> = HashMap::new();
     let mut all_attempts: Vec<AttemptRecord> = Vec::new();
     let mut last_error: Option<ProviderError> = None;
+    let mut transport_recovery = super::recovery::TransportRecovery::default();
 
     // WP02: reserve before any dispatch. The hold lives for the whole logical
     // request so a bounded retry stays covered by the retry cushion. It settles
@@ -327,7 +328,7 @@ pub(super) async fn run_request(
         // Open exactly one physical attempt; this is the only step that spends
         // the attempt budget.
         let Some(RunInput {
-            model_request,
+            mut model_request,
             generation,
             ..
         }) = registry.begin_run_scoped(&request_id, credential_ref.as_deref())?
@@ -335,6 +336,8 @@ pub(super) async fn run_request(
             return Ok(());
         };
         attempt_total += 1;
+        transport_recovery.prepare(&mut model_request);
+        let attempted_request = model_request.clone();
         if let Some(id) = &credential_ref {
             *per_key.entry(id.clone()).or_insert(0) += 1;
         }
@@ -515,6 +518,15 @@ pub(super) async fn run_request(
                 }
                 remember_cause(&mut last_error, &error);
                 let class = classify_failure(&error.error, error.committed);
+                if policy.alternate_stream_on_transient
+                    && class == FailureClass::Transient
+                    && answered
+                {
+                    transport_recovery.advance(&attempted_request);
+                    tracing::info!(component = "wind-router", event = "router.transport_recovery",
+                        request_id = %request_id, attempt = attempt_total,
+                        "alternating response transport after an answered transient failure");
+                }
                 if !class.retryable() {
                     // Committed, invalid payload, context overflow, cancelled or
                     // an unfixable request/model failure: terminal now.

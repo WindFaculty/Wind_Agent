@@ -1,9 +1,9 @@
-use crate::persistence::agent::task::{
-    InterruptedAttemptRow, TaskAttemptRepository, ATTEMPT_OPEN_STATES, TASK_TERMINAL_STATES,
-};
 use super::{
     AttemptHistoryRow, DelegationWriter, TaskAttemptHistoryRepository, INTERRUPTED_BY_RESTART,
     INTERRUPTED_FROM_STATE, INTERRUPTED_TO_STATE,
+};
+use crate::persistence::agent::task::{
+    InterruptedAttemptRow, TaskAttemptRepository, ATTEMPT_OPEN_STATES, TASK_TERMINAL_STATES,
 };
 use crate::persistence::rows::{corrupt, Result};
 use wind_kernel::{TaskId, Timestamp};
@@ -69,11 +69,7 @@ impl DelegationRecovery {
                                         WHERE a.task_id = tasks.task_id
                                           AND a.lease_expires_at_ms IS NOT NULL)"
                     ),
-                    rusqlite::params![
-                        task.as_str(),
-                        dispatch_at_ms as i64,
-                        now.to_rfc3339_utc()
-                    ],
+                    rusqlite::params![task.as_str(), dispatch_at_ms as i64, now.to_rfc3339_utc()],
                 )
                 .map_err(StorageError::from)?;
         }

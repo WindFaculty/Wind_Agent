@@ -57,7 +57,7 @@ use super::verdict::{Verdict, VerdictParseError, VerifyOutcome};
 use super::verifier::VerifierInput;
 use crate::domain::state::TaskState;
 use crate::scheduler::{Scheduler, SchedulerError};
-use crate::tasks::contract::{Assignment, WorkerResult};
+use crate::tasks::contract::{Assignment, RecoveryAction, WorkerResult};
 use wind_kernel::TaskId;
 
 /// A child roster entry reduced to what the aggregation needs:
@@ -88,11 +88,7 @@ impl ParentJoin {
     /// the join from being used to walk a task around the scheduler's lifecycle.
     /// The scheduler is borrowed, not stored, so a driver thread may keep
     /// polling the same graph between calls.
-    pub fn new(
-        scheduler: &Scheduler,
-        spec: JoinSpec,
-        now_ms: u64,
-    ) -> Result<Self, JoinError> {
+    pub fn new(scheduler: &Scheduler, spec: JoinSpec, now_ms: u64) -> Result<Self, JoinError> {
         spec.validate()?;
         if scheduler.state_of(&spec.parent) != Some(TaskState::Running) {
             return Err(JoinError::NotInPhase {
@@ -155,17 +151,109 @@ impl ParentJoin {
         &self.arbitration
     }
 
+    /// Register children an EXECUTOR dispatched for this join.
+    ///
+    /// [`ParentJoin::spawn`] is this crate's vocabulary: it calls
+    /// `dispatch_batch` and starts nothing, because the caller owns the worker
+    /// pool and turns each assignment into a thread. An executor that dispatches
+    /// through its own driver loop — `DelegationRuntime::pump`, which owns the
+    /// `wind_agent::scheduler::Driver` and is the only thing that may start a
+    /// worker — hands out the children itself, and the join has to be told or the
+    /// two clocks never start for a child this join did not dispatch: a hang
+    /// becomes "waited on forever" instead of a kill.
+    ///
+    /// Idempotent, and a task that is not in the roster is ignored rather than
+    /// tracked: a join's clocks are about ITS children. The width cap is not
+    /// applied, because by the time this is called the leases already exist and
+    /// refusing to watch one would be bookkeeping, not a bound — the cap bounds
+    /// `spawn`, which is what mints them.
+    pub fn observe_dispatched(&mut self, tasks: &[TaskId], now_ms: u64) {
+        let mut watched = false;
+        for task in tasks {
+            if !self
+                .spec
+                .children
+                .iter()
+                .any(|child| &child.task_id == task)
+            {
+                continue;
+            }
+            if self.in_flight.iter().any(|flight| &flight.task == task) {
+                continue;
+            }
+            self.in_flight.push(InFlight::new(task.clone(), now_ms));
+            watched = true;
+        }
+        if watched {
+            self.touch(now_ms);
+            if self.phase == JoinPhase::Spawning {
+                // The parent has handed work out; from here only results and the
+                // two clocks move it.
+                self.phase = JoinPhase::WaitingChildren;
+            }
+        }
+    }
+
+    /// Admit one child's result that the SCHEDULER has already completed.
+    ///
+    /// The other half of [`ParentJoin::submit`] for an executor whose worker
+    /// thread calls [`Scheduler::complete`] and commits the durable row before
+    /// anybody reconciles. Re-completing here would be refused — the lease was
+    /// consumed by the first completion — and the refusal would take the record
+    /// with it, so this entry point does not call `complete` at all.
+    ///
+    /// The recovery action is READ BACK from the machine rather than recomputed
+    /// here, so a reconciler cannot disagree with the state machine that owns the
+    /// row, and the note is the scheduler's own receipt for that attempt.
+    pub fn submit_recorded(
+        &mut self,
+        scheduler: &mut Scheduler,
+        result: &WorkerResult,
+        now_ms: u64,
+    ) -> Result<JoinStep, JoinError> {
+        if self.phase == JoinPhase::Finished {
+            return Err(JoinError::Finished);
+        }
+        self.require_in_flight(&result.task_id)?;
+        let action = recorded_action(scheduler, &result.task_id);
+        let note = scheduler
+            .receipts()
+            .iter()
+            .rev()
+            .find(|receipt| {
+                receipt.task_id == result.task_id && receipt.generation == result.generation
+            })
+            .map(|receipt| receipt.reason.clone())
+            .unwrap_or_else(|| {
+                format!(
+                    "recorded by an executor outside this join; the scheduler left it \
+                     {action:?}"
+                )
+            });
+        self.records
+            .retain(|record| record.task_id() != &result.task_id);
+        self.records.push(ChildRecord::from_result(
+            self.index_of(&result.task_id),
+            result,
+            action,
+            note,
+            now_ms,
+        ));
+        self.in_flight
+            .retain(|flight| flight.task != result.task_id);
+        self.sort_records();
+        self.touch(now_ms);
+        self.arbitration = self.arbitrate_now();
+        self.decide(scheduler, now_ms)
+    }
+
     /// Spawn children up to the width cap, in roster order.
     ///
     /// Bounded on purpose: a parent with forty children and a four-slot pool
     /// that dispatches all forty asks the pool to hold forty leases and hands
     /// the operator a wall of timeouts. The cap is the same shape as the
     /// scheduler's own `max_dispatch_per_tick`.
-    pub fn spawn(
-        &mut self,
-        scheduler: &mut Scheduler,
-        now_ms: u64,
-    ) -> Result<JoinStep, JoinError> {
+    pub fn spawn(&mut self, scheduler: &mut Scheduler, now_ms: u64) -> Result<JoinStep, JoinError> {
         if self.phase == JoinPhase::Finished {
             return Err(JoinError::Finished);
         }
@@ -197,7 +285,8 @@ impl ParentJoin {
         if self.in_flight.len() >= self.spec.max_in_flight {
             return Ok(Vec::new());
         }
-        let batch = scheduler.dispatch_batch(now_ms, self.spec.max_in_flight - self.in_flight.len())?;
+        let batch =
+            scheduler.dispatch_batch(now_ms, self.spec.max_in_flight - self.in_flight.len())?;
         for assignment in &batch {
             self.in_flight
                 .push(InFlight::new(assignment.task_id.clone(), now_ms));
@@ -242,7 +331,8 @@ impl ParentJoin {
         let index = self.index_of(&result.task_id);
         // A retried child keeps the index of its roster slot, so arbitration
         // ties still break on the declaration order and not on the attempt.
-        self.records.retain(|record| record.task_id() != &result.task_id);
+        self.records
+            .retain(|record| record.task_id() != &result.task_id);
         self.records.push(ChildRecord::from_result(
             index,
             result,
@@ -264,11 +354,7 @@ impl ParentJoin {
     /// exactly how a child that is stuck while talking keeps a fan-out waiting
     /// forever. The run clock and the idle clock both keep running across these,
     /// which is what makes the distinction testable.
-    pub fn submit_partial(
-        &mut self,
-        result: &WorkerResult,
-        now_ms: u64,
-    ) -> Result<(), JoinError> {
+    pub fn submit_partial(&mut self, result: &WorkerResult, now_ms: u64) -> Result<(), JoinError> {
         if self.phase == JoinPhase::Finished {
             return Err(JoinError::Finished);
         }
@@ -301,11 +387,7 @@ impl ParentJoin {
     /// Two independent deadlines, and the idle one resets on **any** child
     /// event — a result, a heartbeat, a kill. A child that streams while stuck
     /// is worse than a slow one, and only the idle clock catches it.
-    pub fn tick(
-        &mut self,
-        scheduler: &mut Scheduler,
-        now_ms: u64,
-    ) -> Result<JoinStep, JoinError> {
+    pub fn tick(&mut self, scheduler: &mut Scheduler, now_ms: u64) -> Result<JoinStep, JoinError> {
         if self.phase == JoinPhase::Finished {
             return Err(JoinError::Finished);
         }
@@ -329,13 +411,7 @@ impl ParentJoin {
 
     /// Kill one child: void its contributions, tell the scheduler, and let the
     /// voided record stand as evidence of what was discarded.
-    fn kill(
-        &mut self,
-        scheduler: &mut Scheduler,
-        task: &TaskId,
-        reason: KillReason,
-        now_ms: u64,
-    ) {
+    fn kill(&mut self, scheduler: &mut Scheduler, task: &TaskId, reason: KillReason, now_ms: u64) {
         if let Some(record) = self
             .records
             .iter_mut()
@@ -365,12 +441,8 @@ impl ParentJoin {
 
     /// The parent's synthesis, rebuilt from the raw records every time.
     pub fn aggregation(&self) -> Aggregation {
-        Aggregation::fold(
-            self.spec.parent.clone(),
-            &self.roster(),
-            &self.records,
-        )
-        .with_claims(self.claims.clone())
+        Aggregation::fold(self.spec.parent.clone(), &self.roster(), &self.records)
+            .with_claims(self.claims.clone())
     }
 
     /// What the verifier is handed. Raw records plus the synthesis, and the
@@ -399,11 +471,7 @@ impl ParentJoin {
     }
 
     /// Route the join forward, once per call, by whichever gate it is at.
-    fn decide(
-        &mut self,
-        scheduler: &mut Scheduler,
-        now_ms: u64,
-    ) -> Result<JoinStep, JoinError> {
+    fn decide(&mut self, scheduler: &mut Scheduler, now_ms: u64) -> Result<JoinStep, JoinError> {
         if self.phase == JoinPhase::Finished {
             return Err(JoinError::Finished);
         }
@@ -530,8 +598,7 @@ impl ParentJoin {
             let _ = scheduler.cancel_tree(&task, now_ms);
             cancelled.push(task);
         }
-        self.in_flight
-            .retain(|flight| flight.task == root.task_id);
+        self.in_flight.retain(|flight| flight.task == root.task_id);
         cancelled.sort();
         cancelled
     }
@@ -692,6 +759,27 @@ impl ParentJoin {
     fn sort_records(&mut self) {
         self.records
             .sort_by_key(|record| (record.index(), record.task_id().clone()));
+    }
+}
+
+/// The recovery action the scheduler already decided, read back off the machine.
+///
+/// This is the whole difference between [`ParentJoin::submit`] and
+/// [`ParentJoin::submit_recorded`], and it is a difference of authority rather
+/// than of plumbing: the first call asks the scheduler and uses the answer, the
+/// second reads the answer the scheduler has already written. Recomputing it
+/// from the status and an attempt count would be a second lifecycle table.
+fn recorded_action(scheduler: &Scheduler, task: &TaskId) -> RecoveryAction {
+    match scheduler.state_of(task) {
+        // A reported success sits in `Verifying` until somebody verifies it, and
+        // a verified task stays there as a terminal-adjacent claim. Both mean the
+        // same thing to arbitration: the outcome is understood and absorbed.
+        Some(TaskState::Verifying) | Some(TaskState::Completed) => RecoveryAction::AcceptPartial,
+        // Only a state the machine called terminal says the branch is dead. A
+        // retry lands in `Queued` or `Running` again and is not one.
+        Some(TaskState::Failed) => RecoveryAction::FailParent,
+        Some(TaskState::Cancelled) => RecoveryAction::SkipOptional,
+        _ => RecoveryAction::Retry,
     }
 }
 

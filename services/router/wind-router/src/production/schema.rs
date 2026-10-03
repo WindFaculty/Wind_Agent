@@ -105,6 +105,7 @@ pub struct TimeoutLayer {
 pub struct DispatchLayer {
     pub max_total_attempts: Option<u32>,
     pub max_attempts_per_key: Option<u32>,
+    pub alternate_stream_on_transient: Option<bool>,
     pub max_transport_slots: Option<usize>,
     pub max_pending_requests: Option<usize>,
     pub retry_max_attempts: Option<u32>,

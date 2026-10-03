@@ -67,7 +67,9 @@ impl SqliteBudgetLedger {
     ) -> Result<ReservationId> {
         let (parent, child) = (parent.clone(), child.clone());
         self.mutate(move |ledger| {
-            let id = ledger.reserve(&parent, &child, amount).map_err(budget_error)?;
+            let id = ledger
+                .reserve(&parent, &child, amount)
+                .map_err(budget_error)?;
             Ok((id, parent, child))
         })
     }
@@ -98,10 +100,7 @@ impl SqliteBudgetLedger {
     }
 
     /// Re-arm for a retry without reserving a second time.
-    pub fn retry(
-        &mut self,
-        reservation: &ReservationId,
-    ) -> Result<ReservationRecord> {
+    pub fn retry(&mut self, reservation: &ReservationId) -> Result<ReservationRecord> {
         let reservation = reservation.clone();
         self.mutate(move |ledger| {
             let record = ledger.retry(&reservation).map_err(budget_error)?;
@@ -130,9 +129,7 @@ impl SqliteBudgetLedger {
     /// durable model stores (0006:85).
     fn mutate<T: Send + 'static>(
         &mut self,
-        decide: impl FnOnce(&mut BudgetLedger) -> Result<(T, TaskId, TaskId)>
-            + Send
-            + 'static,
+        decide: impl FnOnce(&mut BudgetLedger) -> Result<(T, TaskId, TaskId)> + Send + 'static,
     ) -> Result<T> {
         let storage = Arc::clone(&self.storage);
         let outcome = storage.commit(move |tx| {
@@ -169,10 +166,7 @@ impl SqliteBudgetLedger {
 
 /// The pair a reservation belongs to, taken from the ledger that just applied
 /// the decision. The decision succeeded, so the record is there.
-fn pair_of(
-    ledger: &BudgetLedger,
-    reservation: &ReservationId,
-) -> Result<((), TaskId, TaskId)> {
+fn pair_of(ledger: &BudgetLedger, reservation: &ReservationId) -> Result<((), TaskId, TaskId)> {
     let record = ledger
         .reservation(reservation)
         .ok_or_else(|| StorageError::Invariant(format!("reservation {reservation} vanished")))?;
@@ -278,11 +272,7 @@ fn rebuild_ledger(conn: &ReadConn<'_>) -> Result<BudgetLedger> {
     Ok(ledger)
 }
 
-fn write_reservation(
-    tx: &WriteTx<'_>,
-    record: &ReservationRecord,
-    now: Timestamp,
-) -> Result<()> {
+fn write_reservation(tx: &WriteTx<'_>, record: &ReservationRecord, now: Timestamp) -> Result<()> {
     // ON CONFLICT on the pair, because a re-reservation replaces the row: 0006:85
     // gives a pair ONE row, so the in-memory `superseded_by` link has nowhere
     // to live. Recorded as a real gap between the decision rules and the

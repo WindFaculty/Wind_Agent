@@ -652,6 +652,7 @@ impl StaticModelCatalog {
         // WP02 target role models (see `target_models`); appended so the
         // existing catalog order is unchanged.
         let mut models = models;
+        models.push(super::openrouter_ling::record());
         models.extend(super::target_models::target_model_records());
 
         Self {

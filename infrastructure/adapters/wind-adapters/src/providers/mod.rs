@@ -14,6 +14,7 @@ pub mod health_store;
 pub(crate) mod normalize;
 pub mod openrouter;
 pub(crate) mod openrouter_body;
+pub(crate) mod openrouter_buffered;
 pub(crate) mod openrouter_parse;
 pub mod scripted;
 pub(crate) mod scripted_scenarios;

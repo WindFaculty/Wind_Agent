@@ -101,7 +101,11 @@ fn seed_session(storage: &Storage) -> SessionId {
 }
 
 fn spec(id: &str, parent: Option<&str>) -> TaskSpec {
-    let spec = TaskSpec::new(task(id), SessionId::new("ses_deleg").unwrap(), format!("goal {id}"));
+    let spec = TaskSpec::new(
+        task(id),
+        SessionId::new("ses_deleg").unwrap(),
+        format!("goal {id}"),
+    );
     match parent {
         Some(parent) => spec.with_parent(task(parent)),
         None => spec,
@@ -167,7 +171,11 @@ fn insert_attempt(storage: &Storage, assignment: &Assignment, state: AttemptStat
         .unwrap();
 }
 
-fn dispatch_request(assignment: Assignment, from: TaskState, attempt_number: u64) -> DispatchRequest {
+fn dispatch_request(
+    assignment: Assignment,
+    from: TaskState,
+    attempt_number: u64,
+) -> DispatchRequest {
     DispatchRequest {
         assignment,
         attempt_number,
@@ -189,10 +197,7 @@ fn dispatch_from(
 ) -> Fence {
     storage
         .commit(move |tx| {
-            DelegationWriter.dispatch(
-                tx,
-                &dispatch_request(assignment, from, attempt_number),
-            )
+            DelegationWriter.dispatch(tx, &dispatch_request(assignment, from, attempt_number))
         })
         .unwrap()
 }
@@ -610,7 +615,12 @@ fn an_early_result_survives_in_the_inbox_and_consuming_it_applies_the_advance() 
 
     // Consuming it applies the advance, in the same transaction.
     let seq = events[0].seq;
-    let fence = consume(&storage, seq, TaskState::WaitingChildren, TaskState::Verifying);
+    let fence = consume(
+        &storage,
+        seq,
+        TaskState::WaitingChildren,
+        TaskState::Verifying,
+    );
     assert!(fence.is_applied(), "{fence:?}");
     assert_eq!(task_state(&storage, "tsk_parent2").0, TaskState::Verifying);
 
@@ -874,18 +884,16 @@ fn recovery_closes_interrupted_attempts_requeues_the_task_and_fences_the_zombie(
     // Nothing is persisted as RUNNING and no lease is left for the reaper: both
     // clocks are NULL, so the row leaves the index at 0011:154 entirely.
     let (lease_at, lease_ms, lease_state) = assignment_row(&storage, "asn_tsk_boot_1");
-    assert!(lease_at.is_none() && lease_ms.is_none(), "a lease has no time left");
+    assert!(
+        lease_at.is_none() && lease_ms.is_none(),
+        "a lease has no time left"
+    );
     assert_eq!(lease_state, LeaseState::Expired.as_str());
 
     // The zombie: a result from the attempt the restart abandoned. The epoch is
     // not re-checked here (see the module header); what refuses it is that its
     // lease is no longer ACTIVE, which is durable and survives the crash.
-    let fence = record_from(
-        &storage,
-        &first,
-        WorkerStatus::Succeeded,
-        TaskState::Ready,
-    );
+    let fence = record_from(&storage, &first, WorkerStatus::Succeeded, TaskState::Ready);
     assert_eq!(
         fence,
         Fence::Refused(FenceLoss::FencedAssignment { generation: 1 }),
@@ -915,7 +923,10 @@ fn recovery_closes_interrupted_attempts_requeues_the_task_and_fences_the_zombie(
     assert!(dispatch_from(&storage, fresh.clone(), TaskState::Ready, 2).is_applied());
     assert_eq!(epoch(&storage), 3);
     let fence = record(&storage, &fresh, WorkerStatus::Succeeded);
-    assert!(fence.is_applied(), "the live attempt must be accepted: {fence:?}");
+    assert!(
+        fence.is_applied(),
+        "the live attempt must be accepted: {fence:?}"
+    );
     assert_eq!(task_state(&storage, "tsk_boot").0, TaskState::Completed);
 
     // A second recovery is a no-op: the task is terminal and holds no lease.
@@ -997,9 +1008,7 @@ fn verify_parent(
     to: TaskState,
 ) -> Result<Fence, StorageError> {
     let id = task(task_id);
-    storage.commit(move |tx| {
-        DelegationWriter.verify_parent(tx, &id, generation, to, now())
-    })
+    storage.commit(move |tx| DelegationWriter.verify_parent(tx, &id, generation, to, now()))
 }
 
 /// Every generation this task has ever been dispatched under, read back. This is
@@ -1042,16 +1051,14 @@ fn a_current_generation_verification_moves_the_task_durably() {
 
     let parent = assignment("tsk_vfy", "tatt_v1", 1);
     assert!(dispatch(&storage, parent.clone()).is_applied());
-    assert!(
-        record_advancing(
-            &storage,
-            &parent,
-            WorkerStatus::Partial,
-            TaskState::Claimed,
-            TaskState::Verifying
-        )
-        .is_applied()
-    );
+    assert!(record_advancing(
+        &storage,
+        &parent,
+        WorkerStatus::Partial,
+        TaskState::Claimed,
+        TaskState::Verifying
+    )
+    .is_applied());
     assert!(release(&storage, &parent));
     assert_eq!(
         assignment_row(&storage, parent.assignment_id.as_str()).2,
@@ -1077,16 +1084,14 @@ fn a_current_generation_verification_moves_the_task_durably() {
     create_task(&storage, &spec("tsk_vfy2", None), TaskState::Queued);
     let doomed = assignment("tsk_vfy2", "tatt_v2", 1);
     assert!(dispatch(&storage, doomed.clone()).is_applied());
-    assert!(
-        record_advancing(
-            &storage,
-            &doomed,
-            WorkerStatus::Partial,
-            TaskState::Claimed,
-            TaskState::Verifying
-        )
-        .is_applied()
-    );
+    assert!(record_advancing(
+        &storage,
+        &doomed,
+        WorkerStatus::Partial,
+        TaskState::Claimed,
+        TaskState::Verifying
+    )
+    .is_applied());
     assert!(release(&storage, &doomed));
     assert!(verify_parent(&storage, "tsk_vfy2", 1, TaskState::Failed)
         .unwrap()
@@ -1114,16 +1119,14 @@ fn a_stale_verification_after_a_re_dispatch_is_refused_and_the_row_does_not_move
     // stopped.
     let first = assignment("tsk_retry", "tatt_r1", 1);
     assert!(dispatch(&storage, first.clone()).is_applied());
-    assert!(
-        record_advancing(
-            &storage,
-            &first,
-            WorkerStatus::Partial,
-            TaskState::Claimed,
-            TaskState::Verifying
-        )
-        .is_applied()
-    );
+    assert!(record_advancing(
+        &storage,
+        &first,
+        WorkerStatus::Partial,
+        TaskState::Claimed,
+        TaskState::Verifying
+    )
+    .is_applied());
     assert_eq!(
         assignment_row(&storage, first.assignment_id.as_str()).2,
         LeaseState::Active.as_str()
@@ -1145,16 +1148,14 @@ fn a_stale_verification_after_a_re_dispatch_is_refused_and_the_row_does_not_move
     // The new incarnation dispatches it, and it reaches VERIFYING again.
     let second = assignment("tsk_retry", "tatt_r2", 2);
     assert!(dispatch_from(&storage, second.clone(), TaskState::Ready, 2).is_applied());
-    assert!(
-        record_advancing(
-            &storage,
-            &second,
-            WorkerStatus::Partial,
-            TaskState::Claimed,
-            TaskState::Verifying
-        )
-        .is_applied()
-    );
+    assert!(record_advancing(
+        &storage,
+        &second,
+        WorkerStatus::Partial,
+        TaskState::Claimed,
+        TaskState::Verifying
+    )
+    .is_applied());
     assert!(release(&storage, &second));
 
     // The competing assignment is a fact in the database, not a claim in a
@@ -1219,16 +1220,14 @@ fn a_verification_against_a_task_that_is_not_verifying_is_refused() {
 
     // And once it IS in VERIFYING the same call applies — same assignment, same
     // generation, one state apart.
-    assert!(
-        record_advancing(
-            &storage,
-            &parent,
-            WorkerStatus::Partial,
-            TaskState::Claimed,
-            TaskState::Verifying
-        )
-        .is_applied()
-    );
+    assert!(record_advancing(
+        &storage,
+        &parent,
+        WorkerStatus::Partial,
+        TaskState::Claimed,
+        TaskState::Verifying
+    )
+    .is_applied());
     assert!(release(&storage, &parent));
     assert!(verify_parent(&storage, "tsk_live", 1, TaskState::Completed)
         .unwrap()
@@ -1274,16 +1273,14 @@ fn verify_parent_refuses_a_state_outside_its_vocabulary() {
 
     let parent = assignment("tsk_vocab", "tatt_o1", 1);
     assert!(dispatch(&storage, parent.clone()).is_applied());
-    assert!(
-        record_advancing(
-            &storage,
-            &parent,
-            WorkerStatus::Partial,
-            TaskState::Claimed,
-            TaskState::Verifying
-        )
-        .is_applied()
-    );
+    assert!(record_advancing(
+        &storage,
+        &parent,
+        WorkerStatus::Partial,
+        TaskState::Claimed,
+        TaskState::Verifying
+    )
+    .is_applied());
     assert!(release(&storage, &parent));
 
     // Everything `Verifying ->` allows except the two this writer settles
@@ -1310,12 +1307,13 @@ fn verify_parent_refuses_a_state_outside_its_vocabulary() {
     );
 
     // The two it does settle, one after the other on a fresh row each.
-    assert!(verify_parent(&storage, "tsk_vocab", 1, TaskState::Completed)
-        .unwrap()
-        .is_applied());
+    assert!(
+        verify_parent(&storage, "tsk_vocab", 1, TaskState::Completed)
+            .unwrap()
+            .is_applied()
+    );
     assert_eq!(task_state(&storage, "tsk_vocab").0, TaskState::Completed);
 }
-
 
 // ---------------------------------------------------------------------------
 // 7. The graph store.
@@ -1414,7 +1412,11 @@ fn the_graph_store_persists_specs_edges_and_assignments_and_recomputes_the_order
         store.put_edge(&dangling).is_err(),
         "an unknown endpoint must be reported, not persisted"
     );
-    assert_eq!(store.edges().len(), 2, "the dangling edge must not be stored");
+    assert_eq!(
+        store.edges().len(),
+        2,
+        "the dangling edge must not be stored"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1634,12 +1636,14 @@ fn the_attempt_reason_upgrades_an_existing_database_and_round_trips() {
         .unwrap();
 
     let applied = migration::migrate(&mut connection, None).unwrap();
+    // 0014 (turn cancel request) is additive and unrelated to this row, but a
+    // 0012 database now takes both migrations on upgrade.
     assert_eq!(
         applied.iter().map(|m| m.version).collect::<Vec<_>>(),
-        vec![13],
-        "an existing 0012 database must take exactly 0013 and nothing else"
+        vec![13, 14],
+        "an existing 0012 database must take exactly 0013 and 0014, nothing else"
     );
-    assert_eq!(migration::current_version(&connection).unwrap(), 13);
+    assert_eq!(migration::current_version(&connection).unwrap(), 14);
 
     // The row survived, and its reason reads NULL. NULL means "no reason was
     // recorded" -- the state pair is the whole account, exactly as in 0011. It
@@ -1652,7 +1656,10 @@ fn the_attempt_reason_upgrades_an_existing_database_and_round_trips() {
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .unwrap();
-    assert_eq!((from_state.as_str(), to_state.as_str()), ("RUNNING", "FAILED"));
+    assert_eq!(
+        (from_state.as_str(), to_state.as_str()),
+        ("RUNNING", "FAILED")
+    );
     assert_eq!(reason, None, "a pre-0013 row carries no reason at all");
 
     // The ADD COLUMN was metadata-only: the table's foreign keys still refuse a

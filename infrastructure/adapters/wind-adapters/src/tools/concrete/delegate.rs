@@ -569,9 +569,7 @@ fn rejection_of(error: &DagError) -> Rejection {
         },
         DagError::ParentUnknown { task, parent } => Rejection {
             code: "UNKNOWN_PARENT",
-            message: format!(
-                "task {task} names parent {parent}, which is not a node of this plan"
-            ),
+            message: format!("task {task} names parent {parent}, which is not a node of this plan"),
             node_refs: vec![task.to_string(), parent.to_string()],
             edge_refs: Vec::new(),
             retryable: true,
@@ -707,10 +705,7 @@ fn entries<'a>(arguments: &'a Value, field: &str) -> impl Iterator<Item = &'a Va
 }
 
 fn string(entry: &Value, field: &str) -> Option<String> {
-    entry
-        .get(field)
-        .and_then(Value::as_str)
-        .map(str::to_string)
+    entry.get(field).and_then(Value::as_str).map(str::to_string)
 }
 
 /// Deterministic id of a plan: a hash of the canonical plan, so the same plan
@@ -804,10 +799,7 @@ mod tests {
                 },
                 "MISSING_PRODUCER",
             ),
-            (
-                DagError::Cycle(vec![task("tsk_a"), task("tsk_b")]),
-                "CYCLE",
-            ),
+            (DagError::Cycle(vec![task("tsk_a"), task("tsk_b")]), "CYCLE"),
             (
                 DagError::ParentUnknown {
                     task: task("tsk_a"),
@@ -815,7 +807,12 @@ mod tests {
                 },
                 "UNKNOWN_PARENT",
             ),
-            (DagError::ParentCycle { task: task("tsk_a") }, "PARENT_CYCLE"),
+            (
+                DagError::ParentCycle {
+                    task: task("tsk_a"),
+                },
+                "PARENT_CYCLE",
+            ),
             (
                 DagError::DepthOverflow {
                     task: task("tsk_a"),
@@ -874,12 +871,21 @@ mod tests {
         let nested = roster(1).remove(0);
         let root_description = root.definition().description.clone();
         let nested_description = nested.definition().description.clone();
-        assert!(root_description.contains("at depth 1"), "{root_description}");
-        assert!(nested_description.contains("at depth 2"), "{nested_description}");
+        assert!(
+            root_description.contains("at depth 1"),
+            "{root_description}"
+        );
+        assert!(
+            nested_description.contains("at depth 2"),
+            "{nested_description}"
+        );
         let root_nodes = nodes_description(0);
         let nested_nodes = nodes_description(1);
         assert!(root_nodes.contains("at most 1 level(s)"), "{root_nodes}");
-        assert!(nested_nodes.contains("at most 0 level(s)"), "{nested_nodes}");
+        assert!(
+            nested_nodes.contains("at most 0 level(s)"),
+            "{nested_nodes}"
+        );
         assert!(root_nodes.contains("64"), "the node limit is documented");
         assert!(root_nodes.contains("PLAN_TOO_MANY_NODES"));
     }

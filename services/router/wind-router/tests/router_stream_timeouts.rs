@@ -949,6 +949,29 @@ async fn a_worker_that_ignores_cancellation_is_abandoned_after_the_grace() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unpinned_abandoned_worker_keeps_provider_identity_unknown() {
+    let backend = FnBackend::new(|_, _, _| {
+        std::thread::sleep(Duration::from_millis(600));
+        Err(cancelled())
+    });
+    let service = RouterService::open_in_memory(Arc::new(backend), None)
+        .unwrap()
+        .with_timeout_profile(TimeoutProfile {
+            first_visible_output_timeout_ms: 50,
+            transport_cleanup_grace_ms: 20,
+            ..TimeoutProfile::default()
+        });
+    let mut request = create_request("mreq_unknown", "idem-unknown", Some(8_000));
+    request.provider_id = None;
+    service.submit(&request.with_computed_hash()).unwrap();
+    let terminal = wait_for(&service, "mreq_unknown", |s| s.state.is_terminal()).await;
+    assert_eq!(terminal.state, RequestState::Failed);
+    assert_eq!(terminal.attempts.len(), 1);
+    assert_eq!(terminal.attempts[0].provider_id, "unknown");
+    assert_eq!(terminal.attempts[0].instance_id, "unknown");
+}
+
 // ---------------------------------------------------------------------------
 // Queue-timeout bound: the deadline is enforced while waiting for a turn
 // ---------------------------------------------------------------------------

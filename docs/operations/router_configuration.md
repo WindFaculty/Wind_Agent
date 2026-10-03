@@ -278,6 +278,7 @@ Sau G2.4 chuỗi thứ ba đổi từ `first_meaningful_event_timeout` sang
 |---|---|---|
 | `max_total_attempts` | `5` | Trần tổng physical attempt cho một logical request. |
 | `max_attempts_per_key` | `3` | Trần attempt trên một key (key "đốt" bị loại khỏi selection). |
+| `alternate_stream_on_transient` | `false` | Với protocol `openrouter`, sau lỗi transient có HTTP status trước commitment, luân phiên SSE và JSON buffered trên cùng model. Giữ nguyên nội dung request; vẫn chịu trần attempt và deadline. |
 | `retry` (`RetryPolicy`) | `max 3 / base 200ms / max 5000ms` | Backoff + jitter cho lỗi transient; `Retry-After` là floor. |
 | `max_transport_slots` | `8` | Số worker transport chạy đồng thời qua fair gate. |
 | `max_pending_requests` | `256` | Trần hàng đợi; vượt trần `POST` trả `503 queue_full`. |

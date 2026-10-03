@@ -362,6 +362,7 @@ async fn test_rate_limit_backoff_and_cooldown() {
             .with_dispatch_policy(DispatchPolicy {
                 max_total_attempts: 3,
                 max_attempts_per_key: 3,
+                alternate_stream_on_transient: false,
                 retry: wind_model::application::RetryPolicy {
                     max_attempts: 3,
                     base_backoff_ms: 5,

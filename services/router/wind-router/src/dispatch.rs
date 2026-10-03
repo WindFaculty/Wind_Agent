@@ -40,6 +40,9 @@ pub struct DispatchPolicy {
     /// Once reached the key is excluded from selection; if no key remains the
     /// request terminates instead of looping on one unstable provider.
     pub max_attempts_per_key: u32,
+    /// Opt-in recovery for OpenRouter-compatible endpoints: alternate SSE and
+    /// buffered JSON after an answered, uncommitted transient failure.
+    pub alternate_stream_on_transient: bool,
     /// Exponential backoff + jitter bounds for transient (`5xx`/network)
     /// failures. `retry_delay_ms` honours a provider `Retry-After` inside these
     /// bounds (never shortened).
@@ -59,6 +62,7 @@ impl Default for DispatchPolicy {
         Self {
             max_total_attempts: 5,
             max_attempts_per_key: 3,
+            alternate_stream_on_transient: false,
             retry: RetryPolicy {
                 max_attempts: 3,
                 base_backoff_ms: 200,

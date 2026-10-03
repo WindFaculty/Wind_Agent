@@ -227,20 +227,17 @@ fn a_provider_that_never_answers_is_bounded_by_the_first_visible_output_timeout(
     );
 }
 
-/// When the request does not pin a provider, the runner cannot say which
-/// provider the stuck worker reached — the instance is chosen inside the
-/// gateway, by the very call that is hung. The record must then say so rather
-/// than guess, because a plausible-looking id in a persisted audit record is
-/// worse than an honest gap.
+/// Cancellation while awaiting headers lets the gateway return its actual
+/// selected provider, even when the caller did not pin one.
 #[test]
-fn an_abandoned_attempt_does_not_guess_the_provider_it_could_not_observe() {
+fn a_cancelled_header_wait_reports_the_provider_the_gateway_observed() {
     let dir = tempfile::tempdir().unwrap();
     let server = FaultServer::start(FaultMode::NeverRespond);
     let router = setup_at(dir.path(), &server.endpoint());
     let admin = router.admin();
 
-    // `create_request` leaves `provider_id` unset, so routing is the
-    // gateway's choice and the runner has nothing to report.
+    // The gateway supplies the chosen provider when transport cancellation
+    // completes; the runner no longer has to abandon this HTTP worker.
     admin
         .submit(&request("unpinned-provider"))
         .expect("submit accepted");
@@ -254,14 +251,14 @@ fn an_abandoned_attempt_does_not_guess_the_provider_it_could_not_observe() {
     )
     .expect("the router must give up on a silent provider on its own");
 
-    let abandoned = &status.attempts[0];
+    let observed = &status.attempts[0];
     assert_eq!(
-        abandoned.provider_id, "unknown",
-        "an unpinned request must not acquire a provider id by guesswork"
+        observed.provider_id, "openrouter",
+        "the gateway must return the provider it actually dispatched"
     );
     assert_eq!(
-        abandoned.instance_id, "unknown",
-        "the instance is chosen inside the gateway; the runner must not invent one"
+        observed.instance_id, "openrouter-main",
+        "the gateway must return its selected instance"
     );
 }
 

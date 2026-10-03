@@ -24,6 +24,10 @@ pub struct PumpReport {
     /// A result that arrived early is reported here even when the scheduler
     /// itself left no receipt for it.
     pub inbox: Vec<String>,
+    /// One line per decision a parent-side join made this tick. The operator's
+    /// answer to "why is this parent still `VERIFYING`", which is otherwise only
+    /// in a log.
+    pub joins: Vec<String>,
 }
 
 impl PumpReport {
@@ -36,6 +40,7 @@ impl PumpReport {
             || !self.cancelled_before_start.is_empty()
             || !self.fenced_workers.is_empty()
             || !self.inbox.is_empty()
+            || !self.joins.is_empty()
     }
 }
 

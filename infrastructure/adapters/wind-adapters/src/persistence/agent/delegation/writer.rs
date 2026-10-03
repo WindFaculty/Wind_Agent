@@ -1,6 +1,5 @@
 use crate::persistence::agent::task::{
-    DelegatedTaskRow, TaskAttemptRepository, TaskAttemptRow, TaskRepository,
-    TASK_TERMINAL_STATES,
+    DelegatedTaskRow, TaskAttemptRepository, TaskAttemptRow, TaskRepository, TASK_TERMINAL_STATES,
 };
 use crate::persistence::rows::{corrupt, state_parse, Result};
 use rusqlite::OptionalExtension;
@@ -9,7 +8,7 @@ use wind_agent::{Assignment, AssignmentId, TaskEdge, TaskState, WorkerResult};
 use wind_kernel::{TaskId, Timestamp};
 use wind_platform::database::{ReadConn, StorageError, WriteTx};
 
-use super::{Fence, FenceLoss, encode};
+use super::{encode, Fence, FenceLoss};
 
 // ---------------------------------------------------------------------------
 // Writer
@@ -213,7 +212,10 @@ impl DelegationWriter {
             },
         )?;
 
-        let lease_ms = request.lease_expires_at.unix_seconds().saturating_mul(1_000);
+        let lease_ms = request
+            .lease_expires_at
+            .unix_seconds()
+            .saturating_mul(1_000);
         tx.raw()
             .execute(
                 "INSERT INTO task_assignments(assignment_id, task_id, attempt_id, role, scope,
@@ -683,6 +685,8 @@ fn attempt_state_for(status: wind_agent::WorkerStatus) -> AttemptState {
             AttemptState::Completed
         }
         wind_agent::WorkerStatus::Cancelled => AttemptState::Cancelled,
-        wind_agent::WorkerStatus::Failed | wind_agent::WorkerStatus::Unknown => AttemptState::Failed,
+        wind_agent::WorkerStatus::Failed | wind_agent::WorkerStatus::Unknown => {
+            AttemptState::Failed
+        }
     }
 }

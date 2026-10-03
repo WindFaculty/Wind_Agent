@@ -92,6 +92,7 @@ failed attempt is classified from the canonical `ProviderErrorKind`:
 |---|---|
 | Rate limit (429/quota/overload) | Cool the key **and** its quota group, try an independent key; if none, `WaitingRetry` until `next_eligible_at_utc` (inside the deadline). Waiting costs no attempt budget. |
 | Transient network / 5xx | Retry with bounded exponential backoff + jitter; a `Retry-After` hint is a floor (never shortened), bounded by the request deadline. |
+| Phục hồi transport OpenRouter-compatible | Bật `service.dispatch.alternate_stream_on_transient = true` để luân phiên SSE và JSON buffered sau lỗi transient có HTTP status, trước commitment. Giữ nguyên model, messages, tools và generation; vẫn chịu giới hạn attempt, quota và deadline. Mặc định tắt. |
 | Auth (401/403) | Quarantine that key and switch to a valid one; the failing key is never retried. |
 | Invalid payload (400) | Terminal `InvalidRequest`; never cycles other keys. |
 | Context overflow | Terminal immediately, so Wind can compact/trim the context. |

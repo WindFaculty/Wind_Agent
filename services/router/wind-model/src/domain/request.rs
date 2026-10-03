@@ -155,6 +155,7 @@ fn openrouter_known_fields() -> &'static [&'static str] {
         "transforms",
         "reasoning",
         "usage",
+        "stream",
     ]
 }
 
@@ -177,6 +178,11 @@ fn validate_openrouter_options(values: &Map<String, Value>) -> Result<(), Provid
             "transforms" => validate_string_array("provider_options.transforms", value)?,
             "reasoning" => validate_openrouter_reasoning(value)?,
             "usage" => validate_openrouter_usage(value)?,
+            "stream" => {
+                if !value.is_boolean() {
+                    return Err(invalid_option("provider_options.stream must be a boolean"));
+                }
+            }
             _ => unreachable!("known field handled above"),
         }
     }

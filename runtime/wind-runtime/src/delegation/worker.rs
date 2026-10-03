@@ -46,8 +46,8 @@ use wind_adapters::persistence::{
     Fence, FenceLoss, TaskEventInboxRepository, WorkerResultRequest,
 };
 use wind_agent::{
-    Assignment, BudgetAmount, CodingOutcome, EvidenceRef, TaskState, WorkerOutput, WorkerResult,
-    WorkerStatus,
+    Assignment, BudgetAmount, CodingOutcome, EvidenceRef, TaskState, TurnState, WorkerOutput,
+    WorkerResult, WorkerStatus,
 };
 use wind_kernel::TaskId;
 use wind_model::domain::CancelToken;
@@ -262,6 +262,26 @@ impl SubAgentTurn for AgentLoopTurn {
                         usage,
                     },
                     CodingOutcome::Cancelled => SubAgentOutcome::Cancelled,
+                    // P2.4: the turn went terminal under the worker, so the work
+                    // did not finish — but no tool failed and nobody asked this
+                    // worker to stop. Dispatch on the turn's own terminal state
+                    // rather than flattening it: a turn cancelled underneath a
+                    // worker is a cancellation, and anything else is a failure
+                    // the parent has to hear about, because `WorkerStatus` is
+                    // persisted and grows no new variant for this.
+                    CodingOutcome::Aborted {
+                        reason,
+                        terminal_state,
+                    } => {
+                        if terminal_state == TurnState::Cancelled {
+                            SubAgentOutcome::Cancelled
+                        } else {
+                            SubAgentOutcome::Failed {
+                                reason: safe_text(&reason),
+                                usage,
+                            }
+                        }
+                    }
                     // A turn parked on an approval is not finished, and nothing
                     // in a delegation runtime can resolve it. Report the cost as
                     // unconfirmed rather than claiming a result.

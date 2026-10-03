@@ -21,6 +21,8 @@
 //! cancel      the cancel REQUEST, its fixpoint, and what it does not prove
 //! worker      one turn: claim, supervise, tear down, one terminal record
 //! plan        the task forest, the role policy and the bounds
+//! join_pump   the parent-side join, stepped once per pump and made durable
+//! join_turn   the turn a parent runs, and why it is not the joining
 //! report      what one pump did and what one spawn admitted
 //! error       every way this milestone refuses to do something
 //! core        the shared state every worker thread touches
@@ -60,7 +62,21 @@
 //!   a `ValidatedDag` and exposes no way to add a node, so a sub-agent spawned
 //!   at runtime by [`DelegationRuntime::submit_child`] is admitted durably
 //!   (task row, budget, grants, depth) but is not dispatched by this scheduler.
-//!   Run it by opening a `DelegationRuntime` for the extended plan.
+//!   Run it by opening a `DelegationRuntime` for the extended plan. The same
+//!   constraint is why the VERIFIER is plan-declared
+//!   ([`ChildPlan::verifying`]) rather than created at `AwaitVerification`: what
+//!   the join controls is *when* it runs, through a required data edge from every
+//!   child, not whether it exists.
+//! * **A re-queue's feedback is not durable.** The verifier's words reach the
+//!   next dispatch (see [`DelegationCore::rewrite_goal`]) and the join's own
+//!   prompt list, but `task_specs.goal` is unchanged: writing it belongs to
+//!   `wind-adapters`, and DEP-001 forbids this crate from writing bound SQL.
+//! * **The production turn body does not emit a verdict.** A verdict is read
+//!   from the verifier task's `evidence` entries, and `AgentLoopTurn` reports its
+//!   turn id there. The verifier is dispatched, fenced and read back correctly
+//!   today; only the text is missing, and
+//!   [`verdict_contract`](crate::delegation::verdict_contract) is the shape it
+//!   has to answer in.
 //!
 //! One design decision is load-bearing and is easier to read here than at its
 //! call sites: the [`wind_agent::scheduler::Driver`] OWNS the scheduler. One
@@ -80,11 +96,15 @@ mod runtime;
 mod tree;
 
 pub mod cancel;
+pub mod join_pump;
+pub mod join_turn;
 pub mod supervisor;
 pub mod worker;
 
 pub use cancel::{CancelReport, DelegationCancels};
 pub use error::DelegationError;
+pub use join_pump::verdict_contract;
+pub use join_turn::JoinTurn;
 pub use plan::{
     ChildPlan, ContextIsolation, DelegationConfig, DelegationPlan, RolePolicy, SubAgentTicket,
     MAX_FAILURE_TEXT, SPAWN_SUBAGENT, TERMINAL_COMMIT_ATTEMPTS,

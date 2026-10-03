@@ -37,6 +37,7 @@ use crate::timeout::{RealClock, RouterClock, TimeoutProfile};
 use crate::writer_lock::acquire;
 
 mod backend;
+mod recovery;
 mod runner;
 
 pub use backend::{PolicyReload, RouterBackend};

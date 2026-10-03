@@ -12,8 +12,8 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use wind_adapters::messaging::EventStore;
 use wind_adapters::persistence::{
-    EventRepository, PrincipalRepository, SessionRepository, ToolOperationRepository, TurnRepository,
-    WorkspaceRepository,
+    EventRepository, PrincipalRepository, SessionRepository, ToolOperationRepository,
+    TurnRepository, WorkspaceRepository,
 };
 use wind_adapters::tools::concrete::delegate;
 use wind_adapters::tools::{
@@ -104,7 +104,9 @@ fn fixture_at_depth(depth: u32) -> Fixture {
         registry.register(tool).expect("a builtin id must be free");
     }
     for tool in delegate::roster(depth) {
-        registry.register(tool).expect("the delegation roster owns no other id");
+        registry
+            .register(tool)
+            .expect("the delegation roster owns no other id");
     }
 
     let pipeline = ToolPipeline::new(
@@ -198,6 +200,8 @@ fn seed_session(storage: &Storage) {
                     revision: 0,
                     created_at: Timestamp::from_unix_seconds(0).unwrap(),
                     updated_at: Timestamp::from_unix_seconds(0).unwrap(),
+                    cancel_requested_at: None,
+                    cancel_reason: None,
                 },
             )
         })
@@ -367,10 +371,7 @@ fn every_dag_error_reaches_the_model_as_a_distinct_code() {
         assert_eq!(verdict["errors"][0]["error_code"], code);
         assert_eq!(verdict["errors"][0]["retryable"], retryable, "{code}");
         assert!(
-            !verdict["errors"][0]["message"]
-                .as_str()
-                .unwrap()
-                .is_empty(),
+            !verdict["errors"][0]["message"].as_str().unwrap().is_empty(),
             "{code} must reach the model with a reason"
         );
         assert!(
@@ -383,7 +384,11 @@ fn every_dag_error_reaches_the_model_as_a_distinct_code() {
     seen.sort();
     let before = seen.len();
     seen.dedup();
-    assert_eq!(seen.len(), before, "two variants reached the model as one code");
+    assert_eq!(
+        seen.len(),
+        before,
+        "two variants reached the model as one code"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -551,7 +556,10 @@ fn an_optional_edge_to_an_absent_producer_is_accepted_and_a_required_one_is_not(
     );
     assert_eq!(refused["status"], "REJECTED");
     assert_eq!(refused["error_code"], "MISSING_PRODUCER");
-    assert_eq!(refused["errors"][0]["edge_refs"][0], json!(["tsk_a", "tsk_b"]));
+    assert_eq!(
+        refused["errors"][0]["edge_refs"][0],
+        json!(["tsk_a", "tsk_b"])
+    );
     assert!(refused["errors"][0]["message"]
         .as_str()
         .unwrap()
@@ -587,7 +595,10 @@ fn the_rejection_counter_increments_then_resets_on_acceptance() {
         delegate::MAX_CONSECUTIVE_REJECTIONS
     );
     assert_eq!(spent["errors"][0]["retryable"], false);
-    assert_eq!(spent["error_code"], "DUPLICATE_NODE", "the code is still there");
+    assert_eq!(
+        spent["error_code"], "DUPLICATE_NODE",
+        "the code is still there"
+    );
     let exhausted = propose_ok(&fixture, broken());
     assert_eq!(exhausted["errors"][0]["retryable"], false);
     assert_eq!(
@@ -597,7 +608,10 @@ fn the_rejection_counter_increments_then_resets_on_acceptance() {
 
     let accepted = propose_ok(&fixture, json!({"nodes": [node("tsk_a")]}));
     assert_eq!(accepted["status"], "ACCEPTED");
-    assert_eq!(accepted["consecutive_rejections"], 0, "success resets the count");
+    assert_eq!(
+        accepted["consecutive_rejections"], 0,
+        "success resets the count"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -616,7 +630,10 @@ fn an_over_cap_roster_hides_the_tool_from_the_model_and_from_dispatch() {
         .collect();
     assert_eq!(published, vec!["delegate".to_string()]);
 
-    for depth in [delegate::MAX_DELEGATION_DEPTH, delegate::MAX_DELEGATION_DEPTH + 5] {
+    for depth in [
+        delegate::MAX_DELEGATION_DEPTH,
+        delegate::MAX_DELEGATION_DEPTH + 5,
+    ] {
         let fixture = fixture_at_depth(depth);
         assert!(
             !fixture
@@ -689,11 +706,24 @@ fn the_delegation_sources_are_clean_utf8() {
     let utf8_mojibake: String = ['\u{00c3}', '\u{00a2}'].iter().collect();
     for file in files {
         let path = root.join(file);
-        let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let bytes =
+            std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         let text = String::from_utf8(bytes)
             .unwrap_or_else(|error| panic!("{} is not valid UTF-8: {error}", path.display()));
-        assert!(!text.contains('\u{fffd}'), "{} carries a replacement char", file);
-        assert!(!text.contains(&em_dash_mojibake), "{} carries a mangled em-dash", file);
-        assert!(!text.contains(&utf8_mojibake), "{} carries mangled UTF-8", file);
+        assert!(
+            !text.contains('\u{fffd}'),
+            "{} carries a replacement char",
+            file
+        );
+        assert!(
+            !text.contains(&em_dash_mojibake),
+            "{} carries a mangled em-dash",
+            file
+        );
+        assert!(
+            !text.contains(&utf8_mojibake),
+            "{} carries mangled UTF-8",
+            file
+        );
     }
 }

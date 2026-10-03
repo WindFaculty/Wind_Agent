@@ -10,7 +10,7 @@ use wind_agent::scheduler::driver::{DriverError, TickReport};
 use wind_agent::scheduler::Driver;
 use wind_agent::tasks::LeaseState;
 use wind_agent::{AssignmentId, JoinSpec, Scheduler, TaskState};
-use wind_kernel::{SessionId, TaskId};
+use wind_kernel::{SessionId, TaskId, Timestamp};
 use wind_platform::database::{Storage, StorageError};
 
 use super::supervisor::HeartbeatReport;
@@ -41,6 +41,10 @@ pub(crate) struct DelegationCore {
     /// and holds no scheduler, so this table is a `Mutex` of ordinary values and
     /// never participates in the scheduler's own borrow.
     pub joins: Mutex<BTreeMap<TaskId, ParentJoin>>,
+    /// The specs the plan became, read once at `open` and kept because
+    /// [`DelegationCore::seed_joins`] is called from the pump and the plan's
+    /// edges — which the specs are a function of — do not survive `open`.
+    pub specs: Mutex<BTreeMap<TaskId, JoinSpec>>,
     pub budget: Mutex<SqliteBudgetLedger>,
     pub cancels: Arc<DelegationCancels>,
     pub config: DelegationConfig,
@@ -70,6 +74,10 @@ pub(crate) struct DelegationCore {
     /// not on the worker's thread.
     pub heartbeats: Mutex<BTreeMap<TaskId, HeartbeatReport>>,
     pub(super) live: (Mutex<usize>, Condvar),
+    /// Released every time a join is stepped, so a parked verifier turn re-checks
+    /// instead of polling. Paired with nothing the join holds: a waiter takes
+    /// this lock and a join never does, so the two can never deadlock.
+    pub(super) wake: (Mutex<()>, Condvar),
 }
 
 impl DelegationCore {
@@ -120,6 +128,119 @@ impl DelegationCore {
             .get_mut(task))
     }
 
+    /// Forget a join whose work is over.
+    ///
+    /// Not tidiness: a finished join answers `spawn` with
+    /// [`JoinError::Finished`](wind_agent::join::JoinError::Finished) forever, so
+    /// a runtime that kept one would re-walk it on every pump for the life of the
+    /// process.
+    pub fn drop_join(&self, task: &TaskId) {
+        self.joins
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(task);
+    }
+
+    /// The ids of every join this runtime holds. A snapshot, so the caller is
+    /// never holding this table's lock across a scheduler borrow.
+    pub fn join_parents(&self) -> Vec<TaskId> {
+        self.joins
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    /// Whether a verifier may answer about this parent yet: the join is asking
+    /// for a verdict, or the parent is terminal and no answer will be read.
+    ///
+    /// Read by [`GatedTurn`](super::join_turn::GatedTurn) on a WORKER thread. It
+    /// takes `joins` and then `scheduler`, which is the order
+    /// [`DelegationCore::join_of`] states, and it takes neither for long.
+    pub(super) fn verification_is_ready(&self, parent: &TaskId) -> bool {
+        match self.join_of(parent, |join| join.map(|join| join.phase())) {
+            Some(wind_agent::join::JoinPhase::Verifying) => return true,
+            // A parent that may not spawn never has a join, so nothing will ever
+            // read a verdict about it. Parking for one would hold a pool slot for
+            // the life of the process.
+            None if !self.is_fan_out(parent) => return true,
+            None | Some(_) => {}
+        }
+        // Still waiting, or the join has not been seeded yet this tick. The
+        // durable row is the tie-breaker: a fan-out that is already over — the
+        // parent failed, the tree was cancelled — will never reach a verdict, and
+        // a verifier waiting for one is a slot nobody ever gets back.
+        self.read_task_state(parent)
+            .ok()
+            .flatten()
+            .is_some_and(|state| state.is_terminal())
+    }
+
+    /// The lock [`DelegationCore::verification_is_ready`] is paired with.
+    pub(super) fn wait_handle(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.wake
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The plan's entry for one task, cloned out of the table.
+    pub fn plan_of(&self, task: &TaskId) -> Option<ChildPlan> {
+        self.plans
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(task)
+            .cloned()
+    }
+
+    /// Whether this task fans out, by the same two halves
+    /// [`DelegationRuntime::submit_child`](super::runtime::DelegationRuntime)
+    /// requires: the role opted into spawning AND the issued grants carry the
+    /// capability. A task that may not spawn is not a fan-out parent, so it gets
+    /// no join and runs the configured turn unchanged.
+    pub fn is_fan_out(&self, task: &TaskId) -> bool {
+        let Some(role) = self
+            .plans
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(task)
+            .map(|plan| plan.role)
+        else {
+            return false;
+        };
+        self.config.policy(role).may_spawn
+            && self
+                .issued_grants
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get(task)
+                .is_some_and(|grants| grants.iter().any(|grant| grant == super::SPAWN_SUBAGENT))
+    }
+
+    /// Replace a task's goal so the NEXT dispatch of it carries the new words.
+    ///
+    /// **In memory only, and the durable half is not done.** `task_specs.goal` is
+    /// written by `wind-adapters`, whose delegation writer this change may not
+    /// touch, and `wind-runtime` may not write parameter-bound SQL itself: DEP-001
+    /// (`runtime/wind-runtime/tests/dependency_rules.rs`) forbids both the
+    /// `rusqlite` dependency and the token in its source. So the column an
+    /// operator reads in SQLite still shows the original goal until the plan is
+    /// re-opened, and the thing that actually reaches the model — the goal
+    /// [`DelegationRuntime::build_ticket`](super::runtime::DelegationRuntime)
+    /// hands the next ticket — is rewritten here. Adding
+    /// `DelegationWriter::rewrite_goal` is the one-line follow-up that closes it.
+    pub fn rewrite_goal(&self, task: &TaskId, goal: &str) -> bool {
+        let mut plans = self.plans.lock().unwrap_or_else(|p| p.into_inner());
+        match plans.get_mut(task) {
+            Some(plan) => {
+                plan.goal = goal.to_string();
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Build one join per spec and put it in the table. How many were built is
     /// returned, because the honest answer at `open` is usually none: a join
     /// attaches to a `RUNNING` parent, and a freshly built scheduler has every
@@ -144,6 +265,42 @@ impl DelegationCore {
             joins.insert(parent, join);
         }
         seeded
+    }
+
+    /// Fence a task's assignment, durably and in memory, without asking it to
+    /// stop politely.
+    ///
+    /// The takeover path, and the same one
+    /// [`DelegationRuntime::fence_task`](super::runtime::DelegationRuntime::fence_task)
+    /// exposes: the worker is told nothing, its terminal record is refused, and
+    /// the row is stored anyway with `fenced = 1` so a zombie stays visible. It
+    /// is NOT the cancel path - a cancel leaves the lease alone precisely so the
+    /// worker's own final record is accepted.
+    pub fn fence(&self, task: &TaskId, now_ms: u64) -> bool {
+        let Some(assignment_id) = self
+            .issued_ids
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(task)
+            .cloned()
+        else {
+            return false;
+        };
+        let writer = DelegationWriter;
+        let durable = self
+            .storage
+            .commit(move |tx| {
+                writer.release(
+                    tx,
+                    &assignment_id,
+                    LeaseState::Active,
+                    LeaseState::Fenced,
+                    Timestamp::now_utc(),
+                )
+            })
+            .unwrap_or(false);
+        let _ = self.with_scheduler(|scheduler| scheduler.cancel_tree(task, now_ms));
+        durable
     }
 
     /// One driver tick: reap, drain the durable inbox, self-fence, dispatch.
@@ -254,14 +411,17 @@ impl DelegationCore {
         })
     }
 
-    /// One read of the durable parent links.
+    /// One read of the durable parent links, and the one write this module owns
+    /// outside the delegation writer.
     ///
-    /// The only SQL this module writes, and it is a read. Two questions need it
-    /// and neither has a repository: "how many children does this parent have,
-    /// across every restart" (the lifetime backstop) and "what is under this
-    /// task" (the cancel fixpoint). A read is not the fenced-write surface the
-    /// writer owns, and inventing a repository in a crate that owns no
-    /// persistence would be worse than the three lines.
+    /// The read is here because two questions need it and neither has a
+    /// repository: "how many children does this parent have, across every
+    /// restart" (the lifetime backstop) and "what is under this task" (the cancel
+    /// fixpoint). Both are three lines of SQL next to the rows they read, which
+    /// is cheaper than inventing persistence in a crate that owns none. There is
+    /// deliberately no matching `UPDATE` here — a durable write belongs to
+    /// `DelegationWriter`, and see [`DelegationCore::rewrite_goal`] for the one
+    /// that is still missing.
     pub(super) fn read_task_tree(&self) -> Result<BTreeMap<TaskId, Option<TaskId>>, StorageError> {
         self.storage.read(|conn| {
             let mut statement = conn

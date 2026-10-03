@@ -1,6 +1,6 @@
-use crate::persistence::agent::task::TaskRepository;
 use super::results::{WorkerResultRepository, WorkerResultRow};
 use super::{Fence, FenceLoss};
+use crate::persistence::agent::task::TaskRepository;
 use crate::persistence::rows::{corrupt, Result};
 use rusqlite::OptionalExtension;
 use std::sync::Arc;
@@ -405,10 +405,7 @@ impl SqliteInbox {
 }
 
 impl TaskEventInbox for SqliteInbox {
-    fn unconsumed(
-        &mut self,
-        batch: u32,
-    ) -> std::result::Result<Vec<InboxEvent>, InboxError> {
+    fn unconsumed(&mut self, batch: u32) -> std::result::Result<Vec<InboxEvent>, InboxError> {
         let rows = self
             .storage
             .read(move |conn| TaskEventInboxRepository.backlog(conn, batch))

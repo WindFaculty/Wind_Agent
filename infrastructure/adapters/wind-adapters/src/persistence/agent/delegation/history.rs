@@ -33,11 +33,7 @@ pub struct TaskAttemptHistoryRepository;
 impl TaskAttemptHistoryRepository {
     /// `false` when `(task_id, generation)` is already recorded: a replayed
     /// write is a no-op, not a duplicate row (0011:222-227).
-    pub fn append(
-        &self,
-        tx: &WriteTx<'_>,
-        row: &AttemptHistoryRow,
-    ) -> Result<bool> {
+    pub fn append(&self, tx: &WriteTx<'_>, row: &AttemptHistoryRow) -> Result<bool> {
         let changed = tx
             .raw()
             .execute(

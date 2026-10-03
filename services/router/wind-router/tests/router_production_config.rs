@@ -69,6 +69,20 @@ fn config() -> RouterConfig {
     serde_json::from_str(CONFIG_JSON).expect("config parses")
 }
 
+#[test]
+fn transport_recovery_is_opt_in_and_requires_openrouter_protocol() {
+    let mut config = config();
+    assert!(!config.dispatch_policy().alternate_stream_on_transient);
+    config.service.dispatch.alternate_stream_on_transient = Some(true);
+    assert!(validate_config(&config)
+        .unwrap_err()
+        .to_string()
+        .contains("requires openrouter"));
+    config.providers[0].protocol = Some("openrouter".into());
+    config.providers[0].scenario = None;
+    assert!(config.dispatch_policy().alternate_stream_on_transient);
+}
+
 fn env() -> BTreeMap<String, String> {
     BTreeMap::from([("SCRIPTED_KEY".to_string(), "test-key".to_string())])
 }

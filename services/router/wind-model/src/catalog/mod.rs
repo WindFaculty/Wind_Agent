@@ -5,6 +5,7 @@
 //! `None`/UNKNOWN: a missing price is never treated as `0 USD`.
 
 pub mod error;
+mod openrouter_ling;
 pub mod static_catalog;
 pub mod target_models;
 

@@ -1,5 +1,5 @@
+use super::{decode, encode, DelegationWriter};
 use crate::persistence::agent::task::TaskRepository;
-use super::{DelegationWriter, decode, encode};
 use crate::persistence::rows::{corrupt, state_parse, Result};
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
@@ -39,7 +39,9 @@ impl TaskGraphCache {
                      ORDER BY s.task_id",
                 )
                 .map_err(StorageError::from)?;
-            let rows = statement.query_map([], map_spec).map_err(StorageError::from)?;
+            let rows = statement
+                .query_map([], map_spec)
+                .map_err(StorageError::from)?;
             for row in rows {
                 let spec = row.map_err(StorageError::from)??;
                 cache.specs.insert(spec.task_id.clone(), spec);
@@ -54,7 +56,9 @@ impl TaskGraphCache {
                      FROM task_edges ORDER BY edge_id",
                 )
                 .map_err(StorageError::from)?;
-            let rows = statement.query_map([], map_edge).map_err(StorageError::from)?;
+            let rows = statement
+                .query_map([], map_edge)
+                .map_err(StorageError::from)?;
             for row in rows {
                 cache.edges.push(row.map_err(StorageError::from)??);
             }
@@ -122,7 +126,9 @@ impl SqliteTaskGraphStore {
                 node
             })
             .collect();
-        Ok(validate(&nodes, &cache.edges, DagLimits::default())?.order().to_vec())
+        Ok(validate(&nodes, &cache.edges, DagLimits::default())?
+            .order()
+            .to_vec())
     }
 
     /// Every `(state, revision)` row in `tasks`, keyed by identity.
@@ -131,53 +137,53 @@ impl SqliteTaskGraphStore {
     /// and the port is graph-shaped, so there is no graph-scoped accessor to
     /// offer. Filter by `tasks()` if that is what you want.
     pub fn all_task_states(&self) -> Result<BTreeMap<TaskId, (TaskState, u64)>> {
-        self.storage
-            .read(|conn| {
-                let mut statement = conn
-                    .raw()
-                    .prepare("SELECT task_id, state, revision FROM tasks ORDER BY task_id")
-                    .map_err(StorageError::from)?;
-                let rows = statement
-                    .query_map([], |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, i64>(2)?,
-                        ))
-                    })
-                    .map_err(StorageError::from)?;
-                let mut out = BTreeMap::new();
-                for row in rows {
-                    let (task_id, state, revision) = row.map_err(StorageError::from)?;
-                    out.insert(
-                        TaskId::new(task_id).map_err(|e| corrupt("task_id", e.to_string()))?,
-                        (
-                            state_parse(state, TaskState::parse, "tasks.state")?,
-                            revision.max(0) as u64,
-                        ),
-                    );
-                }
-                Ok(out)
-            })
+        self.storage.read(|conn| {
+            let mut statement = conn
+                .raw()
+                .prepare("SELECT task_id, state, revision FROM tasks ORDER BY task_id")
+                .map_err(StorageError::from)?;
+            let rows = statement
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                })
+                .map_err(StorageError::from)?;
+            let mut out = BTreeMap::new();
+            for row in rows {
+                let (task_id, state, revision) = row.map_err(StorageError::from)?;
+                out.insert(
+                    TaskId::new(task_id).map_err(|e| corrupt("task_id", e.to_string()))?,
+                    (
+                        state_parse(state, TaskState::parse, "tasks.state")?,
+                        revision.max(0) as u64,
+                    ),
+                );
+            }
+            Ok(out)
+        })
     }
 
     fn ensure_loaded(&self) {
-        self.cache.get_or_init(|| match self.storage.read(TaskGraphCache::load) {
-            Ok(cache) => cache,
-            Err(error) => {
-                // The port has no error channel on a read accessor, so a failed
-                // load is logged in full and answered with an empty graph. It
-                // is the fail-closed direction (nothing is claimed to exist)
-                // and it is loud, not silent.
-                tracing::error!(
-                    component = "wind-adapters",
-                    event = "delegation.graph_load_failed",
-                    error = %error,
-                    "task graph read failed; reporting an empty graph"
-                );
-                TaskGraphCache::default()
-            }
-        });
+        self.cache
+            .get_or_init(|| match self.storage.read(TaskGraphCache::load) {
+                Ok(cache) => cache,
+                Err(error) => {
+                    // The port has no error channel on a read accessor, so a failed
+                    // load is logged in full and answered with an empty graph. It
+                    // is the fail-closed direction (nothing is claimed to exist)
+                    // and it is loud, not silent.
+                    tracing::error!(
+                        component = "wind-adapters",
+                        event = "delegation.graph_load_failed",
+                        error = %error,
+                        "task graph read failed; reporting an empty graph"
+                    );
+                    TaskGraphCache::default()
+                }
+            });
     }
 
     /// Take the cache out so a write can replace it, then put it back. The
@@ -224,7 +230,10 @@ impl TaskGraphStore for SqliteTaskGraphStore {
 
     fn edges(&self) -> Vec<TaskEdge> {
         self.ensure_loaded();
-        self.cache.get().map(|c| c.edges.clone()).unwrap_or_default()
+        self.cache
+            .get()
+            .map(|c| c.edges.clone())
+            .unwrap_or_default()
     }
 
     fn put_assignment(&mut self, assignment: &Assignment) -> std::result::Result<(), StoreError> {
@@ -354,7 +363,9 @@ fn map_spec(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<TaskSpec>> {
             session_id: SessionId::new(session_id)
                 .map_err(|e| corrupt("session_id", e.to_string()))?,
             parent_id: parent_task_id
-                .map(|value| TaskId::new(value).map_err(|e| corrupt("parent_task_id", e.to_string())))
+                .map(|value| {
+                    TaskId::new(value).map_err(|e| corrupt("parent_task_id", e.to_string()))
+                })
                 .transpose()?,
             goal,
             constraints: decode(&constraints, "task_specs.constraints")?,

@@ -119,6 +119,15 @@ dual budget caps total attempts and per-key attempts; a saturated bounded queue
 is shed at admission (`SubmitOutcome::Rejected` -> HTTP 503) before a runner is
 spawned.
 
+Tùy chọn `service.dispatch.alternate_stream_on_transient` chỉ áp dụng cho
+provider protocol `openrouter`. Sau lỗi transient có HTTP status trước commitment,
+runner thay đổi `provider_options.stream` cho attempt tiếp theo: SSE → JSON buffered
+→ SSE. Cùng logical request giữ nguyên model, messages, tools, generation và hash
+payload đã submit. Adapter JSON kiểm tra envelope và tool arguments trước khi emit
+event; tool index và usage được giữ nguyên qua canonical stream. Không phát lại
+stream committed, không retry kết quả transport không xác định; không tăng budget
+và không đổi key để vượt quota. Test: `tests/router_transport_recovery.rs`.
+
 ## Credential pool internals
 
 `CredentialPool` is an `Arc`-shared, `Mutex`-guarded map of per-key and
