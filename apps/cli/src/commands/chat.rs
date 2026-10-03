@@ -3,6 +3,10 @@
 //!
 //! The CLI is a thin client: it builds commands, streams canonical model
 //! events to the terminal and never touches storage, providers or credentials.
+//!
+//! Two responsibilities live next door: `chat_session` resolves which session a
+//! turn runs under, and `chat_outcome` renders a finished turn for the human,
+//! for `--json` and as an exit code.
 
 use crate::exit;
 use crate::runtime_support::{
@@ -19,9 +23,16 @@ use super::run_control::{
 };
 use wind_runtime::{
     AppError, CancelToken, CancelTurnOutcome, CommandReceipt, ConsumeOutcome, GatewayConsumer,
-    ModelStreamEvent, ProviderError, SessionId, SessionState, TurnId, TurnOutcome, TurnRunReport,
-    TurnState, WindRuntime,
+    ModelStreamEvent, ProviderError, SessionId, TurnId, WindRuntime,
 };
+
+use super::chat_outcome::{exit_for_turn, print_run_footer};
+
+// Re-exported so the two paths that are part of the crate's surface keep
+// resolving: `tooling.rs` calls `chat::ensure_session`, and
+// `apps/cli/tests/p29_session_recovery_ux.rs` imports `chat::read_resume_choice`.
+pub(crate) use super::chat_session::ensure_session;
+pub use super::chat_session::read_resume_choice;
 
 /// Terminal renderer for canonical stream events.
 pub(crate) struct CliConsumer {
@@ -110,205 +121,11 @@ impl GatewayConsumer for CliConsumer {
     }
 }
 
-fn fail(json_output: bool, error: &AppError) -> i32 {
+pub(super) fn fail(json_output: bool, error: &AppError) -> i32 {
     crate::runtime_support::report_error(json_output, error)
 }
 
-/// Resolve or create an ACTIVE session for chat/run.
-///
-/// With no explicit `requested` session, a previous session in the resolved
-/// workspace is offered for resume when `allow_resume` is set and a human is
-/// attached to stdin (`wind_agent_v4.md`, PHASE 10). Machine mode (`--json`) and
-/// piped runners keep the deterministic create+start behavior.
-pub(crate) fn ensure_session(
-    runtime: &WindRuntime,
-    args: &RuntimeArgs,
-    requested: Option<&str>,
-    allow_resume: bool,
-) -> Result<SessionId, i32> {
-    if let Some(raw) = requested {
-        return attach_requested_session(runtime, args, raw);
-    }
-    if allow_resume && !args.json && std::io::stdin().is_terminal() {
-        if let Some(candidate) = previous_session(runtime, args)? {
-            let state = match runtime.sessions.show(&candidate) {
-                Ok(view) => view.state,
-                Err(error) => return Err(fail(args.json, &error)),
-            };
-            let stdin = std::io::stdin();
-            let mut input = stdin.lock();
-            let mut output = std::io::stdout();
-            if read_resume_choice(&candidate, &mut input, &mut output) {
-                return attach_previous_session(runtime, args, &candidate, state);
-            }
-        }
-    }
-    create_session(runtime, args)
-}
-
-/// Attach to an explicitly requested session.
-fn attach_requested_session(
-    runtime: &WindRuntime,
-    args: &RuntimeArgs,
-    raw: &str,
-) -> Result<SessionId, i32> {
-    let session_id = match SessionId::new(raw) {
-        Ok(id) => id,
-        Err(error) => {
-            eprintln!("[fail] invalid session id: {error}");
-            return Err(exit::INVALID);
-        }
-    };
-    let view = match runtime.sessions.show(&session_id) {
-        Ok(view) => view,
-        Err(error) => return Err(fail(args.json, &error)),
-    };
-    match view.state {
-        SessionState::Active => Ok(session_id),
-        SessionState::Created => match runtime.sessions.start(&session_id, None) {
-            Ok(receipt) => {
-                if exit_for_receipt(&receipt) != exit::OK {
-                    print_receipt(args.json, "session.start", &receipt);
-                    return Err(exit_for_receipt(&receipt));
-                }
-                Ok(session_id)
-            }
-            Err(error) => Err(fail(args.json, &error)),
-        },
-        other => {
-            eprintln!(
-                "[fail] session {} is {}; chat requires ACTIVE (resume it first)",
-                session_id, other
-            );
-            Err(exit::CONFLICT)
-        }
-    }
-}
-
-/// Most recent non-terminal session belonging to the resolved workspace, if
-/// any. `list(false)` is ordered oldest-first, so the last match is the
-/// freshest and becomes the resume candidate.
-fn previous_session(runtime: &WindRuntime, args: &RuntimeArgs) -> Result<Option<SessionId>, i32> {
-    let resolved = match runtime.sessions.ensure_workspace(&args.workspace_root) {
-        Ok(resolved) => resolved,
-        Err(error) => return Err(fail(args.json, &error)),
-    };
-    let sessions = match runtime.sessions.list(false) {
-        Ok(sessions) => sessions,
-        Err(error) => return Err(fail(args.json, &error)),
-    };
-    Ok(sessions
-        .into_iter()
-        .rfind(|session| {
-            session.workspace_id == resolved.workspace_id
-                && matches!(
-                    session.state,
-                    SessionState::Active | SessionState::Paused | SessionState::Created
-                )
-        })
-        .map(|session| session.session_id))
-}
-
-/// Attach to a previously detected session: PAUSED resumes, CREATED starts and
-/// ACTIVE is already usable. Never replays a tool operation.
-fn attach_previous_session(
-    runtime: &WindRuntime,
-    args: &RuntimeArgs,
-    session_id: &SessionId,
-    state: SessionState,
-) -> Result<SessionId, i32> {
-    let (label, receipt) = match state {
-        SessionState::Paused => ("session.resume", runtime.sessions.resume(session_id, None)),
-        SessionState::Created => ("session.start", runtime.sessions.start(session_id, None)),
-        SessionState::Active => {
-            if !args.json {
-                eprintln!("[session] {session_id} (resumed)");
-            }
-            return Ok(session_id.clone());
-        }
-        other => {
-            eprintln!("[fail] session {session_id} is {other}; cannot resume");
-            return Err(exit::CONFLICT);
-        }
-    };
-    match receipt {
-        Ok(receipt) => {
-            if exit_for_receipt(&receipt) != exit::OK {
-                print_receipt(args.json, label, &receipt);
-                return Err(exit_for_receipt(&receipt));
-            }
-            if !args.json {
-                eprintln!("[session] {session_id} (resumed)");
-            }
-            Ok(session_id.clone())
-        }
-        Err(error) => Err(fail(args.json, &error)),
-    }
-}
-
-/// Ask whether to resume a detected previous session. Accepts `Y`, `y`, `yes`
-/// or an empty answer (Enter); EOF and anything else decline. The renderer is
-/// separated from the runtime so the interactive contract is testable without a
-/// real TTY.
-pub fn read_resume_choice<R: BufRead, W: Write>(
-    session_id: &SessionId,
-    input: &mut R,
-    output: &mut W,
-) -> bool {
-    let _ = writeln!(output, "Previous session found ({session_id}).");
-    let _ = writeln!(output);
-    let _ = writeln!(output, "Resume? [Y/n]");
-    let _ = output.flush();
-    let mut answer = String::new();
-    match input.read_line(&mut answer) {
-        Ok(0) | Err(_) => false,
-        Ok(_) => matches!(
-            answer.trim().to_ascii_lowercase().as_str(),
-            "" | "y" | "yes"
-        ),
-    }
-}
-
-/// Create and start a brand-new session, preserving the canonical machine
-/// behavior when no previous session is adopted.
-fn create_session(runtime: &WindRuntime, args: &RuntimeArgs) -> Result<SessionId, i32> {
-    let receipt = match runtime
-        .sessions
-        .create_for_workspace(&args.workspace_root, "new", None)
-    {
-        Ok(receipt) => receipt,
-        Err(error) => return Err(fail(args.json, &error)),
-    };
-    let session_raw = receipt
-        .result
-        .as_ref()
-        .and_then(|value| value.get("session_id"))
-        .and_then(|value| value.as_str())
-        .unwrap_or_default()
-        .to_string();
-    let session_id = match SessionId::new(&session_raw) {
-        Ok(id) => id,
-        Err(error) => {
-            eprintln!("[fail] session.create returned an invalid id: {error}");
-            return Err(exit::INTERNAL);
-        }
-    };
-    match runtime.sessions.start(&session_id, None) {
-        Ok(receipt) => {
-            if exit_for_receipt(&receipt) != exit::OK {
-                print_receipt(args.json, "session.start", &receipt);
-                return Err(exit_for_receipt(&receipt));
-            }
-            if !args.json {
-                eprintln!("[session] {session_id} (ACTIVE)");
-            }
-            Ok(session_id)
-        }
-        Err(error) => Err(fail(args.json, &error)),
-    }
-}
-
-fn print_receipt(json_output: bool, label: &str, receipt: &CommandReceipt) {
+pub(super) fn print_receipt(json_output: bool, label: &str, receipt: &CommandReceipt) {
     if json_output {
         println!(
             "{}",
@@ -317,188 +134,6 @@ fn print_receipt(json_output: bool, label: &str, receipt: &CommandReceipt) {
         return;
     }
     println!("[{label}] {:?}", receipt.disposition);
-}
-
-fn print_run_footer(report: &TurnRunReport, json_output: bool) {
-    if json_output {
-        let value = run_report_json(report);
-        print_json(true, &value);
-        return;
-    }
-    match &report.outcome {
-        TurnOutcome::Completed {
-            request_id,
-            finish_reason,
-            committed,
-            ..
-        } => {
-            let usage = &report.usage;
-            println!();
-            println!(
-                "[done] turn={} request={} model={} provider={} finish={} committed={}",
-                report.turn_id,
-                request_id,
-                report.model_id,
-                report.provider,
-                finish_reason,
-                committed
-            );
-            println!(
-                "[usage] input={} output={} total={} reasoning={} cost={}",
-                option_display(usage.input_tokens),
-                option_display(usage.output_tokens),
-                option_display(usage.total_tokens),
-                option_display(usage.reasoning_tokens),
-                usage
-                    .cost_usd
-                    .map(|value| format!("{value:.6} USD"))
-                    .unwrap_or_else(|| "UNKNOWN".to_string()),
-            );
-        }
-        TurnOutcome::Cancelled {
-            request_id,
-            committed,
-            ..
-        } => {
-            println!();
-            eprintln!(
-                "[cancelled] turn={} request={request_id} committed={committed}",
-                report.turn_id
-            );
-        }
-        TurnOutcome::Aborted {
-            request_id,
-            terminal_state,
-            committed,
-            ..
-        } => {
-            // P2.4: a third tone, and deliberately not the failure tone. The
-            // model answered and the answer was fine; the turn had already left
-            // by the time it came back. Printing `[failed]` here would blame the
-            // request for something the request did not do, and printing
-            // `[cancelled]` would blame the canceller for something they did
-            // not do either.
-            println!();
-            eprintln!(
-                "[aborted] turn={} request={request_id} terminal_state={} committed={committed}",
-                report.turn_id,
-                terminal_state.as_str(),
-            );
-            eprintln!(
-                "The turn reached {} before this answer could be recorded, so nothing was saved.",
-                terminal_state.as_str(),
-            );
-        }
-        TurnOutcome::Failed {
-            request_id,
-            error_kind,
-            error_code,
-            message_safe,
-            committed,
-            ..
-        } => {
-            println!();
-            eprintln!(
-                "[failed] turn={} request={request_id} kind={error_kind} code={error_code} committed={committed}: {message_safe}",
-                report.turn_id
-            );
-        }
-    }
-}
-
-fn run_report_json(report: &TurnRunReport) -> Value {
-    let outcome = match &report.outcome {
-        TurnOutcome::Completed {
-            request_id,
-            message_id,
-            finish_reason,
-            committed,
-            output,
-        } => json!({
-            "status": "COMPLETED",
-            "request_id": request_id,
-            "message_id": message_id,
-            "finish_reason": finish_reason,
-            "committed": committed,
-            "output": output,
-        }),
-        TurnOutcome::Cancelled {
-            request_id,
-            partial_text,
-            committed,
-        } => json!({
-            "status": "CANCELLED",
-            "request_id": request_id,
-            "partial_text": partial_text,
-            "committed": committed,
-        }),
-        TurnOutcome::Aborted {
-            request_id,
-            terminal_state,
-            partial_text,
-            committed,
-            elapsed_ms,
-        } => json!({
-            // P2.4: `ABORTED` is not a value `FAILED` was already using, so a
-            // machine consumer can tell "the request failed" from "the turn was
-            // gone" without parsing a message string.
-            "status": "ABORTED",
-            "request_id": request_id,
-            "terminal_state": terminal_state.as_str(),
-            "partial_text": partial_text,
-            "elapsed_ms": elapsed_ms,
-            "committed": committed,
-        }),
-        TurnOutcome::Failed {
-            request_id,
-            error_kind,
-            error_code,
-            message_safe,
-            partial_text,
-            committed,
-            elapsed_ms,
-        } => json!({
-            "status": "FAILED",
-            "request_id": request_id,
-            "error_kind": error_kind,
-            "error_code": error_code,
-            "message_safe": message_safe,
-            "partial_text": partial_text,
-            "elapsed_ms": elapsed_ms,
-            "committed": committed,
-        }),
-    };
-    json!({
-        "turn_id": report.turn_id.as_str(),
-        "model_id": report.model_id,
-        "provider": report.provider,
-        "provider_instance": report.instance_id,
-        "outcome": outcome,
-        "usage": report.usage,
-        "attempts": report.attempts,
-        "estimated_input_tokens": report.estimated_input_tokens,
-        "dropped_history": report.dropped_history,
-        "duration_ms": report.duration_ms,
-    })
-}
-
-fn exit_for_turn(report: &TurnRunReport) -> i32 {
-    match report.outcome {
-        TurnOutcome::Completed { .. } => exit::OK,
-        TurnOutcome::Cancelled { .. } => exit::CANCELLED,
-        // P2.4: no new exit code. `docs/contracts/errors.md` §4 freezes the
-        // mapping at P30 and 70 is reserved for "everything else", which would
-        // file a perfectly healthy answer next to a crash. The turn's own
-        // terminal state already names the situation, so dispatch on it: a
-        // turn cancelled out from under the stream is a cancellation (12); a
-        // turn another writer already finished is a conflict (14), the same
-        // family `TURN_ALREADY_ACTIVE` and `VERSION_CONFLICT` sit in.
-        TurnOutcome::Aborted { terminal_state, .. } => match terminal_state {
-            TurnState::Cancelled => exit::CANCELLED,
-            _ => exit::CONFLICT,
-        },
-        TurnOutcome::Failed { .. } => exit::INTERNAL,
-    }
 }
 
 /// `wind run "<prompt>"`.

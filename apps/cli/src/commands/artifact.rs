@@ -117,6 +117,11 @@ pub fn run(args: RuntimeArgs, command: ArtifactCommand) -> i32 {
         }
         ArtifactCommand::Scan => match runtime.artifacts.scan_orphans() {
             Ok(report) => {
+                // Counted before the report is serialized: `json!` below takes
+                // the two vectors, so the totals are read first rather than
+                // afterwards off a moved-from report.
+                let hash_mismatches = report.hash_mismatches.len();
+                let metadata_unresolved = report.metadata_unresolved.len();
                 let value = json!({
                     "metadata_unresolved": report.metadata_unresolved,
                     "hash_mismatches": report.hash_mismatches,
@@ -126,6 +131,23 @@ pub fn run(args: RuntimeArgs, command: ArtifactCommand) -> i32 {
                     "unresolved_orphans": report.unresolved_orphans,
                 });
                 println!("{}", serde_json::to_string_pretty(&value).unwrap());
+                // A scan that found corrupted bytes is a FAILED scan, not a clean
+                // one. `expected_hash` is the artifact's own recorded content
+                // hash and `hash_mismatches` lists every artifact whose bytes no
+                // longer hash to it; `metadata_unresolved` lists rows whose file
+                // is gone entirely. Both are integrity errors (the store's own
+                // contract says "never healthy"), and both are what
+                // startup recovery logs as `recovery.integrity_warning`. Printing
+                // them and still exiting 0 let any gate that keys on the exit
+                // code -- a health check, a CI step, a script -- read corruption
+                // as success. Report the failure in the status too.
+                if hash_mismatches > 0 || metadata_unresolved > 0 {
+                    eprintln!(
+                        "[fail] artifact integrity errors: {hash_mismatches} hash mismatch(es), \
+                         {metadata_unresolved} unresolved metadata row(s)"
+                    );
+                    return exit::INTERNAL;
+                }
                 exit::OK
             }
             Err(error) => fail(args.json, &error),

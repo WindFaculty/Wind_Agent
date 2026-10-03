@@ -34,17 +34,27 @@ cargo test -p <crate> --locked -- --test-threads=1
 
 **Luôn kèm `--test-threads=1`.** Nhiều test trong repo này đụng hệ thống (spawn tiến trình editor, registry, port). Chạy song song gây tranh và flake.
 
-**Cạm bẫy: `-p` không chạy system test.** Cả 30 `[[test]]` trong
-`runtime/wind-runtime/Cargo.toml` đều mang `required-features = ["system-gates"]`,
-nên `cargo test -p wind-runtime --locked` biên dịch **0** test — nó xanh ngay
-lập tức vì không có gì để chạy. Muốn chạy phải thêm feature:
+**Cạm bẫy: `-p` trần bỏ sót toàn bộ suite `system`.** Cả 30 `[[test]]` khai
+tường minh trong `runtime/wind-runtime/Cargo.toml` đều mang
+`required-features = ["system-gates"]` và đều trỏ `path` ra `tests/system/`.
+Lệnh không có feature sẽ không dựng một binary nào trong số đó:
 
 ```text
 cargo test -p wind-runtime --locked --features system-gates -- --test-threads=1
 ```
 
-`scripts/test.ps1` dùng `--all-features` nên script đúng; lệnh `-p` ở trên thì
-chỉ đúng với crate không có test gated.
+**Nhưng đừng kết luận ngược lại rằng lệnh trần không có test gì để chạy.**
+Cây không khai `autotests = false`, nên cargo vẫn tự dò `tests/*.rs`: 18 file
+tự phát hiện, **143** test, không gate. Đo trên `fd43bc0`:
+
+```text
+cargo test -p wind-runtime --locked -- --list | grep -c ": test$"   →  213
+```
+
+213 là tổng của integration tự động + unit test trong `src/`. Hệ quả thực tế:
+`cargo test -p wind-runtime --locked` xanh **không phải** vì rỗng — nó im lặng
+bỏ qua 30 suite `system`. Đừng đọc kết quả lệnh trần là "pass".
+`scripts/test.ps1` dùng `--all-features` nên script chạy đủ.
 
 Windows: pipe có bộ đệm 64 KiB. Tiến trình con ghi vượt ngưỡng sẽ kẹt nếu cha không đọc song song — đây là lỗi thật đã xảy ra, không phải giả định.
 

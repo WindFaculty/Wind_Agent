@@ -8,6 +8,7 @@ publish.workspace = true
 description = "P01 architecture guardrails: dependency direction, forbidden imports, cycles, file size, module boundaries and public surface."
 
 [dependencies]
+toml.workspace = true
 wind-cli.workspace = true
 
 [[test]]
@@ -37,3 +38,7 @@ path = "../../public_surface.rs"
 [[test]]
 name = "ai_navigation"
 path = "../../ai_navigation.rs"
+
+[[test]]
+name = "wiring"
+path = "../../wiring.rs"

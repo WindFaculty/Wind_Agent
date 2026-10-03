@@ -79,9 +79,9 @@ fn tool(
     verification: VerificationSpec,
     idempotency: IdempotencySpec,
 ) -> ToolDefinition {
-    let resource = if name.contains("save_document") {
-        ResourceRequirement::new("document_file", "{{path}}", resource_scope)
-    } else if name.contains("reopen_verify") {
+    // `save_document` and `reopen_verify` both act on the document file and
+    // declare the same resource; only the desktop-wide tools need the app.
+    let resource = if name.contains("save_document") || name.contains("reopen_verify") {
         ResourceRequirement::new("document_file", "{{path}}", resource_scope)
     } else {
         ResourceRequirement::new("desktop", "fixture-app", resource_scope)

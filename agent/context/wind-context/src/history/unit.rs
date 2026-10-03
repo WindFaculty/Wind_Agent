@@ -713,7 +713,7 @@ mod tests {
             session.len()
         );
         assert!(
-            units.len() >= 1 && units.len() <= 3,
+            !units.is_empty() && units.len() <= 3,
             "dropping is all-or-nothing per unit, got {}",
             units.len()
         );

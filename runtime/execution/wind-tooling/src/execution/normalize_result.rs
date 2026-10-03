@@ -228,8 +228,8 @@ mod tests {
         assert_eq!(take_escaped_prefix(&text, 10).len(), 10);
         assert_eq!(take_escaped_suffix(&text, 10).len(), 10);
         // A quote costs two escaped bytes, so 5 of them fit a budget of 10.
-        assert_eq!(take_escaped_prefix(&"\"\"\"\"\"\"", 10).len(), 5);
-        assert_eq!(take_escaped_prefix(&"\"\"\"\"\"\"", 11).len(), 5);
+        assert_eq!(take_escaped_prefix("\"\"\"\"\"\"", 10).len(), 5);
+        assert_eq!(take_escaped_prefix("\"\"\"\"\"\"", 11).len(), 5);
     }
 
     #[test]

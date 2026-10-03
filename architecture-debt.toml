@@ -56,12 +56,6 @@ version = 1
 # ---------------------------------------------------------------------------
 
 [[file_size_debt]]
-path = "services/router/wind-model/src/catalog/static_catalog.rs"
-baseline_loc = 946
-reason = "Hand-written built-in model catalog plus its validate() invariants. Over the 1000 ceiling once the catalog grew, so this entry is what keeps file_size.rs passing; it is a ceiling the file may only shrink from. Split by catalog section (providers / free tier / paid tier / validate) when it next has to grow."
-remove_by_phase = "P15"
-
-[[file_size_debt]]
 path = "services/router/wind-model/src/routing/health.rs"
 baseline_loc = 802
 reason = "Circuit-breaker tracker, cooldown clock and ProviderHealthStore contract. In the 701-1000 warning band, so file_size.rs only warns; this entry makes it a ceiling. The store implementation already lives in health/store.rs."
@@ -101,3 +95,114 @@ remove_by_phase = "P15"
 # Public surface debt (glob re-exports across crates, hostile types in public
 # API). P13: no entries (the workspace is clean for these rules).
 # ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Production wiring debt (P14).
+#
+# A workspace member that compiles into the release but that no other member
+# depends on for production is unreachable at runtime. Checked by
+# `tests/architecture/wiring.rs`, which reads this section.
+#
+# Counted as production: `[dependencies]`, `[build-dependencies]` and their
+# `[target.'cfg(...)'.dependencies]` forms. NOT counted: `[dev-dependencies]`
+# at any level — a crate only tests can reach is still unreachable in a
+# shipped binary.
+#
+# Measured 2026-10-03 on fd43bc0: 13 crates, 29 986 LOC of production source
+# with no production caller. Entries fall into three kinds, and the reason
+# field says which:
+#
+#   * real debt    — the 8 `wind-integration-*` adapters (19 295 LOC). They
+#                    are built, linted and reviewed every change, and no
+#                    shipped binary can reach them. Either wire them into the
+#                    composition root or drop them.
+#   * entry points — `wind-supervisor`, `wind-desktop-app`, `wind-host`. A
+#                    binary crate has no dependent by construction, so these
+#                    are permanent structural exceptions, not debt. They are
+#                    recorded rather than special-cased so the allowlist stays
+#                    a readable inventory.
+#   * dev-only     — `wind-fixtures`, `wind-architecture-tests`. Test support
+#                    crates reachable only through `[dev-dependencies]`.
+#
+# `remove_by_phase` is required by the schema on every entry. For the two
+# structural groups it is nominal — nothing to remove — and the deadline that
+# actually applies is the `reason` text.
+# ---------------------------------------------------------------------------
+
+[[wiring_debt]]
+crate_name = "wind-integration-unreal"
+loc = 4428
+reason = "REAL DEBT. Unreal adapter; no member depends on it for production, so nothing can reach it at runtime. Wire it into the composition root or delete it."
+remove_by_phase = "P15"
+
+[[wiring_debt]]
+crate_name = "wind-integration-unity"
+loc = 3963
+reason = "REAL DEBT. Unity adapter; no member depends on it for production. It is a dev-dependency of wind-runtime only, which does not make it reachable from a shipped binary."
+remove_by_phase = "P15"
+
+[[wiring_debt]]
+crate_name = "wind-integration-resolve"
+loc = 3554
+reason = "REAL DEBT. DaVinci Resolve adapter; no production caller."
+remove_by_phase = "P15"
+
+[[wiring_debt]]
+crate_name = "wind-integration-research"
+loc = 2191
+reason = "REAL DEBT. Research adapter; no production caller."
+remove_by_phase = "P15"
+
+[[wiring_debt]]
+crate_name = "wind-integration-browser"
+loc = 1631
+reason = "REAL DEBT. Browser adapter; no production caller."
+remove_by_phase = "P15"
+
+[[wiring_debt]]
+crate_name = "wind-integration-desktop"
+loc = 1621
+reason = "REAL DEBT. Desktop-control adapter; no production caller."
+remove_by_phase = "P15"
+
+[[wiring_debt]]
+crate_name = "wind-integration-vscode"
+loc = 1396
+reason = "REAL DEBT. VS Code adapter; no production caller."
+remove_by_phase = "P15"
+
+[[wiring_debt]]
+crate_name = "wind-integration-mcp"
+loc = 512
+reason = "REAL DEBT. MCP adapter; no production caller."
+remove_by_phase = "P15"
+
+[[wiring_debt]]
+crate_name = "wind-supervisor"
+loc = 5257
+reason = "ENTRY POINT, not debt. A binary crate has no dependent by construction; this is the supervisor executable."
+remove_by_phase = "P15"
+
+[[wiring_debt]]
+crate_name = "wind-desktop-app"
+loc = 3952
+reason = "ENTRY POINT, not debt. Binary crate; reachable as a process, not as a dependency."
+remove_by_phase = "P15"
+
+[[wiring_debt]]
+crate_name = "wind-host"
+loc = 490
+reason = "ENTRY POINT, not debt. Binary crate hosting the plugin RPC surface; launched as a process."
+remove_by_phase = "P15"
+
+[[wiring_debt]]
+crate_name = "wind-fixtures"
+loc = 824
+reason = "DEV-ONLY. Test-support crate; a dev-dependency of wind-runtime. Reachable from tests, which is its purpose, so it is deliberately not production-wired."
+remove_by_phase = "P15"
+
+[[wiring_debt]]
+crate_name = "wind-architecture-tests"
+loc = 167
+reason = "DEV-ONLY. The P01/P14 gate crate itself; reached only by `cargo test -p wind-architecture-tests`."
+remove_by_phase = "P15"

@@ -69,5 +69,14 @@ node_modules/
 /%SystemDrive%/
 /.livetmp/
 /debug.log
+# Not root-anchored: a crate-local debug.log was reaching the index because
+# the rule above only matches `/debug.log`.
+debug.log
 /artifacts/product-completion/
 /artifacts/feature-validation/
+
+# Build output that lands inside the audit tree when a probe is compiled in
+# place. The .rs source is worth keeping as evidence; the artifacts it produces
+# are regenerable and the .pdb alone is 4 MB.
+audit/**/*.exe
+audit/**/*.pdb

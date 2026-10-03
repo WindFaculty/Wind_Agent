@@ -18,7 +18,7 @@ use std::process::Command;
 mod debt;
 pub use debt::{
     DebtFile, DependencyDebt, FileSizeDebt, ForbiddenImportDebt, ModuleBoundaryDebt,
-    PublicSurfaceDebt,
+    PublicSurfaceDebt, WiringDebt,
 };
 
 pub struct DepsArgs {

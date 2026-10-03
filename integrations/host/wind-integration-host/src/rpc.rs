@@ -71,7 +71,7 @@ impl PluginRpcClient {
     /// Ask the plugin for its contract surface. Every tool definition is
     /// validated and the handshake is negotiated before anything is registered.
     pub fn describe(&mut self) -> Result<(IntegrationHandshake, Vec<ToolDefinition>), PluginError> {
-        let reply = self.call(|correlation| RpcMessage::describe(correlation))?;
+        let reply = self.call(RpcMessage::describe)?;
         match reply {
             RpcReply::Description {
                 handshake, tools, ..
@@ -120,7 +120,7 @@ impl PluginRpcClient {
 
     /// Health probe. Never mutates external state.
     pub fn health(&mut self) -> Result<(wind_integration_sdk::Health, String), PluginError> {
-        let reply = self.call(|correlation| RpcMessage::health(correlation))?;
+        let reply = self.call(RpcMessage::health)?;
         match reply {
             RpcReply::Health { health, detail, .. } => Ok((health, detail)),
             other => Err(unexpected("health", &other)),
@@ -129,7 +129,7 @@ impl PluginRpcClient {
 
     /// Best-effort graceful shutdown; the process is always stopped afterwards.
     pub fn shutdown(&mut self) {
-        let _ = self.call(|correlation| RpcMessage::shutdown(correlation));
+        let _ = self.call(RpcMessage::shutdown);
         self.stop();
     }
 

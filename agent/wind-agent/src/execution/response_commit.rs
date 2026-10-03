@@ -7,7 +7,7 @@ use crate::domain::state::{TurnPhase, TurnState};
 use crate::domain::turn_state::TransitionIntent;
 use crate::error::AgentError;
 use crate::events::{payload, EventPointer, EventSpec};
-use crate::execution::execute_turn::{TurnOutcome, TurnRunReport};
+use crate::execution::execute_turn::{StreamObservation, TurnOutcome, TurnRunReport};
 use crate::execution::execution_context::TurnStepContext;
 use crate::execution::model_step::ModelStepPlan;
 use crate::execution::transition::{completion_action, CompletionAction};
@@ -17,8 +17,8 @@ use crate::ports::turn_repository::{
     CompleteResponseRequest, ModelToolCall, RequestRoute, TurnMessage, UsageRecord,
 };
 use serde_json::json;
-use std::time::{Duration, Instant};
-use wind_kernel::{ErrorCode, RuntimeError, Timestamp, TurnId};
+use std::time::Instant;
+use wind_kernel::{ErrorCode, RuntimeError, TurnId};
 use wind_model::domain::{ContentBlock, ModelResponse, ToolCallStatus};
 
 impl AgentRuntime {
@@ -27,12 +27,15 @@ impl AgentRuntime {
         plan: &ModelStepPlan,
         context: &TurnStepContext,
         outcome: ModelOutcome,
-        partial_text: String,
-        first_token_at: Option<Timestamp>,
-        time_to_first_token: Option<Duration>,
+        observation: StreamObservation,
         mut report_events: Vec<EventPointer>,
         started: Instant,
     ) -> Result<TurnRunReport, AgentError> {
+        let StreamObservation {
+            partial_text,
+            first_token_at,
+            time_to_first_token,
+        } = observation;
         let response = outcome.response;
         let committed = response.commitment.is_committed();
         let finish_reason = response.finish_reason.as_str().to_string();

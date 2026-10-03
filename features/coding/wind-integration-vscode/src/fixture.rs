@@ -42,9 +42,11 @@ fn normalize(path: &Path) -> Option<PathBuf> {
 
 fn offset_of(content: &str, position: Position) -> usize {
     let mut offset = 0usize;
-    let mut line = 0u32;
-    for text in content.split_inclusive('\n') {
-        if line == position.line {
+    // `enumerate` replaces the hand-rolled line counter: the iterator index is
+    // the line number. `position.line` widens to `usize`, so the comparison is
+    // the same test the `u32` counter performed.
+    for (line, text) in content.split_inclusive('\n').enumerate() {
+        if line == position.line as usize {
             return offset
                 + text
                     .char_indices()
@@ -53,7 +55,6 @@ fn offset_of(content: &str, position: Position) -> usize {
                     .unwrap_or(text.len());
         }
         offset += text.len();
-        line += 1;
     }
     content.len()
 }

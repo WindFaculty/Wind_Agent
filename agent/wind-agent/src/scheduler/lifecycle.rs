@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn a_claimed_success_settles_budget_but_a_lost_worker_does_not() {
         let task = TaskId::new("tsk_1").unwrap();
-        assert!(decide_worker_death(&task, &policy(2), 1, false).settle_budget == false);
+        assert!(!decide_worker_death(&task, &policy(2), 1, false).settle_budget);
         assert!(!decide(&result(WorkerStatus::Failed), &policy(2), 1, false).settle_budget);
     }
 }

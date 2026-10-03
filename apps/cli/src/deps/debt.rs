@@ -20,6 +20,24 @@ pub struct DebtFile {
     pub module_boundary_debt: Vec<ModuleBoundaryDebt>,
     #[serde(default)]
     pub public_surface_debt: Vec<PublicSurfaceDebt>,
+    #[serde(default)]
+    pub wiring_debt: Vec<WiringDebt>,
+}
+
+/// A workspace crate with no production caller.
+///
+/// Recorded so `tests/architecture/wiring.rs` can tell genuine unwired code
+/// from code that is reachable: the allowlist records the exception, the gate
+/// fails on anything new and on any entry that stopped being an exception.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WiringDebt {
+    pub crate_name: String,
+    #[serde(default)]
+    pub loc: usize,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub remove_by_phase: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -122,6 +140,13 @@ impl DebtFile {
             (
                 "public_surface_debt",
                 self.public_surface_debt
+                    .iter()
+                    .map(|entry| (&entry.reason, &entry.remove_by_phase))
+                    .collect(),
+            ),
+            (
+                "wiring_debt",
+                self.wiring_debt
                     .iter()
                     .map(|entry| (&entry.reason, &entry.remove_by_phase))
                     .collect(),

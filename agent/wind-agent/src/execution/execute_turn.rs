@@ -16,9 +16,22 @@ use crate::events::EventPointer;
 use crate::facade::AgentRuntime;
 use crate::ports::context_port::ContextStepState;
 use crate::ports::model_port::{AttemptSummary, ModelStreamConsumer};
-use std::time::Instant;
-use wind_kernel::{CorrelationId, TurnId};
+use std::time::{Duration, Instant};
+use wind_kernel::{CorrelationId, Timestamp, TurnId};
 use wind_model::domain::{CancelToken, RequestTimeouts, ToolSchema, Usage};
+
+/// What the stream observed before the turn committed its terminal outcome.
+///
+/// Grouped because these three travel together from `stream_model_step` to
+/// exactly one of the two commit paths and are never mixed or defaulted
+/// independently. The failed path drops `time_to_first_token` (a dead request
+/// reports no latency) but still needs the partial text and the first-token
+/// stamp it did reach.
+pub(crate) struct StreamObservation {
+    pub(crate) partial_text: String,
+    pub(crate) first_token_at: Option<Timestamp>,
+    pub(crate) time_to_first_token: Option<Duration>,
+}
 
 /// Terminal outcome of one direct turn.
 #[derive(Debug, Clone, PartialEq)]
@@ -184,14 +197,17 @@ impl AgentRuntime {
 
         // Execute the model port outside any transaction.
         let stream = self.stream_model_step(&plan, consumer, cancel);
+        let observation = StreamObservation {
+            partial_text: stream.partial_text,
+            first_token_at: stream.first_token_at,
+            time_to_first_token: stream.time_to_first_token,
+        };
         match stream.result {
             Ok(outcome) => self.commit_successful_response(
                 &plan,
                 &context,
                 outcome,
-                stream.partial_text,
-                stream.first_token_at,
-                stream.time_to_first_token,
+                observation,
                 report_events,
                 started,
             ),
@@ -199,8 +215,7 @@ impl AgentRuntime {
                 &plan,
                 &context,
                 error,
-                stream.partial_text,
-                stream.first_token_at,
+                observation,
                 report_events,
                 started,
             ),

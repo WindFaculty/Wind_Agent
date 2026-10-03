@@ -9,7 +9,7 @@
 use crate::domain::state::TurnState;
 use crate::error::AgentError;
 use crate::events::{payload, EventPointer, EventSpec};
-use crate::execution::execute_turn::{TurnOutcome, TurnRunReport};
+use crate::execution::execute_turn::{StreamObservation, TurnOutcome, TurnRunReport};
 use crate::execution::execution_context::TurnStepContext;
 use crate::execution::model_step::ModelStepPlan;
 use crate::execution::transition::{failure_outcome, failure_terminal_state};
@@ -27,11 +27,17 @@ impl AgentRuntime {
         plan: &ModelStepPlan,
         context: &TurnStepContext,
         error: ModelError,
-        partial_text: String,
-        first_token_at: Option<Timestamp>,
+        observation: StreamObservation,
         mut report_events: Vec<EventPointer>,
         started: Instant,
     ) -> Result<TurnRunReport, AgentError> {
+        // A failure carries no timing row, so `time_to_first_token` is dropped
+        // here rather than threaded through a path that never reports it.
+        let StreamObservation {
+            partial_text,
+            first_token_at,
+            ..
+        } = observation;
         let outcome_decision = failure_outcome(plan.coding_step, &error);
         let terminal_state = failure_terminal_state(&error);
         let (outcome, terminal_state) = if terminal_state == TurnState::Cancelled {

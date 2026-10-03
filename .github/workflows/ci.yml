@@ -162,7 +162,10 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
       - name: Architecture guardrails (P01)
-        run: cargo test --locked -p wind-architecture-tests
+        # --no-fail-fast: without it cargo aborts at the first red suite, so a
+        # file_size failure masks the other architecture suites entirely and
+        # the log under-reports. Every suite must report, green or not.
+        run: cargo test --locked --no-fail-fast -p wind-architecture-tests
 
   ci-config:
     name: ci-config
