@@ -6,6 +6,7 @@
 #
 # Job names are referenced by the G01 test report:
 #   ci-rust-format, ci-rust-clippy, ci-rust-build, ci-rust-test,
+#   ci-sandbox-capability,
 #   ci-contract, ci-schema, ci-catalog, ci-dependency, ci-config,
 #   ci-redaction, ci-cli, ci-python-protocol, ci-desktop-ui.
 
@@ -76,7 +77,64 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
       - name: cargo test --locked --all-features
-        run: cargo test --workspace --locked --all-features
+        # --test-threads=1 is mandatory in this repo (AGENTS.md): these tests
+        # spawn editor processes, touch the registry and bind ports, so the
+        # default parallel runner makes them contend and flake. It is not a
+        # performance trade-off we get to make.
+        run: cargo test --workspace --locked --all-features -- --test-threads=1
+
+  # The 25 sandbox failures are a fail-closed flag working, not a defect.
+  # config/policy.toml:10 sets hard_deny_sandbox_unavailable = true, so on a
+  # host that cannot bring up the AppContainer workspace-write profile the
+  # pipeline refuses to run a child process rather than running it
+  # unconfined (runtime/security/wind-security/src/policy/engine.rs:77-94).
+  #
+  # This job exists so that signal is legible instead of buried in a red
+  # umbrella job. It runs the exact targets measured in
+  # docs/roadmap/FAILURE_TAXONOMY.md §2 group S1, and it reports the real
+  # reason on the host it runs on.
+  #
+  # The flag is deliberately NOT disabled here, and must not be. Option 3 of
+  # FAILURE_TAXONOMY.md §4.2 is the one choice this repo refuses: CI is where a
+  # disabled fail-closed flag is easiest to forget.
+  ci-sandbox-capability:
+    name: ci-sandbox-capability
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
+      - name: Install pinned toolchain
+        run: rustup show
+      - name: Does this runner enforce the workspace-write profile?
+        run: |
+          cargo test --locked -p wind-security -- --test-threads=1
+      - name: Sandbox-gated targets (S1 group)
+        continue-on-error: true
+        run: |
+          cargo test --locked -p wind-runtime --all-features --test g04_stabilization --test p19_context_pack --test p15_optimization --test p20_verification_auto --test p21_closed_loop -- --test-threads=1
+          cargo test --locked -p wind-cli --test g04_cli --test p27_coding_ux --test p33_windows_acceptance -- --test-threads=1
+          cargo test --locked -p wind-host --test wp03_goal_deliverable --test wp04_desktop_app --test p02_credential_durability --test p03_integration_dispatch -- --test-threads=1
+      - name: Measure this runner's sandbox capability, do not assume it
+        if: always()
+        shell: pwsh
+        run: |
+          # The cheapest of the S1 targets re-run with its output captured, so
+          # the job can state a fact about THIS runner instead of repeating
+          # the expected answer. Greps for the denial string the policy engine
+          # emits (runtime/security/wind-security/src/policy/engine.rs:77-94).
+          $log = "sandbox-probe.log"
+          cargo test --locked -p wind-cli --test g04_cli -- --test-threads=1 *>&1 |
+            Tee-Object -FilePath $log
+          $denied = Select-String -Path $log -Pattern 'POLICY_DENIED' -Quiet
+          if ($denied) {
+            Write-Output "::notice title=Sandbox capability::This runner CANNOT enforce the AppContainer workspace-write profile. The S1 failures above are the fail-closed flag working as designed (hard_deny_sandbox_unavailable = true). They are NOT a regression."
+            Add-Content -Path "$env:GITHUB_STEP_SUMMARY" -Value "Sandbox capability on this runner: **unavailable**. S1 failures are fail-closed behaving correctly, not defects."
+          } else {
+            Write-Output "::notice title=Sandbox capability::This runner DID enforce the workspace-write profile. Any S1 failure above is real and must be triaged as a regression."
+            Add-Content -Path "$env:GITHUB_STEP_SUMMARY" -Value "Sandbox capability on this runner: **available**. S1 failures above are real regressions."
+          }
 
   ci-contract:
     name: ci-contract

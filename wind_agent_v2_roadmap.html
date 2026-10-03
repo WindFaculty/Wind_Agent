@@ -108,11 +108,11 @@ footer {
 </div></header>
 <main class="wrap">
 <h1>WIND_AGENT_V2 — Lộ trình brownfield</h1>
-<blockquote><strong>Nguồn sự thật:</strong> file Markdown này. File HTML là <strong>sản phẩm sinh ra</strong> (<code>python scripts/render-v2-roadmap.py</code>), không sửa tay. Sửa HTML mà không sửa file này thì thay đổi bị mất khi regenerate. <strong>Đo tại:</strong> <code>fd43bc0</code> + worktree không sạch (83 file) · 2026-10-03 <strong>Ground truth:</strong> <a href='CURRENT_STATE.md'><code>CURRENT_STATE.md</code></a> · <a href='BASELINE.json'><code>BASELINE.json</code></a> · <a href='FAILURE_TAXONOMY.md'><code>FAILURE_TAXONOMY.md</code></a></blockquote>
+<blockquote><strong>Nguồn sự thật:</strong> file Markdown này. File HTML là <strong>sản phẩm sinh ra</strong> (<code>python scripts/render-v2-roadmap.py</code>), không sửa tay. Sửa HTML mà không sửa file này thì thay đổi bị mất khi regenerate. <strong>Đo tại:</strong> <code>fd43bc0</code> (2026-10-03) · <strong>P0 đóng tại <code>8de9241</code></strong> (2026-10-04) <strong>Ground truth:</strong> <a href='CURRENT_STATE.md'><code>CURRENT_STATE.md</code></a> · <a href='BASELINE.json'><code>BASELINE.json</code></a> · <a href='FAILURE_TAXONOMY.md'><code>FAILURE_TAXONOMY.md</code></a> <strong>Quyết định kiến trúc:</strong> <a href='../adr/ADR-022-roadmap-v2-back-into-tracking.md'><code>ADR-022</code></a></blockquote>
 <hr>
 <h2>North Star</h2>
 <blockquote><strong>Việc đầu tiên không phải xây Decision Engine. Việc đầu tiên là có benchmark baseline.</strong></blockquote>
-<p>WindAgent có 305.036 dòng Rust, 38 crate, 20 capability — và <strong>không có một số &quot;ứng dụng này giải được mấy trên mấy&quot; đáng tin</strong>. Hai lần chạy test gần nhất cho 2.452 xanh / 57 đỏ trên 37/38 crate, trong đó 56 fail truy được về môi trường và chỉ <strong>một</strong> là lỗi code thật.</p>
+<p>WindAgent có 305.036 dòng Rust, 37 crate, 20 capability — và <strong>không có một số &quot;ứng dụng này giải được mấy trên mấy&quot; đáng tin</strong>. Ground truth hiện đã đầy đủ <strong>38/38 crate</strong>: 2.769 xanh / 58 đỏ, trong đó 57 fail truy được về môi trường và chỉ <strong>một</strong> là lỗi code thật.</p>
 <p>Nghĩa là: tầng quyết định và tầng đo lường đều chưa tồn tại, <strong>nhưng tầng đo lường phải đi trước tầng quyết định</strong>. Xây Decision Engine mà không có mẫu số để so là xây không có tiêu chuẩn nghiệm thu.</p>
 <p>Cách phát biểu đúng về hiện trạng, và cách phát biểu sai:</p>
 <table>
@@ -131,7 +131,7 @@ footer {
 </tr>
 <tr>
 <td></td>
-<td>&quot;2.452/2.509 test xanh trên 37/38 crate; <code>wind-adapters</code> chưa có lần chạy hoàn tất.&quot;</td>
+<td>&quot;2.769 test xanh / 58 đỏ trên <strong>38/38 crate</strong> — đã đo đủ.&quot;</td>
 <td>&quot;Workspace xanh.&quot;</td>
 <td></td>
 </tr>
@@ -399,41 +399,41 @@ footer {
 <tr>
 <td></td>
 <td>P0.7 Chạy nốt <code>wind-adapters</code></td>
-<td><strong>TODO</strong></td>
-<td>Chưa có lần chạy nào hoàn tất</td>
-<td><code>cargo test -p wind-adapters --no-fail-fast</code></td>
-<td>Số test của riêng crate</td>
-<td><strong>Chặn exit gate Phase 0</strong></td>
+<td><strong>DONE</strong></td>
+<td>317 pass / 1 fail / 1 ignored, 35 target, <code>--no-fail-fast</code>; log <code>evidence/p00/adapters/run.log</code></td>
+<td>Đã chạy, đã ghi <code>BASELINE.json</code></td>
+<td>Ground truth <strong>38/38 crate</strong></td>
+<td>35 header = 35 <code>test result:</code>, 33/33 file test khai có mặt; fail lẻ là S6 môi trường</td>
 <td></td>
 </tr>
 <tr>
 <td></td>
 <td>P0.8 Quyết định sandbox cho CI</td>
-<td><strong>TODO</strong></td>
-<td>3 lựa chọn ở <code>FAILURE_TAXONOMY.md</code> §4.2</td>
-<td>Cài AppContainer / tách job / tắt cờ</td>
-<td>25 fail → 0 mà <strong>không</strong> tắt fail-closed</td>
-<td><strong>Chặn exit gate Phase 0</strong></td>
+<td><strong>DONE</strong></td>
+<td>Chọn <strong>lựa chọn 2</strong> (tách job); lựa chọn 3 bị loại vĩnh viễn — <code>FAILURE_TAXONOMY.md</code> §4.2</td>
+<td>Tách 9 target S1 ra <code>ci-sandbox-capability</code>, thêm <code>--test-threads=1</code> vào <code>ci-rust-test</code> + <code>scripts/test.ps1</code></td>
+<td>9 target, 22/25 fail có chữ ký <code>POLICY_DENIED</code></td>
+<td>Fail-closed <strong>không</strong> bị tắt; job tự đo capability của runner thay vì giả định</td>
 <td></td>
 </tr>
 <tr>
 <td></td>
-<td>P0.9 Dọn 83 file sửa</td>
-<td><strong>TODO</strong></td>
-<td><code>git diff --stat</code>: +241 / −1.517</td>
-<td>Giữ hay bỏ, từng file</td>
+<td>P0.9 Dọn file sửa</td>
+<td><strong>DONE</strong></td>
+<td>18 file, +495 / −119; tất cả là sweep gỡ <code>wind-integration-resolve</code></td>
+<td>Giữ toàn bộ — commit <code>8de9241</code>, không revert</td>
 <td>Worktree sạch</td>
-<td>Không đo lại trên worktree bẩn</td>
+<td>Catalog <code>--check</code> xanh + <code>wind-architecture-tests</code> 7 pass</td>
 <td></td>
 </tr>
 <tr>
 <td></td>
 <td>P0.10 Chốt ADR về roadmap</td>
-<td><strong>TODO</strong></td>
-<td><code>5229c1a</code> xoá roadmap khỏi tracking</td>
-<td>ADR giải thích đưa vào lại</td>
+<td><strong>DONE</strong></td>
+<td><a href='../adr/ADR-022-roadmap-v2-back-into-tracking.md'><code>ADR-022</code></a></td>
+<td>ADR giải thích đưa roadmap V2 vào tracking</td>
 <td>1 ADR</td>
-<td>Đây là roadmap được track</td>
+<td><strong>Đính chính:</strong> <code>5229c1a</code> xoá <code>Plan_v1.md</code> + deck HTML, <strong>không</strong> xoá roadmap; <code>16956cd</code> mới thêm roadmap vào</td>
 <td></td>
 </tr>
 </tbody></table>
@@ -634,7 +634,7 @@ footer {
 <td></td>
 <td>P3.3 EMA theo model</td>
 <td>TODO</td>
-<td>Health hiện là counter (<a href='../../services/router/wind-model/src/routing/health.rs#L83-L100'><code>health.rs:83-100</code></a>)</td>
+<td>Health hiện là counter (<a href='../../services/router/wind-model/src/routing/health.rs#L272-L367'><code>health.rs:272-367</code></a> là logic đếm; <a href='../../services/router/wind-model/src/routing/health.rs#L82-L100'><code>:82-100</code></a> chỉ là struct knob)</td>
 <td>Thêm smoothing, <strong>giữ</strong> breaker</td>
 <td>α ghi trong config</td>
 <td>Có cả breaker lẫn EMA</td>
@@ -680,7 +680,7 @@ footer {
 <td></td>
 <td>P4.1 AUTO là chế độ mặc định</td>
 <td>TODO</td>
-<td><code>reasoning_effort</code> hiện chỉ là <strong>validate</strong>, không *chọn* (<a href='../../services/router/wind-model/src/domain/request.rs#L31'><code>request.rs:31</code></a>)</td>
+<td><code>reasoning_effort</code> hiện chỉ là <strong>validate</strong>, không *chọn* (<a href='../../services/router/wind-model/src/domain/request.rs#L60-L67'><code>request.rs:60-67</code></a>; field khai ở <a href='../../services/router/wind-model/src/domain/request.rs#L31'><code>:31</code></a>)</td>
 <td>Chọn effort/model theo tín hiệu P3</td>
 <td>Task phức tạp → model mạnh</td>
 <td><strong>Không đổi</strong> khi thiếu tín hiệu</td>

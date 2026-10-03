@@ -4,9 +4,10 @@
 > (`python scripts/render-v2-roadmap.py`), không sửa tay. Sửa HTML mà không
 > sửa file này thì thay đổi bị mất khi regenerate.
 >
-> **Đo tại:** `fd43bc0` + worktree không sạch (83 file) · 2026-10-03
+> **Đo tại:** `fd43bc0` (2026-10-03) · **P0 đóng tại `8de9241`** (2026-10-04)
 > **Ground truth:** [`CURRENT_STATE.md`](CURRENT_STATE.md) ·
 > [`BASELINE.json`](BASELINE.json) · [`FAILURE_TAXONOMY.md`](FAILURE_TAXONOMY.md)
+> **Quyết định kiến trúc:** [`ADR-022`](../adr/ADR-022-roadmap-v2-back-into-tracking.md)
 
 ---
 
@@ -16,8 +17,8 @@
 > benchmark baseline.**
 
 WindAgent có 305.036 dòng Rust, 37 crate, 20 capability — và **không có một số
-"ứng dụng này giải được mấy trên mấy" đáng tin**. Hai lần chạy test gần nhất cho
-2.452 xanh / 57 đỏ trên 37/38 crate, trong đó 56 fail truy được về môi trường và
+"ứng dụng này giải được mấy trên mấy" đáng tin**. Ground truth hiện đã đầy đủ
+**38/38 crate**: 2.769 xanh / 58 đỏ, trong đó 57 fail truy được về môi trường và
 chỉ **một** là lỗi code thật.
 
 Nghĩa là: tầng quyết định và tầng đo lường đều chưa tồn tại, **nhưng tầng đo
@@ -29,7 +30,7 @@ Cách phát biểu đúng về hiện trạng, và cách phát biểu sai:
 | Nên nói | Không nên nói |
 |---|---|
 | "Nhiều cơ chế fail-closed **đã được wired**; đường production chưa được **chứng nhận**." | "Runtime integrity đã wired production." |
-| "2.452/2.509 test xanh trên 37/38 crate; `wind-adapters` chưa có lần chạy hoàn tất." | "Workspace xanh." |
+| "2.769 test xanh / 58 đỏ trên **38/38 crate** — đã đo đủ." | "Workspace xanh." |
 | "25 fail là cờ fail-closed **đang hoạt động đúng**." | "25 test sandbox fail." |
 
 Vì sao phải nói vậy: 25 fail đó đến từ
@@ -126,10 +127,10 @@ Mỗi mục mang 5 trường: **STATUS · EVIDENCE · CHANGE · METRIC · GATE**
 | P0.4 Xác nhận phần **không** có | DONE | 6 grep → 0 hit | Không suy đoán, đếm bằng grep | 0 mục "chưa kiểm" | `BASELINE.json.verified_absences` |
 | P0.5 Chạy test workspace | DONE | 2.452/57/17 | `--all-features --no-fail-fast -- --test-threads=1` | 2 lần chạy, phủ 37/38 crate | Log + `.result.json` lưu lại |
 | P0.6 **Phân loại failure** | DONE | [`FAILURE_TAXONOMY.md`](FAILURE_TAXONOMY.md) | Tách môi trường / code / WIP | 57/57 có nhóm | 56 môi trường · 1 code · 1 chưa xác nhận · 7 WIP |
-| P0.7 Chạy nốt `wind-adapters` | **TODO** | Chưa có lần chạy nào hoàn tất | `cargo test -p wind-adapters --no-fail-fast` | Số test của riêng crate | **Chặn exit gate Phase 0** |
-| P0.8 Quyết định sandbox cho CI | **TODO** | 3 lựa chọn ở `FAILURE_TAXONOMY.md` §4.2 | Cài AppContainer / tách job / tắt cờ | 25 fail → 0 mà **không** tắt fail-closed | **Chặn exit gate Phase 0** |
-| P0.9 Dọn 83 file sửa | **TODO** | `git diff --stat`: +241 / −1.517 | Giữ hay bỏ, từng file | Worktree sạch | Không đo lại trên worktree bẩn |
-| P0.10 Chốt ADR về roadmap | **TODO** | `5229c1a` xoá roadmap khỏi tracking | ADR giải thích đưa vào lại | 1 ADR | Đây là roadmap được track |
+| P0.7 Chạy nốt `wind-adapters` | **DONE** | 317 pass / 1 fail / 1 ignored, 35 target, `--no-fail-fast`; log `evidence/p00/adapters/run.log` | Đã chạy, đã ghi `BASELINE.json` | Ground truth **38/38 crate** | 35 header = 35 `test result:`, 33/33 file test khai có mặt; fail lẻ là S6 môi trường |
+| P0.8 Quyết định sandbox cho CI | **DONE** | Chọn **lựa chọn 2** (tách job); lựa chọn 3 bị loại vĩnh viễn — `FAILURE_TAXONOMY.md` §4.2 | Tách 9 target S1 ra `ci-sandbox-capability`, thêm `--test-threads=1` vào `ci-rust-test` + `scripts/test.ps1` | 9 target, 22/25 fail có chữ ký `POLICY_DENIED` | Fail-closed **không** bị tắt; job tự đo capability của runner thay vì giả định |
+| P0.9 Dọn file sửa | **DONE** | 18 file, +495 / −119; tất cả là sweep gỡ `wind-integration-resolve` | Giữ toàn bộ — commit `8de9241`, không revert | Worktree sạch | Catalog `--check` xanh + `wind-architecture-tests` 7 pass |
+| P0.10 Chốt ADR về roadmap | **DONE** | [`ADR-022`](../adr/ADR-022-roadmap-v2-back-into-tracking.md) | ADR giải thích đưa roadmap V2 vào tracking | 1 ADR | **Đính chính:** `5229c1a` xoá `Plan_v1.md` + deck HTML, **không** xoá roadmap; `16956cd` mới thêm roadmap vào |
 
 **Output duy nhất của Phase 0:** `CURRENT_STATE.md` · `BASELINE.json` ·
 `FAILURE_TAXONOMY.md`. Không output thứ tư.
@@ -208,7 +209,7 @@ Chỉ bắt đầu khi Phase 1 có `X`.
 |---|---|---|---|---|---|
 | P3.1 Bảng `model_runtime_stats` | TODO | 0 hit `latency_ema` | **Migration mới** | Số dòng tăng theo thời gian | Không rò rỉ PII |
 | P3.2 Ghi mọi lần gọi model | TODO | `failed_request_cost.rs` đã có nền | Ghi success / cost / latency / tool-arg-error | 4 trường × mọi request | Không mất request |
-| P3.3 EMA theo model | TODO | Health hiện là counter ([`health.rs:83-100`](../../services/router/wind-model/src/routing/health.rs#L83-L100)) | Thêm smoothing, **giữ** breaker | α ghi trong config | Có cả breaker lẫn EMA |
+| P3.3 EMA theo model | TODO | Health hiện là counter ([`health.rs:272-367`](../../services/router/wind-model/src/routing/health.rs#L272-L367) là logic đếm; [`:82-100`](../../services/router/wind-model/src/routing/health.rs#L82-L100) chỉ là struct knob) | Thêm smoothing, **giữ** breaker | α ghi trong config | Có cả breaker lẫn EMA |
 | P3.4 `invalid_tool_arg_rate` | TODO | 0 hit | Đo **từng model** | Phân biệt được model làm tool call sai | Tách được 2 model |
 | P3.5 Tách 0 thật / 0 rỗng | TODO | Bài học lịch sử | Không ghi 0 khi chưa có request | 0 ⇒ có ≥1 request | Không nhận `None` là 0 |
 
@@ -220,7 +221,7 @@ Chỉ bắt đầu khi Phase 1 có `X`.
 
 | Mục | STATUS | EVIDENCE | CHANGE | METRIC | GATE |
 |---|---|---|---|---|---|
-| P4.1 AUTO là chế độ mặc định | TODO | `reasoning_effort` hiện chỉ là **validate**, không *chọn* ([`request.rs:31`](../../services/router/wind-model/src/domain/request.rs#L31)) | Chọn effort/model theo tín hiệu P3 | Task phức tạp → model mạnh | **Không đổi** khi thiếu tín hiệu |
+| P4.1 AUTO là chế độ mặc định | TODO | `reasoning_effort` hiện chỉ là **validate**, không *chọn* ([`request.rs:60-67`](../../services/router/wind-model/src/domain/request.rs#L60-L67); field khai ở [`:31`](../../services/router/wind-model/src/domain/request.rs#L31)) | Chọn effort/model theo tín hiệu P3 | Task phức tạp → model mạnh | **Không đổi** khi thiếu tín hiệu |
 | P4.2 Cost-aware | TODO | Có cost accounting | Ngân sách theo task class | $/task ≤ baseline | Không vượt |
 | P4.3 Fallback chain | TODO | Đã có | Kiểm chuỗi còn đúng | Failover không mất task | Tất cả node fail → fail rõ ràng |
 | P4.4 A/B AUTO vs manual | TODO | — | Cùng bộ task | Δ quality, Δ cost | Báo cáo **cả hai** |

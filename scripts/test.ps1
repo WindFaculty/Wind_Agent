@@ -30,8 +30,11 @@ Push-Location $Root
 try {
     $ran = New-Object System.Collections.Generic.List[string]
 
-    Write-Host "== cargo test --workspace --locked --all-features =="
-    & cargo test --workspace --locked --all-features
+    Write-Host "== cargo test --workspace --locked --all-features -- --test-threads=1 =="
+    # --test-threads=1 is mandatory, not a tuning knob: this suite spawns editor
+    # processes, touches the registry and binds ports, so the default parallel
+    # runner makes them contend and flake. AGENTS.md states the rule.
+    & cargo test --workspace --locked --all-features -- --test-threads=1
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[test][FAIL] Rust unit/contract/component suite failed" -ForegroundColor Red
         exit 1

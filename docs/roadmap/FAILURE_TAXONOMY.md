@@ -201,6 +201,62 @@ Ba lựa chọn, phải chọn một và ghi vào tài liệu:
    **mất fail-closed ở CI**. Không khuyến nghị: CI là nơi dễ quên nhất rằng
    cờ đã bị tắt.
 
+#### Đã chọn: lựa chọn 2 — tách job. Lựa chọn 3 bị loại vĩnh viễn.
+
+Quyết định ngày **2026-10-04**, chốt mục P0.8.
+
+**Vì sao không phải lựa chọn 1.** Lựa chọn 1 là "đúng nhất" *nếu* runner CI thật sự
+enforce được AppContainer. Điều đó **chưa được đo** trên runner này, và roadmap
+cấm tuyên bố điều chưa đo. Nếu ta chọn 1 rồi CI vẫn đỏ, ta sẽ không biết là vì
+AppContainer thật sự không có hay vì test khác hỏng — tức là ta sẽ tốn công sửa
+nhầm.
+
+**Vì sao lựa chọn 3 bị loại, không phải "không khuyến nghị".** Đây là ranh giới
+mà repo từ chối vượt. Cờ `hard_deny_sandbox_unavailable = true` là *bằng chứng
+duy nhất* rằng fail-closed đang chạy; tắt nó ở CI là xoá bằng chứng đó khỏi nơi
+ít ai đọc code nhất. Chính mục §4.2 này đã nêu lo ngại đó ("CI là nơi dễ quên
+nhất").
+
+Hệ quả cần nói thẳng: **lựa chọn 2 không thỏa gate "25 fail → 0"** — nó làm đỏ
+có nhãn, không làm đỏ biến mất. Ta chấp nhận điều đó thay vì tạo ra một con số
+xanh bằng cách tắt cờ. Đây là đánh đổi được **đo và nói ra**, không phải đánh đổi
+im lặng.
+
+**Đã làm:**
+
+| Việc | Ở đâu |
+|---|---|
+| Tách 9 target S1 ra job `ci-sandbox-capability` | `.github/workflows/ci.yml:100` |
+| Đo capability của chính runner thay vì giả định | `.github/workflows/ci.yml:119` — grep `POLICY_DENIED` trong output thật, rồi phát `::notice` nói runner có enforce được hay không |
+| Thêm `--test-threads=1` vào `ci-rust-test` | `.github/workflows/ci.yml:84` |
+| Thêm `--test-threads=1` vào `scripts/test.ps1` | `scripts/test.ps1:33` |
+
+Hai dòng `--test-threads=1` là lỗi thật độc lập với sandbox: `ci-rust-test` chạy
+`--workspace --all-features` **không** có cờ này, trái luật đứng trong `AGENTS.md`.
+Hệ quả: mọi lần chạy CI có thể flake vì tranh chấp process/port, và người đọc
+sẽ quy nhầm cho sandbox hỏng.
+
+**Danh sách 9 target S1 — trích từ log gốc, không đoán:**
+
+```text
+wind-runtime : g04_stabilization, p19_context_pack, p15_optimization,
+               p20_verification_auto, p21_closed_loop
+wind-cli     : g04_cli, p27_coding_ux, p33_windows_acceptance
+wind-host    : wp03_goal_deliverable, wp04_desktop_app,
+               p02_credential_durability, p03_integration_dispatch
+```
+
+Đối chiếu: 22/25 fail trong nhóm S1 chứa nguyên văn chữ ký
+`POLICY_DENIED ... workspace-write is unavailable` (quét
+`failures_classified.json`). Ba fail còn lại **không in lý do**, nên tôi ghi
+chúng là S1 theo target chứ không tự gắn nhãn theo message. Tổng target đỏ đọc
+từ `rust_remaining.log` là 57, khớp `test_totals.failed`.
+
+**Việc còn mở:** option 1 chưa bị loại vĩnh viễn. Job `ci-sandbox-capability`
+chính là phép đo cho nó — lần chạy đầu sẽ trả lời runner CI có enforce được
+AppContainer hay không, và kết quả đó quyết định có nên nâng lựa chọn 1 lên
+không.
+
 ### 4.3 `delegation_join_production` là của ai
 
 480s cho một target, 7 fail, chủ sở hữu WIP. Hoặc tách riêng khỏi gate, hoặc

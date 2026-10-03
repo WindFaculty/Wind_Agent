@@ -1,8 +1,8 @@
-# CURRENT_STATE — WindAgent V2, đo tại `fd43bc0`
+# CURRENT_STATE — WindAgent V2
 
-**Ngày đo:** 2026-10-03 · **Nhánh:** `integration/p00-baseline`
-**Worktree:** **KHÔNG sạch** — 83 file thay đổi. Mọi số dưới đây mô tả *worktree*
-lúc đo, không phải một trạng thái đã commit. Phải đo lại sau khi resolve cây.
+**Đo tại:** `fd43bc0` (2026-10-03) · **Bổ sung:** `8de9241` (2026-10-04)
+**Worktree:** **đã sạch** — 18 file sửa được chốt ở `8de9241` (P0.9). Số dưới đây
+mô tả trạng thái đã commit, không phải worktree bẩn.
 
 Số máy đọc ở [`BASELINE.json`](BASELINE.json). Tài liệu này giải thích ý nghĩa.
 
@@ -55,7 +55,7 @@ Phân bố theo owner lớn nhất (`src/` production):
 
 ---
 
-## 3. Ground truth: **MỘT PHẦN ĐÃ THÀNH LẬP**
+## 3. Ground truth: **ĐÃ THÀNH LẬP ĐẦY ĐỦ — 38/38 crate**
 
 Đây là phần quan trọng nhất, và là lý do Phase 0 tồn tại.
 
@@ -63,6 +63,11 @@ Phân bố theo owner lớn nhất (`src/` production):
 |---|---|---|---|---|---|
 | `rust_test` (`--all-features`) | 101 | 211 | 5 | **chỉ `wind-adapters`** | **Không** — fail-fast, dừng ở target 17/… |
 | `rust_remaining` (`--no-fail-fast`) | 124 | 2.452 | 57 | 37 crate, trừ `wind-adapters` | **Có** |
+| `wind_adapters_full` (P0.7) | 101 | 317 | 1 | `wind-adapters`, 35 target | **Có** |
+
+> **`rust_test` không được cộng vào.** 211/5 là lần chạy fail-fast dừng giữa
+> chừng, không phải số của toàn crate. Cộng vào sẽ ra một con số trông đầy đủ
+> nhưng là giả.
 
 **Đính chính.** Bản nháp đầu của tài liệu này nói `rust_remaining` "bị kill ở mốc
 1799s" và "3 target chưa từng chạy xong". **Cả hai sai:**
@@ -81,7 +86,8 @@ giết, không phải test bị cắt.
 Vậy **2.452 pass / 57 fail là số đầy đủ** cho 37 crate. Phân loại 57 fail ở
 [`FAILURE_TAXONOMY.md`](FAILURE_TAXONOMY.md): **56 truy được về môi trường**, chỉ
 **1 là lỗi code thật** (`chat.rs` 1.022 LOC vượt ngưỡng, chưa khai trong
-`architecture-debt.toml`).
+`architecture-debt.toml`). Thêm fail AppContainer của `wind-adapters` (cùng lớp
+S6) thì toàn bộ 58 fail là **57 môi trường + 1 code thật**.
 
 **Còn thiếu — ĐÃ ĐÓNG 2026-10-03.** `wind-adapters` (28.404 LOC, crate lớn nhất)
 đã có **lần chạy hoàn tất đầu tiên**:
