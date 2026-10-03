@@ -4,11 +4,17 @@
 #   NO REAL PROVIDER / NO REAL CREDENTIAL / NO PAID API
 #   Windows is the required acceptance platform.
 #
-# Job names are referenced by the G01 test report:
+# Job names are referenced by the G01 test report. Keep this list equal to the
+# set of `^  ci-*:$` keys below -- it was stale for a long time and named 14 of
+# the 21 jobs that actually ran, which is the failure mode AGENTS.md warns
+# about: a header that claims coverage it does not have.
 #   ci-rust-format, ci-rust-clippy, ci-rust-build, ci-rust-test,
 #   ci-sandbox-capability,
-#   ci-contract, ci-schema, ci-catalog, ci-dependency, ci-config,
-#   ci-redaction, ci-cli, ci-python-protocol, ci-desktop-ui.
+#   ci-contract, ci-schema, ci-catalog, ci-bench, ci-dependency,
+#   ci-architecture, ci-config, ci-redaction, ci-cli,
+#   ci-g02-storage, ci-g02-runtime, ci-g02-artifacts, ci-g02-e2e,
+#   ci-g02-recovery,
+#   ci-python-protocol, ci-desktop-ui, ci-offline-secrets.
 
 name: ci
 
@@ -183,6 +189,55 @@ jobs:
         run: uv sync --locked
       - name: Capability catalog drift check
         run: uv run --locked python scripts/generate-capability-catalog.py --check
+
+  # P1.6: the benchmark harness gate. It is deliberately advisory -- it runs and
+  # reports, it does not block a PR. A benchmark that blocks PRs stops people
+  # from landing unrelated work the moment the harness drifts, and the usual
+  # response to that is to delete the gate, not to fix the harness.
+  #
+  # No provider credential is read here, and that is the point: the run is
+  # ORACLE_ONLY, so what CI actually proves is that every task still loads and
+  # every oracle still agrees with itself. The agent column needs a credential
+  # and a model, which CI must never have (G01-10); it is measured out of band
+  # and pinned into BASELINE.json instead.
+  ci-bench:
+    name: ci-bench
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv (CPython 3.11.15)
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11.15"
+          enable-cache: true
+      - name: uv sync --locked
+        run: uv sync --locked
+      - name: Benchmark harness -- oracle self-test, no provider call
+        run: uv run --locked python evaluation/bench/run_bench.py --out bench-baseline.json
+      - name: Surface the exit code, not just the prose
+        if: always()
+        run: |
+          if (-not (Test-Path bench-baseline.json)) {
+            Write-Output "::warning title=bench::no baseline JSON was written; the harness died before it could describe itself"
+            exit 0
+          }
+          $report = Get-Content bench-baseline.json -Raw | ConvertFrom-Json
+          $summary = [ordered]@{
+            verdict         = $report.verdict.code
+            message         = $report.verdict.message
+            tasks_loaded    = $report.population.tasks_loaded
+            task_set_digest = $report.population.task_set_digest
+            gate            = $report.oracle.gate_checks
+            advisory        = $report.oracle.advisory_checks
+            coherence       = $report.oracle.rate
+            tasks_coherent  = "$($report.oracle.tasks_passed)/$($report.oracle.tasks_total)"
+            agent_status    = $report.agent.status
+            agent_score     = $report.agent.score
+            provider_calls  = $report.agent.provider_calls_made
+            selfcheck       = $report.selfcheck_problems
+          }
+          $summary | ConvertTo-Json -Depth 4
 
   ci-dependency:
     name: ci-dependency
