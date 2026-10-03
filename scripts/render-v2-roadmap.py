@@ -43,13 +43,14 @@ import sys
 from pathlib import Path
 
 SOURCE_RELATIVE = Path("docs/roadmap/WIND_AGENT_V2.md")
-# The deck lives under `docs/`, not at the repo root. `.gitignore:60` excludes
-# `/*.html` as scratch and says so explicitly: "the committed audit/report
-# artifact lives under `docs/`". Every HTML file already tracked here is under
-# `docs/` or `apps/`, none at the root. A root deck could not be committed at
-# all, which would make `--check` permanently red for a reason that has nothing
-# to do with whether the deck is current.
-OUTPUT_RELATIVE = Path("docs/roadmap/WIND_AGENT_V2.html")
+# The deck sits at the repo root, next to the tooling that produces it: it is a
+# presentation artifact meant to be opened and read, not source. The Markdown
+# is the source of truth and stays under `docs/` with the rest of the roadmap.
+#
+# This used to be `docs/roadmap/WIND_AGENT_V2.html`, because `.gitignore` then
+# carried a blanket `/*.html` ban on root files. That ban is gone; the deck no
+# longer needs to be hidden from version control to be regenerated from here.
+OUTPUT_RELATIVE = Path("wind_agent_v2_roadmap.html")
 
 # Presentation metadata, pinned here rather than in the Markdown so the body
 # stays a pure document and the deck header stays stable across edits.

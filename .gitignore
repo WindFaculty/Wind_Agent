@@ -51,13 +51,18 @@ node_modules/
 /apps/desktop-app/dist/
 *.tsbuildinfo
 
-# Scratch at the repo root. The committed audit/report artifact lives under
-# `docs/` (see the `/docs/audit/.report-data.json` rule above); these are the
-# regenerating intermediates and one-off run outputs that land in the root
-# because that is where the tool was invoked. Same policy, different path.
+# Scratch at the repo root: regenerating intermediates and one-off run outputs
+# that land in the root because that is where the tool was invoked.
 /.claude/fix-agents-journal.py
 /.git-commit-msg-*.txt
-/*.html
+
+# Root HTML is trackable again -- the blanket `/*.html` ban is gone, so the
+# generated roadmap deck can live next to the tooling that produces it. Two
+# specific files stay excluded because they are not artifacts anyone can
+# regenerate or review: `project_analysis.html` is a 240 KB tool dump and
+# `road_map.html` is empty (0 bytes).
+/project_analysis.html
+/road_map.html
 
 
 # Local run outputs
