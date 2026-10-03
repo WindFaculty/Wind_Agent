@@ -329,4 +329,59 @@ test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running tests\p21_acceptance.rs (target\debug\deps\p21_acceptance-2ca66e50ea5ffd82.exe)
 
 running 5 tests
-test a_wrong_architecture_doc_never_overrides_source_truth ... 
+test a_wrong_architecture_doc_never_overrides_source_truth ... ok
+test acceptance_planning_is_deterministic ... ok
+test cross_capability_tasks_match_more_than_one_area ... ok
+test every_acceptance_task_plans_with_authoritative_evidence ... ok
+test internal_acceptance_corpus_is_complete ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 243.49s
+
+     Running tests\p21_closed_loop.rs (target\debug\deps\p21_closed_loop-f1f59e00831f5d5a.exe)
+
+running 5 tests
+test a_cache_loss_rebuilds_the_same_context ... FAILED
+test a_failing_verification_produces_the_repair_context ... FAILED
+test resolved_evidence_and_external_evidence_merge_with_authority_rules ... FAILED
+test the_closed_loop_context_keeps_the_canonical_shape ... FAILED
+test the_planner_reaches_the_model_as_gathered_context ... FAILED
+
+failures:
+
+---- a_cache_loss_rebuilds_the_same_context stdout ----
+
+thread 'a_cache_loss_rebuilds_the_same_context' (19160) panicked at infrastructure\adapters\wind-adapters\tests\p21_closed_loop.rs:44:31:
+refresh workspace index: Storage { message: "database is locked" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- a_failing_verification_produces_the_repair_context stdout ----
+
+thread 'a_failing_verification_produces_the_repair_context' (20120) panicked at infrastructure\adapters\wind-adapters\tests\p21_closed_loop.rs:44:31:
+refresh workspace index: Storage { message: "database is locked" }
+
+---- resolved_evidence_and_external_evidence_merge_with_authority_rules stdout ----
+
+thread 'resolved_evidence_and_external_evidence_merge_with_authority_rules' (29040) panicked at infrastructure\adapters\wind-adapters\tests\p21_closed_loop.rs:44:31:
+refresh workspace index: Storage { message: "database is locked" }
+
+---- the_closed_loop_context_keeps_the_canonical_shape stdout ----
+
+thread 'the_closed_loop_context_keeps_the_canonical_shape' (2900) panicked at infrastructure\adapters\wind-adapters\tests\p21_closed_loop.rs:44:31:
+refresh workspace index: Storage { message: "database is locked" }
+
+---- the_planner_reaches_the_model_as_gathered_context stdout ----
+
+thread 'the_planner_reaches_the_model_as_gathered_context' (30060) panicked at infrastructure\adapters\wind-adapters\tests\p21_closed_loop.rs:44:31:
+refresh workspace index: Storage { message: "database is locked" }
+
+
+failures:
+    a_cache_loss_rebuilds_the_same_context
+    a_failing_verification_produces_the_repair_context
+    resolved_evidence_and_external_evidence_merge_with_authority_rules
+    the_closed_loop_context_keeps_the_canonical_shape
+    the_planner_reaches_the_model_as_gathered_context
+
+test result: FAILED. 0 passed; 5 failed; 0 ignored; 0 measured; 0 filtered out; finished in 316.20s
+
+error: test failed, to rerun pass `-p wind-adapters --test p21_closed_loop`

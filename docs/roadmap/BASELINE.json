@@ -1,0 +1,336 @@
+{
+  "schema_version": 1,
+  "label": "v2_roadmap_baseline",
+  "captured_at_local_date": "2026-10-03",
+  "snapshot": {
+    "repo": "D:\\code_ca_nhan\\WindAgent",
+    "branch": "integration/p00-baseline",
+    "head_sha": "fd43bc080d5bc93920290d0c483760f96acd80ee",
+    "head_subject": "chore: record repository audit and contract test evidence",
+    "worktree_dirty": true,
+    "worktree_changed_files": 83,
+    "note": "Working tree is NOT clean. Numbers below describe the worktree as measured on 2026-10-03, not a committed state. Re-measure after resolving the tree."
+  },
+  "measurement_method": {
+    "loc_command": "find . -name '*.rs' -not -path './target/*' -not -path '*/target/*' -not -path '*/node_modules/*' -not -path './.venv/*' -not -path './.git/*' -print0 | xargs -0 wc -l, summing every row except the trailing 'total'",
+    "loc_unit": "physical lines (wc -l), includes blank and comment lines, excludes nothing else",
+    "crate_count_source": "Cargo.toml [workspace].members",
+    "table_count_source": "CREATE TABLE [IF NOT EXISTS] <name> across migrations/sqlite/*.sql, deduplicated by name",
+    "index_count_source": "CREATE [UNIQUE] INDEX across migrations/sqlite/*.sql",
+    "why_method_is_pinned": "A previous review reported 40 SQLite tables against this repo's actual 38; the extra 2 came from double-counting CREATE TABLE IF NOT EXISTS. Any count quoted without its method is not evidence."
+  },
+  "size": {
+    "rust_physical_lines_total": 305036,
+    "workspace_members": 38,
+    "capability_manifests": 20,
+    "architecture_test_targets": 8,
+    "system_test_files_rs": 42,
+    "system_test_files_requiring_system_gates": 30,
+    "spike_crates_separate_workspace": 6
+  },
+  "persistence": {
+    "engine": "SQLite",
+    "migrations": 14,
+    "domain_tables": 38,
+    "indexes": 48,
+    "schema_versions_table": "managed by the migration runner, not counted in domain_tables",
+    "journal_mode": "WAL",
+    "foreign_keys": "ON",
+    "evidence": [
+      "migrations/sqlite/0001_initial.sql .. 0014_turn_cancel_requested.sql",
+      "infrastructure/platform/wind-platform/src/database/connection.rs:51",
+      "infrastructure/platform/wind-platform/src/database/migration.rs:128"
+    ]
+  },
+  "test_runs": [
+    {
+      "label": "rust_test",
+      "command": "cargo test --workspace --locked --offline --all-features -- --test-threads=1",
+      "exit_code": 101,
+      "seconds": 571.67,
+      "passed": 211,
+      "failed": 5,
+      "complete": false,
+      "why_incomplete": "Failed fast at the first failing target. Only 17 test binaries reported before stopping, so 211 is NOT a workspace total.",
+      "failing_target": "wind-adapters --test p21_closed_loop",
+      "failure_cause": "Storage { message: \"database is locked\" } on all 5 tests",
+      "failure_class": "FLAKE_ENV",
+      "failure_note": "Known contention pattern on this machine, not a regression. Re-run before drawing any conclusion."
+    },
+    {
+      "label": "rust_remaining",
+      "command": "cargo test --workspace --exclude wind-adapters --locked --offline --all-features --no-fail-fast -- --test-threads=1",
+      "exit_code": 124,
+      "seconds": 1934.12,
+      "passed": 2452,
+      "failed": 57,
+      "ignored": 17,
+      "complete": true,
+      "why_exit_124": "The runner killed the process at its 1799.99s timeout, but cargo had already printed 'error: 21 targets failed:' at log line 6388, BEFORE the AUDIT_RUNNER_ERROR line at 6411. The tests ran; the process just did not exit on its own.",
+      "completeness_proof": "212 'Running' headers + 37 'Doc-tests' headers = 249 targets announced; 249 'test result:' lines emitted; every target has exactly one result. No target is missing.",
+      "scope": "37 workspace members; wind-adapters excluded",
+      "failure_taxonomy": {
+        "source": "docs/roadmap/FAILURE_TAXONOMY.md",
+        "sandbox_profile_unavailable": 25,
+        "ffmpeg_missing": 18,
+        "delegation_join_user_wip": 7,
+        "credential_dpapi_1312": 3,
+        "appcontainer_and_plugin_proc": 2,
+        "file_size_policy_REAL_DEFECT": 1,
+        "context_economics_probe_UNCONFIRMED": 1,
+        "total": 57,
+        "attributable_to_environment": 48,
+        "attributable_to_user_wip": 7,
+        "attributable_to_code": 1,
+        "unconfirmed": 1,
+        "note": "25 of the failures are a fail-closed policy flag working as designed (hard_deny_sandbox_unavailable=true in config/policy.toml:10 meeting an unavailable AppContainer profile). Those tests are red because the host cannot enforce isolation, not because the runtime is broken."
+      },
+      "source_log": "audit/2026-10-03/rust_remaining.log"
+    }
+  ],
+  "ground_truth_status": {
+    "state": "PARTIAL",
+    "established": "2452 passed / 57 failed / 17 ignored across 37 of 38 workspace members, with all 57 failures classified.",
+    "missing": "wind-adapters (28404 production LOC, the largest crate, 33 tests/*.rs files) has no completed run. rust_test stopped at target 17 of it; rust_remaining excluded it outright.",
+    "reason": "No trustworthy figure exists for wind-adapters, so no single 'N tests green' number covers the whole workspace, and therefore no X to measure a Decision Engine against.",
+    "blocks": [
+      "Phase 1 exit gate",
+      "any before/after comparison claim"
+    ]
+  },
+  "subsystem_classification": [
+    {
+      "id": "persistence",
+      "disposition": "PRESERVE",
+      "reason": "14 migrations, 38 tables, WAL+FK, append-only event store. Already the primary store.",
+      "evidence": [
+        "migrations/sqlite/",
+        "infrastructure/platform/wind-platform/src/database/"
+      ]
+    },
+    {
+      "id": "tool_runtime",
+      "disposition": "PRESERVE_BENCHMARK",
+      "loc_production": 1350,
+      "reason": "Typed schemas, effect receipts, Job Object tree cleanup.",
+      "evidence": [
+        "runtime/execution/wind-tooling/src/"
+      ]
+    },
+    {
+      "id": "policy_security",
+      "disposition": "PRESERVE",
+      "loc_production": 5634,
+      "reason": "hard_deny policy with hash-chained audit log.",
+      "evidence": [
+        "runtime/security/wind-security/src/",
+        "config/policy.toml"
+      ]
+    },
+    {
+      "id": "verification",
+      "disposition": "PRESERVE_STRENGTHEN",
+      "reason": "Fail-closed completion policy already exists. Needs the explicit ladder, not a rewrite.",
+      "evidence": [
+        "agent/wind-agent/src/execution/execution_loop/complete.rs:228-240",
+        "agent/wind-agent/src/execution/execution_loop/complete.rs:126-152"
+      ]
+    },
+    {
+      "id": "context_engine",
+      "disposition": "PRESERVE_MEASURE",
+      "loc_production": 8538,
+      "reason": "Tree-sitter index wired into 28 builtin tools at bootstrap.",
+      "evidence": [
+        "runtime/wind-runtime/src/composition/runtime_builder.rs:244-289"
+      ]
+    },
+    {
+      "id": "agent_loop",
+      "disposition": "EVOLVE",
+      "loc_production": 21822,
+      "reason": "Kernel exists and is wired. Optimize against benchmark; do not assume it must be rewritten."
+    },
+    {
+      "id": "model_router",
+      "disposition": "EXTEND",
+      "loc_production": 10264,
+      "reason": "Has health circuit breaker and cost accounting, but no runtime quality signal."
+    },
+    {
+      "id": "delegation",
+      "disposition": "FIX_BENCHMARK",
+      "loc_production": 8058,
+      "reason": "Budget cap already enforced. Join semantics still failing acceptance."
+    },
+    {
+      "id": "capability_system",
+      "disposition": "PRESERVE",
+      "reason": "20 CAPABILITY.toml + generated catalog + CI drift gate. Decision Engine must integrate with this, not add a parallel registry."
+    },
+    {
+      "id": "architecture_gates",
+      "disposition": "PRESERVE",
+      "reason": "8 test targets, 18 debt entries, all shrink-only."
+    },
+    {
+      "id": "decision_engine",
+      "disposition": "NEW",
+      "reason": "grep DecisionEngine|decision_engine across all *.rs returns 0 matches. Existing confidence fields belong to evidence, not routing."
+    },
+    {
+      "id": "model_telemetry",
+      "disposition": "NEW",
+      "reason": "grep latency_ema|error_rate_ema|invalid_tool_arg_rate returns 0 matches. Health is counter-based with no smoothing."
+    },
+    {
+      "id": "benchmark_harness",
+      "disposition": "RESTORE",
+      "reason": "grep MicroBench|WindBench|swe_bench|terminal_bench returns 0 matches. Commit 5229c1a removed benchmark_runs/harness including wind_harbor/wind_agent.py (1038 lines)."
+    }
+  ],
+  "verified_absences": [
+    {
+      "claim_needed_by_roadmap": "Decision Engine exists",
+      "pattern": "DecisionEngine|decision_engine",
+      "matches": 0,
+      "scope": "all *.rs"
+    },
+    {
+      "claim_needed_by_roadmap": "ModelProfile with runtime EMA",
+      "pattern": "latency_ema|error_rate_ema|invalid_tool_arg_rate",
+      "matches": 0,
+      "scope": "all *.rs"
+    },
+    {
+      "claim_needed_by_roadmap": "Verification ladder V0-V4",
+      "pattern": "ladder (case-insensitive)",
+      "matches": 0,
+      "scope": "all *.rs"
+    },
+    {
+      "claim_needed_by_roadmap": "Benchmark suites exist",
+      "pattern": "MicroBench|WindBench|swe_bench|terminal_bench",
+      "matches": 0,
+      "scope": "all *.rs"
+    },
+    {
+      "claim_needed_by_roadmap": "evaluation/tasks/*.toml are loaded",
+      "pattern": "task.toml|oracle.json|read_to_string",
+      "matches": 0,
+      "scope": "evaluation/"
+    },
+    {
+      "claim_needed_by_roadmap": "CI runs a benchmark or eval gate",
+      "pattern": "bench|eval",
+      "matches": 0,
+      "scope": ".github/workflows/ci.yml"
+    }
+  ],
+  "wiring_debt": {
+    "file": "architecture-debt.toml",
+    "entries_total": 18,
+    "file_size_debt": 5,
+    "wiring_debt": 13,
+    "remove_by_phase_values": [
+      "P15"
+    ],
+    "remove_by_phase_enforced_by_code": false,
+    "real_debt_crates": [
+      {
+        "name": "wind-integration-unreal",
+        "loc_production": 4428
+      },
+      {
+        "name": "wind-integration-unity",
+        "loc_production": 3963
+      },
+      {
+        "name": "wind-integration-resolve",
+        "loc_production": 3554
+      },
+      {
+        "name": "wind-integration-research",
+        "loc_production": 2191
+      },
+      {
+        "name": "wind-integration-browser",
+        "loc_production": 1631
+      },
+      {
+        "name": "wind-integration-desktop",
+        "loc_production": 1621
+      },
+      {
+        "name": "wind-integration-vscode",
+        "loc_production": 1396
+      },
+      {
+        "name": "wind-integration-mcp",
+        "loc_production": 512
+      }
+    ],
+    "real_debt_loc_total": 19296,
+    "entry_point_crates": [
+      "wind-supervisor",
+      "wind-desktop-app",
+      "wind-host"
+    ],
+    "dev_only_crates": [
+      "wind-fixtures",
+      "wind-architecture-tests"
+    ]
+  },
+  "unwired_production_code": {
+    "god_package": {
+      "name": "wind-adapters",
+      "loc_production": 28404,
+      "declared_legacy_in": "ARCHITECTURE.md:51",
+      "modules": [
+        "agent",
+        "filesystem",
+        "intelligence",
+        "meshy",
+        "messaging",
+        "persistence",
+        "providers",
+        "secrets",
+        "tools"
+      ]
+    },
+    "capabilities_without_turn_path_caller": [
+      {
+        "name": "wind-memory",
+        "loc_production": 3022
+      },
+      {
+        "name": "wind-skills",
+        "loc_production": 2616
+      },
+      {
+        "name": "wind-evaluation",
+        "loc_production": 1751
+      }
+    ]
+  },
+  "known_correction": [
+    {
+      "wrong": "40 SQLite tables",
+      "right": "38 domain tables + 48 indexes, schema_versions separate",
+      "cause": "double-counting CREATE TABLE IF NOT EXISTS",
+      "lesson": "An earlier review of this same roadmap reported 40 tables and a 294k LOC figure; both were wrong. Pin the method before quoting the number."
+    },
+    {
+      "wrong": "rust_remaining was an incomplete sweep; p21_closed_loop, wp06_recording and wp07_course_pilot never completed",
+      "right": "The run is complete. 212 Running + 37 Doc-tests = 249 targets announced, 249 test result lines emitted, every target accounted for.",
+      "cause": "The 37 'Doc-tests' headers do not match the 'Running' pattern, so counting only Running made 249 results look like 37 missing targets. The same failure shape as the table miscount: counting without reconciling the total.",
+      "lesson": "The exit code 124 came from the runner's own timeout, not from truncated tests -- cargo printed its failure summary first. Exit code alone did not tell the story; only the ordering of lines in the log did."
+    },
+    {
+      "wrong": "FAILURE_TAXONOMY.md cited audit/2026-10-03/_classify3.py and _failures_classified.json as the classification script and its raw result",
+      "right": "The script is audit/2026-10-03/classify_failures.py and the result is failures_classified.json. The cited filenames never existed after a rename that the document was not updated for, and the cited JSON was not reproducible: the script died on a UnicodeEncodeError at the first print() that touched a Windows cp1252 console, before reaching the json.dump() at the end.",
+      "cause": "A rename is not a documentation event, and 'the artifact exists on disk' was assumed to mean 'the artifact can be regenerated'. The second half was never checked -- the cited output was stale from an earlier run of an older script.",
+      "lesson": "A citation is only evidence if the cited thing can be produced by running what is cited. Verify the command runs to completion, not just that the file is present."
+    }
+  ]
+}

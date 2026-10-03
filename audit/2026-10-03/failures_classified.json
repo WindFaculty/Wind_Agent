@@ -1,0 +1,287 @@
+[
+ {
+  "target": "..\\..\\file_size.rs",
+  "test": "production_file_sizes_respect_policy",
+  "msg": "thread 'production_file_sizes_respect_policy' (6504) panicked at tests\\architecture\\crates\\wind-architecture-tests\\..\\..\\file_size.rs:84:5: ~ file-size policy violations: ~ apps/cli/src/commands/chat.rs is 1022 LOC (> 1000) but is not recorded in architecture-debt.toml ~ features/recording/wind-capture/src/adapter.rs is 1075 LOC (> 1000) but is not recorded in architecture-debt.toml"
+ },
+ {
+  "target": "src\\lib.rs",
+  "test": "media::real::tests::a_capture_that_delivered_no_frames_is_refused_and_publishes_nothing",
+  "msg": "thread 'media::real::tests::a_capture_that_delivered_no_frames_is_refused_and_publishes_nothing' (10392) panicked at features\\recording\\wind-capture\\src\\media\\real.rs:546:43: ~ pinned ffmpeg on PATH: FFmpegUnavailable(\"ffmpeg: program not found\") ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+ },
+ {
+  "target": "src\\lib.rs",
+  "test": "media::real::tests::a_frame_that_does_not_match_the_declared_size_is_refused",
+  "msg": "thread 'media::real::tests::a_frame_that_does_not_match_the_declared_size_is_refused' (26600) panicked at features\\recording\\wind-capture\\src\\media\\real.rs:571:43: ~ pinned ffmpeg on PATH: FFmpegUnavailable(\"ffmpeg: program not found\")"
+ },
+ {
+  "target": "src\\lib.rs",
+  "test": "media::real::tests::a_piped_encode_produces_a_decodable_mp4_from_the_rawvideo_input",
+  "msg": "thread 'media::real::tests::a_piped_encode_produces_a_decodable_mp4_from_the_rawvideo_input' (30812) panicked at features\\recording\\wind-capture\\src\\media\\real.rs:484:43: ~ pinned ffmpeg on PATH: FFmpegUnavailable(\"ffmpeg: program not found\")"
+ },
+ {
+  "target": "src\\lib.rs",
+  "test": "media::real::tests::a_zero_sized_capture_is_refused_before_a_child_is_spawned",
+  "msg": "thread 'media::real::tests::a_zero_sized_capture_is_refused_before_a_child_is_spawned' (20088) panicked at features\\recording\\wind-capture\\src\\media\\real.rs:593:43: ~ pinned ffmpeg on PATH: FFmpegUnavailable(\"ffmpeg: program not found\")"
+ },
+ {
+  "target": "src\\lib.rs",
+  "test": "native::tests::a_killed_recorder_leaves_a_staged_tail_and_no_manifest_row",
+  "msg": "thread 'native::tests::a_killed_recorder_leaves_a_staged_tail_and_no_manifest_row' (25232) panicked at features\\recording\\wind-capture\\src\\native\\mod.rs:686:37: ~ pinned ffmpeg on PATH: FFmpegUnavailable(\"ffmpeg: program not found\")"
+ },
+ {
+  "target": "src\\lib.rs",
+  "test": "native::tests::a_published_file_with_no_record_is_surfaced_as_a_lost_tail",
+  "msg": "thread 'native::tests::a_published_file_with_no_record_is_surfaced_as_a_lost_tail' (30552) panicked at features\\recording\\wind-capture\\src\\native\\mod.rs:579:37: ~ pinned ffmpeg on PATH: FFmpegUnavailable(\"ffmpeg: program not found\")"
+ },
+ {
+  "target": "src\\lib.rs",
+  "test": "native::tests::a_restarted_recorder_never_reissues_a_published_segment_id",
+  "msg": "thread 'native::tests::a_restarted_recorder_never_reissues_a_published_segment_id' (28804) panicked at features\\recording\\wind-capture\\src\\native\\mod.rs:539:43: ~ pinned ffmpeg on PATH: FFmpegUnavailable(\"ffmpeg: program not found\")"
+ },
+ {
+  "target": "src\\lib.rs",
+  "test": "wgc::tests::a_missing_target_is_a_named_error_and_never_a_synthetic_clip",
+  "msg": "thread 'wgc::tests::a_missing_target_is_a_named_error_and_never_a_synthetic_clip' (29664) panicked at features\\recording\\wind-capture\\src\\wgc\\mod.rs:567:43: ~ pinned ffmpeg on PATH: FFmpegUnavailable(\"ffmpeg: program not found\")"
+ },
+ {
+  "target": "src\\lib.rs",
+  "test": "wgc::tests::a_zero_length_capture_is_refused_before_anything_is_opened",
+  "msg": "thread 'wgc::tests::a_zero_length_capture_is_refused_before_anything_is_opened' (32444) panicked at features\\recording\\wind-capture\\src\\wgc\\mod.rs:545:43: ~ pinned ffmpeg on PATH: FFmpegUnavailable(\"ffmpeg: program not found\")"
+ },
+ {
+  "target": "src\\lib.rs",
+  "test": "wgc::tests::requires_real_hardware_a_real_monitor_region_and_endpoints",
+  "msg": "thread 'wgc::tests::requires_real_hardware_a_real_monitor_region_and_endpoints' (28584) panicked at features\\recording\\wind-capture\\src\\wgc\\mod.rs:723:43: ~ pinned FFmpeg 8 must be installed: FFmpegUnavailable(\"ffmpeg: program not found\")"
+ },
+ {
+  "target": "tests\\g04_cli.rs",
+  "test": "g04_task_with_verification_completes_and_reports_evidence",
+  "msg": "thread 'g04_task_with_verification_completes_and_reports_evidence' (7628) panicked at apps\\cli\\tests\\g04_cli.rs:182:5: ~ [session] ses_001a1007587060074ec000002 (ACTIVE) ~ [failed] verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)"
+ },
+ {
+  "target": "tests\\p25_first_run_and_auth.rs",
+  "test": "auth_lifecycle",
+  "msg": "thread 'auth_lifecycle' (4572) panicked at apps\\cli\\tests\\p25_first_run_and_auth.rs:121:5: ~ [fail] credential store failure: secret backend failure: CredWriteW failed with code 1312 ~ Run:"
+ },
+ {
+  "target": "tests\\p25_first_run_and_auth.rs",
+  "test": "setup_non_interactive_creates_config",
+  "msg": "thread 'setup_non_interactive_creates_config' (9048) panicked at apps\\cli\\tests\\p25_first_run_and_auth.rs:177:5: ~ [fail] credential store failure: secret backend failure: CredWriteW failed with code 1312 ~ left: Some(2)"
+ },
+ {
+  "target": "tests\\p27_coding_ux.rs",
+  "test": "p27_human_mode_renders_clean_steps",
+  "msg": "thread 'p27_human_mode_renders_clean_steps' (6512) panicked at apps\\cli\\tests\\p27_coding_ux.rs:136:5: ~ stdout: ● Inspecting workspace ~ read bug.txt"
+ },
+ {
+  "target": "tests\\p27_coding_ux.rs",
+  "test": "p27_json_mode_is_clean_and_parseable",
+  "msg": "thread 'p27_json_mode_is_clean_and_parseable' (6288) panicked at apps\\cli\\tests\\p27_coding_ux.rs:184:5: ~ stdout: { ~ \"blocked_mutations\": 0, ~ \"context_tokens\": 2779,"
+ },
+ {
+  "target": "tests\\p33_windows_acceptance.rs",
+  "test": "ac06_coding_task_loop",
+  "msg": "thread 'ac06_coding_task_loop' (2900) panicked at apps\\cli\\tests\\p33_windows_acceptance.rs:360:5: ~ task execution failed: ● Inspecting workspace ~ read bug.txt"
+ },
+ {
+  "target": "..\\..\\tests\\system\\wp04_desktop_app.rs",
+  "test": "test_desktop_mission_create_and_runs_projection",
+  "msg": "thread 'test_desktop_mission_create_and_runs_projection' (9024) panicked at apps\\desktop\\..\\..\\tests\\system\\wp04_desktop_app.rs:338:5: ~ DeliverableView { available: true, note: \"\", turn_id: Some(\"trn_001a100764cdb005be0000007\"), state: \"FAILED\", failure: Some(\"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\"), verification: Some(VerificationView { state: \"INCONCLUSIVE\", passed: false, required_checks: 0, passed_checks: 0, failed_checks: 0, detail: None }), patch: PatchView { files: [PatchFileView { path: \".windagent/audit/audit.head\", change: \"added\", diff: \"# added .windagent/audit/audit.head\\n+f30c324b0dd4ea5e146fad5fb3b02cde2848de03e9c745933b52d5b4919595f8\\n\" }, PatchFileView { path: \".windagent/audit/audit.log\", change: \"added\", diff: \"# added .windagent/audit/audit.log\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:31:55.373618Z\\\",\\\"session\\\":\\\"ses_001a100764cd9005be0000002\\\",\\\"task\\\":\\\"read_file\\\",\\\"actor\\\":\\\"tool:read_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"be4efd8edfaab4d73b5563c4241347ff2f7d21a6d395e5279d3a525378c7d40a\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.read\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"0000000000000000000000000000000000000000000000000000000000000000\\\",\\\"hash\\\":\\\"9af61b693232370257ce3c4c82e3fc0bab0a0c7c60c7bced5caad6bfe24109be\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:31:55.3745442Z\\\",\\\"session\\\":\\\"ses_001a100764cd9005be0000002\\\",\\\"task\\\":\\\"read_file\\\",\\\"actor\\\":\\\"tool:read_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"49bfd2d9908dc3b99cafb8af79ad3ed69ea1d2851fd67b38ec6066e6b985c0c4\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"tool.dispatch\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"9af61b693232370257ce3c4c82e3fc0bab0a0c7c60c7bced5caad6bfe24109be\\\",\\\"hash\\\":\\\"b78ad05059fe07ddcb36d3f4d1a0e82c33497a19ee63eae9aebd1788149cdcb6\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:31:55.3866892Z\\\",\\\"session\\\":\\\"ses_001a100764cd9005be0000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"d5cb71af1b75f427c9b1e80091c50ecce5c6fa45296a3a1de74aced7cf62009d\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.read\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"b78ad05059fe07ddcb36d3f4d1a0e82c33497a19ee63eae9aebd1788149cdcb6\\\",\\\"hash\\\":\\\"fd3b7b5a34093163847add73639b8dc382073634bd42a56cbc957eb9397dd9fb\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:31:55.3879029Z\\\",\\\"session\\\":\\\"ses_001a100764cd9005be0000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.write\\\",\\\"request_digest\\\":\\\"32fa66ae024735d8de659a5614cf6c30463d0f3c73f749a98ea2a99119ed42c8\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.write\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"fd3b7b5a34093163847add73639b8dc382073634bd42a56cbc957eb9397dd9fb\\\",\\\"hash\\\":\\\"feeb921c781e3b3d1594d23dcd43ceb5a61c233722646441286016baa05d1951\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:31:55.3887741Z\\\",\\\"session\\\":\\\"ses_001a100764cd9005be0000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"d5cb71af1b75f427c9b1e80091c50ecce5c6fa45296a3a1de74aced7cf62009d\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.read\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"feeb921c781e3b3d1594d23dcd43ceb5a61c233722646441286016baa05d1951\\\",\\\"hash\\\":\\\"84032abab5fa785430bf89304eb37ba389b5f28927fcf5a1fb7d35d0567a1bf6\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:31:55.3893442Z\\\",\\\"session\\\":\\\"ses_001a100764cd9005be0000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.write\\\",\\\"request_digest\\\":\\\"469979b73a80473e20969fddc3d9075e8f09205f97922920f539fc825a60e749\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"tool.dispatch\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"84032abab5fa785430bf89304eb37ba389b5f28927fcf5a1fb7d35d0567a1bf6\\\",\\\"hash\\\":\\\"f30c324b0dd4ea5e146fad5fb3b02cde2848de03e9c745933b52d5b4919595f8\\\"}\\n\" }, PatchFileView { path: \"bug.txt\", change: \"modified\", diff: \"# modified bug.txt\\n-broken\\n+fixed\\n\" }], truncated: false }, tool_history: ToolHistoryView { available: true, detailed: false, note: \"aggregate tool activity from the coding report\", calls: [], total_calls: 2, mutations: 1, blocked_mutations: 0, duplicate_calls: 0, verification_runs: 1 } } ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+ },
+ {
+  "target": "..\\..\\tests\\system\\wp04_desktop_app.rs",
+  "test": "test_desktop_mission_input_task_tree_streaming_and_quota_wait",
+  "msg": "thread 'test_desktop_mission_input_task_tree_streaming_and_quota_wait' (23188) panicked at apps\\desktop\\..\\..\\tests\\system\\wp04_desktop_app.rs:647:5: ~ verification passed: DeliverableView { available: true, note: \"\", turn_id: Some(\"trn_001a100764d64005be0000007\"), state: \"FAILED\", failure: Some(\"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\"), verification: Some(VerificationView { state: \"INCONCLUSIVE\", passed: false, required_checks: 0, passed_checks: 0, failed_checks: 0, detail: None }), patch: PatchView { files: [PatchFileView { path: \".windagent/audit/audit.head\", change: \"added\", diff: \"# added .windagent/audit/audit.head\\n+4b17946adb9fa893f9d9185d343dd95f71a084b12fefc3316781290c796c5893\\n\" }, PatchFileView { path: \".windagent/audit/audit.log\", change: \"added\", diff: \"# added .windagent/audit/audit.log\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:31:55.5168944Z\\\",\\\"session\\\":\\\"ses_001a100764d63005be0000002\\\",\\\"task\\\":\\\"read_file\\\",\\\"actor\\\":\\\"tool:read_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"24e0950519f4685767ec268bf1f3d912e8e73796c5ca9ebb5b7ef317eb6f44a1\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.read\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"0000000000000000000000000000000000000000000000000000000000000000\\\",\\\"hash\\\":\\\"dc6d6c77ac75578a21dfa18988860a8e25b70d54e15350007e38dc668a569ea9\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:31:55.5177837Z\\\",\\\"session\\\":\\\"ses_001a100764d63005be0000002\\\",\\\"task\\\":\\\"read_file\\\",\\\"actor\\\":\\\"tool:read_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"a304a21a3b88fa2cd1d6ab3e4f049c8b9aabb78860de3be20aa5a4500c0b729c\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"tool.dispatch\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"dc6d6c77ac75578a21dfa18988860a8e25b70d54e15350007e38dc668a569ea9\\\",\\\"hash\\\":\\\"792fbefcc5ce1c5a0b2fa5bae11f8932b665f42e59bb4b5e1a66cb3351b1a069\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:31:55.5349932Z\\\",\\\"session\\\":\\\"ses_001a100764d63005be0000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"76436aff9d3235596dfb95d68145b5d55b5c435b6c14acaa1200de73792461bb\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.read\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"792fbefcc5ce1c5a0b2fa5bae11f8932b665f42e59bb4b5e1a66cb3351b1a069\\\",\\\"hash\\\":\\\"cef0002553e1c470f6a908519f7869b732b51eed4be6b20ebf922eda31ea3122\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:31:55.5363243Z\\\",\\\"session\\\":\\\"ses_001a100764d63005be0000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.write\\\",\\\"request_digest\\\":\\\"419a502304021ab6c70ac1e8a9f359be763ddace589da522c49e0458effa07da\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.write\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"cef0002553e1c470f6a908519f7869b732b51eed4be6b20ebf922eda31ea3122\\\",\\\"hash\\\":\\\"5dc7662e90732c6fa68479053d2ca65b6595ef38e2602f4641a3839c2592009d\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:31:55.5371546Z\\\",\\\"session\\\":\\\"ses_001a100764d63005be0000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"76436aff9d3235596dfb95d68145b5d55b5c435b6c14acaa1200de73792461bb\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.read\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"5dc7662e90732c6fa68479053d2ca65b6595ef38e2602f4641a3839c2592009d\\\",\\\"hash\\\":\\\"98d6a5ea2f5a877c3eb1387ce27a0d1fae36de410c2f7f15f41d63cc7ba2ebd9\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:31:55.5376534Z\\\",\\\"session\\\":\\\"ses_001a100764d63005be0000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.write\\\",\\\"request_digest\\\":\\\"7d179be0b94afb52a3236bb4c246adfb096b8cc3f5053b0bf87cf06cf3afb489\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"tool.dispatch\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"98d6a5ea2f5a877c3eb1387ce27a0d1fae36de410c2f7f15f41d63cc7ba2ebd9\\\",\\\"hash\\\":\\\"4b17946adb9fa893f9d9185d343dd95f71a084b12fefc3316781290c796c5893\\\"}\\n\" }, PatchFileView { path: \"bug.txt\", change: \"modified\", diff: \"# modified bug.txt\\n-broken\\n+fixed\\n\" }], truncated: false }, tool_history: ToolHistoryView { available: true, detailed: false, note: \"aggregate tool activity from the coding report\", calls: [], total_calls: 2, mutations: 1, blocked_mutations: 0, duplicate_calls: 0, verification_runs: 1 } }"
+ },
+ {
+  "target": "..\\..\\tests\\system\\p02_credential_durability.rs",
+  "test": "p02_a02_credential_survives_host_restart_and_never_lands_in_files",
+  "msg": "thread 'p02_a02_credential_survives_host_restart_and_never_lands_in_files' (17196) panicked at apps\\host\\..\\..\\tests\\system\\p02_credential_durability.rs:210:14: ~ credential_put through the production pipe: Rejected(RuntimeError { code: Internal, message_safe: \"runtime failure: credential store failure: secret backend failure: CredWriteW failed with code 1312\", retryable: true, correlation_id: \"req-33016-2\", details_safe: None }) ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+ },
+ {
+  "target": "..\\..\\tests\\system\\p03_integration_dispatch.rs",
+  "test": "p03_a04_hung_child_tree_is_cleaned_up_without_success",
+  "msg": "thread 'p03_a04_hung_child_tree_is_cleaned_up_without_success' (16776) panicked at apps\\host\\..\\..\\tests\\system\\p03_integration_dispatch.rs:632:5: ~ the plugin process is running ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+ },
+ {
+  "target": "..\\..\\tests\\system\\wp03_goal_deliverable.rs",
+  "test": "fx01_process_path_executes_and_recovers_verified_delivery",
+  "msg": "thread 'fx01_process_path_executes_and_recovers_verified_delivery' (26244) panicked at apps\\host\\..\\..\\tests\\system\\wp03_goal_deliverable.rs:668:5: ~ assertion `left == right` failed: CodingExecutionView { operation_id: \"cex_0d3b9c7a8a2759f4e5159686\", session_id: \"ses_001a1007829c50044e8000002\", turn_id: \"trn_001a1007829c80044e8000007\", state: \"FAILED\", claim_generation: 1, result: Some(Object {\"failure\": String(\"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\"), \"patch\": Object {\"files\": Array [Object {\"change\": String(\"added\"), \"diff\": String(\"# added .windagent/audit/audit.head\\n+aaf3a6297fb9f9d39cfa58327ff90f421a4db2e2b53d0dc94bd8468d5d9dcd4f\\n\"), \"path\": String(\".windagent/audit/audit.head\")}, Object {\"change\": String(\"added\"), \"diff\": String(\"# added .windagent/audit/audit.log\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:33:57.4743645Z\\\",\\\"session\\\":\\\"ses_001a1007829c50044e8000002\\\",\\\"task\\\":\\\"read_file\\\",\\\"actor\\\":\\\"tool:read_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"25b7f307765e7f00719aa8d4f94bd5d73d1dae9617215c6a4878578c0c93da6f\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.read\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"0000000000000000000000000000000000000000000000000000000000000000\\\",\\\"hash\\\":\\\"8fa79939bc95ab69b46b68ddfa9290d3cd584661cb4f424bcbb4bca925d4d667\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:33:57.4753487Z\\\",\\\"session\\\":\\\"ses_001a1007829c50044e8000002\\\",\\\"task\\\":\\\"read_file\\\",\\\"actor\\\":\\\"tool:read_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"63f51262c3b1ac1f8b4f0af41bbe9cfb9df005274642bea25dfb3514e2fb2324\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"tool.dispatch\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"8fa79939bc95ab69b46b68ddfa9290d3cd584661cb4f424bcbb4bca925d4d667\\\",\\\"hash\\\":\\\"5f0b42a57a6a610dc6eee3ab328cf7a84018662b41ba2e5e9267679d7242791f\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:33:57.4931613Z\\\",\\\"session\\\":\\\"ses_001a1007829c50044e8000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"bd3adbde8facf34f6f31032c64b48a506a81014e71e1cf996c1fcc58787cc4cb\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.read\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"5f0b42a57a6a610dc6eee3ab328cf7a84018662b41ba2e5e9267679d7242791f\\\",\\\"hash\\\":\\\"040ff3d6a7c4dce8d3d1bc867e4c1bd59e182867a9b14a7a5bfe5ce3f237175b\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:33:57.4942444Z\\\",\\\"session\\\":\\\"ses_001a1007829c50044e8000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.write\\\",\\\"request_digest\\\":\\\"db33a7e0c99fc78455251056d7cd6601b81c8b5ad2482ce237713470b6be7d54\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.write\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"040ff3d6a7c4dce8d3d1bc867e4c1bd59e182867a9b14a7a5bfe5ce3f237175b\\\",\\\"hash\\\":\\\"fe4d909894eb9b445d2f8a301eb26bcc0ee475f2c195a5f01a295dfe7522320e\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:33:57.4955244Z\\\",\\\"session\\\":\\\"ses_001a1007829c50044e8000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"bd3adbde8facf34f6f31032c64b48a506a81014e71e1cf996c1fcc58787cc4cb\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.read\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"fe4d909894eb9b445d2f8a301eb26bcc0ee475f2c195a5f01a295dfe7522320e\\\",\\\"hash\\\":\\\"cce39bf0ee4de9c63adbb6f10c8d6d3241feb2330342f9abb610aed994f29e91\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:33:57.4960961Z\\\",\\\"session\\\":\\\"ses_001a1007829c50044e8000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.write\\\",\\\"request_digest\\\":\\\"2e19e30d9221b427723ac8e64048d86670f13c7af00f74000852d704a37fcf3f\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"tool.dispatch\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"cce39bf0ee4de9c63adbb6f10c8d6d3241feb2330342f9abb610aed994f29e91\\\",\\\"hash\\\":\\\"aaf3a6297fb9f9d39cfa58327ff90f421a4db2e2b53d0dc94bd8468d5d9dcd4f\\\"}\\n\"), \"path\": String(\".windagent/audit/audit.log\")}, Object {\"change\": String(\"modified\"), \"diff\": String(\"# modified bug.txt\\n-broken\\n+fixed\\n\"), \"path\": String(\"bug.txt\")}], \"truncated\": Bool(false)}, \"report\": Object {\"blocked_mutations\": Number(0), \"context_tokens\": Number(2779), \"duplicate_calls\": Number(0), \"duration_ms\": Number(79), \"loop_signals\": Number(0), \"model_calls\": Number(5), \"mutations\": Number(1), \"outcome\": Object {\"Failed\": Object {\"reason\": String(\"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\")}}, \"repairs\": Number(2), \"stale_evidence_blocks\": Number(0), \"tool_calls\": Number(2), \"turn_id\": String(\"trn_001a1007829c80044e8000007\"), \"verification_cache_hits\": Number(2), \"verification_runs\": Number(1)}, \"session_id\": String(\"ses_001a1007829c50044e8000002\"), \"state\": String(\"FAILED\"), \"turn_id\": String(\"trn_001a1007829c80044e8000007\"), \"verification\": Object {\"checks\": Array [Object {\"criterion_id\": String(\"required_command\"), \"detail\": String(\"verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml\"), \"executed\": Bool(false), \"passed\": Bool(false), \"required\": Bool(true)}], \"finished_at\": String(\"2026-10-03T06:33:57.5130445Z\"), \"state\": String(\"INCONCLUSIVE\"), \"verification_id\": String(\"ver_trn_001a1007829c80044e8000007-r1\")}}), failure: Some(\"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\"), accepted_at: \"2026-10-03T06:33:57.447Z\", updated_at: \"2026-10-03T06:33:57.543Z\", cancel_requested: false, effect_state: \"FAILED\", reconciled_at: None, reconcile: None, router_progress: None } ~ left: \"FAILED\" ~ right: \"COMPLETED\""
+ },
+ {
+  "target": "..\\..\\tests\\system\\wp03_goal_deliverable.rs",
+  "test": "test_ac01_typed_goal_submission_executes_coding_task",
+  "msg": "thread 'test_ac01_typed_goal_submission_executes_coding_task' (22676) panicked at apps\\host\\..\\..\\tests\\system\\wp03_goal_deliverable.rs:238:5: ~ assertion `left == right` failed: the coding turn must complete: {\"failure\":\"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\",\"patch\":{\"files\":[{\"change\":\"added\",\"diff\":\"# added .windagent/audit/audit.head\\n+dc10f9c120ed4fce83a2abd6f26e679b7f69f3a3b3b739f4fef730978e986179\\n\",\"path\":\".windagent/audit/audit.head\"},{\"change\":\"added\",\"diff\":\"# added .windagent/audit/audit.log\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:33:57.7965846Z\\\",\\\"session\\\":\\\"ses_001a100782b030027fc000002\\\",\\\"task\\\":\\\"read_file\\\",\\\"actor\\\":\\\"tool:read_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"41bf22ab82d431ef5d6cdc03cc45c4533cce9e754854c9e927b80a455c0588e6\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.read\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"0000000000000000000000000000000000000000000000000000000000000000\\\",\\\"hash\\\":\\\"e2e487b24aa947aaa61fcb096e914566048761880be0a344ae12bc672bd73e3f\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:33:57.7975921Z\\\",\\\"session\\\":\\\"ses_001a100782b030027fc000002\\\",\\\"task\\\":\\\"read_file\\\",\\\"actor\\\":\\\"tool:read_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"92c6baa6e4ec21884d7a031b79b25488ccfcbcc928883a75385741648488498d\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"tool.dispatch\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"e2e487b24aa947aaa61fcb096e914566048761880be0a344ae12bc672bd73e3f\\\",\\\"hash\\\":\\\"2cd33ab96e42f6f18361ad38884f0897bb12df5b8f5940690214793ab8f5d0b7\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:33:57.8152003Z\\\",\\\"session\\\":\\\"ses_001a100782b030027fc000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"0f3ff8691546f9a3a51033bc932b60b0698d36d1400c1625ee847588bedaa5ef\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.read\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"2cd33ab96e42f6f18361ad38884f0897bb12df5b8f5940690214793ab8f5d0b7\\\",\\\"hash\\\":\\\"ceb9a2af240b1b9ae8170691a10e2846fd7efec0c98135cca8df31a0d44607ed\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:33:57.8165902Z\\\",\\\"session\\\":\\\"ses_001a100782b030027fc000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.write\\\",\\\"request_digest\\\":\\\"4c470cd1f8c245c903760e09a43231f85fbb8183189329729d48426387561400\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.write\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"ceb9a2af240b1b9ae8170691a10e2846fd7efec0c98135cca8df31a0d44607ed\\\",\\\"hash\\\":\\\"134a3ffde18a6bf8a889826a38ddc7cf77acb7b3ab707b070657eab3990cc495\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:33:57.8174561Z\\\",\\\"session\\\":\\\"ses_001a100782b030027fc000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.read\\\",\\\"request_digest\\\":\\\"0f3ff8691546f9a3a51033bc932b60b0698d36d1400c1625ee847588bedaa5ef\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"file.read\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"134a3ffde18a6bf8a889826a38ddc7cf77acb7b3ab707b070657eab3990cc495\\\",\\\"hash\\\":\\\"2ced8635d9cd7b079d149fb44b900e3f39a694b759052717ad8b032ca4bf13ff\\\"}\\n+{\\\"timestamp\\\":\\\"2026-10-03T06:33:57.8180249Z\\\",\\\"session\\\":\\\"ses_001a100782b030027fc000002\\\",\\\"task\\\":\\\"write_file\\\",\\\"actor\\\":\\\"tool:write_file\\\",\\\"capability\\\":\\\"file.write\\\",\\\"request_digest\\\":\\\"ddbe536270eb8997d7ed9aa77f962414edb871037d4d3a268fec2f153e0b2ea0\\\",\\\"policy_decision\\\":\\\"ALLOW\\\",\\\"approval\\\":null,\\\"effect\\\":\\\"tool.dispatch\\\",\\\"result\\\":\\\"SUCCEEDED\\\",\\\"previous_hash\\\":\\\"2ced8635d9cd7b079d149fb44b900e3f39a694b759052717ad8b032ca4bf13ff\\\",\\\"hash\\\":\\\"dc10f9c120ed4fce83a2abd6f26e679b7f69f3a3b3b739f4fef730978e986179\\\"}\\n\",\"path\":\".windagent/audit/audit.log\"},{\"change\":\"modified\",\"diff\":\"# modified bug.txt\\n-broken\\n+fixed\\n\",\"path\":\"bug.txt\"}],\"truncated\":false},\"report\":{\"blocked_mutations\":0,\"context_tokens\":2779,\"duplicate_calls\":0,\"duration_ms\":81,\"loop_signals\":0,\"model_calls\":5,\"mutations\":1,\"outcome\":{\"Failed\":{\"reason\":\"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\"}},\"repairs\":2,\"stale_evidence_blocks\":0,\"tool_calls\":2,\"turn_id\":\"trn_001a100782b050027fc000007\",\"verification_cache_hits\":2,\"verification_runs\":1},\"session_id\":\"ses_001a100782b030027fc000002\",\"state\":\"FAILED\",\"turn_id\":\"trn_001a100782b050027fc000007\",\"verification\":{\"checks\":[{\"criterion_id\":\"required_command\",\"detail\":\"verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml\",\"executed\":false,\"passed\":false,\"required\":true}],\"finished_at\":\"2026-10-03T06:33:57.8351305Z\",\"state\":\"INCONCLUSIVE\",\"verification_id\":\"ver_trn_001a100782b050027fc000007-r1\"}} ~ left: String(\"FAILED\") ~ right: \"COMPLETED\""
+ },
+ {
+  "target": "src\\lib.rs",
+  "test": "os::windows::sandbox::tests::existing_profile_is_reused_without_recreation",
+  "msg": "thread 'os::windows::sandbox::tests::existing_profile_is_reused_without_recreation' (32052) panicked at infrastructure\\platform\\wind-platform\\src\\os\\windows\\sandbox.rs:523:44: ~ profile registration: \"AppContainer profile WindAgent.Sandbox.Test.30528.1791009258879189700 is unavailable (create hr=0x80070002, derive hr=0x00000000)\" ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+ },
+ {
+  "target": "tests\\context_economics_probe.rs",
+  "test": "phase_d_context_economics_probe",
+  "msg": "thread 'phase_d_context_economics_probe' (17564) panicked at runtime\\wind-runtime\\tests\\context_economics_probe.rs:902:5: ~ assertion `left == right` failed: the short task must complete ~ left: \"failed\" ~ right: \"completed\""
+ },
+ {
+  "target": "tests\\delegation_join_production.rs",
+  "test": "a_dead_required_child_fails_the_parent_durably",
+  "msg": "thread 'a_dead_required_child_fails_the_parent_durably' (27652) panicked at runtime\\wind-runtime\\tests\\delegation_join_production.rs:408:9: ~ the fan-out never finished; join notes so far: [] ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+ },
+ {
+  "target": "tests\\delegation_join_production.rs",
+  "test": "a_parent_that_may_not_spawn_runs_as_a_plain_turn",
+  "msg": "thread 'a_parent_that_may_not_spawn_runs_as_a_plain_turn' (19716) panicked at runtime\\wind-runtime\\tests\\delegation_join_production.rs:846:5: ~ assertion failed: delegation.wait_idle(Duration::from_secs(30))"
+ },
+ {
+  "target": "tests\\delegation_join_production.rs",
+  "test": "a_rejection_re_queues_with_feedback_in_the_next_prompt",
+  "msg": "thread 'a_rejection_re_queues_with_feedback_in_the_next_prompt' (33688) panicked at runtime\\wind-runtime\\tests\\delegation_join_production.rs:765:26: ~ a rejected child is re-queued with the verifier's words in its NEXT prompt"
+ },
+ {
+  "target": "tests\\delegation_join_production.rs",
+  "test": "a_superseded_verdict_does_not_complete_a_re_dispatched_parent",
+  "msg": "thread 'a_superseded_verdict_does_not_complete_a_re_dispatched_parent' (30692) panicked at runtime\\wind-runtime\\tests\\delegation_join_production.rs:596:5: ~ assertion `left == right` failed: the parent is still asking, so nothing has completed it yet ~ left: Some(Completed) ~ right: Some(Verifying)"
+ },
+ {
+  "target": "tests\\delegation_join_production.rs",
+  "test": "a_verifier_cannot_fork_and_the_recursion_stops_there",
+  "msg": "thread 'a_verifier_cannot_fork_and_the_recursion_stops_there' (29128) panicked at runtime\\wind-runtime\\tests\\delegation_join_production.rs:900:5: ~ the verifier was dispatched"
+ },
+ {
+  "target": "tests\\delegation_join_production.rs",
+  "test": "the_driver_thread_returns_before_the_verdict_exists",
+  "msg": "thread 'the_driver_thread_returns_before_the_verdict_exists' (29392) panicked at runtime\\wind-runtime\\tests\\delegation_join_production.rs:671:5: ~ the verifier was dispatched like any other task and is inside its turn"
+ },
+ {
+  "target": "tests\\delegation_join_production.rs",
+  "test": "the_durable_parent_completes_after_the_runtime_is_dropped",
+  "msg": "thread 'the_durable_parent_completes_after_the_runtime_is_dropped' (19852) panicked at runtime\\wind-runtime\\tests\\delegation_join_production.rs:408:9: ~ the fan-out never finished; join notes so far: []"
+ },
+ {
+  "target": "tests\\g04_e2e.rs",
+  "test": "e2e_01_fix_bug_completes_with_deterministic_verification",
+  "msg": "thread 'e2e_01_fix_bug_completes_with_deterministic_verification' (2896) panicked at runtime\\wind-runtime\\tests\\g04_e2e.rs:271:13: ~ expected verified COMPLETED, got Failed { reason: \"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\" } ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+ },
+ {
+  "target": "tests\\g04_e2e.rs",
+  "test": "e2e_06_cancel_terminates_a_running_process",
+  "msg": "thread 'e2e_06_cancel_terminates_a_running_process' (16072) panicked at runtime\\wind-runtime\\tests\\g04_e2e.rs:574:5: ~ expected CANCELLED, got Failed { reason: \"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\" }"
+ },
+ {
+  "target": "tests\\g04_stabilization.rs",
+  "test": "coding_turn_emits_turn_completed_once_after_verification",
+  "msg": "thread 'coding_turn_emits_turn_completed_once_after_verification' (13616) panicked at runtime\\wind-runtime\\tests\\g04_stabilization.rs:394:5: ~ expected COMPLETED: Failed { reason: \"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\" } ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+ },
+ {
+  "target": "tests\\g04_stabilization.rs",
+  "test": "empty_completion_is_recovered_by_a_nudge",
+  "msg": "thread 'empty_completion_is_recovered_by_a_nudge' (26496) panicked at runtime\\wind-runtime\\tests\\g04_stabilization.rs:264:5: ~ nudged turn should complete: Failed { reason: \"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\" }"
+ },
+ {
+  "target": "tests\\g04_stabilization.rs",
+  "test": "truncated_completion_is_not_treated_as_final_answer",
+  "msg": "thread 'truncated_completion_is_not_treated_as_final_answer' (29684) panicked at runtime\\wind-runtime\\tests\\g04_stabilization.rs:299:5: ~ truncated round should be recoverable: Failed { reason: \"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\" }"
+ },
+ {
+  "target": "tests\\g04_stabilization.rs",
+  "test": "verification_failure_feedback_includes_command_output",
+  "msg": "thread 'verification_failure_feedback_includes_command_output' (19548) panicked at runtime\\wind-runtime\\tests\\g04_stabilization.rs:446:9: ~ no verification feedback message: [(\"user\", \"[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Fix the bug\\\"}]\"), (\"user\", \"[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Act as a coding agent on this repository. Work in small steps: inspect the relevant files before changing anything, then make the smallest correct change with the file tools. Never describe a change instead of making it: if the task requires an edit, call the write, edit or patch tool. Do not repeat a tool call whose result you already have unless the workspace changed. Run the relevant checks through the process tool and read their output before claiming success. When the work is done, stop calling tools and reply with a short summary: what changed, what was run, what remains. Keep every message concise; do not restate file contents or your reasoning.\\\"}]\"), (\"assistant\", \"[{\\\"type\\\":\\\"tool_call\\\",\\\"provider_call_id\\\":\\\"call_g04_write\\\",\\\"tool_name\\\":\\\"write_file\\\",\\\"arguments\\\":{\\\"content\\\":\\\"fixed\\\\n\\\",\\\"expected_hash\\\":\\\"cdd6c109503d4e19cad782eef4d9ba162af0d84727445edbb9d300df1adc6048\\\",\\\"path\\\":\\\"bug.txt\\\"}}]\"), (\"tool\", \"[{\\\"type\\\":\\\"tool_result\\\",\\\"tool_call_id\\\":\\\"call_g04_write\\\",\\\"content\\\":\\\"{\\\\\\\"ok\\\\\\\":true,\\\\\\\"output\\\\\\\":{\\\\\\\"after_hash\\\\\\\":\\\\\\\"0c3071418e6356e614898c84ed064ca95e88551bc0811b534bdf1952ecdae534\\\\\\\",\\\\\\\"before_hash\\\\\\\":\\\\\\\"cdd6c109503d4e19cad782eef4d9ba162af0d84727445edbb9d300df1adc6048\\\\\\\",\\\\\\\"bytes_written\\\\\\\":6,\\\\\\\"ok\\\\\\\":true,\\\\\\\"path\\\\\\\":\\\\\\\"bug.txt\\\\\\\"},\\\\\\\"summary\\\\\\\":\\\\\\\"wrote bug.txt (6 bytes)\\\\\\\",\\\\\\\"tool_call_id\\\\\\\":\\\\\\\"tl_001a1008324f10051c000000b\\\\\\\",\\\\\\\"tool_name\\\\\\\":\\\\\\\"write_file\\\\\\\"}\\\"}]\"), (\"assistant\", \"[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Done.\\\"}]\"), (\"user\", \"[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Verification could not run (repair round 1). Checks that did not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml). Nothing was proven to fail; make the check runnable, then continue.\\\"}]\"), (\"assistant\", \"[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Done.\\\"}]\"), (\"user\", \"[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Verification could not run (repair round 2). Checks that did not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml). Nothing was proven to fail; make the check runnable, then continue.\\\"}]\"), (\"assistant\", \"[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Done.\\\"}]\")]"
+ },
+ {
+  "target": "tests\\p15_optimization.rs",
+  "test": "duplicate_read_is_suppressed_and_reported",
+  "msg": "thread 'duplicate_read_is_suppressed_and_reported' (11784) panicked at runtime\\wind-runtime\\tests\\p15_optimization.rs:231:5: ~ turn should complete: Failed { reason: \"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\" } ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+ },
+ {
+  "target": "tests\\p15_optimization.rs",
+  "test": "loop_nudge_lets_the_model_recover",
+  "msg": "thread 'loop_nudge_lets_the_model_recover' (14400) panicked at runtime\\wind-runtime\\tests\\p15_optimization.rs:348:5: ~ nudged turn should complete: Failed { reason: \"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\" }"
+ },
+ {
+  "target": "tests\\p15_optimization.rs",
+  "test": "repeated_verification_failure_is_not_re_executed",
+  "msg": "thread 'repeated_verification_failure_is_not_re_executed' (22012) panicked at runtime\\wind-runtime\\tests\\p15_optimization.rs:440:45: ~ expected a verification failure reason, got: verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)"
+ },
+ {
+  "target": "tests\\p19_context_pack.rs",
+  "test": "completed_working_set_is_readable_through_the_repository",
+  "msg": "thread 'completed_working_set_is_readable_through_the_repository' (20276) panicked at runtime\\wind-runtime\\tests\\p19_context_pack.rs:199:5: ~ fixture task must complete: Failed { reason: \"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\" } ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+ },
+ {
+  "target": "tests\\p19_context_pack.rs",
+  "test": "stale_working_set_entries_are_invalidated_after_a_restart",
+  "msg": "thread 'stale_working_set_entries_are_invalidated_after_a_restart' (20188) panicked at runtime\\wind-runtime\\tests\\p19_context_pack.rs:199:5: ~ fixture task must complete: Failed { reason: \"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\" }"
+ },
+ {
+  "target": "tests\\p19_context_pack.rs",
+  "test": "the_working_set_row_is_scoped_to_its_turn",
+  "msg": "thread 'the_working_set_row_is_scoped_to_its_turn' (32436) panicked at runtime\\wind-runtime\\tests\\p19_context_pack.rs:199:5: ~ fixture task must complete: Failed { reason: \"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\" }"
+ },
+ {
+  "target": "tests\\p19_context_pack.rs",
+  "test": "working_set_survives_a_restart_and_revalidates_on_load",
+  "msg": "thread 'working_set_survives_a_restart_and_revalidates_on_load' (29764) panicked at runtime\\wind-runtime\\tests\\p19_context_pack.rs:199:5: ~ fixture task must complete: Failed { reason: \"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\" }"
+ },
+ {
+  "target": "tests\\p20_verification_auto.rs",
+  "test": "auto_mode_verifies_a_mutation_without_an_explicit_plan",
+  "msg": "thread 'auto_mode_verifies_a_mutation_without_an_explicit_plan' (4052) panicked at runtime\\wind-runtime\\tests\\p20_verification_auto.rs:241:18: ~ auto verification must complete the task: Failed { reason: \"verification could not run: targeted_0 (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\" } ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+ },
+ {
+  "target": "tests\\p20_verification_auto.rs",
+  "test": "explicit_plans_keep_working_in_manual_mode",
+  "msg": "thread 'explicit_plans_keep_working_in_manual_mode' (4616) panicked at runtime\\wind-runtime\\tests\\p20_verification_auto.rs:323:5: ~ explicit verification must complete: Failed { reason: \"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\" }"
+ },
+ {
+  "target": "tests\\p21_closed_loop.rs",
+  "test": "a_blind_mutation_is_blocked_and_a_read_authorizes_the_retry",
+  "msg": "thread 'a_blind_mutation_is_blocked_and_a_read_authorizes_the_retry' (18640) panicked at runtime\\wind-runtime\\tests\\p21_closed_loop.rs:235:18: ~ the loop must complete after the authorized retry: Failed { reason: \"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\" } ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+ },
+ {
+  "target": "tests\\p21_closed_loop.rs",
+  "test": "the_coding_context_is_measured_and_the_turn_closes",
+  "msg": "thread 'the_coding_context_is_measured_and_the_turn_closes' (30516) panicked at runtime\\wind-runtime\\tests\\p21_closed_loop.rs:284:5: ~ the turn must close with verification: Failed { reason: \"verification could not run: required_command (verification check did not execute: POLICY_DENIED: sandbox profile workspace-write is unavailable for this operation; pick an available profile (config/sandbox.toml), run the operation as READ_ONLY, or set hard_deny_sandbox_unavailable = false in config/policy.toml)\" }"
+ },
+ {
+  "target": "..\\..\\tests\\system\\wp06_recording.rs",
+  "test": "test_ac12_recorder_1080p60_decode_oracle_pass",
+  "msg": "thread 'test_ac12_recorder_1080p60_decode_oracle_pass' (26292) panicked at runtime\\wind-runtime\\..\\..\\tests\\system\\wp06_recording.rs:63:39: ~ FFmpeg 8.1.2 must be installed: FFmpegUnavailable(\"ffmpeg: program not found\") ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+ },
+ {
+  "target": "..\\..\\tests\\system\\wp06_recording.rs",
+  "test": "test_ac14_crashed_tail_recovery_keeps_finalized_segments_decodable",
+  "msg": "thread 'test_ac14_crashed_tail_recovery_keeps_finalized_segments_decodable' (9848) panicked at runtime\\wind-runtime\\..\\..\\tests\\system\\wp06_recording.rs:107:39: ~ FFmpeg 8.1.2 must be installed: FFmpegUnavailable(\"ffmpeg: program not found\")"
+ },
+ {
+  "target": "..\\..\\tests\\system\\wp06_recording.rs",
+  "test": "test_disk_reserve_threshold_prevents_disk_exhaustion",
+  "msg": "thread 'test_disk_reserve_threshold_prevents_disk_exhaustion' (16732) panicked at runtime\\wind-runtime\\..\\..\\tests\\system\\wp06_recording.rs:163:39: ~ FFmpeg 8.1.2 must be installed: FFmpegUnavailable(\"ffmpeg: program not found\")"
+ },
+ {
+  "target": "..\\..\\tests\\system\\wp07_course_pilot.rs",
+  "test": "test_ac13_native_1600p60_profile_independent_aspect",
+  "msg": "thread 'test_ac13_native_1600p60_profile_independent_aspect' (7952) panicked at runtime\\wind-runtime\\..\\..\\tests\\system\\wp07_course_pilot.rs:523:39: ~ FFmpeg 8.1.2 must be installed: FFmpegUnavailable(\"ffmpeg: program not found\") ~ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+ },
+ {
+  "target": "..\\..\\tests\\system\\wp07_course_pilot.rs",
+  "test": "test_ac17_retake_single_chapter_preserves_history_and_assembles_selected_take",
+  "msg": "thread 'test_ac17_retake_single_chapter_preserves_history_and_assembles_selected_take' (29164) panicked at runtime\\wind-runtime\\..\\..\\tests\\system\\wp07_course_pilot.rs:364:39: ~ FFmpeg 8.1.2 must be installed: FFmpegUnavailable(\"ffmpeg: program not found\")"
+ },
+ {
+  "target": "..\\..\\tests\\system\\wp07_course_pilot.rs",
+  "test": "test_course_export_bundle_contains_all_deliverables",
+  "msg": "thread 'test_course_export_bundle_contains_all_deliverables' (29280) panicked at runtime\\wind-runtime\\..\\..\\tests\\system\\wp07_course_pilot.rs:466:39: ~ FFmpeg 8.1.2 must be installed: FFmpegUnavailable(\"ffmpeg: program not found\")"
+ },
+ {
+  "target": "..\\..\\tests\\system\\wp07_course_pilot.rs",
+  "test": "test_prepare_and_rehearsal_isolated_worktree",
+  "msg": "thread 'test_prepare_and_rehearsal_isolated_worktree' (13036) panicked at runtime\\wind-runtime\\..\\..\\tests\\system\\wp07_course_pilot.rs:232:78: ~ called `Result::unwrap()` on an `Err` value: Capture(FFmpegUnavailable(\"ffmpeg: program not found\"))"
+ },
+ {
+  "target": "..\\..\\tests\\system\\wp07_course_pilot.rs",
+  "test": "test_record_with_chapter_markers_and_vscode_actions",
+  "msg": "thread 'test_record_with_chapter_markers_and_vscode_actions' (33124) panicked at runtime\\wind-runtime\\..\\..\\tests\\system\\wp07_course_pilot.rs:290:39: ~ FFmpeg 8.1.2 must be installed: FFmpegUnavailable(\"ffmpeg: program not found\")"
+ }
+]
