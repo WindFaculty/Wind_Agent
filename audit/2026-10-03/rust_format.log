@@ -1,0 +1,645 @@
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\core.rs:397:
+                 }
+                 cursor = next;
+             }
+-            let released =
+-                writer.release(tx, &assignment_id, LeaseState::Active, LeaseState::Released, now)?;
++            let released = writer.release(
++                tx,
++                &assignment_id,
++                LeaseState::Active,
++                LeaseState::Released,
++                now,
++            )?;
+             if !released {
+                 tracing::warn!(
+                     component = "wind-delegation",
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\join_pump.rs:148:
+     for parent in &parents {
+         // A finished join answers `spawn` with `Finished` forever, so keeping one
+         // would re-walk it every pump for the life of the process.
+-        if core
+-            .join_of(parent, |join| {
+-                join.is_some_and(|join| join.phase() == JoinPhase::Finished)
+-            })
+-        {
++        if core.join_of(parent, |join| {
++            join.is_some_and(|join| join.phase() == JoinPhase::Finished)
++        }) {
+             core.drop_join(parent);
+         }
+     }
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\join_pump.rs:183:
+             continue;
+         };
+         let step = core.join_mut(parent, |join| match join {
+-            Some(join) => core.with_scheduler(|scheduler| join.submit_recorded(scheduler, &result, now_ms)),
++            Some(join) => {
++                core.with_scheduler(|scheduler| join.submit_recorded(scheduler, &result, now_ms))
++            }
+             None => Ok(JoinStep::Waiting),
+         });
+         match step {
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\join_pump.rs:190:
+             Ok(_) => {}
+             Err(JoinError::NotAChild(_)) | Err(JoinError::Finished) => {}
+-            Err(error) => out
+-                .notes
+-                .push(format!("{parent}: {child}'s result was not admitted: {error}")),
++            Err(error) => out.notes.push(format!(
++                "{parent}: {child}'s result was not admitted: {error}"
++            )),
+         }
+     }
+ }
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\join_pump.rs:204:
+     if verifying {
+         if let Some(verdict) = verdict(core, parent, out) {
+             let step = core.join_mut(parent, |join| match join {
+-                Some(join) => core.with_scheduler(|scheduler| join.finish(scheduler, verdict, now_ms)),
++                Some(join) => {
++                    core.with_scheduler(|scheduler| join.finish(scheduler, verdict, now_ms))
++                }
+                 None => Ok(JoinStep::Waiting),
+             });
+             translate(core, parent, step, now_ms, out);
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\join_pump.rs:262:
+                 cancelled = cancelled.len(),
+                 "a required child took the parent down; the parent is failed durably"
+             );
+-            out.notes
+-                .push(format!("{parent} FAILED: {reason}{cause}"));
++            out.notes.push(format!("{parent} FAILED: {reason}{cause}"));
+             let _ = verify_durably(core, parent, TaskState::Failed, out);
+         }
+         Ok(JoinStep::Escalate { reason }) => {
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\join_pump.rs:290:
+                 // feedback is bounded because it is model prose; the previous goal
+                 // is not, because it is this plan's own text and it was already
+                 // unbounded on the way in.
+-                let feedback: String =
+-                    prompt.render().chars().take(super::MAX_FAILURE_TEXT).collect();
++                let feedback: String = prompt
++                    .render()
++                    .chars()
++                    .take(super::MAX_FAILURE_TEXT)
++                    .collect();
+                 let previous = core
+                     .plan_of(&prompt.task_id)
+                     .map(|plan| plan.goal)
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\join_pump.rs:334:
+             .assignment_of(task)
+             .map(|assignment| assignment.generation)
+     }) else {
+-        out.notes
+-            .push(format!("{task}: no assignment was ever issued, so {to} was not written"));
++        out.notes.push(format!(
++            "{task}: no assignment was ever issued, so {to} was not written"
++        ));
+         return Ok(());
+     };
+     let task_id = task.clone();
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\join_pump.rs:423:
+     let assignment = core.with_scheduler(|scheduler| scheduler.assignment_of(child).cloned())?;
+     let row = core
+         .storage
+-        .read(move |conn| {
+-            WorkerResultRepository.get(conn, &assignment_id, assignment.generation)
+-        })
++        .read(move |conn| WorkerResultRepository.get(conn, &assignment_id, assignment.generation))
+         .ok()
+         .flatten()?;
+     if row.fenced {
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\join_pump.rs:432:
+         return None;
+     }
+-    let status = WorkerStatus::parse(&row.status.to_ascii_uppercase())?;    Some(WorkerResult {
++    let status = WorkerStatus::parse(&row.status.to_ascii_uppercase())?;
++    Some(WorkerResult {
+         assignment_id: row.assignment_id,
+         task_id: row.task_id,
+         attempt_id: assignment.attempt_id.clone(),
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\join_turn.rs:92:
+ }
+ 
+ impl GatedTurn {
+-    pub(crate) fn new(core: Arc<DelegationCore>, parent: TaskId, inner: Arc<dyn SubAgentTurn>) -> Self {
++    pub(crate) fn new(
++        core: Arc<DelegationCore>,
++        parent: TaskId,
++        inner: Arc<dyn SubAgentTurn>,
++    ) -> Self {
+         Self {
+             core,
+             parent,
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\mod.rs:146:
+ /// Thread name of the composition root's delegation driver loop. Named so a
+ /// thread dump says which loop is spinning without a symbol lookup.
+ pub const DRIVER_THREAD_NAME: &str = "wind-delegation-driver";
+-
+ 
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\plan.rs:1:
+ use std::collections::BTreeMap;
+ use std::path::PathBuf;
+ 
++use wind_agent::join::{ChildSlot, JoinSpec};
+ use wind_agent::{
+     Assignment, BudgetAmount, DagLimits, JoinTimeouts, OutputContract, RecoveryAction,
+     RecoveryPolicy, ReservationId, SchedulerConfig, TaskEdge, TaskSpec, VersionPin, WorkerId,
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\plan.rs:7:
+     WorkerRole,
+ };
+-use wind_agent::join::{ChildSlot, JoinSpec};
+ use wind_kernel::{SessionId, TaskId};
+ 
+ /// Bounded retries for the worker's terminal record. A delivery that cannot be
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\plan.rs:147:
+     /// The capability set a root task starts from, and therefore what its whole
+     /// subtree can ever be granted.
+     pub fn root_grants(&self, task: &TaskId) -> Vec<String> {
+-        self.root_grants
+-            .get(task)
+-            .cloned()
+-            .unwrap_or_default()
++        self.root_grants.get(task).cloned().unwrap_or_default()
+     }
+ }
+ 
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\plan.rs:389:
+                 .filter(|edge| edge.from == parent && edge.to == child.task_id)
+                 .map(|edge| edge.output.clone())
+                 .collect();
+-            rosters
+-                .entry(parent)
+-                .or_default()
+-                .push(ChildSlot {
+-                    task_id: child.task_id.clone(),
+-                    required: !child.optional,
+-                    contracts,
+-                    absent: false,
+-                    on_failure: if child.optional {
+-                        RecoveryAction::SkipOptional
+-                    } else {
+-                        RecoveryAction::FailParent
+-                    },
+-                });
++            rosters.entry(parent).or_default().push(ChildSlot {
++                task_id: child.task_id.clone(),
++                required: !child.optional,
++                contracts,
++                absent: false,
++                on_failure: if child.optional {
++                    RecoveryAction::SkipOptional
++                } else {
++                    RecoveryAction::FailParent
++                },
++            });
+         }
+         rosters
+             .into_iter()
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\runtime.rs:181:
+         // taken and released here and nowhere else. The count is normally zero:
+         // a join attaches to a `RUNNING` parent and nothing has been dispatched
+         // yet, which is exactly why the pump seeds it again after its tick.
+-        core.seed_joins(&core.specs.lock().unwrap_or_else(|p| p.into_inner()).clone(), core.now_ms());
++        core.seed_joins(
++            &core.specs.lock().unwrap_or_else(|p| p.into_inner()).clone(),
++            core.now_ms(),
++        );
+         Ok(Arc::new(Self { core }))
+     }
+ 
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\runtime.rs:223:
+     pub fn recover(&self) -> Result<DelegationRecoveryReport, DelegationError> {
+         let live = self.core.cancels.live_tasks();
+         if !live.is_empty() {
+-            return Err(DelegationError::WorkersLive {
+-                tasks: live,
+-            });
++            return Err(DelegationError::WorkersLive { tasks: live });
+         }
+         let dispatch_at_ms = self.now_ms();
+         let now = Timestamp::now_utc();
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\runtime.rs:251:
+     /// `RUNNING` parent, and only `dispatch` makes one.
+     pub fn pump(&self, now_ms: u64) -> Result<PumpReport, DelegationError> {
+         let mut report = PumpReport::default();
+-        let tick = self.core.tick(now_ms).map_err(|error| DelegationError::Storage(error.to_string()))?;
++        let tick = self
++            .core
++            .tick(now_ms)
++            .map_err(|error| DelegationError::Storage(error.to_string()))?;
+ 
+         // A holder that stopped renewing is told to stop, durably and in memory.
+         // The lease is NOT released here: the self-fence deliberately leaves the
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\runtime.rs:360:
+     ///   carries its row to `VERIFYING`, and the lease heartbeat that keeps that
+     ///   row alive while its children run;
+     /// * everyone else gets the configured body, unchanged.
+-    fn turn_for(&self, task: &TaskId, role: WorkerRole, parent: Option<&TaskId>) -> Arc<dyn SubAgentTurn> {
++    fn turn_for(
++        &self,
++        task: &TaskId,
++        role: WorkerRole,
++        parent: Option<&TaskId>,
++    ) -> Arc<dyn SubAgentTurn> {
+         let configured = Arc::clone(&self.core.turn.lock().unwrap_or_else(|p| p.into_inner()));
+         if self.core.plan_of(task).is_some_and(|plan| plan.verifier) {
+             if let Some(parent) = parent {
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\runtime.rs:393:
+         let attempt_number = generation;
+         let now = Timestamp::now_utc();
+         let lease_expires_at = now
+-            .plus_millis(
+-                i64::try_from(self.core.config.scheduler.lease_ttl_ms).unwrap_or(i64::MAX),
+-            )
++            .plus_millis(i64::try_from(self.core.config.scheduler.lease_ttl_ms).unwrap_or(i64::MAX))
+             .unwrap_or(now);
+         let request = wind_adapters::persistence::DispatchRequest {
+             assignment,
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\runtime.rs:428:
+                     Ok(())
+                 } else {
+                     Err(DispatchRefusal::Fenced(
+-                        fence.loss().map(|l| l.as_str().to_string()).unwrap_or_default(),
++                        fence
++                            .loss()
++                            .map(|l| l.as_str().to_string())
++                            .unwrap_or_default(),
+                     ))
+                 }
+             })
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\runtime.rs:474:
+             .spawn(move || run_sub_agent(worker_core, turn, ticket, heartbeat));
+         if let Err(error) = spawned {
+             core.worker_finished();
+-            core.degrade(format!("a worker thread for {task_id} could not start: {error}"));
++            core.degrade(format!(
++                "a worker thread for {task_id} could not start: {error}"
++            ));
+         }
+     }
+ 
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\runtime.rs:524:
+         assignment.pins = plan.pins.clone();
+         assignment.grants = grants.clone();
+         assignment.reservation = plan.reservation;
+-        assignment.deadline_ms = plan
+-            .deadline_ms
+-            .or(Some(now_ms.saturating_add(self.core.config.scheduler.lease_ttl_ms)));
++        assignment.deadline_ms = plan.deadline_ms.or(Some(
++            now_ms.saturating_add(self.core.config.scheduler.lease_ttl_ms),
++        ));
+         // Re-stamp the assignment identity with the incarnation. `LeaseTable`
+         // restarts `next_generation` at 0 in every fresh table, so a restarted
+         // scheduler re-mints `asn_1` - and `task_assignments.assignment_id` is a
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\runtime.rs:568:
+                     .map(|lease| lease.holder.clone())
+             })
+             .unwrap_or_else(|| WorkerId::new("w0"));
+-        let durable = self.core.read_task_state(&task_id)?.unwrap_or(TaskState::Pending);
++        let durable = self
++            .core
++            .read_task_state(&task_id)?
++            .unwrap_or(TaskState::Pending);
+         let ticket = SubAgentTicket {
+             assignment,
+             worker_id,
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\runtime.rs:739:
+     /// Expire due leases and force-free the slots that were never confirmed
+     /// stopped. Runs on every pump, exactly like `Scheduler::dispatch` runs it.
+     pub fn reap(&self, now_ms: u64) -> Result<usize, DelegationError> {
+-        Ok(self
+-            .core
+-            .with_scheduler(|scheduler| {
+-                let before = scheduler.receipts().len();
+-                let _ = scheduler.reap_due(now_ms);
+-                scheduler.receipts().len() - before
+-            }))
++        Ok(self.core.with_scheduler(|scheduler| {
++            let before = scheduler.receipts().len();
++            let _ = scheduler.reap_due(now_ms);
++            scheduler.receipts().len() - before
++        }))
+     }
+ 
+     /// Where a parent's join is, if this runtime holds one.
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\runtime.rs:754:
+     /// borrowing the machine: `None` means either "no children" or "not seeded
+     /// yet", and only the join itself can tell those apart.
+     pub fn join_phase(&self, parent: &TaskId) -> Option<wind_agent::join::JoinPhase> {
+-        self.core.join_of(parent, |join| join.map(|join| join.phase()))
++        self.core
++            .join_of(parent, |join| join.map(|join| join.phase()))
+     }
+ 
+     /// Drive one parent's join for exactly one operation, with the machine in
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\worker.rs:42:
+ use std::path::Path;
+ use std::sync::Arc;
+ 
+-use wind_adapters::persistence::{
+-    Fence, FenceLoss, TaskEventInboxRepository, WorkerResultRequest,
+-};
++use wind_adapters::persistence::{Fence, FenceLoss, TaskEventInboxRepository, WorkerResultRequest};
+ use wind_agent::{
+     Assignment, BudgetAmount, CodingOutcome, EvidenceRef, TaskState, TurnState, WorkerOutput,
+     WorkerResult, WorkerStatus,
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\worker.rs:96:
+     Cancelled,
+     /// The turn did not report a trustworthy measurement. The reservation is
+     /// held, never released.
+-    UsageUnknown { reason: String },
++    UsageUnknown {
++        reason: String,
++    },
+ }
+ 
+ impl SubAgentOutcome {
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\src\delegation\worker.rs:399:
+     // a fact about the thread and not about the row. It is idempotent, so the
+     // first caller in the repository being a worker that may already have been
+     // idled by `complete_from` is fine.
+-    if let Err(error) = core.with_scheduler(|scheduler| scheduler.confirm_worker_stopped(&ticket.worker_id)) {
++    if let Err(error) =
++        core.with_scheduler(|scheduler| scheduler.confirm_worker_stopped(&ticket.worker_id))
++    {
+         tracing::warn!(
+             component = "wind-delegation",
+             event = "delegation.worker.confirm_stopped_failed",
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:43:
+ };
+ use wind_fixtures::{DeterministicIds, FakeClock};
+ use wind_kernel::{ArtifactId, SessionId, TaskId};
++use wind_platform::database::{OwnerInfo, OwnershipLock};
+ use wind_runtime::delegation::{
+     ChildPlan, DelegationConfig, DelegationError, DelegationPlan, DelegationRuntime, RolePolicy,
+     SubAgentOutcome, SubAgentRequest, SubAgentTurn, SPAWN_SUBAGENT,
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:51:
+     AgentSettings, Clock, CostRoutingSettings, GatewaySettings, IdSource, LoggingMode,
+     ProviderConfig, ProviderInstanceSettings, RuntimeOptions, WindRuntime,
+ };
+-use wind_platform::database::{OwnerInfo, OwnershipLock};
+ 
+ // ---------------------------------------------------------------------------
+ // The plan
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:99:
+ /// last is what lets the children run first when the pool is small.
+ fn fanout(session: SessionId) -> DelegationPlan {
+     let tasks = vec![
+-        ChildPlan::new(task(PARENT), WorkerRole::Integrator, "integrate the fan-out")
+-            .budgeted(BudgetAmount::new(20, 20, 20_000), BudgetAmount::ZERO),
++        ChildPlan::new(
++            task(PARENT),
++            WorkerRole::Integrator,
++            "integrate the fan-out",
++        )
++        .budgeted(BudgetAmount::new(20, 20, 20_000), BudgetAmount::ZERO),
+         ChildPlan::new(task(CHILD_A), WorkerRole::Implementer, "write the change")
+             .child_of(task(PARENT))
+-            .budgeted(BudgetAmount::new(4, 4, 4_000), BudgetAmount::new(2, 2, 2_000)),
+-        ChildPlan::new(task(CHILD_B), WorkerRole::Implementer, "write the other change")
+-            .child_of(task(PARENT))
+-            .budgeted(BudgetAmount::new(4, 4, 4_000), BudgetAmount::new(2, 2, 2_000)),
++            .budgeted(
++                BudgetAmount::new(4, 4, 4_000),
++                BudgetAmount::new(2, 2, 2_000),
++            ),
++        ChildPlan::new(
++            task(CHILD_B),
++            WorkerRole::Implementer,
++            "write the other change",
++        )
++        .child_of(task(PARENT))
++        .budgeted(
++            BudgetAmount::new(4, 4, 4_000),
++            BudgetAmount::new(2, 2, 2_000),
++        ),
+         // `.verifying()` is the one thing that says which child carries the
+         // verdict, and it also makes the child optional so a slow human cannot
+         // take the parent down. `WorkerRole::Verifier` is a capability label and
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:114:
+         ChildPlan::new(task(VERIFIER), WorkerRole::Verifier, "judge the work")
+             .child_of(task(PARENT))
+             .verifying()
+-            .budgeted(BudgetAmount::new(2, 2, 2_000), BudgetAmount::new(1, 1, 1_000)),
++            .budgeted(
++                BudgetAmount::new(2, 2, 2_000),
++                BudgetAmount::new(1, 1, 1_000),
++            ),
+     ];
+     DelegationPlan::new(session, tasks).with_edges(vec![
+         edge(PARENT, CHILD_A, "out_a"),
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:247:
+         })
+     }
+ 
+-    fn body(
+-        outcome: impl Fn(&TaskId) -> SubAgentOutcome + Send + Sync + 'static,
+-    ) -> Body {
++    fn body(outcome: impl Fn(&TaskId) -> SubAgentOutcome + Send + Sync + 'static) -> Body {
+         Arc::new(outcome)
+     }
+ 
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:414:
+ }
+ 
+ fn durable_state(delegation: &DelegationRuntime, id: &str) -> Option<TaskState> {
+-    delegation.durable_task_state(&task(id)).expect("read the durable row")
++    delegation
++        .durable_task_state(&task(id))
++        .expect("read the durable row")
+ }
+ 
+ // ---------------------------------------------------------------------------
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:433:
+             config(&workspace, 3),
+         )
+         .expect("open the delegation runtime");
+-        delegation.set_turn(
+-            Scripted::new(accepting(
+-                "answer=PASSED; reason=both children reported what they owed",
+-            )) as Arc<dyn SubAgentTurn>,
+-        );
++        delegation.set_turn(Scripted::new(accepting(
++            "answer=PASSED; reason=both children reported what they owed",
++        )) as Arc<dyn SubAgentTurn>);
+ 
+         // The join is seeded by the pump, not at `open`, and only for a task that
+         // may fan out. The reason nothing is seeded yet is the precondition in
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:457:
+         );
+         assert!(settled, "the parent reached COMPLETED durably");
+         assert!(
+-            notes.iter().any(|note| note.contains("REQUEUED") || note.contains("FAILED")),
++            notes
++                .iter()
++                .any(|note| note.contains("REQUEUED") || note.contains("FAILED")),
+             "the round had no rejection, so a requeue note would be a lie: {notes:?}"
+         );
+         assert!(
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:468:
+         // second `spawn` cannot keep answering `Finished` forever.
+         assert_eq!(delegation.join_phase(&task(PARENT)), None);
+         // Both halves of the milestone, in memory and on disk, agreeing.
+-        assert_eq!(delegation.task_state(&task(PARENT)), Some(TaskState::Completed));
+-        assert_eq!(durable_state(&delegation, PARENT), Some(TaskState::Completed));
++        assert_eq!(
++            delegation.task_state(&task(PARENT)),
++            Some(TaskState::Completed)
++        );
++        assert_eq!(
++            durable_state(&delegation, PARENT),
++            Some(TaskState::Completed)
++        );
+         // The verifier really ran as a task, under its own role, and it is not a
+         // second state machine over the parent's row.
+         assert_eq!(
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:533:
+     // the second failure with the default `max_attempts = 2` is `FailParent` â€” the
+     // only class that names a root cause, and therefore the only one that fails a
+     // parent.
+-    bodies.insert(CHILD_B.to_string(), Scripted::body(|_| failed("never wrote the change")));
++    bodies.insert(
++        CHILD_B.to_string(),
++        Scripted::body(|_| failed("never wrote the change")),
++    );
+     let script = Scripted::new(bodies);
+     delegation.set_turn(Arc::clone(&script) as Arc<dyn SubAgentTurn>);
+ 
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:550:
+ 
+     // In memory too, and by the same route: the join asked the scheduler and the
+     // scheduler decided.
+-    assert_eq!(delegation.task_state(&task(PARENT)), Some(TaskState::Failed));
++    assert_eq!(
++        delegation.task_state(&task(PARENT)),
++        Some(TaskState::Failed)
++    );
+     // The sibling was stopped, not left holding a lease.
+     assert!(
+         delegation.task_state(&task(CHILD_A)) == Some(TaskState::Cancelled),
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:572:
+     let harness = harness();
+     let workspace = harness.dir.path().to_path_buf();
+     let script = Scripted::new(accepting("answer=PASSED; reason=stale verdict"));
+-    let delegation =
+-        DelegationRuntime::open(Arc::clone(&harness.runtime), fanout(harness.session.clone()), config(&workspace, 3))
+-            .expect("open the delegation runtime");
++    let delegation = DelegationRuntime::open(
++        Arc::clone(&harness.runtime),
++        fanout(harness.session.clone()),
++        config(&workspace, 3),
++    )
++    .expect("open the delegation runtime");
+     delegation.set_turn(Arc::clone(&script) as Arc<dyn SubAgentTurn>);
+ 
+     // Pump until the verifier's verdict is durably recorded but the pump has not
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:586:
+         let rows = delegation
+             .worker_results(&task(VERIFIER))
+             .expect("read the verifier's rows");
+-        if rows.iter().any(|row| row.evidence.contains("answer=PASSED")) {
++        if rows
++            .iter()
++            .any(|row| row.evidence.contains("answer=PASSED"))
++        {
+             verdict_landed = true;
+             break;
+         }
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:662:
+     let harness = harness();
+     let workspace = harness.dir.path().to_path_buf();
+     let script = Scripted::new(accepting("answer=PASSED; reason=late"));
+-    let delegation =
+-        DelegationRuntime::open(Arc::clone(&harness.runtime), fanout(harness.session.clone()), config(&workspace, 3))
+-            .expect("open the delegation runtime");
++    let delegation = DelegationRuntime::open(
++        Arc::clone(&harness.runtime),
++        fanout(harness.session.clone()),
++        config(&workspace, 3),
++    )
++    .expect("open the delegation runtime");
+     delegation.set_turn(Arc::clone(&script) as Arc<dyn SubAgentTurn>);
+ 
+     // Pump until the verifier is inside its turn â€” parked, with no verdict.
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:733:
+     const REASON: &str = "tsk_child_a never wrote the migration";
+     let harness = harness();
+     let workspace = harness.dir.path().to_path_buf();
+-    let script = Scripted::new(accepting(&format!(
+-        "answer=FAILED; reason={REASON}"
+-    )));
+-    let delegation =
+-        DelegationRuntime::open(Arc::clone(&harness.runtime), fanout(harness.session.clone()), config(&workspace, 3))
+-            .expect("open the delegation runtime");
++    let script = Scripted::new(accepting(&format!("answer=FAILED; reason={REASON}")));
++    let delegation = DelegationRuntime::open(
++        Arc::clone(&harness.runtime),
++        fanout(harness.session.clone()),
++        config(&workspace, 3),
++    )
++    .expect("open the delegation runtime");
+     delegation.set_turn(Arc::clone(&script) as Arc<dyn SubAgentTurn>);
+ 
+     // Pump until one of the children is dispatched a SECOND time, and read the
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:762:
+             std::thread::sleep(Duration::from_millis(20));
+         }
+     }
+-    let ticket = retried.expect(
+-        "a rejected child is re-queued with the verifier's words in its NEXT prompt",
+-    );
++    let ticket = retried
++        .expect("a rejected child is re-queued with the verifier's words in its NEXT prompt");
+     assert_eq!(
+         delegation.join_phase(&task(PARENT)),
+         Some(JoinPhase::WaitingChildren),
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:829:
+     );
+ 
+     let script = Scripted::new(accepting("answer=PASSED; reason=never read"));
+-    let delegation =
+-        DelegationRuntime::open(Arc::clone(&harness.runtime), plan, settings)
+-            .expect("open the delegation runtime");
++    let delegation = DelegationRuntime::open(Arc::clone(&harness.runtime), plan, settings)
++        .expect("open the delegation runtime");
+     delegation.set_turn(Arc::clone(&script) as Arc<dyn SubAgentTurn>);
+ 
+     // Pump long enough that a join would have been seeded, stepped and reported.
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:890:
+         "a verifier that forks an implementer writes the code it exists to check"
+     );
+     let script = Scripted::new(accepting("answer=PASSED; reason=role check"));
+-    let delegation =
+-        DelegationRuntime::open(Arc::clone(&harness.runtime), fanout(harness.session.clone()), settings)
+-            .expect("open the delegation runtime");
++    let delegation = DelegationRuntime::open(
++        Arc::clone(&harness.runtime),
++        fanout(harness.session.clone()),
++        settings,
++    )
++    .expect("open the delegation runtime");
+     delegation.set_turn(Arc::clone(&script) as Arc<dyn SubAgentTurn>);
+ 
+     // Pump until the verifier is a real task with a real issued assignment, so the
+Diff in \\?\D:\code_ca_nhan\WindAgent\runtime\wind-runtime\tests\delegation_join_production.rs:918:
+     let refused = delegation
+         .submit_child(
+             &task(VERIFIER),
+-            ChildPlan::new(task("tsk_grandchild"), WorkerRole::Implementer, "do the work")
+-                .child_of(task(VERIFIER))
+-                .budgeted(BudgetAmount::new(2, 2, 2_000), BudgetAmount::new(1, 1, 1_000)),
++            ChildPlan::new(
++                task("tsk_grandchild"),
++                WorkerRole::Implementer,
++                "do the work",
++            )
++            .child_of(task(VERIFIER))
++            .budgeted(
++                BudgetAmount::new(2, 2, 2_000),
++                BudgetAmount::new(1, 1, 1_000),
++            ),
+         )
+         .expect_err("a verifier must never fork an implementer");
+     assert!(

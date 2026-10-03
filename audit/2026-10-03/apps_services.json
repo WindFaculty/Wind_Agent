@@ -1,0 +1,467 @@
+{
+  "scope": "apps/services/infrastructure focused audit",
+  "date": "2026-10-03",
+  "method": "Read-only source inspection. No cargo/npm tests or builds run by this agent.",
+  "claims": [
+    {
+      "id": "AS01",
+      "status": "wired",
+      "claim": "Renderer invokes actual Tauri IPC and fails explicitly when bridge missing",
+      "file": "apps/desktop-app/src/lib/invoke.ts",
+      "start": 75,
+      "end": 84,
+      "snippet": "const result = (await bridge.core.invoke(command, args[0]))",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS02",
+      "status": "wired",
+      "claim": "Agent composer submits a new coding mission, not conversational chat",
+      "file": "apps/desktop-app/src/panels/AgentPanel.tsx",
+      "start": 184,
+      "end": 195,
+      "snippet": "call(\"accept_mission\", { goal: goal.trim() })",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS03",
+      "status": "wired",
+      "claim": "Mission panel forwards constraints, criteria and optional verification",
+      "file": "apps/desktop-app/src/panels/MissionPanel.tsx",
+      "start": 36,
+      "end": 49,
+      "snippet": "acceptanceCriteria: lines(criteria)",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS04",
+      "status": "wired",
+      "claim": "Tauri handler calls AppCore accept_mission_with_requirements",
+      "file": "apps/desktop-app/src/main.rs",
+      "start": 175,
+      "end": 197,
+      "snippet": "core.accept_mission_with_requirements",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS05",
+      "status": "wired",
+      "claim": "AppCore pins workspace, ensures host, submits via client, persists operation mapping",
+      "file": "apps/desktop-app/src/core/mission.rs",
+      "start": 40,
+      "end": 60,
+      "snippet": "draft.workspace_root = Some(self.workspace_root()?);",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS06",
+      "status": "wired",
+      "claim": "MissionDraft submit invokes mission_submit with goal/verification/idempotency key",
+      "file": "apps/desktop/src/mission.rs",
+      "start": 122,
+      "end": 139,
+      "snippet": ".mission_submit(",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS07",
+      "status": "wired",
+      "claim": "Operation polling reads host execution; cancellation awaits terminal state",
+      "file": "apps/desktop-app/src/core/mission.rs",
+      "start": 116,
+      "end": 137,
+      "snippet": "client.get_execution(operation_id)?",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS08",
+      "status": "wired",
+      "claim": "Host opens WindRuntime and wraps RuntimeControl inside ControlServer",
+      "file": "apps/host/src/lib.rs",
+      "start": 89,
+      "end": 139,
+      "snippet": "let runtime = WindRuntime::open(runtime_options)?;",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS09",
+      "status": "wired",
+      "claim": "Host concurrent clients bounded to default 16; accepts current user policy",
+      "file": "apps/host/src/lib.rs",
+      "start": 156,
+      "end": 167,
+      "snippet": "listener.accept(&PeerPolicy::current_user_only())",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS10",
+      "status": "source-risk",
+      "claim": "Host retains every worker JoinHandle in Vec until accept loop ends; long-lived connection churn can accumulate handles",
+      "file": "apps/host/src/lib.rs",
+      "start": 148,
+      "end": 186,
+      "snippet": "workers.push(std::thread::spawn(move || {",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS11",
+      "status": "wired",
+      "claim": "Broken framing closes only one connection",
+      "file": "apps/host/src/lib.rs",
+      "start": 243,
+      "end": 259,
+      "snippet": "Err(error) => {",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS12",
+      "status": "wired",
+      "claim": "Desktop reuses health-reachable host; otherwise spawns router then host",
+      "file": "apps/desktop-app/src/core/host.rs",
+      "start": 8,
+      "end": 15,
+      "snippet": "self.spawn_router(&workspace)?;",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS13",
+      "status": "wired",
+      "claim": "Desktop uses sibling wind-host with channel/workspace and log files",
+      "file": "apps/desktop-app/src/core/host.rs",
+      "start": 78,
+      "end": 105,
+      "snippet": "locate_binary(\"wind-host\", \"WIND_HOST_BIN\")?",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS14",
+      "status": "wired",
+      "claim": "Desktop only stops child handles spawned by current app instance",
+      "file": "apps/desktop-app/src/core/host.rs",
+      "start": 166,
+      "end": 194,
+      "snippet": "match self.host.take()",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS15",
+      "status": "wired",
+      "claim": "Desktop standalone router spawned only for explicit env config or workspace config/router.json",
+      "file": "apps/desktop-app/src/core/host.rs",
+      "start": 235,
+      "end": 253,
+      "snippet": "Path::new(workspace).join(\"config\").join(\"router.json\")",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS16",
+      "status": "source-risk",
+      "claim": "Router readiness uses TCP connect and timeout returns Ok even if still unreachable",
+      "file": "apps/desktop-app/src/core/host.rs",
+      "start": 281,
+      "end": 290,
+      "snippet": "if tcp_reachable(&endpoint).unwrap_or(false)",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS17",
+      "status": "wired",
+      "claim": "CLI wind run prefers control host, falls back only unavailable; health error fails",
+      "file": "apps/cli/src/commands/chat.rs",
+      "start": 513,
+      "end": 537,
+      "snippet": "ControlProbeResult::HealthError(error) => report_control_error",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS18",
+      "status": "wired",
+      "claim": "CLI local wind run invokes coding_task and drives outcome",
+      "file": "apps/cli/src/commands/chat.rs",
+      "start": 574,
+      "end": 594,
+      "snippet": "match runtime.agents.coding_task(",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS19",
+      "status": "wired",
+      "claim": "CLI interactive chat default invokes agents.chat; coding flag invokes coding_task",
+      "file": "apps/cli/src/commands/chat.rs",
+      "start": 643,
+      "end": 681,
+      "snippet": ".chat(&session_id, &line, None, &mut consumer, &cancel)",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS20",
+      "status": "wired",
+      "claim": "CLI chat/run configuration guard is explicit before dispatch",
+      "file": "apps/cli/src/runtime_support.rs",
+      "start": 45,
+      "end": 62,
+      "snippet": "if runtime.models.is_configured()",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS21",
+      "status": "fixture-default",
+      "claim": "Standalone router without WIND_ROUTER_CONFIG uses scripted gateway",
+      "file": "services/router/wind-router/src/main.rs",
+      "start": 54,
+      "end": 66,
+      "snippet": "None => serve_scripted(addr, env_token, &db_path).await",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS22",
+      "status": "wired",
+      "claim": "Production router loads config, builds service, resumes recovery, schedules pruning",
+      "file": "services/router/wind-router/src/main.rs",
+      "start": 77,
+      "end": 103,
+      "snippet": "production::build_service_with_config_path(",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS23",
+      "status": "wired",
+      "claim": "Router non-loopback bind requires nonblank token",
+      "file": "services/router/wind-router/src/security.rs",
+      "start": 14,
+      "end": 24,
+      "snippet": "Some(value) if !value.trim().is_empty() => Ok(())",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS24",
+      "status": "wired",
+      "claim": "Router v1 requests/admin/metrics protected; health endpoints outside token layer",
+      "file": "services/router/wind-router/src/http.rs",
+      "start": 150,
+      "end": 172,
+      "snippet": ".layer(middleware::from_fn_with_state(state.clone(), require_token))",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS25",
+      "status": "wired",
+      "claim": "Router token compare processes all equal-length bytes and accepts Bearer or x-wind-router-token",
+      "file": "services/router/wind-router/src/http.rs",
+      "start": 182,
+      "end": 229,
+      "snippet": "diff |= left ^ right",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS26",
+      "status": "wired",
+      "claim": "OpenRouter is real HTTPS-compatible reqwest chat/completions with bearer and redirect disabled",
+      "file": "infrastructure/adapters/wind-adapters/src/providers/openrouter.rs",
+      "start": 230,
+      "end": 256,
+      "snippet": ".redirect(reqwest::redirect::Policy::none())",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS27",
+      "status": "unsupported",
+      "claim": "Google wire dispatch explicitly rejected in runtime and production router",
+      "file": "services/router/wind-router/src/production.rs",
+      "start": 897,
+      "end": 906,
+      "snippet": "uses protocol \\\"google\\\": the Google wire path is not",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS28",
+      "status": "wired",
+      "claim": "Runtime router endpoint chooses WIND_ROUTER_URL then WIND_ROUTER_ADDR and optional token",
+      "file": "runtime/wind-runtime/src/composition/providers.rs",
+      "start": 66,
+      "end": 83,
+      "snippet": "env.get(\"WIND_ROUTER_ADDR\")",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS29",
+      "status": "wired",
+      "claim": "Live provider absent router fails closed unless explicit in_process opt-in",
+      "file": "runtime/wind-runtime/src/composition/providers.rs",
+      "start": 173,
+      "end": 210,
+      "snippet": "None if requires_router => Ok(Arc::new(RouterRequiredModelPort",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS30",
+      "status": "source-gap",
+      "claim": "Default onboarding profile omits model_route; default runtime route router means live dispatch denied without standalone endpoint; Router-tab generated profile explicitly opts in_process",
+      "file": "apps/desktop-app/src/core/router.rs",
+      "start": 791,
+      "end": 823,
+      "snippet": "model_route = \\\"in_process\\\"",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS31",
+      "status": "source-gap",
+      "claim": "Onboarding READY only checks workspace, host, credential, required deps; does not check model dispatch route",
+      "file": "apps/desktop-app/src/core/onboarding.rs",
+      "start": 139,
+      "end": 163,
+      "snippet": "workspace_valid && host.reachable && credential.present && missing_required.is_empty()",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS32",
+      "status": "wired",
+      "claim": "OS credential adapter delegates Windows credential manager; non-Windows put/resolve/delete unsupported",
+      "file": "infrastructure/adapters/wind-adapters/src/secrets/os_store.rs",
+      "start": 46,
+      "end": 119,
+      "snippet": "OS credential store is only implemented on Windows",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS33",
+      "status": "wired",
+      "claim": "Desktop credential put travels control IPC, status reports presence/backend without value",
+      "file": "apps/desktop-app/src/core/onboarding.rs",
+      "start": 57,
+      "end": 105,
+      "snippet": "client.credential_put(CREDENTIAL_PROVIDER, secret, &key)?",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS34",
+      "status": "wired",
+      "claim": "CLI auth reads key or stdin then models.set_credential",
+      "file": "apps/cli/src/commands/auth.rs",
+      "start": 36,
+      "end": 65,
+      "snippet": "runtime.models.set_credential(&provider, &secret)",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS35",
+      "status": "wired",
+      "claim": "Structured log formatted records redacted before underlying writer",
+      "file": "infrastructure/platform/wind-platform/src/observability/logging.rs",
+      "start": 150,
+      "end": 176,
+      "snippet": "let redacted = redact_text(&text);",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS36",
+      "status": "wired",
+      "claim": "IPC frame default 4 MiB, rejects oversized length before allocation",
+      "file": "infrastructure/platform/wind-platform/src/ipc/frame.rs",
+      "start": 58,
+      "end": 85,
+      "snippet": "if len > max",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS37",
+      "status": "wired",
+      "claim": "SQLite writer sets WAL, FK, configured synchronous/busy timeout and verifies WAL/FK",
+      "file": "infrastructure/platform/wind-platform/src/database/connection.rs",
+      "start": 46,
+      "end": 75,
+      "snippet": ".pragma_update(None, \"journal_mode\", \"WAL\")",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS38",
+      "status": "wired",
+      "claim": "Windows managed launcher starts stdout/stderr reader threads before writing stdin",
+      "file": "infrastructure/platform/wind-platform/src/os/windows/launcher.rs",
+      "start": 552,
+      "end": 559,
+      "snippet": "let stdout_reader = spawn_reader",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS39",
+      "status": "unsupported",
+      "claim": "Portable launcher fails AppContainer request instead of degrading",
+      "file": "infrastructure/platform/wind-platform/src/os/portable/launcher.rs",
+      "start": 130,
+      "end": 150,
+      "snippet": "PlatformError::SandboxUnsupported",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS40",
+      "status": "wired",
+      "claim": "Supervisor real launcher waits host process and restarts failures with bounded exponential backoff/generation increment",
+      "file": "apps/supervisor/src/lib.rs",
+      "start": 147,
+      "end": 255,
+      "snippet": "if restarts >= max_restarts",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS41",
+      "status": "configured",
+      "claim": "Tauri packaging NSIS includes host/router external binaries; script builds both then cargo tauri bundle",
+      "file": "scripts/package-desktop.ps1",
+      "start": 19,
+      "end": 38,
+      "snippet": "cargo tauri build --bundles nsis",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS42",
+      "status": "fixture-default",
+      "claim": "Repository default providers profile uses scripted-main text-basic",
+      "file": "config/providers.toml",
+      "start": 22,
+      "end": 33,
+      "snippet": "protocol = \"scripted\"",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS43",
+      "status": "source-risk",
+      "claim": "Desktop settings save uses fs::write directly, not atomic replacement",
+      "file": "apps/desktop-app/src/core.rs",
+      "start": 203,
+      "end": 207,
+      "snippet": "fs::write(&self.settings_path, encoded)?;",
+      "confidence": "source-confirmed; behavior not executed"
+    },
+    {
+      "id": "AS44",
+      "status": "source-gap",
+      "claim": "Setup UI promises total monetary spending ceiling but set_budget only persists desktop settings; mission DTO and generated provider profile show no budget propagation. Enforcement wiring remains unproven.",
+      "file": "apps/desktop-app/src/panels/SetupPanel.tsx",
+      "start": 150,
+      "end": 176,
+      "snippet": "Active inference model identifier and total monetary spending ceiling.",
+      "related_evidence": [
+        "apps/desktop-app/src/core.rs:231-238",
+        "apps/desktop/src/mission.rs:43-50,129-137",
+        "apps/desktop-app/src/core/router.rs:840-846"
+      ],
+      "confidence": "source-confirmed UI/data flow; no runtime spend experiment"
+    }
+  ],
+  "critical_evidence": [
+    "infrastructure/platform/wind-platform/src/configuration/provider/mod.rs:284-306 confirms model_route default router",
+    "runtime/wind-runtime/src/composition/providers.rs:145-164 confirms actual error live model provider requires standalone router"
+  ],
+  "unknowns": [
+    "No live provider probe or user UI execution performed",
+    "Release installer/updater/rollback implementation files inventoried but not deep inspected",
+    "Tool pipeline and intelligence adapter implementation delegated to other audit agent scopes",
+    "No performance/load proof of JoinHandle accumulation impact",
+    "No user-state credentials read"
+  ],
+  "docs_read": [
+    "services/router/wind-router/README.md:1-48",
+    "infrastructure/platform/wind-platform/README.md:1-40"
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "label": "python_test",
+  "command": [
+    "rtk",
+    "proxy",
+    ".venv/Scripts/python.exe",
+    "-m",
+    "pytest",
+    "schemas/tests",
+    "python/tests",
+    "-o",
+    "addopts=",
+    "-q"
+  ],
+  "exit_code": 0,
+  "seconds": 0.4,
+  "log": "python_test.log",
+  "test_summaries": [],
+  "test_totals": {
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "measured": 0,
+    "filtered_out": 0
+  }
+}

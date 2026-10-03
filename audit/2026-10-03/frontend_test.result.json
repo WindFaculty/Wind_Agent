@@ -1,0 +1,24 @@
+{
+  "label": "frontend_test",
+  "command": [
+    "rtk",
+    "proxy",
+    "npm.cmd",
+    "--prefix",
+    "apps/desktop-app",
+    "test",
+    "--",
+    "--maxWorkers=1"
+  ],
+  "exit_code": 0,
+  "seconds": 64.49,
+  "log": "frontend_test.log",
+  "test_summaries": [],
+  "test_totals": {
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "measured": 0,
+    "filtered_out": 0
+  }
+}

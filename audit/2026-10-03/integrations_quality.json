@@ -1,0 +1,898 @@
+{
+  "scope": "features / integrations / tests / build-CI-release",
+  "execution": "No cargo build/test executed by this agent; parent owns execution.",
+  "shell_commands_executed": 24,
+  "tool_commands_note": "24 exec_command calls including final collector run; read-only except report artifacts. Initial RTK.md read was direct to learn prefix requirement; all later commands prefixed rtk.",
+  "findings": [
+    {
+      "id": "IQ01",
+      "claim": "Browser automation has an implemented adapter contract but the shipped backend implementations are fixtures, not CDP/Playwright.",
+      "status": "FIXTURE_ONLY",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/browser/wind-integration-browser/src/fixture.rs",
+          "start": 199,
+          "end": 210,
+          "snippet": "199: impl BrowserBackend for FixtureBrowser {\n200:     fn navigate(&mut self, url: &str) -> Result<Observation, BrowserError> {\n201:         let trimmed = url.trim();\n202:         if trimmed.is_empty() {\n203:             return Err(BrowserError::Navigation(\"empty url\".to_string()));\n204:         }\n205:         // Fail closed on anything that is not an explicit http(s) target with a\n206:         // host: script/file/data schemes must never reach the backend.\n207:         let lowered = trimmed.to_ascii_lowercase();\n208:         if !lowered.starts_with(\"http://\") && !lowered.starts_with(\"https://\") {\n209:             return Err(BrowserError::Navigation(format!(\n210:                 \"unsupported navigation scheme in {url:?}\""
+        }
+      ]
+    },
+    {
+      "id": "IQ02",
+      "claim": "Browser README correctly marks CDP/Playwright not implemented.",
+      "status": "MATCH",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/browser/wind-integration-browser/README.md",
+          "start": 23,
+          "end": 29,
+          "snippet": "23: |---|---|\n24: | fixture (offline, oracle-backed) | supported, tested |\n25: | CDP/Playwright (real browser) | not implemented; adapter follow-up |\n26: \n27: ## Test entrypoint\n28: \n29: ```powershell"
+        }
+      ]
+    },
+    {
+      "id": "IQ03",
+      "claim": "WP05 native bridge tests use in-memory VSCode rather than a live extension.",
+      "status": "FIXTURE_ONLY",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "tests/system/wp05_native_bridges.rs",
+          "start": 49,
+          "end": 58,
+          "snippet": "49: #[test]\n50: fn test_ac08_vscode_buffer_conflict_when_user_edits() {\n51:     let mut bridge = FixtureVscodeBridge::seed(\"D:/ws\");\n52:     let observed = bridge.open_file(\"src/main.rs\").unwrap();\n53: \n54:     // The user edits the file outside the agent.\n55:     bridge\n56:         .simulate_user_edit(\"src/main.rs\", \"fn main() {\\n    // user change\\n}\\n\")\n57:         .unwrap();\n58: "
+        }
+      ]
+    },
+    {
+      "id": "IQ04",
+      "claim": "WP05 desktop effects use FixtureDesktopBridge, not Windows UIA.",
+      "status": "FIXTURE_ONLY",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "tests/system/wp05_native_bridges.rs",
+          "start": 118,
+          "end": 130,
+          "snippet": "118: #[test]\n119: fn test_ac09_stale_window_target_rejected() {\n120:     let fixture = Rc::new(RefCell::new(FixtureDesktopBridge::seed()));\n121:     let mut adapter = DesktopAdapter::new(Box::new(SharedDesktop::new(fixture.clone())));\n122: \n123:     let observed = completed_payload(adapter.invoke(&call(\"desktop.observe\", json!({}))).unwrap());\n124:     let window = &observed[\"window\"];\n125:     let identity = AppIdentity::of(\n126:         &serde_json::from_value::<WindowIdentity>(window.clone()).expect(\"window identity\"),\n127:     );\n128: \n129:     // A fresh observation still matches.\n130:     let current = fixture.borrow_mut().observe().unwrap();"
+        }
+      ]
+    },
+    {
+      "id": "IQ05",
+      "claim": "WP05 browser interaction test runs FixtureBrowser.",
+      "status": "FIXTURE_ONLY",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "tests/system/wp05_native_bridges.rs",
+          "start": 227,
+          "end": 235,
+          "snippet": "227: #[test]\n228: fn test_browser_type_with_text_content_and_download_receipt() {\n229:     let dir = tempfile::tempdir().unwrap();\n230:     let fixture = Rc::new(RefCell::new(FixtureBrowser::seed()));\n231:     let mut adapter = BrowserAdapter::new(Box::new(SharedBrowser::new(fixture.clone())))\n232:         .with_download_policy(DownloadPolicy::scoped(dir.path(), &[\"json\"]));\n233: \n234:     let observed = completed_payload(adapter.invoke(&call(\"browser.observe\", json!({}))).unwrap());\n235:     let revision = observed[\"document_revision\"].clone();"
+        }
+      ]
+    },
+    {
+      "id": "IQ06",
+      "claim": "VSCode bridge is a port; inspected implementation is FixtureVscodeBridge.",
+      "status": "FIXTURE_ONLY",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/coding/wind-integration-vscode/src/fixture.rs",
+          "start": 108,
+          "end": 120,
+          "snippet": "108: /// In-memory VS Code editor used by the WP05 tests.\n109: #[derive(Debug)]\n110: pub struct FixtureVscodeBridge {\n111:     root: PathBuf,\n112:     documents: BTreeMap<String, Document>,\n113:     allowlist: CommandAllowlist,\n114:     terminal_runs: Vec<String>,\n115:     applied_edits: usize,\n116: }\n117: \n118: impl FixtureVscodeBridge {\n119:     /// Seed a workspace at `root` with two open documents.\n120:     pub fn seed(root: impl Into<PathBuf>) -> Self {"
+        }
+      ]
+    },
+    {
+      "id": "IQ07",
+      "claim": "MCP server implementations in the inspected repository are deterministic fixture and shared-fixture wrappers.",
+      "status": "FIXTURE_ONLY",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "integrations/mcp/wind-integration-mcp/src/fixture.rs",
+          "start": 15,
+          "end": 30,
+          "snippet": "15: pub trait McpServer {\n16:     fn call(&mut self, tool: &str, arguments: &Value) -> Result<Value, McpError>;\n17:     fn write_count(&self) -> usize {\n18:         0\n19:     }\n20: }\n21: \n22: /// Fixture server with a read-only echo and an idempotent state write.\n23: #[derive(Debug, Clone)]\n24: pub struct FixtureMcpServer {\n25:     tools: Vec<McpToolSchema>,\n26:     state: BTreeMap<String, Value>,\n27:     writes: usize,\n28: }\n29: \n30: impl Default for FixtureMcpServer {"
+        }
+      ]
+    },
+    {
+      "id": "IQ08",
+      "claim": "Research capture ingests caller-supplied extraction text and metadata; it does not fetch the supplied URL.",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/research/wind-integration-research/src/adapter.rs",
+          "start": 64,
+          "end": 92,
+          "snippet": "64:         let string = |key: &str| arguments.get(key).and_then(Value::as_str);\n65:         let source = SourceRecord::capture(\n66:             string(\"source_id\")\n67:                 .ok_or_else(|| AdapterError::Invalid(\"source_id is required\".into()))?,\n68:             string(\"url\").ok_or_else(|| AdapterError::Invalid(\"url is required\".into()))?,\n69:             string(\"provider\")\n70:                 .ok_or_else(|| AdapterError::Invalid(\"provider is required\".into()))?,\n71:             arguments\n72:                 .get(\"retrieved_at_ms\")\n73:                 .and_then(Value::as_u64)\n74:                 .ok_or_else(|| AdapterError::Invalid(\"retrieved_at_ms is required\".into()))?,\n75:             arguments.get(\"publication_time_ms\").and_then(Value::as_u64),\n76:             string(\"extraction\").unwrap_or(\"\"),\n77:             string(\"license\").map(str::to_string),\n78:         )\n79:         .map_err(|error| AdapterError::Invalid(error.to_string()))?;\n80:         let payload = json!({\n81:             \"source_id\": source.source_id,\n82:             \"snapshot_sha256\": source.snapshot_sha256,\n83:             \"publication_known\": source.publication_known(),\n84:         });\n85:         self.sources.add(source);\n86:         Ok(completed(payload))\n87:     }\n88: \n89:     fn normalize(&self, call: &AdapterCall) -> Result<AdapterOutcome, AdapterError> {\n90:         let value = call\n91:             .arguments\n92:             .get(\"value\")"
+        }
+      ]
+    },
+    {
+      "id": "IQ09",
+      "claim": "Research report verification resolves citations against the adapter source ledger.",
+      "status": "IMPLEMENTED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/research/wind-integration-research/src/adapter.rs",
+          "start": 144,
+          "end": 162,
+          "snippet": "144:             \"verdict\": verification.verdict,\n145:             \"issues\": verification.issues,\n146:             \"actions\": verification.actions,\n147:             \"content_ok\": verification.content_ok(),\n148:         })))\n149:     }\n150: }\n151: \n152: fn completed(payload: Value) -> AdapterOutcome {\n153:     AdapterOutcome::Completed {\n154:         observation: AdapterObservation {\n155:             external_operation_id: None,\n156:             revisions: Vec::new(),\n157:             artifacts: Vec::new(),\n158:             observed_at: Timestamp::now_utc(),\n159:             payload,\n160:         },\n161:     }\n162: }"
+        }
+      ]
+    },
+    {
+      "id": "IQ10",
+      "claim": "Meshy has a real reqwest transport in infrastructure, separate from deterministic domain fixtures.",
+      "status": "IMPLEMENTED_BUT_NOT_WIRED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "infrastructure/adapters/wind-adapters/src/meshy/transport.rs",
+          "start": 105,
+          "end": 132,
+          "snippet": "105:         method: reqwest::Method,\n106:         url: String,\n107:         body: Option<serde_json::Value>,\n108:         timeout_is_unknown: bool,\n109:     ) -> Result<Vec<u8>, MeshyError> {\n110:         let (capability_request, decision) = self.authorize(&url, \"network.meshy.request\")?;\n111:         let runtime = Builder::new_current_thread()\n112:             .enable_all()\n113:             .build()\n114:             .map_err(|error| MeshyError::Transport {\n115:                 message: format!(\"cannot start meshy transport runtime: {error}\"),\n116:             })?;\n117:         let client = self.client()?;\n118:         let authorization = format!(\"Bearer {}\", self.api_key.expose());\n119: \n120:         let result = runtime.block_on(async move {\n121:             let mut request = client\n122:                 .request(method, url)\n123:                 .header(\"Authorization\", authorization)\n124:                 .header(\"Content-Type\", \"application/json\")\n125:                 .header(\"User-Agent\", USER_AGENT);\n126:             if let Some(body) = body {\n127:                 request = request.json(&body);\n128:             }\n129:             let response = request\n130:                 .send()\n131:                 .await\n132:                 .map_err(|error| map_send_error(&error, timeout_is_unknown))?;"
+        }
+      ]
+    },
+    {
+      "id": "IQ11",
+      "claim": "Live Meshy requests require a CapabilityBroker; constructing from env alone leaves broker absent.",
+      "status": "BLOCKED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "infrastructure/adapters/wind-adapters/src/meshy/transport.rs",
+          "start": 30,
+          "end": 51,
+          "snippet": "30: impl ReqwestMeshyTransport {\n31:     pub fn new(endpoint: Option<String>, api_key: MeshyApiKey) -> Self {\n32:         Self {\n33:             endpoint: endpoint\n34:                 .filter(|value| !value.trim().is_empty())\n35:                 .unwrap_or_else(|| client::DEFAULT_MESHY_ENDPOINT.to_string()),\n36:             api_key,\n37:             connect_timeout: DEFAULT_CONNECT_TIMEOUT,\n38:             request_timeout: DEFAULT_REQUEST_TIMEOUT,\n39:             broker: None,\n40:         }\n41:     }\n42: \n43:     pub fn with_broker(mut self, broker: Arc<wind_security::CapabilityBroker>) -> Self {\n44:         self.broker = Some(broker);\n45:         self\n46:     }\n47: \n48:     /// Load the endpoint/key from the environment, if a key is configured.\n49:     pub fn from_env() -> Option<Self> {\n50:         MeshyApiKey::from_env().map(|key| Self::new(None, key))\n51:     }"
+        }
+      ]
+    },
+    {
+      "id": "IQ12",
+      "claim": "Meshy refuses network requests without a configured broker.",
+      "status": "IMPLEMENTED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "infrastructure/adapters/wind-adapters/src/meshy/transport.rs",
+          "start": 65,
+          "end": 89,
+          "snippet": "65:         url: &str,\n66:         effect: &str,\n67:     ) -> Result<\n68:         (\n69:             wind_security::CapabilityRequest,\n70:             wind_security::CapabilityDecision,\n71:         ),\n72:         MeshyError,\n73:     > {\n74:         let broker = self.broker.as_ref().ok_or_else(|| MeshyError::Transport {\n75:             message: \"meshy network broker is not configured\".to_string(),\n76:         })?;\n77:         let host = broker\n78:             .network()\n79:             .policy()\n80:             .validate_endpoint(url)\n81:             .map_err(|message| MeshyError::Transport { message })?;\n82:         let request = wind_security::CapabilityRequest::new(\n83:             \"meshy\",\n84:             wind_security::Capability::NetworkProviderRequest,\n85:             host,\n86:             serde_json::json!({\"url\": url, \"effect\": effect}),\n87:         );\n88:         let decision = broker.evaluate(&request);\n89:         if !decision.is_allow() {"
+        }
+      ]
+    },
+    {
+      "id": "IQ13",
+      "claim": "Meshy API key comes from MESHY_API_KEY; no key value collected by audit.",
+      "status": "DECLARED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/film/meshy/wind-integration-meshy/src/client.rs",
+          "start": 18,
+          "end": 38,
+          "snippet": "18: pub const DEFAULT_MESHY_ENDPOINT: &str = \"https://api.meshy.ai\";\n19: \n20: /// Environment variable that carries the Meshy key.\n21: pub const MESHY_API_KEY_ENV: &str = \"MESHY_API_KEY\";\n22: \n23: /// A Meshy API key. Never serialized; `Debug` is redacted.\n24: #[derive(Clone, PartialEq, Eq)]\n25: pub struct MeshyApiKey(String);\n26: \n27: impl MeshyApiKey {\n28:     pub fn new(raw: impl Into<String>) -> Self {\n29:         Self(raw.into())\n30:     }\n31: \n32:     /// Load the key from `MESHY_API_KEY`, if present and non-empty.\n33:     pub fn from_env() -> Option<Self> {\n34:         std::env::var(MESHY_API_KEY_ENV)\n35:             .ok()\n36:             .filter(|value| !value.trim().is_empty())\n37:             .map(Self)\n38:     }"
+        }
+      ]
+    },
+    {
+      "id": "IQ14",
+      "claim": "Meshy WP09 acceptance is explicitly fixture-only, not a paid API acceptance.",
+      "status": "FIXTURE_ONLY",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "tests/system/wp09_meshy_asset.rs",
+          "start": 13,
+          "end": 25,
+          "snippet": "13: //!    0 credits and an over-budget submit is refused;\n14: //! 5. `test_http_error_mappings_401_402_429_produce_explicit_states` — 401/402/\n15: //!    429 map to typed states and never loop.\n16: //!\n17: //! All scenarios use deterministic fixtures: 100% pass with no Meshy credit or\n18: //! network. Live acceptance with a real key remains `BLOCKED_EXTERNAL`.\n19: \n20: use std::rc::Rc;\n21: \n22: use wind_integration_meshy::{\n23:     sha256_hex, AssetBrief, AssetFileRole, FetchOutcome, FileTaskStore, FixtureFetcher,\n24:     FixtureTransport, MemoryTaskStore, MeshyApiKey, MeshyBudget, MeshyError, MeshyOrchestrator,\n25:     MeshyTaskState, RemoteTaskState, RunOutcome, SubmitOutcome, SubmitReceipt, TaskStatus,"
+        }
+      ]
+    },
+    {
+      "id": "IQ15",
+      "claim": "Blender script runner spawns the discovered executable with script and concurrent output handling.",
+      "status": "IMPLEMENTED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/film/blender/wind-integration-blender/src/scripting.rs",
+          "start": 195,
+          "end": 216,
+          "snippet": "195:         let mut command = Command::new(self.install.executable());\n196:         command.arg(\"--background\").arg(\"--factory-startup\");\n197:         command.args(blender_args);\n198:         command\n199:             .arg(\"--python\")\n200:             .arg(script)\n201:             .stdin(Stdio::null())\n202:             .stdout(Stdio::piped())\n203:             .stderr(Stdio::piped());\n204:         if !args.is_empty() {\n205:             command.arg(\"--\").args(args);\n206:         }\n207: \n208:         let started = Instant::now();\n209:         let child = command.spawn().map_err(|error| BlenderError::Launch {\n210:             path: self.install.executable().display().to_string(),\n211:             message: error.to_string(),\n212:         })?;\n213: \n214:         let output = wait_with_deadline(child, self.timeout, self.poll_interval, &self.cancel)?;\n215:         let elapsed_ms = started.elapsed().as_millis() as u64;\n216: "
+        }
+      ]
+    },
+    {
+      "id": "IQ16",
+      "claim": "Blender process output drains dedicated stdout/stderr reader threads.",
+      "status": "IMPLEMENTED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/film/blender/wind-integration-blender/src/scripting.rs",
+          "start": 268,
+          "end": 288,
+          "snippet": "268: /// One reader thread per pipe, started the moment the child is spawned.\n269: ///\n270: /// A pipe buffer is finite (64 KiB on Windows); a child that writes past it\n271: /// blocks inside `write` and never exits. Polling `try_wait` while nobody\n272: /// drains the pipes therefore deadlocks a run that has already finished its\n273: /// work, so both pipes are read to EOF by their own threads for the whole\n274: /// lifetime of the child.\n275: struct PipeDrain {\n276:     stdout: JoinHandle<std::io::Result<String>>,\n277:     stderr: JoinHandle<std::io::Result<String>>,\n278: }\n279: \n280: impl PipeDrain {\n281:     /// Take the child's pipes and start draining them concurrently.\n282:     fn start(child: &mut Child) -> Option<Self> {\n283:         Some(Self {\n284:             stdout: spawn_reader(child.stdout.take()?),\n285:             stderr: spawn_reader(child.stderr.take()?),\n286:         })\n287:     }\n288: "
+        }
+      ]
+    },
+    {
+      "id": "IQ17",
+      "claim": "Blender live integration test falls back to a fixture and prints BLOCKED_EXTERNAL if install is unavailable.",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "tests/system/wp10_blender_interchange.rs",
+          "start": 155,
+          "end": 173,
+          "snippet": "155: #[test]\n156: fn test_ac20_import_asset_save_reopen_and_scene_inspection() {\n157:     let Some(install) = locked_install() else {\n158:         let fixture = FixtureBlender::new();\n159:         fixture.push_ok(cube_report_json(\"4.5.12 LTS\", 24, 12));\n160:         let outcome = fixture\n161:             .run(&import_and_normalize(\n162:                 Path::new(\"cube.glb\"),\n163:                 OriginPolicy::BottomCenter,\n164:             ))\n165:             .unwrap();\n166:         let report = SceneInspectionReport::from_json(&outcome.result.unwrap()).unwrap();\n167:         assert_eq!(report.total_polygons(), 12);\n168:         assert_eq!(report.normalization.origin, \"bottom_center\");\n169:         assert!(fixture.ran_script_containing(\"import_scene.gltf\"));\n170:         println!(\"[WP10][BLOCKED_EXTERNAL] save/reopen verified on the deterministic fixture\");\n171:         return;\n172:     };\n173: "
+        }
+      ]
+    },
+    {
+      "id": "IQ18",
+      "claim": "Unreal includes a real headless process runner, despite fixture-only UnrealBridge implementations.",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/film/unreal/wind-integration-unreal/src/discovery.rs",
+          "start": 456,
+          "end": 475,
+          "snippet": "456: impl HeadlessRunner for ProcessHeadlessRunner {\n457:     fn run(\n458:         &mut self,\n459:         install: &UnrealInstall,\n460:         project: &Path,\n461:         commandlet: &str,\n462:         extra: &[String],\n463:     ) -> Result<HeadlessOutcome, UnrealError> {\n464:         let command = install.headless_command(project, commandlet, extra);\n465:         let mut child = Command::new(&command[0])\n466:             .args(&command[1..])\n467:             .stdin(Stdio::null())\n468:             .stdout(Stdio::piped())\n469:             .stderr(Stdio::piped())\n470:             .spawn()\n471:             .map_err(|error| UnrealError::EngineNotFound(format!(\"{}: {error}\", command[0])))?;\n472:         let drain = PipeDrain::start(&mut child);\n473:         let started = Instant::now();\n474:         let status = loop {\n475:             match child.try_wait() {"
+        }
+      ]
+    },
+    {
+      "id": "IQ19",
+      "claim": "Unreal placeholder frame generation belongs to FixtureFrameRenderer; it is not evidence that every Unreal path is a production stub.",
+      "status": "FIXTURE_ONLY",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/film/unreal/wind-integration-unreal/src/render.rs",
+          "start": 234,
+          "end": 280,
+          "snippet": "234: pub struct FixtureFrameRenderer {\n235:     fail_at: Option<u32>,\n236:     rendered: Vec<u32>,\n237: }\n238: \n239: impl FixtureFrameRenderer {\n240:     pub fn new() -> Self {\n241:         Self::default()\n242:     }\n243: \n244:     /// Fail exactly at `frame` to model an interrupted render.\n245:     pub fn failing_at(frame: u32) -> Self {\n246:         Self {\n247:             fail_at: Some(frame),\n248:             rendered: Vec::new(),\n249:         }\n250:     }\n251: \n252:     pub fn rendered_frames(&self) -> &[u32] {\n253:         &self.rendered\n254:     }\n255: }\n256: \n257: impl FrameRenderer for FixtureFrameRenderer {\n258:     fn render_frame(&mut self, plan: &ShotRenderPlan, frame: u32) -> Result<(), UnrealError> {\n259:         if self.fail_at == Some(frame) {\n260:             return Err(UnrealError::RenderInterrupted {\n261:                 shot_id: plan.shot_id.clone(),\n262:                 frame,\n263:             });\n264:         }\n265:         let path = plan.frame_file(frame);\n266:         if let Some(parent) = path.parent() {\n267:             std::fs::create_dir_all(parent).map_err(|error| UnrealError::Io {\n268:                 message: format!(\"cannot create {}: {error}\", parent.display()),\n269:             })?;\n270:         }\n271:         let bytes = match plan.settings.output_format.as_str() {\n272:             \"png\" => placeholder_png(frame),\n273:             _ => placeholder_ppm(frame),\n274:         };\n275:         std::fs::write(&path, bytes).map_err(|error| UnrealError::Io {\n276:             message: format!(\"cannot write {}: {error}\", path.display()),\n277:         })?;\n278:         self.rendered.push(frame);\n279:         Ok(())\n280:     }"
+        }
+      ]
+    },
+    {
+      "id": "IQ20",
+      "claim": "WP11 discovery/headless acceptance includes a FixtureHeadlessRunner fallback.",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "tests/system/wp11_unreal_cinematic.rs",
+          "start": 95,
+          "end": 116,
+          "snippet": "95:         other => {\n96:             println!(\n97:                 \"[WP11][BLOCKED_EXTERNAL] no Unreal Engine 5.8.x on this machine ({other:?}); \\\n98:                  discovery/lock contracts verified on the deterministic mock\"\n99:             );\n100:         }\n101:     }\n102: \n103:     // Headless fallback: the fixture runner never spawns an editor.\n104:     let install = UnrealInstall::mock_locked();\n105:     let project = PathBuf::from(\"C:/pilot/Film.uproject\");\n106:     let probe = install.probe_headless(&project).unwrap();\n107:     assert!(probe.command[0].contains(\"UnrealEditor-Cmd.exe\"));\n108:     assert!(probe.command.iter().any(|arg| arg == \"-nullrhi\"));\n109:     assert!(probe.command.iter().any(|arg| arg == \"-unattended\"));\n110: \n111:     let mut runner = FixtureHeadlessRunner::new();\n112:     runner.push(json!({\"status\": \"ok\"}));\n113:     let outcome = runner\n114:         .run(\n115:             &install,\n116:             &project,"
+        }
+      ]
+    },
+    {
+      "id": "IQ21",
+      "claim": "Unity has a real ProcessUnityRunner; its pipes are read only after process exit, creating a static pipe saturation timeout risk.",
+      "status": "STATIC_RISK",
+      "severity": "Medium",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/film/unity/wind-integration-unity/src/discovery.rs",
+          "start": 611,
+          "end": 634,
+          "snippet": "611:         let mut child = Command::new(&command[0])\n612:             .args(&command[1..])\n613:             .stdout(Stdio::piped())\n614:             .stderr(Stdio::piped())\n615:             .spawn()\n616:             .map_err(|error| UnityError::EditorNotFound(format!(\"{}: {error}\", command[0])))?;\n617:         let started = Instant::now();\n618:         loop {\n619:             match child.try_wait() {\n620:                 Ok(Some(_)) => break,\n621:                 Ok(None) => {\n622:                     if started.elapsed() > Duration::from_millis(self.timeout_ms) {\n623:                         let _ = child.kill();\n624:                         return Err(UnityError::RunnerTimeout(self.timeout_ms));\n625:                     }\n626:                     std::thread::sleep(Duration::from_millis(50));\n627:                 }\n628:                 Err(error) => return Err(UnityError::Io(error.to_string())),\n629:             }\n630:         }\n631:         let output = child\n632:             .wait_with_output()\n633:             .map_err(|error| UnityError::Io(error.to_string()))?;\n634:         let stdout = String::from_utf8_lossy(&output.stdout).to_string();"
+        }
+      ]
+    },
+    {
+      "id": "IQ22",
+      "claim": "Resolve has a real local TCP bridge client, connecting only to localhost.",
+      "status": "IMPLEMENTED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/film/resolve/wind-integration-resolve/src/inapp.rs",
+          "start": 439,
+          "end": 471,
+          "snippet": "439:     fn connect_socket(&self, timeout: Duration) -> Result<TcpStream, ResolveError> {\n440:         let address = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, self.port));\n441:         let stream = TcpStream::connect_timeout(&address, timeout).map_err(|error| {\n442:             ResolveError::Transport(format!(\"cannot reach the bridge on {address}: {error}\"))\n443:         })?;\n444:         // The script is single-threaded, so a long command must not outlast the\n445:         // client's willingness to wait or the two sides drift apart.\n446:         stream\n447:             .set_read_timeout(Some(Duration::from_secs(180)))\n448:             .map_err(|error| ResolveError::Transport(error.to_string()))?;\n449:         Ok(stream)\n450:     }\n451: \n452:     pub fn port(&self) -> u16 {\n453:         self.port\n454:     }\n455: \n456:     /// Send one command over a fresh connection and read one reply.\n457:     pub fn call(&self, command: &Command) -> Result<Reply, ResolveError> {\n458:         let mut stream = self.connect_socket(Duration::from_secs(10))?;\n459:         let mut request = serde_json::to_string(command).map_err(|error| ResolveError::Io {\n460:             message: format!(\"cannot encode command: {error}\"),\n461:         })?;\n462:         request.push('\\n');\n463: \n464:         stream\n465:             .write_all(request.as_bytes())\n466:             .map_err(|error| ResolveError::Transport(format!(\"cannot send: {error}\")))?;\n467:         stream\n468:             .flush()\n469:             .map_err(|error| ResolveError::Transport(format!(\"cannot flush: {error}\")))?;\n470: \n471:         let mut reader = BufReader::new(&stream);"
+        }
+      ]
+    },
+    {
+      "id": "IQ23",
+      "claim": "Resolve live edition smoke test silently returns successfully if lock-satisfying install is absent or app is stopped.",
+      "status": "TEST_COVERAGE_GAP",
+      "severity": "Low",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/film/resolve/wind-integration-resolve/tests/live_smoke.rs",
+          "start": 40,
+          "end": 48,
+          "snippet": "40: fn live_edition_probe_reports_a_real_refusal() {\n41:     let Ok(install) = require_install() else {\n42:         println!(\"[live] no lock-satisfying Resolve; skipping edition probe\");\n43:         return;\n44:     };\n45:     if !is_app_running() {\n46:         println!(\"[live] Resolve not running; a stopped app proves nothing about the licence\");\n47:         return;\n48:     }"
+        }
+      ]
+    },
+    {
+      "id": "IQ24",
+      "claim": "Resolve live edition test asserts refusal for every running install; a scripting-capable edition can fail this machine-specific test.",
+      "status": "STATIC_RISK",
+      "severity": "Medium",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/film/resolve/wind-integration-resolve/tests/live_smoke.rs",
+          "start": 61,
+          "end": 70,
+          "snippet": "61:     // must be an explicit refusal, not a silent no-marker.\n62:     assert_eq!(\n63:         outcome.probe(),\n64:         ProbeResult::Refused,\n65:         \"a running Resolve must refuse explicitly\"\n66:     );\n67:     match probe_edition(&install, &mut runner) {\n68:         Ok(edition) => println!(\n69:             \"[live] scripting = {} (cause of any refusal is not determined here)\",\n70:             edition.as_str()"
+        }
+      ]
+    },
+    {
+      "id": "IQ25",
+      "claim": "Capture plugin defaults to Arm::Real rather than synthetic bytes.",
+      "status": "IMPLEMENTED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/recording/wind-capture/src/bin/wind-capture-plugin.rs",
+          "start": 206,
+          "end": 224,
+          "snippet": "206: impl Plugin {\n207:     fn new(identity: String, fault: Option<String>) -> Self {\n208:         Self::with_arm(identity, fault, Arm::Real, segment_root())\n209:     }\n210: \n211:     fn with_arm(\n212:         identity: String,\n213:         fault: Option<String>,\n214:         arm: Arm,\n215:         segment_root: std::path::PathBuf,\n216:     ) -> Self {\n217:         let media = MediaGate::probe();\n218:         Self {\n219:             contract: contract(&media.probes),\n220:             identity,\n221:             media,\n222:             live: None,\n223:             fault,\n224:             arm,"
+        }
+      ]
+    },
+    {
+      "id": "IQ26",
+      "claim": "Capture plugin opens RealSegment for the requested target and passes no audio route.",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "features/recording/wind-capture/src/bin/wind-capture-plugin.rs",
+          "start": 364,
+          "end": 380,
+          "snippet": "364:     /// construction, because a real arm needs the target the call named. The\n365:     /// real arm carries no audio: a `capture.start` that did not ask for a\n366:     /// route must not open a microphone, however good the capture is.\n367:     fn source_for(&self, call: &AdapterCall) -> Result<SegmentSource, RpcError> {\n368:         if self.arm == Arm::Synthetic {\n369:             return Ok(SegmentSource::Synthetic);\n370:         }\n371:         let target = target_of(call);\n372:         RealSegment::default_for(\n373:             &target,\n374:             &QualityProfile::balanced(),\n375:             None,\n376:             self.segment_root.join(\"scratch\"),\n377:         )\n378:         .map(|plan| SegmentSource::Real(Box::new(plan)))\n379:         .map_err(|error| RpcError::new(\"PROTOCOL\", error.to_string()))\n380:     }"
+        }
+      ]
+    },
+    {
+      "id": "IQ27",
+      "claim": "Default checked-in integration deployment registers only capture and names the debug plugin executable.",
+      "status": "INTEGRATED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "config/integrations.toml",
+          "start": 16,
+          "end": 33,
+          "snippet": "16: version = 1\n17: \n18: [[plugin]]\n19: id = \"capture\"\n20: # Must equal `CaptureAdapter::capability()`. The gate routes a tool by this\n21: # prefix when a capability is unavailable, and `IntegrationHost::register_adapter`\n22: # refuses a manifest that does not declare the adapter's own capability.\n23: capability = \"capture\"\n24: # `cargo build -p wind-capture --bins` writes the plugin here.\n25: executable = \"target/debug/wind-capture-plugin.exe\"\n26: # The wire contract, pinned rather than defaulted: the plugin prints\n27: # `wind_integration_sdk::PROTOCOL_VERSION` on its handshake line.\n28: protocol_version = 1\n29: # Runtime-assigned, never chosen by the plugin. The launcher passes it as\n30: # `WIND_PLUGIN_IDENTITY` and the plugin must repeat it in both the handshake line\n31: # and the described handshake.\n32: identity = \"ins_capture\"\n33: enabled = true"
+        }
+      ]
+    },
+    {
+      "id": "IQ28",
+      "claim": "A release build does not rewrite the integration configuration debug executable path.",
+      "status": "STATIC_RISK",
+      "severity": "Medium",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "config/integrations.toml",
+          "start": 42,
+          "end": 46,
+          "snippet": "42: #\n43: # Note that this path names the *debug* profile, so `build.ps1 -Release`\n44: # rebuilds the plugin into `target\\release` while this entry still points at\n45: # `target\\debug`; the step pins the path this file names, because that is the\n46: # path the runtime reads."
+        }
+      ]
+    },
+    {
+      "id": "IQ29",
+      "claim": "Runtime loads external executable ProcessPlugins rather than creating the fixture adapters.",
+      "status": "INTEGRATED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "runtime/wind-runtime/src/composition/integrations.rs",
+          "start": 280,
+          "end": 312,
+          "snippet": "280:         broker: &Arc<CapabilityBroker>,\n281:     ) -> Result<(CapabilityView, PluginLaunchSpec), String> {\n282:         let spec = plugin.launch_spec(workspace_root)?;\n283:         let launch_spec = spec.clone();\n284:         let call_timeout =\n285:             Duration::from_millis(plugin.call_timeout_ms.unwrap_or(DEFAULT_CALL_TIMEOUT_MS));\n286:         let prepared = ProcessPlugin::prepare(\n287:             spec,\n288:             plugin.capability.clone(),\n289:             call_timeout,\n290:             Arc::clone(broker),\n291:             format!(\"integration:{}\", plugin.id),\n292:         )\n293:         .map_err(|error| error.to_string())?;\n294:         let handshake = prepared.handshake().clone();\n295:         let manifest = plugin.manifest(&handshake.integration_id)?;\n296:         let tools: Vec<String> = prepared.tools().into_iter().map(|tool| tool.name).collect();\n297:         let application_version = handshake.application_version.clone();\n298:         let view = CapabilityView {\n299:             integration_id: plugin.id.clone(),\n300:             capability: plugin.capability.clone(),\n301:             state: \"READY\".to_string(),\n302:             detail: \"plugin handshake and tool description accepted\".to_string(),\n303:             executable: Some(prepared.executable().display().to_string()),\n304:             executable_sha256: Some(prepared.executable_digest().to_string()),\n305:             digest_pinned: true,\n306:             plugin_pid: prepared.pid(),\n307:             tools,\n308:             application_version,\n309:         };\n310:         host.register_adapter(manifest, Box::new(prepared))\n311:             .map_err(|error| error.to_string())?;\n312:         Ok((view, launch_spec))"
+        }
+      ]
+    },
+    {
+      "id": "IQ30",
+      "claim": "Plugin launcher verifies executable digest before spawn.",
+      "status": "IMPLEMENTED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "integrations/host/wind-integration-host/src/launcher.rs",
+          "start": 323,
+          "end": 345,
+          "snippet": "323:     /// Verify the binary digest, spawn the process, exchange the handshake and\n324:     /// return the owned handle. Any failure after spawn cleans the child up.\n325:     pub fn launch(&mut self, spec: &PluginLaunchSpec) -> Result<PluginProcess, PluginError> {\n326:         spec.validate()?;\n327:         let digest = Self::verify_binary(&spec.executable)?;\n328:         if !digest.eq_ignore_ascii_case(spec.expected_sha256.trim()) {\n329:             return Err(PluginError::BinaryMismatch {\n330:                 expected: spec.expected_sha256.trim().to_ascii_lowercase(),\n331:                 actual: digest,\n332:             });\n333:         }\n334: \n335:         let mut command = Command::new(&spec.executable);\n336:         command\n337:             .env_clear()\n338:             .args(&spec.arguments)\n339:             .env(\"WIND_PLUGIN_IDENTITY\", &spec.identity)\n340:             .env(\"WIND_PLUGIN_ID\", &spec.plugin_id)\n341:             .stdin(Stdio::piped())\n342:             .stdout(Stdio::piped())\n343:             .stderr(Stdio::piped());\n344:         for (key, value) in forwarded_env(|key| std::env::var_os(key)) {\n345:             command.env(key, value);"
+        }
+      ]
+    },
+    {
+      "id": "IQ31",
+      "claim": "SDK default reconciliation returns Unsupported rather than blindly replaying effects.",
+      "status": "IMPLEMENTED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "integrations/sdk/wind-integration-sdk/src/adapter.rs",
+          "start": 147,
+          "end": 164,
+          "snippet": "147:     /// Reconcile an operation whose response was lost, by external id.\n148:     fn reconcile(&mut self, external_operation_id: &str) -> Result<AdapterOutcome, AdapterError> {\n149:         Err(AdapterError::Unsupported(format!(\n150:             \"reconcile is not implemented for {external_operation_id}\"\n151:         )))\n152:     }\n153: \n154:     /// Reconcile a call that was interrupted before its receipt was durable\n155:     /// (host crash or lost plugin). The adapter inspects the external state the\n156:     /// call would have produced — it must not re-run the effect. An adapter\n157:     /// that cannot prove the effect state returns `Unsupported`; the host then\n158:     /// keeps the outcome UNKNOWN instead of guessing.\n159:     fn reconcile_crash(&mut self, call: &AdapterCall) -> Result<AdapterOutcome, AdapterError> {\n160:         Err(AdapterError::Unsupported(format!(\n161:             \"crash reconciliation is not implemented for {}\",\n162:             call.tool\n163:         )))\n164:     }"
+        }
+      ]
+    },
+    {
+      "id": "IQ32",
+      "claim": "CI workspace tests activate all features, but omit required single-thread test execution.",
+      "status": "CONFIG_DRIFT",
+      "severity": "Medium",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "start": 68,
+          "end": 79,
+          "snippet": "68:   ci-rust-test:\n69:     name: ci-rust-test\n70:     runs-on: windows-latest\n71:     steps:\n72:       - uses: actions/checkout@v4\n73:       - uses: Swatinem/rust-cache@v2\n74:         with:\n75:           shared-key: rust\n76:       - name: Install pinned toolchain\n77:         run: rustup show\n78:       - name: cargo test --locked --all-features\n79:         run: cargo test --workspace --locked --all-features"
+        }
+      ]
+    },
+    {
+      "id": "IQ33",
+      "claim": "scripts/test.ps1 activates all features but also omits --test-threads=1.",
+      "status": "CONFIG_DRIFT",
+      "severity": "Medium",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "scripts/test.ps1",
+          "start": 31,
+          "end": 40,
+          "snippet": "31:     $ran = New-Object System.Collections.Generic.List[string]\n32: \n33:     Write-Host \"== cargo test --workspace --locked --all-features ==\"\n34:     & cargo test --workspace --locked --all-features\n35:     if ($LASTEXITCODE -ne 0) {\n36:         Write-Host \"[test][FAIL] Rust unit/contract/component suite failed\" -ForegroundColor Red\n37:         exit 1\n38:     }\n39:     $ran.Add(\"rust\") | Out-Null\n40: "
+        }
+      ]
+    },
+    {
+      "id": "IQ34",
+      "claim": "CI explicitly enforces capability catalog drift via --check.",
+      "status": "INTEGRATED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "start": 114,
+          "end": 127,
+          "snippet": "114:   ci-catalog:\n115:     name: ci-catalog\n116:     runs-on: windows-latest\n117:     steps:\n118:       - uses: actions/checkout@v4\n119:       - name: Install uv (CPython 3.11.15)\n120:         uses: astral-sh/setup-uv@v5\n121:         with:\n122:           python-version: \"3.11.15\"\n123:           enable-cache: true\n124:       - name: uv sync --locked\n125:         run: uv sync --locked\n126:       - name: Capability catalog drift check\n127:         run: uv run --locked python scripts/generate-capability-catalog.py --check"
+        }
+      ]
+    },
+    {
+      "id": "IQ35",
+      "claim": "CI renderer gate checks TypeScript, Vitest, Vite build and embeds renderer through custom-protocol.",
+      "status": "INTEGRATED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "start": 451,
+          "end": 471,
+          "snippet": "451:       - name: npm ci\n452:         run: npm ci --no-audit --no-fund\n453:       - name: TypeScript gate\n454:         run: npm run typecheck\n455:       - name: Renderer tests\n456:         run: npm test\n457:       - name: vite build\n458:         run: npm run build\n459:       # `custom-protocol` is what makes `generate_context!` embed `dist`. With\n460:       # `devUrl` set in tauri.conf.json, omitting it sends codegen down\n461:       # `EmbeddedAssets::default()` (tauri-codegen context.rs) and the binary\n462:       # ships with no assets at all - a green build and a blank window.\n463:       #\n464:       # `github.workspace` rather than `.`: the job's `defaults.run` points at\n465:       # `apps/desktop-app`, and a bare `.` here would read as a way back up to\n466:       # the repository root to anyone editing it. A step-level `working-directory`\n467:       # is anchored at the workspace, not at the default, so the two are not the\n468:       # same path spelled two ways - and this is a cargo invocation, which has\n469:       # no say in where it runs.\n470:       - name: Build the shell with the renderer embedded\n471:         working-directory: ${{ github.workspace }}"
+        }
+      ]
+    },
+    {
+      "id": "IQ36",
+      "claim": "Release gate lacks catalog and renderer gates present in scripts/test.ps1, and omits serialized tests.",
+      "status": "PARTIAL",
+      "severity": "Medium",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "scripts/release-gate.ps1",
+          "start": 63,
+          "end": 89,
+          "snippet": "63:     Run-GateStep \"4. Workspace test suite --locked\" {\n64:         & cargo test --workspace --locked --all-features\n65:         if ($LASTEXITCODE -ne 0) { throw \"workspace test suite failed\" }\n66:     }\n67: \n68:     Run-GateStep \"5. Architecture and dependency direction (wind deps check)\" {\n69:         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root \"scripts/check-deps.ps1\") -SelfTest\n70:         if ($LASTEXITCODE -ne 0) { throw \"dependency check failed\" }\n71:     }\n72: \n73:     Run-GateStep \"6. Schema drift verification (wind schema check)\" {\n74:         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root \"scripts/schema.ps1\")\n75:         if ($LASTEXITCODE -ne 0) { throw \"schema drift check failed\" }\n76:     }\n77: \n78:     if (-not $SkipPackage) {\n79:         Run-GateStep \"7. Release distribution packaging (scripts/package.ps1)\" {\n80:             $distDir = Join-Path $Root \"dist\"\n81:             & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root \"scripts/package.ps1\") -OutDir $distDir\n82:             if ($LASTEXITCODE -ne 0) { throw \"packaging failed\" }\n83:         }\n84:     }\n85: \n86:     Run-GateStep \"8. Windows Acceptance Suite (P33 AC-01 -> AC-14)\" {\n87:         & cargo test -p wind-cli --test p33_windows_acceptance -- --nocapture\n88:         if ($LASTEXITCODE -ne 0) { throw \"Windows acceptance suite failed\" }\n89:     }"
+        }
+      ]
+    },
+    {
+      "id": "IQ37",
+      "claim": "Desktop package script builds host/router sidecars and invokes NSIS packaging; no capture/blender plugin build appears in this script.",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "scripts/package-desktop.ps1",
+          "start": 20,
+          "end": 42,
+          "snippet": "20:     if ($LASTEXITCODE -ne 0) {\n21:         throw \"Release build of the host services failed.\"\n22:     }\n23: \n24:     New-Item -ItemType Directory -Path $binariesDir -Force | Out-Null\n25:     foreach ($name in @(\"wind-host\", \"wind-router\")) {\n26:         $source = Join-Path $repoRoot \"target\\release\\$name$exeSuffix\"\n27:         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {\n28:             throw \"Required sidecar was not built: $source\"\n29:         }\n30:         $destination = Join-Path $binariesDir \"$name-$targetTriple$exeSuffix\"\n31:         Copy-Item -LiteralPath $source -Destination $destination -Force\n32:     }\n33: \n34:     Push-Location $appDir\n35:     try {\n36:         & cargo tauri build --bundles nsis --target $targetTriple --config tauri.package.conf.json\n37:         if ($LASTEXITCODE -ne 0) {\n38:             throw \"Tauri NSIS bundle build failed.\"\n39:         }\n40:     }\n41:     finally {\n42:         Pop-Location"
+        }
+      ]
+    },
+    {
+      "id": "IQ38",
+      "claim": "CLI packaging is ZIP plus installer and SHA256SUMS, not MSI.",
+      "status": "IMPLEMENTED",
+      "severity": "Informational",
+      "confidence": "HIGH",
+      "evidence": [
+        {
+          "path": "scripts/package.ps1",
+          "start": 127,
+          "end": 166,
+          "snippet": "127:     # ---- 5. Archive ---------------------------------------------------------\n128:     $zipOut = Join-Path $outPath \"wind-windows-x64.zip\"\n129:     Compress-Archive -LiteralPath $binaryOut -DestinationPath $zipOut -Force\n130:     Write-Step \"archived: $zipOut\"\n131: \n132:     # ---- 6. Installer scripts ----------------------------------------------\n133:     foreach ($script in @(\"install.ps1\", \"uninstall.ps1\")) {\n134:         $source = Join-Path $PSScriptRoot $script\n135:         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {\n136:             Fail \"installer script not found: $source\"\n137:         }\n138:         Copy-Item -LiteralPath $source -Destination (Join-Path $outPath $script) -Force\n139:         Write-Step \"copied: $(Join-Path $outPath $script)\"\n140:     }\n141: \n142:     # ---- 7. Checksums -------------------------------------------------------\n143:     $zipHash = Get-Sha256Hex $zipOut\n144:     $exeHash = Get-Sha256Hex $binaryOut\n145:     $sumsPath = Join-Path $outPath \"SHA256SUMS\"\n146:     $lines = @(\n147:         \"$zipHash  wind-windows-x64.zip\",\n148:         \"$exeHash  wind.exe\"\n149:     )\n150:     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)\n151:     [System.IO.File]::WriteAllText($sumsPath, (($lines -join \"`n\") + \"`n\"), $utf8NoBom)\n152:     Write-Step \"wrote: $sumsPath\"\n153: \n154:     # ---- 8. Summary ---------------------------------------------------------\n155:     $zipSize = (Get-Item -LiteralPath $zipOut).Length\n156:     Write-Step \"PASS\"\n157:     Write-Host \"  package : $outPath\"\n158:     Write-Host \"  archive : wind-windows-x64.zip ($zipSize bytes)\"\n159:     Write-Host \"  binary  : wind.exe\"\n160:     Write-Host \"  sha256  : $zipHash\"\n161:     exit 0\n162: }\n163: finally {\n164:     Pop-Location\n165: }"
+        }
+      ]
+    }
+  ],
+  "files_inspected": [
+    ".github/workflows/ci.yml",
+    "config/integrations.toml",
+    "features/browser/wind-integration-browser/README.md",
+    "features/browser/wind-integration-browser/src/fixture.rs",
+    "features/coding/wind-integration-vscode/src/fixture.rs",
+    "features/film/blender/wind-integration-blender/src/scripting.rs",
+    "features/film/meshy/wind-integration-meshy/src/client.rs",
+    "features/film/resolve/wind-integration-resolve/src/inapp.rs",
+    "features/film/resolve/wind-integration-resolve/tests/live_smoke.rs",
+    "features/film/unity/wind-integration-unity/src/discovery.rs",
+    "features/film/unreal/wind-integration-unreal/src/discovery.rs",
+    "features/film/unreal/wind-integration-unreal/src/render.rs",
+    "features/recording/wind-capture/src/bin/wind-capture-plugin.rs",
+    "features/research/wind-integration-research/src/adapter.rs",
+    "infrastructure/adapters/wind-adapters/src/meshy/transport.rs",
+    "integrations/host/wind-integration-host/src/launcher.rs",
+    "integrations/mcp/wind-integration-mcp/src/fixture.rs",
+    "integrations/sdk/wind-integration-sdk/src/adapter.rs",
+    "runtime/wind-runtime/src/composition/integrations.rs",
+    "scripts/package-desktop.ps1",
+    "scripts/package.ps1",
+    "scripts/release-gate.ps1",
+    "scripts/test.ps1",
+    "tests/system/wp05_native_bridges.rs",
+    "tests/system/wp09_meshy_asset.rs",
+    "tests/system/wp10_blender_interchange.rs",
+    "tests/system/wp11_unreal_cinematic.rs"
+  ],
+  "additional_files_read": [
+    "AGENTS.md",
+    "docs/audit/README.md",
+    "scripts/build.ps1",
+    "scripts/build-frontend.ps1",
+    "scripts/write-digest-sidecars.ps1",
+    "runtime/wind-runtime/Cargo.toml",
+    "features/browser/wind-integration-browser/src/backend.rs",
+    "features/browser/wind-integration-browser/src/adapter.rs",
+    "features/desktop-control/wind-integration-desktop/src/bridge.rs",
+    "features/coding/wind-integration-vscode/src/bridge.rs",
+    "integrations/mcp/wind-integration-mcp/src/adapter.rs"
+  ],
+  "inventory": {
+    "features": {
+      "files": 187,
+      "rust_files": 143,
+      "cargo_manifests": 11,
+      "test_attributes_static": 463
+    },
+    "integrations": {
+      "files": 41,
+      "rust_files": 30,
+      "cargo_manifests": 3,
+      "test_attributes_static": 78
+    },
+    "tests": {
+      "files": 70,
+      "rust_files": 59,
+      "cargo_manifests": 2,
+      "test_attributes_static": 222
+    },
+    "scripts": {
+      "files": 28,
+      "rust_files": 0,
+      "cargo_manifests": 0,
+      "test_attributes_static": 0
+    }
+  },
+  "ci_jobs": [
+    "push",
+    "pull_request",
+    "workflow_dispatch",
+    "run",
+    "ci-rust-format",
+    "ci-rust-clippy",
+    "ci-rust-build",
+    "ci-rust-test",
+    "ci-contract",
+    "ci-schema",
+    "ci-catalog",
+    "ci-dependency",
+    "ci-architecture",
+    "ci-config",
+    "ci-redaction",
+    "ci-cli",
+    "ci-g02-storage",
+    "ci-g02-runtime",
+    "ci-g02-artifacts",
+    "ci-g02-e2e",
+    "ci-g02-recovery",
+    "g04-contract",
+    "g04-storage-integration",
+    "g04-policy",
+    "g04-tool-runtime",
+    "g04-agent-e2e",
+    "g04-crash-recovery",
+    "g04-windows-security",
+    "ci-python-protocol",
+    "ci-desktop-ui",
+    "ci-offline-secrets"
+  ],
+  "runtime_system_gate_targets": [
+    {
+      "name": "integration_gate",
+      "path": "../../tests/system/integration_gate/gate.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "integration_gate_browser",
+      "path": "../../tests/system/integration_gate/browser.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "integration_gate_desktop",
+      "path": "../../tests/system/integration_gate/desktop.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "integration_gate_mcp",
+      "path": "../../tests/system/integration_gate/mcp.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "integration_gate_conformance",
+      "path": "../../tests/system/integration_gate/conformance.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "recording_gates",
+      "path": "../../tests/system/recording/gates.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "engine_recovery",
+      "path": "../../tests/system/engine_recovery/gates.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "memory_skills_gates",
+      "path": "../../tests/system/memory_skills/gates.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "beta_isolation_gates",
+      "path": "../../tests/system/beta_isolation/gates.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "promotion_gates",
+      "path": "../../tests/system/promotion/gates.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "installation_gates",
+      "path": "../../tests/system/installation/gates.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "upgrade_gates",
+      "path": "../../tests/system/upgrade/gates.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "restore_gates",
+      "path": "../../tests/system/restore/gates.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "soak_gates",
+      "path": "../../tests/system/soak/gates.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "wp01_foundation",
+      "path": "../../tests/system/wp01_foundation.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "wp05_native_bridges",
+      "path": "../../tests/system/wp05_native_bridges.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "wp06_recording",
+      "path": "../../tests/system/wp06_recording.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "wp07_course_pilot",
+      "path": "../../tests/system/wp07_course_pilot.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "wp08_schedule_recovery",
+      "path": "../../tests/system/wp08_schedule_recovery.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "wp09_meshy_asset",
+      "path": "../../tests/system/wp09_meshy_asset.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "wp10_blender_interchange",
+      "path": "../../tests/system/wp10_blender_interchange.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "wp11_unreal_cinematic",
+      "path": "../../tests/system/wp11_unreal_cinematic.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "wp12_evolution_memory",
+      "path": "../../tests/system/wp12_evolution_memory.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "wp13_unity_slice",
+      "path": "../../tests/system/wp13_unity_slice.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "wp14_release_v1",
+      "path": "../../tests/system/wp14_release_v1.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "delegation_task_dag",
+      "path": "../../tests/system/delegation/task_dag.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "delegation_worker_fencing",
+      "path": "../../tests/system/delegation/worker_fencing.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "delegation_resource_arbitration",
+      "path": "../../tests/system/delegation/resource_arbitration.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "delegation_budget",
+      "path": "../../tests/system/delegation/budget.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    },
+    {
+      "name": "delegation_recovery_context",
+      "path": "../../tests/system/delegation/recovery_context.rs",
+      "required-features": [
+        "system-gates"
+      ]
+    }
+  ],
+  "live_external_verified": false,
+  "blockers": [
+    "No paid Meshy acceptance or credential interrogation performed.",
+    "No live UIA/CDP/VSCode/MCP backend found in searched production areas.",
+    "Installed editor/capture execution not verified by this agent.",
+    "Unity pipe saturation risk is static and not reproduced in this audit."
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "label": "rust_format",
+  "command": [
+    "rtk",
+    "proxy",
+    "cargo",
+    "fmt",
+    "--all",
+    "--",
+    "--check"
+  ],
+  "exit_code": 1,
+  "seconds": 2.33,
+  "log": "rust_format.log",
+  "test_summaries": [],
+  "test_totals": {
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "measured": 0,
+    "filtered_out": 0
+  }
+}

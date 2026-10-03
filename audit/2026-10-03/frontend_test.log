@@ -1,0 +1,17 @@
+
+> wind-desktop-app-ui@0.1.0 test
+> vitest run --maxWorkers=1
+
+
+ RUN  v5.0.2 D:/code_ca_nhan/WindAgent/apps/desktop-app
+
+
+ Test Files  7 passed (7)
+      Tests  110 passed (110)
+   Start at  13:18:38
+   Duration  61.96s (environment 52%, tests 32%, setup 10%, import 5%, transform 1%)
+
+Environment  jsdom was created 7 times · 31.79s total, 52% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+

@@ -1,0 +1,23 @@
+{
+  "label": "frontend_build",
+  "command": [
+    "rtk",
+    "proxy",
+    "npm.cmd",
+    "--prefix",
+    "apps/desktop-app",
+    "run",
+    "build"
+  ],
+  "exit_code": 0,
+  "seconds": 1.15,
+  "log": "frontend_build.log",
+  "test_summaries": [],
+  "test_totals": {
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "measured": 0,
+    "filtered_out": 0
+  }
+}
