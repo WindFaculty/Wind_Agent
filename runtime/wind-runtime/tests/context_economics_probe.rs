@@ -899,7 +899,17 @@ fn phase_d_context_economics_probe() {
     write_policy(short_dir.path());
     write_fixture(short_dir.path());
     let short = run_task(short_dir.path(), "reject");
-    assert_eq!(short.outcome, "completed", "the short task must complete");
+    // Print the runtime's own reason. This arm runs before print_summary, so a
+    // panic here skipped the only place the reason was surfaced — which is why
+    // FAILURE_TAXONOMY.md had to record this target as UNKNOWN: the log showed
+    // the assertion but never the cause. A silent failure is worse than a loud
+    // one.
+    assert_eq!(
+        short.outcome,
+        "completed",
+        "the short task must complete; runtime reason: {}",
+        short.reason
+    );
     assert!(
         !short.exchanges.is_empty(),
         "the real run produced no tool exchange to replay"

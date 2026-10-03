@@ -1,5 +1,7 @@
 # Copy to config/providers.toml in the desired workspace.
-# Supply KIRA_API_KEY in the launching process; never store its value here.
+# Supply KIRAAI_API_KEY in the launching process; never store its value here.
+# The shorter KIRA_API_KEY was retired: it measured HTTP 401. `env://KIRA_API_KEY`
+# below would point every caller at a credential that cannot authenticate.
 config_version = 1
 default_instance = "kira-main"
 
@@ -48,7 +50,7 @@ id = "kira-main"
 provider = "kira"
 protocol = "openrouter"
 endpoint = "https://kiraai.vn/api/v1"
-credential_ref = "env://KIRA_API_KEY"
+credential_ref = "env://KIRAAI_API_KEY"
 model = "kira/deepseek-v4-flash-free"
 fallback_models = []
 max_output_tokens = 4096
