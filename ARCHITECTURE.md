@@ -4,12 +4,11 @@ Bản đồ workspace đang checkout: ai sở hữu cái gì, và gate nào bả
 tài liệu định hướng ngắn cho người và coding agent.
 
 Đọc file này trước, rồi mở `README.md` (bảng routing) + `ARCHITECTURE.md` +
-`CAPABILITY.toml` của đúng owner mà bạn sắp sửa. Lộ trình sản phẩm nằm ở
-[`Plan_v1.md`](Plan_v1.md); phần đã được nghiệm thu thật nằm ở
+`CAPABILITY.toml` của đúng owner mà bạn sắp sửa. Phạm vi hỗ trợ của bản hiện tại nằm ở
 [`SUPPORT_MATRIX.md`](SUPPORT_MATRIX.md). Normative contract của sản phẩm được
 index bởi [`docs/architecture/desktop-runtime.md`](docs/architecture/desktop-runtime.md).
 
-Layout hiện tại: 6 vùng, capability-oriented owner, một owner cho mỗi state
+Layout hiện tại chia theo capability owner, một owner cho mỗi state
 machine / nhóm bảng, mechanics ở `infrastructure/platform/`.
 
 ```text

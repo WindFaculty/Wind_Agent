@@ -1,20 +1,19 @@
 # WindAgent — cây thư mục
 
 Cây thư mục **đang thực tế** sau khi repo được chuyển lại layout capability-oriented.
-Mô tả này khớp với `Cargo.toml` (`[workspace].members` = 37 crate) và với
+Mô tả này khớp với `Cargo.toml` (`[workspace].members` = 38 crate) và với
 `docs/architecture/capability-catalog.json` (20 capability), và được kiểm chứng
-bằng `cargo test -p wind-architecture-tests` + `python scripts/generate-capability-catalog.py --check`.
+bằng `cargo test -p wind-architecture-tests --locked -- --test-threads=1` + `python scripts/generate-capability-catalog.py --check`.
 
 ```text
 WindAgent/
 ├── README.md                    entry point
 ├── ARCHITECTURE.md              bản đồ + ownership + 7 gate (nguồn chuẩn)
 ├── SUPPORT_MATRIX.md            phần đã / chưa nghiệm thu thật
-├── Plan_v1.md                   lộ trình sản phẩm (tương lai)
 ├── cây_thư_mục.md               file này
 ├── architecture-debt.toml       allowlist — debt = 0 ở 4 mục, 6 entry file-size
 │
-├── Cargo.toml                   workspace, 37 member
+├── Cargo.toml                   workspace, 38 member
 ├── Cargo.lock
 ├── rust-toolchain.toml
 ├── pyproject.toml               CI gate: uv sync --locked

@@ -1,6 +1,0 @@
-﻿captured_utc=2026-09-21T18:24:01.4290373Z
-root_pid=10712
-pid=10712 parent=15308 name=cmd.exe cmd=cmd.exe /c "D:\code_ca_nhan\WindAgent\artifacts\product-completion\P00\runner\a04-upgrade-host\invoke.cmd"
-pid=21692 parent=10712 name=conhost.exe cmd=\??\C:\Windows\system32\conhost.exe 0x4
-pid=10024 parent=10712 name=cmd.exe cmd=cmd  /c D:\code_ca_nhan\WindAgent-p00-candidate\target\debug\wind-host.exe --channel p00-upgrade --workspace C:\Users\Admin\AppData\Local\Temp\opencode\p00-a04\upgrade --offline --max-clients 4 
-pid=31684 parent=10024 name=wind-host.exe cmd=D:\code_ca_nhan\WindAgent-p00-candidate\target\debug\wind-host.exe  --channel p00-upgrade --workspace C:\Users\Admin\AppData\Local\Temp\opencode\p00-a04\upgrade --offline --max-clients 4 

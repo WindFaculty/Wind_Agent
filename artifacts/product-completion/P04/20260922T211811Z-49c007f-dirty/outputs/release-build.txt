@@ -1,7 +1,0 @@
-Command: cargo build --locked --release -p wind-desktop-app -p wind-host -p wind-router
-Exit code: 0. Finished optimized release profile in 1m 54s.
-SHA-256:
-target/release/wind-desktop-app.exe 46232B1557EF5487F7A571240BBE1AB0DB90931210DF2E5591D77D64AF976A62
-target/release/wind-host.exe E6EBE3AA16F54C046EA375C1EBB7CB7E1DC7F0ADFF8BB73D92421D4B1D161393
-target/release/wind-router.exe 4EDB09F52106C5DCBD0E85424C971FD1E4D1F9F0BE829080842985F234AF76C2
-These are executables, not an NSIS installer.

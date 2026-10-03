@@ -3,7 +3,7 @@
 Local-first coding agent runtime. Rust là execution authority; UI, provider
 và tool đều là adapter phía ngoài.
 
-Repo gồm **37 crate** trong một Cargo workspace, **20 capability owner** và
+Repo gồm **38 crate** trong một Cargo workspace, **20 capability owner** và
 **7 architecture gate** chạy trong CI.
 
 ## Quickstart (Windows)
@@ -66,13 +66,12 @@ Ownership máy đọc được: `docs/architecture/capability-catalog.json`.
 ## Tài liệu
 
 - Mục lục: [docs/README.md](docs/README.md)
-- Quyết định: [docs/adr/](docs/adr/) (ADR-001 … ADR-020)
+- Quyết định: [docs/adr/](docs/adr/) (ADR-001 … ADR-021)
 - Hợp đồng: [docs/contracts/](docs/contracts/)
 - Kiến trúc: [docs/architecture/](docs/architecture/)
 - Vận hành: [docs/operations/](docs/operations/)
 - Mục trợ giúp AI: [docs/architecture/ai-navigation.md](docs/architecture/ai-navigation.md)
-- Lộ trình sản phẩm: [Plan_v1.md](Plan_v1.md) — tham vọng tương lai, xem
-  [SUPPORT_MATRIX.md](SUPPORT_MATRIX.md) cho phần đã nghiệm thu thật
+- Phạm vi hỗ trợ của bản hiện tại: [SUPPORT_MATRIX.md](SUPPORT_MATRIX.md)
 
 ## Nguyên tắc
 

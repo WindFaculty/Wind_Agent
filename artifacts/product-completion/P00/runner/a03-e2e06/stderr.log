@@ -1,3 +1,0 @@
-   Compiling wind-runtime v0.1.0 (D:\code_ca_nhan\WindAgent-p00-candidate\runtime\wind-runtime)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.45s
-     Running tests\g04_e2e.rs (target\debug\deps\g04_e2e-daa64e84c6358347.exe)

@@ -1,7 +1,7 @@
 # tests/acceptance
 
 Acceptance chạy qua script tổng và các script acceptance riêng. Tất cả script nằm
-ở `scripts/` (không có script trong thư mục này trừ tài liệu này).
+ở `scripts/`; acceptance installer nằm tại `tests/acceptance/p23_install_test.ps1`.
 
 ## G01 clean acceptance
 
@@ -36,17 +36,4 @@ Kiểm chứng (spawn binary thật, không cần credential/provider):
 
 ```powershell
 cargo test -p wind-cli --test p22_cli_contract
-```
-
-## P21 external campaign spec
-
-Đã bị gỡ cùng bản đặc tả P21 — validator chỉ kiểm một file `.md` đã xoá khỏi
-repo nên không thể chạy được. Nếu spec P21 được viết lại, tạo lại cả validator
-và mục này cùng lúc.
-
-## Benchmark spec
-
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tests/acceptance/benchmark_spec_test.ps1
 ```

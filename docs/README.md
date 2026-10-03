@@ -1,6 +1,6 @@
 # WindAgent — tài liệu
 
-Tài liệu kiến trúc WindAgent sau khi cây thư mục được chuyển lại theo 6 vùng
+Tài liệu kiến trúc WindAgent sau khi cây thư mục được chuyển lại theo các vùng
 (`apps/ core/ runtime/ agent/ services/ infrastructure/ integrations/ features/`).
 
 ## Bắt đầu ở đâu
@@ -20,8 +20,6 @@ Tài liệu kiến trúc WindAgent sau khi cây thư mục được chuyển l�
 
 | # | File | Nội dung |
 |---|------|----------|
-| — | [desktop-ui-plan.md](desktop-ui-plan.md) | Kế hoạch xây giao diện desktop: 5 trang, command mới, gate P04 |
-| — | [agent-optimization-plan.md](agent-optimization-plan.md) | Kế hoạch tối ưu agent bản v2: liveness trước năng lực, dựa trên dữ liệu Terminal-Bench 2.1 |
 | 01 | [01-authority-boundary.md](01-authority-boundary.md) | Ranh giới quyền hạn Rust/UI/worker, tiến trình nào giữ quyền gì |
 | 02 | [02-turn-execution.md](02-turn-execution.md) | Luồng một lượt hội thoại (turn) end-to-end |
 | 03 | [03-agent-and-task-model.md](03-agent-and-task-model.md) | Mô hình đa agent, state machine của turn/task/agent |
@@ -141,15 +139,7 @@ capability chứ không riêng `features`.
 
 Báo cáo audit đặt theo thư mục ngày: `audit/YYYY-MM-DD/`.
 
-| Đợt | Nội dung |
-|---|---|
-| [2026-09-26](audit/2026-09-26/) | Sáu báo cáo HTML: core-agent, runtime-services, infrastructure-data, agent-subsystems, apps-integrations-features, quality-docs-roadmap |
-| [2026-09-26 — features](audit/2026-09-26/07-features-audit-and-toolkit.md) | Audit sâu `features`, bảy hạng mục đã sửa, và việc dựng bộ quy trình audit |
-
-## Lịch sử chương trình đã xong
-
-Các chương trình G00–G13, WA00–WA10 và chuỗi refactor P00–P19 đã kết thúc. Tài
-liệu kế hoạch và ledger của chúng đã bị xoá khỏi repo; lịch sử đầy đủ còn trong
-git history. Nguồn chuẩn còn lại: [../ARCHITECTURE.md](../ARCHITECTURE.md) cho
-bản đồ, [../SUPPORT_MATRIX.md](../SUPPORT_MATRIX.md) cho phần đã nghiệm thu,
-[../Plan_v1.md](../Plan_v1.md) cho lộ trình sản phẩm.
+Các báo cáo theo ngày và kế hoạch của đợt phát triển cũ đã được gỡ khi
+chuẩn bị xây lại repo. Lịch sử của các file từng commit còn trong Git.
+Các contract và tài liệu capability còn lại mô tả bản hiện tại; không dùng
+chúng làm bằng chứng rằng kiến trúc mới đã được triển khai hoặc nghiệm thu.

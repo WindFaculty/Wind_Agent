@@ -101,7 +101,7 @@ Notes that the table makes explicit:
 - `wind-host` and `wind-fixtures` appear as `allowed internal` of other crates
   only because `cargo metadata` lists dev-dependencies next to normal ones
   (`tests/architecture/dependency_direction.rs` asserts one policy per workspace
-  member, so the count must stay 1:1 with the 37 members).
+  member, so the count must stay 1:1 with the workspace members).
 - `wind-integration-unity` and `wind-integration-unreal` depend on
   `wind-integration-blender` and `wind-integration-meshy` because WP13/WP11
   ingest their manifests; the dependency is acyclic.

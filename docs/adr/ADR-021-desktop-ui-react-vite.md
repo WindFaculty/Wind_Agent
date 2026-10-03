@@ -66,7 +66,7 @@ mình**:
   `npm run build` trước.
 
 ADR-020 §4 viết *"không có hot-reload frontend trong dev"*. Điều đó giờ sai, và nó
-**từng gánh một quyết định test**: `docs/desktop-ui-plan.md:107-108` chọn "test rẻ,
+**từng gánh một quyết định test**: kế hoạch UI cũ chọn "test rẻ,
 không dựng Playwright" chính vì lập luận "UI là asset tĩnh, hot reload không tồn
 tại". Với dev server, lựa chọn đó phải được xem lại — hiện dùng Vitest +
 Testing Library, chưa dựng Playwright.
@@ -157,7 +157,7 @@ Hệ quả này cũng sửa một tuyên bố trong kế hoạch gốc: bước 
 --no-bundle` trong CI **không còn cần**, vì `cargo build` + `--features
 custom-protocol` cho ra cùng một binary có nhúng asset, và đỡ phải cài `cargo-tauri`
 (nguồn cargo, ~6–10 phút compile) trên mỗi lần chạy. Đổi lại, CI vẫn **không** build
-NSIS bundle — phần đó thuộc P14B, xem `docs/desktop-ui-plan.md`.
+NSIS bundle — phần đó thuộc kế hoạch đóng gói cũ, đã được gỡ khỏi repo.
 
 ### 5.2 Assertion phải bám đường dẫn, không bám nội dung
 

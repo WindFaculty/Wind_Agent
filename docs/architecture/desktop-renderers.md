@@ -128,5 +128,3 @@ grep -n "RENDERER_COMMANDS" -A 30 apps/desktop-app/src/commands.ts
 - [beta-trust-boundaries.md](beta-trust-boundaries.md) — Beta zone và promotion authority
 - [../adr/ADR-021-desktop-ui-react-vite.md](../adr/ADR-021-desktop-ui-react-vite.md) —
   quyết định chuyển renderer sang React + Vite
-- [../desktop-ui-plan.md](../desktop-ui-plan.md) — kế hoạch 5 trang; mục "Không phải
-  trang" liệt kê đúng bốn module `features/` nêu ở đây

@@ -2,6 +2,11 @@
 
 Trạng thái: quy tắc cho mọi audit. Mục 1 của mỗi báo cáo audit là bản sao rút gọn của sổ này cho đúng ngày đó.
 
+Các trích dẫn theo ngày dưới đây là hồ sơ lịch sử, không phải mô tả bản checkout
+hiện tại. Báo cáo và kế hoạch cũ đã được gỡ khi chuẩn bị xây lại; file từng commit
+có thể xem trong Git history. Cần kiểm lại code và chạy test trước khi dùng các
+kết luận cũ cho thay đổi mới.
+
 Sáu tuyên bố sai trong bản audit `features` ngày 2026-09-26 đều có chung một nguyên nhân: chúng được **chuyển tiếp từ một sub-agent mà không mở file kiểm lại**. Không tuyên bố nào trong sáu đó sai vì đọc code kém — chúng sai vì tin một tóm tắt.
 
 ## Quy tắc

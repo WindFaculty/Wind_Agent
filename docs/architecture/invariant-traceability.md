@@ -222,4 +222,4 @@ ADR-017 Phase 7 nằm ở cột ID. Ô `—` nghĩa là **không test nào asser
   - `ROUTER-03` — mới assert phía service (store/audit không chứa secret material); chưa test nào gửi field credential lên wire.
   - `ROUTER-04` — mới assert policy của service quyết định quyền paid; chưa test nào post field lạ để chứng minh `CreateRequest` (`deny_unknown_fields`) từ chối nó.
   - `COST-05` — chưa có test `cost05_*`; assertion đang nằm chung trong `cost04_reliability_failures_cannot_reach_an_unauthorized_paid_route` và chưa tách riêng chiều retry.
-- Các suite chứa test của 3b (`wind-model`, `wind-router`) đã chạy xanh tại `cargo test -p wind-model -p wind-router --locked` (334 passed, 3 ignored) — xem `services/router/REMEDIATION_PLAN.md` §11.
+- Các suite chứa test của 3b (`wind-model`, `wind-router`) đã chạy xanh tại `cargo test -p wind-model -p wind-router --locked` (334 passed, 3 ignored) — kết quả lịch sử, cần chạy lại suite để xác nhận bản checkout hiện tại.

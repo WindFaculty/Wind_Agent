@@ -1,5 +1,0 @@
-Command: rtk cargo tauri --version
-Exit code: 1
-Output: error: no such command: `tauri`
-
-The release executables were built, but Tauri NSIS installer/shortcut packaging and packaged-window acceptance could not run in this environment.

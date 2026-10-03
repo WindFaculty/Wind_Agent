@@ -1,6 +1,0 @@
-   Compiling wind-router v0.1.0 (D:\code_ca_nhan\WindAgent\services\router\wind-router)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.79s
-     Running unittests src\lib.rs (target\debug\deps\wind_router-96daf20072613144.exe)
-     Running unittests src\main.rs (target\debug\deps\wind_router-2a27537a05eaed50.exe)
-     Running tests\p02_budget_crash.rs (target\debug\deps\p02_budget_crash-4a1630490c0a6354.exe)
-error: test failed, to rerun pass `-p wind-router --test p02_budget_crash`

@@ -81,4 +81,4 @@ Script có `--check` nhưng **chưa** được nối vào CI. Nối thì thêm m
 
 Lần audit `features` hôm 2026-09-26 sai sáu tuyên bố, cả sáu đều do chuyển tiếp từ sub-agent mà không mở file kiểm lại. Chi tiết và bài học ở [correction-log.md](correction-log.md). Bộ quy trình này tồn tại để lần sau không lặp lại: bắt buộc `file:line`, bắt buộc đóng dấu commit, bắt buộc số liệu đến từ một nguồn.
 
-Quy ước đặt báo cáo audit theo thư mục ngày: `docs/audit/YYYY-MM-DD/NN-slug.html` cộng một `index.html`, đúng như `docs/audit/2026-09-26/`.
+Quy ước đặt báo cáo audit theo thư mục ngày: `docs/audit/YYYY-MM-DD/NN-slug.html` cộng một `index.html`. Các báo cáo cũ đã được gỡ; xem lịch sử Git khi cần đối chiếu.

@@ -1,8 +1,0 @@
-command: cargo test --workspace --locked --no-fail-fast
-exit_code: 0
-elapsed_seconds: 564.5
-test_targets_with_result: 212
-passed: 1759
-failed: 0
-ignored: 9
-failure_blocks:

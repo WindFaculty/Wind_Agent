@@ -80,7 +80,7 @@ P04 yêu cầu Khoa mở app từ shortcut, giao coding task và xem kết quả
 - ~~Không có hot-reload frontend trong dev; UI là asset tĩnh, sửa rồi build lại.~~
   **Đã sửa 2026-09-27 (ADR-021).** Nay có Vite dev server qua `devUrl`. Điều này
   không chỉ mở hot-reload: nó **xoá đi lý do** cho một quyết định test cũ —
-  `docs/desktop-ui-plan.md:107-108` chọn "test rẻ, không dựng Playwright" chính vì lập
+  kế hoạch UI cũ chọn "test rẻ, không dựng Playwright" chính vì lập
   luận "UI là asset tĩnh, hot reload không tồn tại". Với bundler, lựa chọn đó phải
   được xem lại. Hiện dùng Vitest + Testing Library, chưa dựng Playwright.
 - P14B vẫn là phase đóng gói installer/upgrade; P04 chỉ cần app bundle + shortcut.

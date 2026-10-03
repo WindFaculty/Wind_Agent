@@ -1,3 +1,0 @@
-Command: rtk cargo check --workspace --locked --all-targets
-Exit code: 0
-Result: 0 errors. One warning: unused serde_json::json import in services/router/wind-router/tests/p02_provider_process.rs.

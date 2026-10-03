@@ -6,7 +6,7 @@ it does not claim that every path is already wired or accepted.
 
 ## Authority and evidence
 
-- `Plan_v1.md` sets the product roadmap, phase order, and acceptance gates.
+- Lộ trình cũ đã được gỡ để chuẩn bị xây lại; tài liệu này chỉ giữ contract của bản hiện tại.
 - This file and its seven linked contracts are the source of truth for the
   target desktop/runtime boundaries and API semantics.
 - The checked-out source describes what is implemented. The dated audit below

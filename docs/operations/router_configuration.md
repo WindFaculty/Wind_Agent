@@ -226,9 +226,7 @@ Hai nhóm knob tinh chỉnh hành vi service (`with_timeout_profile`,
 | `transport_cleanup_grace_ms` | `4000` | Thời gian dừng worker và thu hồi slot sau timeout. |
 | `min_viable_attempt_budget_ms` | `500` | Không mở attempt nếu còn ít hơn mức này trước deadline. |
 
-**Tên key và `alias` (G2.4).** Tên trong JSON là hợp đồng wire: nó được bốn nơi
-ngoài crate `wind-router` viết ra, trong đó có chính harness benchmark
-(`benchmark_runs/harness/wind_harbor/wind_agent.py:378`). Vì vậy field Rust tên
+**Tên key và `alias` (G2.4).** Tên trong JSON là hợp đồng wire: field Rust tên
 `first_visible_output_timeout_ms` nhưng serialize/deserialize bằng
 `#[serde(rename = "first_meaningful_event_timeout_ms", alias = "first_visible_output_timeout_ms")]`
 (`production/schema.rs:94-95`). **Cả hai cách viết đều hợp lệ**; còn mọi tên khác thì

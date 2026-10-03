@@ -1,8 +1,0 @@
-Command: cargo test --locked -p wind-architecture-tests --test forbidden_imports --test dependency_direction
-Exit code: 0. Four tests passed across two suites after owner policy fix.
-Command: cargo check --locked --workspace --all-targets
-Exit code: 0. No errors; one unused-import warning in wind-router/tests/p02_provider_process.rs.
-Command: cargo test --locked -p wind-desktop-app
-Seven unit tests and five P04 process tests passed; one live A02 test ignored; doc tests passed (outputs/desktop-app.log). A later rerun wrote the same test summary but the rtk wrapper retained an output handle, so it was interrupted after Cargo exited. The original completed test log is retained.
-Command: cargo test --locked --workspace --all-targets --no-fail-fast
-Cargo completed and wrote its failed suite list. The wrapper retained an output handle and was interrupted after Cargo exited; workspace-summary.json records 173 completed binaries, 1710 passed, 43 failed, 8 ignored and 19 failed suites. The full run preceded the final forbidden-import owner fix and final FreeSid cleanup edit; related suites and all-target check were rerun after them.
