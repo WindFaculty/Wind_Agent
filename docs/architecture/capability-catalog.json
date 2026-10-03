@@ -196,7 +196,6 @@
         "features/desktop-control/wind-integration-desktop",
         "features/film/blender/wind-integration-blender",
         "features/film/meshy/wind-integration-meshy",
-        "features/film/resolve/wind-integration-resolve",
         "features/film/unity/wind-integration-unity",
         "features/film/unreal/wind-integration-unreal",
         "features/recording/wind-capture",
@@ -228,7 +227,6 @@
         "wind-integration-desktop",
         "wind-integration-meshy",
         "wind-integration-research",
-        "wind-integration-resolve",
         "wind-integration-unity",
         "wind-integration-unreal",
         "wind-integration-vscode"
@@ -236,7 +234,6 @@
       "root": "features",
       "test_commands": [
         "cargo test -p wind-integration-research -p wind-integration-unity -p wind-integration-unreal -p wind-integration-blender -p wind-integration-meshy --locked",
-        "cargo test -p wind-integration-resolve --locked",
         "cargo test -p wind-integration-vscode -p wind-integration-browser -p wind-integration-desktop -p wind-capture --locked",
         "cargo test -p wind-runtime --features system-gates --test engine_recovery --locked",
         "cargo test -p wind-runtime --features system-gates --test integration_gate_browser --test integration_gate_desktop --test integration_gate_mcp --locked",

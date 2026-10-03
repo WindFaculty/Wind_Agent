@@ -47,7 +47,7 @@ trống của gate, không phải lỗi hiện tại.
 HTTP, persistence repositories, the tool pipeline and the artifact store
 (split deadline WA03).
 
-## 2. Per-crate policy (37 entries)
+## 2. Per-crate policy (37 entries
 
 `allowed internal` and `allowed external` are copied from
 `apps/cli/src/deps.rs`. An internal edge not in column 2 is a
@@ -143,12 +143,21 @@ freezes each infrastructure crate to an owner set:
 Existing violations would be frozen in `architecture-debt.toml`; stale entries
 fail. **File này không rỗng**: bốn mục dependency / forbidden import / module
 boundary / public surface đã rỗng từ P13, nhưng mục file-size được bổ sung lại
-ngày 2026-09-27 với 6 `[[file_size_debt]]`. Hai vai khác nhau, đừng gộp:
-`production.rs` (1130 LOC) là entry duy nhất mà gate **bắt buộc** — bỏ đi là
-`file_size.rs` fail. Năm file kia (802–994 LOC) nằm trong dải 701–1000 mà gate
-chỉ *warn*; entry của chúng chỉ ghi trần để lần tăng sau này fail thay vì lặng
-lẽ pass. Mỗi entry là trần `baseline_loc` chỉ được giảm, kèm
-`remove_by_phase = "P15"`.
+ngày 2026-09-27 với 5 `[[file_size_debt]]`. Hai vai khác nhau, đừng gộp:
+`production.rs` (đo thật **1143** LOC, trần `baseline_loc = 1250`) là entry duy
+nhất mà gate **bắt buộc** — bỏ đi là `file_size.rs` fail. Bốn file kia
+(802–994 LOC đo thật) nằm trong dải 701–1000 mà gate chỉ *warn*; entry của chúng
+chỉ ghi trần để lần tăng sau này fail thay vì lặng lẽ pass. Mỗi entry là trần
+`baseline_loc` chỉ được giảm, kèm `remove_by_phase`.
+
+Con số 5 đếm từ header `[[file_size_debt]]` trong `architecture-debt.toml`; số
+LOC đếm bằng `wc -l`, cùng cách `file_size.rs` đếm (`str::lines()`).
+
+`remove_by_phase` **không** phải deadline có machine-check. Schema chỉ validate
+nó là `Option<String>` không rỗng và có dạng `P00`–`P15`
+(`apps/cli/src/deps/debt.rs:40`, `debt.rs:183-193`); không test nào so nó với
+trạng thái hiện tại, nên phase trôi qua không làm gì fail. Hạn thật là text
+`reason`.
 
 ## 5. Rules that no gate can relax
 

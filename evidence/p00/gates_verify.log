@@ -1,0 +1,28 @@
+[catalog] up to date (20 capabilities)
+CATALOG_EXIT=0
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running ..\..\public_surface.rs (target\debug\deps\public_surface-10fd0d600479cf17.exe)
+
+running 2 tests
+test public_surface_debt_has_no_stale_entries ... ok
+test public_surface_has_no_new_leaks ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.57s
+
+     Running ..\..\wiring.rs (target\debug\deps\wiring-f12d1fe907a4009c.exe)
+
+running 2 tests
+test every_production_crate_has_a_caller_or_a_recorded_exception ... ok
+test every_production_crate_is_reachable_from_a_binary_root_or_recorded ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.34s
+
+   Doc-tests wind_architecture_tests
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+WIRING_EXIT=0

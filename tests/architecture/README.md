@@ -1,27 +1,34 @@
 # Architecture guardrails (P01)
 
-Bộ test kiến trúc của Core V2. Bảy suite nằm tại thư mục này (đúng vị trí target
+Bộ test kiến trúc của Core V2. Tám suite nằm tại thư mục này (đúng vị trí target
 `tests/architecture/`) và được đăng ký làm integration-test của crate dev-only
 `tests/architecture/crates/wind-architecture-tests`, nên `cargo test --workspace`
 chạy chúng.
 
 | Suite | Kiểm tra | Nguồn rule |
 |---|---|---|
-| `dependency_direction.rs` | policy per-crate trên `cargo metadata` + debt allowlist | `apps/cli/src/deps.rs` `POLICIES` (37 entry) |
+| `dependency_direction.rs` | policy per-crate trên `cargo metadata` + debt allowlist | `apps/cli/src/deps.rs` `POLICIES` (38 entry) |
 | `forbidden_imports.rs` | source scan: SQLite/HTTP/Win32/clap chỉ ở owner hợp lệ | `tests/architecture/forbidden_imports.rs` `RULES` |
 | `cyclic_dependencies.rs` | không vòng lặp crate; fixture cycle tổng hợp phải bị phát hiện | `apps/cli/src/deps.rs` `detect_cycles` |
 | `file_size.rs` | `>1000` FAIL, `701–1000` warning, `401–700` review, `<=400` healthy | `architecture-debt.toml` (mục file-size) |
 | `module_boundaries.rs` | cấm tên module phổ thông (`service`, `manager`, `helper`, `utils`, `common`, `misc`, `types`); `domain/`+`ports/` không import outer layer | `architecture-debt.toml` (mục module boundary) |
 | `public_surface.rs` | không glob re-export cross-crate; không rò infra type ra `pub` | `architecture-debt.toml` (mục public surface) |
 | `ai_navigation.rs` | routing table của capability + target resolve + budget P14 | `docs/architecture/ai-navigation.md`; `MIN_ROUTING_TARGETS = 150` |
+| `wiring.rs` | crate có vào release mà không member nào gọi ở production thì phải khai `[[wiring_debt]]` | `architecture-debt.toml` (mục wiring) |
 
 ## Debt allowlist
 
 Allowlist nằm ở **repository root**: `architecture-debt.toml` (schema version `1`;
 mỗi entry cần `reason` + `remove_by_phase`, phase trong `P00`–`P15`; contract có
 test tại `apps/cli/tests/dependency_rules.rs`). Vi phạm mới fail ngay; entry không
-còn vi phạm (stale) cũng fail để buộc dọn allowlist. Từ P13 allowlist = 0
-(file không có entry nào).
+còn vi phạm (stale) cũng fail để buộc dọn allowlist. Từ P13 bốn mục dependency /
+forbidden import / module boundary / public surface rỗng; mục file-size (5 entry)
+và wiring (13 entry) có chủ ý giữ lại.
+
+`remove_by_phase` là **deadline danh nghĩa, không có machine-check**: schema chỉ
+validate nó là chuỗi khác rỗng có dạng `P00`–`P15`
+(`apps/cli/src/deps/debt.rs:183-193`), không test nào so nó với trạng thái hiện
+tại. Text `reason` mới là hạn thật.
 
 ## Chạy
 

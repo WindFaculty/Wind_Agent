@@ -2,7 +2,7 @@
 
 Mọi test nằm cạnh chủ sở hữu capability và được đăng ký thành cargo target; file
 không có runner không phải coverage. Layout theo capability hiện hành
-(`Cargo.toml` `[workspace].members`, 37 crate).
+(`Cargo.toml` `[workspace].members`, 38 crate).
 
 | Suite | Vị trí (cargo target) | Nội dung |
 |---|---|---|
@@ -23,7 +23,7 @@ không có runner không phải coverage. Layout theo capability hiện hành
 | Integrations | `integrations/sdk/wind-integration-sdk/tests/rpc_tests.rs`, `integrations/host/wind-integration-host/tests/{gate_tests,host_tests}.rs`, `features/browser/wind-integration-browser/tests/`, `features/desktop-control/wind-integration-desktop/tests/`, `features/coding/wind-integration-vscode/tests/` | RPC contract, plugin gate, browser/desktop/VS Code bridge |
 | Runtime + CLI | `runtime/wind-runtime/tests/*.rs` (11 file), `apps/cli/tests/*.rs` (19 file), `apps/host/tests/control_e2e.rs`, `tests/system/wp02_provider_cost.rs` | facade lifecycle, durable runtime, CLI contract, control plane E2E |
 | System (P01–P04, WP01–WP14) | `tests/system/` — xem bên dưới | end-to-end / acceptance |
-| Architecture | `tests/architecture/*.rs` (7 suite, đăng ký bởi `tests/architecture/crates/wind-architecture-tests`) | 7 gate kiến trúc |
+| Architecture | `tests/architecture/*.rs` (8 suite, đăng ký bởi `tests/architecture/crates/wind-architecture-tests`) | 8 gate kiến trúc |
 | Acceptance script | `tests/acceptance/*.ps1` | G01 clean flow, P23 install, P21 campaign spec, benchmark spec |
 | Python contracts | `schemas/tests/`, `python/tests/` | schema và protocol fixture contracts |
 
@@ -56,11 +56,11 @@ File (target `[[test]]` trỏ thẳng vào `tests/system/<file>.rs`):
 | P04 (1) | `tests/system/p04_desktop_alpha.rs` | `apps/desktop-app` |
 | WP (14) | `tests/system/wp01_foundation.rs` … `tests/system/wp14_release_v1.rs` | `runtime/wind-runtime` (WP01, WP05–WP14), `apps/desktop` (WP04), `apps/host` (WP03), `services/router/wind-router` (WP02 — `tests/system/wp02_provider_cost.rs`) |
 
-## 7 architecture gate
+## 8 architecture gate
 
-Bảy suite trong `tests/architecture/`: dependency direction, forbidden imports,
-cyclic dependencies, module boundaries, file size, public surface và AI
-navigation. Chi tiết: [tests/architecture/README.md](architecture/README.md).
+Tám suite trong `tests/architecture/`: dependency direction, forbidden imports,
+cyclic dependencies, module boundaries, file size, public surface, AI
+navigation và wiring. Chi tiết: [tests/architecture/README.md](architecture/README.md).
 
 ## Chạy
 

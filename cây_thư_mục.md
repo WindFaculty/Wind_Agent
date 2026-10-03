@@ -1,19 +1,19 @@
 # WindAgent — cây thư mục
 
 Cây thư mục **đang thực tế** sau khi repo được chuyển lại layout capability-oriented.
-Mô tả này khớp với `Cargo.toml` (`[workspace].members` = 38 crate) và với
+Mô tả này khớp với `Cargo.toml` (`[workspace].members` = 37 crate) và với
 `docs/architecture/capability-catalog.json` (20 capability), và được kiểm chứng
 bằng `cargo test -p wind-architecture-tests --locked -- --test-threads=1` + `python scripts/generate-capability-catalog.py --check`.
 
 ```text
 WindAgent/
 ├── README.md                    entry point
-├── ARCHITECTURE.md              bản đồ + ownership + 7 gate (nguồn chuẩn)
+├── ARCHITECTURE.md              bản đồ + ownership + 8 gate (nguồn chuẩn)
 ├── SUPPORT_MATRIX.md            phần đã / chưa nghiệm thu thật
 ├── cây_thư_mục.md               file này
-├── architecture-debt.toml       allowlist — debt = 0 ở 4 mục, 6 entry file-size
+├── architecture-debt.toml       allowlist — debt = 0 ở 4 mục, 5 entry file-size
 │
-├── Cargo.toml                   workspace, 38 member
+├── Cargo.toml                   workspace, 37 member
 ├── Cargo.lock
 ├── rust-toolchain.toml
 ├── pyproject.toml               CI gate: uv sync --locked
@@ -225,12 +225,13 @@ WindAgent/
 # ═══════════════════════════════════════════════════════════════════════════
 ├── tests/
 │   ├── README.md
-│   ├── architecture/            7 gate, debt = 0
+│   ├── architecture/            8 gate, debt = 0 ở 4 mục
 │   │   ├── README.md
 │   │   ├── dependency_direction.rs  forbidden_imports.rs
 │   │   ├── cyclic_dependencies.rs   module_boundaries.rs
 │   │   ├── public_surface.rs        file_size.rs
 │   │   ├── ai_navigation.rs         contract cho .md
+│   │   ├── wiring.rs                production wiring
 │   │   ├── metadata.valid.json  metadata.violation.json
 │   │   └── crates/wind-architecture-tests/
 │   │       └── src/lib.rs
@@ -338,7 +339,7 @@ WindAgent/
 
 ### 1. Move thư mục an toàn, rename crate thì không
 
-`apps/cli/src/deps.rs` có `const POLICIES: &[Policy]` — **37 entry, khớp 1:1 với
+`apps/cli/src/deps.rs` có `const POLICIES: &[Policy]` — **38 entry, khớp 1:1 với
 37 workspace member** theo `package.name`. `dependency_direction.rs` assert
 `report.packages_checked == workspace_members().len()` và fail nếu một package
 không có policy.

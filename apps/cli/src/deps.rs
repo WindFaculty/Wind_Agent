@@ -500,15 +500,12 @@ const POLICIES: &[Policy] = &[
         allowed_internal: &["wind-integration-sdk"],
         allowed_external: &[],
     },
-    Policy {
-        name: "wind-integration-resolve",
-        // DaVinci Resolve: install discovery, the Studio edition gate and the
-        // ungated DRT/OTIO interchange handoff. Like every other vertical
-        // slice the live transport lives in wind-adapters behind the ports, so
-        // no HTTP client, no tokio and no SQLite here either.
-        allowed_internal: &["wind-integration-sdk", "wind-kernel"],
-        allowed_external: &[],
-    },
+    // `wind-integration-resolve` had a policy here until 2026-10-04, when the
+    // crate left `[workspace].members`. Nothing reads it now: the dependency
+    // gate walks workspace members and looks each one up in this table, so an
+    // entry for a non-member is unreachable config. The source stays on disk
+    // under `features/film/resolve/`; re-admitting the crate means restoring
+    // both this entry and the member line.
 ];
 
 /// With `cargo metadata --no-deps`, every package is a workspace member.

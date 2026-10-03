@@ -4,7 +4,12 @@ Local-first coding agent runtime. Rust là execution authority; UI, provider
 và tool đều là adapter phía ngoài.
 
 Repo gồm **38 crate** trong một Cargo workspace, **20 capability owner** và
-**7 architecture gate** chạy trong CI.
+**8 architecture gate** chạy trong CI.
+
+Ba số trên đo bằng cách: 38 = số `Cargo.toml` dưới workspace trừ manifest
+gốc; 20 = số file `CAPABILITY.toml`; 8 = số `[[test]]` khai trong
+`tests/architecture/crates/wind-architecture-tests/Cargo.toml` (mỗi `[[test]]`
+trỏ đúng một `tests/architecture/*.rs`).
 
 ## Quickstart (Windows)
 
@@ -60,7 +65,7 @@ Ownership máy đọc được: `docs/architecture/capability-catalog.json`.
 | `features/*` | vertical capability người dùng thấy: coding, browser, recording, research, film |
 | `apps/cli,host,supervisor,desktop,desktop-app` | binary + control plane + Tauri shell |
 | `evaluation/wind-evaluation` | evaluator độc lập: task split, grading, regression |
-| `tests/architecture` | 7 gate; `tests/system` là system gate; `tests/support/wind-fixtures` là offline double |
+| `tests/architecture` | 8 gate; `tests/system` là system gate; `tests/support/wind-fixtures` là offline double |
 | `spikes/` | workspace Cargo riêng, không thuộc workspace chính |
 
 ## Tài liệu

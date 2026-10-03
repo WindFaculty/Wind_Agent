@@ -151,6 +151,16 @@ README của capability và case 1 không cần adapter/SQLite/runtime compositi
 "Files" là navigation set của agent (README + fix + regression test); "Context"
 là LOC của set đó.
 
+**Về ngày đo của từng dòng:** dòng 1–8 là ảnh chụp đo ở P14 (2026-09-14).
+Dòng 9 (`code-intelligence-index`) là case thêm vào sau đó, đo lại ngày
+2026-10-03 — **hai nhóm dòng không cùng mốc**, nên đừng so sánh LOC giữa dòng 9
+với dòng 1–8 như cùng một lần đo. Ngân sách thì giống nhau và áp cho cả 9:
+`MAX_SUPPORTING_CAPABILITIES = 2`, `MAX_TOP_LEVEL_AREAS = 3`,
+`MAX_PRIMARY_FILES = 6`, `MAX_CONTEXT_LOC = 2000`
+(`tests/architecture/ai_navigation.rs:43-46`). Dòng 9 đo được primary 1,
+supporting 1 (`infrastructure/adapters`), area 2 (`features`, `infrastructure`),
+6 file, 1802 LOC — dưới cả bốn trần.
+
 | # | P14 case | Prompt | Primary | Supporting | Areas | Files | Context LOC | Budget |
 |---|---|---|---|---|---:|---:|---:|---|
 | 1 | P14.1 | Agent không terminate sau completion hợp lệ | `agent` | 0 | 1 | 6 | 382 | PASS |
@@ -161,6 +171,7 @@ là LOC của set đó.
 | 6 | P14.4 | Tool gọi đúng nhưng protected file bị sửa | `runtime/security` | 2 | 2 | 6 | 1613 | PASS |
 | 7 | — | Sai context/history đưa vào model | `agent/context` | 0 | 1 | 6 | 695 | PASS |
 | 8 | P14.3 | Cancelled request lại chuyển COMPLETED | `agent` | 0 | 1 | 5 | 407 | PASS |
+| 9 | — | Sửa L1/L2 index hoặc symbol extraction | `features/coding` | 1 | 2 | 6 | 1802 | PASS |
 
 Case 1: prompt chỉ mở `agent/wind-agent/README.md` + `agent/wind-agent/src/completion/` +
 `agent/wind-agent/src/termination/` + `agent/wind-agent/tests/completion.rs` (382 LOC);
@@ -182,6 +193,9 @@ tests/architecture/file_size.rs              (không god-file mới)
 tests/architecture/module_boundaries.rs      (không service.rs/types.rs; layer direction)
 tests/architecture/public_surface.rs         (surface tường minh, không rò infra)
 tests/architecture/ai_navigation.rs          (routing target resolve + budget P14)
+tests/architecture/wiring.rs                (crate build vào release mà không gọi ở production)
 ```
 
-Nợ cũ được freeze trong `architecture-debt.toml` (mỗi entry có `remove_by_phase`); vi phạm mới fail ngay. P13 DONE: bốn mục dependency / forbidden import / module boundary / public surface rỗng. Mục file-size được bổ sung lại 2026-09-27 với 6 `[[file_size_debt]]` — xem `ARCHITECTURE.md` §Ownership. P14 DONE: cả 8 acceptance case đạt budget (§4.1); `tests/architecture/ai_navigation.rs` giữ contract này không drift.
+Nợ cũ được freeze trong `architecture-debt.toml`; vi phạm mới fail ngay. P13 DONE: bốn mục dependency / forbidden import / module boundary / public surface rỗng. Mục file-size được bổ sung lại 2026-09-27 với 5 `[[file_size_debt]]` — xem `ARCHITECTURE.md` §Ownership. P14 DONE: cả 9 acceptance case đạt budget (§4.1); `tests/architecture/ai_navigation.rs` giữ contract này không drift.
+
+`remove_by_phase` trên mỗi entry là **deadline danh nghĩa, không có machine-check**: schema chỉ validate chuỗi khác rỗng có dạng `P00`–`P15` (`apps/cli/src/deps/debt.rs:183-193`), không test nào so nó với trạng thái hiện tại. Hạn thật là text `reason`.

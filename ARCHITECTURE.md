@@ -52,7 +52,7 @@ features/                         vertical capability người dùng thấy
 evaluation/wind-evaluation/       evaluator độc lập: task split, grading, regression
 
 tests/
-  architecture/                   7 gate + crates/wind-architecture-tests
+  architecture/                   8 gate + crates/wind-architecture-tests
   system/                         system gate (11 suite dir + 22 file)
   support/wind-fixtures/          deterministic offline test doubles (dev-only)
 ```
@@ -235,7 +235,7 @@ Một fix bình thường đọc tối đa 1 capability chính, 2 capability h�
 3 vùng top-level, 6 file chính và khoảng 2.000 LOC.
 `tests/architecture/ai_navigation.rs` enforce điều này trên repo thật.
 
-## 7 architecture gate
+## 8 architecture gate
 
 ```powershell
 cargo test -p wind-architecture-tests --no-fail-fast
@@ -243,20 +243,37 @@ cargo test -p wind-architecture-tests --no-fail-fast
 
 | Gate | Chặn cái gì |
 |---|---|
-| `dependency_direction.rs` | hướng phụ thuộc theo `POLICIES` (`apps/cli/src/deps.rs`, 37 entry) |
+| `dependency_direction.rs` | hướng phụ thuộc theo `POLICIES` (`apps/cli/src/deps.rs`, 38 entry) |
 | `forbidden_imports.rs` | core không import SQLite/reqwest/OS API |
 | `cyclic_dependencies.rs` | vòng phụ thuộc |
 | `module_boundaries.rs` | tên module cấm: `service manager helper(s) util(s) common misc types` |
 | `file_size.rs` | ≤400 healthy · 401–700 review · 701–1000 warning · >1000 fail |
 | `public_surface.rs` | glob re-export + hostile type trong public API |
 | `ai_navigation.rs` | contract điều hướng cho AI: routing table + budget |
+| `wiring.rs` | crate build vào release mà không member nào gọi ở production |
+
+Con số 8 ở trên đếm từ `[[test]]` trong
+`tests/architecture/crates/wind-architecture-tests/Cargo.toml` — mỗi `[[test]]`
+trỏ đúng một `tests/architecture/*.rs`, và thư mục đó có đúng 8 file gate.
 
 `architecture-debt.toml` là allowlist. Bốn mục dependency / forbidden import /
-module boundary / public surface rỗng; **mục file-size có 6 `[[file_size_debt]]`**
+module boundary / public surface rỗng; **mục file-size có 5 `[[file_size_debt]]`**
 bổ sung lại 2026-09-27. Trong đó chỉ `production.rs` là entry mà gate bắt buộc
-(1130 LOC > ngưỡng fail 1000); năm file kia nằm dải 701–1000 mà `file_size.rs`
-chỉ *warn*, nên entry của chúng chỉ ghi trần chứ không bắt buộc. Mỗi entry là
-trần `baseline_loc` chỉ được giảm, kèm `remove_by_phase`.
+(đo thật **1143** LOC > ngưỡng fail 1000, trần `baseline_loc = 1250`); bốn file
+kia nằm dải 701–1000 mà `file_size.rs` chỉ *warn*, nên entry của chúng chỉ ghi
+trần chứ không bắt buộc. Mỗi entry là trần `baseline_loc` chỉ được giảm, kèm
+`remove_by_phase`.
+
+`remove_by_phase` **không** phải deadline có machine-check. Schema chỉ kiểm nó
+là `Option<String>` không rỗng và có dạng `P00`–`P15`
+(`apps/cli/src/deps/debt.rs:40`, `debt.rs:183-193`). Không test nào so deadline
+với trạng thái hiện tại, nên một phase trôi qua không làm gì fail. Hạn thật là
+text `reason` của từng entry.
+
+Hai con số đó đo bằng cách: 5 = đếm header `[[file_size_debt]]` trong
+`architecture-debt.toml`; 1143 = số dòng `production.rs` đếm bằng `wc -l`
+(cùng cách `file_size.rs` đếm, tức `str::lines()`). Con số 1130 từng ghi trong
+tài liệu là cũ, đã bị thay.
 
 ## Catalog
 

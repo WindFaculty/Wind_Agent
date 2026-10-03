@@ -5,6 +5,16 @@ scripting, so the only scripted lane is a script Resolve runs itself. This skill
 is the procedure that was verified on Resolve 21.0.4.5 free; the companion crate
 is `features/film/resolve/wind-integration-resolve`.
 
+> **Status 2026-10-04 — the crate left the workspace.** `wind-integration-resolve`
+> is no longer a member of `[workspace]`, so the `cargo run -p
+> wind-integration-resolve` / `cargo test -p wind-integration-resolve` commands
+> quoted below now fail with "package ID specification ... did not match any
+> package". The source is still on disk and still correct; it is simply no longer
+> built or tested by the workspace. Until it is wired into a composition root or
+> re-admitted as a member, treat the commands below as reference output from the
+> 2026-10-03 baseline rather than as steps you can run today. Restoring them is
+> one line in `Cargo.toml` plus one `[[wiring_debt]]` entry.
+
 ## When to use
 
 - The user wants WindAgent to cut/assemble/render in Resolve and only the

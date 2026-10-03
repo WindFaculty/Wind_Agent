@@ -33,7 +33,7 @@ không tính vào 38 bảng domain.
 | Chỉ số | Giá trị |
 |---|---|
 | Dòng Rust (physical) | **305.036** |
-| Workspace member | **38** |
+| Workspace member | **37** |
 | `CAPABILITY.toml` | **20** |
 | Architecture test target | **8** |
 | System test file `.rs` | **42** (30 cần feature `system-gates`) |
@@ -83,13 +83,31 @@ Vậy **2.452 pass / 57 fail là số đầy đủ** cho 37 crate. Phân loại 
 **1 là lỗi code thật** (`chat.rs` 1.022 LOC vượt ngưỡng, chưa khai trong
 `architecture-debt.toml`).
 
-**Còn thiếu:** `wind-adapters` — 28.404 LOC, crate lớn nhất — **chưa có lần chạy
-nào hoàn tất.** Run thứ nhất dừng ở target thứ 17 với 5 fail `database is locked`
-(ở `wind-adapters/tests/p21_closed_loop.rs`, khác file cùng tên trong
-`wind-runtime`). Run thứ hai `--exclude` hẳn nó đi.
+**Còn thiếu — ĐÃ ĐÓNG 2026-10-03.** `wind-adapters` (28.404 LOC, crate lớn nhất)
+đã có **lần chạy hoàn tất đầu tiên**:
 
-**Hệ quả:** chưa có số `X` cho *toàn workspace*. Đây là lý do Phase 1 dựng
-benchmark harness **trước** khi đụng Decision Engine.
+```text
+cargo test -p wind-adapters --locked --all-features --no-fail-fast -- --test-threads=1
+→ 35 dòng "test result:" = 34 test binary + Doc-tests
+→ 317 pass / 1 fail / 1 ignored          exit 101
+```
+
+Fail duy nhất: `appcontainer_token_has_no_network_capability_sids`
+([infrastructure/adapters/wind-adapters/tests/windows_sandbox.rs:139](../../infrastructure/adapters/wind-adapters/tests/windows_sandbox.rs#L139)).
+`whoami` trong AppContainer trả `Some(-1073741502)` = `0xC0000142` =
+`STATUS_DLL_INIT_FAILED` thay vì `Some(0)` — profile AppContainer không
+provision được trên máy này. **Môi trường, không phải logic**; đúng mẫu 56/57
+đã ghi ở `FAILURE_TAXONOMY.md`. Run cũ dừng ở target 17 với 5 fail
+`database is locked` là hiện tượng tranh build-lock khi chạy song song, đã hết
+khi chạy tuần tự.
+
+**Cảnh báo khi dùng con số "toàn workspace".** `2.452 + 317 = 2.769 pass` và
+`57 + 1 = 58 fail` là **phép cộng của hai lần chạy riêng biệt** (37 crate một
+lần, `wind-adapters` một lần), ở hai thời điểm khác nhau và có thể khác feature
+flag. Đây **không phải** một run thống nhất. Chỉ nên dùng như hai con số riêng.
+
+Benchmark harness đã dựng ở [`evaluation/bench/`](../../evaluation/bench/) với
+baseline thật (6 task, oracle 42/42 check); xem [`evaluation/bench/README.md`](../../evaluation/bench/README.md).
 
 ---
 
@@ -199,17 +217,26 @@ lý là tách dần qua `file_size.rs` (ngưỡng 1000 LOC, 5 entry trong
 ## 7. Bốn điểm lệch doc-vs-code đã biết
 
 Những cái này **không** liên quan roadmap, nhưng chúng làm giảm độ tin cậy của
-mọi con số nếu không nói ra:
+mọi con số nếu không nói ra. Cả bốn đã được sửa trong tài liệu; bảng giữ lại làm
+vết audit:
 
-| Doc nói | Thực tế |
-|---|---|
-| "7 architecture gate" ([`README.md:7`](../../README.md#L7)) | **8** — thêm `wiring`. Ba file doc không nhắc `wiring.rs` |
-| `production.rs` "1130 LOC" | `baseline_loc = 1250`, đo thật **1143** |
-| "6 `[[file_size_debt]]`" | **5** |
-| `remove_by_phase` là "deadline duy nhất được machine-check" | **Không test nào enforce deadline.** Schema chỉ validate là `Option<String>` |
+| Doc nói | Thực tế | Đã sửa ở |
+|---|---|---|
+| "7 architecture gate" ([`README.md:7`](../../README.md#L7)) | **8** — thêm `wiring` | `README.md`, `ARCHITECTURE.md`, `tests/README.md`, `tests/architecture/README.md`, `cây_thư_mục.md` |
+| `production.rs` "1130 LOC" | `baseline_loc = 1250`, đo thật **1143** | `ARCHITECTURE.md`, `docs/13-dependency-model.md` |
+| "6 `[[file_size_debt]]`" | **5** | `ARCHITECTURE.md`, `docs/13-dependency-model.md`, `docs/architecture/ai-navigation.md`, `cây_thư_mục.md` |
+| `remove_by_phase` là "deadline duy nhất được machine-check" | **Không test nào enforce deadline.** Schema chỉ validate là chuỗi `P00`–`P15` | `ARCHITECTURE.md`, `tests/architecture/README.md`, `docs/13-dependency-model.md`, `docs/architecture/ai-navigation.md` |
 
-Điểm cuối đáng chú ý: cả 18 entry đều ghi `"P15"`, nhưng P15 không tồn tại và
-không có gì fail khi nó trôi qua. Allowlist này **thực ra vô hạn**.
+Điểm cuối đáng chú ý: cả 18 entry đều ghi `"P15"`, và **không có gì fail khi
+một phase trôi qua** — allowlist này thực ra vô hạn về mặt cơ chế.
+
+Một đính chính so với bản ghi trước: câu "P15 không tồn tại" là **sai**. P15 là
+phase có thật — `agent/wind-agent/ARCHITECTURE.md:16` mô tả P15 duplicate
+suppression / loop detection, và
+`agent/wind-agent/src/execution/duplicate_calls.rs` +
+`agent/wind-agent/src/termination/loop_detector.rs` tồn tại. Schema cũng chấp
+nhận `P15` hợp lệ (`apps/cli/src/deps/debt.rs:189`, `number <= 15`). Vấn đề
+không phải P15 giả, mà là **không có cơ chế nào fail khi deadline trôi qua**.
 
 ---
 

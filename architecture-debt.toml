@@ -110,12 +110,28 @@ remove_by_phase = "P15"
 #
 # Measured 2026-10-03 on fd43bc0: 13 crates, 29 986 LOC of production source
 # with no production caller. Entries fall into three kinds, and the reason
-# field says which:
+# field says which. One crate has since left the workspace, so the lists below
+# now total 12 entries / 26 432 LOC; the measurement that produced them did not
+# change, so the historical total is left as measured rather than restated.
 #
-#   * real debt    — the 8 `wind-integration-*` adapters (19 295 LOC). They
-#                    are built, linted and reviewed every change, and no
-#                    shipped binary can reach them. Either wire them into the
-#                    composition root or drop them.
+#   * real debt    — the 7 `wind-integration-*` adapters still listed below
+#                    (15 741 LOC). They are built, linted and reviewed every
+#                    change, and no shipped binary can reach them. Either wire
+#                    them into the composition root or drop them.
+#
+#     Scope corrected 2026-10-04. This group was previously described as 8
+#     crates. `wind-integration-resolve` was removed from the workspace instead
+#     (see below), leaving 7. The other seven were NOT removed, because the
+#     measurement that motivated the sweep missed their second job: each one
+#     supplies the `Fixture*` implementations that the `system-gates` suites in
+#     `tests/system/` exercise. They are unreachable from a shipped binary and
+#     load-bearing for the test harness at the same time.
+#
+#     `wind-integration-resolve` was the only one of the eight with no caller in
+#     any direction — no production caller, and no `use` in `tests/system/` or
+#     anywhere else in the tree. Its directory, its own tests and the audit
+#     record at `audit/2026-10-03/collect_integrations_quality.py` (IQ22-IQ24)
+#     are untouched; only the workspace membership and this entry were removed.
 #   * entry points — `wind-supervisor`, `wind-desktop-app`, `wind-host`. A
 #                    binary crate has no dependent by construction, so these
 #                    are permanent structural exceptions, not debt. They are
@@ -139,12 +155,6 @@ remove_by_phase = "P15"
 crate_name = "wind-integration-unity"
 loc = 3963
 reason = "REAL DEBT. Unity adapter; no member depends on it for production. It is a dev-dependency of wind-runtime only, which does not make it reachable from a shipped binary."
-remove_by_phase = "P15"
-
-[[wiring_debt]]
-crate_name = "wind-integration-resolve"
-loc = 3554
-reason = "REAL DEBT. DaVinci Resolve adapter; no production caller."
 remove_by_phase = "P15"
 
 [[wiring_debt]]

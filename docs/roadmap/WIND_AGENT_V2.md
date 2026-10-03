@@ -15,7 +15,7 @@
 > **Việc đầu tiên không phải xây Decision Engine. Việc đầu tiên là có
 > benchmark baseline.**
 
-WindAgent có 305.036 dòng Rust, 38 crate, 20 capability — và **không có một số
+WindAgent có 305.036 dòng Rust, 37 crate, 20 capability — và **không có một số
 "ứng dụng này giải được mấy trên mấy" đáng tin**. Hai lần chạy test gần nhất cho
 2.452 xanh / 57 đỏ trên 37/38 crate, trong đó 56 fail truy được về môi trường và
 chỉ **một** là lỗi code thật.

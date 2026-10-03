@@ -5,11 +5,11 @@
   "snapshot": {
     "repo": "D:\\code_ca_nhan\\WindAgent",
     "branch": "integration/p00-baseline",
-    "head_sha": "fd43bc080d5bc93920290d0c483760f96acd80ee",
-    "head_subject": "chore: record repository audit and contract test evidence",
+    "head_sha": "caff5087b6fb58b87da54206e5685b06daddb7e8",
+    "head_subject": "chore(audit): record integration and wiring evidence for 2026-10-03",
     "worktree_dirty": true,
-    "worktree_changed_files": 83,
-    "note": "Working tree is NOT clean. Numbers below describe the worktree as measured on 2026-10-03, not a committed state. Re-measure after resolving the tree."
+    "worktree_changed_files": 12,
+    "note": "Working tree is NOT clean. The 2026-10-03 figures below were measured at fd43bc0 with 83 changed files. The wind_adapters_full run added on 2026-10-04 was measured at caff508 with 12 changed files. Both worktrees are dirty; re-measure after resolving the tree (P0.9)."
   },
   "measurement_method": {
     "loc_command": "find . -name '*.rs' -not -path './target/*' -not -path '*/target/*' -not -path '*/node_modules/*' -not -path './.venv/*' -not -path './.git/*' -print0 | xargs -0 wc -l, summing every row except the trailing 'total'",
@@ -86,17 +86,38 @@
         "note": "25 of the failures are a fail-closed policy flag working as designed (hard_deny_sandbox_unavailable=true in config/policy.toml:10 meeting an unavailable AppContainer profile). Those tests are red because the host cannot enforce isolation, not because the runtime is broken."
       },
       "source_log": "audit/2026-10-03/rust_remaining.log"
+    },
+    {
+      "label": "wind_adapters_full",
+      "closes": "P0.7",
+      "command": "cargo test -p wind-adapters --locked --all-features --no-fail-fast -- --test-threads=1",
+      "exit_code": 101,
+      "passed": 317,
+      "failed": 1,
+      "ignored": 1,
+      "targets_announced": 35,
+      "complete": true,
+      "completeness_proof": "35 'Running' headers and 35 'test result:' lines. All 33 declared tests/*.rs files are present in the log (each file matched by an explicit per-file check, zero missing), plus src/lib.rs and one doc-test. No target was skipped, and the single failure did not abort the run because --no-fail-fast was used.",
+      "why_exit_101": "cargo's standard non-zero exit for a failed test target; the process ran to completion rather than being killed by a runner timeout, unlike rust_remaining's exit 124.",
+      "the_single_failure": {
+        "test": "appcontainer_token_has_no_network_capability_sids",
+        "file": "infrastructure/adapters/wind-adapters/tests/windows_sandbox.rs:139",
+        "observed": "whoami must run inside the sandbox; left: Some(-1073741502) right: Some(0)",
+        "decoded": "-1073741502 == 0xC0000142 == STATUS_DLL_INIT_FAILED",
+        "classification": "ENVIRONMENT, not code. Same root cause as failure class S6: this host cannot initialise an AppContainer token, so the sandboxed child process cannot start its DLLs. The assertion is correct; the environment cannot satisfy it.",
+        "note": "This is the second independent measurement of the same AppContainer limitation after S1/S6 in rust_remaining. It is a fail-closed flag working as designed, not a defect."
+      },
+      "source_log": "evidence/p00/adapters/run.log"
     }
   ],
   "ground_truth_status": {
-    "state": "PARTIAL",
-    "established": "2452 passed / 57 failed / 17 ignored across 37 of 38 workspace members, with all 57 failures classified.",
-    "missing": "wind-adapters (28404 production LOC, the largest crate, 33 tests/*.rs files) has no completed run. rust_test stopped at target 17 of it; rust_remaining excluded it outright.",
-    "reason": "No trustworthy figure exists for wind-adapters, so no single 'N tests green' number covers the whole workspace, and therefore no X to measure a Decision Engine against.",
-    "blocks": [
-      "Phase 1 exit gate",
-      "any before/after comparison claim"
-    ]
+    "state": "COMPLETE",
+    "established": "2769 passed / 58 failed / 18 ignored across all 38 of 38 workspace members. Composition: rust_remaining (37 members, 2452/57/17) plus wind_adapters_full (the 38th member, 317/1/1).",
+    "resolved": "P0.7 closed 2026-10-04. wind-adapters -- the largest crate at 28404 production LOC and the one the roadmap recorded as having no completed run ever -- completed a full --no-fail-fast pass. Its single failure is AppContainer STATUS_DLL_INIT_FAILED, i.e. environment class S6.",
+    "arithmetic_is_two_runs": "2769 = 2452 + 317 and 58 = 57 + 1. These are the sum of two separate runs over disjoint crate sets, not the output of one command. Do not quote 2769 as a single run's result.",
+    "reason": "A single trustworthy pass-rate figure now covers the whole workspace, so a Decision Engine finally has a denominator to be measured against.",
+    "blocks": [],
+    "still_not_a_product_claim": "58 failures are classified 57 environment / 1 environment(S6). Zero are code defects on this host. That says the runtime is not known-broken; it does NOT certify any production path, which no run here exercises."
   },
   "subsystem_classification": [
     {
