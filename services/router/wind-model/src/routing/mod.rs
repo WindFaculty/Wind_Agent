@@ -11,6 +11,7 @@ pub mod budget;
 pub mod candidate;
 pub mod health;
 pub mod instance;
+pub mod model_profile;
 pub mod options;
 pub mod timeouts;
 
