@@ -811,9 +811,23 @@ impl RequestRegistry {
 ///
 /// Two rules, both from the P3.1 gate ("missing là UNKNOWN"):
 ///
-/// * A value that is genuinely known is taken from the row — `committed` from
-///   `Completed`, the provider error from `error_kind`, and the elapsed time
-///   from `finished_at_utc - started_at_utc` when both stamps are present.
+/// * A value that is genuinely known is taken from the row — the provider error
+///   from `error_kind`, and the elapsed time from
+///   `finished_at_utc - started_at_utc` when both stamps are present.
+/// * `committed` is the one field that is **inferred, not read**, and the
+///   distinction matters. `router_attempts` has no commitment column; the
+///   commitment lives on the parent `router_requests` row
+///   (`persistence/schema.rs`, `REQUEST_COLUMNS`), which this function is not
+///   given. So `committed` is derived from `outcome == Completed`: an attempt
+///   that finalized successfully is treated as having committed. That is a
+///   reasonable inference and it is strictly better than the `false` this used
+///   to hardcode — a finalized success reported as never-committed was wrong in
+///   the other direction — but it is not a stored fact, and a completed attempt
+///   that emitted nothing visible would still read as committed here.
+///   `AttemptRecord::committed` is a plain `bool`, so "unknown" has no
+///   representation; changing that is a wire-type change and out of scope for
+///   P3.1. `a_completed_attempt_reports_its_measured_elapsed_time` pins the
+///   inference so it cannot drift silently.
 /// * A value that is genuinely unknown is **not** presented as a measured zero.
 ///   `AttemptRecord::elapsed_ms` is a plain `u64`, so an unknown duration has
 ///   no representation of its own; emitting a bare `0` would read as "this
