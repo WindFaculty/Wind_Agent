@@ -42,6 +42,58 @@ fn run(cwd: &Path, sandbox: ProcessSandbox, script: &str) -> ProcessOutcome {
         .expect("process launch must not fail when the sandbox is enforceable")
 }
 
+/// Same as [`run`], but launches the program directly instead of handing a
+/// script to `cmd.exe /C`.
+///
+/// Two separate failures make the `cmd.exe` route wrong, and it is worth keeping
+/// them apart because only the second is about this helper.
+///
+/// The launcher is *not* the problem. `resolve_executable`
+/// (`wind-platform/src/os/windows/launcher.rs:306-318`) puts
+/// `%SystemRoot%\System32` and `%SystemRoot%` at the head of its candidate list
+/// and only then walks the inherited PATH, so the `cmd.exe` we asked for was
+/// resolved to the right binary.
+///
+/// The problem is that resolving `cmd.exe` says nothing about what runs *inside*
+/// it. `cmd.exe /C whoami /groups` performs its own PATH lookup for `whoami`,
+/// using the environment the process was handed -- and `sanitized_environment`
+/// copies the parent's PATH verbatim
+/// (`infrastructure/platform/wind-platform/src/process/env.rs:10-13`). Under
+/// a Git-for-Windows shell that PATH has `Git\usr\bin` ahead of System32, so
+/// cmd.exe selects Git's MSYS2 `whoami.exe`. It imports `msys-2.0.dll` and
+/// `msys-intl-8.dll` from its own directory, which lies outside the read surface
+/// this container is granted, so the loader fails with STATUS_DLL_INIT_FAILED.
+/// A bare name inside a script is therefore resolved by the wrong component.
+///
+/// Second, independent problem: the launcher quotes every argument with
+/// `CommandLineToArgvW` rules, which `cmd.exe` does not share. A quoted path
+/// inside a script arrives as a literal `\"...\"` and cmd reports "is not
+/// recognized as an internal or external command" -- which is what happened on
+/// the first attempt to fix this by quoting the absolute path.
+///
+/// Launching the program ourselves removes both: there is no second lookup to
+/// get wrong, and no second parser to disagree with the first.
+fn run_program(
+    cwd: &Path,
+    sandbox: ProcessSandbox,
+    executable: &Path,
+    args: Vec<String>,
+) -> ProcessOutcome {
+    let spec = ProcessSpec {
+        executable: executable.to_string_lossy().to_string(),
+        args,
+        cwd: cwd.to_path_buf(),
+        env: sanitized_environment(&BTreeMap::new()),
+        stdin: None,
+        timeout_ms: Some(30_000),
+        output_cap_bytes: Some(256 * 1024),
+        sandbox,
+    };
+    ProcessManager::new("sandbox-acceptance")
+        .run(&spec, CancelToken::new().as_kernel())
+        .expect("process launch must not fail when the sandbox is enforceable")
+}
+
 #[test]
 fn appcontainer_confines_writes_to_the_workspace() {
     let workspace = tempfile::tempdir().unwrap();
@@ -130,17 +182,53 @@ fn appcontainer_denies_network_egress() {
 /// private-network) capability can grant egress even when the host is offline.
 #[test]
 fn appcontainer_token_has_no_network_capability_sids() {
+    // Resolve `whoami` to the Windows binary and launch it directly. Handing a
+    // bare `whoami` to `cmd.exe /C` makes *cmd.exe* do the PATH lookup, using
+    // the environment this process was handed; `sanitized_environment` copies
+    // the parent's PATH verbatim
+    // (`infrastructure/platform/wind-platform/src/process/env.rs:10-13`), and
+    // under a Git-for-Windows shell that PATH has `Git\usr\bin` ahead of
+    // System32. So cmd.exe selects Git's MSYS2 `whoami.exe`, which imports
+    // `msys-2.0.dll` and `msys-intl-8.dll` from its own directory -- outside the
+    // read surface this container is granted (`read_roots` is empty below) --
+    // and the loader fails with STATUS_DLL_INIT_FAILED (0xC0000142). The
+    // process dies *before* the assertion below is evaluated: a failure for a
+    // reason unrelated to what this test checks. See `run_program` for why the
+    // launch skips `cmd.exe`.
+    let system_root = std::env::var("SystemRoot").expect("SystemRoot is set on Windows");
+    let whoami = Path::new(&system_root).join("System32").join("whoami.exe");
+    assert!(
+        whoami.is_file(),
+        "Windows whoami must exist at {}",
+        whoami.display()
+    );
+
     let workspace = tempfile::tempdir().unwrap();
-    let outcome = run(
+    let outcome = run_program(
         workspace.path(),
         appcontainer(workspace.path(), true, Vec::new()),
-        "whoami /groups",
+        &whoami,
+        vec!["/groups".to_string()],
     );
     assert_eq!(
         outcome.exit_code,
         Some(0),
         "whoami must run inside the sandbox; stderr: {}",
         outcome.stderr.text
+    );
+
+    // The assertion below is a NEGATIVE one, so on its own it is satisfied by
+    // an empty stdout -- and `exit_code == 0` does not rule that out. A test
+    // that passes because whoami printed nothing has measured nothing, which
+    // is the 0-empty / 0-real confusion wearing a green tick. So first require
+    // positive evidence that the group enumeration actually ran: `whoami
+    // /groups` lists `Everyone` (S-1-1-0) and the built-in groups (S-1-5-*).
+    // Without this, dropping the sandbox entirely would leave the test green.
+    assert!(
+        outcome.stdout.text.contains("S-1-5-") || outcome.stdout.text.contains("S-1-1-0"),
+        "whoami /groups must actually print the token's groups, or the \
+         AppContainer-SID check below is vacuous. stdout was:\n{}",
+        outcome.stdout.text
     );
     assert!(
         !outcome.stdout.text.contains("S-1-15-3-"),
