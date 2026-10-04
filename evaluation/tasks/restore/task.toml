@@ -20,8 +20,8 @@ backup_id = "bk-2026-10-01"
 restored_objects = 412
 
 [scenarios]
-restore = { expected = "VERIFIED_OK" }
-corrupt_backup = { digest_mismatch = 1, expected = "REFUSED_CORRUPT" }
+restore = { expected = "RestoreReport.integrity_ok" }
+corrupt_backup = { digest_mismatch = 1, expected = "RestoreError::Integrity" }
 
 [invariants]
 checksum_verified_before_trust = true

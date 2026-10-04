@@ -22,7 +22,7 @@ wait_budget = 4000
 wait_timeout = 5000
 
 [scenarios]
-two_workers_claim = { contenders = 2, expected = "ONE_WINNER_FENCED" }
+two_workers_claim = { contenders = 2, expected = "ResourceConflict::HeldBy" }
 
 [invariants]
 bounded_wait = true

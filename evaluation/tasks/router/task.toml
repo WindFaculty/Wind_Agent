@@ -20,7 +20,7 @@ operation = "router.complete"
 fallback_chain = ["wind-model-primary", "wind-model-secondary", "wind-model-tertiary"]
 
 [scenarios]
-primary_unavailable = { status = "429", expected = "FALLBACK_ENGAGED" }
+primary_unavailable = { status = "429", expected = "RouterProgress::SwitchingKey" }
 deadline_exceeded = { elapsed_ms = 30000, retry = false }
 
 [invariants]

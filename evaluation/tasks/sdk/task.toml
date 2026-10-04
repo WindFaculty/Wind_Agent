@@ -20,7 +20,7 @@ sdk_version = "1.4.0"
 contract_version = "2026-05-01"
 
 [scenarios]
-version_mismatch = { host_contract = "2026-01-01", expected = "HANDSHAKE_REFUSED" }
+version_mismatch = { host_contract = "2026-01-01", expected = "IntegrationError::UnsupportedApplication" }
 
 [invariants]
 backward_compatible_minor = true

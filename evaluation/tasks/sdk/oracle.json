@@ -3,7 +3,7 @@
   "oracle_kind": "independent_verifier",
   "contract": {
     "version": "2026-05-01",
-    "version_mismatch_verdict": "HANDSHAKE_REFUSED",
+    "version_mismatch_verdict": "IntegrationError::UnsupportedApplication",
     "backward_compatible_minor": true
   },
   "notes": [

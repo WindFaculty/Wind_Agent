@@ -20,7 +20,7 @@ tool = "fs.write"
 schema_version = 3
 
 [scenarios]
-unvalidated_args = { missing = "path", expected = "ARGS_REJECTED" }
+unvalidated_args = { missing = "path", expected = "ToolError::SchemaInvalid" }
 
 [invariants]
 dry_run_by_default = true

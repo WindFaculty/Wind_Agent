@@ -2,7 +2,7 @@
   "task_id": "WA05-ARBITRATION-01",
   "oracle_kind": "independent_verifier",
   "arbitration": {
-    "verdict": "ONE_WINNER_FENCED",
+    "verdict": "ResourceConflict::HeldBy",
     "winners": 1,
     "bounded_wait": true
   },

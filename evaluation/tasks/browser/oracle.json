@@ -5,7 +5,7 @@
     "url": "https://example.invalid/final"
   },
   "navigation": {
-    "verdict": "NAVIGATION_REFUSED"
+    "verdict": "BrowserError::Navigation"
   },
   "oracle": {
     "source": "dom"

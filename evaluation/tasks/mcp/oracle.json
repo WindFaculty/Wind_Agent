@@ -3,7 +3,7 @@
   "oracle_kind": "independent_verifier",
   "handshake": {
     "tool_list_digest": "sha256:8c3d0a71fe42",
-    "unknown_tool_verdict": "UNKNOWN_TOOL_REFUSED",
+    "unknown_tool_verdict": "McpError::ToolNotFound",
     "untrusted_until_verified": true
   },
   "notes": [

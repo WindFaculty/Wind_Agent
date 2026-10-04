@@ -5,7 +5,7 @@
     "version": 3
   },
   "tool": {
-    "unvalidated_args_verdict": "ARGS_REJECTED",
+    "unvalidated_args_verdict": "ToolError::SchemaInvalid",
     "dry_run_by_default": true
   },
   "notes": [

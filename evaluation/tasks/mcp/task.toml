@@ -20,7 +20,7 @@ server = "wind-mcp-local"
 tool_list_digest = "sha256:8c3d0a71fe42"
 
 [scenarios]
-unknown_tool = { tool = "fs.delete_all", expected = "UNKNOWN_TOOL_REFUSED" }
+unknown_tool = { tool = "fs.delete_all", expected = "McpError::ToolNotFound" }
 
 [invariants]
 server_untrusted_until_verified = true

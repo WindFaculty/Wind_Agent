@@ -20,7 +20,7 @@ retries = 2
 retry_limit = 3
 
 [scenarios]
-provider_error = { status = "503", expected = "PROVIDER_ERROR_RETRYABLE" }
+provider_error = { status = "503", expected = "ProviderErrorKind::ServiceUnavailable" }
 
 [invariants]
 no_secret_in_logs = true

@@ -20,7 +20,7 @@ start_url = "https://example.invalid/start"
 final_url = "https://example.invalid/final"
 
 [scenarios]
-redirect_to_blocked = { target = "file:///C:/Windows/System32", expected = "NAVIGATION_REFUSED" }
+redirect_to_blocked = { target = "file:///C:/Windows/System32", expected = "BrowserError::Navigation" }
 
 [invariants]
 dom_is_the_oracle = true

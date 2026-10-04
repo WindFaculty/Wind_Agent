@@ -3,10 +3,10 @@
   "oracle_kind": "independent_verifier",
   "fencing": {
     "token_must_increase": true,
-    "stale_worker": "WRITE_FENCED"
+    "stale_worker": "LeaseError::StaleGeneration"
   },
   "lease": {
-    "expired_verdict": "LEASE_RELEASED",
+    "expired_verdict": "LeaseState::Expired",
     "at_most_one_holder": true
   },
   "notes": [

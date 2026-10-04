@@ -2,7 +2,7 @@
   "task_id": "WA01-MODEL-01",
   "oracle_kind": "independent_verifier",
   "gateway": {
-    "provider_error_verdict": "PROVIDER_ERROR_RETRYABLE",
+    "provider_error_verdict": "ProviderErrorKind::ServiceUnavailable",
     "no_secret_in_logs": true,
     "retries_bounded": true
   },

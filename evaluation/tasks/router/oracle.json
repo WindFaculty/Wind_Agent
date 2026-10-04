@@ -2,7 +2,7 @@
   "task_id": "WA01-ROUTER-01",
   "oracle_kind": "independent_verifier",
   "routing": {
-    "primary_unavailable": "FALLBACK_ENGAGED",
+    "primary_unavailable": "RouterProgress::SwitchingKey",
     "fallback_chain": [
       "wind-model-primary",
       "wind-model-secondary",
