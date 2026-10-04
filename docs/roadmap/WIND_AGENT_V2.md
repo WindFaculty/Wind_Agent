@@ -4,7 +4,9 @@
 > (`python scripts/render-v2-roadmap.py`), không sửa tay. Sửa HTML mà không
 > sửa file này thì thay đổi bị mất khi regenerate.
 >
-> **Đo tại:** `fd43bc0` (2026-10-03) · **P0 đóng tại `8de9241`** (2026-10-04)
+> **Snapshot lịch sử:** `fd43bc0` (2026-10-03); record P0 nhắc `8de9241`
+> (2026-10-04), chưa reconcile với `BASELINE.json:5-12` trong review này.
+> **Review roadmap:** 2026-10-04, worktree dirty; không chứng nhận lại P0.
 > **Ground truth:** [`CURRENT_STATE.md`](CURRENT_STATE.md) ·
 > [`BASELINE.json`](BASELINE.json) · [`FAILURE_TAXONOMY.md`](FAILURE_TAXONOMY.md)
 > **Quyết định kiến trúc:** [`ADR-022`](../adr/ADR-022-roadmap-v2-back-into-tracking.md)
@@ -16,29 +18,29 @@
 > **Việc đầu tiên không phải xây Decision Engine. Việc đầu tiên là có
 > benchmark baseline.**
 
-WindAgent có 305.036 dòng Rust, 37 crate, 20 capability — và **không có một số
-"ứng dụng này giải được mấy trên mấy" đáng tin**. Ground truth hiện đã đầy đủ
-**38/38 crate**: 2.769 xanh / 58 đỏ, trong đó 57 fail truy được về môi trường và
-chỉ **một** là lỗi code thật.
+Số đo lịch sử trong [`BASELINE.json`](BASELINE.json) ghi 305.036 dòng Rust,
+38 workspace member và 20 capability; đây là snapshot có worktree dirty,
+không phải phép đo lại trên checkout hiện tại (`BASELINE.json:5-29`). Hai lượt
+đầy đủ ghi 2.452 + 317 = **2.769 pass**, 57 + 1 = **58 fail**, 17 + 1 =
+**18 ignored** (`BASELINE.json`, `test_runs` nhãn `rust_remaining` và
+`wind_adapters_full`; lệnh và phạm vi đo nằm trong từng record).
 
-Nghĩa là: tầng quyết định và tầng đo lường đều chưa tồn tại, **nhưng tầng đo
-lường phải đi trước tầng quyết định**. Xây Decision Engine mà không có mẫu số
-để so là xây không có tiêu chuẩn nghiệm thu.
+Đây là **software correctness test**, chưa trả lời coding agent giải được bao
+nhiêu task. Artifact [`ps_run2.json`](../../evidence/bench_phase1/ps_run2.json)
+ghi `agent.score=1.0`, 33/33 verdict nhưng cũng ghi
+`is_model_measurement=false`, `score_kind=local_deterministic_pass_rate`.
+Không dùng nó làm `Current WindAgent baseline = X` cho Phase 1.
 
-Cách phát biểu đúng về hiện trạng, và cách phát biểu sai:
+Ba khoảng trống cần kiểm chứng là Decision Engine, **telemetry runtime bền vững
+và wiring**, và **benchmark năng lực agent**. Không gọi cả tầng đo lường là
+chưa tồn tại: loader, harness và profile tracker đã có (bảng review bên dưới).
+Baseline agent hiện là **UNKNOWN / NOT_VERIFIED**; Phase 1 phải đo trước Phase 2.
 
-| Nên nói | Không nên nói |
-|---|---|
-| "Nhiều cơ chế fail-closed **đã được wired**; đường production chưa được **chứng nhận**." | "Runtime integrity đã wired production." |
-| "2.769 test xanh / 58 đỏ trên **38/38 crate** — đã đo đủ." | "Workspace xanh." |
-| "25 fail là cờ fail-closed **đang hoạt động đúng**." | "25 test sandbox fail." |
-
-Vì sao phải nói vậy: 25 fail đó đến từ
-[`policy/engine.rs:77-94`](../../runtime/security/wind-security/src/policy/engine.rs#L77-L94)
-với `hard_deny_sandbox_unavailable = true`
-([`config/policy.toml:10`](../../config/policy.toml#L10)). Host không bảo đảm
-được AppContainer thì không chạy. Đó là hệ thống bảo mật **đang làm việc**. Gọi
-nó là "test fail" là đảo ngược ý nghĩa.
+Nhiều cơ chế fail-closed có implementation; việc có implementation hoặc wiring
+không chứng nhận production. `policy/engine.rs:62-94` từ chối path ngoài scope
+và mutation khi sandbox không khả dụng theo policy; `config/policy.toml:9-10`
+bật hai hard deny. Đỏ vì deny là kết quả test cần phân loại, không tự động là
+bug, cũng không tự động chứng minh toàn bộ đường production đúng.
 
 ---
 
@@ -46,9 +48,8 @@ nó là "test fail" là đảo ngược ý nghĩa.
 
 1. **Không dựng lại cái đang chạy.** Chế độ mặc định là PRESERVE.
 2. **Mọi tuyên bố phải có `file:line` đã mở đọc** — hoặc có số kèm phương pháp đo.
-   `docs/audit/correction-log.md` đã ghi 9 lần rút lại tuyên bố sai. Roadmap này
-   tự nó đã phát sinh thêm 3 lần nữa trong lúc soạn; tất cả đã ghi ở
-   `BASELINE.json.known_correction`.
+   Các đính chính lịch sử nằm ở `docs/audit/correction-log.md` và
+   `BASELINE.json.known_correction`; không suy ra hiện trạng từ summary cũ.
 3. **Fail-closed là hành vi đúng.** Đừng tắt cờ deny để test xanh.
 4. **Không có số phần trăm "đúng".** Không mẫu số thì không có tỷ lệ.
 5. **Benchmark trước, tối ưu sau.** Không tối ưu cái chưa đo.
@@ -57,60 +58,86 @@ nó là "test fail" là đảo ngược ý nghĩa.
 
 ## 1. Bản đồ hiện trạng: PRESERVE / EXTEND / NEW / RESTORE
 
-13 hệ thống. Ba quyết định tách bạch:
+Giữ 13 subsystem của roadmap; mặc định **PRESERVE**. Các biến thể hợp lệ:
+`PRESERVE`, `PRESERVE_STRENGTHEN`, `PRESERVE_MEASURE`, `PRESERVE_BENCHMARK`,
+`EVOLVE`, `EXTEND`, `FIX_BENCHMARK`, `NEW`, `RESTORE`, `REMOVE`.
+`NEW` chỉ là experiment có điều kiện; không phải yêu cầu rewrite kiến trúc.
 
-- **NEW** = chưa tồn tại, phải viết mới (3 hệ thống).
-- **RESTORE** = đã bị xoá, có bằng chứng nó từng chạy được (1).
-- **PRESERVE/EXTEND** = đang chạy, giữ và làm đủ hơn (9).
-
-| # | Hệ thống | Quyết định | Cơ sở |
+| # | Hệ thống | Quyết định | Cơ sở đã mở đọc / giới hạn |
 |---|---|---|---|
-| 1 | Persistence (SQLite) | **PRESERVE** | 14 migration, 38 bảng, WAL + FK, append-only. Đã là primary store. **Không có lý do kỹ thuật để tháo** |
-| 2 | Capability system | **PRESERVE** | 20 `CAPABILITY.toml` → catalog sinh tự động → CI drift gate. Decision Engine phải **dùng** catalog, không tạo registry thứ hai |
-| 3 | Architecture gates | **PRESERVE** | 8 test target, 18 debt entry, shrink-only |
-| 4 | Policy / security | **PRESERVE** | `hard_deny` + audit log hash-chain. Fail-closed là tính năng |
-| 5 | Verification | **PRESERVE_STRENGTHEN** | Fail-closed completion **đã có** ([`complete.rs:228-240`](../../agent/wind-agent/src/execution/execution_loop/complete.rs#L228-L240)). Cần *thang* ladder tường minh, không cần viết lại |
-| 6 | Tool runtime | **PRESERVE_BENCHMARK** | Typed schema, effect receipt, Job Object tree cleanup |
-| 7 | Context engine | **PRESERVE_MEASURE** | Tree-sitter index cắm vào 28 builtin tool lúc bootstrap ([`runtime_builder.rs:244-289`](../../runtime/wind-runtime/src/composition/runtime_builder.rs#L244-L289)) |
-| 8 | Agent kernel loop | **EVOLVE** | Có và đang wired. Tối ưu **sau khi** có benchmark |
-| 9 | Model router | **EXTEND** | Có health circuit breaker + cost accounting, nhưng **không có tín hiệu chất lượng runtime** |
-| 10 | Delegation | **FIX_BENCHMARK** | Budget cap **đã enforce** (không chỉ config). Join semantics còn đỏ — **WIP của người dùng, không đụng** |
-| 11 | Decision Engine | **NEW** | `grep 'DecisionEngine\|decision_engine'` → **0 hit** toàn repo |
-| 12 | Model telemetry | **NEW** | `grep 'latency_ema\|error_rate_ema\|invalid_tool_arg_rate'` → **0 hit** |
-| 13 | Benchmark harness | **RESTORE** | `grep 'MicroBench\|WindBench\|swe_bench\|terminal_bench'` → **0 hit**. Commit `5229c1a` xoá `benchmark_runs/harness` |
+| 1 | Persistence (SQLite) | **PRESERVE** | `connection.rs:45-75` bật và kiểm WAL + FK; giữ durability, không thay bằng JSONL. Số migration/bảng/index lịch sử theo `BASELINE.json:31-43`, không dùng làm số checkout hiện tại |
+| 2 | Capability system | **PRESERVE** | `ARCHITECTURE.md:186-210,278-289`: manifest → catalog; chạy lại `python scripts/generate-capability-catalog.py --check`. Không thêm registry cạnh `CAPABILITY.toml` |
+| 3 | Architecture gates | **PRESERVE** | `tests/architecture/crates/wind-architecture-tests/Cargo.toml:14-44` khai 8 target; không hạ gate để benchmark đẹp. Debt count cũ được kiểm lại ở bảng review |
+| 4 | Policy / security | **PRESERVE** | `policy/engine.rs:62-94`, `config/policy.toml:6-23`; giữ hard deny và approval authority |
+| 5 | Verification | **PRESERVE_STRENGTHEN** | `complete.rs:222-240` fail khi thiếu verifier/verification plan; chỉ mở rộng ladder nếu A/B có giá trị |
+| 6 | Tool runtime | **PRESERVE_BENCHMARK** | `tools/pipeline/execution.rs:301-311,490-525` revalidate path/cancel và tạo effect receipt; tree cleanup acceptance hiện tại **NOT_VERIFIED** |
+| 7 | Context/index | **PRESERVE_MEASURE** | `runtime_builder.rs:241-289` mở/reuse index, tạo planner, fallback khi không khả dụng. Con số 28 builtin tool **NOT_VERIFIED** từ đoạn này |
+| 8 | Agent kernel loop | **EVOLVE** | Giữ completion path `complete.rs:180-250`; tối ưu sau baseline và A/B, không rewrite kernel |
+| 9 | Model router | **EXTEND** | Giữ health breaker `health.rs:272-310`; profile EMA đã có `model_profile.rs:129-180,335-385`, production wiring và observed solved-quality chưa được chứng nhận |
+| 10 | Delegation | **PRESERVE_BENCHMARK** | `delegation/runtime.rs:507-515` enforce child cap; join failure lịch sử theo `FAILURE_TAXONOMY.md:128-141`. **OWNER: USER**, chỉ inspect/benchmark/report/propose |
+| 11 | Decision Engine | **NEW** | Search `DecisionEngine` / `decision_engine` trên Rust được ghi lại trong bảng review; chưa thấy implementation, chỉ đề xuất experiment bounded/advisory |
+| 12 | Model runtime telemetry | **EXTEND** | `model_profile.rs:129-180,237-243,307-315`: EMA, sample count, store key model_id đã có; bổ sung raw facts, identity và runtime wiring thay vì viết lại |
+| 13 | Benchmark harness | **EXTEND** | `evaluation/bench/run_bench.py:180-218` đã có loader; `wind-evaluation/src/tasks/mod.rs:20-50,139-181` đã có split/holdout guard. RESTORE chỉ áp cho artifact cũ nếu có evidence lịch sử, không cho toàn bộ subsystem hiện tại |
+
+### Review claim hiện tại
+
+Đường dẫn ngắn trong evidence được phân giải theo bảng subsystem hoặc link
+nguồn. Review ngày 2026-10-04 trên worktree đang dirty; **không re-run test
+workspace, không gọi số lịch sử là acceptance hiện tại**.
+
+| Claim trong roadmap trước review | Kết luận | Source evidence / phương pháp |
+|---|---|---|
+| 37 crate nhưng ground truth 38/38 | INCOMPLETE | `BASELINE.json:23-29` ghi 38 member; giữ số lịch sử kèm phạm vi từng run, không gộp hai SHA thành một run workspace |
+| 57/58 failure đều do môi trường trừ một code bug | FALSE | `FAILURE_TAXONOMY.md:51-72,128-141`: 48 environment + 7 WIP + 1 code + 1 unknown = 57; adapters thêm 1 failure, evidence nguyên nhân cần kiểm lại |
+| Model telemetry chưa có, grep EMA bằng 0 | FALSE | `model_profile.rs:129-180,335-385` có EMA/sample count; chưa chứng nhận wiring/raw durability |
+| Harness không có vì tên MicroBench/WindBench không xuất hiện | FALSE | `run_bench.py:180-218` và `wind-evaluation/src/tasks/mod.rs:20-50` có implementation; grep tên không chứng minh vắng capability |
+| Digest chỉ ghi, không so; arm/cohort không tồn tại | FALSE | `run_bench.py:1497-1507` so digest; `:1468-1472` kiểm arm. Các claim vắng mặt cũ đã stale; không suy từ đây là toàn protocol đã TESTED |
+| X = 1.0 đóng Phase 1 agent baseline | FALSE | `ps_run2.json` có `is_model_measurement=false`; chỉ là kết quả software correctness. Baseline agent **UNKNOWN** |
+| Oracle coherence 100% chứng minh behavioral oracle | FALSE | `run_bench.py:1853-1859` tự khai scope document coherence, không execute Rust |
+| Dataset split chưa tồn tại | INCOMPLETE | `tasks/mod.rs:20-26,139-181` có Development/Regression/Holdout; mapping sang Python suite và enforcement end-to-end **NOT_VERIFIED** |
+| 18 debt entry hiện tại | FALSE | Đếm array-table TOML của `architecture-debt.toml`: 5 file_size_debt + 12 wiring_debt = 17; đây là inventory, không chứng minh deadline machine-check |
+| Decision Engine đã có | UNKNOWN về semantics; chưa thấy symbol | `rg -n -g '*.rs' 'DecisionEngine\|decision_engine' core runtime agent services features infrastructure apps integrations evaluation`: review chạy exit 1, 0 hit; tên khác vẫn cần P0.4 khảo sát |
+| P0 DONE đồng nghĩa worktree hiện tại sạch / CI đã acceptance pass | FALSE / NOT_VERIFIED | `BASELINE.json:5-12` ghi dirty snapshot; P0.8/P0.9 chỉ giữ lịch sử proposal/record, cần log/SHA gate mới |
 
 ### 1.1 Bốn giả định sai của bản roadmap cũ
 
-Bản HTML cũ tồn tại 22 mục và có 4 chỗ cần nói thẳng là sai:
+Giữ các quyết định chống rewrite của roadmap; không tái khẳng định số mục của artifact cũ chưa mở đọc:
 
 | Bản cũ nói | Thực tế | Bằng chứng |
 |---|---|---|
-| "Không tái tạo 38 crate, bắt đầu 8–12 crate" | Cấu trúc hexagonal + `CAPABILITY.toml` **đang chạy và có gate**. Dựng cây mới = vứt hệ thống catalog đã hoàn thiện | 20 manifest, `scripts/generate-capability-catalog.py --check` |
-| "JSONL trước, SQLite sau" | SQLite **đã là** primary store: 14 migration, WAL, FK, append-only | `migrations/sqlite/`, [`connection.rs:51`](../../infrastructure/platform/wind-platform/src/database/connection.rs#L51) |
+| "Không tái tạo 38 crate, bắt đầu 8–12 crate" | Cấu trúc hexagonal + `CAPABILITY.toml` **đang chạy và có gate**. Dựng cây mới = vứt hệ thống catalog đã hoàn thiện | `ARCHITECTURE.md:186-210`; catalog gate chạy lại trong validation |
+| "JSONL trước, SQLite sau" | SQLite có writer bật và kiểm WAL/FK; số migration là snapshot lịch sử | `migrations/sqlite/`, [`connection.rs:51`](../../infrastructure/platform/wind-platform/src/database/connection.rs#L51) |
 | `Blocked` là trạng thái sẵn có | [`state.rs`](../../agent/wind-agent/src/domain/state.rs) chỉ có 5: Created / Running / Completed / Cancelled / Failed. **`Blocked` không tồn tại** | Đọc trực tiếp enum |
-| "Runtime integrity đã wired production" | Quá mạnh. Đúng hơn: *cơ chế fail-closed đã wired; đường production chưa chứng nhận* | 25 fail trong 57 là cờ deny đang chạy |
+| "Runtime integrity đã wired production" | Quá mạnh. Có implementation fail-closed; production wiring/acceptance phải kiểm riêng | `policy/engine.rs:62-94`; không có acceptance run hiện tại |
 
 **Về `Blocked`:** nếu cần, thêm nó như **thay đổi đề xuất** qua enum riêng
 `ExecutionDisposition` tách khỏi `TurnState`. Tách vì `TurnState` là trạng thái
 vòng đời turn; "bị chặn chờ quyết định" là **quyết định thực thi**, không phải
-trạng thái sống. Gộp chung sẽ làm `is_terminal()` sai.
+trạng thái sống. Đây là **PROPOSAL**, không sửa enum trong task này;
+`state.rs:17-35` là lifecycle/terminal contract cần giữ.
 
 ---
 
 ## 2. Thứ tự 8 phase
 
 ```
-Phase 0  Ground truth          ← đang ở đây, không đổi kiến trúc
-Phase 1  Benchmark harness     ← mẫu số để so
-Phase 2  Decision Engine
-Phase 3  Model profile + telemetry
-Phase 4  AUTO routing
-Phase 5  Context / loop
-Phase 6  Delegation
-Phase 7  Codex / Claude parity
+Phase 0  Ground Truth          ← software correctness, không đổi kiến trúc
+Phase 1  Benchmark Foundation  ← baseline năng lực agent
+Phase 2  Decision Engine       ← experiment advisory, tool routing, shadow
+Phase 3  Model telemetry       ← raw facts + derived stats
+Phase 4  AUTO Control Plane    ← shadow → opt-in → A/B → default có gate
+Phase 5  Context & Agent Loop  ← preserve, đo và A/B
+Phase 6  Delegation            ← OWNER: USER
+Phase 7  Parity Protocol       ← harness / product / cost-normalized
 ```
 
-Mỗi mục mang 5 trường: **STATUS · EVIDENCE · CHANGE · METRIC · GATE**.
+Mỗi mục mang 6 trường: **STATUS · OWNER · EVIDENCE · CHANGE · METRIC · GATE**.
+OWNER là capability chịu trách nhiệm theo catalog, không phải một người đã
+nhận việc. Trừ **USER** ở Phase 6, các owner cần xác nhận khi triển khai.
+Phase 1 baseline hợp lệ chặn Phase 2; Phase 3 có thể instrument song song nhưng
+chỉ dùng telemetry cho routing khi đạt gate. Phase 4 cần cả P2/P3 và P1;
+Phase 5 tối ưu cần P1. Phase 7 cần run protocol, không phụ thuộc owner hoàn
+thành delegation để báo giới hạn trung thực.
 
 ---
 
@@ -119,157 +146,296 @@ Mỗi mục mang 5 trường: **STATUS · EVIDENCE · CHANGE · METRIC · GATE**
 **Mục tiêu:** có số đo đúng trước khi viết dòng code đầu tiên của V2.
 **Cấm:** mọi thay đổi kiến trúc ở phase này.
 
-| Mục | STATUS | EVIDENCE | CHANGE | METRIC | GATE |
+| Mục | STATUS | OWNER | EVIDENCE | CHANGE | METRIC | GATE |
+|---|---|---|---|---|---|---|
+| P0.1 Chốt SHA + worktree state | PARTIAL — historical record | roadmap owner | `BASELINE.json:5-12`; `CURRENT_STATE.md:3-5` có snapshot khác nhau | Reconcile SHA/phạm vi đo, ghi dirty paths; không dọn thay đổi của USER trong review này | số record thiếu identity hoặc mâu thuẫn | mọi output ghi SHA/worktree rõ, không claim sạch từ snapshot khác |
+| P0.2 Đếm quy mô kèm phương pháp | PARTIAL — historical record | roadmap owner | `BASELINE.json:14-29`: 305.036 dòng lịch sử | Lặp loc_command đã ghi khi đo lại, phân biệt workspace members và nested capability | LOC/member/manifest count tái lập trên pinned tree | lưu method + SHA; số hiện tại không lấy từ snapshot cũ |
+| P0.3 Đếm bảng/index | **IMPLEMENTED + GATED** | persistence owner | `BASELINE.json:18-20,31-43`: 38 bảng + 44 index. Số 48 trước đây là số lệnh `CREATE`, không phải số tên; đã sửa. Gate: `scripts/check-schema-counts.py` (6 check, EXIT=0) — apply 14 migration vào SQLite thật rồi đọc `sqlite_master`, stdlib-only nên chạy được trên checkout sạch. Mutation-verified 3 chiều: đổi EXPECTED → FAIL; thêm 1 index hợp lệ → `index count is 44 -- got 45`; migration hỏng → FAIL nêu đích danh file | Parse CREATE TABLE/INDEX theo tên phân biệt; schema_versions ghi riêng | unique names vs raw statements = 38/44 vs 39/47 (48 nếu regex khớp comment `0011_delegation_writer.sql:12`) | danh sách tên + count tái lập bằng cách apply 14 migration vào SQLite thật rồi đọc `sqlite_master`; `IF NOT EXISTS` xuất hiện 0 lần nên không thể là nguyên nhân |
+| P0.4 Xác nhận phần **không** có | PARTIAL | roadmap owner | Bảng review: telemetry/harness đã có; symbol search engine 0 hit chưa chứng minh semantics vắng | Khảo sát source và call path thay vì tin verified_absences cũ | mỗi absence có search scope/pattern + source investigation | false absence được sửa; chưa đủ evidence ghi UNKNOWN |
+| P0.5 Chạy test workspace | PARTIAL — historical record | runtime + evaluation | `BASELINE.json:60-88`: 2.452/57/17, adapters excluded | Đo lại correctness khi chốt tree, all-features/no-fail-fast/test-threads=1; giữ system-gates coverage | target headers/results; pass/fail/ignored theo crate/feature | log + exit + SHA; không lấy fail-fast partial làm workspace total |
+| P0.6 **Phân loại failure** | PARTIAL — historical record | evaluation; USER cho delegation | `FAILURE_TAXONOMY.md:51-72,128-141`; partition bên dưới | Tách primary environment/code/WIP/unknown và secondary tags | 57 primary labels lịch sử + 1 adapters cần xác nhận | primary sums to 58; unknown explicit; không cộng WIP hai lần |
+| P0.7 Chạy nốt `wind-adapters` | PARTIAL — historical record | adapters + evaluation | `BASELINE.json:90-110`: 317 pass / 1 fail / 1 ignored, 35 target | Giữ full crate correctness test ở P0; kiểm log và cause trước xác nhận lại | 35 header/result pairs theo record, completeness hiện tại NOT_VERIFIED | full test log đúng SHA/feature; no-fail-fast/test-threads=1; không làm mẫu số agent benchmark |
+| P0.8 Quyết định sandbox cho CI | PARTIAL — governance ghi lại | security + CI owner | `FAILURE_TAXONOMY.md:192-258` chọn tách job; CI run chưa chứng nhận | Giữ lựa chọn 2; đo runner capability khi triển khai, không tắt hard deny | sandbox capability, affected target/failure count trên run thực | quyết định ghi rõ; real CI artifact; không dùng fail-closed OFF cho xanh |
+| P0.9 Dọn file sửa | PARTIAL — snapshot cần reconcile | USER + roadmap owner | `CURRENT_STATE.md:3-5` nói sạch; `BASELINE.json:5-12` nói dirty | Owner chốt tree/phạm vi đo; không revert WIP | unresolved/dirty paths và catalog drift | sạch hoặc phạm vi explicit; catalog và architecture gates chạy thật, không claim từ lịch sử |
+| P0.10 Chốt ADR về roadmap | PARTIAL — ADR IMPLEMENTED | roadmap owner | [`ADR-022`](../adr/ADR-022-roadmap-v2-back-into-tracking.md) `:1-7,29-50,82-88` | Giữ tracked Markdown + generated HTML; owner reconcile wording output/OWNER khi cập nhật ADR | governance record phù hợp measurement outputs + sáu trường | ADR tồn tại/accepted; wording lịch sử không được diễn giải là cấm governance prerequisite |
+
+**Canonical measurement outputs:** `CURRENT_STATE.md` · `BASELINE.json` ·
+`FAILURE_TAXONOMY.md`.
+
+**Governance prerequisite:** ADR về roadmap trở lại tracked documentation,
+[`ADR-022`](../adr/ADR-022-roadmap-v2-back-into-tracking.md) đã có
+(`:1-7,29-50`). ADR không tính là measurement output. ADR hiện còn wording
+“ba output”/“5 trường”; cách áp dụng trong review này là ba **measurement**
+output và thêm OWNER, không tạo nguồn sự thật thứ hai. Sửa ADR thuộc owner,
+không thực hiện trong review này.
+
+Các nhãn DONE cũ được hạ thành PARTIAL: đây là record lịch sử, không có
+re-run gate hiện tại trong task sửa tài liệu. P0.7 vẫn ở Phase 0 hoàn toàn;
+chạy `cargo test -p wind-adapters --locked --all-features --no-fail-fast -- --test-threads=1`
+là software correctness, không phải agent capability benchmark.
+
+**Failure taxonomy — primary partition:**
+
+| Phạm vi | Environment | Code | WIP | UNKNOWN / NOT_CONFIRMED | Total |
 |---|---|---|---|---|---|
-| P0.1 Chốt SHA + worktree state | DONE | `fd43bc0`, 83 file sửa | Ghi vào mọi doc | 0 doc thiếu nguồn | 3 file Phase 0 đều có dòng này |
-| P0.2 Đếm quy mô kèm phương pháp | DONE | 305.036 dòng | `find … \| xargs wc -l`, cộng mọi dòng trừ `total` | Số phải tái lập được | Có lệnh trong `BASELINE.json.measurement_method` |
-| P0.3 Đếm bảng/index | DONE | 38 + 48 | Tách tên bảng, `sort -u` | Không đếm trùm `IF NOT EXISTS` | Hai lần đếm sai đã ghi `known_correction` |
-| P0.4 Xác nhận phần **không** có | DONE | 6 grep → 0 hit | Không suy đoán, đếm bằng grep | 0 mục "chưa kiểm" | `BASELINE.json.verified_absences` |
-| P0.5 Chạy test workspace | DONE | 2.452/57/17 | `--all-features --no-fail-fast -- --test-threads=1` | 2 lần chạy, phủ 37/38 crate | Log + `.result.json` lưu lại |
-| P0.6 **Phân loại failure** | DONE | [`FAILURE_TAXONOMY.md`](FAILURE_TAXONOMY.md) | Tách môi trường / code / WIP | 57/57 có nhóm | 56 môi trường · 1 code · 1 chưa xác nhận · 7 WIP |
-| P0.7 Chạy nốt `wind-adapters` | **DONE** | 317 pass / 1 fail / 1 ignored, 35 target, `--no-fail-fast`; log `evidence/p00/adapters/run.log` | Đã chạy, đã ghi `BASELINE.json` | Ground truth **38/38 crate** | 35 header = 35 `test result:`, 33/33 file test khai có mặt; fail lẻ là S6 môi trường |
-| P0.8 Quyết định sandbox cho CI | **DONE** | Chọn **lựa chọn 2** (tách job); lựa chọn 3 bị loại vĩnh viễn — `FAILURE_TAXONOMY.md` §4.2 | Tách 9 target S1 ra `ci-sandbox-capability`, thêm `--test-threads=1` vào `ci-rust-test` + `scripts/test.ps1` | 9 target, 22/25 fail có chữ ký `POLICY_DENIED` | Fail-closed **không** bị tắt; job tự đo capability của runner thay vì giả định |
-| P0.9 Dọn file sửa | **DONE** | 18 file, +495 / −119; tất cả là sweep gỡ `wind-integration-resolve` | Giữ toàn bộ — commit `8de9241`, không revert | Worktree sạch | Catalog `--check` xanh + `wind-architecture-tests` 7 pass |
-| P0.10 Chốt ADR về roadmap | **DONE** | [`ADR-022`](../adr/ADR-022-roadmap-v2-back-into-tracking.md) | ADR giải thích đưa roadmap V2 vào tracking | 1 ADR | **Đính chính:** `5229c1a` xoá `Plan_v1.md` + deck HTML, **không** xoá roadmap; `16956cd` mới thêm roadmap vào |
+| rust_remaining lịch sử | 48 | 1 | 7 | 1 | 57 |
+| wind_adapters_full lịch sử | 0 confirmed trong review | 0 confirmed | 0 | 1 cần xác nhận lại nguyên nhân | 1 |
+| Hai run gộp có ghi phạm vi | 48 | 1 | 7 | 2 | 58 |
 
-**Output duy nhất của Phase 0:** `CURRENT_STATE.md` · `BASELINE.json` ·
-`FAILURE_TAXONOMY.md`. Không output thứ tư.
+Phương pháp: cộng S1/S2/S3/S6 = 25+18+3+2 = 48 theo
+`FAILURE_TAXONOMY.md:51-72`; S4=7, S5=1, S7=1. Adapters có 1 failure theo
+`BASELINE.json.test_runs[wind_adapters_full]`; nhãn S6 ở record cũ chưa được
+review này xác nhận từ log, nên để UNKNOWN. WIP là primary classification,
+không đồng thời cộng vào code/environment. **Primary classification sums to
+total failures. Secondary tags may overlap.** `FAILURE_TAXONOMY.md:270`
+vẫn nói 56/57 environment: stale, không dùng làm kết luận.
 
-**Exit gate:** `wind-adapters` có số chạy trọn · quyết định sandbox được ghi ·
+
+**Exit gate (chưa chứng nhận lại):** từng row có evidence đúng SHA/phạm vi, mọi
+primary failure được phân loại hoặc explicit UNKNOWN · `wind-adapters` có số chạy trọn · quyết định sandbox được ghi ·
 worktree sạch hoặc ghi rõ phạm vi đo · `BASELINE.json` tái sinh được từ cùng
 lệnh.
 
 ---
 
-### Phase 1 — Benchmark harness
+### Phase 1 — Benchmark Foundation
 
-**Mục tiêu:** có mẫu số. **Không** sửa hành vi agent.
+**Mục tiêu:** `Current WindAgent baseline = X` trên task năng lực agent thực,
+trước Decision Engine. Giữ harness/evaluator hiện hữu, không sửa hành vi agent
+để làm baseline đẹp. Không còn task chạy `wind-adapters` trong Phase 1.
 
-`evaluation/tasks/` đã có 6 `task.toml` + 6 `oracle.json` — nhưng **không loader
-nào đọc** (grep `task.toml|read_to_string` trong `evaluation/` → 0 hit). Đây là
-tài sản có sẵn bị bỏ rơi, không phải thứ phải viết mới.
+Review đếm bằng `Path('evaluation/tasks').glob('*/task.toml')` và
+`glob('*/oracle.json')`: **33 task manifest + 33 oracle**. Loader đã có ở
+`run_bench.py:180-218`. Số lượng fixture không chứng minh đây là 33 coding task
+đại diện. Phải khảo sát task mix, grading và runtime path trước khi đo X.
 
-| Mục | STATUS | EVIDENCE | CHANGE | METRIC | GATE |
-|---|---|---|---|---|---|
-| P1.1 Loader cho `evaluation/tasks/*.toml` | TODO | 6 task + 6 oracle, 0 loader | Đọc + validate oracle | 6 task load được | Test load hết 6 |
-| P1.2 Bộ task có điểm số | TODO | Bản cũ đề cập Terminal-Bench | ≥ 30 task, phân tầng | Reward 0/1 mỗi task | Không task nào điểm 0 rỗng |
-| P1.3 Oracle tái lập **không cần model** | TODO | Lịch sử: oracle 5/5, agent 2/10 | Harness phải lành trước khi đo agent | Oracle **100%** | **Oracle < 100% → harness hỏng, dừng** |
-| P1.4 Chạy `wind-adapters` qua harness | TODO | 33 `tests/*.rs` chưa từng chạy trọn | Ưu tiên cao nhất — crate lớn nhất | Số task pass | Chặn exit gate |
-| P1.5 Chốt số baseline | TODO | — | Chạy 3 lần, lấy median | `X` = pass rate trên `N` task | **Ghi `X` vào `BASELINE.json`** |
-| P1.6 CI job bench | TODO | `ci.yml` grep `bench\|eval` → 0 hit | Job riêng, không chặn PR | 1 job | Job chạy được |
+| Mục | STATUS | OWNER | EVIDENCE | CHANGE | METRIC | GATE |
+|---|---|---|---|---|---|---|
+| P1.1 Loader và harness composition | PARTIAL — IMPLEMENTED loader | evaluation | `run_bench.py:180-218`; `tasks/mod.rs:20-50` | EXTEND task_loader, workspace_provisioner, agent_runner, oracle_runner, scorer, reporter theo port/convention hiện có | load coverage; workspace isolation; runner exit classification | task malformed/empty fail-closed; lỗi provision/runner không phát agent score; contract run thực |
+| P1.2 Dataset có điểm số và split | **PARTIAL — SPLIT GATED, grading còn nợ** | evaluation | Split vocabulary lấy từ Rust (`tasks/mod.rs:20-27`), loader từ chối split không có trong từ vựng / trùng `task_id` / split rỗng. Guard `check_split_contract.py` 26 check EXIT=0. Cây thật: **DEVELOPMENT=16, REGRESSION=10, HOLDOUT=7** (quy tắc `sha256(task_id)[:8] % 100` → 60/85/100, chỉ đọc `task_id`, không đọc kết quả). **Drift gate đã bịa lỗ hổng và đã vá**: mọi check trước đó chạy trên bản sao mà chính guard ghi đè bằng `FIXTURE_SPLITS` (`26/4/3` — số của guard, không phải của repo), nên sửa `router` REGRESSION→HOLDOUT vẫn 4 guard xanh. Nay có `check_committed_tree_matches_the_rule()` :659, gọi từ `check_split_contract.py:778`; mutation-verified 2 chiều | EXTEND behavioral grading phía host; task mix đại diện | task IDs/digest mỗi split; contamination checks; raw solved/VALID count | split được pin trước run; agent không đọc hidden answers; holdout không dùng tuning; grading không |do model tự chấm |
+| P1.3 Behavioral oracle | PARTIAL — coherence chỉ là precheck | evaluation | `run_bench.py:1853-1859` scope document coherence | EXTEND task admission VALID / INVALID_TASK / BLOCKED_EXTERNAL / HARNESS_FAILURE và oracle_runner độc lập model | oracle pass/VALID; số excluded theo từng trạng thái | Oracle = 100% trên tập VALID trước gọi agent; coherence xanh không thay behavioral oracle; external failure không là model failure |
+| P1.4 Coding-agent runtime runner | **INSTRUMENT IMPLEMENTED + PROVEN; provider path BLOCKED** | runtime + evaluation | `runner/runtime_runner.py`: `provider_measured_a_model()` :705, `_negated()` :625, `grade()` :641, emit cờ tại :881; `NON_MEASUREMENT_EXIT = 3` :96. Guard `check_runtime_runner.py` 65 check EXIT=0, đánh binary thật; các check mới ở :401 (ghim literal 3), :580 (phủ định), :589 (token), :809 (lý do). **Ba lỗi đã sửa sau phản biện đối kháng, đều mutation-verified**: (a) `is_model_measurement` từng hằng cứng `True` — SAI, vì `config/providers.toml` ship `provider="scripted"`; (b) `grade()` khớp chuỗi trần chấp nhận **phủ định**; (c) guard exit-code tự đọc hằng từ module đang kiểm thử (tautology). `score_kind` = `runtime_path_pass_rate`, **không** phải model measurement | EXTEND: provider thật + trace execution → verification | actual model_request_count; coverage; solved/VALID; tool/cost/latency traces | chứng minh runtime path thực, không | chỉ runner gọi model trực tiếp; không score khi không/thiếu verdict; lỗi harness được tách |
+| P1.5 Chốt baseline agent X | TODO — UNKNOWN | evaluation | `BASELINE.json.benchmark_phase1.is_model_measurement=false` | Đo X, pin version/config/arm; lưu riêng baseline agent trong convention baselines/reports, không đổi ý nghĩa số correctness lịch sử | solved count/rate, cost/task, cost/solved, latency, run variance, uncertainty | valid task coverage đầy đủ, oracle đạt, actual requests >0, repeat protocol; gate thật chạy; không dùng X=1.0 từ adapters |
+| P1.6 CI benchmark tiers | PROPOSAL | evaluation + CI owner | `.github/workflows/ci.yml:251` có advisory continue-on-error; CI acceptance run NOT_VERIFIED | EXTEND PR smoke 5–10 nhanh, nightly 30–100 có thể nhiều model, release/parity full VALIDATION + HOLDOUT + comparison | task count, runtime, budget mỗi tier; regression/error rate | smoke kiểm harness/catastrophic regression; không full benchmark mỗi PR; CI run artifact chứng minh tier/gate thực thi |
 
-**Luật chống gian lận** — không có luật này thì số đo chỉ đo khả năng tự dối mình:
+Structure mong muốn, **PROPOSAL**, ưu tiên folder hiện hữu (`evaluation/bench`
+và `evaluation/wind-evaluation`), không tạo harness cạnh tranh:
 
-1. **Task không nằm trong context của agent.** Đọc `task.toml` từ host, không
-   từ repo agent đang sửa.
-2. **Oracle phải lành trước.** Oracle 5/5 là chuẩn. Harness đỏ thì mọi số agent
-   đo sau đó vô nghĩa.
-3. **Phân biệt 0 thật với 0 rỗng.** 0 điểm vì model làm sai ≠ 0 điểm vì không
-   có request nào tới. Kiểm `model_requests` trước khi trích số.
-4. **Cùng bộ task, cùng dataset sha.** `qwen3.8-flash-next-free` 0/12 trên 12
-   task, `mimo-v2.6-flash` 2/12 trên **cùng** bộ đó, cùng sha256 → harness chấm
-   được; model free thì không. **Đừng đặt cổng chất lượng lên model free.**
-5. **n=10 là nhiễu.** Không coi 1/10 vs 2/10 là so sánh được.
-6. **Ghi `r1` vs `c1` riêng.** Không gộp.
+```text
+evaluation/
+├─ tasks/
+├─ bench/                     # harness hiện hữu; extend thay vì thay thế
+│  ├─ task_loader
+│  ├─ workspace_provisioner
+│  ├─ agent_runner
+│  ├─ oracle_runner
+│  ├─ scorer
+│  └─ reporter
+├─ wind-evaluation/           # split / holdout / grading contracts hiện hữu
+├─ datasets/                 # dataset metadata/version/split
+├─ baselines/
+└─ reports/
+```
 
-**Exit gate:** oracle 100% · `X` ghi vào `BASELINE.json` với đủ 6 trường trên ·
-CI job xanh · `wind-adapters` có số.
+**DEV** cho phép xem failure chi tiết để phát triển; **VALIDATION** chạy định
+kỳ kiểm regression; **HOLDOUT** chỉ release evaluation, parity campaign và
+kiểm overfitting, không tuning. Map DEV → Development, VALIDATION → Regression,
+HOLDOUT → Holdout (`tasks/mod.rs:20-26`), không đổi enum chỉ để đổi tên.
+External benchmark, nếu dùng, là independent evaluation layer riêng.
+
+**Oracle semantics:** admission ghi trạng thái trước đo. INVALID_TASK (task/
+oracle sai), BLOCKED_EXTERNAL (dependency/provider/environment ngoài agent),
+HARNESS_FAILURE (provision/runner/scorer hỏng) không vào mẫu số solved/VALID;
+báo raw count và lý do loại để tránh survivorship bias. VALID task mà agent
+làm sai vẫn là failure. Lỗi external phát sinh sau admission phải được ghi lại,
+không lặng lẽ đổi mẫu số sau khi nhìn kết quả. Canary oracle hỏng phải chặn agent
+start; oracle sạch phải cho phép start. Đây là gate **cần chạy**, không claim đã
+acceptance pass từ một manual run cũ.
+
+**Luật chống gian lận:** host giữ oracle; workspace agent không chứa hidden
+answers; runner thay thế vẫn phải đáp ứng isolation contract. Ghi dataset SHA,
+task IDs, arm/cohort, harness/oracle/runtime/provider versions; từ chối so khi
+digest khác hoặc thiếu identity. `provider_calls_made` trong harness hiện đếm
+usable verdict (`run_bench.py:1346-1372`), không được dùng như actual model
+requests. Giữ coverage guard phát `None` khi thiếu verdict; 0 thật chỉ có nghĩa
+khi có mẫu số hợp lệ. Không dùng coherence noise floor làm uncertainty solved rate.
+
+**Sổ sửa sai lệch:** giữ các đính chính “6 task” → 33, “không loader” → có loader,
+“model_requests” → trường verdict counter. Bỏ claim stale “digest không so” và
+“không arm”: source hiện đã so digest và kiểm arm (bảng review). Không hồi sinh
+claim chỉ từ grep tên framework hoặc artifact test có score đẹp.
+
+**Exit gate duy nhất:** P1.1–P1.6 có run evidence tương ứng; oracle behavioral
+100% trên VALID; baseline agent X với đủ identity, raw count và uncertainty;
+CI tier liên quan có artifact thực. **Phase 1 hiện chưa đóng.**
 
 ---
 
 ### Phase 2 — Decision Engine
 
-Chỉ bắt đầu khi Phase 1 có `X`.
+Chỉ bắt đầu experiment sau baseline agent hợp lệ P1. **NEW / EXPERIMENTAL**;
+chỉ thành proposed EXTENSION khi benchmark chứng minh giá trị. Engine recommend,
+deterministic policy là authority cuối. Model selection chỉ tích hợp sau P3.
 
-| Mục | STATUS | EVIDENCE | CHANGE | METRIC | GATE |
-|---|---|---|---|---|---|
-| P2.1 Schema quyết định | TODO | 0 hit `DecisionEngine` | Typed: task kind, confidence, evidence refs | Enum đóng, không `String` | Schema test |
-| P2.2 Nguồn tín hiệu | TODO | Kernel loop có sẵn | Đọc từ observe/infer/act, **không** suy đoán | Mọi quyết định có ≥1 evidence | Không có quyết định không evidence |
-| P2.3 Tích hợp capability catalog | TODO | 20 manifest + gate | **Dùng** catalog. Tuyệt đối không registry thứ hai | 1 nguồn sự thật | `generate-capability-catalog.py --check` xanh |
-| P2.4 Ghi quyết định ra `decision_runs` | TODO | SQLite đã có | **Migration mới**, không phá bảng cũ | Migration đủ 2 chiều | Rollback test |
-| P2.5 A/B: engine bật vs tắt | TODO | — | Chạy cùng bộ task | Δ ≥ +5% trên `N` ≥ 30 | Không vượt ngưỡng → **giữ engine tắt** |
+| Mục | STATUS | OWNER | EVIDENCE | CHANGE | METRIC | GATE |
+|---|---|---|---|---|---|---|
+| P2.1 Schema quyết định bounded/typed | TODO | agent + runtime | `state.rs:17-35`; absence review ở trên | NEW recommendation: workflow, task class, complexity, reasoning/agent effort, tool family, candidate capabilities, tool_needed, context strategy, risk, parallelism recommendation, confidence, evidence refs | schema coverage; abstention; calibration | enum/bounds/version hợp lệ; invalid/low confidence fallback; không mutate TurnState |
+| P2.2 Nguồn tín hiệu | TODO | agent | `runtime_builder.rs:241-289` index/planner hiện hữu | Đọc observe/infer/act và context evidence, không tự tạo facts | evidence coverage; disagreement; decision latency/cost | mỗi recommendation có evidence refs hoặc abstain; không bypass authority |
+| P2.3 Capability catalog | TODO | runtime | `ARCHITECTURE.md:186-210` | EXTEND dùng catalog từ CAPABILITY.toml; filter theo policy/grant hiện hữu | unknown capability count; catalog drift | một source of truth; catalog --check xanh; capability candidate không tự cấp permission |
+| P2.4 Ghi decision evidence | TODO | agent + persistence owner | `connection.rs:45-75` SQLite writer | EXTEND durable decision record trong SQLite qua owner port/migration review; decision_runs là tên PROPOSAL | event coverage; persistence failures; replay identity | giữ schema/durability cũ; migration/recovery gate chạy; không storage JSONL thay SQLite |
+| P2.5 A/B engine OFF vs ON | TODO | evaluation | P1 baseline agent chưa đo | Paired runs cùng task/config, chỉ khác arm engine | quality, cost, latency, tool errors, retries, repair loops | Pareto gate ở dưới; uncertainty không đủ → INCONCLUSIVE, giữ disabled |
+| P2.6 Decision Engine — Tool Routing | TODO | agent + execution | `tools/pipeline/execution.rs:301-311,490-525` authority/receipt path | Recommend tool_needed, tool_family, candidate_capabilities, confidence; reasoning model/executor tạo exact arguments | wrong_tool_rate; denied_tool_rate; invalid_tool_arg_rate; redundant_tool_call_rate; tool_calls_per_task; tool_calls_per_solved_task; recovery_after_wrong_tool; unnecessary_mutation_attempt_rate | OFF/ON benchmark, mọi denominator định nghĩa trong config; giảm lỗi không bằng cách bỏ policy/verification |
+| P2.7 Shadow rollout | TODO | runtime + evaluation | Proposed extension, chưa có acceptance evidence | SHADOW → OPT-IN → A/B → DEFAULT; log current_decision, decision_engine_recommendation, confidence, agreement | calibration, disagreement, unsafe recommendation rate, overhead | shadow không điều khiển action; shadow evaluation pass trước opt-in; từng promotion có evidence và rollback về OFF |
 
-**Điều khoản buộc:**
+**Không được:** generate patch/shell command, generate exact tool arguments,
+bypass policy/verification, quyết định permission/destructive approval, mutate
+`TurnState` trực tiếp. `ExecutionDisposition` riêng chỉ là proposal; giữ lifecycle.
 
-- Decision Engine **không** được bỏ qua completion policy fail-closed.
-  [`complete.rs:228-240`](../../agent/wind-agent/src/execution/execution_loop/complete.rs#L228-L240)
-  là bất biến.
-- Không ghi `Blocked` vào `TurnState`. Nếu cần → `ExecutionDisposition` riêng.
-- Confidence là **số có mẫu số**, không phải cảm giác.
+**Multi-objective/Pareto gate:** config trước run khai `min_valid_tasks`, run count,
+confidence method/level, meaningful quality difference, non_inferiority_margin,
+cost budget, meaningful cost reduction, latency/tool-error/retry/repair guardrails
+và complexity/maintenance budget. Owner chọn threshold dựa baseline, variance
+và product budget, không chọn sau khi nhìn kết quả. Không coi N ≥ 30 đủ bảo đảm
+thống kê. Hai đường pass:
 
-**Exit gate:** A/B có bằng chứng, hoặc engine bị tắt và ghi lại lý do.
+- Quality-improvement: quality tốt hơn baseline với chênh lệch có ý nghĩa theo
+  interval/test đã đăng ký, cost trong budget, các guardrail đạt.
+- Efficiency/non-inferiority: lower bound của Δquality ≥ -non_inferiority_margin,
+  cost giảm đáng kể theo config và guardrail đạt. Tool error/latency có thể là
+  trục lợi ích bổ sung nếu đăng ký trước; không thay nghĩa pass hậu nghiệm.
+
+**Exit gate:** report OFF/ON có raw counts, uncertainty, overhead, invariants và
+shadow evaluation; không pass hoặc INCONCLUSIVE → giữ engine OFF, ghi lý do.
 
 ---
 
 ### Phase 3 — Model profile + runtime telemetry
 
-**Ngang hàng với Phase 2 về mức ưu tiên** — không phải phụ trợ của nó.
+**EXTEND** tracker hiện có, giữ health breaker. Instrumentation có thể song
+song P2, nhưng chưa được dùng điều khiển routing khi identity/raw facts chưa đạt.
 
-| Mục | STATUS | EVIDENCE | CHANGE | METRIC | GATE |
-|---|---|---|---|---|---|
-| P3.1 Bảng `model_runtime_stats` | TODO | 0 hit `latency_ema` | **Migration mới** | Số dòng tăng theo thời gian | Không rò rỉ PII |
-| P3.2 Ghi mọi lần gọi model | TODO | `failed_request_cost.rs` đã có nền | Ghi success / cost / latency / tool-arg-error | 4 trường × mọi request | Không mất request |
-| P3.3 EMA theo model | TODO | Health hiện là counter ([`health.rs:272-367`](../../services/router/wind-model/src/routing/health.rs#L272-L367) là logic đếm; [`:82-100`](../../services/router/wind-model/src/routing/health.rs#L82-L100) chỉ là struct knob) | Thêm smoothing, **giữ** breaker | α ghi trong config | Có cả breaker lẫn EMA |
-| P3.4 `invalid_tool_arg_rate` | TODO | 0 hit | Đo **từng model** | Phân biệt được model làm tool call sai | Tách được 2 model |
-| P3.5 Tách 0 thật / 0 rỗng | TODO | Bài học lịch sử | Không ghi 0 khi chưa có request | 0 ⇒ có ≥1 request | Không nhận `None` là 0 |
+| Mục | STATUS | OWNER | EVIDENCE | CHANGE | METRIC | GATE |
+|---|---|---|---|---|---|---|
+| P3.1 Raw model_request_event | TODO | router + persistence owner | `model_profile.rs:129-151,237-243` hiện có aggregate/model_id store | EXTEND durable raw events qua SQLite owner port; kiểm model_requests/model_usage hiện hữu trước đề xuất bảng mới | observed vs persisted requests; write failures; retention/storage overhead | không mất request lặng lẽ, missing là UNKNOWN; không bypass SQLite; privacy/retention gate chạy |
+| P3.2 Instrument mọi model request | TODO — wiring NOT_VERIFIED | router + runtime | `model_profile.rs:335-385` có record API; đây không phải runtime wiring evidence | Capture success/failure, latency, tokens/cost và versions ở call lifecycle; request/attempt IDs dedupe retry | coverage success/failure/cancel/retry; trace completeness | request thật và counter đối chiếu; no request không là zero; failure/cancel không bị biến success |
+| P3.3 Derived statistics rebuild | PARTIAL — IMPLEMENTED EMA | router | `model_profile.rs:335-385`; `health.rs:272-310` | EXTEND rebuild EMA và aggregates từ raw facts, giữ breaker độc lập | latency/error/invalid-tool-arg EMA, success/repair/escalation rates, cost averages | replay raw events tái tạo stats cùng config/version; EMA không là source of truth duy nhất |
+| P3.4 Identity + sample confidence | TODO | router | `model_profile.rs:119-151,237-243` key hiện là model_id, có sample_count | EXTEND provider, model_id, model_revision_if_available, endpoint/profile, agent_version, tool_schema_version, time_window; revision thiếu ghi UNKNOWN | sample_count từng metric; staleness; stats_confidence | không gộp provider/revision/profile khác; n thấp → LOW + conservative fallback; minimum n/staleness pin trong config |
+| P3.5 Tool-arg denominator và unknown | PARTIAL — IMPLEMENTED counters | router + execution | `model_profile.rs:105-116,140-145,370-374` success arm tăng tool sample | Kiểm actual tool emission/arg rejection ở runtime; không suy mọi response thành tool call; tách policy deny khỏi malformed arg | invalid calls/eligible actual emissions; missing samples | canary no-tool/success/invalid/denied/failed; 0 có mẫu số, None không coerced 0; acceptance run thực |
 
-**Exit gate:** cùng một task cho ≥ 2 model → telemetry phân biệt được chúng.
+**Raw facts tối thiểu:** model, provider, model revision nếu có, endpoint/profile,
+task class, workflow, effort, latency, input/output/cached tokens nếu có, cost,
+success/failure, provider error, invalid tool argument, retry, timestamp,
+agent version, tool schema version, prompt/contract version nếu khả thi. Token/
+cost chưa biết là nullable với availability reason; không gán 0. Facts không
+chứa secrets hoặc private reasoning. Raw event có identity + request/attempt ID;
+EMA α/window/rebuild version thuộc config. Không chỉ persist EMA.
 
----
-
-### Phase 4 — Routing AUTO
-
-| Mục | STATUS | EVIDENCE | CHANGE | METRIC | GATE |
-|---|---|---|---|---|---|
-| P4.1 AUTO là chế độ mặc định | TODO | `reasoning_effort` hiện chỉ là **validate**, không *chọn* ([`request.rs:60-67`](../../services/router/wind-model/src/domain/request.rs#L60-L67); field khai ở [`:31`](../../services/router/wind-model/src/domain/request.rs#L31)) | Chọn effort/model theo tín hiệu P3 | Task phức tạp → model mạnh | **Không đổi** khi thiếu tín hiệu |
-| P4.2 Cost-aware | TODO | Có cost accounting | Ngân sách theo task class | $/task ≤ baseline | Không vượt |
-| P4.3 Fallback chain | TODO | Đã có | Kiểm chuỗi còn đúng | Failover không mất task | Tất cả node fail → fail rõ ràng |
-| P4.4 A/B AUTO vs manual | TODO | — | Cùng bộ task | Δ quality, Δ cost | Báo cáo **cả hai** |
-
-**Điều khoản:** AUTO **không** được phép trả về kết quả kém hơn chỉ vì tiết kiệm
-tiền. Số liệu phải có cả quality lẫn cost.
-
-**Exit gate:** A/B có số, không có tuyên bố suông.
+**Exit gate:** cùng task/điều kiện trên ít nhất hai model cho trace phân biệt,
+durable raw facts đối chiếu request, replay stats và low-sample fallback pass.
+Observability value được đo riêng, không cần ép telemetry làm solved rate tăng.
 
 ---
 
-### Phase 5 — Context & loop
+### Phase 4 — AUTO Control Plane
 
-| Mục | STATUS | EVIDENCE | CHANGE | METRIC | GATE |
-|---|---|---|---|---|---|
-| P5.1 Đo context cost | TODO | `context_economics_probe.rs` đã có | Mở rộng thay vì viết mới | token/turn | — |
-| P5.2 Cắt context thừa | TODO | 28 tool đã index | Theo telemetry | Δ token/turn | Không tăng fail |
-| P5.3 Loop nudge | TODO | `loop_nudge_lets_the_model_recover` | Dùng tín hiệu P3 | Số nudge/turn | Nudge không thành vòng lặp |
-| P5.4 Dedupe lặp | TODO | `duplicate_read_is_suppressed_and_reported` | Giữ, đo lại | Read trùng giảm | Không giấu read |
+AUTO chọn workflow, effort, model, tool strategy, context strategy, parallelism
+và escalation behavior. Dùng recommendation P2, telemetry P3; deterministic
+runtime/policy/verification vẫn quyết định action. Laya/Jev nếu được dùng là
+vai trò consumer/recommender của control plane, **mapping implementation
+hiện tại UNKNOWN / NOT_VERIFIED**, không dựng authority thứ hai theo tên gọi.
 
-**Exit gate:** A/B trên ≥ 30 task, báo cả quality lẫn token.
+| Mục | STATUS | OWNER | EVIDENCE | CHANGE | METRIC | GATE |
+|---|---|---|---|---|---|---|
+| P4.1 Workflow selection | TODO | runtime + agent | P2 typed recommendation; chưa triển khai AUTO path được chứng nhận | EXTEND bounded workflow choice, fallback manual | solved/VALID theo workflow; selection errors | shadow agreement/calibration và manual fallback; invariants giữ |
+| P4.2 Effort selection | TODO | router + agent | `request.rs:31,60-67` validate effort | EXTEND chọn effort theo observed task-model results/budget | quality/cost/latency theo effort | uncertainty/thiếu sample → conservative manual; không suy validate là chọn |
+| P4.3 Model selection | TODO | router | `health.rs:272-310`, `model_profile.rs:129-180` | EXTEND observed utility, giữ breaker/fallback chain | expected vs observed success, cost, latency, risk | identity/sample gate P3; toàn chain fail → explicit failure, không mất task |
+| P4.4 Tool routing | TODO | runtime + execution | P2.6 + `tools/pipeline/execution.rs:301-311` | Consume bounded recommendation; executor tạo args; policy check cuối | 8 tool metrics P2.6 | OFF/ON/manual arms; không auto-grant, không bypass deny |
+| P4.5 Context strategy | TODO | context + intelligence | `runtime_builder.rs:241-289` index/planner | EXTEND strategy từ metrics P5, giữ engine | tokens/task, refresh/churn, quality | A/B không stale context sau mutation; fallback có evidence |
+| P4.6 Parallelism + escalation | PROPOSAL | runtime; USER cho delegation changes | `delegation/runtime.rs:507-515` child cap | Recommend bounded parallelism và escalation/retry/repair budget, giữ scheduler authority | cost, occupancy, conflicts, repairs, escalation | USER cho phép trước thay delegation semantics/source/tests/gates; cancellation/budget gates pass |
+| P4.7 Cost-aware utility | TODO | router + evaluation | P1/P3 cung cấp observed facts | ExpectedUtility = expected_success - λ*cost - μ*latency - ρ*failure_risk; công thức là concept, weights/budget pin trước run | utility calibration; cost/solved; maintenance overhead | select based on observed task-model performance, not model prestige/tier alone; complexity chỉ feature; cheap-first là preference |
+| P4.8 AUTO vs manual benchmark | TODO | evaluation + runtime | baseline agent P1 còn UNKNOWN | AUTO_SHADOW → AUTO_OPT_IN → A/B → AUTO_DEFAULT; log P2.7 fields và resolved choices | quality/cost/latency/tool errors; rollout rollback time | shadow không điều khiển; opt-in sau shadow evaluation; default chỉ sau Pareto/non-inferiority gate P2 và safety acceptance, có rollback manual |
+
+Không hard-code HIGH_COMPLEXITY → expensive_model. Escalation dựa observed
+failure/risk/verification và budget, không dựa prestige. Threshold, minimum
+sample, fallback và promotion criteria phải có config version trước run.
+**Exit gate:** AUTO vs manual report đầy đủ + shadow/opt-in/A/B evidence;
+thiếu evidence hoặc fail → giữ manual, không promote AUTO_DEFAULT.
+
+---
+
+### Phase 5 — Context & Agent Loop
+
+| Mục | STATUS | OWNER | EVIDENCE | CHANGE | METRIC | GATE |
+|---|---|---|---|---|---|---|
+| P5.1 Đo context cost | TODO | context + agent | `runtime_builder.rs:241-289`; probe acceptance NOT_VERIFIED | Mở rộng thay vì viết mới | context tokens/task và context tokens/solved task | A/B quality non-inferior theo config P2; denominator đầy đủ |
+| P5.2 Cắt context thừa | TODO | context + agent | `runtime_builder.rs:241-289` có index/planner | Theo telemetry | Δ tokens/task và tokens/solved task | Không tăng fail |
+| P5.3 Loop nudge | TODO | context + agent | `complete.rs:180-218` có repair path; nudge test NOT_VERIFIED | Dùng tín hiệu P3 | Số nudge/turn | Nudge không thành vòng lặp |
+| P5.4 Dedupe lặp | TODO | context + agent | Index reuse `runtime_builder.rs:247-250`; dedupe acceptance NOT_VERIFIED | Giữ, đo lại | Read trùng giảm | Không giấu read |
+
+Giữ Context Engine, không rewrite. Đo thêm **duplicate read rate**, **context
+refresh after mutation** (lag và fresh-read coverage), **working-set churn**.
+`useful_context_ratio = context later referenced/acted upon / retrieved context`
+là **EXPERIMENTAL** nếu attribution không đáng tin; ghi unavailable, không ép
+metric. Mọi optimization A/B, cùng task/identity/threshold trước run.
+
+**Exit gate:** report quality/tokens/tool errors với raw counts và uncertainty;
+minimum task/run count theo config, không dùng ≥30 như chứng minh thống kê;
+freshness/verification invariants pass, no benefit → giữ behavior baseline.
 
 ---
 
 ### Phase 6 — Delegation
 
-> **WIP của người dùng. Không đụng.** Ghi vào roadmap để thấy vị trí, không phải
+> **OWNER: USER — WIP của người dùng. Không đụng.** Ghi vào roadmap để thấy vị trí, không phải
 > để nhận việc.
 
-| Mục | STATUS | EVIDENCE | CHANGE | METRIC | GATE |
-|---|---|---|---|---|---|
-| P6.1 Join semantics | **WIP — user** | 7 fail, target chạy 480,58s | *Không sửa* | — | Chủ sở hữu quyết định |
-| P6.2 Tách khỏi gate chính | TODO | 480s mỗi lần chạy | Tách hoặc chấp nhận | Thời gian gate | Gate không tốn 8 phút vì test biết trước đỏ |
-| P6.3 Budget cap | **DONE** | `max_children_per_parent: 8`, kiểm thật tại `runtime.rs:507-515` | Không làm gì | — | Đã enforce, không phải config |
+| Mục | STATUS | OWNER | EVIDENCE | CHANGE | METRIC | GATE |
+|---|---|---|---|---|---|---|
+| P6.1 Join semantics | **WIP — user** | USER | `FAILURE_TAXONOMY.md:128-141`: 7 fail lịch sử, 480,58s | *Không sửa; inspect/report* | lịch sử 7 fail, hiện tại NOT_VERIFIED | Chủ sở hữu quyết định |
+| P6.2 Tách khỏi gate chính | **PROPOSAL** | USER | 480,58s lịch sử; không claim mọi run | Tách hoặc chấp nhận | Thời gian gate | Chỉ USER chốt proposal và đổi test/CI gate; không hạ safety coverage |
+| P6.3 Budget cap | **IMPLEMENTED; acceptance NOT_VERIFIED** | USER | `delegation/runtime.rs:507-515` enforce cap; default 8 NOT_VERIFIED | PRESERVE; inspect/benchmark | số refused/accepted đúng boundary cần đo | implementation có; test/gate thật + USER acceptance trước DONE |
 
-**Exit gate:** **không tự đặt.** Chờ chủ sở hữu.
+Agent được **inspect / benchmark / report / propose**. Agent không sửa
+delegation source, delegation tests, semantics hoặc gate nếu chưa có instruction
+rõ từ USER. P6.2 là proposal, không giao cho roadmap executor tự làm.
+**Exit gate:** USER quyết định; không tự đặt gate mới cho delegation.
 
 ---
 
-### Phase 7 — Parity Codex / Claude
+### Phase 7 — Parity Protocol
 
-| Mục | STATUS | EVIDENCE | CHANGE | METRIC | GATE |
-|---|---|---|---|---|---|
-| P7.1 Chạy cùng bộ task | TODO | Cần `X` từ P1.5 | Cùng harness | Hai cột đối chiếu | Cùng task, cùng dataset sha |
-| P7.2 Bóc sai khác | TODO | — | Phân loại FAIL theo `FAILURE_TAXONOMY.md` | Mỗi FAIL có nhóm | 0 fail không phân loại |
-| P7.3 Đo đánh đổi | TODO | — | Quality / cost / latency | 3 trục | Không tối ưu 1 trục giữ 2 trục |
+Ba mode độc lập, không gộp thành một tuyên bố parity:
 
-**Exit gate:** bảng đối chiếu có 3 trục, mọi FAIL đã phân loại.
+| Mode | Comparison | Mục tiêu / giới hạn |
+|---|---|---|
+| A — Harness comparison | WindAgent + Model X vs competitor CLI + cùng model/provider nếu hỗ trợ | Đo orchestration/harness; không match được model/settings → NOT_COMPARABLE cho A |
+| B — Product comparison | WindAgent + cheap model vs Codex CLI + frontier/default coding model vs Claude CLI + frontier/default coding model | Kết quả người dùng; ghi model/settings thực của mỗi arm, không suy là harness parity |
+| C — Cost-normalized comparison | Solved dưới budget/task, solved/$1, fixed wall time, cost/solved task | Budget ví dụ $0.05/task và $0.10/task chỉ là candidate thresholds; owner pin trong config trước run |
+
+| Mục | STATUS | OWNER | EVIDENCE | CHANGE | METRIC | GATE |
+|---|---|---|---|---|---|---|
+| P7.1 Chạy cùng bộ task theo mode | TODO | evaluation | P1 baseline agent UNKNOWN; P1 dataset/holdout contract | EXTEND runners cho A/B/C và run manifest | solved/VALID count/rate từng arm/mode; excluded counts | cùng dataset/task SHA, target repo và oracle; khác điều kiện ảnh hưởng kết quả → NOT_COMPARABLE hoặc giới hạn explicit |
+| P7.2 Bóc sai khác | TODO | evaluation | `FAILURE_TAXONOMY.md:51-72` là taxonomy software, không đủ agent failures | EXTEND agent failure taxonomy + mapping primary/secondary tags | model/tool/context/verification/external/harness fail counts | mỗi fail có primary hoặc explicit UNKNOWN; secondary overlap; không gán external fail vào model |
+| P7.3 Đo đánh đổi và uncertainty | TODO | evaluation | Proposal; chưa có competitor run evidence | Report raw counts/rates, run variance, median cost/latency nếu phù hợp và uncertainty | quality/cost/latency theo mode; paired delta/interval | config/statistical method preregistered, budget và equivalence đạt; dataset nhỏ ghi PRELIMINARY, không PARITY |
+
+**Pinned run manifest bắt buộc:** dataset SHA, task IDs, target repo SHA,
+agent SHA/version, model, provider, context limit, effort/reasoning settings,
+timeout, cost/token ceiling, retry allowance, network policy, filesystem policy,
+tool permissions, CPU/RAM nếu ảnh hưởng, oracle version, harness version,
+run count, random seed nếu có, timestamp. Unknown revision hoặc setting được
+ghi UNKNOWN với impact; không claim environment tương đương nếu chưa chứng minh.
+Ghi config digest, arm/cohort và execution traces; không gom r1/c1 âm thầm.
+
+**Statistical discipline:** binary solved/failed phải có raw numerator/denominator
+và rate. Run lặp báo variance và task IDs đỏ, không chỉ equal score. Báo interval/
+uncertainty theo method trước run; repeated runs của cùng task không coi là task
+độc lập mới. N ≥ 30 là coverage floor có thể cấu hình, không bảo đảm statistical
+power. Không kết luận mạnh từ 1/10 vs 2/10. Dataset nhỏ/interval quá rộng →
+PRELIMINARY / INCONCLUSIVE; report cả missing/blocked và sensitivity nếu cần.
+
+**Exit gate:** đủ manifest/equivalence + report ba trục theo từng mode, mọi fail
+có primary/UNKNOWN, uncertainty được công bố. Chỉ dùng PARITY trong mode đã
+đạt acceptance criteria đăng ký trước; không suy parity sản phẩm từ mode A/C.
 
 ---
 
@@ -282,30 +448,105 @@ tiền. Số liệu phải có cả quality lẫn cost.
 | Tắt fail-closed cho xanh | 25 fail biến mất sau một dòng config | `FAILURE_TAXONOMY.md` §4.2 liệt kê 3 lựa chọn kèm đánh đổi |
 | Đo lại đường production | Tuyên bố "đã sẵn sàng" không kèm số | Chỉ nói *đã wired* / *chưa chứng nhận* |
 | Registry thứ hai | Capability lạ xuất hiện ngoài `CAPABILITY.toml` | Gate catalog |
-| Tối ưu trên tập thử quá nhỏ | Kết luận từ 10 task | ≥ 30 task, median 3 lần chạy |
+| Tối ưu trên tập thử quá nhỏ | Kết luận từ 10 task | Raw counts, repeat variance và interval; sample/run plan trước run |
 | Benchmark harness hỏng | Oracle < 100% | **Oracle phải xanh trước** |
-| Gate đỏ vì WIP | `delegation_join_production` 480s | P6.2 tách khỏi gate |
+| Gate đỏ vì WIP | `delegation_join_production` 480s | P6.2 chỉ là proposal, USER chốt |
 
 ---
 
 ## 4. Definition of Done
 
-Một mục chỉ **DONE** khi có đủ 5 trường:
+Một item DONE phải có **STATUS / OWNER / EVIDENCE / CHANGE / METRIC / GATE**.
 
-- [ ] **STATUS** — trạng thái thật, không phải trạng thái mong muốn
-- [ ] **EVIDENCE** — `file:line` đã mở đọc, hoặc số + phương pháp đo
-- [ ] **CHANGE** — đã sửa gì, ở đâu
-- [ ] **METRIC** — đo trước / sau bao nhiêu
-- [ ] **GATE** — điều gì xanh mới coi là xong
+- **IMPLEMENTED:** source tồn tại; không tự suy WIRED.
+- **WIRED:** có call path/runtime binding đã mở đọc; không tự suy TESTED.
+- **TESTED:** test/gate thực sự chạy với log, SHA/config/exit rõ; test file có
+  trong repo không đủ.
+- **ACCEPTANCE_PASS:** metric/gate của item đạt trên đúng phạm vi đã đăng ký.
+- **PRODUCTION_READY:** acceptance, safety, durability, rollout/recovery và
+  operational evidence đầy đủ; WIRED không suy ra PRODUCTION_READY.
 
-Không có metric = không có đo = không có baseline = **không DONE**.
+DONE cần metric thu được, gate chạy thật và owner acceptance đúng phạm vi.
+BLOCKED_EXTERNAL không DONE; thiếu metric không DONE; implementation chưa wired
+không DONE cho wiring; wired chưa acceptance-tested không PRODUCTION_READY.
+TODO/PARTIAL/PROPOSAL có thể ghi UNKNOWN trong EVIDENCE nhưng phải có metric và
+gate tương lai cụ thể. Không dùng dấu “—” để thay yêu cầu nghiệm thu.
 
----
+## 5. NON-NEGOTIABLE INVARIANTS
 
-## 5. Điều tài liệu này không nói
+Các dòng sau là ràng buộc phải giữ/acceptance-test cho mọi extension, không phải
+tuyên bố tất cả đã PRODUCTION_READY. Decision Engine/AUTO không được bypass.
 
-- Không nói WindAgent "55–60% đúng". Không có mẫu số.
-- Không nói 305.036 dòng là nhiều hay ít — chỉ là **con số**, kèm phương pháp.
-- Không nói 25 fail sandbox là bug. Chúng là cờ deny **đang chạy đúng**.
-- Không nói Phase 1→7 là tiến độ có thể hứa. Đây là thứ tự phụ thuộc, không
-  phải lịch trình.
+| Invariant | Evidence implementation/contract đã mở đọc | Gate của extension |
+|---|---|---|
+| Outside-workspace hard deny | `policy/engine.rs:62-75`; `config/policy.toml:9` | không recommendation nào vượt workspace authority |
+| Sandbox unavailable fail-closed nếu policy yêu cầu | `policy/engine.rs:77-94`; `config/policy.toml:10` | unavailable + mutation bị deny; không tắt cờ để score xanh |
+| Destructive actions theo approval policy | `config/policy.toml:6-23`; authority `ARCHITECTURE.md:97-98` | model không cấp permission/approval; kiểm actual destructive paths trước production |
+| Mutation requires verification | `complete.rs:222-240` | effects không verification không COMPLETED; acceptance chạy thật |
+| Completion fail-closed | `complete.rs:199-240` | thiếu/failed verifier không success |
+| Tool effect receipts | `tools/pipeline/execution.rs:490-525` | effect/execution outcomes tách; unknown không retry mù; persistence gate cần chạy |
+| Cancellation semantics | `tools/pipeline/execution.rs:301-311`; `cancellation/durable.rs:40-76` | cancel request không đồng nghĩa process/provider đã dừng; race/cleanup acceptance |
+| Capability catalog single source of truth | `ARCHITECTURE.md:186-210,278-289` | CAPABILITY.toml → generated catalog; --check xanh; không registry thứ hai |
+| SQLite durability không bypass | `connection.rs:45-75` | raw/decision facts đi owner persistence port; crash/recovery gate, không thay bằng JSONL |
+
+Short paths: `policy/engine.rs` dưới `runtime/security/wind-security/src/`;
+`complete.rs`, `state.rs`, `cancellation/` dưới `agent/wind-agent/src/`;
+`model_profile.rs`, `health.rs` dưới `services/router/wind-model/src/routing/`;
+`request.rs` dưới `services/router/wind-model/src/domain/`;
+`runtime_builder.rs` dưới `runtime/wind-runtime/src/composition/`;
+`delegation/runtime.rs` dưới `runtime/wind-runtime/src/`;
+`connection.rs` dưới `infrastructure/platform/wind-platform/src/database/`;
+`tools/pipeline/execution.rs` dưới `infrastructure/adapters/wind-adapters/src/`;
+`run_bench.py` dưới `evaluation/bench/`;
+`tasks/mod.rs` dưới `evaluation/wind-evaluation/src/`.
+
+## 6. Architecture Decision Boundaries
+
+| Loại | Quyền thay đổi |
+|---|---|
+| Existing invariant | PRESERVE; chỉ thay khi ADR/evidence và owner authorization phù hợp; không suy layout mới đẹp hơn là lý do rewrite |
+| Proposed extension | Bounded work theo phase, dùng foundation hiện hữu, owner và metric/gate rõ; chưa claim architectural requirement |
+| Experimental | Benchmark/shadow, disabled khi thiếu evidence; Decision Engine = EXPERIMENTAL → EXTENSION nếu benchmark pass |
+
+AUTO control plane cũng là extension có rollout evidence; telemetry extension
+có observability value riêng. Việc thiếu routing quality không cho phép bỏ
+breaker/security/catalog/SQLite. Review này chỉ sửa Markdown và generated HTML,
+không sửa production, tests, CI, schema hoặc delegation.
+
+## 7. Stop / Kill Criteria
+
+Mọi experiment/subsystem mới và extension đáng kể có stop rule. Config trước
+run phải khai N valid tasks, run/sample plan, benefit/overhead/complexity budgets,
+time/cost limit và người chốt. Nếu config chưa đủ hoặc evidence không đủ,
+không promote; dừng campaign theo budget, ghi INCONCLUSIVE.
+
+| Experiment / extension | Stop / kill condition | Quyết định |
+|---|---|---|
+| Decision Engine + Tool Routing (P2) | Sau ≥N VALID theo config: quality không tăng, cost không giảm, tool errors không giảm, complexity/maintenance tăng vượt budget; hoặc bất kỳ invariant violation | giữ disabled hoặc REMOVE experiment qua owner decision; không giữ vì sunk cost; thiếu power là INCONCLUSIVE, không claim no effect |
+| Benchmark Foundation extension (P1) | Leakage, behavioral oracle không lành, coverage/runner identity không đầy đủ, harness failures quá budget | stop scoring/paid calls, sửa harness/admission trước; PRESERVE evaluator/loader, không quay sang rewrite |
+| Telemetry extension (P3) | Missing events/identity không thể reconcile, privacy/durability violation hoặc overhead vượt budget | stop routing use; sửa instrumentation; giữ observability nếu completeness/rebuild/diagnostic value đạt dù solved score không tăng |
+| AUTO control plane (P4) | Non-inferiority/utility hoặc safety gate fail, low confidence/stale stats, budget exceeded | rollback manual; không AUTO_DEFAULT; đánh giá từng selection strategy riêng |
+| Context/loop experiments (P5) | Không lợi ích theo A/B, freshness/quality regression hoặc attribution không đáng tin | revert optimization; useful_context_ratio experimental/unavailable; giữ Context Engine |
+| Delegation proposals (P6) | Điều kiện do USER quyết định | agent chỉ report/propose; không sửa gate/semantics |
+| Parity campaign extension (P7) | Không match environment/mode, holdout contamination, uncertainty không đủ hoặc hết budget | NOT_COMPARABLE / PRELIMINARY / INCONCLUSIVE; không claim PARITY |
+
+## 8. Remaining UNKNOWN và giới hạn
+
+- Baseline năng lực agent X và actual provider/runtime calls: chưa được review
+  này đo; software pass rate không thay thế được.
+- Production wiring/raw durability của model profile; full composite identity,
+  tool emission denominator và rebuild từ raw events chưa acceptance-tested.
+- Behavioral oracle, end-to-end holdout isolation, dataset đại diện và CI run
+  artifact của benchmark tiers chưa chứng nhận.
+- Cause S7/context probe, cause adapters failure và delegation join hiện tại
+  chưa xác nhận; USER giữ ownership delegation.
+- Snapshot worktree/SHA giữa CURRENT_STATE/BASELINE và “P0 đóng” header cũ
+  chưa reconcile. Các record P0 là lịch sử; không claim toàn checkout xanh.
+- ADR-022 còn wording output/5 trường và các số stale; cần owner cập nhật
+  governance record, review này không sửa ADR ngoài scope đã cho phép.
+- Laya/Jev mapping, competitor model/settings và environment equivalence chưa
+  verified. Không có evidence parity campaign ở review này.
+
+Roadmap không hứa lịch Phase 1→7, không suy readiness từ số LOC hoặc deny đúng.
+Kết quả review: **ROADMAP_READY_WITH_KNOWN_GAPS** — dùng để thực thi evidence →
+experiment → measurement → decision → promotion; không phải production verdict.
