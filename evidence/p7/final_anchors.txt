@@ -1,0 +1,70 @@
+evaluation\bench\README.md:6 -> run_bench.py:252-252: # --------------------------------------------------------------------------
+evaluation\bench\RUNNER.md:40 -> run_bench.py:1601-1616: continue
+evaluation\bench\RUNNER.md:42 -> run_bench.py:1693-1694: f"the agent command was invoked {result['provider_invocations']} time(s) but "
+evaluation\bench\RUNNER.md:88 -> run_bench.py:1539-1546: # should not stay invisible until the day it is actually used.
+evaluation\bench\RUNNER.md:113 -> run_bench.py:1596-1599: "outcome": "ERROR",
+evaluation\bench\RUNNER.md:120 -> run_bench.py:1663-1671: population_size = len(entries)
+evaluation\bench\RUNNER.md:167 -> run_bench.py:1663-1698: population_size = len(entries)
+evaluation\bench\RUNNER.md:176 -> run_bench.py:1713-1821: result["executed"] = True
+evaluation\bench\RUNNER.md:246 -> run_bench.py:1566-1566: errors = 0
+evaluation\bench\RUNNER.md:266 -> run_bench.py:1588-1588: )
+evaluation\bench\RUNNER.md:278 -> run_bench.py:2621-2621: "AGENT_ERRORED": EXIT_AGENT_FAILED,
+evaluation\bench\RUNNER.md:283 -> run_bench.py:1579-1579: input=json.dumps(payload),
+evaluation\bench\RUNNER.md:289 -> run_bench.py:2111-2111: f"provider calls    : {agent['provider_calls_made']} completed"
+evaluation\bench\RUNNER.md:397 -> run_bench.py:50-50: import tomllib
+evaluation\bench\RUNNER.md:645 -> run_bench.py:1824-1824: problems.append(
+evaluation\bench\RUNNER.md:653 -> run_bench.py:1826-1832: f"measured an agent must say which parity comparison it serves (A harness, "
+evaluation\bench\RUNNER.md:653 -> run_bench.py:1844-1854: # known, which is the only definition of a holdout that is worth nothing.
+evaluation\bench\runner\adapters_runner.py:8 -> run_bench.py:1551-1588: return result
+evaluation\bench\runner\adapters_runner.py:16 -> run_bench.py:1694-1695: f"produced 0 usable verdicts; no score is emitted because nothing was measured"
+evaluation\bench\runner\adapters_runner.py:30 -> run_bench.py:1575-1599: result["provider_invocations"] += 1
+evaluation\bench\runner\adapters_runner.py:41 -> run_bench.py:1588-1588: )
+evaluation\bench\runner\adapters_runner.py:86 -> run_bench.py:1566-1566: errors = 0
+evaluation\bench\runner\adapters_runner.py:108 -> run_bench.py:1579-1579: input=json.dumps(payload),
+evaluation\bench\runner\adapters_runner.py:230 -> run_bench.py:270-270: task_dirs = sorted(p.parent for p in tasks_dir.glob("*/task.toml"))
+evaluation\bench\runner\adapters_runner.py:358 -> run_bench.py:1566-1566: errors = 0
+evaluation\bench\runner\adapters_runner.py:661 -> run_bench.py:1596-1599: "outcome": "ERROR",
+evaluation\bench\runner\adapters_runner.py:682 -> run_bench.py:2106-2113: f"coherence rate    : {oracle['rate']}",
+evaluation\bench\runner\adapters_runner.py:719 -> run_bench.py:1588-1588: )
+evaluation\bench\runner\adapters_runner.py:735 -> run_bench.py:1588-1588: )
+evaluation\bench\runner\agent_runner.py:46 -> run_bench.py:1561-1588: )
+evaluation\bench\runner\check_admission_contract.py:548 -> run_bench.py:2212-2214: # possible to pick the threshold after seeing the score, which is the one
+evaluation\bench\runner\check_admission_contract.py:655 -> run_bench.py:2212-2214: # possible to pick the threshold after seeing the score, which is the one
+evaluation\bench\runner\check_agent_contract.py:14 -> run_bench.py:1281-1281: "E3.no_compensation",
+evaluation\bench\runner\check_citations.py:24 -> run_bench.py:180-180: # ------------------------------------------
+evaluation\bench\runner\check_citations.py:25 -> run_bench.py:175-175: # exactly, and pretending otherwise would be a lie about the arithmetic: this
+evaluation\bench\runner\check_citations.py:26 -> run_bench.py:180-218: # ------------------------------------------
+evaluation\bench\runner\check_citations.py:27 -> run_bench.py:180-218: # ------------------------------------------
+evaluation\bench\runner\check_citations.py:120 -> run_bench.py:180-180: # ------------------------------------------
+evaluation\bench\runner\check_harness_contract.py:117 -> run_bench.py:626-630: A green result here is a precondition for trusting an agent score, not a
+evaluation\bench\runner\check_manifest_contract.py:67 -> run_bench.py:2236-2236: help="baseline JSON whose pinned run manifest this run is checked for comparability against. Wri
+evaluation\bench\runner\check_run_agreement.py:8 -> run_bench.py:1824-1824: problems.append(
+evaluation\bench\runner\check_runtime_runner.py:395 -> run_bench.py:1575-1585: result["provider_invocations"] += 1
+evaluation\bench\runner\check_runtime_runner.py:793 -> run_bench.py:1994-2012: within = (
+evaluation\bench\runner\check_split_contract.py:16 -> run_bench.py:1844-1854: # known, which is the only definition of a holdout that is worth nothing.
+evaluation\bench\runner\check_split_contract.py:372 -> run_bench.py:626-630: A green result here is a precondition for trusting an agent score, not a
+evaluation\bench\runner\check_split_contract.py:406 -> run_bench.py:575-575: "ok": bool(ok),
+evaluation\bench\runner\check_split_contract.py:539 -> run_bench.py:209-216: # the process had never executed: a run that started on one build recorded the
+evaluation\bench\runner\runtime_runner.py:65 -> run_bench.py:1617-1630: # Carry the runner's own description of what it measured. Without this
+evaluation\bench\runner\runtime_runner.py:69 -> run_bench.py:1579-1579: input=json.dumps(payload),
+evaluation\bench\runner\runtime_runner.py:70 -> run_bench.py:1588-1588: )
+evaluation\bench\runner\runtime_runner.py:75 -> run_bench.py:1564-1564: result["status"] = "RAN"
+evaluation\bench\runner\runtime_runner.py:77 -> run_bench.py:1582-1582: timeout=600,
+evaluation\bench\runner\runtime_runner.py:96 -> run_bench.py:1566-1566: errors = 0
+evaluation\bench\runner\runtime_runner.py:101 -> run_bench.py:1575-1585: result["provider_invocations"] += 1
+evaluation\bench\runner\runtime_runner.py:103 -> run_bench.py:1673-1686: #
+evaluation\bench\runner\runtime_runner.py:149 -> run_bench.py:1561-1567: )
+evaluation\bench\runner\runtime_runner.py:180 -> run_bench.py:204-204: # The harness's own hash, taken when this module is imported -- i.e. the code
+evaluation\bench\runner\runtime_runner.py:722 -> run_bench.py:1994-2012: within = (
+docs\roadmap\CURRENT_STATE.md:216 -> run_bench.py:1588-1588: )
+docs\roadmap\WIND_AGENT_V2.md:80 -> run_bench.py:252-257: # --------------------------------------------------------------------------
+docs\roadmap\WIND_AGENT_V2.md:93 -> run_bench.py:252-257: # --------------------------------------------------------------------------
+docs\roadmap\WIND_AGENT_V2.md:94 -> run_bench.py:1844-1854: # known, which is the only definition of a holdout that is worth nothing.
+docs\roadmap\WIND_AGENT_V2.md:96 -> run_bench.py:610-617: elif isinstance(obj, list):
+docs\roadmap\WIND_AGENT_V2.md:209 -> run_bench.py:252-265: # --------------------------------------------------------------------------
+docs\roadmap\WIND_AGENT_V2.md:214 -> run_bench.py:252-286: # --------------------------------------------------------------------------
+docs\roadmap\WIND_AGENT_V2.md:216 -> run_bench.py:610-617: elif isinstance(obj, list):
+docs\roadmap\WIND_AGENT_V2.md:259 -> run_bench.py:1596-1599: "outcome": "ERROR",
+
+scanned 67 run_bench.py citation(s) across the repo
+ok: every run_bench.py anchor lands on real code (meaning still needs a human read)

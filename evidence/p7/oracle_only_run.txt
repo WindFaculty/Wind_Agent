@@ -1,0 +1,80 @@
+[bench] loaded 33 task(s) from D:\code_ca_nhan\WindAgent\.claude\worktrees\wf_e4b126ad-c22-6\evaluation\tasks
+[bench] crate index: 44 crate(s) resolved
+[bench] oracle WA01-ADAPTER-01: gate 7/7 advisory 1/1 -> ok
+[bench] oracle WA05-ARBITRATION-01: gate 7/7 advisory 1/1 -> ok
+[bench] oracle WA07-BROWSER-01: gate 7/7 advisory 1/1 -> ok
+[bench] oracle WA06-CAPTURE-01: gate 7/7 advisory 1/1 -> ok
+[bench] oracle WA01-CLI-01: gate 7/7 advisory 1/1 -> ok
+[bench] oracle WA06-CODEINTEL-01: gate 7/7 advisory 1/1 -> ok
+[bench] oracle WA10-COMPACTION-01: gate 9/9 advisory 1/1 -> ok
+[bench] oracle WA03-DESKTOP-01: gate 7/7 advisory 2/2 -> ok
+[bench] oracle WA09-EVOLUTION-01: gate 8/8 advisory 0/0 -> ok
+[bench] oracle WA01-HOST-01: gate 7/7 advisory 2/2 -> ok
+[bench] oracle WA09-ISOLATION-01: gate 8/8 advisory 2/2 -> ok
+[bench] oracle WA01-KERNEL-01: gate 7/7 advisory 1/1 -> ok
+[bench] oracle WA04-LEASE-01: gate 8/8 advisory 2/2 -> ok
+[bench] oracle WA01-MCP-01: gate 7/7 advisory 1/1 -> ok
+[bench] oracle WA08-MEMORY-01: gate 9/9 advisory 3/3 -> ok
+[bench] oracle WA01-MODEL-01: gate 7/7 advisory 1/1 -> ok
+[bench] oracle WA09-PROMOTION-01: gate 7/7 advisory 2/2 -> ok
+[bench] oracle WA01-PROTOCOL-01: gate 7/7 advisory 1/1 -> ok
+[bench] oracle WA07-RESEARCH-01: gate 9/9 advisory 3/3 -> ok
+[bench] oracle WA10-RESTORE-01: gate 8/8 advisory 2/2 -> ok
+[bench] oracle WA01-ROUTER-01: gate 8/8 advisory 1/1 -> ok
+[bench] oracle WA09-SANDBOX-01: gate 7/7 advisory 2/2 -> ok
+[bench] oracle WA01-SDK-01: gate 7/7 advisory 1/1 -> ok
+[bench] oracle WA08-SECURITY-01: gate 9/9 advisory 2/2 -> ok
+[bench] oracle WA01-SESSION-01: gate 8/8 advisory 1/1 -> ok
+[bench] oracle WA08-SKILLS-01: gate 7/7 advisory 7/7 -> ok
+[bench] oracle WA10-SOAK-01: gate 7/7 advisory 1/1 -> ok
+[bench] oracle WA01-STORAGE-01: gate 8/8 advisory 2/2 -> ok
+[bench] oracle WA01-TOOLING-01: gate 7/7 advisory 1/1 -> ok
+[bench] oracle WA07-UNITY-01: gate 15/15 advisory 0/0 -> ok
+[bench] oracle WA07-UNREAL-01: gate 7/7 advisory 0/0 -> ok
+[bench] oracle WA09-UPGRADE-01: gate 8/8 advisory 1/1 -> ok
+[bench] oracle WA01-WORKSPACE-01: gate 7/7 advisory 2/2 -> ok
+[bench] agent suite: status=NOT_RUN provider_calls=0 score=None
+
+=== WindAgent benchmark harness ===
+run_id        : 0ec1508b-0ce7-4411-9a14-1c5a9b4f8cc7
+started_at    : 2026-10-04T21:14:11+00:00  (UTC)
+finished_at   : 2026-10-04T21:14:11+00:00  (UTC)
+duration_ms   : 42
+harness       : windagent-bench 1.0.0  sha256=sha256:6f43088664c79091...
+git           : commit=b11dfc9438628674166beff868ec146686dec9ce dirty=True
+host          : Windows-11-10.0.26300-SP0 / python 3.12.10
+
+--- STAGE 1 LOAD -------------------------------------------------
+tasks_loaded      : 33
+task_ids          : WA01-ADAPTER-01, WA05-ARBITRATION-01, WA07-BROWSER-01, WA06-CAPTURE-01, WA01-CLI-01, WA06-CODEINTEL-01, WA10-COMPACTION-01, WA03-DESKTOP-01, WA09-EVOLUTION-01, WA01-HOST-01, WA09-ISOLATION-01, WA01-KERNEL-01, WA04-LEASE-01, WA01-MCP-01, WA08-MEMORY-01, WA01-MODEL-01, WA09-PROMOTION-01, WA01-PROTOCOL-01, WA07-RESEARCH-01, WA10-RESTORE-01, WA01-ROUTER-01, WA09-SANDBOX-01, WA01-SDK-01, WA08-SECURITY-01, WA01-SESSION-01, WA08-SKILLS-01, WA10-SOAK-01, WA01-STORAGE-01, WA01-TOOLING-01, WA07-UNITY-01, WA07-UNREAL-01, WA09-UPGRADE-01, WA01-WORKSPACE-01
+task_set_digest   : sha256:1c564e46f9ad5fc59cb417b419f19bf4f87e47a2a36cdd17f2b133f4e5acf653
+
+--- SPLIT PIN (P1.2) ----------------------------------------------
+pinned_at         : 2026-10-04T21:14:11+00:00
+vocabulary owner  : evaluation/wind-evaluation/src/tasks/mod.rs
+split DEVELOPMENT : 16 task(s)  digest=sha256:a226ec64a43e664c...  ids=WA01-ADAPTER-01,WA01-HOST-01,WA01-KERNEL-01,WA01-PROTOCOL-01,WA01-STORAGE-01,WA01-TOOLING-01,WA03-DESKTOP-01,WA06-CAPTURE-01,WA06-CODEINTEL-01,WA07-RESEARCH-01,WA07-UNREAL-01,WA08-SKILLS-01,WA09-EVOLUTION-01,WA09-SANDBOX-01,WA10-COMPACTION-01,WA10-SOAK-01
+split REGRESSION  : 10 task(s)  digest=sha256:09f98a4f329f43f0...  ids=WA01-CLI-01,WA01-MCP-01,WA01-ROUTER-01,WA01-WORKSPACE-01,WA05-ARBITRATION-01,WA07-BROWSER-01,WA08-SECURITY-01,WA09-PROMOTION-01,WA09-UPGRADE-01,WA10-RESTORE-01
+split HOLDOUT     : 7 task(s)  digest=sha256:c22687c3d94e1063...  ids=WA01-MODEL-01,WA01-SDK-01,WA01-SESSION-01,WA04-LEASE-01,WA07-UNITY-01,WA08-MEMORY-01,WA09-ISOLATION-01
+declared drift    : 3 entr(ies) RECORDED, not gated
+  ! declared drift: WA09-EVOLUTION-01 declares development=2 but the loaded population holds 16 DEVELOPMENT task(s); RECORDED, not gated
+  ! declared drift: WA09-EVOLUTION-01 declares regression=2 but the loaded population holds 10 REGRESSION task(s); RECORDED, not gated
+  ! declared drift: WA09-EVOLUTION-01 declares holdout=1 but the loaded population holds 7 HOLDOUT task(s); RECORDED, not gated
+
+--- STAGE 2 ORACLE SELF-TEST (model-free) -------------------------
+gate checks       : 255/255 passed  (failed 0)
+advisory checks   : 50/50 passed  (failed 0)
+coherence rate    : 1.0
+tasks coherent    : 33/33
+
+--- STAGE 3 AGENT SUITE ------------------------------------------
+status            : NOT_RUN
+provider calls    : 0 completed / 0 invoked
+coverage          : (none) of 0 task(s)
+score             : (none -- NOT a zero)
+score_kind        : (unlabelled by the runner)
+is a model?       : no score to misread
+reason            : no --agent-cmd supplied; this harness makes no provider call by design
+
+--- VERDICT ----------------------------------------------------
+ORACLE_ONLY: oracle coherence 1.0000 across 33 task(s); agent suite NOT_RUN (no --agent-cmd supplied; this harness makes no provider call by design) -- no agent score exists
+[bench] baseline -> D:\code_ca_nhan\WindAgent\.claude\worktrees\wf_e4b126ad-c22-6\evidence\p7\oracle_only_run.json

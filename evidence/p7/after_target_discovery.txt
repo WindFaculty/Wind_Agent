@@ -1,0 +1,21 @@
+[adapters-runner] skipping dead target 'ghost': its test source was deleted but ghost-0123456789abcdef.exe is still in deps; counting it would shift the task->target partition
+real target dir: not built (nothing to report; checks below use a fixture)
+
+fixture: 3 built target(s), 2 with a live source
+
+  [ok  ] live sources are kept -- got ['live_one', 'live_two']
+  [ok  ] a target whose .rs was deleted is dropped -- otherwise the partition shifts and X moves for no code change
+  [ok  ] count is 2, not 3 -- got 2
+  [ok  ] unresolvable repo_root keeps every target (fail-safe) -- got ['ghost', 'live_one', 'live_two']
+  [ok  ] fail-safe path really keeps 3 -- got 3
+
+staleness bound
+  [ok  ] src/ edit still marks a target stale -- scope=shared src/ + manifest bound=lib.rs
+  [ok  ] the target's own test edit marks it stale -- scope=own depfile bound=me.rs
+  [ok  ] a SIBLING test's newer mtime does NOT mark it stale -- scope=shared src/ + manifest bound=lib.rs exe=1999998000 bound=1999995000
+  [ok  ] an unreadable depfile falls back to the crate-wide bound (fail-safe) -- scope=crate-wide fallback (depfile unreadable) bound=lib.rs
+  [ok  ] an unreadable depfile yields None, not an empty list -- None means 'cannot tell'; [] would read as 'depends on nothing'
+  [ok  ] the depfile-less bound is never looser than the depfile bound -- per-target=1999995000 fallback=2000000000 (delta=5000; equal would mean the two bounds are unrelated)
+  [ok  ] a depfile naming no source of ours ALSO yields None, not [] -- both producers of 'cannot tell' must be pinned; pinning one leaves the other free to regress
+
+ok: the dead-target filter cannot reshape the measurement

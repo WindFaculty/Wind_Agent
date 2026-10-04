@@ -369,7 +369,7 @@ def check_refusals_fire(run_bench, work: Path) -> None:
         check(f"{label} is refused", refused, detail[:150])
 
     # R3 -- duplicate task_id. Shown in the direction that matters: the oracle
-    # check U1 (run_bench.py:624-628) compares each task to ITS OWN oracle, so
+    # check U1 (run_bench.py:626-630) compares each task to ITS OWN oracle, so
     # two fixtures sharing an id whose oracles agree both pass it. The duplicate
     # then double-counts one task in task_set_digest and in the agent's
     # provider_calls_made denominator. Mirrors TaskSet::validate (evaluation/wind-evaluation/src/tasks/mod.rs:86-90).
@@ -403,7 +403,7 @@ def check_refusals_fire(run_bench, work: Path) -> None:
         }
         checks = run_bench.oracle_checks(entry, crate_index, REPO)
         record = next((r for r in checks.records if r["id"] == "U1.task_id_matches"), None)
-        # The record's verdict key is `ok` (run_bench.py:564), not `passed`.
+        # The record's verdict key is `ok` (run_bench.py:575), not `passed`.
         if record is None or not record.get("ok"):
             u1_passed_for_both = False
         u1_details.append(f"{entry['domain']}: ok={record.get('ok') if record else None}")
@@ -536,7 +536,7 @@ def check_artifact_reports_splits(run_bench, harness_path: Path, work: Path) -> 
 
     out = work / "artifact.json"
     # --repo-root is passed explicitly because the harness under test may be a
-    # copy living outside the repo, and `find_repo_root` (run_bench.py:207-214)
+    # copy living outside the repo, and `find_repo_root` (run_bench.py:209-216)
     # walks up from the harness's own directory -- which, for a temp copy, finds
     # no Cargo.toml and refuses before it ever looks at a fixture.
     proc = subprocess.run(

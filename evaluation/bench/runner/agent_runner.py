@@ -441,6 +441,25 @@ def main() -> int:
             "answer": answer[:400],
             "evidence": str(verdict.get("evidence", ""))[:200],
             "turns": turns,
+            # The runner's own declaration of the conditions it ran under. The
+            # harness spawns this script as a subprocess and cannot read these
+            # module constants, so without this the manifest records every one of
+            # them as UNKNOWN and refuses to compare any two model runs. Declared
+            # HERE, by the process that actually knows them, rather than inferred
+            # by the harness -- an inferred value would be a guess about which
+            # runner --agent-cmd names.
+            "manifest": {
+                "timeout": REQUEST_TIMEOUT_S,
+                "retry_allowance": RETRIES_ON_429,
+                "context_limit": DEFAULT_MAX_TOKENS,
+                "effort_reasoning": None,
+                "network_policy": "outbound HTTPS to the selected provider endpoint only",
+                "filesystem_policy": (
+                    f"read-only, enforced against FORBIDDEN_PREFIXES={FORBIDDEN_PREFIXES}"
+                ),
+                "tool_permissions": [t["function"]["name"] for t in TOOLS],
+                "agent_sha_version": None,
+            },
         },
         sys.stdout,
     )
