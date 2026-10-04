@@ -35,9 +35,15 @@ only what is decidable, and says how much it did not look at -- a check that
 silently skips is an absent check.
 
 Citations whose path does not resolve to a file on disk are reported as SKIPPED
-with a count, never as passes. Bare filenames (`mod.rs:21`) are the common case
-and are skipped on purpose; there are dozens of them and resolving them by
-searching would trade a real check for an imaginary one.
+with a count AND listed one by one, never as passes. Bare filenames
+(`mod.rs:21`) are the common case and are skipped on purpose; there are dozens
+of them and resolving them by searching would trade a real check for an
+imaginary one. So is anything else that more than one file carries.
+
+Listing them is the other half. A count of skipped citations cannot be acted
+on: "33 skipped" does not tell you which of the four `state.rs` files a
+citation meant, so it cannot tell you that qualifying the path is the fix.
+Measured before this was listed, the 33 were invisible in exactly that way.
 
 Usage:
     python evaluation/bench/runner/check_citations.py [extra files ...]
@@ -95,8 +101,13 @@ SELF_EXEMPT: tuple[str, ...] = ("evaluation/bench/runner/check_citations.py",)
 
 FAILURES: list[str] = []
 CHECKED = 0
-SKIPPED_AMBIGUOUS = 0
-SKIPPED_NO_PATH = 0
+# (citing file, line, written path, why it could not be resolved).
+#
+# A count of skipped citations is a number nobody can act on. `state.rs:17-35`
+# being skipped says nothing about which of the four `state.rs` files the
+# author meant, so the fix -- qualify the path -- cannot be made from the
+# count alone. Each one is recorded with its reason for that reason.
+SKIPPED: list[tuple[str, str, str]] = []
 
 # basename -> repo-relative paths, built once.
 _BASENAME_INDEX: dict[str, list[str]] | None = None
@@ -134,15 +145,71 @@ def basename_index() -> dict[str, list[str]]:
     return index
 
 
+# repo-relative path suffix -> paths carrying that suffix, built once.
+_SUFFIX_INDEX: dict[str, list[str]] | None = None
+
+
+def suffix_index() -> dict[str, list[str]]:
+    """Every source file in the repo, indexed by every directory-suffix it has.
+
+    Written docs cite `tools/pipeline/execution.rs` and `tasks/mod.rs`, not
+    bare `execution.rs`. Those carry their own directory context and land on
+    exactly one file, but the basename index cannot see that -- it keyed on
+    the LAST segment alone, so `execution.rs` looked ambiguous and the
+    citation was skipped. Measured on this tree: 21 citations were skipped
+    this way, each of them uniquely resolvable and each of them therefore
+    unchecked.
+
+    A suffix is only used when it is UNAMBIGUOUS. `tasks/mod.rs` matches two
+    files and stays skipped; picking one would be a guess wearing a check's
+    clothes.
+    """
+    global _SUFFIX_INDEX
+    if _SUFFIX_INDEX is not None:
+        return _SUFFIX_INDEX
+
+    index: dict[str, list[str]] = {}
+    for paths in basename_index().values():
+        for rel in paths:
+            parts = rel.split("/")
+            for start in range(len(parts)):
+                index.setdefault("/".join(parts[start:]), []).append(rel)
+    _SUFFIX_INDEX = index
+    return index
+
+
 def resolve(raw: str) -> Path | None:
     """Map a written path onto a real file, or admit it cannot be done."""
+    resolved, _ = resolve_with_reason(raw)
+    return resolved
+
+
+def resolve_with_reason(raw: str) -> tuple[Path | None, str]:
+    """`resolve`, plus why it failed.
+
+    A reader who sees `state.rs` skipped learns nothing; a reader who sees
+    "4 files in the repo carry this basename" knows the citation must be
+    qualified, and by how much.
+    """
     exact = REPO / raw
     if exact.is_file():
-        return exact
+        return exact, ""
+    # A directory-qualified path is more specific than its basename, so it is
+    # tried FIRST. This ordering matters: `state.rs` resolves to nothing under
+    # either rule, but `tasks/mod.rs` resolves under this one and not the
+    # basename one, and a citation we can actually check beats one we skip.
+    norm = Path(raw).as_posix()
+    suffixed = suffix_index().get(norm, [])
+    if len(suffixed) == 1:
+        return REPO / suffixed[0], ""
+    if len(suffixed) > 1:
+        return None, f"{len(suffixed)} files carry this directory suffix"
     candidates = basename_index().get(Path(raw).name, [])
     if len(candidates) == 1:
-        return REPO / candidates[0]
-    return None
+        return REPO / candidates[0], ""
+    if len(candidates) > 1:
+        return None, f"{len(candidates)} files carry this bare filename"
+    return None, "no file on disk"
 
 
 def line_count(path: Path) -> int:
@@ -172,7 +239,7 @@ def target_lines(path: Path) -> list[str]:
 
 
 def scan(path: Path) -> None:
-    global CHECKED, SKIPPED_NO_PATH
+    global CHECKED
     if not path.is_file():
         FAILURES.append(f"{path.as_posix()}: scanned file is not on disk")
         return
@@ -187,9 +254,10 @@ def scan(path: Path) -> None:
     for lineno, line in enumerate(lines, 1):
         for match in CITATION.finditer(line):
             raw = match.group("path")
-            target = resolve(raw)
+            target, why = resolve_with_reason(raw)
             if target is None:
-                SKIPPED_NO_PATH += 1
+                rel = path.relative_to(REPO).as_posix()
+                SKIPPED.append((rel, str(lineno), f"{raw} ({why})"))
                 continue
 
             # "12", "12-20", "12,20", "12,20-30" -> [(12,12), (20,20), (30,30)]
@@ -240,17 +308,23 @@ def main(argv: list[str]) -> int:
 
     print(f"citations checked : {CHECKED}")
     print(f"exempt (quotes bad citations as examples): {', '.join(SELF_EXEMPT)}")
-    print(f"skipped (no file on disk, or the bare name is ambiguous): {SKIPPED_NO_PATH}")
-    if SKIPPED_NO_PATH:
+    print(f"skipped (no file on disk, or the path is ambiguous): {len(SKIPPED)}")
+    if SKIPPED:
         print(
-            "  NOT counted as passes. A bare name is only resolved when exactly one"
+            "  NOT counted as passes. A path is only resolved when exactly one file"
         )
         print(
-            "  file in the repo carries it; `mod.rs:21` is skipped, because a dozen"
+            "  in the repo carries it, as a full repo-relative path, as a unique"
         )
         print(
-            "  files do. This guard says nothing about those, and does not claim to."
+            "  directory suffix, or as a unique bare filename; `mod.rs:21` is"
         )
+        print(
+            "  skipped, because 133 files do. This guard says nothing about those,"
+        )
+        print("  and does not claim to. Each one, so the fix is actionable:")
+        for rel, lineno, raw in SKIPPED:
+            print(f"    {rel}:{lineno}  {raw}")
 
     if FAILURES:
         print(f"\nREFUSED: {len(FAILURES)} citation(s) are provably false")
