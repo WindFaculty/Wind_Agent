@@ -105,7 +105,7 @@ def log(message: str) -> None:
 def read_payload() -> dict[str, Any]:
     """Read the harness payload from stdin.
 
-    The harness passes `json.dumps(payload)` (run_bench.py:1563) with default
+    The harness passes `json.dumps(payload)` (run_bench.py:1579) with default
     `ensure_ascii=True`, so the bytes arriving here are pure ASCII even when a
     task title carries non-Latin text. Decoding as UTF-8 is therefore safe, and
     it is the right choice regardless: it is a superset of ASCII, so it also
@@ -227,7 +227,7 @@ def discover_task_ids(tasks_dir: Path) -> list[str]:
     the crate twice over.
 
     `run_bench.py` builds that population from `sorted(tasks_dir.glob("*/task.toml"))`
-    and reads `task_id` out of each file (run_bench.py:259, 313). This mirrors
+    and reads `task_id` out of each file (run_bench.py:270, 324). This mirrors
     that exactly: sorted glob, then the same key. If the two ever disagree, the
     partition silently shifts -- so a task id this function cannot find is an
     error rather than a guess.

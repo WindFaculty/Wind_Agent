@@ -66,7 +66,7 @@ refuse to average across two builds -- see run_bench.py:1617-1630.
 
 Stdlib only, like the harness. `tomllib` needs CPython >= 3.11.
 
-USAGE: the harness pipes a JSON payload on stdin (run_bench.py:1563) and reads
+USAGE: the harness pipes a JSON payload on stdin (run_bench.py:1579) and reads
 one JSON object from the child's entire stdout (run_bench.py:1588). Nothing may
 be printed there but that object.
 

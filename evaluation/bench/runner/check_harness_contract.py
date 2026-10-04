@@ -72,8 +72,14 @@ json.dump({"passed": True, "score_kind": "synthetic_canary",
 
 
 def run_harness(tasks_dir: Path, out: Path, canary_log: Path, *, arm: str | None,
-                canary_path: Path | None = None) -> tuple[int, str]:
-    """Invoke run_bench.py the way CI does: one child per task, payload on stdin."""
+                canary_path: Path | None = None, extra: list[str] | None = None) -> tuple[int, str]:
+    """Invoke run_bench.py the way CI does: one child per task, payload on stdin.
+
+    A run that MEASURED the canary is scored, so it must declare both --arm and
+    --mode; the harness refuses a scored run that names its arm but not its
+    parity mode (the same XOR-style rule as --arm, which this function already
+    had to satisfy). `extra` carries case-specific flags such as --mode A.
+    """
     env = dict(os.environ)
     env["CANARY_LOG"] = str(canary_log)
     env["PYTHONIOENCODING"] = "utf-8"
@@ -94,6 +100,7 @@ def run_harness(tasks_dir: Path, out: Path, canary_log: Path, *, arm: str | None
         "--out", str(out),
     ]
     cmd += ["--arm", arm] if arm else ["--no-arm"]
+    cmd += extra or []
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=600)
     return proc.returncode, proc.stdout + proc.stderr
 
@@ -107,7 +114,7 @@ def canary_invocations(log: Path) -> int:
 def break_one_oracle(tasks_copy: Path) -> tuple[str, str]:
     """Break exactly one gate check in a COPY, leaving the repo untouched.
 
-    `U1.task_id_matches` (run_bench.py:624-628) compares task.toml's task_id with
+    `U1.task_id_matches` (run_bench.py:626-630) compares task.toml's task_id with
     oracle.json's. Editing the copy's oracle task_id makes that check fail and
     nothing else -- which is what makes the oracle rate land strictly between 0
     and 1 rather than at some arbitrary value.
@@ -137,7 +144,8 @@ def main() -> int:
         shutil.copytree(REPO / "evaluation" / "tasks", clean_tasks)
 
         clean_log = work / "canary-clean.log"
-        code, out = run_harness(clean_tasks, work / "clean.json", clean_log, arm="contract")
+        code, out = run_harness(clean_tasks, work / "clean.json", clean_log, arm="contract",
+                             extra=["--mode", "A"])
         # The line is "[bench] loaded N task(s) from <path>". Splitting on
         # whitespace takes the PATH as the last token and then trips over the
         # "(N)" -- a Windows path can itself contain parentheses, so tokenising
@@ -162,7 +170,8 @@ def main() -> int:
         edited, old_id = break_one_oracle(broken_tasks)
 
         broken_log = work / "canary-broken.log"
-        code_b, out_b = run_harness(broken_tasks, work / "broken.json", broken_log, arm="contract")
+        code_b, out_b = run_harness(broken_tasks, work / "broken.json", broken_log, arm="contract",
+                                 extra=["--mode", "A"])
         check(
             "a broken oracle exits 3 (EXIT_ORACLE_REGRESSION), not 0 and not 1",
             code_b == run_bench.EXIT_ORACLE_REGRESSION == 3,
@@ -292,7 +301,8 @@ def main() -> int:
         pct_log.write_text("", encoding="utf-8")
 
         code_h, out_h = run_harness(clean_tasks, work / "pct.json", pct_log,
-                                    arm="contract", canary_path=pct / "canary_agent.py")
+                                    arm="contract", canary_path=pct / "canary_agent.py",
+                                    extra=["--mode", "A"])
         loaded_h = 0
         match_h = re.search(r"\[bench\] loaded (\d+) task\(s\)", out_h)
         if match_h:

@@ -1,0 +1,40 @@
+Driving the harness with a deterministic stub. No network, no model.
+
+[ok  ] always_pass
+         status          : 'RAN'   (want 'RAN')
+         score           : 1.0   (want 1.0)
+         provider_calls   : 33   (want 33)
+         proves          : a fully passing run really does read 1.0
+
+[ok  ] always_fail
+         status          : 'RAN'   (want 'RAN')
+         score           : 0.0   (want 0.0)
+         provider_calls   : 33   (want 33)
+         proves          : a fully failing run is a MEASURED 0.0, not an absence
+
+[ok  ] always_error
+         status          : 'NOT_RUN'   (want 'NOT_RUN')
+         score           : None   (want None)
+         provider_calls   : 0   (want 0)
+         proves          : an agent that never produced a verdict yields no score at all
+
+[ok  ] hollow
+         status          : 'ERRORED'   (want 'ERRORED')
+         score           : None   (want None)
+         provider_calls   : 1   (want 1)
+         proves          : a score computed over the survivors of a mostly-dead suite is not a score
+
+[ok  ] a measured zero (0.0) is distinguishable from an absent measurement (None)
+[ok  ] a rate over the survivors of a mostly-dead suite carries no score
+         score           : None   (want None)
+         coverage         : 0.030303   (reported, not hidden)
+[ok  ] a full-coverage failure is still allowed to report 0.0
+         score           : 0.0   (want 0.0)
+         coverage         : 1.0   (want 1.0)
+
+[ok  ] the runner's is_model_measurement flag survives the harness
+         is_model_measurement : False   (want False)
+[ok  ] the runner's own score_kind is not overwritten by the harness
+         score_kind      : 'synthetic_stub_score'   (want 'synthetic_stub_score', NOT 'pass_rate')
+
+The harness keeps a measured 0.0 and an absent measurement apart.

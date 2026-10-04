@@ -142,7 +142,7 @@ class Reason:
 def discover_task_dirs(tasks_dir: Path) -> list[Path]:
     """Every candidate task directory, sorted.
 
-    Mirrors `load_tasks`'s own glob (`*/task.toml`, run_bench.py:259) exactly. If
+    Mirrors `load_tasks`'s own glob (`*/task.toml`, run_bench.py:270) exactly. If
     discovery and loading disagreed about what a candidate is, admission would
     be deciding about a different population than the one that gets measured --
     the exclusion counts would then describe tasks nobody loaded, which is the
@@ -646,7 +646,7 @@ def stage_admitted(tasks_dir: Path, result: AdmissionResult, dest: Path) -> Path
     """Materialise ONLY the admitted fixtures under `dest`, for load_tasks().
 
     Exists so the integration patch to run_bench.py can stay a CALL-SITE change:
-    `load_tasks` globs `*/task.toml` (run_bench.py:259) and takes no filter, so
+    `load_tasks` globs `*/task.toml` (run_bench.py:270) and takes no filter, so
     without staging there is no way to hand it a subset. Copying keeps the patch
     to two lines and keeps `load_tasks` byte-identical.
 

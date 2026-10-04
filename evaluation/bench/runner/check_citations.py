@@ -65,6 +65,7 @@ DEFAULT_TARGETS: tuple[str, ...] = (
     "evaluation/bench/README.md",
     "evaluation/bench/RUNNER.md",
     "evaluation/bench/admission.py",
+    "evaluation/bench/manifest.py",
     "evaluation/bench/run_bench.py",
     "docs/roadmap/CURRENT_STATE.md",
     "docs/roadmap/WIND_AGENT_V2.md",
