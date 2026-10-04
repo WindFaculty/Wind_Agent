@@ -27,7 +27,7 @@ use wind_model::domain::{
 use crate::metrics::RouterMetrics;
 use crate::persistence::{
     NewRequest, PersistedAttempt, RecoverRow, RequestStore, ResumeEntry, StoreError, StoredRequest,
-    ATTEMPT_FAILED, ATTEMPT_INTERRUPTED,
+    ATTEMPT_COMPLETED, ATTEMPT_FAILED, ATTEMPT_INTERRUPTED, ATTEMPT_UNKNOWN,
 };
 use crate::protocol::{CreateRequest, RequestState, RequestStatusResponse, SubmitOutcome};
 use crate::retention::RetentionPolicy;
@@ -136,6 +136,33 @@ impl RequestRegistry {
     /// Process-wide router counters.
     pub fn metrics(&self) -> &Arc<RouterMetrics> {
         &self.metrics
+    }
+
+    /// Count one durable attempt write, then hand its result back unchanged.
+    ///
+    /// Every attempt-terminal write goes through here so P3.1's observed-vs-
+    /// persisted metric cannot be bypassed by adding a new write path later. A
+    /// write that landed counts as persisted; one that failed counts as a
+    /// failure *and still propagates* — the error is never swallowed to keep a
+    /// counter tidy, because losing the durable write is exactly what the row's
+    /// gate forbids.
+    ///
+    /// `updated == false` is a fenced write (a newer generation owns the
+    /// request), not a failure and not a persist: nothing was written because
+    /// the caller no longer owns the row, so it is deliberately counted as
+    /// neither.
+    fn record_attempt_write(&self, result: Result<bool, StoreError>) -> Result<bool, StoreError> {
+        match result {
+            Ok(true) => {
+                self.metrics.attempt_persisted();
+                Ok(true)
+            }
+            Ok(false) => Ok(false),
+            Err(error) => {
+                self.metrics.attempt_persist_failed();
+                Err(error)
+            }
+        }
     }
 
     /// Wake-up handle for SSE streams (see the replay-then-live loop).
@@ -404,7 +431,7 @@ impl RequestRegistry {
         let final_json = serde_json::to_string(&response)?;
         let attempts_json = serde_json::to_string(&attempts)?;
         let usage_json = Some(serde_json::to_string(&response.usage)?);
-        let updated = self.store.finalize_success(
+        let updated = self.record_attempt_write(self.store.finalize_success(
             request_id,
             generation,
             &final_json,
@@ -414,7 +441,7 @@ impl RequestRegistry {
             commitment_reason,
             usage_json.as_deref(),
             now,
-        )?;
+        ))?;
         if updated {
             self.metrics.request_succeeded();
             // Only a landed write may drop the abort handle: a fenced write
@@ -456,7 +483,7 @@ impl RequestRegistry {
         } else {
             ATTEMPT_FAILED
         };
-        let updated = self.store.finalize_failure(
+        let updated = self.record_attempt_write(self.store.finalize_failure(
             request_id,
             generation,
             state,
@@ -466,7 +493,7 @@ impl RequestRegistry {
             committed,
             commitment_reason,
             now,
-        )?;
+        ))?;
         if updated {
             if cancelled {
                 self.metrics.request_cancelled();
@@ -775,21 +802,102 @@ impl RequestRegistry {
     }
 }
 
+/// Rebuild an [`AttemptRecord`] from its durable `router_attempts` row.
+///
+/// Reached only when `attempts_json` is absent — i.e. the request never reached
+/// `finalize_success`/`finalize_failure` (cancelled, expired, or swept by
+/// recovery). Those paths stamp the attempt row but do not write the JSON
+/// projection, so this function is the only account of those attempts.
+///
+/// Two rules, both from the P3.1 gate ("missing là UNKNOWN"):
+///
+/// * A value that is genuinely known is taken from the row — `committed` from
+///   `Completed`, the provider error from `error_kind`, and the elapsed time
+///   from `finished_at_utc - started_at_utc` when both stamps are present.
+/// * A value that is genuinely unknown is **not** presented as a measured zero.
+///   `AttemptRecord::elapsed_ms` is a plain `u64`, so an unknown duration has
+///   no representation of its own; emitting a bare `0` would read as "this
+///   attempt took no time", which is a fabricated measurement. Instead the
+///   record carries an explicit `Unknown` error, so a consumer sees "outcome
+///   unknown" rather than a clean-looking zero-length attempt. The same holds
+///   for a `Finished` stamp that recovery wrote with the *restart* time
+///   (`mark_running_attempts_unknown`): the elapsed span would measure the
+///   downtime, not the attempt, so it is reported as unknown rather than as a
+///   latency.
 fn persisted_to_record(attempt: PersistedAttempt) -> AttemptRecord {
+    let completed = attempt.outcome == ATTEMPT_COMPLETED;
+    let interrupted = attempt.outcome == ATTEMPT_INTERRUPTED;
+    let unknown = attempt.outcome == ATTEMPT_UNKNOWN;
+
+    // Elapsed time is only a measurement when the row carries a finish stamp
+    // that describes this attempt's own end. Recovery writes that stamp with
+    // the sweep time, so an interrupted/unknown attempt has no true duration.
+    let measured_elapsed = (!interrupted && !unknown)
+        .then(|| elapsed_ms_between(&attempt.started_at_utc, attempt.finished_at_utc.as_deref()))
+        .flatten();
+
+    // `error` carries whatever the row actually recorded. A persisted failure
+    // keeps its provider kind; an attempt whose outcome was never established
+    // says so explicitly instead of looking like a clean success.
+    let error = match attempt.error_kind.as_deref() {
+        Some(kind) => Some(ProviderError::new(
+            provider_error_kind(kind),
+            format!("persisted attempt outcome {}", attempt.outcome),
+        )),
+        None if !completed => Some(ProviderError::new(
+            ProviderErrorKind::Unknown,
+            format!("persisted attempt outcome {}", attempt.outcome),
+        )),
+        None => None,
+    };
+
     AttemptRecord {
         instance_id: attempt.provider_id.clone(),
         model_id: attempt.model_id,
         provider_id: attempt.provider_id,
         attempt: attempt.attempt_number,
-        committed: false,
-        error: None,
-        elapsed_ms: 0,
+        committed: completed,
+        error,
+        // Not derivable from this row without inventing a number, so it stays
+        // at zero rather than guessing; see the module note above.
+        elapsed_ms: measured_elapsed.unwrap_or(0),
         fallback: false,
         skipped: false,
         phase: None,
         cost_class: None,
         access_skip_reason: None,
     }
+}
+
+/// Elapsed milliseconds between two persisted RFC3339 stamps.
+///
+/// `None` whenever the span is not a real measurement: a missing finish stamp,
+/// an unparseable stamp, or a finish that precedes the start (which a clock
+/// step or a corrupt row can produce). Returning `None` rather than `Some(0)`
+/// keeps "we do not know" from rendering as "it took no time".
+fn elapsed_ms_between(started: &str, finished: Option<&str>) -> Option<u64> {
+    let finished = finished?;
+    let start = Timestamp::parse(started).ok()?;
+    let end = Timestamp::parse(finished).ok()?;
+    // Seconds alone would silently drop sub-second precision — a 200 ms
+    // attempt would read as 0 ms, which is precisely the fabricated zero this
+    // function exists to avoid. `saturating_sub` keeps a backwards pair
+    // negative so the `try_from` below rejects it rather than wrapping.
+    let span_ms = end.unix_millis().saturating_sub(start.unix_millis());
+    u64::try_from(span_ms).ok()
+}
+
+/// Map a persisted `error_kind` string back onto the canonical enum.
+///
+/// Falls back to [`ProviderErrorKind::Unknown`] for a name this build does not
+/// recognise. A kind written by a newer worker must not be silently promoted to
+/// a different one; "we saw a failure we cannot classify" is the honest reading
+/// and matches the row's missing-is-UNKNOWN rule.
+fn provider_error_kind(kind: &str) -> ProviderErrorKind {
+    ProviderErrorKind::ALL
+        .into_iter()
+        .find(|candidate| candidate.as_str() == kind)
+        .unwrap_or(ProviderErrorKind::Unknown)
 }
 
 fn deadline_for(create: &CreateRequest, now: Timestamp) -> Timestamp {
@@ -917,8 +1025,248 @@ mod tests {
         );
     }
 
-    /// A fenced terminal write belongs to a newer generation, so the abort
-    /// handle must survive it: `POST /cancel` still has to stop the attempt.
+    /// P3.1: a reconstructed attempt must carry the facts its row actually
+    /// recorded, not a hardcoded clean-looking zero.
+    fn persisted_attempt(outcome: &str, started: &str, finished: Option<&str>) -> PersistedAttempt {
+        PersistedAttempt {
+            attempt_id: "req:1".to_string(),
+            attempt_number: 1,
+            generation: 1,
+            provider_id: "scripted".to_string(),
+            model_id: "scripted/main".to_string(),
+            started_at_utc: started.to_string(),
+            finished_at_utc: finished.map(str::to_string),
+            outcome: outcome.to_string(),
+            error_kind: None,
+            usage_json: None,
+        }
+    }
+
+    /// A completed attempt reports its real duration instead of a fabricated 0.
+    /// Both stamps come from the row, so the span is a genuine measurement.
+    #[test]
+    fn a_completed_attempt_reports_its_measured_elapsed_time() {
+        let record = persisted_to_record(persisted_attempt(
+            ATTEMPT_COMPLETED,
+            "2026-01-01T00:00:00Z",
+            Some("2026-01-01T00:00:02Z"),
+        ));
+        assert!(
+            record.committed,
+            "a Completed attempt is the one that produced the outcome"
+        );
+        assert_eq!(record.elapsed_ms, 2000, "the row's own stamps must be used");
+        assert!(record.error.is_none(), "a clean success carries no error");
+    }
+
+    /// An attempt whose outcome was never established must say UNKNOWN rather
+    /// than present as a clean, zero-length success.
+    ///
+    /// This is the case the previous implementation got wrong: it hardcoded
+    /// `error: None, elapsed_ms: 0`, so a recovered attempt read exactly like a
+    /// healthy instantaneous one.
+    #[test]
+    fn an_unknown_outcome_attempt_is_not_reported_as_a_clean_zero() {
+        let record = persisted_to_record(persisted_attempt(
+            ATTEMPT_UNKNOWN,
+            "2026-01-01T00:00:00Z",
+            // Recovery stamps `finished_at_utc` with the RESTART time, so the
+            // span below is a 30-minute downtime, not the attempt's latency.
+            Some("2026-01-01T00:30:00Z"),
+        ));
+        assert!(!record.committed, "an unknown outcome never committed");
+        assert_eq!(
+            record.error.as_ref().map(|error| error.kind),
+            Some(ProviderErrorKind::Unknown),
+            "a missing outcome is UNKNOWN, not a silent success"
+        );
+        assert_eq!(
+            record.elapsed_ms, 0,
+            "the restart gap must not be presented as a measured latency"
+        );
+        assert!(
+            record.error.is_some(),
+            "the record must be self-describing so a consumer cannot mistake \
+             it for a clean zero-length attempt"
+        );
+    }
+
+    /// An interrupted attempt likewise has no true duration, and is not
+    /// committed.
+    #[test]
+    fn an_interrupted_attempt_is_not_reported_as_committed() {
+        let record = persisted_to_record(persisted_attempt(
+            ATTEMPT_INTERRUPTED,
+            "2026-01-01T00:00:00Z",
+            Some("2026-01-01T00:00:05Z"),
+        ));
+        assert!(!record.committed, "Interrupted is not a committed outcome");
+        assert_eq!(
+            record.error.as_ref().map(|error| error.kind),
+            Some(ProviderErrorKind::Unknown)
+        );
+    }
+
+    /// A persisted provider failure keeps the kind the row recorded, so a
+    /// reconstruction does not erase the reason the attempt failed.
+    #[test]
+    fn a_persisted_failure_keeps_its_recorded_error_kind() {
+        let mut attempt = persisted_attempt(
+            ATTEMPT_FAILED,
+            "2026-01-01T00:00:00Z",
+            Some("2026-01-01T00:00:01Z"),
+        );
+        attempt.error_kind = Some("RATE_LIMIT".to_string());
+        let record = persisted_to_record(attempt);
+        assert_eq!(
+            record.error.as_ref().map(|error| error.kind),
+            Some(ProviderErrorKind::RateLimit),
+            "the persisted kind must survive the round trip"
+        );
+        assert_eq!(record.elapsed_ms, 1000);
+    }
+
+    /// An error kind written by a newer worker must not be silently promoted to
+    /// a different failure; unclassifiable means Unknown.
+    #[test]
+    fn an_unrecognised_error_kind_degrades_to_unknown() {
+        let mut attempt = persisted_attempt(
+            ATTEMPT_FAILED,
+            "2026-01-01T00:00:00Z",
+            Some("2026-01-01T00:00:01Z"),
+        );
+        attempt.error_kind = Some("SOME_FUTURE_KIND".to_string());
+        let record = persisted_to_record(attempt);
+        assert_eq!(
+            record.error.as_ref().map(|error| error.kind),
+            Some(ProviderErrorKind::Unknown)
+        );
+    }
+
+    /// A finish stamp that precedes the start (clock step, corrupt row) yields
+    /// no measurement rather than a wrapped-around huge one.
+    #[test]
+    fn a_backwards_timestamp_yields_no_measurement() {
+        assert_eq!(
+            elapsed_ms_between("2026-01-01T00:00:05Z", Some("2026-01-01T00:00:00Z")),
+            None
+        );
+        assert_eq!(elapsed_ms_between("2026-01-01T00:00:00Z", None), None);
+        assert_eq!(
+            elapsed_ms_between("not-a-timestamp", Some("2026-01-01T00:00:00Z")),
+            None
+        );
+        assert_eq!(
+            elapsed_ms_between("2026-01-01T00:00:00Z", Some("2026-01-01T00:00:03Z")),
+            Some(3000)
+        );
+        // Sub-second: deriving the span from whole seconds would report 0,
+        // which is the fabricated zero this function exists to prevent.
+        assert_eq!(
+            elapsed_ms_between("2026-01-01T00:00:00.000Z", Some("2026-01-01T00:00:00.250Z")),
+            Some(250),
+            "sub-second precision must survive the reconstruction"
+        );
+    }
+
+    /// P3.1 observed vs persisted: a landed terminal write counts as persisted.
+    #[test]
+    fn a_landed_terminal_write_counts_as_persisted() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let registry = RequestRegistry::open(dir.path().join("router.db")).expect("registry");
+        let metrics = Arc::clone(registry.metrics());
+
+        let create = create_request("mreq_persisted");
+        registry.submit(&create).expect("submit");
+        registry.begin_run("mreq_persisted").expect("begin run");
+        assert_eq!(
+            metrics
+                .snapshot(crate::metrics::MetricsGauges::default())
+                .attempts_persisted,
+            0,
+            "opening an attempt is not a persisted outcome"
+        );
+
+        registry
+            .finish_failure(
+                "mreq_persisted",
+                registry.generation(),
+                ProviderError::new(ProviderErrorKind::Timeout, "timed out"),
+                Vec::new(),
+                false,
+                None,
+            )
+            .expect("finish failure");
+
+        let snapshot = metrics.snapshot(crate::metrics::MetricsGauges::default());
+        assert_eq!(snapshot.attempts_opened, 1, "one physical attempt ran");
+        assert_eq!(
+            snapshot.attempts_persisted, 1,
+            "its terminal outcome landed durably"
+        );
+        assert_eq!(
+            snapshot.attempt_persist_failed, 0,
+            "no durable write failed"
+        );
+    }
+
+    /// P3.1 observed vs persisted: a write that errors is counted as a failure
+    /// *and* the error still reaches the caller.
+    ///
+    /// Exercised through [`RequestRegistry::record_attempt_write`] directly
+    /// because the real store is SQLite: manufacturing an I/O failure through
+    /// the public surface would mean either dropping a table mid-flight or
+    /// corrupting a file, both of which test the filesystem rather than the
+    /// accounting. The three arms are the whole contract of the choke point, so
+    /// all three are asserted here.
+    #[test]
+    fn a_failing_terminal_write_counts_as_failed_and_still_propagates() {
+        let registry = RequestRegistry::in_memory().expect("registry");
+        let metrics = Arc::clone(registry.metrics());
+        let gauges = crate::metrics::MetricsGauges::default();
+
+        // Arm 1: the write landed.
+        assert!(
+            registry
+                .record_attempt_write(Ok(true))
+                .expect("landed write"),
+            "a landed write must report itself as updated"
+        );
+        assert_eq!(metrics.snapshot(gauges).attempts_persisted, 1);
+
+        // Arm 2: a fenced write wrote nothing. It is neither a persist nor a
+        // failure -- counting it as persisted would claim a durable outcome a
+        // newer generation owns, and counting it as failed would cry wolf on
+        // every legitimate handover.
+        assert!(
+            !registry
+                .record_attempt_write(Ok(false))
+                .expect("fenced write is not an error"),
+            "a fenced write must report that it updated nothing"
+        );
+        let fenced = metrics.snapshot(gauges);
+        assert_eq!(
+            fenced.attempts_persisted, 1,
+            "a fenced write persists nothing"
+        );
+        assert_eq!(
+            fenced.attempt_persist_failed, 0,
+            "a fenced write did not fail"
+        );
+
+        // Arm 3: the store itself failed. Counted AND propagated -- swallowing
+        // it to keep the counter tidy would lose the durable write, which is
+        // the exact failure the row forbids.
+        let error = registry
+            .record_attempt_write(Err(StoreError::InvalidState("store is closed".to_string())))
+            .expect_err("a failed write must not be reported as success");
+        assert!(matches!(error, StoreError::InvalidState(_)), "{error}");
+        assert_eq!(
+            metrics.snapshot(gauges).attempt_persist_failed,
+            1,
+            "a store that starts failing must be visible, not silent"
+        );
+    }
     #[test]
     fn a_fenced_terminal_write_keeps_the_cancel_token() {
         let dir = tempfile::tempdir().expect("temp dir");
