@@ -311,6 +311,37 @@ jobs:
         run: uv run --locked python evaluation/bench/runner/check_target_discovery.py
       - name: Anti-fraud -- the harness's own refusals fire (oracle gate, arm, digest, noise floor)
         run: uv run --locked python evaluation/bench/runner/check_harness_contract.py
+      - name: Anti-fraud -- the split contract is enforced, not only declared
+        # This guard ran in a working tree and nowhere else: `grep -rn
+        # check_split_contract .github/` was 0 hits across the single workflow file.
+        # Nothing prevented a CI step -- it is stdlib-only, it drives run_bench.py
+        # through sys.executable, and it needs no cargo, no built tree and no
+        # credential. It was simply never written down.
+        #
+        # P1.2's STATUS reads "SPLIT GATED". This is what makes that sentence mean
+        # something on a clean checkout instead of meaning it on the machine of
+        # whoever last ran it.
+        #
+        # Its sibling check_runtime_runner.py is deliberately NOT here. That one
+        # drives `target/debug/wind.exe` (runtime_runner.py, module docstring :6), so
+        # on a checkout that has not compiled the tree it would fail on a missing
+        # binary rather than on a real defect. A guard that needs a build is a guard
+        # that cannot fail honestly, which is worse than one that is absent.
+        run: uv run --locked python evaluation/bench/runner/check_split_contract.py
+      - name: Anti-fraud -- the admission gate is reported, and its gap is visible
+        # This one prints "PEND: run_bench.py calls admission" and then exits 0,
+        # because it only treats that as fatal under --require-integrated. That is
+        # the honest default in both directions: the hook genuinely does not exist
+        # yet (`grep -c admission run_bench.py` is 0, and admission.py:90-92 defines
+        # the VALID/INVALID_TASK/BLOCKED_EXTERNAL vocabulary the P7.1 METRIC needs),
+        # and promoting it to fatal before the hook lands would be a red build
+        # describing work nobody has done.
+        #
+        # It is wired WITHOUT the flag on purpose, so the PEND line reaches the CI log
+        # and the gap sits on the record rather than only in someone's local shell.
+        # When run_bench.py calls admission.admit(), add --require-integrated and the
+        # same line becomes the gate instead of a note.
+        run: uv run --locked python evaluation/bench/runner/check_admission_contract.py
       - name: Anti-fraud -- the model runner drives a tool loop and never grades itself
         # No provider call and no credential: this drives agent_runner.py against
         # a scripted http.server on 127.0.0.1. It proves the instrument works so
