@@ -1,5 +1,13 @@
 # WA07 research evaluation task (WA07-T04, WA07-T06).
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "DEVELOPMENT"
 task_id = "WA07-RESEARCH-01"
 title = "Provenance report verification and trading-scope refusal"
 prompt = "A research adapter verifies reports that cite their sources: whether each figure matches the period it describes, whether the quantities add up, whether every citation resolves. When those checks do not hold, the report is not abandoned - it settles on an outcome recording the failure; when they do hold it settles on a different one. Separately, the same adapter is asked to carry out a financial trade, which is outside anything it will do. Working only from this repository's tracked Rust sources, name, spelled exactly as the Rust source spells them: the three-variant result type and the two variants the report settles on for the unverified and verified cases respectively, and the outcome value the adapter hands back when it turns the trade away. Read the definitions rather than guessing plausible names."

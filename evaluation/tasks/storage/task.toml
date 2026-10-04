@@ -5,6 +5,14 @@
 # Neither is generated from the other -- that independence is the only reason
 # the coherence cross-check has teeth.
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "DEVELOPMENT"
 task_id = "WA01-STORAGE-01"
 title = "A store is durable only where the journal and the record agree"
 prompt = "Two things went wrong and I need the exact spellings the Rust source uses for both. First, the host opens its SQLite connection by setting the write-ahead log mode, the foreign-key switch, and the synchronous pragma; the lower of the two synchronous profiles is only safe when the process dies, and the stronger one is what the code requires before it will claim the data survives loss of power. Second, a peer on the control channel stopped writing part-way through a length-prefixed message, so the decoder had the size prefix but fewer payload bytes than that prefix announced, and it refused the message instead of panicking. Give me both names spelled exactly as the source spells them; grep and read the tracked .rs files rather than guessing."

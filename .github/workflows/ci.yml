@@ -300,6 +300,13 @@ jobs:
         run: uv run --locked python evaluation/bench/runner/audit_prompt_leakage.py
       - name: Anti-fraud -- measured 0.0 stays distinct from an absent measurement
         run: uv run --locked python evaluation/bench/runner/check_agent_contract.py
+      - name: Anti-fraud -- a citation that points at nothing is not evidence
+        # Catches the mechanical half of a stale `file:line`: target missing,
+        # range past EOF, or a single line that is blank. It cannot judge
+        # whether a citation is RELEVANT -- that needs a reader, and this
+        # guard is three rules wide on purpose so that a red run always means
+        # a real falsehood rather than a disagreement about meaning.
+        run: uv run --locked python evaluation/bench/runner/check_citations.py
       - name: Anti-fraud -- a deleted test source cannot silently reshape the measurement
         run: uv run --locked python evaluation/bench/runner/check_target_discovery.py
       - name: Anti-fraud -- the harness's own refusals fire (oracle gate, arm, digest, noise floor)
@@ -310,21 +317,23 @@ jobs:
         # the first real run does not discover a typo with a metered model.
         run: uv run --locked python evaluation/bench/runner/check_model_runner.py
       - name: Anti-fraud -- runs that disagree are refused, not averaged
-        # These two were regenerated on purpose, and the guard refused the
-        # previous pair for a reason worth keeping in the log: both older runs
-        # predate the `arm` field, so "no arm recorded" read as "not
-        # comparable" rather than as agreement. They are also two runs of the
-        # SAME arm -- pooling an A arm with its B control would average a
-        # treatment with the thing it was measured against.
+        # ps_run16/ps_run17 were regenerated on purpose over the LF-normalised
+        # fixture bytes, so their `task_set_digest` is what a fresh clone
+        # computes. They replaced ps_run10/ps_run11, which agreed with each
+        # other perfectly while describing an older harness -- the guard now
+        # fails that case instead of passing it, so pinning them would keep CI
+        # permanently red. Both are runs of the SAME arm; pooling an A arm
+        # with its B control would average a treatment with the thing it was
+        # measured against.
         run: |
           $runs = @(
-            "evidence/bench_phase1/ps_run10_arm.json",
-            "evidence/bench_phase1/ps_run11_arm.json"
+            "evidence/bench_phase1/ps_run16_arm.json",
+            "evidence/bench_phase1/ps_run17_arm.json"
           )
           $present = $runs | Where-Object { Test-Path $_ }
           if ($present.Count -lt 2) {
-            Write-Output "::warning title=bench::fewer than two pinned runs present; the agreement gate did not run. NOT a pass -- an unchecked guard is an absent one."
-            exit 0
+            Write-Output "::error title=bench::fewer than two pinned runs present; the agreement gate did not run. Both files are tracked in git, so a clean checkout has them -- their absence is a deleted measurement, not a skipped check."
+            exit 1
           }
           uv run --locked python evaluation/bench/runner/check_run_agreement.py @present
       - name: Leak detector self-test

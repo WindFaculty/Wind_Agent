@@ -107,7 +107,7 @@ def canary_invocations(log: Path) -> int:
 def break_one_oracle(tasks_copy: Path) -> tuple[str, str]:
     """Break exactly one gate check in a COPY, leaving the repo untouched.
 
-    `U1.task_id_matches` (run_bench.py:340) compares task.toml's task_id with
+    `U1.task_id_matches` (run_bench.py:624-628) compares task.toml's task_id with
     oracle.json's. Editing the copy's oracle task_id makes that check fail and
     nothing else -- which is what makes the oracle rate land strictly between 0
     and 1 rather than at some arbitrary value.
@@ -346,10 +346,25 @@ def main() -> int:
 
         import check_run_agreement  # noqa: PLC0415
 
+        # The fixtures used to carry `"sha256:H"` and `"sha256:D"` -- placeholders
+        # that matched each other, which was all the gate could see at the time.
+        # The gate grew a second question since ("do these also describe the code
+        # in THIS working tree?"), so a placeholder pair stopped being accepted
+        # and "two runs in the SAME arm are accepted" went red.
+        #
+        # The fixture is what got fixed, not the gate. The gate is right: a pair
+        # that describes an older harness should not be quotable. And the values
+        # come from check_run_agreement's OWN helpers, so there is still exactly
+        # one implementation of "what does the current tree hash to". Writing a
+        # second one here would reintroduce, inside the test, the drift the gate
+        # exists to catch.
+        live_harness = check_run_agreement._live_harness_sha()
+        live_digest = check_run_agreement._live_task_set_digest()
+
         def bench_doc(*, arm, red, score=1.0, with_arm=True):
             doc = {
-                "run": {"run_id": f"run-{arm}-{red}", "harness": {"sha256": "sha256:H"}},
-                "population": {"tasks_loaded": 33, "task_set_digest": "sha256:D"},
+                "run": {"run_id": f"run-{arm}-{red}", "harness": {"sha256": live_harness}},
+                "population": {"tasks_loaded": 33, "task_set_digest": live_digest},
                 "oracle": {"rate": 1.0, "gate_checks": {"total": 255}},
                 "agent": {
                     "status": "RAN", "score": score, "coverage": 1.0, "tasks_total": 33,

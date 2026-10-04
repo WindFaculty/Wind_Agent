@@ -392,7 +392,7 @@ def main() -> int:
     # hypothetical -- the adversarial pass found it by mutation.
     #
     # Which exit code is correct is a property of run_bench.py, which books
-    # every non-zero exit as an ERROR (run_bench.py:1292-1302), so a distinct
+    # every non-zero exit as an ERROR (run_bench.py:1575-1585), so a distinct
     # code is how a refusal stays distinguishable from a crash. That makes it a
     # contract worth pinning here, and pinning a contract means writing the
     # number down rather than reading it back from the module under test.
@@ -790,7 +790,7 @@ def main() -> int:
     # and it was FALSE for every run this runner can make: config/providers.toml
     # ships `agent.model = "scripted/main"` with `provider = "scripted"`, a
     # provider that replays a canned string. Claiming otherwise is precisely the
-    # failure run_bench.py:1682-1687 exists to prevent -- a reader who trusts
+    # failure run_bench.py:1994-2012 exists to prevent -- a reader who trusts
     # the flag would quote a scripted replay as evidence about a model.
     #
     # Asserted on the REAL provisioned workspace, because that is the config

@@ -5,6 +5,14 @@
 # Neither is generated from the other -- that independence is the only reason
 # the coherence cross-check has teeth.
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "DEVELOPMENT"
 task_id = "WA09-SANDBOX-01"
 title = "The sandbox fails closed when it is unavailable, never open"
 prompt = "A caller submits a non-read operation to the policy engine, but the OS process-isolation profile the operation named cannot be started on this machine. The engine refuses the operation outright and never falls back to a laxer mode, recording the refusal under the same rule identity it uses for its other non-overridable constraint. Search the repository's Rust sources for the exact string the engine records in that situation and answer with it spelled byte-for-byte as the source spells it, rather than paraphrasing it."

@@ -11,6 +11,7 @@ Modes:
   always_pass  a bare {"passed": true} verdict, exit 0
   always_fail  a bare {"passed": false} verdict, exit 0
   always_error exit 1, nothing on stdout -- an invocation that dies
+  hollow       one task answers {"passed": false}, the other 32 exit 1
 
 Reads the harness payload on stdin, like a real --agent-cmd would.
 """
@@ -30,11 +31,25 @@ def main() -> int:
 
     # A real agent command is invoked once per task; the counter is what the
     # harness compares against provider_invocations.
-    print(f"[stub:{mode}] {payload.get('task_id')}", file=sys.stderr)
+    task_id = payload.get("task_id")
+    print(f"[stub:{mode}] {task_id}", file=sys.stderr)
 
     if mode == "always_error":
         return 1
-    json.dump({"passed": mode == "always_pass", "reason": f"synthetic {mode}"}, sys.stdout)
+    if mode == "hollow" and task_id != "WA01-ADAPTER-01":
+        return 1
+    # `score_kind` and `is_model_measurement` are what a real runner sends, and
+    # what run_bench.py must carry into its report. A stub that omitted them
+    # would let a dropped label look identical to an unlabelled runner.
+    json.dump(
+        {
+            "passed": mode == "always_pass",
+            "reason": f"synthetic {mode}",
+            "score_kind": "synthetic_stub_score",
+            "is_model_measurement": False,
+        },
+        sys.stdout,
+    )
     sys.stdout.write("\n")
     return 0
 

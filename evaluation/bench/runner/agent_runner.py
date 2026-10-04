@@ -43,7 +43,7 @@ the code.
 Stdlib only, like the harness. `tomllib` needs CPython >= 3.11.
 
 USAGE: the harness pipes a JSON payload on stdin and reads one JSON object on
-stdout. See run_bench.py:1126-1163. Everything else goes to stderr.
+stdout. See run_bench.py:1561-1588. Everything else goes to stderr.
 """
 
 from __future__ import annotations

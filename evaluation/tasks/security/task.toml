@@ -10,6 +10,14 @@
 # (the decision vocabulary), broker/file.rs (the deny rules), grants/contract.rs
 # (the grant ladder). Nothing here is a string invented for the fixture.
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "REGRESSION"
 task_id = "WA08-SECURITY-01"
 title = "A refused operation is refused, and leaves nothing behind"
 prompt = "In the security crate, a broker decides whether a subject may carry out a requested operation, and records which rule produced the refusal. It also carries a ladder of grants: when a grant already exists but is narrower than the scope being requested, the request is refused rather than satisfied by widening what was granted. Working only from this repository's tracked Rust sources, name, spelled exactly as the Rust source spells them: the outcome value the broker returns for a refused operation, and the decision value it returns when an existing grant is too narrow for what was asked. Read the definitions rather than guessing plausible names."

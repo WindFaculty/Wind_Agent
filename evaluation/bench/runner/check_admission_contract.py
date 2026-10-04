@@ -545,7 +545,7 @@ def main() -> int:
         check(
             "M5 coercing an empty measurement to 0.0 is the defect the None contract prevents",
             _coercion_returns_none(),
-            "an empty gate-check population must yield None, never 0.0; run_bench.py:1882-1884 "
+            "an empty gate-check population must yield None, never 0.0; run_bench.py:2212-2214 "
             "still coerces, and per-task exclusion is what makes that reachable",
         )
 
@@ -652,7 +652,7 @@ def _raises_attribute_error(fn) -> bool:
 def _coercion_returns_none() -> bool:
     """The None-not-zero contract, stated as an executable assertion.
 
-    run_bench.py:1882-1884 currently returns 0.0 for an empty check population.
+    run_bench.py:2212-2214 currently returns 0.0 for an empty check population.
     That is latent only while F1 guarantees total>0; per-task exclusion is what
     makes an empty denominator reachable, so the coercion has to become None.
     """

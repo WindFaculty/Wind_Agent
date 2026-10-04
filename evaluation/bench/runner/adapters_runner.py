@@ -5,7 +5,7 @@ What this is
 ------------
 `run_bench.py` stage 3 shells out to `--agent-cmd` once per task, writes a JSON
 payload on stdin, and parses the child's ENTIRE stdout with `json.loads`
-(run_bench.py:1121-1149). This module is that child.
+(run_bench.py:1551-1588). This module is that child.
 
 It answers a different question than "is the model good?". It runs the
 ALREADY-BUILT `wind-adapters` test binaries and reports whether every test in
@@ -13,7 +13,7 @@ this task's assigned slice passed. No network call happens anywhere in this
 file; there is no HTTP client and no credential read.
 
 THE NUMBER IS NOT A MODEL SCORE. `run_bench.py` calls the result `score` and
-`pass_rate` (run_bench.py:1182-1183) because it has no vocabulary for "a local
+`pass_rate` (run_bench.py:1694-1695) because it has no vocabulary for "a local
 deterministic suite was executed". Read it as: **local deterministic pass rate
 of a prebuilt binary slice**. See RUNNER.md section "Score này đo cái gì".
 
@@ -27,7 +27,7 @@ Anti-fraud properties this file is built to preserve
 2. **A dead call is not a measurement.** If no target in the slice could be
    run, this process exits NON-ZERO and prints NO verdict object, so
    `run_bench.py` records an ERROR and does not increment
-   `provider_calls_made` (run_bench.py:1136-1160). That is what keeps
+   `provider_calls_made` (run_bench.py:1575-1599). That is what keeps
    "measured nothing" from being rendered as a 0.0 that reads like a real
    failure.
 3. **A stale binary is a failure, not a pass.** A binary older than the crate
@@ -38,7 +38,7 @@ Anti-fraud properties this file is built to preserve
 Stdout contract
 ---------------
 `run_bench.py` does `json.loads(proc.stdout)` on the whole stream
-(run_bench.py:1271). One stray `print` anywhere on stdout turns every task into
+(run_bench.py:1588). One stray `print` anywhere on stdout turns every task into
 an ERROR and collapses the run to NOT_RUN. Therefore: everything else --
 progress, per-target output, warnings -- goes to stderr, and a per-task
 evidence record is written to disk under `--evidence-dir`.
@@ -83,7 +83,7 @@ LIBTEST_SUMMARY = re.compile(
 )
 
 # Per-target wall-clock ceiling. The whole slice must fit inside the harness's
-# own 600 s per-task timeout (run_bench.py:1127) with room to spare, so this is
+# own 600 s per-task timeout (run_bench.py:1566) with room to spare, so this is
 # deliberately well under that: `p21_acceptance` alone measured 182.82 s.
 TARGET_TIMEOUT_S = 420
 
@@ -105,7 +105,7 @@ def log(message: str) -> None:
 def read_payload() -> dict[str, Any]:
     """Read the harness payload from stdin.
 
-    The harness passes `json.dumps(payload)` (run_bench.py:1124) with default
+    The harness passes `json.dumps(payload)` (run_bench.py:1563) with default
     `ensure_ascii=True`, so the bytes arriving here are pure ASCII even when a
     task title carries non-Latin text. Decoding as UTF-8 is therefore safe, and
     it is the right choice regardless: it is a superset of ASCII, so it also
@@ -227,7 +227,7 @@ def discover_task_ids(tasks_dir: Path) -> list[str]:
     the crate twice over.
 
     `run_bench.py` builds that population from `sorted(tasks_dir.glob("*/task.toml"))`
-    and reads `task_id` out of each file (run_bench.py:175, 215). This mirrors
+    and reads `task_id` out of each file (run_bench.py:259, 313). This mirrors
     that exactly: sorted glob, then the same key. If the two ever disagree, the
     partition silently shifts -- so a task id this function cannot find is an
     error rather than a guess.
@@ -355,7 +355,7 @@ def depfile_sources(exe: Path, repo_root: Path) -> list[Path] | None:
 # Measured wall-clock cost per cargo target, in seconds.
 #
 # WHY THIS IS DATA AND NOT A GUESS: the harness gives each task 600 s
-# (run_bench.py:1127) and one target, `p21_acceptance`, measured 182.82 s on
+# (run_bench.py:1566) and one target, `p21_acceptance`, measured 182.82 s on
 # this machine. A partition that ignored cost could stack three heavy targets
 # into one task and time the whole run out. Costs were measured with one
 # sequential run per target, `--test-threads=1`; the full table is in RUNNER.md.
@@ -658,7 +658,7 @@ def run(payload: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
 
     # No target produced a real measurement -> emit nothing at all. Exiting
     # non-zero here is what stops `run_bench.py` from counting this as a call:
-    # an invocation that dies is not a measurement (run_bench.py:1157-1160).
+    # an invocation that dies is not a measurement (run_bench.py:1596-1599).
     if not measured:
         write_evidence(args.evidence_dir, task_id, evidence)
         raise RunnerError(
@@ -679,7 +679,7 @@ def run(payload: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     # Windows consoles do not default to a UTF-8 code page; reconfigure rather
     # than let an encode error kill the run (same defensive move as
-    # run_bench.py:1375-1378).
+    # run_bench.py:2106-2113).
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -716,7 +716,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # ============================ EMISSION =============================
     # The ONLY write to stdout in this file. run_bench.py parses the child's
-    # entire stdout with json.loads (run_bench.py:1271), so this must be a bare
+    # entire stdout with json.loads (run_bench.py:1588), so this must be a bare
     # JSON object and nothing may follow it -- no banner, no trailing debug
     # line, no newline beyond the JSON's own. `score_kind` travels inside the
     # verdict so the "this is not a model number" label cannot be lost between
@@ -732,7 +732,7 @@ def main(argv: list[str] | None = None) -> int:
         "tests_failed": result["tests_failed"],
         "reason": result["reason"],
         # Must be in the VERDICT, not only in the per-task evidence file: the
-        # harness reads nothing but this object's stdout (run_bench.py:1271), so
+        # harness reads nothing but this object's stdout (run_bench.py:1588), so
         # an omitted key here is not "no binaries were measured" downstream --
         # it is silence, and the field it writes into reads as "did not run".
         # Provenance belongs on the one record the orchestrator actually keeps.

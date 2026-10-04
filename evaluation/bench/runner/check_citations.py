@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Catch the source citations that are provably false, before a human does.
+
+THE DEFECT
+----------
+This repo's rule is that every claim traces to a `file:line` that somebody
+actually opened (AGENTS.md: "Mọi tuyên bố phải truy được về file:line đã thực
+sự mở đọc"). A `file:line` citation is therefore a machine-checkable claim with
+a specific shape, and three parts of that shape are decidable without reading
+any prose at all:
+
+  1. the target file exists
+  2. the line range is inside the file, and start <= end
+  3. a SINGLE-line citation points at a line with something on it
+
+Those three are a floor, not a diagnosis. A citation can be in-bounds,
+non-blank, and still describe the wrong code -- the far more common failure,
+measured across this directory at 36 citations of which the large majority were
+semantically stale. That class needs a human or a reader agent and is out of
+scope here. What this guard buys is that the cheapest falsehoods stop being
+invisible.
+
+Measured examples it would have caught:
+  evaluation/bench/README.md:6        -> run_bench.py:180      (blank line)
+  evaluation/bench/RUNNER.md:392      -> run_bench.py:175      (blank line)
+  docs/roadmap/WIND_AGENT_V2.md:80    -> run_bench.py:180-218  (all blank)
+  docs/roadmap/WIND_AGENT_V2.md:209   -> run_bench.py:180-218  (all blank)
+
+WHAT IT DELIBERATELY DOES NOT DO
+--------------------------------
+It does not decide whether a citation is RELEVANT. Any such rule needs to read
+the sentence around the citation and judge meaning, and a checker that guesses
+at meaning is a checker that cries wolf until it is ignored. So this one counts
+only what is decidable, and says how much it did not look at -- a check that
+silently skips is an absent check.
+
+Citations whose path does not resolve to a file on disk are reported as SKIPPED
+with a count, never as passes. Bare filenames (`mod.rs:21`) are the common case
+and are skipped on purpose; there are dozens of them and resolving them by
+searching would trade a real check for an imaginary one.
+
+Usage:
+    python evaluation/bench/runner/check_citations.py [extra files ...]
+Exit 0 when nothing provable is wrong. Exit 1 otherwise.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+
+# What gets scanned. Explicit, so that adding a file is a decision rather than
+# a side effect of a glob change.
+DEFAULT_TARGETS: tuple[str, ...] = (
+    "evaluation/bench/README.md",
+    "evaluation/bench/RUNNER.md",
+    "evaluation/bench/admission.py",
+    "evaluation/bench/run_bench.py",
+    "docs/roadmap/CURRENT_STATE.md",
+    "docs/roadmap/WIND_AGENT_V2.md",
+)
+
+# `path/to/file.ext:12` or `path/to/file.ext:12-20`. The extension list keeps
+# the regex off prose like "phase 3: 12 tasks" and off URLs.
+#
+# The leading character class allows a dot, so `.github/workflows/ci.yml:251`
+# matches as a whole. An earlier draft started it at `[A-Za-z0-9_]`, which
+# silently matched `github/workflows/ci.yml:251` instead -- a path that does
+# not exist, from a citation that was perfectly fine. That is the worst way for
+# a guard to be wrong: it looks like coverage and is actually a skip.
+CITATION = re.compile(
+    r"(?P<path>\.?[A-Za-z0-9_][A-Za-z0-9_./-]*"
+    r"\.(?:py|rs|toml|json|md|ps1|psm1|yml|yaml|html))"
+    # One line, a range, or a COMMA-SEPARATED list of either -- `x.rs:12,15`
+    # is a common way to write these and an earlier draft matched only the
+    # first number, leaving the rest unchecked and reporting full coverage.
+    r":(?P<lines>\d+(?:[-,]\d+)*)"
+)
+
+# Directories that hold millions of build artefacts and no source. Walking them
+# would cost minutes and could only ever produce skips.
+PRUNE = {"target", ".git", "node_modules", "__pycache__", ".venv", "dist", "build"}
+
+# This file quotes broken citations verbatim, in order to document them. Scanned
+# as-is it would always be red, and the red would be about its own docstring --
+# which teaches whoever reads the log to ignore it. So it exempts itself, says
+# so out loud, and the exemption is one line that is easy to delete the moment
+# these examples are reworded. An exemption that is announced is a decision;
+# one that is silent is a hole.
+SELF_EXEMPT: tuple[str, ...] = ("evaluation/bench/runner/check_citations.py",)
+
+FAILURES: list[str] = []
+CHECKED = 0
+SKIPPED_AMBIGUOUS = 0
+SKIPPED_NO_PATH = 0
+
+# basename -> repo-relative paths, built once.
+_BASENAME_INDEX: dict[str, list[str]] | None = None
+
+
+def basename_index() -> dict[str, list[str]]:
+    """Every source file in the repo, by bare filename.
+
+    This exists so that `run_bench.py:180` -- a citation written the way
+    62 of them in this directory are written -- can be checked instead of
+    skipped. A bare name is only used when it is UNAMBIGUOUS: exactly one file
+    in the repository carries it. `mod.rs` appears in a dozen crates, so those
+    stay skipped; picking one would be a guess wearing a check's clothes.
+    """
+    global _BASENAME_INDEX
+    if _BASENAME_INDEX is not None:
+        return _BASENAME_INDEX
+
+    index: dict[str, list[str]] = {}
+    stack = [REPO]
+    while stack:
+        current = stack.pop()
+        try:
+            entries = list(os.scandir(current))
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.is_dir(follow_symlinks=False):
+                if entry.name not in PRUNE:
+                    stack.append(Path(entry.path))
+            elif entry.is_file(follow_symlinks=False):
+                rel = Path(entry.path).relative_to(REPO).as_posix()
+                index.setdefault(entry.name, []).append(rel)
+    _BASENAME_INDEX = index
+    return index
+
+
+def resolve(raw: str) -> Path | None:
+    """Map a written path onto a real file, or admit it cannot be done."""
+    exact = REPO / raw
+    if exact.is_file():
+        return exact
+    candidates = basename_index().get(Path(raw).name, [])
+    if len(candidates) == 1:
+        return REPO / candidates[0]
+    return None
+
+
+def line_count(path: Path) -> int:
+    with open(path, "rb") as handle:
+        return sum(1 for _ in handle)
+
+
+_TARGET_CACHE: dict[Path, list[str]] = {}
+
+
+def target_lines(path: Path) -> list[str]:
+    """The cited file's own lines, cached.
+
+    Deliberately NOT the citing file's lines. An earlier draft indexed the
+    citing file with the target's line number and raised IndexError the moment
+    a document was shorter than the file it pointed into -- which is exactly
+    the shape of citation that most needs checking.
+    """
+    cached = _TARGET_CACHE.get(path)
+    if cached is None:
+        try:
+            cached = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError as exc:
+            raise RuntimeError(f"{path} became unreadable: {exc}") from exc
+        _TARGET_CACHE[path] = cached
+    return cached
+
+
+def scan(path: Path) -> None:
+    global CHECKED, SKIPPED_NO_PATH
+    if not path.is_file():
+        FAILURES.append(f"{path.as_posix()}: scanned file is not on disk")
+        return
+
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        FAILURES.append(f"{path.as_posix()}: unreadable ({type(exc).__name__})")
+        return
+    lines = text.splitlines()
+
+    for lineno, line in enumerate(lines, 1):
+        for match in CITATION.finditer(line):
+            raw = match.group("path")
+            target = resolve(raw)
+            if target is None:
+                SKIPPED_NO_PATH += 1
+                continue
+
+            # "12", "12-20", "12,20", "12,20-30" -> [(12,12), (20,20), (30,30)]
+            spans: list[tuple[int, int]] = []
+            for part in match.group("lines").split(","):
+                lo, _, hi = part.partition("-")
+                spans.append((int(lo), int(hi or lo)))
+
+            label_base = f"{path.as_posix()}:{lineno} -> {raw}"
+            CHECKED += len(spans)
+
+            total = line_count(target)
+            cited = target_lines(target)
+
+            for start, end in spans:
+                label = f"{label_base}:{start}" + (f"-{end}" if end != start else "")
+                if start < 1:
+                    FAILURES.append(f"{label}: line numbers start at 1")
+                    continue
+                if start > end:
+                    FAILURES.append(f"{label}: range runs backwards")
+                    continue
+                if end > total:
+                    FAILURES.append(
+                        f"{label}: {raw} has {total} line(s); the citation runs past "
+                        "the end"
+                    )
+                    continue
+                if end == start and not cited[start - 1].strip():
+                    FAILURES.append(
+                        f"{label}: line {start} of {raw} is blank, so the citation "
+                        "points at nothing"
+                    )
+
+
+def main(argv: list[str]) -> int:
+    targets = [REPO / t for t in DEFAULT_TARGETS]
+    targets += [Path(a) if Path(a).is_absolute() else REPO / a for a in argv[1:]]
+    # The runner guards are scanned too, but only when they exist on disk --
+    # a clean checkout always has them, and a missing one is worth saying out
+    # loud rather than skipping quietly.
+    targets += sorted((REPO / "evaluation/bench/runner").glob("*.py"))
+
+    for path in targets:
+        if path.is_relative_to(REPO) and path.relative_to(REPO).as_posix() in SELF_EXEMPT:
+            continue
+        scan(path)
+
+    print(f"citations checked : {CHECKED}")
+    print(f"exempt (quotes bad citations as examples): {', '.join(SELF_EXEMPT)}")
+    print(f"skipped (no file on disk, or the bare name is ambiguous): {SKIPPED_NO_PATH}")
+    if SKIPPED_NO_PATH:
+        print(
+            "  NOT counted as passes. A bare name is only resolved when exactly one"
+        )
+        print(
+            "  file in the repo carries it; `mod.rs:21` is skipped, because a dozen"
+        )
+        print(
+            "  files do. This guard says nothing about those, and does not claim to."
+        )
+
+    if FAILURES:
+        print(f"\nREFUSED: {len(FAILURES)} citation(s) are provably false")
+        for failure in FAILURES:
+            print(f"  - {failure}")
+        print(
+            "\nEach one points at a line that does not exist, or at a blank line. "
+            "Re-open the"
+        )
+        print(
+            "target and correct it. Do not delete the citation to make this "
+            "guard pass --"
+        )
+        print(
+            "a removed citation is exactly the 0-empty case: the claim it "
+            "supported now"
+        )
+        print("has no evidence at all.")
+        return 1
+
+    print("\nok: every resolvable citation is in bounds and points at real content")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

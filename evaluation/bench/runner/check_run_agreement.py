@@ -5,12 +5,23 @@ THE CLAIM THIS EXISTS TO KEEP HONEST
 ------------------------------------
 The roadmap states that the baseline script "refuses when runs disagree on
 sha256 or task_set_digest". Until this file existed, that was false. There was
-no such script: `run_bench.py --compare` (run_bench.py:1432) compares two runs
-and checks exactly one field, `population.tasks_loaded`, then reports a delta
-on `oracle.rate` alone. Nothing anywhere compared harness hashes, nothing
-compared task-set digests, and no median or `all_runs_agree` value was ever
-computed by code -- they were written into `BASELINE.json` by hand, by someone
-reading JSON. A safeguard described in a document is not a safeguard.
+no such script: `run_bench.py --compare` (run_bench.py:1824) compares two runs,
+refuses on `population.tasks_loaded` (:1826-1832) and on
+`population.task_set_digest` (:1844-1854), and then reports deltas. What it
+never did -- and still does not -- is compare the harness sha256, name the
+experimental arm, record which binaries were executed, or compute a median. No
+median and no `all_runs_agree` value was ever computed by code anywhere; they
+were written into `BASELINE.json` by hand, by someone reading JSON. A safeguard
+described in a document is not a safeguard.
+
+Two clauses of the older version of this paragraph said that `compare` "checks
+exactly one field" and that "nothing anywhere compared task-set digests". The
+digest refusal at :1844-1854 is in the file as it stands today, which is the
+only claim about it that can be made from a file someone actually opened. (When
+it arrived is not checkable from here, so this paragraph does not say.) Repoint-
+ing the line number without fixing the sentences would have left a citation
+that looked verified while the prose it supported was not -- a more expensive
+failure than a wrong number, because a wrong number gets noticed.
 
 THE TRAP: EQUAL SCORES ARE NOT AGREEMENT
 ---------------------------------------
@@ -42,6 +53,7 @@ Run: python evaluation/bench/runner/check_run_agreement.py <artifact.json> ...
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import statistics
 import sys
@@ -50,6 +62,11 @@ from typing import Any
 
 FAILURES: list[str] = []
 CHECKS = 0
+
+# <repo>/evaluation/bench/runner/check_run_agreement.py -- four parents up.
+REPO = Path(__file__).resolve().parents[3]
+HARNESS = REPO / "evaluation" / "bench" / "run_bench.py"
+TASKS_DIR = REPO / "evaluation" / "tasks"
 
 
 def check(label: str, condition: bool, detail: str = "") -> None:
@@ -188,6 +205,51 @@ def main(argv: list[str]) -> int:
         f"differ: {sorted(map(str, digest))}" if len(digest) != 1 else str(next(iter(digest))),
     )
 
+    # Agreement WITH EACH OTHER is not the same claim as agreement with the code
+    # in this working tree, and only the second makes an artifact usable.
+    #
+    # Measured: the pinned pair (ps_run10_arm, ps_run11_arm) passes every check
+    # above -- both carry harness sha256 517fae6a..., so they agree with each
+    # other perfectly -- while the harness on disk is 030fb461.... Two runs from
+    # last week will always agree with each other; they say nothing about the
+    # harness as it is now, and a median across them is a number about the past
+    # dressed as a number about the present.
+    #
+    # This is the same defect the split guard had one level up: a check that only
+    # ever sees a closed system cannot tell "the two agree" from "the two agree
+    # with something nobody is measuring".
+    live = _live_harness_sha()
+    if live and len(harness) == 1:
+        recorded = next(iter(harness)).removeprefix("sha256:")
+        same = recorded == live.removeprefix("sha256:")
+        check(
+            "harness sha256 also matches the code in THIS working tree, not just each other",
+            same,
+            f"artifacts carry {recorded[:16]}...; on disk {live.removeprefix('sha256:')[:16]}..."
+            + (
+                ""
+                if same
+                else " -- they agree with each other but describe an older harness"
+            ),
+        )
+
+    # Same shape, one level down: 33 task.toml files gained a `split = "..."`
+    # key, so the corpus fingerprint moved even though no prompt or oracle did.
+    live_digest = _live_task_set_digest()
+    if live_digest and len(digest) == 1:
+        recorded = next(iter(digest)).removeprefix("sha256:")
+        same = recorded == live_digest.removeprefix("sha256:")
+        check(
+            "task_set_digest also matches the fixtures in THIS working tree",
+            same,
+            f"artifacts carry {recorded[:16]}...; on disk {live_digest.removeprefix('sha256:')[:16]}..."
+            + (
+                ""
+                if same
+                else " -- the fixtures changed since these runs, so they measured a different corpus"
+            ),
+        )
+
     # Anti-fraud rule 6: record the arms separately; never pool them. A median
     # across an A arm and its B control is not a number about anything -- it is
     # the average of a treatment and the thing it was measured against, and it
@@ -273,6 +335,62 @@ def main(argv: list[str]) -> int:
     print(f"red tasks     : {list(red_sets[0]) or 'none'}")
     print("ok: the runs measured the same thing and may be averaged")
     return 0
+
+
+# --------------------------------------------------------------------------
+# what the code in THIS tree looks like, as opposed to what the runs say
+# --------------------------------------------------------------------------
+#
+# The harness must be the one that computes these numbers. Re-implementing
+# `sha256_file` or the digest material format here would create a SECOND copy
+# of the algorithm, free to drift from the first without anybody noticing --
+# and a digest that disagrees for a reason this guard cannot see is, from where
+# this guard sits, indistinguishable from the harness having genuinely changed.
+# That is the exact shape of defect this file exists to catch, pointed the
+# other way. So: import run_bench.py and read its own values.
+#
+# Every failure below is loud. An earlier draft returned "" on exception, which
+# turned "the repo moved under me" into "check skipped, exit 0" -- a green run
+# that had measured nothing, which is the 0-empty / 0-real confusion again.
+
+_harness_module: Any = None
+
+
+def _harness() -> Any:
+    """Import the repo's own run_bench.py, once."""
+    global _harness_module
+    if _harness_module is not None:
+        return _harness_module
+    if not HARNESS.is_file():
+        raise SystemExit(f"FATAL: harness not found at {HARNESS}")
+    spec = importlib.util.spec_from_file_location("run_bench_under_agreement", HARNESS)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"FATAL: cannot import {HARNESS}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    _harness_module = module
+    return module
+
+
+def _live_harness_sha() -> str:
+    """sha256 of run_bench.py as it is on disk right now."""
+    return str(_harness().HARNESS_SHA256)
+
+
+def _live_task_set_digest() -> str:
+    """Fingerprint of the fixtures on disk, computed by the real loader.
+
+    Goes through `load_tasks`, so the strict validation runs too: a corpus that
+    no longer loads stops this guard instead of silently producing a digest of
+    something the harness would have refused to measure.
+    """
+    harness = _harness()
+    try:
+        entries = harness.load_tasks(TASKS_DIR)
+    except harness.LoadFailure as exc:
+        raise SystemExit(f"FATAL: the committed corpus does not load: {exc}") from exc
+    return str(harness.task_set_digest(entries))
 
 
 if __name__ == "__main__":

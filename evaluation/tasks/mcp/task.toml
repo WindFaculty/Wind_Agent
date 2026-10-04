@@ -5,6 +5,14 @@
 # Neither is generated from the other -- that independence is the only reason
 # the coherence cross-check has teeth.
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "REGRESSION"
 task_id = "WA01-MCP-01"
 title = "A server is untrusted until its tool list is checked, not after"
 prompt = "A caller asks an external server to run something the server never advertised in its tool set, and the fixture refuses the request by handing back a dedicated error value that names the offending tool. In this repository MCP integration crate, report the exact identifier that value carries, spelled character for character as the Rust source spells it, and give the file that defines it. Look in the tracked .rs files rather than inferring a plausible name."

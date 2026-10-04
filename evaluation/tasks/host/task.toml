@@ -5,6 +5,14 @@
 # Neither is generated from the other -- that independence is the only reason
 # the coherence cross-check has teeth.
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "DEVELOPMENT"
 task_id = "WA01-HOST-01"
 title = "A host capability is advertised, then enforced at the boundary"
 prompt = "The integration host advertises a set of calls it is able to serve, and checks a caller's request against that set. When the request falls outside it the host refuses the call before any process is launched. Separately, shutting the host down tears the plugin process down with it. Working only from this repository's tracked Rust sources, name, spelled exactly as the Rust source spells them: the error value the host produces for a call outside the advertised set, and the lifecycle state a plugin is left in once the host has shut down. Read the definitions rather than guessing plausible names."

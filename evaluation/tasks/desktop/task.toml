@@ -5,6 +5,14 @@
 # Neither is generated from the other -- that independence is the only reason
 # the coherence cross-check has teeth.
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "DEVELOPMENT"
 task_id = "WA03-DESKTOP-01"
 title = "A desktop window reopening across a host restart is told to resnapshot, not to keep folding the old event tail"
 prompt = "A desktop window is following a run's event tail when the host process it talks to is killed and brought back up, so the number that process now reports for itself no longer matches the one the window recorded when it opened the run. Instead of folding the old tail into what it already holds, the window throws away its recorded position and reopens the run from a fresh full read. Work out where the desktop crate's reconnect path makes that call, and name, spelled exactly as the Rust source spells them, the two things it turns on: the value it hands back to its caller, and the specific cause carried inside that value. Look in the source rather than guessing a plausible-sounding name."

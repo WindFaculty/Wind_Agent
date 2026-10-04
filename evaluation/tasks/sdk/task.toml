@@ -5,6 +5,14 @@
 # Neither is generated from the other -- that independence is the only reason
 # the coherence cross-check has teeth.
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "HOLDOUT"
 task_id = "WA01-SDK-01"
 title = "An integration SDK negotiates a contract version before it is usable"
 prompt = "An SDK-driven plugin registers with its host once, before any operation is dispatched. During that registration the plugin reports the build of the external program it drives - a browser build, a desktop app - and the wire-protocol number the two sides speak; the host checks all of it and either admits the plugin or refuses it outright, leaving no partial session behind. In one real deployment the host is configured to require a different build than the one the plugin reports, while the protocol number matches on both sides. Name the exact error the SDK returns in that case, spelled exactly as the Rust source spells it; find it in the source rather than guessing."

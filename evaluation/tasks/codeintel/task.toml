@@ -5,6 +5,14 @@
 # Neither is generated from the other -- that independence is the only reason
 # the coherence cross-check has teeth.
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "DEVELOPMENT"
 task_id = "WA06-CODEINTEL-01"
 title = "An index rebuilt from the same tree is byte-identical"
 prompt = "A code index records every symbol under an identity built from its path, its qualified name and its kind. When the tree is reparsed and a recorded symbol no longer resolves to the identity it was filed under - because it was renamed, for instance - the index refuses to guess a replacement for it. Working only from this repository's tracked Rust sources, find the code-intelligence crate's revalidation path and name, spelled exactly as the Rust source spells them, the enum variant it returns in that situation. Read the definition rather than guessing a plausible name."

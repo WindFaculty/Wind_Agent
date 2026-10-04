@@ -62,12 +62,21 @@ It does not rebuild `wind.exe`. If the binary is absent the run exits 3 and
 prints nothing; it never falls back to a Python reimplementation, because a
 reimplementation would measure the reimplementation. The `(size, mtime_ns)` of
 the binary is recorded in every verdict so that `check_run_agreement.py` can
-refuse to average across two builds -- see run_bench.py:1339-1347.
+refuse to average across two builds -- see run_bench.py:1617-1630.
 
 Stdlib only, like the harness. `tomllib` needs CPython >= 3.11.
 
-USAGE: the harness pipes a JSON payload on stdin and reads one JSON object on
-stdout (run_bench.py:1268-1353). Everything else goes to stderr.
+USAGE: the harness pipes a JSON payload on stdin (run_bench.py:1563) and reads
+one JSON object from the child's entire stdout (run_bench.py:1588). Nothing may
+be printed there but that object.
+
+This file previously claimed that "everything else goes to stderr". It does not,
+and the correction matters rather than tidies. `capture_output=True`
+(run_bench.py:1564) PIPES stderr instead of letting it through; the harness then
+keeps only the last 500 characters of it, and only on the failure path
+(run_bench.py:1582). So stderr is a diagnostic tail on an ERROR row, not a
+channel that reaches a human. Writing to it is still correct -- it is how a
+diagnostic reaches the artifact -- but it will never appear on a console.
 """
 
 from __future__ import annotations
@@ -84,14 +93,14 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-# The harness kills the child at 600s (run_bench.py:1283). Staying under it
+# The harness kills the child at 600s (run_bench.py:1566). Staying under it
 # means this runner's own timeout fires first and can be named, instead of the
 # child vanishing mid-write and leaving a half-parsed stdout behind.
 WIND_TIMEOUT_S = 540
 
-# Any non-zero exit is booked by the harness as ERROR (run_bench.py:1292-1302),
+# Any non-zero exit is booked by the harness as ERROR (run_bench.py:1575-1585),
 # coverage falls below 1.0, and the harness then refuses to emit a score at all
-# (run_bench.py:1390-1403). That is the intended outcome: a broken run yields no
+# (run_bench.py:1673-1686). That is the intended outcome: a broken run yields no
 # number. It is NOT a zero.
 NON_MEASUREMENT_EXIT = 3
 
@@ -137,7 +146,7 @@ def log(message: str) -> None:
 def find_repo_root() -> Path:
     """The repository root, found from this file rather than from the cwd.
 
-    The harness spawns the agent command without a `cwd=` (run_bench.py:1278),
+    The harness spawns the agent command without a `cwd=` (run_bench.py:1561-1567),
     so the inherited working directory is wherever the operator happened to be.
     Two marker files that only co-exist at the root are the search key.
     """
@@ -168,7 +177,7 @@ def wind_exe(repo: Path) -> Path:
 def binary_record(exe: Path) -> dict:
     """Identify WHICH build produced a number.
 
-    The harness hashes only itself (run_bench.py:1335-1337), so a rebuild of the
+    The harness hashes only itself (run_bench.py:204), so a rebuild of the
     measured binary changes nothing it records. Two runs of different builds
     would otherwise be indistinguishable, and averaging them would produce a
     number that describes neither.
@@ -710,7 +719,7 @@ def provider_measured_a_model(workspace: Path) -> tuple[bool, str]:
     `agent.model = "scripted/main"` with `provider = "scripted"`. A scripted
     provider replays a canned string; no model is called, so no number derived
     from it is a model measurement. Emitting `True` there is precisely the
-    failure `run_bench.py:1682-1687` exists to prevent -- a reader who trusts
+    failure `run_bench.py:1994-2012` exists to prevent -- a reader who trusts
     the flag would quote a scripted replay as evidence about a model.
 
     Read from the PROVISIONED workspace rather than the repo, because the

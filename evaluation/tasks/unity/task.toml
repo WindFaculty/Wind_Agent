@@ -6,6 +6,14 @@
 # external operation id, `AdapterOutcome::Completed`
 # (features/film/unity/wind-integration-unity/src/adapter.rs:85 and :273).
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "HOLDOUT"
 task_id = "WA07-UNITY-01"
 title = "Serialized property change survives a Unity domain reload"
 prompt = "A caller changes a serialized value on an object through the Unity editor integration. The bridge stamps the call with an external id, makes the change, records it, and the editor then restarts its scripting runtime before the reply is delivered, so the caller never learns whether the change landed and the mutation must not be sent twice. Using only grep and read_file over this repository's tracked .rs files, report every identifier that path names, spelled exactly as the source spells it: the bridge-level error raised when the editor restarts mid-call, the value the adapter returns in place of a reply when that error comes back, the value it returns once a lookup by the external id finds the change already recorded, and each of the values that lookup can return when the id is missing or when the editor cannot answer yet. Read the definitions rather than guessing a plausible name."

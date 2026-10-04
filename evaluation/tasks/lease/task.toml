@@ -5,6 +5,14 @@
 # Neither is generated from the other -- that independence is the only reason
 # the coherence cross-check has teeth.
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "HOLDOUT"
 task_id = "WA04-LEASE-01"
 title = "A stale worker is fenced by a strictly increasing token"
 prompt = "A scheduler hands a task to a worker and stamps the record it created with a counter that names that one attempt; a later dispatch of the same task builds a fresh record whose counter is higher. The first worker finishes late and reports back, and the scheduler refuses that report rather than let it overwrite the newer owner. Separately, a task nobody finishes reaches its deadline, and a sweep walks the table and takes that record out of the live condition. Using only grep and reading this repository tracked Rust source, name the two things involved: the refusal value the scheduler returns when the late worker presents its out-of-date counter, and the value the swept record status field is left holding. Read the source rather than guess, and spell each exactly as the Rust source spells it."

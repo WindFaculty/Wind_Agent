@@ -5,6 +5,14 @@
 # Neither is generated from the other -- that independence is the only reason
 # the coherence cross-check has teeth.
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "REGRESSION"
 task_id = "WA09-UPGRADE-01"
 title = "An upgrade lands on the declared version or returns to the exact previous one"
 prompt = "A release engineer drops a new build of the desktop supervisor over an installed one. Before touching anything the supervisor copies the current tree aside, then rewrites the schema file, writes the new version, and runs a check against what is now live. That check comes back failing, so the supervisor puts the saved copy back exactly as it was and the previously active version stays in charge. Working only from grep and this repository tracked Rust source, find the routine that does this and report the exact Rust identifier pair the caller uses to read that signal off the returned value, written as a dotted path and spelled character for character as the source spells it. Read the source rather than guessing the wording."

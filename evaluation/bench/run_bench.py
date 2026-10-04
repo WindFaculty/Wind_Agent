@@ -44,6 +44,7 @@ import hashlib
 import json
 import os
 import platform
+import shlex
 import subprocess
 import sys
 import tomllib
@@ -104,6 +105,75 @@ GATE_FLOOR_PER_TASK = 6
 
 
 # --------------------------------------------------------------------------
+# P1.2 -- the dataset split vocabulary
+# --------------------------------------------------------------------------
+#
+# `TASK_SPLITS` is a MIRROR, not a second source of truth. The owner is Rust:
+# `TaskSplit` at evaluation/wind-evaluation/src/tasks/mod.rs:22-26, declared in
+# that order by the `string_enum!` macro. If the two ever disagree, Rust is
+# right and this tuple is a stale copy -- which is why the tuple is quoted in
+# every refusal message below, and why check_split_contract.py plants a variant
+# into a TEMP COPY of the Rust file to prove the comparison reads Rust rather
+# than comparing a tuple against itself.
+#
+# No case folding and no aliases. "Development" is the right concept spelled the
+# wrong way and "development" is the right word in the wrong case; both are
+# refused, because a split name that can be spelled several ways is a split
+# nobody can pin.
+TASK_SPLITS: tuple[str, ...] = ("DEVELOPMENT", "REGRESSION", "HOLDOUT")
+RUST_SPLIT_OWNER = "evaluation/wind-evaluation/src/tasks/mod.rs"
+
+# HOW THE 33 FIXTURES WERE ASSIGNED -- the rule, the proportions, and the reason
+# ---------------------------------------------------------------------------
+#
+#     h = int(sha256(task_id).hexdigest()[:8], 16) % 100
+#     h <  60 -> DEVELOPMENT
+#     h <  85 -> REGRESSION
+#     h >= 85 -> HOLDOUT
+#
+# Evaluated by `split_for_task_id()` below; the result is written into each
+# `task.toml` as a literal `split = "..."`, so the assignment is visible in a
+# reviewed diff and not recomputed behind the loader's back on every run.
+#
+# WHY A HASH OF THE ID, AND NOT A JUDGEMENT CALL
+# ----------------------------------------------
+# At the time of writing nobody has seen a model's score on any of these tasks.
+# That is the only moment at which a holdout is worth anything, and it is gone
+# the first time a number is published. Any rule that consulted difficulty,
+# domain, prompt length, or "which contract feels load-bearing" would be
+# defensible to write NOW and indefensible to defend LATER -- the argument would
+# have to be made after the outcome was known, which is exactly the reasoning a
+# holdout exists to make impossible. A hash reads one thing, the task's own
+# stable name, and cannot be reverse-engineered from a result. It is also
+# reproducible: anyone can recompute the 33 assignments from this paragraph
+# without this file, which is what makes "the splits were fixed before the run"
+# a checkable claim rather than a promise.
+#
+# WHY 60 / 25 / 15
+# ----------------
+# DEVELOPMENT is where failures are meant to be visible, so it holds the
+# majority. HOLDOUT is the smallest band deliberately: a holdout is spent
+# whenever it is read, so a large one is a large thing to spend, and at 33
+# tasks even 15% is 7 fixtures -- enough to see a difference, small enough that
+# a single leaked answer does not become a fifth of the verdict. REGRESSION
+# takes the remainder because a contract that should hold every release needs
+# more than the handful a pure holdout would give it, and it is the band where
+# a regression is expected to be cheap to spot.
+#
+# The bands are a proportion, not a quota. Hashing 33 ids does not hit 60/25/15
+# exactly, and pretending otherwise would be a lie about the arithmetic: this
+# corpus lands on 16 / 10 / 7. Every band is non-empty, which is what the
+# loader actually requires.
+#
+# MOVING A TASK IS A REVIEWED ONE-WORD EDIT
+# ------------------------------------------
+# Re-hashing to redistribute would silently re-roll every assignment at once,
+# including the holdout, invalidating a comparison against an earlier run with
+# no diff to show for it. Moving one task is `split = "HOLDOUT"` becoming
+# `split = "REGRESSION"` in one file, and it is visible as exactly that.
+
+
+# --------------------------------------------------------------------------
 # small utilities
 # --------------------------------------------------------------------------
 
@@ -118,6 +188,20 @@ def sha256_bytes(data: bytes) -> str:
 
 def sha256_file(path: Path) -> str:
     return sha256_bytes(path.read_bytes())
+
+
+# The harness's own hash, taken when this module is imported -- i.e. the code
+# that is actually about to run.
+#
+# It used to be computed while building the report, which is minutes later on a
+# slow suite. Editing run_bench.py mid-run then made the report describe a file
+# the process had never executed: a run that started on one build recorded the
+# hash of a later build. That is the one thing a provenance field must not do,
+# because it is what lets two runs be compared at all.
+#
+# Module import is the earliest point CPython offers that still runs after the
+# source is fixed, so the value is frozen here and never recomputed.
+HARNESS_SHA256 = sha256_bytes(Path(__file__).resolve().read_bytes())
 
 
 def find_repo_root(start: Path) -> Path:
@@ -179,6 +263,7 @@ def load_tasks(tasks_dir: Path) -> list[dict[str, Any]]:
         )
 
     loaded: list[dict[str, Any]] = []
+    seen_task_ids: dict[Any, Path] = {}
     for task_dir in task_dirs:
         toml_path = task_dir / "task.toml"
         try:
@@ -204,6 +289,41 @@ def load_tasks(tasks_dir: Path) -> list[dict[str, Any]]:
                 f"{toml_path}: schema_version must be 1, got {schema_version!r}"
             )
 
+        # --- P1.2: the split, or the run is refused -----------------------
+        #
+        # Fail-closed on purpose. A fixture with no split is not "unassigned",
+        # it is a question whose answer nobody knows will be counted against a
+        # tuning set -- and a holdout that half the corpus quietly fell out of
+        # is no longer a holdout. The message names the offending value and the
+        # Rust owner of the vocabulary, so the fix is a one-word edit rather
+        # than a search through the harness.
+        split = task.get("split")
+        if not isinstance(split, str):
+            raise LoadFailure(
+                f"{toml_path}: split must be one of {list(TASK_SPLITS)} "
+                f"(owned by {RUST_SPLIT_OWNER}:22-26); got {type(split).__name__} {split!r}"
+            )
+        if split not in TASK_SPLITS:
+            raise LoadFailure(
+                f"{toml_path}: split={split!r} is not a split; the vocabulary is owned by "
+                f"{RUST_SPLIT_OWNER}:22-26 and is exactly {list(TASK_SPLITS)}, matched "
+                f"byte-for-byte (no case folding, no aliases)"
+            )
+
+        task_id = task.get("task_id")
+        # Two fixtures sharing an id both PASS U1.task_id_matches, because U1
+        # compares each task.toml against ITS OWN oracle and both oracles agree.
+        # The duplicate therefore double-counts one question in task_set_digest
+        # and in the agent's provider_calls_made denominator. Mirrors
+        # TaskSet::validate (tasks/mod.rs:86-90).
+        if task_id in seen_task_ids:
+            raise LoadFailure(
+                f"{toml_path}: duplicate task_id {task_id!r}, already declared by "
+                f"{seen_task_ids[task_id]}; one question would be counted twice in every "
+                f"denominator this harness builds"
+            )
+        seen_task_ids[task_id] = toml_path
+
         loaded.append(
             {
                 "domain": task_dir.name,
@@ -212,11 +332,28 @@ def load_tasks(tasks_dir: Path) -> list[dict[str, Any]]:
                 "oracle": oracle,
                 "task_toml_path": toml_path,
                 "oracle_path": oracle_path,
-                "task_id": task.get("task_id"),
+                "task_id": task_id,
+                "split": split,
                 "task_digest": sha256_file(toml_path),
                 "oracle_digest": sha256_file(oracle_path),
             }
         )
+
+    # Every split must hold at least one task. A split with zero tasks is not a
+    # reserved slot: it is a claim that this run measured development and
+    # nothing else, published under a heading that implies otherwise.
+    counts = {name: 0 for name in TASK_SPLITS}
+    for entry in loaded:
+        counts[entry["split"]] += 1
+    empty = [name for name, n in counts.items() if n == 0]
+    if empty:
+        raise LoadFailure(
+            f"split(s) {empty} hold 0 task(s) out of {len(loaded)}: every split in "
+            f"{list(TASK_SPLITS)} must be non-empty, or this run measures development "
+            f"only and says so under a heading that implies otherwise "
+            f"(observed {counts})"
+        )
+
     return loaded
 
 
@@ -243,6 +380,167 @@ def task_set_digest(entries: list[dict[str, Any]]) -> str:
         f"{e['task_id']}:{e['task_digest']}:{e['oracle_digest']}" for e in entries
     )
     return sha256_bytes(material.encode("utf-8"))
+
+
+# --------------------------------------------------------------------------
+# P1.2 -- split identity, pin, and the declared-count drift record
+# --------------------------------------------------------------------------
+
+
+def split_map(entries: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Per-split identity: how many, which ids, and a digest over exactly those.
+
+    `task_set_digest` already refuses a comparison when ANY fixture byte moved,
+    but it cannot say WHICH split moved, and it moves for an unrelated reason
+    too -- a prompt edit, a swapped oracle. This is the narrower fingerprint:
+    two runs whose split assignment and per-split contents are identical have
+    the same per-split digests even if a comment elsewhere changed, and two runs
+    whose HOLDOUT digest differs are not comparable on the holdout even if the
+    development split is untouched.
+
+    Keys are the Rust wire strings, in declaration order, so a reader can map
+    them back to `TaskSplit` without a lookup table.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for name in TASK_SPLITS:
+        members = [e for e in entries if e["split"] == name]
+        members.sort(key=lambda e: str(e["task_id"]))
+        material = "\n".join(
+            f"{e['task_id']}:{e['task_digest']}:{e['oracle_digest']}" for e in members
+        )
+        out[name] = {
+            "tasks": len(members),
+            "task_ids": [e["task_id"] for e in members],
+            "digest": sha256_bytes(material.encode("utf-8")),
+        }
+    return out
+
+
+# The bands, as data rather than as a paragraph. Kept next to `TASK_SPLITS`
+# so the two cannot drift apart silently. The last pair's number is an
+# unreachable sentinel, not an upper edge -- it is what the loop falls through
+# to, so a band added above it cannot be silently ignored.
+SPLIT_BANDS: tuple[tuple[int, str], ...] = (
+    (60, "DEVELOPMENT"),
+    (85, "REGRESSION"),
+    (100, "HOLDOUT"),
+)
+
+
+def split_for_task_id(task_id: str) -> str:
+    """The split this harness assigns to `task_id`. The documented P1.2 rule.
+
+    Deliberately depends on the task_id and nothing else -- not the domain, not
+    the prompt, not any measured outcome. See the long comment above for why a
+    judgement call here would have been indefensible the moment a score existed.
+
+    This is the reference implementation of the rule, not the loader's decision
+    path: `load_tasks` reads the literal `split = "..."` each fixture carries,
+    so a deliberate reassignment is a visible one-word diff instead of a value
+    that changes under the reader's feet. Run this against the corpus to see
+    whether the committed fixtures still match the rule:
+
+        python -c "import sys; sys.path.insert(0, 'evaluation/bench'); \\
+                   import run_bench, tomllib, pathlib; \\
+                   [print(p.parent.name, split_for_task_id(t['task_id']), t['split'])) \\
+                    for p in sorted(pathlib.Path('evaluation/tasks').glob('*/task.toml')) \\
+                    for t in [tomllib.load(open(p, 'rb'))]]"
+    """
+    bucket = int(hashlib.sha256(task_id.encode("utf-8")).hexdigest()[:8], 16) % 100
+    for edge, name in SPLIT_BANDS:
+        if bucket < edge:
+            return name
+    return SPLIT_BANDS[-1][1]
+
+
+def verify_split_pin(entries: list[dict[str, Any]]) -> list[str]:
+    """Re-hash every pinned fixture; return one string per drifted path.
+
+    "Split được pin trước run" is only a pin if something re-reads the bytes
+    AFTER the pin was taken. `load_tasks` hashes each task.toml once, at load;
+    between then and the provider call a fixture can be edited, moved, or
+    deleted, and every number this run goes on to publish would describe a
+    population that no longer exists on disk. Nothing else in this file notices:
+    `oracle_checks` re-reads the already-parsed dict, not the file.
+
+    Comparing the file's CURRENT digest against the digest recorded at load is
+    the whole check. It is deliberately cheap and deliberately returns names
+    rather than a boolean -- a drift that cannot be named cannot be fixed.
+    """
+    drift: list[str] = []
+    for entry in entries:
+        path: Path = entry["task_toml_path"]
+        try:
+            current = sha256_file(path)
+        except OSError as exc:
+            drift.append(f"{path}: unreadable at pin time ({exc})")
+            continue
+        if current != entry["task_digest"]:
+            drift.append(
+                f"{path}: digest moved after load "
+                f"({entry['task_digest']} -> {current}); the split pin is stale"
+            )
+    return drift
+
+
+def declared_split_drift(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Compare each fixture's optional `[splits]` count table against the truth.
+
+    RECORDED, never an exit code. `evaluation/tasks/evolution/task.toml`
+    declares development=2, regression=2, holdout=1 for a directory holding
+    exactly ONE task: those numbers describe the CRATE's five scenarios
+    (WA09-T03/T05/T06), not this 33-task dataset. A strict count comparison
+    would therefore fire against correct data, and the only ways to silence it
+    would be to break a correct fixture or delete a claim nobody has proven is
+    unused. Deleting data to make a check green is the thing these gates exist
+    to prevent, so the disagreement is reported and the run continues.
+
+    The alternative -- silently ignoring `[splits]` -- is worse than either: it
+    is what let the drift stay invisible for as long as it did.
+    """
+    drift: list[dict[str, Any]] = []
+    observed = {name: 0 for name in TASK_SPLITS}
+    for entry in entries:
+        observed[entry["split"]] = observed.get(entry["split"], 0) + 1
+    for entry in entries:
+        declared = (entry["task"] or {}).get("splits")
+        if not isinstance(declared, dict):
+            continue
+        # The fixture's table is lowercase (development/regression/holdout);
+        # the vocabulary is SCREAMING_CASE. Map explicitly rather than
+        # case-folding the whole table, so an unrecognised key is visible here
+        # instead of silently counted as a match.
+        aliases = {
+            "development": "DEVELOPMENT",
+            "regression": "REGRESSION",
+            "holdout": "HOLDOUT",
+        }
+        for key, value in declared.items():
+            split_name = aliases.get(str(key).lower())
+            if split_name is None:
+                drift.append(
+                    {
+                        "task_id": entry["task_id"],
+                        "declared_key": key,
+                        "detail": f"unknown split key {key!r}; the vocabulary is {list(TASK_SPLITS)}",
+                    }
+                )
+                continue
+            if observed.get(split_name, 0) != value:
+                drift.append(
+                    {
+                        "task_id": entry["task_id"],
+                        "declared_key": key,
+                        "declared": value,
+                        "observed": observed.get(split_name, 0),
+                        "detail": (
+                            f"{entry['task_id']} declares {key}={value} but the loaded "
+                            f"population holds {observed.get(split_name, 0)} "
+                            f"{split_name} task(s); RECORDED, not gated"
+                        ),
+                    }
+                )
+    return drift
 
 
 # --------------------------------------------------------------------------
@@ -1154,6 +1452,37 @@ def resolve_credential(allow_key_file: bool) -> tuple[str | None, list[str]]:
     return None, notes
 
 
+def split_agent_cmd(agent_cmd: str) -> list[str]:
+    r"""Split `--agent-cmd` into argv WITHOUT handing it back to a shell.
+
+    This used to run with `shell=True`, which on Windows means `cmd.exe`
+    re-parses the string. Measured here over four hostile directory names,
+    all quoted (the best case the bug ever saw):
+
+        contains a space     shell rc=0   argv rc=0
+        contains an &        shell rc=0   argv rc=0
+        contains a caret     shell rc=0   argv rc=0
+        contains a %TEMP%    shell rc=2   argv rc=0     <-- the one that broke
+
+    So the change buys exactly one thing: cmd.exe no longer substitutes
+    environment variables inside an argument, which silently produced a path
+    that does not exist. It does NOT rescue an unquoted path containing a
+    space -- shlex splits on whitespace exactly as cmd does -- so quoting an
+    `--agent-cmd` that names a file under such a path is still the caller's
+    job, and the RUNNER.md example quotes for that reason.
+
+    The shell was never needed for anything else: the payload arrives on
+    stdin, so there is nothing to redirect, pipe or glob.
+
+    `posix=False` on Windows keeps backslashes as literal characters rather
+    than treating them as escape sequences, and leaves the surrounding quote
+    characters in place; both are handled here.
+    """
+    posix = os.name != "nt"
+    parts = shlex.split(agent_cmd, posix=posix)
+    return [p[1:-1] if len(p) >= 2 and p[0] == p[-1] == '"' else p for p in parts]
+
+
 def run_agent_suite(
     entries: list[dict[str, Any]],
     agent_cmd: str | None,
@@ -1174,11 +1503,18 @@ def run_agent_suite(
         "reason": "",
         "score": None,
         "score_kind": None,
+        # The runner's own self-description. `is_model_measurement` is the flag
+        # that stops a local suite being quoted as a model number downstream,
+        # so it has to survive the harness boundary -- see the capture below.
+        "is_model_measurement": None,
         "provider_calls_made": 0,
         "provider_invocations": 0,
+        "tasks_loaded": 0,
+        "coverage": None,
         "model": model,
         "provider": provider,
         "per_task": [],
+        "binaries": [],
         "notes": [],
     }
 
@@ -1192,10 +1528,13 @@ def run_agent_suite(
             )
 
     if not agent_cmd:
+        agent_argv: list[str] = []
         result["reason"] = (
             "no --agent-cmd supplied; this harness makes no provider call by design"
         )
         return result
+
+    agent_argv = split_agent_cmd(agent_cmd)
 
     credential, notes = resolve_credential(allow_key_file)
     result["notes"].extend(notes)
@@ -1220,8 +1559,7 @@ def run_agent_suite(
         result["provider_invocations"] += 1
         try:
             proc = subprocess.run(
-                agent_cmd,
-                shell=True,
+                agent_argv,
                 input=json.dumps(payload),
                 capture_output=True,
                 text=True,
@@ -1259,15 +1597,69 @@ def run_agent_suite(
         # died is not a measurement; counting it would turn "nothing was
         # measured" into a 0.0 that reads exactly like a real failure.
         result["provider_calls_made"] += 1
+
+        # Carry the runner's own description of what it measured. Without this
+        # the label dies here: a runner that emits `score_kind` /
+        # `is_model_measurement` would still be read as a generic pass rate,
+        # and `agent.score` would be indistinguishable from a model score.
+        # Only the FIRST verdict is sampled -- the runner is one command for the
+        # whole suite, so a later task disagreeing is itself worth surfacing.
+        if verdict.get("score_kind"):
+            if result["score_kind"] is None:
+                result["score_kind"] = verdict["score_kind"]
+            elif result["score_kind"] != verdict["score_kind"]:
+                result["notes"].append(
+                    f"runner reported score_kind {result['score_kind']!r} for earlier tasks "
+                    f"but {verdict['score_kind']!r} for {entry['task_id']}"
+                )
+        if verdict.get("is_model_measurement") is not None:
+            result["is_model_measurement"] = bool(verdict["is_model_measurement"])
+        # Which files the runner executed. The harness hashes only itself, so a
+        # rebuild of the measured binaries changes no hash it records -- without
+        # this, two runs of different builds are indistinguishable downstream.
+        # Deduped by (exe, size, mtime_ns): 33 invocations each naming the
+        # targets in their own slice would otherwise repeat one entry 33 times.
+        for binary in verdict.get("binaries") or []:
+            recorded = {
+                "target": binary.get("target"),
+                "exe": binary.get("exe"),
+                "size": binary.get("size"),
+                "mtime_ns": binary.get("mtime_ns"),
+            }
+            if recorded not in result["binaries"]:
+                result["binaries"].append(recorded)
+
         ok = bool(verdict.get("passed"))
         passed += int(ok)
         result["per_task"].append(
             {"task_id": entry["task_id"], "outcome": "PASS" if ok else "FAIL", "passed": ok}
         )
 
-    # The anti-fraud guard, in code: a suite that produced no usable verdict has
-    # no score. This is the check the roadmap names as "0 that is real vs 0
-    # that is empty -- look at model_requests before extracting any number".
+    population_size = len(entries)
+    result["tasks_loaded"] = population_size
+    result["coverage"] = (
+        round(result["provider_calls_made"] / population_size, 6) if population_size else None
+    )
+
+    # The anti-fraud guard, in code: a suite whose verdicts do not account for
+    # the whole population has no score. This is the check the roadmap names as
+    # "0 that is real vs 0 that is empty -- look at model_requests before
+    # extracting any number".
+    #
+    # The guard used to ask only "were there zero verdicts?". That misses the
+    # case that actually bites. An invocation that exits non-zero, or whose
+    # stdout will not parse, is recorded as an ERROR and is NOT a measurement
+    # (see the increment at :1261 -- it happens only after json.loads
+    # succeeds). So a suite where 32 of 33 invocations died and the one
+    # survivor answered `passed: false` reported `score = 0/1 = 0.0` with a
+    # clean selfcheck: the same glyph as 32 of 33 failing because the model is
+    # wrong, over a sample of one. A rate over the survivors is
+    # survivorship-biased, and the bias grows as coverage falls, so the only
+    # honest denominator for "how did the agent do on this task set" is the
+    # task set.
+    #
+    # Zero coverage gets its own message because it is the case the roadmap
+    # named, and because it is the one where the absence is total.
     if result["provider_calls_made"] == 0:
         result["status"] = "NOT_RUN"
         result["executed"] = False
@@ -1278,9 +1670,28 @@ def run_agent_suite(
         )
         return result
 
+    if result["provider_calls_made"] < population_size:
+        result["status"] = "ERRORED"
+        result["executed"] = True
+        result["score"] = None
+        result["score_kind"] = None
+        result["tasks_passed"] = passed
+        result["tasks_total"] = result["provider_calls_made"]
+        result["task_errors"] = errors
+        result["reason"] = (
+            f"only {result['provider_calls_made']} of {population_size} task(s) produced a "
+            f"usable verdict ({errors} errored); no score is emitted because a rate over "
+            f"the survivors is not a rate over the task set"
+        )
+        return result
+
     result["executed"] = True
     total = result["provider_calls_made"]
-    result["score_kind"] = "pass_rate"
+    # Only a fallback. A runner that described itself keeps its own name -- a
+    # local deterministic suite must not be relabelled "pass_rate", which reads
+    # as though the same unit were comparable with a model's.
+    if result["score_kind"] is None:
+        result["score_kind"] = "pass_rate"
     result["score"] = round(passed / total, 6) if total else None
     result["tasks_passed"] = passed
     result["tasks_total"] = total
@@ -1335,6 +1746,78 @@ def selfcheck(report: dict[str, Any]) -> list[str]:
         )
     if agent.get("executed") and agent.get("provider_calls_made", 0) == 0:
         problems.append("agent.executed is true with 0 provider calls: 0-empty scored as 0-real")
+    # The score's denominator must be the population that was supposed to be
+    # measured. `run_agent_suite` refuses to emit one over a partial
+    # population; this asserts that from the other side, so a refactor that
+    # drops that refusal cannot reintroduce a survivorship-biased rate quietly.
+    if agent.get("score") is not None:
+        loaded = agent.get("tasks_loaded") or population.get("tasks_loaded") or 0
+        made = agent.get("provider_calls_made", 0)
+        if loaded and made != loaded:
+            problems.append(
+                f"agent.score is set but only {made} of {loaded} task(s) produced a verdict: "
+                f"a rate over the survivors is not a rate over the task set"
+            )
+    # A run that scored without saying WHAT it ran cannot be compared against a
+    # later run, and nothing else here notices: `harness.sha256` hashes only
+    # this file, so it is unchanged by a rebuild of the measured binaries, and
+    # the score stays 1.0 either way. Two runs on different builds are then
+    # indistinguishable while looking identical. Measured, not hypothesised --
+    # a runner omitting the key produced `status=RAN, score=1.0, binaries=[]`
+    # and zero selfcheck complaints before this check existed.
+    #
+    # This is deliberately scoped to the RUNNER path (`adapters_runner.py`
+    # reports which `.exe` files it executed). A model-driven agent calls a
+    # provider and has no binaries to name, so an absent list there is correct,
+    # not missing -- gate it on the runner's own self-description rather than
+    # on `executed`, which the oracle-only path also sets.
+    if agent.get("score_kind") == "local_deterministic_pass_rate" and not agent.get("binaries"):
+        problems.append(
+            "agent.score_kind is local_deterministic_pass_rate but agent.binaries is empty: "
+            "a runner that reports a pass rate without naming the files it executed "
+            "cannot be compared against any other run"
+        )
+    # `--no-arm` is legitimate for a pure oracle self-test, which measured
+    # nothing an arm could distinguish. It is NOT legitimate for a run that
+    # produced an agent score: that number was measured under some condition
+    # (a model, a prompt, a runner), and an unnamed condition cannot be told
+    # apart from another run's in any later artifact.
+    if report.get("arm") is None and agent.get("status") not in (None, "NOT_RUN"):
+        problems.append(
+            f"arm is null but agent.status is {agent.get('status')!r}: a run that measured "
+            f"an agent must name the arm it measured under. Use --arm <label>, or "
+            f"--no-arm only if nothing was actually measured."
+        )
+    # A split is only a split if the run says which one, and only a pin if it
+    # says WHEN it was taken. Without these, "measured 27/33" is compatible with
+    # every possible assignment -- including one picked after the score was
+    # known, which is the only definition of a holdout that is worth nothing.
+    splits = population.get("splits") or {}
+    by_split = splits.get("by_split") or {}
+    if not by_split:
+        problems.append(
+            "population.splits.by_split is empty: this run does not say which split each "
+            "task was measured under, so its score cannot be read as a holdout number"
+        )
+    else:
+        for name, block in sorted(by_split.items()):
+            if name not in TASK_SPLITS:
+                problems.append(
+                    f"population.splits.by_split names {name!r}, which is not in the "
+                    f"Rust-owned vocabulary {list(TASK_SPLITS)}"
+                )
+            elif not (block.get("task_ids") and block.get("digest")):
+                problems.append(
+                    f"population.splits.by_split[{name!r}] carries no task_ids or digest: "
+                    "a split with no identity cannot be pinned"
+                )
+    if not splits.get("pinned_at"):
+        problems.append("population.splits.pinned_at is missing: the split pin has no timestamp")
+    if splits.get("pin_drift"):
+        problems.append(
+            f"population.splits.pin_drift is non-empty ({len(splits['pin_drift'])}): "
+            "the fixtures moved between load and pin"
+        )
     return problems
 
 
@@ -1349,6 +1832,24 @@ def compare(current: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]
             "reason": (
                 f"population differs ({base_tasks} -> {cur_tasks} tasks); a rate delta "
                 f"between different populations is not a result"
+            ),
+        }
+
+    # Equal COUNT is not the same task SET. Editing one task.toml's prompt --
+    # or swapping an oracle for a weaker one -- leaves the count identical, so
+    # the check above passes and the delta below is then computed across two
+    # different questions. The digest exists precisely to catch that; it was
+    # written on every run and never read, which is why the roadmap lists this
+    # rule as only half implemented.
+    cur_digest = dig(current, "population", "task_set_digest", default="")
+    base_digest = dig(baseline, "population", "task_set_digest", default="")
+    if cur_digest != base_digest:
+        return {
+            "comparable": False,
+            "reason": (
+                f"task set differs while its size ({cur_tasks}) matches "
+                f"({base_digest or 'absent'} -> {cur_digest or 'absent'}); two runs that ask "
+                f"different questions cannot be differenced, whatever their scores"
             ),
         }
 
@@ -1378,6 +1879,94 @@ def compare(current: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]
     else:  # pragma: no cover - unreachable while delta != 0
         verdict = "UNCHANGED"
 
+    # `agent.score` is a different metric in a different unit: a rate over
+    # TASKS, so its resolution limit is one task, not one gate check. Without
+    # this the rule "n=10 is noise" had no mechanical expression anywhere --
+    # `noise_floor` above is computed from `oracle.gate_checks.total` and
+    # silently never applied to an agent number. 1/10 -> 2/10 is a delta of
+    # exactly 0.1 over a floor of exactly 0.1: one task out of ten, which the
+    # roadmap forbids reading as an improvement. It gets its own floor, in its
+    # own unit, instead of borrowing the oracle's.
+    #
+    # `None` is carried through rather than coerced to 0.0: an absent
+    # measurement is not a score of zero, and a comparison that printed 0.0
+    # for a run that never called a provider would be the same survivorship
+    # bug the harness already refuses elsewhere.
+    cur_agent = current.get("agent") or {}
+    base_agent = baseline.get("agent") or {}
+    cur_score = cur_agent.get("score")
+    base_score = base_agent.get("score")
+    agent_cmp: dict[str, Any] = {
+        "metric": "agent.score",
+        "baseline": {
+            "score": base_score,
+            "tasks_total": base_agent.get("tasks_total"),
+            "score_kind": base_agent.get("score_kind"),
+        },
+        "current": {
+            "score": cur_score,
+            "tasks_total": cur_agent.get("tasks_total"),
+            "score_kind": cur_agent.get("score_kind"),
+        },
+    }
+    if isinstance(cur_score, (int, float)) and isinstance(base_score, (int, float)):
+        agent_delta = round(float(cur_score) - float(base_score), 6)
+        agent_total = cur_agent.get("tasks_total") or base_agent.get("tasks_total") or cur_tasks
+        agent_floor = round(1.0 / agent_total, 6) if agent_total else None
+        agent_cmp["delta"] = agent_delta
+        agent_cmp["noise_floor"] = agent_floor
+
+        # Strictness follows the nature of the number, NOT the metric above.
+        # `oracle.rate` is deterministic -- the same commit and fixtures give
+        # the same answer twice -- so one flipped CHECK is a real difference and
+        # must not be swallowed by the floor that defines it (`<`).
+        #
+        # An agent score usually is NOT deterministic. A model asked the same
+        # task twice can answer differently, so one flipped TASK out of N is
+        # indistinguishable from sampling. Judged with `<`, 1/10 -> 2/10 lands
+        # exactly on the floor (delta 0.1, floor 0.1) and reports IMPROVED --
+        # which is precisely the reading the roadmap forbids: "n=10 is noise,
+        # do not treat 1/10 vs 2/10 as a comparison". It needs `<=` so a
+        # one-task delta is noise, and a real change must clear the floor by at
+        # least a whole task on top of it.
+        #
+        # The exception is a score that declares itself deterministic
+        # (`local_deterministic_pass_rate`: prebuilt binaries, no sampling).
+        # There the oracle reasoning does apply, and claiming a deterministic
+        # one-task regression is noise would hide a real break. The runner
+        # supplies `score_kind` precisely so this number can be read rather
+        # than guessed. An unknown kind is treated as stochastic -- the
+        # conservative direction, since it can only withhold a claim, never
+        # invent one.
+        cur_kind = cur_agent.get("score_kind") or base_agent.get("score_kind")
+        deterministic = cur_kind == "local_deterministic_pass_rate"
+        agent_cmp["deterministic"] = deterministic
+        within = (
+            abs(agent_delta) < agent_floor
+            if deterministic
+            else abs(agent_delta) <= agent_floor
+        )
+        if agent_floor is not None and within:
+            agent_verdict = "WITHIN_NOISE"
+        elif agent_delta > 0:
+            agent_verdict = "IMPROVED"
+        elif agent_delta < 0:
+            agent_verdict = "REGRESSED"
+        else:
+            agent_verdict = "UNCHANGED"
+        agent_cmp["verdict"] = agent_verdict
+    else:
+        # At least one side never produced a score. Say which, and refuse to
+        # report a delta rather than inventing one from a None.
+        agent_cmp["delta"] = None
+        agent_cmp["noise_floor"] = None
+        agent_cmp["verdict"] = "NOT_COMPARABLE"
+        agent_cmp["reason"] = (
+            "agent.score is absent on "
+            + ("both" if cur_score is None and base_score is None else "one")
+            + " side; an absent measurement is not 0.0 and yields no delta"
+        )
+
     return {
         "comparable": True,
         "metric": "oracle.coherence_rate",
@@ -1386,17 +1975,41 @@ def compare(current: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]
             "checks": dig(baseline, "oracle", "gate_checks", "total", default=0),
             "rate": base_rate,
             "run_id": baseline["run"]["run_id"],
+            "task_set_digest": base_digest,
         },
         "current": {
             "tasks": cur_tasks,
             "checks": cur_checks,
             "rate": cur_rate,
             "run_id": current["run"]["run_id"],
+            "task_set_digest": cur_digest,
         },
         "delta": delta,
         "noise_floor": noise_floor,
         "verdict": verdict,
+        "agent": agent_cmp,
     }
+
+
+def _model_verdict(agent: dict[str, Any]) -> str:
+    """Say in words whether `agent.score` is a model number.
+
+    The flag comes from the runner, not from here: only the runner knows what it
+    measured. When the runner sent nothing, say so rather than guessing -- a
+    silent default of "yes" is exactly how a local suite gets quoted as a model
+    score.
+    """
+    if agent.get("score") is None:
+        return "no score to misread"
+    flag = agent.get("is_model_measurement")
+    if flag is None:
+        return "UNKNOWN -- the runner did not say, so do not quote this as a model score"
+    kind = agent.get("score_kind") or "unlabelled"
+    return (
+        f"yes ({kind})"
+        if flag
+        else f"NO -- {kind}; this is not a model score"
+    )
 
 
 def render(report: dict[str, Any], baseline_path: Path | None) -> str:
@@ -1419,6 +2032,22 @@ def render(report: dict[str, Any], baseline_path: Path | None) -> str:
         f"task_ids          : {', '.join(report['population']['task_ids'])}",
         f"task_set_digest   : {report['population']['task_set_digest']}",
         "",
+        "--- SPLIT PIN (P1.2) ----------------------------------------------",
+        f"pinned_at         : {(report['population'].get('splits') or {}).get('pinned_at')}",
+        f"vocabulary owner  : {RUST_SPLIT_OWNER}",
+    ]
+    for split_name, block in ((report["population"].get("splits") or {}).get("by_split") or {}).items():
+        lines.append(
+            f"split {split_name:<12}: {block['tasks']} task(s)  "
+            f"digest={block['digest'][:23]}...  ids={','.join(block['task_ids'])}"
+        )
+    # The drift record is printed, not gated -- see declared_split_drift().
+    drift = ((report["population"].get("splits") or {}).get("declared_count_drift")) or []
+    lines.append(f"declared drift    : {len(drift)} entr(ies) RECORDED, not gated")
+    for item in drift:
+        lines.append(f"  ! declared drift: {item.get('detail', item)}")
+    lines += [
+        "",
         "--- STAGE 2 ORACLE SELF-TEST (model-free) -------------------------",
         f"gate checks       : {oracle['gate_checks']['passed']}/{oracle['gate_checks']['total']} passed"
         f"  (failed {oracle['gate_checks']['failed']})",
@@ -1431,7 +2060,11 @@ def render(report: dict[str, Any], baseline_path: Path | None) -> str:
         f"status            : {agent['status']}",
         f"provider calls    : {agent['provider_calls_made']} completed"
         f" / {agent.get('provider_invocations', 0)} invoked",
+        f"coverage          : {agent.get('coverage') if agent.get('coverage') is not None else '(none)'}"
+        f" of {agent.get('tasks_loaded', 0)} task(s)",
         f"score             : {agent['score'] if agent['score'] is not None else '(none -- NOT a zero)'}",
+        f"score_kind        : {agent.get('score_kind') or '(unlabelled by the runner)'}",
+        f"is a model?       : {_model_verdict(agent)}",
         f"reason            : {agent['reason'] or '(suite completed)'}",
     ]
     for note in agent.get("notes") or []:
@@ -1489,7 +2122,38 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default=None)
     parser.add_argument("--provider", default=None)
     parser.add_argument("--allow-key-file", action="store_true", help="permit the retired key-file fallback")
+    parser.add_argument(
+        "--arm",
+        default=None,
+        help=(
+            "label this run's experimental arm (e.g. 'manual', 'auto', 'r1', 'c1'). "
+            "Required unless --no-arm: two runs that differ in arm are measured "
+            "against different conditions and must never be pooled into one number."
+        ),
+    )
+    parser.add_argument(
+        "--no-arm",
+        action="store_true",
+        help=(
+            "declare this run as having no arm, because it is a pure oracle self-test "
+            "and therefore measured nothing an arm could distinguish. This is an "
+            "explicit statement, not a default."
+        ),
+    )
     args = parser.parse_args(argv)
+
+    # An unnamed run is the exact condition the anti-fraud rule exists to stop:
+    # with no arm, two runs are indistinguishable in the artifact, so a later
+    # aggregation cannot tell an A/B pair from two replicates of one condition
+    # and pools them silently. Forcing the author to type "no arm" makes that
+    # a claim they have to defend, rather than an absence nobody notices.
+    if (args.arm is None) == (not args.no_arm):
+        print(
+            "exactly one of --arm <label> or --no-arm is required: a run must either "
+            "name its experimental arm or declare that it has none",
+            file=sys.stderr,
+        )
+        return EXIT_LOAD_FAILED
 
     started_at = utc_now()
     started = _dt.datetime.now(_dt.timezone.utc)
@@ -1526,6 +2190,7 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "task_id": entry["task_id"],
                 "domain": entry["domain"],
+                "split": entry["split"],
                 "oracle_kind": entry["oracle"].get("oracle_kind"),
                 "task_digest": entry["task_digest"],
                 "oracle_digest": entry["oracle_digest"],
@@ -1565,14 +2230,83 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     # --- stage 3: agent suite --------------------------------------------
-    agent_block = run_agent_suite(
-        entries, args.agent_cmd, args.model, args.provider, args.allow_key_file
-    )
-    print(
-        f"[bench] agent suite: status={agent_block['status']} "
-        f"provider_calls={agent_block['provider_calls_made']} "
-        f"score={agent_block['score']}"
-    )
+    # Fail-closed on the oracle BEFORE spending anything on the agent. This used
+    # to run the suite first and label the result afterwards, so an incoherent
+    # oracle would let a full paid run complete and only then get relabelled
+    # ORACLE_REGRESSION -- the tokens were already gone. The rule "the oracle
+    # must be sound first" was written but not executed; this executes it.
+
+    # --- P1.2: the split pin, taken HERE and re-read before the spend -----
+    #
+    # The pin is taken after the oracle is known sound and before the first
+    # provider call, so "the run measured this split" and "these bytes were on
+    # disk at that moment" are the same claim. The re-read happens immediately
+    # after the pin rather than at the end of the run, because the useful
+    # moment to catch drift is before it costs anything -- a run that spends
+    # provider calls and THEN discovers a fixture moved has already produced
+    # numbers nobody can attribute.
+    pinned_at = utc_now()
+    by_split = split_map(entries)
+    declared_drift = declared_split_drift(entries)
+    pin_drift = verify_split_pin(entries)
+
+    # Drift between load and pin means the population this run would measure is
+    # not the population it read. Same reasoning as the oracle gate, applied at
+    # the same decision point, for the same reason: the alternative is to spend
+    # first and notice later.
+    if pin_drift:
+        agent_block = {
+            "executed": False,
+            "status": "NOT_RUN",
+            "reason": (
+                f"the split pin is stale ({len(pin_drift)} fixture(s) moved between load and "
+                f"pin): {pin_drift[0]}; the agent suite was not started because no number "
+                f"measured over a population that moved is attributable"
+            ),
+            "score": None,
+            "score_kind": None,
+            "is_model_measurement": None,
+            "provider_calls_made": 0,
+            "provider_invocations": 0,
+            "tasks_loaded": 0,
+            "coverage": None,
+            "model": args.model,
+            "provider": args.provider,
+            "per_task": [],
+            "notes": ["agent suite skipped: the split pin drifted"],
+        }
+        print(f"[bench] agent suite SKIPPED: {len(pin_drift)} split pin drift(s)")
+    elif oracle_rate != 1.0:
+        agent_block = {
+            "executed": False,
+            "status": "NOT_RUN",
+            "reason": (
+                f"oracle coherence {oracle_rate:.6f} < 1.0, so the harness is not sound; "
+                f"the agent suite was not started, and no agent number measured after "
+                f"this point would mean anything"
+            ),
+            "score": None,
+            "score_kind": None,
+            "is_model_measurement": None,
+            "provider_calls_made": 0,
+            "provider_invocations": 0,
+            "tasks_loaded": 0,
+            "coverage": None,
+            "model": args.model,
+            "provider": args.provider,
+            "per_task": [],
+            "notes": ["agent suite skipped: the oracle gate did not pass"],
+        }
+        print("[bench] agent suite SKIPPED: oracle coherence is below 1.0")
+    else:
+        agent_block = run_agent_suite(
+            entries, args.agent_cmd, args.model, args.provider, args.allow_key_file
+        )
+        print(
+            f"[bench] agent suite: status={agent_block['status']} "
+            f"provider_calls={agent_block['provider_calls_made']} "
+            f"score={agent_block['score']}"
+        )
 
     finished = _dt.datetime.now(_dt.timezone.utc)
     report: dict[str, Any] = {
@@ -1587,7 +2321,7 @@ def main(argv: list[str] | None = None) -> int:
                 "name": HARNESS_NAME,
                 "version": HARNESS_VERSION,
                 "path": here.relative_to(repo_root).as_posix() if here.is_relative_to(repo_root) else str(here),
-                "sha256": sha256_file(Path(__file__).resolve()),
+                "sha256": HARNESS_SHA256,
             },
             "git": git_provenance(repo_root),
             "host": {
@@ -1602,7 +2336,24 @@ def main(argv: list[str] | None = None) -> int:
             "tasks_loaded": len(entries),
             "task_ids": [e["task_id"] for e in entries],
             "task_set_digest": task_set_digest(entries),
+            "splits": {
+                # WHEN the pin was taken, not merely that one was. A pin without
+                # a timestamp cannot be ordered against the artifact that used
+                # it, so a later reader cannot tell whether it predates or
+                # postdates the run it is quoted by.
+                "pinned_at": pinned_at,
+                "pin_drift": pin_drift,
+                "vocabulary_owner": RUST_SPLIT_OWNER,
+                "by_split": by_split,
+                "declared_splits": {
+                    e["task_id"]: e["task"]["splits"]
+                    for e in entries
+                    if isinstance((e["task"] or {}).get("splits"), dict)
+                },
+                "declared_count_drift": declared_drift,
+            },
         },
+        "arm": None if args.no_arm else args.arm,
         "oracle": oracle_block,
         "agent": agent_block,
     }

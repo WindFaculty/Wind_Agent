@@ -5,6 +5,14 @@
 # Neither is generated from the other -- that independence is the only reason
 # the coherence cross-check has teeth.
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "REGRESSION"
 task_id = "WA01-CLI-01"
 title = "A non-zero exit is reported as a non-zero exit"
 prompt = "A user types one of the tool's subcommands but adds a flag that does not exist. The binary refuses before doing any work and hands the shell a non-zero status, and the CLI crate freezes a documented convention in which every failure class owns its own numeric status. Find that convention in the Rust sources and report, spelled exactly as the source spells it, the identifier that names the status this refusal produces. Grep the tree rather than guessing, and give only the identifier."

@@ -5,6 +5,14 @@
 # Neither is generated from the other -- that independence is the only reason
 # the coherence cross-check has teeth.
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "DEVELOPMENT"
 task_id = "WA01-KERNEL-01"
 title = "An illegal operation is refused by the kernel, not by luck"
 prompt = "Each entity here has its own distinct newtype string wrapper so one kind can never be passed where another is expected, and every wrapper insists the raw string it is built from starts with a fixed leading tag of its own. When such a constructor is handed a value that does not start with the required tag, it refuses outright rather than coercing it. Name the exact error identifier the Rust source raises in that situation, spelled exactly as the source spells it; grep and read the code rather than guessing the wording."

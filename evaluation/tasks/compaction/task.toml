@@ -9,6 +9,14 @@
 # earlier "COMPACTED" verdict and the "commitments_preserved" invariant named
 # nothing in the crate, so the only way to score was to invent the string.
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "DEVELOPMENT"
 task_id = "WA10-COMPACTION-01"
 title = "Compaction shrinks a context by dropping whole units, never halves of one"
 prompt = "In wind-context, a session's transcript has outgrown the token allowance available for one request. Rather than refuse the turn, the builder quietly discards older material and keeps the newest, so a tool invocation and the output it produced are never separated. Working only from this repository's tracked Rust sources, name four things spelled exactly as the code spells them: the enum variant that selects that discarding behaviour; the variant of the per-unit record type that shrinking treats as indivisible; the constructor that is the only way to build that indivisible unit; and the accessor returning the ceiling the surviving record is squeezed down to. Search the source and read the definitions rather than guessing the spelling."

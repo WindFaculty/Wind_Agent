@@ -3,9 +3,27 @@
 
 WHY THIS FILE EXISTS
 --------------------
-`docs/roadmap/BASELINE.json` records 38 domain tables and, until this file was
-written, 48 indexes. The 48 was wrong, and the reason it was wrong is the more
-useful part: it counted `CREATE` STATEMENTS rather than created NAMES.
+`docs/roadmap/BASELINE.json` records 38 domain tables and 44 indexes. Until
+this file was written it recorded 48, and the 48 was wrong -- the reason it was
+wrong is the more useful part: it counted `CREATE` STATEMENTS rather than
+created NAMES. The document has since been corrected to 44.
+
+WHAT THIS FILE ACTUALLY CHECKS
+------------------------------
+It reads the expected counts OUT OF that document, applies every migration to a
+throwaway database, and fails if the two disagree.
+
+It did not used to, and the gap is the whole reason this paragraph exists. The
+first version held its own copies of the two numbers as module constants, with a
+comment saying they were "kept in step with docs/roadmap/BASELINE.json" -- and
+never opened that file. Its success line then printed "matches
+docs/roadmap/BASELINE.json" unconditionally, so the day the two drifted the
+gate stayed green and the log said they had not. Its mutation testing covered
+changing the constant; the direction that mattered was editing the document.
+
+The counts are still also stated as a comparison against sqlite_master, so a
+wrong migration is caught on its own terms -- but "the doc and the migrations
+agree" is a separate claim, and only reading the doc can make it.
 
 Migration `0010_control_execution_waiting_approval.sql` rebuilds the
 `control_executions` table -- rename at :1, `CREATE TABLE` at :3, `DROP TABLE`
@@ -47,12 +65,29 @@ import sys
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MIGRATION_DIR = os.path.join(REPO_ROOT, "migrations", "sqlite")
+BASELINE_PATH = os.path.join(REPO_ROOT, "docs", "roadmap", "BASELINE.json")
 
-# Kept in step with docs/roadmap/BASELINE.json `persistence`.
-EXPECTED_TABLES = 38
-EXPECTED_INDEXES = 44
-
+# The expected numbers live in docs/roadmap/BASELINE.json and are READ FROM
+# THERE. They used to be duplicated here as `EXPECTED_TABLES`/`EXPECTED_INDEXES`
+# with a comment saying "kept in step with BASELINE.json", while the success
+# message below printed "matches docs/roadmap/BASELINE.json" no matter what
+# that file said. Nothing opened it. Editing the doc to any other number left
+# this gate green, and the message would still claim the doc agreed -- which is
+# the one direction a drift gate exists to fail.
+#
+# A second copy of a number is a claim that somebody will remember to update
+# it. Nothing makes them remember. So there is no second copy.
 FAILURES: list[str] = []
+
+
+def baseline_persistence() -> dict:
+    """Read the counts this gate exists to hold true, from the document."""
+    with open(BASELINE_PATH, encoding="utf-8") as handle:
+        document = json.load(handle)
+    persistence = document.get("persistence")
+    if not isinstance(persistence, dict):
+        raise ValueError(f"{BASELINE_PATH}: no `persistence` object")
+    return persistence
 
 
 def migrations() -> list[str]:
@@ -144,14 +179,23 @@ def main() -> int:
     )
 
     print("\nground truth (sqlite_master after applying every migration)")
+    persistence = baseline_persistence()
+    expected_tables = persistence.get("domain_tables")
+    expected_indexes = persistence.get("indexes")
+    if not isinstance(expected_tables, int) or not isinstance(expected_indexes, int):
+        raise ValueError(
+            f"{BASELINE_PATH}: `persistence.domain_tables` and `.indexes` must both be "
+            f"integers; got {expected_tables!r} and {expected_indexes!r}"
+        )
+
     check(
-        f"domain table count is {EXPECTED_TABLES}",
-        len(tables) == EXPECTED_TABLES,
+        f"domain table count is {expected_tables}, as docs/roadmap/BASELINE.json records it",
+        len(tables) == expected_tables,
         f"got {len(tables)}",
     )
     check(
-        f"index count is {EXPECTED_INDEXES}",
-        len(indexes) == EXPECTED_INDEXES,
+        f"index count is {expected_indexes}, as docs/roadmap/BASELINE.json records it",
+        len(indexes) == expected_indexes,
         f"got {len(indexes)}",
     )
 
@@ -194,9 +238,21 @@ def main() -> int:
 
     if FAILURES:
         print(f"FAILED: {len(FAILURES)} check(s) -- " + "; ".join(FAILURES))
-        print("docs/roadmap/BASELINE.json `persistence` now disagrees with the migrations.")
+        print(
+            "A count check failing means docs/roadmap/BASELINE.json `persistence` and "
+            "the"
+        )
+        print(
+            "migrations disagree; a check under 'why the old number was wrong' failing "
+            "means"
+        )
+        print("that section's own reasoning no longer holds. Both are real drift.")
         return 1
-    print(f"ok: {len(tables)} domain tables, {len(indexes)} indexes -- matches docs/roadmap/BASELINE.json")
+    print(
+        f"ok: {len(tables)} domain tables, {len(indexes)} indexes -- and those are the "
+        f"numbers docs/roadmap/BASELINE.json `persistence` records"
+    )
+    print(f"     (read from {os.path.relpath(BASELINE_PATH, REPO_ROOT)}, not from a copy here)")
     return 0
 
 

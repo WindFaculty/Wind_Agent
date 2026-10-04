@@ -6,3 +6,24 @@ schemas/*.json text eol=lf
 # force LF so a Windows checkout cannot produce a different checksum than the
 # released database (P00 baseline).
 migrations/*.sql text eol=lf
+
+# The benchmark harness hashes its OWN BYTES (`HARNESS_SHA256`,
+# run_bench.py:204) and hashes every fixture (`sha256_file` over each
+# `task.toml` and `oracle.json`, run_bench.py:189-190). Both digests are
+# recorded in every artifact and compared against the working tree by
+# `check_run_agreement.py`.
+#
+# Without this, `core.autocrlf=true` -- which is Git-for-Windows' system
+# default, and therefore also the GitHub Actions windows-latest default --
+# rewrites line endings on checkout. Measured on this repo before the rule
+# existed: 33/33 `task.toml` were CRLF on disk, 29/33 `oracle.json` were CRLF
+# and 4 were LF, so the digest depended on which machine produced it. A fresh
+# clone would flip those 4 files and land on a digest that matches no pinned
+# artifact, and the agreement gate would refuse every run for a reason that has
+# nothing to do with what was measured.
+#
+# Same reasoning as the two entries above: these bytes are identity, not
+# formatting.
+evaluation/bench/**/*.py text eol=lf
+evaluation/bench/*.md   text eol=lf
+evaluation/tasks/**      text eol=lf

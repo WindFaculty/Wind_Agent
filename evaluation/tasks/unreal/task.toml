@@ -1,5 +1,13 @@
 # WA07 Unreal evaluation task (WA07-T02).
 schema_version = 1
+
+# P1.2 dataset split. Owned vocabulary:
+#   evaluation/wind-evaluation/src/tasks/mod.rs:22-26 (TaskSplit)
+# Assigned by the rule documented in evaluation/bench/run_bench.py --
+# sha256(task_id)[:8] mod 100, banded 60/25/15. The rule reads only the
+# task_id: not the domain, not the prompt, and not any measured result.
+# Moving one task is a reviewed one-word edit in this diff.
+split = "DEVELOPMENT"
 task_id = "WA07-UNREAL-01"
 title = "Binary asset import survives an editor crash before the response"
 prompt = "An import command lands inside the editor and changes the project, but the editor process dies before any response comes back, so the connector comes back to the same named instance afterwards. The crate keeps a small value for exactly this situation: it remembers how many times the process has died in the session and, each time, hands back the bumped instance-plus-counter pair so callers never compare counters themselves. Give the exact type name as the Rust source spells it, and read it out of the source rather than guessing."
