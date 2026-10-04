@@ -2208,7 +2208,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     # Mode C's budget. Default None, deliberately NOT a number: the roadmap calls
     # $0.05/task and $0.10/task "candidate thresholds" that the owner pins BEFORE
-    # the run (docs/roadmap/WIND_AGENT_V2.md:413). A numeric default would make it
+    # the run (docs/roadmap/WIND_AGENT_V2.md:435). A numeric default would make it
     # possible to pick the threshold after seeing the score, which is the one
     # thing a cost-normalized comparison must not allow.
     parser.add_argument(
