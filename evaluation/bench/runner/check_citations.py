@@ -89,7 +89,15 @@ CITATION = re.compile(
 
 # Directories that hold millions of build artefacts and no source. Walking them
 # would cost minutes and could only ever produce skips.
-PRUNE = {"target", ".git", "node_modules", "__pycache__", ".venv", "dist", "build"}
+#
+# `.claude` is here for a measured reason, not a guess. Workflow agents run in
+# git worktrees, and those live at `.claude/worktrees/<run>/` -- INSIDE the repo
+# the guard scans. Without this entry the index saw every source file three
+# times (main checkout + 2 worktrees), so every citation that had been
+# unambiguous became "3 files carry this suffix" and the checked count fell from
+# 246 to 154. A guard whose coverage depends on how many agents happen to be
+# running is not a guard; it is a coin toss that reports itself as a count.
+PRUNE = {"target", ".git", ".claude", "node_modules", "__pycache__", ".venv", "dist", "build"}
 
 # This file quotes broken citations verbatim, in order to document them. Scanned
 # as-is it would always be red, and the red would be about its own docstring --
@@ -98,6 +106,20 @@ PRUNE = {"target", ".git", "node_modules", "__pycache__", ".venv", "dist", "buil
 # these examples are reworded. An exemption that is announced is a decision;
 # one that is silent is a hole.
 SELF_EXEMPT: tuple[str, ...] = ("evaluation/bench/runner/check_citations.py",)
+
+# Line-level exemption, for a citation that is DATA rather than a CLAIM.
+#
+# `check_model_runner.py` builds a fixture: a fake model turn whose answer
+# carries `"evidence": "...blender.rs:120"`. That string is a payload the test
+# feeds to the grader -- it is shaped like a citation precisely so the grader is
+# exercised -- and no such file exists. SELF_EXEMPT cannot express this: it
+# exempts a whole FILE, and that file's real citations still need checking.
+#
+# So a line may opt out by carrying this marker, and every opted-out line is
+# printed in the summary rather than dropped. An exemption that is announced is
+# a decision; one that is silent is a hole -- the same rule SELF_EXEMPT follows.
+EXEMPT_MARKER = "citation-check:exempt"
+EXEMPTED: list[tuple[str, str, str]] = []
 
 FAILURES: list[str] = []
 CHECKED = 0
@@ -252,12 +274,19 @@ def scan(path: Path) -> None:
     lines = text.splitlines()
 
     for lineno, line in enumerate(lines, 1):
+        # The marker must be PRESENT in the source text, not in the matched
+        # path -- otherwise a document could smuggle an exemption into the very
+        # string the guard is judging.
+        exempt = EXEMPT_MARKER in line
         for match in CITATION.finditer(line):
             raw = match.group("path")
             target, why = resolve_with_reason(raw)
             if target is None:
                 rel = path.relative_to(REPO).as_posix()
-                SKIPPED.append((rel, str(lineno), f"{raw} ({why})"))
+                if exempt:
+                    EXEMPTED.append((rel, str(lineno), raw))
+                else:
+                    SKIPPED.append((rel, str(lineno), f"{raw} ({why})"))
                 continue
 
             # "12", "12-20", "12,20", "12,20-30" -> [(12,12), (20,20), (30,30)]
@@ -308,6 +337,8 @@ def main(argv: list[str]) -> int:
 
     print(f"citations checked : {CHECKED}")
     print(f"exempt (quotes bad citations as examples): {', '.join(SELF_EXEMPT)}")
+    for rel, lineno, raw in EXEMPTED:
+        print(f"    {rel}:{lineno}  {raw}  -- DATA, not a claim ({EXEMPT_MARKER})")
     print(f"skipped (no file on disk, or the path is ambiguous): {len(SKIPPED)}")
     if SKIPPED:
         print(

@@ -80,3 +80,9 @@ debug.log
 # are regenerable and the .pdb alone is 4 MB.
 audit/**/*.exe
 audit/**/*.pdb
+# Workflow agents run in git worktrees under .claude/. They are full checkouts of this
+# repo, so leaving them untracked-but-visible puts a second and third copy of every
+# source file inside the working tree. That is not cosmetic: evaluation/bench/runner/check_citations.py
+# indexes the tree, and each duplicate made an unambiguous citation ambiguous (measured:
+# 243 checked -> 154 while two agents were live).
+.claude/worktrees/

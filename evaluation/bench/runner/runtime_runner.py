@@ -20,7 +20,7 @@ WHY THE ANSWER COMES OUT OF THE STATE DB AND NOT OFF STDOUT
 -----------------------------------------------------------
 The runtime's JSON report is a summary of the turn: `model_calls`,
 `tool_calls`, `duration_ms`, `turn_id`, `outcome`. It deliberately does not
-carry the answer text. `tooling.rs:182-187` returns the report before the
+carry the answer text. `apps/cli/src/commands/tooling.rs:182-187` returns the report before the
 `TextDelta` events reach the caller, and `response_commit.rs:296-318` persists
 the assistant blocks to the state store instead. That is a defensible product
 decision -- the machine mode is a receipt, not a transcript -- but it means a

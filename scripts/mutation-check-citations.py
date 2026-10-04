@@ -36,6 +36,10 @@ count, because the counts move every time the documents legitimately change:
   D  the skip listing removed      expect zero detail lines, proving the
                                          listing is what makes the count
                                          actionable
+  F  a duplicate source tree      expect the count to be UNCHANGED, proving
+     planted in .claude/worktrees       ambient worktrees cannot move coverage
+  G  the same duplicate, with     expect the count to strictly DROP, proving
+     .claude un-pruned                  it was the prune that held F still
   E  restored                      expect byte-identical to run A
 
 Nothing here is allowed to leave a byte changed: both files are put back
@@ -50,6 +54,7 @@ from __future__ import annotations
 
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 from typing import Iterable
@@ -73,6 +78,22 @@ SUFFIX_ARM = b"    if len(suffixed) == 1:"
 SUFFIX_OFF = b"    if False and len(suffixed) == 1:"
 LISTING_LINE = b'            print(f"    {rel}:{lineno}  {raw}")'
 LISTING_OFF = b"            pass  # listing removed"
+
+# Mutations F and G are about something the guard got WRONG once already, and
+# nothing else here would catch a repeat: workflow agents run in git worktrees
+# at `.claude/worktrees/<run>/`, INSIDE the tree being scanned. Two live agents
+# were enough to make every source file look like it existed three times, which
+# turned unambiguous citations ambiguous and dropped the checked count from 246
+# to 154 -- while the guard still exited 0 and still printed a confident number.
+#
+# A number that depends on how many agents happen to be running is not evidence.
+# So both mutations plant the SAME duplicate themselves, which makes the test
+# deterministic instead of depending on whether anything is running right now.
+PROBE_DIR = REPO / ".claude" / "worktrees" / "_mutation_probe"
+PROBE_REL = "core/kernel/wind-kernel/src/error.rs"
+PROBE_SOURCE = REPO / PROBE_REL
+PRUNE_ARM = b'".git", ".claude",'
+PRUNE_OFF = b'".git",'
 
 # NO absolute counts here, and that is the point.
 #
@@ -131,6 +152,29 @@ def swap(path: pathlib.Path, needle: bytes, replacement: bytes) -> None:
     path.write_bytes(path.read_bytes().replace(needle, replacement))
 
 
+def plant_probe() -> None:
+    """Copy one real source file into a worktree-shaped path.
+
+    A copy rather than a scratch file, because the bug it reproduces was not
+    "a stray file exists" -- it was "the same real file exists at three paths,
+    so an unambiguous citation becomes ambiguous". A novel filename would pass
+    the broken guard too.
+    """
+    target = PROBE_DIR / PROBE_REL
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(PROBE_SOURCE, target)
+
+
+def remove_probe() -> None:
+    shutil.rmtree(PROBE_DIR, ignore_errors=True)
+    # `.claude/worktrees` is left behind if this was the only entry in it.
+    parent = PROBE_DIR.parent
+    try:
+        parent.rmdir()
+    except OSError:
+        pass
+
+
 def report(label: str, expectation: str, ok: bool, detail: str) -> bool:
     mark = "ok  " if ok else "FAIL"
     print(f"[{mark}] {label:38} {detail}   -- {expectation}")
@@ -179,6 +223,37 @@ def main() -> int:
         ))
         GATE.write_bytes(gate_before)
 
+        # F -- plant a duplicate source tree where workflow agents really put
+        # them, and require the count NOT to move.
+        plant_probe()
+        try:
+            code_f, checked_f, skipped_f, _ = run_gate()
+            passed.append(expect(
+                "F duplicate tree planted", "count UNCHANGED by a worktree-shaped copy",
+                f"EXIT={code_f} {checked_f}/{skipped_f} vs A {checked_a}/{skipped_a}",
+                (code_f, checked_f, skipped_f) == (code_a, checked_a, skipped_a),
+            ))
+
+            # G -- same duplicate, but with the prune switched off, so the drop
+            # is attributable to the prune rather than to the copy being absent.
+            swap(GATE, PRUNE_ARM, PRUNE_OFF)
+            code_g, checked_g, skipped_g, _ = run_gate()
+            dropped_fg = int(checked_a) - int(checked_g)
+            passed.append(expect(
+                "G same copy, .claude un-pruned", f"checked count strictly drops (was {checked_a})",
+                f"{checked_g}/{skipped_g}, dropped by {dropped_fg}",
+                dropped_fg > 0,
+            ))
+            GATE.write_bytes(gate_before)
+        finally:
+            remove_probe()
+        _, checked_f2, skipped_f2, _ = run_gate()
+        passed.append(expect(
+            "F probe removed", "count is back to run A exactly",
+            f"{checked_f2}/{skipped_f2} vs A {checked_a}/{skipped_a}",
+            (checked_f2, skipped_f2) == (checked_a, skipped_a),
+        ))
+
         # D -- remove the listing, and show the count is then unactionable.
         swap(GATE, LISTING_LINE, LISTING_OFF)
         _, _, _, output = run_gate()
@@ -206,7 +281,10 @@ def main() -> int:
     if not all(passed):
         print(f"\nFAILED: {passed.count(False)} mutation(s) did not behave as documented")
         return 1
-    print("\nok: all 5 mutations behaved as documented, and both files are byte-identical")
+    print(
+        f"\nok: all {len(passed)} mutations behaved as documented, and both files "
+        "are byte-identical"
+    )
     return 0
 
 

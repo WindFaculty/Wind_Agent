@@ -449,7 +449,7 @@ thay:
 >
 > 1. **Cơ chế thật (đã viết sai ở bản đầu, đính chính 2026-10-04).** Launcher
 >    **không** phải thủ phạm: `resolve_executable`
->    (`launcher.rs:306-318`) xếp `%SystemRoot%\System32` và `%SystemRoot%` **trước**
+>    (`infrastructure/platform/wind-platform/src/os/windows/launcher.rs:306-318`) xếp `%SystemRoot%\System32` và `%SystemRoot%` **trước**
 >    rồi mới duyệt `PATH` kế thừa — nên `cmd.exe` được resolve đúng. Lỗi nằm chỗ
 >    khác: resolve `cmd.exe` **không quyết định cái gì chạy bên trong nó**.
 >    `cmd.exe /C whoami /groups` tự tra `PATH` cho `whoami` bằng environment được
@@ -458,7 +458,7 @@ thay:
 >    cmd.exe chọn bản MSYS2. Tên trần bên trong script bị **thành phần khác**
 >    resolve, không phải launcher.
 > 2. Đi qua `cmd.exe` lại sinh lỗi **mới**: launcher escape mỗi arg theo luật
->    `CommandLineToArgvW` (`launcher.rs:651`) mà `cmd.exe` không dùng, nên dấu
+>    `CommandLineToArgvW` (`infrastructure/platform/wind-platform/src/os/windows/launcher.rs:651`) mà `cmd.exe` không dùng, nên dấu
 >    nháy trong script tới nơi thành `\"...\"` và cmd báo *"is not recognized as an
 >    external command"* (exit 1, không phải `0xC0000142` nữa).
 >

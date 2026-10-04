@@ -47,6 +47,13 @@ SKIP_DIRS = {
     "spikes",
     "node_modules",
     ".pytest_cache",
+    # Workflow agents run in git worktrees at `.claude/worktrees/<run>/`,
+    # which are full checkouts of this repo living INSIDE it. Each one carries
+    # a copy of every CAPABILITY.toml, so with two agents live this gate failed
+    # on "duplicate capability id 'agent'" -- a red that means "agents are
+    # running", not "the manifests are wrong". A CI gate whose result depends
+    # on the machine's current workload is not measuring the catalog.
+    ".claude",
 }
 
 

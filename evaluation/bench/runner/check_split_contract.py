@@ -126,7 +126,7 @@ def rust_split_wire_strings(tasks_mod: Path) -> list[str]:
     """The wire strings of `TaskSplit`, in declaration order, read from Rust.
 
     Anchored on `TaskSplit {` and terminated at its closing brace, so the doc
-    comment above the macro arm (mod.rs:21) is not mistaken for a variant. No
+    comment above the macro arm (evaluation/wind-evaluation/src/tasks/mod.rs:21) is not mistaken for a variant. No
     case-folding, no sorting: `ALL` in the macro (macros.rs:32) is declaration
     order, and that is the order this returns.
     """
@@ -372,7 +372,7 @@ def check_refusals_fire(run_bench, work: Path) -> None:
     # check U1 (run_bench.py:624-628) compares each task to ITS OWN oracle, so
     # two fixtures sharing an id whose oracles agree both pass it. The duplicate
     # then double-counts one task in task_set_digest and in the agent's
-    # provider_calls_made denominator. Mirrors TaskSet::validate (mod.rs:86-90).
+    # provider_calls_made denominator. Mirrors TaskSet::validate (evaluation/wind-evaluation/src/tasks/mod.rs:86-90).
     print("\nR3 duplicate task_id (the existing oracle check cannot catch this)")
     tree = copy_tree(work, "tasks-r3")
     split_every_task(tree)

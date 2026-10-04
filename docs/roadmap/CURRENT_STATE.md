@@ -269,8 +269,8 @@ append-only event store. **Đây là primary store. Không có lý do kỹ thu�
 
 ### 4.4. Delegation budget cap — đã enforce, không chỉ config
 
-`max_children_per_parent: 8` ([`plan.rs:131`](../../runtime/wind-runtime/src/delegation/plan.rs#L131)),
-kiểm thật tại [`runtime.rs:507-515`](../../runtime/wind-runtime/src/delegation/runtime.rs#L507-L515)
+`max_children_per_parent: 8` ([`runtime/wind-runtime/src/delegation/plan.rs:131`](../../runtime/wind-runtime/src/delegation/plan.rs#L131)),
+kiểm thật tại [`runtime/wind-runtime/src/delegation/runtime.rs:507-515`](../../runtime/wind-runtime/src/delegation/runtime.rs#L507-L515)
 → trả `ChildrenBudgetExceeded`. 30 file, 8.058 LOC.
 
 ### 4.5. Context engine đã cắm vào bootstrap
@@ -295,10 +295,10 @@ Tôi grep trực tiếp, không dựa vào tóm tắt:
 Bổ sung:
 
 - `reasoning_effort` chỉ là **passthrough validation**
-  ([`request.rs:31`](../../services/router/wind-model/src/domain/request.rs#L31)) —
+  ([`services/router/wind-model/src/domain/request.rs:31`](../../services/router/wind-model/src/domain/request.rs#L31)) —
   reject nếu không thuộc `minimal|low|medium|high`, không có logic *chọn* effort.
 - Health là **circuit breaker theo counter**, không có smoothing
-  ([`health.rs:83-100`](../../services/router/wind-model/src/routing/health.rs#L83-L100)).
+  ([`services/router/wind-model/src/routing/health.rs:83-100`](../../services/router/wind-model/src/routing/health.rs#L83-L100)).
 - `evaluation/tasks/` có 6 `task.toml` + 6 `oracle.json` nhưng **không loader nào đọc**
   (grep `task.toml|read_to_string` trong `evaluation/` → 0 hit).
 - CI **không có job bench/eval nào** (grep `bench|eval` trong `ci.yml` → 0 hit).

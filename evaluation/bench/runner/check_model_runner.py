@@ -300,7 +300,10 @@ def main() -> int:
         (200, tool_reply("grep", {"pattern": "VersionLocked"}, "call-1")),
         (200, final_reply(json.dumps({
             "answer": "BlenderError::VersionLocked",
-            "evidence": "infrastructure/adapters/.../blender.rs:120",
+            # The FAKE model's answer payload. Shaped like a path:line on
+            # purpose so the grader is exercised; no such file exists. It is
+            # test data, not a claim about this repository.
+            "evidence": "infrastructure/adapters/.../blender.rs:120",  # citation-check:exempt
         }))),
     ])
     server, endpoint = start_server(script)
