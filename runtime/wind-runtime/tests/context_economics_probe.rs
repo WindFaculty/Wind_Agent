@@ -905,8 +905,7 @@ fn phase_d_context_economics_probe() {
     // the assertion but never the cause. A silent failure is worse than a loud
     // one.
     assert_eq!(
-        short.outcome,
-        "completed",
+        short.outcome, "completed",
         "the short task must complete; runtime reason: {}",
         short.reason
     );
