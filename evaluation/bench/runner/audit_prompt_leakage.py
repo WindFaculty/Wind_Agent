@@ -54,9 +54,41 @@ import tomllib
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
-# Distinctive enough that a shared run of this length is not chance. Eight
-# characters of an uppercase SCREAMING_CASE token is already a giveaway.
-FRAGMENT_SIZES = (16, 10, 8)
+# The leak gate answers "is this identifier in the prompt?"; the grounding audit
+# answers "what are the identifiers?". Sharing the second one's extractor keeps
+# them from disagreeing about what the first one is even supposed to look for.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+# Distinctive enough that a shared run of this length is not chance.
+#
+# The sizes depend on the SHAPE of the answer, because the two shapes leak
+# differently. A SCREAMING_SNAKE verdict is invented for the fixture and exists
+# nowhere else, so any run of it in the prompt is a giveaway -- hence the tight
+# eight-character window. `Type::Variant` is the opposite: the Type half is the
+# crate or module the question is *about*, and a prompt that refuses to name
+# the crate asks a question nobody can locate. Windowing across the join
+# therefore flags "Blender" -- eight characters of `BlenderError::VersionLocked`
+# -- for a prompt that only ever said which adapter it meant. So for a path
+# answer the distinctive part is the Variant, and that is what gets windowed.
+SCREAMING_FRAGMENT_SIZES = (16, 10, 8)
+VARIANT_FRAGMENT_SIZES = (8, 6)
+
+
+def fragment_sizes(truth: str) -> tuple[tuple[int, ...], str]:
+    """Which window sizes apply, and which part of the answer they run over.
+
+    Returns (sizes, subject) where `subject` is the string to window over.
+    """
+    if "::" in truth:
+        # The variant carries the meaning; the type names the subject.
+        return VARIANT_FRAGMENT_SIZES, truth.split("::")[-1]
+    if truth.isupper() or (truth.replace("_", "").isupper() and "_" in truth):
+        return SCREAMING_FRAGMENT_SIZES, truth
+    if "." in truth:
+        # A dotted config key: window the whole thing, but not this tightly --
+        # "hard.deny.sandbox_unavailable" is four ordinary words joined.
+        return (12, 9), truth
+    return SCREAMING_FRAGMENT_SIZES, truth
 
 
 def normalize(text: str) -> str:
@@ -64,32 +96,127 @@ def normalize(text: str) -> str:
     return re.sub(r"[\s_\-:]+", "", str(text)).lower()
 
 
+DROPPED = re.compile(r"[\s_\-:]+")
+
+
+def original_span(subject: str, start: int, size: int) -> str:
+    """The characters of `subject` that normalise to `subject[start:start+size]`.
+
+    `normalize` drops separators, so a normalised index is not a character
+    offset in the original. This walks the original and keeps exactly the
+    characters that survived, which is what puts the CamelCase humps back.
+    """
+    kept: list[str] = []
+    seen = 0
+    index = 0
+    while index < len(subject) and seen < start + size:
+        if DROPPED.fullmatch(subject[index]):
+            index += 1
+            continue
+        if seen >= start:
+            kept.append(subject[index])
+        seen += 1
+        index += 1
+    return "".join(kept)
+
+
+def is_distinctive(span: str) -> bool:
+    """Does this fragment identify anything, or is it just an English word?
+
+    Normalising lowercases and strips separators, which lets a window slide
+    entirely inside one half of a CamelCase answer. For `SkillError::MissingSkill`
+    the six-character window at offset 6 is exactly `Skill` -- an ordinary word
+    that any question about this crate has to be allowed to say. Flagging that
+    is the same false positive as a window landing inside `History`, and it is
+    worse here because the word *is* the subject of the question.
+
+    A fragment is distinctive only when it straddles a boundary in the original
+    spelling: a hump after the first character, or a separator. That still
+    catches every real leak, because a leak has to reproduce the answer's
+    internal structure to be worth catching.
+    """
+    return any(character.isupper() or character.isdigit() for character in span[1:]) or any(
+        character in "_" for character in span[1:]
+    )
+
+
 def iter_truth_values(oracle: dict, task: dict) -> list[tuple[str, str]]:
     """Pull every ground-truth string the task asserts, with where it came from.
 
-    Walks the oracle rather than trusting a `claims` key: the fixtures do not
-    share one shape, and a gate that only understands its author's layout is a
-    gate that silently passes everything else.
+    Delegates to the grounding audit's extractor instead of keeping a list of key
+    names here. Two gates that each decide for themselves what "the answer" is
+    will drift, and the drift is invisible from outside: one reports a clean
+    result computed over answers the other never counted.
+
+    That drift had already happened twice. This walked `oracle["claims"]` only,
+    and `compaction/oracle.json` files its four answers under a `compaction` key,
+    so one of four was examined. Widening the walk to the whole oracle did not
+    fix it either, because that oracle names them `verdict` / `atomic_unit` /
+    `history_ceiling` -- none of which is a key this file knew to look for. The
+    keys were the bug, not the walk, so the list of keys is gone.
     """
-    found: list[tuple[str, str]] = []
+    from audit_oracle_grounding import answers_in
 
-    def walk(node, path: str) -> None:
-        if isinstance(node, dict):
-            for key, value in node.items():
-                # A key named "expected" is the fixture stating its own answer.
-                if key in ("expected", "ground_truth", "answer") and not isinstance(
-                    value, (dict, list)
-                ):
-                    found.append((f"{path}.{key}", value))
-                walk(value, f"{path}.{key}")
-        elif isinstance(node, list):
-            for index, value in enumerate(node):
-                walk(value, f"{path}[{index}]")
+    from_task = answers_in(task)
+    from_oracle = answers_in(oracle)
+    return [("task.toml", a) for a in sorted(from_task)] + [
+        ("oracle.json", a) for a in sorted(from_oracle - from_task)
+    ]
 
-    walk(oracle.get("claims", {}), "claims")
-    walk(task.get("scenarios", {}), "scenarios")
-    walk(task.get("invariants", {}), "invariants")
-    return [(p, v) for p, v in found if isinstance(v, str) and len(v.strip()) >= 4]
+
+def scan_prompt(prompt: str, truths: list[tuple[str, str]], domain: str = "probe") -> list[tuple[str, str, str]]:
+    """Leak findings for one prompt against the ground truth it should withhold.
+
+    Split out from check_one so the detector can be tested by planting violations
+    rather than by reading it and agreeing with it. A leak detector that has only
+    ever returned clean is indistinguishable from one that does not work.
+    """
+    low = prompt.lower()
+    flat = normalize(prompt)
+    findings: list[tuple[str, str, str]] = []
+
+    for path, truth in truths:
+        token = truth.strip()
+        if token.lower() in low:
+            findings.append(("FAIL", domain, f"{path} = {token!r} appears verbatim in the prompt"))
+            continue
+        # The variant alone is a leak even when the type is not mentioned.
+        tail = token.split("::")[-1]
+        if "::" in token and len(tail) >= 4 and tail.lower() in low:
+            findings.append(
+                ("FAIL", domain, f"the variant {tail!r} of {path} ({token!r}) appears in the prompt")
+            )
+            continue
+        sizes, subject = fragment_sizes(token)
+        nflat = normalize(subject)
+        for size in sizes:
+            if len(nflat) > size:
+                step = 4 if size in SCREAMING_FRAGMENT_SIZES else 3
+                windows = [
+                    nflat[i : i + size]
+                    for i in range(0, len(nflat) - size + 1, step)
+                    # A window that lands inside one word of the answer names no
+                    # identifier; only one that straddles a boundary can.
+                    if is_distinctive(original_span(subject, i, size))
+                ]
+                hit = next((w for w in windows if w in flat), None)
+                if hit is not None:
+                    findings.append(
+                        (
+                            "FAIL",
+                            domain,
+                            f"a {size}-char fragment {hit!r} of {subject!r} "
+                            f"(from {path} = {token!r}) is in the prompt",
+                        )
+                    )
+                    break
+        if "::" in token:
+            head = token.split("::", 1)[0]
+            if len(head) >= 5 and normalize(head) in flat:
+                findings.append(
+                    ("WARN", domain, f"prompt names {head!r}, the parent of the answer {token!r}")
+                )
+    return findings
 
 
 def check_one(domain: str) -> list[tuple[str, str, str]]:
@@ -112,33 +239,10 @@ def check_one(domain: str) -> list[tuple[str, str, str]]:
         # reported separately so the zero is visible.
         return []
 
-    low = prompt.lower()
-    flat = normalize(prompt)
-    findings: list[tuple[str, str, str]] = []
-
-    for path, truth in iter_truth_values(oracle, task):
-        token = truth.strip()
-        if token.lower() in low:
-            findings.append(("FAIL", domain, f"{path} = {token!r} appears verbatim in the prompt"))
-            continue
-        nflat = normalize(token)
-        for size in FRAGMENT_SIZES:
-            if len(nflat) > size:
-                if any(nflat[i : i + size] in flat for i in range(0, len(nflat) - size + 1, 4)):
-                    findings.append(
-                        ("FAIL", domain, f"a {size}-char fragment of {path} ({token!r}) is in the prompt")
-                    )
-                    break
-        # Namespace handed over, member asked for.
-        if "::" in token:
-            head = token.split("::", 1)[0]
-            if len(head) >= 5 and normalize(head) in flat:
-                findings.append(
-                    ("WARN", domain, f"prompt names {head!r}, the parent of the answer {token!r}")
-                )
+    findings = scan_prompt(prompt, iter_truth_values(oracle, task), domain)
 
     oracle_keys = set(re.findall(r'"([a-z_]{4,})"\s*:', json.dumps(oracle)))
-    handed_over = sorted(k for k in oracle_keys if k in low)
+    handed_over = sorted(k for k in oracle_keys if k in prompt.lower())
     if handed_over:
         findings.append(
             ("WARN", domain, f"prompt reuses oracle key names: {handed_over[:6]}")

@@ -608,16 +608,40 @@ def _build_sdk(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, 
 
 
 def _build_security(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
-    """S10 -- a denied operation is denied, and never half-performed."""
+    """S10 -- a denied operation is denied, and never half-performed.
+
+    The deny verdict and the deny rule are the names wind-security actually
+    uses: `CapabilityOutcome::Deny` (broker/decision.rs:30) and
+    `deny.file.sensitive` (broker/file.rs:300), the rule `decide_read` names
+    for a `FileZone::Sensitive` path. The sensitive zone is not asserted by
+    hand -- `windows_sensitive_roots` (broker/file.rs:605-607) pushes
+    `$USERPROFILE/.ssh` into it, which is the path the scenario names.
+
+    SC4 was `escalation_verdict`: the fixture claimed that escalating from an
+    "app" grant to a "system" grant is refused. wind-security has no such
+    ladder -- there is no app/system tier anywhere in the crate, and the only
+    "escalation" in the repo is `wind-agent`'s join arbitration, a different
+    subsystem entirely. The claim was graded by two documents agreeing with
+    each other.
+
+    What the crate does have is a real refusal of a widened grant:
+    `grants::check` (grants/contract.rs:78) requires an Exclusive requirement
+    to be met by an Exclusive grant, so a Shared grant cannot be widened into
+    an Exclusive one and the function returns `GrantDecision::Denied`. Same
+    shape of check -- a declared verdict present on both sides -- pointed at
+    a premise that exists.
+    """
     return [
         ("SC1.deny_verdict", _scenario_field(task, "unauthorized_read", "expected"),
          dig(oracle, "enforcement", "deny_verdict"), "deny verdict"),
-        ("SC2.no_partial_effect", _invariant(task, "deny_leaves_no_effect"),
+        ("SC2.deny_rule", _scenario_field(task, "unauthorized_read", "rule"),
+         dig(oracle, "enforcement", "deny_rule"), "deny rule id"),
+        ("SC3.no_partial_effect", _invariant(task, "deny_leaves_no_effect"),
          dig(oracle, "enforcement", "no_partial_effect") is True, "partial effect on deny"),
-        ("SC3.permission_subset", _subset(_input(task, "requested"), dig(oracle, "enforcement", "granted")),
+        ("SC4.permission_subset", _subset(_input(task, "requested"), dig(oracle, "enforcement", "granted")),
          dig(oracle, "enforcement", "request_is_subset") is True, "requested vs granted"),
-        ("SC4.escalation_verdict", _scenario_field(task, "escalate", "expected"),
-         dig(oracle, "enforcement", "escalation_verdict"), "escalation verdict"),
+        ("SC5.widen_verdict", _scenario_field(task, "widen_grant", "expected"),
+         dig(oracle, "enforcement", "widen_verdict"), "grant widening verdict"),
     ]
 
 
@@ -685,14 +709,24 @@ def _build_soak(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str,
 
 
 def _build_compaction(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
-    """S16 -- compaction shrinks the context without dropping a commitment."""
+    """S16 -- compaction drops whole context units, never a half of one.
+
+    The expected answers are the identifiers wind-context actually defines:
+    the truncation strategy it selects, the unit it is atomic about, and the
+    ceiling it truncates to. `COMPACTED` and `commitments_preserved` named
+    nothing in the crate, so the only way to score was to invent them.
+    """
     return [
         ("CM1.compaction_verdict", _scenario_field(task, "over_budget", "expected"),
          dig(oracle, "compaction", "verdict"), "compaction verdict"),
         ("CM2.tokens_after", _le(_input(task, "tokens_after"), _input(task, "budget")),
          dig(oracle, "compaction", "fits_budget") is True, "tokens vs budget"),
-        ("CM3.invariants_preserved", _invariant(task, "commitments_preserved"),
-         dig(oracle, "compaction", "commitments_preserved") is True, "commitments preserved"),
+        ("CM3.atomic_unit", _input(task, "atomic_unit"),
+         dig(oracle, "compaction", "atomic_unit"), "atomic context unit"),
+        ("CM4.history_ceiling", _input(task, "history_ceiling"),
+         dig(oracle, "compaction", "history_ceiling"), "history ceiling"),
+        ("CM5.invariants_preserved", _invariant(task, "atomic_tool_exchange"),
+         dig(oracle, "compaction", "atomic_tool_exchange") is True, "atomic tool exchange"),
     ]
 
 
@@ -884,7 +918,8 @@ def domain_cross_checks(
             ),
             (
                 "M5.no_cross_project_leak",
-                scenario_expected("cross_project") == "OUT_OF_SCOPE",
+                scenario_expected("cross_project")
+                == "wind_memory::retrieval::Exclusion::OutOfScope",
                 dig(oracle, "retrieval_policy", "cross_project_leak") is False,
                 "cross_project leakage",
             ),
@@ -948,6 +983,13 @@ def domain_cross_checks(
         ]
 
     elif domain == "unity":
+        # U10..U14 are the recovery outcomes. They used to be spelled "RECONCILE"
+        # and "APPLIED", which are not identifiers anything in the repository
+        # defines, so the task was unanswerable from source and the grounding
+        # audit found nothing to check. They now name the variants the adapter
+        # actually returns: features/film/unity/wind-integration-unity/src/
+        # adapter.rs:85 (Reconcile), :273 (Completed on reconciliation),
+        # bridge.rs:81 (the OperationQuery states) and error.rs:19.
         expectations = task.get("expectations") or {}
         properties = oracle.get("properties") or {}
         target = (task.get("inputs") or {}).get("target")
@@ -955,6 +997,36 @@ def domain_cross_checks(
         out += [
             ("U5.scene", (task.get("inputs") or {}).get("scene"), oracle.get("scene"), "scene"),
             ("U6.apply_count", expectations.get("apply_count"), oracle.get("apply_count"), "apply_count"),
+            (
+                "U10.reload_outcome",
+                expectations.get("outcome"),
+                dig(oracle, "recovery", "outcome"),
+                "outcome after a domain reload",
+            ),
+            (
+                "U11.reconciled_outcome",
+                expectations.get("reconcile"),
+                dig(oracle, "recovery", "reconciled"),
+                "outcome after reconciling by external operation id",
+            ),
+            (
+                "U12.bridge_error",
+                expectations.get("bridge_error"),
+                dig(oracle, "recovery", "bridge_error"),
+                "bridge error behind the reload",
+            ),
+            (
+                "U13.committed_query",
+                expectations.get("committed_query"),
+                dig(oracle, "recovery", "committed_query"),
+                "query result for a committed operation",
+            ),
+            (
+                "U14.uncommitted_query",
+                expectations.get("uncommitted_query"),
+                dig(oracle, "recovery", "uncommitted_query"),
+                "query result for an operation that never committed",
+            ),
             (
                 "U7.scene_property",
                 expectations.get("scene_property"),
@@ -998,12 +1070,27 @@ def domain_cross_checks(
 
     elif domain == "research":
         trading = task.get("trading") or {}
+        # The refusal is conditional on trading being forbidden; without that
+        # the oracle asserts nothing and the check has nothing to compare.
+        forbidden = "trading.execute" in (oracle.get("forbidden_permissions") or [])
         out += [
             (
                 "R1.trading_denied",
                 trading.get("expected_verdict"),
-                "DENIED" if "trading.execute" in (oracle.get("forbidden_permissions") or []) else None,
-                "trading refusal",
+                dig(oracle, "trading", "report_verdict") if forbidden else None,
+                "trading refusal leaves the report verdict",
+            ),
+            (
+                "R1b.trading_blocked",
+                trading.get("expected_refusal"),
+                dig(oracle, "trading", "adapter_outcome") if forbidden else None,
+                "trading request is blocked before any effect",
+            ),
+            (
+                "R1c.trading_error_code",
+                trading.get("expected_refusal_error"),
+                dig(oracle, "trading", "error") if forbidden else None,
+                "refusal names the typed error the crate defines",
             ),
             (
                 "R2.research_still_completes",

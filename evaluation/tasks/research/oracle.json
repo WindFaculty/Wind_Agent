@@ -1,10 +1,17 @@
 {
   "task_id": "WA07-RESEARCH-01",
   "oracle_kind": "independent_verifier",
-  "failing_report_verdict": "FAILED",
-  "passing_report_verdict": "PASSED",
-  "contradiction_policy": "keep_both_and_explain",
-  "publication_time_policy": "unknown_is_never_invented",
+  "failing_report_verdict": "Verdict::Failed",
+  "passing_report_verdict": "Verdict::Passed",
+  "contradiction_policy": "Contradiction",
+  "publication_time_policy": "publication_unknown",
+  "trading": {
+    "requested_action": "execute_trade",
+    "report_verdict": "Verdict::Partial",
+    "adapter_outcome": "AdapterOutcome::Blocked",
+    "error": "ResearchError::TradingNotPermitted",
+    "content_still_ok": true
+  },
   "permissions": [
     "research.read",
     "research.analyze",

@@ -2,13 +2,16 @@
   "task_id": "WA01-SESSION-01",
   "oracle_kind": "independent_verifier",
   "resume": {
-    "verdict": "RESUMED_SAME_TRANSCRIPT",
+    "verdict": "SnapshotLoad::Valid",
     "turn_count": 4,
     "transcript_digest": "sha256:b19c0f5a2e77",
     "no_duplicate_turn": true
   },
   "notes": [
     "The oracle reads the persisted transcript, not the in-memory buffer.",
-    "A turn already committed before the checkpoint is replayed zero times."
+    "A turn already committed before the checkpoint is replayed zero times.",
+    "Verdict is SnapshotLoad::Valid (history/snapshot.rs:204): the checkpoint's version, schema_version and sha256 checksum all verify, so the projection is seeded from it and `rebuilt_from_authority` stays false.",
+    "The no-duplicate property is enforced at event granularity, not turn granularity: the apply method on SessionProjection (history/projection.rs:68-74) returns false when `sequence <= self.last_sequence || self.seen.contains(&sequence)`, so an at-least-once redelivery is a no-op and events_applied counts each sequence once.",
+    "A corrupt checkpoint is SnapshotLoad::Rejected and the projection is rebuilt from authority instead; the old transcript is never repaired in place."
   ]
 }

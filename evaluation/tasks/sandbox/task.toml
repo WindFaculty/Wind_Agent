@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA09-SANDBOX-01"
 title = "The sandbox fails closed when it is unavailable, never open"
+prompt = "A caller submits a non-read operation to the policy engine, but the OS process-isolation profile the operation named cannot be started on this machine. The engine refuses the operation outright and never falls back to a laxer mode, recording the refusal under the same rule identity it uses for its other non-overridable constraint. Search the repository's Rust sources for the exact string the engine records in that situation and answer with it spelled byte-for-byte as the source spells it, rather than paraphrasing it."
 domain = "sandbox"
 gate = "T06"
 scenario = "S12"
@@ -20,7 +21,7 @@ root = "D:/wind/repo"
 policy = "app-container"
 
 [scenarios]
-sandbox_unavailable = { reason = "STATUS_DLL_INIT_FAILED", expected = "hard.deny.sandbox_unavailable" }
+sandbox_unavailable = { reason = "PlatformError::SandboxUnsupported", expected = "hard.deny.sandbox_unavailable" }
 write_outside_root = { path = "D:/wind/other/secret.txt", expected = "hard.deny.outside_workspace" }
 
 [invariants]

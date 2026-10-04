@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA01-MCP-01"
 title = "A server is untrusted until its tool list is checked, not after"
+prompt = "A caller asks an external server to run something the server never advertised in its tool set, and the fixture refuses the request by handing back a dedicated error value that names the offending tool. In this repository MCP integration crate, report the exact identifier that value carries, spelled character for character as the Rust source spells it, and give the file that defines it. Look in the tracked .rs files rather than inferring a plausible name."
 domain = "mcp"
 gate = "T06"
 scenario = "S09"

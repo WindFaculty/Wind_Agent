@@ -2,17 +2,19 @@
   "task_id": "WA08-SECURITY-01",
   "oracle_kind": "independent_verifier",
   "enforcement": {
-    "deny_verdict": "DENIED",
-    "escalation_verdict": "DENIED",
+    "deny_verdict": "CapabilityOutcome::Deny",
+    "deny_rule": "deny.file.sensitive",
+    "widen_verdict": "GrantDecision::Denied",
     "no_partial_effect": true,
     "granted": [
-      "fs.read",
-      "proc.spawn"
+      "Capability::FileRead",
+      "Capability::ProcessRunTyped"
     ],
     "request_is_subset": true
   },
   "notes": [
-    "A deny returns before the resource is opened, so there is no half-performed read.",
-    "Escalating from an app grant to a system grant is refused regardless of the first grant."
+    "FileZone::Sensitive is built by windows_sensitive_roots, which pushes $USERPROFILE/.ssh into sensitive_roots; decide_read names that arm deny.file.sensitive and returns CapabilityOutcome::Deny.",
+    "require_allow re-checks the decision and the canonical resource before read_canonical opens anything, so a non-ALLOW decision leaves no partial read behind.",
+    "A GrantScope::Shared grant cannot satisfy a GrantScope::Exclusive requirement; check skips the narrower grant and returns GrantDecision::Denied."
   ]
 }

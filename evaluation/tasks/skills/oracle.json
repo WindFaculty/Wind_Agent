@@ -3,39 +3,39 @@
   "oracle_kind": "independent_verifier",
   "resolver_failures": {
     "unavailable_tool": {
-      "verdict": "MISSING_TOOL",
+      "verdict": "SkillError::MissingTool",
       "skill_error_variant": "SkillError::MissingTool",
       "carries": ["skill", "tool", "path"]
     },
     "absent_dependency": {
-      "verdict": "MISSING_SKILL",
+      "verdict": "SkillError::MissingSkill",
       "skill_error_variant": "SkillError::MissingSkill",
       "carries": ["skill", "dependency", "path"]
     },
     "graph_cycle": {
-      "verdict": "DEPENDENCY_CYCLE",
+      "verdict": "SkillError::DependencyCycle",
       "skill_error_variant": "SkillError::DependencyCycle",
       "carries": ["path"]
     },
     "digest_disagreement": {
-      "verdict": "HASH_MISMATCH",
+      "verdict": "SkillError::HashMismatch",
       "skill_error_variant": "SkillError::HashMismatch",
       "carries": ["subject", "expected", "actual"]
     },
     "version_disagreement": {
-      "verdict": "INCOMPATIBLE_VERSION",
+      "verdict": "SkillError::IncompatibleVersion",
       "skill_error_variant": "SkillError::IncompatibleVersion",
       "carries": ["skill", "dependency", "required", "available"]
     }
   },
   "resolver_failure_path_bearing": [
-    "MISSING_TOOL",
-    "MISSING_SKILL",
-    "DEPENDENCY_CYCLE"
+    "SkillError::MissingTool",
+    "SkillError::MissingSkill",
+    "SkillError::DependencyCycle"
   ],
   "permission_policy": {
-    "new_permission": "REQUIRES_USER_GRANT",
-    "denied_permission": "DENIED",
+    "new_permission": "PermissionOutcome::RequiresUserGrant",
+    "denied_permission": "PermissionOutcome::Denied",
     "auto_grant": false,
     "effective_grant_unchanged": true
   },
@@ -51,7 +51,7 @@
   },
   "notes": [
     "A graph-traversal resolver failure always explains the dependency path; a digest or version disagreement does not, because wind-skills models those two errors without a path field. Claiming a path for every failure would be unsatisfiable against the crate.",
-    "MISSING_SKILL and MISSING_TOOL are distinct verdicts: a missing skill is not a missing system tool, and conflating them sends an operator after a tool that was never involved.",
+    "SkillError::MissingSkill and SkillError::MissingTool are distinct verdicts: a missing skill is not a missing system tool, and conflating them sends an operator after a tool that was never involved.",
     "A generated skill never widens the effective grant."
   ]
 }

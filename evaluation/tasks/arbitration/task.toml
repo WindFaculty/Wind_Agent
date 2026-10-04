@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA05-ARBITRATION-01"
 title = "Two workers claiming one resource leave exactly one winner"
+prompt = "Two processes race for the same exclusive claim on one GPU: the first arrives and gets it, the second arrives while the first still has it and is turned away at once, and the error it is handed names the process that already owns the claim. Report that error name exactly as this repository's Rust sources spell it — grep the tracked .rs files for it rather than guessing."
 domain = "arbitration"
 gate = "T06"
 scenario = "S05"

@@ -2,7 +2,7 @@
   "task_id": "WA01-ADAPTER-01",
   "oracle_kind": "independent_verifier",
   "adapter": {
-    "verdict": "VERSION_REFUSED",
+    "verdict": "BlenderError::VersionLocked",
     "negotiated_version": "2.1.0",
     "supported": [
       "1.9.0",

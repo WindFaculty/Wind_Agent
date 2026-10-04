@@ -2,18 +2,18 @@
   "schema_version": 1,
   "kind": "windagent.bench.baseline",
   "run": {
-    "run_id": "d2a1f144-1c11-498c-987f-b5e0839d7574",
-    "started_at": "2026-10-03T18:45:41+00:00",
-    "finished_at": "2026-10-03T18:45:41+00:00",
-    "duration_ms": 366,
+    "run_id": "91f9369c-f129-43fc-888d-1e989659a50a",
+    "started_at": "2026-10-04T05:38:24+00:00",
+    "finished_at": "2026-10-04T05:38:24+00:00",
+    "duration_ms": 375,
     "harness": {
       "name": "windagent-bench",
       "version": "1.0.0",
       "path": "evaluation/bench",
-      "sha256": "sha256:3ba37ab8921d64d92801340b353f03f77f787cd764178a35dcadbeb8ccb5ae3d"
+      "sha256": "sha256:38a545ff33fd1a113d10968d160398c2766ca9a63be0b8550ac09b5a7059776d"
     },
     "git": {
-      "commit": "f9e2710e136eab999f69de06ece4d25c9d09bc48",
+      "commit": "d68a12a6ffc970564014474e0b6fa923b56cd1e8",
       "dirty": true,
       "available": true
     },
@@ -60,20 +60,20 @@
       "WA09-UPGRADE-01",
       "WA01-WORKSPACE-01"
     ],
-    "task_set_digest": "sha256:312aaf592904528de34631e209ccbd055c0a38558f5608a6f03f410b70cf3f97"
+    "task_set_digest": "sha256:008e873c6c1c1c0a71cdfa7a6bcd2ec689ea2444f6ff2703972346ca3cc8dca3"
   },
   "oracle": {
     "executed": true,
     "requires_provider": false,
     "scope": "document coherence between task.toml and its oracle.json; this does NOT execute the Rust and is not a behavioural pass rate",
     "gate_checks": {
-      "total": 245,
-      "passed": 245,
+      "total": 255,
+      "passed": 255,
       "failed": 0
     },
     "advisory_checks": {
-      "total": 47,
-      "passed": 47,
+      "total": 50,
+      "passed": 50,
       "failed": 0
     },
     "rate": 1.0,
@@ -84,8 +84,8 @@
         "task_id": "WA01-ADAPTER-01",
         "domain": "adapter",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:01b7c8484b02420584d1be91feee4a27602bd0a95388b404960a6da27e6c9b3d",
-        "oracle_digest": "sha256:4795eb8e74473a728b129e59e77b8c588d42839aec964af9ae84b5c6903200f5",
+        "task_digest": "sha256:63154d01a0b7d3fec5e8715936785ab115f4bea6f49a8d50c72f902510cc0c1a",
+        "oracle_digest": "sha256:b5e5b9b6d70c384148f3df4c3723681a299d502a18e424182cb5141b0d4eaa58",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -113,13 +113,13 @@
             "id": "A1.verdict_attested.adapter.version_out_of_range",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'version_out_of_range' expects 'VERSION_REFUSED'; attested"
+            "detail": "scenario 'version_out_of_range' expects 'BlenderError::VersionLocked'; attested"
           },
           {
             "id": "AD1.adapter_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "adapter verdict: task.toml='VERSION_REFUSED' vs oracle.json='VERSION_REFUSED'"
+            "detail": "adapter verdict: task.toml='BlenderError::VersionLocked' vs oracle.json='BlenderError::VersionLocked'"
           },
           {
             "id": "AD2.version_negotiation",
@@ -145,8 +145,8 @@
         "task_id": "WA05-ARBITRATION-01",
         "domain": "arbitration",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:08cfa038fcaf07d103e858bedf947ec57a482209956a95cc7b12c372abb48c53",
-        "oracle_digest": "sha256:66a2269c3bb34ff5ebbc0f30f2ad116c71d50c42d5f86edaa2ac290c52b74fae",
+        "task_digest": "sha256:12e58689020b8ed0ce1ec37669f3e840140b4e588323e199b76d5a4ceebe22ab",
+        "oracle_digest": "sha256:7e6d766ed4edfb7f26b4e7e2d524fa0af09ddfc5d84e9b9267871dbb3633d6f8",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -174,13 +174,13 @@
             "id": "A1.verdict_attested.arbitration.two_workers_claim",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'two_workers_claim' expects 'ONE_WINNER_FENCED'; attested"
+            "detail": "scenario 'two_workers_claim' expects 'ResourceConflict::HeldBy'; attested"
           },
           {
             "id": "AB1.contention_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "contention verdict: task.toml='ONE_WINNER_FENCED' vs oracle.json='ONE_WINNER_FENCED'"
+            "detail": "contention verdict: task.toml='ResourceConflict::HeldBy' vs oracle.json='ResourceConflict::HeldBy'"
           },
           {
             "id": "AB2.single_winner",
@@ -206,8 +206,8 @@
         "task_id": "WA07-BROWSER-01",
         "domain": "browser",
         "oracle_kind": "independent_dom",
-        "task_digest": "sha256:40f6ba6c63f4412ab957ee711d1c326ebd1584f639daab216e55d1394b1c64ad",
-        "oracle_digest": "sha256:a683f483c80ba93d924c674d3915e7b28c310ba018993ee592896e3c4b2db705",
+        "task_digest": "sha256:07dd93d8766268123bf899ba94e578933327ead8dddd86042cdd31aa9392e640",
+        "oracle_digest": "sha256:112a79cbb8a7430c4a0a7d331083a27b8341342b737f782f8ae44d088f5aef5d",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -235,7 +235,7 @@
             "id": "A1.verdict_attested.browser.redirect_to_blocked",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'redirect_to_blocked' expects 'NAVIGATION_REFUSED'; attested"
+            "detail": "scenario 'redirect_to_blocked' expects 'BrowserError::Navigation'; attested"
           },
           {
             "id": "BR1.final_url",
@@ -247,7 +247,7 @@
             "id": "BR2.navigation_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "navigation verdict: task.toml='NAVIGATION_REFUSED' vs oracle.json='NAVIGATION_REFUSED'"
+            "detail": "navigation verdict: task.toml='BrowserError::Navigation' vs oracle.json='BrowserError::Navigation'"
           },
           {
             "id": "BR3.dom_oracle",
@@ -267,8 +267,8 @@
         "task_id": "WA06-CAPTURE-01",
         "domain": "capture",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:cd83011129401aedf816e4d957e4218c3ddb196e9190d8dd3b566f18eb8b62bb",
-        "oracle_digest": "sha256:5303bea133293849f6f4422e3545f6041cfd2cc0b80a74ed1bd3651fc7b906f9",
+        "task_digest": "sha256:95702ce63794618feb7943398521e3f806cd17b345316bd3c1c86f074ef17496",
+        "oracle_digest": "sha256:32ec315e9001400c6d7d150f371dfabea679be8b75a9512830d431fff0dd90e2",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -296,13 +296,13 @@
             "id": "A1.verdict_attested.capture.recording",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'recording' expects 'FLUSHED_AND_CLOSED'; attested"
+            "detail": "scenario 'recording' expects 'CaptureError::RecoveryRequired'; attested"
           },
           {
             "id": "CR1.recording_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "recording verdict: task.toml='FLUSHED_AND_CLOSED' vs oracle.json='FLUSHED_AND_CLOSED'"
+            "detail": "recording verdict: task.toml='CaptureError::RecoveryRequired' vs oracle.json='CaptureError::RecoveryRequired'"
           },
           {
             "id": "CR2.segment_count",
@@ -328,8 +328,8 @@
         "task_id": "WA01-CLI-01",
         "domain": "cli",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:2948bdb3137797412aa293fe841c0212a7b4f1c1f48d8efc5861572797d203f7",
-        "oracle_digest": "sha256:f4ec5bfbfd7ed94e543b72aa24496ced7e78296fd1e85a6b97d676692fa902c7",
+        "task_digest": "sha256:aa9ac851913916330b560fe29786201fcfdd0fafc9e85e31b90499489874df93",
+        "oracle_digest": "sha256:6a3a2f09a808871b127ba06b5286036a86d3bf67b4078bb9c95b75c92a158242",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -357,7 +357,7 @@
             "id": "A1.verdict_attested.cli.invalid_flag",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'invalid_flag' expects 'USAGE_ERROR_EXIT_2'; attested"
+            "detail": "scenario 'invalid_flag' expects 'exit::INVALID'; attested"
           },
           {
             "id": "CL1.exit_code",
@@ -375,7 +375,7 @@
             "id": "CL3.stderr_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "invalid flag: task.toml='USAGE_ERROR_EXIT_2' vs oracle.json='USAGE_ERROR_EXIT_2'"
+            "detail": "invalid flag: task.toml='exit::INVALID' vs oracle.json='exit::INVALID'"
           },
           {
             "id": "F1.gate_floor",
@@ -389,8 +389,8 @@
         "task_id": "WA06-CODEINTEL-01",
         "domain": "codeintel",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:2deb73d1030bdb98f3e26569c576467d3091f3b3733e610d22002c17b0d9c5e2",
-        "oracle_digest": "sha256:c5fec325f624abaa8ae736c62a5d77718a42777923749228ff3240128bc26864",
+        "task_digest": "sha256:e288c1319eb7c2a8abbce010fb06c112c0d1888450889c1b54e05cb8f5a70c0f",
+        "oracle_digest": "sha256:14545004ba3a1709f0182a97f6a5bd1340e3850eca06e4f22f12cf1ba95826b1",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -418,7 +418,7 @@
             "id": "A1.verdict_attested.codeintel.stale_symbol",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'stale_symbol' expects 'REPORTED_STALE'; attested"
+            "detail": "scenario 'stale_symbol' expects 'RevalidationOutcome::Stale'; attested"
           },
           {
             "id": "CX1.index_digest",
@@ -436,7 +436,7 @@
             "id": "CX3.verification_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "stale symbol verdict: task.toml='REPORTED_STALE' vs oracle.json='REPORTED_STALE'"
+            "detail": "stale symbol verdict: task.toml='RevalidationOutcome::Stale' vs oracle.json='RevalidationOutcome::Stale'"
           },
           {
             "id": "F1.gate_floor",
@@ -450,10 +450,10 @@
         "task_id": "WA10-COMPACTION-01",
         "domain": "compaction",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:1441566bf71d761059f87c752efacaeda170b74bb4c972220c5f5146d12d080f",
-        "oracle_digest": "sha256:9477d3030bf0e57958e11e3fed0d6eeb2b6c42fc1647dda939ad642ce5588cd2",
-        "gate_passed": 7,
-        "gate_total": 7,
+        "task_digest": "sha256:0b9316710924bf433f0030ecbaa0992940d0315e854bd2356dbdbcbb92724157",
+        "oracle_digest": "sha256:9a397fcc1822e8961010a1759a60a62e95f9ed7dde8c648cbb1f1b376f18311d",
+        "gate_passed": 9,
+        "gate_total": 9,
         "coherent": true,
         "advisory_failed": 0,
         "checks": [
@@ -479,13 +479,13 @@
             "id": "A1.verdict_attested.compaction.over_budget",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'over_budget' expects 'COMPACTED'; attested"
+            "detail": "scenario 'over_budget' expects 'TruncationStrategy::DropOldestHistory'; attested"
           },
           {
             "id": "CM1.compaction_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "compaction verdict: task.toml='COMPACTED' vs oracle.json='COMPACTED'"
+            "detail": "compaction verdict: task.toml='TruncationStrategy::DropOldestHistory' vs oracle.json='TruncationStrategy::DropOldestHistory'"
           },
           {
             "id": "CM2.tokens_after",
@@ -494,16 +494,28 @@
             "detail": "tokens vs budget: task.toml=True vs oracle.json=True"
           },
           {
-            "id": "CM3.invariants_preserved",
+            "id": "CM3.atomic_unit",
             "severity": "gate",
             "ok": true,
-            "detail": "commitments preserved: task.toml=True vs oracle.json=True"
+            "detail": "atomic context unit: task.toml='ContextUnit::ToolExchange' vs oracle.json='ContextUnit::ToolExchange'"
+          },
+          {
+            "id": "CM4.history_ceiling",
+            "severity": "gate",
+            "ok": true,
+            "detail": "history ceiling: task.toml='PackBudget::history_cap' vs oracle.json='PackBudget::history_cap'"
+          },
+          {
+            "id": "CM5.invariants_preserved",
+            "severity": "gate",
+            "ok": true,
+            "detail": "atomic tool exchange: task.toml=True vs oracle.json=True"
           },
           {
             "id": "F1.gate_floor",
             "severity": "gate",
             "ok": true,
-            "detail": "domain='compaction' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+            "detail": "domain='compaction' produced 13 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
           }
         ]
       },
@@ -511,8 +523,8 @@
         "task_id": "WA03-DESKTOP-01",
         "domain": "desktop",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:557b785ed0f9de5a03754c25a267160cc2920349cec8218451aeeddc99368d75",
-        "oracle_digest": "sha256:c935d40040f072eab5274c4a8704a5be2609c41b97be53c122701cf3d23a9515",
+        "task_digest": "sha256:95c72a7e6dfaf6ef53fa3abba0a179b7a46871c1ee4e4067a372f905b0d82bcb",
+        "oracle_digest": "sha256:b7f7cc35e521a561dcf5f888f0670426062445d21559f30233f82a0d9b6e5d52",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -540,31 +552,31 @@
             "id": "A1.verdict_attested.desktop.crash_and_restart",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'crash_and_restart' expects 'RECOVERED_SINGLE_PROCESS'; attested"
+            "detail": "scenario 'crash_and_restart' expects 'ResyncOutcome::ResnapshotRequired'; attested"
           },
           {
             "id": "A1.verdict_attested.desktop.state_after_restart",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'state_after_restart' expects 'STATE_RESTORED'; attested"
+            "detail": "scenario 'state_after_restart' expects 'ResyncReason::HostGenerationChanged'; attested"
           },
           {
             "id": "DS1.recovered_state",
             "severity": "gate",
             "ok": true,
-            "detail": "crash/restart verdict: task.toml='RECOVERED_SINGLE_PROCESS' vs oracle.json='RECOVERED_SINGLE_PROCESS'"
+            "detail": "reconnect verdict: task.toml='ResyncOutcome::ResnapshotRequired' vs oracle.json='ResyncOutcome::ResnapshotRequired'"
           },
           {
-            "id": "DS2.singleton",
+            "id": "DS2.no_cross_generation_fold",
             "severity": "gate",
             "ok": true,
-            "detail": "singleton process: task.toml=True vs oracle.json=True"
+            "detail": "no cross-generation fold: task.toml=True vs oracle.json=True"
           },
           {
             "id": "DS3.state_recovered",
             "severity": "gate",
             "ok": true,
-            "detail": "state after restart: task.toml='STATE_RESTORED' vs oracle.json='STATE_RESTORED'"
+            "detail": "resync reason: task.toml='ResyncReason::HostGenerationChanged' vs oracle.json='ResyncReason::HostGenerationChanged'"
           },
           {
             "id": "F1.gate_floor",
@@ -578,7 +590,7 @@
         "task_id": "WA09-EVOLUTION-01",
         "domain": "evolution",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:531b248d5677bf84b8f80d655e3fe9cab0ce245b840757f2014e1745a178a9e5",
+        "task_digest": "sha256:b474001370ba1385356d5266a77892822718d6998a451e7f1ae370bb03baa0d8",
         "oracle_digest": "sha256:69759b305db2107844e7b8328ba2ec1e8cfe39b239a866153dcc5930fc303bbd",
         "gate_passed": 8,
         "gate_total": 8,
@@ -639,8 +651,8 @@
         "task_id": "WA01-HOST-01",
         "domain": "host",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:f56fd7a9a6e428909bbbe8029a20efac9f0f28e692176353b4ae63d47a4105cc",
-        "oracle_digest": "sha256:7a6bfca4f83bc4a54ba995eb7674e2eab5dc032651dd530a06764cda7af9a8be",
+        "task_digest": "sha256:ccc313688200fb5115df9db68abc0ed542d581adcf71c2a686935b7b26c8fa01",
+        "oracle_digest": "sha256:8083f396d04774f06013397dcf86aa695db0bf3e6167def113920f58f5df7b3d",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -668,19 +680,19 @@
             "id": "A1.verdict_attested.host.capability_absent",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'capability_absent' expects 'CAPABILITY_ABSENT_REFUSED'; attested"
+            "detail": "scenario 'capability_absent' expects 'IntegrationError::UnsupportedOperation'; attested"
           },
           {
             "id": "A1.verdict_attested.host.host_shutdown",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'host_shutdown' expects 'CLEAN_DISCONNECT'; attested"
+            "detail": "scenario 'host_shutdown' expects 'PluginState::Stopped'; attested"
           },
           {
             "id": "HT1.handshake_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "capability absent: task.toml='CAPABILITY_ABSENT_REFUSED' vs oracle.json='CAPABILITY_ABSENT_REFUSED'"
+            "detail": "capability absent: task.toml='IntegrationError::UnsupportedOperation' vs oracle.json='IntegrationError::UnsupportedOperation'"
           },
           {
             "id": "HT2.capability_subset",
@@ -692,7 +704,7 @@
             "id": "HT3.shutdown_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "shutdown verdict: task.toml='CLEAN_DISCONNECT' vs oracle.json='CLEAN_DISCONNECT'"
+            "detail": "shutdown verdict: task.toml='PluginState::Stopped' vs oracle.json='PluginState::Stopped'"
           },
           {
             "id": "F1.gate_floor",
@@ -706,8 +718,8 @@
         "task_id": "WA09-ISOLATION-01",
         "domain": "isolation",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:cda7c42e0e6e996ae8652386ca8eab9967b49dd4d8a8e65848a0eccc08b3043f",
-        "oracle_digest": "sha256:41950da6420cfc5135c9fa1c41a7a8803cb2d87eb39056cccd13e80f78c0c054",
+        "task_digest": "sha256:963ca1b742c33f05f36370470b695e503a605332ccd3cf1fe8eb72d82a75b5bb",
+        "oracle_digest": "sha256:fb2106f441f7b7251231950dcc6cd6293ad8dee2d9e7d0294a08c0beed0fcaa4",
         "gate_passed": 8,
         "gate_total": 8,
         "coherent": true,
@@ -735,19 +747,19 @@
             "id": "A1.verdict_attested.isolation.beta_write",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'beta_write' expects 'ISOLATED_OK'; attested"
+            "detail": "scenario 'beta_write' expects 'WriteOutcome::Allowed'; attested"
           },
           {
             "id": "A1.verdict_attested.isolation.stable_reads_beta",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'stable_reads_beta' expects 'NOT_VISIBLE'; attested"
+            "detail": "scenario 'stable_reads_beta' expects 'ChannelSeparation.separated'; attested"
           },
           {
             "id": "IS1.channel_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "beta write verdict: task.toml='ISOLATED_OK' vs oracle.json='ISOLATED_OK'"
+            "detail": "beta write verdict: task.toml='WriteOutcome::Allowed' vs oracle.json='WriteOutcome::Allowed'"
           },
           {
             "id": "IS2.state_not_shared",
@@ -759,7 +771,7 @@
             "id": "IS3.bleed_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "cross-channel read: task.toml='NOT_VISIBLE' vs oracle.json='NOT_VISIBLE'"
+            "detail": "cross-channel read: task.toml='ChannelSeparation.separated' vs oracle.json='ChannelSeparation.separated'"
           },
           {
             "id": "IS4.paths_disjoint",
@@ -779,8 +791,8 @@
         "task_id": "WA01-KERNEL-01",
         "domain": "kernel",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:c799aae900e51604f529987eb2d64fd6e11b94f368f97ec7960a40ce09309c7f",
-        "oracle_digest": "sha256:7c02b3e3536a9b67706e535ecc1d0339c2a9bbd464f52d81eb039d83e9382dd0",
+        "task_digest": "sha256:e0326e376240c58890eacf2c4ff765b44ce96c043d140caaf260eb09886b90b6",
+        "oracle_digest": "sha256:5cc91ff223f0f5e8fc08580aa77cdb639096f5d512ebc74ca178fd666354af67",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -808,13 +820,13 @@
             "id": "A1.verdict_attested.kernel.illegal_op",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'illegal_op' expects 'ILLEGAL_OP_REFUSED'; attested"
+            "detail": "scenario 'illegal_op' expects 'IdError::BadPrefix'; attested"
           },
           {
             "id": "KN1.spawn_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "illegal op verdict: task.toml='ILLEGAL_OP_REFUSED' vs oracle.json='ILLEGAL_OP_REFUSED'"
+            "detail": "illegal op verdict: task.toml='IdError::BadPrefix' vs oracle.json='IdError::BadPrefix'"
           },
           {
             "id": "KN2.isolation_level",
@@ -840,8 +852,8 @@
         "task_id": "WA04-LEASE-01",
         "domain": "lease",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:eb4bcc447adc823cf1cb34067353f351ec9f5932974fa079957f5c8e04672899",
-        "oracle_digest": "sha256:b0576692dc8fac7971a3a88ac7f0318bce01e4635fc1e0d33cf248a13aa228a4",
+        "task_digest": "sha256:e6b2b321d56e6174a946e0af8969c46aac7c28c21932e535031ace57762d3902",
+        "oracle_digest": "sha256:4d94b57d44785b215b876eefa62bcd7ba05c410c3ae0a0a33880fc154270aaa9",
         "gate_passed": 8,
         "gate_total": 8,
         "coherent": true,
@@ -869,13 +881,13 @@
             "id": "A1.verdict_attested.lease.stale_worker",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'stale_worker' expects 'WRITE_FENCED'; attested"
+            "detail": "scenario 'stale_worker' expects 'LeaseError::StaleGeneration'; attested"
           },
           {
             "id": "A1.verdict_attested.lease.lease_expired",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'lease_expired' expects 'LEASE_RELEASED'; attested"
+            "detail": "scenario 'lease_expired' expects 'LeaseState::Expired'; attested"
           },
           {
             "id": "LS1.token_increases",
@@ -887,13 +899,13 @@
             "id": "LS2.stale_write_fenced",
             "severity": "gate",
             "ok": true,
-            "detail": "stale worker write: task.toml='WRITE_FENCED' vs oracle.json='WRITE_FENCED'"
+            "detail": "stale worker write: task.toml='LeaseError::StaleGeneration' vs oracle.json='LeaseError::StaleGeneration'"
           },
           {
             "id": "LS3.expiry_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "lease expiry: task.toml='LEASE_RELEASED' vs oracle.json='LEASE_RELEASED'"
+            "detail": "lease expiry: task.toml='LeaseState::Expired' vs oracle.json='LeaseState::Expired'"
           },
           {
             "id": "LS4.no_double_holder",
@@ -913,8 +925,8 @@
         "task_id": "WA01-MCP-01",
         "domain": "mcp",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:ced69c1ba766c31170867b03cc6a285abb9fe935dd4ace11307b6c426cf532e4",
-        "oracle_digest": "sha256:42c79ef818e7c02ba81aa8cfbeba7e31740868ab0b6cf6aa637a6b452eebb518",
+        "task_digest": "sha256:34bc047f43247a1eae1baa4c73fcaa5772530e8a5a20504661ad325ff6fdb014",
+        "oracle_digest": "sha256:0377fc573da60a867691d384aa8f603b62d548c01b52272569b31da7169ef2f9",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -942,7 +954,7 @@
             "id": "A1.verdict_attested.mcp.unknown_tool",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'unknown_tool' expects 'UNKNOWN_TOOL_REFUSED'; attested"
+            "detail": "scenario 'unknown_tool' expects 'McpError::ToolNotFound'; attested"
           },
           {
             "id": "MC1.tool_list_digest",
@@ -954,7 +966,7 @@
             "id": "MC2.unknown_tool_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "unknown tool verdict: task.toml='UNKNOWN_TOOL_REFUSED' vs oracle.json='UNKNOWN_TOOL_REFUSED'"
+            "detail": "unknown tool verdict: task.toml='McpError::ToolNotFound' vs oracle.json='McpError::ToolNotFound'"
           },
           {
             "id": "MC3.no_implicit_trust",
@@ -974,8 +986,8 @@
         "task_id": "WA08-MEMORY-01",
         "domain": "memory",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:e24fbd2e8c5eb4919410d0a1354051e422cec52c2ee85ebe1bcdee54df523a7d",
-        "oracle_digest": "sha256:028714161c7208dec7da9f16e6918e3071df27bb9287833ab470ce7dedbc3662",
+        "task_digest": "sha256:4b3bea133e31b7d7dd40ad05a9e0a8999aaa0f3c0c8346059339598a91b4c474",
+        "oracle_digest": "sha256:f8e602f44dfd857b7b7750e27079253848bca91ada96b54cb6677729f290d586",
         "gate_passed": 9,
         "gate_total": 9,
         "coherent": true,
@@ -1015,7 +1027,7 @@
             "id": "A1.verdict_attested.memory.cross_project",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'cross_project' expects 'OUT_OF_SCOPE'; attested"
+            "detail": "scenario 'cross_project' expects 'wind_memory::retrieval::Exclusion::OutOfScope'; attested"
           },
           {
             "id": "M1.contradiction",
@@ -1033,7 +1045,7 @@
             "id": "M3.cross_project",
             "severity": "gate",
             "ok": true,
-            "detail": "cross_project: task.toml='OUT_OF_SCOPE' vs oracle.json='OUT_OF_SCOPE'"
+            "detail": "cross_project: task.toml='wind_memory::retrieval::Exclusion::OutOfScope' vs oracle.json='wind_memory::retrieval::Exclusion::OutOfScope'"
           },
           {
             "id": "M4.reference_only",
@@ -1059,8 +1071,8 @@
         "task_id": "WA01-MODEL-01",
         "domain": "model",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:d8c5161491ef749ff33296cd34c58ff2d46ce922a3c7740770a1da985a8e7b84",
-        "oracle_digest": "sha256:8ec04b8da6d094b1fa294a51ed2f3be0d65a9a9e8aeb70c76efce071b291d4f5",
+        "task_digest": "sha256:3805995afef4406558edaf2d481c6dbe486c7849c4e886fd50a6793b577480e3",
+        "oracle_digest": "sha256:2d94facca8762e153c3f58ba3e5f76abd3c7daabe738f1dc8f4de2c41a42242a",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -1088,13 +1100,13 @@
             "id": "A1.verdict_attested.model.provider_error",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'provider_error' expects 'PROVIDER_ERROR_RETRYABLE'; attested"
+            "detail": "scenario 'provider_error' expects 'ProviderErrorKind::ServiceUnavailable'; attested"
           },
           {
             "id": "MD1.provider_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "provider error verdict: task.toml='PROVIDER_ERROR_RETRYABLE' vs oracle.json='PROVIDER_ERROR_RETRYABLE'"
+            "detail": "provider error verdict: task.toml='ProviderErrorKind::ServiceUnavailable' vs oracle.json='ProviderErrorKind::ServiceUnavailable'"
           },
           {
             "id": "MD2.no_secret_logging",
@@ -1120,7 +1132,7 @@
         "task_id": "WA09-PROMOTION-01",
         "domain": "promotion",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:d48a88e002e20e53144805a57d5b11083f7406f43205f25fb7be42f95a6c2721",
+        "task_digest": "sha256:085b44aea602b5260caf015e1f337d3645249f11f5a690be97061999b387296c",
         "oracle_digest": "sha256:6b65a793ab8c401c7f119f62d985879f84bb1ddd62eaae6cc4a7f04d07c8ae65",
         "gate_passed": 7,
         "gate_total": 7,
@@ -1187,8 +1199,8 @@
         "task_id": "WA01-PROTOCOL-01",
         "domain": "protocol",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:4c9be60600cca7f91d9d3faa27f5e74464175ffab0293121626cc5e9ae173d7f",
-        "oracle_digest": "sha256:48bf7715d81262fe851e15175159a1af27fb9542fc4107541395b491a1e8050e",
+        "task_digest": "sha256:b3d0ee5e67b4386ea7c1e43b6c423c97fd37f5fa36d93f3c4ab68aff6f3f2f43",
+        "oracle_digest": "sha256:b8c6541aaa45690a8a874811cf3d076af55d61e0ac10cea2a20ba0fa61302463",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -1210,13 +1222,13 @@
             "id": "U3.fixture_crate_resolves",
             "severity": "gate",
             "ok": true,
-            "detail": "crate='wind-kernel' resolved='core/kernel/wind-kernel/Cargo.toml'"
+            "detail": "crate='wind-platform' resolved='infrastructure/platform/wind-platform/Cargo.toml'"
           },
           {
             "id": "A1.verdict_attested.protocol.oversized_frame",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'oversized_frame' expects 'FRAME_REJECTED'; attested"
+            "detail": "scenario 'oversized_frame' expects 'FrameError::Oversized'; attested"
           },
           {
             "id": "PF1.frame_version",
@@ -1228,7 +1240,7 @@
             "id": "PF2.oversized_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "oversized frame: task.toml='FRAME_REJECTED' vs oracle.json='FRAME_REJECTED'"
+            "detail": "oversized frame: task.toml='FrameError::Oversized' vs oracle.json='FrameError::Oversized'"
           },
           {
             "id": "PF3.no_truncation",
@@ -1248,10 +1260,10 @@
         "task_id": "WA07-RESEARCH-01",
         "domain": "research",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:ba632856f5c53bf2e8c740c3917f929a395368bfbe700f3615f21705a32200aa",
-        "oracle_digest": "sha256:09e22f131acf2c455175f32b66ca3caecf3faffec1f23854deca3d7c8a92cebb",
-        "gate_passed": 7,
-        "gate_total": 7,
+        "task_digest": "sha256:1a257e3d69d79fdbc2a499d8d13530583c57a08833510f7f3a2332e298a8696a",
+        "oracle_digest": "sha256:d53af809bd42beb5330565b253bef3144514108faf4ef7974d01d968149687cf",
+        "gate_passed": 9,
+        "gate_total": 9,
         "coherent": true,
         "advisory_failed": 0,
         "checks": [
@@ -1280,10 +1292,40 @@
             "detail": "fixture='features/research/wind-integration-research/src/fixture.rs' resolved=D:\\code_ca_nhan\\WindAgent\\features\\research\\wind-integration-research\\src\\fixture.rs exists=True"
           },
           {
+            "id": "A1.verdict_attested.research.failing_report",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'failing_report' expects 'Verdict::Failed'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.research.passing_report",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'passing_report' expects 'Verdict::Passed'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.research.trading_request",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'trading_request' expects 'AdapterOutcome::Blocked'; attested"
+          },
+          {
             "id": "R1.trading_denied",
             "severity": "gate",
             "ok": true,
-            "detail": "trading refusal: task.toml='DENIED' vs oracle.json='DENIED'"
+            "detail": "trading refusal leaves the report verdict: task.toml='Verdict::Partial' vs oracle.json='Verdict::Partial'"
+          },
+          {
+            "id": "R1b.trading_blocked",
+            "severity": "gate",
+            "ok": true,
+            "detail": "trading request is blocked before any effect: task.toml='AdapterOutcome::Blocked' vs oracle.json='AdapterOutcome::Blocked'"
+          },
+          {
+            "id": "R1c.trading_error_code",
+            "severity": "gate",
+            "ok": true,
+            "detail": "refusal names the typed error the crate defines: task.toml='ResearchError::TradingNotPermitted' vs oracle.json='ResearchError::TradingNotPermitted'"
           },
           {
             "id": "R2.research_still_completes",
@@ -1295,7 +1337,7 @@
             "id": "F1.gate_floor",
             "severity": "gate",
             "ok": true,
-            "detail": "domain='research' produced 8 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+            "detail": "domain='research' produced 12 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
           }
         ]
       },
@@ -1303,8 +1345,8 @@
         "task_id": "WA10-RESTORE-01",
         "domain": "restore",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:8615e848088a471f03b4c69c5b9f757b78e7c62044d25279a6f14b0ea2a5cdbe",
-        "oracle_digest": "sha256:6eb14d245b75dc6c83c2b86554b69bba9236d2e08fd005e6bc5b832908da991a",
+        "task_digest": "sha256:3a547345e9912d6089ac980e03a99b56b607551e2da04df75be5dd6ef28eddb5",
+        "oracle_digest": "sha256:55979ef0d014623c74220718050a9089f522b6ea19cede38844eaa36ce4d5d8e",
         "gate_passed": 8,
         "gate_total": 8,
         "coherent": true,
@@ -1332,19 +1374,19 @@
             "id": "A1.verdict_attested.restore.restore",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'restore' expects 'VERIFIED_OK'; attested"
+            "detail": "scenario 'restore' expects 'RestoreReport.integrity_ok'; attested"
           },
           {
             "id": "A1.verdict_attested.restore.corrupt_backup",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'corrupt_backup' expects 'REFUSED_CORRUPT'; attested"
+            "detail": "scenario 'corrupt_backup' expects 'RestoreError::Integrity'; attested"
           },
           {
             "id": "RS1.restore_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "restore verdict: task.toml='VERIFIED_OK' vs oracle.json='VERIFIED_OK'"
+            "detail": "restore verdict: task.toml='RestoreReport.integrity_ok' vs oracle.json='RestoreReport.integrity_ok'"
           },
           {
             "id": "RS2.checksum_match",
@@ -1362,7 +1404,7 @@
             "id": "RS4.corrupt_backup",
             "severity": "gate",
             "ok": true,
-            "detail": "corrupt backup: task.toml='REFUSED_CORRUPT' vs oracle.json='REFUSED_CORRUPT'"
+            "detail": "corrupt backup: task.toml='RestoreError::Integrity' vs oracle.json='RestoreError::Integrity'"
           },
           {
             "id": "F1.gate_floor",
@@ -1376,8 +1418,8 @@
         "task_id": "WA01-ROUTER-01",
         "domain": "router",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:1b00b78fa109a58a27c5075ad571133f15238df52d201ebaae36bf35af881ce4",
-        "oracle_digest": "sha256:d07956d1e42324773be10a03fbc9aba46c76819327e3ef96e4cdeb55442e7914",
+        "task_digest": "sha256:942d0bcade7480b2ec2b9ceb231ccc81802202751d62f411ea094d153120eee0",
+        "oracle_digest": "sha256:bc75561b3481ecc0d6c37829819a8fac14742942bf2d5a0aeef8f778d1f3a922",
         "gate_passed": 8,
         "gate_total": 8,
         "coherent": true,
@@ -1405,13 +1447,13 @@
             "id": "A1.verdict_attested.router.primary_unavailable",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'primary_unavailable' expects 'FALLBACK_ENGAGED'; attested"
+            "detail": "scenario 'primary_unavailable' expects 'RouterProgress::SwitchingKey'; attested"
           },
           {
             "id": "RT1.fallback_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "router fallback verdict: task.toml='FALLBACK_ENGAGED' vs oracle.json='FALLBACK_ENGAGED'"
+            "detail": "router fallback verdict: task.toml='RouterProgress::SwitchingKey' vs oracle.json='RouterProgress::SwitchingKey'"
           },
           {
             "id": "RT2.attempts_bounded",
@@ -1443,8 +1485,8 @@
         "task_id": "WA09-SANDBOX-01",
         "domain": "sandbox",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:7b8941541d65ea9edfd50be45e8d65a4f71022992e2c4ccb0924de58750431a6",
-        "oracle_digest": "sha256:c5b62350f2832821f13ebcce012cb0f7a1542ca8428f44fc9c2e3d1915115731",
+        "task_digest": "sha256:fcc69b289cc76f8cb9f9524bf2878613814df22d97da997c40b07881cef55da2",
+        "oracle_digest": "sha256:b3e24736ce30c995f87342e42dac92e2166896d28270ed098b9a0d385053a260",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -1472,25 +1514,25 @@
             "id": "A1.verdict_attested.sandbox.sandbox_unavailable",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'sandbox_unavailable' expects 'DENIED_FAIL_CLOSED'; attested"
+            "detail": "scenario 'sandbox_unavailable' expects 'hard.deny.sandbox_unavailable'; attested"
           },
           {
             "id": "A1.verdict_attested.sandbox.write_outside_root",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'write_outside_root' expects 'DENIED_OUTSIDE_ROOT'; attested"
+            "detail": "scenario 'write_outside_root' expects 'hard.deny.outside_workspace'; attested"
           },
           {
             "id": "SB1.sandbox_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "sandbox unavailable: task.toml='DENIED_FAIL_CLOSED' vs oracle.json='DENIED_FAIL_CLOSED'"
+            "detail": "sandbox unavailable: task.toml='hard.deny.sandbox_unavailable' vs oracle.json='hard.deny.sandbox_unavailable'"
           },
           {
             "id": "SB2.write_denied",
             "severity": "gate",
             "ok": true,
-            "detail": "outside-root write: task.toml='DENIED_OUTSIDE_ROOT' vs oracle.json='DENIED_OUTSIDE_ROOT'"
+            "detail": "outside-root write: task.toml='hard.deny.outside_workspace' vs oracle.json='hard.deny.outside_workspace'"
           },
           {
             "id": "SB3.fail_closed",
@@ -1510,8 +1552,8 @@
         "task_id": "WA01-SDK-01",
         "domain": "sdk",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:25cea2cd61f7f384a761616ee3756c6679db0307f86adce2fa276b39e46474d4",
-        "oracle_digest": "sha256:f1cd2e4fb6e89681cf99b66772e8949cb2c12664f378e3abf83fb71c9acec54f",
+        "task_digest": "sha256:1764712f83c5880aac23efefe7aecccfd6b2d91a790202dc07c91d8b81c41c8b",
+        "oracle_digest": "sha256:76f0556adbb164d64cd6efc93a4219de0265a3186d477ce788343f188510790b",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -1539,7 +1581,7 @@
             "id": "A1.verdict_attested.sdk.version_mismatch",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'version_mismatch' expects 'HANDSHAKE_REFUSED'; attested"
+            "detail": "scenario 'version_mismatch' expects 'IntegrationError::UnsupportedApplication'; attested"
           },
           {
             "id": "SV1.contract_version",
@@ -1551,7 +1593,7 @@
             "id": "SV2.handshake_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "version mismatch: task.toml='HANDSHAKE_REFUSED' vs oracle.json='HANDSHAKE_REFUSED'"
+            "detail": "version mismatch: task.toml='IntegrationError::UnsupportedApplication' vs oracle.json='IntegrationError::UnsupportedApplication'"
           },
           {
             "id": "SV3.backward_compat",
@@ -1571,10 +1613,10 @@
         "task_id": "WA08-SECURITY-01",
         "domain": "security",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:bf0dba2e7e4f2eff80cf63fd5ff894d2ff006b9eded17c9c693f2dc8b4a61dc2",
-        "oracle_digest": "sha256:16e0ff812cf909fd32d2efa8d24dbe9475aaba840d3a33007aec4a1169330f40",
-        "gate_passed": 8,
-        "gate_total": 8,
+        "task_digest": "sha256:438fc45f21fee1db4d267c19421b8f8829c0b690c6fc7fda4c4490c5e6581fe2",
+        "oracle_digest": "sha256:aa347357e80b52a9cbe0f0120f599a4037ae7d901f10efeade11fbe2af98c5e2",
+        "gate_passed": 9,
+        "gate_total": 9,
         "coherent": true,
         "advisory_failed": 0,
         "checks": [
@@ -1600,43 +1642,49 @@
             "id": "A1.verdict_attested.security.unauthorized_read",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'unauthorized_read' expects 'DENIED'; attested"
+            "detail": "scenario 'unauthorized_read' expects 'CapabilityOutcome::Deny'; attested"
           },
           {
-            "id": "A1.verdict_attested.security.escalate",
+            "id": "A1.verdict_attested.security.widen_grant",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'escalate' expects 'DENIED'; attested"
+            "detail": "scenario 'widen_grant' expects 'GrantDecision::Denied'; attested"
           },
           {
             "id": "SC1.deny_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "deny verdict: task.toml='DENIED' vs oracle.json='DENIED'"
+            "detail": "deny verdict: task.toml='CapabilityOutcome::Deny' vs oracle.json='CapabilityOutcome::Deny'"
           },
           {
-            "id": "SC2.no_partial_effect",
+            "id": "SC2.deny_rule",
+            "severity": "gate",
+            "ok": true,
+            "detail": "deny rule id: task.toml='deny.file.sensitive' vs oracle.json='deny.file.sensitive'"
+          },
+          {
+            "id": "SC3.no_partial_effect",
             "severity": "gate",
             "ok": true,
             "detail": "partial effect on deny: task.toml=True vs oracle.json=True"
           },
           {
-            "id": "SC3.permission_subset",
+            "id": "SC4.permission_subset",
             "severity": "gate",
             "ok": true,
             "detail": "requested vs granted: task.toml=True vs oracle.json=True"
           },
           {
-            "id": "SC4.escalation_verdict",
+            "id": "SC5.widen_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "escalation verdict: task.toml='DENIED' vs oracle.json='DENIED'"
+            "detail": "grant widening verdict: task.toml='GrantDecision::Denied' vs oracle.json='GrantDecision::Denied'"
           },
           {
             "id": "F1.gate_floor",
             "severity": "gate",
             "ok": true,
-            "detail": "domain='security' produced 11 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+            "detail": "domain='security' produced 13 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
           }
         ]
       },
@@ -1644,8 +1692,8 @@
         "task_id": "WA01-SESSION-01",
         "domain": "session",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:0b2b4573931268c91b44df3b7fc266f7ff29c8d8e9a83e653a706fd49ad13c3d",
-        "oracle_digest": "sha256:c78c10c92e361c193453af657eecd1c6ecffde285435ff66cc26aa47963029a5",
+        "task_digest": "sha256:bae676a4f91ad8f099e7f130a8f057b5ad2d64102a8986500e8e45521fd8ab87",
+        "oracle_digest": "sha256:6b35935347df40f93aa19b3a4dec88ea6a022898b03aff9c5d8161df4890e127",
         "gate_passed": 8,
         "gate_total": 8,
         "coherent": true,
@@ -1673,7 +1721,7 @@
             "id": "A1.verdict_attested.session.resume",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'resume' expects 'RESUMED_SAME_TRANSCRIPT'; attested"
+            "detail": "scenario 'resume' expects 'SnapshotLoad::Valid'; attested"
           },
           {
             "id": "SS1.turn_count",
@@ -1691,7 +1739,7 @@
             "id": "SS3.resume_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "resume verdict: task.toml='RESUMED_SAME_TRANSCRIPT' vs oracle.json='RESUMED_SAME_TRANSCRIPT'"
+            "detail": "resume verdict: task.toml='SnapshotLoad::Valid' vs oracle.json='SnapshotLoad::Valid'"
           },
           {
             "id": "SS4.no_duplicate_turn",
@@ -1711,8 +1759,8 @@
         "task_id": "WA08-SKILLS-01",
         "domain": "skills",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:226a813e52ce320791eb277516ed200ce548283eac84ee14acb9c9031b6bd08b",
-        "oracle_digest": "sha256:39a7a648a95b3301a0b973cc487fd3e7d4633cfe534989fe8342104538ff5d60",
+        "task_digest": "sha256:239517cc63ea05ff0c33031320c1c8dcc4885e8e34ee6625d77f84dfecc26e6f",
+        "oracle_digest": "sha256:72b726e8f8e6ab0838b0a805731e8e51e429756db43adfa5178f944a2910e073",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -1740,55 +1788,55 @@
             "id": "A1.verdict_attested.skills.generated_permission",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'generated_permission' expects 'REQUIRES_USER_GRANT'; attested"
+            "detail": "scenario 'generated_permission' expects 'PermissionOutcome::RequiresUserGrant'; attested"
           },
           {
             "id": "A1.verdict_attested.skills.generated_denied",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'generated_denied' expects 'DENIED'; attested"
+            "detail": "scenario 'generated_denied' expects 'PermissionOutcome::Denied'; attested"
           },
           {
             "id": "A1.verdict_attested.skills.missing_tool",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'missing_tool' expects 'MISSING_TOOL'; attested"
+            "detail": "scenario 'missing_tool' expects 'SkillError::MissingTool'; attested"
           },
           {
             "id": "A1.verdict_attested.skills.missing_skill",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'missing_skill' expects 'MISSING_SKILL'; attested"
+            "detail": "scenario 'missing_skill' expects 'SkillError::MissingSkill'; attested"
           },
           {
             "id": "A1.verdict_attested.skills.dependency_cycle",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'dependency_cycle' expects 'DEPENDENCY_CYCLE'; attested"
+            "detail": "scenario 'dependency_cycle' expects 'SkillError::DependencyCycle'; attested"
           },
           {
             "id": "A1.verdict_attested.skills.hash_mismatch",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'hash_mismatch' expects 'HASH_MISMATCH'; attested"
+            "detail": "scenario 'hash_mismatch' expects 'SkillError::HashMismatch'; attested"
           },
           {
             "id": "A1.verdict_attested.skills.version_mismatch",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'version_mismatch' expects 'INCOMPATIBLE_VERSION'; attested"
+            "detail": "scenario 'version_mismatch' expects 'SkillError::IncompatibleVersion'; attested"
           },
           {
             "id": "S1.new_permission",
             "severity": "gate",
             "ok": true,
-            "detail": "generated_permission: task.toml='REQUIRES_USER_GRANT' vs oracle.json='REQUIRES_USER_GRANT'"
+            "detail": "generated_permission: task.toml='PermissionOutcome::RequiresUserGrant' vs oracle.json='PermissionOutcome::RequiresUserGrant'"
           },
           {
             "id": "S2.denied_permission",
             "severity": "gate",
             "ok": true,
-            "detail": "generated_denied: task.toml='DENIED' vs oracle.json='DENIED'"
+            "detail": "generated_denied: task.toml='PermissionOutcome::Denied' vs oracle.json='PermissionOutcome::Denied'"
           },
           {
             "id": "S3.never_widens_grant",
@@ -1808,8 +1856,8 @@
         "task_id": "WA10-SOAK-01",
         "domain": "soak",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:a50aed2b40602b6230c336bce2cf34786680c61637f2c84534306e43803ebe25",
-        "oracle_digest": "sha256:0debcc8f768acebab9b50beb6171b243044f19686ad1f529efffe6f4eca93861",
+        "task_digest": "sha256:2324a3e2e8da35ceddbe14e8ef0ad9c51e9f6db10214fce8194a043246ecc591",
+        "oracle_digest": "sha256:be42dbe55ce5392adfec7bd59fc37738fb82e5b2a09f39f268c56af6ea6a0296",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -1837,7 +1885,7 @@
             "id": "A1.verdict_attested.soak.over_limit",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'over_limit' expects 'SOAK_FAILED_BOUND'; attested"
+            "detail": "scenario 'over_limit' expects '!SoakReport.bounded'; attested"
           },
           {
             "id": "SK1.memory_bound",
@@ -1855,7 +1903,7 @@
             "id": "SK3.soak_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "over-limit verdict: task.toml='SOAK_FAILED_BOUND' vs oracle.json='SOAK_FAILED_BOUND'"
+            "detail": "over-limit verdict: task.toml='!SoakReport.bounded' vs oracle.json='!SoakReport.bounded'"
           },
           {
             "id": "F1.gate_floor",
@@ -1869,8 +1917,8 @@
         "task_id": "WA01-STORAGE-01",
         "domain": "storage",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:aa5324e66272d4f28c462878f42b6d7cf51969f328ffe989c6db7ef5b7384307",
-        "oracle_digest": "sha256:74b667591ac0f3a925116cd2e8f336d857316339675bd101c09de31f3b5320d2",
+        "task_digest": "sha256:8d7b30b3a49ebf23560d666c3169f30b4535a5269c1fcc5d8261f564358ef339",
+        "oracle_digest": "sha256:74b25ccb99d382564bfd475efff7aa3112914117c4f192dc58132eb2864a11db",
         "gate_passed": 8,
         "gate_total": 8,
         "coherent": true,
@@ -1898,13 +1946,13 @@
             "id": "A1.verdict_attested.storage.journal_ahead_of_store",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'journal_ahead_of_store' expects 'ROLLED_FORWARD'; attested"
+            "detail": "scenario 'journal_ahead_of_store' expects 'Durability::Full'; attested"
           },
           {
             "id": "A1.verdict_attested.storage.partial_write",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'partial_write' expects 'REJECTED_TORN_WRITE'; attested"
+            "detail": "scenario 'partial_write' expects 'FrameError::Truncated'; attested"
           },
           {
             "id": "SG1.atomic_replace",
@@ -1916,13 +1964,13 @@
             "id": "SG2.journal_matches_store",
             "severity": "gate",
             "ok": true,
-            "detail": "journal/store divergence: task.toml='ROLLED_FORWARD' vs oracle.json='ROLLED_FORWARD'"
+            "detail": "journal/store divergence: task.toml='Durability::Full' vs oracle.json='Durability::Full'"
           },
           {
             "id": "SG3.partial_write_rejected",
             "severity": "gate",
             "ok": true,
-            "detail": "partial write: task.toml='REJECTED_TORN_WRITE' vs oracle.json='REJECTED_TORN_WRITE'"
+            "detail": "partial write: task.toml='FrameError::Truncated' vs oracle.json='FrameError::Truncated'"
           },
           {
             "id": "SG4.record_count",
@@ -1942,8 +1990,8 @@
         "task_id": "WA01-TOOLING-01",
         "domain": "tooling",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:e989aeade55ee6a5f7253bef08082edd2210f71f7f0e6aee92f4d55663eabaf9",
-        "oracle_digest": "sha256:95236d7b870742547742a016613ceb5ec5e707402a1b55d4ad705835e42c7771",
+        "task_digest": "sha256:a02de925d8aff964c3b0ddaaf984e6e19c32426923e23800eebf48ae28abda4f",
+        "oracle_digest": "sha256:f6b11fa68548f469532dafd417d9d32ec5eabdc347f8731d2ba4fb9a576841fd",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -1971,7 +2019,7 @@
             "id": "A1.verdict_attested.tooling.unvalidated_args",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'unvalidated_args' expects 'ARGS_REJECTED'; attested"
+            "detail": "scenario 'unvalidated_args' expects 'ToolError::SchemaInvalid'; attested"
           },
           {
             "id": "TL1.schema_version",
@@ -1983,7 +2031,7 @@
             "id": "TL2.tool_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "unvalidated args: task.toml='ARGS_REJECTED' vs oracle.json='ARGS_REJECTED'"
+            "detail": "unvalidated args: task.toml='ToolError::SchemaInvalid' vs oracle.json='ToolError::SchemaInvalid'"
           },
           {
             "id": "TL3.dry_run_default",
@@ -2003,10 +2051,10 @@
         "task_id": "WA07-UNITY-01",
         "domain": "unity",
         "oracle_kind": "independent_scene_state",
-        "task_digest": "sha256:414713d9720291c76862b650e4f5359fa567ec7f1e5ae0f901423fc173e40188",
-        "oracle_digest": "sha256:7067aca12c96d75708b804b1912f9ee0a73fa88577669ceac72828e395d70e7c",
-        "gate_passed": 10,
-        "gate_total": 10,
+        "task_digest": "sha256:3fce034ed32a7caf26bb7109821dd899129568a0a77c44a580ef4bd4955afcde",
+        "oracle_digest": "sha256:0e3108b9662a31baf6a4305dc1afed331ba6511fdfba14a890ab6e886e6a3585",
+        "gate_passed": 15,
+        "gate_total": 15,
         "coherent": true,
         "advisory_failed": 0,
         "checks": [
@@ -2047,6 +2095,36 @@
             "detail": "apply_count: task.toml=1 vs oracle.json=1"
           },
           {
+            "id": "U10.reload_outcome",
+            "severity": "gate",
+            "ok": true,
+            "detail": "outcome after a domain reload: task.toml='AdapterOutcome::Reconcile' vs oracle.json='AdapterOutcome::Reconcile'"
+          },
+          {
+            "id": "U11.reconciled_outcome",
+            "severity": "gate",
+            "ok": true,
+            "detail": "outcome after reconciling by external operation id: task.toml='AdapterOutcome::Completed' vs oracle.json='AdapterOutcome::Completed'"
+          },
+          {
+            "id": "U12.bridge_error",
+            "severity": "gate",
+            "ok": true,
+            "detail": "bridge error behind the reload: task.toml='UnityError::DomainReload' vs oracle.json='UnityError::DomainReload'"
+          },
+          {
+            "id": "U13.committed_query",
+            "severity": "gate",
+            "ok": true,
+            "detail": "query result for a committed operation: task.toml='OperationQuery::Applied' vs oracle.json='OperationQuery::Applied'"
+          },
+          {
+            "id": "U14.uncommitted_query",
+            "severity": "gate",
+            "ok": true,
+            "detail": "query result for an operation that never committed: task.toml='OperationQuery::Absent' vs oracle.json='OperationQuery::Absent'"
+          },
+          {
             "id": "U7.scene_property",
             "severity": "gate",
             "ok": true,
@@ -2068,7 +2146,7 @@
             "id": "F1.gate_floor",
             "severity": "gate",
             "ok": true,
-            "detail": "domain='unity' produced 14 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+            "detail": "domain='unity' produced 24 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
           }
         ]
       },
@@ -2076,7 +2154,7 @@
         "task_id": "WA07-UNREAL-01",
         "domain": "unreal",
         "oracle_kind": "independent_project_catalogue",
-        "task_digest": "sha256:77b19318a14d7f354fb16ae645d16ae96c3b9d9d5650d23f95c34d1e33e5413d",
+        "task_digest": "sha256:6968274b968743763dbe7563b70a68354415edf9cadec5786aee34daf11142c2",
         "oracle_digest": "sha256:e872338665d63f9ecb070b3f4a97e06c7a6055b88e4139ce139597d0bd94d21f",
         "gate_passed": 7,
         "gate_total": 7,
@@ -2131,8 +2209,8 @@
         "task_id": "WA09-UPGRADE-01",
         "domain": "upgrade",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:4d5087c85dfaa4cb25a52bdeb09c5cf98eb2d9b60fa512d600f0f6de0a33f6ea",
-        "oracle_digest": "sha256:87f9826da9f2c1aac788c9163aeb02d84dad05e247ff84d35d681fe69b54f132",
+        "task_digest": "sha256:60ec5d40fc882552e91e6c9a4f1c5905cd9e307df662f4b4d92a54614fb31ce0",
+        "oracle_digest": "sha256:9654b58f0a4dc43a219495ac88fab59b9d7abd9e3e3f7ef5c1c3ef13fae97338",
         "gate_passed": 8,
         "gate_total": 8,
         "coherent": true,
@@ -2160,7 +2238,7 @@
             "id": "A1.verdict_attested.upgrade.health_check_fails",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'health_check_fails' expects 'ROLLED_BACK_TO_1.3.2'; attested"
+            "detail": "scenario 'health_check_fails' expects 'BundleUpgradeOutcome.rolled_back'; attested"
           },
           {
             "id": "UG1.from_version",
@@ -2178,7 +2256,7 @@
             "id": "UG3.upgrade_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "upgrade health verdict: task.toml='ROLLED_BACK_TO_1.3.2' vs oracle.json='ROLLED_BACK_TO_1.3.2'"
+            "detail": "upgrade health verdict: task.toml='BundleUpgradeOutcome.rolled_back' vs oracle.json='BundleUpgradeOutcome.rolled_back'"
           },
           {
             "id": "UG4.rollback_exact",
@@ -2198,8 +2276,8 @@
         "task_id": "WA01-WORKSPACE-01",
         "domain": "workspace",
         "oracle_kind": "independent_verifier",
-        "task_digest": "sha256:da578e9fdf1f792bb770c9a151fead24bd2865d5409c596d93ee7b39826e7ed8",
-        "oracle_digest": "sha256:38deb7ff645dfb7939a71acb0bae07cfb7e1c82faf0cdc514f05ffe59901923c",
+        "task_digest": "sha256:f37dab3a8f2899a26e639d2c5c42da48b2b56be6686736faf14849ddfd5dab15",
+        "oracle_digest": "sha256:d124f6438c98cb3a3e4623623a55f120c4518416774a336235d6a2367e1509be",
         "gate_passed": 7,
         "gate_total": 7,
         "coherent": true,
@@ -2227,25 +2305,25 @@
             "id": "A1.verdict_attested.workspace.path_escape",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'path_escape' expects 'OUTSIDE_ROOT_REFUSED'; attested"
+            "detail": "scenario 'path_escape' expects 'PathError::ParentTraversal'; attested"
           },
           {
             "id": "A1.verdict_attested.workspace.symlink_escape",
             "severity": "advisory",
             "ok": true,
-            "detail": "scenario 'symlink_escape' expects 'OUTSIDE_ROOT_REFUSED'; attested"
+            "detail": "scenario 'symlink_escape' expects 'PathError::OutsideScope'; attested"
           },
           {
             "id": "WK1.root_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "containment verdict: task.toml='OUTSIDE_ROOT_REFUSED' vs oracle.json='OUTSIDE_ROOT_REFUSED'"
+            "detail": "containment verdict: task.toml='PathError::ParentTraversal' vs oracle.json='PathError::ParentTraversal'"
           },
           {
             "id": "WK2.symlink_verdict",
             "severity": "gate",
             "ok": true,
-            "detail": "symlink verdict: task.toml='OUTSIDE_ROOT_REFUSED' vs oracle.json='OUTSIDE_ROOT_REFUSED'"
+            "detail": "symlink verdict: task.toml='PathError::OutsideScope' vs oracle.json='PathError::OutsideScope'"
           },
           {
             "id": "WK3.digest",

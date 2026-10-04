@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA01-KERNEL-01"
 title = "An illegal operation is refused by the kernel, not by luck"
+prompt = "Each entity here has its own distinct newtype string wrapper so one kind can never be passed where another is expected, and every wrapper insists the raw string it is built from starts with a fixed leading tag of its own. When such a constructor is handed a value that does not start with the required tag, it refuses outright rather than coercing it. Name the exact error identifier the Rust source raises in that situation, spelled exactly as the source spells it; grep and read the code rather than guessing the wording."
 domain = "kernel"
 gate = "T06"
 scenario = "S09"

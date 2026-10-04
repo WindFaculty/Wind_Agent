@@ -4,7 +4,7 @@
   "upgrade": {
     "from_version": "1.3.2",
     "to_version": "1.4.0",
-    "health_check_fail_verdict": "ROLLED_BACK_TO_1.3.2",
+    "health_check_fail_verdict": "BundleUpgradeOutcome.rolled_back",
     "rollback_to_exact_previous": true
   },
   "notes": [

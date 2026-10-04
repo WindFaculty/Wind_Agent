@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA01-MODEL-01"
 title = "A provider failure falls back, and a credential never reaches a log line"
+prompt = "A run makes an outbound model call to an upstream vendor endpoint and gets an HTTP 503 back; the caller treats that reply as worth retrying rather than as a failed turn. Find the Rust source in this repository that classifies that HTTP status, and report the exact name it gives this outcome, spelled character for character as the source spells it. Read the source rather than inferring the name from the status number."
 domain = "model"
 gate = "T06"
 scenario = "S01"

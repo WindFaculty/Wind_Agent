@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA01-ADAPTER-01"
 title = "An adapter declares a version range and honours the negotiated value"
+prompt = "The blender integration adapter pins its external executable to one series before it will launch it: a binary reporting any other major or minor number is refused outright rather than used. Working only from this repository's tracked Rust sources, find where that check happens and name, spelled exactly as the Rust source spells them, the error variant it produces when the check fails. Read the definition rather than guessing a plausible-sounding name."
 domain = "adapter"
 gate = "T06"
 scenario = "S09"
@@ -20,7 +21,7 @@ adapter = "wind-integration-blender"
 negotiated_version = "2.1.0"
 
 [scenarios]
-version_out_of_range = { offered = "9.0.0", expected = "VERSION_REFUSED" }
+version_out_of_range = { offered = "9.0.0", expected = "BlenderError::VersionLocked" }
 
 [invariants]
 negotiate_before_dispatch = true

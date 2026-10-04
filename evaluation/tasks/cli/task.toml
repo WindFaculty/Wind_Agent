@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA01-CLI-01"
 title = "A non-zero exit is reported as a non-zero exit"
+prompt = "A user types one of the tool's subcommands but adds a flag that does not exist. The binary refuses before doing any work and hands the shell a non-zero status, and the CLI crate freezes a documented convention in which every failure class owns its own numeric status. Find that convention in the Rust sources and report, spelled exactly as the source spells it, the identifier that names the status this refusal produces. Grep the tree rather than guessing, and give only the identifier."
 domain = "cli"
 gate = "T06"
 scenario = "S09"
@@ -20,7 +21,7 @@ command = "wind task list"
 exit_code = 2
 
 [scenarios]
-invalid_flag = { flag = "--nope", expected = "USAGE_ERROR_EXIT_2" }
+invalid_flag = { flag = "--nope", expected = "exit::INVALID" }
 
 [invariants]
 machine_readable_on_stdout = true

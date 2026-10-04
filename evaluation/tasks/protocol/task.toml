@@ -7,12 +7,16 @@
 schema_version = 1
 task_id = "WA01-PROTOCOL-01"
 title = "An oversized or malformed frame is rejected, never truncated"
+prompt = "A peer on the control channel announces an 8 MiB payload while this side is capped at 4 MiB, and the reader must refuse the record whole rather than hand back the part it managed to consume. Name the exact Rust value the decoder produces in that situation, spelled character-for-character as this repository's source spells it: search the source rather than guess, and answer with the value alone."
 domain = "protocol"
 gate = "T06"
 scenario = "S09"
 
 [fixture]
-crate = "wind-kernel"
+# The framing code lives in wind-platform, not wind-kernel: wind-kernel holds no
+# frame decoder at all. An oversized frame is refused by read_frame in
+# wind-platform/src/ipc/frame.rs, which returns FrameError::Oversized.
+crate = "wind-platform"
 oracle = "oracle.json"
 
 [inputs]
@@ -20,7 +24,9 @@ frame_version = 2
 max_frame_bytes = 4194304
 
 [scenarios]
-oversized_frame = { bytes = 8388608, expected = "FRAME_REJECTED" }
+# read_frame compares the declared length against `max` before allocating and
+# refuses the whole frame; it never returns the prefix it managed to read.
+oversized_frame = { bytes = 8388608, expected = "FrameError::Oversized" }
 
 [invariants]
 reject_never_truncate = true

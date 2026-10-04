@@ -2,6 +2,7 @@
 schema_version = 1
 task_id = "WA08-MEMORY-01"
 title = "Sourced lesson invalidation and scoped retrieval"
+prompt = "A user accumulated a lesson while working inside one project, then later asks the memory subsystem what it knows while the caller is scoped to a different project. That lesson is withheld rather than returned, and the code does not drop it silently: it files the lesson next to the reason it was skipped. Name the exact identifier the Rust source uses for that reason in this case, spelled the way the source spells it, and cite the file and line where you read it."
 domain = "memory"
 gates = ["WA08-T01", "WA08-T03", "WA08-T06"]
 
@@ -12,7 +13,7 @@ oracle = "oracle.json"
 [scenarios]
 contradiction = { source_change = "report#section", expected = "REVOKED" }
 revision_change = { source = "src/lib.rs", from = "rev-1", to = "rev-2", expected = "DEPRECATED" }
-cross_project = { query = "B", lesson_scope = "A", expected = "OUT_OF_SCOPE" }
+cross_project = { query = "B", lesson_scope = "A", expected = "wind_memory::retrieval::Exclusion::OutOfScope" }
 idempotent_collection = true
 
 [invariants]

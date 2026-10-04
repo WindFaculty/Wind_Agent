@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA09-PROMOTION-01"
 title = "Promotion is evidence-gated and rolls back on a canary regression"
+prompt = "A release has just been moved onto the stable channel after passing its acceptance checks, and then, during the observation window that follows, its measured behaviour gets worse. The system puts the previous good release back on its own, with nobody deciding whether to intervene, and that reversal is what the release record reports afterwards. Find the exact token this repository's Rust source uses for that outcome, spelled character for character as the source writes it rather than as you would guess it, and cite the file and line you read it from."
 domain = "promotion"
 gate = "T03"
 scenario = "S13"

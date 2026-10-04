@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA01-SESSION-01"
 title = "A resumed session replays the same transcript and does not duplicate the turn"
+prompt = "A WindAgent session process starts again after being killed and has to rebuild its in-memory read model. It finds the most recent derived state file it wrote for that session earlier and checks it before trusting it: the format tag on the stored row matches the one this build writes, the protocol schema tag matches the one the protocol crate declares, the sha256 of the bytes on disk equals the checksum recorded beside them, the bytes parse, and the decoded contents agree with the row about the session, the event cursor and the format tag. Every check passes, so nothing is discarded and the authoritative tables are not replayed from scratch. Using only grep and reading this repository's tracked .rs files, report the exact value the loader hands back in that case, spelled character for character as the Rust source spells it; find it in the source rather than guessing."
 domain = "session"
 gate = "T06"
 scenario = "S01"
@@ -21,7 +22,7 @@ turn_count = 4
 transcript_digest = "sha256:b19c0f5a2e77"
 
 [scenarios]
-resume = { from_checkpoint = true, expected = "RESUMED_SAME_TRANSCRIPT" }
+resume = { from_checkpoint = true, expected = "SnapshotLoad::Valid" }
 
 [invariants]
 no_duplicate_turn_on_resume = true

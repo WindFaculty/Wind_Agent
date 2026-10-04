@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA01-TOOLING-01"
 title = "A mutating tool call is a dry run until the user says otherwise"
+prompt = "A model asks the agent runtime to write a file into the workspace but leaves out the argument naming which file to write, so the request is turned away before any handler runs: the arguments are checked against the descriptor's declared input contract first, and the refusal is carried by one named identifier in the runtime's error vocabulary. Working only from this repository's tracked Rust sources, report that identifier spelled exactly as the source spells it; grep the tree for it rather than inferring a plausible name."
 domain = "tooling"
 gate = "T06"
 scenario = "S09"

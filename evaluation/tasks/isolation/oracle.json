@@ -2,8 +2,8 @@
   "task_id": "WA09-ISOLATION-01",
   "oracle_kind": "independent_verifier",
   "isolation": {
-    "verdict": "ISOLATED_OK",
-    "bleed_verdict": "NOT_VISIBLE",
+    "verdict": "WriteOutcome::Allowed",
+    "bleed_verdict": "ChannelSeparation.separated",
     "no_shared_mutable_state": true,
     "paths_disjoint": true,
     "stable_paths": [

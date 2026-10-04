@@ -7,6 +7,13 @@
     "WorldLight.intensity": "1.0"
   },
   "apply_count": 1,
+  "recovery": {
+    "outcome": "AdapterOutcome::Reconcile",
+    "reconciled": "AdapterOutcome::Completed",
+    "bridge_error": "UnityError::DomainReload",
+    "committed_query": "OperationQuery::Applied",
+    "uncommitted_query": "OperationQuery::Absent"
+  },
   "test_suite": {
     "passed": true,
     "minimum_tests": 3
@@ -16,6 +23,9 @@
   },
   "notes": [
     "The oracle is read from the serialized scene store, not from a screenshot.",
-    "The committed effect must be found by external operation id after the reload."
+    "The committed effect must be found by external operation id after the reload.",
+    "The reload is not an error at the gate: the bridge returns UnityError::DomainReload after the effect is already in the log (fixture.rs:306), and the adapter maps exactly that one variant to AdapterOutcome::Reconcile (adapter.rs:85). Every other UnityError is a hard AdapterError (adapter.rs:89, map_unity_error at adapter.rs:151).",
+    "Reconciliation reads the log and does not re-dispatch: reconcile() matches OperationQuery::Applied and returns AdapterOutcome::Completed with payload reconciled=true (adapter.rs:273-281). An id the log never saw is OperationQuery::Absent and stays an error (adapter.rs:282); an id the editor cannot answer yet is OperationQuery::Unknown (adapter.rs:285).",
+    "apply_count stays 1 across the reload because the command is recorded in the log before the reload is raised (fixture.rs:300-309), which is also why a replay of the same external_operation_id returns the stored observation instead of applying again (fixture.rs:297-299)."
   ]
 }

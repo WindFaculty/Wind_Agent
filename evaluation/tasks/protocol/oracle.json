@@ -3,7 +3,7 @@
   "oracle_kind": "independent_verifier",
   "framing": {
     "version": 2,
-    "oversized_verdict": "FRAME_REJECTED",
+    "oversized_verdict": "FrameError::Oversized",
     "never_truncate": true
   },
   "notes": [

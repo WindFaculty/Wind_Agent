@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA09-UPGRADE-01"
 title = "An upgrade lands on the declared version or returns to the exact previous one"
+prompt = "A release engineer drops a new build of the desktop supervisor over an installed one. Before touching anything the supervisor copies the current tree aside, then rewrites the schema file, writes the new version, and runs a check against what is now live. That check comes back failing, so the supervisor puts the saved copy back exactly as it was and the previously active version stays in charge. Working only from grep and this repository tracked Rust source, find the routine that does this and report the exact Rust identifier pair the caller uses to read that signal off the returned value, written as a dotted path and spelled character for character as the source spells it. Read the source rather than guessing the wording."
 domain = "upgrade"
 gate = "T03"
 scenario = "S13"
@@ -20,7 +21,7 @@ from_version = "1.3.2"
 to_version = "1.4.0"
 
 [scenarios]
-health_check_fails = { check = "router.roundtrip", expected = "ROLLED_BACK_TO_1.3.2" }
+health_check_fails = { check = "router.roundtrip", expected = "BundleUpgradeOutcome.rolled_back" }
 
 [invariants]
 rollback_to_exact_previous = true

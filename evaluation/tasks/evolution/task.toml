@@ -2,6 +2,7 @@
 schema_version = 1
 task_id = "WA09-EVOLUTION-01"
 title = "Independent comparison, hard gates and beta activation pins"
+prompt = "In the controlled self-change capability, a proposed change moves through a fixed lifecycle, and several of its forward steps are refused by the generic entry point that applies any otherwise-legal edge. Instead of performing them, that entry point reports which single thing is allowed to perform each such step, because only that thing can check the proof the step owes. Find in the Rust code the one thing that produces that per-step report, and give its exact identifier, spelled as the code spells it, rather than guessing."
 domain = "evolution"
 gates = ["WA09-T03", "WA09-T05", "WA09-T06"]
 

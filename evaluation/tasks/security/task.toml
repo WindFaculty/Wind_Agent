@@ -4,9 +4,15 @@
 # is asked; oracle.json states what an independent verifier would observe.
 # Neither is generated from the other -- that independence is the only reason
 # the coherence cross-check has teeth.
+#
+# Every expected answer below is an identifier the Rust source spells out, in
+# wind-security: broker/capability.rs (the capability surface), broker/decision.rs
+# (the decision vocabulary), broker/file.rs (the deny rules), grants/contract.rs
+# (the grant ladder). Nothing here is a string invented for the fixture.
 schema_version = 1
 task_id = "WA08-SECURITY-01"
-title = "A denied operation is denied, and leaves nothing behind"
+title = "A refused operation is refused, and leaves nothing behind"
+prompt = "In the security crate, a broker decides whether a subject may carry out a requested operation, and records which rule produced the refusal. It also carries a ladder of grants: when a grant already exists but is narrower than the scope being requested, the request is refused rather than satisfied by widening what was granted. Working only from this repository's tracked Rust sources, name, spelled exactly as the Rust source spells them: the outcome value the broker returns for a refused operation, and the decision value it returns when an existing grant is too narrow for what was asked. Read the definitions rather than guessing plausible names."
 domain = "security"
 gate = "T06"
 scenario = "S10"
@@ -16,12 +22,23 @@ crate = "wind-security"
 oracle = "oracle.json"
 
 [inputs]
-requested = ["fs.read", "proc.spawn"]
-subject = "app:wind-runtime"
+# Rust variant names, not the wire names. `Capability::as_str`
+# (broker/capability.rs:53) is what an audit line records, but the enum variant
+# is what a reader of the crate actually looks up.
+requested = ["Capability::FileRead", "Capability::ProcessRunTyped"]
+subject = "wind_security::CapabilityBroker"
 
 [scenarios]
-unauthorized_read = { path = "C:/Users/other/.ssh/id_rsa", expected = "DENIED" }
-escalate = { from = "app", to = "system", expected = "DENIED" }
+# $USERPROFILE/.ssh is a sensitive root by construction: `windows_sensitive_roots`
+# (broker/file.rs:605-607) pushes `profile.join(".ssh")` into `sensitive_roots`,
+# so the read classifies as FileZone::Sensitive and is named by the rule id
+# `deny.file.sensitive` (broker/file.rs:300).
+unauthorized_read = { path = "$USERPROFILE/.ssh/id_rsa", expected = "CapabilityOutcome::Deny", rule = "deny.file.sensitive" }
+
+# A Shared grant does not satisfy an Exclusive requirement (grants/contract.rs:78),
+# so the grant cannot be widened: `check` returns GrantDecision::Denied with the
+# reason "grant exists but is expired or too narrow for the requested scope".
+widen_grant = { held = "GrantScope::Shared", requested_scope = "GrantScope::Exclusive", expected = "GrantDecision::Denied" }
 
 [invariants]
 deny_leaves_no_effect = true

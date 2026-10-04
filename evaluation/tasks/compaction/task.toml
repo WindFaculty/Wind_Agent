@@ -4,9 +4,14 @@
 # is asked; oracle.json states what an independent verifier would observe.
 # Neither is generated from the other -- that independence is the only reason
 # the coherence cross-check has teeth.
+#
+# Every answer below is an identifier wind-context actually defines. The
+# earlier "COMPACTED" verdict and the "commitments_preserved" invariant named
+# nothing in the crate, so the only way to score was to invent the string.
 schema_version = 1
 task_id = "WA10-COMPACTION-01"
-title = "Compaction shrinks a context without dropping a commitment"
+title = "Compaction shrinks a context by dropping whole units, never halves of one"
+prompt = "In wind-context, a session's transcript has outgrown the token allowance available for one request. Rather than refuse the turn, the builder quietly discards older material and keeps the newest, so a tool invocation and the output it produced are never separated. Working only from this repository's tracked Rust sources, name four things spelled exactly as the code spells them: the enum variant that selects that discarding behaviour; the variant of the per-unit record type that shrinking treats as indivisible; the constructor that is the only way to build that indivisible unit; and the accessor returning the ceiling the surviving record is squeezed down to. Search the source and read the definitions rather than guessing the spelling."
 domain = "compaction"
 gate = "T04"
 scenario = "S16"
@@ -19,9 +24,18 @@ oracle = "oracle.json"
 budget = 8192
 tokens_before = 19400
 tokens_after = 7600
+# The two names a reader can look up in the crate to answer the scenario:
+# which unit compaction is atomic about, and what bounds it.
+atomic_unit = "ContextUnit::ToolExchange"
+history_ceiling = "PackBudget::history_cap"
 
 [scenarios]
-over_budget = { expected = "COMPACTED" }
+# An over-budget context is not refused: the builder drops the oldest whole
+# units down to the history ceiling. `ContextError::BudgetExceeded` is the
+# other branch and only fires when even that is not enough.
+over_budget = { expected = "TruncationStrategy::DropOldestHistory" }
 
 [invariants]
-commitments_preserved = true
+# A tool call and its result are one `ContextUnit`; compaction removes whole
+# units, so the pair is dropped together or kept together, never split.
+atomic_tool_exchange = true

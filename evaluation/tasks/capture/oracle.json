@@ -2,12 +2,12 @@
   "task_id": "WA06-CAPTURE-01",
   "oracle_kind": "independent_verifier",
   "recording": {
-    "verdict": "FLUSHED_AND_CLOSED",
+    "verdict": "CaptureError::RecoveryRequired",
     "segments": 12,
     "truncation_reported": true
   },
   "notes": [
     "An interrupted recording is closed and indexed; it is not discarded without a word.",
-    "A truncated artifact is always distinguishable from a complete one by its header."
+    "Truncation is carried by the manifest record, not by the container header: SegmentHeader has no completeness bit, so a crashed tail is told apart by SegmentRecord.recovery_required, which recover() sets for every SegmentState::Writing record and export_finalized() refuses with CaptureError::RecoveryRequired."
   ]
 }

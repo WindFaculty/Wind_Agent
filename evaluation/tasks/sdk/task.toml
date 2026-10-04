@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA01-SDK-01"
 title = "An integration SDK negotiates a contract version before it is usable"
+prompt = "An SDK-driven plugin registers with its host once, before any operation is dispatched. During that registration the plugin reports the build of the external program it drives - a browser build, a desktop app - and the wire-protocol number the two sides speak; the host checks all of it and either admits the plugin or refuses it outright, leaving no partial session behind. In one real deployment the host is configured to require a different build than the one the plugin reports, while the protocol number matches on both sides. Name the exact error the SDK returns in that case, spelled exactly as the Rust source spells it; find it in the source rather than guessing."
 domain = "sdk"
 gate = "T06"
 scenario = "S09"

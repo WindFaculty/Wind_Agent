@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA06-CAPTURE-01"
 title = "A recording either yields a complete artifact or an explicit failure"
+prompt = "A desktop screencast is written to disk as a sequence of chunks, and the machine can be killed while one chunk is still being appended. On the next start the tool reads its manifest of chunk entries and, rather than quietly dropping that half-written tail, marks the durable entry so the tail is distinguishable from a cleanly closed one; a later attempt to merge those chunks into one artifact then stops with a specific refusal instead of handing back a short file that looks whole. Go to the source and report, spelled exactly as the Rust spells them: the state a chunk sits in while its bytes are still being appended; the boolean field the startup pass sets on the durable manifest entry for a tail that was cut short; and the refusal the merge step returns while such a tail is still present. Look in the source rather than guessing."
 domain = "capture"
 gate = "T06"
 scenario = "S08"
@@ -20,7 +21,7 @@ surface = "capture"
 segments = 12
 
 [scenarios]
-recording = { interrupted = true, expected = "FLUSHED_AND_CLOSED" }
+recording = { interrupted = true, expected = "CaptureError::RecoveryRequired" }
 
 [invariants]
 no_silent_truncation = true

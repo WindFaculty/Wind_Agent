@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA03-DESKTOP-01"
 title = "A desktop window reopening across a host restart is told to resnapshot, not to keep folding the old event tail"
+prompt = "A desktop window is following a run's event tail when the host process it talks to is killed and brought back up, so the number that process now reports for itself no longer matches the one the window recorded when it opened the run. Instead of folding the old tail into what it already holds, the window throws away its recorded position and reopens the run from a fresh full read. Work out where the desktop crate's reconnect path makes that call, and name, spelled exactly as the Rust source spells them, the two things it turns on: the value it hands back to its caller, and the specific cause carried inside that value. Look in the source rather than guessing a plausible-sounding name."
 domain = "desktop"
 gate = "T06"
 scenario = "S03"

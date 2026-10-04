@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA01-ROUTER-01"
 title = "A throttled provider is answered by fallback, and a spent deadline is never retried"
+prompt = "A logical request goes out to one model provider and comes back rate limited, so the client moves that same logical request onto a different credential instead of failing it, and emits a status observation so a CLI can explain what happened. Find the name of that observation in the Rust source and give it spelled exactly as the source spells it, fully qualified with the type it belongs to; do not guess from this wording."
 domain = "router"
 gate = "T06"
 scenario = "S01"

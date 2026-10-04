@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA06-CODEINTEL-01"
 title = "An index rebuilt from the same tree is byte-identical"
+prompt = "A code index records every symbol under an identity built from its path, its qualified name and its kind. When the tree is reparsed and a recorded symbol no longer resolves to the identity it was filed under - because it was renamed, for instance - the index refuses to guess a replacement for it. Working only from this repository's tracked Rust sources, find the code-intelligence crate's revalidation path and name, spelled exactly as the Rust source spells them, the enum variant it returns in that situation. Read the definition rather than guessing a plausible name."
 domain = "codeintel"
 gate = "T06"
 scenario = "S06"
@@ -19,7 +20,12 @@ oracle = "oracle.json"
 index_digest = "sha256:4d7e91a0c3b2"
 
 [scenarios]
-stale_symbol = { symbol = "wind_runtime::dispatch", expected = "RevalidationOutcome::Stale" }
+# The subject is a symbol identity the crate actually defines. SymbolId::derive
+# builds `{path}#{qualified_name}#{kind}`, and records.rs:35-36 states the rule
+# this scenario asserts: a rename changes the id, so the stale symbol
+# disappears on reparse. The previous value `wind_runtime::dispatch` named a
+# module path that appears in no .rs file in this repository.
+stale_symbol = { symbol = "SymbolId::derive", expected = "RevalidationOutcome::Stale" }
 
 [invariants]
 deterministic_index = true

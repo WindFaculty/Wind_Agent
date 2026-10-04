@@ -4,7 +4,7 @@
   "verdicts": {
     "contradicted_source": "REVOKED",
     "changed_revision": "DEPRECATED",
-    "out_of_scope": "OUT_OF_SCOPE"
+    "out_of_scope": "wind_memory::retrieval::Exclusion::OutOfScope"
   },
   "retrieval_policy": {
     "scope_axes": ["user", "project", "app", "version", "channel"],

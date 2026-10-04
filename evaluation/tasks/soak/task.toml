@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA10-SOAK-01"
 title = "A long run stays inside a declared bound rather than merely finishing"
+prompt = "A long-duration endurance run is judged by a function in this repository's evaluation crate that is handed a declared ceiling (the largest queue depth, the largest number of bytes held in memory, and the largest number of bytes on disk) together with every observation taken during the run, and it hands back a struct describing how the run went. One observation partway through reported more bytes held in memory than the operator had declared, so the run is rejected as a whole even though it ran to completion and nothing crashed. Using only grep and reading this repository's tracked .rs files, name the boolean field on that returned struct that goes false in that situation, spelled exactly as the Rust source spells it. Read the definition rather than guessing a plausible word."
 domain = "soak"
 gate = "T04"
 scenario = "S15"

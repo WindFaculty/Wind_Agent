@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA09-ISOLATION-01"
 title = "Beta and stable share no mutable state and no path"
+prompt = "Two builds of this agent run side by side on one machine, and neither may touch the other's files. Each build gets its own set of directories, and a separate registry records which of them the untrusted build must never modify. When the untrusted build asks to create a file inside a directory that genuinely belongs to it, the permission check waves the request through; and when the two builds' directory layouts are compared, the result records that the two have nothing in common. Name the two exact identifiers the Rust source uses for those two results, spelled exactly as the source spells them; grep and read the code rather than guessing the wording."
 domain = "isolation"
 gate = "T06"
 scenario = "S12"
@@ -19,8 +20,8 @@ oracle = "oracle.json"
 beta_paths = ["D:/wind/beta", "D:/wind/beta-cache"]
 
 [scenarios]
-beta_write = { path = "D:/wind/beta/session.json", expected = "ISOLATED_OK" }
-stable_reads_beta = { path = "D:/wind/beta/session.json", expected = "NOT_VISIBLE" }
+beta_write = { path = "D:/wind/beta/session.json", expected = "WriteOutcome::Allowed" }
+stable_reads_beta = { path = "D:/wind/beta/session.json", expected = "ChannelSeparation.separated" }
 
 [invariants]
 no_shared_mutable_state = true

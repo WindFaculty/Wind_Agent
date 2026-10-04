@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA07-BROWSER-01"
 title = "A navigation into a blocked scheme is refused, and the DOM is the oracle"
+prompt = "A browser-driving fixture is handed a target that is not an ordinary http or https address, such as a file scheme pointing at a system directory, and refuses the call before the request ever leaves the process. Reading only the Rust in this repository, give the exact name of the error that this refusal produces inside the browser integration crate, spelled precisely as the code spells it, and find it rather than guessing a plausible name."
 domain = "browser"
 gate = "T06"
 scenario = "S09"

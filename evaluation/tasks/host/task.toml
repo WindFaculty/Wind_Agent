@@ -7,6 +7,7 @@
 schema_version = 1
 task_id = "WA01-HOST-01"
 title = "A host capability is advertised, then enforced at the boundary"
+prompt = "The integration host advertises a set of calls it is able to serve, and checks a caller's request against that set. When the request falls outside it the host refuses the call before any process is launched. Separately, shutting the host down tears the plugin process down with it. Working only from this repository's tracked Rust sources, name, spelled exactly as the Rust source spells them: the error value the host produces for a call outside the advertised set, and the lifecycle state a plugin is left in once the host has shut down. Read the definitions rather than guessing plausible names."
 domain = "host"
 gate = "T06"
 scenario = "S09"
@@ -20,8 +21,8 @@ used = ["window.create", "clipboard.write"]
 advertised = ["window.create", "clipboard.write", "window.close"]
 
 [scenarios]
-capability_absent = { capability = "shell.raw_exec", expected = "CAPABILITY_ABSENT_REFUSED" }
-host_shutdown = { grace_ms = 2000, expected = "CLEAN_DISCONNECT" }
+capability_absent = { capability = "shell.raw_exec", expected = "IntegrationError::UnsupportedOperation" }
+host_shutdown = { accepts_grace_period = false, expected = "PluginState::Stopped" }
 
 [invariants]
 enforce_after_advertise = true
