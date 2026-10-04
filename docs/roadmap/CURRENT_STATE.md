@@ -15,7 +15,7 @@ Cả hai **sai**:
 
 | Sai | Đúng | Vì sao |
 |---|---|---|
-| 40 bảng SQLite | **38 bảng domain + 48 index** | Đếm trùm `CREATE TABLE IF NOT EXISTS` |
+| 40 bảng SQLite, 48 index | **38 bảng domain + 44 index** | Đếm số lệnh `CREATE` thay vì số *tên* đã tạo. `0010_control_execution_waiting_approval.sql` dựng lại `control_executions` (`:1` RENAME, `:3` CREATE TABLE, `:47` DROP TABLE) nên bảng đó và 3 index của nó đều bị viết hai lần — ở `0007` và ở `0010`; regex lỏng hơn còn khớp luôn comment mô tả ở `0011_delegation_writer.sql:12`. `IF NOT EXISTS` xuất hiện **0 lần** trong `migrations/sqlite/*.sql`, nên lý do cũ mô tả một chuỗi không tồn tại |
 | 294.036 dòng | **305.036 dòng `.rs`** | Bỏ sót `spikes/` và `tests/` khi cộng |
 
 Nguyên nhân chung: **đếm mà không ghi phương pháp.** Từ giờ, mọi con số trong roadmap
@@ -43,7 +43,7 @@ Phân bố theo owner lớn nhất (`src/` production):
 
 | Crate | LOC | Ghi chú |
 |---|---|---|
-| `wind-adapters` | 28.404 | Tự khai là "LEGACY god-package" ([`ARCHITECTURE.md:51`](../../ARCHITECTURE.md#L51)) |
+| `wind-adapters` | 28.404 | Tự khai là "LEGACY god-package" ([`ARCHITECTURE.md:47`](../../ARCHITECTURE.md#L47)) |
 | `wind-runtime` | 24.105 | Composition root + facade + control plane |
 | `wind-agent` | 21.822 | Kernel, verification, delegation |
 | `wind-platform` | 12.155 | Windows process, Job Object, database |
@@ -101,11 +101,132 @@ cargo test -p wind-adapters --locked --all-features --no-fail-fast -- --test-thr
 Fail duy nhất: `appcontainer_token_has_no_network_capability_sids`
 ([infrastructure/adapters/wind-adapters/tests/windows_sandbox.rs:139](../../infrastructure/adapters/wind-adapters/tests/windows_sandbox.rs#L139)).
 `whoami` trong AppContainer trả `Some(-1073741502)` = `0xC0000142` =
-`STATUS_DLL_INIT_FAILED` thay vì `Some(0)` — profile AppContainer không
-provision được trên máy này. **Môi trường, không phải logic**; đúng mẫu 56/57
-đã ghi ở `FAILURE_TAXONOMY.md`. Run cũ dừng ở target 17 với 5 fail
-`database is locked` là hiện tượng tranh build-lock khi chạy song song, đã hết
-khi chạy tuần tự.
+`STATUS_DLL_INIT_FAILED` thay vì `Some(0)`. **Môi trường, không phải logic**;
+đúng mẫu 56/57 đã ghi ở `FAILURE_TAXONOMY.md`. Run cũ dừng ở target 17 với 5
+fail `database is locked` là hiện tượng tranh build-lock khi chạy song song, đã
+hết khi chạy tuần tự.
+
+> **Đính chính attribution — đo lại 2026-10-04.** Bản sửa trước của dòng này
+> ghi *"profile AppContainer không provision được trên máy này"*. **Đó sai**, và
+> phải sửa vì nó dẫn tới kết luận sai về phạm vi lỗi.
+>
+> **AppContainer hoạt động.** 5/6 test cùng binary, cùng policy AppContainer,
+> đều xanh — gồm `appcontainer_denies_network_egress`, chạy `curl.exe` **bên
+> trong** container và đọc đúng kết quả bị chặn. Nếu profile thật sự không
+> provision được thì `curl.exe` cũng không chạy được trong container. Cái hỏng
+> là **loader của một executable cụ thể** (`whoami.exe`), không phải container.
+>
+> **Còn "tất định" thì KHÔNG đúng — và đây là chỗ tôi đã ghi sai một lần.**
+> Đo **48 lần gọi liên tiếp đều đỏ** trong một khoảng, nên rất dễ kết luận "không
+> phải flake". **Bằng chứng trong repo phủ nhận kết luận đó:**
+> [`evidence/recheck/run1/WA06-CODEINTEL-01.json`](../../evidence/recheck/run1/WA06-CODEINTEL-01.json)
+> và
+> [`run3/…`](../../evidence/recheck/run3/WA06-CODEINTEL-01.json) ghi
+> `windows_sandbox` **`PASS`, 6 passed / 0 failed, exit 0** — trên **cùng một
+> binary** `windows_sandbox-3832ae175684cc8a.exe`, lúc 13:46 và 14:20. Ba run của
+> tôi lúc 14:32–15:03 đều đỏ. Cùng binary, cùng máy, khác kết quả ⇒ **phụ thuộc
+> trạng thái**, và ta **không** xác định được biến nào quyết định.
+>
+> Vì vậy giữ "môi trường" là đúng, nhưng **không được** ghi "tất định", và cũng
+> **không được** ghi "từng xanh dưới 0.1s" — con số thật trong evidence là
+> **0.92 s và 1.95 s**, không phải dưới 0.1 s.
+>
+> **Cập nhật 2026-10-04 (sau đợt verify): biến quyết định ĐÃ tìm ra — nó là
+> `PATH` mà tiến trình test kế thừa.** Trên **cùng một binary**
+> `windows_sandbox-3832ae175684cc8a.exe`, không rebuild, không đổi code:
+>
+> | Cách gọi | `where/which whoami` trỏ tới | Kết quả |
+> |---|---|---|
+> | Git Bash (PATH mặc định) | `C:\Program Files\Git\usr\bin\whoami.exe` | `FAILED. 5 passed; 1 failed` |
+> | PowerShell | `C:\Windows\System32\whoami.exe` | `ok. 6 passed; 0 failed`, exit 0 |
+> | Git Bash, ép `/c/Windows/System32` lên đầu PATH | `C:\Windows\System32\whoami.exe` | `ok. 6 passed; 0 failed` |
+>
+> Dòng thứ ba là **đối chứng**: cùng shell, không rebuild, chỉ đổi thứ tự PATH →
+> đỏ thành xanh. Nên nó **không phải trạng thái hệ thống** mà là *shell đã gọi
+> `cargo`*.
+>
+> **Cơ chế.** Test gọi `whoami` trần qua `cmd.exe /C`
+> ([`windows_sandbox.rs:137`](../../infrastructure/adapters/wind-adapters/tests/windows_sandbox.rs#L137),
+> helper tại `:30-34`), nên `cmd.exe` resolve theo `PATH`. Mà
+> [`sanitized_environment`](../../infrastructure/platform/wind-platform/src/process/env.rs#L11-L13)
+> chép **nguyên văn** `PATH` của tiến trình cha. Bản `whoami.exe` của Git for
+> Windows là bản MSYS2: nó chứa chuỗi `msys-2.0.dll` + `msys-intl-8.dll`, hai DLL
+> nằm trong chính `Git\usr\bin` — **ngoài** bề mặt đọc mà AppContainer được cấp
+> (`read_roots` rỗng, test truyền `Vec::new()` tại `:136`). Loader không map
+> được → `0xC0000142` = `STATUS_DLL_INIT_FAILED`, đúng mã lỗi loader.
+> Bản `System32\whoami.exe` không chứa hai chuỗi đó.
+>
+> **Đã sửa 2026-10-04.** Test giờ gọi `%SystemRoot%\System32\whoami.exe` bằng
+> **đường dẫn tuyệt đối**, và **spawn thẳng** thay vì đi qua `cmd.exe /C` — vì
+> launcher escape mỗi arg theo luật `CommandLineToArgvW` mà `cmd.exe` không dùng,
+> nên dấu nháy trong script tới nơi thành `\"...\"`. **Assertion không bị nới**:
+> vẫn kiểm token không mang SID `S-1-15-3-`, chỉ cách gọi chương trình thay đổi.
+> Test nay **6/6 xanh trên cùng binary từ cả Git Bash lẫn PowerShell**.
+>
+> **Hệ quả đối với số đã chốt — và cách nó đã được gỡ, đo 2026-10-04.** Ba run
+> `evidence/bench_phase1/` cũ đều được gọi từ Git Bash, nên `X = 32/33` đo **cả**
+> độ xanh của suite **và** shell đã gọi nó.
+>
+> **Đã đo lại sau khi vá, trên binary đã rebuild — ba run, cả ba đều `1.0`:**
+>
+> | Artifact | Shell / PATH | score | coverage | binaries |
+> |---|---|---|---|---|
+> | [`ps_run8_postfix.json`](../../evidence/bench_phase1/ps_run8_postfix.json) | PowerShell | 1.0 | 1.0/33 | 34 |
+> | [`bash_run5_postfix.json`](../../evidence/bench_phase1/bash_run5_postfix.json) | Git Bash, PATH mặc định | 1.0 | 1.0/33 | 34 |
+> | [`bash_run3_system32forced.json`](../../evidence/bench_phase1/bash_run3_system32forced.json) | Git Bash, **ép** `/c/Windows/System32` lên đầu PATH | 1.0 | 1.0/33 | 34 |
+>
+> Cả ba: `task_errors = 0`, `selfcheck_problems: []`, `exit 0`, cùng
+> `task_set_digest:008e873c…`. Hai run đầu cùng harness `sha256:e9410079…` và
+> [`check_run_agreement.py`](../../evaluation/bench/runner/check_run_agreement.py)
+> chấp nhận 11/11 (`EXIT=0`); run thứ ba chạy harness **cũ hơn** nên không được
+> trộn vào — guard **từ chối** nó, đúng như phải vậy.
+>
+> Nghĩa là **phụ thuộc shell đã bị xoá tận gốc, không phải chọn lọc môi trường**:
+> trước khi vá, Git Bash đỏ và PowerShell xanh trên *cùng một suite*; sau khi vá,
+> cả ba dòng — kể cả dòng ép PATH — đều xanh trên *cùng những binary*. Test không
+> còn được bỏ qua — nó được sửa cho chạy đúng ở mọi nơi, và assertion giữ nguyên.
+>
+> **Dòng đối chứng ép PATH đã có artifact, và nó không chứng minh điều tôi muốn.**
+> Tôi ghi dòng này vào bảng trên với kỳ vọng nó sẽ chứng minh "chỉ cần ép
+> `System32` lên đầu PATH là xanh" — tức biến tương quan thành nhân quả. Nó
+> **không** làm vậy: sau khi vá thì `1.0` là kết quả **bất biến với PATH**, nên
+> dòng ép và dòng mặc định không phân biệt được nhau. Giá trị thật của nó là
+> **phủ định**: nó loại bỏ giả thuyết "vá xong rồi chỉ cần cứu PATH là được".
+> Muốn có một dòng đối chứng *phân biệt được* thì phải đo lại trên code **trước**
+> khi vá, không phải sau — thứ tự đo sai thì dòng đối chứng vô nghĩa.
+>
+> Cơ chế đã được kiểm chứng trực tiếp, không suy đoán:
+> `grep -ac "msys-2.0.dll"` → `Git\usr\bin\whoami.exe` (33 887 byte) có **1**,
+> `System32\whoami.exe` (98 304 byte) có **0**.
+> Chi tiết: [`evaluation/bench/RUNNER.md`](../../evaluation/bench/RUNNER.md) §6.1.
+
+> **`X = 1.0` này KHÔNG phải số của mục tiêu ">80%", và tôi cần nói rõ.**
+> `agent.score_kind = local_deterministic_pass_rate`, `is_model_measurement: false`
+> — nó là **tỉ lệ pass cục bộ, tất định**, đo bằng cách chạy 34 test binary có
+> sẵn. Nó **không** có model nào trong đường đi. Con số ≥80% mà yêu cầu nhắc tới
+> xuất hiện ở [`docs/operations/mvp-acceptance.md:221`](../../docs/operations/mvp-acceptance.md#L221)
+> cho một bộ **20 task khác**, và **không** có trong `WIND_AGENT_V2.md`. Đo cái đó
+> cần gọi provider — hiện bị chặn.
+>
+> **Verify đối kháng tìm ra 2 lỗ hổng thật trong chính bộ chống gian lận, cả hai
+> đã đóng và đều có bằng chứng mutation.** Ghi ra đây vì cả hai đều là lỗi của
+> *tôi*, và cả hai đều cho kết quả xanh giả:
+>
+> 1. **`binaries` có trong file evidence nhưng không có trong verdict stdout.**
+>    Harness chỉ đọc stdout (`evaluation/bench/run_bench.py:1588`), nên `agent.binaries` ra
+>    **rỗng** trong artifact — một run chấm điểm mà không nói nó đã chạy cái gì.
+>    Vá: đưa `"binaries"` vào dict verdict. Bằng chứng nó **có tải trọng thật**:
+>    sửa `binaries[0].size = 1` làm `check_run_agreement` **từ chối** (`EXIT=1`)
+>    dù score, tập task đỏ và `harness.sha256` vẫn khớp tuyệt đối.
+> 2. **`depfile_sources` có *hai* nhánh trả `None`** — `except OSError` và
+>    `return sources or None`. Assertion cũ chỉ ghim nhánh thứ nhất; đổi nhánh thứ
+>    hai thành `return sources` thì **cả suite vẫn xanh**. Nay đã thêm case ghim
+>    nhánh thứ hai (depfile đọc được nhưng không chứa nguồn nào của crate ta).
+>
+> **Đây là giới hạn thật, không phải hạ tầng:** file guard
+> [`check_target_discovery.py`](../../evaluation/bench/runner/check_target_discovery.py)
+> **chưa được commit** (`??` trong `git status`). Nên `git diff` im lặng — không
+> phải vì sạch, mà vì **không có baseline nào để diff**.
 
 **Cảnh báo khi dùng con số "toàn workspace".** `2.452 + 317 = 2.769 pass` và
 `57 + 1 = 58 fail` là **phép cộng của hai lần chạy riêng biệt** (37 crate một
@@ -142,7 +263,7 @@ mutation thiếu `GateRequirement::FreshHash` bị chặn với `MUTATION_GATE_B
 
 ### 4.3. Persistence
 
-14 migration, 38 bảng, 48 index, WAL + `foreign_keys=ON`
+14 migration, 38 bảng, 44 index, WAL + `foreign_keys=ON`
 ([`connection.rs:51`](../../infrastructure/platform/wind-platform/src/database/connection.rs#L51)),
 append-only event store. **Đây là primary store. Không có lý do kỹ thuật để tháo.**
 

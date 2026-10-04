@@ -81,9 +81,15 @@ là bắt buộc, không phải khuyến nghị:
 
 1. **Mỗi mục mang 5 trường:** STATUS · EVIDENCE · CHANGE · METRIC · GATE.
    Không có metric = không có đo = không có baseline = **không DONE**.
-2. **Số phải kèm phương pháp đo.** "38 bảng SQLite" sai vì đếm trùm
-   `CREATE TABLE IF NOT EXISTS`; "294.036 dòng" sai vì bỏ sót `spikes/` và
-   `tests/`. Nguyên nhân chung: **đếm mà không ghi phương pháp.**
+2. **Số phải kèm phương pháp đo.** "40 bảng SQLite" và "48 index" sai vì đếm
+   số lệnh `CREATE` thay vì số *tên* đã tạo — `0010` dựng lại `control_executions`
+   nên bảng đó và 3 index của nó bị viết hai lần; "294.036 dòng" sai vì bỏ sót
+   `spikes/` và `tests/`. Nguyên nhân chung: **đếm mà không ghi phương pháp.**
+   Bài học bổ sung: phương pháp ghim cũng phải đúng. Lý do từng được ghim cho
+   phần bảng là "đếm trùm `CREATE TABLE IF NOT EXISTS`" — chuỗi đó xuất hiện
+   **0 lần** trong `migrations/sqlite/*.sql`, nên nó không thể là nguyên nhân
+   của bất cứ sai lệch nào. Số đúng là 38 bảng + 44 index, lấy bằng cách apply
+   14 migration vào SQLite thật rồi đọc `sqlite_master`.
 3. **Phân biệt 0 thật với 0 rỗng.** Số 0 vì model làm sai khác số 0 vì không có
    request nào tới ngoài.
 

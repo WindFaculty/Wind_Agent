@@ -459,3 +459,53 @@ Chạy `--no-fail-fast` rồi lọc theo **tên test**, hoặc chạy từng `--
 riêng. Đây là dạng thứ hai của "tin tóm tắt": `tail` là một bản tóm tắt không tự
 nói mình đã cắt mất gì.
 
+
+
+## Đính chính 2026-10-05 (lần 10): một gate tự so với hằng số của nó, và in rằng nó khớp với tài liệu
+
+**Tuyên bố cũ.** Hàng P0.3 trong `docs/roadmap/WIND_AGENT_V2.md` gắn nhãn
+**IMPLEMENTED + GATED**, với evidence: "`scripts/check-schema-counts.py` (6 check,
+EXIT=0) ... Mutation-verified 3 chiều: đổi EXPECTED → FAIL; thêm 1 index hợp lệ →
+FAIL; migration hỏng → FAIL nêu đích danh file".
+
+**Thực tế.** `scripts/check-schema-counts.py` **không bao giờ mở
+`docs/roadmap/BASELINE.json`**. Trong toàn bộ file, `BASELINE.json` chỉ xuất hiện
+ở một chú thích (`:6`), một chú thích (`:51`), một thông báo lỗi (`:197`), và một
+f-string thành công (`:199`):
+
+    print(f"ok: {len(tables)} domain tables, {len(indexes)} indexes -- matches docs/roadmap/BASELINE.json")
+
+Dòng đó in **vô điều kiện**. Phép so thật là với hai hằng số `EXPECTED_TABLES = 38`
+và `EXPECTED_INDEXES = 44` ở `:52-53`. Sửa `BASELINE.json` thành bất kỳ số nào
+khác, gate vẫn xanh và log vẫn nói tài liệu khớp.
+
+Nghĩa là: gate chứng minh "14 migration sinh ra 38 bảng và 44 index" — một mệnh
+đề đúng. Nó **không** chứng minh "tài liệu ghi 38 và 44", dù tên hàm, thông báo
+lỗi và thông báo thành công đều viết bằng giọng của mệnh đề thứ hai.
+
+Và "mutation-verified 3 chiều" đã che đúng chỗ hỏng: một trong ba hướng là **đổi
+hằng số của chính gate**. Đó là hướng mà một guard tự so với tham số của nó phải
+đỏ. Hướng duy nhất có ý nghĩa — **sửa tài liệu** — thì chưa từng được thử.
+
+**Đã sửa.** Gate nay gọi `baseline_persistence()` và đọc `persistence.domain_tables`
+/ `.indexes` từ chính `BASELINE.json`; không còn bản sao. Mutation-verified lại
+cả hướng tài liệu:
+
+| mutation | kết quả |
+|---|---|
+| `persistence.indexes` → 48 | `[FAIL] index count is 48, as docs/roadmap/BASELINE.json records it -- got 44`, EXIT=1 |
+| `persistence.domain_tables` → 39 | `[FAIL] domain table count is 39, ... -- got 38`, EXIT=1 |
+| trả lại | EXIT=0 |
+
+**Bài học (lần thứ hai trong dự án này, cùng một lớp).** Trước đây sổ này ghi
+`hardcoded is_model_measurement: True` — một guard tự khẳng định điều nó không
+đo. Lần này là hình thức tinh vi hơn của cùng thứ: guard **có** chạy, **có** tính
+đúng số đo, và chỉ dùng sai số đó để trả lời một câu hỏi khác. Ba bài học:
+
+1. Mutation phải biến thiên **thứ mệnh đề nói tới**, không phải tham số của
+   guard. Đổi hằng số của guard là tự kiểm; sửa tài liệu là kiểm.
+2. Một thông báo thành công **không được khẳng định phép so sánh chưa từng chạy**.
+   Ở đây dòng in nói "matches BASELINE.json" trong khi không có dòng nào đọc file
+   đó — thông báo đã tự nâng mình thành bằng chứng.
+3. Nhãn `+ GATED` trong roadmap là một **mệnh đề riêng**, không phải hậu tố của
+   "có viết guard". Guard chỉ gác được thứ nó thật sự so.

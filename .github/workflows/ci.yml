@@ -403,6 +403,25 @@ jobs:
         # the log under-reports. Every suite must report, green or not.
         run: cargo test --locked --no-fail-fast -p wind-architecture-tests
 
+  ci-roadmap-render:
+    name: ci-roadmap-render
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The published roadmap page matches the roadmap it is generated from
+        # wind_agent_v2_roadmap.html is DERIVED from docs/roadmap/WIND_AGENT_V2.md.
+        # Both gates already existed and neither was called from anywhere, so the
+        # deck could drift from its source indefinitely while every other
+        # benchmark guard stayed green -- a working check with no call site reads
+        # exactly like a working system.
+        #
+        # --check asks "does the committed HTML match a fresh render?" -- it is
+        # blind to a render that is internally consistent but drops rows, which
+        # is why --verify runs too.
+        run: |
+          python scripts/render-v2-roadmap.py --check
+          python scripts/render-v2-roadmap.py --verify
+
   ci-config:
     name: ci-config
     runs-on: windows-latest

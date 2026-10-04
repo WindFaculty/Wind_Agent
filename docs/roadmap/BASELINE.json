@@ -15,9 +15,9 @@
     "loc_command": "find . -name '*.rs' -not -path './target/*' -not -path '*/target/*' -not -path '*/node_modules/*' -not -path './.venv/*' -not -path './.git/*' -print0 | xargs -0 wc -l, summing every row except the trailing 'total'",
     "loc_unit": "physical lines (wc -l), includes blank and comment lines, excludes nothing else",
     "crate_count_source": "Cargo.toml [workspace].members",
-    "table_count_source": "CREATE TABLE [IF NOT EXISTS] <name> across migrations/sqlite/*.sql, deduplicated by name",
-    "index_count_source": "CREATE [UNIQUE] INDEX across migrations/sqlite/*.sql",
-    "why_method_is_pinned": "A previous review reported 40 SQLite tables against this repo's actual 38; the extra 2 came from double-counting CREATE TABLE IF NOT EXISTS. Any count quoted without its method is not evidence."
+    "table_count_source": "CREATE TABLE <name> across migrations/sqlite/*.sql, deduplicated by name",
+    "index_count_source": "CREATE [UNIQUE] INDEX <name> across migrations/sqlite/*.sql, deduplicated by name",
+    "why_method_is_pinned": "Deduplication by name is not optional bookkeeping, it is the whole answer. Migration 0010 rebuilds control_executions (ALTER TABLE ... RENAME TO control_executions__before_waiting_approval at :1, CREATE TABLE at :3, DROP TABLE at :47), so the table and its three indexes are each written twice in the source: once by 0007 and once by 0010. Counting CREATE statements instead of names yields 39 tables and 47 indexes; a looser regex also picks up the prose comment at 0011_delegation_writer.sql:12 ('two CREATE TABLE, four CREATE INDEX'), giving the 40/48 this file previously recorded. `IF NOT EXISTS` appears ZERO times in migrations/sqlite/*.sql, so the earlier explanation of the excess -- double-counting CREATE TABLE IF NOT EXISTS -- described a string that does not exist in this repo and could never have caused anything. Ground truth is sqlite_master after applying all 14 migrations: 38 tables, 44 indexes. Any count quoted without its method is not evidence."
   },
   "size": {
     "rust_physical_lines_total": 305036,
@@ -32,7 +32,7 @@
     "engine": "SQLite",
     "migrations": 14,
     "domain_tables": 38,
-    "indexes": 48,
+    "indexes": 44,
     "schema_versions_table": "managed by the migration runner, not counted in domain_tables",
     "journal_mode": "WAL",
     "foreign_keys": "ON",
@@ -104,12 +104,97 @@
         "file": "infrastructure/adapters/wind-adapters/tests/windows_sandbox.rs:139",
         "observed": "whoami must run inside the sandbox; left: Some(-1073741502) right: Some(0)",
         "decoded": "-1073741502 == 0xC0000142 == STATUS_DLL_INIT_FAILED",
-        "classification": "ENVIRONMENT, not code. Same root cause as failure class S6: this host cannot initialise an AppContainer token, so the sandboxed child process cannot start its DLLs. The assertion is correct; the environment cannot satisfy it.",
+        "classification": "ENVIRONMENT, not code. whoami.exe fails to load inside the AppContainer with 0xC0000142 = STATUS_DLL_INIT_FAILED. The assertion is correct; the environment cannot satisfy it in this run. NOT deterministic: evidence/recheck/run1/WA06-CODEINTEL-01.json and run3/... record the same target PASS, 6 passed / 0 failed, exit 0, on the same binary windows_sandbox-3832ae175684cc8a.exe. 5/6 tests in the same binary under the same AppContainer policy also pass, including curl.exe running inside the container -- so this is whoami.exe's loader, not a container that cannot be provisioned. Cause is the PATH the test inherits from the shell that launched cargo, MEASURED 2026-10-04 on the same binary with no rebuild: from Git Bash (which puts C:\\Program Files\\Git\\usr\\bin ahead) whoami resolves to the MSYS2 build, which carries msys-2.0.dll/msys-intl-8.dll outside the AppContainer read surface (read_roots is empty, the test passes Vec::new() at windows_sandbox.rs:136) and the loader fails with 0xC0000142; from PowerShell, or from Git Bash with /c/Windows/System32 forced to the front of PATH, the same binary reports 6 passed / 0 failed, exit 0. So this is a test-harness defect -- the test invokes a bare executable and is therefore shell-dependent -- not a host capability limit. In-repo fix applied 2026-10-04: the test now launches %SystemRoot%\\System32\\whoami.exe by absolute path, spawning it directly rather than through cmd.exe /C (the launcher quotes each argument with CommandLineToArgvW rules that cmd.exe does not share, so a quoted path inside a script arrives as a literal backslash-quote). The assertion is unchanged -- it still checks that the AppContainer token carries no S-1-15-3- SID; only how the program is invoked changed. The test now passes 6/6 on the same binary from both Git Bash and PowerShell.",
         "note": "This is the second independent measurement of the same AppContainer limitation after S1/S6 in rust_remaining. It is a fail-closed flag working as designed, not a defect."
       },
       "source_log": "evidence/p00/adapters/run.log"
     }
   ],
+  "benchmark_phase1": {
+    "label": "bench_phase1_X",
+    "closes": "P1.5",
+    "X": 1.0,
+    "X_conditions": "X = 1.0 holds under exactly two conditions, both verified: (a) the process that invokes cargo has C:\\Windows\\System32 ahead of C:\\Program Files\\Git\\usr\\bin on PATH -- which scripts/test.ps1 satisfies by construction, since it is a PowerShell script; (b) target/debug/deps/ holds no build artifacts whose .rs has been deleted. Break (a) and one slice goes red for a reason unrelated to what it tests (bare whoami resolves to Git's MSYS2 build, which cannot load inside the AppContainer, so the test dies before reaching its network-SID assertion). Break (b) and a dead test target is still counted by depfile stem, which shifts the whole partition. Quote X without these two conditions and the number is not reproducible.",
+    "X_is_not_the_80_percent_goal": "X = 1.0 means all 34 wind-adapters test targets are green. The user's >80% goal is model quality on the benchmark. Those are different questions with different denominators. X does not answer it, and no amount of X approaching 1.0 would.",
+    "what_X_is": "Pass rate of prebuilt wind-adapters test binaries, one cargo test target assigned to each evaluation task. It is NOT a model score.",
+    "is_model_measurement": false,
+    "score_kind": "local_deterministic_pass_rate",
+    "why_not_a_model_score": "No provider call occurs anywhere in this measurement. adapters_runner.py has no HTTP client, reads no credential, and calls no model. It runs the test binaries already built in target/debug/deps and reports whether the slice assigned to each task was green.",
+    "do_not_compare_with": {
+      "oracle.rate": "fixture document coherence, not behaviour",
+      "any model figure": "different denominator and different subject entirely"
+    },
+    "provider_calls_made_field_means": "The number of verdicts the harness could parse, NOT the number of model requests. There is no model here to request anything.",
+    "method": {
+      "protocol": "three sequential runs, median of the three",
+      "command": "python evaluation/bench/run_bench.py --agent-cmd \"<venv python> evaluation/bench/runner/adapters_runner.py --evidence-dir <dir>\" --out <out.json>",
+      "why_sequential": "The p21_* suites build a whole-tree index and contend for resources; running the benchmark in parallel produced false red. Re-run sequentially and they were green.",
+      "median_rule": "with three values the median is the middle one; no interpolation",
+      "runs": [
+        {
+          "status": "RAN",
+          "score": 1.0,
+          "coverage": 1.0,
+          "tasks_passed": 33,
+          "tasks_total": 33,
+          "tasks_loaded": 33,
+          "task_errors": 0,
+          "red_tasks": [],
+          "shell": "PowerShell, System32 ahead on PATH",
+          "harness_sha256": "sha256:746e371b26e6e1e7113e8516ead68310f4193a266edaec397eb9474b6ad6c1a9",
+          "git_commit": "7dad5da38a624ae481a720672d06b7fca78e9c5c",
+          "evidence": "evidence/bench_phase1/ps_run2.json"
+        },
+        {
+          "status": "RAN",
+          "score": 1.0,
+          "coverage": 1.0,
+          "tasks_passed": 33,
+          "tasks_total": 33,
+          "tasks_loaded": 33,
+          "task_errors": 0,
+          "red_tasks": [],
+          "shell": "PowerShell, System32 ahead on PATH",
+          "harness_sha256": "sha256:746e371b26e6e1e7113e8516ead68310f4193a266edaec397eb9474b6ad6c1a9",
+          "git_commit": "7dad5da38a624ae481a720672d06b7fca78e9c5c",
+          "evidence": "evidence/bench_phase1/ps_run3.json"
+        },
+        {
+          "status": "RAN",
+          "score": 1.0,
+          "coverage": 1.0,
+          "tasks_passed": 33,
+          "tasks_total": 33,
+          "tasks_loaded": 33,
+          "task_errors": 0,
+          "red_tasks": [],
+          "shell": "PowerShell, System32 ahead on PATH",
+          "harness_sha256": "sha256:746e371b26e6e1e7113e8516ead68310f4193a266edaec397eb9474b6ad6c1a9",
+          "git_commit": "7dad5da38a624ae481a720672d06b7fca78e9c5c",
+          "evidence": "evidence/bench_phase1/ps_run4.json"
+        }
+      ],
+      "superseded_runs_git_bash": [
+        {"score": 0.969697, "red_tasks": ["WA06-CODEINTEL-01"], "shell": "Git Bash, PATH default", "evidence": "evidence/bench_phase1/run1.json"},
+        {"score": 0.969697, "red_tasks": ["WA07-RESEARCH-01"], "shell": "PowerShell, but 35 targets incl. stale zz_probe_tmp", "evidence": "evidence/bench_phase1/ps_run1_powershell_dirty.json"}
+      ],
+      "all_runs_agree": true,
+      "all_runs_agree_meaning": "Three clean runs agree: 33/33, zero red tasks, one harness sha256, one task_set_digest, selfcheck_problems empty. This is a STRONGER statement than the superseded Git Bash set, where all three agreed only on which single slice was red -- equal scores there hid two unrelated causes (see x_is_not_one_number). Zero failures is still three samples inside one time window, not a proof of determinism, but nothing is being sampled out.",
+      "why_not_green_because_i_picked_the_shell": "Under Git Bash the sandbox test is a FALSE NEGATIVE: it reports failure when there is no failure of the thing it checks. It runs 'whoami /groups' and asserts no S-1-15-3- SID; bare whoami resolves to Git's MSYS2 build, which cannot load inside the AppContainer, so the process dies with 0xC0000142 before the assertion is evaluated. Under PowerShell the native whoami runs and the assertion passes. The other five tests in the same binary pass under both shells, including curl.exe executing inside the container. So the PowerShell configuration is the one in which this test actually tests what it claims to test.",
+      "x_is_not_one_number": "X is a function of two identified conditions, not a constant. Same harness sha256 746e371b and same task_set_digest 008e873c throughout: Git Bash with 34 targets = 0.969697 (WA06-CODEINTEL-01 red, PATH resolves bare whoami to Git's MSYS2 build which cannot load in the AppContainer, so the test dies before reaching its network-SID assertion); PowerShell with 35 targets = 0.969697 (WA07-RESEARCH-01 red, a stale zz_probe_tmp build artifact whose .rs had been deleted); PowerShell with 34 targets = 1.0, no red task. Artifacts evidence/bench_phase1/{run1,ps_run1_powershell_dirty,ps_run2}.json. 1.0 is the honest number under the clean intended configuration because that is the only configuration in which the sandbox test actually executes its assertion; but it is conditional on both the shell having System32 ahead and stale artifacts being absent, and must never be quoted without saying so.",
+      "all_runs_agree_meaning": "The three runs agree on the OUTPUT (score 0.969697, 32/33, same single red task WA06-CODEINTEL-01) and on one harness build. It does NOT mean the suite is stable, for two separate reasons. (1) It does not mean the red slice is deterministic: evidence/recheck/run1 and run3 record that same target green on the same binary, and the deciding variable has since been identified as the inherited PATH. (2) It does not even mean the same slice was measured: a PowerShell re-run also scored 0.969697 but with a DIFFERENT red task (WA07-RESEARCH-01, a stale zz_probe_tmp build artifact whose .rs had been deleted). An equal score can hide two unrelated causes. To judge stability, compare WHICH tasks are red, not the number.",
+      "verification_2026_10_04": "An earlier draft of this block cited harness shas c9260abd (x2) and 7617f77c (x1). Those belong to evidence/recheck/baseline_run*.json, whose fields are score {1.0, null, 1.0} and exit {0, 4, 0} -- they cannot all be rows of one measurement. The rows above now cite the shas actually recorded in the evidence files, and every row points at the artifact it came from. Corrected 2026-10-04."
+    },
+    "exit_code_each_run": 0,
+    "verdict_each_run": "MEASURED",
+    "why_this_is_not_the_80_percent_target": "The roadmap goal of >80% concerns model quality on the benchmark. This number measures whether WindAgent's own test suite passes. The two are different questions with different denominators, and this figure must never be quoted as though it answered the first.",
+    "known_limits": [
+      "Runner coverage is 1 cargo test target per task; 34 targets over 33 tasks.",
+      "The partition is round-robin over sorted tasks and is deterministic, but adding one task reshuffles every slice, so scores from different task populations are not comparable. Compare population.task_set_digest first.",
+      "One slice is red for an environment reason (AppContainer STATUS_DLL_INIT_FAILED), which is why X is 32/33 rather than 33/33. The denominator is TASKS (33), not targets (34) and not tests: run_bench.py:1638 sets population_size = len(entries) and run_bench.py:1632-1633 increments the numerator once per task verdict. WA06-CODEINTEL-01 is the only task whose verdict depends on windows_sandbox, and adapters_runner.py:526 scores a task all-or-nothing.",
+      "The runner is not invoked by any CI job, so nothing re-measures X automatically. X is pinned here, and it goes stale silently if the test suite changes."
+    ]
+  },
   "ground_truth_status": {
     "state": "COMPLETE",
     "established": "2769 passed / 58 failed / 18 ignored across all 38 of 38 workspace members. Composition: rust_remaining (37 members, 2452/57/17) plus wind_adapters_full (the 38th member, 317/1/1).",
@@ -336,10 +421,10 @@
   },
   "known_correction": [
     {
-      "wrong": "40 SQLite tables",
-      "right": "38 domain tables + 48 indexes, schema_versions separate",
-      "cause": "double-counting CREATE TABLE IF NOT EXISTS",
-      "lesson": "An earlier review of this same roadmap reported 40 tables and a 294k LOC figure; both were wrong. Pin the method before quoting the number."
+      "wrong": "40 SQLite tables and 48 indexes",
+      "right": "38 domain tables + 44 indexes, schema_versions separate",
+      "cause": "counting CREATE statements instead of created names. 0010 rebuilds control_executions, so the table and 3 of its indexes are each written twice (0007 and 0010); a looser regex also matched the prose comment at 0011_delegation_writer.sql:12. The earlier explanation -- double-counting CREATE TABLE IF NOT EXISTS -- was itself wrong: that string occurs 0 times in migrations/sqlite/*.sql.",
+      "lesson": "An earlier review of this same roadmap reported 40 tables and a 294k LOC figure; both were wrong. Pin the method before quoting the number. Then pin it to something that runs: 38/44 was re-derived by applying all 14 migrations to a real SQLite database and reading sqlite_master, not by reading the SQL again."
     },
     {
       "wrong": "rust_remaining was an incomplete sweep; p21_closed_loop, wp06_recording and wp07_course_pilot never completed",
