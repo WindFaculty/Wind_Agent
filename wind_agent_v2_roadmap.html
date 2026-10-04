@@ -201,7 +201,7 @@ footer {
 <td>9</td>
 <td>Model router</td>
 <td><strong>EXTEND</strong></td>
-<td>Giữ health breaker <code>health.rs:272-310</code>; profile EMA đã có <code>model_profile.rs:129-180,335-385</code>, production wiring và observed solved-quality chưa được chứng nhận</td>
+<td>Giữ health breaker <code>services/router/wind-model/src/routing/health.rs:272-310</code>; profile EMA đã có <code>services/router/wind-model/src/routing/model_profile.rs:129-180,335-385</code>, production wiring và observed solved-quality chưa được chứng nhận</td>
 <td></td>
 </tr>
 <tr>
@@ -225,7 +225,7 @@ footer {
 <td>12</td>
 <td>Model runtime telemetry</td>
 <td><strong>EXTEND</strong></td>
-<td><code>model_profile.rs:129-180,237-243,307-315</code>: EMA, sample count, store key model_id đã có; bổ sung raw facts, identity và runtime wiring thay vì viết lại</td>
+<td><code>services/router/wind-model/src/routing/model_profile.rs:129-180,237-243,307-315</code>: EMA, sample count, store key model_id đã có; bổ sung raw facts, identity và runtime wiring thay vì viết lại</td>
 <td></td>
 </tr>
 <tr>
@@ -266,7 +266,7 @@ footer {
 <td></td>
 <td>Model telemetry chưa có, grep EMA bằng 0</td>
 <td>FALSE</td>
-<td><code>model_profile.rs:129-180,335-385</code> có EMA/sample count; chưa chứng nhận wiring/raw durability</td>
+<td><code>services/router/wind-model/src/routing/model_profile.rs:129-180,335-385</code> có EMA/sample count; chưa chứng nhận wiring/raw durability</td>
 <td></td>
 </tr>
 <tr>
@@ -301,7 +301,7 @@ footer {
 <td></td>
 <td>Dataset split chưa tồn tại</td>
 <td>INCOMPLETE</td>
-<td><code>tasks/mod.rs:20-26,139-181</code> có Development/Regression/Holdout; mapping sang Python suite và enforcement end-to-end <strong>NOT_VERIFIED</strong></td>
+<td><code>evaluation/wind-evaluation/src/tasks/mod.rs:20-26,139-181</code> có Development/Regression/Holdout; mapping sang Python suite và enforcement end-to-end <strong>NOT_VERIFIED</strong></td>
 <td></td>
 </tr>
 <tr>
@@ -576,7 +576,7 @@ footer {
 <td>P1.1 Loader và harness composition</td>
 <td>PARTIAL — IMPLEMENTED loader</td>
 <td>evaluation</td>
-<td><code>evaluation/bench/run_bench.py:250-284</code>; <code>tasks/mod.rs:20-50</code></td>
+<td><code>evaluation/bench/run_bench.py:250-284</code>; <code>evaluation/wind-evaluation/src/tasks/mod.rs:20-50</code></td>
 <td>EXTEND task_loader, workspace_provisioner, agent_runner, oracle_runner, scorer, reporter theo port/convention hiện có</td>
 <td>load coverage; workspace isolation; runner exit classification</td>
 <td>task malformed/empty fail-closed; lỗi provision/runner không phát agent score; contract run thực</td>
@@ -587,7 +587,7 @@ footer {
 <td>P1.2 Dataset có điểm số và split</td>
 <td><strong>PARTIAL — SPLIT GATED, grading còn nợ</strong></td>
 <td>evaluation</td>
-<td>Split vocabulary lấy từ Rust (<code>tasks/mod.rs:20-27</code>), loader từ chối split không có trong từ vựng / trùng <code>task_id</code> / split rỗng. Guard <code>check_split_contract.py</code> 26 check EXIT=0. Cây thật: <strong>DEVELOPMENT=16, REGRESSION=10, HOLDOUT=7</strong> (quy tắc <code>sha256(task_id)[:8] % 100</code> → 60/85/100, chỉ đọc <code>task_id</code>, không đọc kết quả). <strong>Drift gate đã bịa lỗ hổng và đã vá</strong>: mọi check trước đó chạy trên bản sao mà chính guard ghi đè bằng <code>FIXTURE_SPLITS</code> (<code>26/4/3</code> — số của guard, không phải của repo), nên sửa <code>router</code> REGRESSION→HOLDOUT vẫn 4 guard xanh. Nay có <code>check_committed_tree_matches_the_rule()</code> :659, gọi từ <code>check_split_contract.py:778</code>; mutation-verified 2 chiều</td>
+<td>Split vocabulary lấy từ Rust (<code>evaluation/wind-evaluation/src/tasks/mod.rs:20-27</code>), loader từ chối split không có trong từ vựng / trùng <code>task_id</code> / split rỗng. Guard <code>check_split_contract.py</code> 26 check EXIT=0. Cây thật: <strong>DEVELOPMENT=16, REGRESSION=10, HOLDOUT=7</strong> (quy tắc <code>sha256(task_id)[:8] % 100</code> → 60/85/100, chỉ đọc <code>task_id</code>, không đọc kết quả). <strong>Drift gate đã bịa lỗ hổng và đã vá</strong>: mọi check trước đó chạy trên bản sao mà chính guard ghi đè bằng <code>FIXTURE_SPLITS</code> (<code>26/4/3</code> — số của guard, không phải của repo), nên sửa <code>router</code> REGRESSION→HOLDOUT vẫn 4 guard xanh. Nay có <code>check_committed_tree_matches_the_rule()</code> :659, gọi từ <code>check_split_contract.py:778</code>; mutation-verified 2 chiều</td>
 <td>EXTEND behavioral grading phía host; task mix đại diện</td>
 <td>task IDs/digest mỗi split; contamination checks; raw solved/VALID count</td>
 <td>split được pin trước run; agent không đọc hidden answers; holdout không dùng tuning; grading không</td>
@@ -652,7 +652,7 @@ footer {
 <pre><code>├─ datasets/                 # dataset metadata/version/split</code></pre>
 <pre><code>├─ baselines/</code></pre>
 <pre><code>└─ reports/</code></pre>
-<p><strong>DEV</strong> cho phép xem failure chi tiết để phát triển; <strong>VALIDATION</strong> chạy định kỳ kiểm regression; <strong>HOLDOUT</strong> chỉ release evaluation, parity campaign và kiểm overfitting, không tuning. Map DEV → Development, VALIDATION → Regression, HOLDOUT → Holdout (<code>tasks/mod.rs:20-26</code>), không đổi enum chỉ để đổi tên. External benchmark, nếu dùng, là independent evaluation layer riêng.</p>
+<p><strong>DEV</strong> cho phép xem failure chi tiết để phát triển; <strong>VALIDATION</strong> chạy định kỳ kiểm regression; <strong>HOLDOUT</strong> chỉ release evaluation, parity campaign và kiểm overfitting, không tuning. Map DEV → Development, VALIDATION → Regression, HOLDOUT → Holdout (<code>evaluation/wind-evaluation/src/tasks/mod.rs:20-26</code>), không đổi enum chỉ để đổi tên. External benchmark, nếu dùng, là independent evaluation layer riêng.</p>
 <p><strong>Oracle semantics:</strong> admission ghi trạng thái trước đo. INVALID_TASK (task/ oracle sai), BLOCKED_EXTERNAL (dependency/provider/environment ngoài agent), HARNESS_FAILURE (provision/runner/scorer hỏng) không vào mẫu số solved/VALID; báo raw count và lý do loại để tránh survivorship bias. VALID task mà agent làm sai vẫn là failure. Lỗi external phát sinh sau admission phải được ghi lại, không lặng lẽ đổi mẫu số sau khi nhìn kết quả. Canary oracle hỏng phải chặn agent start; oracle sạch phải cho phép start. Đây là gate <strong>cần chạy</strong>, không claim đã acceptance pass từ một manual run cũ.</p>
 <p><strong>Luật chống gian lận:</strong> host giữ oracle; workspace agent không chứa hidden answers; runner thay thế vẫn phải đáp ứng isolation contract. Ghi dataset SHA, task IDs, arm/cohort, harness/oracle/runtime/provider versions; từ chối so khi digest khác hoặc thiếu identity. <code>provider_calls_made</code> trong harness hiện đếm usable verdict (<code>run_bench.py:1596-1599</code>), không được dùng như actual model requests. Giữ coverage guard phát <code>None</code> khi thiếu verdict; 0 thật chỉ có nghĩa khi có mẫu số hợp lệ. Không dùng coherence noise floor làm uncertainty solved rate.</p>
 <p><strong>Sổ sửa sai lệch:</strong> giữ các đính chính “6 task” → 33, “không loader” → có loader, “model_requests” → trường verdict counter. Bỏ claim stale “digest không so” và “không arm”: source hiện đã so digest và kiểm arm (bảng review). Không hồi sinh claim chỉ từ grep tên framework hoặc artifact test có score đẹp.</p>
@@ -794,7 +794,7 @@ footer {
 <td>P3.2 Instrument mọi model request</td>
 <td>TODO — wiring NOT_VERIFIED</td>
 <td>router + runtime</td>
-<td><code>model_profile.rs:335-385</code> có record API; đây không phải runtime wiring evidence</td>
+<td><code>services/router/wind-model/src/routing/model_profile.rs:335-385</code> có record API; đây không phải runtime wiring evidence</td>
 <td>Capture success/failure, latency, tokens/cost và versions ở call lifecycle; request/attempt IDs dedupe retry</td>
 <td>coverage success/failure/cancel/retry; trace completeness</td>
 <td>request thật và counter đối chiếu; no request không là zero; failure/cancel không bị biến success</td>
@@ -805,7 +805,7 @@ footer {
 <td>P3.3 Derived statistics rebuild</td>
 <td>PARTIAL — IMPLEMENTED EMA</td>
 <td>router</td>
-<td><code>model_profile.rs:335-385</code>; <code>health.rs:272-310</code></td>
+<td><code>services/router/wind-model/src/routing/model_profile.rs:335-385</code>; <code>services/router/wind-model/src/routing/health.rs:272-310</code></td>
 <td>EXTEND rebuild EMA và aggregates từ raw facts, giữ breaker độc lập</td>
 <td>latency/error/invalid-tool-arg EMA, success/repair/escalation rates, cost averages</td>
 <td>replay raw events tái tạo stats cùng config/version; EMA không là source of truth duy nhất</td>
@@ -827,7 +827,7 @@ footer {
 <td>P3.5 Tool-arg denominator và unknown</td>
 <td>PARTIAL — IMPLEMENTED counters</td>
 <td>router + execution</td>
-<td><code>model_profile.rs:105-116,140-145,370-374</code> success arm tăng tool sample</td>
+<td><code>services/router/wind-model/src/routing/model_profile.rs:105-116,140-145,370-374</code> success arm tăng tool sample</td>
 <td>Kiểm actual tool emission/arg rejection ở runtime; không suy mọi response thành tool call; tách policy deny khỏi malformed arg</td>
 <td>invalid calls/eligible actual emissions; missing samples</td>
 <td>canary no-tool/success/invalid/denied/failed; 0 có mẫu số, None không coerced 0; acceptance run thực</td>
@@ -879,7 +879,7 @@ footer {
 <td>P4.3 Model selection</td>
 <td>TODO</td>
 <td>router</td>
-<td><code>health.rs:272-310</code>, <code>model_profile.rs:129-180</code></td>
+<td><code>services/router/wind-model/src/routing/health.rs:272-310</code>, <code>model_profile.rs:129-180</code></td>
 <td>EXTEND observed utility, giữ breaker/fallback chain</td>
 <td>expected vs observed success, cost, latency, risk</td>
 <td>identity/sample gate P3; toàn chain fail → explicit failure, không mất task</td>
