@@ -509,3 +509,123 @@ cả hướng tài liệu:
    đó — thông báo đã tự nâng mình thành bằng chứng.
 3. Nhãn `+ GATED` trong roadmap là một **mệnh đề riêng**, không phải hậu tố của
    "có viết guard". Guard chỉ gác được thứ nó thật sự so.
+
+## Đính chính 2026-10-05 (lần 11): hai guard chưa từng chạy trên CI, và con số
+`181 checked / 54 skipped` che đúng chỗ đó
+
+**Điều đã ghi.** `evaluation/bench/runner/check_citations.py` là một gate thật,
+được CI gọi tại `.github/workflows/ci.yml:309`. Nó in ra `citations checked :
+181` và `skipped : 54`. Hai con số đó trông như đã đo phạm vi kiểm chứng của tài
+liệu, và ai đọc roadmap cũng hợp lý kết luận rằng phần lớn trích dẫn đã được
+kiểm máy.
+
+**Thực tế, và lỗi thuộc về chính gate.** `resolve()` thử đúng một đường dẫn
+repo-relative rồi tra theo **phân đoạn cuối cùng**. Docstring ở `:37-40` biện
+minh cho việc bỏ qua **bare filename** (`mod.rs:21`, mười mấy crate cùng mang
+tên) bằng lý do "resolving them by searching would trade a real check for an
+imaginary one". Lập luận đó đúng — nhưng nó chỉ biện minh cho bare filename, còn
+code thì bỏ qua một tập **rộng hơn**. `tools/pipeline/execution.rs`,
+`grants/contract.rs`, `wind-evaluation/src/tasks/mod.rs`, `scheduler/lease.rs`
+đều mang sẵn ngữ cảnh thư mục và chỉ trỏ tới đúng một file, song vẫn bị bỏ qua
+vì khóa tra cứu chỉ nhìn tên file.
+
+**Đo.** 21 citation bị bỏ theo kiểu này; tất cả đều giải được duy nhất; tất cả
+do đó **không** được kiểm. Sau khi thêm khớp hậu tố đường dẫn: 205/33. Sau khi
+chấm định thêm 13 citation mơ hồ trong roadmap: **225/20**.
+
+**Lỗi thứ hai, nghiêm trọng hơn, và nó làm lỗi thứ nhất vô hình.** Gate chỉ in
+**con số**, không in citation nào bị bỏ. Một người đọc "33 skipped" không biết
+`state.rs` kia trỏ tới file nào trong bốn file cùng tên, nên cũng không thể biết
+rằng cách sửa là chấm định đường dẫn. Cột số không dùng được thì không phải bằng
+chứng, nó là tiếng ồn trang trí.
+
+**Đã sửa.** `resolve_with_reason()` tra hậu tố đường dẫn trước basename, và mỗi
+citation bị bỏ giờ được in kèm lý do cùng số file tranh đoạn tên đó:
+`state.rs (4 files carry this bare filename)` là một chỉ dẫn, không phải một cái
+nhún vai.
+
+**Bài học.** Một số đo về *mức phủ* của chính guard là một mệnh đề cần kiểm, và
+thường là mệnh đề dễ sai nhất trong tất cả mệnh đề mà guard đó nói tới.
+
+### Phụ lục: bản thân script mutation cũng hỏng theo cách của nó
+
+`scripts/mutation-check-citations.py` viết kỳ vọng dạng **số literal**
+(`205/33`). Cả hai đúng lúc viết và cả hai vỡ ngay khi 13 citation được chấm
+định hợp lệ — số đi theo là `225/20` — nên script báo **3 mutation hỏng** trong
+khi guard không hỏng gì cả.
+
+Một mutation check hỏng mỗi khi tài liệu thay đổi hợp lệ là hỏng **đúng hướng
+sai**: trong một repo mà công việc chính là sửa tài liệu, đó là chuyện xảy ra
+thường xuyên. Nay mọi kỳ vọng là quan hệ giữa hai lần chạy (C phải làm số
+`checked` **giảm**; E phải bằng A từng byte), và dòng trỏ ra ngoài EOF cùng số
+dòng mà guard phải trích dẫn đều **tính lúc chạy** từ file đích, không viết cứng.
+
+## Đính chính 2026-10-05 (lần 12): tôi đảo ngược kết luận về `Cargo.lock`
+
+**Điều tôi đã nói.** `git diff -- Cargo.lock` cho thấy mất mục
+`[[package]] name = "wind-integration-resolve"`. Tôi gọi đó là *"a stale
+regeneration, not a real change"* và thử `git checkout -- Cargo.lock` để khôi
+phục. Lệnh bị chặn; tôi bỏ việc đó lại và ghi nhận là cần người dùng quyết.
+
+**Thực tế ngược lại.** `cargo metadata --locked` **thành công** trên cây làm
+việc, và báo `37` workspace member với `wind-integration-resolve` vắng mặt ở
+cả `packages` lẫn `workspace_members`. Nghĩa là `Cargo.lock` trong working tree
+**chính là** thứ cargo sinh ra cho các manifest hiện tại.
+
+Và việc xoá ấy **có chủ đích**: commit `8de9241` ngày 2026-10-04 gỡ crate khỏi
+`[workspace].members`, và lý do được ghi ở `architecture-debt.toml:123-134` — đó
+là adapter duy nhất trong tám cái **không có caller theo bất kỳ hướng nào**, không
+caller production và cũng không có `use` nào trong `tests/system/`. Nửa còn lại
+ghi ở `apps/cli/src/deps.rs:503-508`: dependency gate duyệt theo workspace
+member, nên mục policy cũ trở thành cấu hình không tới được.
+
+`Cargo.lock` ở HEAD vẫn còn entry cho một package không còn thuộc workspace —
+nghĩa là commit đó **chưa regenerate lock**, và diff trong working tree chính là
+nửa việc còn dở, không phải rác.
+
+**Vì sao đáng ghi.** Tôi đã suy ra kết luận từ hình dạng của diff (13 dòng bị
+xoá, trông như mất mát) thay vì chạy một lệnh quyết định có sẵn. `cargo metadata
+--locked` trả lời câu hỏi này trong vài giây. Đây là lần thứ ba trong dự án này
+một kết luận đảo ngược sau khi mở file thật: mẫu là **tin hình dạng, đo hành vi**.
+
+**Đã sửa.** Commit `fdb0b3a`, ghi rõ khôi phục block đó là đặt entry cho một
+crate workspace không chứa — tức là đúng cái mà commit kia nhằm loại bỏ.
+
+## Đính chính 2026-10-05 (lần 13): `ModelProfileTracker` không có call site
+production nào, nên P3.3 và P3.5 chưa từng đo được gì
+
+**Các hàng.** `docs/roadmap/WIND_AGENT_V2.md:321` (P3.3) ghi `PARTIAL —
+IMPLEMENTED EMA`; `:323` (P3.5) ghi `PARTIAL — IMPLEMENTED counters`.
+
+**Trích dẫn thì đúng.** Đây là điểm cần nói trước, vì nó làm lỗi khó phát hiện
+hơn. Tôi đã mở `services/router/wind-model/src/routing/model_profile.rs` đúng
+những dải mà hai hàng trỏ tới: `:335-385` là `pub fn record(...)` với
+`ProfileRecord::new` và cập nhật EMA; `:105-116` và `:140-145` là `ModelOutcome`
+và hai bộ đếm mẫu; `:370-374` là nhánh `Success` tăng `tool_call_samples`. Trích
+dẫn không sai dòng nào. Nếu chỉ kiểm tra trích dẫn, hai hàng này sẽ đứng vững.
+
+**Hỏng nằm ở chỗ khác: không ai nạp số liệu vào.**
+
+    git grep -n "ProfileRecord" -- '*.rs'
+      → 14 hit, TẤT CẢ nằm trong model_profile.rs hoặc test của chính nó
+        (services/router/wind-model/tests/model_profile.rs)
+
+    git grep -n "ModelProfile" -- '*.rs'   (ngoài file đó)
+      → chỉ apps/desktop/src/settings.rs, và đó là một chuỗi TÊN model, không
+        phải tracker
+
+    git grep -n "impl ProfileStore" -- '*.rs'
+      → đúng MỘT kết quả: model_profile.rs:237, InMemoryProfileStore
+    git grep -n "SqliteProfileStore" -- '*.rs'
+      → 0 hit
+
+Nên `ModelProfileTracker` có **không call site production nào**. Một EMA chưa
+từng nhận `record()` không phải là một metric đã hiện thực; nó là một metric
+chưa có mẫu số. Cùng lớp đó với P2.3, mà `ci.yml:244` gắn nhãn validator là
+WA02.P4 — một hàng có trước P2.3 — nên catalog có sẵn là **trạng thái đầu**, không
+phải tiến độ.
+
+**Chưa sửa ở đây.** P3.1 đang được triển khai, và nó là nơi đúng để nối dây:
+làm tracker đọc từ raw event bền vững thì P3.3/P3.5 mới có thứ đứng sau. Ghi vào
+sổ này trước để khi P3.3/P3.5 được chấm, việc nâng trạng thái phải trả lời câu
+hỏi này chứ không phải câu hỏi "code còn đó không".
