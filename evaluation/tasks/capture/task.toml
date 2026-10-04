@@ -1,0 +1,26 @@
+# P1.2 grown evaluation task -- domain "capture", scenario S08.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA06-CAPTURE-01"
+title = "A recording either yields a complete artifact or an explicit failure"
+domain = "capture"
+gate = "T06"
+scenario = "S08"
+
+[fixture]
+crate = "wind-capture"
+oracle = "oracle.json"
+
+[inputs]
+surface = "capture"
+segments = 12
+
+[scenarios]
+recording = { interrupted = true, expected = "FLUSHED_AND_CLOSED" }
+
+[invariants]
+no_silent_truncation = true

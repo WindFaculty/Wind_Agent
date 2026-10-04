@@ -1,0 +1,26 @@
+# P1.2 grown evaluation task -- domain "adapter", scenario S09.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA01-ADAPTER-01"
+title = "An adapter declares a version range and honours the negotiated value"
+domain = "adapter"
+gate = "T06"
+scenario = "S09"
+
+[fixture]
+crate = "wind-adapters"
+oracle = "oracle.json"
+
+[inputs]
+adapter = "wind-integration-blender"
+negotiated_version = "2.1.0"
+
+[scenarios]
+version_out_of_range = { offered = "9.0.0", expected = "VERSION_REFUSED" }
+
+[invariants]
+negotiate_before_dispatch = true

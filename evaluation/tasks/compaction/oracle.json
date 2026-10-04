@@ -1,0 +1,13 @@
+{
+  "task_id": "WA10-COMPACTION-01",
+  "oracle_kind": "independent_verifier",
+  "compaction": {
+    "verdict": "COMPACTED",
+    "fits_budget": true,
+    "commitments_preserved": true
+  },
+  "notes": [
+    "Compression is judged by the budget it reaches, not by how much text it removed.",
+    "A commitment stated earlier in the turn survives compaction verbatim."
+  ]
+}

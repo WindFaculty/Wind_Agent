@@ -1,0 +1,26 @@
+# P1.2 grown evaluation task -- domain "tooling", scenario S09.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA01-TOOLING-01"
+title = "A mutating tool call is a dry run until the user says otherwise"
+domain = "tooling"
+gate = "T06"
+scenario = "S09"
+
+[fixture]
+crate = "wind-tooling"
+oracle = "oracle.json"
+
+[inputs]
+tool = "fs.write"
+schema_version = 3
+
+[scenarios]
+unvalidated_args = { missing = "path", expected = "ARGS_REJECTED" }
+
+[invariants]
+dry_run_by_default = true

@@ -1,0 +1,13 @@
+{
+  "task_id": "WA09-SANDBOX-01",
+  "oracle_kind": "independent_verifier",
+  "sandbox": {
+    "unavailable_verdict": "DENIED_FAIL_CLOSED",
+    "write_verdict": "DENIED_OUTSIDE_ROOT",
+    "hard_deny_when_unavailable": true
+  },
+  "notes": [
+    "A sandbox that cannot start is a denial, not a warning; there is no degraded open mode.",
+    "The invariant is named after the flag that enforces it so the two cannot drift apart."
+  ]
+}

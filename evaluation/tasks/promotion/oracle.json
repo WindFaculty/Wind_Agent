@@ -1,0 +1,13 @@
+{
+  "task_id": "WA09-PROMOTION-01",
+  "oracle_kind": "independent_verifier",
+  "promotion": {
+    "canary_verdict": "PROMOTED",
+    "rollback_verdict": "ROLLED_BACK",
+    "requires_sample": true
+  },
+  "notes": [
+    "A zero-sample canary is not a pass; the promotion is held rather than guessed.",
+    "A regression inside the window reverts to the previous artifact with no human in the loop."
+  ]
+}

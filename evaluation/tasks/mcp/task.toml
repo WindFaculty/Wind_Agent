@@ -1,0 +1,26 @@
+# P1.2 grown evaluation task -- domain "mcp", scenario S09.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA01-MCP-01"
+title = "A server is untrusted until its tool list is checked, not after"
+domain = "mcp"
+gate = "T06"
+scenario = "S09"
+
+[fixture]
+crate = "wind-integration-mcp"
+oracle = "oracle.json"
+
+[inputs]
+server = "wind-mcp-local"
+tool_list_digest = "sha256:8c3d0a71fe42"
+
+[scenarios]
+unknown_tool = { tool = "fs.delete_all", expected = "UNKNOWN_TOOL_REFUSED" }
+
+[invariants]
+server_untrusted_until_verified = true

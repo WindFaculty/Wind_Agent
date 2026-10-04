@@ -1,0 +1,26 @@
+# P1.2 grown evaluation task -- domain "isolation", scenario S12.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA09-ISOLATION-01"
+title = "Beta and stable share no mutable state and no path"
+domain = "isolation"
+gate = "T06"
+scenario = "S12"
+
+[fixture]
+crate = "wind-platform"
+oracle = "oracle.json"
+
+[inputs]
+beta_paths = ["D:/wind/beta", "D:/wind/beta-cache"]
+
+[scenarios]
+beta_write = { path = "D:/wind/beta/session.json", expected = "ISOLATED_OK" }
+stable_reads_beta = { path = "D:/wind/beta/session.json", expected = "NOT_VISIBLE" }
+
+[invariants]
+no_shared_mutable_state = true

@@ -1,0 +1,25 @@
+# P1.2 grown evaluation task -- domain "codeintel", scenario S06.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA06-CODEINTEL-01"
+title = "An index rebuilt from the same tree is byte-identical"
+domain = "codeintel"
+gate = "T06"
+scenario = "S06"
+
+[fixture]
+crate = "wind-code-intelligence"
+oracle = "oracle.json"
+
+[inputs]
+index_digest = "sha256:4d7e91a0c3b2"
+
+[scenarios]
+stale_symbol = { symbol = "wind_runtime::dispatch", expected = "REPORTED_STALE" }
+
+[invariants]
+deterministic_index = true

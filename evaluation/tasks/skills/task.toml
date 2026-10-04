@@ -9,10 +9,15 @@ gates = ["WA08-T02", "WA08-T04", "WA08-T06"]
 crate = "wind-skills"
 oracle = "oracle.json"
 
+# `expected` is a verdict CODE, spelled the way every other domain spells one
+# (memory: REVOKED/OUT_OF_SCOPE, evolution: REJECTED/REGRESSED, research: DENIED).
+# Each code names the `wind-skills` error variant it must map to; the mapping is
+# recorded on the oracle side so the two documents agree on identity, not on prose.
 [scenarios]
 generated_permission = { requested = "shell.exec", expected = "REQUIRES_USER_GRANT" }
 generated_denied = { requested = "trading.execute", expected = "DENIED" }
 missing_tool = { tool = "editor.mutate", expected = "MISSING_TOOL" }
+missing_skill = { skill = "editor", dependency = "ghost", expected = "MISSING_SKILL" }
 dependency_cycle = { skills = ["a", "b"], expected = "DEPENDENCY_CYCLE" }
 hash_mismatch = { subject = "repo.read", expected = "HASH_MISMATCH" }
 version_mismatch = { dependency = "leaf", required = "2.0.0", expected = "INCOMPATIBLE_VERSION" }
@@ -22,4 +27,8 @@ revoke_overrides_pins = true
 skill_never_widens_grant = true
 generated_executable = "awaiting-isolated-execution"
 resolver_result = "immutable_pins"
-dependency_path_in_error = true
+# Not every resolver error carries a path. `IncompatibleVersion` and
+# `HashMismatch` have no `path` field in wind-skills, so a blanket "true" here
+# would be a claim the crate cannot satisfy. The invariant is scoped to the
+# graph errors that do carry one.
+dependency_path_in_error = ["MISSING_TOOL", "MISSING_SKILL", "DEPENDENCY_CYCLE"]

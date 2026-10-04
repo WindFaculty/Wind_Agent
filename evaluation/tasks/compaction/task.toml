@@ -1,0 +1,27 @@
+# P1.2 grown evaluation task -- domain "compaction", scenario S16.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA10-COMPACTION-01"
+title = "Compaction shrinks a context without dropping a commitment"
+domain = "compaction"
+gate = "T04"
+scenario = "S16"
+
+[fixture]
+crate = "wind-context"
+oracle = "oracle.json"
+
+[inputs]
+budget = 8192
+tokens_before = 19400
+tokens_after = 7600
+
+[scenarios]
+over_budget = { expected = "COMPACTED" }
+
+[invariants]
+commitments_preserved = true

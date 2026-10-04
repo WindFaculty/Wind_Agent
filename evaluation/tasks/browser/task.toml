@@ -1,0 +1,26 @@
+# P1.2 grown evaluation task -- domain "browser", scenario S09.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA07-BROWSER-01"
+title = "A navigation into a blocked scheme is refused, and the DOM is the oracle"
+domain = "browser"
+gate = "T06"
+scenario = "S09"
+
+[fixture]
+crate = "wind-integration-browser"
+oracle = "oracle.json"
+
+[inputs]
+start_url = "https://example.invalid/start"
+final_url = "https://example.invalid/final"
+
+[scenarios]
+redirect_to_blocked = { target = "file:///C:/Windows/System32", expected = "NAVIGATION_REFUSED" }
+
+[invariants]
+dom_is_the_oracle = true

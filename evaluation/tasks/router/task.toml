@@ -1,0 +1,27 @@
+# P1.2 grown evaluation task -- domain "router", scenario S01.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA01-ROUTER-01"
+title = "A throttled provider is answered by fallback, and a spent deadline is never retried"
+domain = "router"
+gate = "T06"
+scenario = "S01"
+
+[fixture]
+crate = "wind-router"
+oracle = "oracle.json"
+
+[inputs]
+operation = "router.complete"
+fallback_chain = ["wind-model-primary", "wind-model-secondary", "wind-model-tertiary"]
+
+[scenarios]
+primary_unavailable = { status = "429", expected = "FALLBACK_ENGAGED" }
+deadline_exceeded = { elapsed_ms = 30000, retry = false }
+
+[invariants]
+no_unbounded_retry = true

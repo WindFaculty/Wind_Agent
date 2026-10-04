@@ -1,0 +1,13 @@
+{
+  "task_id": "WA01-KERNEL-01",
+  "oracle_kind": "independent_verifier",
+  "kernel": {
+    "illegal_op_verdict": "ILLEGAL_OP_REFUSED",
+    "isolation_level": "app-container",
+    "deterministic": true
+  },
+  "notes": [
+    "The refusal is structural: an out-of-range handle has no path through the syscall layer.",
+    "The same input list yields the same completion order on every run."
+  ]
+}

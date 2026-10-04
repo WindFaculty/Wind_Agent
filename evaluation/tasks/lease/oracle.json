@@ -1,0 +1,16 @@
+{
+  "task_id": "WA04-LEASE-01",
+  "oracle_kind": "independent_verifier",
+  "fencing": {
+    "token_must_increase": true,
+    "stale_worker": "WRITE_FENCED"
+  },
+  "lease": {
+    "expired_verdict": "LEASE_RELEASED",
+    "at_most_one_holder": true
+  },
+  "notes": [
+    "The token is compared at the store, not at the holder: a worker that lost the lease cannot tell.",
+    "The check is numeric and monotone; equal tokens do not pass."
+  ]
+}

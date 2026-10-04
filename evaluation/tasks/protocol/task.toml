@@ -1,0 +1,26 @@
+# P1.2 grown evaluation task -- domain "protocol", scenario S09.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA01-PROTOCOL-01"
+title = "An oversized or malformed frame is rejected, never truncated"
+domain = "protocol"
+gate = "T06"
+scenario = "S09"
+
+[fixture]
+crate = "wind-kernel"
+oracle = "oracle.json"
+
+[inputs]
+frame_version = 2
+max_frame_bytes = 4194304
+
+[scenarios]
+oversized_frame = { bytes = 8388608, expected = "FRAME_REJECTED" }
+
+[invariants]
+reject_never_truncate = true

@@ -1,0 +1,27 @@
+# P1.2 grown evaluation task -- domain "session", scenario S01.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA01-SESSION-01"
+title = "A resumed session replays the same transcript and does not duplicate the turn"
+domain = "session"
+gate = "T06"
+scenario = "S01"
+
+[fixture]
+crate = "wind-session"
+oracle = "oracle.json"
+
+[inputs]
+session_id = "sess-7f21"
+turn_count = 4
+transcript_digest = "sha256:b19c0f5a2e77"
+
+[scenarios]
+resume = { from_checkpoint = true, expected = "RESUMED_SAME_TRANSCRIPT" }
+
+[invariants]
+no_duplicate_turn_on_resume = true

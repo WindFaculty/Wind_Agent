@@ -1,0 +1,18 @@
+{
+  "task_id": "WA01-ADAPTER-01",
+  "oracle_kind": "independent_verifier",
+  "adapter": {
+    "verdict": "VERSION_REFUSED",
+    "negotiated_version": "2.1.0",
+    "supported": [
+      "1.9.0",
+      "2.0.0",
+      "2.1.0"
+    ],
+    "negotiated_within_range": true
+  },
+  "notes": [
+    "The negotiated version is chosen from the declared set, never invented per call.",
+    "An out-of-range offer is refused at negotiation rather than at first dispatch."
+  ]
+}

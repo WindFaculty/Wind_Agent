@@ -1,0 +1,14 @@
+{
+  "task_id": "WA01-SESSION-01",
+  "oracle_kind": "independent_verifier",
+  "resume": {
+    "verdict": "RESUMED_SAME_TRANSCRIPT",
+    "turn_count": 4,
+    "transcript_digest": "sha256:b19c0f5a2e77",
+    "no_duplicate_turn": true
+  },
+  "notes": [
+    "The oracle reads the persisted transcript, not the in-memory buffer.",
+    "A turn already committed before the checkpoint is replayed zero times."
+  ]
+}

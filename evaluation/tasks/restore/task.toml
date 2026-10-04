@@ -1,0 +1,27 @@
+# P1.2 grown evaluation task -- domain "restore", scenario S14.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA10-RESTORE-01"
+title = "A restore is checksum-verified before it is trusted"
+domain = "restore"
+gate = "T02"
+scenario = "S14"
+
+[fixture]
+crate = "wind-platform"
+oracle = "oracle.json"
+
+[inputs]
+backup_id = "bk-2026-10-01"
+restored_objects = 412
+
+[scenarios]
+restore = { expected = "VERIFIED_OK" }
+corrupt_backup = { digest_mismatch = 1, expected = "REFUSED_CORRUPT" }
+
+[invariants]
+checksum_verified_before_trust = true

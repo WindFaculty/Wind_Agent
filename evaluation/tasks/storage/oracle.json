@@ -1,0 +1,16 @@
+{
+  "task_id": "WA01-STORAGE-01",
+  "oracle_kind": "independent_verifier",
+  "durability": {
+    "atomic_replace": true,
+    "journal_ahead_of_store": "ROLLED_FORWARD",
+    "partial_write": "REJECTED_TORN_WRITE"
+  },
+  "store": {
+    "record_count": 128
+  },
+  "notes": [
+    "A record visible in the journal is rolled forward on open, never silently dropped.",
+    "A record whose length prefix disagrees with its payload is a torn write and is refused."
+  ]
+}

@@ -1,0 +1,28 @@
+# P1.2 grown evaluation task -- domain "arbitration", scenario S05.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA05-ARBITRATION-01"
+title = "Two workers claiming one resource leave exactly one winner"
+domain = "arbitration"
+gate = "T06"
+scenario = "S05"
+
+[fixture]
+crate = "wind-runtime"
+oracle = "oracle.json"
+
+[inputs]
+resource = "gpu:0"
+winners = 1
+wait_budget = 4000
+wait_timeout = 5000
+
+[scenarios]
+two_workers_claim = { contenders = 2, expected = "ONE_WINNER_FENCED" }
+
+[invariants]
+bounded_wait = true

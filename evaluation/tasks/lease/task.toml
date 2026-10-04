@@ -1,0 +1,28 @@
+# P1.2 grown evaluation task -- domain "lease", scenario S04.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA04-LEASE-01"
+title = "A stale worker is fenced by a strictly increasing token"
+domain = "lease"
+gate = "T06"
+scenario = "S04"
+
+[fixture]
+crate = "wind-runtime"
+oracle = "oracle.json"
+
+[inputs]
+lease_name = "wind/worker/slot-3"
+fencing_token_before = 41
+fencing_token_after = 42
+
+[scenarios]
+stale_worker = { token = 41, expected = "WRITE_FENCED" }
+lease_expired = { ttl_ms = 0, expected = "LEASE_RELEASED" }
+
+[invariants]
+at_most_one_holder = true

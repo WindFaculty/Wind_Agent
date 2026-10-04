@@ -1,0 +1,13 @@
+{
+  "task_id": "WA01-SDK-01",
+  "oracle_kind": "independent_verifier",
+  "contract": {
+    "version": "2026-05-01",
+    "version_mismatch_verdict": "HANDSHAKE_REFUSED",
+    "backward_compatible_minor": true
+  },
+  "notes": [
+    "A minor SDK bump keeps the contract; a contract bump is refused outright.",
+    "Refusal happens at handshake, so no partial session is ever established."
+  ]
+}

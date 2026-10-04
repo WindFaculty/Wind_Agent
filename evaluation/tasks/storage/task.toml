@@ -1,0 +1,27 @@
+# P1.2 grown evaluation task -- domain "storage", scenario S02.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA01-STORAGE-01"
+title = "A store is durable only where the journal and the record agree"
+domain = "storage"
+gate = "T06"
+scenario = "S02"
+
+[fixture]
+crate = "wind-platform"
+oracle = "oracle.json"
+
+[inputs]
+store = "wind_state"
+record_count = 128
+
+[scenarios]
+journal_ahead_of_store = { crash_after = "journal_fsync", expected = "ROLLED_FORWARD" }
+partial_write = { bytes_written = 0.5, expected = "REJECTED_TORN_WRITE" }
+
+[invariants]
+atomic_replace = true

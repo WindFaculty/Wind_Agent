@@ -1,0 +1,27 @@
+# P1.2 grown evaluation task -- domain "workspace", scenario S02.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA01-WORKSPACE-01"
+title = "A path escaping the root is refused before it is read"
+domain = "workspace"
+gate = "T06"
+scenario = "S02"
+
+[fixture]
+crate = "wind-workspace"
+oracle = "oracle.json"
+
+[inputs]
+root = "D:/wind/repo"
+workspace_digest = "sha256:2f8b41cd77a9"
+
+[scenarios]
+path_escape = { path = "../../.ssh/id_rsa", expected = "OUTSIDE_ROOT_REFUSED" }
+symlink_escape = { link = "vendor/out", target = "C:/other", expected = "OUTSIDE_ROOT_REFUSED" }
+
+[invariants]
+resolve_before_read = true

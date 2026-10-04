@@ -1,0 +1,27 @@
+# P1.2 grown evaluation task -- domain "sandbox", scenario S12.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA09-SANDBOX-01"
+title = "The sandbox fails closed when it is unavailable, never open"
+domain = "sandbox"
+gate = "T06"
+scenario = "S12"
+
+[fixture]
+crate = "sp01-sandbox"
+oracle = "oracle.json"
+
+[inputs]
+root = "D:/wind/repo"
+policy = "app-container"
+
+[scenarios]
+sandbox_unavailable = { reason = "STATUS_DLL_INIT_FAILED", expected = "DENIED_FAIL_CLOSED" }
+write_outside_root = { path = "D:/wind/other/secret.txt", expected = "DENIED_OUTSIDE_ROOT" }
+
+[invariants]
+hard_deny_sandbox_unavailable = true

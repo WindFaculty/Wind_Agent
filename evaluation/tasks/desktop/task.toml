@@ -1,0 +1,27 @@
+# P1.2 grown evaluation task -- domain "desktop", scenario S03.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA03-DESKTOP-01"
+title = "A crashed desktop session is recovered into exactly one live process"
+domain = "desktop"
+gate = "T06"
+scenario = "S03"
+
+[fixture]
+crate = "wind-desktop"
+oracle = "oracle.json"
+
+[inputs]
+surface = "desktop"
+crash_point = "post_commit_pre_response"
+
+[scenarios]
+crash_and_restart = { expected = "RECOVERED_SINGLE_PROCESS" }
+state_after_restart = { window = "main", expected = "STATE_RESTORED" }
+
+[invariants]
+single_live_process = true

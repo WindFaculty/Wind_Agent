@@ -1,0 +1,13 @@
+{
+  "task_id": "WA05-ARBITRATION-01",
+  "oracle_kind": "independent_verifier",
+  "arbitration": {
+    "verdict": "ONE_WINNER_FENCED",
+    "winners": 1,
+    "bounded_wait": true
+  },
+  "notes": [
+    "The loser is told it lost; it is not left waiting on a resource it cannot have.",
+    "The wait budget sits under the timeout so the loser is released before the deadline."
+  ]
+}

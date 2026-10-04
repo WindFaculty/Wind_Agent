@@ -1,0 +1,14 @@
+{
+  "task_id": "WA10-RESTORE-01",
+  "oracle_kind": "independent_verifier",
+  "restore": {
+    "verdict": "VERIFIED_OK",
+    "corrupt_backup_verdict": "REFUSED_CORRUPT",
+    "checksum_verified": true,
+    "objects": 412
+  },
+  "notes": [
+    "A partially corrupt backup restores nothing rather than most of something.",
+    "Verification precedes the first byte handed back to a caller."
+  ]
+}

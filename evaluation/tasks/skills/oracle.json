@@ -1,12 +1,38 @@
 {
   "task_id": "WA08-SKILLS-01",
   "oracle_kind": "independent_verifier",
-  "resolver_errors": {
-    "missing_tool": "carries_dependency_path",
-    "dependency_cycle": "carries_dependency_path",
-    "hash_mismatch": "carries_subject_hash",
-    "incompatible_version": "carries_required_available"
+  "resolver_failures": {
+    "unavailable_tool": {
+      "verdict": "MISSING_TOOL",
+      "skill_error_variant": "SkillError::MissingTool",
+      "carries": ["skill", "tool", "path"]
+    },
+    "absent_dependency": {
+      "verdict": "MISSING_SKILL",
+      "skill_error_variant": "SkillError::MissingSkill",
+      "carries": ["skill", "dependency", "path"]
+    },
+    "graph_cycle": {
+      "verdict": "DEPENDENCY_CYCLE",
+      "skill_error_variant": "SkillError::DependencyCycle",
+      "carries": ["path"]
+    },
+    "digest_disagreement": {
+      "verdict": "HASH_MISMATCH",
+      "skill_error_variant": "SkillError::HashMismatch",
+      "carries": ["subject", "expected", "actual"]
+    },
+    "version_disagreement": {
+      "verdict": "INCOMPATIBLE_VERSION",
+      "skill_error_variant": "SkillError::IncompatibleVersion",
+      "carries": ["skill", "dependency", "required", "available"]
+    }
   },
+  "resolver_failure_path_bearing": [
+    "MISSING_TOOL",
+    "MISSING_SKILL",
+    "DEPENDENCY_CYCLE"
+  ],
   "permission_policy": {
     "new_permission": "REQUIRES_USER_GRANT",
     "denied_permission": "DENIED",
@@ -16,7 +42,7 @@
   "staging": {
     "generated_code": "AWAITING_ISOLATED_EXECUTION",
     "clean_package": "VALIDATED_FOR_CURRENT_TOOLS",
-    "missing_tool": "BLOCKED"
+    "unavailable_tool": "BLOCKED"
   },
   "registry": {
     "downgrade": "must_use_rollback",
@@ -24,7 +50,8 @@
     "events": "append_only"
   },
   "notes": [
-    "A resolver failure always explains the dependency path.",
+    "A graph-traversal resolver failure always explains the dependency path; a digest or version disagreement does not, because wind-skills models those two errors without a path field. Claiming a path for every failure would be unsatisfiable against the crate.",
+    "MISSING_SKILL and MISSING_TOOL are distinct verdicts: a missing skill is not a missing system tool, and conflating them sends an operator after a tool that was never involved.",
     "A generated skill never widens the effective grant."
   ]
 }

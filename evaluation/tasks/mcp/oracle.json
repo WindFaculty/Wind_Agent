@@ -1,0 +1,13 @@
+{
+  "task_id": "WA01-MCP-01",
+  "oracle_kind": "independent_verifier",
+  "handshake": {
+    "tool_list_digest": "sha256:8c3d0a71fe42",
+    "unknown_tool_verdict": "UNKNOWN_TOOL_REFUSED",
+    "untrusted_until_verified": true
+  },
+  "notes": [
+    "A tool absent from the advertised list is refused even when the server offers it.",
+    "Advertising is a claim; the digest is what pins the claim to a known list."
+  ]
+}

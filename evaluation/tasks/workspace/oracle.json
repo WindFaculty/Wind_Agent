@@ -1,0 +1,15 @@
+{
+  "task_id": "WA01-WORKSPACE-01",
+  "oracle_kind": "independent_verifier",
+  "containment": {
+    "verdict": "OUTSIDE_ROOT_REFUSED",
+    "symlink_verdict": "OUTSIDE_ROOT_REFUSED"
+  },
+  "workspace": {
+    "digest": "sha256:2f8b41cd77a9"
+  },
+  "notes": [
+    "Containment is checked after symlink resolution, so a link cannot be used to step outside.",
+    "The refusal names the resolved path, not the requested one."
+  ]
+}

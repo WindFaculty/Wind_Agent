@@ -1,0 +1,14 @@
+{
+  "task_id": "WA09-UPGRADE-01",
+  "oracle_kind": "independent_verifier",
+  "upgrade": {
+    "from_version": "1.3.2",
+    "to_version": "1.4.0",
+    "health_check_fail_verdict": "ROLLED_BACK_TO_1.3.2",
+    "rollback_to_exact_previous": true
+  },
+  "notes": [
+    "Rollback restores the exact previous artifact, not a rebuild of it.",
+    "The post-upgrade health check runs before the new version is declared healthy."
+  ]
+}

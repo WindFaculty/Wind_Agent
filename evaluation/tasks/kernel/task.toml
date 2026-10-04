@@ -1,0 +1,26 @@
+# P1.2 grown evaluation task -- domain "kernel", scenario S09.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA01-KERNEL-01"
+title = "An illegal operation is refused by the kernel, not by luck"
+domain = "kernel"
+gate = "T06"
+scenario = "S09"
+
+[fixture]
+crate = "wind-kernel"
+oracle = "oracle.json"
+
+[inputs]
+operation = "kernel.invent_handle"
+isolation_level = "app-container"
+
+[scenarios]
+illegal_op = { expected = "ILLEGAL_OP_REFUSED" }
+
+[invariants]
+deterministic_scheduling = true

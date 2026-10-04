@@ -1,0 +1,26 @@
+# P1.2 grown evaluation task -- domain "sdk", scenario S09.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA01-SDK-01"
+title = "An integration SDK negotiates a contract version before it is usable"
+domain = "sdk"
+gate = "T06"
+scenario = "S09"
+
+[fixture]
+crate = "wind-integration-sdk"
+oracle = "oracle.json"
+
+[inputs]
+sdk_version = "1.4.0"
+contract_version = "2026-05-01"
+
+[scenarios]
+version_mismatch = { host_contract = "2026-01-01", expected = "HANDSHAKE_REFUSED" }
+
+[invariants]
+backward_compatible_minor = true

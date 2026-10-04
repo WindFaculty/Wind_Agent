@@ -1,0 +1,26 @@
+# P1.2 grown evaluation task -- domain "upgrade", scenario S13.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA09-UPGRADE-01"
+title = "An upgrade lands on the declared version or returns to the exact previous one"
+domain = "upgrade"
+gate = "T03"
+scenario = "S13"
+
+[fixture]
+crate = "wind-supervisor"
+oracle = "oracle.json"
+
+[inputs]
+from_version = "1.3.2"
+to_version = "1.4.0"
+
+[scenarios]
+health_check_fails = { check = "router.roundtrip", expected = "ROLLED_BACK_TO_1.3.2" }
+
+[invariants]
+rollback_to_exact_previous = true

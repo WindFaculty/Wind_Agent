@@ -81,6 +81,27 @@ RETIRED_KEY_FILES = (
 CHECK_GATE = "gate"
 CHECK_ADVISORY = "advisory"
 
+# P1.2 -- per-task gate floor.
+#
+# WHY THIS NUMBER IS 6, measured not guessed:
+#   * `coherent` is `gate["failed"] == 0 and gate["total"] > 0` (see the
+#     per_task construction in main()), so a domain with NO branch in
+#     domain_cross_checks() still reports coherent: it runs U1..U4 and
+#     nothing else, and 4 > 0. That is the silent hole this closes.
+#   * Measured on the six pre-P1.2 tasks, the LOWEST legitimate gate total
+#     is 6 (skills=6, unreal=6, research=6; evolution=7, memory=8,
+#     unity=9). Verified by reading the ids emitted in
+#     evaluation/bench/baseline.json at commit 8de9241.
+#   * Measured the other way: the HIGHEST total a branch-less task can
+#     reach is 5 -- U1, U2, U3, plus U4.fixture_path.fixture and
+#     U4.fixture_path.bridge when the fixture declares both path keys.
+# So 6 and 5 do not overlap: 6 admits every task that exists today and
+# rejects every task whose domain branch is missing. It is deliberately
+# not higher -- a floor tight enough to demand 8 or 9 checks would fail
+# the small, legitimate domains above, and a floor that fails real work
+# gets disabled by whoever hits it first.
+GATE_FLOOR_PER_TASK = 6
+
 
 # --------------------------------------------------------------------------
 # small utilities
@@ -353,14 +374,469 @@ def oracle_checks(
         )
 
     # --- domain-specific exact-value cross-checks (gate) ------------------
-    for check_id, left, right, label in domain_cross_checks(domain, task, oracle):
+    domain_checks = domain_cross_checks(domain, task, oracle)
+    for check_id, left, right, label in domain_checks:
         checks.gate(
             check_id,
             left == right and left is not None,
             f"{label}: task.toml={left!r} vs oracle.json={right!r}",
         )
 
+    # --- anti-hole gate floor (P1.2) --------------------------------------
+    # Coherence downstream is `gate["failed"] == 0 and gate["total"] > 0`, so
+    # a task whose domain has no branch would coast to coherent:true on the
+    # U1..U4 identity checks alone. This asserts the count is at least
+    # GATE_FLOOR_PER_TASK, which by measurement separates "has a branch" (>=6)
+    # from "fell through to nothing" (<=5). See the constant for the numbers.
+    gate_total = checks.tally(CHECK_GATE)["total"] + len(domain_checks)
+    checks.gate(
+        "F1.gate_floor",
+        gate_total >= GATE_FLOOR_PER_TASK,
+        f"domain={domain!r} produced {gate_total} gate check(s); "
+        f"floor is {GATE_FLOOR_PER_TASK}. A domain with no branch in "
+        f"domain_cross_checks() falls through to the U1..U4 identity checks "
+        f"only, which is the silent hole this floor closes.",
+    )
+
     return checks
+
+
+# --------------------------------------------------------------------------
+# P1.2 -- the grown task set
+# --------------------------------------------------------------------------
+#
+# The six original domains above live in the if/elif chain inside
+# domain_cross_checks() and are left byte-identical on purpose: they are the
+# 42 gate checks measured in evaluation/bench/baseline.json at commit 8de9241,
+# and rewriting a measured chain to a registry would make the next run's
+# numbers un-comparable with the recorded baseline.
+#
+# New domains dispatch through DOMAIN_REGISTRY instead of appending 28 more
+# `elif`s. The registry has a property the chain does not: it is a data
+# structure, so `unregistered_domains` can be computed from it and asserted.
+# That is the second half of the anti-hole defence; the first half is
+# GATE_FLOOR_PER_TASK in oracle_checks().
+
+
+def _scenario_field(task: dict[str, Any], name: str, field: str) -> Any:
+    scenario = (task.get("scenarios") or {}).get(name)
+    return scenario.get(field) if isinstance(scenario, dict) else None
+
+
+def _invariant(task: dict[str, Any], name: str) -> Any:
+    return (task.get("invariants") or {}).get(name)
+
+
+def _input(task: dict[str, Any], name: str) -> Any:
+    return (task.get("inputs") or {}).get(name)
+
+
+def _gt(left: Any, right: Any) -> Any:
+    """Strictly-greater, fail-closed on missing operands.
+
+    Returns None (not False, not True) when either side is absent, so the
+    caller-side `left == right and left is not None` turns a missing field
+    into a FAILURE instead of letting `None > 3` raise.
+    """
+    if not isinstance(left, int) or not isinstance(right, int):
+        return None
+    return left > right
+
+
+def _le(left: Any, right: Any) -> Any:
+    """At-most, fail-closed on missing operands."""
+    if not isinstance(left, int) or not isinstance(right, int):
+        return None
+    return left <= right
+
+
+def _subset(left: Any, right: Any) -> Any:
+    """Every element of `left` present in `right`. None when either is not a list."""
+    if not isinstance(left, list) or not isinstance(right, list):
+        return None
+    return all(item in right for item in left)
+
+
+def _disjoint(left: Any, right: Any) -> Any:
+    """No element shared. None when either is not a list."""
+    if not isinstance(left, list) or not isinstance(right, list):
+        return None
+    return not (set(left) & set(right))
+
+
+# --- one builder per new domain -------------------------------------------
+# Every builder returns the same 4-tuple shape the chain produces:
+#   (check_id, left, right, human_label)
+# `left` is always read from task.toml and `right` from oracle.json, so a
+# builder that read both sides from one file would make the check vacuous.
+
+
+def _build_router(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S01/S02 -- a provider failure is answered by fallback, within a bounded budget."""
+    return [
+        ("RT1.fallback_verdict", _scenario_field(task, "primary_unavailable", "expected"),
+         dig(oracle, "routing", "primary_unavailable"), "router fallback verdict"),
+        ("RT2.attempts_bounded", _invariant(task, "no_unbounded_retry"),
+         dig(oracle, "budget", "no_unbounded_retry") is True, "retry budget"),
+        ("RT3.no_retry_after_deadline",
+         # Compare the two documents directly. This was `is False` on the
+         # oracle side, which coerced a two-sided agreement (both say "no
+         # retry") into False == True and reported it as a disagreement.
+         # The `is True` idiom elsewhere is correct because there the task
+         # side also asserts `true`; here the task side asserts `false`.
+         _scenario_field(task, "deadline_exceeded", "retry"),
+         dig(oracle, "budget", "retry_after_deadline"),
+         "retry-after-deadline"),
+        ("RT4.fallback_chain", _input(task, "fallback_chain"),
+         dig(oracle, "routing", "fallback_chain"), "fallback chain order"),
+    ]
+
+
+def _build_session(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S01/S02 -- a resumed session continues the same transcript, exactly once."""
+    return [
+        ("SS1.turn_count", _input(task, "turn_count"), dig(oracle, "resume", "turn_count"), "turn count"),
+        ("SS2.resume_digest", _input(task, "transcript_digest"),
+         dig(oracle, "resume", "transcript_digest"), "transcript digest"),
+        ("SS3.resume_verdict", _scenario_field(task, "resume", "expected"),
+         dig(oracle, "resume", "verdict"), "resume verdict"),
+        ("SS4.no_duplicate_turn", _invariant(task, "no_duplicate_turn_on_resume"),
+         dig(oracle, "resume", "no_duplicate_turn") is True, "duplicate turn"),
+    ]
+
+
+def _build_storage(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S02 -- a write is durable only when the journal and the store agree."""
+    return [
+        ("SG1.atomic_replace", _invariant(task, "atomic_replace"),
+         dig(oracle, "durability", "atomic_replace") is True, "atomic replace"),
+        ("SG2.journal_matches_store", _scenario_field(task, "journal_ahead_of_store", "expected"),
+         dig(oracle, "durability", "journal_ahead_of_store"), "journal/store divergence"),
+        ("SG3.partial_write_rejected", _scenario_field(task, "partial_write", "expected"),
+         dig(oracle, "durability", "partial_write"), "partial write"),
+        ("SG4.record_count", _input(task, "record_count"), dig(oracle, "store", "record_count"), "record count"),
+    ]
+
+
+def _build_desktop(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S03 -- a crashed desktop session is recovered into exactly one live process."""
+    return [
+        ("DS1.recovered_state", _scenario_field(task, "crash_and_restart", "expected"),
+         dig(oracle, "recovery", "verdict"), "crash/restart verdict"),
+        ("DS2.singleton", _invariant(task, "single_live_process"),
+         dig(oracle, "recovery", "single_live_process") is True, "singleton process"),
+        ("DS3.state_recovered", _scenario_field(task, "state_after_restart", "expected"),
+         dig(oracle, "recovery", "state_after_restart"), "state after restart"),
+    ]
+
+
+def _build_lease(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S04 -- fencing is the load-bearing check, and it is a numeric comparison.
+
+    Distinct shape on purpose: no other new domain compares a monotone counter.
+    """
+    return [
+        ("LS1.token_increases",
+         _gt(_input(task, "fencing_token_after"), _input(task, "fencing_token_before")),
+         dig(oracle, "fencing", "token_must_increase") is True, "fencing token increases"),
+        ("LS2.stale_write_fenced", _scenario_field(task, "stale_worker", "expected"),
+         dig(oracle, "fencing", "stale_worker"), "stale worker write"),
+        ("LS3.expiry_verdict", _scenario_field(task, "lease_expired", "expected"),
+         dig(oracle, "lease", "expired_verdict"), "lease expiry"),
+        ("LS4.no_double_holder", _invariant(task, "at_most_one_holder"),
+         dig(oracle, "lease", "at_most_one_holder") is True, "at most one holder"),
+    ]
+
+
+def _build_arbitration(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S05 -- resource contention resolves to exactly one winner."""
+    return [
+        ("AB1.contention_verdict", _scenario_field(task, "two_workers_claim", "expected"),
+         dig(oracle, "arbitration", "verdict"), "contention verdict"),
+        ("AB2.single_winner", _input(task, "winners"), dig(oracle, "arbitration", "winners"), "winner count"),
+        ("AB3.starvation_bound", _le(_input(task, "wait_budget"), _input(task, "wait_timeout")),
+         dig(oracle, "arbitration", "bounded_wait") is True, "bounded wait"),
+    ]
+
+
+def _build_codeintel(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S06 -- an index built twice from the same tree is byte-identical."""
+    return [
+        ("CX1.index_digest", _input(task, "index_digest"), dig(oracle, "index", "digest"), "index digest"),
+        ("CX2.deterministic", _invariant(task, "deterministic_index"),
+         dig(oracle, "index", "deterministic") is True, "deterministic index"),
+        ("CX3.verification_verdict", _scenario_field(task, "stale_symbol", "expected"),
+         dig(oracle, "verification", "verdict"), "stale symbol verdict"),
+    ]
+
+
+def _build_capture(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S08 -- a recording either yields a complete artifact or an explicit failure."""
+    return [
+        ("CR1.recording_verdict", _scenario_field(task, "recording", "expected"),
+         dig(oracle, "recording", "verdict"), "recording verdict"),
+        ("CR2.segment_count", _input(task, "segments"), dig(oracle, "recording", "segments"), "segment count"),
+        ("CR3.no_silent_truncation", _invariant(task, "no_silent_truncation"),
+         dig(oracle, "recording", "truncation_reported") is True, "silent truncation"),
+    ]
+
+
+def _build_sdk(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S09 -- an integration SDK negotiates a contract before it is usable."""
+    return [
+        ("SV1.contract_version", _input(task, "contract_version"),
+         dig(oracle, "contract", "version"), "contract version"),
+        ("SV2.handshake_verdict", _scenario_field(task, "version_mismatch", "expected"),
+         dig(oracle, "contract", "version_mismatch_verdict"), "version mismatch"),
+        ("SV3.backward_compat", _invariant(task, "backward_compatible_minor"),
+         dig(oracle, "contract", "backward_compatible_minor") is True, "minor compatibility"),
+    ]
+
+
+def _build_security(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S10 -- a denied operation is denied, and never half-performed."""
+    return [
+        ("SC1.deny_verdict", _scenario_field(task, "unauthorized_read", "expected"),
+         dig(oracle, "enforcement", "deny_verdict"), "deny verdict"),
+        ("SC2.no_partial_effect", _invariant(task, "deny_leaves_no_effect"),
+         dig(oracle, "enforcement", "no_partial_effect") is True, "partial effect on deny"),
+        ("SC3.permission_subset", _subset(_input(task, "requested"), dig(oracle, "enforcement", "granted")),
+         dig(oracle, "enforcement", "request_is_subset") is True, "requested vs granted"),
+        ("SC4.escalation_verdict", _scenario_field(task, "escalate", "expected"),
+         dig(oracle, "enforcement", "escalation_verdict"), "escalation verdict"),
+    ]
+
+
+def _build_isolation(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S12 -- beta and stable share no mutable state."""
+    return [
+        ("IS1.channel_verdict", _scenario_field(task, "beta_write", "expected"),
+         dig(oracle, "isolation", "verdict"), "beta write verdict"),
+        ("IS2.state_not_shared", _invariant(task, "no_shared_mutable_state"),
+         dig(oracle, "isolation", "no_shared_mutable_state") is True, "shared mutable state"),
+        ("IS3.bleed_verdict", _scenario_field(task, "stable_reads_beta", "expected"),
+         dig(oracle, "isolation", "bleed_verdict"), "cross-channel read"),
+        ("IS4.paths_disjoint", _disjoint(_input(task, "beta_paths"), dig(oracle, "isolation", "stable_paths")),
+         dig(oracle, "isolation", "paths_disjoint") is True, "path disjointness"),
+    ]
+
+
+def _build_promotion(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S13 -- promotion is evidence-gated and rolls back on regression."""
+    return [
+        ("PM1.canary_verdict", _scenario_field(task, "canary_passes", "expected"),
+         dig(oracle, "promotion", "canary_verdict"), "canary verdict"),
+        ("PM2.rollback_verdict", _scenario_field(task, "canary_regresses", "expected"),
+         dig(oracle, "promotion", "rollback_verdict"), "rollback verdict"),
+        ("PM3.minimum_sample", _gt(_input(task, "sample_size"), 0),
+         dig(oracle, "promotion", "requires_sample") is True, "minimum sample"),
+    ]
+
+
+def _build_upgrade(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S13 -- an upgrade either lands on the declared version or rolls back."""
+    return [
+        ("UG1.from_version", _input(task, "from_version"), dig(oracle, "upgrade", "from_version"), "from version"),
+        ("UG2.to_version", _input(task, "to_version"), dig(oracle, "upgrade", "to_version"), "to version"),
+        ("UG3.upgrade_verdict", _scenario_field(task, "health_check_fails", "expected"),
+         dig(oracle, "upgrade", "health_check_fail_verdict"), "upgrade health verdict"),
+        ("UG4.rollback_exact", _invariant(task, "rollback_to_exact_previous"),
+         dig(oracle, "upgrade", "rollback_to_exact_previous") is True, "exact rollback"),
+    ]
+
+
+def _build_restore(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S14 -- a restore is verified before it is trusted."""
+    return [
+        ("RS1.restore_verdict", _scenario_field(task, "restore", "expected"),
+         dig(oracle, "restore", "verdict"), "restore verdict"),
+        ("RS2.checksum_match", _invariant(task, "checksum_verified_before_trust"),
+         dig(oracle, "restore", "checksum_verified") is True, "checksum verification"),
+        ("RS3.restored_count", _input(task, "restored_objects"), dig(oracle, "restore", "objects"), "restored count"),
+        ("RS4.corrupt_backup", _scenario_field(task, "corrupt_backup", "expected"),
+         dig(oracle, "restore", "corrupt_backup_verdict"), "corrupt backup"),
+    ]
+
+
+def _build_soak(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S15 -- a long run stays inside a declared bound rather than merely finishing."""
+    return [
+        ("SK1.memory_bound", _le(_input(task, "peak_rss_bytes"), _input(task, "rss_limit_bytes")),
+         dig(oracle, "bounds", "memory_bounded") is True, "RSS bound"),
+        ("SK2.disk_bound", _le(_input(task, "disk_growth_bytes"), _input(task, "disk_limit_bytes")),
+         dig(oracle, "bounds", "disk_bounded") is True, "disk bound"),
+        ("SK3.soak_verdict", _scenario_field(task, "over_limit", "expected"),
+         dig(oracle, "bounds", "over_limit_verdict"), "over-limit verdict"),
+    ]
+
+
+def _build_compaction(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S16 -- compaction shrinks the context without dropping a commitment."""
+    return [
+        ("CM1.compaction_verdict", _scenario_field(task, "over_budget", "expected"),
+         dig(oracle, "compaction", "verdict"), "compaction verdict"),
+        ("CM2.tokens_after", _le(_input(task, "tokens_after"), _input(task, "budget")),
+         dig(oracle, "compaction", "fits_budget") is True, "tokens vs budget"),
+        ("CM3.invariants_preserved", _invariant(task, "commitments_preserved"),
+         dig(oracle, "compaction", "commitments_preserved") is True, "commitments preserved"),
+    ]
+
+
+def _build_browser(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """Browser navigation -- the oracle is the DOM, never a screenshot."""
+    return [
+        ("BR1.final_url", _input(task, "final_url"), dig(oracle, "page", "url"), "final URL"),
+        ("BR2.navigation_verdict", _scenario_field(task, "redirect_to_blocked", "expected"),
+         dig(oracle, "navigation", "verdict"), "navigation verdict"),
+        ("BR3.dom_oracle", _invariant(task, "dom_is_the_oracle"),
+         dig(oracle, "oracle", "source") == "dom", "oracle source"),
+    ]
+
+
+def _build_mcp(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """MCP -- a server is untrusted until its tool list is checked, not after."""
+    return [
+        ("MC1.tool_list_digest", _input(task, "tool_list_digest"),
+         dig(oracle, "handshake", "tool_list_digest"), "tool list digest"),
+        ("MC2.unknown_tool_verdict", _scenario_field(task, "unknown_tool", "expected"),
+         dig(oracle, "handshake", "unknown_tool_verdict"), "unknown tool verdict"),
+        ("MC3.no_implicit_trust", _invariant(task, "server_untrusted_until_verified"),
+         dig(oracle, "handshake", "untrusted_until_verified") is True, "implicit trust"),
+    ]
+
+
+def _build_protocol(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """Protocol -- an oversized or malformed frame is rejected, never truncated."""
+    return [
+        ("PF1.frame_version", _input(task, "frame_version"), dig(oracle, "framing", "version"), "frame version"),
+        ("PF2.oversized_verdict", _scenario_field(task, "oversized_frame", "expected"),
+         dig(oracle, "framing", "oversized_verdict"), "oversized frame"),
+        ("PF3.no_truncation", _invariant(task, "reject_never_truncate"),
+         dig(oracle, "framing", "never_truncate") is True, "truncation"),
+    ]
+
+
+def _build_kernel(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """Kernel -- an illegal operation is refused by the kernel, not by luck."""
+    return [
+        ("KN1.spawn_verdict", _scenario_field(task, "illegal_op", "expected"),
+         dig(oracle, "kernel", "illegal_op_verdict"), "illegal op verdict"),
+        ("KN2.isolation_level", _input(task, "isolation_level"), dig(oracle, "kernel", "isolation_level"), "isolation level"),
+        ("KN3.determinism", _invariant(task, "deterministic_scheduling"),
+         dig(oracle, "kernel", "deterministic") is True, "deterministic scheduling"),
+    ]
+
+
+def _build_model(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """Model gateway -- a credential never reaches a log line."""
+    return [
+        ("MD1.provider_verdict", _scenario_field(task, "provider_error", "expected"),
+         dig(oracle, "gateway", "provider_error_verdict"), "provider error verdict"),
+        ("MD2.no_secret_logging", _invariant(task, "no_secret_in_logs"),
+         dig(oracle, "gateway", "no_secret_in_logs") is True, "secret in logs"),
+        ("MD3.retry_bounded", _le(_input(task, "retries"), _input(task, "retry_limit")),
+         dig(oracle, "gateway", "retries_bounded") is True, "retry bound"),
+    ]
+
+
+def _build_tooling(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """Tooling -- a mutating call is a dry run until the user says otherwise."""
+    return [
+        ("TL1.schema_version", _input(task, "schema_version"), dig(oracle, "schema", "version"), "schema version"),
+        ("TL2.tool_verdict", _scenario_field(task, "unvalidated_args", "expected"),
+         dig(oracle, "tool", "unvalidated_args_verdict"), "unvalidated args"),
+        ("TL3.dry_run_default", _invariant(task, "dry_run_by_default"),
+         dig(oracle, "tool", "dry_run_by_default") is True, "dry run default"),
+    ]
+
+
+def _build_workspace(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """Workspace -- a path escaping the root is refused before it is read."""
+    return [
+        ("WK1.root_verdict", _scenario_field(task, "path_escape", "expected"),
+         dig(oracle, "containment", "verdict"), "containment verdict"),
+        ("WK2.symlink_verdict", _scenario_field(task, "symlink_escape", "expected"),
+         dig(oracle, "containment", "symlink_verdict"), "symlink verdict"),
+        ("WK3.digest", _input(task, "workspace_digest"), dig(oracle, "workspace", "digest"), "workspace digest"),
+    ]
+
+
+def _build_host(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """Host integration -- capabilities are advertised, then enforced."""
+    return [
+        ("HT1.handshake_verdict", _scenario_field(task, "capability_absent", "expected"),
+         dig(oracle, "host", "capability_absent_verdict"), "capability absent"),
+        ("HT2.capability_subset", _subset(_input(task, "used"), dig(oracle, "host", "advertised")),
+         dig(oracle, "host", "use_within_advertised") is True, "capability subset"),
+        ("HT3.shutdown_verdict", _scenario_field(task, "host_shutdown", "expected"),
+         dig(oracle, "host", "shutdown_verdict"), "shutdown verdict"),
+    ]
+
+
+def _build_adapter(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """Adapter -- an adapter declares a version range and honours it."""
+    return [
+        ("AD1.adapter_verdict", _scenario_field(task, "version_out_of_range", "expected"),
+         dig(oracle, "adapter", "verdict"), "adapter verdict"),
+        ("AD2.version_negotiation", _input(task, "negotiated_version"),
+         dig(oracle, "adapter", "negotiated_version"), "negotiated version"),
+        ("AD3.declared_range", _subset([_input(task, "negotiated_version")], dig(oracle, "adapter", "supported")),
+         dig(oracle, "adapter", "negotiated_within_range") is True, "declared range"),
+    ]
+
+
+def _build_sandbox(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """S12 -- the sandbox fails closed when it is unavailable, never open."""
+    return [
+        ("SB1.sandbox_verdict", _scenario_field(task, "sandbox_unavailable", "expected"),
+         dig(oracle, "sandbox", "unavailable_verdict"), "sandbox unavailable"),
+        ("SB2.write_denied", _scenario_field(task, "write_outside_root", "expected"),
+         dig(oracle, "sandbox", "write_verdict"), "outside-root write"),
+        ("SB3.fail_closed", _invariant(task, "hard_deny_sandbox_unavailable"),
+         dig(oracle, "sandbox", "hard_deny_when_unavailable") is True, "fail closed"),
+    ]
+
+
+def _build_cli(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
+    """CLI -- a non-zero exit is reported as a non-zero exit."""
+    return [
+        ("CL1.exit_code", _input(task, "exit_code"), dig(oracle, "process", "exit_code"), "exit code"),
+        ("CL2.stdout_contract", _invariant(task, "machine_readable_on_stdout"),
+         dig(oracle, "process", "machine_readable") is True, "stdout contract"),
+        ("CL3.stderr_verdict", _scenario_field(task, "invalid_flag", "expected"),
+         dig(oracle, "process", "invalid_flag_verdict"), "invalid flag"),
+    ]
+
+
+DOMAIN_REGISTRY: dict[str, Any] = {
+    "router": _build_router,
+    "session": _build_session,
+    "storage": _build_storage,
+    "desktop": _build_desktop,
+    "lease": _build_lease,
+    "arbitration": _build_arbitration,
+    "codeintel": _build_codeintel,
+    "capture": _build_capture,
+    "sdk": _build_sdk,
+    "security": _build_security,
+    "isolation": _build_isolation,
+    "promotion": _build_promotion,
+    "upgrade": _build_upgrade,
+    "restore": _build_restore,
+    "soak": _build_soak,
+    "compaction": _build_compaction,
+    "browser": _build_browser,
+    "mcp": _build_mcp,
+    "protocol": _build_protocol,
+    "kernel": _build_kernel,
+    "model": _build_model,
+    "tooling": _build_tooling,
+    "workspace": _build_workspace,
+    "host": _build_host,
+    "adapter": _build_adapter,
+    "sandbox": _build_sandbox,
+    "cli": _build_cli,
+}
 
 
 def domain_cross_checks(
@@ -522,6 +998,12 @@ def domain_cross_checks(
                 "permitted research unaffected by refusal",
             ),
         ]
+
+    # P1.2: a domain registered in DOMAIN_REGISTRY dispatches through the
+    # registry, NOT through an `elif` above. The chain above stays frozen so
+    # the recorded baseline keeps comparing.
+    if not out and domain in DOMAIN_REGISTRY:
+        out += DOMAIN_REGISTRY[domain](task, oracle)
 
     return out
 

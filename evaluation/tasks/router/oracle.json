@@ -1,0 +1,20 @@
+{
+  "task_id": "WA01-ROUTER-01",
+  "oracle_kind": "independent_verifier",
+  "routing": {
+    "primary_unavailable": "FALLBACK_ENGAGED",
+    "fallback_chain": [
+      "wind-model-primary",
+      "wind-model-secondary",
+      "wind-model-tertiary"
+    ]
+  },
+  "budget": {
+    "no_unbounded_retry": true,
+    "retry_after_deadline": false
+  },
+  "notes": [
+    "A 429 is an upstream throttle, not a router fault; it consumes one chain position.",
+    "Once the logical deadline is spent the request returns to the caller and is not retried."
+  ]
+}

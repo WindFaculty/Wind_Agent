@@ -1,0 +1,26 @@
+# P1.2 grown evaluation task -- domain "cli", scenario S09.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA01-CLI-01"
+title = "A non-zero exit is reported as a non-zero exit"
+domain = "cli"
+gate = "T06"
+scenario = "S09"
+
+[fixture]
+crate = "wind-cli"
+oracle = "oracle.json"
+
+[inputs]
+command = "wind task list"
+exit_code = 2
+
+[scenarios]
+invalid_flag = { flag = "--nope", expected = "USAGE_ERROR_EXIT_2" }
+
+[invariants]
+machine_readable_on_stdout = true

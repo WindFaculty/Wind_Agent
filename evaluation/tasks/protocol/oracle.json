@@ -1,0 +1,13 @@
+{
+  "task_id": "WA01-PROTOCOL-01",
+  "oracle_kind": "independent_verifier",
+  "framing": {
+    "version": 2,
+    "oversized_verdict": "FRAME_REJECTED",
+    "never_truncate": true
+  },
+  "notes": [
+    "A frame over the limit is refused whole; a partially read frame would be a corrupt message.",
+    "The version travels in the frame so a peer mismatch is detected before the payload."
+  ]
+}

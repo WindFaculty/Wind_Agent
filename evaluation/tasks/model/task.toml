@@ -1,0 +1,26 @@
+# P1.2 grown evaluation task -- domain "model", scenario S01.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA01-MODEL-01"
+title = "A provider failure falls back, and a credential never reaches a log line"
+domain = "model"
+gate = "T06"
+scenario = "S01"
+
+[fixture]
+crate = "wind-model"
+oracle = "oracle.json"
+
+[inputs]
+retries = 2
+retry_limit = 3
+
+[scenarios]
+provider_error = { status = "503", expected = "PROVIDER_ERROR_RETRYABLE" }
+
+[invariants]
+no_secret_in_logs = true

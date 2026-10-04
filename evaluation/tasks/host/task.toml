@@ -1,0 +1,27 @@
+# P1.2 grown evaluation task -- domain "host", scenario S09.
+#
+# task.toml and oracle.json are authored independently. This file states what
+# is asked; oracle.json states what an independent verifier would observe.
+# Neither is generated from the other -- that independence is the only reason
+# the coherence cross-check has teeth.
+schema_version = 1
+task_id = "WA01-HOST-01"
+title = "A host capability is advertised, then enforced at the boundary"
+domain = "host"
+gate = "T06"
+scenario = "S09"
+
+[fixture]
+crate = "wind-integration-host"
+oracle = "oracle.json"
+
+[inputs]
+used = ["window.create", "clipboard.write"]
+advertised = ["window.create", "clipboard.write", "window.close"]
+
+[scenarios]
+capability_absent = { capability = "shell.raw_exec", expected = "CAPABILITY_ABSENT_REFUSED" }
+host_shutdown = { grace_ms = 2000, expected = "CLEAN_DISCONNECT" }
+
+[invariants]
+enforce_after_advertise = true

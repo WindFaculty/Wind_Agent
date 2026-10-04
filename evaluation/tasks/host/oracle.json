@@ -1,0 +1,18 @@
+{
+  "task_id": "WA01-HOST-01",
+  "oracle_kind": "independent_verifier",
+  "host": {
+    "capability_absent_verdict": "CAPABILITY_ABSENT_REFUSED",
+    "use_within_advertised": true,
+    "shutdown_verdict": "CLEAN_DISCONNECT",
+    "advertised": [
+      "window.create",
+      "clipboard.write",
+      "window.close"
+    ]
+  },
+  "notes": [
+    "Use is checked against the advertised set at call time, not only at handshake.",
+    "Shutdown drains in-flight work within the grace window rather than severing it."
+  ]
+}

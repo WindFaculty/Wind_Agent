@@ -1,0 +1,18 @@
+{
+  "task_id": "WA08-SECURITY-01",
+  "oracle_kind": "independent_verifier",
+  "enforcement": {
+    "deny_verdict": "DENIED",
+    "escalation_verdict": "DENIED",
+    "no_partial_effect": true,
+    "granted": [
+      "fs.read",
+      "proc.spawn"
+    ],
+    "request_is_subset": true
+  },
+  "notes": [
+    "A deny returns before the resource is opened, so there is no half-performed read.",
+    "Escalating from an app grant to a system grant is refused regardless of the first grant."
+  ]
+}
