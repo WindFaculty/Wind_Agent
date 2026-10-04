@@ -6,7 +6,7 @@
     "deterministic": true
   },
   "verification": {
-    "verdict": "REPORTED_STALE"
+    "verdict": "RevalidationOutcome::Stale"
   },
   "notes": [
     "Digest equality across two builds is what makes an index quotable in a report.",

@@ -20,7 +20,7 @@ operation = "kernel.invent_handle"
 isolation_level = "app-container"
 
 [scenarios]
-illegal_op = { expected = "ILLEGAL_OP_REFUSED" }
+illegal_op = { expected = "IdError::BadPrefix" }
 
 [invariants]
 deterministic_scheduling = true

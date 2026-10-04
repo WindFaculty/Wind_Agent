@@ -6,7 +6,7 @@
 # the coherence cross-check has teeth.
 schema_version = 1
 task_id = "WA03-DESKTOP-01"
-title = "A crashed desktop session is recovered into exactly one live process"
+title = "A desktop window reopening across a host restart is told to resnapshot, not to keep folding the old event tail"
 domain = "desktop"
 gate = "T06"
 scenario = "S03"
@@ -20,8 +20,8 @@ surface = "desktop"
 crash_point = "post_commit_pre_response"
 
 [scenarios]
-crash_and_restart = { expected = "RECOVERED_SINGLE_PROCESS" }
-state_after_restart = { window = "main", expected = "STATE_RESTORED" }
+crash_and_restart = { expected = "ResyncOutcome::ResnapshotRequired" }
+state_after_restart = { window = "main", expected = "ResyncReason::HostGenerationChanged" }
 
 [invariants]
-single_live_process = true
+no_cross_generation_fold = true

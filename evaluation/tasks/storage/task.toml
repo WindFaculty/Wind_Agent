@@ -20,8 +20,8 @@ store = "wind_state"
 record_count = 128
 
 [scenarios]
-journal_ahead_of_store = { crash_after = "journal_fsync", expected = "ROLLED_FORWARD" }
-partial_write = { bytes_written = 0.5, expected = "REJECTED_TORN_WRITE" }
+journal_ahead_of_store = { crash_after = "journal_fsync", expected = "Durability::Full" }
+partial_write = { bytes_written = 0.5, expected = "FrameError::Truncated" }
 
 [invariants]
 atomic_replace = true

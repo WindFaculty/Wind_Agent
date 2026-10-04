@@ -4,7 +4,7 @@
   "bounds": {
     "memory_bounded": true,
     "disk_bounded": true,
-    "over_limit_verdict": "SOAK_FAILED_BOUND"
+    "over_limit_verdict": "!SoakReport.bounded"
   },
   "notes": [
     "Finishing the soak is not the assertion; staying under the declared bound is.",

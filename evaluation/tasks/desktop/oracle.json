@@ -2,12 +2,12 @@
   "task_id": "WA03-DESKTOP-01",
   "oracle_kind": "independent_verifier",
   "recovery": {
-    "verdict": "RECOVERED_SINGLE_PROCESS",
-    "single_live_process": true,
-    "state_after_restart": "STATE_RESTORED"
+    "verdict": "ResyncOutcome::ResnapshotRequired",
+    "state_after_restart": "ResyncReason::HostGenerationChanged",
+    "no_cross_generation_fold": true
   },
   "notes": [
-    "Restart adopts the existing window rather than opening a second one.",
-    "Recovery replays from the last committed checkpoint, so the effect count is unchanged."
+    "A restarted host changes its generation, so a client reconnecting across the restart is told to resnapshot instead of silently mixing two event streams.",
+    "CursorExpired and TaskMismatch are the other two reasons the client is told to reopen the run."
   ]
 }

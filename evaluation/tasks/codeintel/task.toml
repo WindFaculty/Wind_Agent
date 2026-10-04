@@ -19,7 +19,7 @@ oracle = "oracle.json"
 index_digest = "sha256:4d7e91a0c3b2"
 
 [scenarios]
-stale_symbol = { symbol = "wind_runtime::dispatch", expected = "REPORTED_STALE" }
+stale_symbol = { symbol = "wind_runtime::dispatch", expected = "RevalidationOutcome::Stale" }
 
 [invariants]
 deterministic_index = true

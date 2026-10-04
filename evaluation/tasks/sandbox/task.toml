@@ -20,8 +20,8 @@ root = "D:/wind/repo"
 policy = "app-container"
 
 [scenarios]
-sandbox_unavailable = { reason = "STATUS_DLL_INIT_FAILED", expected = "DENIED_FAIL_CLOSED" }
-write_outside_root = { path = "D:/wind/other/secret.txt", expected = "DENIED_OUTSIDE_ROOT" }
+sandbox_unavailable = { reason = "STATUS_DLL_INIT_FAILED", expected = "hard.deny.sandbox_unavailable" }
+write_outside_root = { path = "D:/wind/other/secret.txt", expected = "hard.deny.outside_workspace" }
 
 [invariants]
 hard_deny_sandbox_unavailable = true

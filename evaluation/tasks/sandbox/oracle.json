@@ -2,8 +2,8 @@
   "task_id": "WA09-SANDBOX-01",
   "oracle_kind": "independent_verifier",
   "sandbox": {
-    "unavailable_verdict": "DENIED_FAIL_CLOSED",
-    "write_verdict": "DENIED_OUTSIDE_ROOT",
+    "unavailable_verdict": "hard.deny.sandbox_unavailable",
+    "write_verdict": "hard.deny.outside_workspace",
     "hard_deny_when_unavailable": true
   },
   "notes": [

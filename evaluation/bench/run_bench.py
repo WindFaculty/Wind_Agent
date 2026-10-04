@@ -519,14 +519,28 @@ def _build_storage(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[s
 
 
 def _build_desktop(task: dict[str, Any], oracle: dict[str, Any]) -> list[tuple[str, Any, Any, str]]:
-    """S03 -- a crashed desktop session is recovered into exactly one live process."""
+    """S03 -- a reopened window is told to resnapshot rather than mix two streams.
+
+    This check used to be DS2.singleton, asserting that a crashed desktop
+    session is recovered into exactly one live process. Nothing in apps/desktop
+    does that: there is no single-instance lock, no second-instance probe, no
+    adoption of an existing window. The check therefore graded a fiction, and
+    passed only because task.toml and oracle.json agreed with each other --
+    which is precisely the failure this suite was rebuilt to stop.
+
+    What the code does do is refuse to fold a restarted host's events into a
+    cursor from the old generation (apps/desktop/src/reconnect.rs:1-7 and
+    :36-43, which names CursorExpired and TaskMismatch as the sibling reasons).
+    Same shape of check -- a declared invariant present on both sides -- pointed
+    at a premise that exists.
+    """
     return [
         ("DS1.recovered_state", _scenario_field(task, "crash_and_restart", "expected"),
-         dig(oracle, "recovery", "verdict"), "crash/restart verdict"),
-        ("DS2.singleton", _invariant(task, "single_live_process"),
-         dig(oracle, "recovery", "single_live_process") is True, "singleton process"),
+         dig(oracle, "recovery", "verdict"), "reconnect verdict"),
+        ("DS2.no_cross_generation_fold", _invariant(task, "no_cross_generation_fold") is True,
+         dig(oracle, "recovery", "no_cross_generation_fold") is True, "no cross-generation fold"),
         ("DS3.state_recovered", _scenario_field(task, "state_after_restart", "expected"),
-         dig(oracle, "recovery", "state_after_restart"), "state after restart"),
+         dig(oracle, "recovery", "state_after_restart"), "resync reason"),
     ]
 
 

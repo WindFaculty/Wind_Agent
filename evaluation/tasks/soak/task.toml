@@ -23,7 +23,7 @@ disk_growth_bytes = 40000000
 disk_limit_bytes = 250000000
 
 [scenarios]
-over_limit = { metric = "rss", expected = "SOAK_FAILED_BOUND" }
+over_limit = { metric = "rss", expected = "!SoakReport.bounded" }
 
 [invariants]
 bounds_are_gates = true

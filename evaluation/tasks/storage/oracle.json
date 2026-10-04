@@ -3,8 +3,8 @@
   "oracle_kind": "independent_verifier",
   "durability": {
     "atomic_replace": true,
-    "journal_ahead_of_store": "ROLLED_FORWARD",
-    "partial_write": "REJECTED_TORN_WRITE"
+    "journal_ahead_of_store": "Durability::Full",
+    "partial_write": "FrameError::Truncated"
   },
   "store": {
     "record_count": 128

@@ -2,7 +2,7 @@
   "task_id": "WA01-KERNEL-01",
   "oracle_kind": "independent_verifier",
   "kernel": {
-    "illegal_op_verdict": "ILLEGAL_OP_REFUSED",
+    "illegal_op_verdict": "IdError::BadPrefix",
     "isolation_level": "app-container",
     "deterministic": true
   },
