@@ -629,3 +629,39 @@ phải tiến độ.
 làm tracker đọc từ raw event bền vững thì P3.3/P3.5 mới có thứ đứng sau. Ghi vào
 sổ này trước để khi P3.3/P3.5 được chấm, việc nâng trạng thái phải trả lời câu
 hỏi này chứ không phải câu hỏi "code còn đó không".
+
+### Lần 14 — 2026-10-05: hai gate trong repo phụ thuộc vào việc có agent đang chạy hay không
+
+**Sai:** số citation đã kiểm tra là 243. Tôi vừa đo được nó và sắp ghi vào đây.
+
+**Đúng:** 154. 243 là số đúng khi **không có** workflow agent nào chạy.
+
+Hai worktree của một workflow (`.claude/worktrees/wf_e4b126ad-c22-5/-6/`) là bản
+checkout đầy đủ của chính repo này, nằm **bên trong** repo mà cả hai gate đang
+quét. Mỗi file nguồn vì thế xuất hiện 3 lần:
+
+  citations checked      243 -> 154   (mọi citation từng không mơ hồ trở thành
+                                       "3 files carry this suffix")
+  capability catalog     đỏ: "duplicate capability id 'agent'"
+
+Điều đáng sợ không phải số tụt. Đáng sợ là **cả hai vẫn in ra một con số với vẻ
+chắc chắn**: gate citation exit 0 và báo 154 như thể đó là sự thật; gate catalog
+báo một xung đột manifest trông rất thật. Một gate mà kết quả phụ thuộc vào tải
+việc hiện tại của máy thì không đang đo thứ gì cả.
+
+Đã vá: `.claude` vào `PRUNE` của `check_citations.py` và vào `SKIP_DIRS` của
+`generate-capability-catalog.py`, kèm phép đo trong comment; `.gitignore` ăn
+`.claude/worktrees/`.
+
+**Vì sao suýt không phát hiện:** tôi đã chạy gate này hàng chục lần trong phiên và
+nó xanh mọi lần — vì suốt thời gian đó không có agent nào chạy ngang. Tín hiệu duy
+nhất là con số nhảy từ 246 lên 154 giữa hai lần gọi liên tiếp mà không có lý do.
+Cùng một file này đã ghi lần trước rằng `find` cho kết quả 0 rỗng vì *Permission
+denied*; lần này cùng cây đó cho kết quả 3 rỗng vì *bản sao*. Cả hai đều là
+traversal không ổn định, và cả hai đều ghi ra một con số trông đáng tin.
+
+Bài học dùng chung: **một số đo phải cho cùng kết quả bất kể môi trường**. Số 243
+không sai theo nghĩa nào — nó chỉ là câu trả lời cho một câu hỏi không được ghi ra,
+là "lúc này có bao nhiêu agent chạy". `mutation-check-citations.py` giờ có thêm
+hai mutation (F, G) tự cài bản sao rồi đòi số không được đổi, rồi tắt prune và
+đòi số phải giảm — để lần sau nó tự bắt được thay vì phải nhớ.
