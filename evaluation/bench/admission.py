@@ -532,6 +532,13 @@ class AdmissionResult:
                     "task_toml_path": toml_path,
                     "oracle_path": oracle_path,
                     "task_id": task.get("task_id"),
+                    # Carried through UNVALIDATED on purpose. Admission answers
+                    # "is this fixture a well-formed question"; it does not own
+                    # the split vocabulary, which the benchmark owns (P1.2), and a
+                    # field admission invented rules for would quietly move a
+                    # policy decision into a structural classifier. The caller
+                    # validates it and fails closed.
+                    "split": task.get("split"),
                     "task_digest": _sha256_file(toml_path),
                     "oracle_digest": _sha256_file(oracle_path),
                 }

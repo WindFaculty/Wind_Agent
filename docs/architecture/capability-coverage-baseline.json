@@ -1,0 +1,10 @@
+{
+  "_comment": "Baseline for scripts/check-capability-coverage.py (P2.3). Every workspace member that no CAPABILITY.toml declares must appear here with its reason, or the gate fails. The gate also fails when an entry here stops applying (the crate became covered, or left the workspace), so this file cannot grow silently. Rationale for the whole baseline lives in docs/13-dependency-model.md.",
+  "schema_version": 1,
+  "exemptions": {
+    "apps/cli": "app shell / binary entry point (the `wind` binary)",
+    "apps/desktop-app": "app shell (Tauri, ADR-020)",
+    "tests/architecture/crates/wind-architecture-tests": "dev-only gate crate",
+    "tests/support/wind-fixtures": "dev-only test-double crate"
+  }
+}

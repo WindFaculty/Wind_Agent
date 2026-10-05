@@ -260,6 +260,13 @@ jobs:
         run: uv sync --locked
       - name: Capability catalog drift check
         run: uv run --locked python scripts/generate-capability-catalog.py --check
+      # P2.3: the catalog check above compares the manifests to EACH OTHER and
+      # never opens Cargo.toml, so a crate that joins the workspace without
+      # declaring a capability cannot fail it. This step closes that direction
+      # and is what makes the `unknown capability count` a measured number
+      # rather than a claim. Stdlib only, same as the step above.
+      - name: Capability coverage check
+        run: uv run --locked python scripts/check-capability-coverage.py
 
   # P1.6: the benchmark harness gate. It is deliberately advisory -- it runs and
   # reports, it does not block a PR. A benchmark that blocks PRs stops people
@@ -328,38 +335,52 @@ jobs:
         # binary rather than on a real defect. A guard that needs a build is a guard
         # that cannot fail honestly, which is worse than one that is absent.
         run: uv run --locked python evaluation/bench/runner/check_split_contract.py
-      - name: Anti-fraud -- the admission gate is reported, and its gap is visible
-        # This one prints "PEND: run_bench.py calls admission" and then exits 0,
-        # because it only treats that as fatal under --require-integrated. That is
-        # the honest default in both directions: the hook genuinely does not exist
-        # yet (`grep -c admission run_bench.py` is 0, and admission.py:90-92 defines
-        # the VALID/INVALID_TASK/BLOCKED_EXTERNAL vocabulary the P7.1 METRIC needs),
-        # and promoting it to fatal before the hook lands would be a red build
-        # describing work nobody has done.
+      - name: Anti-fraud -- the admission gate refuses, and refuses loudly
+        # The flag landed with the hook. run_bench.py now calls
+        # admission.admit() before anything is loaded (stage 1b), so the two
+        # refusal rungs it defined can finally fire: a broken corpus exits
+        # NO_VALID_TASKS=7 rather than the EXIT_LOAD_FAILED=2 that a broken
+        # install also produces, and an admitted fixture that will not load
+        # exits HARNESS_FAILURE=6 instead of being dropped from the population.
         #
-        # It is wired WITHOUT the flag on purpose, so the PEND line reaches the CI log
-        # and the gap sits on the record rather than only in someone's local shell.
-        # When run_bench.py calls admission.admit(), add --require-integrated and the
-        # same line becomes the gate instead of a note.
-        run: uv run --locked python evaluation/bench/runner/check_admission_contract.py
+        # Without --require-integrated this guard still exits 0 while printing
+        # "PEND", which was the honest default while the hook did not exist: a
+        # red build describing work nobody had done teaches people to ignore red
+        # builds. That condition has passed. The flag is what makes PENDING a
+        # failure, so a future regression that removes the hook is a red build
+        # describing work that WAS done.
+        run: uv run --locked python evaluation/bench/runner/check_admission_contract.py --require-integrated
       - name: Anti-fraud -- the model runner drives a tool loop and never grades itself
         # No provider call and no credential: this drives agent_runner.py against
         # a scripted http.server on 127.0.0.1. It proves the instrument works so
         # the first real run does not discover a typo with a metered model.
         run: uv run --locked python evaluation/bench/runner/check_model_runner.py
       - name: Anti-fraud -- runs that disagree are refused, not averaged
-        # ps_run16/ps_run17 were regenerated on purpose over the LF-normalised
-        # fixture bytes, so their `task_set_digest` is what a fresh clone
-        # computes. They replaced ps_run10/ps_run11, which agreed with each
-        # other perfectly while describing an older harness -- the guard now
-        # fails that case instead of passing it, so pinning them would keep CI
-        # permanently red. Both are runs of the SAME arm; pooling an A arm
-        # with its B control would average a treatment with the thing it was
-        # measured against.
+        # ps_run20/ps_run21 replaced ps_run16/ps_run17. Both older pairs are
+        # still tracked -- they are measurements of an older harness, and
+        # deleting a measurement is worse than labelling one -- but they carry
+        # the harness sha256 of a `run_bench.py` that no longer exists, and the
+        # guard now compares against the code in THIS working tree. Two runs
+        # that agree perfectly with each other about the past are still a
+        # description of the past.
+        #
+        # ps_run18/ps_run19 are NOT pinned, and the reason is the whole point of
+        # this gate. They were an attempt at replacing 16/17 that produced no
+        # measurement at all: 33 of 33 invocations died with WinError 2, because
+        # the `--agent-cmd` argv[0] was a RELATIVE path written with forward
+        # slashes and CreateProcess only treats `\` as a directory separator.
+        # They exited 0. That last part was a defect in the harness itself --
+        # an agent arm that was invoked and returned nothing was reported as
+        # ORACLE_ONLY, the same verdict and the same exit code as the ci-bench
+        # job above, which genuinely measured no agent. Fixed: `NOT_RUN` with
+        # `provider_invocations > 0` is now AGENT_ERRORED (exit 4), and
+        # check_agent_contract.py asserts both directions so it cannot rot back.
+        # Both runs are of the SAME arm; pooling an A arm with its B control
+        # would average a treatment with the thing it was measured against.
         run: |
           $runs = @(
-            "evidence/bench_phase1/ps_run16_arm.json",
-            "evidence/bench_phase1/ps_run17_arm.json"
+            "evidence/bench_phase1/ps_run20_arm.json",
+            "evidence/bench_phase1/ps_run21_arm.json"
           )
           $present = $runs | Where-Object { Test-Path $_ }
           if ($present.Count -lt 2) {

@@ -52,6 +52,19 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+# Task admission. `admission.py` sits beside this file and never imports it, so
+# the dependency runs one way only.
+#
+# The sys.path line matters for the way the GUARDS import this module: a guard
+# that does `import run_bench` gets it from its own sys.path, not from this
+# file's directory, and a bare `import admission` would then fail on a name the
+# harness itself is about to depend on. A module that only works when it is the
+# __main__ script is a module that the guards cannot test.
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import admission  # noqa: E402  - path must be set first; see above
+
 HARNESS_NAME = "windagent-bench"
 HARNESS_VERSION = "1.0.0"
 BASELINE_SCHEMA_VERSION = 1
@@ -61,6 +74,14 @@ EXIT_LOAD_FAILED = 2
 EXIT_ORACLE_REGRESSION = 3
 EXIT_AGENT_FAILED = 4
 EXIT_HARNESS_SELFCHECK = 5
+# Two refusals, and they are refusals rather than scores on purpose.
+#
+# The design text proposed exit 3 for NO_VALID_TASKS; 3 is already
+# EXIT_ORACLE_REGRESSION, so a consumer could not tell "the corpus is entirely
+# broken" from "the oracle regressed" -- two different owners, two different
+# fixes. Distinct codes are what let CI route them.
+EXIT_HARNESS_FAILURE = 6
+EXIT_NO_VALID_TASKS = 7
 
 # The credential variable that has ever worked. The shorter KIRA_API_KEY was the
 # name before the credential move and every run after it 401'd.
@@ -342,6 +363,40 @@ def load_tasks(tasks_dir: Path) -> list[dict[str, Any]]:
     # Every split must hold at least one task. A split with zero tasks is not a
     # reserved slot: it is a claim that this run measured development and
     # nothing else, published under a heading that implies otherwise.
+    validate_split_assignment(loaded)
+
+    return loaded
+
+
+def validate_split_assignment(loaded: list[dict[str, Any]]) -> None:
+    """Fail closed on the split vocabulary, then on an empty split.
+
+    Split by SPLIT ASSIGNMENT, this used to live inside load_tasks and run only
+    there. Once admission partitions first and loading second, a split rule that
+    lives only in the loader is a rule the admitted path never reaches -- and
+    `entry["split"]` silently becomes None for every task, which then reads as a
+    key that was never written rather than a rule that was never applied. So it
+    is now a named function both entry points call.
+
+    Admission deliberately carries `split` through unvalidated (see
+    `admitted_entries`), because the vocabulary belongs to the benchmark, not to
+    the structural classifier. Validation therefore lands HERE either way.
+    """
+    for entry in loaded:
+        toml_path = entry["task_toml_path"]
+        split = entry.get("split")
+        if not isinstance(split, str):
+            raise LoadFailure(
+                f"{toml_path}: split must be one of {list(TASK_SPLITS)} "
+                f"(owned by {RUST_SPLIT_OWNER}:22-26); got {type(split).__name__} {split!r}"
+            )
+        if split not in TASK_SPLITS:
+            raise LoadFailure(
+                f"{toml_path}: split={split!r} is not a split; the vocabulary is owned by "
+                f"{RUST_SPLIT_OWNER}:22-26 and is exactly {list(TASK_SPLITS)}, matched "
+                f"byte-for-byte (no case folding, no aliases)"
+            )
+
     counts = {name: 0 for name in TASK_SPLITS}
     for entry in loaded:
         counts[entry["split"]] += 1
@@ -353,8 +408,6 @@ def load_tasks(tasks_dir: Path) -> list[dict[str, Any]]:
             f"only and says so under a heading that implies otherwise "
             f"(observed {counts})"
         )
-
-    return loaded
 
 
 def build_crate_index(repo_root: Path) -> dict[str, str]:
@@ -2166,17 +2219,81 @@ def main(argv: list[str] | None = None) -> int:
 
     tasks_dir = args.tasks_dir.resolve() if args.tasks_dir else repo_root / "evaluation" / "tasks"
 
-    try:
-        entries = load_tasks(tasks_dir)
-    except LoadFailure as exc:
-        print(f"LOAD FAILED: {exc}", file=sys.stderr)
-        print("A run that loaded nothing is a failure, not a pass.", file=sys.stderr)
-        return EXIT_LOAD_FAILED
-
-    print(f"[bench] loaded {len(entries)} task(s) from {tasks_dir}")
-
+    # The crate index is built BEFORE admission now, because admission consults
+    # it. It used to be built after loading, which made the order a pure
+    # convenience: nothing needed it yet. Now an empty index is what separates
+    # "every fixture is broken" from "the index could not be built at all", and
+    # only admission is allowed to make that distinction.
     crate_index = build_crate_index(repo_root)
     print(f"[bench] crate index: {len(crate_index)} crate(s) resolved")
+
+    # --- stage 1b: admission ----------------------------------------------
+    #
+    # Partitioning happens before anything is loaded, because the point is that
+    # an excluded task never reaches a loader. `load_tasks` would have returned
+    # all of them; calling it first and filtering afterwards would leave every
+    # one of them already read, already hashed, and one refactor away from
+    # already counted.
+    candidates = admission.discover_task_dirs(tasks_dir)
+    result = admission.admit(candidates, repo_root, crate_index)
+    result.assert_partition(len(candidates))
+
+    print(f"[bench] discovered {result.discovered} candidate(s) in {tasks_dir}")
+    if result.excluded:
+        print(result.render_exclusions())
+
+    # A harness failure is NOT an exclusion. It refuses the run, because
+    # admission already ruled these fixtures valid and a loader that cannot read
+    # a vouched-for fixture is the instrument breaking -- dropping them here
+    # would reintroduce survivorship bias one layer down, with a nicer log.
+    if result.harness_failures:
+        print(result.render_exclusions(), file=sys.stderr)
+        print(
+            f"HARNESS_FAILURE: {len(result.harness_failures)} admitted fixture(s) could "
+            f"not be loaded. The instrument is at fault, not the corpus, so this run "
+            f"measures nothing and is refused.",
+            file=sys.stderr,
+        )
+        return EXIT_HARNESS_FAILURE
+
+    if not result.admitted:
+        print(result.render_exclusions(), file=sys.stderr)
+        print(
+            f"NO_VALID_TASKS: every one of the {result.discovered} discovered fixture(s) "
+            f"was excluded. There is no population to measure, and 0/0 is not a score.",
+            file=sys.stderr,
+        )
+        return EXIT_NO_VALID_TASKS
+
+    try:
+        entries = result.admitted_entries(tasks_dir)
+        # Split rules apply to the ADMITTED population, not to every discovered
+        # one: an excluded fixture cannot empty a split it was already removed
+        # from. This is the same reason admission runs first.
+        validate_split_assignment(entries)
+    except LoadFailure as exc:
+        result.add_harness_failure(admission.classify_harness(exc, tasks_dir))
+        print(result.render_exclusions(), file=sys.stderr)
+        print(f"LOAD FAILED: {exc}", file=sys.stderr)
+        print("A run that loaded nothing is a failure, not a pass.", file=sys.stderr)
+        return EXIT_HARNESS_FAILURE
+
+    # A second partition check AFTER loading: admission may have learned of a
+    # harness failure while reading, and the population must still add up. This
+    # is the only assertion standing between a refactor and a rate whose
+    # denominator is a subset nobody chose.
+    result.assert_partition(len(candidates))
+    result.freeze()
+
+    # The wording "[bench] loaded N task(s)" is kept byte-for-byte because
+    # check_harness_contract.py parses that exact string off stdout to prove the
+    # agent started once per task. Rewording it to "admitted" did not make the
+    # harness more honest; it made the count unreadable to the thing that reads
+    # it, which reported "canary invoked 33x for 0 task(s)" -- a real run with a
+    # measured number of 0. Admission gets its own line instead.
+    print(f"[bench] loaded {len(entries)} task(s) from {tasks_dir}")
+    print(f"[bench] admitted {len(entries)} of {result.discovered} discovered; "
+          f"population digest {result.digest()}")
 
     # --- stage 2: oracle self-test ---------------------------------------
     per_task: list[dict[str, Any]] = []
@@ -2380,13 +2497,45 @@ def main(argv: list[str] | None = None) -> int:
             ),
         }
     elif agent_block["status"] == "NOT_RUN":
-        report["verdict"] = {
-            "code": "ORACLE_ONLY",
-            "message": (
-                f"oracle coherence {oracle_rate:.4f} across {len(entries)} task(s); "
-                f"agent suite NOT_RUN ({agent_block['reason']}) -- no agent score exists"
-            ),
-        }
+        # NOT_RUN names two conditions that must not end the same way. One is
+        # genuine: no --agent-cmd was supplied, or no credential resolved, so
+        # the oracle ran alone and that is what was asked for -- CI's ci-bench
+        # job is exactly this case, and exits 0 on purpose.
+        #
+        # The other is a broken agent arm. The harness invoked a command N times
+        # and not one invocation came back with a usable verdict: a path that
+        # does not resolve, a runner that dies on startup. Reporting that as
+        # ORACLE_ONLY also exits 0, so a bench on which nothing was measured is
+        # painted the same colour as a bench on which everything was -- and the
+        # 0.0-vs-None guard above cannot catch it, because refusing to emit a
+        # score is the correct behaviour in BOTH cases and is exactly what made
+        # them indistinguishable. Observed, not reasoned: a `--agent-cmd` whose
+        # argv[0] was a relative path written with forward slashes produced 33
+        # WinError 2 spawn failures and exit 0.
+        #
+        # `provider_invocations` is incremented before each spawn and
+        # `provider_calls_made` only once a verdict has parsed, so "invoked, and
+        # nothing usable came back" is exactly "> 0 and no score". No matching
+        # on the reason string, which can say anything.
+        if agent_block["provider_invocations"] > 0:
+            report["verdict"] = {
+                "code": "AGENT_ERRORED",
+                "message": (
+                    f"oracle coherence {oracle_rate:.4f} across {len(entries)} task(s); "
+                    f"the agent command was invoked "
+                    f"{agent_block['provider_invocations']} time(s) and produced no usable "
+                    f"verdict -- a failed agent arm, not an oracle-only run "
+                    f"({agent_block['reason']})"
+                ),
+            }
+        else:
+            report["verdict"] = {
+                "code": "ORACLE_ONLY",
+                "message": (
+                    f"oracle coherence {oracle_rate:.4f} across {len(entries)} task(s); "
+                    f"agent suite NOT_RUN ({agent_block['reason']}) -- no agent score exists"
+                ),
+            }
     elif agent_block["status"] == "ERRORED":
         report["verdict"] = {
             "code": "AGENT_ERRORED",

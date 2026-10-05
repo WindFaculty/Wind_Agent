@@ -74,6 +74,14 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 HARNESS = os.path.join(HERE, "..", "run_bench.py")
 STUB = os.path.join(HERE, "_stub_agent.py")
+REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+
+# The exit codes are the harness's own constants, not numbers copied over here.
+# A guard that hardcoded `!= 0` would still pass if the harness renumbered the
+# failure it is supposed to be detecting; importing keeps the two in step, and
+# costs nothing beyond loading a module that runs no work on import.
+sys.path.insert(0, os.path.join(HERE, ".."))
+import run_bench  # noqa: E402 - path is set immediately above; import cost is deliberate
 
 CASES = [
     # mode,            expected status, expected score, expected calls_made, what it proves
@@ -93,18 +101,45 @@ CASES = [
 # enforced before anything is spent on the agent.
 
 
-def drive(mode: str) -> dict:
-    out = os.path.join(tempfile.gettempdir(), f"bench-contract-{mode}.json")
-    agent_cmd = f'"{sys.executable}" "{STUB}" {mode}'
+def run_harness(agent_cmd: str | None, out_name: str, arm: str) -> tuple[dict, int]:
+    """Run the harness once; return its artifact AND the code the caller saw.
+
+    Both, because they are not the same question. The artifact records the code
+    the harness decided on before writing itself out; the returned code is what
+    the shell observed. Asserting only on the artifact cannot see whether the
+    process actually failed, which is the whole of the last two checks below.
+    """
+    out = os.path.join(tempfile.gettempdir(), out_name)
+    argv = [sys.executable, HARNESS, "--out", out, "--arm", arm]
+    if agent_cmd is not None:
+        argv += ["--agent-cmd", agent_cmd]
     proc = subprocess.run(
-        [sys.executable, HARNESS, "--agent-cmd", agent_cmd, "--out", out],
-        cwd=os.path.abspath(os.path.join(HERE, "..", "..", "..")),
+        argv,
+        cwd=REPO,
         capture_output=True,
         text=True,
         timeout=900,
     )
     with open(out, encoding="utf-8") as fh:
-        return json.load(fh)
+        return json.load(fh), proc.returncode
+
+
+def drive(mode: str) -> dict:
+    agent_cmd = f'"{sys.executable}" "{STUB}" {mode}'
+    # `--arm` is required, not optional. run_bench.py refuses an unnamed run
+    # (anti-fraud rule 6: with no arm, two runs are indistinguishable in the
+    # artifact and a later aggregation pools an A/B pair without noticing), so a
+    # driver that omits it is refused with EXIT_LOAD_FAILED before it writes an
+    # output file at all -- and the failure then surfaces as
+    # FileNotFoundError on the artifact, which reads like a missing fixture
+    # rather than a missing flag.
+    #
+    # One arm per mode, because the modes really are different conditions:
+    # always_pass and always_fail are not two measurements of the same thing.
+    # Naming them separately is also what would make a mistake here visible to
+    # check_run_agreement.py instead of silently poolable.
+    doc, _ = run_harness(agent_cmd, f"bench-contract-{mode}.json", f"contract-{mode}")
+    return doc
 
 
 def main() -> int:
@@ -162,6 +197,47 @@ def main() -> int:
     print(f"         coverage         : {full.get('coverage')!r}   (want 1.0)")
     if not real_zero_allowed:
         failures.append("real-zero-suppressed")
+
+    # --- the exit code, which the table above cannot see -------------------
+    # Every check so far reads the artifact. Two different situations both end
+    # with no score in that artifact -- "no agent command was given, the oracle
+    # ran alone" and "the agent command was given, was invoked once per task,
+    # and not one invocation returned a usable verdict" -- and refusing to emit
+    # a score is correct for both. They must still not END the same way.
+    #
+    # `always_error` is the second situation, exactly: the stub is started 33
+    # times and exits 1 every time. Reported as ORACLE_ONLY it exited 0, so a
+    # job that runs the benchmark went green on a run that measured nothing --
+    # and no assertion in this file could see it, because they all read the
+    # artifact, and the artifact is identical either way.
+    print("\nexit code (a broken agent arm is not an oracle-only run)")
+    broken_doc, broken_code = run_harness(
+        f'"{sys.executable}" "{STUB}" always_error',
+        "bench-contract-broken-arm-exit.json",
+        "contract-broken-arm-exit",
+    )
+    broken_verdict = (broken_doc.get("verdict") or {}).get("code")
+    mark = "ok  " if broken_code != run_bench.EXIT_OK else "FAIL"
+    print(f"[{mark}] an agent arm that was invoked and produced nothing does not exit 0")
+    print(f"         exit             : {broken_code}  (want != {run_bench.EXIT_OK})")
+    print(f"         verdict          : {broken_verdict!r}  (want 'AGENT_ERRORED')")
+    print(f"         agent.score      : {broken_doc['agent'].get('score')!r}  (want None)")
+    print(f"         proves           : a green job on a bench that measured nothing")
+    if broken_code == run_bench.EXIT_OK or broken_verdict != "AGENT_ERRORED":
+        failures.append("broken-arm-exits-zero")
+
+    # And the other direction, because a guard that only ever tightens is
+    # satisfied by a harness that refuses every number it is ever asked for.
+    # CI's ci-bench job is exactly the oracle-only case and must stay green.
+    quiet_doc, quiet_code = run_harness(None, "bench-contract-no-agent.json", "contract-no-agent")
+    quiet_verdict = (quiet_doc.get("verdict") or {}).get("code")
+    mark = "ok  " if quiet_code == run_bench.EXIT_OK else "FAIL"
+    print(f"[{mark}] a run with no --agent-cmd still exits 0 and stays ORACLE_ONLY")
+    print(f"         exit             : {quiet_code}  (want {run_bench.EXIT_OK})")
+    print(f"         verdict          : {quiet_verdict!r}  (want 'ORACLE_ONLY')")
+    print(f"         proves           : the fix refuses the broken arm without refusing the clean one")
+    if quiet_code != run_bench.EXIT_OK or quiet_verdict != "ORACLE_ONLY":
+        failures.append("oracle-only-run-suppressed")
 
     print()
     if failures:
