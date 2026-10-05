@@ -66,6 +66,14 @@ DEFAULT_TARGETS: tuple[str, ...] = (
     "evaluation/bench/RUNNER.md",
     "evaluation/bench/admission.py",
     "evaluation/bench/run_bench.py",
+    # P1.5. These two arrived carrying `file:line` claims about run_bench.py and
+    # runtime_runner.py, and the runner/*.py glob below does not reach them --
+    # they sit one directory up. A claim nobody checks is a claim that decays
+    # silently, and the failure it produces is a confident paragraph pointing at
+    # the wrong line. `runtime_runner.py` shifted by ten lines the day
+    # PROVIDER_CONFIG_ENV landed above provision(); nothing would have said so.
+    "evaluation/bench/build_task_subset.py",
+    "evaluation/bench/run_p15_baseline.py",
     "docs/roadmap/CURRENT_STATE.md",
     "docs/roadmap/WIND_AGENT_V2.md",
 )

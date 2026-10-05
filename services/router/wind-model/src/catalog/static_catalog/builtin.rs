@@ -197,6 +197,56 @@ pub(super) fn models() -> Vec<ModelRecord> {
                 Timestamp::now_utc(),
             )),
         },
+        // Sale-tier MiMo V2.6 Flash, the P1.5 baseline model.
+        //
+        // The provider metadata (kiraai.vn/api/v1/models, 2026-10-05) reports
+        // `is_free = false`, `is_partner = true` and a `Sale` tag, so this is
+        // declared Paid exactly like `kira/mimo-v2.6-flash` above -- the name
+        // suffix is not the reason, and a suffix would not have been a
+        // pricing source either way. The price fields are VND
+        // (2_900 in / 15_000 out, `discount_percent: 98`,
+        // `promo_end_at: 2026-10-10T16:59:00Z`) and are NOT verified USD
+        // pricing, so `pricing` stays None and dispatch requires an explicit
+        // `[routing.cost]` authorization.
+        //
+        // TOOLS was verified live before this record declared it, because a
+        // tool definition in a request is not evidence that a model emits
+        // calls: a non-streaming request on 2026-10-05 returned
+        // `finish_reason = tool_calls` with name `read_file` and arguments
+        // `{"path": "config/wind.toml"}`, 137 prompt / 39 completion tokens in
+        // 2.2 s.
+        //
+        // Two properties of this record that a reader of any measurement
+        // taken with it has to be told, because neither is visible in a score:
+        //
+        //  * The provider's own `description_en` calls it "a free research
+        //    preview with variable stability, not recommended for critical
+        //    tasks". A benchmark number taken on it is a number about THIS
+        //    model, not about MiMo V2.6 Flash.
+        //  * `promo_end_at` is 2026-10-10. Past that the price is unknown, and
+        //    `cost_evidence` is stamped from the build rather than from the
+        //    snapshot date (see `evidence` above), so nothing in the catalog
+        //    will go stale on that calendar date. The pricing TTL does not
+        //    cover this; a reader who cares has to check the endpoint.
+        ModelRecord {
+            model_id: "kira/mimo-v2.6-flash-sale".to_string(),
+            provider_id: "kira".to_string(),
+            provider_model_id: "mimo-v2.6-flash-sale".to_string(),
+            display_name: "MiMo V2.6 Flash Sale (KiraAI)".to_string(),
+            // No alias, matching the sibling `kira/mimo-v2.6-flash` record.
+            aliases: vec![],
+            capabilities: text_tool_stream.clone(),
+            // KiraAI /api/v1/models, observed 2026-10-05: input_limit
+            // 1,000,000 / output_limit 128,000.
+            context_limit: Some(1_000_000),
+            max_output_tokens: Some(128_000),
+            pricing: None,
+            cost_class: ModelCostClass::Paid,
+            cost_evidence: Some(ModelCostEvidence::new(
+                "kira-models-endpoint-2026-10-05; tool-emission-probe-2026-10-05",
+                Timestamp::now_utc(),
+            )),
+        },
         // Free-tier MiMo V2.6 Flash and Qwen3.8 Flash Next, observed on
         // KiraAI /api/v1/models 2026-09-30: both report `is_free = true`
         // alongside `context_length = 1,000,000` and

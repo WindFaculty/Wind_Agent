@@ -158,14 +158,24 @@ def run_main(domain: str, workspace: Path, provisioned: bool = True) -> tuple:
     inside main() rather than only through run_wind(). provision() is stubbed
     rather than bypassed because provision() has its own checks above; what is
     under test here is main()'s handling of a refused run, not the copy loop.
+
+    `WIND_BENCH_PROVIDER_CONFIG` is cleared for the duration and restored after.
+    Without that, running this guard on the machine where a live baseline is
+    being measured would install the PAID config into every workspace below --
+    silently voiding the assertions that the provider is `scripted` and has no
+    endpoint, and putting network calls inside a guard whose own section header
+    reads "no network". A guard whose result depends on the caller's shell is
+    not a guard.
     """
     payload = json.dumps({"task_id": f"CHK-{domain}", "domain": domain, "prompt": "", "model": "", "provider": ""})
     original_stdin, out, err = sys.stdin, io.StringIO(), io.StringIO()
     real_out, real_err = sys.stdout, sys.stderr
     saved_make, saved_provision = rr.make_workspace, rr.provision
     saved_env = os.environ.get(rr.SCENARIO_ENV)
+    saved_live = os.environ.get(rr.PROVIDER_CONFIG_ENV)
     sys.stdin = io.StringIO(payload)
     sys.stdout, sys.stderr = out, err
+    os.environ.pop(rr.PROVIDER_CONFIG_ENV, None)
     rr.make_workspace = lambda: workspace
     if not provisioned:
         rr.provision = lambda *a, **k: 0
@@ -181,6 +191,10 @@ def run_main(domain: str, workspace: Path, provisioned: bool = True) -> tuple:
             os.environ.pop(rr.SCENARIO_ENV, None)
         else:
             os.environ[rr.SCENARIO_ENV] = saved_env
+        if saved_live is None:
+            os.environ.pop(rr.PROVIDER_CONFIG_ENV, None)
+        else:
+            os.environ[rr.PROVIDER_CONFIG_ENV] = saved_live
     # The bytes main() WROTE, before any test-side decoding. Re-encoding
     # getvalue() with the test's own utf-8 default would hide a non-ASCII write.
     return code, out.getvalue().encode("utf-8", errors="surrogateescape"), err.getvalue()
@@ -762,6 +776,11 @@ def main() -> int:
     )
     present_keys = sorted(k for k in os.environ if k.endswith("_API_KEY"))
     child_env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")}
+    # Same reason as in run_main(): a live provider config inherited here would
+    # install a real endpoint into a probe whose whole job is to show there is
+    # none. Stripped for the child, NOT popped from the parent -- the caller's
+    # shell is not this guard's to modify.
+    inherited_live = child_env.pop(rr.PROVIDER_CONFIG_ENV, None)
     probe = subprocess.run(
         [sys.executable, str(HERE / "runtime_runner.py")],
         input=json.dumps({"task_id": "T", "domain": "session"}),
@@ -770,7 +789,8 @@ def main() -> int:
     check(
         "the runner completes with NO *_API_KEY in the child environment",
         probe.returncode == 0 and probe.stdout.strip().startswith("{"),
-        f"rc={probe.returncode}; stripped from the child: {present_keys or 'none were set'}",
+        f"rc={probe.returncode}; stripped from the child: "
+        f"{sorted(present_keys + ([rr.PROVIDER_CONFIG_ENV] if inherited_live else [])) or 'none were set'}",
     )
     # The full end-to-end invocation, as the harness would make it: a JSON
     # payload on stdin, one JSON object on stdout, exit 0. run_main() above
@@ -783,6 +803,97 @@ def main() -> int:
         and set(end_to_end) >= {"passed", "reason", "score_kind", "is_model_measurement", "binaries"}
         and end_to_end["score_kind"] == "runtime_path_pass_rate",
         f"keys={sorted(end_to_end)}; score_kind={end_to_end.get('score_kind')!r}",
+    )
+
+    # -- 12: the live-provider switch ---------------------------------------
+    # The guard clears PROVIDER_CONFIG_ENV on every path that reaches main(),
+    # so a live provider config in the caller's shell cannot make the checks
+    # above assert something they did not measure. That neutralisation is only
+    # worth anything if the switch is real, so it is tested in both directions
+    # below rather than asserted in prose.
+    print("\nthe live-provider switch")
+    saved_switch = os.environ.get(rr.PROVIDER_CONFIG_ENV)
+    try:
+        os.environ.pop(rr.PROVIDER_CONFIG_ENV, None)
+        check(
+            f"live_provider_config() is None when {rr.PROVIDER_CONFIG_ENV} is unset",
+            rr.live_provider_config() is None,
+            "the default is the repo's own scripted config, so an offline guard stays offline",
+        )
+        os.environ[rr.PROVIDER_CONFIG_ENV] = "   "
+        check(
+            "a blank value is treated as unset, not as a path named by whitespace",
+            rr.live_provider_config() is None,
+            f"got {rr.live_provider_config()!r} -- shell-expanded empty vars must not fail the run",
+        )
+        os.environ[rr.PROVIDER_CONFIG_ENV] = str(ws / "config" / "providers.toml")
+        check(
+            "a real path selects that file for provision() to install",
+            rr.live_provider_config() == ws / "config" / "providers.toml",
+            f"live_provider_config()={rr.live_provider_config()}",
+        )
+        # provision() must install it OVER the copied repo config. Assert it with a
+        # config that is NOT the scripted one: handing provision() the scripted
+        # file and checking the output matches would pass even if the copy never
+        # happened and the repo config was left in place.
+        live_src = scratch() / "live-providers.toml"
+        live_src.write_text(
+            'config_version = 1\ndefault_instance = "probe"\n\n[agent]\n'
+            'model = "probe/one"\n\n[[instance]]\nid = "probe"\nprovider = "probe"\n'
+            'protocol = "openrouter"\nendpoint = "https://example.invalid/v1"\n'
+            'credential_ref = "env://PROBE_KEY"\nmodel = "probe/one"\n',
+            encoding="utf-8",
+        )
+        live_ws = scratch()
+        rr.provision(live_ws, repo, session, rr.DEFAULT_SCENARIO, index, live_src)
+        installed = (live_ws / "config" / "providers.toml").read_text(encoding="utf-8")
+        scripted_marker = 'provider = "scripted"'
+        probe_marker = 'provider = "probe"'
+        check(
+            "provision(..., live) installs that config OVER the repo's scripted one",
+            installed == live_src.read_text(encoding="utf-8")
+            and scripted_marker not in installed
+            and probe_marker in installed,
+            f"installed {len(installed)} chars; still names scripted={scripted_marker in installed}, "
+            f"names probe={probe_marker in installed}, "
+            f"byte-identical to the source={installed == live_src.read_text(encoding='utf-8')} -- "
+            f"a copy that did not overwrite would leave the scripted provider in place",
+        )
+        check(
+            "the credential stays a REFERENCE in the installed config, never a value",
+            "env://PROBE_KEY" in installed and "credential_ref" in installed,
+            "the path is the only thing this switch carries; the secret lives in the env it names",
+        )
+        check(
+            "the live config is a file, and the default path still yields the scripted one",
+            rr.live_provider_config().is_file()
+            and 'provider = "scripted"' in (ws / "config" / "providers.toml").read_text(encoding="utf-8"),
+            "provision() with no live config leaves config/providers.toml untouched",
+        )
+        os.environ[rr.PROVIDER_CONFIG_ENV] = str(ws / "does-not-exist.toml")
+        raised = ""
+        try:
+            rr.provision(scratch(), repo, session, rr.DEFAULT_SCENARIO, index, rr.live_provider_config())
+        except FileNotFoundError as exc:
+            raised = str(exc)
+        check(
+            "a live config that does not exist REFUSES instead of silently falling back",
+            "live provider config not found" in raised,
+            f"raised FileNotFoundError: {raised[:80]!r}" if raised
+            else "provision() accepted a missing live config -- that is a silent fallback to a "
+                 "scripted score under a run that was labelled live",
+        )
+    finally:
+        if saved_switch is None:
+            os.environ.pop(rr.PROVIDER_CONFIG_ENV, None)
+        else:
+            os.environ[rr.PROVIDER_CONFIG_ENV] = saved_switch
+    check(
+        f"{rr.PROVIDER_CONFIG_ENV} is restored in the parent shell, not consumed",
+        os.environ.get(rr.PROVIDER_CONFIG_ENV) == saved_switch,
+        f"was {'set' if inherited_live else 'unset'}; now "
+        f"{'set' if os.environ.get(rr.PROVIDER_CONFIG_ENV) else 'unset'} -- a guard that eats the "
+        f"caller's environment breaks the live run that is next",
     )
 
     # -- the flag that decides whether any of this may be quoted ------------

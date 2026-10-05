@@ -366,7 +366,7 @@ footer {
 <td></td>
 </tr>
 </tbody></table>
-<p><strong>Về <code>Blocked</code>:</strong> nếu cần, thêm nó như <strong>thay đổi đề xuất</strong> qua enum riêng <code>ExecutionDisposition</code> tách khỏi <code>TurnState</code>. Tách vì <code>TurnState</code> là trạng thái vòng đời turn; &quot;bị chặn chờ quyết định&quot; là <strong>quyết định thực thi</strong>, không phải trạng thái sống. Đây là <strong>PROPOSAL</strong>, không sửa enum trong task này; <code>state.rs:17-35</code> là lifecycle/terminal contract cần giữ.</p>
+<p><strong>Về <code>Blocked</code>:</strong> nếu cần, thêm nó như <strong>thay đổi đề xuất</strong> qua enum riêng <code>ExecutionDisposition</code> tách khỏi <code>TurnState</code>. Tách vì <code>TurnState</code> là trạng thái vòng đời turn; &quot;bị chặn chờ quyết định&quot; là <strong>quyết định thực thi</strong>, không phải trạng thái sống. Đây là <strong>PROPOSAL</strong>, không sửa enum trong task này; <code>agent/wind-agent/src/domain/state.rs:17-35</code> là lifecycle/terminal contract cần giữ.</p>
 <hr>
 <h2>2. Thứ tự 8 phase</h2>
 <pre><code>Phase 0  Ground Truth          ← software correctness, không đổi kiến trúc</code></pre>
@@ -618,7 +618,7 @@ footer {
 <tr>
 <td></td>
 <td>P1.5 Chốt baseline agent X</td>
-<td>TODO — UNKNOWN</td>
+<td>BLOCKED — harness READY, số chưa đo</td>
 <td>evaluation</td>
 <td><code>BASELINE.json.benchmark_phase1.is_model_measurement=false</code></td>
 <td>Đo X, pin version/config/arm; lưu riêng baseline agent trong convention baselines/reports, không đổi ý nghĩa số correctness lịch sử</td>
@@ -652,6 +652,56 @@ footer {
 <pre><code>├─ datasets/                 # dataset metadata/version/split</code></pre>
 <pre><code>├─ baselines/</code></pre>
 <pre><code>└─ reports/</code></pre>
+<h3>P1.5 — trạng thái 2026-10-05</h3>
+<p><strong>Số chưa được đo.</strong> Dưới đây là những gì đã sẵn sàng và những gì còn chặn.</p>
+<p>Đã làm:</p>
+<ul>
+<li><code>evaluation/bench/runner/runtime_runner.py:338</code> — <code>provision()</code> nhận</li>
+</ul>
+<p><code>live_provider_config</code>. Không truyền thì hành vi <strong>y hệt trước</strong>: copy <code>config/</code> rồi <code>set_scenario()</code>. Truyền một đường dẫn thì file đó thay thế <code>providers.toml</code> đã copy. Mặc định vẫn là scripted — đó là thứ các guard offline chạy, và thay bằng một endpoint trả phí vào giữa chúng sẽ đặt lệnh gọi mạng vào một guard tự mô tả là không có lệnh gọi mạng nào.</p>
+<ul>
+<li>Bật/tắt qua <code>WIND_BENCH_PROVIDER_CONFIG</code>. Cơ chế là <strong>đường dẫn</strong>, không phải</li>
+</ul>
+<p>secret: config vẫn mang <code>credential_ref = &quot;env://KIRAAI_API_KEY&quot;</code>, và runner không bao giờ đọc, copy hay log giá trị.</p>
+<ul>
+<li><code>services/router/wind-model/.../builtin.rs</code> — thêm record</li>
+</ul>
+<p><code>kira/mimo-v2.6-flash-sale</code>. Bắt buộc: <code>gateway.rs:217</code> resolve model trong static catalog <strong>trước</strong> khi dispatch, nên model chưa có trong catalog thì <code>UnknownModel</code>.</p>
+<ul>
+<li><code>config/providers.kira-mimo.toml</code> — profile live, chỉ mang tham chiếu</li>
+</ul>
+<p><code>env://</code>, không có giá trị.</p>
+<ul>
+<li><code>evaluation/bench/build_task_subset.py</code> — dựng <code>--tasks-dir</code> 30 fixture, bằng</li>
+</ul>
+<p><strong>chính <code>runtime_runner.asked_for()</code></strong> để suy ra, không hard-code danh sách. Loại <code>evolution</code> / <code>unity</code> / <code>unreal</code>: chúng không khai <code>[scenarios].expected</code>, nên <code>runtime_runner.py:890</code> từ chối — *đúng và sai không phân biệt được*. Không có subset này thì <code>run_bench.py:1673-1686</code> đặt <code>score = None</code> cho cả 30 task còn lại. Manifest là biên nhận, đã commit.</p>
+<ul>
+<li><code>evaluation/bench/run_p15_baseline.py</code> — repeat protocol, raw</li>
+</ul>
+<p>numerator/denominator, Wilson 95%, spread giữa các run, task đỏ, identity pin. Đã chạy <code>--dry-run</code>: preflight xanh, không có lệnh gọi provider nào.</p>
+<ul>
+<li>Guard: <code>check_runtime_runner.py</code> mới có 7 assertion cho công tắc live, và</li>
+</ul>
+<p><strong>xoá <code>WIND_BENCH_PROVIDER_CONFIG</code> ở cả hai đường</strong> — không thì chạy guard trên máy đang đo baseline trả phí sẽ cài config live vào đúng các workspace mà guard dùng để chứng minh provider là <code>scripted</code>.</p>
+<p>Còn chặn:</p>
+<ul>
+<li><strong>Lệnh gọi provider chưa được phép chạy.</strong> Classifier chặn cả hai lần với lý</li>
+</ul>
+<p>do *Data Exfiltration* — <code>KIRAAI_API_KEY</code> sẽ tới <code>kiraai.vn</code>. Tôi không tự thêm được permission rule (<code>Bash(KIRAAI_API_KEY=*)</code> bị coi là auto-mode bypass); cần thêm ngoài auto mode rồi chạy:</p>
+<pre><code>  python evaluation/bench/run_p15_baseline.py --repeats 3 --dry-run   # xanh</code></pre>
+<pre><code>  python evaluation/bench/run_p15_baseline.py --repeats 3             # đo thật</code></pre>
+<ul>
+<li><strong>Coverage là 30/33, không phải 33/33.</strong> Cột &quot;valid task coverage đầy đủ&quot;</li>
+</ul>
+<p>của hàng này <strong>chưa</strong> được đáp ứng; số phải được báo kèm mẫu số và tên ba fixture bị loại.</p>
+<ul>
+<li><strong>Hai số, hai nhãn.</strong> <code>runtime</code> (wind.exe dẫn model) và <code>agent</code> (vòng lặp tool</li>
+</ul>
+<p>Python) trả lời hai câu hỏi khác nhau. Chúng nằm ở hai file riêng và không bao giờ được gộp — xem <code>evaluation/baselines/README.md</code>.</p>
+<ul>
+<li><strong>Mọi số sẽ ra là <code>PRELIMINARY</code>.</strong> Roadmap tự nói (<code>:428-435</code>) N ≥ 30 là</li>
+</ul>
+<p>coverage floor, không phải statistical power. Số phải kèm khoảng tin và không được so sánh với model khác trên margin mà hai khoảng tin chồng nhau.</p>
 <p><strong>DEV</strong> cho phép xem failure chi tiết để phát triển; <strong>VALIDATION</strong> chạy định kỳ kiểm regression; <strong>HOLDOUT</strong> chỉ release evaluation, parity campaign và kiểm overfitting, không tuning. Map DEV → Development, VALIDATION → Regression, HOLDOUT → Holdout (<code>evaluation/wind-evaluation/src/tasks/mod.rs:20-26</code>), không đổi enum chỉ để đổi tên. External benchmark, nếu dùng, là independent evaluation layer riêng.</p>
 <p><strong>Oracle semantics:</strong> admission ghi trạng thái trước đo. INVALID_TASK (task/ oracle sai), BLOCKED_EXTERNAL (dependency/provider/environment ngoài agent), HARNESS_FAILURE (provision/runner/scorer hỏng) không vào mẫu số solved/VALID; báo raw count và lý do loại để tránh survivorship bias. VALID task mà agent làm sai vẫn là failure. Lỗi external phát sinh sau admission phải được ghi lại, không lặng lẽ đổi mẫu số sau khi nhìn kết quả. Canary oracle hỏng phải chặn agent start; oracle sạch phải cho phép start. Đây là gate <strong>cần chạy</strong>, không claim đã acceptance pass từ một manual run cũ.</p>
 <p><strong>Luật chống gian lận:</strong> host giữ oracle; workspace agent không chứa hidden answers; runner thay thế vẫn phải đáp ứng isolation contract. Ghi dataset SHA, task IDs, arm/cohort, harness/oracle/runtime/provider versions; từ chối so khi digest khác hoặc thiếu identity. <code>provider_calls_made</code> trong harness hiện đếm usable verdict (<code>run_bench.py:1596-1599</code>), không được dùng như actual model requests. Giữ coverage guard phát <code>None</code> khi thiếu verdict; 0 thật chỉ có nghĩa khi có mẫu số hợp lệ. Không dùng coherence noise floor làm uncertainty solved rate.</p>
@@ -678,7 +728,7 @@ footer {
 <td>P2.1 Schema quyết định bounded/typed</td>
 <td>TODO</td>
 <td>agent + runtime</td>
-<td><code>state.rs:17-35</code>; absence review ở trên</td>
+<td><code>agent/wind-agent/src/domain/state.rs:17-35</code>; absence review ở trên</td>
 <td>NEW recommendation: workflow, task class, complexity, reasoning/agent effort, tool family, candidate capabilities, tool_needed, context strategy, risk, parallelism recommendation, confidence, evidence refs</td>
 <td>schema coverage; abstention; calibration</td>
 <td>enum/bounds/version hợp lệ; invalid/low confidence fallback; không mutate TurnState</td>
@@ -783,7 +833,7 @@ footer {
 <td>P3.1 Raw model_request_event</td>
 <td>TODO</td>
 <td>router + persistence owner</td>
-<td><code>model_profile.rs:129-151,237-243</code> hiện có aggregate/model_id store</td>
+<td><code>services/router/wind-model/src/routing/model_profile.rs:129-151,237-243</code> hiện có aggregate/model_id store</td>
 <td>EXTEND durable raw events qua SQLite owner port; kiểm model_requests/model_usage hiện hữu trước đề xuất bảng mới</td>
 <td>observed vs persisted requests; write failures; retention/storage overhead</td>
 <td>không mất request lặng lẽ, missing là UNKNOWN; không bypass SQLite; privacy/retention gate chạy</td>
@@ -816,7 +866,7 @@ footer {
 <td>P3.4 Identity + sample confidence</td>
 <td>TODO</td>
 <td>router</td>
-<td><code>model_profile.rs:119-151,237-243</code> key hiện là model_id, có sample_count</td>
+<td><code>services/router/wind-model/src/routing/model_profile.rs:119-151,237-243</code> key hiện là model_id, có sample_count</td>
 <td>EXTEND provider, model_id, model_revision_if_available, endpoint/profile, agent_version, tool_schema_version, time_window; revision thiếu ghi UNKNOWN</td>
 <td>sample_count từng metric; staleness; stats_confidence</td>
 <td>không gộp provider/revision/profile khác; n thấp → LOW + conservative fallback; minimum n/staleness pin trong config</td>
@@ -868,7 +918,7 @@ footer {
 <td>P4.2 Effort selection</td>
 <td>TODO</td>
 <td>router + agent</td>
-<td><code>request.rs:31,60-67</code> validate effort</td>
+<td><code>services/router/wind-model/src/domain/request.rs:31,60-67</code> validate effort</td>
 <td>EXTEND chọn effort theo observed task-model results/budget</td>
 <td>quality/cost/latency theo effort</td>
 <td>uncertainty/thiếu sample → conservative manual; không suy validate là chọn</td>
@@ -879,7 +929,7 @@ footer {
 <td>P4.3 Model selection</td>
 <td>TODO</td>
 <td>router</td>
-<td><code>services/router/wind-model/src/routing/health.rs:272-310</code>, <code>model_profile.rs:129-180</code></td>
+<td><code>services/router/wind-model/src/routing/health.rs:272-310</code>, <code>services/router/wind-model/src/routing/model_profile.rs:129-180</code></td>
 <td>EXTEND observed utility, giữ breaker/fallback chain</td>
 <td>expected vs observed success, cost, latency, risk</td>
 <td>identity/sample gate P3; toàn chain fail → explicit failure, không mất task</td>

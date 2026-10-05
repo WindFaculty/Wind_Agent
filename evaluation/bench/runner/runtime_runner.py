@@ -66,15 +66,15 @@ refuse to average across two builds -- see run_bench.py:1617-1630.
 
 Stdlib only, like the harness. `tomllib` needs CPython >= 3.11.
 
-USAGE: the harness pipes a JSON payload on stdin (run_bench.py:1563) and reads
-one JSON object from the child's entire stdout (run_bench.py:1588). Nothing may
+USAGE: the harness pipes a JSON payload on stdin (run_bench.py:1616) and reads
+one JSON object from the child's entire stdout (run_bench.py:1641). Nothing may
 be printed there but that object.
 
 This file previously claimed that "everything else goes to stderr". It does not,
 and the correction matters rather than tidies. `capture_output=True`
-(run_bench.py:1564) PIPES stderr instead of letting it through; the harness then
+(run_bench.py:1617) PIPES stderr instead of letting it through; the harness then
 keeps only the last 500 characters of it, and only on the failure path
-(run_bench.py:1582). So stderr is a diagnostic tail on an ERROR row, not a
+(run_bench.py:1635). So stderr is a diagnostic tail on an ERROR row, not a
 channel that reaches a human. Writing to it is still correct -- it is how a
 diagnostic reaches the artifact -- but it will never appear on a console.
 """
@@ -115,6 +115,16 @@ EXIT_CONFLICT = 14
 # scenario exists to be driven by a test, not to be a benchmark answer.
 DEFAULT_SCENARIO = "text-basic"
 SCENARIO_ENV = "WIND_BENCH_SCENARIO"
+
+# Points at a providers.toml that names a REAL provider, and is copied over the
+# workspace's own config by provision(). Unset (the default) keeps the scripted
+# replay, which is what the offline guards drive.
+#
+# The path is the whole mechanism, and that is deliberate: the config itself is
+# where the credential belongs as an `env://NAME` REFERENCE. This runner never
+# reads, requires, copies or logs a key -- so selecting a live provider cannot
+# turn a path in an env var into a secret in this file or in stdout.
+PROVIDER_CONFIG_ENV = "WIND_BENCH_PROVIDER_CONFIG"
 
 # status strings on the report, and the outcome arms. `outcome` is
 # POLYMORPHIC: Completed{..} and Failed{..} are objects, Cancelled is a bare
@@ -177,7 +187,7 @@ def wind_exe(repo: Path) -> Path:
 def binary_record(exe: Path) -> dict:
     """Identify WHICH build produced a number.
 
-    The harness hashes only itself (run_bench.py:204), so a rebuild of the
+    The harness hashes only itself (run_bench.py:225), so a rebuild of the
     measured binary changes nothing it records. Two runs of different builds
     would otherwise be indistinguishable, and averaging them would produce a
     number that describes neither.
@@ -325,12 +335,34 @@ def copy_crate_source(repo: Path, workspace: Path, crate: str, index: dict[str, 
     return len(wanted)
 
 
-def provision(workspace: Path, repo: Path, task: dict, scenario: str, index: dict[str, list[str]]) -> int:
+def provision(
+    workspace: Path,
+    repo: Path,
+    task: dict,
+    scenario: str,
+    index: dict[str, list[str]],
+    live_provider_config: Path | None = None,
+) -> int:
     """Build a workspace this runtime will accept.
 
     Asserts `config/wind.toml` exists BEFORE anything is run: a workspace that
     would be refused as NOT_CONFIGURED costs a process spawn to discover, and
     the refusal would read as a runtime problem rather than a setup mistake.
+
+    `live_provider_config` is how a real model gets measured at all. Without it
+    this function copies the repository's own `config/providers.toml`, which
+    ships `agent.model = "scripted/main"` with `provider = "scripted"` -- a
+    canned string, no model, so every number produced under it is a runtime-path
+    number and `provider_measured_a_model()` correctly reports False. That is
+    the right default: the scripted path is what the offline CI suite drives,
+    and silently substituting a paid endpoint into it would put network calls
+    inside a guard that documents itself as making none.
+
+    Given a path, that file REPLACES the copied `providers.toml` and the
+    scenario retarget is skipped, because a live config names a provider rather
+    than a scenario and `set_scenario()` would fail loudly on the missing line.
+    The credential stays a reference (`env://...`) inside that file; this
+    function never reads, writes or logs a secret.
     """
     config = workspace / "config"
     config.mkdir(parents=True, exist_ok=True)
@@ -340,7 +372,14 @@ def provision(workspace: Path, repo: Path, task: dict, scenario: str, index: dic
         copied_config += 1
     if copied_config == 0:
         raise FileNotFoundError(f"no *.toml configuration found in {repo / 'config'}")
-    set_scenario(workspace, scenario)
+    if live_provider_config is None:
+        set_scenario(workspace, scenario)
+    else:
+        source = Path(live_provider_config)
+        if not source.is_file():
+            raise FileNotFoundError(f"live provider config not found: {source}")
+        shutil.copy2(source, config / "providers.toml")
+        log(f"installed a live provider config from {source.name}")
     if not (config / "wind.toml").is_file():
         raise FileNotFoundError(f"{config / 'wind.toml'} is missing after copying config/")
     return copy_crate_source(repo, workspace, task["crate"], index)
@@ -821,6 +860,18 @@ def scenario() -> str:
     return os.environ.get(SCENARIO_ENV) or DEFAULT_SCENARIO
 
 
+def live_provider_config() -> Path | None:
+    """The providers.toml to install instead of the repo's scripted one.
+
+    Empty string is treated as unset rather than as an empty path: a blank var
+    is far more often a shell that expanded an unset variable than an intent to
+    name "the file with no name", and treating it as unset keeps the default
+    scripted path instead of failing the run on a typo.
+    """
+    raw = (os.environ.get(PROVIDER_CONFIG_ENV) or "").strip()
+    return Path(raw) if raw else None
+
+
 def main() -> int:
     try:
         payload = json.loads(sys.stdin.read() or "{}")
@@ -849,14 +900,20 @@ def main() -> int:
 
     index = crate_dirs(repo)
     name = scenario()
+    live = live_provider_config()
     workspace = make_workspace()
     try:
         try:
-            copied = provision(workspace, repo, task, name, index)
+            copied = provision(workspace, repo, task, name, index, live)
         except (FileNotFoundError, ValueError, OSError) as exc:
             log(f"REFUSING, and printing nothing: could not provision a workspace: {exc}")
             return NON_MEASUREMENT_EXIT
-        log(f"{task['domain']}: scenario={name} workspace={workspace} ({copied} source files)")
+        # Name the file, never its contents: the file is where a credential
+        # REFERENCE lives, and a log line is the wrong place to learn one.
+        log(
+            f"{task['domain']}: scenario={name} workspace={workspace} ({copied} source files) "
+            f"provider_config={'live:' + live.name if live else 'scripted (repo config)'}"
+        )
 
         rc, stdout, stderr, timed_out = run_wind(exe, workspace, task["prompt"])
         report = parse_stdout(stdout)

@@ -25,6 +25,13 @@ desktop.ini
 /artifacts/benchmarks/
 /benchmark_runs/
 
+# The --tasks-dir view built by evaluation/bench/build_task_subset.py. Every file
+# in it is a byte-identical copy of a committed fixture under evaluation/tasks/,
+# so committing it would put a second, unreviewable copy of each task in the
+# tree. The manifest beside it IS committed -- it is the receipt naming which
+# three fixtures were excluded and why.
+/evaluation/bench/tasks-gradeable/
+
 # Agent working directories (scratch, never documentation)
 /.tasks/
 /.worker/

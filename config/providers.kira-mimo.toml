@@ -1,0 +1,85 @@
+# Live provider config for the P1.5 real-model baseline.
+#
+# NOT `config/providers.toml`. That file is what the offline CI guards load, and
+# it ships `agent.model = "scripted/main"` so the scripted suite stays offline.
+# This one is the live profile, installed per-workspace by
+# `runtime_runner.provision(..., live_provider_config=...)` when
+# WIND_BENCH_PROVIDER_CONFIG points at it. Nothing copies it into a run unless
+# that variable names it.
+#
+# Supply KIRAAI_API_KEY in the launching process. The value is NEVER written
+# here: `credential_ref = "env://KIRAAI_API_KEY"` is a reference, and the
+# runner that installs this file never reads, copies or logs a secret.
+config_version = 1
+default_instance = "kira-main"
+
+[gateway]
+max_concurrent_requests = 2
+# The effective deadline is min(instance.overall_timeout_ms, this cap), so the
+# cap must stay ABOVE every instance deadline below or it wins the min() and
+# silently re-clips what the instance asked for. `wind doctor` fails on a cap
+# below an instance deadline; equal leaves no headroom.
+max_request_duration_ms = 180000
+max_input_tokens = 32000
+max_output_tokens = 4096
+retry_max_attempts = 1
+fallback_enabled = false
+buffer_events = 64
+# KiraAI's free pool reports an 18 requests/minute limit. A rate limit does not
+# consume one of retry_max_attempts above; it puts the provider in cooldown.
+rate_limit_cooldown_ms = 20000
+circuit_breaker_failure_threshold = 3
+circuit_breaker_cooldown_ms = 30000
+
+[agent]
+model = "kira/mimo-v2.6-flash-sale"
+# `wind` is the only binary here, so the provider resolves through the
+# in-process model gateway; the standalone router is absent and the default
+# route would fail closed.
+model_route = "in_process"
+reserved_output_tokens = 4096
+safety_reserve_tokens = 256
+context_strategy = "reject"
+
+# `mimo-v2.6-flash-sale` reports is_free = false on the provider's own metadata
+# (read 2026-10-05), so it is PAID with no verified USD price. Under the default
+# FREE_ONLY policy that is UNKNOWN pricing, and Unknown is denied
+# (wind-model routing/access.rs:109-131). This block is the explicit
+# provider+model-scoped authorization, and it is required, not optional.
+#
+# It authorizes ONE model on ONE provider. Widening it is a reviewed edit, which
+# is why the authorization names both halves rather than a provider alone.
+[[routing.cost.authorized_paid_models]]
+provider = "kira"
+model = "mimo-v2.6-flash-sale"
+enabled = true
+
+[[instance]]
+id = "kira-main"
+provider = "kira"
+protocol = "openrouter"
+endpoint = "https://kiraai.vn/api/v1"
+credential_ref = "env://KIRAAI_API_KEY"
+model = "kira/mimo-v2.6-flash-sale"
+fallback_models = []
+max_output_tokens = 4096
+connect_timeout_ms = 15000
+first_token_timeout_ms = 60000
+idle_timeout_ms = 60000
+# Below gateway.max_request_duration_ms above, per the comment there. The
+# runtime_runner kills `wind` at 540 s (WIND_TIMEOUT_S) and the harness at
+# 600 s, so a request that reaches this ceiling has already lost the run.
+overall_timeout_ms = 170000
+
+# CAVEATS A PASS RATE CANNOT SHOW -- read before quoting any number measured
+# with this profile:
+#
+#  * The provider's own description_en calls this model "a free research preview
+#    with variable stability, not recommended for critical tasks". A baseline
+#    pinned to it is a baseline for THAT model, and says nothing about a model
+#    one tier up.
+#  * It is a `Sale` SKU. Its listed prices carry promo_end_at = 2026-10-10,
+#    after which cost per solved task stops meaning what the measurement
+#    recorded. `pricing` stays None in the catalog for the same reason the VND
+#    figures are not in there: nothing here is a verified USD price, so the
+#    access policy keeps treating the model as UNKNOWN unless authorized above.
