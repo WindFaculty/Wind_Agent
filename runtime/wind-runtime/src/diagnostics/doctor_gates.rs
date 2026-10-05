@@ -133,12 +133,18 @@ pub(crate) fn check_model_route(
 
 /// B5/G1: the gateway clamps the request deadline to
 /// `gateway.max_request_duration_ms` and applies it to the whole dispatch, so
-/// the effective deadline is `min(overall_timeout_ms, cap)`. When the cap is at
-/// or above the instance deadline, the clamp is a no-op and a per-request
-/// duration *is* the whole-stream budget — and measured TTFT reaches 300s on
-/// hard tasks, so one request can spend the entire allowance before a first
-/// token exists. The per-request cap must therefore stay strictly below the
-/// instance deadline.
+/// the effective deadline is `min(overall_timeout_ms, cap)` (gateway.rs:296).
+/// The cap therefore must stay AT OR ABOVE every instance deadline; a cap below
+/// one wins the min() and silently overrides what the operator asked for — the
+/// P40 defect, which cut 28 healthy tasks at 120 s while the instances wanted
+/// 600 s. That direction is enforced in `clamp_check` below.
+///
+/// This paragraph previously concluded the opposite ("the per-request cap must
+/// stay strictly below the instance deadline") and was wrong twice over: it
+/// contradicted `clamp_check`'s own condition a hundred lines down in the same
+/// file, and it reasoned about a `per_request` deadline that this config shape
+/// does not have. Read `clamp_check` for the rule; this comment used to talk an
+/// operator into configuring the one direction the gate rejects.
 ///
 /// The second half of this gate is the reachability check (G1). A deadline that
 /// never reaches the request is not a deadline, and a gate that only compared
