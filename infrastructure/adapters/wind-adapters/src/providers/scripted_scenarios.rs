@@ -132,7 +132,7 @@ impl ScriptedScenario {
         "e4b88fd16d5c107df885ddb694f62f26f72154d9748532722c91ab5860284d7f";
 
     /// Built-in scenarios used by tests, the CLI demo and the fault matrix.
-    pub const IDS: [&'static str; 31] = [
+    pub const IDS: [&'static str; 32] = [
         "text-basic",
         "text-unicode",
         "text-empty",
@@ -159,6 +159,7 @@ impl ScriptedScenario {
         "g04-empty-then-fix",
         "g04-length-then-fix",
         "g04-invalid-args",
+        "g04-fix-bug-retry",
         "p15-duplicate-read",
         "p15-loop-read",
         "p15-loop-recovered",
@@ -353,6 +354,38 @@ impl ScriptedScenario {
                     r#"{"path":"created.txt","content":"created"}"#,
                 )]),
                 final_turn("Done."),
+            ],
+            // The first PHYSICAL attempt fails and the retry of the SAME
+            // logical request succeeds.
+            //
+            // This is the only builtin shape that puts two rows under one
+            // `request_id`: every other multi-turn scenario spends one
+            // logical request per model call, so `request_attempt` is 1 for
+            // all of them. `dispatch.rs:60` counts physical attempts across
+            // candidates and retries into that one counter, so a retry is
+            // what makes it reach 2.
+            //
+            // `ConnectionReset` rather than `RateLimit`: `dispatch.rs:444-449`
+            // treats `HealthEvent::RateLimited` as `route_cooling` and refuses
+            // the same-route retry, so a rate limit would end the request
+            // instead of retrying it. A single reset does not reach the
+            // circuit-breaker threshold (3), so the retry is allowed.
+            "g04-fix-bug-retry" => vec![
+                vec![ScriptedStep::ConnectionReset],
+                tool_turn(vec![tool_call(
+                    "call_g04_read",
+                    "read_file",
+                    r#"{"path":"bug.txt"}"#,
+                )]),
+                tool_turn(vec![tool_call(
+                    "call_g04_write",
+                    "write_file",
+                    &format!(
+                        r#"{{"path":"bug.txt","content":"fixed\n","expected_hash":"{}"}}"#,
+                        Self::G04_BUG_ORIGINAL_HASH
+                    ),
+                )]),
+                final_turn("Fixed the bug."),
             ],
             "g04-path-escape" => vec![
                 tool_turn(vec![tool_call(
