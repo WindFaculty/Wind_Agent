@@ -9,7 +9,7 @@
   "subset_manifest_sha256": "sha256:abb8aa21fc88f9a0e0abd081283518633b22ccc23192bd2996ccebfc03229883",
   "provider_config": "config/providers.kira-mimo.toml",
   "provider_config_sha256": "sha256:32943d66bc0892523e6663ef6c13bd81ebc77b6a047cce44bbb0c0f2cd47b120",
-  "git_commit": "fc06ee6d5825d365f3d90852b9a29d3bc3959e40",
+  "git_commit": "8477df84b5bffb4a883572a82cb27d62caf56aa5",
   "git_dirty": true,
   "wind_exe": {
     "wind.exe": {
@@ -297,7 +297,7 @@
       }
     ]
   },
-  "measured_at": "2026-10-05T03:51:00.230398+00:00",
+  "measured_at": "2026-10-05T04:24:24.813836+00:00",
   "verdict_label": "PRELIMINARY",
   "why_preliminary": "N=30 binary tasks on one model, repeated 3x. The roadmap states N>=30 is a COVERAGE floor, not a statistical-power guarantee, and forbids a strong conclusion from small-n differences. Nothing here licenses comparing this model against another on a margin the interval cannot separate."
 }

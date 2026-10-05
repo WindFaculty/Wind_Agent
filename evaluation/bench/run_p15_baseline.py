@@ -68,15 +68,32 @@ MIN_REPEATS = 3
 # interval does not change meaning when a dependency does.
 Z_95 = 1.959963984540054
 
+def agent_cmd_for(runner: Path) -> str:
+    """The `--agent-cmd` string for one instrument, with NATIVE separators.
+
+    `as_posix()` is wrong here and it fails quietly. Windows CreateProcess with
+    `lpApplicationName=NULL` resolves argv[0] treating only `\\` as a directory
+    separator, so a `/` path is not found EVEN WHEN IT IS ABSOLUTE -- measured
+    2026-10-05 as WinError 2 on `D:/code_ca_nhan/WindAgent/.venv/Scripts/
+    python.exe`. Every task would spawn-fail, and `--dry-run` cannot see it
+    because a dry run spawns nothing at all.
+
+    Quoted because run_bench.py splits this with shlex at a space; an unquoted
+    path under a directory with a space in its name would be cut in two there
+    and nowhere else.
+    """
+    return f'"{os.fspath(Path(sys.executable))}" "{os.fspath(runner)}"'
+
+
 INSTRUMENTS = {
     "runtime": {
-        "cmd": f'"{Path(sys.executable).as_posix()}" "{(BENCH / "runner" / "runtime_runner.py").as_posix()}"',
+        "cmd": agent_cmd_for(BENCH / "runner" / "runtime_runner.py"),
         "label": "WindAgent runtime (wind.exe drives the model, host grades)",
         "score_kind": "runtime_path_pass_rate",
         "needs_provider_config": True,
     },
     "agent": {
-        "cmd": f'"{Path(sys.executable).as_posix()}" "{(BENCH / "runner" / "agent_runner.py").as_posix()}"',
+        "cmd": agent_cmd_for(BENCH / "runner" / "agent_runner.py"),
         "label": "Harness tool loop (Python grep/read_file, host grades)",
         "score_kind": "agent_tool_loop_pass_rate",
         "needs_provider_config": False,
