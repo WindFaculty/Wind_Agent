@@ -83,6 +83,14 @@ try {
     }
     $ran.Add("catalog") | Out-Null
 
+    Write-Host "== capability coverage check (P2.3) =="
+    & python (Join-Path $PSScriptRoot "check-capability-coverage.py")
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[test][FAIL] a workspace member declares no capability, or a manifest crate reference dangles" -ForegroundColor Red
+        exit 1
+    }
+    $ran.Add("capability-coverage") | Out-Null
+
     if (-not $SkipPython) {
         Write-Host "== uv run pytest =="
         & uv run --locked pytest
