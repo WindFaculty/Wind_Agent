@@ -14,6 +14,7 @@
 //! circuit recovery) can bypass it.
 
 use super::error::{AttemptRecord, FailurePhase, GatewayError};
+use super::profile_instrumentation::{partial_usage, tool_emission};
 use super::worker_support::PermitReaper;
 use super::{GatewayConsumer, GatewayOutcome, ModelGatewayService};
 use crate::domain::{
@@ -25,6 +26,7 @@ use crate::routing::backoff::{backoff_sleep_for, retry_delay_ms};
 use crate::routing::budget::{AttemptLedger, BudgetRejection};
 use crate::routing::candidate::{CandidateAccess, RouteCandidate};
 use crate::routing::health::{self, HealthEvent, RouteAvailability};
+use crate::routing::model_profile::{ModelOutcome, ToolEmission};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -51,6 +53,11 @@ impl ModelGatewayService {
         let mut ledger = AttemptLedger::new(self.reliability.budget, deadline);
         // P36 diagnostics: whether any real physical attempt happened.
         let mut dispatched_any = false;
+        // P3.2: how many physical attempts this logical request has spent,
+        // across every candidate and every retry. The profile records per
+        // attempt; this is what tells a reader that attempt 2 of a request is
+        // a retry rather than a second, unrelated request.
+        let mut request_attempt: u32 = 0;
 
         for (candidate_index, candidate) in candidates.iter().enumerate() {
             let instance = &candidate.instance;
@@ -247,6 +254,8 @@ impl ModelGatewayService {
                     ModelCostClass::Unknown => self.metrics.unknown_dispatch(),
                     ModelCostClass::Free => {}
                 }
+                let attempt_started = Instant::now();
+                request_attempt = request_attempt.saturating_add(1);
                 let attempt = self.run_attempt(
                     request,
                     &candidate.resolved,
@@ -265,6 +274,36 @@ impl ModelGatewayService {
                         if self.health.record_success(&health_key, health::now_ms()) {
                             health::trace_closed(&health_key, provider_id);
                         }
+                        // P3.2: the success arm. Latency is measured here
+                        // rather than read off the response so that success and
+                        // failure feed one clock into the same EMA — a success
+                        // that skipped the stopwatch would drag the average
+                        // toward zero and look like a fast model.
+                        //
+                        // Emission is read off the delivered response here,
+                        // which is the only place the answer exists: a
+                        // text-only response must not enter the tool-argument
+                        // denominator.
+                        let (emission, emission_invalid) = tool_emission(&response);
+                        self.profiles.record_attempt(
+                            &request.request_id,
+                            request_attempt,
+                            route_attempt,
+                            candidate.model_id(),
+                            provider_id,
+                            instance_id,
+                            ModelOutcome::Success {
+                                tool_args_invalid: emission_invalid,
+                            },
+                            emission,
+                            attempt_started.elapsed().as_millis() as u64,
+                            candidate.is_fallback,
+                            response.commitment.is_committed(),
+                            None,
+                            None,
+                            Some(response.usage.clone()),
+                            health::now_ms(),
+                        );
                         return Ok(GatewayOutcome {
                             committed: response.commitment.is_committed(),
                             response,
@@ -276,6 +315,34 @@ impl ModelGatewayService {
                         if failure.error.kind == ProviderErrorKind::RateLimit {
                             self.metrics.rate_limit_event();
                         }
+                        // P3.2: the failure arm. `ModelOutcome::Failure` never
+                        // contributes a tool-argument sample, so a policy
+                        // denial or a sandbox failure cannot be mistaken for a
+                        // model that writes bad tool arguments. A failure that
+                        // was never dispatched (`NotDispatched`, e.g. the
+                        // worker could not be spawned) still counts: the request
+                        // really did fail, and refusing to record it would let
+                        // an unreachable model read as an unmeasured one.
+                        self.profiles.record_attempt(
+                            &request.request_id,
+                            request_attempt,
+                            route_attempt,
+                            candidate.model_id(),
+                            provider_id,
+                            instance_id,
+                            ModelOutcome::Failure,
+                            // Fail-closed: a dying stream's tool-call
+                            // fragments were never judged, so they stay out
+                            // of the tool-argument denominator entirely.
+                            ToolEmission::NoToolCall,
+                            attempt_started.elapsed().as_millis() as u64,
+                            candidate.is_fallback,
+                            failure.committed,
+                            Some(failure.error.kind.as_str().to_string()),
+                            Some(failure.phase.as_str().to_string()),
+                            partial_usage(failure.error.details_safe.as_ref()),
+                            health::now_ms(),
+                        );
                         let event = self.health.record_failure(
                             &health_key,
                             failure.error.kind,

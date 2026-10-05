@@ -18,6 +18,7 @@ use super::config::{GatewayConfig, ProviderInstanceConfig};
 use super::error::{AttemptRecord, GatewayError};
 use super::limits::BoundedSemaphore;
 use super::metrics::GatewayMetrics;
+use super::profile_instrumentation::ModelProfileInstrumentation;
 use super::worker_support::PermitReaper;
 use crate::catalog::{ResolvedModel, StaticModelCatalog};
 use crate::domain::{
@@ -78,6 +79,11 @@ pub struct ModelGatewayService {
     /// P36 cost/access policy. Each logical request snapshots one revision;
     /// reliability retries/fallbacks never bypass it.
     pub(crate) access: Arc<ModelAccessPolicyHandle>,
+    /// P3.2 per-model regression telemetry. Every physical attempt made by
+    /// [`dispatch_candidates`](crate::application::dispatch) is folded into
+    /// this, so a profile reflects real model calls rather than a caller's
+    /// good intentions.
+    pub(crate) profiles: Arc<ModelProfileInstrumentation>,
 }
 
 impl ModelGatewayService {
@@ -116,6 +122,7 @@ impl ModelGatewayService {
             reliability: config.reliability,
             health,
             access,
+            profiles: Arc::new(ModelProfileInstrumentation::new()),
         }
     }
 
@@ -132,6 +139,21 @@ impl ModelGatewayService {
             self.reliability.health,
             store,
         ));
+        self
+    }
+
+    /// P3.2 per-model instrumentation (diagnostics and tests). The gateway
+    /// already records every attempt into it; this only hands out the handle.
+    pub fn profiles(&self) -> &Arc<ModelProfileInstrumentation> {
+        &self.profiles
+    }
+
+    /// Replace the default process-local profile instrumentation. Consuming
+    /// builder, mirroring [`ModelGatewayService::with_health_store`], so a
+    /// composition root can share one profile view across gateways without
+    /// changing every call site.
+    pub fn with_profiles(mut self, profiles: Arc<ModelProfileInstrumentation>) -> Self {
+        self.profiles = profiles;
         self
     }
 

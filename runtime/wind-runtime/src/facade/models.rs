@@ -10,7 +10,9 @@ use std::sync::Arc;
 use wind_adapters::persistence::{ModelUsageRepository, UsageTotals};
 use wind_adapters::secrets::{SecretError, SecretStore};
 use wind_kernel::SessionId;
+use wind_model::application::ModelAttemptEvent;
 use wind_model::catalog::StaticModelCatalog;
+use wind_model::routing::model_profile::ProfileSnapshot;
 use wind_platform::configuration::ProviderConfig;
 
 /// Runtime facade for model catalog and usage data.
@@ -104,6 +106,25 @@ impl ModelFacade {
     /// Snapshot of gateway metrics (counts and latencies; no provider handles).
     pub fn gateway_metrics(&self) -> Arc<wind_model::application::GatewayMetrics> {
         self.core.model.gateway().metrics()
+    }
+
+    /// P3.2: per-model regression profiles fed by real model calls.
+    ///
+    /// Read-only, like every other value this facade returns: the caller gets
+    /// the numbers the tracker derived, never the tracker itself. A model that
+    /// was never called is absent from the list rather than present with zeroed
+    /// rates — the snapshot carries `Option` for exactly that reason.
+    pub fn model_profiles(&self) -> Vec<ProfileSnapshot> {
+        self.core.model.gateway().profiles().snapshots()
+    }
+
+    /// P3.2: the raw per-attempt facts behind those profiles.
+    ///
+    /// This is the evidence a reader needs to check the profiles rather than
+    /// trust a smoothed number: which model served each attempt, whether it
+    /// was a retry, what it cost and how it ended.
+    pub fn model_attempt_events(&self) -> Vec<ModelAttemptEvent> {
+        self.core.model.gateway().profiles().events()
     }
 
     /// Current model cost/access policy snapshot (P36 read-only UI contract).
