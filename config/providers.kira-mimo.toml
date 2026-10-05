@@ -62,8 +62,9 @@ context_strategy = "reject"
 # is why the authorization names both halves rather than a provider alone.
 #
 # `authorized_paid_fallback` still does not put paid AHEAD of free: a paid route
-# is only reached when no free candidate is eligible (access.rs:110 documents
-# the ordering, and access.rs:576 of its own test file pins it).
+# is only reached when no free candidate is eligible. That ordering is pinned by
+# `authorized_paid_never_precedes_a_free_candidate`
+# (wind-model tests/model_access_policy.rs:576).
 [routing.cost]
 mode = "authorized_paid_fallback"
 
