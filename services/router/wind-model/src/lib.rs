@@ -37,8 +37,9 @@ pub mod streaming;
 
 pub use application::{
     AttemptRecord, BoundedSemaphore, ConsumeOutcome, GatewayConfig, GatewayConsumer, GatewayError,
-    GatewayLimits, GatewayMetrics, GatewayOutcome, ModelAttemptEvent, ModelGatewayService,
-    ModelProfileInstrumentation, Permit, ProviderInstanceConfig, RetryPolicy,
+    GatewayLimits, GatewayMetrics, GatewayOutcome, ModelAttemptEvent, ModelAttemptSink,
+    ModelAttemptSinkError, ModelGatewayService, ModelProfileInstrumentation, NoAttemptSink, Permit,
+    ProviderInstanceConfig, RetryPolicy,
 };
 pub use catalog::{
     CatalogError, ModelRecord, ProviderProtocol, ProviderRecord, ResolvedModel, StaticModelCatalog,

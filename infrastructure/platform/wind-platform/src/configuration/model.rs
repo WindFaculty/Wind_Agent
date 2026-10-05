@@ -20,6 +20,15 @@ pub const DEFAULT_PROFILE: &str = "local";
 pub const DEFAULT_SQLITE_BUSY_TIMEOUT_MS: u64 = 5_000;
 pub const MAX_SQLITE_BUSY_TIMEOUT_MS: u64 = 120_000;
 
+/// Default window a raw model-attempt row survives (P3.1): 14 days.
+///
+/// Shorter than the router's 30-day terminal retention because these rows are
+/// per PHYSICAL attempt, so the same conversation writes several of them — the
+/// volume is a multiple of the request count, not the same order as it. The
+/// window is long enough to rebuild a seasonal comparison and short enough
+/// that a workspace nobody opens does not accumulate model telemetry forever.
+pub const DEFAULT_MODEL_ATTEMPT_RETENTION_MS: u64 = 14 * 24 * 60 * 60 * 1_000;
+
 /// Feature flags known to G01. Unknown flags must fail validation; new flags
 /// are added together with the feature owner.
 pub const KNOWN_FEATURES: &[&str] = &[];
@@ -54,6 +63,12 @@ pub struct StorageLayer {
     /// Free-space floor kept untouched by artifact/output writes (WA01 B07).
     #[serde(default)]
     pub min_free_bytes: Option<u64>,
+    /// How long a raw model-attempt row survives before the retention gate
+    /// purges it (P3.1). `None` keeps the built-in default; `Some(0)` disables
+    /// purging entirely, which is a deliberate "keep everything" choice and
+    /// not the same as omitting the key.
+    #[serde(default)]
+    pub model_attempt_retention_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -112,6 +127,9 @@ impl WindLayer {
         }
         if higher.storage.min_free_bytes.is_some() {
             self.storage.min_free_bytes = higher.storage.min_free_bytes;
+        }
+        if higher.storage.model_attempt_retention_ms.is_some() {
+            self.storage.model_attempt_retention_ms = higher.storage.model_attempt_retention_ms;
         }
         if higher.diagnostics.telemetry.is_some() {
             self.diagnostics.telemetry = higher.diagnostics.telemetry;
@@ -331,6 +349,12 @@ pub struct StorageSettings {
     pub busy_timeout_ms: u64,
     /// Free-space floor kept untouched by artifact/output writes (WA01 B07).
     pub min_free_bytes: u64,
+    /// Retention window for raw model-attempt rows (P3.1), in milliseconds.
+    ///
+    /// `0` means the gate is off: rows accumulate. That is a real setting, not
+    /// a disabled one, so it is distinguishable from the default window rather
+    /// than collapsing onto it.
+    pub model_attempt_retention_ms: u64,
 }
 
 /// Immutable, validated configuration used to start the runtime.
@@ -368,6 +392,7 @@ impl EffectiveConfig {
                 "durability": self.storage.durability.as_str(),
                 "busy_timeout_ms": self.storage.busy_timeout_ms,
                 "min_free_bytes": self.storage.min_free_bytes,
+                "model_attempt_retention_ms": self.storage.model_attempt_retention_ms,
             },
             "diagnostics": {
                 "telemetry": self.telemetry,

@@ -301,6 +301,7 @@ impl WindRuntime {
             planner.clone(),
             router,
             Arc::clone(&broker),
+            config.storage.model_attempt_retention_ms,
         )?;
 
         let recovery = RecoveryCoordinator::run(

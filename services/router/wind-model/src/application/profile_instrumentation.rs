@@ -61,6 +61,7 @@ use crate::routing::model_profile::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Raw per-attempt facts, kept so a reader can audit what the EMAs were built
@@ -90,6 +91,15 @@ pub struct ModelAttemptEvent {
     pub fallback: bool,
     /// Stream commitment at the moment the attempt ended.
     pub committed: bool,
+    /// What the delivered response actually contained.
+    ///
+    /// Carried because it is the denominator of `invalid_tool_arg_rate`, and a
+    /// raw event that omits it cannot rebuild that rate: the tracker consumes
+    /// the fact here, so the event that outlives the process would not hold it.
+    /// P3.3 wants derived statistics rebuilt from raw facts, and this field is
+    /// the difference between a replay that reproduces the rate and one that
+    /// silently reports no samples at all.
+    pub emission: ToolEmission,
     /// Canonical provider error kind, when the attempt failed.
     pub error_kind: Option<String>,
     /// Where in the stream lifecycle the attempt failed.
@@ -109,6 +119,62 @@ impl ModelAttemptEvent {
     }
 }
 
+/// Why one raw attempt fact did not reach durable storage.
+///
+/// Deliberately opaque. The sink knows whether SQLite was locked, the disk was
+/// full or the row was malformed, and none of that changes what the caller must
+/// do with it, which is count the loss and keep serving the model call.
+///
+/// Carries no part of the event. A sink that reported its failure by echoing
+/// the row would turn the error path into a place secrets and prompt text could
+/// be printed from, which is the one thing the raw-fact rules forbid.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ModelAttemptSinkError {
+    #[error("model attempt sink unavailable: {0}")]
+    Unavailable(String),
+    #[error("model attempt sink rejected the event: {0}")]
+    Rejected(String),
+}
+
+/// Where a raw attempt fact goes when it must outlive the process (P3.1).
+///
+/// # Why a trait and not a dependency
+///
+/// `wind-model` cannot write to SQLite. Its whole dependency list is
+/// `wind-kernel`, serde, serde_json, thiserror and tracing — adding rusqlite or
+/// `wind-adapters` would point the service layer at the infrastructure layer
+/// and invert the hexagonal rule the rest of the tree is built on. So the
+/// destination is declared here and implemented in the layer that owns storage.
+///
+/// # Why this is not `ProfileStore`
+///
+/// `ProfileStore` holds the smoothed aggregates these events are the raw
+/// evidence FOR. Routing raw facts through it would leave the EMA as the only
+/// copy of them — the single arrangement P3.3 exists to undo, and one that
+/// would also lose every attempt the deque dropped.
+pub trait ModelAttemptSink: Send + Sync + std::fmt::Debug {
+    /// Persist one raw attempt fact.
+    ///
+    /// Returning `Err` records a loss. It must not panic, and it must not hold
+    /// the caller longer than the store's own latency budget: this runs inside
+    /// the dispatch path, after a provider call has already been paid for.
+    fn persist(&self, event: &ModelAttemptEvent) -> Result<(), ModelAttemptSinkError>;
+}
+
+/// A sink that keeps nothing, so instrumentation can be built without one.
+///
+/// Not the same as a sink that fails: this one succeeds at doing nothing,
+/// which keeps `persist_failures` at zero and would hide a wiring mistake. Use
+/// it only where the absence of durability is the intended, documented state.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoAttemptSink;
+
+impl ModelAttemptSink for NoAttemptSink {
+    fn persist(&self, _event: &ModelAttemptEvent) -> Result<(), ModelAttemptSinkError> {
+        Ok(())
+    }
+}
+
 /// How many raw events the process-local tail keeps. Oldest are dropped first.
 const DEFAULT_EVENT_CAPACITY: usize = 512;
 
@@ -121,6 +187,16 @@ pub struct ModelProfileInstrumentation {
     tracker: Arc<ModelProfileTracker>,
     events: Arc<Mutex<VecDeque<ModelAttemptEvent>>>,
     capacity: usize,
+    /// Durable destination for the same raw facts (P3.1). `None` preserves the
+    /// behaviour this module had before P3.1: a process-local tail and nothing
+    /// else, which is what a unit test and an unwired process both want.
+    sink: Option<Arc<dyn ModelAttemptSink>>,
+    /// Raw facts that were observed and did NOT reach durable storage.
+    ///
+    /// P3.1's gate is "không mất request lặng lẽ" — no request disappears
+    /// quietly. A silent drop is indistinguishable from a request that never
+    /// happened, which is the failure this counter exists to make visible.
+    persist_failures: Arc<AtomicU64>,
 }
 
 impl Default for ModelProfileInstrumentation {
@@ -140,6 +216,8 @@ impl ModelProfileInstrumentation {
             tracker: Arc::new(ModelProfileTracker::new(policy)),
             events: Arc::new(Mutex::new(VecDeque::new())),
             capacity: DEFAULT_EVENT_CAPACITY,
+            sink: None,
+            persist_failures: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -153,7 +231,36 @@ impl ModelProfileInstrumentation {
             tracker: Arc::new(ModelProfileTracker::with_store(policy, store)),
             events: Arc::new(Mutex::new(VecDeque::new())),
             capacity: DEFAULT_EVENT_CAPACITY,
+            sink: None,
+            persist_failures: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    /// Also persist every raw attempt fact to `sink` (P3.1).
+    ///
+    /// The tail and the sink receive the SAME event, not two summaries of it.
+    /// They exist for different readers — the tail answers "what just happened",
+    /// the sink answers "what happened before the process restarted" — and a
+    /// store built from a second, separately-assembled record is a store whose
+    /// disagreements with the tail cannot be attributed to either one.
+    pub fn with_sink(mut self, sink: Arc<dyn ModelAttemptSink>) -> Self {
+        self.sink = Some(sink);
+        self
+    }
+
+    /// Raw facts observed since construction that the sink refused.
+    ///
+    /// A non-zero value means the durable store is behind the process. It does
+    /// NOT fail a model call: losing telemetry is worse than losing nothing,
+    /// but failing a paid provider request because a diagnostic row did not
+    /// fit would be a worse trade than either.
+    pub fn persist_failures(&self) -> u64 {
+        self.persist_failures.load(Ordering::Relaxed)
+    }
+
+    /// Facts observed by the sink's owner, when there is one.
+    pub fn has_durable_sink(&self) -> bool {
+        self.sink.is_some()
     }
 
     /// Bound on the retained raw events. A smaller tail drops older facts
@@ -217,20 +324,33 @@ impl ModelProfileInstrumentation {
             latency_ms,
             fallback,
             committed,
+            emission,
             error_kind,
             failure_phase,
             usage: usage.filter(|usage| !usage.is_empty()),
             recorded_at_ms: now_ms,
         };
+        // Durable before volatile. If the process dies between the two, the
+        // row survives and the tail does not -- which is the direction to
+        // fail, because the tail is a convenience and the row is the record.
+        self.persist(&event);
         self.push_event(event);
         created
     }
 
+    /// Hand one fact to the durable sink, counting a refusal instead of
+    /// propagating it.
+    fn persist(&self, event: &ModelAttemptEvent) {
+        let Some(sink) = self.sink.as_ref() else {
+            return;
+        };
+        if sink.persist(event).is_err() {
+            self.persist_failures.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
     fn push_event(&self, event: ModelAttemptEvent) {
-        let mut events = self
-            .events
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut events = self.events.lock().unwrap_or_else(PoisonError::into_inner);
         if events.len() >= self.capacity {
             events.pop_front();
         }
@@ -276,9 +396,7 @@ impl ModelProfileInstrumentation {
 /// response with no tool call at all is a plain success: it rejected no
 /// arguments, and it also contributes nothing to the denominator, because
 /// never having emitted a call is not evidence of writing valid ones.
-pub fn tool_emission(
-    response: &crate::domain::ModelResponse,
-) -> (ToolEmission, bool) {
+pub fn tool_emission(response: &crate::domain::ModelResponse) -> (ToolEmission, bool) {
     if response.tool_calls.is_empty() {
         return (ToolEmission::NoToolCall, false);
     }
@@ -296,9 +414,7 @@ pub fn tool_emission(
 /// to its deadline after streaming reasoning is not recorded as free. An
 /// all-null block parses cleanly into a default `Usage`, so emptiness is
 /// filtered explicitly: "no measurement" must not become "zero tokens".
-pub fn partial_usage(
-    details: Option<&serde_json::Value>,
-) -> Option<Usage> {
+pub fn partial_usage(details: Option<&serde_json::Value>) -> Option<Usage> {
     let raw = details?.get("partial_usage")?;
     let usage: Usage = serde_json::from_value(raw.clone()).ok()?;
     if usage.is_empty() {

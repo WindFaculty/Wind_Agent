@@ -12,10 +12,10 @@ use crate::configuration::error::ConfigError;
 use crate::configuration::model::{
     normalize_path, DiagnosticsLayer, Durability, EffectiveConfig, LoggingLayer, LoggingSettings,
     QueueLayer, RuntimeLayer, StorageLayer, StorageSettings, WindLayer, DEFAULT_ENQUEUE_TIMEOUT_MS,
-    DEFAULT_LOG_MAX_FILES, DEFAULT_LOG_MAX_FILE_SIZE_MB, DEFAULT_PROFILE,
-    DEFAULT_SHUTDOWN_DEADLINE_MS, DEFAULT_SQLITE_BUSY_TIMEOUT_MS, DEFAULT_WRITER_QUEUE_SIZE,
-    KNOWN_FEATURES, MAX_ENQUEUE_TIMEOUT_MS, MAX_SHUTDOWN_DEADLINE_MS, MAX_SQLITE_BUSY_TIMEOUT_MS,
-    MAX_WRITER_QUEUE_SIZE, SUPPORTED_CONFIG_VERSION,
+    DEFAULT_LOG_MAX_FILES, DEFAULT_LOG_MAX_FILE_SIZE_MB, DEFAULT_MODEL_ATTEMPT_RETENTION_MS,
+    DEFAULT_PROFILE, DEFAULT_SHUTDOWN_DEADLINE_MS, DEFAULT_SQLITE_BUSY_TIMEOUT_MS,
+    DEFAULT_WRITER_QUEUE_SIZE, KNOWN_FEATURES, MAX_ENQUEUE_TIMEOUT_MS, MAX_SHUTDOWN_DEADLINE_MS,
+    MAX_SQLITE_BUSY_TIMEOUT_MS, MAX_WRITER_QUEUE_SIZE, SUPPORTED_CONFIG_VERSION,
 };
 use crate::configuration::model::{LogDestination, LogFormat, LogLevel};
 use crate::configuration::secret;
@@ -120,6 +120,7 @@ pub fn resolve(
             durability: Some("normal".to_string()),
             busy_timeout_ms: Some(DEFAULT_SQLITE_BUSY_TIMEOUT_MS),
             min_free_bytes: Some(crate::filesystem::DEFAULT_MIN_FREE_BYTES),
+            model_attempt_retention_ms: Some(DEFAULT_MODEL_ATTEMPT_RETENTION_MS),
         },
         diagnostics: DiagnosticsLayer {
             telemetry: Some(false),
@@ -363,6 +364,10 @@ fn validate(
                 .storage
                 .min_free_bytes
                 .unwrap_or(crate::filesystem::DEFAULT_MIN_FREE_BYTES),
+            model_attempt_retention_ms: wind
+                .storage
+                .model_attempt_retention_ms
+                .unwrap_or(DEFAULT_MODEL_ATTEMPT_RETENTION_MS),
         },
         telemetry: wind.diagnostics.telemetry.unwrap_or(false),
         features,

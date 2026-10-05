@@ -17,4 +17,7 @@ pub use error::{preflight_error, AttemptRecord, FailurePhase, GatewayError};
 pub use gateway::{ConsumeOutcome, GatewayConsumer, GatewayOutcome, ModelGatewayService};
 pub use limits::{BoundedSemaphore, Permit};
 pub use metrics::GatewayMetrics;
-pub use profile_instrumentation::{ModelAttemptEvent, ModelProfileInstrumentation};
+pub use profile_instrumentation::{
+    ModelAttemptEvent, ModelAttemptSink, ModelAttemptSinkError, ModelProfileInstrumentation,
+    NoAttemptSink,
+};

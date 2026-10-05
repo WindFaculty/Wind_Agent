@@ -15,6 +15,9 @@ use wind_adapters::agent::{
     sessions::StorageSessionReader,
 };
 use wind_adapters::messaging::EventStore;
+use wind_adapters::persistence::model::{
+    AttemptRetentionRunner, ModelAttemptRetention, SqliteModelAttemptSink,
+};
 use wind_adapters::providers::{
     OpenRouterAdapter, ProviderAdapter, ScriptedAdapter, ScriptedScenario,
     SqliteProviderHealthStore,
@@ -26,7 +29,8 @@ use wind_agent::ports::model_port::ModelPort;
 use wind_agent::{AgentConfig, AgentRuntime, ContextStrategy};
 use wind_kernel::{Clock, IdSource};
 use wind_model::application::{
-    GatewayConfig, GatewayLimits, ModelGatewayService, ProviderInstanceConfig, RetryPolicy,
+    GatewayConfig, GatewayLimits, ModelGatewayService, ModelProfileInstrumentation,
+    ProviderInstanceConfig, RetryPolicy,
 };
 use wind_model::catalog::{ProviderProtocol, StaticModelCatalog};
 use wind_model::domain::RequestTimeouts;
@@ -296,6 +300,10 @@ pub struct ModelRuntime {
     /// ADR-017 Phase 6: base URL of the standalone router service when the agent
     /// is router-backed; `None` keeps the legacy in-process gateway.
     router_base_url: Option<String>,
+    /// P3.1 retention gate. Held so its thread lives as long as the runtime and
+    /// stops with it; dropping the runtime without stopping it would leave a
+    /// thread holding a `Storage` this process is shutting down.
+    attempt_retention: AttemptRetentionRunner,
 }
 
 impl ModelRuntime {
@@ -311,6 +319,9 @@ impl ModelRuntime {
         context_planner: Option<Arc<IntelligencePlanner>>,
         router: Option<RouterSettings>,
         broker: Arc<wind_security::CapabilityBroker>,
+        // P3.1: how long a raw model-attempt row survives. `0` turns the
+        // retention gate off, which is a real setting and not the default.
+        model_attempt_retention_ms: u64,
     ) -> Result<Self, AppError> {
         let requires_router = requires_router(&providers);
         let catalog = Arc::new(StaticModelCatalog::builtin());
@@ -503,6 +514,36 @@ impl ModelRuntime {
             }
         };
 
+        // P3.1: raw per-attempt facts get a durable home, and the retention
+        // gate that bounds it.
+        //
+        // The router-mode branch is the SAME governance rule the health store
+        // above obeys, not a copy of it: with a router configured, the in-process
+        // gateway is diagnostics-only, and the attempts it records are not the
+        // attempts the user paid for. Writing them into the shared runtime
+        // store would put a second, competing history of model calls next to
+        // the agent layer's own `model_requests` rows -- and the two would
+        // disagree, with nothing in the data saying which one answered the
+        // user. So router mode keeps the process-local tail and no sink.
+        //
+        // Outside router mode there is no ambiguity: this gateway IS the one
+        // serving the request, so its attempts are the real ones.
+        let (profiles, attempt_retention) = if router.is_some() {
+            (
+                ModelProfileInstrumentation::new(),
+                AttemptRetentionRunner::start(Arc::clone(&storage), ModelAttemptRetention::new(0)),
+            )
+        } else {
+            (
+                ModelProfileInstrumentation::new()
+                    .with_sink(Arc::new(SqliteModelAttemptSink::new(Arc::clone(&storage)))),
+                AttemptRetentionRunner::start(
+                    Arc::clone(&storage),
+                    ModelAttemptRetention::new(model_attempt_retention_ms),
+                ),
+            )
+        };
+
         let gateway = Arc::new(
             ModelGatewayService::new(
                 Arc::clone(&catalog),
@@ -511,7 +552,8 @@ impl ModelRuntime {
                 credentials,
                 Arc::clone(&ids),
             )
-            .with_health_store(health_store),
+            .with_health_store(health_store)
+            .with_profiles(Arc::new(profiles)),
         );
 
         // ADR-017 Phase 6: the router service is the single retry/fallback
@@ -598,6 +640,7 @@ impl ModelRuntime {
             providers,
             os_secrets,
             router_base_url,
+            attempt_retention,
         })
     }
 

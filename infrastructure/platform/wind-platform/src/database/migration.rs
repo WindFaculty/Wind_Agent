@@ -90,6 +90,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0014_turn_cancel_requested",
         sql: include_str!("../../../../../migrations/sqlite/0014_turn_cancel_requested.sql"),
     },
+    Migration {
+        version: 15,
+        name: "0015_model_request_attempts",
+        sql: include_str!("../../../../../migrations/sqlite/0015_model_request_attempts.sql"),
+    },
 ];
 
 pub fn latest_version() -> u32 {
