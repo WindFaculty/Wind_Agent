@@ -227,7 +227,7 @@ def discover_task_ids(tasks_dir: Path) -> list[str]:
     the crate twice over.
 
     `run_bench.py` builds that population from `sorted(tasks_dir.glob("*/task.toml"))`
-    and reads `task_id` out of each file (run_bench.py:259, 313). This mirrors
+    and reads `task_id` out of each file (run_bench.py:286, 340). This mirrors
     that exactly: sorted glob, then the same key. If the two ever disagree, the
     partition silently shifts -- so a task id this function cannot find is an
     error rather than a guess.

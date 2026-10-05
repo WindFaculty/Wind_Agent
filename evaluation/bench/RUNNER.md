@@ -275,7 +275,7 @@ Chỗ duy nhất ghi stdout được đánh dấu bằng khối `EMISSION`, và 
 Verdict **của runner con** dùng `ensure_ascii=True` (`adapters_runner.py:741`)
 để byte ra luôn là ASCII, không phụ thuộc code page. Ranh giới phải nói rõ: chính
 `run_bench.py` lại dump report của mình bằng `ensure_ascii=False`
-(`run_bench.py:2429`), nên "stdout luôn là ASCII" chỉ đúng trên luồng verdict, không
+(`run_bench.py:2621`), nên "stdout luôn là ASCII" chỉ đúng trên luồng verdict, không
 đúng trên luồng report.
 
 ### 5.2 Code page và payload
@@ -286,7 +286,7 @@ ngoài Latin-1. Runner giải mã UTF-8 — ASCII là tập con của UTF-8 nên
 dù caller có hay không bật `ensure_ascii`.
 
 Ngoài ra runner tự `reconfigure` stdout/stderr sang UTF-8 (`errors="replace"`),
-cùng nước đi với `run_bench.py:2111`.
+cùng nước đi với `run_bench.py:2209`.
 
 Windows **không** còn chạy qua `cmd.exe`. Harness tách `--agent-cmd` thành argv
 bằng `split_agent_cmd()` rồi gọi `subprocess.run(argv, shell=False)`.
@@ -394,7 +394,7 @@ Hàng 10 và 11 là một cặp, không phải hai phép thử độc lập: hà
 minh hàng 10 không phải một chốt cứ từ chối mọi con số. Xem §3.5.
 
 Về phép thử 8: `run_bench.py` nạp `task.toml` bằng `tomllib`
-(`run_bench.py:50,271`). Ban đầu runner dùng regex; đã đổi sang `tomllib` để
+(`run_bench.py:50,286`). Ban đầu runner dùng regex; đã đổi sang `tomllib` để
 không lệch, rồi đối chiếu trực tiếp với loader của harness — cùng 33 id, cùng
 thứ tự.
 

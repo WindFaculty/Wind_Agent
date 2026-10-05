@@ -52,18 +52,24 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-# Task admission. `admission.py` sits beside this file and never imports it, so
-# the dependency runs one way only.
+# Sibling modules: `admission.py` (task admission) and `manifest.py` (the
+# parity manifest). Both sit beside this file, and a bare `import admission` or
+# `import manifest` only resolves when this file's own directory happens to be on
+# sys.path -- true when run as a script, false when something loads it by path
+# (`check_run_agreement.py` uses importlib.util.spec_from_file_location, which
+# does not add the directory).
 #
 # The sys.path line matters for the way the GUARDS import this module: a guard
 # that does `import run_bench` gets it from its own sys.path, not from this
 # file's directory, and a bare `import admission` would then fail on a name the
 # harness itself is about to depend on. A module that only works when it is the
-# __main__ script is a module that the guards cannot test.
+# __main__ script is a module that the guards cannot test. Registering the
+# siblings by absolute path makes both cases work without changing the loaders.
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import admission  # noqa: E402  - path must be set first; see above
+import manifest as _manifest  # noqa: E402  - same path line as above
 
 HARNESS_NAME = "windagent-bench"
 HARNESS_VERSION = "1.0.0"
@@ -1568,6 +1574,11 @@ def run_agent_suite(
         "provider": provider,
         "per_task": [],
         "binaries": [],
+        # The runner's declared run conditions, lifted from the first verdict's
+        # optional `manifest` object. None means "the runner declared nothing",
+        # which the manifest records as an explicit UNKNOWN rather than as a
+        # null the reader has to interpret.
+        "manifest_overrides": None,
         "notes": [],
     }
 
@@ -1667,6 +1678,15 @@ def run_agent_suite(
                 )
         if verdict.get("is_model_measurement") is not None:
             result["is_model_measurement"] = bool(verdict["is_model_measurement"])
+        # The runner's own declaration of the knobs it ran under (max tokens,
+        # request timeout, retry allowance, its network/filesystem/tool policy).
+        # Those live as module constants inside a separate process, so the harness
+        # CANNOT read them and must not guess them: writing DEFAULT_MAX_TOKENS
+        # here from the harness side would be a fabrication, because the harness
+        # does not know which runner --agent-cmd names. Absent key -> None, and the
+        # manifest emits an explicit UNKNOWN with its impact instead.
+        if verdict.get("manifest") and result["manifest_overrides"] is None:
+            result["manifest_overrides"] = verdict["manifest"]
         # Which files the runner executed. The harness hashes only itself, so a
         # rebuild of the measured binaries changes no hash it records -- without
         # this, two runs of different builds are indistinguishable downstream.
@@ -1840,6 +1860,31 @@ def selfcheck(report: dict[str, Any]) -> list[str]:
             f"arm is null but agent.status is {agent.get('status')!r}: a run that measured "
             f"an agent must name the arm it measured under. Use --arm <label>, or "
             f"--no-arm only if nothing was actually measured."
+        )
+    # Same shape as the arm rule, and the same reason. A run that measured an
+    # agent is being kept for a parity comparison, and modes A/B/C answer
+    # DIFFERENT questions (docs/roadmap/WIND_AGENT_V2.md:409-413). An unscored
+    # oracle self-test belongs to no mode, so the rule is keyed on
+    # agent.status exactly as the arm rule is -- that is what keeps a pure
+    # oracle-only invocation legal rather than forcing a meaningless --mode.
+    scored = agent.get("status") not in (None, "NOT_RUN")
+    if scored and not report.get("mode"):
+        problems.append(
+            f"agent.status is {agent.get('status')!r} but no --mode was declared: a run that "
+            f"measured an agent must say which parity comparison it serves (A harness, "
+            f"B product, C cost-normalized). The three modes answer different questions and "
+            f"must never be pooled into one parity claim."
+        )
+    # Mode C is cost-normalized, so an unpinned budget is not a small gap: the
+    # whole claim is "solved per dollar", which is uncomputable without a
+    # denominator the owner fixed BEFORE seeing the score. The flags therefore
+    # default to None rather than to a number, and an unpinned mode C run is
+    # refused rather than compared against another unpinned one.
+    if scored and report.get("mode") == "C" and report.get("budget_per_task_usd") is None:
+        problems.append(
+            "mode C requires --budget-per-task-usd: a cost-normalized comparison whose "
+            "per-task budget was not pinned cannot be differenced against anything, and "
+            "pinning it after the score is known defeats the purpose of the mode"
         )
     # A split is only a split if the run says which one, and only a pin if it
     # says WHEN it was taken. Without these, "measured 27/33" is compatible with
@@ -2193,6 +2238,51 @@ def main(argv: list[str] | None = None) -> int:
             "explicit statement, not a default."
         ),
     )
+    # Parity mode. Independent of --arm: the arm names WHICH experimental
+    # condition, the mode names WHICH comparison the run exists to serve. A run
+    # may be both (arm "r1", mode "B") and an oracle-only run is neither.
+    # Mandatory exactly when an agent was actually measured -- see the
+    # selfcheck rule below -- so a pure oracle self-test stays legal.
+    parser.add_argument(
+        "--mode",
+        choices=sorted(_manifest.MODES),
+        default=None,
+        help=(
+            "which parity comparison this run serves (A harness, B product, "
+            "C cost-normalized). Required when an agent was measured: a scored "
+            "run that does not say which comparison it belongs to cannot be "
+            "pooled with another run without the pooler knowing why both exist."
+        ),
+    )
+    # Mode C's budget. Default None, deliberately NOT a number: the roadmap calls
+    # $0.05/task and $0.10/task "candidate thresholds" that the owner pins BEFORE
+    # the run (docs/roadmap/WIND_AGENT_V2.md:413). A numeric default would make it
+    # possible to pick the threshold after seeing the score, which is the one
+    # thing a cost-normalized comparison must not allow.
+    parser.add_argument(
+        "--budget-per-task-usd",
+        type=float,
+        default=None,
+        help="mode C only: the per-task cost ceiling this run was pinned to. Omitted -> UNKNOWN, and an unpinned mode C run is not comparable.",
+    )
+    parser.add_argument(
+        "--wall-time-cap-s",
+        type=float,
+        default=None,
+        help="mode C only: the fixed wall-time cap for the whole run. Omitted -> UNKNOWN.",
+    )
+    # --parity-against is NOT --compare. --compare asks "did the oracle regress
+    # against a pinned baseline" (one run vs one baseline, reports a delta);
+    # this asks "may these two runs be differenced at all" (comparability). They
+    # answer different questions and RUNNER.md:658-660 explicitly forbids widening
+    # --compare with agreement-guard checks, because that would cost --compare
+    # its regression-detection role.
+    parser.add_argument(
+        "--parity-against",
+        type=Path,
+        default=None,
+        help="baseline JSON whose pinned run manifest this run is checked for comparability against. Writes report['parity']; does not compute a delta.",
+    )
     args = parser.parse_args(argv)
 
     # An unnamed run is the exact condition the anti-fraud rule exists to stop:
@@ -2471,9 +2561,81 @@ def main(argv: list[str] | None = None) -> int:
             },
         },
         "arm": None if args.no_arm else args.arm,
+        "mode": args.mode,
+        "budget_per_task_usd": args.budget_per_task_usd,
+        "wall_time_cap_s": args.wall_time_cap_s,
         "oracle": oracle_block,
         "agent": agent_block,
     }
+
+    # The pinned run manifest (docs/roadmap/WIND_AGENT_V2.md:421-427). Built after
+    # the report is otherwise complete so it can read what the run actually
+    # recorded. Every one of the 23 fields is present; anything not established
+    # becomes an explicit UNKNOWN carrying its impact, never an omitted key,
+    # never a null, never a 0.
+    report["parity_manifest"] = _manifest.build_manifest(
+        dataset_sha=dig(report, "population", "task_set_digest"),
+        task_ids=dig(report, "population", "task_ids"),
+        # NOT copied from run.git.commit. git_provenance (run_bench.py:219-240)
+        # resolves HEAD in the WINDAGENT repo, so that number is this harness's
+        # own revision and not a target-under-test SHA. Reading it as the latter
+        # would assert an equivalence nobody established.
+        target_repo_sha=None,
+        # The runner's declared knobs, or None -> UNKNOWN. Never guessed here.
+        agent_sha_version=dig(agent_block, "manifest_overrides", "agent_sha_version"),
+        model=agent_block.get("model"),
+        provider=agent_block.get("provider"),
+        context_limit=dig(agent_block, "manifest_overrides", "context_limit"),
+        effort_reasoning=dig(agent_block, "manifest_overrides", "effort_reasoning"),
+        timeout=dig(agent_block, "manifest_overrides", "timeout"),
+        cost_token_ceiling=(
+            f"{args.budget_per_task_usd} USD/task"
+            if args.budget_per_task_usd is not None
+            else None
+        ),
+        retry_allowance=dig(agent_block, "manifest_overrides", "retry_allowance"),
+        network_policy=dig(agent_block, "manifest_overrides", "network_policy"),
+        filesystem_policy=dig(agent_block, "manifest_overrides", "filesystem_policy"),
+        tool_permissions=dig(agent_block, "manifest_overrides", "tool_permissions"),
+        cpu_ram={
+            "platform": dig(report, "run", "host", "platform"),
+            "python": dig(report, "run", "host", "python"),
+        },
+        # No oracle version exists anywhere in the artifact. task_set_digest
+        # already folds each task's oracle bytes into the digest (it hashes
+        # task_id:task_digest:oracle_digest per entry, run_bench.py:379-384), so
+        # a SWAPPED oracle is caught -- but an oracle that changed VERSION while
+        # keeping its verdict semantics would not be.
+        oracle_version=None,
+        harness_version=dig(report, "run", "harness", "version"),
+        run_count=1,
+        random_seed=None,
+        timestamp=dig(report, "run", "started_at"),
+        arm_cohort=report.get("arm"),
+        execution_traces={
+            "per_task": [
+                {"task_id": t.get("task_id"), "outcome": t.get("outcome")}
+                for t in (agent_block.get("per_task") or [])
+            ],
+            "binaries_recorded": len(agent_block.get("binaries") or []),
+        },
+    )
+    # Two of the fields above are UNKNOWN by construction on every run, and both
+    # say so with a reason rather than a bare sentinel.
+    for _field, _why in (
+        (
+            "target_repo_sha",
+            "the harness records its OWN git provenance (run.git.commit), not a "
+            "target-under-test revision; there is no target repo under test here",
+        ),
+        (
+            "oracle_version",
+            "no oracle version is recorded in the artifact; task_set_digest does "
+            "fold per-task oracle bytes, so a swapped oracle changes the digest",
+        ),
+    ):
+        if _manifest.is_unknown(report["parity_manifest"][_field]):
+            report["parity_manifest"][_field] = _manifest.unknown(_why)
 
     # --- comparison -------------------------------------------------------
     baseline_path = args.compare.resolve() if args.compare else None
@@ -2486,6 +2648,40 @@ def main(argv: list[str] | None = None) -> int:
                 report["comparison"] = compare(report, json.loads(baseline_path.read_text(encoding="utf-8")))
             except (OSError, json.JSONDecodeError, KeyError) as exc:
                 report["comparison"] = {"comparable": False, "reason": f"baseline unreadable: {exc}"}
+
+    # --- parity comparability (NOT --compare) -----------------------------
+    # Deliberately a separate block writing a separate key. --compare answers
+    # "did the oracle regress against a pinned baseline" and reports a delta;
+    # this answers "may these two runs be differenced at all". RUNNER.md:658-660
+    # forbids widening --compare with agreement-guard checks precisely because
+    # that would cost it its regression-detection role, so compare() above is
+    # untouched and the two never share code.
+    parity_path = args.parity_against.resolve() if args.parity_against else None
+    if parity_path is not None:
+        if not parity_path.is_file():
+            report["parity"] = {
+                "verdict": _manifest.NOT_COMPARABLE,
+                "comparable": False,
+                "reason": f"parity baseline not found: {parity_path}",
+                "blocking": [],
+                "limitations": [],
+            }
+        else:
+            try:
+                baseline_doc = json.loads(parity_path.read_text(encoding="utf-8"))
+                report["parity"] = _manifest.compare_manifests(
+                    report["parity_manifest"],
+                    _manifest.upgrade_legacy_manifest(baseline_doc),
+                )
+                report["parity"]["baseline"] = str(parity_path)
+            except (OSError, json.JSONDecodeError) as exc:
+                report["parity"] = {
+                    "verdict": _manifest.NOT_COMPARABLE,
+                    "comparable": False,
+                    "reason": f"parity baseline unreadable: {exc}",
+                    "blocking": [],
+                    "limitations": [],
+                }
 
     # --- verdict, then the self-check that gates it ----------------------
     if oracle_rate != 1.0:
