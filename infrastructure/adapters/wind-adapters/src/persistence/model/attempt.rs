@@ -12,7 +12,7 @@ use wind_model::application::profile_instrumentation::{
     ModelAttemptEvent, ModelAttemptSink, ModelAttemptSinkError,
 };
 use wind_model::routing::model_profile::{ModelOutcome, ToolEmission};
-use wind_platform::database::{Storage, StorageError, WriteTx};
+use wind_platform::database::{ReadConn, Storage, StorageError, WriteTx};
 
 /// One raw attempt, flattened for the row.
 ///
@@ -144,13 +144,19 @@ impl ModelRequestAttemptRepository {
     }
 
     /// Attempts for one logical request, oldest first.
+    ///
+    /// Takes a [`ReadConn`] rather than a [`WriteTx`]: this is a read, and a
+    /// read handed to `commit` queues behind the single writer thread and then
+    /// blocks on its result. The replay (P3.3) reads whole windows on a request
+    /// path, so paying a writer round-trip per read is a latency cost paid for
+    /// nothing. `insert` and `purge_before` stay on [`WriteTx`] — those mutate.
     pub fn list_for_request(
         &self,
-        tx: &WriteTx<'_>,
+        conn: &ReadConn<'_>,
         request_id: &str,
     ) -> Result<Vec<ModelRequestAttemptRow>> {
         Self::query(
-            tx,
+            conn,
             "SELECT request_id, request_attempt, route_attempt, model_id, provider_id, instance_id, outcome, tool_args_invalid, tool_emission, latency_ms, fallback, committed, error_kind, failure_phase, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, total_tokens, cost_usd, cost_source, model_revision, recorded_at, recorded_at_ms FROM model_request_attempts WHERE request_id = ?1
              ORDER BY request_attempt ASC",
             params![request_id],
@@ -161,14 +167,17 @@ impl ModelRequestAttemptRepository {
     ///
     /// This is the P3.3 read: rebuild a model's statistics from the raw facts
     /// it actually observed rather than from the EMA that summarised them.
+    ///
+    /// Newest-first because a caller usually wants the recent tail; the replay
+    /// reverses before folding, because an EMA is order-dependent.
     pub fn list_for_model(
         &self,
-        tx: &WriteTx<'_>,
+        conn: &ReadConn<'_>,
         model_id: &str,
         limit: u32,
     ) -> Result<Vec<ModelRequestAttemptRow>> {
         Self::query(
-            tx,
+            conn,
             "SELECT request_id, request_attempt, route_attempt, model_id, provider_id, instance_id, outcome, tool_args_invalid, tool_emission, latency_ms, fallback, committed, error_kind, failure_phase, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, total_tokens, cost_usd, cost_source, model_revision, recorded_at, recorded_at_ms FROM model_request_attempts WHERE model_id = ?1
              ORDER BY recorded_at_ms DESC, request_attempt DESC LIMIT ?2",
             params![model_id, i64::from(limit)],
@@ -176,9 +185,9 @@ impl ModelRequestAttemptRepository {
     }
 
     /// How many rows are stored, for the storage-overhead metric.
-    pub fn count(&self, tx: &WriteTx<'_>) -> Result<u64> {
+    pub fn count(&self, conn: &ReadConn<'_>) -> Result<u64> {
         let total: i64 =
-            tx.raw()
+            conn.raw()
                 .query_row("SELECT COUNT(*) FROM model_request_attempts", [], |row| {
                     row.get(0)
                 })?;
@@ -186,11 +195,11 @@ impl ModelRequestAttemptRepository {
     }
 
     fn query(
-        tx: &WriteTx<'_>,
+        conn: &ReadConn<'_>,
         sql: &str,
         params: impl rusqlite::Params,
     ) -> Result<Vec<ModelRequestAttemptRow>> {
-        let mut statement = tx.raw().prepare(sql)?;
+        let mut statement = conn.raw().prepare(sql)?;
         let rows = statement.query_map(params, decode_row)?;
         let mut out = Vec::new();
         for row in rows {

@@ -77,7 +77,7 @@ fn an_inserted_attempt_is_readable_from_sqlite() {
         .unwrap();
 
     let found = storage
-        .commit(|tx| ModelRequestAttemptRepository.list_for_request(tx, "req_1"))
+        .read(|conn| ModelRequestAttemptRepository.list_for_request(conn, "req_1"))
         .unwrap();
 
     assert_eq!(
@@ -114,7 +114,7 @@ fn every_attempt_of_one_request_is_kept_in_order() {
     }
 
     let found = storage
-        .commit(|tx| ModelRequestAttemptRepository.list_for_request(tx, "req_chain"))
+        .read(|conn| ModelRequestAttemptRepository.list_for_request(conn, "req_chain"))
         .unwrap();
 
     let attempts: Vec<u32> = found.iter().map(|row| row.request_attempt).collect();
@@ -153,7 +153,7 @@ fn missing_usage_is_null_and_not_zero() {
         .unwrap();
 
     let found = storage
-        .commit(|tx| ModelRequestAttemptRepository.list_for_request(tx, "req_nousage"))
+        .read(|conn| ModelRequestAttemptRepository.list_for_request(conn, "req_nousage"))
         .unwrap();
 
     let row = &found[0];
@@ -182,10 +182,10 @@ fn the_tool_argument_flag_survives_the_round_trip() {
         .unwrap();
 
     let invalid_rows = storage
-        .commit(|tx| ModelRequestAttemptRepository.list_for_request(tx, "req_invalid"))
+        .read(|conn| ModelRequestAttemptRepository.list_for_request(conn, "req_invalid"))
         .unwrap();
     let clean_rows = storage
-        .commit(|tx| ModelRequestAttemptRepository.list_for_request(tx, "req_clean"))
+        .read(|conn| ModelRequestAttemptRepository.list_for_request(conn, "req_clean"))
         .unwrap();
 
     assert_eq!(
@@ -219,7 +219,7 @@ fn a_failure_keeps_its_error_facts() {
         .unwrap();
 
     let found = storage
-        .commit(|tx| ModelRequestAttemptRepository.list_for_request(tx, "req_fail"))
+        .read(|conn| ModelRequestAttemptRepository.list_for_request(conn, "req_fail"))
         .unwrap();
 
     let row = &found[0];
@@ -249,7 +249,7 @@ fn the_retention_gate_purges_only_expired_rows() {
     }
     assert_eq!(
         storage
-            .commit(|tx| ModelRequestAttemptRepository.count(tx))
+            .read(|conn| ModelRequestAttemptRepository.count(conn))
             .unwrap(),
         2
     );
@@ -259,11 +259,11 @@ fn the_retention_gate_purges_only_expired_rows() {
 
     assert_eq!(removed, 1, "only the 30-day-old row falls outside 14 days");
     let remaining = storage
-        .commit(|tx| ModelRequestAttemptRepository.list_for_request(tx, "req_1"))
+        .read(|conn| ModelRequestAttemptRepository.list_for_request(conn, "req_1"))
         .unwrap();
     assert_eq!(remaining.len(), 1);
     let purged = storage
-        .commit(|tx| ModelRequestAttemptRepository.list_for_request(tx, "req_0"))
+        .read(|conn| ModelRequestAttemptRepository.list_for_request(conn, "req_0"))
         .unwrap();
     assert!(purged.is_empty());
 }
@@ -295,14 +295,14 @@ fn the_threshold_is_exact_to_the_millisecond() {
     assert_eq!(removed, 1, "exactly one row falls outside the window");
     assert_eq!(
         storage
-            .commit(|tx| ModelRequestAttemptRepository.list_for_request(tx, "req_inside"))
+            .read(|conn| ModelRequestAttemptRepository.list_for_request(conn, "req_inside"))
             .unwrap()
             .len(),
         1,
         "a row 1 ms inside the window must survive"
     );
     assert!(storage
-        .commit(|tx| ModelRequestAttemptRepository.list_for_request(tx, "req_outside"))
+        .read(|conn| ModelRequestAttemptRepository.list_for_request(conn, "req_outside"))
         .unwrap()
         .is_empty());
 }
@@ -326,7 +326,7 @@ fn a_zero_window_disables_the_gate_without_deleting() {
     assert_eq!(removed, 0);
     assert_eq!(
         storage
-            .commit(|tx| ModelRequestAttemptRepository.count(tx))
+            .read(|conn| ModelRequestAttemptRepository.count(conn))
             .unwrap(),
         1,
         "a disabled gate must not delete a year-old row"
@@ -392,7 +392,7 @@ fn the_sink_persists_an_instrumented_attempt() {
     );
 
     let found = storage
-        .commit(|tx| ModelRequestAttemptRepository.list_for_request(tx, "req_sink"))
+        .read(|conn| ModelRequestAttemptRepository.list_for_request(conn, "req_sink"))
         .unwrap();
     assert_eq!(found.len(), 1, "the sink must reach SQLite");
     assert_eq!(found[0].latency_ms, 20_067);
