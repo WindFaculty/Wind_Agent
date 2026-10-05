@@ -67,9 +67,10 @@ import runtime_runner as rr  # noqa: E402  -- path is set immediately above
 
 # run_bench.py:449 -- sha256(task_id)[:8] mod 100, banded 60/25/15. Named here
 # only so this script can PROVE the subset still covers every split; the band
-# edges are owned by run_bench.py and by evaluation/wind-evaluation/src/tasks/
-# mod.rs:20-27, and re-deriving them here is not a second implementation of the
-# rule, it is a check that the rule's output still has all three bands present.
+# edges are owned by run_bench.py and by
+# evaluation/wind-evaluation/src/tasks/mod.rs:20-27, and re-deriving them here is
+# not a second implementation of the rule, it is a check that the rule's output
+# still has all three bands present.
 SPLIT_BANDS = ((60, "DEVELOPMENT"), (85, "REGRESSION"), (100, "HOLDOUT"))
 
 
