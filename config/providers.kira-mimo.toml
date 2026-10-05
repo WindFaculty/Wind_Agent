@@ -42,13 +42,31 @@ safety_reserve_tokens = 256
 context_strategy = "reject"
 
 # `mimo-v2.6-flash-sale` reports is_free = false on the provider's own metadata
-# (read 2026-10-05), so it is PAID with no verified USD price. Under the default
-# FREE_ONLY policy that is UNKNOWN pricing, and Unknown is denied
-# (wind-model routing/access.rs:109-131). This block is the explicit
-# provider+model-scoped authorization, and it is required, not optional.
+# (read 2026-10-05), so it is PAID with no verified USD price.
+#
+# TWO settings are required, and setting only the second is the trap this file
+# already fell into once (measured 2026-10-05: 3 runs, 30 spawns, 0 verdicts,
+# every one refused `paid_not_authorized`). The policy denies a Paid model when
+# `mode == FreeOnly` OR the model is unauthorized -- the two are an OR, not an
+# AND (wind-model routing/access.rs:121-127):
+#
+#     if self.mode == CostRoutingMode::FreeOnly || !authorized {
+#         AccessDecision::Denied(ModelAccessSkipReason::PaidNotAuthorized)
+#     }
+#
+# `mode` defaults to `free_only` when `[routing.cost]` is absent
+# (wind-platform configuration/provider/mod.rs:337-346), so an
+# `authorized_paid_models` block on its own is inert. Both halves must be here.
 #
 # It authorizes ONE model on ONE provider. Widening it is a reviewed edit, which
 # is why the authorization names both halves rather than a provider alone.
+#
+# `authorized_paid_fallback` still does not put paid AHEAD of free: a paid route
+# is only reached when no free candidate is eligible (access.rs:110 documents
+# the ordering, and access.rs:576 of its own test file pins it).
+[routing.cost]
+mode = "authorized_paid_fallback"
+
 [[routing.cost.authorized_paid_models]]
 provider = "kira"
 model = "mimo-v2.6-flash-sale"
