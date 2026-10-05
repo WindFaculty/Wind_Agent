@@ -65,6 +65,7 @@ DEFAULT_TARGETS: tuple[str, ...] = (
     "evaluation/bench/README.md",
     "evaluation/bench/RUNNER.md",
     "evaluation/bench/admission.py",
+    "evaluation/bench/manifest.py",
     "evaluation/bench/run_bench.py",
     # P1.5. These two arrived carrying `file:line` claims about run_bench.py and
     # runtime_runner.py, and the runner/*.py glob below does not reach them --

@@ -3,7 +3,7 @@
 Đo baseline cho WindAgent mà **không tự dối mình**. Harness nằm ở đây vì nó
 đóng nốt P1.1 của [roadmap V2 §Phase 1](../../docs/roadmap/WIND_AGENT_V2.md):
 `evaluation/tasks/` có **33** `task.toml` + **33** `oracle.json`, và
-`load_tasks()` (`run_bench.py:250`) nạp cả 33.
+`load_tasks()` (`run_bench.py:252`) nạp cả 33.
 
 > **Có trong CI.** Job `ci-bench` (`.github/workflows/ci.yml:248`) chạy harness
 > trên `windows-latest`, `continue-on-error: true` — **báo cáo, không chặn PR**.
