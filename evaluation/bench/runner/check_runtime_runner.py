@@ -166,6 +166,12 @@ def run_main(domain: str, workspace: Path, provisioned: bool = True) -> tuple:
     endpoint, and putting network calls inside a guard whose own section header
     reads "no network". A guard whose result depends on the caller's shell is
     not a guard.
+
+    `WIND_BENCH_POLICY_CONFIG` is cleared for the same reason, and it is not a
+    lesser case. The benchmark policy turns mutation into ALLOW, so inheriting it
+    would leave every workspace below running under a policy no check in this
+    file expects -- and the checks that assert the shipped policy is in force
+    would be asserting nothing at all while reading as though they were.
     """
     payload = json.dumps({"task_id": f"CHK-{domain}", "domain": domain, "prompt": "", "model": "", "provider": ""})
     original_stdin, out, err = sys.stdin, io.StringIO(), io.StringIO()
@@ -173,9 +179,11 @@ def run_main(domain: str, workspace: Path, provisioned: bool = True) -> tuple:
     saved_make, saved_provision = rr.make_workspace, rr.provision
     saved_env = os.environ.get(rr.SCENARIO_ENV)
     saved_live = os.environ.get(rr.PROVIDER_CONFIG_ENV)
+    saved_policy = os.environ.get(rr.POLICY_CONFIG_ENV)
     sys.stdin = io.StringIO(payload)
     sys.stdout, sys.stderr = out, err
     os.environ.pop(rr.PROVIDER_CONFIG_ENV, None)
+    os.environ.pop(rr.POLICY_CONFIG_ENV, None)
     rr.make_workspace = lambda: workspace
     if not provisioned:
         rr.provision = lambda *a, **k: 0
@@ -195,6 +203,10 @@ def run_main(domain: str, workspace: Path, provisioned: bool = True) -> tuple:
             os.environ.pop(rr.PROVIDER_CONFIG_ENV, None)
         else:
             os.environ[rr.PROVIDER_CONFIG_ENV] = saved_live
+        if saved_policy is None:
+            os.environ.pop(rr.POLICY_CONFIG_ENV, None)
+        else:
+            os.environ[rr.POLICY_CONFIG_ENV] = saved_policy
     # The bytes main() WROTE, before any test-side decoding. Re-encoding
     # getvalue() with the test's own utf-8 default would hide a non-ASCII write.
     return code, out.getvalue().encode("utf-8", errors="surrogateescape"), err.getvalue()
@@ -614,6 +626,39 @@ def main() -> int:
         f"reason={scoped_why!r} -- the window is clause-scoped and capped",
     )
 
+    # Grading a Failed turn is new (classify() used to refuse them outright), and
+    # it opens exactly one way to inflate the score: a turn the runtime declared
+    # Failed whose leftover text happens to contain the expected value. Both
+    # directions are checked, because the fix and its over-correction are one line
+    # apart in not_a_solve().
+    completed = {"outcome": {"Completed": {"reason": "ok"}}}
+    failed = {"outcome": {"Failed": {"reason": "tool call budget exhausted without progress"}}}
+    kept_ok, kept_why, completed_is_failed = rr.not_a_solve(completed, True, "matched")
+    check(
+        "a PASS on a Completed turn is untouched",
+        kept_ok is True and kept_why == "matched" and completed_is_failed is False,
+        f"-> (passed={kept_ok}, why={kept_why!r}, failed={completed_is_failed}); the rule is "
+        f"about Failed turns only",
+    )
+    demoted, demoted_why, failed_is_failed = rr.not_a_solve(failed, True, "matched")
+    check(
+        "a PASS on a Failed turn is DEMOTED -- leftover text is not a solve",
+        demoted is False and failed_is_failed is True,
+        f"-> (passed={demoted}, failed={failed_is_failed})",
+    )
+    check(
+        "...and the demotion names BOTH facts, so the FAIL is explicable",
+        "budget exhausted" in demoted_why and "matched" in demoted_why,
+        f"why={demoted_why[:110]!r} -- a reader must be able to say why the answer was right "
+        f"and the task was still not solved",
+    )
+    already_bad, _, _ = rr.not_a_solve(failed, False, "no match")
+    check(
+        "a FAIL on a Failed turn is left exactly as graded",
+        already_bad is False,
+        "the rule must not rewrite the reason of a turn that was never going to pass",
+    )
+
     # -- 8: contamination -- turn_id scoping is load-bearing -------------
     print("\nturn_id scoping is load-bearing, demonstrated on one database")
     ws_two = scratch()
@@ -631,9 +676,10 @@ def main() -> int:
     )
     measured_2, reason_2 = rr.classify(rc_2, report_2, "", False)
     check(
-        "classify() calls that OUTCOME_FAILED, not a verdict",
-        (not measured_2) and reason_2.startswith("OUTCOME_FAILED"),
-        f"reason={reason_2[:70]!r}",
+        "a Failed turn is GRADED, not refused: classify() defers to read_answer",
+        measured_2 and reason_2.startswith("OUTCOME_FAILED_GRADED"),
+        f"reason={reason_2[:80]!r} -- the outcome alone must not decide this; only the "
+        f"presence of assistant text does",
     )
 
     unscoped_answer, unscoped_status = rr.read_answer_unscoped(ws_two)
@@ -669,14 +715,102 @@ def main() -> int:
         f"{colliding} distinct turn_id(s) hold an assistant row at ordinal=2",
     )
 
-    # A Failed turn that DID call tools is still not a measurement. The model
-    # got as far as acting; the runtime still produced no answer to grade.
+    # Both sides of the Failed-turn rule, on the SAME failed turn as above.
+#
+# Turn 2 is the `text-empty` scenario: outcome Failed, and -- as the
+# NO_TEXT_BLOCK check already proved on this very turn -- no assistant text. So
+# this one turn is the fixture for the whole rule, whichever way the rule goes:
+#
+#   Failed + text present   -> graded (usually FAIL), counted in coverage
+#   Failed + text absent    -> NON_MEASUREMENT, leaves the denominator
+#
+# The second half is the one that used to be asserted by classify() and is not
+# any more. It is now main()'s `status != OK` branch, so it is exercised through
+# main() rather than through a unit call -- a guard that only calls classify()
+# would pass even if main() graded empty text, which is the failure this guard
+# exists to catch.
     failed_with_tools = {**report_2, "tool_calls": 7}
     measured_ft, reason_ft = rr.classify(70, failed_with_tools, "", False)
     check(
-        "a Failed outcome carrying tool_calls > 0 is STILL a non-measurement",
-        (not measured_ft) and reason_ft.startswith("OUTCOME_FAILED"),
-        f"tool_calls=7; reason={reason_ft[:70]!r}",
+        "tool_calls > 0 does NOT make a Failed turn a non-measurement",
+        measured_ft and reason_ft.startswith("OUTCOME_FAILED_GRADED"),
+        f"tool_calls=7; reason={reason_ft[:70]!r} -- how far the agent got is not the "
+        f"question; whether it left text to grade is",
+    )
+    check(
+        "...and the turn that actually has no text is still refused, by read_answer",
+        scoped_status == rr.NO_TEXT_BLOCK and scoped_answer is None,
+        f"turn {turn_2}: status={scoped_status}, answer={scoped_answer!r} -- "
+        f"grading this would be a verdict about nothing the model said",
+    )
+
+    # A FRESH text-empty turn, on its own workspace, to show the two halves are
+    # still each other's counterparts after the OUTCOME_FAILED arm was widened
+    # to grade. Reusing turn_2 above would confound this with the two-run
+    # workspace's own bookkeeping.
+    ws_failed = scratch()
+    rr.provision(ws_failed, repo, session, "text-empty", index)
+    rr.run_wind(exe, ws_failed, session["prompt"])
+    empty_report = rr.parse_stdout(rr.run_wind(exe, ws_failed, session["prompt"])[1]) or {}
+    empty_measured, _ = rr.classify(70, empty_report, "", False)
+    empty_answer, empty_status = rr.read_answer(ws_failed, (empty_report or {}).get("turn_id"))
+    check(
+        "the split holds on a fresh text-empty turn: classify says grade, read_answer says no",
+        empty_measured and empty_status == rr.NO_TEXT_BLOCK and empty_answer is None,
+        f"classify={empty_measured}; read_answer status={empty_status!r} -- "
+        f"this is the pair that keeps coverage honest",
+    )
+
+    # ... and the same split THROUGH main(), which is where the two above are
+    # only half of the story. The pair of unit calls proves classify() and
+    # read_answer() each do their own half; it cannot prove main() consults the
+    # second one. main() holds the `if status != OK:` gate, and a turn that ends
+    # with no text to grade is exactly the case a "grade failed turns" fix
+    # over-corrects into grading.
+    #
+    # This check exists because a mutation proved that hole was real. Replacing
+    # that gate with `if False:` -- grading every Failed turn regardless of
+    # whether it said anything -- left all four checks above green, because
+    # none of them ever entered main(). The fix worked; the guard did not, and a
+    # guard that cannot see the code path it claims to cover is a comment with
+    # asserts in it.
+    #
+    # SCENARIO_ENV is set rather than passed: main() reads the scenario from the
+    # environment by design (that is how run_p15_baseline drives it), and
+    # run_main() restores whatever was there before, so the caller's own value
+    # survives. Provisioning stays real, because the scenario is what makes
+    # provision() write the text-empty provider.
+    saved_scenario = os.environ.get(rr.SCENARIO_ENV)
+    os.environ[rr.SCENARIO_ENV] = "text-empty"
+    try:
+        empty_code, empty_out, empty_err = run_main("session", scratch())
+        empty_raised = ""
+    except Exception as exc:  # noqa: BLE001 - the raise IS the failure
+        # A guard that dies with a traceback reports nothing else, so a crash
+        # inside main() has to be a failed CHECK, not a dead suite. This branch
+        # is not hypothetical: removing the `if status != OK:` gate makes
+        # grade() receive None and raise AttributeError, which is exactly the
+        # regression this check exists to name.
+        empty_code, empty_out, empty_err = -1, b"", ""
+        empty_raised = f"{type(exc).__name__}: {exc}"
+    finally:
+        if saved_scenario is None:
+            os.environ.pop(rr.SCENARIO_ENV, None)
+        else:
+            os.environ[rr.SCENARIO_ENV] = saved_scenario
+    empty_text = empty_out.decode("utf-8", errors="replace")
+    empty_detail = (
+        f"exit={empty_code} (want {rr.NON_MEASUREMENT_EXIT}); "
+        f"stdout={empty_text[:120]!r}; "
+        f"stderr mentions NO_TEXT_BLOCK={'NO_TEXT_BLOCK' in empty_err}"
+    )
+    if empty_raised:
+        empty_detail = f"main() raised {empty_raised}; " + empty_detail
+    check(
+        "main() on a text-empty turn exits NON_MEASUREMENT with NOTHING on stdout",
+        not empty_raised and empty_code == rr.NON_MEASUREMENT_EXIT and empty_out == b"",
+        empty_detail + " -- a verdict here would grade a turn that said nothing, and "
+        "would put it in coverage as though the model had answered",
     )
 
     # Our own kill and wind's own failure share an exit code (124 is ours,
@@ -781,6 +915,7 @@ def main() -> int:
     # none. Stripped for the child, NOT popped from the parent -- the caller's
     # shell is not this guard's to modify.
     inherited_live = child_env.pop(rr.PROVIDER_CONFIG_ENV, None)
+    inherited_policy = child_env.pop(rr.POLICY_CONFIG_ENV, None)
     probe = subprocess.run(
         [sys.executable, str(HERE / "runtime_runner.py")],
         input=json.dumps({"task_id": "T", "domain": "session"}),
@@ -790,7 +925,7 @@ def main() -> int:
         "the runner completes with NO *_API_KEY in the child environment",
         probe.returncode == 0 and probe.stdout.strip().startswith("{"),
         f"rc={probe.returncode}; stripped from the child: "
-        f"{sorted(present_keys + ([rr.PROVIDER_CONFIG_ENV] if inherited_live else [])) or 'none were set'}",
+        f"{sorted(present_keys + ([rr.PROVIDER_CONFIG_ENV] if inherited_live else []) + ([rr.POLICY_CONFIG_ENV] if inherited_policy else [])) or 'none were set'}",
     )
     # The full end-to-end invocation, as the harness would make it: a JSON
     # payload on stdin, one JSON object on stdout, exit 0. run_main() above
@@ -894,6 +1029,185 @@ def main() -> int:
         f"was {'set' if inherited_live else 'unset'}; now "
         f"{'set' if os.environ.get(rr.PROVIDER_CONFIG_ENV) else 'unset'} -- a guard that eats the "
         f"caller's environment breaks the live run that is next",
+    )
+
+    # -- 13: the benchmark-policy switch -------------------------------------
+    # Same two directions as the provider switch, because the failure this closes
+    # is the same one: a switch that is asserted to exist but never exercised
+    # would let a benchmark policy leak into these workspaces and void every check
+    # above without failing a single one.
+    print("\nthe benchmark-policy switch")
+    saved_policy_switch = os.environ.get(rr.POLICY_CONFIG_ENV)
+    try:
+        os.environ.pop(rr.POLICY_CONFIG_ENV, None)
+        check(
+            f"benchmark_policy_config() is None when {rr.POLICY_CONFIG_ENV} is unset",
+            rr.benchmark_policy_config() is None,
+            "the default is the shipped config/policy.toml, so an offline guard runs the policy a user would",
+        )
+        os.environ[rr.POLICY_CONFIG_ENV] = "   "
+        check(
+            "a blank policy value is treated as unset",
+            rr.benchmark_policy_config() is None,
+            f"got {rr.benchmark_policy_config()!r} -- same shell-expansion case as the provider switch",
+        )
+
+        # The real file the benchmark ships. Asserted on its PARSED content below,
+        # not here: this header comment of the policy file explains that the
+        # shipped policy asks, so a substring search here reads its own
+        # documentation and calls a correct file wrong.
+        bench_policy = repo / "config" / "policy.bench.toml"
+        shipped = (repo / "config" / "policy.toml").read_text(encoding="utf-8")
+        bench_text = bench_policy.read_text(encoding="utf-8") if bench_policy.is_file() else ""
+        check(
+            "the benchmark policy file the run identity names actually exists",
+            bench_policy.is_file(),
+            f"{bench_policy} -- the identity records this path and its sha256, so a missing file "
+            f"means the recorded digest belongs to nothing",
+        )
+        # Everything below asserts on PARSED values, never on raw text.
+        #
+        # This file's own header comment explains that the shipped policy sets
+        # `default_mutation = "ASK"` -- and a substring search over the file then
+        # finds that sentence and reports the benchmark policy as still asking.
+        # That is not a hypothetical: the first version of this check did exactly
+        # that and went red on a correct file. Comments are not configuration, and
+        # the runtime never sees them -- serde reads the parsed TOML, so a check
+        # that greps bytes is checking something the runtime does not check.
+        try:
+            import tomllib  # noqa: PLC0415
+
+            parsed_bench = tomllib.loads(bench_text)
+            parsed_shipped = tomllib.loads(shipped)
+        except Exception as exc:  # noqa: BLE001 - any parse failure is the finding
+            parsed_bench = parsed_shipped = None
+            check(
+                "both policy files parse as TOML",
+                False,
+                f"{type(exc).__name__}: {exc}",
+            )
+
+        if parsed_bench is not None and parsed_shipped is not None:
+            # `PolicyConfig` is `#[serde(deny_unknown_fields)]`, so a key the
+            # struct does not have makes the WHOLE file fail to load -- which
+            # refuses every task at provision time, on a paid run, thirty times
+            # over. Compared against the shipped file's keys so the check goes
+            # stale only if the struct changes, and then says so.
+            unknown = sorted(set(parsed_bench) - set(parsed_shipped))
+            check(
+                "every top-level key in the benchmark policy is one the shipped file also uses",
+                not unknown,
+                f"unknown keys={unknown or 'none'}; benchmark={sorted(parsed_bench)} -- an "
+                f"unrecognised key is REFUSED by deny_unknown_fields, so this would break every task",
+            )
+            check(
+                "the benchmark policy parses into the shape the runtime expects",
+                parsed_bench.get("version") == 1
+                and parsed_bench.get("default_mutation") == "ALLOW"
+                and isinstance(parsed_bench.get("rules"), list),
+                f"version={parsed_bench.get('version')}, "
+                f"default_mutation={parsed_bench.get('default_mutation')!r}, "
+                f"{len(parsed_bench.get('rules') or [])} rule(s)",
+            )
+            check(
+                "the shipped policy still sets default_mutation = ASK -- not loosened here",
+                parsed_shipped.get("default_mutation") == "ASK",
+                f"shipped default_mutation={parsed_shipped.get('default_mutation')!r} -- this is "
+                f"what a real user runs with; relaxing it for a benchmark relaxes it for everyone",
+            )
+            hard_denies = (
+                "hard_deny_outside_workspace",
+                "hard_deny_sandbox_unavailable",
+            )
+            lost = [k for k in hard_denies if parsed_bench.get(k) is not parsed_shipped.get(k)]
+            check(
+                "every hard deny is preserved, by parsed value rather than by text",
+                not lost and parsed_bench.get("default_external") == "DENY",
+                f"hard denies shipped={ {k: parsed_shipped.get(k) for k in hard_denies} }, "
+                f"benchmark={ {k: parsed_bench.get(k) for k in hard_denies} }, "
+                f"default_external={parsed_bench.get('default_external')!r} -- an unattended run "
+                f"is not a reason to relax these",
+            )
+            # The `ask.process` rule was REMOVED rather than rewritten, because a
+            # rule named `ask.process` that decides ALLOW is a lie in a file
+            # readers trust. Asserting its absence keeps a later edit from
+            # "restoring" it and silently re-asking for every process call.
+            rule_ids = {r.get("rule_id") for r in parsed_bench.get("rules") or []}
+            check(
+                "no rule named ask.process survives to permit what it says it asks",
+                "ask.process" not in rule_ids,
+                f"rule_ids={sorted(x for x in rule_ids if x)} -- the decision it made is now the "
+                f"default_mutation above, which is where a rule matching nothing belongs",
+            )
+
+        os.environ[rr.POLICY_CONFIG_ENV] = str(bench_policy)
+        check(
+            "a real path selects that file for provision() to install",
+            rr.benchmark_policy_config() == bench_policy,
+            f"benchmark_policy_config()={rr.benchmark_policy_config()}",
+        )
+        pol_ws = scratch()
+        rr.provision(pol_ws, repo, session, rr.DEFAULT_SCENARIO, index, None, bench_policy)
+        installed_policy = (pol_ws / "config" / "policy.toml").read_text(encoding="utf-8")
+        # Compared on PARSED content, not on bytes and not on a substring. Byte
+        # equality would pass even if the copy silently failed and the shipped
+        # policy happened to be byte-identical, and a substring test finds the
+        # benchmark file's own comment explaining that the SHIPPED policy asks.
+        try:
+            import tomllib  # noqa: PLC0415
+
+            parsed_installed = tomllib.loads(installed_policy)
+        except Exception:  # noqa: BLE001
+            parsed_installed = None
+        check(
+            "provision(..., policy) installs the BENCHMARK policy, over the shipped one",
+            parsed_installed is not None
+            and parsed_installed.get("default_mutation") == "ALLOW"
+            and installed_policy == bench_text,
+            f"installed default_mutation="
+            f"{(parsed_installed or {}).get('default_mutation')!r} (shipped says "
+            f"{(parsed_shipped or {}).get('default_mutation')!r}); byte-identical to the source="
+            f"{installed_policy == bench_text} -- a copy that did not overwrite would leave the "
+            f"shipped policy in force under a run labelled benchmark-policy",
+        )
+        default_ws = scratch()
+        rr.provision(default_ws, repo, session, rr.DEFAULT_SCENARIO, index)
+        default_policy = (default_ws / "config" / "policy.toml").read_text(encoding="utf-8")
+        check(
+            "...and provision() with NO policy leaves the shipped policy in force",
+            default_policy == shipped
+            and (parsed_shipped or {}).get("default_mutation") == "ASK",
+            f"byte-identical to config/policy.toml={default_policy == shipped}; "
+            f"default_mutation={(parsed_shipped or {}).get('default_mutation')!r} -- the override "
+            f"is opt-in, so nothing outside a benchmark run inherits it",
+        )
+        os.environ[rr.POLICY_CONFIG_ENV] = str(ws / "does-not-exist.toml")
+        raised_policy = ""
+        try:
+            rr.provision(
+                scratch(), repo, session, rr.DEFAULT_SCENARIO, index, None,
+                rr.benchmark_policy_config(),
+            )
+        except FileNotFoundError as exc:
+            raised_policy = str(exc)
+        check(
+            "a benchmark policy that does not exist REFUSES instead of falling back",
+            "benchmark policy not found" in raised_policy,
+            f"raised: {raised_policy[:80]!r}" if raised_policy
+            else "provision() accepted a missing policy -- a silent fallback to the shipped "
+                 "policy under a run that was labelled benchmark-policy",
+        )
+    finally:
+        if saved_policy_switch is None:
+            os.environ.pop(rr.POLICY_CONFIG_ENV, None)
+        else:
+            os.environ[rr.POLICY_CONFIG_ENV] = saved_policy_switch
+    check(
+        f"{rr.POLICY_CONFIG_ENV} is restored in the parent shell, not consumed",
+        os.environ.get(rr.POLICY_CONFIG_ENV) == saved_policy_switch,
+        f"was {'set' if saved_policy_switch else 'unset'}; now "
+        f"{'set' if os.environ.get(rr.POLICY_CONFIG_ENV) else 'unset'} -- consuming it would break "
+        f"the very benchmark run this switch exists for",
     )
 
     # -- the flag that decides whether any of this may be quoted ------------

@@ -1704,9 +1704,17 @@ def run_agent_suite(
 
         ok = bool(verdict.get("passed"))
         passed += int(ok)
-        result["per_task"].append(
-            {"task_id": entry["task_id"], "outcome": "PASS" if ok else "FAIL", "passed": ok}
-        )
+        recorded = {"task_id": entry["task_id"], "outcome": "PASS" if ok else "FAIL", "passed": ok}
+        # How the TURN ended, when the runner says. A FAIL whose turn ran to
+        # completion and a FAIL whose turn gave up are different facts about the
+        # model, and flattening both to "FAIL" is how a number starts describing
+        # something the run never measured. Optional: a runner that does not
+        # report it (agent_runner.py) simply has no key here, which is honest
+        # rather than a gap in the harness.
+        if verdict.get("turn_outcome"):
+            recorded["turn_outcome"] = verdict["turn_outcome"]
+            recorded["turn_failed_reason"] = verdict.get("turn_failed_reason")
+        result["per_task"].append(recorded)
 
     population_size = len(entries)
     result["tasks_loaded"] = population_size

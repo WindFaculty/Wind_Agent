@@ -286,7 +286,7 @@ ngoài Latin-1. Runner giải mã UTF-8 — ASCII là tập con của UTF-8 nên
 dù caller có hay không bật `ensure_ascii`.
 
 Ngoài ra runner tự `reconfigure` stdout/stderr sang UTF-8 (`errors="replace"`),
-cùng nước đi với `run_bench.py:2209`.
+cùng nước đi với `run_bench.py:2215`.
 
 Windows **không** còn chạy qua `cmd.exe`. Harness tách `--agent-cmd` thành argv
 bằng `split_agent_cmd()` rồi gọi `subprocess.run(argv, shell=False)`.

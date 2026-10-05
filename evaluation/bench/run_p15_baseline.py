@@ -56,6 +56,7 @@ SUBSET = BENCH / "tasks-gradeable"
 MANIFEST = BENCH / "tasks-gradeable.manifest.json"
 BASELINES = REPO / "evaluation" / "baselines" / "p15"
 REPORTS = REPO / "evaluation" / "reports"
+BENCH_POLICY = REPO / "config" / "policy.bench.toml"
 
 # The roadmap sets N >= 30 as a COVERAGE floor and says in the same breath that
 # it is not a statistical-power guarantee. Two runs cannot describe run-to-run
@@ -91,12 +92,22 @@ INSTRUMENTS = {
         "label": "WindAgent runtime (wind.exe drives the model, host grades)",
         "score_kind": "runtime_path_pass_rate",
         "needs_provider_config": True,
+        # `wind` reads config/policy.toml from the workspace it was given. The
+        # shipped one sets default_mutation = "ASK", and `wind run` has no flag
+        # that grants an approval (apps/cli/src/lib.rs:132-146), so an ASK is
+        # unreachable here: the turn exits 11 and the task leaves the
+        # denominator unscored. The benchmark policy removes only that ASK.
+        "needs_bench_policy": True,
     },
     "agent": {
         "cmd": agent_cmd_for(BENCH / "runner" / "agent_runner.py"),
         "label": "Harness tool loop (Python grep/read_file, host grades)",
         "score_kind": "agent_tool_loop_pass_rate",
         "needs_provider_config": False,
+        # No wind process, no policy broker, no policy file. Setting this True
+        # would install a config nothing reads and then record it as the reason
+        # the score means what it means.
+        "needs_bench_policy": False,
     },
 }
 
@@ -153,6 +164,13 @@ def preflight(model: str, provider: str) -> list[str]:
         problems.append(
             "config/providers.kira-mimo.toml is missing; the runtime run has no live profile to install"
         )
+    # The policy is installed by the same mechanism as the provider config, so a
+    # missing file fails at provision() time -- once per task, thirty times,
+    # after the money is already spent. It is a preflight refusal instead.
+    if not BENCH_POLICY.is_file():
+        problems.append(
+            f"{BENCH_POLICY} is missing; the runtime run would fail to provision on every task"
+        )
     if not RUNNER.is_file():
         problems.append(f"{RUNNER} is missing")
     return problems
@@ -175,6 +193,8 @@ def run_once(instrument: str, model: str, provider: str, out_path: Path, arm: st
     env["PYTHONIOENCODING"] = "utf-8"
     if spec["needs_provider_config"]:
         env["WIND_BENCH_PROVIDER_CONFIG"] = str(REPO / "config" / "providers.kira-mimo.toml")
+    if spec["needs_bench_policy"]:
+        env["WIND_BENCH_POLICY_CONFIG"] = str(BENCH_POLICY)
     started = dt.datetime.now(dt.timezone.utc)
     try:
         proc = subprocess.run(argv, cwd=REPO, env=env, capture_output=True, text=True, timeout=14400)
@@ -358,6 +378,26 @@ def main() -> int:
         "subset_manifest_sha256": sha256_file(MANIFEST),
         "provider_config": "config/providers.kira-mimo.toml",
         "provider_config_sha256": sha256_file(REPO / "config" / "providers.kira-mimo.toml"),
+        # Only the runtime instrument has a policy at all: it drives `wind`,
+        # which reads the workspace's config/policy.toml. The `agent` instrument
+        # is a Python tool loop with no wind process and no policy broker, so
+        # naming one there would be a claim about a file nothing reads. Recorded
+        # by name AND digest because it changes what the number MEANS: mutation
+        # is ALLOW rather than ASK, so no task can die WAITING_APPROVAL. Every
+        # hard deny is unchanged, and the measured agent still cannot read the
+        # repository it was copied out of. A reader who skipped this field would
+        # take a benchmark-policy score for a shipped-config one.
+        "policy_config": (
+            "config/policy.bench.toml"
+            if INSTRUMENTS[args.instrument]["needs_bench_policy"]
+            else None
+        ),
+        "policy_config_sha256": (
+            sha256_file(BENCH_POLICY)
+            if INSTRUMENTS[args.instrument]["needs_bench_policy"]
+            else None
+        ),
+        "policy_is_shipped_config": False if INSTRUMENTS[args.instrument]["needs_bench_policy"] else None,
         "git_commit": git("rev-parse", "HEAD"),
         "git_dirty": bool(git("status", "--porcelain")),
         "wind_exe": {

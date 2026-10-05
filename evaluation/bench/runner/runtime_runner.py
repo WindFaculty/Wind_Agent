@@ -126,6 +126,27 @@ SCENARIO_ENV = "WIND_BENCH_SCENARIO"
 # turn a path in an env var into a secret in this file or in stdout.
 PROVIDER_CONFIG_ENV = "WIND_BENCH_PROVIDER_CONFIG"
 
+# Points at a policy.toml to install over the measured workspace's own copy.
+# Unset (the default) leaves the repository's `config/policy.toml` in place,
+# which is what the offline guards drive.
+#
+# This exists because `default_mutation = "ASK"` in the shipped policy cannot be
+# satisfied from a benchmark: `wind run` has no approval-granting flag
+# (apps/cli/src/lib.rs:132-146), so an ASK is unreachable from the CLI and the
+# turn exits 11 -> WAITING_APPROVAL -> booked as ERROR. Four of thirty P1.5 tasks
+# died that way before any answer was scored.
+#
+# The shipped policy is NOT loosened for this. `ASK` on mutation is a correct
+# boundary and the wrong thing to edit: an unattended benchmark is not a user
+# who stopped watching, and a policy that says "ask" must keep saying it for
+# everyone who is actually there. What changes is only WHICH policy the throwaway
+# measurement workspace is given, and the benchmark's own policy is declared in
+# the run identity so the number is never read as a shipped-config measurement.
+#
+# Same path-not-secret discipline as PROVIDER_CONFIG_ENV above: the variable
+# names a file, and this runner never reads, logs or embeds its contents.
+POLICY_CONFIG_ENV = "WIND_BENCH_POLICY_CONFIG"
+
 # status strings on the report, and the outcome arms. `outcome` is
 # POLYMORPHIC: Completed{..} and Failed{..} are objects, Cancelled is a bare
 # string. Subscripting it without a type check is a TypeError at best and a
@@ -342,6 +363,7 @@ def provision(
     scenario: str,
     index: dict[str, list[str]],
     live_provider_config: Path | None = None,
+    benchmark_policy: Path | None = None,
 ) -> int:
     """Build a workspace this runtime will accept.
 
@@ -363,6 +385,18 @@ def provision(
     than a scenario and `set_scenario()` would fail loudly on the missing line.
     The credential stays a reference (`env://...`) inside that file; this
     function never reads, writes or logs a secret.
+
+    `benchmark_policy` REPLACES the copied `policy.toml`, which the runtime reads
+    from the workspace root (composition/tooling.rs:110-113) -- so the workspace
+    copy is the one that governs and this is the only place a benchmark policy
+    can enter. It is independent of `live_provider_config`: a scripted run may
+    want a benchmark policy, a live run may not, and coupling them would force
+    one decision to imply the other.
+
+    Both replacements are LAST, after the glob. The shipped files are copied in
+    first on purpose -- a missing config is a setup mistake worth failing on
+    loudly, whereas an override is a deliberate substitution of a file that is
+    demonstrably there.
     """
     config = workspace / "config"
     config.mkdir(parents=True, exist_ok=True)
@@ -380,6 +414,12 @@ def provision(
             raise FileNotFoundError(f"live provider config not found: {source}")
         shutil.copy2(source, config / "providers.toml")
         log(f"installed a live provider config from {source.name}")
+    if benchmark_policy is not None:
+        policy = Path(benchmark_policy)
+        if not policy.is_file():
+            raise FileNotFoundError(f"benchmark policy not found: {policy}")
+        shutil.copy2(policy, config / "policy.toml")
+        log(f"installed a benchmark policy from {policy.name}")
     if not (config / "wind.toml").is_file():
         raise FileNotFoundError(f"{config / 'wind.toml'} is missing after copying config/")
     return copy_crate_source(repo, workspace, task["crate"], index)
@@ -464,6 +504,56 @@ def check_report(report: dict) -> None:
         raise MalformedReport(f"outcome carries no Completed or Failed arm: {outcome!r}")
 
 
+def outcome_arm(report: dict) -> str:
+    """The name of the arm `outcome` is carrying: "Completed" or "Failed".
+
+    `outcome` is POLYMORPHIC (see STATUS_NOT_CONFIGURED above): the two arms are
+    objects and Cancelled is a bare string. Subscripting it without the type
+    check is a TypeError on a cancelled turn, which this function exists to
+    survive -- the caller is recording which arm it graded, and a turn that was
+    cancelled never reaches grading at all, so an unknown arm must still name
+    itself rather than raise while building a log line.
+
+    check_report() has already refused anything that is not a Completed/Failed
+    dict by the time main() calls this, so the dict branch is the live one; the
+    str() fallback is for the arm names of a report read without check_report.
+    """
+    outcome = report.get("outcome")
+    if isinstance(outcome, dict):
+        return next(iter(outcome), "Unknown")
+    return str(outcome)
+
+
+def not_a_solve(report: dict, passed: bool, why: str) -> tuple[bool, str, bool]:
+    """Demote a PASS on a turn the runtime declared Failed. -> (passed, why, failed).
+
+    A Failed turn whose leftover text happens to contain the expected value is
+    not a solve, and the score is `runtime_path_pass_rate` -- the path did not run
+    to completion. This is the difference between "the model said the answer" and
+    "the model solved the task"; collapsing the two would let a runtime that
+    fails half its turns still report a pass rate.
+
+    Only reachable because classify() now grades Failed turns at all, so this
+    case is new. It has to be here rather than in main() because it is the one
+    place where grading a failed turn could turn into an INFLATED score, and an
+    inflated score is the failure this whole file exists to prevent.
+
+    A Completed turn is untouched: it passes on the text, as before. The reason
+    keeps the grading reason in it, because "the answer matched" is the fact a
+    reader needs to explain the FAIL.
+    """
+    failed = "Failed" in (report.get("outcome") or {})
+    if not (failed and passed):
+        return passed, why, failed
+    reason = report["outcome"]["Failed"].get("reason", "")
+    return (
+        False,
+        f"the turn ended Failed ({reason}); its text matched the expected value ({why}) "
+        f"but a turn that did not complete is not a solve",
+        True,
+    )
+
+
 def read_report(stdout: str) -> dict:
     """The strict read: a report this runner is willing to GRADE.
 
@@ -480,9 +570,15 @@ def read_report(stdout: str) -> dict:
 def classify(rc: int, report: dict | None, stderr: str, timed_out: bool = False) -> tuple:
     """Name every way this run failed to measure. Returns (measured, reason).
 
-    `measured` is True only when a verdict was genuinely extracted and the
-    caller may proceed to grading. Every False names a condition under which no
-    answer exists, and NONE of them may become `passed`.
+    `measured` is True when the caller may proceed to grading. Every False names
+    a condition this function can prove leaves no answer, and NONE of them may
+    become `passed`.
+
+    `measured=True` does NOT mean the turn succeeded: a Failed outcome can carry
+    text and is graded (normally FAIL). `reason` is then a note about HOW the turn
+    ended, not a refusal, and the caller logs it. The last gate on "is there an
+    answer" is `read_answer` on the state store, which main() applies after this
+    function returns -- see the OUTCOME_FAILED arm for why the split is here.
 
     (measured, reason) rather than (verdict_or_None, reason): a verdict is not
     knowable here, because `passed` needs an answer and the answer only exists
@@ -513,11 +609,31 @@ def classify(rc: int, report: dict | None, stderr: str, timed_out: bool = False)
         return False, f"MALFORMED_REPORT: {exc}"
     if "Failed" in report["outcome"]:
         # rc 70 usually accompanies this, but the outcome is the fact and the
-        # code is only the symptom. A Failed turn that DID call tools is still
-        # not a measurement: the model got as far as acting and the runtime
-        # still did not produce an answer to grade.
+        # code is only the symptom.
+        #
+        # A Failed turn is NOT automatically a non-measurement, and refusing it
+        # here is what made P1.5 unmeasurable. The runtime gives up on the LOOP
+        # -- budget exhausted, stream interrupted, no verification plan -- but the
+        # model may well have written its answer before it gave up, and
+        # `read_answer` reads that text whatever the outcome was. Refusing on the
+        # outcome alone threw that text away: 13 of 30 tasks errored, coverage
+        # fell below 1.0, and `run_bench.py` then emitted score=None for the whole
+        # suite rather than a low score.
+        #
+        # Whether text exists to grade is a question about the DATABASE, and this
+        # function holds no handle on the workspace, so it does not pretend to
+        # answer it. It returns measured=True and main() settles it one step
+        # later: a Failed turn with no assistant row still exits NON_MEASUREMENT
+        # at the `status != OK` branch. A turn that produced nothing is therefore
+        # still not a measurement -- it just stops being refused for a reason that
+        # had nothing to do with the absence of an answer.
+        #
+        # The reason rides along so main() can log that a Failed turn was graded
+        # rather than passed over. A reader comparing two runs must be able to
+        # see WHICH failures were measured and which were thrown away, because
+        # those two populations are not interchangeable.
         detail = report["outcome"]["Failed"].get("reason", "")
-        return False, f"OUTCOME_FAILED: {detail}".strip()
+        return True, f"OUTCOME_FAILED_GRADED: {detail}".strip()
     if rc != 0:
         return False, f"OUTCOME_ABORTED: rc={rc} with a Completed outcome"
     return True, ""
@@ -872,6 +988,17 @@ def live_provider_config() -> Path | None:
     return Path(raw) if raw else None
 
 
+def benchmark_policy_config() -> Path | None:
+    """The policy.toml to install instead of the repo's shipped one.
+
+    Blank-as-unset for the same reason `live_provider_config` does it: an unset
+    variable that a shell expanded must fall back to the default rather than
+    fail the run on a path named by nothing.
+    """
+    raw = (os.environ.get(POLICY_CONFIG_ENV) or "").strip()
+    return Path(raw) if raw else None
+
+
 def main() -> int:
     try:
         payload = json.loads(sys.stdin.read() or "{}")
@@ -901,10 +1028,11 @@ def main() -> int:
     index = crate_dirs(repo)
     name = scenario()
     live = live_provider_config()
+    policy = benchmark_policy_config()
     workspace = make_workspace()
     try:
         try:
-            copied = provision(workspace, repo, task, name, index, live)
+            copied = provision(workspace, repo, task, name, index, live, policy)
         except (FileNotFoundError, ValueError, OSError) as exc:
             log(f"REFUSING, and printing nothing: could not provision a workspace: {exc}")
             return NON_MEASUREMENT_EXIT
@@ -914,6 +1042,12 @@ def main() -> int:
             f"{task['domain']}: scenario={name} workspace={workspace} ({copied} source files) "
             f"provider_config={'live:' + live.name if live else 'scripted (repo config)'}"
         )
+        # Named in the log as well as in the run identity, because this changes
+        # what the number MEANS: a benchmark-policy score is not a score under
+        # the policy a user would actually run with, and a reader who never saw
+        # this line would have no way to know.
+        if policy:
+            log(f"policy={policy.name} (benchmark policy; NOT the shipped config/policy.toml)")
 
         rc, stdout, stderr, timed_out = run_wind(exe, workspace, task["prompt"])
         report = parse_stdout(stdout)
@@ -921,15 +1055,25 @@ def main() -> int:
         if not measured:
             log(f"NOT A MEASUREMENT -- {reason}")
             return NON_MEASUREMENT_EXIT
+        if reason:
+            # measured=True with a note is the Failed-but-gradable case. Logged
+            # so a reader can tell a graded failure from a clean pass, and so a
+            # run that suddenly has no errors is not mistaken for a run that
+            # suddenly got better.
+            log(f"measuring a turn that did not complete -- {reason}")
 
         graded = read_report(stdout)
         log(f"turn {graded['turn_id']}: {graded['outcome']}")
         answer, status = read_answer(workspace, graded["turn_id"])
         if status != OK:
+            # The gate classify() cannot see: the turn ended Failed and left no
+            # assistant text to grade. Still a non-measurement, because a verdict
+            # here would be about nothing the model said.
             log(f"NOT A MEASUREMENT -- {status} for turn {graded['turn_id']}")
             return NON_MEASUREMENT_EXIT
 
         passed, why = grade(answer, task["asked"])
+        passed, why, failed_on_purpose = not_a_solve(graded, passed, why)
         log(f"{'PASS' if passed else 'FAIL'} -- {why}")
         log(f"         answer was {answer[:160]!r}")
         measured_by_a_model, provider_note = provider_measured_a_model(workspace)
@@ -940,6 +1084,15 @@ def main() -> int:
                 "reason": why,
                 "answer": answer[:400],
                 "score_kind": "runtime_path_pass_rate",
+                # Carried so a scored FAIL is not silently merged with a scored
+                # PASS on a turn that ran to completion: the two populations
+                # answer different questions and the summary counts them apart.
+                "turn_outcome": outcome_arm(graded),
+                "turn_failed_reason": (
+                    str(graded["outcome"]["Failed"].get("reason", ""))
+                    if failed_on_purpose
+                    else None
+                ),
                 # Derived from the provider config `wind` actually opened, not
                 # asserted. See provider_measured_a_model(): with the shipped
                 # `scripted` provider this is False and the score describes the

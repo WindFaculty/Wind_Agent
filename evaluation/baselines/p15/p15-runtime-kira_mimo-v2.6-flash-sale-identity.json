@@ -4,12 +4,16 @@
   "provider": "kira",
   "instrument": "runtime",
   "repeats": 3,
-  "harness_sha256": "sha256:5b25e4f9c645a976188884a5b6730f70364351da3e2fbbb27dddaa9f5077acf8",
-  "runner_sha256": "sha256:cb4d8664d32f60ee0e413bbeceab11a99f7c15507c739fafca20eb6ae548fa58",
+  "mode": "A",
+  "harness_sha256": "sha256:892a2fb7b28b953493e56ff1a8034cfb1ba5caa2f2456e07305f89ed4467cb4b",
+  "runner_sha256": "sha256:aaaeee74f95e43f22591f8ab00c44da31b0d1a591f2d4a52db011f087184cbb2",
   "subset_manifest_sha256": "sha256:abb8aa21fc88f9a0e0abd081283518633b22ccc23192bd2996ccebfc03229883",
   "provider_config": "config/providers.kira-mimo.toml",
-  "provider_config_sha256": "sha256:32943d66bc0892523e6663ef6c13bd81ebc77b6a047cce44bbb0c0f2cd47b120",
-  "git_commit": "8477df84b5bffb4a883572a82cb27d62caf56aa5",
+  "provider_config_sha256": "sha256:a7a3de6dfbbb59546467e5703a15cc817202d9c65ca856f901e45c70bc622ecd",
+  "policy_config": "config/policy.bench.toml",
+  "policy_config_sha256": "sha256:8912c8c0eec024a62294faaf4a279423a6be3803b270a1053546763f05985a86",
+  "policy_is_shipped_config": false,
+  "git_commit": "53ad22e31a59862b6f61f9dad820f2cf7fe36035",
   "git_dirty": true,
   "wind_exe": {
     "wind.exe": {
@@ -297,7 +301,7 @@
       }
     ]
   },
-  "measured_at": "2026-10-05T04:24:24.813836+00:00",
+  "measured_at": "2026-10-05T10:57:14.650190+00:00",
   "verdict_label": "PRELIMINARY",
   "why_preliminary": "N=30 binary tasks on one model, repeated 3x. The roadmap states N>=30 is a COVERAGE floor, not a statistical-power guarantee, and forbids a strong conclusion from small-n differences. Nothing here licenses comparing this model against another on a margin the interval cannot separate."
 }
