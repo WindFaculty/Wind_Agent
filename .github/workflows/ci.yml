@@ -350,6 +350,17 @@ jobs:
         # failure, so a future regression that removes the hook is a red build
         # describing work that WAS done.
         run: uv run --locked python evaluation/bench/runner/check_admission_contract.py --require-integrated
+      - name: Anti-fraud -- a run manifest pins its evidence and refuses to compare without it
+        # The roadmap's pinned run manifest is mandatory (WIND_AGENT_V2.md:476-481),
+        # and the rule that makes it worth pinning -- never omitted, never null,
+        # never 0, and no equivalence claim without recorded proof -- existed in
+        # manifest.py with nothing running it. Stdlib only, no credential, no
+        # built tree, so it meets the same bar as every other step here.
+        #
+        # The last assertion drives run_bench.py end to end and reads the
+        # EMITTED json, so this step also fails if a future edit makes the
+        # harness stop emitting the manifest at all.
+        run: uv run --locked python evaluation/bench/runner/check_manifest_contract.py
       - name: Anti-fraud -- the model runner drives a tool loop and never grades itself
         # No provider call and no credential: this drives agent_runner.py against
         # a scripted http.server on 127.0.0.1. It proves the instrument works so
