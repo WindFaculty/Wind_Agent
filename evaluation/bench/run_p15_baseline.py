@@ -158,7 +158,7 @@ def preflight(model: str, provider: str) -> list[str]:
     return problems
 
 
-def run_once(instrument: str, model: str, provider: str, out_path: Path, arm: str) -> dict:
+def run_once(instrument: str, model: str, provider: str, out_path: Path, arm: str, mode: str) -> dict:
     """One harness run. Returns the parsed baseline JSON, or a refusal."""
     spec = INSTRUMENTS[instrument]
     argv = [
@@ -169,6 +169,7 @@ def run_once(instrument: str, model: str, provider: str, out_path: Path, arm: st
         "--model", model,
         "--provider", provider,
         "--arm", arm,
+        "--mode", mode,
     ]
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
@@ -306,6 +307,22 @@ def main() -> int:
     parser.add_argument("--provider", default="kira")
     parser.add_argument("--repeats", type=int, default=MIN_REPEATS)
     parser.add_argument("--arm-prefix", default="p15")
+    # Mode A is the only mode P1.5 can honestly declare, and the default is A
+    # rather than a required flag for the same reason: the roadmap's mode A is
+    # "same model/provider, different orchestration" (WIND_AGENT_V2.md:409-413),
+    # which is exactly what the two INSTRUMENTS entries are -- wind.exe driving
+    # the model, versus a Python tool loop driving the same model. The run
+    # measures one arm; the mode says which comparison that arm serves.
+    #
+    # It is still a flag because a mode is a CLAIM. Declaring C here would be a
+    # lie the harness would rightly refuse: mode C is cost-normalized and needs
+    # a per-task budget pinned BEFORE the score is known (run_bench.py:1883-1888),
+    # and this script pins no budget.
+    parser.add_argument(
+        "--mode", default="A", choices=["A"],
+        help="parity comparison this run serves. Only A is available: mode C needs a "
+        "per-task budget pinned before the run, which this script does not pin.",
+    )
     parser.add_argument(
         "--dry-run", action="store_true",
         help="run every preflight and write the identity pin, but make NO provider call",
@@ -335,6 +352,7 @@ def main() -> int:
         "provider": args.provider,
         "instrument": args.instrument,
         "repeats": args.repeats,
+        "mode": args.mode,
         "harness_sha256": sha256_file(RUNNER),
         "runner_sha256": sha256_file(BENCH / "runner" / f"{args.instrument}_runner.py"),
         "subset_manifest_sha256": sha256_file(MANIFEST),
@@ -373,7 +391,7 @@ def main() -> int:
         arm = f"{args.arm_prefix}-{args.instrument}-r{i}"
         out_path = BASELINES / f"{stem}-r{i}.json"
         print(f"[p15] run {i}/{args.repeats} arm={arm} ...")
-        payload = run_once(args.instrument, args.model, args.provider, out_path, arm)
+        payload = run_once(args.instrument, args.model, args.provider, out_path, arm, args.mode)
         if payload.get("_refused"):
             print(f"[p15]   REFUSED: {payload['_refused']}")
             runs.append(payload)
