@@ -311,6 +311,18 @@ impl Tooling {
             AppError::Internal(format!("policy configuration rejected: {error}"))
         })?);
         let host = detect_sandbox_capabilities();
+        tracing::info!(
+            event = "sandbox.appcontainer.probe",
+            available = host.appcontainer_probe.available,
+            session_id = ?host.appcontainer_probe.session_id,
+            interactive_session = host.appcontainer_probe.interactive_session,
+            profile_path_exists = host.appcontainer_probe.profile_path_exists,
+            profile_hive_loaded = ?host.appcontainer_probe.profile_hive_loaded,
+            existing_profile_registered = ?host.appcontainer_probe.existing_profile_registered,
+            api_result = ?host.appcontainer_probe.api_result,
+            cleanup_result = ?host.appcontainer_probe.cleanup_result,
+            "AppContainer startup capability probe"
+        );
         let sandbox = SandboxService::new(
             config.sandbox.clone(),
             SandboxCapabilities::from_host(

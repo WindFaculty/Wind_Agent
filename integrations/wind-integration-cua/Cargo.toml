@@ -1,0 +1,15 @@
+[package]
+name = "wind-integration-cua"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Pinned Cua Driver daemon protocol adapter for WindAgent computer use."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+wind-integration-desktop = { path = "../wind-integration-desktop" }
+windows-sys.workspace = true
