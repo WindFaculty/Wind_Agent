@@ -65,6 +65,8 @@ pub struct AgentDefinition {
 #[serde(deny_unknown_fields)]
 pub struct ToolsConfig {
     #[serde(default)]
+    pub read_only: bool,
+    #[serde(default)]
     pub default_sandbox_profile: Option<String>,
     #[serde(default)]
     pub process_sandbox_profile: Option<String>,
@@ -155,6 +157,7 @@ impl ToolingConfig {
 
     pub fn pipeline_config(&self) -> Result<PipelineConfig, AppError> {
         let mut config = PipelineConfig::default();
+        config.read_only = self.tools.read_only;
         if let Some(profile) = self
             .tools
             .default_sandbox_profile

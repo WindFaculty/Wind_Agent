@@ -1,0 +1,11 @@
+schema_version = 1
+kind = "coding-repair"
+task_id = "CR01-FREQUENCY-MODE"
+domain = "frequency_mode"
+split = "REGRESSION"
+title = "frequency mode"
+prompt = "Repair frequency_mode in solution.py using read/write tools. Return the most frequent value, breaking ties by earliest occurrence; empty input yields None."
+
+[fixture]
+crate = "wind-evaluation"
+oracle = "oracle.json"

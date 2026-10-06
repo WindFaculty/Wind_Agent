@@ -12,6 +12,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use wind_adapters::agent::context_measurement::ContextMeasurementSnapshot;
 use wind_adapters::persistence::{
     ControlExecutionRepository, ControlExecutionViewRow, ModelRequestRepository, ModelToolCallRow,
     ToolOperationRepository, TurnMessageRow,
@@ -173,6 +174,20 @@ impl AgentFacade {
             .build_command(CommandKind::TurnCancel, payload, None)?;
         let receipt = self.core.commands.execute(&envelope)?;
         Ok(CancelTurnOutcome::Durable { receipt })
+    }
+
+    /// P5: bounded, read-only context measurement for the builds this runtime
+    /// actually served.
+    ///
+    /// Counts, denominators, rates and task identifiers only — never prompt
+    /// text, a rendered pack entry, an evidence payload or reasoning. A zero
+    /// counter proves nothing about a turn that never built context, and the
+    /// snapshot's `scope` field states what this call site can and cannot
+    /// observe (refresh lag, useful-context ratio and pack churn are UNKNOWN,
+    /// not zero). These token counts are the context engine's own estimate and
+    /// are never billing.
+    pub fn context_measurement(&self) -> ContextMeasurementSnapshot {
+        self.core.model.context_measurement.snapshot()
     }
 
     pub fn session_messages(

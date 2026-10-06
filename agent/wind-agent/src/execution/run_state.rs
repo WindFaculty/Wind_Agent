@@ -12,6 +12,9 @@ use crate::verification::VerificationResult;
 pub(crate) struct RunState {
     pub(crate) model_calls: u32,
     pub(crate) tool_calls_used: u32,
+    /// Last successful, non-suppressed tool call that produced new evidence.
+    pub(crate) last_progress_tool_call: u32,
+    pub(crate) tool_budget_progress_mark: u32,
     pub(crate) repairs: u32,
     /// Consecutive model responses that carried no usable output.
     pub(crate) unusable_rounds: u32,

@@ -11,8 +11,22 @@ use wind_kernel::Timestamp;
 use wind_model::application::profile_instrumentation::{
     ModelAttemptEvent, ModelAttemptSink, ModelAttemptSinkError,
 };
+use wind_model::domain::CallerProvenance;
 use wind_model::routing::model_profile::{ModelOutcome, ToolEmission};
 use wind_platform::database::{ReadConn, Storage, StorageError, WriteTx};
+
+/// Columns every reader decodes, in `decode_row`'s index order.
+///
+/// One constant rather than a repeated literal: `decode_row` addresses
+/// columns by position, so a list written out twice is a list that can agree in
+/// two places today and disagree after one edit. `model_revision` is selected
+/// but not decoded — it keeps the positions after it stable, which is cheaper
+/// than a name-based row reader and one fewer derived value to keep honest.
+const ATTEMPT_COLUMNS: &str = "request_id, request_attempt, route_attempt, model_id, \
+     provider_id, instance_id, outcome, tool_args_invalid, tool_emission, latency_ms, \
+     fallback, committed, error_kind, failure_phase, input_tokens, output_tokens, \
+     cache_read_tokens, cache_write_tokens, reasoning_tokens, total_tokens, cost_usd, \
+     cost_source, model_revision, recorded_at, recorded_at_ms, caller_provenance_json";
 
 /// One raw attempt, flattened for the row.
 ///
@@ -52,6 +66,59 @@ pub struct ModelRequestAttemptRow {
     /// to whole seconds at the boundary and make the two columns disagree
     /// about when a row expires.
     pub recorded_at_ms: u64,
+    /// Identity the CALLER stated for the logical request, or `None` when it
+    /// stated none (P3.4).
+    ///
+    /// `None` is a real answer, not a placeholder: it is what a row written
+    /// before migration 0016 reads, and what a call through the pre-existing
+    /// `stream` entry point reads. It is never an inferred agent version and
+    /// never a version named "unknown" — the store asserts no identity it was
+    /// not handed.
+    ///
+    /// Stored as one JSON object in `caller_provenance_json` (0016) rather than
+    /// five columns, because the five are always read and written as a block and
+    /// `deny_unknown_fields` on `CallerProvenance` makes the object a single
+    /// schema version. It rides on this same row under the same
+    /// `(request_id, request_attempt)` key, so it cannot describe one attempt
+    /// while the rest of the row describes another.
+    pub caller_provenance: Option<CallerProvenance>,
+}
+
+/// The `caller_provenance_json` column: the caller's claims, or SQL NULL.
+///
+/// Absent provenance is written as NULL, never as `{}` and never as a
+/// placeholder document. `{}` would decode back into an all-absent
+/// `CallerProvenance` that no longer reads as "the caller said nothing", and a
+/// document naming an "unknown" version would be a claim nobody made.
+///
+/// Serialization cannot fail for this type (five optional strings, no maps, no
+/// nested structures), but a `Result` is propagated rather than unwrapped so a
+/// future field that can fail is a compile error here rather than a panic on a
+/// model call's error path.
+fn provenance_json(provenance: Option<&CallerProvenance>) -> Result<Option<String>> {
+    provenance
+        .map(|provenance| {
+            serde_json::to_string(provenance)
+                .map_err(|error| StorageError::Invariant(format!("provenance encode: {error}")))
+        })
+        .transpose()
+}
+
+/// Decode the JSON column, refusing rather than erasing.
+///
+/// A malformed or wrong-schema document is a read failure, not an absent
+/// claim: returning `None` for unparseable bytes would make a row whose
+/// identity nobody can read indistinguishable from a row the caller never
+/// filled in — which is precisely the silent erasure the column exists to
+/// prevent. `CallerProvenance`'s `deny_unknown_fields` makes a typo'd key an
+/// error here too, so it surfaces instead of decoding as an absent component.
+fn provenance_from_json(value: Option<String>) -> Result<Option<CallerProvenance>> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let decoded: CallerProvenance = serde_json::from_str(&raw)
+        .map_err(|error| StorageError::Corrupt(format!("caller_provenance_json: {error}")))?;
+    Ok(Some(decoded))
 }
 
 /// The RFC3339 rendering of `recorded_at_ms`, truncated to the second.
@@ -89,6 +156,10 @@ impl ModelRequestAttemptRepository {
     /// recorded twice, which is a defect to surface rather than to overwrite.
     pub fn insert(&self, tx: &WriteTx<'_>, row: &ModelRequestAttemptRow) -> Result<()> {
         let (outcome, tool_emission) = row_label(row.outcome, row.tool_emission);
+        // Encoded before the statement so a serialization refusal costs no
+        // partial write; the column is part of the same INSERT, so the claim
+        // and the facts it describes commit or vanish together.
+        let provenance = provenance_json(row.caller_provenance.as_ref())?;
         tx.raw().execute(
             "INSERT INTO model_request_attempts(
                 request_id, request_attempt, route_attempt, model_id, provider_id, instance_id,
@@ -96,9 +167,9 @@ impl ModelRequestAttemptRepository {
                 error_kind, failure_phase,
                 input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
                 reasoning_tokens, total_tokens, cost_usd, cost_source,
-                recorded_at, recorded_at_ms)
+                recorded_at, recorded_at_ms, caller_provenance_json)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                     ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
+                     ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
             params![
                 row.request_id,
                 i64::from(row.request_attempt),
@@ -124,6 +195,7 @@ impl ModelRequestAttemptRepository {
                 row.cost_source,
                 recorded_at_text(row.recorded_at_ms),
                 row.recorded_at_ms as i64,
+                provenance,
             ],
         )?;
         Ok(())
@@ -157,8 +229,10 @@ impl ModelRequestAttemptRepository {
     ) -> Result<Vec<ModelRequestAttemptRow>> {
         Self::query(
             conn,
-            "SELECT request_id, request_attempt, route_attempt, model_id, provider_id, instance_id, outcome, tool_args_invalid, tool_emission, latency_ms, fallback, committed, error_kind, failure_phase, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, total_tokens, cost_usd, cost_source, model_revision, recorded_at, recorded_at_ms FROM model_request_attempts WHERE request_id = ?1
-             ORDER BY request_attempt ASC",
+            &format!(
+                "SELECT {ATTEMPT_COLUMNS} FROM model_request_attempts WHERE request_id = ?1
+                 ORDER BY request_attempt ASC"
+            ),
             params![request_id],
         )
     }
@@ -178,8 +252,10 @@ impl ModelRequestAttemptRepository {
     ) -> Result<Vec<ModelRequestAttemptRow>> {
         Self::query(
             conn,
-            "SELECT request_id, request_attempt, route_attempt, model_id, provider_id, instance_id, outcome, tool_args_invalid, tool_emission, latency_ms, fallback, committed, error_kind, failure_phase, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, total_tokens, cost_usd, cost_source, model_revision, recorded_at, recorded_at_ms FROM model_request_attempts WHERE model_id = ?1
-             ORDER BY recorded_at_ms DESC, request_attempt DESC LIMIT ?2",
+            &format!(
+                "SELECT {ATTEMPT_COLUMNS} FROM model_request_attempts WHERE model_id = ?1
+                 ORDER BY recorded_at_ms DESC, request_attempt DESC LIMIT ?2"
+            ),
             params![model_id, i64::from(limit)],
         )
     }
@@ -200,10 +276,16 @@ impl ModelRequestAttemptRepository {
         params: impl rusqlite::Params,
     ) -> Result<Vec<ModelRequestAttemptRow>> {
         let mut statement = conn.raw().prepare(sql)?;
-        let rows = statement.query_map(params, decode_row)?;
+        // `query_map` closure cannot return a `StorageError`, so each row decodes
+        // to a nested result and the outer loop unwraps it. A malformed
+        // provenance document therefore surfaces as a read error rather than a
+        // silently absent identity.
+        let rows = statement
+            .query_map(params, |row| Ok(decode_row(row)))
+            .map_err(StorageError::from)?;
         let mut out = Vec::new();
         for row in rows {
-            out.push(row?);
+            out.push(row.map_err(StorageError::from)??);
         }
         Ok(out)
     }
@@ -245,7 +327,7 @@ fn from_label<'a>(outcome: &'a str, emission: &'a str) -> (ModelOutcome, ToolEmi
     (restored_outcome, restored_emission)
 }
 
-fn decode_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ModelRequestAttemptRow> {
+fn decode_row(row: &rusqlite::Row<'_>) -> Result<ModelRequestAttemptRow> {
     let outcome_text: String = row.get(6)?;
     let emission_text: String = row.get(8)?;
     let (outcome, tool_emission) = from_label(&outcome_text, &emission_text);
@@ -285,6 +367,9 @@ fn decode_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ModelRequestAttemptRo
         cost_usd: row.get(20)?,
         cost_source: row.get(21)?,
         recorded_at_ms: row.get::<_, i64>(24)? as u64,
+        // Column 25 (P3.4). Fail-closed: a document this cannot read is an
+        // error, never an absent claim.
+        caller_provenance: provenance_from_json(row.get(25)?)?,
     })
 }
 
@@ -357,6 +442,13 @@ impl ModelAttemptSink for SqliteModelAttemptSink {
             cost_usd: event.usage.as_ref().and_then(|u| u.cost_usd),
             cost_source: event.usage.as_ref().and_then(|u| u.cost_source.clone()),
             recorded_at_ms: event.recorded_at_ms,
+            // P3.4: copied verbatim from the event. This module neither derives
+            // a component nor supplies a default version — before this mapping
+            // existed the field was simply dropped here, so a restart lost the
+            // identity the caller had stated. `record_attempt_with_provenance`
+            // already normalized and dropped an all-blank provenance, so `None`
+            // here means the caller genuinely stated nothing.
+            caller_provenance: event.provenance.clone(),
         };
         self.storage
             .commit(move |tx| ModelRequestAttemptRepository.insert(tx, &row))

@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "task_id": "CR01-LONGEST-COMMON-PREFIX",
+  "oracle_kind": "coding_repair",
+  "function_name": "longest_common_prefix",
+  "seed_sha256": "356aa4b5378c1ff88b6c0f1373c7e0ece4990dd30c3184c07e7fe47bebd57ec9",
+  "reference_source": "def longest_common_prefix(words):\n    if not words:\n        return ''\n    out=''\n    for i in range(min(len(word) for word in words)):\n        c=words[0][i]\n        if all(word[i]==c for word in words):\n            out+=c\n        else:\n            break\n    return out\n",
+  "cases": [
+    {
+      "args": [
+        []
+      ],
+      "expected": ""
+    },
+    {
+      "args": [
+        [
+          "flower",
+          "flow",
+          "flight"
+        ]
+      ],
+      "expected": "fl"
+    },
+    {
+      "args": [
+        [
+          "abc"
+        ]
+      ],
+      "expected": "abc"
+    },
+    {
+      "args": [
+        [
+          "ab",
+          ""
+        ]
+      ],
+      "expected": ""
+    },
+    {
+      "args": [
+        [
+          "dog",
+          "cat"
+        ]
+      ],
+      "expected": ""
+    },
+    {
+      "args": [
+        [
+          "same",
+          "same"
+        ]
+      ],
+      "expected": "same"
+    }
+  ]
+}

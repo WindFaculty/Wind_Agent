@@ -421,6 +421,7 @@
         "retry"
       ],
       "owned_tables": [
+        "model_request_attempts",
         "model_requests",
         "model_tool_calls",
         "model_usage",

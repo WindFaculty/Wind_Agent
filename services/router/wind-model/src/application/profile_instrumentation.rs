@@ -53,8 +53,18 @@
 //! denominator would count an unjudged emission as a clean one. That is the
 //! fail-closed direction: a rejected argument can lower the rate, never raise
 //! it.
+//!
+//! # Caller-declared identity (P3.4)
+//!
+//! [`ModelAttemptEvent::provenance`] carries whatever identity the caller
+//! supplied for the logical request ([`CallerProvenance`]) and nothing more. It
+//! is metadata, not behaviour: the dispatch path passes it straight through to
+//! the raw fact and never branches on it, so declaring a provenance cannot
+//! change which route is chosen, what a retry is allowed to do, or how a profile
+//! is keyed. A field that fed a routing decision would be a different contract,
+//! and one this module must not grow.
 
-use crate::domain::{ToolCallStatus, Usage};
+use crate::domain::{CallerProvenance, ToolCallStatus, Usage};
 use crate::routing::model_profile::{
     ModelObservation, ModelOutcome, ModelProfileTracker, ProfilePolicy, ProfileSnapshot,
     ToolEmission,
@@ -108,6 +118,21 @@ pub struct ModelAttemptEvent {
     /// attempt produced none — never a zero-filled row, which would read as
     /// "this call was free" instead of "this call was not measured".
     pub usage: Option<Usage>,
+    /// Identity the caller stated for the logical request, or `None` when it
+    /// stated none.
+    ///
+    /// Only ever copied from the value the caller passed to
+    /// [`ModelProfileInstrumentation::record_attempt_with_provenance`]; nothing
+    /// in this module derives one. `None` means "the caller said nothing", which
+    /// is a different claim from any value the caller did supply, so it is never
+    /// collapsed into a placeholder version string.
+    ///
+    /// Added after the fields above: the attribute pair keeps an event written by
+    /// an older build deserializing unchanged, and keeps one with no provenance
+    /// serializing to exactly the field set it had before, so the durable sinks
+    /// that map these fields onto columns are unaffected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provenance: Option<CallerProvenance>,
     /// Wall-clock milliseconds when the sample was folded into the profile.
     pub recorded_at_ms: u64,
 }
@@ -153,6 +178,13 @@ pub enum ModelAttemptSinkError {
 /// copy of them — the single arrangement P3.3 exists to undo, and one that
 /// would also lose every attempt the deque dropped.
 pub trait ModelAttemptSink: Send + Sync + std::fmt::Debug {
+    /// Whether this destination intends to persist events. This is a contract
+    /// declaration, not a health check or proof of durability. A diagnostic
+    /// sink that discards rows must override it to return false.
+    fn is_durable(&self) -> bool {
+        true
+    }
+
     /// Persist one raw attempt fact.
     ///
     /// Returning `Err` records a loss. It must not panic, and it must not hold
@@ -170,6 +202,10 @@ pub trait ModelAttemptSink: Send + Sync + std::fmt::Debug {
 pub struct NoAttemptSink;
 
 impl ModelAttemptSink for NoAttemptSink {
+    fn is_durable(&self) -> bool {
+        false
+    }
+
     fn persist(&self, _event: &ModelAttemptEvent) -> Result<(), ModelAttemptSinkError> {
         Ok(())
     }
@@ -177,6 +213,38 @@ impl ModelAttemptSink for NoAttemptSink {
 
 /// How many raw events the process-local tail keeps. Oldest are dropped first.
 const DEFAULT_EVENT_CAPACITY: usize = 512;
+
+/// Process-local telemetry completeness since instrumentation construction.
+///
+/// Counters measure observations and sink acknowledgements, not billing,
+/// database row counts or recovery after a restart. In particular, all zeros
+/// mean no attempts have been observed; they do not certify a healthy store.
+/// Independently sampled atomics are eventually consistent while attempts are
+/// in flight. Once writers are quiescent, observed_attempts equals persisted
+/// plus refused plus unconfigured attempts. Tail evictions affect diagnostics
+/// only and must never be subtracted from persisted acknowledgements.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelObservabilitySnapshot {
+    pub observed_attempts: u64,
+    /// Successful acknowledgements from a sink declaring durability.
+    pub persisted_attempts: u64,
+    pub refused_attempts: u64,
+    /// No sink or a sink explicitly declaring that it discards events.
+    pub unconfigured_attempts: u64,
+    pub tail_evictions: u64,
+    pub retained_tail_events: usize,
+    pub tail_capacity: usize,
+    /// Configured persistence intent, independent of acknowledgement counts.
+    pub durable_sink: bool,
+}
+
+#[derive(Debug, Default)]
+struct ObservabilityCounters {
+    observed: AtomicU64,
+    persisted: AtomicU64,
+    unconfigured: AtomicU64,
+    tail_evictions: AtomicU64,
+}
 
 /// Tracker plus the raw events behind it, shared by every worker in the
 /// process.
@@ -197,6 +265,7 @@ pub struct ModelProfileInstrumentation {
     /// quietly. A silent drop is indistinguishable from a request that never
     /// happened, which is the failure this counter exists to make visible.
     persist_failures: Arc<AtomicU64>,
+    completeness: Arc<ObservabilityCounters>,
 }
 
 impl Default for ModelProfileInstrumentation {
@@ -218,6 +287,7 @@ impl ModelProfileInstrumentation {
             capacity: DEFAULT_EVENT_CAPACITY,
             sink: None,
             persist_failures: Arc::new(AtomicU64::new(0)),
+            completeness: Arc::new(ObservabilityCounters::default()),
         }
     }
 
@@ -233,6 +303,7 @@ impl ModelProfileInstrumentation {
             capacity: DEFAULT_EVENT_CAPACITY,
             sink: None,
             persist_failures: Arc::new(AtomicU64::new(0)),
+            completeness: Arc::new(ObservabilityCounters::default()),
         }
     }
 
@@ -260,7 +331,26 @@ impl ModelProfileInstrumentation {
 
     /// Facts observed by the sink's owner, when there is one.
     pub fn has_durable_sink(&self) -> bool {
-        self.sink.is_some()
+        self.sink.as_ref().is_some_and(|sink| sink.is_durable())
+    }
+
+    /// Read-only, eventually consistent process-local loss diagnostics.
+    pub fn observability_snapshot(&self) -> ModelObservabilitySnapshot {
+        let retained_tail_events = self
+            .events
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len();
+        ModelObservabilitySnapshot {
+            observed_attempts: self.completeness.observed.load(Ordering::Relaxed),
+            persisted_attempts: self.completeness.persisted.load(Ordering::Relaxed),
+            refused_attempts: self.persist_failures(),
+            unconfigured_attempts: self.completeness.unconfigured.load(Ordering::Relaxed),
+            tail_evictions: self.completeness.tail_evictions.load(Ordering::Relaxed),
+            retained_tail_events,
+            tail_capacity: self.capacity,
+            durable_sink: self.has_durable_sink(),
+        }
     }
 
     /// Bound on the retained raw events. A smaller tail drops older facts
@@ -286,6 +376,11 @@ impl ModelProfileInstrumentation {
     /// on the error's safe details), so a timeout after minutes of billed
     /// reasoning is not recorded as a free call.
     ///
+    /// Declares no caller identity. Use
+    /// [`Self::record_attempt_with_provenance`] when the caller supplied some;
+    /// this entry point stays exactly what it was so an existing caller cannot
+    /// acquire an identity by accident.
+    ///
     /// Returns `true` when this call created the model's first profile.
     #[allow(clippy::too_many_arguments)]
     pub fn record_attempt(
@@ -306,6 +401,60 @@ impl ModelProfileInstrumentation {
         usage: Option<Usage>,
         now_ms: u64,
     ) -> bool {
+        self.record_attempt_with_provenance(
+            request_id,
+            request_attempt,
+            route_attempt,
+            model_id,
+            provider_id,
+            instance_id,
+            outcome,
+            emission,
+            latency_ms,
+            fallback,
+            committed,
+            error_kind,
+            failure_phase,
+            usage,
+            None,
+            now_ms,
+        )
+    }
+
+    /// [`Self::record_attempt`], plus the identity the caller stated for the
+    /// logical request (P3.4).
+    ///
+    /// `provenance` is copied onto the raw fact and nowhere else: the profile
+    /// still accumulates under the same key it always did, and the sink still
+    /// receives the same event. Declaring an identity therefore changes what the
+    /// record *says* about who called, never which model is chosen, whether a
+    /// retry happens, or how long it waits.
+    ///
+    /// A provenance that states nothing — or only blanks — is stored as `None`,
+    /// so "the caller declared an empty identity" and "the caller declared
+    /// nothing" cannot be told apart downstream. That is deliberate: an empty
+    /// version string would otherwise read as a real, blank-valued version.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_attempt_with_provenance(
+        &self,
+        request_id: &str,
+        request_attempt: u32,
+        route_attempt: u32,
+        model_id: &str,
+        provider_id: &str,
+        instance_id: &str,
+        outcome: ModelOutcome,
+        emission: ToolEmission,
+        latency_ms: u64,
+        fallback: bool,
+        committed: bool,
+        error_kind: Option<String>,
+        failure_phase: Option<String>,
+        usage: Option<Usage>,
+        provenance: Option<&CallerProvenance>,
+        now_ms: u64,
+    ) -> bool {
+        self.completeness.observed.fetch_add(1, Ordering::Relaxed);
         // The tracker is the authority for the numbers; the tail is only ever
         // a copy of what it was given.
         let created = self.tracker.record_observation(
@@ -328,6 +477,10 @@ impl ModelProfileInstrumentation {
             error_kind,
             failure_phase,
             usage: usage.filter(|usage| !usage.is_empty()),
+            provenance: provenance
+                .cloned()
+                .map(CallerProvenance::normalized)
+                .filter(|provenance| !provenance.is_empty()),
             recorded_at_ms: now_ms,
         };
         // Durable before volatile. If the process dies between the two, the
@@ -342,10 +495,19 @@ impl ModelProfileInstrumentation {
     /// propagating it.
     fn persist(&self, event: &ModelAttemptEvent) {
         let Some(sink) = self.sink.as_ref() else {
+            self.completeness
+                .unconfigured
+                .fetch_add(1, Ordering::Relaxed);
             return;
         };
-        if sink.persist(event).is_err() {
+        if !sink.is_durable() {
+            self.completeness
+                .unconfigured
+                .fetch_add(1, Ordering::Relaxed);
+        } else if sink.persist(event).is_err() {
             self.persist_failures.fetch_add(1, Ordering::Relaxed);
+        } else {
+            self.completeness.persisted.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -353,6 +515,9 @@ impl ModelProfileInstrumentation {
         let mut events = self.events.lock().unwrap_or_else(PoisonError::into_inner);
         if events.len() >= self.capacity {
             events.pop_front();
+            self.completeness
+                .tail_evictions
+                .fetch_add(1, Ordering::Relaxed);
         }
         events.push_back(event);
     }

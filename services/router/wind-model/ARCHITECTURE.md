@@ -121,6 +121,27 @@ ports::credential_port::CredentialResolver                        → compositio
 
 ## Decomposition note (P05)
 
+### Measurement V2 (P3)
+
+`ModelObservabilitySnapshot` đếm observed/persisted/refused/unconfigured và tail
+eviction cho một instrumentation instance. Persisted là acknowledgement của
+sink khai durability, chưa phải phép đối chiếu số row SQLite hoặc hóa đơn.
+Snapshot đọc atomic riêng nên eventual consistency khi còn request đang chạy.
+`NoAttemptSink` khai không durable; không thể biến discard thành persistence
+thành công. Facade chỉ expose snapshot cho gateway cục bộ, không đo router ở
+process khác. Cost/provenance đầy đủ và cancellation coverage còn cần evidence.
+
+Identity/confidence chuyển sang `routing/model_profile/identity.rs` để giữ file
+dưới ceiling của architecture gate. API re-export và format storage key giữ
+nguyên; dispatch vẫn ghi key model legacy, chưa đủ nguồn identity để route.
+
+`CallerProvenance` truyền metadata do caller khai báo qua
+`ModelGatewayService::stream_with_provenance`, riêng khỏi `ModelRequest` để giữ
+schema provider. Mỗi physical attempt giữ cùng metadata, kể cả retry/failure;
+giá trị trống thành absent, không suy agent/tool version từ model. SQLite adapter
+ghi metadata trong chính raw row (migration 0016). Production caller chưa truyền
+metadata này; profile dispatch vẫn dùng key legacy, không tự động route theo nó.
+
 P05 gathered `wind-model-gateway` (968 LOC service), `wind-model-catalog` and
 `wind-contracts::model` into this crate, split the gateway into
 `application/{gateway,attempt,config,error,limits,metrics}`, moved the model

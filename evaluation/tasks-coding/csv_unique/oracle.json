@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "task_id": "CR01-CSV-UNIQUE",
+  "oracle_kind": "coding_repair",
+  "function_name": "csv_unique",
+  "seed_sha256": "0855a8f02a798ac1991e067205e5071785c535897f50748373a1f47cc396bcc9",
+  "reference_source": "def csv_unique(text):\n    out=[]\n    for item in text.split(','):\n        item=item.strip()\n        if item and item not in out:\n            out.append(item)\n    return out\n",
+  "cases": [
+    {
+      "args": [
+        ""
+      ],
+      "expected": []
+    },
+    {
+      "args": [
+        "a,a,b"
+      ],
+      "expected": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "args": [
+        " a , b , a "
+      ],
+      "expected": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "args": [
+        ",,,"
+      ],
+      "expected": []
+    },
+    {
+      "args": [
+        "X,x"
+      ],
+      "expected": [
+        "X",
+        "x"
+      ]
+    },
+    {
+      "args": [
+        "z,y,z,x"
+      ],
+      "expected": [
+        "z",
+        "y",
+        "x"
+      ]
+    }
+  ]
+}

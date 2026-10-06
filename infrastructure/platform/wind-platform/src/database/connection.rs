@@ -162,6 +162,17 @@ mod tests {
     }
 
     #[test]
+    fn full_durability_uses_the_stronger_synchronous_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = StoragePaths::from_workspace(dir.path(), ".wind").unwrap();
+        paths.ensure().unwrap();
+        let mut config = settings();
+        config.durability = Durability::Full;
+        let (_, report) = open_writer(&paths.database_path(), config).unwrap();
+        assert_eq!(report.synchronous, 2, "FULL synchronous = 2");
+    }
+
+    #[test]
     fn reader_requires_existing_wal_database() {
         let dir = tempfile::tempdir().unwrap();
         let paths = StoragePaths::from_workspace(dir.path(), ".wind").unwrap();

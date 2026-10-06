@@ -16,11 +16,10 @@
 //! Reading after the drop is deliberate. A row still visible through a live
 //! handle proves only that something wrote to an open database; a row readable
 //! from a second connection to the file proves it was committed, which is the
-//! claim P3.1's gate ("không mất request lặng lẽ") is about. There is no
-//! facade accessor for `ModelProfileInstrumentation::persist_failures`
-//! (`facade/models.rs` exposes neither it nor `has_durable_sink`), so an
-//! equality against the in-RAM tail is the external proof that the loss counter
-//! would report zero — the two are the same fact read from inside and outside.
+//! claim P3.1's gate ("không mất request lặng lẽ") is about. The read-only facade
+//! exposes process loss/acknowledgement counters and retained row count; both
+//! are reconciled while this fixture is quiescent, before independently reading
+//! committed rows after shutdown.
 //!
 //! Offline by construction, same as the companion P3.2 runtime test: the
 //! `scripted` protocol never opens a socket
@@ -295,6 +294,20 @@ fn run_a_turn(runtime: &WindRuntime, workspace: &Path) -> Vec<ModelAttemptEvent>
             CodingOutcome::Completed { .. } | CodingOutcome::Failed { .. }
         ),
         "the turn must reach a terminal outcome for its model calls to count"
+    );
+
+    let completeness = runtime.models.model_observability();
+    assert!(completeness.durable_sink);
+    assert!(completeness.observed_attempts > 0);
+    assert_eq!(
+        completeness.persisted_attempts,
+        completeness.observed_attempts
+    );
+    assert_eq!(completeness.refused_attempts, 0);
+    assert_eq!(completeness.unconfigured_attempts, 0);
+    assert_eq!(
+        runtime.models.model_attempt_row_count().unwrap(),
+        completeness.persisted_attempts
     );
 
     runtime

@@ -11,6 +11,11 @@
 //! the retrieval plan, the L3 architecture model and the L1/L2 evidence for
 //! the task targets itself (deterministically, from the index and the working
 //! set). The context engine still receives only curated evidence.
+//!
+//! P5: an opt-in measurement tap ([`super::context_measurement`]) reads the same
+//! working set, evidence set and pack this file builds, and records counts after
+//! a successful build. It is observational: every message, every pack choice and
+//! every error below is the context engine's, untouched.
 
 use std::sync::Arc;
 
@@ -29,6 +34,9 @@ use wind_context::{
 };
 use wind_kernel::{ErrorCode, RuntimeError};
 
+use super::context_measurement::{
+    BuildOutcome, ContextMeasurementTap, ContextTapInput, MeasurementBounds,
+};
 use super::planner::IntelligencePlanner;
 
 /// The context engine port. The planner is optional: without a code index the
@@ -37,11 +45,50 @@ use super::planner::IntelligencePlanner;
 #[derive(Default)]
 pub struct ContextCorePort {
     planner: Option<Arc<IntelligencePlanner>>,
+    /// P5: the observational measurement tap. `None` unless a caller asks for
+    /// telemetry, and it can never change what `build` returns.
+    measurement: Option<Arc<ContextMeasurementTap>>,
 }
 
 impl ContextCorePort {
     pub fn new(planner: Option<Arc<IntelligencePlanner>>) -> Self {
-        Self { planner }
+        Self {
+            planner,
+            measurement: None,
+        }
+    }
+
+    /// P5: build the port with a fresh measurement tap, and hand the tap back so
+    /// a facade can read a snapshot of it.
+    ///
+    /// The tap is created here, at the one place the port is composed, and
+    /// returned rather than kept private: an observer nobody can read is not
+    /// measurement, and a global would be a second owner of the same state. The
+    /// tap observes; it never decides anything the builder decides.
+    pub fn with_measurement(
+        planner: Option<Arc<IntelligencePlanner>>,
+    ) -> (Self, Arc<ContextMeasurementTap>) {
+        Self::with_measurement_bounds(planner, MeasurementBounds::DEFAULT)
+    }
+
+    /// P5: the same, with caller-chosen bounds.
+    ///
+    /// Production attaches [`MeasurementBounds::DEFAULT`]. The bounds are a
+    /// parameter rather than a constant so eviction can actually be exercised:
+    /// a collector whose loss path is only described in a comment is a loss path
+    /// nobody has run.
+    pub fn with_measurement_bounds(
+        planner: Option<Arc<IntelligencePlanner>>,
+        bounds: MeasurementBounds,
+    ) -> (Self, Arc<ContextMeasurementTap>) {
+        let measurement = Arc::new(ContextMeasurementTap::with_bounds(bounds));
+        (
+            Self {
+                planner,
+                measurement: Some(Arc::clone(&measurement)),
+            },
+            measurement,
+        )
     }
 }
 
@@ -148,6 +195,18 @@ impl ContextPort for ContextCorePort {
             })
         });
 
+        // P5 measurement tap: prepared from the very models this build uses,
+        // while they are still owned here. It is a pure read of read models, and
+        // it is recorded below only when the builder accepted them.
+        let prepared = self.measurement.as_ref().and_then(|measurement| {
+            measurement.prepare(ContextTapInput {
+                task_id: task.as_ref().map(|task| task.id()),
+                working_set: working_set.as_ref(),
+                evidence: &evidence,
+                pack: pack.as_ref(),
+            })
+        });
+
         let built = build_context(ContextBuildRequest {
             task,
             agent_state: map_phase(agent_state),
@@ -164,6 +223,21 @@ impl ContextPort for ContextCorePort {
             },
         })
         .map_err(invalid_command)?;
+
+        // Only a successful build is recorded: the numbers would otherwise
+        // describe a prompt that was never sent. The builder already decided
+        // every message and every error above; nothing below can change them.
+        if let (Some(measurement), Some(prepared)) = (self.measurement.as_ref(), prepared) {
+            measurement.record(
+                prepared,
+                BuildOutcome {
+                    message_count: built.messages.len() as u64,
+                    estimated_input_tokens: built.estimated_input_tokens,
+                    dropped_history: built.dropped_history,
+                },
+            );
+        }
+
         Ok(BuiltContextView {
             messages: built.messages,
             estimated_input_tokens: built.estimated_input_tokens,

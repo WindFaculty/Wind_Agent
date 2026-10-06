@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 use wind_kernel::{ErrorCode, OperationId, RuntimeError, SessionId, ToolCallId, TurnId};
 use wind_model::domain::CancelToken;
 use wind_tooling::domain::{
-    CanonicalToolCall, ExecutionOutcome, SideEffectClass, ToolCallScope, ToolResult,
+    CanonicalToolCall, EffectStatus, ExecutionOutcome, SideEffectClass, ToolCallScope, ToolResult,
 };
 
 #[cfg(test)]
@@ -49,6 +49,9 @@ pub(crate) struct ToolBatchRequest<'a> {
 /// Loop counters the batch mutates.
 pub(crate) struct ToolBatchState {
     pub(crate) tool_calls_used: u32,
+    pub(crate) last_progress_tool_call: u32,
+    /// Progress consumed at the start of the previous model's tool batch.
+    pub(crate) tool_budget_progress_mark: u32,
     pub(crate) effects_observed: bool,
     /// Read-only calls suppressed as duplicates (P15.1).
     pub(crate) duplicate_calls: u32,
@@ -121,9 +124,13 @@ pub(crate) fn execute_tool_batch(
     duplicates: &mut DuplicatePolicy,
     tracker: &mut WorkingSetTracker,
 ) -> Result<Option<ToolBatchExit>, AgentError> {
-    // Phase C: the revision the batch started at, so the budget check can tell
-    // "this batch changed the workspace" from "this batch only read".
-    let batch_start_effect_revision = state.effect_revision;
+    // Give one batch credit for the previous batch's real work. Within a
+    // productive batch, one failed or duplicate call must not erase all its
+    // successful reads before the model can receive their results. A batch
+    // with no successful dispatch cannot renew this credit; the hard ceiling
+    // applies to every call, including errors and suppressed duplicates.
+    let inherited_progress = state.last_progress_tool_call > state.tool_budget_progress_mark;
+    state.tool_budget_progress_mark = state.last_progress_tool_call;
     for row in request.calls {
         if request.cancel.is_cancelled() {
             return Ok(Some(ToolBatchExit::Cancelled));
@@ -133,7 +140,7 @@ pub(crate) fn execute_tool_batch(
             Limit::ToolCalls,
             request.budget,
             state.tool_calls_used,
-            state.effect_revision != batch_start_effect_revision,
+            inherited_progress || state.last_progress_tool_call > state.tool_budget_progress_mark,
         ) {
             return Ok(Some(ToolBatchExit::BudgetExhausted {
                 reason: reason.to_string(),
@@ -217,6 +224,8 @@ pub(crate) fn execute_tool_batch(
                     }
                 }
             }
+            // An attempted effectful action keeps completion fail-closed,
+            // including a denied operation the task still required.
             state.effects_observed = true;
             state.effect_revision += 1;
             // The read cache is only valid until the next effectful action.
@@ -254,6 +263,9 @@ pub(crate) fn execute_tool_batch(
                 let fingerprint =
                     ToolCallFingerprint::from_json(&row.tool_name, &row.arguments_json);
                 let succeeded = result.execution_outcome == ExecutionOutcome::Succeeded;
+                if succeeded && (!effectful || result.effect_status != EffectStatus::NotApplied) {
+                    state.last_progress_tool_call = state.tool_calls_used;
+                }
                 if !effectful {
                     duplicates.record_executed(
                         fingerprint,

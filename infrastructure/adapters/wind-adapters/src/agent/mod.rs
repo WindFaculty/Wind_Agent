@@ -4,6 +4,7 @@
 
 pub mod caller_tx;
 pub mod context;
+pub mod context_measurement;
 pub mod events;
 pub mod model;
 pub mod planner;

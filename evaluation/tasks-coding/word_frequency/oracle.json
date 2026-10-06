@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "task_id": "CR01-WORD-FREQUENCY",
+  "oracle_kind": "coding_repair",
+  "function_name": "word_frequency",
+  "seed_sha256": "a52ecfafc86badd015aa47da5af2fff076bfd7827e962e7aeb7b89e2f3fc461c",
+  "reference_source": "def word_frequency(text):\n    out={}\n    for word in text.split():\n        word=word.strip('.,;:!?').lower()\n        if word:\n            out[word]=out.get(word,0)+1\n    return out\n",
+  "cases": [
+    {
+      "args": [
+        ""
+      ],
+      "expected": {}
+    },
+    {
+      "args": [
+        "Hi hi HI"
+      ],
+      "expected": {
+        "hi": 3
+      }
+    },
+    {
+      "args": [
+        "Cat, cat! dog."
+      ],
+      "expected": {
+        "cat": 2,
+        "dog": 1
+      }
+    },
+    {
+      "args": [
+        "!!! ?"
+      ],
+      "expected": {}
+    },
+    {
+      "args": [
+        "a b a"
+      ],
+      "expected": {
+        "a": 2,
+        "b": 1
+      }
+    },
+    {
+      "args": [
+        " X; x: "
+      ],
+      "expected": {
+        "x": 2
+      }
+    }
+  ]
+}

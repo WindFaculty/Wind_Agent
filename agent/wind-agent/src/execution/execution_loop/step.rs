@@ -284,6 +284,8 @@ impl CodingLoop {
                     // denied or failed one, counts against the budget.
                     let mut batch = ToolBatchState {
                         tool_calls_used: state.tool_calls_used,
+                        last_progress_tool_call: state.last_progress_tool_call,
+                        tool_budget_progress_mark: state.tool_budget_progress_mark,
                         effects_observed: state.effects_observed,
                         duplicate_calls: state.duplicate_calls,
                         effect_revision: state.effect_revision,
@@ -311,6 +313,8 @@ impl CodingLoop {
                         &mut tracker,
                     )?;
                     state.tool_calls_used = batch.tool_calls_used;
+                    state.last_progress_tool_call = batch.last_progress_tool_call;
+                    state.tool_budget_progress_mark = batch.tool_budget_progress_mark;
                     state.effects_observed = batch.effects_observed;
                     state.duplicate_calls = batch.duplicate_calls;
                     state.effect_revision = batch.effect_revision;

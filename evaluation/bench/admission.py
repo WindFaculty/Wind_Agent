@@ -142,7 +142,7 @@ class Reason:
 def discover_task_dirs(tasks_dir: Path) -> list[Path]:
     """Every candidate task directory, sorted.
 
-    Mirrors `load_tasks`'s own glob (`*/task.toml`, run_bench.py:286`) exactly. If
+    Mirrors `load_tasks`'s own glob (`*/task.toml`, run_bench.py:297`) exactly. If
     discovery and loading disagreed about what a candidate is, admission would
     be deciding about a different population than the one that gets measured --
     the exclusion counts would then describe tasks nobody loaded, which is the
@@ -204,7 +204,9 @@ def _iter_requirements(task: Mapping[str, Any]) -> list[dict[str, Any]]:
     if isinstance(raw, Mapping):
         return [dict(raw)]
     if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
-        return [dict(item) for item in raw if isinstance(item, Mapping)]
+        # Preserve malformed entries so they cannot disappear from admission.
+        return [dict(item) if isinstance(item, Mapping) else {"__malformed__": item}
+                for item in raw]
     # Present but not the declared shape. Returned as-is so classify_blocked can
     # reject it by name rather than reading a malformed table as "no requirements".
     return [{"__malformed__": raw}]
@@ -590,7 +592,8 @@ def _sha256_file(path: Path) -> str:
 
 
 def admit(
-    dirs: list[Path], repo_root: Path, crate_index: dict[str, str]
+    dirs: list[Path], repo_root: Path, crate_index: dict[str, str],
+    invalid_classifier: Callable[[Path, Path], Reason | None] | None = None,
 ) -> AdmissionResult:
     """Partition candidates into admitted and excluded. NEVER RAISES.
 
@@ -620,7 +623,7 @@ def admit(
     for task_dir in dirs:
         task_dir = Path(task_dir)
         try:
-            invalid = classify_invalid(task_dir, repo_root)
+            invalid = (invalid_classifier or classify_invalid)(task_dir, repo_root)
         except Exception as exc:  # noqa: BLE001 - a classifier bug is a harness failure
             result.harness_failures.append(
                 classify_harness(exc, task_dir)
@@ -645,7 +648,10 @@ def admit(
 
         result._admitted.append(task_dir)
 
-    result.assert_partition(len(dirs))
+    # A classifier failure leaves a task unclassified. The entire run is fatal;
+    # do not turn that diagnosed failure into an escaping partition exception.
+    if not result.harness_failures:
+        result.assert_partition(len(dirs))
     return result.freeze()
 
 
@@ -653,7 +659,7 @@ def stage_admitted(tasks_dir: Path, result: AdmissionResult, dest: Path) -> Path
     """Materialise ONLY the admitted fixtures under `dest`, for load_tasks().
 
     Exists so the integration patch to run_bench.py can stay a CALL-SITE change:
-    `load_tasks` globs `*/task.toml` (run_bench.py:286) and takes no filter, so
+    `load_tasks` globs `*/task.toml` (run_bench.py:297) and takes no filter, so
     without staging there is no way to hand it a subset. Copying keeps the patch
     to two lines and keeps `load_tasks` byte-identical.
 

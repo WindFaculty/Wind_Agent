@@ -1,3 +1,18 @@
 {
+  "permissions": {
+    "allow": [
+      "Bash(.venv/Scripts/python.exe *)",
+      "PowerShell(Get-Process *)",
+      "Bash(rtk wc *)",
+      "Bash(sed -n '/\\\\[dependencies\\\\]/,/^\\\\[/p' services/router/wind-model/Cargo.toml)",
+      "Bash(sed -n '/\\\\[dependencies\\\\]/,/^\\\\[/p' services/router/wind-router/Cargo.toml)",
+      "Bash(rtk ls *)",
+      "Bash(rtk grep *)",
+      "Bash(rtk git *)",
+      "Bash(awk 'NR<=253 && /\\(^| \\)\\(pub \\)?fn /{n=NR; l=$0} END{}' infrastructure/adapters/wind-adapters/src/agent/repository.rs)",
+      "Bash(awk -F: '$1<253')",
+      "Bash(rtk read *)"
+    ]
+  },
   "spinnerTipsEnabled": true
 }

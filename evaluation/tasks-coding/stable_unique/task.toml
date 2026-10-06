@@ -1,0 +1,11 @@
+schema_version = 1
+kind = "coding-repair"
+task_id = "CR01-STABLE-UNIQUE"
+domain = "stable_unique"
+split = "DEVELOPMENT"
+title = "stable unique"
+prompt = "Repair stable_unique in solution.py using read/write tools. Return distinct comparable values in first-occurrence order."
+
+[fixture]
+crate = "wind-evaluation"
+oracle = "oracle.json"

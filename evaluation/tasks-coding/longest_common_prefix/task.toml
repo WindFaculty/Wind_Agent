@@ -1,0 +1,11 @@
+schema_version = 1
+kind = "coding-repair"
+task_id = "CR01-LONGEST-COMMON-PREFIX"
+domain = "longest_common_prefix"
+split = "DEVELOPMENT"
+title = "longest common prefix"
+prompt = "Repair longest_common_prefix in solution.py using read/write tools. Return the longest leading string shared by all words; empty input returns the empty string."
+
+[fixture]
+crate = "wind-evaluation"
+oracle = "oracle.json"

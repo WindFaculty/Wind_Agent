@@ -207,14 +207,45 @@ impl ModelGatewayService {
     }
 
     /// Run the full pipeline for one logical request.
+    ///
+    /// Declares no caller identity. Use [`Self::stream_with_provenance`] when the
+    /// caller knows who it is — this signature is the one every existing caller
+    /// already holds, so it keeps working unchanged and keeps declaring nothing.
     pub fn stream(
         &self,
         request: &ModelRequest,
         consumer: &mut dyn GatewayConsumer,
         cancel: &CancelToken,
     ) -> Result<GatewayOutcome, GatewayError> {
+        self.stream_with_provenance(request, None, consumer, cancel)
+    }
+
+    /// [`Self::stream`] plus the identity the caller states for this request
+    /// (P3.4).
+    ///
+    /// `provenance` is optional and inert with respect to routing: it is carried
+    /// into the raw per-attempt facts ([`crate::application::ModelAttemptEvent`])
+    /// so a reader can tell which agent build, tool contract and task class a
+    /// measurement belongs to. It selects no candidate, permits no retry, changes
+    /// no timeout and re-keys no profile — those decisions read the model, the
+    /// instance and the canonical failure kind, exactly as before.
+    ///
+    /// Why the identity is a separate argument rather than a field on
+    /// [`ModelRequest`]: the request is the frozen provider-facing protocol
+    /// (`src/schema.rs`, gated against `schemas/model-protocol.schema.json` by
+    /// `tests/model_schema_drift.rs`), and adding an optional field to it would
+    /// renegotiate that contract to carry a diagnostic. `None` — this entry
+    /// point, and [`Self::stream`] above it — is exactly what every caller did
+    /// before this existed.
+    pub fn stream_with_provenance(
+        &self,
+        request: &ModelRequest,
+        provenance: Option<&crate::domain::CallerProvenance>,
+        consumer: &mut dyn GatewayConsumer,
+        cancel: &CancelToken,
+    ) -> Result<GatewayOutcome, GatewayError> {
         self.metrics.request_started();
-        let result = self.stream_inner(request, consumer, cancel);
+        let result = self.stream_inner(request, provenance, consumer, cancel);
         self.metrics.request_finished();
         match &result {
             Ok(outcome) => {
@@ -229,6 +260,7 @@ impl ModelGatewayService {
     fn stream_inner(
         &self,
         request: &ModelRequest,
+        provenance: Option<&crate::domain::CallerProvenance>,
         consumer: &mut dyn GatewayConsumer,
         cancel: &CancelToken,
     ) -> Result<GatewayOutcome, GatewayError> {
@@ -337,6 +369,7 @@ impl ModelGatewayService {
             request,
             &candidates,
             &access,
+            provenance,
             deadline,
             cancel,
             consumer,

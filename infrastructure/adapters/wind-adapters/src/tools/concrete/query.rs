@@ -219,7 +219,7 @@ impl Tool for GrepText {
                 object_schema(
                     json!({
                         "pattern": {"type": "string", "minLength": 1},
-                        "glob": {"type": "string"},
+                        "glob": {"type": "string", "description": "Workspace-relative glob: *.rs matches root files only; **/*.rs searches Rust files recursively. Omit to search all eligible files."},
                         "case_insensitive": {"type": "boolean"},
                         "max_results": {"type": "integer", "minimum": 1, "maximum": 500}
                     }),

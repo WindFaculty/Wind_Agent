@@ -348,6 +348,62 @@ pub(super) fn models() -> Vec<ModelRecord> {
             cost_class: ModelCostClass::Paid,
             cost_evidence: openrouter_evidence.clone(),
         },
+        // P1.5 baseline model, on OpenRouter.
+        //
+        // Added because `gateway.rs` resolves the model against this static
+        // catalog BEFORE dispatch: without a record here the P1.5 run would stop
+        // at `UnknownModel` and the measured number would describe the catalog,
+        // not the agent.
+        //
+        // PRICE: OpenRouter's /api/v1/models reports `pricing.prompt = 0` and
+        // `pricing.completion = 0` for `stealth/space-bunny-alpha` (observed
+        // 2026-10-05), which is why this record declares Free and needs no
+        // `[routing.cost] authorized_paid_models` entry. A 0 on a models
+        // endpoint is a provider DECLARATION, not a verified invoice: the same
+        // reasoning the KiraAI records record for unverified VND fields is why
+        // `cost_evidence` names the endpoint and the date rather than
+        // "verified". Reports measured with this model carry a request count and
+        // `cost_usd: null`; they never carry a price.
+        //
+        // TOOLS is the provider's DECLARED capability (`supported_parameters`
+        // on the same endpoint), not a live emission probe of the kind the
+        // `kira/mimo-v2.6-flash-sale` record above cites. A declared tool
+        // parameter is weaker evidence than an observed `finish_reason =
+        // tool_calls`, and a reader comparing the two records has to be able to
+        // see which one this is.
+        //
+        // Limits are declarations from the same models endpoint. The benchmark
+        // applies a smaller input/output budget in its explicit live profile.
+        // Endpoint availability is independent of these catalog declarations.
+        ModelRecord {
+            model_id: "openrouter/stealth/space-bunny-alpha".to_string(),
+            provider_id: "openrouter".to_string(),
+            provider_model_id: "stealth/space-bunny-alpha".to_string(),
+            display_name: "Stealth Space Bunny Alpha (OpenRouter)".to_string(),
+            aliases: vec!["space-bunny-alpha".to_string()],
+            capabilities: text_tool_stream.clone(),
+            context_limit: Some(1_000_000),
+            max_output_tokens: Some(524_288),
+            // Built inline rather than through `openrouter_pricing`, whose
+            // `observed_at` is the 2026-09-11 snapshot literal: this price was
+            // read on a different date and must not inherit that one.
+            pricing: Some(Pricing {
+                input_per_million_usd: Some(0.0),
+                output_per_million_usd: Some(0.0),
+                cache_read_per_million_usd: None,
+                cache_write_per_million_usd: None,
+                source: "openrouter-models-endpoint-2026-10-05".to_string(),
+                version: Some("2026-10-05".to_string()),
+                observed_at: Timestamp::parse("2026-10-05T00:00:00Z")
+                    .expect("valid catalog observation date"),
+            }),
+            cost_class: ModelCostClass::Free,
+            cost_evidence: Some(ModelCostEvidence::new(
+                "openrouter-models-endpoint-2026-10-05",
+                Timestamp::parse("2026-10-05T00:00:00Z")
+                    .expect("valid catalog observation date"),
+            )),
+        },
         ModelRecord {
             model_id: "openrouter/poolside/laguna-s-2.1:free".to_string(),
             provider_id: "openrouter".to_string(),

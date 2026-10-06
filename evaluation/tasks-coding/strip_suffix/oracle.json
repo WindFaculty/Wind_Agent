@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "task_id": "CR01-STRIP-SUFFIX",
+  "oracle_kind": "coding_repair",
+  "function_name": "strip_suffix",
+  "seed_sha256": "a39f5cf21ed6a7c4eead9ac49cbf14d0896196df8761677f8c12719cdb380667",
+  "reference_source": "def strip_suffix(text, suffix):\n    return text[:-len(suffix)] if suffix and text.endswith(suffix) else text\n",
+  "cases": [
+    {
+      "args": [
+        "abcabc",
+        "abc"
+      ],
+      "expected": "abc"
+    },
+    {
+      "args": [
+        "hello.txt",
+        ".txt"
+      ],
+      "expected": "hello"
+    },
+    {
+      "args": [
+        "abc",
+        "z"
+      ],
+      "expected": "abc"
+    },
+    {
+      "args": [
+        "abc",
+        ""
+      ],
+      "expected": "abc"
+    },
+    {
+      "args": [
+        "",
+        "x"
+      ],
+      "expected": ""
+    },
+    {
+      "args": [
+        "abc",
+        "abc"
+      ],
+      "expected": ""
+    }
+  ]
+}

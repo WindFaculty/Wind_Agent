@@ -64,6 +64,9 @@ fn row(request_id: &str, request_attempt: u32, recorded_at_ms: u64) -> ModelRequ
         cost_usd: None,
         cost_source: None,
         recorded_at_ms,
+        // P3.4 added this field; the pre-existing fixtures above declare no
+        // caller identity, which is a real reading rather than a missing one.
+        caller_provenance: None,
     }
 }
 

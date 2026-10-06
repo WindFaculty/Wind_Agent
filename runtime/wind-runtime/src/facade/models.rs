@@ -7,10 +7,12 @@
 use crate::bootstrap::error::AppError;
 use crate::composition::core_modules::RuntimeCore;
 use std::sync::Arc;
-use wind_adapters::persistence::{ModelUsageRepository, UsageTotals};
+use wind_adapters::persistence::{
+    ModelRequestAttemptRepository, ModelUsageRepository, UsageTotals,
+};
 use wind_adapters::secrets::{SecretError, SecretStore};
 use wind_kernel::SessionId;
-use wind_model::application::ModelAttemptEvent;
+use wind_model::application::{ModelAttemptEvent, ModelObservabilitySnapshot};
 use wind_model::catalog::StaticModelCatalog;
 use wind_model::routing::model_profile::ProfileSnapshot;
 use wind_platform::configuration::ProviderConfig;
@@ -125,6 +127,27 @@ impl ModelFacade {
     /// was a retry, what it cost and how it ended.
     pub fn model_attempt_events(&self) -> Vec<ModelAttemptEvent> {
         self.core.model.gateway().profiles().events()
+    }
+
+    /// Process-local telemetry loss and sink acknowledgement counters. This
+    /// snapshot covers this gateway instance, not an external router process.
+    /// Zero observations prove neither sink health nor persistence completeness.
+    pub fn model_observability(&self) -> ModelObservabilitySnapshot {
+        self.core
+            .model
+            .gateway()
+            .profiles()
+            .observability_snapshot()
+    }
+
+    /// Rows currently retained in this runtime's attempt store. This is a
+    /// database read, not a lifetime request counter: retention and other
+    /// processes can change it, and a zero count does not certify sink health.
+    pub fn model_attempt_row_count(&self) -> Result<u64, AppError> {
+        Ok(self
+            .core
+            .storage
+            .read(|conn| ModelRequestAttemptRepository.count(conn))?)
     }
 
     /// Current model cost/access policy snapshot (P36 read-only UI contract).

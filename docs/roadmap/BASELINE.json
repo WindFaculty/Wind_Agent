@@ -30,17 +30,19 @@
   },
   "persistence": {
     "engine": "SQLite",
-    "migrations": 14,
-    "domain_tables": 38,
-    "indexes": 44,
+    "migrations": 16,
+    "domain_tables": 39,
+    "indexes": 46,
     "schema_versions_table": "managed by the migration runner, not counted in domain_tables",
     "journal_mode": "WAL",
     "foreign_keys": "ON",
     "evidence": [
-      "migrations/sqlite/0001_initial.sql .. 0014_turn_cancel_requested.sql",
-      "infrastructure/platform/wind-platform/src/database/connection.rs:51",
-      "infrastructure/platform/wind-platform/src/database/migration.rs:128"
-    ]
+      "evidence/v2_execution/p0/initial-ground-truth.json",
+      "evidence/v2_execution/checks/p0-schema-counts.log"
+    ],
+    "measured_at": "2026-10-06T09:25:35.288825+00:00",
+    "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+    "worktree_dirty": true
   },
   "test_runs": [
     {
@@ -108,6 +110,59 @@
         "note": "This is the second independent measurement of the same AppContainer limitation after S1/S6 in rust_remaining. It is a fail-closed flag working as designed, not a defect."
       },
       "source_log": "evidence/p00/adapters/run.log"
+    },
+    {
+      "label": "p0_workspace_20261006",
+      "name": "p0-workspace-all-features-host",
+      "command": [
+        "python",
+        "scripts/cargo-lock.py",
+        "cargo",
+        "test",
+        "--workspace",
+        "--locked",
+        "--all-features",
+        "--no-fail-fast",
+        "--",
+        "--test-threads=1"
+      ],
+      "started_at": "2026-10-06T09:25:39.075371+00:00",
+      "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+      "worktree_dirty": true,
+      "log": "evidence\\v2_execution\\checks\\p0-workspace-all-features-host.log",
+      "status": "FINISHED",
+      "pid": 14800,
+      "exit_code": 101,
+      "elapsed_seconds": 1964.74,
+      "log_sha256": "2fc25ad6f54707045c2a5e40ffa874ddb4cddd8ed3b62be0f70ed902bf12e285",
+      "passed": 2931,
+      "failed": 11,
+      "ignored": 18,
+      "measured": 0,
+      "filtered_out": 0,
+      "complete": true,
+      "scope": "37 workspace members, all features including system-gates; serial, no-fail-fast; Windows host",
+      "target_count": 294,
+      "expected_binary_count": 257,
+      "failure_partition": {
+        "ENVIRONMENT": 0,
+        "CODE": 2,
+        "WIP": 0,
+        "UNKNOWN": 9
+      },
+      "adapters_subset": {
+        "target_count": 39,
+        "complete": true,
+        "totals": {
+          "passed": 364,
+          "failed": 4,
+          "ignored": 1,
+          "measured": 0,
+          "filtered_out": 0
+        }
+      },
+      "summary": "evidence/v2_execution/p0/workspace-summary.json",
+      "not_additive_with": "all historical and targeted test runs"
     }
   ],
   "benchmark_phase1": {
@@ -175,14 +230,27 @@
         }
       ],
       "superseded_runs_git_bash": [
-        {"score": 0.969697, "red_tasks": ["WA06-CODEINTEL-01"], "shell": "Git Bash, PATH default", "evidence": "evidence/bench_phase1/run1.json"},
-        {"score": 0.969697, "red_tasks": ["WA07-RESEARCH-01"], "shell": "PowerShell, but 35 targets incl. stale zz_probe_tmp", "evidence": "evidence/bench_phase1/ps_run1_powershell_dirty.json"}
+        {
+          "score": 0.969697,
+          "red_tasks": [
+            "WA06-CODEINTEL-01"
+          ],
+          "shell": "Git Bash, PATH default",
+          "evidence": "evidence/bench_phase1/run1.json"
+        },
+        {
+          "score": 0.969697,
+          "red_tasks": [
+            "WA07-RESEARCH-01"
+          ],
+          "shell": "PowerShell, but 35 targets incl. stale zz_probe_tmp",
+          "evidence": "evidence/bench_phase1/ps_run1_powershell_dirty.json"
+        }
       ],
       "all_runs_agree": true,
-      "all_runs_agree_meaning": "Three clean runs agree: 33/33, zero red tasks, one harness sha256, one task_set_digest, selfcheck_problems empty. This is a STRONGER statement than the superseded Git Bash set, where all three agreed only on which single slice was red -- equal scores there hid two unrelated causes (see x_is_not_one_number). Zero failures is still three samples inside one time window, not a proof of determinism, but nothing is being sampled out.",
+      "all_runs_agree_meaning": "The three runs agree on the OUTPUT (score 0.969697, 32/33, same single red task WA06-CODEINTEL-01) and on one harness build. It does NOT mean the suite is stable, for two separate reasons. (1) It does not mean the red slice is deterministic: evidence/recheck/run1 and run3 record that same target green on the same binary, and the deciding variable has since been identified as the inherited PATH. (2) It does not even mean the same slice was measured: a PowerShell re-run also scored 0.969697 but with a DIFFERENT red task (WA07-RESEARCH-01, a stale zz_probe_tmp build artifact whose .rs had been deleted). An equal score can hide two unrelated causes. To judge stability, compare WHICH tasks are red, not the number.",
       "why_not_green_because_i_picked_the_shell": "Under Git Bash the sandbox test is a FALSE NEGATIVE: it reports failure when there is no failure of the thing it checks. It runs 'whoami /groups' and asserts no S-1-15-3- SID; bare whoami resolves to Git's MSYS2 build, which cannot load inside the AppContainer, so the process dies with 0xC0000142 before the assertion is evaluated. Under PowerShell the native whoami runs and the assertion passes. The other five tests in the same binary pass under both shells, including curl.exe executing inside the container. So the PowerShell configuration is the one in which this test actually tests what it claims to test.",
       "x_is_not_one_number": "X is a function of two identified conditions, not a constant. Same harness sha256 746e371b and same task_set_digest 008e873c throughout: Git Bash with 34 targets = 0.969697 (WA06-CODEINTEL-01 red, PATH resolves bare whoami to Git's MSYS2 build which cannot load in the AppContainer, so the test dies before reaching its network-SID assertion); PowerShell with 35 targets = 0.969697 (WA07-RESEARCH-01 red, a stale zz_probe_tmp build artifact whose .rs had been deleted); PowerShell with 34 targets = 1.0, no red task. Artifacts evidence/bench_phase1/{run1,ps_run1_powershell_dirty,ps_run2}.json. 1.0 is the honest number under the clean intended configuration because that is the only configuration in which the sandbox test actually executes its assertion; but it is conditional on both the shell having System32 ahead and stale artifacts being absent, and must never be quoted without saying so.",
-      "all_runs_agree_meaning": "The three runs agree on the OUTPUT (score 0.969697, 32/33, same single red task WA06-CODEINTEL-01) and on one harness build. It does NOT mean the suite is stable, for two separate reasons. (1) It does not mean the red slice is deterministic: evidence/recheck/run1 and run3 record that same target green on the same binary, and the deciding variable has since been identified as the inherited PATH. (2) It does not even mean the same slice was measured: a PowerShell re-run also scored 0.969697 but with a DIFFERENT red task (WA07-RESEARCH-01, a stale zz_probe_tmp build artifact whose .rs had been deleted). An equal score can hide two unrelated causes. To judge stability, compare WHICH tasks are red, not the number.",
       "verification_2026_10_04": "An earlier draft of this block cited harness shas c9260abd (x2) and 7617f77c (x1). Those belong to evidence/recheck/baseline_run*.json, whose fields are score {1.0, null, 1.0} and exit {0, 4, 0} -- they cannot all be rows of one measurement. The rows above now cite the shas actually recorded in the evidence files, and every row points at the artifact it came from. Corrected 2026-10-04."
     },
     "exit_code_each_run": 0,
@@ -196,13 +264,24 @@
     ]
   },
   "ground_truth_status": {
-    "state": "COMPLETE",
-    "established": "2769 passed / 58 failed / 18 ignored across all 38 of 38 workspace members. Composition: rust_remaining (37 members, 2452/57/17) plus wind_adapters_full (the 38th member, 317/1/1).",
-    "resolved": "P0.7 closed 2026-10-04. wind-adapters -- the largest crate at 28404 production LOC and the one the roadmap recorded as having no completed run ever -- completed a full --no-fail-fast pass. Its single failure is AppContainer STATUS_DLL_INIT_FAILED, i.e. environment class S6.",
-    "arithmetic_is_two_runs": "2769 = 2452 + 317 and 58 = 57 + 1. These are the sum of two separate runs over disjoint crate sets, not the output of one command. Do not quote 2769 as a single run's result.",
-    "reason": "A single trustworthy pass-rate figure now covers the whole workspace, so a Decision Engine finally has a denominator to be measured against.",
+    "state": "CLOSED_WITH_USER_CI_WAIVER",
+    "established": {
+      "passed": 2931,
+      "failed": 11,
+      "ignored": 18,
+      "measured": 0,
+      "filtered_out": 0
+    },
+    "scope": "37 workspace members, all features including system-gates; serial, no-fail-fast; Windows host",
+    "failure_partition": {
+      "ENVIRONMENT": 0,
+      "CODE": 2,
+      "WIP": 0,
+      "UNKNOWN": 9
+    },
+    "source": "evidence/v2_execution/p0/workspace-summary.json",
     "blocks": [],
-    "still_not_a_product_claim": "58 failures are classified 57 environment / 1 environment(S6). Zero are code defects on this host. That says the runtime is not known-broken; it does NOT certify any production path, which no run here exercises."
+    "still_not_a_product_claim": "Complete test measurement does not certify green correctness, agent capability, parity or production readiness."
   },
   "subsystem_classification": [
     {
@@ -295,44 +374,7 @@
       "reason": "grep MicroBench|WindBench|swe_bench|terminal_bench returns 0 matches. Commit 5229c1a removed benchmark_runs/harness including wind_harbor/wind_agent.py (1038 lines)."
     }
   ],
-  "verified_absences": [
-    {
-      "claim_needed_by_roadmap": "Decision Engine exists",
-      "pattern": "DecisionEngine|decision_engine",
-      "matches": 0,
-      "scope": "all *.rs"
-    },
-    {
-      "claim_needed_by_roadmap": "ModelProfile with runtime EMA",
-      "pattern": "latency_ema|error_rate_ema|invalid_tool_arg_rate",
-      "matches": 0,
-      "scope": "all *.rs"
-    },
-    {
-      "claim_needed_by_roadmap": "Verification ladder V0-V4",
-      "pattern": "ladder (case-insensitive)",
-      "matches": 0,
-      "scope": "all *.rs"
-    },
-    {
-      "claim_needed_by_roadmap": "Benchmark suites exist",
-      "pattern": "MicroBench|WindBench|swe_bench|terminal_bench",
-      "matches": 0,
-      "scope": "all *.rs"
-    },
-    {
-      "claim_needed_by_roadmap": "evaluation/tasks/*.toml are loaded",
-      "pattern": "task.toml|oracle.json|read_to_string",
-      "matches": 0,
-      "scope": "evaluation/"
-    },
-    {
-      "claim_needed_by_roadmap": "CI runs a benchmark or eval gate",
-      "pattern": "bench|eval",
-      "matches": 0,
-      "scope": ".github/workflows/ci.yml"
-    }
-  ],
+  "verified_absences": [],
   "wiring_debt": {
     "file": "architecture-debt.toml",
     "entries_total": 18,
@@ -437,6 +479,2418 @@
       "right": "The script is audit/2026-10-03/classify_failures.py and the result is failures_classified.json. The cited filenames never existed after a rename that the document was not updated for, and the cited JSON was not reproducible: the script died on a UnicodeEncodeError at the first print() that touched a Windows cp1252 console, before reaching the json.dump() at the end.",
       "cause": "A rename is not a documentation event, and 'the artifact exists on disk' was assumed to mean 'the artifact can be regenerated'. The second half was never checked -- the cited output was stale from an earlier run of an older script.",
       "lesson": "A citation is only evidence if the cited thing can be produced by running what is cited. Verify the command runs to completion, not just that the file is present."
+    },
+    {
+      "wrong": "Using historical 14-migration 38/44 counts as current schema expectation after migration 0015",
+      "right": "15 migrations, 39 domain tables, 46 named indexes measured by SQLite",
+      "evidence": "evidence/v2_execution/ground-truth.json",
+      "scope": "Inventory only; prior migration count and test evidence preserved."
     }
-  ]
+  ],
+  "historical_persistence": [
+    {
+      "snapshot_note": "14-migration inventory measured 2026-10-03; retained unchanged",
+      "persistence": {
+        "engine": "SQLite",
+        "migrations": 14,
+        "domain_tables": 38,
+        "indexes": 44,
+        "schema_versions_table": "managed by the migration runner, not counted in domain_tables",
+        "journal_mode": "WAL",
+        "foreign_keys": "ON",
+        "evidence": [
+          "migrations/sqlite/0001_initial.sql .. 0014_turn_cancel_requested.sql",
+          "infrastructure/platform/wind-platform/src/database/connection.rs:51",
+          "infrastructure/platform/wind-platform/src/database/migration.rs:128"
+        ]
+      }
+    },
+    {
+      "snapshot_note": "15-migration inventory measured 2026-10-05; retained unchanged",
+      "persistence": {
+        "engine": "SQLite",
+        "migrations": 15,
+        "domain_tables": 39,
+        "indexes": 46,
+        "schema_versions_table": "managed by the migration runner, not counted in domain_tables",
+        "journal_mode": "WAL",
+        "foreign_keys": "ON",
+        "evidence": [
+          "evidence/v2_execution/ground-truth.json",
+          "scripts/capture-v2-ground-truth.py",
+          "migrations/sqlite/0001_initial.sql .. 0015_model_request_attempts.sql"
+        ],
+        "measured_at": "2026-10-05T15:59:42.070380+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true
+      }
+    }
+  ],
+  "current_inventory": {
+    "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+    "worktree_dirty": true,
+    "size": {
+      "rust_physical_lines_total": 314406,
+      "workspace_members": 37,
+      "capability_manifests": 20,
+      "rust_files": 1085
+    },
+    "method": {
+      "rust_lines": "count LF bytes in *.rs beneath ten source/test top-level areas; exclude target/node_modules/.git/.venv/.claude/.wind/dist; include comments and blanks, exclude generated evidence copies",
+      "workspace_members": "Cargo.toml [workspace].members (explicit entries)",
+      "capabilities": "generated capability-catalog.json; independently gate --check",
+      "schema": "apply all SQL migrations in filename order to SQLite :memory:, query sqlite_master; exclude sqlite_% and schema_versions domain ledger"
+    },
+    "evidence": "evidence/v2_execution/p0/initial-ground-truth.json",
+    "captured_at": "2026-10-06T09:25:35.288825+00:00",
+    "note": "Dirty source-area LF snapshot; explicit scope, preserved USER WIP. Historical size/test_runs are separate."
+  },
+  "historical_inventory": [
+    {
+      "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+      "worktree_dirty": true,
+      "size": {
+        "rust_physical_lines_total": 309980,
+        "workspace_members": 37,
+        "capability_manifests": 20,
+        "rust_files": 1079
+      },
+      "method": {
+        "rust_lines": "count LF bytes in *.rs beneath ten source/test top-level areas; exclude target/node_modules/.git/.venv/.claude/.wind/dist; include comments and blanks, exclude generated evidence copies",
+        "workspace_members": "Cargo.toml [workspace].members (explicit entries)",
+        "capabilities": "generated capability-catalog.json; independently gate --check",
+        "schema": "apply all SQL migrations in filename order to SQLite :memory:, query sqlite_master; exclude sqlite_% and schema_versions domain ledger"
+      },
+      "evidence": "evidence/v2_execution/ground-truth.json",
+      "captured_at": "2026-10-05T16:54:47.305066+00:00",
+      "note": "Source-area scoped LF inventory; historical size and test_runs retained; no workspace acceptance inference"
+    }
+  ],
+  "historical_verified_absences": [
+    {
+      "claim_needed_by_roadmap": "Decision Engine exists",
+      "pattern": "DecisionEngine|decision_engine",
+      "matches": 0,
+      "scope": "all *.rs"
+    },
+    {
+      "claim_needed_by_roadmap": "ModelProfile with runtime EMA",
+      "pattern": "latency_ema|error_rate_ema|invalid_tool_arg_rate",
+      "matches": 0,
+      "scope": "all *.rs"
+    },
+    {
+      "claim_needed_by_roadmap": "Verification ladder V0-V4",
+      "pattern": "ladder (case-insensitive)",
+      "matches": 0,
+      "scope": "all *.rs"
+    },
+    {
+      "claim_needed_by_roadmap": "Benchmark suites exist",
+      "pattern": "MicroBench|WindBench|swe_bench|terminal_bench",
+      "matches": 0,
+      "scope": "all *.rs"
+    },
+    {
+      "claim_needed_by_roadmap": "evaluation/tasks/*.toml are loaded",
+      "pattern": "task.toml|oracle.json|read_to_string",
+      "matches": 0,
+      "scope": "evaluation/"
+    },
+    {
+      "claim_needed_by_roadmap": "CI runs a benchmark or eval gate",
+      "pattern": "bench|eval",
+      "matches": 0,
+      "scope": ".github/workflows/ci.yml"
+    }
+  ],
+  "semantic_review": {
+    "evidence": "evidence/v2_execution/p0/absence-review.json",
+    "records": [
+      {
+        "id": "decision_recommendation_engine",
+        "status": "PARTIAL",
+        "finding": "PARTIAL: deterministic security decisions and retrieval planning exist. A typed P2 recommendation record was not found in the audited production/configuration call paths. Repository-wide absence remains UNKNOWN; no zero-symbol result is treated as proof."
+      },
+      {
+        "id": "model_selection_auto",
+        "status": "PARTIAL",
+        "finding": "Model selection is PRESENT and real, but it is entirely configuration-driven plus deterministic failure/cost/health policy. Telemetry-driven AUTO selection (expected vs observed utility, profile-keyed ranking, shadow/opt-in/A-B arms) is NOT PRESENT in the audited paths. The dispatch loop records every attempt into the profile tracker and never reads the tracker before selecting a route."
+      },
+      {
+        "id": "telemetry",
+        "status": "PARTIAL",
+        "finding": "Telemetry is PRESENT at four layers — derived statistics, raw-event capture, durable SQLite persistence, and replay/rebuild — with production wiring at the composition root. The review row 'Model telemetry chưa có' is confirmed FALSE by reading the implementation, not by a symbol count. The remainder is exactly what the roadmap already records: the production model caller passes no caller provenance, router mode deliberately installs no sink, and no two-model acceptance exists in this audit."
+      },
+      {
+        "id": "benchmark_harness",
+        "status": "PRESENT",
+        "finding": "The harness is PRESENT as implementation, including the two mechanisms the review row called absent: task_set_digest IS compared before any delta, and an arm is MANDATORY unless the run is declared armless. IMPORTANT CORRECTION TO THE ROADMAP'S OWN CITATIONS: several file:line references in the review rows no longer point at the code they name; the mechanisms exist at the corrected lines listed below. A framework-name grep would still miss all of this, so the review row's conclusion was right for the wrong reason."
+      },
+      {
+        "id": "behavioral_oracle",
+        "status": "PARTIAL",
+        "finding": "There are TWO oracles, and the review row's correction is right: the coherence oracle cannot prove a behavioural oracle. A separate BEHAVIOURAL oracle is implemented and does execute real Rust — source_qa.run() shells out to cargo test per pinned probe. It is still PARTIAL against the roadmap's intent, because its declared scope is source identifier QA: it proves the host's own Rust tests pass for the crates a task may read, not that an agent repaired code or drove a real editor."
+      },
+      {
+        "id": "context_observer",
+        "status": "PARTIAL",
+        "finding": "A bounded context measurement tap EXISTS, its metric semantics live in wind-context, its retention rules live in the adapter, and — this is the part that matters for a ground-truth audit — it is WIRED at the production composition root, not only in tests. It is PARTIAL because its own scope struct declares four unavailable metrics (refresh lag in milliseconds, useful_context_ratio, previous pack retained, provider billing tokens) and because no measurement campaign or A/B exists in this audit."
+      }
+    ],
+    "absence_outside_audited_paths": "UNKNOWN",
+    "note": "Historical zero-hit entries do not establish semantic absence. PRESENT/PARTIAL describe the investigated capability, not acceptance."
+  },
+  "historical_top_level_note": "snapshot, size, measurement_method and earlier test_runs retain their original historical scope; current_inventory and current_p0 are authoritative for the current measurement.",
+  "historical_ground_truth_status": {
+    "state": "COMPLETE",
+    "established": "2769 passed / 58 failed / 18 ignored across all 38 of 38 workspace members. Composition: rust_remaining (37 members, 2452/57/17) plus wind_adapters_full (the 38th member, 317/1/1).",
+    "resolved": "P0.7 closed 2026-10-04. wind-adapters -- the largest crate at 28404 production LOC and the one the roadmap recorded as having no completed run ever -- completed a full --no-fail-fast pass. Its single failure is AppContainer STATUS_DLL_INIT_FAILED, i.e. environment class S6.",
+    "arithmetic_is_two_runs": "2769 = 2452 + 317 and 58 = 57 + 1. These are the sum of two separate runs over disjoint crate sets, not the output of one command. Do not quote 2769 as a single run's result.",
+    "reason": "A single trustworthy pass-rate figure now covers the whole workspace, so a Decision Engine finally has a denominator to be measured against.",
+    "blocks": [],
+    "still_not_a_product_claim": "58 failures are classified 57 environment / 1 environment(S6). Zero are code defects on this host. That says the runtime is not known-broken; it does NOT certify any production path, which no run here exercises."
+  },
+  "current_p0": {
+    "measurement_status": "CLOSED_WITH_USER_CI_WAIVER",
+    "user_decision": "evidence/v2_execution/p0/user-decision.json",
+    "workspace_correctness": "FAIL",
+    "source_snapshot_unchanged_during_run": true,
+    "snapshot_scope": "Rust files in ten source/test areas and SQLite migrations. Docs, CI and Python evidence tooling were edited during measurement; no claim that every worktree byte was immutable.",
+    "sandbox_local_status": "AVAILABLE",
+    "sandbox_hosted_ci": "WAIVED_BY_USER",
+    "hosted_ci_proposal": "evidence/v2_execution/p0/ci-publication-manifest.json",
+    "snapshot": "evidence/v2_execution/p0/initial-ground-truth.json",
+    "checks": [
+      {
+        "name": "p0-bench-tier-guard",
+        "command": [
+          "python",
+          "evaluation/bench/runner/check_ci_tiers.py"
+        ],
+        "started_at": "2026-10-06T09:30:43.317883+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-bench-tier-guard.log",
+        "status": "FINISHED",
+        "pid": 35692,
+        "exit_code": 0,
+        "elapsed_seconds": 0.36,
+        "log_sha256": "d2200c1ed799dc7703ef33e5e2b37d9a2f3b094a39cadec3184e409007cb7b5c"
+      },
+      {
+        "name": "p0-capability-coverage",
+        "command": [
+          "python",
+          "scripts/check-capability-coverage.py"
+        ],
+        "started_at": "2026-10-06T09:30:14.075360+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-capability-coverage.log",
+        "status": "FINISHED",
+        "pid": 12372,
+        "exit_code": 0,
+        "elapsed_seconds": 0.97,
+        "log_sha256": "2dda1b697a074d8c0dda9c3cd54d1d08dd77dc5f54a6a47877b73f9270a33b56"
+      },
+      {
+        "name": "p0-catalog",
+        "command": [
+          "python",
+          "scripts/generate-capability-catalog.py",
+          "--check"
+        ],
+        "started_at": "2026-10-06T09:29:44.468596+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-catalog.log",
+        "status": "FINISHED",
+        "pid": 24936,
+        "exit_code": 0,
+        "elapsed_seconds": 1.11,
+        "log_sha256": "d93293a0a99c10e0487597b99c4bdddd91cc0ab000ffeb8ec8cc96b6e73e470d"
+      },
+      {
+        "name": "p0-clippy",
+        "command": [
+          "python",
+          "scripts/cargo-lock.py",
+          "cargo",
+          "clippy",
+          "--workspace",
+          "--all-targets",
+          "--all-features",
+          "--locked",
+          "--",
+          "-D",
+          "warnings"
+        ],
+        "started_at": "2026-10-06T10:02:00.610385+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-clippy.log",
+        "status": "FINISHED",
+        "pid": 16980,
+        "exit_code": 101,
+        "elapsed_seconds": 10.8,
+        "log_sha256": "b57c487739ebd98c89b9597de22c667fa0f859b7825cde3cb3bbbaae9edcfc4d"
+      },
+      {
+        "name": "p0-dependency",
+        "command": [
+          "python",
+          "scripts/cargo-lock.py",
+          "powershell",
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "scripts/check-deps.ps1",
+          "-SelfTest"
+        ],
+        "started_at": "2026-10-06T10:01:32.693580+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-dependency.log",
+        "status": "FINISHED",
+        "pid": 22892,
+        "exit_code": 0,
+        "elapsed_seconds": 8.2,
+        "log_sha256": "c5c1845c50aad4cadd9de0420ad94f593b20dcb774fd45b8ea7e24ffa909b239"
+      },
+      {
+        "name": "p0-expected-targets",
+        "command": [
+          "python",
+          "scripts/cargo-lock.py",
+          "cargo",
+          "test",
+          "--workspace",
+          "--locked",
+          "--all-features",
+          "--no-run",
+          "--message-format=json",
+          "--",
+          "--test-threads=1"
+        ],
+        "started_at": "2026-10-06T09:59:37.574244+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-expected-targets.log",
+        "status": "FINISHED",
+        "pid": 35664,
+        "exit_code": 0,
+        "elapsed_seconds": 30.02,
+        "log_sha256": "05fbef6037e5b4b6e966a2c148f925408386b7f2456878cb788d242ccdafd474"
+      },
+      {
+        "name": "p0-format-before",
+        "command": [
+          "cargo",
+          "fmt",
+          "--all",
+          "--",
+          "--check"
+        ],
+        "started_at": "2026-10-06T09:27:11.586884+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-format-before.log",
+        "status": "FINISHED",
+        "pid": 26992,
+        "exit_code": 1,
+        "elapsed_seconds": 2.8,
+        "log_sha256": "6aaa0f56c89b8f8d6de63329f76ebf489dc32a82ec809ed69e29f97bb2cd7198"
+      },
+      {
+        "name": "p0-hosted-ci-access",
+        "command": [
+          "gh",
+          "auth",
+          "status"
+        ],
+        "started_at": "2026-10-06T09:52:07.106516+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-hosted-ci-access.log",
+        "status": "FINISHED",
+        "pid": 30688,
+        "exit_code": 0,
+        "elapsed_seconds": 0.53,
+        "log_sha256": "5674c2892e3dfac9daf25fedd1623fda4a9c1209979d6ec92d4b60a33f57516e"
+      },
+      {
+        "name": "p0-metadata",
+        "command": [
+          "python",
+          "scripts/cargo-lock.py",
+          "cargo",
+          "metadata",
+          "--locked",
+          "--all-features",
+          "--no-deps",
+          "--format-version",
+          "1"
+        ],
+        "started_at": "2026-10-06T10:01:03.437953+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-metadata.log",
+        "status": "FINISHED",
+        "pid": 29108,
+        "exit_code": 0,
+        "elapsed_seconds": 0.09,
+        "log_sha256": "afb84c1182f444c509300748e2339a2db56f56c24a3a8a3bc4b8090c7bf28803"
+      },
+      {
+        "name": "p0-offline-smoke",
+        "command": [
+          "python",
+          "evaluation/bench/ci_tiers.py",
+          "--tier",
+          "smoke",
+          "--execute",
+          "--runner",
+          "python",
+          "--out",
+          "evidence/v2_execution/p0/bench-smoke.json"
+        ],
+        "started_at": "2026-10-06T09:30:44.374417+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-offline-smoke.log",
+        "status": "FINISHED",
+        "pid": 37400,
+        "exit_code": 0,
+        "elapsed_seconds": 0.41,
+        "log_sha256": "35d29aebd39dbb80f6f99aa40f64909b1955fd4484e2c21372607e1559a6169e"
+      },
+      {
+        "name": "p0-opencode-runner-guard",
+        "command": [
+          "python",
+          "evaluation/bench/runner/check_opencode_runner.py"
+        ],
+        "started_at": "2026-10-06T09:36:33.608706+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-opencode-runner-guard.log",
+        "status": "FINISHED",
+        "pid": 32424,
+        "exit_code": 0,
+        "elapsed_seconds": 0.33,
+        "log_sha256": "a9603e5667d4214b79304c1827729217a229a3c69326097724275dd7dd0e5cf5"
+      },
+      {
+        "name": "p0-parallel-baseline-guard",
+        "command": [
+          "python",
+          "evaluation/bench/runner/check_parallel_baseline.py"
+        ],
+        "started_at": "2026-10-06T09:36:31.471348+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-parallel-baseline-guard.log",
+        "status": "FINISHED",
+        "pid": 36496,
+        "exit_code": 0,
+        "elapsed_seconds": 0.48,
+        "log_sha256": "ec84af1956ca5a83dee5c3a3cc64d1102b6f46c2214d15c3ea73e79e0c203d3c"
+      },
+      {
+        "name": "p0-parity-guard",
+        "command": [
+          "python",
+          "evaluation/bench/runner/check_parity.py"
+        ],
+        "started_at": "2026-10-06T09:36:32.766062+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-parity-guard.log",
+        "status": "FINISHED",
+        "pid": 35144,
+        "exit_code": 0,
+        "elapsed_seconds": 0.09,
+        "log_sha256": "3cacfb931cab86411f5cc35f91774048d69d1f7a4ce2b6c258931e6782b5d1e9"
+      },
+      {
+        "name": "p0-python-contracts",
+        "command": [
+          ".venv/Scripts/python.exe",
+          "-m",
+          "pytest"
+        ],
+        "started_at": "2026-10-06T09:27:42.147175+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-python-contracts.log",
+        "status": "LAUNCH_FAILED",
+        "exit_code": 127,
+        "reason": "WinError 2 before process creation; superseded by p0-python-host, 31 tests passed"
+      },
+      {
+        "name": "p0-python-host",
+        "command": [
+          "D:\\code_ca_nhan\\WindAgent\\.venv\\Scripts\\python.exe",
+          "-m",
+          "pytest"
+        ],
+        "started_at": "2026-10-06T09:28:06.417618+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-python-host.log",
+        "status": "FINISHED",
+        "pid": 25340,
+        "exit_code": 0,
+        "elapsed_seconds": 15.86,
+        "log_sha256": "b18a6e3461196103f0c73e7d638dbfa93a80a0e623ebecc51b213385add98214"
+      },
+      {
+        "name": "p0-renderer",
+        "command": [
+          "powershell",
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "scripts/test-frontend.ps1"
+        ],
+        "started_at": "2026-10-06T09:26:44.600058+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-renderer.log",
+        "status": "FINISHED",
+        "pid": 29224,
+        "exit_code": 0,
+        "elapsed_seconds": 32.22,
+        "log_sha256": "698f3e24407bbdd98998a107e80e7ed23c2f66fdf0c3ae27d5ffb1ec835fc675"
+      },
+      {
+        "name": "p0-roadmap-gate",
+        "command": [
+          "python",
+          "scripts/render-v2-roadmap.py",
+          "--check",
+          "--verify"
+        ],
+        "started_at": "2026-10-06T10:07:10.900248+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-roadmap-gate.log",
+        "status": "FINISHED",
+        "pid": 16076,
+        "exit_code": 0,
+        "elapsed_seconds": 0.09,
+        "log_sha256": "62eb539bacc99b5d3b5dca635830f0056fc31e6ba63d8ff5afbcc3ec7f3a4366"
+      },
+      {
+        "name": "p0-sandbox-classification",
+        "command": [
+          "python",
+          "scripts/check-sandbox-evidence.py",
+          "--log",
+          "evidence/v2_execution/checks/p0-sandbox-host.log",
+          "--exit-code",
+          "0",
+          "--out",
+          "evidence/v2_execution/p0/sandbox-capability.json"
+        ],
+        "started_at": "2026-10-06T10:01:28.803994+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-sandbox-classification.log",
+        "status": "FINISHED",
+        "pid": 23692,
+        "exit_code": 0,
+        "elapsed_seconds": 0.06,
+        "log_sha256": "52ae819f726a8b6d97b9a378afe55ad9b814556036e9d05ee0db66cebf7d691c"
+      },
+      {
+        "name": "p0-sandbox-classifier-guard",
+        "command": [
+          "python",
+          "scripts/test-sandbox-evidence.py"
+        ],
+        "started_at": "2026-10-06T09:41:39.854783+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-sandbox-classifier-guard.log",
+        "status": "FINISHED",
+        "pid": 14952,
+        "exit_code": 0,
+        "elapsed_seconds": 0.17,
+        "log_sha256": "d228ce4b091baf52c8266da1b8fd2518e45d7c7bf8715bff893485dc5a403c85"
+      },
+      {
+        "name": "p0-sandbox-host",
+        "command": [
+          "python",
+          "scripts/cargo-lock.py",
+          "cargo",
+          "test",
+          "-p",
+          "wind-adapters",
+          "--locked",
+          "--test",
+          "windows_sandbox",
+          "--",
+          "--test-threads=1"
+        ],
+        "started_at": "2026-10-06T10:01:08.132199+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-sandbox-host.log",
+        "status": "FINISHED",
+        "pid": 27992,
+        "exit_code": 0,
+        "elapsed_seconds": 9.48,
+        "log_sha256": "41946d947c95962482acaebbee35bc5341f9314dd3d414d6a472ee3881482e3c"
+      },
+      {
+        "name": "p0-schema-counts",
+        "command": [
+          "python",
+          "scripts/check-schema-counts.py"
+        ],
+        "started_at": "2026-10-06T09:29:46.333163+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-schema-counts.log",
+        "status": "FINISHED",
+        "pid": 32320,
+        "exit_code": 0,
+        "elapsed_seconds": 0.08,
+        "log_sha256": "dd37c2ae3fcde8d63dcab75c82ec5c083392983cb8316ddd8d4395d8b2d9e1f8"
+      },
+      {
+        "name": "p0-schema-drift",
+        "command": [
+          "python",
+          "scripts/cargo-lock.py",
+          "powershell",
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "scripts/schema.ps1",
+          "-Directory",
+          "schemas"
+        ],
+        "started_at": "2026-10-06T10:01:57.401358+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-schema-drift.log",
+        "status": "FINISHED",
+        "pid": 35248,
+        "exit_code": 0,
+        "elapsed_seconds": 0.58,
+        "log_sha256": "def2ac2ddf5795e11b5b913d07471ee1f3161131440ba86aaa2889cdc1d5b2ad"
+      },
+      {
+        "name": "p0-summary-guard-final",
+        "command": [
+          "python",
+          "scripts/test-p0-summary.py"
+        ],
+        "started_at": "2026-10-06T10:04:39.202204+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-summary-guard-final.log",
+        "status": "FINISHED",
+        "pid": 14688,
+        "exit_code": 0,
+        "elapsed_seconds": 0.08,
+        "log_sha256": "81d4262f2e15cbdaff9ba41ccae9681f472ae287e002b200fc81a8eb12317a7e"
+      },
+      {
+        "name": "p0-summary-guard",
+        "command": [
+          "python",
+          "scripts/test-p0-summary.py"
+        ],
+        "started_at": "2026-10-06T09:37:40.688504+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-summary-guard.log",
+        "status": "FINISHED",
+        "pid": 34224,
+        "exit_code": 0,
+        "elapsed_seconds": 0.06,
+        "log_sha256": "f2c53ce86fe0aefcf6ae8ae62f4dcef8a139f07b7f842d88dfeaf529d78b5683"
+      },
+      {
+        "name": "p0-workspace-all-features-host",
+        "command": [
+          "python",
+          "scripts/cargo-lock.py",
+          "cargo",
+          "test",
+          "--workspace",
+          "--locked",
+          "--all-features",
+          "--no-fail-fast",
+          "--",
+          "--test-threads=1"
+        ],
+        "started_at": "2026-10-06T09:25:39.075371+00:00",
+        "head_sha": "212cf93c22d588a702970daed296443d19867dec",
+        "worktree_dirty": true,
+        "log": "evidence\\v2_execution\\checks\\p0-workspace-all-features-host.log",
+        "status": "FINISHED",
+        "pid": 14800,
+        "exit_code": 101,
+        "elapsed_seconds": 1964.74,
+        "log_sha256": "2fc25ad6f54707045c2a5e40ffa874ddb4cddd8ed3b62be0f70ed902bf12e285"
+      }
+    ],
+    "failure_partition": {
+      "ENVIRONMENT": 0,
+      "CODE": 2,
+      "WIP": 0,
+      "UNKNOWN": 9
+    },
+    "auxiliary_failures": [
+      {
+        "check": "p0-clippy",
+        "primary": "CODE",
+        "exit_code": 101,
+        "log": "evidence\\v2_execution\\checks\\p0-clippy.log",
+        "reason": "Strict Clippy stops in wind-agent join on op_ref and useless_vec. The checked workspace is not lint-clean; later crates are not certified by this failed run.",
+        "secondary": [
+          "USER-owned P6"
+        ],
+        "source_refs": [
+          "agent/wind-agent/src/join/parent.rs:595",
+          "agent/wind-agent/src/join/verifier_tests.rs:50"
+        ]
+      },
+      {
+        "check": "p0-format-before",
+        "primary": "CODE",
+        "exit_code": 1,
+        "log": "evidence\\v2_execution\\checks\\p0-format-before.log",
+        "reason": "rustfmt reports formatting differences in 14 source/test files. The frozen measurement did not format them; eight are P6-owned.",
+        "secondary": [
+          "includes USER-owned P6"
+        ],
+        "source_refs": [
+          "evidence/v2_execution/checks/p0-format-before.log:1"
+        ]
+      },
+      {
+        "check": "p0-python-contracts",
+        "primary": "UNKNOWN",
+        "exit_code": 127,
+        "log": "evidence\\v2_execution\\checks\\p0-python-contracts.log",
+        "reason": "The relative interpreter launch returned WinError 2 before pytest ran. Absolute interpreter path on the host subsequently ran 31 tests successfully. The failed launch remains recorded.",
+        "secondary": [
+          "superseded by p0-python-host"
+        ],
+        "source_refs": [
+          "evidence/v2_execution/checks/p0-python-contracts.log:1",
+          "evidence/v2_execution/checks/p0-python-host.log:1"
+        ]
+      }
+    ],
+    "reproduce": [
+      "python scripts/capture-v2-ground-truth.py",
+      "Copy-Item evidence/v2_execution/ground-truth.json evidence/v2_execution/p0/initial-ground-truth.json",
+      "python scripts/run-v2-check.py --name p0-workspace-all-features-host --timeout 4200 -- python scripts/cargo-lock.py cargo test --workspace --locked --all-features --no-fail-fast -- --test-threads=1",
+      "python scripts/capture-v2-ground-truth.py",
+      "Copy-Item evidence/v2_execution/ground-truth.json evidence/v2_execution/p0/tested-ground-truth.json",
+      "python scripts/run-v2-check.py --name p0-expected-targets --timeout 900 -- python scripts/cargo-lock.py cargo test --workspace --locked --all-features --no-run --message-format=json",
+      "python scripts/run-v2-check.py --name p0-metadata --timeout 120 -- python scripts/cargo-lock.py cargo metadata --locked --all-features --no-deps --format-version 1",
+      "python scripts/summarize-p0-tests.py --log evidence/v2_execution/checks/p0-workspace-all-features-host.log --artifacts evidence/v2_execution/checks/p0-expected-targets.log --metadata evidence/v2_execution/checks/p0-metadata.log --run evidence/v2_execution/checks/p0-workspace-all-features-host.json --classifications evidence/v2_execution/p0/failure-review.json --out evidence/v2_execution/p0/workspace-summary.json",
+      "python scripts/reconcile-p0-ground-truth.py"
+    ],
+    "note": "Re-run on the same hashed source/migration snapshot. Primary UNKNOWN is explicit, not a green result. User waived hosted CI; no hosted pass is claimed."
+  },
+  "current_p1": {
+    "status": "BLOCKED",
+    "phase_complete": false,
+    "phase_scope": "P1 remains partial for representative coding tasks; current campaign measures source identifier QA only",
+    "model": "openrouter/inclusionai/ling-3.1-flash",
+    "provider": "openrouter",
+    "workers": 1,
+    "required_repeats": 3,
+    "live_check": "evidence/v2_execution/checks/p1-ling-live-recovery.json",
+    "campaign_preflight": "evaluation/reports/p15/20261006T104904422050Z/preflight.json",
+    "campaign_summary": "evaluation/reports/p15/20261006T104904422050Z/p15-runtime-openrouter_inclusionai_ling-3.1-flash-summary.json",
+    "oracle": {
+      "evidence": "evaluation/reports/p15/20261006T104904422050Z/oracle-preflight.json",
+      "behavioral": {
+        "executed": true,
+        "version": "source-qa-v2",
+        "scope": "source identifier QA: source attestation plus executable Rust behavior probes; not code-repair or real-editor acceptance",
+        "tasks_total": 31,
+        "tasks_passed": 31,
+        "per_task": [
+          {
+            "task_id": "WA01-ADAPTER-01",
+            "domain": "adapter",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "BlenderError::VersionLocked",
+                "path": "features/film/blender/wind-integration-blender/src/bin/wind-blender-plugin.rs",
+                "line": 75,
+                "sha256": "2e9da5c2280f7d4c61efae681e34fee48370c74395992ff6e761900c12148372"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-integration-blender",
+                  "--locked",
+                  "--lib",
+                  "a_non_locked_series_is_reported",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "discovery::tests::a_non_locked_series_is_reported"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\01-wind-integration-blender-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA05-ARBITRATION-01",
+            "domain": "arbitration",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "ResourceConflict::HeldBy",
+                "path": "runtime/workspace/wind-workspace/src/resources/lease.rs",
+                "line": 96,
+                "sha256": "f20947a97a23836cb82c96dd34c53e084e868f4295fc7cfc4a362197e9a76e62"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-workspace",
+                  "--locked",
+                  "--lib",
+                  "two_writers_on_one_editor_are_serialized",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "resources::lease::tests::two_writers_on_one_editor_are_serialized"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\02-wind-workspace-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA07-BROWSER-01",
+            "domain": "browser",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "BrowserError::Navigation",
+                "path": "features/browser/wind-integration-browser/src/backend.rs",
+                "line": 88,
+                "sha256": "050dc5fa1c75e66634d2210afb071408394244b2ba6a63b41b9f6fb14a7a72c1"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-integration-browser",
+                  "--locked",
+                  "--lib",
+                  "non_http_navigation_is_refused_before_effect",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "fixture::tests::non_http_navigation_is_refused_before_effect"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\03-wind-integration-browser-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA06-CAPTURE-01",
+            "domain": "capture",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "SegmentState::Writing",
+                "path": "features/recording/wind-capture/src/native/mod.rs",
+                "line": 288,
+                "sha256": "45d83dded2b0081a7e73c1cf596a628ac62cd89341e8c175fe5e57fc233ecc26"
+              },
+              {
+                "identifier": "SegmentRecord.recovery_required",
+                "path": "features/recording/wind-capture/src/native/mod.rs",
+                "line": 96,
+                "sha256": "45d83dded2b0081a7e73c1cf596a628ac62cd89341e8c175fe5e57fc233ecc26"
+              },
+              {
+                "identifier": "CaptureError::RecoveryRequired",
+                "path": "features/recording/wind-capture/src/error.rs",
+                "line": 62,
+                "sha256": "2e42a6411ebceb3829f37045d599844397c69dc1827396802c4b5c8c88e50ef2"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-capture",
+                  "--locked",
+                  "--lib",
+                  "a_crashed_tail_is_recovery_required_and_finalized_segments_survive",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "segments::recovery::tests::a_crashed_tail_is_recovery_required_and_finalized_segments_survive"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\04-wind-capture-lib.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-capture",
+                  "--locked",
+                  "--lib",
+                  "export_refuses_a_recovery_required_source",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "segments::export::tests::export_refuses_a_recovery_required_source"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\05-wind-capture-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA01-CLI-01",
+            "domain": "cli",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "exit::INVALID",
+                "path": "apps/cli/src/commands/artifact.rs",
+                "line": 40,
+                "sha256": "17bc2569d194e0b11b4d19c3187ff51324b49f3c166c7ab600210618feb4492b"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-cli",
+                  "--locked",
+                  "--test",
+                  "p22_cli_contract",
+                  "p22_unknown_subcommand_is_usage_error",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "p22_unknown_subcommand_is_usage_error"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\06-wind-cli-p22_cli_contract.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA10-COMPACTION-01",
+            "domain": "compaction",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "TruncationStrategy::DropOldestHistory",
+                "path": "agent/context/wind-context/src/context_builder.rs",
+                "line": 94,
+                "sha256": "097154a7b39d7c426e754a6b2d750c1929e54b8626ab2d5a5a7b6749c2b20be2"
+              },
+              {
+                "identifier": "ContextUnit::ToolExchange",
+                "path": "agent/context/wind-context/src/history/mod.rs",
+                "line": 11,
+                "sha256": "17d9773b94656b48ef01f4951c7b3c9344bcfc85a11c1e0b5257ddd6d3890ae3"
+              },
+              {
+                "identifier": "ToolExchange::pair",
+                "path": "agent/context/wind-context/src/history/unit.rs",
+                "line": 10,
+                "sha256": "ac0d55944f139d28ff6d215fb9126a3e16d5e3f21f4e85f1632562dc90f39a94"
+              },
+              {
+                "identifier": "PackBudget::history_cap",
+                "path": "agent/context/wind-context/src/context_builder.rs",
+                "line": 95,
+                "sha256": "097154a7b39d7c426e754a6b2d750c1929e54b8626ab2d5a5a7b6749c2b20be2"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-context",
+                  "--locked",
+                  "--lib",
+                  "dropping_units_never_splits_a_tool_exchange",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "history::unit::tests::dropping_units_never_splits_a_tool_exchange"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\07-wind-context-lib.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-context",
+                  "--locked",
+                  "--lib",
+                  "b2_over_budget_rejects_or_drops_deterministically",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "context_builder::tests::b2_over_budget_rejects_or_drops_deterministically"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\08-wind-context-lib.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-context",
+                  "--locked",
+                  "--test",
+                  "context_pack",
+                  "history_never_exceeds_its_declared_share",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "history_never_exceeds_its_declared_share"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\09-wind-context-context_pack.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA03-DESKTOP-01",
+            "domain": "desktop",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "ResyncOutcome::ResnapshotRequired",
+                "path": "apps/desktop/src/reconnect.rs",
+                "line": 70,
+                "sha256": "b555f429f3b2c27258c3c48c2858d98403314aa96f2ea09a52d07b7af2d3fcfb"
+              },
+              {
+                "identifier": "ResyncReason::HostGenerationChanged",
+                "path": "apps/desktop/src/reconnect.rs",
+                "line": 48,
+                "sha256": "b555f429f3b2c27258c3c48c2858d98403314aa96f2ea09a52d07b7af2d3fcfb"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-desktop",
+                  "--locked",
+                  "--lib",
+                  "a_changed_host_generation_requires_a_resnapshot",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "reconnect::tests::a_changed_host_generation_requires_a_resnapshot"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\10-wind-desktop-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA09-EVOLUTION-01",
+            "domain": "evolution",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "CandidateState::gated_method",
+                "path": "agent/evolution/wind-evolution/src/candidates.rs",
+                "line": 27,
+                "sha256": "828b87e177c04ab5d6fff100a5d76f6ab1f31c1f381e894ddfbd261230a6af00"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-evolution",
+                  "--locked",
+                  "--lib",
+                  "every_evidence_bearing_edge_is_owned_by_its_gated_method",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "candidates::tests::every_evidence_bearing_edge_is_owned_by_its_gated_method"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\11-wind-evolution-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA01-HOST-01",
+            "domain": "host",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "IntegrationError::UnsupportedOperation",
+                "path": "integrations/host/wind-integration-host/src/host.rs",
+                "line": 184,
+                "sha256": "485519d53636d87785c06f448f77e3eef4b081112aa63de0ff55f28758ed7920"
+              },
+              {
+                "identifier": "PluginState::Stopped",
+                "path": "integrations/host/wind-integration-host/src/plugin.rs",
+                "line": 222,
+                "sha256": "6b0ba91fc0f133d210b6f876cb00590da281e6b8d0aa1605c17fa3fe44d77da1"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-integration-sdk",
+                  "--locked",
+                  "--lib",
+                  "an_unsupported_operation_is_typed",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "handshake::tests::an_unsupported_operation_is_typed"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\12-wind-integration-sdk-lib.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-integration-host",
+                  "--locked",
+                  "--lib",
+                  "stopping_a_running_plugin_records_stopped",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "plugin::tests::stopping_a_running_plugin_records_stopped"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\13-wind-integration-host-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA09-ISOLATION-01",
+            "domain": "isolation",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "ChannelSeparation.separated",
+                "path": "infrastructure/platform/wind-platform/src/isolation/channel.rs",
+                "line": 108,
+                "sha256": "018c6ae2dfa059a330e083048f503db95b2b4e2041016aff6fcefd63a94a8f9c"
+              },
+              {
+                "identifier": "WriteOutcome::Allowed",
+                "path": "infrastructure/platform/wind-platform/src/isolation/channel.rs",
+                "line": 197,
+                "sha256": "018c6ae2dfa059a330e083048f503db95b2b4e2041016aff6fcefd63a94a8f9c"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-platform",
+                  "--locked",
+                  "--lib",
+                  "two_channels_never_share_a_namespace",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "isolation::channel::tests::two_channels_never_share_a_namespace"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\14-wind-platform-lib.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-platform",
+                  "--locked",
+                  "--lib",
+                  "an_unprotected_channel_root_allows_its_owner",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "isolation::channel::tests::an_unprotected_channel_root_allows_its_owner"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\15-wind-platform-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA01-KERNEL-01",
+            "domain": "kernel",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "IdError::BadPrefix",
+                "path": "core/kernel/wind-kernel/src/identity.rs",
+                "line": 45,
+                "sha256": "b2326a8f23f9d1d429314f44931e3929a9b944133f685d722f374314dd951ace"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-kernel",
+                  "--locked",
+                  "--lib",
+                  "rejects_empty_oversized_malformed_and_wrong_prefix",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "identity::tests::rejects_empty_oversized_malformed_and_wrong_prefix"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\16-wind-kernel-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA04-LEASE-01",
+            "domain": "lease",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "LeaseError::StaleGeneration",
+                "path": "agent/wind-agent/src/scheduler/dispatch_tests.rs",
+                "line": 422,
+                "sha256": "218d1ded013dbdf4007a8569c11f19ee8b0221bcf849c02b3444769fb2e33ebe"
+              },
+              {
+                "identifier": "LeaseState::Expired",
+                "path": "agent/wind-agent/src/scheduler/dispatch_tests.rs",
+                "line": 528,
+                "sha256": "218d1ded013dbdf4007a8569c11f19ee8b0221bcf849c02b3444769fb2e33ebe"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-agent",
+                  "--locked",
+                  "--lib",
+                  "late_result_after_expiry_is_fenced_and_winner_survives",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "scheduler::lease::tests::late_result_after_expiry_is_fenced_and_winner_survives"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\17-wind-agent-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA01-MCP-01",
+            "domain": "mcp",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "McpError::ToolNotFound",
+                "path": "integrations/mcp/wind-integration-mcp/src/adapter.rs",
+                "line": 69,
+                "sha256": "ed1b2104b1baf30bf80bb08ac76c65cddb24f07d04a0d373566c54d0dba47837"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-integration-mcp",
+                  "--locked",
+                  "--lib",
+                  "an_unadvertised_tool_is_refused_before_write",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "fixture::tests::an_unadvertised_tool_is_refused_before_write"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\18-wind-integration-mcp-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA08-MEMORY-01",
+            "domain": "memory",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "Exclusion::OutOfScope",
+                "path": "agent/memory/wind-memory/src/retrieval/mod.rs",
+                "line": 119,
+                "sha256": "b9e56325586763085926e8100d5434e55e4e3ac412770590fd5be3f4fb72433e"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-memory",
+                  "--locked",
+                  "--lib",
+                  "a_project_lesson_never_reaches_another_project",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "retrieval::tests::a_project_lesson_never_reaches_another_project"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\19-wind-memory-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA01-MODEL-01",
+            "domain": "model",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "ProviderErrorKind::ServiceUnavailable",
+                "path": "infrastructure/adapters/wind-adapters/src/providers/normalize.rs",
+                "line": 206,
+                "sha256": "21d5e1e86ea8b44e27a6eb62e0d38d49a1797b6921c8a510b86b5f67ce9930cd"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-adapters",
+                  "--locked",
+                  "--lib",
+                  "http_errors_map_to_canonical_kinds",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "providers::openrouter_parse::tests::http_errors_map_to_canonical_kinds"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\20-wind-adapters-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA01-PROTOCOL-01",
+            "domain": "protocol",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "FrameError::Oversized",
+                "path": "infrastructure/platform/wind-platform/src/ipc/frame.rs",
+                "line": 39,
+                "sha256": "01b728d6587ff98d7bdf5ee8573e381d771901c98e29d790e454ce5e3d6453ac"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-platform",
+                  "--locked",
+                  "--lib",
+                  "oversized_frame_is_rejected_before_reading_body",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "ipc::frame::tests::oversized_frame_is_rejected_before_reading_body"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\21-wind-platform-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA07-RESEARCH-01",
+            "domain": "research",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "Verdict::Failed",
+                "path": "features/research/wind-integration-research/src/fixture.rs",
+                "line": 150,
+                "sha256": "8d8231ff8e452170b9022a3121d38cf175b69cee9393049fca6164425de1035e"
+              },
+              {
+                "identifier": "Verdict::Passed",
+                "path": "features/research/wind-integration-research/src/fixture.rs",
+                "line": 143,
+                "sha256": "8d8231ff8e452170b9022a3121d38cf175b69cee9393049fca6164425de1035e"
+              },
+              {
+                "identifier": "AdapterOutcome::Blocked",
+                "path": "features/research/wind-integration-research/src/adapter.rs",
+                "line": 278,
+                "sha256": "2c73f43c092c15f4ebbb32f9b163d3a7e8e527a7d1c496cad4f35f4944ddad38"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-integration-research",
+                  "--locked",
+                  "--lib",
+                  "a_trading_request_is_blocked",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "adapter::tests::a_trading_request_is_blocked"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\22-wind-integration-research-lib.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-integration-research",
+                  "--locked",
+                  "--lib",
+                  "verifying_a_report_returns_a_verdict",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "adapter::tests::verifying_a_report_returns_a_verdict"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\23-wind-integration-research-lib.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-integration-research",
+                  "--locked",
+                  "--lib",
+                  "a_sound_report_passes_against_the_captured_corpus",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "adapter::tests::a_sound_report_passes_against_the_captured_corpus"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\24-wind-integration-research-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA10-RESTORE-01",
+            "domain": "restore",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "RestoreError::Integrity",
+                "path": "infrastructure/platform/wind-platform/src/restore/error.rs",
+                "line": 10,
+                "sha256": "6aaf5f5a7d53e0f1089cc17c14ac80e24a01de16b7ca6a39967ae34d316783c3"
+              },
+              {
+                "identifier": "RestoreReport.integrity_ok",
+                "path": "infrastructure/platform/wind-platform/src/restore/mod.rs",
+                "line": 204,
+                "sha256": "b27f49c4f49535c88925cf94f3690423a145476f573e3806833d03f136d9cc8e"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-platform",
+                  "--locked",
+                  "--lib",
+                  "restore_invalidates_leases_and_rebuilds_the_index_in_isolation",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "restore::tests::restore_invalidates_leases_and_rebuilds_the_index_in_isolation"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\25-wind-platform-lib.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-platform",
+                  "--locked",
+                  "--lib",
+                  "a_tampered_backup_is_rejected_before_any_write",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "restore::tests::a_tampered_backup_is_rejected_before_any_write"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\26-wind-platform-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA01-ROUTER-01",
+            "domain": "router",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "RouterProgress::SwitchingKey",
+                "path": "services/router/wind-router/src/client.rs",
+                "line": 765,
+                "sha256": "8254c1321c52e51ece05d0b83dbc9d6469a1b303be11136c143c72c81d4cda1d"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-router",
+                  "--locked",
+                  "--test",
+                  "router_dispatch_wait",
+                  "rate_limit_switches_key_waits_and_then_succeeds",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "rate_limit_switches_key_waits_and_then_succeeds"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\27-wind-router-router_dispatch_wait.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA09-SANDBOX-01",
+            "domain": "sandbox",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "hard.deny.sandbox_unavailable",
+                "path": "runtime/security/wind-security/src/policy/engine.rs",
+                "line": 83,
+                "sha256": "760c819b0a3258dd1956d0205ddfca4cf19b245a1c3885fdbabac594c306ba3a"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-security",
+                  "--locked",
+                  "--test",
+                  "policy",
+                  "sandbox_unavailable_fails_closed",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "sandbox_unavailable_fails_closed"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\28-wind-security-policy.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA01-SDK-01",
+            "domain": "sdk",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "IntegrationError::UnsupportedApplication",
+                "path": "integrations/sdk/wind-integration-sdk/src/error.rs",
+                "line": 33,
+                "sha256": "3b5c32cad544a2347608b14a3f1b4ccfc67a4f87f1bbd79ddff3744ac9e01a51"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-integration-sdk",
+                  "--locked",
+                  "--lib",
+                  "version_mismatch_and_app_mismatch_are_typed",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "handshake::tests::version_mismatch_and_app_mismatch_are_typed"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\29-wind-integration-sdk-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA08-SECURITY-01",
+            "domain": "security",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "CapabilityOutcome::Deny",
+                "path": "runtime/security/wind-security/src/broker/decision.rs",
+                "line": 30,
+                "sha256": "ccf87d774db0ec883c918d5a78dfce3ec7999c4bba3f3ecd6ab9a0c330de8231"
+              },
+              {
+                "identifier": "GrantDecision::Denied",
+                "path": "runtime/security/wind-security/src/grants/contract.rs",
+                "line": 61,
+                "sha256": "5ff469ddba9ab14a220fce04b297c9ac1e601af123c24ccdff9e12e4c3a203d6"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-security",
+                  "--locked",
+                  "--test",
+                  "policy",
+                  "authorize_request_audits_decisions_and_fails_closed",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "authorize_request_audits_decisions_and_fails_closed"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\30-wind-security-policy.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-security",
+                  "--locked",
+                  "--lib",
+                  "an_exclusive_requirement_needs_an_exclusive_grant",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "grants::contract::tests::an_exclusive_requirement_needs_an_exclusive_grant"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\31-wind-security-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA01-SESSION-01",
+            "domain": "session",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "SnapshotLoad::Valid",
+                "path": "agent/session/wind-session/src/history/snapshot.rs",
+                "line": 204,
+                "sha256": "8ad6c530467f926c598691c8a2b8d8dfc2817e4f276d009babb576dab2bdbbb8"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-adapters",
+                  "--locked",
+                  "--test",
+                  "session_recovery",
+                  "valid_snapshot_accelerates_and_corruption_rebuilds_from_authority",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "valid_snapshot_accelerates_and_corruption_rebuilds_from_authority"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\32-wind-adapters-session_recovery.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA08-SKILLS-01",
+            "domain": "skills",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "PermissionOutcome::Denied",
+                "path": "agent/skills/wind-skills/src/generation/mod.rs",
+                "line": 58,
+                "sha256": "7ee60b62e7ff8978757b21fe47677d8eefe9f2e28067581a1cd3335ab1982146"
+              },
+              {
+                "identifier": "PermissionOutcome::RequiresUserGrant",
+                "path": "agent/skills/wind-skills/src/generation/mod.rs",
+                "line": 57,
+                "sha256": "7ee60b62e7ff8978757b21fe47677d8eefe9f2e28067581a1cd3335ab1982146"
+              },
+              {
+                "identifier": "SkillError::DependencyCycle",
+                "path": "agent/skills/wind-skills/src/error.rs",
+                "line": 106,
+                "sha256": "ebf2a56e94f4b6ccff0108fc09c3c4b243a7bcfc2e62b58bdd33e63241949f53"
+              },
+              {
+                "identifier": "SkillError::HashMismatch",
+                "path": "agent/skills/wind-skills/src/error.rs",
+                "line": 98,
+                "sha256": "ebf2a56e94f4b6ccff0108fc09c3c4b243a7bcfc2e62b58bdd33e63241949f53"
+              },
+              {
+                "identifier": "SkillError::IncompatibleVersion",
+                "path": "agent/skills/wind-skills/src/error.rs",
+                "line": 89,
+                "sha256": "ebf2a56e94f4b6ccff0108fc09c3c4b243a7bcfc2e62b58bdd33e63241949f53"
+              },
+              {
+                "identifier": "SkillError::MissingSkill",
+                "path": "agent/skills/wind-skills/src/error.rs",
+                "line": 80,
+                "sha256": "ebf2a56e94f4b6ccff0108fc09c3c4b243a7bcfc2e62b58bdd33e63241949f53"
+              },
+              {
+                "identifier": "SkillError::MissingTool",
+                "path": "agent/skills/wind-skills/src/error.rs",
+                "line": 18,
+                "sha256": "ebf2a56e94f4b6ccff0108fc09c3c4b243a7bcfc2e62b58bdd33e63241949f53"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-skills",
+                  "--locked",
+                  "--lib",
+                  "a_cycle_reports_the_dependency_path",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "resolver::tests::a_cycle_reports_the_dependency_path"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\33-wind-skills-lib.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-skills",
+                  "--locked",
+                  "--lib",
+                  "a_missing_tool_reports_the_dependency_path",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "resolver::tests::a_missing_tool_reports_the_dependency_path"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\34-wind-skills-lib.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-skills",
+                  "--locked",
+                  "--lib",
+                  "a_tool_hash_mismatch_is_reported",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "resolver::tests::a_tool_hash_mismatch_is_reported"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\35-wind-skills-lib.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-skills",
+                  "--locked",
+                  "--lib",
+                  "an_incompatible_dependency_version_is_reported",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "resolver::tests::an_incompatible_dependency_version_is_reported"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\36-wind-skills-lib.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-skills",
+                  "--locked",
+                  "--lib",
+                  "a_missing_dependency_is_reported_as_a_missing_skill_with_its_path",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "resolver::tests::a_missing_dependency_is_reported_as_a_missing_skill_with_its_path"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\37-wind-skills-lib.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-skills",
+                  "--locked",
+                  "--lib",
+                  "a_new_permission_needs_a_user_grant_and_is_not_auto_granted",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "generation::tests::a_new_permission_needs_a_user_grant_and_is_not_auto_granted"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\38-wind-skills-lib.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-skills",
+                  "--locked",
+                  "--lib",
+                  "a_denied_permission_blocks_the_package",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "generation::tests::a_denied_permission_blocks_the_package"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\39-wind-skills-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA10-SOAK-01",
+            "domain": "soak",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "SoakReport.bounded",
+                "path": "evaluation/wind-evaluation/src/release/soak.rs",
+                "line": 1,
+                "sha256": "9f6479764cd7445830f965c832479ca62fff5c73154448664594c1cfb9d3a19b"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-evaluation",
+                  "--locked",
+                  "--lib",
+                  "a_resource_breach_or_unfinished_compaction_is_not_bounded",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "release::soak::tests::a_resource_breach_or_unfinished_compaction_is_not_bounded"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\40-wind-evaluation-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA01-STORAGE-01",
+            "domain": "storage",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "Durability::Full",
+                "path": "infrastructure/platform/wind-platform/src/configuration/model.rs",
+                "line": 197,
+                "sha256": "355b49a1b0214073be61cc8671c18b5dfe45f6069165e8f5c71474bd3733dc14"
+              },
+              {
+                "identifier": "FrameError::Truncated",
+                "path": "infrastructure/platform/wind-platform/src/ipc/frame.rs",
+                "line": 57,
+                "sha256": "01b728d6587ff98d7bdf5ee8573e381d771901c98e29d790e454ce5e3d6453ac"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-platform",
+                  "--locked",
+                  "--lib",
+                  "full_durability_uses_the_stronger_synchronous_profile",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "database::connection::tests::full_durability_uses_the_stronger_synchronous_profile"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\41-wind-platform-lib.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-platform",
+                  "--locked",
+                  "--lib",
+                  "truncated_and_empty_frames_are_typed_errors",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "ipc::frame::tests::truncated_and_empty_frames_are_typed_errors"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\42-wind-platform-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA01-TOOLING-01",
+            "domain": "tooling",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "ToolError::SchemaInvalid",
+                "path": "infrastructure/adapters/wind-adapters/src/tools/error.rs",
+                "line": 146,
+                "sha256": "386a3a57e89d2d24215fe49e53a821072b0b1c67e1c467234e0b24c7a751649a"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-adapters",
+                  "--locked",
+                  "--lib",
+                  "a_write_without_path_is_a_schema_refusal",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "tools::registry::source_qa_tests::a_write_without_path_is_a_schema_refusal"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\43-wind-adapters-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA07-UNITY-01",
+            "domain": "unity",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "UnityError::DomainReload",
+                "path": "features/film/unity/wind-integration-unity/src/adapter.rs",
+                "line": 85,
+                "sha256": "94fe98ab5e9378acf6fdb0b241c24d3a882f9e3aa565dc5a36949c8d1b0162c0"
+              },
+              {
+                "identifier": "AdapterOutcome::Reconcile",
+                "path": "features/film/unity/wind-integration-unity/src/adapter.rs",
+                "line": 85,
+                "sha256": "94fe98ab5e9378acf6fdb0b241c24d3a882f9e3aa565dc5a36949c8d1b0162c0"
+              },
+              {
+                "identifier": "AdapterOutcome::Completed",
+                "path": "features/film/unity/wind-integration-unity/src/adapter.rs",
+                "line": 140,
+                "sha256": "94fe98ab5e9378acf6fdb0b241c24d3a882f9e3aa565dc5a36949c8d1b0162c0"
+              },
+              {
+                "identifier": "OperationQuery::Applied",
+                "path": "features/film/unity/wind-integration-unity/src/adapter.rs",
+                "line": 273,
+                "sha256": "94fe98ab5e9378acf6fdb0b241c24d3a882f9e3aa565dc5a36949c8d1b0162c0"
+              },
+              {
+                "identifier": "OperationQuery::Absent",
+                "path": "features/film/unity/wind-integration-unity/src/adapter.rs",
+                "line": 282,
+                "sha256": "94fe98ab5e9378acf6fdb0b241c24d3a882f9e3aa565dc5a36949c8d1b0162c0"
+              },
+              {
+                "identifier": "OperationQuery::Unknown",
+                "path": "features/film/unity/wind-integration-unity/src/adapter.rs",
+                "line": 285,
+                "sha256": "94fe98ab5e9378acf6fdb0b241c24d3a882f9e3aa565dc5a36949c8d1b0162c0"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-integration-unity",
+                  "--locked",
+                  "--lib",
+                  "a_domain_reload_becomes_a_reconcile_not_a_replay",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "adapter::tests::a_domain_reload_becomes_a_reconcile_not_a_replay"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\44-wind-integration-unity-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA07-UNREAL-01",
+            "domain": "unreal",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "CrashReconnectTracker",
+                "path": "features/film/unreal/wind-integration-unreal/src/bridge.rs",
+                "line": 100,
+                "sha256": "8bf4c25dda5d8467167595e493c2d1ab48d39e462e961397b9a7185e2e1c1a23"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-integration-unreal",
+                  "--locked",
+                  "--lib",
+                  "a_crash_advances_the_generation",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "bridge::tests::a_crash_advances_the_generation"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\45-wind-integration-unreal-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA09-UPGRADE-01",
+            "domain": "upgrade",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "BundleUpgradeOutcome.rolled_back",
+                "path": "apps/supervisor/src/updates.rs",
+                "line": 349,
+                "sha256": "39f2bad02f1ea272c813cc559e0108d07342cba2837fb89c41cffe45b11fb7ab"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-supervisor",
+                  "--locked",
+                  "--lib",
+                  "a_failed_health_check_rolls_back_version_schema_and_data",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "updates::tests::a_failed_health_check_rolls_back_version_schema_and_data"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\46-wind-supervisor-lib.log",
+                "reason": null
+              }
+            ]
+          },
+          {
+            "task_id": "WA01-WORKSPACE-01",
+            "domain": "workspace",
+            "passed": true,
+            "problems": [],
+            "source_evidence": [
+              {
+                "identifier": "PathError::OutsideScope",
+                "path": "runtime/workspace/wind-workspace/src/authority.rs",
+                "line": 145,
+                "sha256": "7f81cd13effd362d2566e724ed82cd069f50c27156f937f06183df6453c1633a"
+              },
+              {
+                "identifier": "PathError::ParentTraversal",
+                "path": "runtime/workspace/wind-workspace/src/path.rs",
+                "line": 43,
+                "sha256": "feec55dcf54566f4d9bd5de6518ad3f5d2762f99e35425e9742988cb56b60a57"
+              }
+            ],
+            "probes": [
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-workspace",
+                  "--locked",
+                  "--test",
+                  "path_authority",
+                  "traversal_and_absolute_inputs_are_denied",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "traversal_and_absolute_inputs_are_denied"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\47-wind-workspace-path_authority.log",
+                "reason": null
+              },
+              {
+                "argv": [
+                  "cargo",
+                  "test",
+                  "-p",
+                  "wind-workspace",
+                  "--locked",
+                  "--test",
+                  "path_authority",
+                  "junction_to_outside_is_denied",
+                  "--",
+                  "--test-threads=1"
+                ],
+                "exit_code": 0,
+                "passed": true,
+                "tests": [
+                  "junction_to_outside_is_denied"
+                ],
+                "log": "evaluation\\reports\\p15\\20261006T104904422050Z\\oracle-preflight-probes\\48-wind-workspace-path_authority.log",
+                "reason": null
+              }
+            ]
+          }
+        ]
+      },
+      "population": 31
+    },
+    "baseline_accepted": false,
+    "score_median": null,
+    "runs": [],
+    "refused_runs": [
+      "p1-ling-source-qa-read-only-runtime: _harness_exit=4 is not 0: the exit code is process evidence the stored artifact does not carry, so an absent one is a refusal, never a pass; harness verdict is 'AGENT_ERRORED', not MEASURED: the run refused itself, and the instrument's own verdict is not this script's to overrule; coverage=0.064516 (2/31 verdicts). A partial run yields score=None, not a low score.; score is null: status='ERRORED'; score_kind=None, expected 'runtime_path_pass_rate'; WA05-ARBITRATION-01: no complete model measurement with actual requests; WA07-BROWSER-01: no complete model measurement with actual requests; WA06-CAPTURE-01: no complete model measurement with actual requests; WA01-CLI-01: no complete model measurement with actual requests; WA10-COMPACTION-01: no complete model measurement with actual requests; WA03-DESKTOP-01: no complete model measurement with actual requests; WA09-EVOLUTION-01: no complete model measurement with actual requests; WA01-HOST-01: no complete model measurement with actual requests; WA09-ISOLATION-01: no complete model measurement with actual requests; WA01-KERNEL-01: no complete model measurement with actual requests; WA04-LEASE-01: no complete model measurement with actual requests; WA01-MCP-01: no complete model measurement with actual requests; WA08-MEMORY-01: no complete model measurement with actual requests; WA01-MODEL-01: no complete model measurement with actual requests; WA01-PROTOCOL-01: no complete model measurement with actual requests; WA07-RESEARCH-01: no complete model measurement with actual requests; WA10-RESTORE-01: no complete model measurement with actual requests; WA09-SANDBOX-01: no complete model measurement with actual requests; WA01-SDK-01: no complete model measurement with actual requests; WA08-SECURITY-01: no complete model measurement with actual requests; WA01-SESSION-01: no complete model measurement with actual requests; WA08-SKILLS-01: no complete model measurement with actual requests; WA10-SOAK-01: no complete model measurement with actual requests; WA01-STORAGE-01: no complete model measurement with actual requests; WA01-TOOLING-01: no complete model measurement with actual requests; WA07-UNITY-01: no complete model measurement with actual requests; WA07-UNREAL-01: no complete model measurement with actual requests; WA09-UPGRADE-01: no complete model measurement with actual requests; WA01-WORKSPACE-01: no complete model measurement with actual requests"
+    ],
+    "observed_runs_not_promoted": [
+      {
+        "raw_evidence": "evaluation/baselines/p15/20261006T104904422050Z/p15-runtime-openrouter_inclusionai_ling-3.1-flash-r1.json",
+        "outcomes": {
+          "FAIL": 1,
+          "ERROR": 29,
+          "PASS": 1
+        },
+        "coverage": 0.064516,
+        "score": null,
+        "usable_verdicts": 2,
+        "physical_attempt_records": 37,
+        "physical_error_kinds": {
+          "RATE_LIMIT": 29
+        }
+      }
+    ],
+    "hosted_ci": "WAIVED_BY_USER",
+    "cost_verification": "UNKNOWN",
+    "endpoint_probe": "evidence/v2_execution/provider-p1-ling-20261006.json",
+    "external_blocker_evidence": "evidence/v2_execution/provider-p1-ling-after-rate-limit.json",
+    "external_blocker": "HTTP429, Novita upstream_provider_shared_pool; not proven account quota exhaustion",
+    "local_checks": [
+      "p1-requirement-admission",
+      "p1-admission-integrated",
+      "p1-split-contract",
+      "p1-runtime-contract-final",
+      "p1-baseline-admission-final",
+      "p1-parallel-baseline-final",
+      "p1-wind-cli-build",
+      "p1-ling-preflight"
+    ],
+    "remaining": [
+      "Representative coding task mix and executable grading beyond source-QA",
+      "Do not promote routing/AUTO or claim coding parity from this narrow baseline"
+    ]
+  }
 }

@@ -1,0 +1,25 @@
+2 run(s) under test
+
+per-run
+  ps_run16_arm.json              status=RAN      score=1.0       cov=1.0 kind=local_deterministic_pass_rate arm=local-adapters red=[]
+  ps_run17_arm.json              status=RAN      score=1.0       cov=1.0 kind=local_deterministic_pass_rate arm=local-adapters red=[]
+
+refusals
+  [ok  ] every run actually RAN -- all RAN
+  [ok  ] every run emitted a score (no None among the inputs) -- none missing
+  [ok  ] all runs measure the same KIND of thing -- local_deterministic_pass_rate
+  [ok  ] all runs agree on is_model_measurement -- False
+  [ok  ] coverage identical across runs -- 1.0
+  [ok  ] coverage is total (a rate over a subset is not a rate over the set) -- all 1.0
+  [ok  ] harness sha256 identical across runs -- sha256:030fb46169d47bc0a78b16ee56c09e5134d7c3bc2ac0bbde26bd019e87df2ef5
+  [ok  ] task_set_digest identical across runs -- sha256:295f9a4c43cc5ba11819d1529474f4e86620870b604a0efaa9591864b17fb3bf
+  [FAIL] harness sha256 also matches the code in THIS working tree, not just each other -- artifacts carry 030fb46169d47bc0...; on disk 6f43088664c79091... -- they agree with each other but describe an older harness
+  [FAIL] task_set_digest also matches the fixtures in THIS working tree -- artifacts carry 295f9a4c43cc5ba1...; on disk 1c564e46f9ad5fc5... -- the fixtures changed since these runs, so they measured a different corpus
+  [ok  ] every run names its experimental arm -- ps_run16_arm.json=local-adapters; ps_run17_arm.json=local-adapters
+  [ok  ] all runs belong to the SAME arm (arms are never pooled)
+  [ok  ] every run records WHICH binaries it measured -- 34 target(s) recorded
+  [ok  ] measured binaries identical across runs
+  [ok  ] red-task SETS identical (equal scores are not agreement) -- none red
+
+REFUSED: 2/15 check(s) failed -- harness sha256 also matches the code in THIS working tree, not just each other; task_set_digest also matches the fixtures in THIS working tree
+These runs may not be averaged, and no median may be quoted from them.

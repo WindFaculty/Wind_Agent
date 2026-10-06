@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "task_id": "CR01-STABLE-UNIQUE",
+  "oracle_kind": "coding_repair",
+  "function_name": "stable_unique",
+  "seed_sha256": "6ad7fd47d8a5abf8ab36b4692b302081a9f4f5efe1609076d9d539b0a5b1a62a",
+  "reference_source": "def stable_unique(values):\n    out=[]\n    for value in values:\n        if value not in out:\n            out.append(value)\n    return out\n",
+  "cases": [
+    {
+      "args": [
+        []
+      ],
+      "expected": []
+    },
+    {
+      "args": [
+        [
+          3,
+          1,
+          3,
+          2
+        ]
+      ],
+      "expected": [
+        3,
+        1,
+        2
+      ]
+    },
+    {
+      "args": [
+        [
+          1,
+          1
+        ]
+      ],
+      "expected": [
+        1
+      ]
+    },
+    {
+      "args": [
+        [
+          "z",
+          "a",
+          "z"
+        ]
+      ],
+      "expected": [
+        "z",
+        "a"
+      ]
+    },
+    {
+      "args": [
+        [
+          -1,
+          -2,
+          -1
+        ]
+      ],
+      "expected": [
+        -1,
+        -2
+      ]
+    },
+    {
+      "args": [
+        [
+          2
+        ]
+      ],
+      "expected": [
+        2
+      ]
+    }
+  ]
+}

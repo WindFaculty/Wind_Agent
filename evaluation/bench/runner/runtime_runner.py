@@ -67,7 +67,7 @@ refuse to average across two builds -- see run_bench.py:1617-1630.
 Stdlib only, like the harness. `tomllib` needs CPython >= 3.11.
 
 USAGE: the harness pipes a JSON payload on stdin (run_bench.py:1616) and reads
-one JSON object from the child's entire stdout (run_bench.py:1641). Nothing may
+one JSON object from the child's entire stdout (run_bench.py:1699). Nothing may
 be printed there but that object.
 
 This file previously claimed that "everything else goes to stderr". It does not,
@@ -208,7 +208,7 @@ def wind_exe(repo: Path) -> Path:
 def binary_record(exe: Path) -> dict:
     """Identify WHICH build produced a number.
 
-    The harness hashes only itself (run_bench.py:225), so a rebuild of the
+    The harness hashes only itself (run_bench.py:242), so a rebuild of the
     measured binary changes nothing it records. Two runs of different builds
     would otherwise be indistinguishable, and averaging them would produce a
     number that describes neither.
@@ -290,6 +290,15 @@ def load_task(repo: Path, domain: str) -> dict:
         with open(oracle_file, encoding="utf-8") as handle:
             oracle = json.load(handle)
     asked = asked_for(task)
+    source_crates = [(task.get("fixture") or {}).get("crate") or ""]
+    if os.environ.get("WIND_BENCH_SOURCE_QA") == "1":
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from source_qa import contract
+        spec = contract(domain)
+        if not spec or spec["status"] != "VALID":
+            raise ValueError(f"{domain}: no VALID source-QA contract")
+        asked = list(spec["expected"])
+        source_crates = list(spec["source_crates"])
     return {
         "domain": domain,
         "prompt": (task.get("prompt") or task.get("title") or "").strip(),
@@ -298,6 +307,7 @@ def load_task(repo: Path, domain: str) -> dict:
         # this runner cannot tell right from wrong on. See asked_for().
         "ungradeable": not asked,
         "crate": (task.get("fixture") or {}).get("crate") or "",
+        "source_crates": source_crates,
         "oracle_answers": sorted(
             v for v in (oracle.get("verdicts") or {}).values() if isinstance(v, str)
         ),
@@ -422,7 +432,29 @@ def provision(
         log(f"installed a benchmark policy from {policy.name}")
     if not (config / "wind.toml").is_file():
         raise FileNotFoundError(f"{config / 'wind.toml'} is missing after copying config/")
-    return copy_crate_source(repo, workspace, task["crate"], index)
+    if os.environ.get("WIND_BENCH_SOURCE_QA") == "1":
+        # Source QA requires inspection, not a process or a workspace change.
+        # The product pipeline enforces this setting even for forged calls.
+        tools = config / "tools.toml"
+        with tools.open("a", encoding="utf-8") as handle:
+            handle.write('\nread_only = true\n')
+        agents = config / "agents.toml"
+        agents.write_text(
+            'default = "coder"\n[coder]\n'
+            'instruction = "Answer source questions from files you inspect. '
+            'Use repository_tree, grep_text, read_file or read_files to find and '
+            'read the implementation before answering. These are in-process '
+            'read tools; do not use shell commands. Cite source paths and name '
+            'the exact identifiers relevant to the question. grep_text matches '
+            'literal text, not regex. For recursive Rust search omit glob or '
+            'use **/*.rs; *.rs only matches workspace-root files. Use at most '
+            'four tool calls per response. If a query returns no matches, '
+            'check its glob and inspect a relevant file instead of issuing '
+            'many variations of the same search. After sufficient '
+            'evidence, give a concise final answer instead of repeating searches."\n'
+            'capabilities = ["fs.read"]\n', encoding="utf-8")
+    return sum(copy_crate_source(repo, workspace, crate, index)
+               for crate in task.get("source_crates", [task["crate"]]))
 
 
 # --------------------------------------------------------------------------
@@ -567,7 +599,8 @@ def read_report(stdout: str) -> dict:
     return parsed
 
 
-def classify(rc: int, report: dict | None, stderr: str, timed_out: bool = False) -> tuple:
+def classify(rc: int, report: dict | None, stderr: str, timed_out: bool = False,
+             diagnostics: dict | None = None) -> tuple:
     """Name every way this run failed to measure. Returns (measured, reason).
 
     `measured` is True when the caller may proceed to grading. Every False names
@@ -608,6 +641,13 @@ def classify(rc: int, report: dict | None, stderr: str, timed_out: bool = False)
     except MalformedReport as exc:
         return False, f"MALFORMED_REPORT: {exc}"
     if "Failed" in report["outcome"]:
+        attempts = (diagnostics or {}).get("model_attempts") or []
+        last = attempts[-1] if attempts else {}
+        if last.get("outcome") == "failure" and last.get("error_kind") in {
+            "RATE_LIMIT", "SERVICE_UNAVAILABLE", "TIMEOUT", "TRANSPORT",
+        }:
+            # Partial assistant text cannot turn an external outage into an agent FAIL.
+            return False, f"BLOCKED_EXTERNAL: terminal provider failure {last['error_kind']}"
         # rc 70 usually accompanies this, but the outcome is the fact and the
         # code is only the symptom.
         #
@@ -933,6 +973,95 @@ def provider_measured_a_model(workspace: Path) -> tuple[bool, str]:
     )
 
 
+def turn_diagnostics(workspace: Path, turn_id: str) -> dict:
+    """Retain turn-scoped outcomes without arguments, credentials or bodies."""
+    queries = {
+        "model_attempts": ("SELECT a.request_id, a.request_attempt, a.outcome, a.error_kind, "
+                           "a.failure_phase, a.latency_ms FROM model_request_attempts a "
+                           "JOIN model_requests r ON r.request_id=a.request_id "
+                           "WHERE r.turn_id=? ORDER BY a.recorded_at_ms, a.request_attempt"),
+        "tool_calls": ("SELECT call_id, request_id, tool_name, status FROM model_tool_calls "
+                       "WHERE turn_id=? ORDER BY created_at, rowid"),
+        "tool_receipts": ("SELECT o.tool_call_id, o.tool_id, o.arguments_hash, o.state, "
+                          "o.error_code, o.error_message_safe, r.execution_outcome, r.effect_status "
+                          "FROM tool_operations o LEFT JOIN tool_results r "
+                          "ON r.operation_id=o.operation_id WHERE o.turn_id=? "
+                          "ORDER BY o.created_at, o.rowid"),
+    }
+    diagnostics = {"turn_id": turn_id}
+    try:
+        connection = sqlite3.connect(db_uri(workspace), uri=True)
+        connection.row_factory = sqlite3.Row
+        try:
+            for key, query in queries.items():
+                try:
+                    diagnostics[key] = [dict(row) for row in connection.execute(query, (turn_id,))]
+                except sqlite3.Error:
+                    diagnostics[key] = None
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        diagnostics["status"] = "UNAVAILABLE"
+    return diagnostics
+
+
+def request_metrics(workspace: Path, turn_id: str) -> dict:
+    """Read physical attempts for this turn before its isolated DB is removed.
+
+    Missing telemetry is unknown, never zero. Each workspace runs one turn;
+    joining through model_requests still prevents unrelated rows being counted.
+    No response bodies, tool arguments or credentials leave the database here.
+    """
+    try:
+        connection = sqlite3.connect(db_uri(workspace), uri=True)
+        try:
+            rows = connection.execute(
+                "SELECT a.provider_id, a.model_id, a.latency_ms, a.cost_usd, "
+                "a.input_tokens, a.output_tokens, a.outcome FROM model_request_attempts a "
+                "JOIN model_requests r ON r.request_id = a.request_id "
+                "WHERE r.turn_id = ?", (turn_id,),
+            ).fetchall()
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return {"actual_model_request_count": None, "successful_model_request_count": None, "cost_usd": None,
+                "request_latency_ms": None, "usage_source": "UNAVAILABLE"}
+    live = [r for r in rows if r[0] != "scripted" and not r[1].startswith("scripted/")]
+    return {
+        "actual_model_request_count": len(live),
+        "successful_model_request_count": sum(r[6] == "success" for r in live),
+        "cost_usd": sum(r[3] for r in live) if live and all(r[3] is not None for r in live) else None,
+        "request_latency_ms": [r[2] for r in live],
+        "input_tokens": sum(r[4] for r in live) if live and all(r[4] is not None for r in live) else None,
+        "output_tokens": sum(r[5] for r in live) if live and all(r[5] is not None for r in live) else None,
+        "usage_source": "model_request_attempts joined to turn-scoped model_requests",
+    }
+
+
+def empty_budget_failure(report: dict, status: str, metrics: dict, real_model: bool) -> bool:
+    """A real tool-only turn that exhausts its call budget is an agent failure.
+
+    Transport errors, empty provider text, absent assistant rows and missing
+    telemetry remain non-measurements. Match the runtime's budget reason and
+    counter together, not arbitrary model prose containing the word budget.
+    """
+    if status != NO_TEXT_BLOCK or real_model is not True:
+        return False
+    success = metrics.get("successful_model_request_count")
+    total = metrics.get("actual_model_request_count")
+    if type(success) is not int or type(total) is not int or not 0 < success <= total:
+        return False
+    reason = (report.get("outcome", {}).get("Failed") or {}).get("reason", "")
+    match = re.fullmatch(
+        r"(tool|model) call budget (?:exhausted without progress|ceiling reached) "
+        r"at (\d+)/(\d+) \((?:ceiling|soft limit) (\d+)\)", reason,
+    )
+    if not match:
+        return False
+    counter = report.get("tool_calls" if match[1] == "tool" else "model_calls")
+    return type(counter) is int and counter == int(match[2]) and counter >= int(match[3]) > 0
+
+
 def emit(verdict: dict) -> int:
     """The ONLY write to stdout, and it is pure ASCII.
 
@@ -1010,7 +1139,7 @@ def main() -> int:
         repo = find_repo_root()
         task = load_task(repo, payload["domain"])
         exe = wind_exe(repo)
-    except (FileNotFoundError, KeyError, OSError, tomllib.TOMLDecodeError) as exc:
+    except (FileNotFoundError, KeyError, OSError, ValueError, tomllib.TOMLDecodeError) as exc:
         log(f"REFUSING, and printing nothing: {exc}")
         return NON_MEASUREMENT_EXIT
 
@@ -1051,7 +1180,12 @@ def main() -> int:
 
         rc, stdout, stderr, timed_out = run_wind(exe, workspace, task["prompt"])
         report = parse_stdout(stdout)
-        measured, reason = classify(rc, report, stderr, timed_out)
+        diagnostics = (turn_diagnostics(workspace, str(report["turn_id"]))
+                       if isinstance(report, dict) and report.get("turn_id") else {})
+        # ERROR remains a non-measurement. Retain its receipt on stderr, which
+        # the harness extracts separately without counting a usable verdict.
+        print("WIND_BENCH_DIAGNOSTICS=" + json.dumps(diagnostics), file=sys.stderr)
+        measured, reason = classify(rc, report, stderr, timed_out, diagnostics=diagnostics)
         if not measured:
             log(f"NOT A MEASUREMENT -- {reason}")
             return NON_MEASUREMENT_EXIT
@@ -1064,25 +1198,27 @@ def main() -> int:
 
         graded = read_report(stdout)
         log(f"turn {graded['turn_id']}: {graded['outcome']}")
+        metrics = request_metrics(workspace, graded["turn_id"])
+        measured_by_a_model, provider_note = provider_measured_a_model(workspace)
         answer, status = read_answer(workspace, graded["turn_id"])
         if status != OK:
-            # The gate classify() cannot see: the turn ended Failed and left no
-            # assistant text to grade. Still a non-measurement, because a verdict
-            # here would be about nothing the model said.
-            log(f"NOT A MEASUREMENT -- {status} for turn {graded['turn_id']}")
-            return NON_MEASUREMENT_EXIT
+            if not empty_budget_failure(graded, status, metrics, measured_by_a_model):
+                log(f"NOT A MEASUREMENT -- {status} for turn {graded['turn_id']}; request metrics={json.dumps(metrics)}")
+                return NON_MEASUREMENT_EXIT
+            answer = ""
+            log("measuring an agent budget failure with committed tool-only responses")
 
         passed, why = grade(answer, task["asked"])
         passed, why, failed_on_purpose = not_a_solve(graded, passed, why)
         log(f"{'PASS' if passed else 'FAIL'} -- {why}")
         log(f"         answer was {answer[:160]!r}")
-        measured_by_a_model, provider_note = provider_measured_a_model(workspace)
         log(f"         is_model_measurement={measured_by_a_model} -- {provider_note}")
         return emit(
             {
                 "passed": passed,
                 "reason": why,
-                "answer": answer[:400],
+                "answer": answer,
+                "diagnostics": diagnostics,
                 "score_kind": "runtime_path_pass_rate",
                 # Carried so a scored FAIL is not silently merged with a scored
                 # PASS on a turn that ran to completion: the two populations
@@ -1099,6 +1235,9 @@ def main() -> int:
                 # runtime path only.
                 "is_model_measurement": measured_by_a_model,
                 "provider_note": provider_note,
+                "metrics": {**metrics,
+                            "duration_ms": graded.get("duration_ms"),
+                            "tool_calls": graded.get("tool_calls")},
                 "binaries": [binary_record(exe)],
             }
         )

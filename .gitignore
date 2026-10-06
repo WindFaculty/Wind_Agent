@@ -31,6 +31,9 @@ desktop.ini
 # tree. The manifest beside it IS committed -- it is the receipt naming which
 # three fixtures were excluded and why.
 /evaluation/bench/tasks-gradeable/
+/evaluation/bench/tasks-source-qa/
+/evaluation/bench/tasks-ci-nightly/
+/evaluation/bench/tasks-ci-smoke/
 
 # Agent working directories (scratch, never documentation)
 /.tasks/
@@ -62,6 +65,24 @@ node_modules/
 # that land in the root because that is where the tool was invoked.
 /.claude/fix-agents-journal.py
 /.git-commit-msg-*.txt
+
+# Measured run outputs. Same class as /artifacts/benchmarks/ above: each
+# timestamped directory is one bench invocation, and they are byte-distinct by
+# construction so none supersedes another. The committed receipt is the summary
+# written back into docs/roadmap, not the raw run directory.
+# Measured: 46 dirs, ~16 MB across baselines/p15 and reports/p15.
+/evaluation/baselines/p15/*/
+/evaluation/reports/p15/*/
+
+# Evidence from probe and recheck runs. The `.rs` sources are kept; the raw
+# logs are not, and evidence/_scratch is scratch by name. Measured: ~39 MB.
+# `evidence/p*/` summaries stay tracked -- those are the reviewed artifact.
+/evidence/_scratch/
+/evidence/v2_execution/
+/evidence/recheck/
+/evidence/recheck_run*.log
+/evidence/bench_phase1/*.log
+/evidence/ps_run*.json
 
 # Root HTML is trackable again -- the blanket `/*.html` ban is gone, so the
 # generated roadmap deck can live next to the tooling that produces it. Two

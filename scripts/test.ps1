@@ -91,6 +91,28 @@ try {
     }
     $ran.Add("capability-coverage") | Out-Null
 
+    Write-Host "== offline benchmark tier boundaries =="
+    & python (Join-Path $Root "evaluation/bench/runner/check_ci_tiers.py")
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[test][FAIL] benchmark tier configuration or refusal guard failed" -ForegroundColor Red
+        exit 1
+    }
+    & python (Join-Path $Root "evaluation/bench/ci_tiers.py") --tier smoke --execute --runner python --out "target/bench-smoke.json"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[test][FAIL] offline benchmark smoke failed" -ForegroundColor Red
+        exit 1
+    }
+    $ran.Add("benchmark-smoke") | Out-Null
+
+    foreach ($guard in @("check_parallel_baseline.py", "check_parity.py", "check_opencode_runner.py")) {
+        & python (Join-Path $Root "evaluation/bench/runner/$guard")
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "[test][FAIL] $guard" -ForegroundColor Red
+            exit 1
+        }
+    }
+    $ran.Add("benchmark-contracts") | Out-Null
+
     if (-not $SkipPython) {
         Write-Host "== uv run pytest =="
         & uv run --locked pytest

@@ -83,7 +83,15 @@ model = "kira/mimo-v2.6-flash-sale"
 fallback_models = []
 max_output_tokens = 4096
 connect_timeout_ms = 15000
-first_token_timeout_ms = 60000
+# 150000, not 60000: measured 2026-10-05 on WA07-RESEARCH-01, three successful
+# requests at 5.2s / 4.3s / 27.9s and then four consecutive TIMEOUTs at exactly
+# 60.0s. The model got slower as the context grew and the ceiling cut it off,
+# not a provider outage -- `retry_max_attempts = 1` above leaves no retry. The
+# timeout was mis-calibrated against a model this provider documents as having
+# "variable stability", so a slow-but-answering turn recorded zero measurement.
+# Kept below `overall_timeout_ms` so the instance deadline is still the binding
+# one and a hung request cannot outlive it.
+first_token_timeout_ms = 150000
 idle_timeout_ms = 60000
 # Below gateway.max_request_duration_ms above, per the comment there. The
 # runtime_runner kills `wind` at 540 s (WIND_TIMEOUT_S) and the harness at

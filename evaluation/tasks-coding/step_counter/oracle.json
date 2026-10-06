@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "task_id": "CR01-STEP-COUNTER",
+  "oracle_kind": "coding_repair",
+  "function_name": "step_counter",
+  "seed_sha256": "531bf15b1ae9ac286c2f7bf69bf718dcc1666573052f1a8fc6571ddbc4d1083d",
+  "reference_source": "def step_counter(start, step, count):\n    return start+step*count\n",
+  "cases": [
+    {
+      "args": [
+        0,
+        1,
+        0
+      ],
+      "expected": 0
+    },
+    {
+      "args": [
+        0,
+        1,
+        1
+      ],
+      "expected": 1
+    },
+    {
+      "args": [
+        5,
+        2,
+        3
+      ],
+      "expected": 11
+    },
+    {
+      "args": [
+        5,
+        -2,
+        3
+      ],
+      "expected": -1
+    },
+    {
+      "args": [
+        -3,
+        0,
+        8
+      ],
+      "expected": -3
+    },
+    {
+      "args": [
+        -1,
+        -1,
+        2
+      ],
+      "expected": -3
+    }
+  ]
+}

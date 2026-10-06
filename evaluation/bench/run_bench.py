@@ -27,6 +27,23 @@ Usage
 -----
     python evaluation/bench/run_bench.py --out evaluation/bench/baseline.json
     python evaluation/bench/run_bench.py --compare evaluation/bench/baseline.json
+    python evaluation/bench/run_bench.py --task-family coding-repair --behavioral-oracle --no-arm
+
+Task families
+-------------
+`--task-family` selects which QUESTION CORPUS and which HOST ORACLE CONTRACT the
+run is about. It defaults to `source-qa`, and that default is the historical
+behaviour byte-for-byte: the same 33 fixtures, the same `source_qa` classifier,
+the same `WIND_BENCH_SOURCE_QA=1`, the same paths. `coding-repair` is a second
+family whose fixtures declare `kind = "coding-repair"` and whose oracle contract
+lives in the sibling `coding_repair.py`.
+
+The families are NOT interchangeable, and the flag is the only thing that says
+which one ran: a fixture graded by the wrong family's contract produces a number
+that looks like a result and answers a question nobody asked. So the population
+is bound to the family fail-closed (`validate_task_family`), exactly one family's
+environment variable ever reaches a child runner (`set_family_environment`), and
+the report names both (`population.task_family`, `oracle.family_version`).
 
 Exit codes (distinct so a caller can never conflate them):
     0  ran; oracle coherence 100%; agent suite ran or was legitimately NOT_RUN
@@ -44,6 +61,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shlex
 import subprocess
 import sys
@@ -51,6 +69,7 @@ import tomllib
 import uuid
 from pathlib import Path
 from typing import Any
+from concurrent.futures import ThreadPoolExecutor
 
 # Sibling modules: `admission.py` (task admission) and `manifest.py` (the
 # parity manifest). Both sit beside this file, and a bare `import admission` or
@@ -69,6 +88,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import admission  # noqa: E402  - path must be set first; see above
+import source_qa  # noqa: E402
 import manifest as _manifest  # noqa: E402  - same path line as above
 
 HARNESS_NAME = "windagent-bench"
@@ -92,6 +112,20 @@ EXIT_NO_VALID_TASKS = 7
 # The credential variable that has ever worked. The shorter KIRA_API_KEY was the
 # name before the credential move and every run after it 401'd.
 CREDENTIAL_ENV = "KIRAAI_API_KEY"
+MAX_AGENT_WORKERS = 8
+
+# The whole agent payload, spelled out as data so it can be asserted rather than
+# inferred from a dict literal three functions away. A runner receives these
+# five keys and nothing else: no oracle, no hidden case, no expected artifact,
+# no run settings. `model`/`provider` are the caller's own request echoed back.
+MODEL_PAYLOAD_FIELDS: tuple[str, ...] = ("task_id", "domain", "prompt", "model", "provider")
+
+
+def validate_execution_options(workers: int, credential_env: str) -> None:
+    if type(workers) is not int or not 1 <= workers <= MAX_AGENT_WORKERS:
+        raise ValueError(f"workers must be an integer in 1..{MAX_AGENT_WORKERS}")
+    if not isinstance(credential_env, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", credential_env):
+        raise ValueError("credential-env must be an environment variable name")
 # Names that must never be silently accepted as a substitute.
 RETIRED_CREDENTIAL_ENVS = ("KIRA_API_KEY",)
 
@@ -129,6 +163,60 @@ CHECK_ADVISORY = "advisory"
 # the small, legitimate domains above, and a floor that fails real work
 # gets disabled by whoever hits it first.
 GATE_FLOOR_PER_TASK = 6
+
+
+# --------------------------------------------------------------------------
+# the task families -- which corpus, which oracle contract
+# --------------------------------------------------------------------------
+#
+# A family is a PAIR: a corpus and the host contract that grades it. Two things
+# travel together and must never be mixed:
+#
+#   source-qa       evaluation/tasks/<domain>/{task.toml,oracle.json}, graded by
+#                   the document-coherence chain below plus `source_qa.py`
+#   coding-repair   evaluation/tasks-coding/<domain>/{task.toml,oracle.json,
+#                   solution.py}, graded by `coding_repair.py`
+#
+# The default is `source-qa` and NOTHING about that default changed: same tasks
+# dir, same classifier, same env var, same exit codes, same report shape apart
+# from the two new family fields. The flag exists so a second family can be
+# measured without pretending to be the first one.
+TASK_FAMILY_SOURCE_QA = "source-qa"
+TASK_FAMILY_CODING_REPAIR = "coding-repair"
+TASK_FAMILIES: tuple[str, ...] = (TASK_FAMILY_SOURCE_QA, TASK_FAMILY_CODING_REPAIR)
+DEFAULT_TASK_FAMILY = TASK_FAMILY_SOURCE_QA
+
+# The `kind` a fixture declares to belong to the coding family. Matched
+# EXACTLY: no case folding, no alias, for the same reason TASK_SPLITS has none
+# (a family name that can be spelled several ways is a family nobody can pin).
+CODING_TASK_KIND = "coding-repair"
+
+# Default corpus per family, used only when --tasks-dir is absent. The
+# source-qa value is the historical default and is not negotiable.
+SOURCE_QA_TASKS_DIRNAME = "tasks"
+CODING_TASKS_DIRNAME = "tasks-coding"
+
+# The child-runner contract selectors. Exactly one is ever set (see
+# set_family_environment); both being set is a run whose answers came from a
+# contract nobody chose.
+SOURCE_QA_ENV = "WIND_BENCH_SOURCE_QA"
+CODING_TASKS_DIR_ENV = "WIND_BENCH_CODING_TASKS_DIR"
+
+# How many gate checks the coding family's own contract must contribute per
+# fixture. Same number as GATE_FLOOR_PER_TASK and for the same reason: the
+# universal identity/crate checks are only three (U1..U3) plus at most two
+# path checks, so a family dispatch that returned nothing would coast to
+# `coherent: true` on identity alone. The family contract is measured (>= 6,
+# see coding_repair.coherence), so the floor is asserted per family rather than
+# inferred from the source-QA numbers.
+CODING_MIN_GATE_CHECKS = 6
+
+# Upper bound on the rows one family dispatch may contribute. "Bounded" is a
+# property, not a description: an unbounded list would let a sibling module
+# grow every report in the suite, and a check population nobody bounded is not
+# a check population anybody read. Above this the run is REFUSED rather than
+# absorbed -- fail-closed, like everything else here.
+MAX_FAMILY_COHERENCE_CHECKS = 64
 
 
 # --------------------------------------------------------------------------
@@ -274,6 +362,26 @@ class LoadFailure(Exception):
     """A fixture could not be loaded. Always fatal: fail-closed."""
 
 
+class TaskFamilyMismatch(Exception):
+    """The admitted population does not belong to the requested family.
+
+    Distinct from LoadFailure on purpose. LoadFailure says a document is
+    malformed; this says every document is well formed and the WRONG CORPUS was
+    handed to this run's oracle. A coding-repair fixture graded by the source-QA
+    chain would report `coherent: true` on identity checks alone and then be
+    measured, which is how a number ends up describing a question nobody asked.
+    """
+
+
+class PayloadLeak(Exception):
+    """The payload about to be handed to a runner carries answer-key material.
+
+    Booked as an ERROR rather than dropped: a refusal that silently removed a
+    task from the population would be the survivorship bias every other gate in
+    this file exists to prevent. Loudly unmeasurable is the honest outcome.
+    """
+
+
 def load_tasks(tasks_dir: Path) -> list[dict[str, Any]]:
     """Load every `<domain>/task.toml` plus the oracle it names.
 
@@ -416,10 +524,164 @@ def validate_split_assignment(loaded: list[dict[str, Any]]) -> None:
         )
 
 
+def validate_task_family(entries: list[dict[str, Any]], family: str) -> str | None:
+    """Bind the measured population to the requested family. Returns the `kind`.
+
+    `source-qa` requires every fixture to declare NO `kind`; `coding-repair`
+    requires every fixture to declare exactly `coding-repair`. Either mismatch
+    is a refusal, in BOTH directions, and that symmetry is the point:
+
+      coding family over evaluation/tasks/    the source-QA fixtures would be
+        graded by the coding contract and pass its identity checks, because the
+        two documents still agree with each other;
+      source-qa family over tasks-coding/      the coding fixtures carry no
+        `[scenarios].expected` and no domain branch, so they would slide
+        through admission and report a coherent population of the wrong family.
+
+    A source-QA fixture that later declares `kind = "source-qa"` would be
+    refused here. That is intended: the flag is the single place that decides
+    which family a run measures, and a fixture that second-guesses it is
+    claiming a contract this function does not own.
+    """
+    wanted = CODING_TASK_KIND if family == TASK_FAMILY_CODING_REPAIR else None
+    offenders: list[str] = []
+    for entry in entries:
+        kind = (entry.get("task") or {}).get("kind")
+        if kind != wanted:
+            offenders.append(
+                f"{entry.get('task_toml_path') or entry.get('domain')}: kind={kind!r}, but "
+                f"--task-family {family} requires {wanted!r}"
+            )
+    if offenders:
+        raise TaskFamilyMismatch(
+            f"{len(offenders)} of {len(entries)} admitted fixture(s) do not belong to the "
+            f"requested family ({family}, which requires kind={wanted!r}). Refusing rather "
+            f"than grading a population with the wrong oracle contract. First offender: "
+            f"{offenders[0]}"
+        )
+    return wanted
+
+
+def admission_classifier(family: str, behavioral_oracle: bool):
+    """The INVALID_TASK classifier this run may use -- and only this one.
+
+    `source_qa.classify_invalid` is a SOURCE-QA disposition table. Applying it to
+    a coding-repair corpus would exclude by a verdict that was pinned against a
+    different corpus, and applying it to a source-QA corpus without
+    `--behavioral-oracle` would exclude two tasks out of a run that never
+    intended to grade behaviour at all. So it is wired to exactly one
+    (family, flag) pair and the default structural classifier covers everything
+    else. Returns None for "use admission.classify_invalid".
+    """
+    if behavioral_oracle and family == TASK_FAMILY_SOURCE_QA:
+        return source_qa.classify_invalid
+    return None
+
+
+def load_coding_repair():
+    """Import the coding-repair oracle contract. Returns (module, why_it_failed).
+
+    LAZY on purpose. `coding_repair.py` is owned by a different worker and may
+    not exist yet; a top-level import would make `import run_bench` -- and
+    therefore every guard in evaluation/bench/runner/ -- fail on a sibling's
+    missing file, which is a way of losing the source-QA suite entirely to
+    build the coding one.
+
+    The contract it must satisfy is small and is checked HERE rather than
+    discovered by an AttributeError three stages later: `VERSION` for the
+    report, `coherence(entry)` for the gate, `preflight(entries, repo, log_dir)`
+    for the behavioural block.
+    """
+    try:
+        import coding_repair  # noqa: PLC0415 - lazy on purpose; see docstring
+    except Exception as exc:  # noqa: BLE001 - any import failure is the same refusal
+        return None, f"{type(exc).__name__}: {exc}"
+    for name in ("VERSION", "coherence", "preflight"):
+        if not callable(getattr(coding_repair, name, None)) and name != "VERSION":
+            return None, f"coding_repair.{name} is missing or not callable"
+        if name == "VERSION" and not isinstance(getattr(coding_repair, name, None), str):
+            return None, "coding_repair.VERSION is missing or not a string"
+    return coding_repair, None
+
+
+def coding_preflight_authorises(behavioral: Any, expected_total: int) -> bool:
+    """Does a coding preflight authorise spending provider calls?
+
+    The same rule `promote()` applies downstream, restated here so the refusal
+    happens BEFORE the money: the preflight must have executed, must account for
+    exactly the population this run loaded, must have passed all of it, and must
+    carry a per-task row for each. Anything less -- a missing key, a count that
+    does not match the population, an empty row list, a row that reports zero
+    cases -- is not evidence, and an absent measurement is not a pass.
+
+    The `cases` key is checked only when the family actually reports it. This
+    function does not own the sibling module's row schema, and inventing a
+    required key name here would refuse a correct contract; refusing an EMPTY
+    one it did report is the property that matters either way.
+    """
+    if not isinstance(behavioral, dict) or behavioral.get("executed") is not True:
+        return False
+    total = behavioral.get("tasks_total")
+    passed = behavioral.get("tasks_passed")
+    # `type(...) is int`, so a True cannot pass for 1 and a "30" cannot pass for
+    # thirty. A bool is an int in Python and this is exactly where that bites.
+    if type(total) is not int or type(passed) is not int:
+        return False
+    if total != expected_total or passed != expected_total:
+        return False
+    rows = behavioral.get("per_task")
+    if not isinstance(rows, list) or len(rows) != expected_total:
+        return False
+    identifiers = set()
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("task_id"), str) or not row["task_id"]:
+            return False
+        if row["task_id"] in identifiers:
+            return False
+        identifiers.add(row["task_id"])
+        cases = row.get("cases")
+        if cases is not None and (not isinstance(cases, list) or not cases):
+            return False
+    return True
+
+
+def set_family_environment(family: str, tasks_dir: Path, artifact_root: Path | None = None) -> None:
+    """Give a child runner exactly one family's contract, never two.
+
+    A runner reads its environment to decide how it is allowed to work: under
+    `WIND_BENCH_SOURCE_QA=1` the runtime is provisioned read-only and grades
+    source identifiers, under `WIND_BENCH_CODING_TASKS_DIR` the coding adapter
+    resolves its fixtures from the host task folder. Both set means a run whose
+    answers came from a contract nobody chose; the coding run must also be able
+    to inherit a stale `=1` from the operator's shell, which would silently
+    forbid the writes the family exists to measure.
+
+    The source-QA branch deliberately leaves `WIND_BENCH_SOURCE_QA` alone: that
+    variable was only ever SET by this harness under `--behavioral-oracle`, and
+    un-setting it here would change the environment of a run that never asked
+    for a behavioural oracle.
+    """
+    if family == TASK_FAMILY_CODING_REPAIR:
+        os.environ[CODING_TASKS_DIR_ENV] = str(Path(tasks_dir).resolve())
+        os.environ.pop(SOURCE_QA_ENV, None)
+        if artifact_root is not None:
+            os.environ["WIND_BENCH_CODING_ARTIFACTS_DIR"] = str(artifact_root.resolve())
+        else:
+            os.environ.pop("WIND_BENCH_CODING_ARTIFACTS_DIR", None)
+    else:
+        os.environ.pop(CODING_TASKS_DIR_ENV, None)
+        os.environ.pop("WIND_BENCH_CODING_ARTIFACTS_DIR", None)
+
+
 def build_crate_index(repo_root: Path) -> dict[str, str]:
     """Map crate name -> manifest path, so a fixture's `crate` claim is checkable."""
     index: dict[str, str] = {}
-    for manifest in repo_root.rglob("Cargo.toml"):
+    # Use the same tracked source population as the runtime provisioner. Local
+    # worktrees and scratch copies must never shadow the measured checkout.
+    tracked = subprocess.run(["git", "ls-files", "*Cargo.toml"], cwd=repo_root,
+                             capture_output=True, text=True, check=True)
+    for relative in sorted(tracked.stdout.splitlines()):
+        manifest = repo_root / relative
         parts = manifest.parts
         if "target" in parts or ".git" in parts:
             continue
@@ -429,7 +691,10 @@ def build_crate_index(repo_root: Path) -> dict[str, str]:
             continue
         package = data.get("package")
         if isinstance(package, dict) and isinstance(package.get("name"), str):
-            index.setdefault(package["name"], manifest.relative_to(repo_root).as_posix())
+            name = package["name"]
+            if name in index:
+                raise LoadFailure(f"ambiguous tracked crate {name}: {index[name]} and {relative}")
+            index[name] = manifest.relative_to(repo_root).as_posix()
     return index
 
 
@@ -663,6 +928,100 @@ def string_leaves(obj: Any) -> set[str]:
     return out
 
 
+# --------------------------------------------------------------------------
+# the coding-repair family dispatch -- bounded, fail-closed, opt-in by `kind`
+# --------------------------------------------------------------------------
+#
+# The source-QA chain in `domain_cross_checks()` below is FROZEN: it is the
+# 255 gate checks measured into the recorded baseline, and a family switch must
+# not be able to move that number. So the second family dispatches BEFORE it,
+# on one condition only -- `task["kind"] == "coding-repair"` -- and a fixture
+# with any other kind (or no kind at all) never reaches it.
+#
+# What the dispatch contributes is the family's own contract, so the checks are
+# not invented here. `coding_repair.coherence(entry)` owns what a coding fixture
+# must agree with; this function owns only three things a sibling module must not
+# be able to take away:
+#
+#   1. it is bounded (a runaway list is refused, not absorbed);
+#   2. a row is a real verdict -- `ok` must be a BOOL, because `bool("false")`
+#      is True and a truthy string would silently become a pass;
+#   3. it is floored, so a family contract that returns nothing cannot coast to
+#      `coherent: true` on the three universal identity checks alone.
+
+
+def coding_family_checks(entry: dict[str, Any]) -> list[tuple[str, Any, Any]]:
+    """Normalise `coding_repair.coherence(entry)` into (id, ok, detail) rows.
+
+    Returns at least one row, always. An unusable contract is reported as a
+    FAILING gate check naming the cause, never as an empty list: an empty list
+    would be indistinguishable from a family that has not been asked, and the
+    floor check alone would then be the only thing standing between a missing
+    oracle module and a coherent run.
+    """
+    module, why = load_coding_repair()
+    if module is None:
+        return [(
+            "CR0.oracle_contract_available",
+            False,
+            f"coding_repair is unusable ({why}); the coding family cannot be graded by a "
+            f"contract that is not here, so the fixture is refused rather than measured",
+        )]
+    try:
+        produced = module.coherence(entry)
+    except Exception as exc:  # noqa: BLE001 - a broken contract is a refusal, not a skip
+        return [(
+            "CR0.oracle_contract_available",
+            False,
+            f"coding_repair.coherence raised {type(exc).__name__}: {exc}",
+        )]
+    if isinstance(produced, (str, bytes)) or not isinstance(produced, (list, tuple)):
+        return [(
+            "CR0.oracle_contract_available",
+            False,
+            f"coding_repair.coherence returned {type(produced).__name__}, not a list of "
+            f"(id, ok, detail) rows",
+        )]
+    if len(produced) > MAX_FAMILY_COHERENCE_CHECKS:
+        return [(
+            "CF0.row_bound",
+            False,
+            f"coding_repair.coherence returned {len(produced)} row(s), above the bound of "
+            f"{MAX_FAMILY_COHERENCE_CHECKS}; an unbounded check population is not a check "
+            f"population anybody read",
+        )]
+    rows: list[tuple[str, Any, Any]] = []
+    for position, row in enumerate(produced):
+        if isinstance(row, (str, bytes)) or not isinstance(row, (list, tuple)) or len(row) != 3:
+            rows.append((
+                f"CRX.malformed_row.{position}",
+                False,
+                f"row {position} is {row!r}; the contract is (id, ok, detail) triples",
+            ))
+            continue
+        check_id, ok, detail = row
+        if not isinstance(check_id, str) or not check_id.strip():
+            rows.append((
+                f"CRX.malformed_row.{position}",
+                False,
+                f"row {position} has id={check_id!r}; an unnamed check cannot be failed later",
+            ))
+            continue
+        if type(ok) is not bool:
+            # `bool(ok)` here would make the string "false" -- and every other
+            # non-empty string -- a PASS, which is the one way a coherence gate
+            # can be green while reading a failure.
+            rows.append((
+                f"CRX.malformed_row.{position}",
+                False,
+                f"{check_id}: ok={ok!r} is {type(ok).__name__}, not a bool; a truthy "
+                f"non-boolean would be recorded as a pass",
+            ))
+            continue
+        rows.append((check_id, ok, detail if isinstance(detail, str) else repr(detail)))
+    return rows
+
+
 def oracle_checks(
     entry: dict[str, Any], crate_index: dict[str, str], repo_root: Path
 ) -> Checks:
@@ -673,11 +1032,16 @@ def oracle_checks(
     do NOT execute the Rust and therefore say nothing about runtime behaviour.
     A green result here is a precondition for trusting an agent score, not a
     substitute for one.
+
+    The universal U1..U4 checks run for every fixture, in every family. What
+    varies is what grades the fixture BEYOND them: the frozen domain chain for
+    a source-QA fixture, the family contract for a `kind = "coding-repair"` one.
     """
     checks = Checks()
     task = entry["task"]
     oracle = entry["oracle"]
     domain = entry["domain"]
+    is_coding = task.get("kind") == CODING_TASK_KIND
 
     # --- identity: does the oracle describe the same task? -----------------
     checks.gate(
@@ -730,14 +1094,43 @@ def oracle_checks(
             f"{'attested' if verdict in oracle_strings else 'NOT spelled out anywhere in oracle.json'}",
         )
 
-    # --- domain-specific exact-value cross-checks (gate) ------------------
-    domain_checks = domain_cross_checks(domain, task, oracle)
-    for check_id, left, right, label in domain_checks:
+    # --- family dispatch (gate) --------------------------------------------
+    # A coding-repair fixture is graded by its own contract and by NOTHING else.
+    # The frozen source-QA chain below is skipped rather than run alongside it,
+    # for two reasons that both end in a wrong number: the chain would compare
+    # `[scenarios].expected` fields a coding fixture does not have (so it can
+    # only report failures, never a pass that means something), and a coding
+    # `domain` that happened to collide with a source-QA domain name would be
+    # graded by a contract written about a different corpus entirely.
+    family_checks: list[tuple[str, Any, Any]] = []
+    if is_coding:
+        family_checks = coding_family_checks(entry)
+        for check_id, ok, detail in family_checks:
+            checks.gate(check_id, ok, detail)
+        # Per-family floor, separate from F1 below because F1 counts the WHOLE
+        # gate population including the three universal identity checks: a
+        # family contract contributing two rows would still clear 6 overall and
+        # F1 would say nothing. Measured, not asserted: see
+        # CODING_MIN_GATE_CHECKS.
         checks.gate(
-            check_id,
-            left == right and left is not None,
-            f"{label}: task.toml={left!r} vs oracle.json={right!r}",
+            "CF1.family_check_floor",
+            len(family_checks) >= CODING_MIN_GATE_CHECKS,
+            f"the {CODING_TASK_KIND} contract contributed {len(family_checks)} gate check(s); "
+            f"floor is {CODING_MIN_GATE_CHECKS}. A family contract that returns nothing must "
+            f"not be indistinguishable from one that was never asked, and the universal "
+            f"U1..U3 checks alone would carry the fixture to coherent:true.",
         )
+
+    # --- domain-specific exact-value cross-checks (gate) ------------------
+    domain_checks: list[tuple[str, Any, Any, str]] = []
+    if not is_coding:
+        domain_checks = domain_cross_checks(domain, task, oracle)
+        for check_id, left, right, label in domain_checks:
+            checks.gate(
+                check_id,
+                left == right and left is not None,
+                f"{label}: task.toml={left!r} vs oracle.json={right!r}",
+            )
 
     # --- anti-hole gate floor (P1.2) --------------------------------------
     # Coherence downstream is `gate["failed"] == 0 and gate["total"] > 0`, so
@@ -752,7 +1145,12 @@ def oracle_checks(
         f"domain={domain!r} produced {gate_total} gate check(s); "
         f"floor is {GATE_FLOOR_PER_TASK}. A domain with no branch in "
         f"domain_cross_checks() falls through to the U1..U4 identity checks "
-        f"only, which is the silent hole this floor closes.",
+        f"only, which is the silent hole this floor closes."
+        + (
+            f" (kind={CODING_TASK_KIND}: graded by the family contract's "
+            f"{len(family_checks)} row(s) instead of the domain chain)"
+            if is_coding else ""
+        ),
     )
 
     return checks
@@ -1471,11 +1869,80 @@ def domain_cross_checks(
 # --------------------------------------------------------------------------
 
 
-def resolve_credential(allow_key_file: bool) -> tuple[str | None, list[str]]:
+def agent_payload(entry: dict[str, Any], model: str | None, provider: str | None) -> dict[str, Any]:
+    """The ONLY object a runner ever sees. Five keys, by construction.
+
+    Named function rather than an inline dict literal so the payload can be
+    asserted by something other than a reader. `oracle.json`, the hidden cases,
+    the expected artifacts and the run's own settings are all reachable from the
+    same `entry`, and every one of them is a way to hand the candidate the
+    answer key; the only defense that survives a refactor is that the payload is
+    assembled here, from five named fields, and nothing else.
+    """
+    return {
+        "task_id": entry["task_id"],
+        "domain": entry["domain"],
+        "prompt": (entry["task"].get("prompt") or entry["task"].get("title") or ""),
+        "model": model,
+        "provider": provider,
+    }
+
+
+def payload_leaks(payload: dict[str, Any], entry: dict[str, Any]) -> list[str]:
+    """Name every way THIS payload could hand the answer key to the candidate.
+
+    Two layers, and the split between them is not arbitrary:
+
+    * the KEY SET is checked for every family. A run that passed `oracle`,
+      `cases` or `expected` alongside the five fields would be leaking by
+      construction, and that is a harness bug rather than a fixture decision.
+    * the CONTENT of the only free-text field (`prompt`) is scanned against the
+      oracle's own string leaves for the coding family, whose oracle carries
+      hidden cases and expected artifacts. Source-QA fixtures are scanned by
+      key set alone: there the prompt IS the question, authored against the
+      oracle by the same person, so a shared identifier is a fixture-authoring
+      fact that `source_qa.INVALID` owns -- not something the harness can decide
+      by substring matching.
+
+    Leaves shorter than six characters are ignored: `True`, a domain name, a
+    path fragment. Matching those would report a leak on essentially every
+    fixture and train a reader to ignore the check.
+    """
+    problems: list[str] = []
+    extra = sorted(set(payload) - set(MODEL_PAYLOAD_FIELDS))
+    missing = sorted(set(MODEL_PAYLOAD_FIELDS) - set(payload))
+    if extra:
+        problems.append(f"unexpected payload key(s) {extra}")
+    if missing:
+        problems.append(f"missing payload key(s) {missing}")
+    if (entry.get("task") or {}).get("kind") != CODING_TASK_KIND:
+        return problems
+    text = payload.get("prompt")
+    if not isinstance(text, str):
+        return problems
+    task_id = entry.get("task_id")
+    private = {key: value for key, value in (entry.get("oracle") or {}).items()
+               if key not in {"schema_version", "task_id", "oracle_kind", "function_name", "seed_sha256"}}
+    for leaf in sorted(string_leaves(private)):
+        if len(leaf) < 6 or leaf == task_id:
+            continue
+        if leaf in text:
+            problems.append(f"prompt carries oracle content {leaf!r}")
+            break
+    return problems
+
+
+def resolve_credential(allow_key_file: bool, credential_env: str = CREDENTIAL_ENV) -> tuple[str | None, list[str]]:
     """Find the credential, and narrate every place that was checked.
 
     Returns (credential, notes). A credential of `None` is never an error here;
     it becomes an explicit NOT_RUN further down.
+
+    `credential_env` is a NAME and defaults to the historical
+    `KIRAAI_API_KEY`. It is not a value: the harness reads the value only to
+    decide "set or not", and the returned string is used for nothing else. A
+    second provider is selected by naming its variable (`--credential-env
+    OPENROUTER_API_KEY`), not by teaching this function about that provider.
 
     The retired-variable warning is deliberately NOT emitted here. The caller
     (`run_agent_suite`) already raises it for every run -- including runs with no
@@ -1484,12 +1951,12 @@ def resolve_credential(allow_key_file: bool) -> tuple[str | None, list[str]]:
     """
     notes: list[str] = []
 
-    value = os.environ.get(CREDENTIAL_ENV)
+    value = os.environ.get(credential_env)
     if value:
-        notes.append(f"credential: {CREDENTIAL_ENV} present in environment")
+        notes.append(f"credential: {credential_env} present in environment")
         return value, notes
 
-    notes.append(f"credential: {CREDENTIAL_ENV} absent from environment")
+    notes.append(f"credential: {credential_env} absent from environment")
     if allow_key_file:
         candidates = [
             os.path.expandvars(p.replace("%TEMP%", os.environ.get("TEMP", "")))
@@ -1548,6 +2015,8 @@ def run_agent_suite(
     model: str | None,
     provider: str | None,
     allow_key_file: bool,
+    workers: int = 1,
+    credential_env: str = CREDENTIAL_ENV,
 ) -> dict[str, Any]:
     """Attempt the agent suite. Never fabricates a score.
 
@@ -1556,6 +2025,7 @@ def run_agent_suite(
     traffic. This keeps "we measured the model" separable from "we measured our
     own plumbing".
     """
+    validate_execution_options(workers, credential_env)
     result: dict[str, Any] = {
         "executed": False,
         "status": "NOT_RUN",
@@ -1572,6 +2042,8 @@ def run_agent_suite(
         "coverage": None,
         "model": model,
         "provider": provider,
+        "workers": workers,
+        "credential_env": credential_env,
         "per_task": [],
         "binaries": [],
         # The runner's declared run conditions, lifted from the first verdict's
@@ -1600,11 +2072,11 @@ def run_agent_suite(
 
     agent_argv = split_agent_cmd(agent_cmd)
 
-    credential, notes = resolve_credential(allow_key_file)
+    credential, notes = resolve_credential(allow_key_file, credential_env)
     result["notes"].extend(notes)
     if credential is None:
         result["reason"] = (
-            f"credential {CREDENTIAL_ENV} is not set and no key file was used; "
+            f"credential {credential_env} is not set and no key file was used; "
             f"the provider suite was not reached. This is NOT a score of zero."
         )
         return result
@@ -1612,45 +2084,69 @@ def run_agent_suite(
     result["status"] = "RAN"
     passed = 0
     errors = 0
-    for entry in entries:
-        payload = {
-            "task_id": entry["task_id"],
-            "domain": entry["domain"],
-            "prompt": (entry["task"].get("prompt") or entry["task"].get("title") or ""),
-            "model": model,
-            "provider": provider,
-        }
-        result["provider_invocations"] += 1
+    def invoke(entry):
+        payload = agent_payload(entry, model, provider)
+        # Checked BEFORE the spawn, and the refusal is an exception rather than
+        # a skip: the runner is never started, and the entry is booked as an
+        # ERROR so the run ends as "nothing usable was measured" instead of
+        # quietly measuring one task fewer than it published.
+        leaks = payload_leaks(payload, entry)
+        if leaks:
+            return PayloadLeak(f"{entry['task_id']}: {leaks[0]}")
         try:
-            proc = subprocess.run(
+            return subprocess.run(
                 agent_argv,
                 input=json.dumps(payload),
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
                 timeout=600,
             )
         except (OSError, subprocess.SubprocessError) as exc:
+            return exc
+
+    # Workers own only subprocess execution. Aggregate in population order on
+    # this thread so scheduling cannot change identity or result ordering.
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        invocations = list(executor.map(invoke, entries))
+    for entry, proc in zip(entries, invocations):
+        # Counts task arms ENTERED, not processes spawned: a payload refused
+        # above never reaches `subprocess.run`, and if it did not count here the
+        # verdict logic below would read a leaked-payload refusal as ORACLE_ONLY
+        # and exit 0. A refusal that is invisible is worse than one that is red.
+        result["provider_invocations"] += 1
+        if isinstance(proc, Exception):
             errors += 1
             result["per_task"].append(
-                {"task_id": entry["task_id"], "outcome": "ERROR", "detail": str(exc)}
+                {"task_id": entry["task_id"], "outcome": "ERROR", "detail": str(proc)}
             )
             continue
 
         if proc.returncode != 0:
             errors += 1
+            diagnostics = None
+            for line in proc.stderr.splitlines():
+                if line.startswith("WIND_BENCH_DIAGNOSTICS="):
+                    try:
+                        diagnostics = json.loads(line.split("=", 1)[1])
+                    except json.JSONDecodeError:
+                        pass
             result["per_task"].append(
                 {
                     "task_id": entry["task_id"],
                     "outcome": "ERROR",
                     "detail": f"exit {proc.returncode}",
                     "stderr_tail": proc.stderr[-500:],
+                    "diagnostics": diagnostics,
                 }
             )
             continue
 
         try:
             verdict = json.loads(proc.stdout)
-        except json.JSONDecodeError as exc:
+            if not isinstance(verdict, dict) or type(verdict.get("passed")) is not bool:
+                raise ValueError("verdict must be an object with a boolean passed field")
+        except (json.JSONDecodeError, ValueError) as exc:
             errors += 1
             result["per_task"].append(
                 {"task_id": entry["task_id"], "outcome": "ERROR", "detail": f"unparseable verdict: {exc}"}
@@ -1705,6 +2201,14 @@ def run_agent_suite(
         ok = bool(verdict.get("passed"))
         passed += int(ok)
         recorded = {"task_id": entry["task_id"], "outcome": "PASS" if ok else "FAIL", "passed": ok}
+        for key in ("answer", "reason", "diagnostics", "artifact", "artifact_changed", "oracle", "candidate_evidence"):
+            if key in verdict:
+                recorded[key] = verdict[key]
+        # Preserve per-task facts rather than treating usable verdicts as requests.
+        if isinstance(verdict.get("metrics"), dict):
+            recorded["metrics"] = verdict["metrics"]
+        recorded["is_model_measurement"] = verdict.get("is_model_measurement")
+        recorded["score_kind"] = verdict.get("score_kind")
         # How the TURN ended, when the runner says. A FAIL whose turn ran to
         # completion and a FAIL whose turn gave up are different facts about the
         # model, and flattening both to "FAIL" is how a number starts describing
@@ -1811,6 +2315,30 @@ def selfcheck(report: dict[str, Any]) -> list[str]:
         problems.append("population.tasks_loaded is 0: nothing was loaded")
     if not population.get("task_set_digest"):
         problems.append("population.task_set_digest is empty")
+    # Which family this run measured, asserted from BOTH sides. The run-level
+    # refusal (validate_task_family) happens before anything is measured, so
+    # nothing downstream of it can go wrong here -- which is exactly why this
+    # check exists: a refactor that dropped the binding would otherwise leave a
+    # coherent-looking report over the wrong corpus with nothing to notice.
+    family = population.get("task_family")
+    if family not in TASK_FAMILIES:
+        problems.append(
+            f"population.task_family is {family!r}, not one of {list(TASK_FAMILIES)}: a run "
+            f"that does not name its corpus cannot be compared against another run"
+        )
+    else:
+        wanted_kind = CODING_TASK_KIND if family == TASK_FAMILY_CODING_REPAIR else None
+        if population.get("task_kind") != wanted_kind:
+            problems.append(
+                f"population.task_family is {family!r} but the fixtures declared "
+                f"kind={population.get('task_kind')!r} (expected {wanted_kind!r}): the run "
+                f"measured a population that does not belong to its own family"
+            )
+    if oracle.get("task_family") is not None and oracle.get("task_family") != family:
+        problems.append(
+            f"oracle.task_family ({oracle.get('task_family')!r}) disagrees with "
+            f"population.task_family ({family!r})"
+        )
     if not oracle.get("executed"):
         problems.append("oracle.executed is false: the oracle self-test never ran")
     if oracle.get("gate_checks", {}).get("total", 0) == 0:
@@ -2134,6 +2662,8 @@ def render(report: dict[str, Any], baseline_path: Path | None) -> str:
         f"host          : {run['host']['platform']} / python {run['host']['python']}",
         "",
         "--- STAGE 1 LOAD -------------------------------------------------",
+        f"task_family      : {report['population'].get('task_family')}"
+        f"  (fixtures declare kind={report['population'].get('task_kind')!r})",
         f"tasks_loaded      : {report['population']['tasks_loaded']}",
         f"task_ids          : {', '.join(report['population']['task_ids'])}",
         f"task_set_digest   : {report['population']['task_set_digest']}",
@@ -2161,6 +2691,8 @@ def render(report: dict[str, Any], baseline_path: Path | None) -> str:
         f"  (failed {oracle['advisory_checks']['failed']})",
         f"coherence rate    : {oracle['rate']}",
         f"tasks coherent    : {oracle['tasks_passed']}/{oracle['tasks_total']}",
+        f"oracle contract   : {oracle.get('task_family')} "
+        f"{oracle.get('family_version') or '(unversioned)'}",
         "",
         "--- STAGE 3 AGENT SUITE ------------------------------------------",
         f"status            : {agent['status']}",
@@ -2227,6 +2759,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--agent-cmd", default=None, help="external command that runs one task")
     parser.add_argument("--model", default=None)
     parser.add_argument("--provider", default=None)
+    parser.add_argument("--workers", type=int, default=1, help="bounded task workers (1..8); repeats stay sequential")
+    parser.add_argument("--credential-env", default=CREDENTIAL_ENV, help="credential environment variable name, never its value")
     parser.add_argument("--allow-key-file", action="store_true", help="permit the retired key-file fallback")
     parser.add_argument(
         "--arm",
@@ -2251,6 +2785,24 @@ def main(argv: list[str] | None = None) -> int:
     # may be both (arm "r1", mode "B") and an oracle-only run is neither.
     # Mandatory exactly when an agent was actually measured -- see the
     # selfcheck rule below -- so a pure oracle self-test stays legal.
+    parser.add_argument("--behavioral-oracle", action="store_true",
+                        help="execute host Rust source-QA probes before any agent call")
+    parser.add_argument(
+        "--task-family",
+        choices=sorted(TASK_FAMILIES),
+        default=DEFAULT_TASK_FAMILY,
+        help=(
+            "which corpus and host oracle contract this run is about. "
+            f"{TASK_FAMILY_SOURCE_QA!r} (default) is the unchanged historical path: "
+            "evaluation/tasks, the source_qa admission dispositions, and "
+            f"{SOURCE_QA_ENV}=1 for child runners. {TASK_FAMILY_CODING_REPAIR!r} "
+            "measures fixtures that declare kind='coding-repair' and grades them with "
+            "coding_repair.py, handing the adapter the task folder through "
+            f"{CODING_TASKS_DIR_ENV}. The flag is fail-closed against the corpus: a "
+            "population that does not belong to the family is refused, never graded "
+            "by the other family's contract."
+        ),
+    )
     parser.add_argument(
         "--mode",
         choices=sorted(_manifest.MODES),
@@ -2292,6 +2844,11 @@ def main(argv: list[str] | None = None) -> int:
         help="baseline JSON whose pinned run manifest this run is checked for comparability against. Writes report['parity']; does not compute a delta.",
     )
     args = parser.parse_args(argv)
+    try:
+        validate_execution_options(args.workers, args.credential_env)
+    except ValueError as exc:
+        print(f"LOAD FAILED: {exc}", file=sys.stderr)
+        return EXIT_LOAD_FAILED
 
     # An unnamed run is the exact condition the anti-fraud rule exists to stop:
     # with no arm, two runs are indistinguishable in the artifact, so a later
@@ -2309,13 +2866,48 @@ def main(argv: list[str] | None = None) -> int:
     started_at = utc_now()
     started = _dt.datetime.now(_dt.timezone.utc)
 
+    family = args.task_family
+    # The family's oracle contract is resolved BEFORE anything is loaded, so a
+    # coding run asked for on a tree that has no contract yet is refused at the
+    # door instead of after 30 fixtures have been read and hashed. The loader
+    # import itself is lazy (load_coding_repair), which is what keeps this from
+    # being an unconditional dependency of the source-QA suite.
+    coding_module = None
+    if family == TASK_FAMILY_CODING_REPAIR:
+        coding_module, why = load_coding_repair()
+        if coding_module is None:
+            print(
+                f"LOAD FAILED: --task-family {family} needs "
+                f"{here / 'coding_repair.py'}, which is not usable ({why}). The family "
+                f"refuses to run against a contract it does not have.",
+                file=sys.stderr,
+            )
+            return EXIT_LOAD_FAILED
+
     try:
         repo_root = args.repo_root.resolve() if args.repo_root else find_repo_root(here)
     except FileNotFoundError as exc:
         print(f"LOAD FAILED: {exc}", file=sys.stderr)
         return EXIT_LOAD_FAILED
 
-    tasks_dir = args.tasks_dir.resolve() if args.tasks_dir else repo_root / "evaluation" / "tasks"
+    # Default corpus per family, and only when --tasks-dir is absent: an
+    # explicit --tasks-dir is the caller's decision and is never second-guessed.
+    # The source-qa default is the historical one, byte-for-byte.
+    if args.tasks_dir:
+        tasks_dir = args.tasks_dir.resolve()
+    else:
+        tasks_dir = repo_root / "evaluation" / (
+            CODING_TASKS_DIRNAME if family == TASK_FAMILY_CODING_REPAIR
+            else SOURCE_QA_TASKS_DIRNAME
+        )
+
+    # Exactly one family's contract selector may reach a child runner, and it is
+    # decided here rather than at the behavioural stage: a coding adapter needs
+    # its task folder whether or not a behavioural oracle ran, and must not
+    # inherit a stale read-only source-QA setting from the operator's shell.
+    output_for_artifacts = args.out.resolve() if args.out else here / "baseline.json"
+    set_family_environment(family, tasks_dir,
+        output_for_artifacts.parent / "coding-artifacts" / output_for_artifacts.stem)
 
     # The crate index is built BEFORE admission now, because admission consults
     # it. It used to be built after loading, which made the order a pure
@@ -2332,9 +2924,23 @@ def main(argv: list[str] | None = None) -> int:
     # all of them; calling it first and filtering afterwards would leave every
     # one of them already read, already hashed, and one refactor away from
     # already counted.
+    #
+    # Which INVALID_TASK classifier runs is a property of (family, --behavioral-
+    # oracle) and of nothing else; see admission_classifier. Printing it is
+    # deliberate: a run that excluded two fixtures under a source-QA disposition
+    # table must say so on stdout, because the JSON alone does not name the
+    # classifier that made the decision.
+    invalid_classifier = admission_classifier(family, args.behavioral_oracle)
+    print(
+        "[bench] admission classifier: "
+        + ("source_qa.classify_invalid" if invalid_classifier
+           else "admission.classify_invalid (structural only)")
+    )
     candidates = admission.discover_task_dirs(tasks_dir)
-    result = admission.admit(candidates, repo_root, crate_index)
-    result.assert_partition(len(candidates))
+    result = admission.admit(candidates, repo_root, crate_index,
+                             invalid_classifier=invalid_classifier)
+    if not result.harness_failures:
+        result.assert_partition(len(candidates))
 
     print(f"[bench] discovered {result.discovered} candidate(s) in {tasks_dir}")
     if result.excluded:
@@ -2369,6 +2975,15 @@ def main(argv: list[str] | None = None) -> int:
         # one: an excluded fixture cannot empty a split it was already removed
         # from. This is the same reason admission runs first.
         validate_split_assignment(entries)
+        # ...and so does the FAMILY. A corpus that is well formed and belongs to
+        # the other family is not a load failure -- every document parsed -- but
+        # it is equally unmeasurable here, because this run's oracle contract is
+        # not the one those documents were written against.
+        task_kind = validate_task_family(entries, family)
+    except TaskFamilyMismatch as exc:
+        print(result.render_exclusions(), file=sys.stderr)
+        print(f"LOAD FAILED: {exc}", file=sys.stderr)
+        return EXIT_LOAD_FAILED
     except LoadFailure as exc:
         result.add_harness_failure(admission.classify_harness(exc, tasks_dir))
         print(result.render_exclusions(), file=sys.stderr)
@@ -2392,6 +3007,16 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[bench] loaded {len(entries)} task(s) from {tasks_dir}")
     print(f"[bench] admitted {len(entries)} of {result.discovered} discovered; "
           f"population digest {result.digest()}")
+
+    # The family's own contract version, recorded in the report rather than
+    # re-derived by a reader. source_qa's VERSION is a module constant, so this
+    # costs nothing; the coding one is whatever `coding_repair.VERSION` says,
+    # which is why a run_p15 preflight can refuse a dataset pinned against a
+    # different contract.
+    family_version = (
+        source_qa.VERSION if family == TASK_FAMILY_SOURCE_QA
+        else getattr(coding_module, "VERSION", None)
+    )
 
     # --- stage 2: oracle self-test ---------------------------------------
     per_task: list[dict[str, Any]] = []
@@ -2436,6 +3061,12 @@ def main(argv: list[str] | None = None) -> int:
             "document coherence between task.toml and its oracle.json; "
             "this does NOT execute the Rust and is not a behavioural pass rate"
         ),
+        # WHICH contract graded this population, named in the artifact. Without
+        # it two artifacts over different corpora are two numbers with the same
+        # shape, and `task_set_digest` is the only thing that would tell a
+        # reader they are not comparable.
+        "task_family": family,
+        "family_version": family_version,
         "gate_checks": gate_tally,
         "advisory_checks": advisory_tally,
         "rate": oracle_rate,
@@ -2443,6 +3074,44 @@ def main(argv: list[str] | None = None) -> int:
         "tasks_total": len(entries),
         "per_task": per_task,
     }
+    behavioral_ok = True
+    if args.behavioral_oracle:
+        if oracle_rate == 1.0:
+            output = args.out.resolve() if args.out else here / "baseline.json"
+            if family == TASK_FAMILY_CODING_REPAIR:
+                # The behavioural oracle is the family's own preflight, and it is
+                # what a coding run is gated on. A raised exception is recorded
+                # as a refusal rather than escaping: a preflight that died is not
+                # a preflight that passed, and the agent suite must not start
+                # either way.
+                try:
+                    block = coding_module.preflight(
+                        entries, repo_root, output.parent / (output.stem + "-preflight")
+                    )
+                except Exception as exc:  # noqa: BLE001 - a broken oracle is a refusal
+                    block = {
+                        "executed": False,
+                        "version": family_version,
+                        "tasks_total": 0,
+                        "tasks_passed": 0,
+                        "per_task": [],
+                        "reason": f"coding_repair.preflight raised {type(exc).__name__}: {exc}",
+                    }
+                oracle_block["behavioral"] = block
+                behavioral_ok = coding_preflight_authorises(block, len(entries))
+            else:
+                oracle_block["behavioral"] = source_qa.run(entries, repo_root, crate_index,
+                                                           output.parent / (output.stem + "-probes"))
+                behavioral_ok = oracle_block["behavioral"]["tasks_passed"] == len(entries)
+        else:
+            oracle_block["behavioral"] = {"executed": False, "reason": "coherence gate failed"}
+            behavioral_ok = False
+        # Child runtime runners select the same pinned host answer contract.
+        # Only ever the family THIS run measured: the coding selector is already
+        # in place (and its source-QA counterpart cleared) by
+        # set_family_environment above.
+        if family == TASK_FAMILY_SOURCE_QA:
+            os.environ["WIND_BENCH_SOURCE_QA"] = "1"
 
     # --- stage 3: agent suite --------------------------------------------
     # Fail-closed on the oracle BEFORE spending anything on the agent. This used
@@ -2491,12 +3160,12 @@ def main(argv: list[str] | None = None) -> int:
             "notes": ["agent suite skipped: the split pin drifted"],
         }
         print(f"[bench] agent suite SKIPPED: {len(pin_drift)} split pin drift(s)")
-    elif oracle_rate != 1.0:
+    elif oracle_rate != 1.0 or not behavioral_ok:
         agent_block = {
             "executed": False,
             "status": "NOT_RUN",
             "reason": (
-                f"oracle coherence {oracle_rate:.6f} < 1.0, so the harness is not sound; "
+                f"oracle coherence={oracle_rate:.6f}, behavioral_ok={behavioral_ok}; "
                 f"the agent suite was not started, and no agent number measured after "
                 f"this point would mean anything"
             ),
@@ -2515,7 +3184,8 @@ def main(argv: list[str] | None = None) -> int:
         print("[bench] agent suite SKIPPED: oracle coherence is below 1.0")
     else:
         agent_block = run_agent_suite(
-            entries, args.agent_cmd, args.model, args.provider, args.allow_key_file
+            entries, args.agent_cmd, args.model, args.provider, args.allow_key_file,
+            workers=args.workers, credential_env=args.credential_env,
         )
         print(
             f"[bench] agent suite: status={agent_block['status']} "
@@ -2548,6 +3218,12 @@ def main(argv: list[str] | None = None) -> int:
             "tasks_dir": tasks_dir.relative_to(repo_root).as_posix()
             if tasks_dir.is_relative_to(repo_root)
             else str(tasks_dir),
+            # The family this population was measured AS, and the `kind` its
+            # fixtures actually declared. Both, because `validate_task_family`
+            # binds them and a report that recorded only one of the two would
+            # leave the binding uncheckable from the artifact.
+            "task_family": family,
+            "task_kind": task_kind,
             "tasks_loaded": len(entries),
             "task_ids": [e["task_id"] for e in entries],
             "task_set_digest": task_set_digest(entries),
@@ -2569,6 +3245,10 @@ def main(argv: list[str] | None = None) -> int:
             },
         },
         "arm": None if args.no_arm else args.arm,
+        "admission": {"discovered": result.discovered, "valid": len(entries),
+                      "excluded_counts": result.excluded_counts(),
+                      "excluded": [r.as_dict() for r in result.excluded],
+                      "digest": result.digest()},
         "mode": args.mode,
         "budget_per_task_usd": args.budget_per_task_usd,
         "wall_time_cap_s": args.wall_time_cap_s,
@@ -2692,7 +3372,7 @@ def main(argv: list[str] | None = None) -> int:
                 }
 
     # --- verdict, then the self-check that gates it ----------------------
-    if oracle_rate != 1.0:
+    if oracle_rate != 1.0 or not behavioral_ok:
         report["verdict"] = {
             "code": "ORACLE_REGRESSION",
             "message": (

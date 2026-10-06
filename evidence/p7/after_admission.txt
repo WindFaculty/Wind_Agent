@@ -1,0 +1,61 @@
+
+healthy corpus: absence of a declaration is NOT a block
+  [ok  ] every candidate fixture is discovered -- discovered 33 dir(s)
+  [ok  ] a healthy corpus admits every task with ZERO exclusions -- admitted 33, excluded 0; a filter stuck on INVALID_TASK would report 0 admitted and look identical to a working one if only the broken path were ever exercised
+  [ok  ] no fixture declares [requirements], so BLOCKED_EXTERNAL is unreachable by default -- counts={'INVALID_TASK': 0, 'BLOCKED_EXTERNAL': 0}
+  [ok  ] the healthy partition holds -- admitted + excluded == discovered
+
+end to end through the REAL run_bench.py (canary agent)
+  [FAIL] a healthy corpus runs end to end and invokes the agent once per task -- exit=5, canary invoked 33x for 33 task(s)
+  [ok  ] one corrupt fixture yields exactly one INVALID_TASK -- counts={'INVALID_TASK': 1, 'BLOCKED_EXTERNAL': 0}
+  [ok  ] the corrupt fixture is named and carries a reason -- excluded=('adapter',) (named by DIRECTORY, not task_id: an unparseable task.toml has no readable task_id, so a leak check keyed only on task_id would miss it entirely) detail="unreadable task.toml (TOMLDecodeError: Expected ']' "
+  [ok  ] the other 32 fixtures are still admitted (exclusion is not contagious) -- admitted 32; broken dir 'adapter' is not among them
+  [ok  ] the agent is invoked 32 times, NOT 33: the excluded task never starts -- canary invoked 32x for 32 admitted task(s); 33 would mean the exclusion did not reach the runner
+  [ok  ] the excluded task_id is absent from agent.per_task -- per_task has 32 entries; 'WA01-ADAPTER-01' and 'adapter' both absent
+  [ok  ] the run still publishes a score over the 32 it measured -- score=1.0 calls=32
+  [ok  ] agent.tasks_loaded equals the ADMITTED count, not the discovered count -- tasks_loaded=32 discovered=33; a rate over 33 with 32 in the numerator is the survivorship bug
+  [ok  ] an all-corrupt corpus admits ZERO tasks and excludes all of them -- admitted 0, excluded 33 of 33
+  [ok  ] an all-corrupt corpus produces NO harness failure (it is a corpus problem, not an instrument one) -- harness_failures=0
+
+BLOCKED_EXTERNAL: declared before measurement, never inferred after
+  [ok  ] an unmet declared requirement yields BLOCKED_EXTERNAL with a reason -- counts={'INVALID_TASK': 0, 'BLOCKED_EXTERNAL': 1} detail="declared requirement binary='windagent-binary-that-does-not-exist-9f3a' is not present in this environment"
+  [ok  ] the blocked task is excluded, not failed: 32 remain admitted -- admitted 32
+  [ok  ] a SATISFIED declared requirement returns VALID, not blocked -- admitted 33, excluded {'INVALID_TASK': 0, 'BLOCKED_EXTERNAL': 0}; absent-means-blocked would empty this denominator
+  [ok  ] the requirement probe reads the environment it is given, not the live one -- present and absent variables resolve differently under the same probe
+  [ok  ] an unknown requirement kind fails closed (never silently 'met') -- an unrecognised key must block and say why, not read as satisfied
+
+HARNESS_FAILURE: run-level and fatal, never a fourth excludable state
+  [ok  ] classify_harness always returns a reason and never returns None -- state=HARNESS_FAILURE
+  [ok  ] a harness failure is NOT one of the excludable states -- EXCLUDABLE_STATES=('INVALID_TASK', 'BLOCKED_EXTERNAL'); making it excludable is the one change that would make this whole module manufacture survivorship bias while appearing to satisfy the item
+  [ok  ] excluded_counts() refuses to report a harness failure as an exclusion -- smuggling HARNESS_FAILURE into the exclusion list raises instead of counting
+  [ok  ] an unresolvable crate index is a HARNESS_FAILURE, not 33 INVALID_TASKs -- harness_failures=1 excluded={'INVALID_TASK': 0, 'BLOCKED_EXTERNAL': 0}; excluding all 33 would look like an empty-but-passing suite instead of an obvious refusal
+  [ok  ] an admitted fixture that fails to load becomes HARNESS_FAILURE, never a silent skip -- entries=32 of 33, harness_failures=1; dropping it here would reintroduce the bias one layer down
+
+immutability: computed once, consumed by every stage
+  [ok  ] the admitted list cannot be mutated after admit() returns -- admitted is a TUPLE view, so .append does not exist; an earlier revision returned the live list behind a _sealed flag, and appending to it silently grew the measured population after admission had been reported
+  [ok  ] the healthy digest is stable across two identical admissions -- sha256:e54e984fd34a735... == sha256:e54e984fd34a735...
+  [ok  ] a different admitted population yields a DIFFERENT digest -- healthy=sha256:e54e984fd34a735... broken=sha256:751f7b7495e927d...; two runs admitting different populations must not compare equal
+
+exit codes must not collide with the ones run_bench already uses
+  [ok  ] HARNESS_FAILURE=6 collides with no existing exit code -- existing={'EXIT_OK': 0, 'EXIT_LOAD_FAILED': 2, 'EXIT_ORACLE_REGRESSION': 3, 'EXIT_AGENT_FAILED': 4, 'EXIT_HARNESS_SELFCHECK': 5} proposed HARNESS_FAILURE=6
+  [ok  ] NO_VALID_TASKS collides with no existing exit code -- existing={'EXIT_OK': 0, 'EXIT_LOAD_FAILED': 2, 'EXIT_ORACLE_REGRESSION': 3, 'EXIT_AGENT_FAILED': 4, 'EXIT_HARNESS_SELFCHECK': 5} proposed NO_VALID_TASKS=7. NOTE: the design text proposed exit 3 for NO_VALID_TASKS, but 3 is already EXIT_ORACLE_REGRESSION -- a consumer could not tell 'the corpus is all broken' from 'the oracle regressed'.
+
+mutation checks: break admission, confirm the invariants catch it
+  [ok  ] M1 over-exclusion (a filter stuck on INVALID) is caught by the healthy case -- a filter that excluded everything would admit 0; the healthy assertion above is what distinguishes a working filter from one stuck on INVALID
+  [ok  ] M2 no-exclusion (classification is a no-op) is caught by the broken case -- an admission that never excludes would admit 33 here, and 33 would equal the discovered count -- the exact number that hides the bug
+  [ok  ] M3 a broken partition (a task in neither bucket) is refused -- admitted=32 excluded=0 discovered=33; assert_partition raises; as a warning it would be a comment
+  [ok  ] M4 HARNESS_FAILURE in the exclusion list is refused, not counted -- only the two excludable states may remove a task from the population
+  [ok  ] M5 coercing an empty measurement to 0.0 is the defect the None contract prevents -- an empty gate-check population must yield None, never 0.0; run_bench.py:2212-2214 still coerces, and per-task exclusion is what makes that reachable
+
+integration status (run_bench.py is owned by another agent)
+  [PEND] run_bench.py calls admission (render(), exit 6 / exit 7, selfcheck partition) -- main() does not import admission yet, so the refusal rungs cannot fire. Measured pre-hook: an empty population exits 2 (EXIT_LOAD_FAILED), not NO_VALID_TASKS=7. The staging used above already exercises the real loader and the real agent path, so admission itself is proven -- only the wiring is pending.
+
+========================================================================
+admission contract: 1 failed, 1 pending
+  FAIL: a healthy corpus runs end to end and invokes the agent once per task
+  PEND: run_bench.py calls admission (render(), exit 6 / exit 7, selfcheck partition)
+
+PENDING is not a pass. The hook in run_bench.py must land before the
+refusal rungs are proven; this file deliberately reports that gap instead
+of skipping silently. Add --require-integrated to CI to make it fatal.
+========================================================================

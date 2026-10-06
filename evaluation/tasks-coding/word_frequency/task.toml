@@ -1,0 +1,11 @@
+schema_version = 1
+kind = "coding-repair"
+task_id = "CR01-WORD-FREQUENCY"
+domain = "word_frequency"
+split = "DEVELOPMENT"
+title = "word frequency"
+prompt = "Repair word_frequency in solution.py using read/write tools. Count words case-insensitively after stripping leading/trailing comma, period, semicolon, colon, exclamation and question punctuation; ignore empty words."
+
+[fixture]
+crate = "wind-evaluation"
+oracle = "oracle.json"

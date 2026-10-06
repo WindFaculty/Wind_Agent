@@ -9,6 +9,28 @@ kết luận cũ cho thay đổi mới.
 
 Sáu tuyên bố sai trong bản audit `features` ngày 2026-09-26 đều có chung một nguyên nhân: chúng được **chuyển tiếp từ một sub-agent mà không mở file kiểm lại**. Không tuyên bố nào trong sáu đó sai vì đọc code kém — chúng sai vì tin một tóm tắt.
 
+## Đính chính P1.5, 2026-10-05
+
+Rút lại answer key thứ tư của Compaction trong `source-qa-v1`:
+`ContextLimits::available_input_tokens` là budget toàn request, không phải
+accessor giới hạn phần history mà câu hỏi yêu cầu. Đây là lỗi answer key do
+Codex đặt, không phải bằng chứng model trả lời sai.
+
+`evaluation/tasks/compaction/task.toml:38` đã khai `history_ceiling =
+"PackBudget::history_cap"`. `agent/context/wind-context/src/context_builder.rs:138`
+tính ceiling history riêng; nhánh DropOldestHistory truyền ceiling này vào
+`drop_oldest_units` ở `:159`; hàm `history_ceiling` đọc `pack.budget().history_cap()`
+ở `:249`. Accessor thực ở `agent/context/wind-context/src/pack/budget.rs:130`.
+Trong khi đó `budget/token_budget.rs:25` tính room toàn input.
+
+Lượt remediation `20261005T144241158260Z` ghi model trả lời đúng accessor
+`PackBudget::history_cap` nhưng bị key cũ chấm FAIL. Giữ artifact thô nguyên
+trạng; chỉ tạo bản đối chiếu offline riêng. Contract mới `source-qa-v2` sửa
+một key này, giữ nguyên prompt, các đáp án khác và population; bổ sung probe
+`context_pack::history_never_exceeds_its_declared_share` kiểm history không vượt
+share thực, cùng guard so key với `inputs.history_ceiling`. Không dùng đổi
+contract để promote baseline cũ.
+
 ## Quy tắc
 
 1. **Mỗi tuyên bố phải truy được về `file:line` đã thực sự mở đọc.** Không phải `file:line` mà sub-agent đưa cho bạn.

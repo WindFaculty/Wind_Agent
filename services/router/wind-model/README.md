@@ -15,6 +15,7 @@ storage (`rusqlite`) or credential material — provider adapters implement
 | IF YOU NEED TO CHANGE | Open |
 |---|---|
 | Canonical request / generation / budgets / timeouts | `src/domain/request.rs` |
+| Provenance do caller khai báo, truyền riêng khỏi protocol request (P3.4) | `src/domain/provenance.rs`, `src/application/gateway.rs`, `tests/p3_4_caller_provenance.rs` |
 | Canonical response / usage / finish reasons | `src/domain/response.rs` |
 | Canonical stream events | `src/domain/stream.rs` |
 | Provider error taxonomy | `src/domain/error.rs` |
@@ -37,6 +38,8 @@ storage (`rusqlite`) or credential material — provider adapters implement
 | Routing budget / loop prevention | `src/routing/budget.rs` |
 | Model access policy snapshot | `src/routing/access.rs` |
 | Per-instance health + circuit breaker | `src/routing/health.rs`, `src/routing/health/store.rs` |
+| Identity key format và confidence policy của model profile | `src/routing/model_profile/identity.rs` |
+| Mất telemetry, sink acknowledgement và tail eviction (P3) | `src/application/profile_instrumentation.rs`, `tests/p3_observability_completeness.rs` |
 | Retry backoff | `src/routing/backoff.rs` |
 | Stream assembler + commitment | `src/streaming/assembler.rs` |
 | Gateway pipeline (validate → resolve → gate → dispatch) | `src/application/gateway.rs` |

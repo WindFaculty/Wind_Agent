@@ -1,5 +1,139 @@
 # CURRENT_STATE — WindAgent V2
 
+<!-- P1-CURRENT:START -->
+## P1 — lượt Ling hiện tại, 2026-10-06
+
+Trạng thái **BLOCKED**, model `inclusionai/ling-3.1-flash` qua OpenRouter.
+Baseline accepted: **False**, median score: `None`.
+Phạm vi chỉ source identifier QA; Phase 1 tổng thể chưa hoàn tất dataset coding đại diện.
+Behavioral preflight: 31/31 VALID;
+đây là instrument evidence, không thay score của agent.
+Campaign dùng 1 worker và yêu cầu ba repeat cùng identity;
+raw/process receipt và refusal tại `evaluation/reports/p15/20261006T104904422050Z/p15-runtime-openrouter_inclusionai_ling-3.1-flash-summary.json`.
+Lượt tám worker trước đó bị rate limit và được giữ riêng, không gộp vào phép đo này.
+Provider diagnostic: `evidence/v2_execution/provider-p1-ling-after-rate-limit.json`.
+Hosted CI **WAIVED_BY_USER**; P0 giữ CLOSED_WITH_USER_CI_WAIVER và 11 failure đã đo.
+Tracking đầy đủ: `BASELINE.json.current_p1`, `evidence/v2_execution/p1/progress.json`.
+<!-- P1-CURRENT:END -->
+<!-- P0-CURRENT:START -->
+## P0 — ground truth hiện tại, 2026-10-06
+
+**Phép đo local đã hoàn tất; P0 CLOSED_WITH_USER_CI_WAIVER; hosted CI WAIVED_BY_USER.** SHA
+`212cf93c22d588a702970daed296443d19867dec`, worktree dirty được giữ nguyên WIP. Hash Rust/migration
+trước và sau lượt test khớp; snapshot ở `evidence/v2_execution/p0/initial-ground-truth.json`.
+Các mục lịch sử bên dưới không mô tả checkout hiện tại.
+Phạm vi hash là Rust và SQL; tài liệu, CI và Python tooling được cập nhật trong
+lượt này. Không claim toàn bộ byte của worktree đã đóng băng hoặc đã commit.
+
+- Quy mô: 314,406 LF physical lines,
+  1085 file Rust trong mười vùng source/test;
+  37 members, 20 capability.
+- SQLite: 16 migration / 39 domain tables / 46 indexes,
+  apply vào SQLite thật rồi đọc sqlite_master; không tính ledger schema_versions.
+- Workspace: **2931 pass / 11 fail / 18 ignored**,
+  294 header/result pairs; 257 binary
+  được đối chiếu compiler-artifact, all-features bao gồm system-gates, no-fail-fast,
+  test-threads=1. Exit 101; đây là phép đo đầy đủ, không phải acceptance xanh.
+- `wind-adapters` là subset của cùng run: **364 pass /
+  4 fail / 1 ignored**,
+  39 targets; không cộng lại vào workspace.
+- Primary partition: {'ENVIRONMENT': 0, 'CODE': 2, 'WIP': 0, 'UNKNOWN': 9}; mỗi failure có tên và dòng log trong
+  `evidence/v2_execution/p0/workspace-summary.json`. UNKNOWN giữ nguyên uncertainty.
+- P0.4: audit sáu subsystem có search scope, call path và giới hạn tại
+  `evidence/v2_execution/p0/absence-review.json`; PARTIAL mô tả capability,
+  không dùng zero symbol hits làm bằng chứng absence toàn repo.
+- Sandbox host: **AVAILABLE**; CI classifier giữ fail-closed và upload
+  log/JSON. Hosted CI **WAIVED_BY_USER**, chưa có artifact runner của patch này.
+  Quyết định người dùng: `evidence/v2_execution/p0/user-decision.json`; không claim CI pass.
+
+Tái sinh ba output: `python scripts/reconcile-p0-ground-truth.py` từ raw evidence;
+chuỗi lệnh đo lại ở `BASELINE.json.current_p0.reproduce`. ADR-022 là governance;
+log/JSON hỗ trợ không phải output canonical thứ tư. Không đổi kiến trúc hoặc P6.
+
+| Check | Trạng thái | Exit | Log |
+|---|---|---|---|
+| `p0-bench-tier-guard` | FINISHED | 0 | `evidence\v2_execution\checks\p0-bench-tier-guard.log` |
+| `p0-capability-coverage` | FINISHED | 0 | `evidence\v2_execution\checks\p0-capability-coverage.log` |
+| `p0-catalog` | FINISHED | 0 | `evidence\v2_execution\checks\p0-catalog.log` |
+| `p0-clippy` | FINISHED | 101 | `evidence\v2_execution\checks\p0-clippy.log` |
+| `p0-dependency` | FINISHED | 0 | `evidence\v2_execution\checks\p0-dependency.log` |
+| `p0-expected-targets` | FINISHED | 0 | `evidence\v2_execution\checks\p0-expected-targets.log` |
+| `p0-format-before` | FINISHED | 1 | `evidence\v2_execution\checks\p0-format-before.log` |
+| `p0-hosted-ci-access` | FINISHED | 0 | `evidence\v2_execution\checks\p0-hosted-ci-access.log` |
+| `p0-metadata` | FINISHED | 0 | `evidence\v2_execution\checks\p0-metadata.log` |
+| `p0-offline-smoke` | FINISHED | 0 | `evidence\v2_execution\checks\p0-offline-smoke.log` |
+| `p0-opencode-runner-guard` | FINISHED | 0 | `evidence\v2_execution\checks\p0-opencode-runner-guard.log` |
+| `p0-parallel-baseline-guard` | FINISHED | 0 | `evidence\v2_execution\checks\p0-parallel-baseline-guard.log` |
+| `p0-parity-guard` | FINISHED | 0 | `evidence\v2_execution\checks\p0-parity-guard.log` |
+| `p0-python-contracts` | LAUNCH_FAILED | 127 | `evidence\v2_execution\checks\p0-python-contracts.log` |
+| `p0-python-host` | FINISHED | 0 | `evidence\v2_execution\checks\p0-python-host.log` |
+| `p0-renderer` | FINISHED | 0 | `evidence\v2_execution\checks\p0-renderer.log` |
+| `p0-roadmap-gate` | FINISHED | 0 | `evidence\v2_execution\checks\p0-roadmap-gate.log` |
+| `p0-sandbox-classification` | FINISHED | 0 | `evidence\v2_execution\checks\p0-sandbox-classification.log` |
+| `p0-sandbox-classifier-guard` | FINISHED | 0 | `evidence\v2_execution\checks\p0-sandbox-classifier-guard.log` |
+| `p0-sandbox-host` | FINISHED | 0 | `evidence\v2_execution\checks\p0-sandbox-host.log` |
+| `p0-schema-counts` | FINISHED | 0 | `evidence\v2_execution\checks\p0-schema-counts.log` |
+| `p0-schema-drift` | FINISHED | 0 | `evidence\v2_execution\checks\p0-schema-drift.log` |
+| `p0-summary-guard-final` | FINISHED | 0 | `evidence\v2_execution\checks\p0-summary-guard-final.log` |
+| `p0-summary-guard` | FINISHED | 0 | `evidence\v2_execution\checks\p0-summary-guard.log` |
+| `p0-workspace-all-features-host` | FINISHED | 101 | `evidence\v2_execution\checks\p0-workspace-all-features-host.log` |
+<!-- P0-CURRENT:END -->
+## Lượt tiếp tục 2026-10-06
+
+Worker chỉ dùng OpenCode CLI `opencode/space-bunny-free`, root rà code và test.
+SQLite hiện tại **16 migrations / 39 domain tables / 46 indexes**; snapshot/hash
+ở `evidence/v2_execution/ground-truth.json`. Inventory ngày 2026-10-05 bên dưới
+là lịch sử, không phải schema hiện tại. Worktree vẫn dirty.
+
+P3.4 có optional caller provenance riêng khỏi provider request, durable trong
+cùng raw attempt row; 7 persistence tests gồm reopen, upgrade 15→16, duplicate
+PK và JSON sai pass. Caller production chưa truyền metadata; profile vẫn legacy.
+P5 có bounded tap trên ContextCorePort thật: 40 measurement, 14 adapter,
+5 runtime wiring và 2 collector unit tests pass. Failed mutation/hash thiếu giữ
+uncertainty; cursor không giữ task description hay observation payload.
+Token estimate chưa phải billing; chưa campaign tokens/solved-task hay A/B.
+
+OpenCode source-QA runner có 43 guard pass / 1 symlink skip; 19 parity checks pass.
+Một live kernel smoke solved, nhưng actual backend/physical attempts/verified
+cost UNKNOWN. Không claim coding parity hay baseline WindAgent từ smoke này.
+OpenRouter Space Bunny recheck vẫn HTTP 404; P1 baseline chưa được chấp nhận.
+P2/P4/P5 optimization phụ thuộc baseline; P6 vẫn thuộc USER.
+Lệnh, phạm vi và lỗi đã sửa nằm ở `evidence/v2_execution/execution-report.json`;
+không cộng các lần chạy trùng/partial thành tổng workspace.
+
+## Lượt thực thi 2026-10-05
+
+SHA/worktree và phương pháp đo hiện tại: `evidence/v2_execution/ground-truth.json`.
+Worktree **dirty**, gồm WIP có trước và patch của lượt này; không được đọc header
+“đã sạch” của snapshot lịch sử bên dưới làm hiện trạng.
+
+SQLite hiện có **15 migrations / 39 domain tables / 46 indexes**, đo bằng apply
+SQL vào SQLite và query sqlite_master. `BASELINE.json.persistence` đã reconcile,
+record 14/38/44 được giữ trong `historical_persistence`. Member=37, manifest=20;
+LOC có hash từng file và phạm vi riêng, không so trực tiếp với count cũ gồm spikes.
+
+Baseline năng lực agent **BLOCKED** vì OpenRouter model không có endpoint.
+Schema/catalog/architecture và các test measurement/harness có log riêng;
+full workspace, hosted CI, AUTO và parity chưa nghiệm thu.
+Xem `evidence/v2_execution/execution-report.json` để phân biệt pass, fail, timeout
+và NOT_RUN, không cộng những run partial vào một tổng workspace.
+
+Lượt `runtime-system-final` hoàn tất với **305 pass / 33 fail** trong sandbox
+mặc định. Log phân tách 26 lỗi có dấu hiệu môi trường (sandbox/FFmpeg) và
+7 lỗi delegation chưa xác định nguyên nhân. Lượt `runtime-host-affected` chạy lại
+8 target trên host Windows có **36 pass / 7 fail**; 7 fail vẫn thuộc delegation.
+Hai lượt có test trùng nhau, không cộng thành tổng. FFmpeg còn thiếu; source và
+gate Phase 6 được giữ nguyên. Runtime persistence facade có 4 test xanh, đối
+chiếu observed/persisted/SQLite row count trong fixture đã ngừng ghi.
+
+Dry-run P1.5 cuối (`checks/p15-openrouter-dry-frozen.log`) đã qua behavioral
+oracle preflight và ghi identity pin cho profile OpenRouter, workers=8,
+repeats=3. Đây là cấu hình của lần đo dự kiến, không phải 3 lần đo đã chạy:
+provider calls=0, agent score chưa có, baseline chưa được chấp nhận. Endpoint
+check lúc 23:52 giờ Việt Nam vẫn trả `endpoints=[]` và messages HTTP 404.
+
+## Snapshot lịch sử (không phải checkout hiện tại)
+
 **Đo tại:** `fd43bc0` (2026-10-03) · **Bổ sung:** `8de9241` (2026-10-04)
 **Worktree:** **đã sạch** — 18 file sửa được chốt ở `8de9241` (P0.9). Số dưới đây
 mô tả trạng thái đã commit, không phải worktree bẩn.
@@ -84,10 +218,11 @@ test result: 249        khớp chính xác, không thiếu target nào
 giết, không phải test bị cắt.
 
 Vậy **2.452 pass / 57 fail là số đầy đủ** cho 37 crate. Phân loại 57 fail ở
-[`FAILURE_TAXONOMY.md`](FAILURE_TAXONOMY.md): **56 truy được về môi trường**, chỉ
-**1 là lỗi code thật** (`chat.rs` 1.022 LOC vượt ngưỡng, chưa khai trong
+[`FAILURE_TAXONOMY.md`](FAILURE_TAXONOMY.md): **48 environment / 1 code / 7 WIP / 1 UNKNOWN** theo partition
+được audit; 7 WIP không được đếm thêm vào environment. Một lỗi code được ghi là (`chat.rs` 1.022 LOC vượt ngưỡng, chưa khai trong
 `architecture-debt.toml`). Thêm fail AppContainer của `wind-adapters` (cùng lớp
-S6) thì toàn bộ 58 fail là **57 môi trường + 1 code thật**.
+S6) thì 58 fail lịch sử có partition **49 environment / 1 code / 7 WIP / 1 UNKNOWN**;
+không gộp WIP hoặc UNKNOWN thành lỗi môi trường.
 
 **Còn thiếu — ĐÃ ĐÓNG 2026-10-03.** `wind-adapters` (28.404 LOC, crate lớn nhất)
 đã có **lần chạy hoàn tất đầu tiên**:

@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "task_id": "CR01-SIGNED-ROUND",
+  "oracle_kind": "coding_repair",
+  "function_name": "signed_round",
+  "seed_sha256": "4c200fc32fdc546e5b2ddcfc1e8a642105d8161b1fc5df7da2fac2dab58edfa7",
+  "reference_source": "def signed_round(value):\n    return int(value+0.5) if value>=0 else int(value-0.5)\n",
+  "cases": [
+    {
+      "args": [
+        0.0
+      ],
+      "expected": 0
+    },
+    {
+      "args": [
+        0.5
+      ],
+      "expected": 1
+    },
+    {
+      "args": [
+        -0.5
+      ],
+      "expected": -1
+    },
+    {
+      "args": [
+        2.5
+      ],
+      "expected": 3
+    },
+    {
+      "args": [
+        -2.5
+      ],
+      "expected": -3
+    },
+    {
+      "args": [
+        3.2
+      ],
+      "expected": 3
+    }
+  ]
+}

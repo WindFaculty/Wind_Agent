@@ -80,6 +80,7 @@ fn row(
         cost_usd: None,
         cost_source: None,
         recorded_at_ms,
+        caller_provenance: None,
     }
 }
 

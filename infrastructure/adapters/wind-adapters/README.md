@@ -23,6 +23,8 @@ boundaries: `Core decides validity, adapter guarantees atomicity`.
 | Events: append + replay reads | `src/persistence/events/event.rs` |
 | Command idempotency ledger | `src/persistence/events/idempotency.rs` |
 | Model requests: dispatch / completion / terminal | `src/persistence/model/request.rs` |
+| Durable raw attempt và caller provenance (P3.1/P3.4) | `src/persistence/model/attempt.rs`, `tests/p3_caller_provenance_store.rs`, `migrations/sqlite/0016_model_attempt_caller_provenance.sql` |
+| Context measurement tap có giới hạn, không thay retrieval (P5) | `src/agent/context_measurement.rs`, `src/agent/context.rs`, `tests/p5_context_observability.rs` |
 | Model usage records + aggregates | `src/persistence/model/usage.rs` |
 | Normalized model tool calls | `src/persistence/model/tool_call.rs` |
 | Tool operations | `src/persistence/tooling/operation.rs` |

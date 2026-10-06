@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "task_id": "CR01-SNAKE-CASE",
+  "oracle_kind": "coding_repair",
+  "function_name": "snake_case",
+  "seed_sha256": "e5b52442e556ae0c4555c905e9aa73de593dc634bae5bdf06e6f3815c3515f37",
+  "reference_source": "def snake_case(text):\n    words=''.join(c.lower() if c.isalnum() else ' ' for c in text).split()\n    return '_'.join(words)\n",
+  "cases": [
+    {
+      "args": [
+        ""
+      ],
+      "expected": ""
+    },
+    {
+      "args": [
+        "Hello World"
+      ],
+      "expected": "hello_world"
+    },
+    {
+      "args": [
+        "a---b"
+      ],
+      "expected": "a_b"
+    },
+    {
+      "args": [
+        " _ A _ "
+      ],
+      "expected": "a"
+    },
+    {
+      "args": [
+        "x2/y3"
+      ],
+      "expected": "x2_y3"
+    },
+    {
+      "args": [
+        "!!!"
+      ],
+      "expected": ""
+    }
+  ]
+}

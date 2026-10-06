@@ -95,6 +95,13 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0015_model_request_attempts",
         sql: include_str!("../../../../../migrations/sqlite/0015_model_request_attempts.sql"),
     },
+    Migration {
+        version: 16,
+        name: "0016_model_attempt_caller_provenance",
+        sql: include_str!(
+            "../../../../../migrations/sqlite/0016_model_attempt_caller_provenance.sql"
+        ),
+    },
 ];
 
 pub fn latest_version() -> u32 {

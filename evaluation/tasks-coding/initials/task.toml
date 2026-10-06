@@ -1,0 +1,11 @@
+schema_version = 1
+kind = "coding-repair"
+task_id = "CR01-INITIALS"
+domain = "initials"
+split = "DEVELOPMENT"
+title = "initials"
+prompt = "Repair initials in solution.py using read/write tools. Return uppercased first characters of whitespace-separated words."
+
+[fixture]
+crate = "wind-evaluation"
+oracle = "oracle.json"

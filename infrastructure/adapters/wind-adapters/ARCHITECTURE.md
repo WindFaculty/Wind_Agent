@@ -49,6 +49,18 @@ Business validity always comes from the capability's state machine.
 
 ## Dependency position
 
+P3.4 lưu caller provenance vào một cột JSON nullable của raw model attempt,
+chung transaction và khóa `(request_id, request_attempt)` với các fact khác.
+Migration 0016 chỉ thêm cột; row cũ đọc NULL. JSON sai hoặc schema không hợp lệ
+là lỗi đọc, không bị xóa dấu vết thành absent. Profile replay vẫn là legacy.
+
+P5 gắn `ContextMeasurementTap` vào `ContextCorePort::build`; runtime giữ cùng
+collector và expose snapshot chỉ đọc. Tap đọc read model đã có, giữ tail/cursor
+có giới hạn và đếm eviction. Sample không giữ prompt/evidence/tool payload;
+cursor nội bộ chỉ giữ path/hash để đo churn. Token là estimate của context engine,
+không phải billing; observation proxy không chứng minh physical read. Pack churn,
+useful attribution và refresh milliseconds vẫn UNKNOWN. Chưa có A/B optimization.
+
 ```text
 core capabilities ──► ports (P04/P12/P13 inversion)
         ▲

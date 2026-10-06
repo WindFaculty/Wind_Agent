@@ -1,0 +1,11 @@
+schema_version = 1
+kind = "coding-repair"
+task_id = "CR01-SNAKE-CASE"
+domain = "snake_case"
+split = "DEVELOPMENT"
+title = "snake case"
+prompt = "Repair snake_case in solution.py using read/write tools. Normalize delimiter-separated text to lowercase alphanumeric words joined by one underscore; trim separators."
+
+[fixture]
+crate = "wind-evaluation"
+oracle = "oracle.json"

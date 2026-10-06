@@ -1,0 +1,11 @@
+schema_version = 1
+kind = "coding-repair"
+task_id = "CR01-RANGE-MERGE"
+domain = "range_merge"
+split = "DEVELOPMENT"
+title = "range merge"
+prompt = "Repair range_merge in solution.py using read/write tools. Sort and merge closed intervals, including touching endpoints; return list pairs."
+
+[fixture]
+crate = "wind-evaluation"
+oracle = "oracle.json"

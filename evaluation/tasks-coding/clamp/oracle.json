@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "task_id": "CR01-CLAMP",
+  "oracle_kind": "coding_repair",
+  "function_name": "clamp",
+  "seed_sha256": "aa197a6763924b30d70b3cebe86ab835a8ba2157afd631743d930d3042977126",
+  "reference_source": "def clamp(value, low, high):\n    return max(low, min(value, high))\n",
+  "cases": [
+    {
+      "args": [
+        -3,
+        0,
+        5
+      ],
+      "expected": 0
+    },
+    {
+      "args": [
+        8,
+        0,
+        5
+      ],
+      "expected": 5
+    },
+    {
+      "args": [
+        0,
+        0,
+        5
+      ],
+      "expected": 0
+    },
+    {
+      "args": [
+        5,
+        0,
+        5
+      ],
+      "expected": 5
+    },
+    {
+      "args": [
+        2,
+        0,
+        5
+      ],
+      "expected": 2
+    },
+    {
+      "args": [
+        -9,
+        -5,
+        -1
+      ],
+      "expected": -5
+    }
+  ]
+}

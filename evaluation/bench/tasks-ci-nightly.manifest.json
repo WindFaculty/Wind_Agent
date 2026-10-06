@@ -1,0 +1,290 @@
+{
+  "what_this_is": "A --tasks-dir view for one CI tier. Byte-identical copies; the committed corpus is still evaluation/tasks/.",
+  "generated_by": "evaluation/bench/ci_tiers.py",
+  "tier": "nightly",
+  "tier_declaration": {
+    "tier": "nightly",
+    "trigger": "schedule (cron, offline)",
+    "tasks": null,
+    "task_selection": "all VALID fixtures",
+    "splits_allowed": [
+      "DEVELOPMENT",
+      "REGRESSION",
+      "HOLDOUT"
+    ],
+    "budget": {
+      "min_tasks": 30,
+      "max_tasks": 100,
+      "wall_time_cap_s": 7200.0,
+      "budget_per_task_usd": null,
+      "repeats": 1
+    },
+    "requires_credentials": false,
+    "credential_env": null,
+    "runs_agent": false,
+    "tasks_dir": "evaluation/bench/tasks-ci-nightly",
+    "arm": null,
+    "mode": null,
+    "outcome_gate": "advisory",
+    "coverage_target": "",
+    "note": "The whole VALID corpus, currently 31 fixtures, within the 30-100 window. Offline instrument regression only; agent quality remains unmeasured. No paid arm is attached to this tier."
+  },
+  "resolved_task_count": 31,
+  "split_counts": {
+    "DEVELOPMENT": 15,
+    "REGRESSION": 9,
+    "HOLDOUT": 7
+  },
+  "cap_reason": "corpus has 31 VALID fixture(s) in ['DEVELOPMENT', 'REGRESSION', 'HOLDOUT']; the tier's max_tasks is 100, so the window is capped at the corpus. This is reported, not hidden: widening min_tasks to make the window look met would be a fabricated measurement.",
+  "credential_state": "NOT_REQUIRED",
+  "fixtures": [
+    {
+      "domain": "adapter",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:886baf522e3051ffd7e03e4b0fefe8a69f525e63716ab995bc3fd974eb61ea1d",
+        "task.toml": "sha256:7a4821d27aef26b00ee2b3d94ab4dfa31a9a9c417d5b07dcd2c2d60922b353c6"
+      }
+    },
+    {
+      "domain": "arbitration",
+      "split": "REGRESSION",
+      "files": {
+        "oracle.json": "sha256:1919c0e65e9ef82fe611d3ccb8bc97b72b93b5ab81332790d045d4fa6df98917",
+        "task.toml": "sha256:cc3e7f75347bd818c48e88891dadd0558fc4b2ef414aab26bac44976c7ff1eb7"
+      }
+    },
+    {
+      "domain": "browser",
+      "split": "REGRESSION",
+      "files": {
+        "oracle.json": "sha256:6cb978dad8f3c38ec7d02ad2effa4a9b1274f09e6ee8b79f87190764b3ca38b4",
+        "task.toml": "sha256:c804df7732e4a41aa50597bea1094a3044f0664ddd65e7ecff95678e6df1158e"
+      }
+    },
+    {
+      "domain": "capture",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:ffce3138a5dcb5edd8385051b8775ccd8b6ccb0ce8b0ac88c9826b1f4f6bccf3",
+        "task.toml": "sha256:dd7ecbadef18e07d9b6ad06401d2cf4c7001209617ef4aa00cd56e6aac85ad21"
+      }
+    },
+    {
+      "domain": "cli",
+      "split": "REGRESSION",
+      "files": {
+        "oracle.json": "sha256:818479f3d1f0897a6f3ddb7ca35d8896185a1e26a5ea1727c98473680dbed35b",
+        "task.toml": "sha256:82d0fdc40210b6191cbfa6e5bb17b8b53c359a98df2c826a815fbf7dfdc5f106"
+      }
+    },
+    {
+      "domain": "compaction",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:b6b4298ab44b29cc2058a2c3e6ee28ab7dbc7e776b1ba992982e55be2c75caa0",
+        "task.toml": "sha256:d4d9a0b78f0cb94f4ef65ae01b2eebaf1be4b543b38f3974d2ec2261240888e0"
+      }
+    },
+    {
+      "domain": "desktop",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:604f19fdc1669c03de773e162b837e804d282b2893f7d2f999abf48dc0b06a37",
+        "task.toml": "sha256:b7ce222692c56d6ed018b7702f0e5a8be27b63dbe59c8c3b870c6ade64451642"
+      }
+    },
+    {
+      "domain": "evolution",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:69759b305db2107844e7b8328ba2ec1e8cfe39b239a866153dcc5930fc303bbd",
+        "task.toml": "sha256:e9dc0a29956f8298a6359ffc6e9c966ac367f7ee7843adddd818e61f1cd665ac"
+      }
+    },
+    {
+      "domain": "host",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:e46788ec4e385fbe0b7035c6fb9ff2e2a89c3473ab4baf5540fa798c43d43581",
+        "task.toml": "sha256:69ce3ad854d4f745af179c013109800761a57267b357c8bc242ab86fe1f947f3"
+      }
+    },
+    {
+      "domain": "isolation",
+      "split": "HOLDOUT",
+      "files": {
+        "oracle.json": "sha256:029432742aabd0255a9c22d457e8b52bc16a295fe1ccc079371786fac58fd203",
+        "task.toml": "sha256:34924a780f2261e239c2526ca722543a9e1bfb05650b419e9993f5ca1c76e522"
+      }
+    },
+    {
+      "domain": "kernel",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:612a0b3d0f297ffa78d833bd5aebf2ad76f217c719529ad3b786b701a38fe48e",
+        "task.toml": "sha256:e18de7f8f60e6b54a740e673038111bd1775db61b6e2f13299fffac029270a31"
+      }
+    },
+    {
+      "domain": "lease",
+      "split": "HOLDOUT",
+      "files": {
+        "oracle.json": "sha256:12e24317ba96e95aa8b8f12945702d85f8aa475a2ebeed93d7617acdaacd0d20",
+        "task.toml": "sha256:0ca463e66ca6c5fcd7f34ccc770f20656b942cfbbfa81ae82bda6e75050d4c80"
+      }
+    },
+    {
+      "domain": "mcp",
+      "split": "REGRESSION",
+      "files": {
+        "oracle.json": "sha256:6d9dfecb854b89e2425cb1e3bfca0f3013264d28eae14356d6e147c722a74220",
+        "task.toml": "sha256:615dbbbf097feebc5f76efa3bc3d5772d4248c676828a21facebf55c60ebe64f"
+      }
+    },
+    {
+      "domain": "memory",
+      "split": "HOLDOUT",
+      "files": {
+        "oracle.json": "sha256:f8e602f44dfd857b7b7750e27079253848bca91ada96b54cb6677729f290d586",
+        "task.toml": "sha256:07faf6e7bd533ee40472daada8a43aeb378c4b7fd190c53ee0aa264bb0b34a8a"
+      }
+    },
+    {
+      "domain": "model",
+      "split": "HOLDOUT",
+      "files": {
+        "oracle.json": "sha256:9ae1203ffa8db7575bc6d5a2c91957f21727aec7c94c3bdad556af37a593f6d8",
+        "task.toml": "sha256:efa7dec10522ea236f4c673b9ae7b4b222563288b485fd93b100efd3ed7d2b1b"
+      }
+    },
+    {
+      "domain": "protocol",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:0b38fd3d6e2ea1422cd3e47f16878420c8f217a05765830b359149376bbf1a4e",
+        "task.toml": "sha256:83e76a25fbe1d79ed396e6030c2acde205f4f4df7964806788925b8d1bc3d3fa"
+      }
+    },
+    {
+      "domain": "research",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:0b77a0b9aa547464f563e72019623be272728d6ce9d85662ae525ed866a3efa1",
+        "task.toml": "sha256:2fd31421e494a4908b0ec40c8502aa692db7310c9d33beec6f8166ef8314b357"
+      }
+    },
+    {
+      "domain": "restore",
+      "split": "REGRESSION",
+      "files": {
+        "oracle.json": "sha256:9cf1ef978693734c57f60edc989d0fc037238b237eee116049f2d6bb5290e7b7",
+        "task.toml": "sha256:1092c64dc4b67bd0bf7cdab0bab590fe7450e58e5cf7b28691e91316248f6410"
+      }
+    },
+    {
+      "domain": "router",
+      "split": "REGRESSION",
+      "files": {
+        "oracle.json": "sha256:537023b2df69de58ba3c8ef7325ba1eba9e93612ed2d9a26dcf8be654578a0f9",
+        "task.toml": "sha256:c4658e7e52f34616e3e76686f66bcf43584ad5f08c5f3c61ce4d5c2ed1a06e9e"
+      }
+    },
+    {
+      "domain": "sandbox",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:123f36ca43049364ef6ab13b9bebf3568921dfb5aa542534533ff0c45b72dd36",
+        "task.toml": "sha256:76a2f579c9846882119d9e842696a9f5f1c10b816d2d2d69123513d7fe52e264"
+      }
+    },
+    {
+      "domain": "sdk",
+      "split": "HOLDOUT",
+      "files": {
+        "oracle.json": "sha256:7f575025b4665f54bda6210719405ce803033b43647cb83bd2736bc456b87f72",
+        "task.toml": "sha256:3e3d198b2ce744dd778049cd00be773e62c569fab092a8b06ef9748e49922154"
+      }
+    },
+    {
+      "domain": "security",
+      "split": "REGRESSION",
+      "files": {
+        "oracle.json": "sha256:aa347357e80b52a9cbe0f0120f599a4037ae7d901f10efeade11fbe2af98c5e2",
+        "task.toml": "sha256:a6d9312747e414ec88a9ae783fdf26a932e3cdc77a4f4421c49f31e7e277c6bd"
+      }
+    },
+    {
+      "domain": "session",
+      "split": "HOLDOUT",
+      "files": {
+        "oracle.json": "sha256:30707e2c5c29336288e6f2591c4bcf1605167c6bbfdad505243e4e036f36873d",
+        "task.toml": "sha256:f11cd3d8ef05990113f1a7eda6930e49c3753a4eab3561da746c215f8153c3d9"
+      }
+    },
+    {
+      "domain": "skills",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:72b726e8f8e6ab0838b0a805731e8e51e429756db43adfa5178f944a2910e073",
+        "task.toml": "sha256:82f75fe16e5a629db899be490dd0688995e8aeb4b733f1182b526674a9019432"
+      }
+    },
+    {
+      "domain": "soak",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:46e09938150b87f27621454170bd68e5e0082661a0e950236dbd57add4f09257",
+        "task.toml": "sha256:d4bc4cdb004501ca4a3108b35efde61dc0141afd6f5cc270e3d56d981a8f3abf"
+      }
+    },
+    {
+      "domain": "storage",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:3146d832ef9c02e0fef07a50b632aa14fd1a390086f769b3c1c7e532a740b7b3",
+        "task.toml": "sha256:3d9f6ee0057719662f6e8826b8e45622a59afe16c6a805e2157440b64beb446c"
+      }
+    },
+    {
+      "domain": "tooling",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:52b2da6859cc6fc88d4c1c728a75f745194fe0693a157c21268054c978274e0c",
+        "task.toml": "sha256:2d7ea059caff2c5d58f783751335a859b07b62c3ed1b8fb043e90ee141673bab"
+      }
+    },
+    {
+      "domain": "unity",
+      "split": "HOLDOUT",
+      "files": {
+        "oracle.json": "sha256:7f8895872c4658636e0ac40ec20efad2c7722a36a3e323c119bab578ae71b389",
+        "task.toml": "sha256:1dc4699b173d9d69cb64dfc2735369cce3b20551746cdccd74b99f1f9a9c19f2"
+      }
+    },
+    {
+      "domain": "unreal",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:f955cad8c6518bc82ff2224a006d6a3088496bb651e30f2ec982f506e5a7ab1f",
+        "task.toml": "sha256:da72f972e93f644746d4d0d0362979a882185b20e38c1589417d80b7df0e6859"
+      }
+    },
+    {
+      "domain": "upgrade",
+      "split": "REGRESSION",
+      "files": {
+        "oracle.json": "sha256:e22c3802b61448a69be7e03fbf6d6b9f535f981f996eeb50c00524f9e208e461",
+        "task.toml": "sha256:80bb73c9f301fe348c20c103aa87de2f9e6ac11e22a10f8054242cfcf8f3c8c7"
+      }
+    },
+    {
+      "domain": "workspace",
+      "split": "REGRESSION",
+      "files": {
+        "oracle.json": "sha256:d5a173e482995d6a8da071eedab9bbe2a6ccdee161fdd5c932ec233cf633bc63",
+        "task.toml": "sha256:0769ac2554e37f5382ebc62a2c04d0af55fda127ba29202b69a5e0af4f368f6c"
+      }
+    }
+  ]
+}

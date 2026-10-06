@@ -1,5 +1,7 @@
 # G04 tool runtime limits. Consumed by wind-runtime (`ToolingConfig`).
 # Sandbox profiles: read-only | workspace-write | network-restricted | full-access.
+# Optional `read_only = true` hides and rejects all mutation, process and network
+# tools, including forged calls and approval resumes. Default is false.
 
 default_sandbox_profile = "workspace-write"
 process_sandbox_profile = "workspace-write"

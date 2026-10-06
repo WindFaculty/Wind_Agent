@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "task_id": "CR01-PARSE-BOOLEAN",
+  "oracle_kind": "coding_repair",
+  "function_name": "parse_boolean",
+  "seed_sha256": "dc5a877214cae9a49883e80ba86dea7dcfe51d8135d0ebb94b791495959952c1",
+  "reference_source": "def parse_boolean(text):\n    return {'true':True,'yes':True,'1':True,'false':False,'no':False,'0':False}.get(text.strip().lower())\n",
+  "cases": [
+    {
+      "args": [
+        " TRUE "
+      ],
+      "expected": true
+    },
+    {
+      "args": [
+        "No"
+      ],
+      "expected": false
+    },
+    {
+      "args": [
+        "yes"
+      ],
+      "expected": true
+    },
+    {
+      "args": [
+        "0"
+      ],
+      "expected": false
+    },
+    {
+      "args": [
+        "maybe"
+      ],
+      "expected": null
+    },
+    {
+      "args": [
+        ""
+      ],
+      "expected": null
+    }
+  ]
+}

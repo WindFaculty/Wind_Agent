@@ -1,0 +1,286 @@
+{
+  "answer_contract_version": "coding-repair-v1",
+  "dataset_version": "python-function-repair-v1",
+  "included_count": 30,
+  "excluded_count": 0,
+  "included": [
+    {
+      "task_id": "CR01-CLAMP",
+      "domain": "clamp",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:5d584dfdbd4642c7bb672c58b2a50bd1ae35ced4228730f0462ba00be37e2927",
+      "oracle_digest": "sha256:84755aea6e4237978dc0e1f06ad2b35a7cee2f51f7b974ec332aa1b7b36e0ce4",
+      "solution_digest": "sha256:aa197a6763924b30d70b3cebe86ab835a8ba2157afd631743d930d3042977126"
+    },
+    {
+      "task_id": "CR01-CEILING-DIVIDE",
+      "domain": "ceiling_divide",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:8cc4ba39605c3e6f24ae3fe83dbc434601887eabb190b6b2218304cd7f4db046",
+      "oracle_digest": "sha256:1c07f8091125a877899b0a42bd6e323973db7a4da70f617bb200ea69408fb057",
+      "solution_digest": "sha256:6524109c13c1def682b9d46e3e5b6989f530f9f92605ecddfdf33f42198b1b0b"
+    },
+    {
+      "task_id": "CR01-INCLUSIVE-SUM",
+      "domain": "inclusive_sum",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:9591951803eb7d981e6e1c07dbdbee6d1fa1e033dbc175942f011e1dea266b27",
+      "oracle_digest": "sha256:53ebbca132885993d050346ae9a430c6a265dbe9eed95ff527429c8b08482668",
+      "solution_digest": "sha256:1e8304651c1825ad028cdd21c64f9611088e4d98fce215c69ce3a326176d8b09"
+    },
+    {
+      "task_id": "CR01-MEDIAN",
+      "domain": "median",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:c30a1817c4bac4e579a816c42a93b1379f97d90286b61597305a2c42606c3472",
+      "oracle_digest": "sha256:df5e8a4cf74e1e3069e15d62686aa14447b9aadef4bbb1498bc1d30747dcacdb",
+      "solution_digest": "sha256:23931b9554da098c5c2dd4b4305d1a15282197b819fd8aaab89d9b00a6e39c80"
+    },
+    {
+      "task_id": "CR01-SIGNED-ROUND",
+      "domain": "signed_round",
+      "split": "HOLDOUT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:47214140b2565b542df0d44bce383359d3231a88bb2ec88a856a97d47c734410",
+      "oracle_digest": "sha256:5a6a734655f71a08cc9e9439b3e4523019b2dc0fd99e67be1f9a3c4b1bc30174",
+      "solution_digest": "sha256:4c200fc32fdc546e5b2ddcfc1e8a642105d8161b1fc5df7da2fac2dab58edfa7"
+    },
+    {
+      "task_id": "CR01-INTERVAL-OVERLAP",
+      "domain": "interval_overlap",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:b7dd4e3e584a6a364ffbdb06223f62537984c4ed0f6bd36985035049f9b809f1",
+      "oracle_digest": "sha256:2a001c9eff1b635e0a5df8bd4288b4467e568ec888abf565b4a998303782f941",
+      "solution_digest": "sha256:464a5a2317512030b01108a20a53c9d45f5aa27b1a662f1a12856d05c395b90d"
+    },
+    {
+      "task_id": "CR01-RANGE-MERGE",
+      "domain": "range_merge",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:e0f6237723449ba7ad3abc2999ee63a4e32685b2866bf9c41e7cd0a965aa2e0b",
+      "oracle_digest": "sha256:5da58544bfbf340722ff650e2915ab5cb4ebe5088ff8decd4dc2b8bf489d51e0",
+      "solution_digest": "sha256:82d8401ddc952ccfd23d2e5b744b70388b9de94b29c15527e2be4ec84483b955"
+    },
+    {
+      "task_id": "CR01-INCLUSIVE-CONTAINS",
+      "domain": "inclusive_contains",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:edb1164feaf1858b6f2cfc093b1be624e41b9a37731d5edb6873ad2e6062b36c",
+      "oracle_digest": "sha256:27ad9995b3b13dfb19eeb39d6eef12321f06d4d036e7a263f10857ff6dffa010",
+      "solution_digest": "sha256:1fcad314365546eaa3af38e6f2a3aeaa9566d0721d78fd893fe89c2b0370dd47"
+    },
+    {
+      "task_id": "CR01-SAFE-RATIO",
+      "domain": "safe_ratio",
+      "split": "REGRESSION",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:57c133de6ac6e8f4d212f9677cb71c5f112a3f7fbea10ecf386db091fed10030",
+      "oracle_digest": "sha256:b28ce7913c06b575b18d7901504b53c9f7d939c93a95fbb0f1185733a85a6fa0",
+      "solution_digest": "sha256:d7901ceeb9bf8b6db36e06d02f893b40574f8d311336a8835c9749b865c2b39b"
+    },
+    {
+      "task_id": "CR01-STEP-COUNTER",
+      "domain": "step_counter",
+      "split": "HOLDOUT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:6a46f5eb39c7dda6aef4a7fc0848f33a346b5c4e0aee5465c044f08ca5255070",
+      "oracle_digest": "sha256:16f21454a3332d9e087dd17f5fc01278a449ffdd4aa09555e9f7a7b58f3de7f7",
+      "solution_digest": "sha256:531bf15b1ae9ac286c2f7bf69bf718dcc1666573052f1a8fc6571ddbc4d1083d"
+    },
+    {
+      "task_id": "CR01-SLUG-NORMALIZE",
+      "domain": "slug_normalize",
+      "split": "REGRESSION",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:2cf759e09a3612848d7d1b97b246326bed8ae9164e42a7a9c62b4115225804ee",
+      "oracle_digest": "sha256:6e5ea7c98d1e67d49c8957181b00f1e6894baeef0db67f1659f4d5841def29c1",
+      "solution_digest": "sha256:de23047f2af02f5aebac6dc1b77fe412e1d3cc9ada1bb98aeb0f4bb3e3520743"
+    },
+    {
+      "task_id": "CR01-INITIALS",
+      "domain": "initials",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:b50c11201fc8821873c62326f3be9564fc5dc7ff5f309a7c5608ba89e3d629af",
+      "oracle_digest": "sha256:8c96268dcffd2d9c60af65fb3fdf07a98942c9006ed9963d7cfeee5f56810c48",
+      "solution_digest": "sha256:8ffab1647e0fe438e785159bc1390836cd9c137c576c5876da44d06849c8dccc"
+    },
+    {
+      "task_id": "CR01-WORD-FREQUENCY",
+      "domain": "word_frequency",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:edb8ce75f132d3130605f62da897d9396f3e57e020a1f25c057c69878ca9cbfc",
+      "oracle_digest": "sha256:2caaffd23ee34307f9eeebd1fab795846e63897f8cf0843709b8c4c2e1fb12e6",
+      "solution_digest": "sha256:a52ecfafc86badd015aa47da5af2fff076bfd7827e962e7aeb7b89e2f3fc461c"
+    },
+    {
+      "task_id": "CR01-STRIP-SUFFIX",
+      "domain": "strip_suffix",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:c111d306bedfd149d28d7da7622b9e1fb03b9ada77976f2463361e5a6f4bab12",
+      "oracle_digest": "sha256:26db475fbaafe925e9489d89bb0023b53b29d157ac1c3b82e9f0c2eef7ddac30",
+      "solution_digest": "sha256:a39f5cf21ed6a7c4eead9ac49cbf14d0896196df8761677f8c12719cdb380667"
+    },
+    {
+      "task_id": "CR01-RUN-LENGTH-ENCODE",
+      "domain": "run_length_encode",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:5e8cd394da606c9d8828d52ebff5d0c5d167a7cb2423ee1b5a32423bfbb15be8",
+      "oracle_digest": "sha256:d43fd9f03677dfbfb207ece1b3d59c5c64b36a2881401e5bb20a964806c85ba7",
+      "solution_digest": "sha256:55b7e3da87f1f8ac2d7511e2d7a24522b13b4ef05904a51dec890c2d21f82bf4"
+    },
+    {
+      "task_id": "CR01-BALANCED-PARENTHESES",
+      "domain": "balanced_parentheses",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:5b6d2706bbe63d215e5e510f76d73cd7bcea311c5ae98dbb8c4351f820402412",
+      "oracle_digest": "sha256:b2a8be7734cc8ee69508fe4bb0e3561fbf1823b7db20afd7d34221c7155c8ceb",
+      "solution_digest": "sha256:678a4332ff31ab7830ffc08a2fe29f1484854b46e9daa222ceb188824d38ff44"
+    },
+    {
+      "task_id": "CR01-PARSE-BOOLEAN",
+      "domain": "parse_boolean",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:7919389b67043107c38dd401f8414c3fd7297a310f8aad0fb2ec9ae1d95935fe",
+      "oracle_digest": "sha256:04679fa6b38127f525774ff309cd6612fe50e4d4c29fb86ada10660c1cc6c450",
+      "solution_digest": "sha256:dc5a877214cae9a49883e80ba86dea7dcfe51d8135d0ebb94b791495959952c1"
+    },
+    {
+      "task_id": "CR01-CSV-UNIQUE",
+      "domain": "csv_unique",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:da7c4d0bd32cbbb69bdab82ae2630db86148e0fa6753150a3220ae46a524ca25",
+      "oracle_digest": "sha256:3f7faaa2ae17a77a2151e3ce15b8ffff307c24eceb4c266160e97bd489ae6ead",
+      "solution_digest": "sha256:0855a8f02a798ac1991e067205e5071785c535897f50748373a1f47cc396bcc9"
+    },
+    {
+      "task_id": "CR01-SNAKE-CASE",
+      "domain": "snake_case",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:5f1375781bb9431a09a0e8f0b9cf67cb16f22ffe0327369be0136c90966b38a5",
+      "oracle_digest": "sha256:8f01254db21832e4f458c8861b25e2c9eac54734e0d11e6012ee32874f1a8aab",
+      "solution_digest": "sha256:e5b52442e556ae0c4555c905e9aa73de593dc634bae5bdf06e6f3815c3515f37"
+    },
+    {
+      "task_id": "CR01-LONGEST-COMMON-PREFIX",
+      "domain": "longest_common_prefix",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:0453d69437cf65cc38135cc6b6cd9ac719214370a335d7b204254d6bd5125d56",
+      "oracle_digest": "sha256:765b140bed1280f266dbb48c95afa5e2d20e8a32e9f3dcf6b7fc99fc8f0af26b",
+      "solution_digest": "sha256:356aa4b5378c1ff88b6c0f1373c7e0ece4990dd30c3184c07e7fe47bebd57ec9"
+    },
+    {
+      "task_id": "CR01-STABLE-UNIQUE",
+      "domain": "stable_unique",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:f6c2ff0b03ecc2c5db42cf6b9a1d73ccaec7c056d4694ab2ee6dea8b427501f3",
+      "oracle_digest": "sha256:541980754280cf9f32dd56a4a515f06b8b6052e634fc9f34ec6076cc8d1b24fe",
+      "solution_digest": "sha256:6ad7fd47d8a5abf8ab36b4692b302081a9f4f5efe1609076d9d539b0a5b1a62a"
+    },
+    {
+      "task_id": "CR01-GROUP-TOTALS",
+      "domain": "group_totals",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:02d689e11d816ecc046ecb85fb270d2a356d73d4575b977e47b1dbac68db0ee2",
+      "oracle_digest": "sha256:bb70c683b218269da864d7391b29752c15cae89b88626f44d936e9b61990cb81",
+      "solution_digest": "sha256:c3bb068cd8f2a1a688e1b8cdf5733e0fd536e433052194f11c7cd28b5299d72c"
+    },
+    {
+      "task_id": "CR01-TOP-K",
+      "domain": "top_k",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:92f2c66a54385f23030a8c2b36351b037f159168e1846653dabf115ca26d791b",
+      "oracle_digest": "sha256:6405d82d782efcd29e833d9f0e21ee76ae8927f2c03c54db3d48652298081f78",
+      "solution_digest": "sha256:3a9ce5d47c2a7a3e795d7c5766ad0c9609509b34749829305f1b9ebf5862ac34"
+    },
+    {
+      "task_id": "CR01-ROTATE-LIST",
+      "domain": "rotate_list",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:b550644aba711e1f8f1631b47da3869e95224bb96164fad6a6ea243e266e4e85",
+      "oracle_digest": "sha256:27241cc381e339d1bea4ba2a8cefecb5d679efb3a8f707206d2be28ac959bd76",
+      "solution_digest": "sha256:d2c27c1e0c4464628cde464bf84433732b405f77fc90bdf7f78e5252da22018d"
+    },
+    {
+      "task_id": "CR01-FLATTEN-ONCE",
+      "domain": "flatten_once",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:6ed6898736191027d8c4083f60b1ab3b7cafeff36c687123594e3cc71953a9c7",
+      "oracle_digest": "sha256:5fc16a3058ba571c8ac12be78a3f7a3b31a1e61488c57ec331bd26f9f26468a2",
+      "solution_digest": "sha256:4284d98ba9f80def9b7f6ccf4e998e8f2f996d3a43140f3f42a4d71e0c1b80b6"
+    },
+    {
+      "task_id": "CR01-COUNT-PAIRS",
+      "domain": "count_pairs",
+      "split": "REGRESSION",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:eb3639e0cd2665988affef2c56aba6bd7e5574a21b959f2a7abf08f771c83919",
+      "oracle_digest": "sha256:e2cdf5009fc80d228a7a7ea64d6a83a8ca5f25f59e0262f48207f1f9145f8ac2",
+      "solution_digest": "sha256:202e20290c6ddb65b9d526da0c56564e73ebfdfbda67f3260af9d2500d7f453a"
+    },
+    {
+      "task_id": "CR01-WINDOW-AVERAGE",
+      "domain": "window_average",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:8c7f86b1bdf09d48cee471c80ca69078f093b14f7dcba6709458deb9dd0d1029",
+      "oracle_digest": "sha256:325e15314154a88d99863705d212d882f8dfaf2f67261f902eb7d6be4b905f15",
+      "solution_digest": "sha256:38b5a19551a74afb0992eba221f77a712d0dc1133a1a9d1ffd09984fd1e4a4ca"
+    },
+    {
+      "task_id": "CR01-FREQUENCY-MODE",
+      "domain": "frequency_mode",
+      "split": "REGRESSION",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:0e3d3c8a3bffc62db2a809dff07af4a601bf44fbaabacaa8bb5941a895e20bfd",
+      "oracle_digest": "sha256:4fbebc2be4b5d59dd5aba8598f4708c63cc19b4dd488caaf9f219e477f6327d7",
+      "solution_digest": "sha256:7a7ab10a9349a73c503a5ff8e517bcb01cf46f90d1205b18aedf1d3ae37d9f66"
+    },
+    {
+      "task_id": "CR01-NESTED-LOOKUP",
+      "domain": "nested_lookup",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:b8f1f40f47d78f4a4129cf24ab7badbb13ae6b3ae32a594ae4b58bc054b25c98",
+      "oracle_digest": "sha256:a7fbe72304a5826f693c2cb6b64de01bbf044a6a5582d6fd0b80b5928ec0615e",
+      "solution_digest": "sha256:e5c00cd92ed9085175efcbee24f767c33d88be42bb83c85057fe5fc3516996ae"
+    },
+    {
+      "task_id": "CR01-TRANSITION-STATE",
+      "domain": "transition_state",
+      "split": "DEVELOPMENT",
+      "oracle": "oracle.json",
+      "task_digest": "sha256:9a39292e50ded245a1adc6fad995b05366d25adcfa18816cc178aa94cfded594",
+      "oracle_digest": "sha256:20bfb0690ba4be56033d1e1c941d83e9f9b57b32f76f318e93218d39a908e409",
+      "solution_digest": "sha256:4f54e23e19c1c1e515c027379d6a07623267c09a9f78a64136f2f8ebe51369f4"
+    }
+  ],
+  "excluded": [],
+  "split_counts": {
+    "DEVELOPMENT": 24,
+    "HOLDOUT": 2,
+    "REGRESSION": 4
+  },
+  "split_rule": "sha256(task_id)[:8] % 100; bands 60/85/100",
+  "scope": "30 pure Python function file repairs; production repository/editor parity unmeasured"
+}

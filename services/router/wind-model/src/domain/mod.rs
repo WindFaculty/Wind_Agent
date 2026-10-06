@@ -11,6 +11,7 @@ pub mod credential;
 pub mod error;
 pub mod message;
 pub mod pricing;
+pub mod provenance;
 pub mod provider;
 pub mod request;
 pub mod response;
@@ -26,6 +27,7 @@ pub use credential::{CredentialError, CredentialMaterial, CredentialReference, C
 pub use error::{FailureScope, ProviderError, ProviderErrorKind, RetryDirective};
 pub use message::{ChatMessage, ChatRole, ContentBlock, ToolSchema};
 pub use pricing::{pricing_cost_class, CostEstimate, ModelPricing, Pricing};
+pub use provenance::CallerProvenance;
 pub use provider::{ModelId, ProviderHealth, ProviderId, ProviderInstanceId};
 pub use request::{
     GenerationOptions, ModelRequest, ProviderOptions, RequestTimeouts, StructuredOutputSpec,

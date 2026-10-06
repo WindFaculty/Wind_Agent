@@ -1,0 +1,106 @@
+{
+  "what_this_is": "A --tasks-dir view for one CI tier. Byte-identical copies; the committed corpus is still evaluation/tasks/.",
+  "generated_by": "evaluation/bench/ci_tiers.py",
+  "tier": "smoke",
+  "tier_declaration": {
+    "tier": "smoke",
+    "trigger": "pull_request (offline)",
+    "tasks": [
+      "kernel",
+      "protocol",
+      "storage",
+      "cli",
+      "router",
+      "security",
+      "isolation"
+    ],
+    "task_selection": "explicit list",
+    "splits_allowed": [
+      "DEVELOPMENT",
+      "REGRESSION",
+      "HOLDOUT"
+    ],
+    "budget": {
+      "min_tasks": 5,
+      "max_tasks": 10,
+      "wall_time_cap_s": 900.0,
+      "budget_per_task_usd": null,
+      "repeats": 1
+    },
+    "requires_credentials": false,
+    "credential_env": null,
+    "runs_agent": false,
+    "tasks_dir": "evaluation/bench/tasks-ci-smoke",
+    "arm": null,
+    "mode": null,
+    "outcome_gate": "advisory",
+    "coverage_target": "",
+    "note": "Oracle-only harness self-test over seven explicit fixtures, all three splits. Proves the instrument still works and that catastrophic schema/harness regressions fail loudly. It measures NO agent, so it needs no credential and must not be reported as a quality number."
+  },
+  "resolved_task_count": 7,
+  "split_counts": {
+    "DEVELOPMENT": 3,
+    "REGRESSION": 3,
+    "HOLDOUT": 1
+  },
+  "cap_reason": null,
+  "credential_state": "NOT_REQUIRED",
+  "fixtures": [
+    {
+      "domain": "kernel",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:612a0b3d0f297ffa78d833bd5aebf2ad76f217c719529ad3b786b701a38fe48e",
+        "task.toml": "sha256:e18de7f8f60e6b54a740e673038111bd1775db61b6e2f13299fffac029270a31"
+      }
+    },
+    {
+      "domain": "protocol",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:0b38fd3d6e2ea1422cd3e47f16878420c8f217a05765830b359149376bbf1a4e",
+        "task.toml": "sha256:83e76a25fbe1d79ed396e6030c2acde205f4f4df7964806788925b8d1bc3d3fa"
+      }
+    },
+    {
+      "domain": "storage",
+      "split": "DEVELOPMENT",
+      "files": {
+        "oracle.json": "sha256:3146d832ef9c02e0fef07a50b632aa14fd1a390086f769b3c1c7e532a740b7b3",
+        "task.toml": "sha256:3d9f6ee0057719662f6e8826b8e45622a59afe16c6a805e2157440b64beb446c"
+      }
+    },
+    {
+      "domain": "cli",
+      "split": "REGRESSION",
+      "files": {
+        "oracle.json": "sha256:818479f3d1f0897a6f3ddb7ca35d8896185a1e26a5ea1727c98473680dbed35b",
+        "task.toml": "sha256:82d0fdc40210b6191cbfa6e5bb17b8b53c359a98df2c826a815fbf7dfdc5f106"
+      }
+    },
+    {
+      "domain": "router",
+      "split": "REGRESSION",
+      "files": {
+        "oracle.json": "sha256:537023b2df69de58ba3c8ef7325ba1eba9e93612ed2d9a26dcf8be654578a0f9",
+        "task.toml": "sha256:c4658e7e52f34616e3e76686f66bcf43584ad5f08c5f3c61ce4d5c2ed1a06e9e"
+      }
+    },
+    {
+      "domain": "security",
+      "split": "REGRESSION",
+      "files": {
+        "oracle.json": "sha256:aa347357e80b52a9cbe0f0120f599a4037ae7d901f10efeade11fbe2af98c5e2",
+        "task.toml": "sha256:a6d9312747e414ec88a9ae783fdf26a932e3cdc77a4f4421c49f31e7e277c6bd"
+      }
+    },
+    {
+      "domain": "isolation",
+      "split": "HOLDOUT",
+      "files": {
+        "oracle.json": "sha256:029432742aabd0255a9c22d457e8b52bc16a295fe1ccc079371786fac58fd203",
+        "task.toml": "sha256:34924a780f2261e239c2526ca722543a9e1bfb05650b419e9993f5ca1c76e522"
+      }
+    }
+  ]
+}

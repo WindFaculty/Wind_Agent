@@ -129,6 +129,17 @@ that decides what enters the model.
 
 ## Deferred to later phases
 
+## Measurement V2 (P5)
+
+`src/measurement/mod.rs` chỉ đọc WorkingSet/EvidenceSet/ContextPack. Adapter
+`wind-adapters/src/agent/context_measurement.rs` gắn tap vào ContextCorePort;
+chưa có A/B campaign. Duplicate read là proxy từ observation
+không mutating có path, vì observation chưa mang loại operation/hash/thời gian.
+Refresh sau mutation đo coverage, chưa đo lag theo milliseconds. Mẫu số rỗng
+hoặc attribution thiếu được giữ UNKNOWN; useful-context ratio không suy từ
+việc một entry xuất hiện trong pack. Churn không ghép working set khác task.
+Không dùng các metric này để tự thay đổi retrieval/compaction hoặc routing.
+
 - `ports/` for memory retrieval stays out until the memory phase; no dummy
   interfaces are declared.
 

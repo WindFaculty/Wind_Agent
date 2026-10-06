@@ -19,8 +19,8 @@ use std::sync::Arc;
 use support::{InvariantPort, Step};
 use wind_kernel::{IdKind, IdSource};
 use wind_model::application::{
-    ConsumeOutcome, GatewayConsumer, GatewayLimits, ModelGatewayService, ModelProfileInstrumentation,
-    RetryPolicy,
+    ConsumeOutcome, GatewayConsumer, GatewayLimits, ModelGatewayService,
+    ModelProfileInstrumentation, RetryPolicy,
 };
 use wind_model::catalog::{ProviderProtocol, StaticModelCatalog};
 use wind_model::domain::{
@@ -84,18 +84,12 @@ struct CountingIds(std::sync::atomic::AtomicU64);
 
 impl IdSource for CountingIds {
     fn next_id(&self, kind: IdKind) -> String {
-        let next = self
-            .0
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-            + 1;
+        let next = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         format!("{}{next}", kind.prefix())
     }
 }
 
-fn gateway(
-    port: Arc<dyn ProviderPort>,
-    max_attempts: u32,
-) -> ModelGatewayService {
+fn gateway(port: Arc<dyn ProviderPort>, max_attempts: u32) -> ModelGatewayService {
     ModelGatewayService::new(
         Arc::new(StaticModelCatalog::builtin()),
         wind_model::application::GatewayConfig {
@@ -144,12 +138,10 @@ fn request(request_id: &str) -> ModelRequest {
 fn stream(
     gateway: &ModelGatewayService,
     request_id: &str,
-) -> Result<wind_model::application::GatewayOutcome, wind_model::application::GatewayError> {
-    gateway.stream(
-        &request(request_id),
-        &mut Collect,
-        &CancelToken::new(),
-    )
+) -> Result<wind_model::application::GatewayOutcome, Box<wind_model::application::GatewayError>> {
+    gateway
+        .stream(&request(request_id), &mut Collect, &CancelToken::new())
+        .map_err(Box::new)
 }
 
 fn ok_port() -> Arc<dyn ProviderPort> {
@@ -201,7 +193,12 @@ fn a_real_success_is_recorded() {
     assert_eq!(event.instance_id, "scripted-main");
     assert_eq!(event.request_attempt, 1);
     assert!(!event.is_retry());
-    assert_eq!(event.outcome, ModelOutcome::Success { tool_args_invalid: false });
+    assert_eq!(
+        event.outcome,
+        ModelOutcome::Success {
+            tool_args_invalid: false
+        }
+    );
     assert_eq!(
         event.usage.as_ref().and_then(|u| u.input_tokens),
         Some(11),
@@ -285,7 +282,12 @@ fn a_retry_records_both_attempts() {
     let events = profiles.events();
     assert_eq!(events.len(), 2);
     assert_eq!(events[0].outcome, ModelOutcome::Failure);
-    assert_eq!(events[1].outcome, ModelOutcome::Success { tool_args_invalid: false });
+    assert_eq!(
+        events[1].outcome,
+        ModelOutcome::Success {
+            tool_args_invalid: false
+        }
+    );
     assert_eq!(events[0].request_id, "req_retry");
     assert_eq!(events[1].request_id, "req_retry");
     assert_eq!(events[0].request_attempt, 1);
@@ -295,7 +297,10 @@ fn a_retry_records_both_attempts() {
     );
     assert!(!events[0].is_retry());
     assert!(events[1].is_retry());
-    assert_eq!(events[1].route_attempt, 2, "the gateway's own counter agrees");
+    assert_eq!(
+        events[1].route_attempt, 2,
+        "the gateway's own counter agrees"
+    );
 }
 
 /// Tool-argument rejections are read off the delivered response, so a model
@@ -483,12 +488,21 @@ fn the_denominator_counts_only_calls_that_emitted_a_tool_call() {
         })
     };
 
-    stream(&gateway(text_port(), 1).with_profiles(Arc::clone(&shared)), "req_text_a")
-        .expect("stream succeeds");
-    stream(&gateway(malformed_port(), 1).with_profiles(Arc::clone(&shared)), "req_bad")
-        .expect("stream succeeds");
-    stream(&gateway(text_port(), 1).with_profiles(Arc::clone(&shared)), "req_text_b")
-        .expect("stream succeeds");
+    stream(
+        &gateway(text_port(), 1).with_profiles(Arc::clone(&shared)),
+        "req_text_a",
+    )
+    .expect("stream succeeds");
+    stream(
+        &gateway(malformed_port(), 1).with_profiles(Arc::clone(&shared)),
+        "req_bad",
+    )
+    .expect("stream succeeds");
+    stream(
+        &gateway(text_port(), 1).with_profiles(Arc::clone(&shared)),
+        "req_text_b",
+    )
+    .expect("stream succeeds");
 
     let snapshot = shared.snapshot(MODEL).expect("the model was observed");
     assert_eq!(snapshot.sample_count, 3);

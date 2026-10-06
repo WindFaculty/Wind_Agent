@@ -299,3 +299,15 @@ pub fn builtin_registry() -> Result<ToolRegistry, ToolError> {
     }
     Ok(registry)
 }
+
+#[cfg(test)]
+mod source_qa_tests {
+    use super::*;
+
+    #[test]
+    fn a_write_without_path_is_a_schema_refusal() {
+        let registry = builtin_registry().unwrap();
+        assert!(matches!(registry.validate("write_file", &serde_json::json!({"content": "x"})),
+                         Err(ToolError::SchemaInvalid { tool_id, .. }) if tool_id == "write_file"));
+    }
+}

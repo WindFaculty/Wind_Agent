@@ -444,6 +444,15 @@ mod tests {
     }
 
     #[test]
+    fn stopping_a_running_plugin_records_stopped() {
+        let mut registry = PluginRegistry::new();
+        registry.register(spec()).unwrap();
+        assert_eq!(registry.ensure_running("browser").unwrap(), PluginState::Running);
+        registry.stop("browser").unwrap();
+        assert_eq!(registry.state_of("browser"), Some(PluginState::Stopped));
+    }
+
+    #[test]
     fn capability_lookup_and_invalid_manifests() {
         let mut registry = PluginRegistry::new();
         registry.register(spec()).unwrap();

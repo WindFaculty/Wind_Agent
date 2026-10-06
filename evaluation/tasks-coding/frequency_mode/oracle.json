@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "task_id": "CR01-FREQUENCY-MODE",
+  "oracle_kind": "coding_repair",
+  "function_name": "frequency_mode",
+  "seed_sha256": "7a7ab10a9349a73c503a5ff8e517bcb01cf46f90d1205b18aedf1d3ae37d9f66",
+  "reference_source": "def frequency_mode(values):\n    if not values:\n        return None\n    best=values[0]\n    for value in values:\n        if values.count(value)>values.count(best):\n            best=value\n    return best\n",
+  "cases": [
+    {
+      "args": [
+        []
+      ],
+      "expected": null
+    },
+    {
+      "args": [
+        [
+          2,
+          1,
+          2
+        ]
+      ],
+      "expected": 2
+    },
+    {
+      "args": [
+        [
+          3,
+          1
+        ]
+      ],
+      "expected": 3
+    },
+    {
+      "args": [
+        [
+          "b",
+          "a",
+          "a"
+        ]
+      ],
+      "expected": "a"
+    },
+    {
+      "args": [
+        [
+          -2,
+          -1,
+          -1
+        ]
+      ],
+      "expected": -1
+    },
+    {
+      "args": [
+        [
+          7
+        ]
+      ],
+      "expected": 7
+    }
+  ]
+}

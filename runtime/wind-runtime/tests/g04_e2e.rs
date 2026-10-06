@@ -282,6 +282,49 @@ fn e2e_01_fix_bug_completes_with_deterministic_verification() {
     assert!(turn.iter().any(|message| message.role == "tool"));
 }
 
+#[test]
+fn read_only_profile_hides_effectful_tools_and_rejects_forged_calls() {
+    let dir = tempfile::tempdir().unwrap();
+    write_fixture(dir.path());
+    write_policy(dir.path(), "ALLOW");
+    std::fs::write(dir.path().join("config/tools.toml"), "read_only = true\n").unwrap();
+    let runtime = open(dir.path(), "g04-fix-bug");
+    let schemas = runtime.tools.schemas();
+    assert!(schemas.iter().any(|schema| schema.name == "read_file"));
+    assert!(schemas.iter().any(|schema| schema.name == "grep_text"));
+    for name in ["exec", "verify", "write_file", "edit_file", "apply_patch"] {
+        assert!(
+            !schemas.iter().any(|schema| schema.name == name),
+            "{name} must be hidden"
+        );
+    }
+    let session = active_session(&runtime, dir.path());
+    let mut consumer = Collect::default();
+    let _outcome = runtime
+        .agents
+        .coding_task(
+            &session,
+            "Fix the failing check",
+            dir.path(),
+            None,
+            None,
+            &mut consumer,
+            &CancelToken::new(),
+        )
+        .expect("scripted provider can forge calls despite the advertised schemas");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("bug.txt")).unwrap(),
+        "broken\n"
+    );
+    assert!(runtime
+        .agents
+        .session_messages(&session, 100)
+        .unwrap()
+        .iter()
+        .any(|message| message.role == "tool"
+            && message.blocks_json.contains("read-only execution profile")));
+}
+
 /// E2E-02: approval denied -> executor never runs, no file changed, audit exists.
 #[test]
 fn e2e_02_approval_denied_never_executes() {

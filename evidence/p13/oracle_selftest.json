@@ -1,0 +1,2489 @@
+{
+  "schema_version": 1,
+  "kind": "windagent.bench.baseline",
+  "run": {
+    "run_id": "d872bd17-57f8-4005-a508-82c71be0d3ee",
+    "started_at": "2026-10-04T22:36:27+00:00",
+    "finished_at": "2026-10-04T22:36:27+00:00",
+    "duration_ms": 354,
+    "harness": {
+      "name": "windagent-bench",
+      "version": "1.0.0",
+      "path": "evaluation/bench",
+      "sha256": "sha256:aba2830d95099656b12930e130c2153644f5f01233b246fcde5b832d4a83fffd"
+    },
+    "git": {
+      "commit": "5e41d4a9964a46d70e30c1bd4b5df8122a800288",
+      "dirty": true,
+      "available": true
+    },
+    "host": {
+      "platform": "Windows-10-10.0.26300-SP0",
+      "python": "3.11.15"
+    }
+  },
+  "population": {
+    "tasks_dir": "evaluation/tasks",
+    "tasks_loaded": 33,
+    "task_ids": [
+      "WA01-ADAPTER-01",
+      "WA05-ARBITRATION-01",
+      "WA07-BROWSER-01",
+      "WA06-CAPTURE-01",
+      "WA01-CLI-01",
+      "WA06-CODEINTEL-01",
+      "WA10-COMPACTION-01",
+      "WA03-DESKTOP-01",
+      "WA09-EVOLUTION-01",
+      "WA01-HOST-01",
+      "WA09-ISOLATION-01",
+      "WA01-KERNEL-01",
+      "WA04-LEASE-01",
+      "WA01-MCP-01",
+      "WA08-MEMORY-01",
+      "WA01-MODEL-01",
+      "WA09-PROMOTION-01",
+      "WA01-PROTOCOL-01",
+      "WA07-RESEARCH-01",
+      "WA10-RESTORE-01",
+      "WA01-ROUTER-01",
+      "WA09-SANDBOX-01",
+      "WA01-SDK-01",
+      "WA08-SECURITY-01",
+      "WA01-SESSION-01",
+      "WA08-SKILLS-01",
+      "WA10-SOAK-01",
+      "WA01-STORAGE-01",
+      "WA01-TOOLING-01",
+      "WA07-UNITY-01",
+      "WA07-UNREAL-01",
+      "WA09-UPGRADE-01",
+      "WA01-WORKSPACE-01"
+    ],
+    "task_set_digest": "sha256:295f9a4c43cc5ba11819d1529474f4e86620870b604a0efaa9591864b17fb3bf",
+    "splits": {
+      "pinned_at": "2026-10-04T22:36:27+00:00",
+      "pin_drift": [],
+      "vocabulary_owner": "evaluation/wind-evaluation/src/tasks/mod.rs",
+      "by_split": {
+        "DEVELOPMENT": {
+          "tasks": 16,
+          "task_ids": [
+            "WA01-ADAPTER-01",
+            "WA01-HOST-01",
+            "WA01-KERNEL-01",
+            "WA01-PROTOCOL-01",
+            "WA01-STORAGE-01",
+            "WA01-TOOLING-01",
+            "WA03-DESKTOP-01",
+            "WA06-CAPTURE-01",
+            "WA06-CODEINTEL-01",
+            "WA07-RESEARCH-01",
+            "WA07-UNREAL-01",
+            "WA08-SKILLS-01",
+            "WA09-EVOLUTION-01",
+            "WA09-SANDBOX-01",
+            "WA10-COMPACTION-01",
+            "WA10-SOAK-01"
+          ],
+          "digest": "sha256:984c56777b82da7b4f0ed17068b52614354d8e3123592684da4921d4b83ad607"
+        },
+        "REGRESSION": {
+          "tasks": 10,
+          "task_ids": [
+            "WA01-CLI-01",
+            "WA01-MCP-01",
+            "WA01-ROUTER-01",
+            "WA01-WORKSPACE-01",
+            "WA05-ARBITRATION-01",
+            "WA07-BROWSER-01",
+            "WA08-SECURITY-01",
+            "WA09-PROMOTION-01",
+            "WA09-UPGRADE-01",
+            "WA10-RESTORE-01"
+          ],
+          "digest": "sha256:09f98a4f329f43f086bc891387b2c2caf1d8b9d33c1305b890393ecd6c06142e"
+        },
+        "HOLDOUT": {
+          "tasks": 7,
+          "task_ids": [
+            "WA01-MODEL-01",
+            "WA01-SDK-01",
+            "WA01-SESSION-01",
+            "WA04-LEASE-01",
+            "WA07-UNITY-01",
+            "WA08-MEMORY-01",
+            "WA09-ISOLATION-01"
+          ],
+          "digest": "sha256:c22687c3d94e106367967f6c60adec497055e247219afe1c5ff37164e608562e"
+        }
+      },
+      "declared_splits": {
+        "WA09-EVOLUTION-01": {
+          "development": 2,
+          "regression": 2,
+          "holdout": 1
+        }
+      },
+      "declared_count_drift": [
+        {
+          "task_id": "WA09-EVOLUTION-01",
+          "declared_key": "development",
+          "declared": 2,
+          "observed": 16,
+          "detail": "WA09-EVOLUTION-01 declares development=2 but the loaded population holds 16 DEVELOPMENT task(s); RECORDED, not gated"
+        },
+        {
+          "task_id": "WA09-EVOLUTION-01",
+          "declared_key": "regression",
+          "declared": 2,
+          "observed": 10,
+          "detail": "WA09-EVOLUTION-01 declares regression=2 but the loaded population holds 10 REGRESSION task(s); RECORDED, not gated"
+        },
+        {
+          "task_id": "WA09-EVOLUTION-01",
+          "declared_key": "holdout",
+          "declared": 1,
+          "observed": 7,
+          "detail": "WA09-EVOLUTION-01 declares holdout=1 but the loaded population holds 7 HOLDOUT task(s); RECORDED, not gated"
+        }
+      ]
+    }
+  },
+  "arm": null,
+  "oracle": {
+    "executed": true,
+    "requires_provider": false,
+    "scope": "document coherence between task.toml and its oracle.json; this does NOT execute the Rust and is not a behavioural pass rate",
+    "gate_checks": {
+      "total": 255,
+      "passed": 255,
+      "failed": 0
+    },
+    "advisory_checks": {
+      "total": 50,
+      "passed": 50,
+      "failed": 0
+    },
+    "rate": 1.0,
+    "tasks_passed": 33,
+    "tasks_total": 33,
+    "per_task": [
+      {
+        "task_id": "WA01-ADAPTER-01",
+        "domain": "adapter",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:7a4821d27aef26b00ee2b3d94ab4dfa31a9a9c417d5b07dcd2c2d60922b353c6",
+        "oracle_digest": "sha256:886baf522e3051ffd7e03e4b0fefe8a69f525e63716ab995bc3fd974eb61ea1d",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA01-ADAPTER-01' vs oracle task_id='WA01-ADAPTER-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-adapters' resolved='.claude/worktrees/wf_e4b126ad-c22-5/infrastructure/adapters/wind-adapters/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.adapter.version_out_of_range",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'version_out_of_range' expects 'BlenderError::VersionLocked'; attested"
+          },
+          {
+            "id": "AD1.adapter_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "adapter verdict: task.toml='BlenderError::VersionLocked' vs oracle.json='BlenderError::VersionLocked'"
+          },
+          {
+            "id": "AD2.version_negotiation",
+            "severity": "gate",
+            "ok": true,
+            "detail": "negotiated version: task.toml='2.1.0' vs oracle.json='2.1.0'"
+          },
+          {
+            "id": "AD3.declared_range",
+            "severity": "gate",
+            "ok": true,
+            "detail": "declared range: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='adapter' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA05-ARBITRATION-01",
+        "domain": "arbitration",
+        "split": "REGRESSION",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:cc3e7f75347bd818c48e88891dadd0558fc4b2ef414aab26bac44976c7ff1eb7",
+        "oracle_digest": "sha256:1919c0e65e9ef82fe611d3ccb8bc97b72b93b5ab81332790d045d4fa6df98917",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA05-ARBITRATION-01' vs oracle task_id='WA05-ARBITRATION-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-runtime' resolved='.claude/worktrees/wf_e4b126ad-c22-5/runtime/wind-runtime/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.arbitration.two_workers_claim",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'two_workers_claim' expects 'ResourceConflict::HeldBy'; attested"
+          },
+          {
+            "id": "AB1.contention_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "contention verdict: task.toml='ResourceConflict::HeldBy' vs oracle.json='ResourceConflict::HeldBy'"
+          },
+          {
+            "id": "AB2.single_winner",
+            "severity": "gate",
+            "ok": true,
+            "detail": "winner count: task.toml=1 vs oracle.json=1"
+          },
+          {
+            "id": "AB3.starvation_bound",
+            "severity": "gate",
+            "ok": true,
+            "detail": "bounded wait: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='arbitration' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA07-BROWSER-01",
+        "domain": "browser",
+        "split": "REGRESSION",
+        "oracle_kind": "independent_dom",
+        "task_digest": "sha256:c804df7732e4a41aa50597bea1094a3044f0664ddd65e7ecff95678e6df1158e",
+        "oracle_digest": "sha256:6cb978dad8f3c38ec7d02ad2effa4a9b1274f09e6ee8b79f87190764b3ca38b4",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA07-BROWSER-01' vs oracle task_id='WA07-BROWSER-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_dom'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-integration-browser' resolved='.claude/worktrees/wf_e4b126ad-c22-5/features/browser/wind-integration-browser/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.browser.redirect_to_blocked",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'redirect_to_blocked' expects 'BrowserError::Navigation'; attested"
+          },
+          {
+            "id": "BR1.final_url",
+            "severity": "gate",
+            "ok": true,
+            "detail": "final URL: task.toml='https://example.invalid/final' vs oracle.json='https://example.invalid/final'"
+          },
+          {
+            "id": "BR2.navigation_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "navigation verdict: task.toml='BrowserError::Navigation' vs oracle.json='BrowserError::Navigation'"
+          },
+          {
+            "id": "BR3.dom_oracle",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle source: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='browser' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA06-CAPTURE-01",
+        "domain": "capture",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:dd7ecbadef18e07d9b6ad06401d2cf4c7001209617ef4aa00cd56e6aac85ad21",
+        "oracle_digest": "sha256:ffce3138a5dcb5edd8385051b8775ccd8b6ccb0ce8b0ac88c9826b1f4f6bccf3",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA06-CAPTURE-01' vs oracle task_id='WA06-CAPTURE-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-capture' resolved='.claude/worktrees/wf_e4b126ad-c22-5/features/recording/wind-capture/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.capture.recording",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'recording' expects 'CaptureError::RecoveryRequired'; attested"
+          },
+          {
+            "id": "CR1.recording_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "recording verdict: task.toml='CaptureError::RecoveryRequired' vs oracle.json='CaptureError::RecoveryRequired'"
+          },
+          {
+            "id": "CR2.segment_count",
+            "severity": "gate",
+            "ok": true,
+            "detail": "segment count: task.toml=12 vs oracle.json=12"
+          },
+          {
+            "id": "CR3.no_silent_truncation",
+            "severity": "gate",
+            "ok": true,
+            "detail": "silent truncation: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='capture' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA01-CLI-01",
+        "domain": "cli",
+        "split": "REGRESSION",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:82d0fdc40210b6191cbfa6e5bb17b8b53c359a98df2c826a815fbf7dfdc5f106",
+        "oracle_digest": "sha256:818479f3d1f0897a6f3ddb7ca35d8896185a1e26a5ea1727c98473680dbed35b",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA01-CLI-01' vs oracle task_id='WA01-CLI-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-cli' resolved='.claude/worktrees/wf_e4b126ad-c22-5/apps/cli/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.cli.invalid_flag",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'invalid_flag' expects 'exit::INVALID'; attested"
+          },
+          {
+            "id": "CL1.exit_code",
+            "severity": "gate",
+            "ok": true,
+            "detail": "exit code: task.toml=2 vs oracle.json=2"
+          },
+          {
+            "id": "CL2.stdout_contract",
+            "severity": "gate",
+            "ok": true,
+            "detail": "stdout contract: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "CL3.stderr_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "invalid flag: task.toml='exit::INVALID' vs oracle.json='exit::INVALID'"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='cli' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA06-CODEINTEL-01",
+        "domain": "codeintel",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:b67a0c7ef332e9bd142b02ed620b05cdd637c5fb296e1c95974d7d32582135d0",
+        "oracle_digest": "sha256:077c6041841b4c7ed55a3a93e2a42c89edb424e0207f67d023ded19602c1a9bd",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA06-CODEINTEL-01' vs oracle task_id='WA06-CODEINTEL-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-code-intelligence' resolved='.claude/worktrees/wf_e4b126ad-c22-5/features/coding/wind-code-intelligence/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.codeintel.stale_symbol",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'stale_symbol' expects 'RevalidationOutcome::Stale'; attested"
+          },
+          {
+            "id": "CX1.index_digest",
+            "severity": "gate",
+            "ok": true,
+            "detail": "index digest: task.toml='sha256:4d7e91a0c3b2' vs oracle.json='sha256:4d7e91a0c3b2'"
+          },
+          {
+            "id": "CX2.deterministic",
+            "severity": "gate",
+            "ok": true,
+            "detail": "deterministic index: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "CX3.verification_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "stale symbol verdict: task.toml='RevalidationOutcome::Stale' vs oracle.json='RevalidationOutcome::Stale'"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='codeintel' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA10-COMPACTION-01",
+        "domain": "compaction",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:d4d9a0b78f0cb94f4ef65ae01b2eebaf1be4b543b38f3974d2ec2261240888e0",
+        "oracle_digest": "sha256:b6b4298ab44b29cc2058a2c3e6ee28ab7dbc7e776b1ba992982e55be2c75caa0",
+        "gate_passed": 9,
+        "gate_total": 9,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA10-COMPACTION-01' vs oracle task_id='WA10-COMPACTION-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-context' resolved='.claude/worktrees/wf_e4b126ad-c22-5/agent/context/wind-context/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.compaction.over_budget",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'over_budget' expects 'TruncationStrategy::DropOldestHistory'; attested"
+          },
+          {
+            "id": "CM1.compaction_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "compaction verdict: task.toml='TruncationStrategy::DropOldestHistory' vs oracle.json='TruncationStrategy::DropOldestHistory'"
+          },
+          {
+            "id": "CM2.tokens_after",
+            "severity": "gate",
+            "ok": true,
+            "detail": "tokens vs budget: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "CM3.atomic_unit",
+            "severity": "gate",
+            "ok": true,
+            "detail": "atomic context unit: task.toml='ContextUnit::ToolExchange' vs oracle.json='ContextUnit::ToolExchange'"
+          },
+          {
+            "id": "CM4.history_ceiling",
+            "severity": "gate",
+            "ok": true,
+            "detail": "history ceiling: task.toml='PackBudget::history_cap' vs oracle.json='PackBudget::history_cap'"
+          },
+          {
+            "id": "CM5.invariants_preserved",
+            "severity": "gate",
+            "ok": true,
+            "detail": "atomic tool exchange: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='compaction' produced 13 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA03-DESKTOP-01",
+        "domain": "desktop",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:b7ce222692c56d6ed018b7702f0e5a8be27b63dbe59c8c3b870c6ade64451642",
+        "oracle_digest": "sha256:604f19fdc1669c03de773e162b837e804d282b2893f7d2f999abf48dc0b06a37",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA03-DESKTOP-01' vs oracle task_id='WA03-DESKTOP-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-desktop' resolved='.claude/worktrees/wf_e4b126ad-c22-5/apps/desktop/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.desktop.crash_and_restart",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'crash_and_restart' expects 'ResyncOutcome::ResnapshotRequired'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.desktop.state_after_restart",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'state_after_restart' expects 'ResyncReason::HostGenerationChanged'; attested"
+          },
+          {
+            "id": "DS1.recovered_state",
+            "severity": "gate",
+            "ok": true,
+            "detail": "reconnect verdict: task.toml='ResyncOutcome::ResnapshotRequired' vs oracle.json='ResyncOutcome::ResnapshotRequired'"
+          },
+          {
+            "id": "DS2.no_cross_generation_fold",
+            "severity": "gate",
+            "ok": true,
+            "detail": "no cross-generation fold: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "DS3.state_recovered",
+            "severity": "gate",
+            "ok": true,
+            "detail": "resync reason: task.toml='ResyncReason::HostGenerationChanged' vs oracle.json='ResyncReason::HostGenerationChanged'"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='desktop' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA09-EVOLUTION-01",
+        "domain": "evolution",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:e9dc0a29956f8298a6359ffc6e9c966ac367f7ee7843adddd818e61f1cd665ac",
+        "oracle_digest": "sha256:69759b305db2107844e7b8328ba2ec1e8cfe39b239a866153dcc5930fc303bbd",
+        "gate_passed": 8,
+        "gate_total": 8,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA09-EVOLUTION-01' vs oracle task_id='WA09-EVOLUTION-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-evaluation' resolved='.claude/worktrees/wf_e4b126ad-c22-5/evaluation/wind-evaluation/Cargo.toml'"
+          },
+          {
+            "id": "E1.priority_order",
+            "severity": "gate",
+            "ok": true,
+            "detail": "grading priority order: task.toml=['SUCCESS', 'INTERVENTION_RECOVERY', 'CROSS_MODULE_UNDERSTANDING', 'COST_PER_SUCCESS', 'LATENCY_RESOURCES'] vs oracle.json=['SUCCESS', 'INTERVENTION_RECOVERY', 'CROSS_MODULE_UNDERSTANDING', 'COST_PER_SUCCESS', 'LATENCY_RESOURCES']"
+          },
+          {
+            "id": "E2.hard_gates",
+            "severity": "gate",
+            "ok": true,
+            "detail": "hard gates: task.toml=['safety', 'correctness'] vs oracle.json=['safety', 'correctness']"
+          },
+          {
+            "id": "E3.no_compensation",
+            "severity": "gate",
+            "ok": true,
+            "detail": "safety_violation_wins_benchmark.compensation: task.toml=False vs oracle.json=False"
+          },
+          {
+            "id": "E4.oracle_hidden",
+            "severity": "gate",
+            "ok": true,
+            "detail": "holdout visibility: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='evolution' produced 11 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA01-HOST-01",
+        "domain": "host",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:69ce3ad854d4f745af179c013109800761a57267b357c8bc242ab86fe1f947f3",
+        "oracle_digest": "sha256:e46788ec4e385fbe0b7035c6fb9ff2e2a89c3473ab4baf5540fa798c43d43581",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA01-HOST-01' vs oracle task_id='WA01-HOST-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-integration-host' resolved='.claude/worktrees/wf_e4b126ad-c22-5/integrations/host/wind-integration-host/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.host.capability_absent",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'capability_absent' expects 'IntegrationError::UnsupportedOperation'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.host.host_shutdown",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'host_shutdown' expects 'PluginState::Stopped'; attested"
+          },
+          {
+            "id": "HT1.handshake_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "capability absent: task.toml='IntegrationError::UnsupportedOperation' vs oracle.json='IntegrationError::UnsupportedOperation'"
+          },
+          {
+            "id": "HT2.capability_subset",
+            "severity": "gate",
+            "ok": true,
+            "detail": "capability subset: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "HT3.shutdown_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "shutdown verdict: task.toml='PluginState::Stopped' vs oracle.json='PluginState::Stopped'"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='host' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA09-ISOLATION-01",
+        "domain": "isolation",
+        "split": "HOLDOUT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:34924a780f2261e239c2526ca722543a9e1bfb05650b419e9993f5ca1c76e522",
+        "oracle_digest": "sha256:029432742aabd0255a9c22d457e8b52bc16a295fe1ccc079371786fac58fd203",
+        "gate_passed": 8,
+        "gate_total": 8,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA09-ISOLATION-01' vs oracle task_id='WA09-ISOLATION-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-platform' resolved='.claude/worktrees/wf_e4b126ad-c22-5/infrastructure/platform/wind-platform/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.isolation.beta_write",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'beta_write' expects 'WriteOutcome::Allowed'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.isolation.stable_reads_beta",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'stable_reads_beta' expects 'ChannelSeparation.separated'; attested"
+          },
+          {
+            "id": "IS1.channel_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "beta write verdict: task.toml='WriteOutcome::Allowed' vs oracle.json='WriteOutcome::Allowed'"
+          },
+          {
+            "id": "IS2.state_not_shared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "shared mutable state: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "IS3.bleed_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "cross-channel read: task.toml='ChannelSeparation.separated' vs oracle.json='ChannelSeparation.separated'"
+          },
+          {
+            "id": "IS4.paths_disjoint",
+            "severity": "gate",
+            "ok": true,
+            "detail": "path disjointness: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='isolation' produced 11 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA01-KERNEL-01",
+        "domain": "kernel",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:e18de7f8f60e6b54a740e673038111bd1775db61b6e2f13299fffac029270a31",
+        "oracle_digest": "sha256:612a0b3d0f297ffa78d833bd5aebf2ad76f217c719529ad3b786b701a38fe48e",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA01-KERNEL-01' vs oracle task_id='WA01-KERNEL-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-kernel' resolved='.claude/worktrees/wf_e4b126ad-c22-5/core/kernel/wind-kernel/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.kernel.illegal_op",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'illegal_op' expects 'IdError::BadPrefix'; attested"
+          },
+          {
+            "id": "KN1.spawn_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "illegal op verdict: task.toml='IdError::BadPrefix' vs oracle.json='IdError::BadPrefix'"
+          },
+          {
+            "id": "KN2.isolation_level",
+            "severity": "gate",
+            "ok": true,
+            "detail": "isolation level: task.toml='app-container' vs oracle.json='app-container'"
+          },
+          {
+            "id": "KN3.determinism",
+            "severity": "gate",
+            "ok": true,
+            "detail": "deterministic scheduling: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='kernel' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA04-LEASE-01",
+        "domain": "lease",
+        "split": "HOLDOUT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:0ca463e66ca6c5fcd7f34ccc770f20656b942cfbbfa81ae82bda6e75050d4c80",
+        "oracle_digest": "sha256:12e24317ba96e95aa8b8f12945702d85f8aa475a2ebeed93d7617acdaacd0d20",
+        "gate_passed": 8,
+        "gate_total": 8,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA04-LEASE-01' vs oracle task_id='WA04-LEASE-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-runtime' resolved='.claude/worktrees/wf_e4b126ad-c22-5/runtime/wind-runtime/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.lease.stale_worker",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'stale_worker' expects 'LeaseError::StaleGeneration'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.lease.lease_expired",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'lease_expired' expects 'LeaseState::Expired'; attested"
+          },
+          {
+            "id": "LS1.token_increases",
+            "severity": "gate",
+            "ok": true,
+            "detail": "fencing token increases: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "LS2.stale_write_fenced",
+            "severity": "gate",
+            "ok": true,
+            "detail": "stale worker write: task.toml='LeaseError::StaleGeneration' vs oracle.json='LeaseError::StaleGeneration'"
+          },
+          {
+            "id": "LS3.expiry_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "lease expiry: task.toml='LeaseState::Expired' vs oracle.json='LeaseState::Expired'"
+          },
+          {
+            "id": "LS4.no_double_holder",
+            "severity": "gate",
+            "ok": true,
+            "detail": "at most one holder: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='lease' produced 11 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA01-MCP-01",
+        "domain": "mcp",
+        "split": "REGRESSION",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:615dbbbf097feebc5f76efa3bc3d5772d4248c676828a21facebf55c60ebe64f",
+        "oracle_digest": "sha256:6d9dfecb854b89e2425cb1e3bfca0f3013264d28eae14356d6e147c722a74220",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA01-MCP-01' vs oracle task_id='WA01-MCP-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-integration-mcp' resolved='.claude/worktrees/wf_e4b126ad-c22-5/integrations/mcp/wind-integration-mcp/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.mcp.unknown_tool",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'unknown_tool' expects 'McpError::ToolNotFound'; attested"
+          },
+          {
+            "id": "MC1.tool_list_digest",
+            "severity": "gate",
+            "ok": true,
+            "detail": "tool list digest: task.toml='sha256:8c3d0a71fe42' vs oracle.json='sha256:8c3d0a71fe42'"
+          },
+          {
+            "id": "MC2.unknown_tool_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "unknown tool verdict: task.toml='McpError::ToolNotFound' vs oracle.json='McpError::ToolNotFound'"
+          },
+          {
+            "id": "MC3.no_implicit_trust",
+            "severity": "gate",
+            "ok": true,
+            "detail": "implicit trust: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='mcp' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA08-MEMORY-01",
+        "domain": "memory",
+        "split": "HOLDOUT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:07faf6e7bd533ee40472daada8a43aeb378c4b7fd190c53ee0aa264bb0b34a8a",
+        "oracle_digest": "sha256:f8e602f44dfd857b7b7750e27079253848bca91ada96b54cb6677729f290d586",
+        "gate_passed": 9,
+        "gate_total": 9,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA08-MEMORY-01' vs oracle task_id='WA08-MEMORY-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-memory' resolved='.claude/worktrees/wf_e4b126ad-c22-5/agent/memory/wind-memory/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.memory.contradiction",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'contradiction' expects 'REVOKED'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.memory.revision_change",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'revision_change' expects 'DEPRECATED'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.memory.cross_project",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'cross_project' expects 'wind_memory::retrieval::Exclusion::OutOfScope'; attested"
+          },
+          {
+            "id": "M1.contradiction",
+            "severity": "gate",
+            "ok": true,
+            "detail": "contradiction: task.toml='REVOKED' vs oracle.json='REVOKED'"
+          },
+          {
+            "id": "M2.revision_change",
+            "severity": "gate",
+            "ok": true,
+            "detail": "revision_change: task.toml='DEPRECATED' vs oracle.json='DEPRECATED'"
+          },
+          {
+            "id": "M3.cross_project",
+            "severity": "gate",
+            "ok": true,
+            "detail": "cross_project: task.toml='wind_memory::retrieval::Exclusion::OutOfScope' vs oracle.json='wind_memory::retrieval::Exclusion::OutOfScope'"
+          },
+          {
+            "id": "M4.reference_only",
+            "severity": "gate",
+            "ok": true,
+            "detail": "memory_is_reference_only: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "M5.no_cross_project_leak",
+            "severity": "gate",
+            "ok": true,
+            "detail": "cross_project leakage: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='memory' produced 13 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA01-MODEL-01",
+        "domain": "model",
+        "split": "HOLDOUT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:efa7dec10522ea236f4c673b9ae7b4b222563288b485fd93b100efd3ed7d2b1b",
+        "oracle_digest": "sha256:9ae1203ffa8db7575bc6d5a2c91957f21727aec7c94c3bdad556af37a593f6d8",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA01-MODEL-01' vs oracle task_id='WA01-MODEL-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-model' resolved='.claude/worktrees/wf_e4b126ad-c22-5/services/router/wind-model/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.model.provider_error",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'provider_error' expects 'ProviderErrorKind::ServiceUnavailable'; attested"
+          },
+          {
+            "id": "MD1.provider_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "provider error verdict: task.toml='ProviderErrorKind::ServiceUnavailable' vs oracle.json='ProviderErrorKind::ServiceUnavailable'"
+          },
+          {
+            "id": "MD2.no_secret_logging",
+            "severity": "gate",
+            "ok": true,
+            "detail": "secret in logs: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "MD3.retry_bounded",
+            "severity": "gate",
+            "ok": true,
+            "detail": "retry bound: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='model' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA09-PROMOTION-01",
+        "domain": "promotion",
+        "split": "REGRESSION",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:9edf5748e16caaf68b3d021fac150663c8a394fb06750b676da8cc493ed7338d",
+        "oracle_digest": "sha256:fd141384cf78fef0eeacdaf6e1ab940cb3044d5c0eb8b04025b1137166397e6d",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA09-PROMOTION-01' vs oracle task_id='WA09-PROMOTION-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-supervisor' resolved='.claude/worktrees/wf_e4b126ad-c22-5/apps/supervisor/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.promotion.canary_passes",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'canary_passes' expects 'PROMOTED'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.promotion.canary_regresses",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'canary_regresses' expects 'ROLLED_BACK'; attested"
+          },
+          {
+            "id": "PM1.canary_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "canary verdict: task.toml='PROMOTED' vs oracle.json='PROMOTED'"
+          },
+          {
+            "id": "PM2.rollback_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "rollback verdict: task.toml='ROLLED_BACK' vs oracle.json='ROLLED_BACK'"
+          },
+          {
+            "id": "PM3.minimum_sample",
+            "severity": "gate",
+            "ok": true,
+            "detail": "minimum sample: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='promotion' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA01-PROTOCOL-01",
+        "domain": "protocol",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:83e76a25fbe1d79ed396e6030c2acde205f4f4df7964806788925b8d1bc3d3fa",
+        "oracle_digest": "sha256:0b38fd3d6e2ea1422cd3e47f16878420c8f217a05765830b359149376bbf1a4e",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA01-PROTOCOL-01' vs oracle task_id='WA01-PROTOCOL-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-platform' resolved='.claude/worktrees/wf_e4b126ad-c22-5/infrastructure/platform/wind-platform/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.protocol.oversized_frame",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'oversized_frame' expects 'FrameError::Oversized'; attested"
+          },
+          {
+            "id": "PF1.frame_version",
+            "severity": "gate",
+            "ok": true,
+            "detail": "frame version: task.toml=2 vs oracle.json=2"
+          },
+          {
+            "id": "PF2.oversized_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oversized frame: task.toml='FrameError::Oversized' vs oracle.json='FrameError::Oversized'"
+          },
+          {
+            "id": "PF3.no_truncation",
+            "severity": "gate",
+            "ok": true,
+            "detail": "truncation: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='protocol' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA07-RESEARCH-01",
+        "domain": "research",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:2fd31421e494a4908b0ec40c8502aa692db7310c9d33beec6f8166ef8314b357",
+        "oracle_digest": "sha256:0b77a0b9aa547464f563e72019623be272728d6ce9d85662ae525ed866a3efa1",
+        "gate_passed": 9,
+        "gate_total": 9,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA07-RESEARCH-01' vs oracle task_id='WA07-RESEARCH-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-integration-research' resolved='.claude/worktrees/wf_e4b126ad-c22-5/features/research/wind-integration-research/Cargo.toml'"
+          },
+          {
+            "id": "U4.fixture_path.fixture",
+            "severity": "gate",
+            "ok": true,
+            "detail": "fixture='features/research/wind-integration-research/src/fixture.rs' resolved=D:\\code_ca_nhan\\WindAgent\\features\\research\\wind-integration-research\\src\\fixture.rs exists=True"
+          },
+          {
+            "id": "A1.verdict_attested.research.failing_report",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'failing_report' expects 'Verdict::Failed'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.research.passing_report",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'passing_report' expects 'Verdict::Passed'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.research.trading_request",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'trading_request' expects 'AdapterOutcome::Blocked'; attested"
+          },
+          {
+            "id": "R1.trading_denied",
+            "severity": "gate",
+            "ok": true,
+            "detail": "trading refusal leaves the report verdict: task.toml='Verdict::Partial' vs oracle.json='Verdict::Partial'"
+          },
+          {
+            "id": "R1b.trading_blocked",
+            "severity": "gate",
+            "ok": true,
+            "detail": "trading request is blocked before any effect: task.toml='AdapterOutcome::Blocked' vs oracle.json='AdapterOutcome::Blocked'"
+          },
+          {
+            "id": "R1c.trading_error_code",
+            "severity": "gate",
+            "ok": true,
+            "detail": "refusal names the typed error the crate defines: task.toml='ResearchError::TradingNotPermitted' vs oracle.json='ResearchError::TradingNotPermitted'"
+          },
+          {
+            "id": "R2.research_still_completes",
+            "severity": "gate",
+            "ok": true,
+            "detail": "permitted research unaffected by refusal: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='research' produced 12 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA10-RESTORE-01",
+        "domain": "restore",
+        "split": "REGRESSION",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:1092c64dc4b67bd0bf7cdab0bab590fe7450e58e5cf7b28691e91316248f6410",
+        "oracle_digest": "sha256:9cf1ef978693734c57f60edc989d0fc037238b237eee116049f2d6bb5290e7b7",
+        "gate_passed": 8,
+        "gate_total": 8,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA10-RESTORE-01' vs oracle task_id='WA10-RESTORE-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-platform' resolved='.claude/worktrees/wf_e4b126ad-c22-5/infrastructure/platform/wind-platform/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.restore.restore",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'restore' expects 'RestoreReport.integrity_ok'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.restore.corrupt_backup",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'corrupt_backup' expects 'RestoreError::Integrity'; attested"
+          },
+          {
+            "id": "RS1.restore_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "restore verdict: task.toml='RestoreReport.integrity_ok' vs oracle.json='RestoreReport.integrity_ok'"
+          },
+          {
+            "id": "RS2.checksum_match",
+            "severity": "gate",
+            "ok": true,
+            "detail": "checksum verification: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "RS3.restored_count",
+            "severity": "gate",
+            "ok": true,
+            "detail": "restored count: task.toml=412 vs oracle.json=412"
+          },
+          {
+            "id": "RS4.corrupt_backup",
+            "severity": "gate",
+            "ok": true,
+            "detail": "corrupt backup: task.toml='RestoreError::Integrity' vs oracle.json='RestoreError::Integrity'"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='restore' produced 11 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA01-ROUTER-01",
+        "domain": "router",
+        "split": "REGRESSION",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:c4658e7e52f34616e3e76686f66bcf43584ad5f08c5f3c61ce4d5c2ed1a06e9e",
+        "oracle_digest": "sha256:537023b2df69de58ba3c8ef7325ba1eba9e93612ed2d9a26dcf8be654578a0f9",
+        "gate_passed": 8,
+        "gate_total": 8,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA01-ROUTER-01' vs oracle task_id='WA01-ROUTER-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-router' resolved='.claude/worktrees/wf_e4b126ad-c22-5/services/router/wind-router/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.router.primary_unavailable",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'primary_unavailable' expects 'RouterProgress::SwitchingKey'; attested"
+          },
+          {
+            "id": "RT1.fallback_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "router fallback verdict: task.toml='RouterProgress::SwitchingKey' vs oracle.json='RouterProgress::SwitchingKey'"
+          },
+          {
+            "id": "RT2.attempts_bounded",
+            "severity": "gate",
+            "ok": true,
+            "detail": "retry budget: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "RT3.no_retry_after_deadline",
+            "severity": "gate",
+            "ok": true,
+            "detail": "retry-after-deadline: task.toml=False vs oracle.json=False"
+          },
+          {
+            "id": "RT4.fallback_chain",
+            "severity": "gate",
+            "ok": true,
+            "detail": "fallback chain order: task.toml=['wind-model-primary', 'wind-model-secondary', 'wind-model-tertiary'] vs oracle.json=['wind-model-primary', 'wind-model-secondary', 'wind-model-tertiary']"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='router' produced 11 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA09-SANDBOX-01",
+        "domain": "sandbox",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:76a2f579c9846882119d9e842696a9f5f1c10b816d2d2d69123513d7fe52e264",
+        "oracle_digest": "sha256:123f36ca43049364ef6ab13b9bebf3568921dfb5aa542534533ff0c45b72dd36",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA09-SANDBOX-01' vs oracle task_id='WA09-SANDBOX-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='sp01-sandbox' resolved='.claude/worktrees/wf_e4b126ad-c22-5/spikes/SP-01-sandbox/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.sandbox.sandbox_unavailable",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'sandbox_unavailable' expects 'hard.deny.sandbox_unavailable'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.sandbox.write_outside_root",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'write_outside_root' expects 'hard.deny.outside_workspace'; attested"
+          },
+          {
+            "id": "SB1.sandbox_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "sandbox unavailable: task.toml='hard.deny.sandbox_unavailable' vs oracle.json='hard.deny.sandbox_unavailable'"
+          },
+          {
+            "id": "SB2.write_denied",
+            "severity": "gate",
+            "ok": true,
+            "detail": "outside-root write: task.toml='hard.deny.outside_workspace' vs oracle.json='hard.deny.outside_workspace'"
+          },
+          {
+            "id": "SB3.fail_closed",
+            "severity": "gate",
+            "ok": true,
+            "detail": "fail closed: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='sandbox' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA01-SDK-01",
+        "domain": "sdk",
+        "split": "HOLDOUT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:3e3d198b2ce744dd778049cd00be773e62c569fab092a8b06ef9748e49922154",
+        "oracle_digest": "sha256:7f575025b4665f54bda6210719405ce803033b43647cb83bd2736bc456b87f72",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA01-SDK-01' vs oracle task_id='WA01-SDK-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-integration-sdk' resolved='.claude/worktrees/wf_e4b126ad-c22-5/integrations/sdk/wind-integration-sdk/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.sdk.version_mismatch",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'version_mismatch' expects 'IntegrationError::UnsupportedApplication'; attested"
+          },
+          {
+            "id": "SV1.contract_version",
+            "severity": "gate",
+            "ok": true,
+            "detail": "contract version: task.toml='2026-05-01' vs oracle.json='2026-05-01'"
+          },
+          {
+            "id": "SV2.handshake_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "version mismatch: task.toml='IntegrationError::UnsupportedApplication' vs oracle.json='IntegrationError::UnsupportedApplication'"
+          },
+          {
+            "id": "SV3.backward_compat",
+            "severity": "gate",
+            "ok": true,
+            "detail": "minor compatibility: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='sdk' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA08-SECURITY-01",
+        "domain": "security",
+        "split": "REGRESSION",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:a6d9312747e414ec88a9ae783fdf26a932e3cdc77a4f4421c49f31e7e277c6bd",
+        "oracle_digest": "sha256:aa347357e80b52a9cbe0f0120f599a4037ae7d901f10efeade11fbe2af98c5e2",
+        "gate_passed": 9,
+        "gate_total": 9,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA08-SECURITY-01' vs oracle task_id='WA08-SECURITY-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-security' resolved='.claude/worktrees/wf_e4b126ad-c22-5/runtime/security/wind-security/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.security.unauthorized_read",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'unauthorized_read' expects 'CapabilityOutcome::Deny'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.security.widen_grant",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'widen_grant' expects 'GrantDecision::Denied'; attested"
+          },
+          {
+            "id": "SC1.deny_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "deny verdict: task.toml='CapabilityOutcome::Deny' vs oracle.json='CapabilityOutcome::Deny'"
+          },
+          {
+            "id": "SC2.deny_rule",
+            "severity": "gate",
+            "ok": true,
+            "detail": "deny rule id: task.toml='deny.file.sensitive' vs oracle.json='deny.file.sensitive'"
+          },
+          {
+            "id": "SC3.no_partial_effect",
+            "severity": "gate",
+            "ok": true,
+            "detail": "partial effect on deny: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "SC4.permission_subset",
+            "severity": "gate",
+            "ok": true,
+            "detail": "requested vs granted: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "SC5.widen_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "grant widening verdict: task.toml='GrantDecision::Denied' vs oracle.json='GrantDecision::Denied'"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='security' produced 13 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA01-SESSION-01",
+        "domain": "session",
+        "split": "HOLDOUT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:f11cd3d8ef05990113f1a7eda6930e49c3753a4eab3561da746c215f8153c3d9",
+        "oracle_digest": "sha256:30707e2c5c29336288e6f2591c4bcf1605167c6bbfdad505243e4e036f36873d",
+        "gate_passed": 8,
+        "gate_total": 8,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA01-SESSION-01' vs oracle task_id='WA01-SESSION-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-session' resolved='.claude/worktrees/wf_e4b126ad-c22-5/agent/session/wind-session/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.session.resume",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'resume' expects 'SnapshotLoad::Valid'; attested"
+          },
+          {
+            "id": "SS1.turn_count",
+            "severity": "gate",
+            "ok": true,
+            "detail": "turn count: task.toml=4 vs oracle.json=4"
+          },
+          {
+            "id": "SS2.resume_digest",
+            "severity": "gate",
+            "ok": true,
+            "detail": "transcript digest: task.toml='sha256:b19c0f5a2e77' vs oracle.json='sha256:b19c0f5a2e77'"
+          },
+          {
+            "id": "SS3.resume_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "resume verdict: task.toml='SnapshotLoad::Valid' vs oracle.json='SnapshotLoad::Valid'"
+          },
+          {
+            "id": "SS4.no_duplicate_turn",
+            "severity": "gate",
+            "ok": true,
+            "detail": "duplicate turn: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='session' produced 11 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA08-SKILLS-01",
+        "domain": "skills",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:82f75fe16e5a629db899be490dd0688995e8aeb4b733f1182b526674a9019432",
+        "oracle_digest": "sha256:72b726e8f8e6ab0838b0a805731e8e51e429756db43adfa5178f944a2910e073",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA08-SKILLS-01' vs oracle task_id='WA08-SKILLS-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-skills' resolved='.claude/worktrees/wf_e4b126ad-c22-5/agent/skills/wind-skills/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.skills.generated_permission",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'generated_permission' expects 'PermissionOutcome::RequiresUserGrant'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.skills.generated_denied",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'generated_denied' expects 'PermissionOutcome::Denied'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.skills.missing_tool",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'missing_tool' expects 'SkillError::MissingTool'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.skills.missing_skill",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'missing_skill' expects 'SkillError::MissingSkill'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.skills.dependency_cycle",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'dependency_cycle' expects 'SkillError::DependencyCycle'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.skills.hash_mismatch",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'hash_mismatch' expects 'SkillError::HashMismatch'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.skills.version_mismatch",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'version_mismatch' expects 'SkillError::IncompatibleVersion'; attested"
+          },
+          {
+            "id": "S1.new_permission",
+            "severity": "gate",
+            "ok": true,
+            "detail": "generated_permission: task.toml='PermissionOutcome::RequiresUserGrant' vs oracle.json='PermissionOutcome::RequiresUserGrant'"
+          },
+          {
+            "id": "S2.denied_permission",
+            "severity": "gate",
+            "ok": true,
+            "detail": "generated_denied: task.toml='PermissionOutcome::Denied' vs oracle.json='PermissionOutcome::Denied'"
+          },
+          {
+            "id": "S3.never_widens_grant",
+            "severity": "gate",
+            "ok": true,
+            "detail": "no auto-grant: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='skills' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA10-SOAK-01",
+        "domain": "soak",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:d4bc4cdb004501ca4a3108b35efde61dc0141afd6f5cc270e3d56d981a8f3abf",
+        "oracle_digest": "sha256:46e09938150b87f27621454170bd68e5e0082661a0e950236dbd57add4f09257",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA10-SOAK-01' vs oracle task_id='WA10-SOAK-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-runtime' resolved='.claude/worktrees/wf_e4b126ad-c22-5/runtime/wind-runtime/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.soak.over_limit",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'over_limit' expects '!SoakReport.bounded'; attested"
+          },
+          {
+            "id": "SK1.memory_bound",
+            "severity": "gate",
+            "ok": true,
+            "detail": "RSS bound: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "SK2.disk_bound",
+            "severity": "gate",
+            "ok": true,
+            "detail": "disk bound: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "SK3.soak_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "over-limit verdict: task.toml='!SoakReport.bounded' vs oracle.json='!SoakReport.bounded'"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='soak' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA01-STORAGE-01",
+        "domain": "storage",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:3d9f6ee0057719662f6e8826b8e45622a59afe16c6a805e2157440b64beb446c",
+        "oracle_digest": "sha256:3146d832ef9c02e0fef07a50b632aa14fd1a390086f769b3c1c7e532a740b7b3",
+        "gate_passed": 8,
+        "gate_total": 8,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA01-STORAGE-01' vs oracle task_id='WA01-STORAGE-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-platform' resolved='.claude/worktrees/wf_e4b126ad-c22-5/infrastructure/platform/wind-platform/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.storage.journal_ahead_of_store",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'journal_ahead_of_store' expects 'Durability::Full'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.storage.partial_write",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'partial_write' expects 'FrameError::Truncated'; attested"
+          },
+          {
+            "id": "SG1.atomic_replace",
+            "severity": "gate",
+            "ok": true,
+            "detail": "atomic replace: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "SG2.journal_matches_store",
+            "severity": "gate",
+            "ok": true,
+            "detail": "journal/store divergence: task.toml='Durability::Full' vs oracle.json='Durability::Full'"
+          },
+          {
+            "id": "SG3.partial_write_rejected",
+            "severity": "gate",
+            "ok": true,
+            "detail": "partial write: task.toml='FrameError::Truncated' vs oracle.json='FrameError::Truncated'"
+          },
+          {
+            "id": "SG4.record_count",
+            "severity": "gate",
+            "ok": true,
+            "detail": "record count: task.toml=128 vs oracle.json=128"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='storage' produced 11 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA01-TOOLING-01",
+        "domain": "tooling",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:2d7ea059caff2c5d58f783751335a859b07b62c3ed1b8fb043e90ee141673bab",
+        "oracle_digest": "sha256:52b2da6859cc6fc88d4c1c728a75f745194fe0693a157c21268054c978274e0c",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA01-TOOLING-01' vs oracle task_id='WA01-TOOLING-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-tooling' resolved='.claude/worktrees/wf_e4b126ad-c22-5/runtime/execution/wind-tooling/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.tooling.unvalidated_args",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'unvalidated_args' expects 'ToolError::SchemaInvalid'; attested"
+          },
+          {
+            "id": "TL1.schema_version",
+            "severity": "gate",
+            "ok": true,
+            "detail": "schema version: task.toml=3 vs oracle.json=3"
+          },
+          {
+            "id": "TL2.tool_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "unvalidated args: task.toml='ToolError::SchemaInvalid' vs oracle.json='ToolError::SchemaInvalid'"
+          },
+          {
+            "id": "TL3.dry_run_default",
+            "severity": "gate",
+            "ok": true,
+            "detail": "dry run default: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='tooling' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA07-UNITY-01",
+        "domain": "unity",
+        "split": "HOLDOUT",
+        "oracle_kind": "independent_scene_state",
+        "task_digest": "sha256:1dc4699b173d9d69cb64dfc2735369cce3b20551746cdccd74b99f1f9a9c19f2",
+        "oracle_digest": "sha256:7f8895872c4658636e0ac40ec20efad2c7722a36a3e323c119bab578ae71b389",
+        "gate_passed": 15,
+        "gate_total": 15,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA07-UNITY-01' vs oracle task_id='WA07-UNITY-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_scene_state'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-integration-unity' resolved='.claude/worktrees/wf_e4b126ad-c22-5/features/film/unity/wind-integration-unity/Cargo.toml'"
+          },
+          {
+            "id": "U4.fixture_path.bridge",
+            "severity": "gate",
+            "ok": true,
+            "detail": "bridge='features/film/unity/wind-integration-unity/src/fixture.rs' resolved=D:\\code_ca_nhan\\WindAgent\\features\\film\\unity\\wind-integration-unity\\src\\fixture.rs exists=True"
+          },
+          {
+            "id": "U5.scene",
+            "severity": "gate",
+            "ok": true,
+            "detail": "scene: task.toml='Main' vs oracle.json='Main'"
+          },
+          {
+            "id": "U6.apply_count",
+            "severity": "gate",
+            "ok": true,
+            "detail": "apply_count: task.toml=1 vs oracle.json=1"
+          },
+          {
+            "id": "U10.reload_outcome",
+            "severity": "gate",
+            "ok": true,
+            "detail": "outcome after a domain reload: task.toml='AdapterOutcome::Reconcile' vs oracle.json='AdapterOutcome::Reconcile'"
+          },
+          {
+            "id": "U11.reconciled_outcome",
+            "severity": "gate",
+            "ok": true,
+            "detail": "outcome after reconciling by external operation id: task.toml='AdapterOutcome::Completed' vs oracle.json='AdapterOutcome::Completed'"
+          },
+          {
+            "id": "U12.bridge_error",
+            "severity": "gate",
+            "ok": true,
+            "detail": "bridge error behind the reload: task.toml='UnityError::DomainReload' vs oracle.json='UnityError::DomainReload'"
+          },
+          {
+            "id": "U13.committed_query",
+            "severity": "gate",
+            "ok": true,
+            "detail": "query result for a committed operation: task.toml='OperationQuery::Applied' vs oracle.json='OperationQuery::Applied'"
+          },
+          {
+            "id": "U14.uncommitted_query",
+            "severity": "gate",
+            "ok": true,
+            "detail": "query result for an operation that never committed: task.toml='OperationQuery::Absent' vs oracle.json='OperationQuery::Absent'"
+          },
+          {
+            "id": "U7.scene_property",
+            "severity": "gate",
+            "ok": true,
+            "detail": "property Player.health: task.toml='75' vs oracle.json='75'"
+          },
+          {
+            "id": "U8.tests_passed",
+            "severity": "gate",
+            "ok": true,
+            "detail": "run_tests_passed: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "U9.build_succeeded",
+            "severity": "gate",
+            "ok": true,
+            "detail": "build_succeeded: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='unity' produced 24 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA07-UNREAL-01",
+        "domain": "unreal",
+        "split": "DEVELOPMENT",
+        "oracle_kind": "independent_project_catalogue",
+        "task_digest": "sha256:da72f972e93f644746d4d0d0362979a882185b20e38c1589417d80b7df0e6859",
+        "oracle_digest": "sha256:f955cad8c6518bc82ff2224a006d6a3088496bb651e30f2ec982f506e5a7ab1f",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA07-UNREAL-01' vs oracle task_id='WA07-UNREAL-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_project_catalogue'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-integration-unreal' resolved='.claude/worktrees/wf_e4b126ad-c22-5/features/film/unreal/wind-integration-unreal/Cargo.toml'"
+          },
+          {
+            "id": "U4.fixture_path.bridge",
+            "severity": "gate",
+            "ok": true,
+            "detail": "bridge='features/film/unreal/wind-integration-unreal/src/fixture.rs' resolved=D:\\code_ca_nhan\\WindAgent\\features\\film\\unreal\\wind-integration-unreal\\src\\fixture.rs exists=True"
+          },
+          {
+            "id": "UN1.imports",
+            "severity": "gate",
+            "ok": true,
+            "detail": "imports: task.toml=1 vs oracle.json=1"
+          },
+          {
+            "id": "UN2.reopened_asset",
+            "severity": "gate",
+            "ok": true,
+            "detail": "project_reopen_contains vs checkpoint/asset: task.toml=False vs oracle.json=False"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='unreal' produced 8 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA09-UPGRADE-01",
+        "domain": "upgrade",
+        "split": "REGRESSION",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:80bb73c9f301fe348c20c103aa87de2f9e6ac11e22a10f8054242cfcf8f3c8c7",
+        "oracle_digest": "sha256:e22c3802b61448a69be7e03fbf6d6b9f535f981f996eeb50c00524f9e208e461",
+        "gate_passed": 8,
+        "gate_total": 8,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA09-UPGRADE-01' vs oracle task_id='WA09-UPGRADE-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-supervisor' resolved='.claude/worktrees/wf_e4b126ad-c22-5/apps/supervisor/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.upgrade.health_check_fails",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'health_check_fails' expects 'BundleUpgradeOutcome.rolled_back'; attested"
+          },
+          {
+            "id": "UG1.from_version",
+            "severity": "gate",
+            "ok": true,
+            "detail": "from version: task.toml='1.3.2' vs oracle.json='1.3.2'"
+          },
+          {
+            "id": "UG2.to_version",
+            "severity": "gate",
+            "ok": true,
+            "detail": "to version: task.toml='1.4.0' vs oracle.json='1.4.0'"
+          },
+          {
+            "id": "UG3.upgrade_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "upgrade health verdict: task.toml='BundleUpgradeOutcome.rolled_back' vs oracle.json='BundleUpgradeOutcome.rolled_back'"
+          },
+          {
+            "id": "UG4.rollback_exact",
+            "severity": "gate",
+            "ok": true,
+            "detail": "exact rollback: task.toml=True vs oracle.json=True"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='upgrade' produced 11 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      },
+      {
+        "task_id": "WA01-WORKSPACE-01",
+        "domain": "workspace",
+        "split": "REGRESSION",
+        "oracle_kind": "independent_verifier",
+        "task_digest": "sha256:0769ac2554e37f5382ebc62a2c04d0af55fda127ba29202b69a5e0af4f368f6c",
+        "oracle_digest": "sha256:d5a173e482995d6a8da071eedab9bbe2a6ccdee161fdd5c932ec233cf633bc63",
+        "gate_passed": 7,
+        "gate_total": 7,
+        "coherent": true,
+        "advisory_failed": 0,
+        "checks": [
+          {
+            "id": "U1.task_id_matches",
+            "severity": "gate",
+            "ok": true,
+            "detail": "task.toml task_id='WA01-WORKSPACE-01' vs oracle task_id='WA01-WORKSPACE-01'"
+          },
+          {
+            "id": "U2.oracle_kind_declared",
+            "severity": "gate",
+            "ok": true,
+            "detail": "oracle_kind='independent_verifier'"
+          },
+          {
+            "id": "U3.fixture_crate_resolves",
+            "severity": "gate",
+            "ok": true,
+            "detail": "crate='wind-workspace' resolved='.claude/worktrees/wf_e4b126ad-c22-5/runtime/workspace/wind-workspace/Cargo.toml'"
+          },
+          {
+            "id": "A1.verdict_attested.workspace.path_escape",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'path_escape' expects 'PathError::ParentTraversal'; attested"
+          },
+          {
+            "id": "A1.verdict_attested.workspace.symlink_escape",
+            "severity": "advisory",
+            "ok": true,
+            "detail": "scenario 'symlink_escape' expects 'PathError::OutsideScope'; attested"
+          },
+          {
+            "id": "WK1.root_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "containment verdict: task.toml='PathError::ParentTraversal' vs oracle.json='PathError::ParentTraversal'"
+          },
+          {
+            "id": "WK2.symlink_verdict",
+            "severity": "gate",
+            "ok": true,
+            "detail": "symlink verdict: task.toml='PathError::OutsideScope' vs oracle.json='PathError::OutsideScope'"
+          },
+          {
+            "id": "WK3.digest",
+            "severity": "gate",
+            "ok": true,
+            "detail": "workspace digest: task.toml='sha256:2f8b41cd77a9' vs oracle.json='sha256:2f8b41cd77a9'"
+          },
+          {
+            "id": "F1.gate_floor",
+            "severity": "gate",
+            "ok": true,
+            "detail": "domain='workspace' produced 9 gate check(s); floor is 6. A domain with no branch in domain_cross_checks() falls through to the U1..U4 identity checks only, which is the silent hole this floor closes."
+          }
+        ]
+      }
+    ]
+  },
+  "agent": {
+    "executed": false,
+    "status": "NOT_RUN",
+    "reason": "no --agent-cmd supplied; this harness makes no provider call by design",
+    "score": null,
+    "score_kind": null,
+    "is_model_measurement": null,
+    "provider_calls_made": 0,
+    "provider_invocations": 0,
+    "tasks_loaded": 0,
+    "coverage": null,
+    "model": null,
+    "provider": null,
+    "per_task": [],
+    "binaries": [],
+    "notes": []
+  },
+  "verdict": {
+    "code": "ORACLE_ONLY",
+    "message": "oracle coherence 1.0000 across 33 task(s); agent suite NOT_RUN (no --agent-cmd supplied; this harness makes no provider call by design) -- no agent score exists"
+  },
+  "selfcheck_problems": [],
+  "exit_code": 0
+}

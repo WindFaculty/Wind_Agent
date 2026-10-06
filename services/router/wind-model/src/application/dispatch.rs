@@ -18,8 +18,8 @@ use super::profile_instrumentation::{partial_usage, tool_emission};
 use super::worker_support::PermitReaper;
 use super::{GatewayConsumer, GatewayOutcome, ModelGatewayService};
 use crate::domain::{
-    CancelToken, ModelAccessSkipReason, ModelCostClass, ModelRequest, ModelStreamEvent,
-    ProviderError, ProviderErrorKind, RetryDirective,
+    CallerProvenance, CancelToken, ModelAccessSkipReason, ModelCostClass, ModelRequest,
+    ModelStreamEvent, ProviderError, ProviderErrorKind, RetryDirective,
 };
 use crate::routing::access::PolicySnapshot;
 use crate::routing::backoff::{backoff_sleep_for, retry_delay_ms};
@@ -32,13 +32,16 @@ use std::time::Instant;
 
 impl ModelGatewayService {
     /// Dispatch through the candidate list until a route succeeds or every
-    /// compatible route is exhausted.
+    /// compatible route is exhausted. `provenance` (P3.4) is the caller-declared
+    /// identity: it reaches the telemetry call and nothing else, because every
+    /// decision below reads the model, instance and canonical failure kind.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn dispatch_candidates(
         &self,
         request: &ModelRequest,
         candidates: &[RouteCandidate],
         access: &PolicySnapshot,
+        provenance: Option<&CallerProvenance>,
         deadline: Instant,
         cancel: &CancelToken,
         consumer: &mut dyn GatewayConsumer,
@@ -285,7 +288,7 @@ impl ModelGatewayService {
                         // text-only response must not enter the tool-argument
                         // denominator.
                         let (emission, emission_invalid) = tool_emission(&response);
-                        self.profiles.record_attempt(
+                        self.profiles.record_attempt_with_provenance(
                             &request.request_id,
                             request_attempt,
                             route_attempt,
@@ -302,6 +305,7 @@ impl ModelGatewayService {
                             None,
                             None,
                             Some(response.usage.clone()),
+                            provenance,
                             health::now_ms(),
                         );
                         return Ok(GatewayOutcome {
@@ -323,7 +327,7 @@ impl ModelGatewayService {
                         // worker could not be spawned) still counts: the request
                         // really did fail, and refusing to record it would let
                         // an unreachable model read as an unmeasured one.
-                        self.profiles.record_attempt(
+                        self.profiles.record_attempt_with_provenance(
                             &request.request_id,
                             request_attempt,
                             route_attempt,
@@ -341,6 +345,7 @@ impl ModelGatewayService {
                             Some(failure.error.kind.as_str().to_string()),
                             Some(failure.phase.as_str().to_string()),
                             partial_usage(failure.error.details_safe.as_ref()),
+                            provenance,
                             health::now_ms(),
                         );
                         let event = self.health.record_failure(

@@ -1,5 +1,88 @@
 # FAILURE_TAXONOMY — 57 fail của `rust_remaining`
 
+<!-- P0-CURRENT:START -->
+## P0 — partition hiện tại, 2026-10-06
+
+Run đầy đủ ở SHA `212cf93c22d588a702970daed296443d19867dec`, dirty scope có hash trước/sau khớp.
+Nguồn: `evidence/v2_execution/checks/p0-workspace-all-features-host.log` và
+`evidence/v2_execution/p0/workspace-summary.json`. Lịch sử bên dưới giữ nguyên;
+không dùng attribution 56/57 cũ làm kết luận của run hiện tại.
+
+Primary labels: **{'ENVIRONMENT': 0, 'CODE': 2, 'WIP': 0, 'UNKNOWN': 9}**, tổng **11 = 11**.
+UNKNOWN là chưa chứng minh root cause; secondary tags có thể overlap, không cộng
+vào partition. Failure thuộc vùng P6 vẫn giữ ownership USER và không bị sửa.
+Retry chỉ chứng minh flake nếu có log đối chứng, không suy từ tên test.
+
+| Package/target | Failure | Primary | Lý do/phạm vi | Dòng log |
+|---|---|---|---|---|
+| `wind-adapters/tests\delegation_persistence.rs` | `the_attempt_reason_upgrades_an_existing_database_and_round_trips` | CODE | Upgrade test hardcodes migrations [13,14,15] and current_version 15, but current schema adds migration 16; expectation is stale. P6 test preserved. | log:276 |
+| `wind-adapters/tests\p21_acceptance.rs` | `every_acceptance_task_plans_with_authoritative_evidence` | UNKNOWN | Mixed capability-ID/root expectations and unmatched task routing; semantic cause requires investigation. No environment attribution established. | log:411 |
+| `wind-adapters/tests\p21_mutation_gate.rs` | `blind_write_to_an_indexed_file_is_blocked` | UNKNOWN | Gate permits analyzed plan targets without a prior observed hash; this unread target was allowed. Intended gate contract versus fixture expectation remains unresolved. | log:486 |
+| `wind-adapters/tests\planner_routing.rs` | `p14_cases_route_to_the_primary_capability` | CODE | Five expectations use directory roots; capability_area now returns catalog IDs (router/adapters/agent/security). The fixture contract is stale. | log:543 |
+| `wind-runtime/tests\delegation_join_production.rs` | `a_dead_required_child_fails_the_parent_durably` | UNKNOWN | P6 assertion/timeout failed; owner diagnosis remains unresolved. | log:5708 |
+| `wind-runtime/tests\delegation_join_production.rs` | `a_parent_that_may_not_spawn_runs_as_a_plain_turn` | UNKNOWN | P6 assertion/timeout failed; owner diagnosis remains unresolved. | log:5709 |
+| `wind-runtime/tests\delegation_join_production.rs` | `a_rejection_re_queues_with_feedback_in_the_next_prompt` | UNKNOWN | P6 assertion/timeout failed; owner diagnosis remains unresolved. | log:5710 |
+| `wind-runtime/tests\delegation_join_production.rs` | `a_superseded_verdict_does_not_complete_a_re_dispatched_parent` | UNKNOWN | P6 assertion/timeout failed; owner diagnosis remains unresolved. | log:5711 |
+| `wind-runtime/tests\delegation_join_production.rs` | `a_verifier_cannot_fork_and_the_recursion_stops_there` | UNKNOWN | P6 assertion/timeout failed; owner diagnosis remains unresolved. | log:5712 |
+| `wind-runtime/tests\delegation_join_production.rs` | `the_driver_thread_returns_before_the_verdict_exists` | UNKNOWN | P6 assertion/timeout failed; owner diagnosis remains unresolved. | log:5713 |
+| `wind-runtime/tests\delegation_join_production.rs` | `the_durable_parent_completes_after_the_runtime_is_dropped` | UNKNOWN | P6 assertion/timeout failed; owner diagnosis remains unresolved. | log:5714 |
+
+Các check khác có exit khác 0 được ghi riêng, không cộng vào số failure Rust:
+
+| Check | Primary | Exit | Lý do | Log |
+|---|---|---|---|---|
+| `p0-clippy` | CODE | 101 | Strict Clippy stops in wind-agent join on op_ref and useless_vec. The checked workspace is not lint-clean; later crates are not certified by this failed run. | `evidence\v2_execution\checks\p0-clippy.log` |
+| `p0-format-before` | CODE | 1 | rustfmt reports formatting differences in 14 source/test files. The frozen measurement did not format them; eight are P6-owned. | `evidence\v2_execution\checks\p0-format-before.log` |
+| `p0-python-contracts` | UNKNOWN | 127 | The relative interpreter launch returned WinError 2 before pytest ran. Absolute interpreter path on the host subsequently ran 31 tests successfully. The failed launch remains recorded. | `evidence\v2_execution\checks\p0-python-contracts.log` |
+
+Quyết định P0.8: giữ job sandbox riêng và hard deny; chỉ AVAILABLE khi sáu test
+Windows confinement thật pass, exit 0 và transcript đầy đủ. Generic POLICY_DENIED,
+compile error hoặc không chạy test không chứng minh capability. Artifact host
+`evidence/v2_execution/p0/sandbox-capability.json`; hosted CI WAIVED_BY_USER.
+<!-- P0-CURRENT:END -->
+## Lượt tiếp tục 2026-10-06
+
+Các lỗi mới do worker tạo được giữ trong log riêng, không nhập vào partition
+57 fail lịch sử: thiếu borrow/receiver/Arc, Mutex clone/clear_poison sai, fixture
+hash không tạo changed-state và assertion eviction sai. Sau sửa, context/model,
+targeted adapters/runtime và workspace compile all-targets/all-features xanh;
+xem `evidence/v2_execution/execution-report.json.checks` theo từng command.
+
+Clippy `-D warnings` vẫn đỏ. `opencode-library-clippy.log` ghi `op_ref` tại
+`agent/wind-agent/src/join/parent.rs:595`; run `--no-deps` ghi các lint ở
+`wind-adapters/src/persistence/agent/delegation/inbox.rs`, `agent/turn.rs` và
+`persistence/integration.rs`. Source/gate delegation thuộc USER được giữ nguyên;
+không suppress lint, không chứng nhận strict CI. Một live OpenCode source-QA
+smoke solved không xóa blocker baseline OpenRouter HTTP 404 hoặc các fail cũ.
+
+## Lượt thực thi 2026-10-05 (phân biệt với lịch sử bên dưới)
+
+`evidence/v2_execution/checks/runtime-system-final.log`: chạy đầy đủ
+`wind-runtime --features system-gates --no-fail-fast -- --test-threads=1`,
+exit 101, **305 pass / 33 fail**, 52 result headers, 10 target đỏ. Đây là một
+crate với feature explicit, không phải tổng workspace.
+
+| Primary | Count | Cơ sở |
+|---|---|---|
+| Environment | 26 | Khối failure in rõ sandbox workspace-write unavailable hoặc FFmpegUnavailable |
+| UNKNOWN | 7 | Delegation join timeout/assertions; ownership USER, chưa chứng minh nguyên nhân |
+| Tổng | 33 | Partition theo từng khối `---- test stdout ----`, không cộng secondary tags |
+
+Index machine-readable nằm ở
+`evidence/v2_execution/execution-report.json.runtime_default_sandbox_failure_partition`.
+Không gán bảy UNKNOWN thành environment/code chỉ vì các run trước cũng đỏ.
+
+Phép đối chứng OS: `checks/windows-sandbox-host.log` chạy trên host,
+**6 pass / 1 helper ignored**, giữ nguyên policy. Runtime affected-target host
+rerun có artifact riêng; không trộn nó với full run để tạo workspace total.
+FFmpeg chưa có trên PATH; đây là blocker dependency của recording/course tests.
+
+Các số/nhãn 2026-10-03 dưới đây là lịch sử. Câu “56/57 môi trường” trong bản cũ
+đã được thay bằng partition được audit: **48 environment / 1 code / 7 WIP /
+1 UNKNOWN = 57**; xem bảng primary partition trong `WIND_AGENT_V2.md`.
+
+## Snapshot lịch sử 2026-10-03
+
 **Nguồn:** [`audit/2026-10-03/rust_remaining.log`](../../audit/2026-10-03/rust_remaining.log)
 **Lệnh:** `cargo test --workspace --exclude wind-adapters --locked --offline --all-features --no-fail-fast -- --test-threads=1`
 **Exit:** 124 (runner bị timeout ở 1799,99s — xem §4) · **Wall clock:** 1.934,12s
@@ -267,7 +350,8 @@ chủ sở hữu xác nhận trạng thái. **Để trong gate chính thì mọi
 
 ## 5. Điều tài liệu này không nói
 
-- **Không nói** 57 fail là bug của WindAgent. 56/57 truy được về môi trường.
+- Record lịch sử không chứng minh 57 fail là bug: partition đã audit là
+  48 environment, 1 code, 7 WIP và 1 UNKNOWN; không đếm WIP vào environment.
 - **Không nói** codebase "chưa sẵn sàng production". Bằng chứng ngược lại: 25 fail
   là cơ chế bảo mật đang chạy đúng.
 - **Không nói** chỉ cần "bật `hard_deny_sandbox_unavailable = false`" là xanh 25

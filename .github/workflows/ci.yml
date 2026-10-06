@@ -1,7 +1,8 @@
 # G01 CI pipeline: foundation must stay clean on every PR.
 #
 # Principles (G01-10):
-#   NO REAL PROVIDER / NO REAL CREDENTIAL / NO PAID API
+#   PR foundation: NO REAL PROVIDER / NO REAL CREDENTIAL / NO PAID API
+#   Paid benchmark: separate explicit workflow_dispatch job, secret-gated.
 #   Windows is the required acceptance platform.
 #
 # Job names are referenced by the G01 test report. Keep this list equal to the
@@ -11,6 +12,7 @@
 #   ci-rust-format, ci-rust-clippy, ci-rust-build, ci-rust-test,
 #   ci-sandbox-capability, ci-delegation-join,
 #   ci-contract, ci-schema, ci-catalog, ci-bench, ci-dependency,
+#   ci-bench-smoke, ci-bench-nightly, ci-bench-release,
 #   ci-architecture, ci-config, ci-redaction, ci-cli,
 #   ci-g02-storage, ci-g02-runtime, ci-g02-artifacts, ci-g02-e2e,
 #   ci-g02-recovery,
@@ -23,6 +25,21 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_benchmark:
+        description: 'Run paid source-QA release evaluation (not a coding parity claim)'
+        type: boolean
+        default: false
+      benchmark_model:
+        description: 'Exact model matching the committed provider profile'
+        type: string
+        default: 'openrouter/stealth/space-bunny-alpha'
+      benchmark_provider_config:
+        description: 'Committed provider profile (env://OPENROUTER_API_KEY only)'
+        type: string
+        default: 'config/providers.openrouter-space-bunny.toml'
+  schedule:
+    - cron: '0 18 * * *'
 
 permissions:
   contents: read
@@ -82,7 +99,7 @@ jobs:
           shared-key: rust
       - name: Install pinned toolchain
         run: rustup show
-      - name: cargo test --locked --all-features
+      - name: cargo test --locked --all-features -- --test-threads=1
         # --test-threads=1 is mandatory in this repo (AGENTS.md): these tests
         # spawn editor processes, touch the registry and bind ports, so the
         # default parallel runner makes them contend and flake. It is not a
@@ -100,7 +117,7 @@ jobs:
         # nothing here touches them. This moves WHERE they run, not WHAT they
         # assert.
         run: >-
-          cargo test --workspace --locked --all-features --
+          cargo test --workspace --locked --all-features -- -- --test-threads=1
           --test-threads=1
           --skip the_durable_parent_completes_after_the_runtime_is_dropped
           --skip a_dead_required_child_fails_the_parent_durably
@@ -134,7 +151,7 @@ jobs:
         run: |
           Write-Output "::notice title=Delegation join::These 7 tests are the user's WIP (roadmap P6.1). FAILURE_TAXONOMY.md S4 records them as UNCLASSIFIED -- not environment, not code, not flake. Nothing here decides why they fail; the owner does."
 
-  # The 25 sandbox failures are a fail-closed flag working, not a defect.
+  # The historical 2026-10-03 run recorded 25 sandbox-denial failures.
   # config/policy.toml:10 sets hard_deny_sandbox_unavailable = true, so on a
   # host that cannot bring up the AppContainer workspace-write profile the
   # pipeline refuses to run a child process rather than running it
@@ -171,21 +188,29 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          # The cheapest of the S1 targets re-run with its output captured, so
-          # the job can state a fact about THIS runner instead of repeating
-          # the expected answer. Greps for the denial string the policy engine
-          # emits (runtime/security/wind-security/src/policy/engine.rs:77-94).
-          $log = "sandbox-probe.log"
-          cargo test --locked -p wind-cli --test g04_cli -- --test-threads=1 *>&1 |
-            Tee-Object -FilePath $log
-          $denied = Select-String -Path $log -Pattern 'POLICY_DENIED' -Quiet
-          if ($denied) {
-            Write-Output "::notice title=Sandbox capability::This runner CANNOT enforce the AppContainer workspace-write profile. The S1 failures above are the fail-closed flag working as designed (hard_deny_sandbox_unavailable = true). They are NOT a regression."
-            Add-Content -Path "$env:GITHUB_STEP_SUMMARY" -Value "Sandbox capability on this runner: **unavailable**. S1 failures are fail-closed behaving correctly, not defects."
-          } else {
-            Write-Output "::notice title=Sandbox capability::This runner DID enforce the workspace-write profile. Any S1 failure above is real and must be triaged as a regression."
-            Add-Content -Path "$env:GITHUB_STEP_SUMMARY" -Value "Sandbox capability on this runner: **available**. S1 failures above are real regressions."
+          # Capture native failures before classifying the completed evidence.
+          $ErrorActionPreference = 'Continue'
+          if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
+            $PSNativeCommandUseErrorActionPreference = $false
           }
+          $log = 'sandbox-capability.log'
+          cargo test -p wind-adapters --locked --test windows_sandbox -- --test-threads=1 2>&1 |
+            Tee-Object -FilePath $log
+          $code = $LASTEXITCODE
+          python scripts/check-sandbox-evidence.py --log $log --exit-code $code --out sandbox-capability.json --summary "$env:GITHUB_STEP_SUMMARY"
+          exit $LASTEXITCODE
+      - name: Check sandbox evidence classifier
+        if: always()
+        run: python scripts/test-sandbox-evidence.py
+      - name: Upload sandbox capability evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sandbox-capability
+          path: |
+            sandbox-capability.log
+            sandbox-capability.json
+          if-no-files-found: error
 
   ci-contract:
     name: ci-contract
@@ -425,6 +450,87 @@ jobs:
           }
           $summary | ConvertTo-Json -Depth 4
 
+  ci-bench-smoke:
+    name: ci-bench-smoke
+    runs-on: windows-latest
+    if: github.event_name != 'schedule'
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.11.15'
+      - run: uv sync --locked
+      - name: Validate tier boundaries and refusal paths
+        run: uv run --locked python evaluation/bench/runner/check_ci_tiers.py
+      - name: Parallel baseline identity and fail-closed outcomes
+        run: uv run --locked python evaluation/bench/runner/check_parallel_baseline.py
+      - name: Parity provenance, repeats and unknown cost boundaries
+        run: uv run --locked python evaluation/bench/runner/check_parity.py
+      - name: OpenCode source QA containment and incomplete output refusal
+        run: uv run --locked python evaluation/bench/runner/check_opencode_runner.py
+      - name: Seven-task offline instrument smoke (no agent score)
+        run: uv run --locked python evaluation/bench/ci_tiers.py --tier smoke --execute --out bench-smoke.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-smoke
+          path: |
+            bench-smoke.json
+            evaluation/bench/tasks-ci-smoke.manifest.json
+
+  ci-bench-nightly:
+    name: ci-bench-nightly
+    runs-on: windows-latest
+    if: github.event_name == 'schedule'
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.11.15'
+      - run: uv sync --locked
+      - name: Full VALID corpus offline instrument regression
+        run: uv run --locked python evaluation/bench/ci_tiers.py --tier nightly --execute --out bench-nightly.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-nightly
+          path: |
+            bench-nightly.json
+            evaluation/bench/tasks-ci-nightly.manifest.json
+
+  ci-bench-release:
+    name: ci-bench-release
+    runs-on: windows-latest
+    if: github.event_name == 'workflow_dispatch' && inputs.release_benchmark
+    timeout-minutes: 360
+    env:
+      OPENROUTER_API_KEY: ${{ secrets.WIND_BENCH_OPENROUTER_API_KEY }}
+      BENCH_MODEL: ${{ inputs.benchmark_model }}
+      BENCH_PROFILE: ${{ inputs.benchmark_provider_config }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.11.15'
+      - run: uv sync --locked
+      - name: Refuse absent paid credential
+        run: |
+          if (-not $env:OPENROUTER_API_KEY) { throw 'BLOCKED: WIND_BENCH_OPENROUTER_API_KEY is absent; no measurement' }
+      - name: Build the measured runtime
+        run: cargo build -p wind-cli --locked
+      - name: Three explicit product repeats; failure and ERROR stay distinct
+        run: uv run --locked python evaluation/bench/ci_tiers.py --tier release --execute --model "$env:BENCH_MODEL" --provider openrouter --provider-config "$env:BENCH_PROFILE" --out bench-release.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-release
+          path: |
+            bench-release-r*.json
+            evaluation/bench/tasks-ci-release.manifest.json
+
   ci-dependency:
     name: ci-dependency
     runs-on: windows-latest
@@ -464,7 +570,7 @@ jobs:
         # --no-fail-fast: without it cargo aborts at the first red suite, so a
         # file_size failure masks the other architecture suites entirely and
         # the log under-reports. Every suite must report, green or not.
-        run: cargo test --locked --no-fail-fast -p wind-architecture-tests
+        run: cargo test --locked --no-fail-fast -p wind-architecture-tests -- --test-threads=1
 
   ci-roadmap-render:
     name: ci-roadmap-render
@@ -496,7 +602,7 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
       - name: Configuration suite
-        run: cargo test --locked -p wind-platform --test config_contract
+        run: cargo test --locked -p wind-platform --test config_contract -- --test-threads=1
       - name: CLI config check
         run: cargo run --locked -p wind-cli -- config check
 
@@ -511,7 +617,7 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
       - name: Observability redaction suite
-        run: cargo test --locked -p wind-platform --test log_contract
+        run: cargo test --locked -p wind-platform --test log_contract -- --test-threads=1
 
   ci-cli:
     name: ci-cli
@@ -536,7 +642,7 @@ jobs:
             exit 1
           }
       - name: CLI contract tests
-        run: cargo test --locked -p wind-cli
+        run: cargo test --locked -p wind-cli -- --test-threads=1
 
   # ---------------------------------------------------------------------------
   # G02 durable runtime pipeline (storage -> runtime -> artifacts -> e2e ->
@@ -554,9 +660,9 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
       - name: Storage bootstrap/migrations/transactions
-        run: cargo test --locked -p wind-platform --test migrations --test transactions
+        run: cargo test --locked -p wind-platform --test migrations --test transactions -- --test-threads=1
       - name: Persistence adapters + platform database mechanics (P10)
-        run: cargo test --locked -p wind-adapters -p wind-platform
+        run: cargo test --locked -p wind-adapters -p wind-platform -- --test-threads=1
 
   ci-g02-runtime:
     name: ci-g02-runtime
@@ -569,9 +675,9 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
       - name: Durable runtime system gates
-        run: cargo test --locked -p wind-runtime --features system-gates
+        run: cargo test --locked -p wind-runtime --features system-gates -- --test-threads=1
       - name: Durable runtime integration
-        run: cargo test --locked -p wind-session -p wind-adapters -p wind-workspace
+        run: cargo test --locked -p wind-session -p wind-adapters -p wind-workspace -- --test-threads=1
 
   ci-g02-artifacts:
     name: ci-g02-artifacts
@@ -584,7 +690,7 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
       - name: Artifact atomic write/integrity/orphans
-        run: cargo test --locked -p wind-adapters --test artifacts
+        run: cargo test --locked -p wind-adapters --test artifacts -- --test-threads=1
 
   ci-g02-e2e:
     name: ci-g02-e2e
@@ -597,7 +703,7 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
       - name: CLI lifecycle/artifact/backup end-to-end
-        run: cargo test --locked -p wind-cli --test session_cli
+        run: cargo test --locked -p wind-cli --test session_cli -- --test-threads=1
       - name: G02 demo script
         run: pwsh -NoProfile -File scripts/g02-demo.ps1
 
@@ -612,7 +718,7 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
       - name: Crash/concurrency/recovery suite
-        run: cargo test --locked -p wind-cli --test crash_recovery
+        run: cargo test --locked -p wind-cli --test crash_recovery -- --test-threads=1
 
   # ---------------------------------------------------------------------------
   # G04 tool execution and coding agent MVP. Windows is the required
@@ -630,8 +736,8 @@ jobs:
         run: rustup show
       - name: Contracts + tool ledger storage
         run: |
-          cargo test --locked -p wind-protocol
-          cargo test --locked -p wind-adapters --test tool_ledger
+          cargo test --locked -p wind-protocol -- --test-threads=1
+          cargo test --locked -p wind-adapters --test tool_ledger -- --test-threads=1
 
   g04-storage-integration:
     name: g04-storage-integration
@@ -645,8 +751,8 @@ jobs:
         run: rustup show
       - name: Tool operation/attempt/approval/verification persistence
         run: |
-          cargo test --locked -p wind-platform --test migrations --test transactions
-          cargo test --locked -p wind-adapters --test tool_ledger
+          cargo test --locked -p wind-platform --test migrations --test transactions -- --test-threads=1
+          cargo test --locked -p wind-adapters --test tool_ledger -- --test-threads=1
 
   g04-policy:
     name: g04-policy
@@ -660,7 +766,7 @@ jobs:
         run: rustup show
       - name: Policy precedence + approval binding + sandbox preflight
         run: |
-          cargo test --locked -p wind-security
+          cargo test --locked -p wind-security -- --test-threads=1
 
   g04-tool-runtime:
     name: g04-tool-runtime
@@ -673,7 +779,7 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
       - name: Registry, mutation, process executor and single pipeline
-        run: cargo test --locked -p wind-adapters --test tool_pipeline
+        run: cargo test --locked -p wind-adapters --test tool_pipeline -- --test-threads=1
 
   g04-agent-e2e:
     name: g04-agent-e2e
@@ -686,7 +792,7 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
       - name: Deterministic verification
-        run: cargo test --locked -p wind-agent --test completion -p wind-adapters --test verification
+        run: cargo test --locked -p wind-agent --test completion -p wind-adapters --test verification -- --test-threads=1
       - name: E2E-01..E2E-07 (scripted provider, real SQLite/process)
         run: cargo test --locked -p wind-runtime --test g04_e2e -- --test-threads=1
       - name: G04 CLI acceptance
@@ -704,8 +810,8 @@ jobs:
         run: rustup show
       - name: No blind side-effect replay after restart
         run: |
-          cargo test --locked -p wind-adapters --test tool_pipeline crash_after_dispatch
-          cargo test --locked -p wind-runtime --test g04_e2e e2e_07
+          cargo test --locked -p wind-adapters --test tool_pipeline crash_after_dispatch -- --test-threads=1
+          cargo test --locked -p wind-runtime --test g04_e2e e2e_07 -- --test-threads=1
 
   g04-windows-security:
     name: g04-windows-security
@@ -718,9 +824,9 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
       - name: Path authority (junction/symlink/traversal/TOCTOU)
-        run: cargo test --locked -p wind-workspace
+        run: cargo test --locked -p wind-workspace -- --test-threads=1
       - name: Handle-relative filesystem mechanics (TOCTOU)
-        run: cargo test --locked -p wind-platform --test handle_relative
+        run: cargo test --locked -p wind-platform --test handle_relative -- --test-threads=1
       - name: Require an outbound network baseline for the confinement probe
         run: |
           $code = (curl.exe -s -o NUL -w "%{http_code}" --max-time 15 http://1.1.1.1/)
@@ -837,4 +943,4 @@ jobs:
             }
           }
       - name: Fixture suite without credentials
-        run: cargo test --locked -p wind-fixtures
+        run: cargo test --locked -p wind-fixtures -- --test-threads=1

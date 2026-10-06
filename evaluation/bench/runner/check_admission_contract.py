@@ -128,6 +128,7 @@ def run_harness(tasks_dir: Path, out: Path, canary_log: Path) -> tuple[int, str]
         "--agent-cmd", f"{sys.executable} {canary_log.parent / 'canary_agent.py'}",
         "--out", str(out),
         "--arm", "admission-contract",
+        "--mode", "A",
     ]
     proc = subprocess.run(
         cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=900

@@ -165,4 +165,12 @@ mod tests {
         assert_eq!(server.write_count(), 1, "same key is idempotent");
         assert!(server.state("a").is_some());
     }
+
+    #[test]
+    fn an_unadvertised_tool_is_refused_before_write() {
+        let mut server = FixtureMcpServer::new();
+        assert!(matches!(server.call("missing", &json!({})),
+                         Err(McpError::ToolNotFound(name)) if name == "missing"));
+        assert_eq!(server.write_count(), 0);
+    }
 }

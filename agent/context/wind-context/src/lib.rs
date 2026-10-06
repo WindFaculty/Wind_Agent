@@ -32,6 +32,11 @@
 //! renders it deterministically and snapshots the task-scoped working set for
 //! restart. Closed-loop wiring of the planner and the pack into the agent loop
 //! is P21; the P19 pack carries what the runtime already holds.
+//!
+//! `measurement` (P5) adds read-only instrumentation on top of those models:
+//! duplicate reads with an explicit denominator, refresh after mutation,
+//! working-set/pack churn and stale-vs-fresh evidence coverage. It observes
+//! and never decides — no build, mutation or selection path calls it.
 
 pub mod agent_phase;
 pub mod budget;
@@ -39,6 +44,7 @@ pub mod context_builder;
 pub mod evidence;
 pub mod history;
 pub mod instruction;
+pub mod measurement;
 pub mod pack;
 pub mod planner;
 pub mod planning;
@@ -59,6 +65,10 @@ pub use history::{
     VerificationObservation, WindowedUnits,
 };
 pub use instruction::{InstructionError, InstructionScope, InstructionSet, InstructionSource};
+pub use measurement::{
+    AttributionUnavailable, ContextMeasurement, DuplicateReads, FreshnessCoverage, MutationRefresh,
+    PackChurn, Rate, UsefulContextRatio, WorkingSetChurn,
+};
 pub use pack::{
     build_pack, compact_candidates, compact_units, render_pack, CandidateSubject, ContextPack,
     PackBudget, PackCandidate, PackEntry, PackRef, PackRequest, PackScoreInput, PackSection,

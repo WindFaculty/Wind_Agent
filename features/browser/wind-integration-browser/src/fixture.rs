@@ -369,6 +369,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn non_http_navigation_is_refused_before_effect() {
+        let mut fixture = FixtureBrowser::seed();
+        let before = fixture.document_revision();
+        for url in ["file:///C:/Windows", "javascript:alert(1)", "data:text/plain,x"] {
+            assert!(matches!(fixture.navigate(url), Err(BrowserError::Navigation(_))));
+            assert_eq!(fixture.document_revision(), before);
+        }
+    }
+
+    #[test]
     fn observations_redact_secrets_and_flag_instructions() {
         let mut fixture = FixtureBrowser::seed();
         let observation = fixture.observe().unwrap();

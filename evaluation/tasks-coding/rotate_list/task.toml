@@ -1,0 +1,11 @@
+schema_version = 1
+kind = "coding-repair"
+task_id = "CR01-ROTATE-LIST"
+domain = "rotate_list"
+split = "DEVELOPMENT"
+title = "rotate list"
+prompt = "Repair rotate_list in solution.py using read/write tools. Rotate right by signed steps modulo the list length; empty input stays empty."
+
+[fixture]
+crate = "wind-evaluation"
+oracle = "oracle.json"

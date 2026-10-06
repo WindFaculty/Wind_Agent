@@ -18,23 +18,38 @@ use wind_context::planner::{
     ArchitectureFacts, CapabilityFacts, FactDocument, FactFile, FactResponsibility, FactSymbol,
 };
 
-/// The capability area of a package root: the parent directory of the crate,
-/// so `agent/wind-agent` resolves to `agent` and `apps/cli` to `apps`.
+/// Resolve exact crate ownership from the generated capability catalog.
+/// Nested capabilities and capabilities sharing a root cannot be inferred
+/// from directory prefixes. An exempt or foreign package retains its root;
+/// it is never assigned a guessed capability ID.
 pub fn capability_area(root: &str, package: &str) -> String {
-    // `integrations/*` and `features/*` are their own capability areas
-    // (integrations/CAPABILITY.toml and features/CAPABILITY.toml declare
-    // `id = "integrations"` / `id = "features"`); the workspace-layout rule
-    // below resolves them to the owning group instead of inflating
-    // `runtime/execution` with the vocabulary of every feature crate.
-    let parts: Vec<&str> = root.split('/').filter(|part| !part.is_empty()).collect();
-    if parts.len() >= 2 {
-        let last = parts[parts.len() - 1];
-        let stripped = package.strip_prefix("wind-").unwrap_or(package);
-        if last.starts_with("wind-") || last == stripped {
-            return parts[..parts.len() - 1].join("/");
-        }
+    let _ = package;
+    let normalized = normalize_member(root);
+    static CATALOG: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    let catalog = CATALOG.get_or_init(|| {
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../docs/architecture/capability-catalog.json"
+        )))
+        .expect("generated capability catalog must be valid JSON")
+    });
+    let owners: Vec<&str> = catalog["capabilities"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|capability| {
+            capability["crates"].as_array().is_some_and(|crates| {
+                crates
+                    .iter()
+                    .any(|member| member.as_str() == Some(normalized.as_str()))
+            })
+        })
+        .filter_map(|capability| capability["id"].as_str())
+        .collect();
+    match owners.as_slice() {
+        [owner] => (*owner).to_string(),
+        _ => normalized,
     }
-    root.to_string()
 }
 
 /// Workspace member package roots from the root `Cargo.toml`
@@ -456,27 +471,63 @@ mod tests {
     use super::*;
 
     #[test]
-    fn capability_areas_follow_the_workspace_layout() {
+    fn every_catalog_crate_resolves_to_its_declared_owner() {
+        let catalog: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../docs/architecture/capability-catalog.json"
+        )))
+        .unwrap();
+        let mut members = BTreeSet::new();
+        for capability in catalog["capabilities"].as_array().unwrap() {
+            let id = capability["id"].as_str().unwrap();
+            for member in capability["crates"].as_array().unwrap() {
+                let path = member.as_str().unwrap();
+                assert!(members.insert(path), "ambiguous catalog ownership: {path}");
+                assert_eq!(capability_area(path, ""), id);
+            }
+        }
+        assert!(!members.is_empty());
+    }
+
+    #[test]
+    fn capability_areas_follow_exact_catalog_membership() {
         assert_eq!(capability_area("agent/wind-agent", "wind-agent"), "agent");
         assert_eq!(
             capability_area("infrastructure/adapters/wind-adapters", "wind-adapters"),
-            "infrastructure/adapters"
+            "adapters"
         );
-        assert_eq!(capability_area("apps/cli", "wind-cli"), "apps");
+        assert_eq!(capability_area("apps/cli", "wind-cli"), "apps/cli");
         assert_eq!(
             capability_area("tests/support/wind-fixtures", "wind-fixtures"),
-            "tests/support"
+            "tests/support/wind-fixtures"
         );
         assert_eq!(
             capability_area(
                 "integrations/sdk/wind-integration-sdk",
                 "wind-integration-sdk"
             ),
-            "integrations/sdk"
+            "integrations"
         );
         assert_eq!(
             capability_area("features/recording/wind-capture", "wind-capture"),
-            "features/recording"
+            "features"
+        );
+        assert_eq!(
+            capability_area(
+                "features/coding/wind-code-intelligence",
+                "wind-code-intelligence"
+            ),
+            "intelligence"
+        );
+        assert_eq!(capability_area("apps/desktop", "wind-desktop"), "desktop");
+        assert_eq!(capability_area("apps/host", "wind-host"), "host");
+        assert_eq!(
+            capability_area("apps/supervisor", "wind-supervisor"),
+            "supervisor"
+        );
+        assert_eq!(
+            capability_area("features/coding/unknown", "unknown"),
+            "features/coding/unknown"
         );
     }
 

@@ -46,6 +46,8 @@ use wind_workspace::ResolvedWorkspaceContext;
 /// Runtime configuration of the pipeline.
 #[derive(Debug, Clone)]
 pub struct PipelineConfig {
+    /// Restrict both advertised and dispatched tools to in-process reads.
+    pub read_only: bool,
     pub default_sandbox_profile: SandboxProfile,
     pub process_sandbox_profile: SandboxProfile,
     pub approval_ttl_seconds: i64,
@@ -55,6 +57,7 @@ pub struct PipelineConfig {
 impl Default for PipelineConfig {
     fn default() -> Self {
         Self {
+            read_only: false,
             default_sandbox_profile: SandboxProfile::WorkspaceWrite,
             process_sandbox_profile: SandboxProfile::WorkspaceWrite,
             approval_ttl_seconds: 1_800,
@@ -227,6 +230,11 @@ impl ToolPipeline {
         spawns_process: bool,
         side_effect_class: SideEffectClass,
     ) -> Option<SandboxProfile> {
+        if self.config.read_only
+            && (spawns_process || side_effect_class != SideEffectClass::ReadOnly)
+        {
+            return None;
+        }
         if spawns_process
             || matches!(
                 side_effect_class,
@@ -266,6 +274,14 @@ impl ToolPipeline {
         // then fail inside the tool on the very path the policy just cleared.
         tool.relativize_paths(&mut canonical_arguments, &request.workspace);
         let definition = tool.definition().clone();
+        if self
+            .profile_for(definition.spawns_process, definition.side_effect_class)
+            .is_none()
+        {
+            let error = ToolError::PolicyDenied("read-only execution profile".to_string());
+            let _ = self.audit_rejected(call, &request.session_id, &error);
+            return Err(error);
+        }
         let hash = arguments_hash(&canonical_arguments)?;
         let now = self.clock.now();
         let operation = ToolOperation {
@@ -294,7 +310,7 @@ impl ToolPipeline {
         let paths_in_scope = self.paths_in_scope(&request.workspace, &resource_paths);
         let profile = self
             .profile_for(definition.spawns_process, definition.side_effect_class)
-            .unwrap_or(self.config.default_sandbox_profile);
+            .ok_or_else(|| ToolError::PolicyDenied("read-only execution profile".to_string()))?;
         let sandbox_available = self.sandbox.available_for_operation(
             profile,
             definition.side_effect_class,
@@ -437,7 +453,7 @@ impl ToolPipeline {
             .clone();
         let profile = self
             .profile_for(definition.spawns_process, definition.side_effect_class)
-            .unwrap_or(self.config.default_sandbox_profile);
+            .ok_or_else(|| ToolError::PolicyDenied("read-only execution profile".to_string()))?;
         let sandbox_plan = self.sandbox.preflight_operation(
             profile,
             definition.side_effect_class,

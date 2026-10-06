@@ -13,7 +13,7 @@ public_entrypoints = ["wind-model", "wind_router", "wind-router (binary)"]
 #     `persistence/schema.rs:14,57,72,81,87,113`, `budget_journal.rs:78,96`,
 #     `writer_lock.rs:12`.
 owned_tables = [
-  "model_requests", "model_tool_calls", "model_usage",
+  "model_requests", "model_tool_calls", "model_usage", "model_request_attempts",
   "router_requests", "router_attempts", "router_events",
   "router_ownership", "router_request_policy", "router_quota_windows",
   "router_writer_lock", "router_budget_reservations", "router_budget_generations",

@@ -121,11 +121,30 @@ impl ToolDispatch for SleepingDispatch {
             .push(call.tool_name.clone());
         // The cost the probe is measuring: one tool's latency.
         std::thread::sleep(self.sleep);
+        if call
+            .normalized_arguments
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            == Some("missing.rs")
+        {
+            return Err(RuntimeError::new(
+                ErrorCode::Internal,
+                "read failed",
+                "corr_probe",
+            ));
+        }
         Ok(ToolDispatchOutcome::Completed(ToolResult {
             tool_call_id: call.tool_call_id.clone(),
             attempt_id: "att_probe".to_string(),
             execution_outcome: ExecutionOutcome::Succeeded,
-            effect_status: EffectStatus::NotApplied,
+            effect_status: if matches!(
+                call.tool_name.as_str(),
+                "write_file" | "edit_file" | "apply_patch" | "exec"
+            ) {
+                EffectStatus::Committed
+            } else {
+                EffectStatus::NotApplied
+            },
             output: ToolOutput {
                 summary: format!("{} ok", call.tool_name),
                 artifact_refs: Vec::new(),
@@ -233,6 +252,8 @@ fn measure_with_gate(
     };
     let mut state = ToolBatchState {
         tool_calls_used: 0,
+        last_progress_tool_call: 0,
+        tool_budget_progress_mark: 0,
         effects_observed: false,
         duplicate_calls: 0,
         effect_revision: 0,
@@ -258,6 +279,136 @@ fn measure_with_gate(
         "the probe batch must run every call, got an early exit"
     );
     (elapsed, state)
+}
+
+#[test]
+fn successful_distinct_reads_cross_the_soft_limit() {
+    let dispatch = SleepingDispatch::new(Duration::ZERO);
+    let (_, state) = measure(&dispatch, &read_batch(25));
+    assert_eq!(dispatch.entered(), 25);
+    assert_eq!(state.last_progress_tool_call, 25);
+    assert!(!state.effects_observed);
+}
+
+#[test]
+fn one_failed_or_duplicate_read_does_not_erase_a_productive_batch() {
+    for duplicate in [false, true] {
+        let dispatch = SleepingDispatch::new(Duration::ZERO);
+        let mut calls = read_batch(19);
+        calls.push(if duplicate {
+            calls[18].clone()
+        } else {
+            call("tl_missing", "read_file", json!({"path": "missing.rs"}))
+        });
+        calls.push(call(
+            "tl_recovery",
+            "read_file",
+            json!({"path": "recovery.rs"}),
+        ));
+        let (_, state) = measure(&dispatch, &calls);
+        assert_eq!(state.tool_calls_used, 21);
+        assert_eq!(state.last_progress_tool_call, 21);
+        assert_eq!(state.duplicate_calls, u32::from(duplicate));
+        assert_eq!(dispatch.entered(), if duplicate { 20 } else { 21 });
+    }
+}
+
+#[test]
+fn read_progress_survives_batch_boundaries_but_duplicates_and_ceiling_stop() {
+    let runtime = probe_runtime();
+    let dispatch = SleepingDispatch::new(Duration::ZERO);
+    let budget = CodingBudget {
+        max_tool_calls: 2,
+        ..CodingBudget::default()
+    };
+    let turn = TurnId::new("trn_probe").unwrap();
+    let session = SessionId::new("ses_probe").unwrap();
+    let cancel = CancelToken::new();
+    let mut state = ToolBatchState {
+        tool_calls_used: 0,
+        last_progress_tool_call: 0,
+        tool_budget_progress_mark: 0,
+        effects_observed: false,
+        duplicate_calls: 0,
+        effect_revision: 0,
+        mutations: 0,
+        blocked_mutations: 0,
+        stale_evidence_blocks: 0,
+    };
+    let mut duplicates = DuplicatePolicy::new(true, 16);
+    let mut tracker = WorkingSetTracker::new(true, 32);
+    let batches = read_batch(8);
+    for (index, row) in batches.iter().enumerate() {
+        let request = ToolBatchRequest {
+            turn_id: &turn,
+            session_id: &session,
+            workspace: &ProbeWorkspace,
+            cancel: &cancel,
+            calls: std::slice::from_ref(row),
+            budget: &budget,
+            task: "inspect source",
+            phase: ContextAgentState::Implement,
+            failure: false,
+            mutation_gate: None,
+        };
+        let exit = execute_tool_batch(
+            runtime.as_ref(),
+            &dispatch,
+            &request,
+            &mut state,
+            &mut duplicates,
+            &mut tracker,
+        )
+        .unwrap();
+        assert_eq!(exit.is_some(), index == 7);
+    }
+    assert_eq!(dispatch.entered(), 7, "the hard ceiling remains finite");
+
+    state.tool_calls_used = 1;
+    state.last_progress_tool_call = 1;
+    state.tool_budget_progress_mark = 0;
+    let repeated = [batches[0].clone(), batches[0].clone()];
+    let request = ToolBatchRequest {
+        turn_id: &turn,
+        session_id: &session,
+        workspace: &ProbeWorkspace,
+        cancel: &cancel,
+        calls: &repeated,
+        budget: &budget,
+        task: "inspect source",
+        phase: ContextAgentState::Implement,
+        failure: false,
+        mutation_gate: None,
+    };
+    let exit = execute_tool_batch(
+        runtime.as_ref(),
+        &dispatch,
+        &request,
+        &mut state,
+        &mut duplicates,
+        &mut tracker,
+    )
+    .unwrap();
+    assert!(
+        exit.is_none(),
+        "the previous successful batch grants one batch of credit"
+    );
+    assert_eq!(state.duplicate_calls, 2);
+    let exit = execute_tool_batch(
+        runtime.as_ref(),
+        &dispatch,
+        &request,
+        &mut state,
+        &mut duplicates,
+        &mut tracker,
+    )
+    .unwrap();
+    assert!(matches!(exit, Some(ToolBatchExit::BudgetExhausted { .. })));
+    assert_eq!(
+        dispatch.entered(),
+        7,
+        "duplicate reads never buy more calls"
+    );
 }
 
 /// The minimum an `AgentRuntime` the tool step can run against: the batch only

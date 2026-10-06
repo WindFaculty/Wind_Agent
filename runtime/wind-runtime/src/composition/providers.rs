@@ -10,9 +10,9 @@ use crate::bootstrap::error::AppError;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use wind_adapters::agent::{
-    context::ContextCorePort, events::EventBusPublisher, model::GatewayModelPort,
-    planner::IntelligencePlanner, repository::StorageTurnRepository,
-    sessions::StorageSessionReader,
+    context::ContextCorePort, context_measurement::ContextMeasurementTap,
+    events::EventBusPublisher, model::GatewayModelPort, planner::IntelligencePlanner,
+    repository::StorageTurnRepository, sessions::StorageSessionReader,
 };
 use wind_adapters::messaging::EventStore;
 use wind_adapters::persistence::model::{
@@ -303,7 +303,10 @@ pub struct ModelRuntime {
     /// P3.1 retention gate. Held so its thread lives as long as the runtime and
     /// stops with it; dropping the runtime without stopping it would leave a
     /// thread holding a `Storage` this process is shutting down.
-    attempt_retention: AttemptRetentionRunner,
+    _attempt_retention: AttemptRetentionRunner,
+    /// P5: the observational context measurement tap the agent's `ContextPort`
+    /// writes to. Read-only snapshots come out through `AgentFacade`.
+    pub(crate) context_measurement: Arc<ContextMeasurementTap>,
 }
 
 impl ModelRuntime {
@@ -618,6 +621,11 @@ impl ModelRuntime {
             max_input_tokens: providers.gateway.max_input_tokens,
             timeouts,
         };
+        // P5: the context port the agent uses is the production one, with an
+        // observational measurement tap attached. The tap is created here, at
+        // the composition root, and nothing else constructs one.
+        let (context_port, context_measurement) =
+            ContextCorePort::with_measurement(context_planner);
         let agent = Arc::new(AgentRuntime::new(
             Arc::new(StorageTurnRepository::new(
                 Arc::clone(&storage),
@@ -627,7 +635,7 @@ impl ModelRuntime {
             Arc::new(StorageSessionReader::new(Arc::clone(&storage))),
             Arc::new(EventBusPublisher::new(bus)),
             model_port,
-            Arc::new(ContextCorePort::new(context_planner)),
+            Arc::new(context_port),
             ids,
             clock,
             agent_config,
@@ -640,7 +648,8 @@ impl ModelRuntime {
             providers,
             os_secrets,
             router_base_url,
-            attempt_retention,
+            _attempt_retention: attempt_retention,
+            context_measurement,
         })
     }
 

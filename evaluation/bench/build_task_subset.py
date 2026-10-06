@@ -64,6 +64,7 @@ MANIFEST = REPO / "evaluation" / "bench" / "tasks-gradeable.manifest.json"
 
 sys.path.insert(0, str(REPO / "evaluation" / "bench" / "runner"))
 import runtime_runner as rr  # noqa: E402  -- path is set immediately above
+import source_qa
 
 # run_bench.py:449 -- sha256(task_id)[:8] mod 100, banded 60/25/15. Named here
 # only so this script can PROVE the subset still covers every split; the band
@@ -89,16 +90,20 @@ def sha256_file(path: Path) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--source-qa", action="store_true", help="use host source-QA contracts and pinned INVALID_TASK dispositions")
     parser.add_argument(
         "--check", action="store_true",
         help="verify the existing subset matches what this script would build; write nothing",
     )
     args = parser.parse_args()
-    out: Path = args.out
+    out: Path = args.out.resolve()
 
     included, excluded = [], []
     for domain_dir in sorted(d for d in TASKS.iterdir() if (d / "task.toml").is_file()):
         task = rr.load_task(REPO, domain_dir.name)
+        spec = source_qa.contract(domain_dir.name) if args.source_qa else None
+        if args.source_qa and not spec:
+            raise ValueError(f"no source-QA contract for {domain_dir.name}")
         with open(domain_dir / "task.toml", "rb") as handle:
             parsed = tomllib.load(handle)
         record = {
@@ -112,7 +117,10 @@ def main() -> int:
         # asked_for() is the runner's own function. `not task["asked"]` is
         # exactly the condition runtime_runner.main() refuses on, so this filter
         # cannot be wider or narrower than the instrument.
-        (excluded if not task["asked"] else included).append(record)
+        if spec:
+            record["status"] = spec["status"]
+            record["reason"] = spec.get("reason")
+        (excluded if (spec["status"] != "VALID" if spec else not task["asked"]) else included).append(record)
 
     counts = {name: 0 for name in ("DEVELOPMENT", "REGRESSION", "HOLDOUT")}
     for record in included:
@@ -172,7 +180,8 @@ def main() -> int:
             "Byte-identical copies; the committed corpus is still evaluation/tasks/."
         ),
         "generated_by": "evaluation/bench/build_task_subset.py",
-        "filter": "runtime_runner.asked_for(task) == []  (the runner's own function)",
+        "filter": "source_qa.contract(domain).status" if args.source_qa else "runtime_runner.asked_for(task) == []  (the runner's own function)",
+        "answer_contract_version": source_qa.VERSION if args.source_qa else None,
         "out": out.relative_to(REPO).as_posix(),
         "included_count": len(included),
         "excluded_count": len(excluded),
@@ -187,7 +196,8 @@ def main() -> int:
                 "task_id": r["task_id"],
                 "split": r["split"],
                 "task_digest": r["task_digest"],
-                "reason": "declares no [scenarios].expected, so asked_for() is empty and "
+                "status": r.get("status"),
+                "reason": r.get("reason") or "declares no [scenarios].expected, so asked_for() is empty and "
                           "runtime_runner.py refuses: a wrong answer and a right one "
                           "would be indistinguishable",
             }
@@ -195,12 +205,13 @@ def main() -> int:
         ],
         "included": included,
     }
-    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    receipt = out.with_suffix(".manifest.json") if args.source_qa else MANIFEST
+    receipt.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     print(f"wrote {len(included)} fixture(s) to {out}")
     print(f"  excluded: {', '.join(r['domain'] for r in excluded)}")
     print(f"  splits: {counts}")
-    print(f"  manifest: {MANIFEST.relative_to(REPO)}")
+    print(f"  manifest: {receipt.relative_to(REPO)}")
     return 0
 
 

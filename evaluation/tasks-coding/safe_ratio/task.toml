@@ -1,0 +1,11 @@
+schema_version = 1
+kind = "coding-repair"
+task_id = "CR01-SAFE-RATIO"
+domain = "safe_ratio"
+split = "REGRESSION"
+title = "safe ratio"
+prompt = "Repair safe_ratio in solution.py using read/write tools. Return a floating-point quotient, or None for a zero denominator."
+
+[fixture]
+crate = "wind-evaluation"
+oracle = "oracle.json"

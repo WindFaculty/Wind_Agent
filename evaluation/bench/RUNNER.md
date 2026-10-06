@@ -394,7 +394,7 @@ Hàng 10 và 11 là một cặp, không phải hai phép thử độc lập: hà
 minh hàng 10 không phải một chốt cứ từ chối mọi con số. Xem §3.5.
 
 Về phép thử 8: `run_bench.py` nạp `task.toml` bằng `tomllib`
-(`run_bench.py:50,286`). Ban đầu runner dùng regex; đã đổi sang `tomllib` để
+(`run_bench.py:309`). Ban đầu runner dùng regex; đã đổi sang `tomllib` để
 không lệch, rồi đối chiếu trực tiếp với loader của harness — cùng 33 id, cùng
 thứ tự.
 

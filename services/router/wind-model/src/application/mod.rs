@@ -18,6 +18,6 @@ pub use gateway::{ConsumeOutcome, GatewayConsumer, GatewayOutcome, ModelGatewayS
 pub use limits::{BoundedSemaphore, Permit};
 pub use metrics::GatewayMetrics;
 pub use profile_instrumentation::{
-    ModelAttemptEvent, ModelAttemptSink, ModelAttemptSinkError, ModelProfileInstrumentation,
-    NoAttemptSink,
+    ModelAttemptEvent, ModelAttemptSink, ModelAttemptSinkError, ModelObservabilitySnapshot,
+    ModelProfileInstrumentation, NoAttemptSink,
 };
