@@ -1,6 +1,11 @@
 # Rust
 /target/
 /spikes/target/
+# Not root-anchored: sample crates committed under
+# artifacts/product-remediation/FX02/live-coding-20260921/ carry their own
+# target/ and a bare /target/ would not stop `git add -A` from re-adding
+# .o/.exe/.pdb/.rlib out of them.
+target/
 
 # Runtime data
 .wind/
