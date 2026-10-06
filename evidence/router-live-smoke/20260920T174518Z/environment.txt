@@ -1,0 +1,8 @@
+git_head=eea879a907ae3d9da6d950d2861a6762ac7fcb32
+rustc=rustc 1.97.1 (8bab26f4f 2026-07-14)
+os=Microsoft Windows NT 10.0.26200.0
+binary_sha256=d25ecf53ac5f210ad3100d10c7264c4ff145db6d31ece248dc346bc26f6d20dc
+config_sha256=19f5ce8bf0ba4ee399aba5a05b3c6aaa8d22ecd2d20d1dcd89f249d26831d7e0
+dataset_sha256=aadb6b654ab5a68cc5f65dfa65d8a2375433c8cd48246338f47817e8c2e01df8
+workers=dataset
+utc=20260920T174518Z

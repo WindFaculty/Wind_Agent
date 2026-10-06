@@ -1,0 +1,12 @@
+version = 1
+default_read_only = "ALLOW"
+default_mutation = "ALLOW"
+default_external = "DENY"
+hard_deny_outside_workspace = true
+hard_deny_sandbox_unavailable = true
+
+[[rules]]
+rule_id = "allow-process-in-sample"
+decision = "ALLOW"
+side_effect_class = "PROCESS"
+priority = 10

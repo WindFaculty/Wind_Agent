@@ -72,7 +72,9 @@ impl Drop for ChildGuard {
 }
 
 fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+    // `CARGO_MANIFEST_DIR` is `services/router/wind-router`; reach the
+    // repository root before resolving the shared live-smoke fixture.
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
 fn sha256_file(path: &Path) -> String {
