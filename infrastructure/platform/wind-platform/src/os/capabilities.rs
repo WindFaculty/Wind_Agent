@@ -103,7 +103,10 @@ mod imp {
             };
         let interactive_session = session_id.is_some_and(|id| id != 0);
         let profile_hive_loaded = token_user_sid.as_deref().and_then(hive_loaded);
-        let existing_profile_registered = crate::os::windows::sandbox::probe_registration().ok();
+        // No global profile name to probe: identity is per canonical root
+        // (`profile_name`), and this capability probe has no root. Unknown is
+        // the honest value -- do not fabricate a registration claim.
+        let existing_profile_registered: Option<bool> = None;
         // Unique per call: concurrent capability detection must never mistake
         // another probe's profile (ERROR_ALREADY_EXISTS) for a failure.
         static COUNTER: AtomicU64 = AtomicU64::new(0);
