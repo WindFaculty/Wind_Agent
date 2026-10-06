@@ -403,7 +403,7 @@ def check_refusals_fire(run_bench, work: Path) -> None:
         }
         checks = run_bench.oracle_checks(entry, crate_index, REPO)
         record = next((r for r in checks.records if r["id"] == "U1.task_id_matches"), None)
-        # The record's verdict key is `ok` (run_bench.py:564), not `passed`.
+        # The record's verdict key is `ok` (run_bench.py:575), not `passed`.
         if record is None or not record.get("ok"):
             u1_passed_for_both = False
         u1_details.append(f"{entry['domain']}: ok={record.get('ok') if record else None}")

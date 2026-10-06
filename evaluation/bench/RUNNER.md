@@ -280,7 +280,7 @@ Verdict **của runner con** dùng `ensure_ascii=True` (`adapters_runner.py:741`
 
 ### 5.2 Code page và payload
 
-Harness truyền `json.dumps(payload)` (`run_bench.py:1563`) với `ensure_ascii`
+Harness truyền `json.dumps(payload)` (`run_bench.py:1579`) với `ensure_ascii`
 mặc định, nên byte trên stdin **luôn là ASCII** kể cả khi tiêu đề task có chữ
 ngoài Latin-1. Runner giải mã UTF-8 — ASCII là tập con của UTF-8 nên an toàn
 dù caller có hay không bật `ensure_ascii`.
@@ -681,6 +681,107 @@ REFUSED: 3/11 check(s) failed. These runs may not be averaged.        EXIT=1
 
 Hai run đó **cùng điểm** và vẫn bị từ chối, vì chúng đỏ ở hai task khác nhau.
 Đó là toàn bộ lý do file này tồn tại.
+
+---
+
+## §7.2 Pinned run manifest (`parity_manifest`)
+
+Roadmap P7.1 (`docs/roadmap/WIND_AGENT_V2.md:421-427`) đòi mọi run ghi **pinned
+run manifest** trước khi ai dám nói "parity". Đây là phần đã có trong cây:
+`evaluation/bench/manifest.py`, gọi từ `run_bench.py` và ghi vào
+`report["parity_manifest"]`.
+
+### Ba cách ghi bị cấm
+
+Một trường **không xác định** phải ghi `UNKNOWN` **kèm impact**. Ba cách gì sau
+bị cấm tuyệt đối, và cả ba đều đọc ra là một thứ khác:
+
+| Ghi thế này | Đọc ra là gì | Vì sao sai |
+|---|---|---|
+| **bỏ hẳn key** | "quên ghi" | Không phân biệt được với việc ai đó lỡ quên |
+| **`null`** | "không có giá trị" | Giống hệt một lần đo thật mà ra rỗng |
+| **`0`** | "đo được 0" | Giống hệt một lần đo thật ra 0 |
+
+Cái thứ ba là lý do repo này phân biệt *0 rỗng* với *0 thật* ở khắp nơi: một
+manifest là nơi dễ mất phân biệt đó nhất. Vì vậy giá trị `DECLARED` **không** mang
+key `impact` — nó không có gì để kể, và một `null` ở đó sẽ viết sai thứ mà
+sentinel kia cấm.
+
+### Ba mức phân loại
+
+Mỗi trường mang một phân loại quyết định nó ảnh hưởng thế nào tới tính
+được-so-sánh:
+
+- `BLOCKING` — khác nhau, hoặc `UNKNOWN` ở **một bên**, thì **không** được
+  so. (dataset SHA, task IDs, target repo SHA, oracle version)
+- `LIMITING` — khác nhau, hoặc `UNKNOWN` ở một bên, thì **vẫn so được** nhưng
+  phải nêu tên trường: một giới hạn được nói ra tường minh.
+- `DESCRIPTIVE` — không bao giờ chặn. `timestamp` khác nhau ở **mọi** cặp; chặn
+  nó nghĩa là mọi cặp đều không so được và hàm so bị tắt.
+
+### UNKNOWN một bên ≠ UNKNOWN hai bên
+
+Đây là ranh giới quan trọng nhất, và nó là lý do `compare_manifests()` tách hai
+trường riêng:
+
+- **UNKNOWN ở một bên** → không so được được. Một bên chứng minh được điều kiện,
+  bên kia không — đó là thiếu bằng chứng, không phải sự đồng thuận.
+- **UNKNOWN ở cả hai bên** → *lỗ hổng của bộ đo*, không phải khác biệt giữa hai
+  run. Nó không chặn, nhưng vẫn được báo ra.
+
+Gộp hai cái này lại thì một lần từ chối **đúng** và một **bug** sẽ cho ra kết
+quả giống hệt nhau — đúng hình dạng "0 rỗng bị đọc thành 0 thật".
+
+### `config_digest` không lúc nào là con số bịa
+
+Digest được tính trên toàn bộ điều kiện đã ghi, và **bị giữ lại thành UNKNOWN nếu
+bất kỳ trường nào còn UNKNOWN**. Một digest tính trên tập "đã biết" sẽ đụng nhau
+đúng vào lúc hai run khác nhau ở đúng những thứ không ai ghi lại — cùng điểm mù
+mà `harness.sha256` có (xem §7.1: nó chỉ hash `run_bench.py`).
+
+### `--mode` và `--parity-against` **không phải** `--compare`
+
+| | `--compare` | `--parity-against` | `--mode` |
+|---|---|---|---|
+| hỏi | "oracle có hồi quy so với baseline không?" | "hai run này có được phép trừ nhau không?" | "run này phục vụ so sánh nào?" |
+| ghi | `report["comparison"]`, có delta | `report["parity"]`, không có delta | `report["mode"]` |
+| từ chối vì | `tasks_loaded` / `task_set_digest` lệch | trường BLOCKING lệch hoặc UNKNOWN | — |
+
+`--compare` **cố ý không** bị mở rộng; §7.1 nói rõ điều đó. `compare()` giữ
+nguyên byte-for-byte, và `check_manifest_contract.py` kiểm điều đó.
+
+`--mode` **bắt buộc khi và chỉ khi** run thực sự đo agent
+(`agent.status not in (None, "NOT_RUN")`) — cùng cách `--arm` bắt buộc vậy. Một
+run oracle thuần dùng `--no-arm` vẫn hợp lệ và không cần `--mode`; đó là lý do
+dòng CI `run_bench.py --no-arm` vẫn xanh.
+
+Mode `C` bắt buộc có `--budget-per-task-usd`. Cờ này **mặc định `None`, không
+mặc định một con số**: roadmap gọi $0.05/task và $0.10/task là "candidate
+thresholds" mà owner phải ghim **trước** run (`:413`), và một mặc định số sẽ cho
+phép chọn ngưỡng *sau khi đã thấy điểm* — đúng thứ mà một so sánh theo chi phí
+không được phép.
+
+### Guard
+
+```text
+PYTHONIOENCODING=utf-8 python evaluation/bench/runner/check_manifest_contract.py
+PYTHONIOENCODING=utf-8 python evidence/p7/mutation_check.py
+```
+
+`check_manifest_contract.py` kiểm **cả hai chiều** cho mỗi luật: lần phải đỏ và
+lần phải xanh. Một luật chỉ có chiều đỏ không phân biệt được "check chạy đúng" với
+"check từ chối tất cả" — và cái sau xanh vĩnh viễn trong CI. Check cuối là
+**wiring check**: nó chạy harness thật rồi đọc JSON thật, vì `manifest.py` có thể
+hoàn hảo, unit-test đầy đủ, mà chưa từng được gọi.
+
+`mutation_check.py` bẻ 9 chỗ một, mỗi lần đòi guard đỏ, rồi khôi phục. Chỉ thấy
+check xanh thì không phải bằng chứng nó biết đỏ.
+
+### Đo được rồi (2026-10-05, `evidence/p7/`)
+
+Oracle-only run: **23/23 trường có mặt**, **7 DECLARED / 16 UNKNOWN**, không có
+`null` trần nào. `--parity-against` với `ps_run17_arm.json` (artifact không có
+`parity_manifest`) trả về từ chối có lý do, không crash.
 
 **Các artifact cũ sẽ bị chính guard này từ chối, và đó là hành vi đúng.** Mọi run
 trước `ps_run8_postfix` đều thiếu trường `agent.binaries`, nên `check_run_agreement.py`

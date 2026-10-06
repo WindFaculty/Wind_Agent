@@ -91,6 +91,17 @@ import admission  # noqa: E402  - path must be set first; see above
 import source_qa  # noqa: E402
 import manifest as _manifest  # noqa: E402  - same path line as above
 
+# The manifest module is a sibling, but a bare `import manifest` only resolves
+# when this file's own directory happens to be on sys.path -- true when run as a
+# script, false when something loads it by path (check_run_agreement.py uses
+# importlib.util.spec_from_file_location, which does not add the directory).
+# Registering the sibling by absolute path makes both cases work without
+# changing the loaders.
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import manifest as _manifest  # noqa: E402  (path is set immediately above)
+
 HARNESS_NAME = "windagent-bench"
 HARNESS_VERSION = "1.0.0"
 BASELINE_SCHEMA_VERSION = 1

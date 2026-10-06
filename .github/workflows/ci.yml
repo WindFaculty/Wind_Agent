@@ -343,6 +343,22 @@ jobs:
         run: uv run --locked python evaluation/bench/runner/check_target_discovery.py
       - name: Anti-fraud -- the harness's own refusals fire (oracle gate, arm, digest, noise floor)
         run: uv run --locked python evaluation/bench/runner/check_harness_contract.py
+      - name: P7.1 -- the pinned run manifest records UNKNOWN honestly and refuses what it cannot compare
+        # The roadmap pins a run manifest as a precondition for any parity claim
+        # (docs/roadmap/WIND_AGENT_V2.md:421-427). This guard proves the three
+        # serialisations it forbids (omitted / null / 0) are absent, that an
+        # UNKNOWN carries its impact, and that compare_manifests() refuses a
+        # pair whose BLOCKING conditions differ -- in BOTH directions, because a
+        # rule with only a red case cannot tell a working check from one that
+        # refuses everything.
+        #
+        # Its last assertion is the wiring one: it runs the harness end to end
+        # and reads the emitted json. manifest.py could be perfect, fully
+        # unit-tested, and never called, and every other assertion would pass.
+        #
+        # Stdlib only; drives a canary agent that sends no packets; needs no
+        # credential, no network, and no built tree.
+        run: uv run --locked python evaluation/bench/runner/check_manifest_contract.py
       - name: Anti-fraud -- the split contract is enforced, not only declared
         # This guard ran in a working tree and nowhere else: `grep -rn
         # check_split_contract .github/` was 0 hits across the single workflow file.

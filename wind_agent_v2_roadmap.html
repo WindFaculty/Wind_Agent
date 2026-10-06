@@ -239,7 +239,7 @@ footer {
 <td>13</td>
 <td>Benchmark harness</td>
 <td><strong>EXTEND</strong></td>
-<td><code>evaluation/bench/run_bench.py:250-255</code> đã có loader; <code>wind-evaluation/src/tasks/mod.rs:20-50,139-181</code> đã có split/holdout guard. RESTORE chỉ áp cho artifact cũ nếu có evidence lịch sử, không cho toàn bộ subsystem hiện tại</td>
+<td><code>evaluation/bench/run_bench.py:252-257</code> đã có loader; <code>wind-evaluation/src/tasks/mod.rs:20-50,139-181</code> đã có split/holdout guard. RESTORE chỉ áp cho artifact cũ nếu có evidence lịch sử, không cho toàn bộ subsystem hiện tại</td>
 <td></td>
 </tr>
 </tbody></table>
@@ -279,7 +279,7 @@ footer {
 <td></td>
 <td>Harness không có vì tên MicroBench/WindBench không xuất hiện</td>
 <td>FALSE</td>
-<td><code>evaluation/bench/run_bench.py:250-255</code> và <code>wind-evaluation/src/tasks/mod.rs:20-50</code> có implementation; grep tên không chứng minh vắng capability</td>
+<td><code>evaluation/bench/run_bench.py:252-257</code> và <code>wind-evaluation/src/tasks/mod.rs:20-50</code> có implementation; grep tên không chứng minh vắng capability</td>
 <td></td>
 </tr>
 <tr>
@@ -516,7 +516,7 @@ footer {
 <hr>
 <h3>Phase 1 — Benchmark Foundation</h3>
 <p><strong>Mục tiêu:</strong> <code>Current WindAgent baseline = X</code> trên task năng lực agent thực, trước Decision Engine. Giữ harness/evaluator hiện hữu, không sửa hành vi agent để làm baseline đẹp. Không còn task chạy <code>wind-adapters</code> trong Phase 1.</p>
-<p>Review đếm bằng <code>Path(&#x27;evaluation/tasks&#x27;).glob(&#x27;*/task.toml&#x27;)</code> và <code>glob(&#x27;*/oracle.json&#x27;)</code>: <strong>33 task manifest + 33 oracle</strong>. Loader đã có ở <code>evaluation/bench/run_bench.py:250-263</code>. Số lượng fixture không chứng minh đây là 33 coding task đại diện. Phải khảo sát task mix, grading và runtime path trước khi đo X.</p>
+<p>Review đếm bằng <code>Path(&#x27;evaluation/tasks&#x27;).glob(&#x27;*/task.toml&#x27;)</code> và <code>glob(&#x27;*/oracle.json&#x27;)</code>: <strong>33 task manifest + 33 oracle</strong>. Loader đã có ở <code>evaluation/bench/run_bench.py:252-265</code>. Số lượng fixture không chứng minh đây là 33 coding task đại diện. Phải khảo sát task mix, grading và runtime path trước khi đo X.</p>
 <table>
 <thead><tr>
 <th></th>

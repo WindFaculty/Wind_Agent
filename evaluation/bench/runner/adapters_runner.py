@@ -105,7 +105,7 @@ def log(message: str) -> None:
 def read_payload() -> dict[str, Any]:
     """Read the harness payload from stdin.
 
-    The harness passes `json.dumps(payload)` (run_bench.py:1563) with default
+    The harness passes `json.dumps(payload)` (run_bench.py:1579) with default
     `ensure_ascii=True`, so the bytes arriving here are pure ASCII even when a
     task title carries non-Latin text. Decoding as UTF-8 is therefore safe, and
     it is the right choice regardless: it is a superset of ASCII, so it also

@@ -1,0 +1,34 @@
+ground truth for domain 'adapter': ['BlenderError::VersionLocked']
+
+  [ok  ] the fixture names at least one identifier to grade against -- 1 identifier(s); an empty fixture would make every grade vacuous
+
+healthy path (tool loop -> host-side grading)
+  [ok  ] a correct answer is graded true by the host, not by the model -- exit=0; verdict={'passed': True, 'reason': 'named all 1 expected identifier(s)', 'answer': 'BlenderError::VersionLocked', 'evidence': 'infrastructure/adapters/.../blender.rs:120', 'turns': 2, 'manifest': {'timeout': 120, 'retry_allowance': 3, 'context_limit': 2048, 'effort_reasoning': None, 'network_policy': 'outbound HTTPS to the selected provider endpoint only', 'filesystem_policy': "read-only, enforced against FORBIDDEN_PREFIXES=('evaluation',)", 'tool_permissions': ['grep', 'read_file'], 'agent_sha_version': None}}
+  [ok  ] the tool loop really called grep before answering -- 2 provider call(s); the first carried 2 message(s)
+  [ok  ] grep returned real source lines, not a stub -- 2337 chars, 19 line(s): 'features/film/blender/wind-integration-blender/src/bin/wind-blender-plugin.rs:75'
+
+the model does not grade itself
+  [ok  ] a confident but wrong answer scores false -- exit=0; passed=False; reason=did not name: BlenderError::VersionLocked
+
+path refusal (the agent has no route to its own oracle)
+  [ok  ] reading the oracle is refused, not served -- tool returned 'refused: that path is outside the source tree the agent may read.'
+  [ok  ] the score came from the fixture, so the run still graded normally -- exit=0; passed=True
+
+0-empty is not 0-real
+  [ok  ] a provider 500 exits non-zero and prints NO verdict -- exit=1; verdict=None; stderr tail='[agent_runner] adapter: provider=mock model=mock-model'
+
+throttling is an upstream condition, not a wrong answer
+  [ok  ] a 429 is retried and the run still measures -- exit=0; 2 provider call(s) for one task
+
+a bad tool argument is a message, not a crash
+  [ok  ] an invalid regex comes back as text and the loop continues -- exit=0; 2 provider call(s); tool said 'invalid regular expression: unterminated character set at po'
+
+an empty completion is not an answer
+  [ok  ] running out of turns with no content exits non-zero and prints no verdict -- exit=3; 12 provider call(s) for MAX_TURNS=12
+
+no credential, no provider call
+  [ok  ] a missing credential refuses before any request is attempted -- MOCK_PROVIDER_KEY is not set; refusing to call mock. This is not a score of zero
+
+ok: the model runner drives a tool loop, grades on the host, and refuses cleanly
+    NOTE: this proves the INSTRUMENT works. It cannot and does not produce
+          a capability score -- a scripted model answers what it is told.

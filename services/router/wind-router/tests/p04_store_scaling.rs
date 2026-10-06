@@ -186,6 +186,121 @@ fn table_count(conn: &rusqlite::Connection, table: &str) -> i64 {
     .expect("count rows")
 }
 
+// ---------------------------------------------------------------------------
+// P3.1 — retention / storage overhead, measured rather than asserted in prose
+// ---------------------------------------------------------------------------
+
+/// Bytes on disk for a terminal request's durable footprint.
+///
+/// SQLite never returns freed pages to the filesystem without a `VACUUM`, so
+/// this reads `PRAGMA page_count * page_size` (plus the WAL) rather than the
+/// file size alone — otherwise a store that grew and shrank would report its
+/// high-water mark forever and the retention number would be a lie.
+fn db_bytes(db: &std::path::Path) -> u64 {
+    let conn = rusqlite::Connection::open(db).expect("open for measurement");
+    let page_count: i64 = conn
+        .query_row("PRAGMA page_count", [], |row| row.get(0))
+        .expect("page_count");
+    let page_size: i64 = conn
+        .query_row("PRAGMA page_size", [], |row| row.get(0))
+        .expect("page_size");
+    let mut bytes = (page_count * page_size) as u64;
+    // The WAL holds committed pages not yet checkpointed; ignoring it would
+    // report a store as smaller than it is at the moment of the read.
+    for suffix in ["-wal", "-shm"] {
+        let path = db.with_extension(format!("db{suffix}"));
+        if let Ok(meta) = std::fs::metadata(&path) {
+            bytes += meta.len();
+        }
+    }
+    bytes
+}
+
+/// P3.1 METRIC, third clause: how much durable space a terminal request with
+/// one attempt costs, and what `prune_terminal` hands back.
+///
+/// The number is *printed* and only bounded loosely, on purpose. A byte-exact
+/// assertion would break on every SQLite version bump and every payload change
+/// while proving nothing about correctness; what must hold is the shape — that
+/// the cost is on the order of hundreds of bytes rather than kilobytes, and
+/// that pruning genuinely reclaims. The printed figure is the actual
+/// measurement, reproducible by running this test with `--nocapture`.
+#[test]
+fn retention_reclaims_the_durable_footprint_of_a_terminal_request() {
+    const REQUESTS: u32 = 200;
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let db = dir.path().join("router.db");
+    let store = RequestStore::open(&db).expect("open store");
+    let base = base_ts();
+
+    // Empty store after a WAL checkpoint: the baseline the delta is measured
+    // against, so the schema's own page cost is not billed to the requests.
+    {
+        let conn = rusqlite::Connection::open(&db).expect("checkpoint");
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+            .expect("checkpoint");
+    }
+    let baseline = db_bytes(&db);
+
+    for index in 0..REQUESTS {
+        let id = format!("mreq_bytes_{index:05}");
+        let at = base.plus_millis(i64::from(index)).expect("stamp");
+        seed_terminal(&store, &id, at, at);
+    }
+
+    let conn = rusqlite::Connection::open(&db).expect("raw connection");
+    assert_eq!(table_count(&conn, "router_requests"), i64::from(REQUESTS));
+    assert_eq!(table_count(&conn, "router_attempts"), i64::from(REQUESTS));
+    assert_eq!(table_count(&conn, "router_events"), i64::from(REQUESTS));
+    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .expect("checkpoint");
+    drop(conn);
+
+    let filled = db_bytes(&db);
+    let per_request = (filled - baseline) / u64::from(REQUESTS);
+
+    // Loose upper bound, not a byte-exact pin: this catches a schema that has
+    // started storing something unbounded per attempt (a whole transcript, a
+    // response body) without breaking on a SQLite page-size change.
+    assert!(
+        per_request < 4_096,
+        "a terminal request costs {per_request} B/request; per-attempt durable \
+         storage has grown past the 4 KiB this bound was written against"
+    );
+
+    // Retention must actually reclaim. Everything seeded here is terminal, so
+    // keeping the newest 10 deletes 190 of them; a prune that deleted nothing
+    // would still satisfy a size assertion above, which is why this is separate.
+    let deleted = store.prune_terminal(None, Some(10)).expect("prune");
+    assert_eq!(deleted, u64::from(REQUESTS - 10));
+
+    let conn = rusqlite::Connection::open(&db).expect("raw connection");
+    assert_eq!(table_count(&conn, "router_requests"), 10);
+    assert_eq!(table_count(&conn, "router_attempts"), 10);
+    assert_eq!(table_count(&conn, "router_events"), 10);
+    conn.execute_batch("VACUUM").expect("vacuum");
+    // `VACUUM` rewrites the whole database through the WAL, so a checkpoint is
+    // required before reading the size: without it the WAL still holds a full
+    // copy and `db_bytes` counts every page twice, making a prune that freed
+    // 95% of the store look like it grew.
+    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .expect("checkpoint after vacuum");
+    drop(conn);
+
+    let pruned = db_bytes(&db);
+    assert!(
+        pruned < filled,
+        "pruning 190 of {REQUESTS} terminal requests must return space \
+         (filled {filled} B -> pruned {pruned} B)"
+    );
+    println!(
+        "P3.1 storage: baseline {baseline} B, {REQUESTS} terminal requests \
+         {filled} B, {per_request} B/request (request+attempt+event rows), \
+         after keeping 10: {pruned} B"
+    );
+}
+
 fn has_index(conn: &rusqlite::Connection, name: &str) -> bool {
     conn.query_row(
         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?1",

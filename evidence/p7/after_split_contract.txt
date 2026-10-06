@@ -1,0 +1,49 @@
+harness under test : D:\code_ca_nhan\WindAgent\.claude\worktrees\wf_e4b126ad-c22-6\evaluation\bench\run_bench.py
+Rust vocabulary    : evaluation/wind-evaluation/src/tasks/mod.rs
+
+vocabulary ownership (Rust owns it; Python mirrors it)
+  [ok  ] run_bench.TASK_SPLITS equals the Rust wire strings, in order -- D:/code_ca_nhan/WindAgent/.claude/worktrees/wf_e4b126ad-c22-6/evaluation/wind-evaluation/src/tasks/mod.rs and run_bench agree
+
+the COMMITTED dataset, not the guard's own copy
+  [ok  ] every committed split matches the rule the harness documents -- 33 fixture(s): DEVELOPMENT=16, HOLDOUT=7, REGRESSION=10 -- counted from the REPOSITORY, not from a copy this guard rewrote
+  [ok  ] no split is empty in the committed dataset -- empty=none; distinct splits present=3
+
+vocabulary drift (proves job 1 reads Rust, not its own tuple)
+  [ok  ] planting a Rust variant changes what the parser reads -- read ['DEVELOPMENT', 'REGRESSION', 'HOLDOUT', 'DRIFTED']
+  [ok  ] job 1 FAILS when Rust and Python disagree -- run_bench.TASK_SPLITS ['DEVELOPMENT', 'REGRESSION', 'HOLDOUT'] != Rust wire strings ['DEVELOPMENT', 'REGRESSION', 'HOLDOUT', 'DRIFTED'] (owner: evalua
+  [ok  ] and passes again on the real file (the failure was the drift, not a broken check) -- clean: Rust agrees with run_bench (had_own=True)
+
+refusals (roadmap P1.2: a split that cannot be trusted is an error, not a warning)
+  [ok  ] R1 missing split is refused -- C:\Users\Admin\AppData\Local\Temp\windagent-split-contract-ywsjob1c\tasks-r1\adapter\task.toml: split must be one of ['DEVELOPMENT', 'REGRESSION', 'HO
+  [ok  ] R2 alias: split = "DEV" is refused -- C:\Users\Admin\AppData\Local\Temp\windagent-split-contract-ywsjob1c\tasks-r2-dev\adapter\task.toml: split='DEV' is not a split; the vocabulary is owne
+  [ok  ] R2 alias: split = "Development" (right concept, wrong spelling) is refused -- C:\Users\Admin\AppData\Local\Temp\windagent-split-contract-ywsjob1c\tasks-r2-dev2\adapter\task.toml: split='Development' is not a split; the vocabular
+  [ok  ] R2 no case-folding: split = "development" is refused -- C:\Users\Admin\AppData\Local\Temp\windagent-split-contract-ywsjob1c\tasks-r2-lower\adapter\task.toml: split='development' is not a split; the vocabula
+  [ok  ] R2 non-string: split = 3 is refused -- C:\Users\Admin\AppData\Local\Temp\windagent-split-contract-ywsjob1c\tasks-r2-int\adapter\task.toml: split must be one of ['DEVELOPMENT', 'REGRESSION',
+  [ok  ] R4 every task DEVELOPMENT (holdout and regression are empty) is refused -- split(s) ['REGRESSION', 'HOLDOUT'] hold 0 task(s) out of 33: every split in ['DEVELOPMENT', 'REGRESSION', 'HOLDOUT'] must be non-empty, or this run me
+
+R3 duplicate task_id (the existing oracle check cannot catch this)
+  [ok  ] U1.task_id_matches PASSES for both copies -- so only the split guard can see this -- two fixtures, one task_id, two agreeing oracles; U1 compares each to its own oracle (adapter: ok=True; arbitration: ok=True)
+  [ok  ] the duplicate is really present in the fixture tree -- 'WA99-SHARED-ID-01' declared by both adapter and arbitration
+  [ok  ] R3 duplicate task_id is refused, naming the offender -- C:\Users\Admin\AppData\Local\Temp\windagent-split-contract-ywsjob1c\tasks-r3\arbitration\task.toml: duplicate task_id 'WA99-SHARED-ID-01', already dec
+
+healthy path (the refusals above must not be blanket-refusing)
+  [ok  ] a correctly-split tree loads clean and every task carries a split -- 33 task(s) loaded, 0 without a split key
+  [ok  ] the three splits are all non-empty (the loader's own rule) -- observed {'DEVELOPMENT': 26, 'REGRESSION': 4, 'HOLDOUT': 3}
+
+R8 declared [splits] drift -- recorded, NOT refused
+  [ok  ] the one fixture with a [splits] table still loads -- evolution declares {'development': 2, 'regression': 2, 'holdout': 1}; load_tasks returned without refusing
+
+split pin (run_bench.py must re-hash before it spends anything)
+  [ok  ] an untouched tree pins clean -- verify_split_pin returned [] over 33 task(s)
+  [ok  ] a task.toml edited after load is detected and named -- verify_split_pin -> ['C:\\Users\\Admin\\AppData\\Local\\Temp\\windagent-split-contract-ywsjob1c\\tasks-pin\\adapter\\task.toml: digest moved after load (sha256:55a861408ec09d637fe4e3cf2cf049010a4ee98b8574988246290abfa77908c6 -> sha256:e014cefb60a67928d3c4d0b2b35621575a0f8fa6539f5335418991b501e42b92); the split pin is stale']
+
+artifact (a split that is only in JSON is not reported)
+  [ok  ] the harness runs over a split-declaring tree -- exit=0, artifact.json written
+  [ok  ] population.splits.by_split carries tasks, ids and a digest per split -- DEVELOPMENT=26; HOLDOUT=3; REGRESSION=4
+  [ok  ] the split pin is timestamped, not merely asserted -- pinned_at='2026-10-04T21:05:51+00:00'
+  [ok  ] declared_count_drift is RECORDED (evolution's [splits] table disagrees on purpose) -- declared_splits={'WA09-EVOLUTION-01': {'development': 2, 'regression': 2, 'holdout': 1}} drift=[{'task_id': 'WA09-EVOLUTION-01', 'declared_key': 'development', 'declared': 2, 'observed': 26, 'detail': 'WA09-EVOLUTION-01 declares development=2 but the loaded population holds 26 DEVELOPMENT task(s); RECORDED, not gated'}, {'task_id': 'WA09-EVOLUTION-01', 'declared_key': 'regression', 'declared': 2, 'observed': 4, 'detail': 'WA09-EVOLUTION-01 declares regression=2 but the loaded population holds 4 REGRESSION task(s); RECORDED, not gated'}, {'task_id': 'WA09-EVOLUTION-01', 'declared_key': 'holdout', 'declared': 1, 'observed': 3, 'detail': 'WA09-EVOLUTION-01 declares holdout=1 but the loaded population holds 3 HOLDOUT task(s); RECORDED, not gated'}]
+  [ok  ] every oracle per_task row names its split -- 33/33 rows carry a split
+  [ok  ] the SPLIT PIN reaches stdout, not only the JSON -- a field present in the artifact but absent from stdout is silence
+
+examined: trees_examined=10, variants_read=10, variants_reported=3, refusals asserted=0 failed so far
+ok: every split refusal in this file fired, and every healthy path stayed healthy

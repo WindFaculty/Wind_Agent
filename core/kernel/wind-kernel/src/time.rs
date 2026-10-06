@@ -48,6 +48,16 @@ impl Timestamp {
         self.0.unix_timestamp()
     }
 
+    /// Unix milliseconds.
+    ///
+    /// Needed wherever a duration must be measured rather than merely ordered:
+    /// deriving a millisecond span from [`Self::unix_seconds`] truncates every
+    /// sub-second interval to a whole number of seconds, so a 200 ms operation
+    /// reports as 0. Saturates instead of overflowing at the extremes.
+    pub const fn unix_millis(self) -> i64 {
+        (self.0.unix_timestamp_nanos() / 1_000_000) as i64
+    }
+
     /// Canonical serialization: `YYYY-MM-DDTHH:MM:SS[.fff...]Z`.
     pub fn to_rfc3339_utc(self) -> String {
         let dt = self.0.to_offset(UtcOffset::UTC);

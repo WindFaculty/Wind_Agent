@@ -120,7 +120,7 @@ Giữ 13 subsystem của roadmap; mặc định **PRESERVE**. Các biến thể 
 | 10 | Delegation | **PRESERVE_BENCHMARK** | `delegation/runtime.rs:507-515` enforce child cap; join failure lịch sử theo `FAILURE_TAXONOMY.md:128-141`. **OWNER: USER**, chỉ inspect/benchmark/report/propose |
 | 11 | Decision Engine | **NEW** | Search `DecisionEngine` / `decision_engine` trên Rust được ghi lại trong bảng review; chưa thấy implementation, chỉ đề xuất experiment bounded/advisory |
 | 12 | Model runtime telemetry | **EXTEND** | `services/router/wind-model/src/routing/model_profile.rs:129-180,237-243,307-315`: EMA, sample count, store key model_id đã có; bổ sung raw facts, identity và runtime wiring thay vì viết lại |
-| 13 | Benchmark harness | **EXTEND** | `evaluation/bench/run_bench.py:250-255` đã có loader; `wind-evaluation/src/tasks/mod.rs:20-50,139-181` đã có split/holdout guard. RESTORE chỉ áp cho artifact cũ nếu có evidence lịch sử, không cho toàn bộ subsystem hiện tại |
+| 13 | Benchmark harness | **EXTEND** | `evaluation/bench/run_bench.py:252-257` đã có loader; `wind-evaluation/src/tasks/mod.rs:20-50,139-181` đã có split/holdout guard. RESTORE chỉ áp cho artifact cũ nếu có evidence lịch sử, không cho toàn bộ subsystem hiện tại |
 
 ### Review claim hiện tại
 
@@ -133,7 +133,7 @@ workspace, không gọi số lịch sử là acceptance hiện tại**.
 | 37 crate nhưng ground truth 38/38 | INCOMPLETE | `BASELINE.json:23-29` ghi 38 member; giữ số lịch sử kèm phạm vi từng run, không gộp hai SHA thành một run workspace |
 | 57/58 failure đều do môi trường trừ một code bug | FALSE | `FAILURE_TAXONOMY.md:51-72,128-141`: 48 environment + 7 WIP + 1 code + 1 unknown = 57; adapters thêm 1 failure, evidence nguyên nhân cần kiểm lại |
 | Model telemetry chưa có, grep EMA bằng 0 | FALSE | `services/router/wind-model/src/routing/model_profile.rs:129-180,335-385` có EMA/sample count; chưa chứng nhận wiring/raw durability |
-| Harness không có vì tên MicroBench/WindBench không xuất hiện | FALSE | `evaluation/bench/run_bench.py:250-255` và `wind-evaluation/src/tasks/mod.rs:20-50` có implementation; grep tên không chứng minh vắng capability |
+| Harness không có vì tên MicroBench/WindBench không xuất hiện | FALSE | `evaluation/bench/run_bench.py:252-257` và `wind-evaluation/src/tasks/mod.rs:20-50` có implementation; grep tên không chứng minh vắng capability |
 | Digest chỉ ghi, không so; arm/cohort không tồn tại | FALSE | `run_bench.py:1844-1854` so digest; `:1785-1790` kiểm arm. Các claim vắng mặt cũ đã stale; không suy từ đây là toàn protocol đã TESTED |
 | X = 1.0 đóng Phase 1 agent baseline | FALSE | `ps_run2.json` có `is_model_measurement=false`; chỉ là kết quả software correctness. Baseline agent **UNKNOWN** |
 | Oracle coherence 100% chứng minh behavioral oracle | FALSE | `run_bench.py:610-617,2220-2223` tự khai scope document coherence, không execute Rust |
@@ -226,7 +226,7 @@ trước Decision Engine. Giữ harness/evaluator hiện hữu, không sửa hà
 
 Review đếm bằng `Path('evaluation/tasks').glob('*/task.toml')` và
 `glob('*/oracle.json')`: **33 task manifest + 33 oracle**. Loader đã có ở
-`evaluation/bench/run_bench.py:250-263`. Số lượng fixture không chứng minh đây là 33 coding task
+`evaluation/bench/run_bench.py:252-265`. Số lượng fixture không chứng minh đây là 33 coding task
 đại diện. Phải khảo sát task mix, grading và runtime path trước khi đo X.
 
 | Mục | STATUS | OWNER | EVIDENCE | CHANGE | METRIC | GATE |
@@ -429,6 +429,28 @@ song P2, nhưng chưa được dùng điều khiển routing khi identity/raw fa
 | P3.3 Derived statistics rebuild | PARTIAL — existing replay API, production acceptance chưa đạt | router + persistence | `infrastructure/adapters/wind-adapters/src/persistence/model/attempt_replay.rs:111`; `:127`; `:144` | Preserve replay, explicit window completeness; không dựng identity/cost chưa lưu | Replay latency/error/tool metrics; identity/repair/escalation/cost chưa có | Thứ tự tie request_id trong fixture chưa chứng minh thứ tự live concurrent dispatch; cần reconcile raw/global order trước acceptance |
 | P3.4 Identity + sample confidence | PARTIAL — gateway API + durable metadata verified; production caller và profile dispatch còn nợ | router + persistence | `services/router/wind-model/src/domain/provenance.rs`; `services/router/wind-model/tests/p3_4_caller_provenance.rs`; `infrastructure/adapters/wind-adapters/tests/p3_caller_provenance_store.rs`; `migrations/sqlite/0016_model_attempt_caller_provenance.sql` | Optional metadata riêng khỏi ModelRequest; cùng fact cho retry/failure, cùng transaction/PK trong SQLite; không suy identity | 6 gateway + 7 persistence/upgrade tests pass | Production caller chưa truyền metadata; profile key legacy; không dùng để AUTO route |
 | P3.5 Tool-arg denominator và unknown | PARTIAL — existing conditional denominator verified | router + execution | `services/router/wind-model/src/routing/model_profile.rs:662`; `services/router/wind-model/tests/p3_2_profile_wiring.rs`; `checks/model-final.log` | Giữ actual ToolEmission denominator và nullable usage | No-tool không vào denominator; missing usage không thành zero | Không suy policy deny thành malformed arguments; live completeness chưa nghiệm thu |
+
+**P3.1 chưa làm gì (đọc trước khi nhận việc):**
+
+- **Không** đẩy attempt thành công vào `GatewayOutcome.attempts`. Contract của
+  `wind-model` đã ghim ngược lại: *"the successful attempt is the outcome, not an
+  attempt record"* (`services/router/wind-model/tests/provider_reliability.rs:438`),
+  và `healthy_request_records_no_failed_attempts`
+  (`provider_reliability.rs:1121-1140`) assert `outcome.attempts.is_empty()`.
+  Làm vậy chỉ có thể bằng cách nới bốn assertion đó — không được.
+- **Không** wire `ModelProfileTracker`. Nó thuộc deliverable của **P3.2**
+  (`Capture success/failure, latency, tokens/cost ở call lifecycle`) chứ không
+  phải P3.1; tính đến lần audit này `ModelProfileTracker::record` vẫn có **0**
+  production call site, nên P3.2 vẫn là `NOT_VERIFIED`.
+- **Chưa đo** storage overhead cho một attempt **dài hạn**: số 737 B/request đo
+  trên request terminal với `payload_json = "{}"`. Một payload thật (system
+  prompt, tool schema, transcript) lớn hơn nhiều, và `payload_json` nằm ở
+  `router_requests` chứ không ở `router_attempts` — nên con số này **không**
+  nên đọc là chi phí telemetry per-attempt. Nó là chi phí durable *request*.
+- Raw event **mức `model_request`** (một request, gộp mọi retry qua
+  `attempts_json`) chưa có bảng riêng. `router_requests.attempts_json` hiện là
+  chỗ gom gần nhất; tách nó ra thành bảng raw event là câu hỏi P3.2/P3.3, vì nó
+  kéo theo `model_revision`/task class/versions mà `router_attempts` không có.
 
 **Raw facts tối thiểu:** model, provider, model revision nếu có, endpoint/profile,
 task class, workflow, effort, latency, input/output/cached tokens nếu có, cost,
