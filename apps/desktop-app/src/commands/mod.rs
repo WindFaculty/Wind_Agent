@@ -26,6 +26,7 @@ pub mod local_decision;
 pub mod mission;
 pub mod onboarding;
 pub mod projects;
+pub mod recording;
 pub mod router;
 pub mod settings;
 
@@ -40,6 +41,7 @@ pub use local_decision::*;
 pub use mission::*;
 pub use onboarding::*;
 pub use projects::*;
+pub use recording::*;
 pub use router::*;
 pub use settings::*;
 

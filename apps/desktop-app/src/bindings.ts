@@ -101,6 +101,13 @@ import type {
   LocalRuntimeInfo,
   RuntimeLoadQuery,
 } from "./shared/types/localDecision";
+import type {
+  FilmArtifactAttachQuery,
+  RecordingControlView,
+  RecordingExportQuery,
+  RecordingIdQuery,
+  RecordingStartQuery,
+} from "./shared/types/recording";
 import type { ExportJob, ExportRequest, OutputByIdQuery, ProjectOutput, ProjectOutputDetail } from "./shared/types/projects";
 import type {
   CredentialByIdQuery,
@@ -860,6 +867,13 @@ export interface CommandArgs {
   film_edit_get: { query: FilmIdQuery };
   film_review_get: { query: FilmIdQuery };
   film_artifacts_list: { query: ArtifactsQuery };
+  film_artifact_attach: { query: FilmArtifactAttachQuery };
+  recording_start: { query: RecordingStartQuery };
+  recording_pause: { query: RecordingIdQuery };
+  recording_resume: { query: RecordingIdQuery };
+  recording_stop: { query: RecordingIdQuery };
+  recording_status: { query: RecordingIdQuery };
+  recording_export: { query: RecordingExportQuery };
   projects_outputs_list: undefined;
   projects_output_get: { query: OutputByIdQuery };
   projects_open_folder: { query: OutputByIdQuery };
@@ -981,6 +995,13 @@ export interface CommandMap {
   film_edit_get: EditView;
   film_review_get: ReviewView;
   film_artifacts_list: StageArtifact[];
+  film_artifact_attach: StageArtifact[];
+  recording_start: RecordingControlView;
+  recording_pause: RecordingControlView;
+  recording_resume: RecordingControlView;
+  recording_stop: RecordingControlView;
+  recording_status: RecordingControlView;
+  recording_export: RecordingControlView;
   projects_outputs_list: ProjectOutput[];
   projects_output_get: ProjectOutputDetail;
   projects_open_folder: { opened: boolean };

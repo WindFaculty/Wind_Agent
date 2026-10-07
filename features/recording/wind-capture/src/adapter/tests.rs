@@ -166,6 +166,48 @@ fn an_unconfigured_source_leaves_a_labelled_synthetic_recording() {
     );
 }
 
+/// The whole take path the film UI uses: a stop reports every segment the
+/// session produced, and an export merges them into an artifact without
+/// touching the sources.
+#[test]
+fn a_stop_reports_its_segments_and_an_export_merges_them() {
+    let mut adapter = adapter();
+    adapter
+        .invoke(&call("capture.start", control("r1")))
+        .unwrap();
+    let stopped = adapter
+        .invoke(&call("capture.stop", control("r2")))
+        .unwrap();
+    let AdapterOutcome::Completed { observation } = &stopped else {
+        panic!("a stop completes");
+    };
+    let records = observation.payload["segment_records"]
+        .as_array()
+        .expect("a stop carries its segment records");
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["segment_id"], "seg-000001");
+    assert_eq!(records[0]["container"], "wseg");
+
+    let exported = adapter
+        .invoke(&call(
+            "capture.export",
+            json!({"request_id": "r3", "recording_id": "ses_1", "export_id": "art_1"}),
+        ))
+        .unwrap();
+    let AdapterOutcome::Completed { observation } = &exported else {
+        panic!("an export completes");
+    };
+    assert_eq!(observation.payload["artifact_id"], "art_1");
+    assert_eq!(observation.payload["merged"], true);
+    assert_eq!(observation.payload["sources"], json!(["seg-000001"]));
+    assert!(observation.payload["byte_len"].as_u64().unwrap_or(0) > 0);
+    // The source is still published evidence after the export.
+    assert!(adapter
+        .store()
+        .expect("a store is attached")
+        .is_published(&crate::segments::SegmentId::new(1)));
+}
+
 #[test]
 fn a_reported_recording_state_satisfies_the_postcondition() {
     let mut adapter = adapter();
@@ -369,6 +411,10 @@ fn every_declared_output_schema_admits_the_payload_it_returns() {
         ("capture.resume", control("r4")),
         ("capture.stop", control("r5")),
         ("capture.status", json!({"recording_id": "ses_1"})),
+        (
+            "capture.export",
+            json!({"request_id": "r6", "recording_id": "ses_1", "export_id": "art_1"}),
+        ),
     ];
     for (operation, arguments) in script {
         let tool = tool_for(&adapter, operation);

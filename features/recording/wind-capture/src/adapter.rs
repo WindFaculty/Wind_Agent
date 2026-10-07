@@ -15,6 +15,8 @@ mod contract;
 #[cfg(test)]
 mod tests;
 
+use std::path::PathBuf;
+
 use serde_json::{json, Value};
 
 use wind_integration_sdk::{
@@ -27,7 +29,8 @@ use wind_security::grants::GrantSet;
 use crate::control::{CaptureTarget, RecordingSpec, TargetKind};
 use crate::error::CaptureError;
 use crate::profile::QualityProfile;
-use crate::segments::SegmentStore;
+use crate::segments::disk::{ensure_plain_component, sha256_file};
+use crate::segments::{DiskSegmentStore, SegmentFormat, SegmentId, SegmentRecord, SegmentStore};
 use crate::worker::{CaptureConfig, CaptureWorker, SegmentSource};
 
 use contract::tool;
@@ -44,6 +47,10 @@ pub struct CaptureAdapter {
     worker: CaptureWorker,
     /// Where segments are written. `None` until [`Self::with_store`].
     store: Option<Box<dyn SegmentStore>>,
+    /// The store's root, when it is a [`DiskSegmentStore`]. A real export
+    /// re-opens the disk store to remux published files with FFmpeg, which the
+    /// `SegmentStore` trait cannot express; the root is the one fact needed.
+    export_root: Option<PathBuf>,
     /// The bytes half the next admitted recording gets. `None` until
     /// [`Self::with_source`], and consumed by the start that uses it.
     source: Option<SegmentSource>,
@@ -57,6 +64,7 @@ impl CaptureAdapter {
         Ok(Self {
             worker,
             store: None,
+            export_root: None,
             source: None,
             grants,
             handshake: IntegrationHandshake {
@@ -82,6 +90,16 @@ impl CaptureAdapter {
     /// bytes die with the plugin. A loud refusal at start costs one call;
     /// a silent RAM-only recording costs the recording.
     pub fn with_store(mut self, store: impl SegmentStore + 'static) -> Self {
+        self.store = Some(Box::new(store));
+        self
+    }
+
+    /// Attach a disk-backed store and remember its root, which is what a real
+    /// (`mp4`/`mkv`) export needs to remux the published files with FFmpeg.
+    /// The plugin uses this; a test with an in-memory store keeps `with_store`
+    /// and exercises the synthetic export path.
+    pub fn with_disk_store(mut self, store: DiskSegmentStore) -> Self {
+        self.export_root = Some(store.root().to_path_buf());
         self.store = Some(Box::new(store));
         self
     }
@@ -246,7 +264,19 @@ impl CaptureAdapter {
                     &request_id,
                     0,
                 )?;
-                Ok(capture_outcome(receipt, observed_at))
+                // The stop finalized the open segment and left the ledger on
+                // the recording, so this is exactly the full list the session
+                // produced — including finalized segments from earlier rows.
+                let records = self
+                    .worker
+                    .status(&recording_id, 0)
+                    .map(|status| status.segments)
+                    .unwrap_or_default();
+                Ok(capture_outcome_with(
+                    receipt,
+                    observed_at,
+                    json!({"segment_records": records}),
+                ))
             }
             "capture.status" => {
                 let recording_id = self
@@ -262,10 +292,12 @@ impl CaptureAdapter {
                             "total_frames": status.total_frames,
                             "dropped_frames": status.dropped_frames,
                             "segments": status.segments.len(),
+                            "segment_records": status.segments,
                         }),
                     ),
                 })
             }
+            "capture.export" => self.export(call),
             "capture.marker" => {
                 let recording_id = self
                     .recording_id(call)
@@ -288,6 +320,143 @@ impl CaptureAdapter {
             ))),
         }
     }
+
+    /// Merge the recording's finalized segments into a new export artifact.
+    ///
+    /// The two arms are told apart by the container the records declare, which
+    /// finalize wrote (`segments::finalize_container`): a `wseg` payload is
+    /// merged by [`crate::segments::export::export_finalized`], and a real
+    /// `mp4`/`mkv` payload is joined by the pinned FFmpeg concat demuxer into
+    /// `exports/<export_id>.<ext>` next to the segments. Sources are never
+    /// modified or deleted.
+    fn export(&mut self, call: &AdapterCall) -> Result<AdapterOutcome, CaptureError> {
+        let observed_at = wind_integration_sdk::fixtures::fixed_time();
+        let recording_id = self
+            .recording_id(call)
+            .map_err(to_capture_error)?
+            .to_string();
+        let export_id = call
+            .arguments
+            .get("export_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| {
+                CaptureError::InvalidRequest("export_id must be a non-empty string".to_string())
+            })?;
+        let requested = match call.arguments.get("segment_ids") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(values)) => {
+                let mut ids = Vec::with_capacity(values.len());
+                for value in values {
+                    let id = value.as_str().ok_or_else(|| {
+                        CaptureError::InvalidRequest(
+                            "segment_ids must be an array of strings".to_string(),
+                        )
+                    })?;
+                    ids.push(id.to_string());
+                }
+                Some(ids)
+            }
+            Some(_) => {
+                return Err(CaptureError::InvalidRequest(
+                    "segment_ids must be an array of strings".to_string(),
+                ))
+            }
+        };
+        let status = self.worker.status(&recording_id, 0)?;
+        let records: Vec<SegmentRecord> = status
+            .segments
+            .into_iter()
+            .filter(|record| record.is_decodable())
+            .filter(|record| {
+                requested
+                    .as_ref()
+                    .map_or(true, |ids| ids.iter().any(|id| id == &record.segment_id.0))
+            })
+            .collect();
+        if records.is_empty() {
+            return Err(CaptureError::InvalidRequest(format!(
+                "recording {recording_id} has no finalized segment to export"
+            )));
+        }
+        let sources: Vec<Value> = records
+            .iter()
+            .map(|record| Value::String(record.segment_id.0.clone()))
+            .collect();
+        let format = records[0].format();
+        let real = matches!(
+            format,
+            Some(SegmentFormat::Mp4) | Some(SegmentFormat::Mkv)
+        );
+        let payload = if real {
+            let Some(root) = self.export_root.clone() else {
+                return Err(CaptureError::InvalidRequest(
+                    "a real export needs the disk store root; this adapter was opened without one"
+                        .to_string(),
+                ));
+            };
+            let format = format.expect("the arm above matched a format");
+            ensure_plain_component("export id", export_id)?;
+            let disk = DiskSegmentStore::open(&root, format)?;
+            let tool = crate::media::FFmpegTool::discover()?;
+            let out_dir = root.join("exports");
+            std::fs::create_dir_all(&out_dir).map_err(|error| CaptureError::StoreIo {
+                path: out_dir.to_string_lossy().to_string(),
+                reason: error.to_string(),
+            })?;
+            let out = out_dir.join(format!("{export_id}.{}", format.extension()));
+            if out.exists() {
+                return Err(CaptureError::ArtifactExists {
+                    artifact_id: export_id.to_string(),
+                });
+            }
+            let info = crate::native::export_master(&disk, &tool, &records, &out)?;
+            json!({
+                "recording_id": recording_id,
+                "export_id": export_id,
+                "artifact_id": export_id,
+                "merged": true,
+                "sources": sources,
+                "byte_len": std::fs::metadata(&out).map(|meta| meta.len()).unwrap_or(0),
+                "sha256": sha256_file(&out)?,
+                "path": out.to_string_lossy(),
+                "duration_ms": info.duration_ms,
+                "frame_count": info.nb_frames,
+                "container": crate::segments::container::format_name(format),
+            })
+        } else {
+            let store = Self::require_store(&mut self.store)?;
+            let ids: Vec<SegmentId> = records
+                .iter()
+                .map(|record| record.segment_id.clone())
+                .collect();
+            let artifact =
+                crate::segments::export::export_finalized(store, &ids, export_id)?;
+            let path = self.export_root.as_ref().map(|root| {
+                root.join("artifacts")
+                    .join(export_id)
+                    .to_string_lossy()
+                    .to_string()
+            });
+            json!({
+                "recording_id": recording_id,
+                "export_id": export_id,
+                "artifact_id": artifact.artifact_id,
+                "merged": true,
+                "sources": sources,
+                "byte_len": artifact.byte_len,
+                "sha256": artifact.sha256,
+                "path": path,
+                "duration_ms": artifact.duration_ms,
+                "frame_count": artifact.frame_count,
+                "container": "wseg",
+            })
+        };
+        Ok(AdapterOutcome::Completed {
+            observation: observation(observed_at, payload),
+        })
+    }
 }
 
 /// The receipt is the only account of what happened, so it is reported whole.
@@ -299,18 +468,32 @@ fn capture_outcome(
     receipt: crate::control::ControlReceipt,
     observed_at: wind_kernel::Timestamp,
 ) -> AdapterOutcome {
+    capture_outcome_with(receipt, observed_at, Value::Null)
+}
+
+/// [`capture_outcome`], plus operation-specific fields the published output
+/// schema declares (a stop's `segment_records`). `extra` must be an object or
+/// `Null`; anything else adds nothing rather than a malformed payload.
+fn capture_outcome_with(
+    receipt: crate::control::ControlReceipt,
+    observed_at: wind_kernel::Timestamp,
+    extra: Value,
+) -> AdapterOutcome {
+    let mut payload = json!({
+        "recording_id": receipt.recording_id,
+        "operation": receipt.operation,
+        "state": receipt.state.as_str(),
+        "applied": receipt.applied,
+        "replayed": receipt.replayed,
+        "detail": receipt.detail,
+    });
+    if let (Some(extra), Some(object)) = (extra.as_object(), payload.as_object_mut()) {
+        for (key, value) in extra {
+            object.insert(key.clone(), value.clone());
+        }
+    }
     AdapterOutcome::Completed {
-        observation: observation(
-            observed_at,
-            json!({
-                "recording_id": receipt.recording_id,
-                "operation": receipt.operation,
-                "state": receipt.state.as_str(),
-                "applied": receipt.applied,
-                "replayed": receipt.replayed,
-                "detail": receipt.detail,
-            }),
-        ),
+        observation: observation(observed_at, payload),
     }
 }
 
@@ -410,6 +593,13 @@ impl IntegrationAdapter for CaptureAdapter {
             tool(
                 "capture.marker",
                 "place an idempotent timeline marker",
+                EffectClass::IdempotentWrite,
+                recording(ResourceScope::Exclusive),
+                true,
+            ),
+            tool(
+                "capture.export",
+                "merge finalized segments into a new artifact",
                 EffectClass::IdempotentWrite,
                 recording(ResourceScope::Exclusive),
                 true,

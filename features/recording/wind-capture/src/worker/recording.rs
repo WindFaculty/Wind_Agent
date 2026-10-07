@@ -518,16 +518,31 @@ impl CaptureRecording {
             return Ok(());
         };
         let out = plan.dir.join(format!("{}.mp4", id.0));
+        // The span the device captures is the session's own elapsed time,
+        // bounded by the segment bound. This used to be always
+        // `segment_max_ms`, so a two-second take recorded ten seconds of
+        // whatever happened after stop; the capture is still produced at
+        // finalize (there is no background capture loop in the plugin), but its
+        // length now matches the recording it claims to be.
+        let max_span_ms = self.spec.segment_max_ms.max(1);
+        let elapsed_ms = self
+            .ledger
+            .records()
+            .iter()
+            .find(|record| record.segment_id == *id)
+            .map(|record| now_ms.saturating_sub(record.started_at_ms))
+            .unwrap_or(max_span_ms);
+        let span_ms = elapsed_ms.clamp(1, max_span_ms);
         // `WgcError` -> `CaptureError` is mapped rather than derived: `error.rs`
         // is not this file's to change, and `WgcError` already converts *into*
         // `CaptureError`, not the other way. The cause travels verbatim in the
         // message, so a target that cannot be opened is still named as one.
-        let capture = plan
-            .capture(&out, self.spec.segment_max_ms.max(1))
-            .map_err(|error| CaptureError::MediaCommandFailed {
-                command: "real capture".to_string(),
-                reason: error.to_string(),
-            })?;
+        let capture =
+            plan.capture(&out, span_ms)
+                .map_err(|error| CaptureError::MediaCommandFailed {
+                    command: "real capture".to_string(),
+                    reason: error.to_string(),
+                })?;
         let bytes = std::fs::read(&out).map_err(|error| CaptureError::StoreIo {
             path: out.to_string_lossy().to_string(),
             reason: error.to_string(),

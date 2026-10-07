@@ -22,7 +22,10 @@ pub use repository::{
     ArtifactRow, CharacterRow, DocumentRow, FilmRepository, FilmRow, PanelRow, SceneRow, ShotRow,
     StageRow,
 };
-pub use studio::{CreateFilmRequest, FilmStudio, DEFAULT_STAGES, SCRIPT_DOC, STORY_DOC};
+pub use studio::{
+    AttachArtifactRequest, CreateFilmRequest, FilmStudio, ARTIFACT_KINDS, DEFAULT_STAGES,
+    SCRIPT_DOC, STORY_DOC,
+};
 pub use views::{
     project_summary, CharacterView, EditView, FilmProjectSummaryView, FilmProjectView,
     PipelineStageView, RenderJobView, RenderQueueItemView, ReviewItemView, ReviewStateView,

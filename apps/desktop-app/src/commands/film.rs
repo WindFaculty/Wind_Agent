@@ -10,8 +10,8 @@
 
 use tauri::State;
 use wind_desktop_app::{
-    ArtifactsQuery, CreateFilmRequest, FilmIdQuery, PipelineUpdateQuery, ScriptSaveQuery,
-    ShotsQuery, StageQuery, StorySaveQuery,
+    ArtifactsQuery, CreateFilmRequest, FilmArtifactAttachQuery, FilmIdQuery, PipelineUpdateQuery,
+    ScriptSaveQuery, ShotsQuery, StageQuery, StorySaveQuery,
 };
 
 use super::AppState;
@@ -155,4 +155,12 @@ pub fn film_artifacts_list(
     query: ArtifactsQuery,
 ) -> Result<serde_json::Value, String> {
     state.with(|core| core.film_artifacts_list(query))
+}
+
+#[tauri::command]
+pub fn film_artifact_attach(
+    state: State<AppState>,
+    query: FilmArtifactAttachQuery,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| core.film_artifact_attach(query))
 }

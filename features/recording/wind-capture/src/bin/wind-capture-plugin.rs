@@ -348,7 +348,7 @@ impl Plugin {
                 .map_err(|error| RpcError::new("PROTOCOL", error.to_string()))?;
             let adapter = CaptureAdapter::new(config, grant_set(&granted_resource(call)))
                 .map_err(|error| RpcError::new("PROTOCOL", error.to_string()))?
-                .with_store(segment_store(&self.segment_root, self.arm)?)
+                .with_disk_store(segment_store(&self.segment_root, self.arm)?)
                 .with_source(self.source_for(call)?);
             self.live = Some(adapter);
         }
@@ -660,7 +660,7 @@ mod tests {
     }
 
     #[test]
-    fn the_handshake_advertises_the_six_operations_and_the_protocol_version() {
+    fn the_handshake_advertises_the_operations_and_the_protocol_version() {
         let mut plugin = plugin();
         let RpcReply::Description {
             handshake, tools, ..
@@ -727,10 +727,10 @@ mod tests {
     #[test]
     fn an_unknown_tool_is_refused_before_the_worker_sees_it() {
         let mut plugin = plugin();
-        let reply = invoke(&mut plugin, 3, call("capture.export", control("r1")));
+        let reply = invoke(&mut plugin, 3, call("capture.eject", control("r1")));
         let error = error(reply);
         assert_eq!(error.code, "UNSUPPORTED");
-        assert!(error.message.contains("capture.export"), "{error:?}");
+        assert!(error.message.contains("capture.eject"), "{error:?}");
         assert!(plugin.live.is_none(), "nothing was started");
     }
 
@@ -800,8 +800,10 @@ mod tests {
         );
     }
 
-    /// The six operations run through the plugin exactly as the in-process path
-    /// runs them: one adapter, one recording, six receipts.
+    /// The operations run through the plugin exactly as the in-process path
+    /// runs them: one adapter, one recording, one receipt per call. The stop
+    /// reports the full segment list and the export merges it — the two facts
+    /// the film side attaches as a take artifact.
     #[test]
     fn the_whole_control_surface_runs_through_one_plugin() {
         let mut plugin = plugin();
@@ -816,12 +818,24 @@ mod tests {
             ("capture.resume", control("r4"), "recording"),
             ("capture.stop", control("r5"), "stopped"),
         ];
+        let mut stopped = serde_json::Value::Null;
         for (index, (tool, arguments, state)) in script.into_iter().enumerate() {
             let correlation = index as u64 + 1;
             let payload = outcome(invoke(&mut plugin, correlation, call(tool, arguments)));
             assert_eq!(payload["state"], state, "{tool}");
             assert_eq!(payload["recording_id"], "ses_1", "{tool}");
+            stopped = payload;
         }
+        // `capture.stop` returns every segment the session produced: the
+        // synthetic arm finalized exactly one, in the `wseg` container.
+        let records = stopped["segment_records"]
+            .as_array()
+            .expect("a stop reports its segment list");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0]["segment_id"], "seg-000001");
+        assert_eq!(records[0]["state"], "FINALIZED");
+        assert_eq!(records[0]["container"], "wseg");
+
         let payload = outcome(invoke(
             &mut plugin,
             6,
@@ -832,6 +846,58 @@ mod tests {
         ));
         assert_eq!(payload["state"], "stopped");
         assert_eq!(payload["segments"].as_u64(), Some(1));
+        assert_eq!(payload["segment_records"].as_array().map(Vec::len), Some(1));
+
+        // Export merges the finalized synthetic segment into an artifact, and
+        // the sources survive.
+        let exported = outcome(invoke(
+            &mut plugin,
+            7,
+            call(
+                "capture.export",
+                serde_json::json!({
+                    "request_id": "r7",
+                    "recording_id": "ses_1",
+                    "export_id": "art_take1",
+                }),
+            ),
+        ));
+        assert_eq!(exported["artifact_id"], "art_take1");
+        assert_eq!(exported["merged"], true);
+        assert_eq!(exported["sources"], serde_json::json!(["seg-000001"]));
+        assert!(exported["byte_len"].as_u64().unwrap_or(0) > 0);
+        assert_eq!(
+            exported["sha256"].as_str().map(str::len),
+            Some(64),
+            "{exported}"
+        );
+    }
+
+    /// Exporting a segment the recording does not hold is a typed refusal, not
+    /// an empty artifact.
+    #[test]
+    fn an_export_of_an_unknown_segment_is_refused() {
+        let mut plugin = plugin();
+        outcome(invoke(&mut plugin, 1, call(CAPTURE_START, control("r1"))));
+        outcome(invoke(&mut plugin, 2, call("capture.stop", control("r2"))));
+        let failure = error(invoke(
+            &mut plugin,
+            3,
+            call(
+                "capture.export",
+                serde_json::json!({
+                    "request_id": "r3",
+                    "recording_id": "ses_1",
+                    "export_id": "art_missing",
+                    "segment_ids": ["seg-999999"],
+                }),
+            ),
+        ));
+        assert_eq!(failure.code, "INVALID");
+        assert!(
+            failure.message.contains("no finalized segment"),
+            "{failure:?}"
+        );
     }
 
     /// A control call before any start has nothing to read: the plugin says so

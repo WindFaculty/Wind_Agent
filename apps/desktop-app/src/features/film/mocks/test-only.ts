@@ -9,14 +9,17 @@
  * Tauri IPC.
  *
  * The fixtures live in `core.ts` (project/pipeline/story/script/storyboard/
- * characters) and `production.ts` (scenes/shots/shooting/edit/review/artifacts)
+ * characters), `production.ts` (scenes/shots/shooting/edit/review/artifacts)
+ * and `recording.ts` (capture capability, start/stop/export, artifact attach),
  * and are imported from here only.
  */
 import { registerFilmCoreMocks } from "./core";
 import { registerFilmProductionMocks } from "./production";
+import { registerFilmRecordingMocks } from "./recording";
 
 /** Register every film mock handler. Call only from tests. */
 export function registerFilmTestMocks(): void {
   registerFilmCoreMocks();
   registerFilmProductionMocks();
+  registerFilmRecordingMocks();
 }

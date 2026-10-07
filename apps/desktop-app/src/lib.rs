@@ -13,8 +13,9 @@ pub mod core;
 
 pub use core::{
     AppCore, AppError, ArtifactsQuery, CreateFilmRequest, CredentialStatus, DiagnosticBundle,
-    FilmIdQuery, GrantsView, HostStatus, MissionAcceptance, OnboardingSnapshot, OperationView,
-    PendingGrant, PipelineUpdateQuery, ProviderSettings, ResyncCause, RouterConfig,
+    FilmArtifactAttachQuery, FilmIdQuery, GrantsView, HostStatus, MissionAcceptance,
+    OnboardingSnapshot, OperationView, PendingGrant, PipelineUpdateQuery, ProviderSettings,
+    RecordingExportQuery, RecordingIdQuery, RecordingStartQuery, ResyncCause, RouterConfig,
     RouterModelView, RouterProbeView, RouterProviderView, RouterSessionView, RouterSnapshot,
     RouterStatus, RouterUsageView, RunPoll, ScriptSaveQuery, SettingsSnapshot, ShotsQuery,
     StageQuery, StorySaveQuery, APP_VERSION, DEFAULT_LIVE_MODEL, SUPPORTED_PROTOCOLS,

@@ -72,6 +72,25 @@ pub struct ScriptSaveQuery {
     pub doc: serde_json::Value,
 }
 
+/// One artifact to attach (`film_artifact_attach`, desktop/10-film-recording).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachArtifactQuery {
+    pub kind: String,
+    pub label: String,
+    pub location: String,
+    pub version: Option<u32>,
+    pub size_bytes: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilmArtifactAttachQuery {
+    pub film_id: String,
+    pub stage_id: String,
+    pub artifacts: Vec<AttachArtifactQuery>,
+}
+
 impl AppCore {
     /// Run one control call against the host, spawning it if needed.
     fn film_call<T>(
@@ -186,5 +205,49 @@ impl AppCore {
         query: ArtifactsQuery,
     ) -> Result<serde_json::Value, AppError> {
         self.film_call(|client| client.film_artifacts_list(&query.film_id, query.stage_id.as_deref()))
+    }
+
+    /// Attach recorded segment(s) to a stage of the film
+    /// (desktop/10-film-recording). The control-plane payload is snake_case;
+    /// the Tauri query is camelCase, so the array is reshaped here rather than
+    /// relying on serde to rename it twice.
+    pub fn film_artifact_attach(
+        &mut self,
+        query: FilmArtifactAttachQuery,
+    ) -> Result<serde_json::Value, AppError> {
+        let key = self.next_key("film-attach");
+        let artifacts: Vec<serde_json::Value> = query
+            .artifacts
+            .iter()
+            .map(|artifact| {
+                let mut object = serde_json::Map::new();
+                object.insert(
+                    "kind".to_string(),
+                    serde_json::Value::String(artifact.kind.clone()),
+                );
+                object.insert(
+                    "label".to_string(),
+                    serde_json::Value::String(artifact.label.clone()),
+                );
+                object.insert(
+                    "location".to_string(),
+                    serde_json::Value::String(artifact.location.clone()),
+                );
+                if let Some(version) = artifact.version {
+                    object.insert("version".to_string(), serde_json::Value::from(version));
+                }
+                if let Some(size_bytes) = artifact.size_bytes {
+                    object.insert(
+                        "size_bytes".to_string(),
+                        serde_json::Value::from(size_bytes),
+                    );
+                }
+                serde_json::Value::Object(object)
+            })
+            .collect();
+        let artifacts = serde_json::Value::Array(artifacts);
+        self.film_call(|client| {
+            client.film_artifact_attach(&query.film_id, &query.stage_id, &artifacts, &key)
+        })
     }
 }

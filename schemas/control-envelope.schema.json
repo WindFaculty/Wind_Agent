@@ -74,7 +74,14 @@
         "film_shooting_get",
         "film_edit_get",
         "film_review_get",
-        "film_artifacts_list"
+        "film_artifacts_list",
+        "recording_start",
+        "recording_pause",
+        "recording_resume",
+        "recording_stop",
+        "recording_status",
+        "recording_export",
+        "film_artifact_attach"
       ],
       "type": "string"
     },
@@ -103,7 +110,13 @@
         "film_project_create",
         "film_pipeline_update",
         "film_story_save",
-        "film_script_save"
+        "film_script_save",
+        "recording_start",
+        "recording_pause",
+        "recording_resume",
+        "recording_stop",
+        "recording_export",
+        "film_artifact_attach"
       ]
     },
     "request": {

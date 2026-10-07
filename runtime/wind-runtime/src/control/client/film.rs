@@ -158,6 +158,29 @@ impl<T: ControlTransport> ControlClient<T> {
         self.request(ControlMethod::FilmReviewGet, film_payload(film_id), None)
     }
 
+    /// Attach recorded segment(s) as artifacts of one stage
+    /// (desktop/10-film-recording). `artifacts` is the frozen list shape
+    /// (`kind`, `label`, `location`, optional `version`/`size_bytes`).
+    pub fn film_artifact_attach(
+        &mut self,
+        film_id: &str,
+        stage_id: &str,
+        artifacts: &Value,
+        idempotency_key: &str,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = film_payload(film_id);
+        payload.insert(
+            "stage_id".to_string(),
+            Value::String(stage_id.to_string()),
+        );
+        payload.insert("artifacts".to_string(), artifacts.clone());
+        self.request(
+            ControlMethod::FilmArtifactAttach,
+            payload,
+            Some(idempotency_key),
+        )
+    }
+
     /// `stage_id = None` reads every declared artifact of the film.
     pub fn film_artifacts_list(
         &mut self,

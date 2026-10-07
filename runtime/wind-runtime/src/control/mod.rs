@@ -25,6 +25,7 @@ pub mod handler;
 pub mod integration;
 pub mod pipe_transport;
 pub mod projection;
+pub mod recording;
 pub mod server;
 pub mod transport;
 pub mod usage;

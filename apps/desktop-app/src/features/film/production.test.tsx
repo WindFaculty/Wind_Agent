@@ -78,7 +78,8 @@ describe("shooting", () => {
     expect(await screen.findByText("UNREAL UNAVAILABLE")).toBeInTheDocument();
     expect(screen.getByText("Film workflow can continue until Shooting.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Render all" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Capture take" })).toBeDisabled();
+    // The real capture control is present but disabled until a shot is chosen.
+    expect(screen.getByRole("button", { name: "Record take" })).toBeDisabled();
     expect(
       screen.getAllByText("wired by desktop/10-film-recording / desktop/11-film-unreal").length,
     ).toBeGreaterThan(0);
