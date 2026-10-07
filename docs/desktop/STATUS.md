@@ -29,27 +29,35 @@ architecture gates 18/19 với 1 failure có sẵn là `state.rs` vượt trần
 - Architecture gates 19/19: đã tách `wind-router/src/state.rs` (1356 → các module ≤650) và xoá debt entry.
 - App thật chạy được với UI mới (screenshot evidence). Chi tiết: `docs/desktop/ARCHITECTURE.md`.
 
-## 3. Đang dở — Wave A (3 worktree, WIP chưa commit)
+**Wave A — HOÀN TẤT (7/7 branch, đã commit, đã verify độc lập)**: 01-agent-runtime `35444f5`,
+02-assets `9c2bac7`, 03-film-core `6a0a85b`, 04-projects `ed84c9c`, 05-router-dashboard `53e3aa3`,
+06-router-provider `1d01aba`, 07-settings `f93acbd`. Mỗi branch: desktop-app tests (incl. p01/p04,
+ui_contract), architecture gates 19/19, frontend 112-113 tests đều xanh khi verify lại (sau khi
+`cargo build -p wind-host -p wind-router` trong worktree — p01/p04 cần exe cạnh test binary).
 
-Ba agent backend đã chạy được một phần rồi bị dừng theo yêu cầu. **Toàn bộ WIP nằm trên branch
-riêng, chưa commit, không ảnh hưởng main.** Mỗi worktree đã có `TASK.md` (spec đầy đủ) — đó là
-source of truth khi tiếp tục.
+Ghi chú integration (sẽ xử lý ở `integration/desktop-v1`):
+- **03 và 04 độc lập cùng đánh số migration 0018** (0018_film_core vs 0018_projects_outputs) — phải
+  renumber một cái (04 → 0019) khi merge.
+- 05 và 06 cùng tách `features/router/mocks/*` — aggregator `index.ts` khác nhau giữa hai branch.
+- `architecture-debt.toml` (wiring LOC) được mỗi branch ghi giá trị riêng — merge lấy giá trị đúng
+  sau khi hợp nhất (đo lại).
+- 04 giữ bản ghi "DB đã migrate lên v17 từ 02 sẽ bị refuse fail-closed cho tới khi merge" — sau
+  integration phải chạy lại đường migrate liên tục 0017→0018→0019.
 
-| Worktree | Branch | TASK.md | Files changed | Phạm vi |
-|---|---|---|---|---|
-| `D:\code_ca_nhan\WindAgent-wt-01-agent` | `desktop/01-agent-runtime` | có | 20 | 14 lệnh `agent_*` thật trên control plane; wire frontend |
-| `D:\code_ca_nhan\WindAgent-wt-02-assets` | `desktop/02-assets` | có | 22 | migration 0017 + asset registry/repository; 7 lệnh `assets_*` |
-| `D:\code_ca_nhan\WindAgent-wt-07-settings` | `desktop/07-settings` | có | 14 | settings catalog/set/reset/storage/updates/about thật; metadata scope/source/restart/hot-reload |
+## 3. Đang dở — Wave B/C batch 1 (3 worktree)
 
-Kiểm tra nhanh khi tiếp tục: `git -C <worktree> status --short` và đọc `<worktree>\TASK.md`.
+| Worktree | Branch | Base | Phạm vi |
+|---|---|---|---|
+| `D:\code_ca_nhan\WindAgent-wt-08-director` | `desktop/08-film-director` | `6a0a85b` (03) | Director + dynamic production pipeline |
+| `D:\code_ca_nhan\WindAgent-wt-10-recording` | `desktop/10-film-recording` | `6a0a85b` (03) | Capture/recording → film artifact production path |
+| `D:\code_ca_nhan\WindAgent-wt-13-local-contract` | `desktop/13-local-model-runtime-contract` | `4604319` | LocalModelRuntime port, 8 lệnh decision_* thật |
 
 ## 4. Chưa bắt đầu
 
-- Wave A còn lại: `desktop/03-film-core`, `04-projects`, `05-router-dashboard`, `06-router-provider`.
-- Wave B: `08-film-director` → `09-film-subagents`, `10-film-recording`, `11-film-unreal`, `12-film-davinci`
-  (chỉ branch từ merge commit của 03).
-- Wave C: `13-local-model-runtime-contract` → `14-local-model-benchmark` → `15-local-model-runtime`.
-- Integration: `integration/desktop-v1`, Desktop Release Gate (mục 43–44) — chưa tạo.
+- Wave B còn lại: `09-film-subagents` (từ 08), `11-film-unreal`, `12-film-davinci` (từ 03).
+- Wave C còn lại: `14-local-model-benchmark` (từ 13; cần model thật), `15-local-model-runtime` (từ 14).
+- Integration: `integration/desktop-v1` (merge 01→07→05...→03→04→08→..., xử lý các ghi chú ở mục 2),
+  Desktop Release Gate (mục 43–44).
 
 ## 5. Việc kế tiếp (theo thứ tự)
 
