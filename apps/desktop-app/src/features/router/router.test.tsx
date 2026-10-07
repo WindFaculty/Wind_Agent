@@ -4,6 +4,7 @@ import { Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setMockScene, setupMockBackend, teardownMockBackend } from "../../test/mocks";
 import { renderWithProviders } from "../../test/render";
+import { registerRouterProviderTestMocks } from "./mocks/test-only";
 import { HealthPage } from "./pages/HealthPage";
 import { ProviderDetailPage } from "./pages/ProviderDetailPage";
 import { ProvidersPage } from "./pages/ProvidersPage";
@@ -13,6 +14,9 @@ import { UsagePage } from "./pages/UsagePage";
 
 beforeEach(() => {
   setupMockBackend();
+  // Branch 06's provider commands are real now; the harness registers their
+  // fixtures explicitly instead of via app/bootstrap/mocks.ts.
+  registerRouterProviderTestMocks();
 });
 
 afterEach(() => {

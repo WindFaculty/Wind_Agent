@@ -331,6 +331,7 @@ pub mod host;
 pub mod mission;
 pub mod onboarding;
 pub mod router;
+pub mod router_v1;
 pub mod runs;
 mod settings_diagnostics;
 mod views;
@@ -338,6 +339,13 @@ mod views;
 pub use router::{
     ProviderSettings, RouterConfig, RouterModelView, RouterProbeView, RouterProviderView,
     RouterSessionView, RouterSnapshot, RouterUsageView, SUPPORTED_PROTOCOLS,
+};
+// V1 router administration (`desktop/06-router-provider`): the request payloads
+// the Tauri command layer deserializes before it reaches the AppCore methods.
+pub use router_v1::{
+    CredentialIdQuery, CredentialSaveQuery, ProviderDetailDto, ProviderFilterQuery,
+    ProviderHealthEntryDto, ProviderIdQuery, ProviderModelDto, ProviderSaveQuery,
+    ProviderSummaryDto, CredentialSummaryDto,
 };
 pub use settings_diagnostics::redact;
 use settings_diagnostics::{
