@@ -1,6 +1,10 @@
-﻿/**
- * Mock handlers for this feature; registered from app/bootstrap/mocks.ts.
- * Owner: desktop/02-assets
+/**
+ * Test-only mock handlers for the Asset Library. Owner: desktop/02-assets.
+ *
+ * Production no longer installs these: the seven `assets_*` commands are real
+ * Rust commands, so `call()` falls through to Tauri IPC. This module exists so
+ * `src/test/mocks.ts` keeps fixture-backed UI tests deterministic; it must
+ * never be imported by production code (`app/bootstrap/mocks.ts` does not).
  *
  * Registering resets the fixture store, so tests start from canon every time.
  * List endpoints pass through `scenarioList` so the topbar scenario switch
@@ -91,7 +95,7 @@ function requireAsset(assetId: string): AssetDetail {
   return asset;
 }
 
-export function registerAssetsMocks(): void {
+export function registerAssetsTestMocks(): void {
   resetAssetFixtures();
 
   registerMockHandler("assets_list", async (raw) => {

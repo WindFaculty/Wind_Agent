@@ -76,10 +76,24 @@ pub enum ControlMethod {
     DelegationGet,
     /// Request cancellation of a whole worker tree. Signals, never transitions.
     DelegationCancel,
+    /// Global Asset Library (desktop/02-assets): search/list the library.
+    AssetsList,
+    /// One asset with its versions and pins.
+    AssetsGet,
+    /// Import a file into the library (copies it into asset storage).
+    AssetsImport,
+    /// Metadata-only update: name and/or tags. Never mutates bytes.
+    AssetsUpdate,
+    /// Remove a library entry. The file policy lives in the service.
+    AssetsDelete,
+    /// Who references the asset; empty until the film/project branches land.
+    AssetsUsageGet,
+    /// The immutable version history, newest first.
+    AssetsVersionsList,
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 30] = [
+    pub const ALL: [ControlMethod; 37] = [
         ControlMethod::Health,
         ControlMethod::MissionSubmit,
         ControlMethod::TaskCreate,
@@ -110,6 +124,13 @@ impl ControlMethod {
         ControlMethod::DelegationSubmit,
         ControlMethod::DelegationGet,
         ControlMethod::DelegationCancel,
+        ControlMethod::AssetsList,
+        ControlMethod::AssetsGet,
+        ControlMethod::AssetsImport,
+        ControlMethod::AssetsUpdate,
+        ControlMethod::AssetsDelete,
+        ControlMethod::AssetsUsageGet,
+        ControlMethod::AssetsVersionsList,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -144,6 +165,13 @@ impl ControlMethod {
             ControlMethod::DelegationSubmit => "delegation_submit",
             ControlMethod::DelegationGet => "delegation_get",
             ControlMethod::DelegationCancel => "delegation_cancel",
+            ControlMethod::AssetsList => "assets_list",
+            ControlMethod::AssetsGet => "assets_get",
+            ControlMethod::AssetsImport => "assets_import",
+            ControlMethod::AssetsUpdate => "assets_update",
+            ControlMethod::AssetsDelete => "assets_delete",
+            ControlMethod::AssetsUsageGet => "assets_usage_get",
+            ControlMethod::AssetsVersionsList => "assets_versions_list",
         }
     }
 
@@ -183,6 +211,13 @@ impl ControlMethod {
                 // replayed cancel is by construction a repeat of the same
                 // request to the same fixpoint.
                 | ControlMethod::DelegationSubmit
+                // The library mutates durable state: an import copies bytes and
+                // writes rows; an update changes metadata; a delete removes the
+                // entry. All three replay under an idempotency key. The four
+                // reads are never gated.
+                | ControlMethod::AssetsImport
+                | ControlMethod::AssetsUpdate
+                | ControlMethod::AssetsDelete
         )
     }
 
@@ -195,7 +230,14 @@ impl ControlMethod {
             | ControlMethod::GrantsGet
             | ControlMethod::UsageGet
             | ControlMethod::EmergencyStop
-            | ControlMethod::IntegrationStatus => &[],
+            | ControlMethod::IntegrationStatus
+            | ControlMethod::AssetsList => &[],
+            ControlMethod::AssetsGet
+            | ControlMethod::AssetsUpdate
+            | ControlMethod::AssetsDelete
+            | ControlMethod::AssetsUsageGet
+            | ControlMethod::AssetsVersionsList => &["asset_id"],
+            ControlMethod::AssetsImport => &["source_path"],
             ControlMethod::CredentialPut => &["provider", "secret"],
             ControlMethod::CredentialStatus | ControlMethod::CredentialDelete => &["provider"],
             ControlMethod::MissionSubmit => &["goal"],
@@ -252,6 +294,11 @@ impl ControlMethod {
             // can compare what the scheduler believes with what survived.
             ControlMethod::DelegationGet => &["durable"],
             ControlMethod::DelegationCancel => &["root_task_id"],
+            // Library filters. `type` is the wire spelling of the asset type,
+            // matching the TS `AssetsQuery`; `tags` is an array of strings.
+            ControlMethod::AssetsList => &["search", "type", "tags", "sort"],
+            ControlMethod::AssetsImport => &["type", "tags"],
+            ControlMethod::AssetsUpdate => &["name", "tags"],
             _ => &[],
         }
     }

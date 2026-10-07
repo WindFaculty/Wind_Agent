@@ -102,6 +102,11 @@ pub const MIGRATIONS: &[Migration] = &[
             "../../../../../migrations/sqlite/0016_model_attempt_caller_provenance.sql"
         ),
     },
+    Migration {
+        version: 17,
+        name: "0017_assets",
+        sql: include_str!("../../../../../migrations/sqlite/0017_assets.sql"),
+    },
 ];
 
 pub fn latest_version() -> u32 {

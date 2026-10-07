@@ -56,7 +56,14 @@
         "integration_reconcile",
         "delegation_submit",
         "delegation_get",
-        "delegation_cancel"
+        "delegation_cancel",
+        "assets_list",
+        "assets_get",
+        "assets_import",
+        "assets_update",
+        "assets_delete",
+        "assets_usage_get",
+        "assets_versions_list"
       ],
       "type": "string"
     },
@@ -81,7 +88,10 @@
         "emergency_stop",
         "integration_dispatch",
         "integration_reconcile",
-        "delegation_submit"
+        "delegation_submit",
+        "assets_import",
+        "assets_update",
+        "assets_delete"
       ]
     },
     "request": {

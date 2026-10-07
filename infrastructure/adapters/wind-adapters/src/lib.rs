@@ -7,6 +7,7 @@
 //! mechanics; they never own business validity or transaction boundaries.
 
 pub mod agent;
+pub mod assets;
 pub mod filesystem;
 pub mod intelligence;
 pub mod meshy;

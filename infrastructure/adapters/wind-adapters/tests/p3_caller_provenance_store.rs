@@ -70,9 +70,11 @@ fn upgrading_a_version_15_database_preserves_its_attempt_with_null_provenance() 
             rusqlite::params![MODEL, NOW_MS as i64],
         )
         .unwrap();
+    // 0016 adds caller provenance; 0017 (global asset library) is additive and
+    // unrelated to this row, so a 0015 database takes both on upgrade.
     let applied = migrate(&mut connection, None).unwrap();
-    assert_eq!(applied.len(), 1);
-    assert_eq!(current_version(&connection).unwrap(), 16);
+    assert_eq!(applied.len(), 2);
+    assert_eq!(current_version(&connection).unwrap(), 17);
     let stored: (i64, Option<String>) = connection
         .query_row(
             "SELECT latency_ms, caller_provenance_json FROM model_request_attempts

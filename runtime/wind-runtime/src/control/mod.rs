@@ -15,6 +15,7 @@
 //! pipe_transport  named-pipe transport wiring (production)
 //! ```
 
+pub mod assets;
 pub mod client;
 pub mod contract;
 pub mod delegation;

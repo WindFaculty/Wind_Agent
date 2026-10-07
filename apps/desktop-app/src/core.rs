@@ -326,6 +326,7 @@ impl AppCore {
     }
 }
 
+pub mod assets;
 pub mod diagnostics;
 pub mod host;
 pub mod mission;
@@ -335,6 +336,7 @@ pub mod runs;
 mod settings_diagnostics;
 mod views;
 
+pub use assets::{AssetIdQuery, AssetsImportQuery, AssetsListQuery, AssetsUpdateQuery};
 pub use router::{
     ProviderSettings, RouterConfig, RouterModelView, RouterProbeView, RouterProviderView,
     RouterSessionView, RouterSnapshot, RouterUsageView, SUPPORTED_PROTOCOLS,
