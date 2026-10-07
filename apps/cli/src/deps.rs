@@ -201,6 +201,16 @@ const POLICIES: &[Policy] = &[
         allowed_external: &[],
     },
     Policy {
+        name: "wind-decision",
+        // Desktop V1 Local Decision Model contract: the engine-agnostic
+        // `LocalModelRuntime` / `DecisionTraceStore` ports, the runtime
+        // registry and the fallback-honest decision service. Leaf crate: no
+        // internal or hostile infrastructure dependency, so `desktop/15`
+        // engines and the SQL repository both implement its ports.
+        allowed_internal: &[],
+        allowed_external: &[],
+    },
+    Policy {
         name: "wind-memory",
         // WA08 memory: run-evidence bundles, lessons, scoped retrieval and
         // invalidation are domain records; persistence lives in adapters.
@@ -272,6 +282,7 @@ const POLICIES: &[Policy] = &[
             "wind-agent",
             "wind-code-intelligence",
             "wind-context",
+            "wind-decision",
             "wind-fixtures",
             "wind-kernel",
             "wind-model",
@@ -297,6 +308,7 @@ const POLICIES: &[Policy] = &[
             "wind-agent",
             "wind-code-intelligence",
             "wind-context",
+            "wind-decision",
             "wind-evaluation",
             "wind-evolution",
             "wind-fixtures",

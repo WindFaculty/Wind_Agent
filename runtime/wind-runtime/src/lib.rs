@@ -23,6 +23,9 @@ pub(crate) mod application;
 pub mod bootstrap;
 pub(crate) mod composition;
 pub mod control;
+// Desktop V1 Local Decision Model facade (desktop/13): wires the leaf
+// `wind-decision` contract to the SQLite trace repository in adapters.
+pub mod decision;
 // The recording course binds `wind-capture`, whose real-input path is
 // Windows-only. The dependency is target-gated in Cargo.toml, so this module
 // must be gated to match -- otherwise the crate still cannot compile off

@@ -8,6 +8,7 @@ members = [
     "agent/session/wind-session",
     "agent/context/wind-context",
     "features/coding/wind-code-intelligence",
+    "features/local-decision/wind-decision",
     "agent/memory/wind-memory",
     "agent/skills/wind-skills",
     "agent/evolution/wind-evolution",
@@ -104,6 +105,7 @@ wind-tooling = { path = "runtime/execution/wind-tooling" }
 wind-session = { path = "agent/session/wind-session" }
 wind-context = { path = "agent/context/wind-context" }
 wind-code-intelligence = { path = "features/coding/wind-code-intelligence" }
+wind-decision = { path = "features/local-decision/wind-decision" }
 wind-memory = { path = "agent/memory/wind-memory" }
 wind-skills = { path = "agent/skills/wind-skills" }
 wind-evolution = { path = "agent/evolution/wind-evolution" }

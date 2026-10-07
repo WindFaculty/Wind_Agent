@@ -1,6 +1,11 @@
 ﻿/**
- * Local Decision mock backend: canon fixtures + handlers for the eight
- * `decision_*` V1 commands (`docs/desktop/OWNERSHIP.md` section 3).
+ * Local Decision **test-only** fixtures + handlers for the eight `decision_*`
+ * V1 commands (`docs/desktop/OWNERSHIP.md` section 3).
+ *
+ * `desktop/13` wired those commands to the real Rust backend, so the
+ * production bootstrap (`app/bootstrap/mocks.ts`) no longer registers them.
+ * The test harness (`src/test/mocks.ts`) and `local-decision.test.tsx` register
+ * this module explicitly to keep every UI state covered.
  *
  * The local model fixture is the canon `Deem-9B-v1 Q4_K_M` on the candidate
  * `llama.cpp` runtime. The UI must never hard-code an engine, so every runtime
@@ -339,7 +344,7 @@ function startTicker(): void {
   });
 }
 
-export function registerDecisionMocks(): void {
+export function registerDecisionTestMocks(): void {
   state = buildState();
 
   register<undefined, LocalModelStatus>("decision_status_get", () => ({ ...state.status }));

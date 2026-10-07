@@ -90,6 +90,11 @@ pub struct DesktopSettings {
     /// Host pid observed when this app instance spawned the host.
     #[serde(default)]
     pub host_pid: Option<u32>,
+    /// Local Decision Model runtime registry key. Machine-local app preference
+    /// (like `model`), not workspace data: the local model files live on this
+    /// machine, and the workspace is portable. `None` means not configured.
+    #[serde(default)]
+    pub decision_runtime: Option<String>,
 }
 
 /// `PrivacyMode` has no `Default`; a settings file written before this field
@@ -108,6 +113,7 @@ impl Default for DesktopSettings {
             privacy_mode: default_privacy_mode(),
             submissions: BTreeMap::new(),
             host_pid: None,
+            decision_runtime: None,
         }
     }
 }
@@ -127,6 +133,14 @@ pub struct AppCore {
     runs: BTreeMap<String, RunTracker>,
     build_digest: String,
     counter: u64,
+    /// Local Decision Model service. `None` only when its app-local SQLite
+    /// store could not be opened; `decision_error` then carries the reason and
+    /// every `decision_*` command answers with it instead of empty data.
+    decision: Option<wind_runtime::decision::LocalDecisionService>,
+    decision_error: Option<String>,
+    /// Set when a persisted runtime selection could not be restored (e.g. the
+    /// engine was uninstalled); surfaced as the status reason.
+    decision_note: Option<String>,
 }
 
 impl AppCore {
@@ -155,6 +169,27 @@ impl AppCore {
         let settings_path = app_data_dir.join("desktop-app.json");
         let settings = load_settings(&settings_path)?;
         let pipe_name = pipe_name.unwrap_or_else(|| layout.ipc_endpoint.clone());
+
+        // The decision trace is app-local and optional: a failure to open it
+        // degrades the Local Decision feature with a reason, it does not stop
+        // the app.
+        let (decision, decision_error, decision_note) =
+            match wind_runtime::decision::open_local_decision(&app_data_dir) {
+                Ok(mut service) => {
+                    let mut note = None;
+                    if let Some(name) = settings.decision_runtime.as_deref() {
+                        if let Err(error) = service.select(Some(name)) {
+                            note = Some(format!(
+                                "persisted local decision runtime `{name}` is not \
+                                 installed: {error}"
+                            ));
+                        }
+                    }
+                    (Some(service), None, note)
+                }
+                Err(error) => (None, Some(error.to_string()), None),
+            };
+
         Ok(Self {
             channel,
             pipe_name,
@@ -169,6 +204,9 @@ impl AppCore {
             runs: BTreeMap::new(),
             build_digest: build_digest(),
             counter: 0,
+            decision,
+            decision_error,
+            decision_note,
         })
     }
 
@@ -327,6 +365,7 @@ impl AppCore {
 }
 
 pub mod diagnostics;
+pub mod decision;
 pub mod host;
 pub mod mission;
 pub mod onboarding;

@@ -71,8 +71,13 @@ fn upgrading_a_version_15_database_preserves_its_attempt_with_null_provenance() 
         )
         .unwrap();
     let applied = migrate(&mut connection, None).unwrap();
-    assert_eq!(applied.len(), 1);
-    assert_eq!(current_version(&connection).unwrap(), 16);
+    // 0016 (caller provenance) plus 0018 (Desktop V1 local decision trace);
+    // 0017 is absent in this branch, so integration renumbers.
+    assert_eq!(
+        applied.iter().map(|m| m.version).collect::<Vec<_>>(),
+        vec![16, 18]
+    );
+    assert_eq!(current_version(&connection).unwrap(), 18);
     let stored: (i64, Option<String>) = connection
         .query_row(
             "SELECT latency_ms, caller_provenance_json FROM model_request_attempts

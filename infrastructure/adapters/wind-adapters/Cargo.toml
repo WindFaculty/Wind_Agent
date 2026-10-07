@@ -11,6 +11,7 @@ description = "Adapters: persistence repositories, providers, tools, secrets and
 wind-agent.workspace = true
 wind-code-intelligence.workspace = true
 wind-context.workspace = true
+wind-decision.workspace = true
 wind-kernel.workspace = true
 wind-model.workspace = true
 wind-platform.workspace = true

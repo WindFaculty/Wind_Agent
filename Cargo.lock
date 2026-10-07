@@ -5061,6 +5061,7 @@ dependencies = [
  "wind-agent",
  "wind-code-intelligence",
  "wind-context",
+ "wind-decision",
  "wind-fixtures",
  "wind-integration-host",
  "wind-integration-meshy",
@@ -5143,6 +5144,14 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.20",
  "wind-model",
+]
+
+[[package]]
+name = "wind-decision"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.20",
 ]
 
 [[package]]
@@ -5477,6 +5486,7 @@ dependencies = [
  "wind-capture",
  "wind-code-intelligence",
  "wind-context",
+ "wind-decision",
  "wind-evaluation",
  "wind-evolution",
  "wind-fixtures",

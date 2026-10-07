@@ -335,6 +335,30 @@
     },
     {
       "crates": [
+        "features/local-decision/wind-decision"
+      ],
+      "dependencies": [],
+      "id": "local-decision",
+      "manifest": "features/local-decision/CAPABILITY.toml",
+      "owned_state_machines": [
+        "decision_outcome_lifecycle",
+        "decision_runtime_lifecycle"
+      ],
+      "owned_tables": [
+        "decision_logs",
+        "decision_records",
+        "decision_telemetry"
+      ],
+      "public_entrypoints": [
+        "wind-decision"
+      ],
+      "root": "features/local-decision",
+      "test_commands": [
+        "cargo test -p wind-decision --locked"
+      ]
+    },
+    {
+      "crates": [
         "agent/memory/wind-memory"
       ],
       "dependencies": [
@@ -596,7 +620,7 @@
       ]
     }
   ],
-  "capability_count": 20,
+  "capability_count": 21,
   "generated_from": "CAPABILITY.toml manifests (entrypoints declared, not signature-parsed)",
   "schema_version": 1
 }

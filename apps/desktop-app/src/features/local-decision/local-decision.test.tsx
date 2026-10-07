@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { emitMockEvent, registerMockHandler } from "../../shared/ipc/mock";
 import { setMockScene, setupMockBackend, teardownMockBackend } from "../../test/mocks";
 import { renderWithProviders } from "../../test/render";
-import { decisionFixtures } from "./mocks";
+import { decisionFixtures, registerDecisionTestMocks } from "./mocks/test-only";
 import { BenchmarksPage } from "./pages/BenchmarksPage";
 import { DecisionLayout } from "./pages/DecisionLayout";
 import { DecisionLogsPage } from "./pages/DecisionLogsPage";
@@ -16,6 +16,10 @@ import { RuntimePage } from "./pages/RuntimePage";
 
 beforeEach(() => {
   setupMockBackend();
+  // The decision handlers are test-only now (the commands are real in the
+  // app), so the feature suite registers them explicitly; the call is
+  // idempotent with the harness registration.
+  registerDecisionTestMocks();
 });
 
 afterEach(() => {

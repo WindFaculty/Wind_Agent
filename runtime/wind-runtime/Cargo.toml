@@ -14,6 +14,7 @@ system-gates = []
 wind-adapters.workspace = true
 wind-agent.workspace = true
 wind-context.workspace = true
+wind-decision.workspace = true
 wind-evaluation.workspace = true
 wind-evolution.workspace = true
 wind-kernel.workspace = true

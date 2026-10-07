@@ -98,10 +98,11 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 16,
         name: "0016_model_attempt_caller_provenance",
-        sql: include_str!(
-            "../../../../../migrations/sqlite/0016_model_attempt_caller_provenance.sql"
-        ),
+        sql: include_str!("../../../../../migrations/sqlite/0016_model_attempt_caller_provenance.sql"),
     },
+    // desktop/13 local decision trace; `03/04` also allocate 0018 -> renumber at integration.
+    Migration { version: 18, name: "0018_local_decision_trace",
+        sql: include_str!("../../../../../migrations/sqlite/0018_local_decision_trace.sql") },
 ];
 
 pub fn latest_version() -> u32 {

@@ -1,0 +1,17 @@
+# CAPABILITY.toml — Local Decision Model (Desktop V1)
+# `wind_agent_v1.md` sections 15, 26. Nested under `features/` like `coding`.
+# The engine is deliberately not locked: `wind-decision` is the engine-agnostic
+# contract; `desktop/15` implements the benchmark winner.
+schema_version = 1
+id = "local-decision"
+root = "features/local-decision"
+crates = ["features/local-decision/wind-decision"]
+public_entrypoints = ["wind-decision"]
+owned_tables = [
+  "decision_logs",
+  "decision_records",
+  "decision_telemetry",
+]
+owned_state_machines = ["decision_outcome_lifecycle", "decision_runtime_lifecycle"]
+dependencies = []
+test_commands = ["cargo test -p wind-decision --locked"]

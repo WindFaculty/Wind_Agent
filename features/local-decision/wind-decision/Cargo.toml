@@ -1,0 +1,16 @@
+[package]
+name = "wind-decision"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Local Decision Model contract (Desktop V1): the engine-agnostic LocalModelRuntime port, a runtime registry, the durable decision-trace port and the fallback-honest decision service. No inference engine lives here."
+
+[lib]
+name = "wind_decision"
+path = "src/lib.rs"
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
