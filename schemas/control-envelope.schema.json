@@ -56,7 +56,11 @@
         "integration_reconcile",
         "delegation_submit",
         "delegation_get",
-        "delegation_cancel"
+        "delegation_cancel",
+        "projects_outputs_list",
+        "projects_output_get",
+        "projects_open_folder",
+        "projects_export"
       ],
       "type": "string"
     },
@@ -81,7 +85,8 @@
         "emergency_stop",
         "integration_dispatch",
         "integration_reconcile",
-        "delegation_submit"
+        "delegation_submit",
+        "projects_export"
       ]
     },
     "request": {

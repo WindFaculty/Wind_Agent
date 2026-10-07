@@ -1636,15 +1636,17 @@ fn the_attempt_reason_upgrades_an_existing_database_and_round_trips() {
         .unwrap();
 
     let applied = migration::migrate(&mut connection, None).unwrap();
-    // 0014 (turn cancel request), 0015 (router attempt facts) and 0016 (caller
-    // provenance on the attempt row) are additive and unrelated to this row, but
-    // a 0012 database now takes all four on upgrade.
+    // 0014 (turn cancel request), 0015 (router attempt facts), 0016 (caller
+    // provenance on the attempt row) and 0018 (final-output catalog,
+    // desktop/04-projects) are additive and unrelated to this row, but a 0012
+    // database now takes all of them on upgrade. 0017 belongs to a sibling
+    // branch and is not embedded here, which is why the list skips it.
     assert_eq!(
         applied.iter().map(|m| m.version).collect::<Vec<_>>(),
-        vec![13, 14, 15, 16],
-        "an existing 0012 database must take exactly 0013 to 0016, nothing else"
+        vec![13, 14, 15, 16, 18],
+        "an existing 0012 database must take exactly 0013 to 0016 and 0018, nothing else"
     );
-    assert_eq!(migration::current_version(&connection).unwrap(), 16);
+    assert_eq!(migration::current_version(&connection).unwrap(), 18);
 
     // The row survived, and its reason reads NULL. NULL means "no reason was
     // recorded" -- the state pair is the whole account, exactly as in 0011. It

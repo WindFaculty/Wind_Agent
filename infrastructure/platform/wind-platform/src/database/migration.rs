@@ -102,6 +102,14 @@ pub const MIGRATIONS: &[Migration] = &[
             "../../../../../migrations/sqlite/0016_model_attempt_caller_provenance.sql"
         ),
     },
+    // 0017 (global asset library, desktop/02-assets) exists on its own branch;
+    // registering 0018 here is deliberate, not a gap: the runner applies the
+    // embedded set in order and does not require contiguous versions.
+    Migration {
+        version: 18,
+        name: "0018_projects_outputs",
+        sql: include_str!("../../../../../migrations/sqlite/0018_projects_outputs.sql"),
+    },
 ];
 
 pub fn latest_version() -> u32 {

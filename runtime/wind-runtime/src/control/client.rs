@@ -21,6 +21,8 @@ use wind_protocol::control::{
 };
 use wind_protocol::ContractError;
 
+mod projects;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Backoff {
     pub base: Duration,

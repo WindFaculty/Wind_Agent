@@ -76,10 +76,23 @@ pub enum ControlMethod {
     DelegationGet,
     /// Request cancellation of a whole worker tree. Signals, never transitions.
     DelegationCancel,
+    /// Final-output catalog (desktop/04-projects): the whole catalog, newest
+    /// render first. The frozen renderer command carries no query, so filters
+    /// and sorting are a service capability, not a wire field.
+    ProjectsOutputsList,
+    /// One output with its paths and render metadata.
+    ProjectsOutputGet,
+    /// Open the folder that contains the delivered file. Read-only side effect:
+    /// it spawns Explorer, it never writes durable state.
+    ProjectsOpenFolder,
+    /// Export one output: `copy` (a streamed sibling copy), `reveal` (open its
+    /// folder) or `transcode` (not implemented in this branch; typed
+    /// CapabilityUnsupported). Mutating because `copy` writes a real file.
+    ProjectsExport,
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 30] = [
+    pub const ALL: [ControlMethod; 34] = [
         ControlMethod::Health,
         ControlMethod::MissionSubmit,
         ControlMethod::TaskCreate,
@@ -110,6 +123,10 @@ impl ControlMethod {
         ControlMethod::DelegationSubmit,
         ControlMethod::DelegationGet,
         ControlMethod::DelegationCancel,
+        ControlMethod::ProjectsOutputsList,
+        ControlMethod::ProjectsOutputGet,
+        ControlMethod::ProjectsOpenFolder,
+        ControlMethod::ProjectsExport,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -144,6 +161,10 @@ impl ControlMethod {
             ControlMethod::DelegationSubmit => "delegation_submit",
             ControlMethod::DelegationGet => "delegation_get",
             ControlMethod::DelegationCancel => "delegation_cancel",
+            ControlMethod::ProjectsOutputsList => "projects_outputs_list",
+            ControlMethod::ProjectsOutputGet => "projects_output_get",
+            ControlMethod::ProjectsOpenFolder => "projects_open_folder",
+            ControlMethod::ProjectsExport => "projects_export",
         }
     }
 
@@ -183,6 +204,10 @@ impl ControlMethod {
                 // replayed cancel is by construction a repeat of the same
                 // request to the same fixpoint.
                 | ControlMethod::DelegationSubmit
+                // `projects_export(copy)` writes a real file next to the
+                // output; an idempotency key makes a retry a replay instead of
+                // a second copy. The other three methods are reads.
+                | ControlMethod::ProjectsExport
         )
     }
 
@@ -220,6 +245,12 @@ impl ControlMethod {
             | ControlMethod::TaskCancel
             | ControlMethod::TaskSnapshot => &["task_id"],
             ControlMethod::TaskSubscribe => &["task_id", "after_sequence"],
+            // The output catalog: the list carries no query (frozen renderer
+            // contract); the other three name one output. Export also names its
+            // target, validated by the service (`copy`, `reveal`, `transcode`).
+            ControlMethod::ProjectsOutputGet | ControlMethod::ProjectsOpenFolder => &["output_id"],
+            ControlMethod::ProjectsExport => &["output_id", "target"],
+            ControlMethod::ProjectsOutputsList => &[],
         }
     }
 

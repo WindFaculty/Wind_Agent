@@ -1,6 +1,10 @@
 ﻿/**
- * Mock handlers for this feature; registered from app/bootstrap/mocks.ts.
- * Owner: desktop/04-projects
+ * Test-only mock handlers for the final-output catalog. Owner: desktop/04-projects.
+ *
+ * Production no longer installs these: the four `projects_*` commands are real
+ * Rust commands, so `call()` falls through to Tauri IPC. This module exists so
+ * `src/test/mocks.ts` keeps fixture-backed UI tests deterministic; it must
+ * never be imported by production code (`app/bootstrap/mocks.ts` does not).
  *
  * Projects stores final outputs only (`wind_agent_v1.md` section 13). Ids and
  * film links follow the canon in `docs/desktop/OWNERSHIP.md` section 3.
@@ -175,7 +179,7 @@ function unwrap<T>(raw: unknown): T {
   return (raw as { query: T }).query;
 }
 
-export function registerProjectsMocks(): void {
+export function registerProjectsTestMocks(): void {
   store = buildStore();
 
   registerMockHandler("projects_outputs_list", async () =>
@@ -196,6 +200,15 @@ export function registerProjectsMocks(): void {
   registerMockHandler("projects_export", async (raw) => {
     const request = unwrap<ExportRequest>(raw);
     requireOutput(request.outputId);
+    // Mirror the real backend: copy/reveal complete synchronously, transcode is
+    // a typed capability error until the ffmpeg branch lands.
+    if (request.target === "transcode") {
+      throw new AppError({
+        code: "UNAVAILABLE",
+        message: "transcode is not wired yet: ffmpeg delivery is a later branch",
+        retryable: false,
+      });
+    }
     store.sequence += 1;
     return { jobId: `job-export-${store.sequence}` };
   });

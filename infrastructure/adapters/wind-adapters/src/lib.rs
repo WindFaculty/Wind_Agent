@@ -12,6 +12,7 @@ pub mod intelligence;
 pub mod meshy;
 pub mod messaging;
 pub mod persistence;
+pub mod projects;
 pub mod providers;
 pub mod secrets;
 pub mod tools;

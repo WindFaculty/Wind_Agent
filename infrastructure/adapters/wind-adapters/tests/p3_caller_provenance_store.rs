@@ -71,8 +71,11 @@ fn upgrading_a_version_15_database_preserves_its_attempt_with_null_provenance() 
         )
         .unwrap();
     let applied = migrate(&mut connection, None).unwrap();
-    assert_eq!(applied.len(), 1);
-    assert_eq!(current_version(&connection).unwrap(), 16);
+    // 0016 (caller provenance, this file's subject) and 0018 (final-output
+    // catalog, desktop/04-projects) are both pending; 0017 belongs to a sibling
+    // branch and is not embedded here.
+    assert_eq!(applied.len(), 2);
+    assert_eq!(current_version(&connection).unwrap(), 18);
     let stored: (i64, Option<String>) = connection
         .query_row(
             "SELECT latency_ms, caller_provenance_json FROM model_request_attempts

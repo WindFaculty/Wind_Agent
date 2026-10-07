@@ -330,6 +330,7 @@ pub mod diagnostics;
 pub mod host;
 pub mod mission;
 pub mod onboarding;
+pub mod projects;
 pub mod router;
 pub mod runs;
 mod settings_diagnostics;
@@ -339,6 +340,7 @@ pub use router::{
     ProviderSettings, RouterConfig, RouterModelView, RouterProbeView, RouterProviderView,
     RouterSessionView, RouterSnapshot, RouterUsageView, SUPPORTED_PROTOCOLS,
 };
+pub use projects::{OutputIdQuery, ProjectsExportQuery};
 pub use settings_diagnostics::redact;
 use settings_diagnostics::{
     build_digest, default_base_dir, detach, emergency_outcome, hex, load_settings, locate_binary,

@@ -23,6 +23,7 @@ pub mod execution;
 pub mod handler;
 pub mod integration;
 pub mod pipe_transport;
+pub mod projects;
 pub mod projection;
 pub mod server;
 pub mod transport;

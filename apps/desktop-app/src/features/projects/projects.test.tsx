@@ -85,11 +85,26 @@ describe("Projects catalog", () => {
 
     await user.click(screen.getByRole("button", { name: "Export" }));
     const dialog = await screen.findByRole("dialog", { name: "Export output" });
+    await user.selectOptions(within(dialog).getByLabelText("Target"), "copy");
+    await user.click(within(dialog).getByRole("button", { name: "Export" }));
+
+    expect(await screen.findByText("Export job job-export-1 queued (copy)")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Export output" })).toBeNull());
+  });
+
+  it("surfaces the honest transcode refusal instead of a fake job", async () => {
+    const user = userEvent.setup();
+    renderProjects("/projects/out-otr-e1-v3");
+    await screen.findByText("No render available");
+
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    const dialog = await screen.findByRole("dialog", { name: "Export output" });
     await user.selectOptions(within(dialog).getByLabelText("Target"), "transcode");
     await user.click(within(dialog).getByRole("button", { name: "Export" }));
 
-    expect(await screen.findByText("Export job job-export-1 queued (transcode)")).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Export output" })).toBeNull());
+    expect(
+      await screen.findByText(/Export failed — transcode is not wired yet/),
+    ).toBeInTheDocument();
   });
 
   it("renders an ERROR panel for an unknown output without retry", async () => {

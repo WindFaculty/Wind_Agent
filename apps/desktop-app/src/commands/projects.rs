@@ -1,24 +1,45 @@
-//! Final output catalog commands (V1). Owner: `desktop/04-projects`.
+//! Final-output catalog commands (V1). Owner: `desktop/04-projects`.
 //!
-//! Projects manages final outputs only — not intermediate renders.
+//! Projects manages final outputs only — not intermediate renders. Thin
+//! wrappers over `AppCore`: the renderer gets camelCase JSON views from the
+//! host control plane, never a database handle. Query structs are the
+//! camelCase feature contract; Tauri only renames the top-level `query`
+//! argument.
+//!
+//! `projects_outputs_list` deliberately takes no `query`: the frozen renderer
+//! contract declares no arguments (`src/bindings.ts`), so filters and sorting
+//! stay a service capability and the UI filters client-side.
 
-macro_rules! stub {
-    ($name:ident) => {
-        #[tauri::command]
-        pub fn $name() -> Result<serde_json::Value, String> {
-            Err(super::not_implemented(stringify!($name)))
-        }
-    };
-    ($name:ident, query) => {
-        #[tauri::command]
-        pub fn $name(query: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
-            let _ = query;
-            Err(super::not_implemented(stringify!($name)))
-        }
-    };
+use tauri::State;
+use wind_desktop_app::{OutputIdQuery, ProjectsExportQuery};
+
+use super::AppState;
+
+#[tauri::command]
+pub fn projects_outputs_list(state: State<AppState>) -> Result<serde_json::Value, String> {
+    state.with(|core| core.projects_outputs_list())
 }
 
-stub!(projects_outputs_list);
-stub!(projects_output_get, query);
-stub!(projects_open_folder, query);
-stub!(projects_export, query);
+#[tauri::command]
+pub fn projects_output_get(
+    state: State<AppState>,
+    query: OutputIdQuery,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| core.projects_output_get(query))
+}
+
+#[tauri::command]
+pub fn projects_open_folder(
+    state: State<AppState>,
+    query: OutputIdQuery,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| core.projects_open_folder(query))
+}
+
+#[tauri::command]
+pub fn projects_export(
+    state: State<AppState>,
+    query: ProjectsExportQuery,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| core.projects_export(query))
+}
