@@ -79,11 +79,10 @@ baseline_loc = 983
 reason = "Cost ledger, reservations and the reclaim policy. Close to the 1000 ceiling; recorded so the next change splits the reclaim policy out instead of crossing it."
 remove_by_phase = "P15"
 
-[[file_size_debt]]
-path = "infrastructure/platform/wind-platform/src/database/migration.rs"
-baseline_loc = 1006
-reason = "Migration registry: one canonical include_str! entry per released migration plus the checksum/ordering machinery. Registering 0018 (Film Studio core, desktop/03-film-core) took it from 997 to 1006, over the hard 1000 ceiling; 0017 (global asset library, desktop/02-assets) is not in this branch's base, so the registry has a deliberate gap at 17. The registry is additive by design; this entry is a ceiling, and the next migration must split the array into a submodule instead of raising it."
-remove_by_phase = "P15"
+# The migration.rs entry was removed on 2026-10-08 when the registry split into
+# `migration/registry.rs` (desktop/12-film-davinci added migration 0019, and
+# this entry's own reason demanded the split). `migration.rs` is back in the
+# warning band with no ceiling; `registry.rs` is a small additive list.
 
 # ---------------------------------------------------------------------------
 # Module boundary debt (forbidden module names + within-crate layering).

@@ -1,276 +1,293 @@
-# TASK — desktop/03-film-core
+# TASK — desktop/12-film-davinci
 
 > Format theo `wind_agent_v1.md` mục 38. Agent phải đọc file này trước khi code.
 
 ## Task ID
 
-`desktop/03-film-core`
+`desktop/12-film-davinci`
 
 ## Branch
 
-`desktop/03-film-core` (worktree `D:\code_ca_nhan\WindAgent-wt-03-film`)
+`desktop/12-film-davinci` (worktree `D:\code_ca_nhan\WindAgent-wt-12-davinci`)
 
 ## Base SHA
 
-`460431984dd7b58e31d9ad1197b58bb0e451be8e`
-(`feat(desktop): Desktop V1 foundation - frontend, IPC contracts and command namespaces`)
+`6a0a85b` (`feat(desktop/03-film-core): persistent film project and production pipeline`)
 
 ## Goal
 
-Xây domain core của **Film Studio** (`wind_agent_v1.md` mục 12 và 29): film project bền vững +
-production pipeline là **danh sách stage** (không phải enum), wire 18 lệnh V1 `film_*` end to end.
+DaVinci Resolve trở thành production path của stage Edit (`wind_agent_v1.md` §34): API/scripting
+trước → timeline operations → render; computer-use chỉ là fallback tường minh; film system **không**
+phụ thuộc toạ độ UI.
 
-- Migration SQLite `0018_film_core.sql`: project, pipeline stage (kèm review state), stage artifact,
-  scene, shot, character, storyboard panel và document (story/script).
-- Repository + service `FilmStudio` trong `wind-adapters` (theo pattern `src/assets/` của
-  `desktop/02-assets`): tạo project (seed pipeline mặc định 14 stage), list/get, pipeline
-  get/update với **đủ 7 `PipelineOperation`** (add/remove/reorder/assign/retry/request_revision/
-  advance) ghi transactionally; story/script get+save; storyboard/characters/scenes/shots/artifacts
-  đọc từ DB; shooting/edit/review views.
-- 18 control method + DTO + typed client + `AppCore` + Tauri command, **arity giữ nguyên stub**
-  (`film_projects_list` không có `query`; 17 lệnh còn lại có `query`) để `ui_contract` xanh.
-- Frontend: chuyển fixture/handler film sang `mocks/test-only.ts` (chỉ test import), bỏ registrar
-  film khỏi production bootstrap — cả 18 lệnh chạy real.
-- Production path trung thực: Unreal/DaVinci chưa tồn tại (`desktop/11`/`12`), nên `film_shooting_get`
-  và `film_edit_get` trả cấu trúc DB thật + `engineStatus:"unavailable"`, queue/timeline rỗng và
-  message nêu rõ branch sở hữu; **không giả render**.
+- Đưa `features/film/resolve/wind-integration-resolve` vào workspace thật (member + capability +
+  dependency policy + wiring), chọn dispatch shape **host-side adapter** trong `wind-adapters::film`
+  (lý do bên dưới).
+- Migration `0019_film_edit.sql`: edit job + timeline submission + transitions/subtitles + color
+  status + output location.
+- `film_edit_get` không còn hardcoded-unavailable: trả durable state thật, tool status từ probe
+  thật (Resolve installed? edition gate? bridge armed?).
+- Lệnh mới `film_edit_submit` (một `query: FilmIdQuery`, mutating): dựng timeline từ bảng 03
+  (shots có render), chọn làn scripting → in-app → handoff, chạy làn, persist job + output.
+- Frontend EditPage: nút submit khi tool available, panel unavailable trung thực khi không;
+  mocks test-only thêm handler; `production.test.tsx` phủ available/unavailable/post-completion.
+
+## Bối cảnh branch song song — KHÔNG merge/rebase
+
+Base là tip `desktop/03-film-core`. Các branch sau **không có trong base này**:
+
+- `desktop/04-projects` (projects catalog — đăng ký output vào catalog là integration point).
+- `desktop/10-film-recording` (recording).
+- `desktop/11-film-unreal` (render/takes thật; Edit đọc `shots.render_url` do branch 11 ghi).
+- Migration `0017` (assets) và `0019/0020/0021` của branch khác: branch này dùng **0019**; khi tích
+  hợp, migration của các branch phải được **đánh số lại** theo thứ tự merge thật (registry là
+  allowlist theo version, không phải sequence — xem `migration.rs`).
+- `config/integrations.toml` chỉ có entry `capture`; branch này **không** thêm entry resolve (xem
+  “Quyết định dispatch shape”).
+
+## Quyết định dispatch shape (và lý do)
+
+**Host-side adapter trong `wind-adapters::film`**, không phải plugin binary:
+
+1. `film_edit_submit` là control-plane command đồng bộ; nó cần gọi thẳng crate resolve trong
+   process host. Plugin binary + `config/integrations.toml` chỉ dành cho dispatch qua
+   `IntegrationHost` (tool RPC), đòi thêm adapter SDK, handshake, digest sidecar và một đường
+   dispatch thứ hai — không có đường nào trong số đó được lệnh V1 dùng.
+2. `wind-integration-resolve` **đã có sẵn** toàn bộ code làn (discovery/edition gate, in-app
+   `BridgeClient`, OTIO/EDL interchange). Host-side adapter chỉ bọc nó sau trait `EditBackend`.
+3. Wiring gate: `wind-adapters` (production dependency) → resolve reachable từ binary root
+   `wind-desktop-app`; không cần `[[wiring_debt]]`, đúng tinh thần “wire it into the composition
+   root or drop it”.
+4. `src/bin/wind-resolve-bridge.rs` vẫn được build như binary của member (operator arm/probe thủ
+   công), nhưng không phải đường dispatch của Edit.
+
+Hệ quả: sửa `apps/cli/src/deps.rs` (khôi phục policy đã bị xoá khi crate rời workspace),
+`features/CAPABILITY.toml`, root `Cargo.toml`. `architecture-debt.toml`: xoá entry wiring cũ
+(crate không còn trong file vì đã thành reachable — entry cũ đã bị xoá từ 2026-10-04);
+`migration.rs` entry bị xoá vì registry được tách sang submodule (xem dưới).
 
 ## Owned files
 
 Rust backend:
 
-- `migrations/sqlite/0018_film_core.sql` (mới)
-- `infrastructure/platform/wind-platform/src/database/migration.rs` (đăng ký 0018)
-- `infrastructure/adapters/wind-adapters/src/film/mod.rs` (mới)
-- `infrastructure/adapters/wind-adapters/src/film/error.rs` (mới)
-- `infrastructure/adapters/wind-adapters/src/film/repository.rs` (mới)
-- `infrastructure/adapters/wind-adapters/src/film/studio.rs` (mới — service; tên `studio.rs` vì
-  `service.rs` nằm trong danh sách module name bị cấm của `tests/architecture/module_boundaries.rs`)
-- `infrastructure/adapters/wind-adapters/src/film/pipeline.rs` (mới — 7 `PipelineOperation` +
-  state machine; tách khỏi `studio.rs` để không tạo thêm file >1000 LOC)
-- `infrastructure/adapters/wind-adapters/src/film/views.rs` (mới)
-- `infrastructure/adapters/wind-adapters/src/lib.rs` (`pub mod film;`)
-- `infrastructure/adapters/wind-adapters/tests/film_core.rs` (mới)
-- `infrastructure/adapters/wind-adapters/tests/delegation_persistence.rs` (kỳ vọng upgrade 0012:
-  `[13,14,15,16]` → `[13,14,15,16,18]`, current_version 18 — cập nhật cơ học vì 0018 được đăng ký thật;
-  0017 thuộc branch khác, không có trong base)
-- `infrastructure/adapters/wind-adapters/tests/p3_caller_provenance_store.rs` (kỳ vọng upgrade v15:
-  applied 1 → 2, current 16 → 18 — cùng loại cập nhật cơ học)
-- `architecture-debt.toml` (2 entry: `migration.rs` 1006 LOC và refresh `wiring_debt`
-  `wind-desktop-app` 3952 → 4658 — số đo thật, đều có lý do trong `reason`)
-- `core/protocol/wind-protocol/src/control.rs` (18 ControlMethod + allowlist/idempotency/fields)
+- `Cargo.toml` (root: thêm member `features/film/resolve/wind-integration-resolve`)
+- `Cargo.lock` (cập nhật cơ học do member mới)
+- `features/CAPABILITY.toml` (crate + entrypoint + state machine `resolve_edit_lane`)
+- `docs/architecture/capability-catalog.json` (regenerate)
+- `apps/cli/src/deps.rs` (policy `wind-integration-resolve`; `wind-adapters` allowed_internal)
+- `migrations/sqlite/0019_film_edit.sql` (mới)
+- `infrastructure/platform/wind-platform/src/database/migration.rs` (tách registry)
+- `infrastructure/platform/wind-platform/src/database/migration/registry.rs` (mới: struct
+  `Migration` + mảng `MIGRATIONS` + `latest_version`/`migration`)
+- `infrastructure/adapters/wind-adapters/Cargo.toml` (+`wind-integration-resolve`)
+- `infrastructure/adapters/wind-adapters/src/film/edit.rs` (mới: `EditBackend`, `ResolveBackend`,
+  plan/submission/probe/outcome, timeline build từ rows 03)
+- `infrastructure/adapters/wind-adapters/src/film/edit_store.rs` (mới: rows + SQL edit)
+- `infrastructure/adapters/wind-adapters/src/film/studio.rs` (editor field, `edit`, `submit`)
+- `infrastructure/adapters/wind-adapters/src/film/views.rs` (Deserialize cho timeline types)
+- `infrastructure/adapters/wind-adapters/src/film/error.rs` (`Unavailable`)
+- `infrastructure/adapters/wind-adapters/src/film/mod.rs` (module + re-export)
+- `infrastructure/adapters/wind-adapters/tests/film_edit.rs` (mới)
+- `infrastructure/adapters/wind-adapters/tests/film_core.rs` (edit test dùng fixture backend)
+- `infrastructure/adapters/wind-adapters/tests/delegation_persistence.rs`,
+  `tests/p3_caller_provenance_store.rs` (kỳ vọng version head 19 — cập nhật cơ học)
+- `core/protocol/wind-protocol/src/control.rs` (`FilmEditSubmit` + allowlist/idempotency/fields)
 - `schemas/control-envelope.schema.json` (regenerate)
-- `runtime/wind-runtime/src/control/film.rs` (mới: handler logic + DTO decode)
-- `runtime/wind-runtime/src/control/handler.rs` (field `films` + 1 dispatch arm; **chuyển nguyên khối
-  `#[cfg(test)] mod tests` ra `handler/tests.rs`** — handler.rs đang 998 LOC, sát trần 1000, và
-  branch assets đã làm đúng thao tác này; di chuyển cơ học, không đổi nội dung)
-- `runtime/wind-runtime/src/control/handler/tests.rs` (mới: nội dung tests cũ)
-- `runtime/wind-runtime/src/control/client.rs` (`mod film;` — client.rs 609 LOC)
-- `runtime/wind-runtime/src/control/client/film.rs` (mới: 18 method typed)
-- `runtime/wind-runtime/src/control/mod.rs` (`pub mod film;`)
-- `runtime/wind-runtime/tests/film_control.rs` (mới: e2e control plane)
-- `architecture-debt.toml` (chỉ entry `migration.rs`, số đo thật)
+- `runtime/wind-runtime/src/control/film.rs` (arm + handler `film_edit_submit`)
+- `runtime/wind-runtime/src/control/client/film.rs` (method typed)
+- `runtime/wind-runtime/src/control/handler.rs` (seam `with_film_edit_backend`)
+- `runtime/wind-runtime/tests/film_control.rs` (e2e submit, fixture backend)
 
 Desktop app:
 
-- `apps/desktop-app/src/core/film.rs` (mới: query structs + 18 method `AppCore`)
-- `apps/desktop-app/src/core.rs` (`pub mod film;` + re-export query structs)
-- `apps/desktop-app/src/lib.rs` (re-export query structs)
-- `apps/desktop-app/src/commands/film.rs` (thay 18 stub bằng implementation thật)
+- `apps/desktop-app/src/core/film.rs` (`film_edit_submit`)
+- `apps/desktop-app/src/commands/film.rs` (`film_edit_submit`)
+- `apps/desktop-app/src/main.rs` (registry)
+- `apps/desktop-app/src/bindings.ts` (CommandMap + ResponseMap)
+- `apps/desktop-app/src/commands.ts` (RENDERER_COMMANDS)
 
-Frontend (feature `film`):
+Frontend (feature film):
 
-- `apps/desktop-app/src/features/film/mocks/test-only.ts` (mới: registrar duy nhất
-  `registerFilmTestMocks()`, import `core.ts` + `production.ts`)
-- `apps/desktop-app/src/features/film/mocks/index.ts` (xoá — registrar production)
-- `apps/desktop-app/src/features/film/mocks/core.ts`, `production.ts` (giữ fixtures + handlers,
-  chỉ được import bởi `test-only.ts`; header ghi rõ test-only)
-- `apps/desktop-app/src/app/bootstrap/mocks.ts` (xoá import + `registerFilmMocks()`)
-- `apps/desktop-app/src/test/mocks.ts` (gọi `registerFilmTestMocks()` trong `setupMockBackend()`)
-- `apps/desktop-app/src/features/film/film.test.tsx`, `production.test.tsx` (không phải sửa: đã
-  dùng `setupMockBackend()` từ trước)
+- `apps/desktop-app/src/features/film/pages/EditPage.tsx`
+- `apps/desktop-app/src/features/film/mocks/production.ts` (handler + test setter)
+- `apps/desktop-app/src/features/film/production.test.tsx`
 
 ## Allowed shared files
 
-Chỉ những file sau được sửa ngoài phạm vi owned, và chỉ vì hợp đồng chung buộc phải vậy:
+- `apps/desktop-app/src/bindings.ts`, `commands.ts`, `main.rs`: bị OWNERSHIP.md đóng băng nhưng
+  brief yêu cầu thêm lệnh theo đúng convention; sửa **tối thiểu, đúng khuôn film hiện có**
+  (thêm 1 dòng/bảng, không đổi gì khác). Ghi chú integration: nếu foundation patch khác cũng sửa
+  ba file này, conflict resolve cơ học theo thứ tự – cả ba danh sách đều là allowlist.
+- `architecture-debt.toml` (xoá entry `migration.rs`; không thêm entry mới).
+- `TASK.md`.
 
-- `apps/desktop-app/src/app/bootstrap/mocks.ts` — xoá import + lệnh gọi `registerFilmMocks()`
-  (đúng cơ chế OWNERSHIP.md mục 3).
-- `apps/desktop-app/src/test/mocks.ts` — gọi `registerFilmTestMocks()`.
-- `TASK.md`, `architecture-debt.toml` (chỉ entry migration.rs, có số đo), `Cargo.lock` (dự kiến không).
-- `runtime/wind-runtime/src/control/handler/tests.rs` (di chuyển test cũ, không đổi nội dung).
-
-Không file nào khác.
-
-## Forbidden files
-
-- `apps/desktop-app/src/shared/**` (types/film.ts là hợp đồng đóng băng).
-- `apps/desktop-app/src/bindings.ts`, `apps/desktop-app/src/commands.ts`.
-- `apps/desktop-app/src/main.rs` (registry — 18 lệnh film đã đăng ký sẵn).
-- `apps/desktop-app/src/app/router.tsx`, `layouts/**`, `features/<khác>/**`.
-- `migrations/sqlite/0001..0017*.sql` (đã release là immutable, ADR-012).
-- Mọi thứ ngoài worktree.
+Không file nào khác ngoài danh sách trên + mục Owned.
 
 ## Contracts
 
-- **18 lệnh V1, arity khớp stub cũ** (`apps/desktop-app/src/commands/film.rs:24-41`):
-  `film_projects_list` **không** có tham số; 17 lệnh còn lại đúng một tham số `query`.
-  `bindings.ts:845-862` khai:
-  `film_projects_list: undefined`; `film_project_create` → `CreateFilmRequest`;
-  `film_project_get/pipeline_get/story_get/script_get/storyboard_list/characters_list/scenes_list/
-  shooting_get/edit_get/review_get` → `FilmIdQuery`; `film_pipeline_update` → `PipelineUpdateQuery`;
-  `film_stage_get` → `StageQuery`; `film_story_save`/`film_script_save` → `StorySaveQuery`/
-  `ScriptSaveQuery`; `film_shots_list` → `ShotsQuery`; `film_artifacts_list` → `ArtifactsQuery`.
-- **Response camelCase** vì `shared/types/film.ts` (đóng băng) camelCase, timestamp Unix ms.
-- Control plane: payload snake_case (`film_id`, `stage_id`, `scene_id`, `operation`, `doc`);
-  method `film_*`. Mutating: `film_project_create`, `film_pipeline_update`, `film_story_save`,
-  `film_script_save` — cần `idempotency_key` theo `ControlMethod::is_mutating`.
-- `PipelineOperation` wire JSON (từ `film.ts:83-90`):
-  `{kind:"add", afterId, stage:{key,label}}`, `{kind:"remove", stageId}`,
-  `{kind:"reorder", stageId, afterId}`, `{kind:"assign", stageId, agentId}`,
-  `{kind:"retry", stageId}`, `{kind:"request_revision", stageId, note}`,
-  `{kind:"advance", stageId}`. `kind` snake_case; field camelCase.
-- **Pipeline là list, không enum**: stage key là chuỗi tự do; 14 key mặc định là seed, không phải
-  ràng buộc CHECK. `production_stages.position` là thứ tự; mọi thao tác add/remove/reorder ghi lại
-  position trong cùng transaction.
+- Lệnh mới: `film_edit_submit` — một tham số `query` (`FilmIdQuery`), response `EditView`.
+  Mutating (persist job) nên cần `idempotency_key`; control plane replay theo key.
+- `film_edit_get` giữ nguyên arity/response `EditView` (frozen `shared/types/film.ts`).
+- `EditView.toolStatus`: `"available"` khi có làn API khả dụng (scripting hoặc in-app bridge);
+  `"unavailable"` khi không có Resolve trong series 21.x. Khi available, `toolMessage` nói làn nào;
+  khi unavailable, `toolMessage` nêu lý do đo được.
+- Lane (thứ tự đo, không đoán):
+  1. `scripting` — `discover()` Found **và** `is_app_running()` **và** `probe_edition ==
+     ScriptingAvailable` (edition gate thật của crate);
+  2. `inapp` — Resolve Found, scripting không trả lời, `read_arm_state()` có port;
+  3. `handoff` — Resolve Found, các làn trên không sẵn; ghi EDL (đo được, không cần Resolve chạy).
+  - Không có install (Absent) hoặc ngoài series 21 (Locked) ⇒ typed unavailable
+    (`FilmError::Unavailable` → `CAPABILITY_UNSUPPORTED`), không dựng job.
+- Submit: dựng timeline từ **shots có `render_url`** (thứ tự scene.position → shot.position), một
+  video track; không có take nào ⇒ `FilmError::Invalid` nêu desktop/11. Chạy làn đã chọn; nếu làn
+  thất bại và làn đó không phải handoff ⇒ fallback handoff (OTIO/EDL luôn nhận việc). Persist job
+  (lane/state/timeline_json/output/message) trong một transaction. `output_location` là file EDL
+  thật (handoff) / timeline đã import (scripting/in-app) — V1 chưa render.
+- `render_job` = job mới nhất: `done` (progress 100, output) hoặc `failed` (progress 0, message).
 
 ## Implementation
 
-### Quyết định schema (và lý do)
+### Migration 0019
 
-- **Tables**: `film_projects`, `production_stages`, `stage_artifacts`, `scenes`, `shots`,
-  `characters`, `storyboard_panels`. Đây là dữ liệu có truy vấn theo cột (đếm theo film, lọc theo
-  scene/status, sort theo position) và có quan hệ FK — bảng là đúng.
-- **Documents**: `film_documents(film_id, doc_kind CHECK('story','script'), doc_json, updated_at,
-  PK(film_id, doc_kind))`. Story/Script là văn bản chỉnh sửa nguyên khối (get → sửa → save), không
-  truy vấn nào cắt ngang beat/line, và shape của chúng bị đóng băng trong `film.ts`; tách thành 4
-  bảng nữa sẽ tạo schema version cho dữ liệu không ai chia nhỏ. JSON là lựa chọn đơn giản và trung
-  thực hơn (`wind_agent_v1.md` mục 29 không bắt buộc bảng cho story/script).
-- `scenes.shots` (TS) là **derived count** từ bảng `shots`, không lưu cột trùng.
-- `asset_ids_json` / `character_ids_json` / `scenes_json` / `dependencies_json` là JSON text:
-  mảng id chỉ được đọc nguyên cụm và không có FK tới bảng của branch khác (assets thuộc
-  `desktop/02`, agent registry thuộc `desktop/09`) — cùng lý do `asset_refs` của 0017 không có FK.
-- `review_status/reviewer/review_note/review_at` nằm trên `production_stages` (không bảng review
-  riêng): review là thuộc tính của stage, và `film_review_get` derive từ đó.
-- Không FOREIGN KEY cascade cho `production_stages` → `film_projects`: xoá project không nằm trên
-  surface V1; mọi xoá là tường minh trong service (giống triết lý `AssetLibrary::delete`).
-- Xoá stage sẽ xoá `stage_artifacts` của stage đó trong cùng transaction (tránh orphan row), còn
-  dependency key của stage khác giữ nguyên (đúng text modal frontend).
+- `film_edit_jobs(job_id PK, film_id FK, lane CHECK('scripting','inapp','handoff'),
+  state CHECK('done','failed'), timeline_json, output_location, message, created_at)` +
+  index `(film_id, created_at DESC)`.
+- `film_edit_transitions(transition_id PK, film_id FK, label, at_sec)`.
+- `film_edit_subtitles(track_id PK, film_id FK, language, lines, done)`.
+- `film_edit_color(film_id PK FK, status CHECK('not_started','in_progress','done'), updated_at)`.
+- Không FK cascade (cùng triết lý 0018). `timeline_json` là mảng `TimelineTrack` đóng băng, đọc
+  nguyên khối — cùng lý do `film_documents` của 0018.
 
-### Backend
+### Tách migration registry
 
-1. **Migration 0018** với index `(film_id, position)` cho stage/scene/shot/panel, `(film_id)` cho
-   document, `(film_id, stage_id)` + `(film_id, created_at)` cho artifact, và CHECK constraint cho
-   mọi cột enum (`state`, `review_status`, `status`, `role`, `camera_move`, `kind`, `doc_kind`, …).
-2. **`wind_adapters::film`**: `FilmRepository` (SQL thuần) + `FilmStudio` (transaction boundaries,
-   projections, pipeline operations). Views Serialize `rename_all="camelCase"` đúng `film.ts`.
-3. **Control**: 18 method mới trong `wind-protocol`; `control/film.rs` decode payload + map lỗi
-   typed (NotFound/Invalid/Storage); `RuntimeControl` giữ `FilmStudio` dựng từ
-   `runtime.core.storage` + `SystemClock`; `client/film.rs` 18 method typed.
-4. **AppCore + Tauri**: `core/film.rs` gọi client (ensure_host + next_key cho 4 lệnh mutating);
-   `commands/film.rs` deserialize query struct camelCase, trả `serde_json::Value`.
-5. **Frontend**: `mocks/test-only.ts` là registrar duy nhất (gọi `registerFilmCoreMocks` +
-   `registerFilmProductionMocks`); `mocks/index.ts` xoá; `core.ts`/`production.ts` giữ nguyên
-   fixtures/handlers nhưng chỉ còn `test-only.ts` import (header ghi rõ). Production bootstrap bỏ
-   `registerFilmMocks()`; `src/test/mocks.ts` gọi `registerFilmTestMocks()`. Vì cả 18 lệnh đã real,
-   không còn mock film nào trên production path.
+`migration.rs` chạm trần 1006 LOC (debt entry ghi rõ “lần thêm migration tới phải tách registry”).
+Chuyển `Migration` + `MIGRATIONS` + `latest_version`/`migration` sang `migration/registry.rs`,
+`migration.rs` re-export. Entry `architecture-debt.toml` của `migration.rs` bị xoá (stale theo gate).
 
-### Honest production paths
+### wind-adapters
 
-- `film_shooting_get`: `renderEngine:"unreal"`, `engineStatus:"unavailable"`,
-  `engineMessage` nêu `desktop/11-film-unreal`; `renderQueue: []`, `takes: []` vì chưa có producer.
-- `film_edit_get`: `tool:"davinci"`, `toolStatus:"unavailable"`, `toolMessage` nêu
-  `desktop/12-film-davinci`; `timeline: []`, `transitions: []`, `subtitles: []`, `renderJob: null`.
-- `film_review_get`: derive từ `review_status/reviewer/review_note/review_at` đã persist.
-- `stage_artifacts` chỉ chứa row thật do `advance` (REVIEW→DONE) ghi nhận; `location` là URI logic
-  `film://<film_id>/<stage_key>/v1`, **không phải file** (chưa có producer byte).
+- `EditBackend` trait: `probe() -> EditProbe`, `run(lane, &EditSubmission) -> Result<EditOutcome,
+  FilmError>`. `ResolveBackend` (mặc định của `FilmStudio::new`) dùng
+  `wind_integration_resolve::{discover, is_app_running, probe_edition, require_install,
+  ProcessScriptRunner, read_arm_state, BridgeClient, Command, HandoffTimeline, Clip, Track,
+  FrameRate}`. Output root: `WIND_FILM_EDIT_DIR` → `%LOCALAPPDATA%\WindAgent\film`.
+- Scripting lane: ghi EDL (verify receipt) rồi chạy Lua `ImportTimelineFromFile` qua
+  `ProcessScriptRunner`, marker `WIND_RESOLVE_IMPORT=1` bắt buộc (fail-closed, không tin exit code).
+- In-app lane: ghi EDL rồi `BridgeClient::call_ok(timeline_import)`.
+- Handoff lane: ghi EDL + `receipt.verify()`.
+- `FilmStudio` thêm `editor: Arc<dyn EditBackend>` + `with_edit_backend` (seam cho test; production
+  dùng real). `edit()` và `submit()` là hai method mới.
+
+### Control/runtime/desktop
+
+- `ControlMethod::FilmEditSubmit` (ALL 48→49, as_str, mutating, required `["film_id"]`).
+- `runtime/control/film.rs`: arm dispatch; `FilmError::Unavailable` → `ErrorCode::CapabilityUnsupported`.
+- `RuntimeControl::with_film_edit_backend` (seam composition cho test e2e; production không gọi).
+- AppCore `film_edit_submit` dùng `next_key("film-edit")`.
+
+### Frontend
+
+- EditPage: mutation `film_edit_submit`, invalidate `film_edit_get`; nút “Send to DaVinci” enabled
+  khi `toolStatus === "available"`, disabled + tooltip lý do khi unavailable; panel unavailable giữ
+  nguyên; sau completion hiện `outputLocation` (mono, có thể click mở? không — chỉ hiển thị, mở
+  folder thuộc branch 04).
+- Mock: `film_edit_submit` trả EditView đã cập nhật (renderJob done + output); setter test-only
+  `setMockEditToolStatus(filmId, status)`; unavailable ⇒ throw AppError UNAVAILABLE.
+
+## Cross-branch integration points (cho TASK.md tổng)
+
+1. **Đăng ký output vào Projects catalog (04)**: `film_edit_get` expose
+   `renderJob.outputLocation` (file EDL/timeline). Khi 04 có catalog writes, bước integration gọi
+   catalog insert với location này. Branch này **không** import bảng/commands của 04.
+2. **Render thật (11)**: Edit dựng timeline từ `shots.render_url` do 11 ghi; khi 11 ghi được
+   `stage_artifacts.kind='render'` gắn shot, có thể mở rộng nguồn media.
+3. **Recording (10)**: không liên quan trực tiếp.
+4. **Migration renumber**: 0019 của branch này phải được đánh số lại khi merge chung với
+   0019/0020/0021 của các branch khác; registry là allowlist theo `version`.
+5. **`config/integrations.toml`**: không thêm entry resolve (dispatch host-side). Nếu sau này muốn
+   dispatch qua IntegrationHost, cần plugin binary + digest sidecar như `wind-capture-plugin`.
 
 ## Tests
 
-- `wind-adapters/tests/film_core.rs`: migration tạo bảng; create seed đúng 14 stage; mọi
-  `PipelineOperation` round-trip + persist (đọc lại từ storage mới); story/script save rồi get +
-  project khác không thấy; scene/shot/character/panel reads; review state; shooting/edit honest;
-  artifacts theo stage; list summary counts.
-- `wind-runtime/tests/film_control.rs`: e2e qua control plane thật (encode → server → `FilmStudio`
-  → decode) cho create/list/pipeline update/story save + lỗi malformed/not-found; idempotency replay.
-- `cargo test -p wind-desktop-app --locked -- --test-threads=1` (ui_contract 5 giữ nguyên).
-- `cargo test -p wind-architecture-tests --locked --no-fail-fast -- --test-threads=1` (19 pass).
-- `npx vitest run` + `npm run typecheck` trong `apps/desktop-app`.
-- Regenerate + check schema (`cargo run -p wind-cli -- schema generate|check --dir schemas`).
+- `wind-adapters/tests/film_edit.rs`:
+  - lane selection: scripting preferred khi probe nói available; edition-gated + bridge armed →
+    inapp; edition-gated không bridge → handoff; probe absent → Unavailable (không dựng job).
+  - submission persist: job row đọc lại từ storage mới; timeline dựng đúng thứ tự scene/shot, số
+    clip, duration frames; `film_edit_get` trả timeline + renderJob.
+  - completion: output location persist + trả qua `edit()`.
+  - fallback: scripting run lỗi → job lane handoff, state done.
+  - handoff thật: `ResolveBackend::run(Handoff, …)` ghi EDL vào temp dir, verify receipt, file tồn tại.
+  - không có shot render ⇒ Invalid nêu desktop/11.
+- `film_core.rs`: `open_studio` inject fixture backend unavailable; edit test đọc probe đó.
+- `wind-runtime/tests/film_control.rs`: e2e create → inject fixture backend (mọi test đều inject
+  để không phụ thuộc máy) → `film_edit_submit` (mutating cần key) → typed error decode; `film_edit_get`
+  trả probe fixture.
+- `cargo test -p wind-desktop-app --locked -- --test-threads=1` (ui_contract 5).
+- `npx vitest run` + `npm run typecheck` + `npm run lint` (EditPage available/unavailable/post).
+- `cargo test -p wind-architecture-tests --locked --no-fail-fast -- --test-threads=1` (19).
 
-## Acceptance
+Ghi chú e2e: control-plane e2e phủ submit với (a) fixture không có làn → typed
+CAPABILITY_UNSUPPORTED, (b) fixture có làn nhưng phim chưa có take render → INVALID
+(“rendered takes”). Đường submit thành công cần bảng `shots` có `render_url`, mà surface V1
+không có lệnh ghi shots và `WindRuntime::core.storage` là `pub(crate)` — nên thành công
+được phủ đầy đủ ở tầng adapter (`film_edit.rs`) trên storage thật, không thêm API test-only
+vào runtime.
 
-- `cargo check -p wind-desktop-app -p wind-runtime -p wind-host -p wind-platform -p wind-adapters --locked` xanh.
-- 18 lệnh real (không stub), mock film không còn trên production path; frontend suite xanh.
-- Pipeline sửa được bằng cả 7 thao tác và **mọi mutation persist** (bằng chứng: đọc lại sau khi
-  service được dựng mới trên cùng DB).
-- Mọi gate: targeted tests, ui_contract, architecture (19), catalog check, vitest, typecheck,
-  schema drift.
-
-## Known limitations
-
-- `stage_artifacts` chưa có producer byte: chỉ `advance` ghi row bookkeeping (URI logic). Branch
-  11/12 sẽ thay location bằng đường dẫn thật. `version` luôn 1.
-- `film_shooting_get`/`film_edit_get` rỗng (queue/timeline) và `engineStatus:"unavailable"` — đúng
-  theo brief; đây là `PARTIAL` có chủ đích, không phải stub.
-- `agent_name` khi assign = `agent_id` (backend core không có registry agent; branch 08/09 sở hữu).
-- `StageDetail.logs` luôn rỗng: chưa có stage log producer (branch 08/09).
-- `assetRefCount` đếm distinct asset id tham chiếu trong `scenes/shot/characters` của film — **không**
-  ghi `asset_refs` (bảng 0017 thuộc `desktop/02-assets`, không có trong base của branch này); khi
-  0017 merge, wave sau có thể ghi pin thật.
-- `renderStatus`/`editStatus` là cột persist nhưng branch này không bao giờ set `rendering/editing`
-  (không có engine) — mặc định `idle`.
-- Project không có lệnh delete/update trên surface V1 (không có trong 18 lệnh frozen).
-- Fixture `delegation_persistence.rs` phải sửa cùng migration (kỳ vọng đúng danh sách version đã áp).
-- `runtime/wind-runtime/src/control/handler.rs` vượt 1000 LOC nếu thêm arm mà không tách test →
-  chuyển test sang `handler/tests.rs` (thao tác cơ học, pattern đã có ở branch 02).
-- `migration.rs` từ 997 lên 1006 LOC khi đăng ký 0018 → ghi debt entry với baseline đo thật; lần
-  thêm migration tới phải tách registry thay vì nâng baseline.
-- `wiring_debt` của `wind-desktop-app` được refresh 3952 → 4658 (số đo thật của gate); entry vẫn là
-  "ENTRY POINT, not debt".
-- Trạng thái đỏ pre-existing trong worktree này, đối chứng theo ghi chú của branch 02 ở cùng base,
-  KHÔNG do branch: `delegation_join_production` (7/7 đỏ, cần plugin `wind-blender-plugin.exe` +
-  sidecar `.sha256` cạnh test exe). Chạy `cargo test -p wind-runtime --locked` sẽ thấy suite này đỏ
-  sau ~8 phút timeout; mọi suite khác xanh.
-
-## Trạng thái 18 lệnh (REAL/PARTIAL)
+## Trạng thái lệnh
 
 | Lệnh | Trạng thái | Backend |
 |---|---|---|
-| `film_projects_list` | REAL | `studio.rs:list_projects` (0 tham số) |
-| `film_project_create` | REAL | `studio.rs:create_project` (seed 14 stage, 1 transaction) |
-| `film_project_get` | REAL | `studio.rs:project` |
-| `film_pipeline_get` | REAL | `studio.rs:pipeline` |
-| `film_pipeline_update` | REAL | `pipeline.rs:apply_operation` + `studio.rs:update_pipeline` (đủ 7 kind, persist) |
-| `film_stage_get` | REAL | `studio.rs:stage` (`logs` rỗng trung thực) |
-| `film_story_get` / `film_story_save` | REAL | `studio.rs:story`/`save_story` (bảng `film_documents`) |
-| `film_script_get` / `film_script_save` | REAL | `studio.rs:script`/`save_script` |
-| `film_storyboard_list` | REAL | `studio.rs:storyboard` |
-| `film_characters_list` | REAL | `studio.rs:characters` |
-| `film_scenes_list` | REAL | `studio.rs:scenes` (shot count derive) |
-| `film_shots_list` | REAL | `studio.rs:shots` (filter `sceneId`) |
-| `film_shooting_get` | PARTIAL | `studio.rs:shooting` — DB structures thật, engine `unavailable`, queue/takes rỗng + message nêu `desktop/11-film-unreal` |
-| `film_edit_get` | PARTIAL | `studio.rs:edit` — engine `unavailable`, timeline rỗng + message nêu `desktop/12-film-davinci` |
-| `film_review_get` | REAL | `studio.rs:review` (derive từ review columns đã persist) |
-| `film_artifacts_list` | REAL | `studio.rs:artifacts` (filter `stageId`) |
+| `film_edit_get` | REAL | `studio.rs:496` + `studio.rs:575` (durable rows + `edit.rs:163` probe) |
+| `film_edit_submit` | REAL (một phần render) | `studio.rs:510` → `edit.rs:243` lane run; persistence `edit_store.rs` |
+| 18 lệnh 03 | giữ nguyên | xem 03 TASK.md |
 
-Không còn mock film nào trên production path: `app/bootstrap/mocks.ts` không import film;
-`src/test/mocks.ts` là nơi duy nhất gọi `registerFilmTestMocks()`.
+## Lane dispatch (evidence)
+
+- Chọn làn: `edit.rs:163` `probe_lanes` — scripting khi `discover() == Found` **và**
+  `is_app_running()` **và** `probe_edition() == ScriptingAvailable` (`edit.rs:185`); nếu không,
+  `edit.rs:205` `bridge_or_handoff`: `read_arm_state().port` → in-app, còn lại → handoff; Absent/
+  Locked → unavailable (`edit.rs:165-182`).
+- Thực thi làn: `edit.rs:243` — luôn ghi EDL + verify (`edit.rs:317`), scripting chạy Lua
+  `ImportTimelineFromFile` qua `ProcessScriptRunner` với marker `WIND_RESOLVE_IMPORT=1`
+  (`edit.rs:521`), in-app gọi `BridgeClient` op `timeline_import`, handoff trả đường dẫn file.
+- Fallback: `studio.rs:532-537` — làn ưu tiên lỗi thì thử handoff; job ghi làn nào thực sự chạy.
+- Vì sao host-side adapter (không plugin): xem mục “Quyết định dispatch shape”; cả ba làn đều là
+  thao tác in-process (spawn fuscript / socket loopback / ghi file), không cần RPC host gate.
 
 ## Kết quả gate (chạy thật, không commit)
 
 | Gate | Kết quả |
 |---|---|
-| `cargo check -p wind-desktop-app -p wind-runtime -p wind-host -p wind-platform -p wind-adapters --locked` | PASS |
-| `cargo test -p wind-adapters --test film_core --locked -- --test-threads=1` | PASS — 10/10 |
-| `cargo test -p wind-adapters --test delegation_persistence --test p3_caller_provenance_store` | PASS — 15 + 7 |
-| `cargo test -p wind-platform --test migrations` | PASS — 7/7 |
-| `cargo test -p wind-protocol --locked` | PASS — 4/4 |
-| `cargo test -p wind-runtime --test film_control` | PASS — 3/3 |
-| `cargo test -p wind-runtime --locked` (không gate) | 71/71 unit + các suite khác PASS; `delegation_join_production` 7/7 đỏ pre-existing (xem Known limitations) |
-| `cargo test -p wind-desktop-app --locked -- --test-threads=1` | PASS — 29 unit + p01 1/1 + p04 5/5 (+1 ignored) + `ui_contract` 5/5 |
+| `cargo check -p wind-desktop-app -p wind-runtime -p wind-host -p wind-platform -p wind-adapters -p wind-integration-resolve --locked` | PASS |
+| `cargo test -p wind-integration-resolve --locked -- --test-threads=1` | PASS — 45 unit + 4 live_smoke |
+| `cargo test -p wind-adapters --test film_edit --test film_core --locked -- --test-threads=1` | PASS — 10 + 10 |
+| `cargo test -p wind-adapters --test delegation_persistence --test p3_caller_provenance_store --locked` | PASS — 15 + 7 |
+| `cargo test -p wind-platform --locked -- --test-threads=1` | PASS — 92 + các suite khác |
+| `cargo test -p wind-protocol --locked` | PASS |
+| `cargo test -p wind-runtime --test film_control --locked` | PASS — 5/5 |
+| `cargo test -p wind-desktop-app --locked -- --test-threads=1` | PASS — 29 unit + p01 1/1 + p04 5/5 (+1 ignored) + ui_contract 5/5 |
 | `cargo test -p wind-architecture-tests --locked --no-fail-fast -- --test-threads=1` | PASS — 19/19 |
 | `python scripts/generate-capability-catalog.py --check` | PASS — 20 capabilities |
-| `cargo run -p wind-cli -- schema generate` + `schema check --dir schemas` | PASS — 7 artifacts |
-| `npx vitest run` | PASS — 12 files / 112 tests |
-| `npm run typecheck` | PASS |
+| `python scripts/check-capability-coverage.py` | PASS — 38 members, unknown 4 (baseline-exempt) |
+| `wind schema generate` + `schema check --dir schemas` | PASS — 7 artifacts |
+| `npx vitest run` | PASS — 12 files / 114 tests |
+| `npm run typecheck` / `npm run lint` | PASS |
+
+Ghi chú: `wind schema generate` ghi lại hai file `apps/desktop-app/gen/schemas/*.json` chỉ khác
+CRLF; đã `git checkout` để working tree không nhiễu (nội dung không đổi).
+
+## Known limitations (bổ sung)
+
+- Chưa có Resolve thật trong test: scripting lane (Lua import) và in-app lane (bridge) chỉ được
+  test qua fixture; phần chạy thật viết theo API đã đo trong crate, fail-closed bằng marker.
+  Handoff lane là làn duy nhất được test end-to-end bằng file thật.
+- V1 chưa render cut: `renderJob.outputLocation` trỏ tới EDL/timeline import, không phải file
+  render; render thuộc một job sau (AddRenderJob có trong bridge nhưng chưa nối).
+- transitions/subtitles/color chưa có producer trong V1 (schema + read path thật, writer đến từ
+  colorist/subtitle producer sau); test seed trực tiếp để chứng minh read path.
+- `shots`/`scenes` không có lệnh ghi trong V1 (03 read-only); timeline thật cần producer 11 ghi
+  `shots.render_url`.
+- Probe `film_edit_get` có thể spawn `fuscript` (bounded 15s) khi Resolve đang chạy; không cache
+  trong V1.
+- Migration registry tách submodule là thay đổi mechanical; các test kỳ vọng version head phải
+  cập nhật 18 → 19 (delegation_persistence, p3_caller_provenance_store).

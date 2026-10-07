@@ -9,8 +9,10 @@
 //!
 //! Reads derive instead of duplicating: `currentStage`, `progressPct`, scene
 //! shot counts and the review view are computed from the tables, never stored
-//! a second time. Nothing here fabricates a render: `shooting` and `edit` say
-//! "unavailable" and name the branch that owns the engine.
+//! a second time. Nothing here fabricates a render: `shooting` stays an honest
+//! "unavailable" view until desktop/11-film-unreal, and `edit` serves durable
+//! Edit-stage state plus the measured DaVinci Resolve lane probe
+//! (desktop/12-film-davinci).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,6 +21,10 @@ use std::sync::Arc;
 use wind_kernel::{Clock, Timestamp};
 use wind_platform::database::Storage;
 
+use super::edit::{
+    build_edit_submission, EditBackend, EditLane, EditProbe, ResolveBackend,
+};
+use super::edit_store::{EditJobRow, EditRepository};
 use super::error::FilmError;
 use super::pipeline::{apply_operation, PipelineOperation};
 use super::repository::{
@@ -26,9 +32,10 @@ use super::repository::{
 };
 use super::views::{
     json, parse_json, project_summary, CharacterView, EditView, FilmProjectSummaryView,
-    FilmProjectView, PipelineStageView, ReviewItemView, ReviewView, ReviewerView, SceneView,
-    ScriptDocView, ShootingView, ShotView, StageAgentView, StageArtifactView, StageDetailView,
-    StoryboardPanelView, StoryDocView,
+    FilmProjectView, PipelineStageView, RenderJobView, ReviewItemView, ReviewView, ReviewerView,
+    SceneView, ScriptDocView, ShootingView, ShotView, StageAgentView, StageArtifactView,
+    StageDetailView, StoryboardPanelView, StoryDocView, SubtitleTrackView, TimelineTrackView,
+    TransitionView,
 };
 
 /// The default 14-stage pipeline seeded with every new film (`wind_agent_v1.md`
@@ -57,9 +64,6 @@ pub const SCRIPT_DOC: &str = "script";
 const UNREAL_MESSAGE: &str = "Unreal render engine is not wired yet: desktop/11-film-unreal owns the \
                               shooting backend. Shot and camera data below are persisted project \
                               rows; no render has been produced.";
-const DAVINCI_MESSAGE: &str = "DaVinci Resolve editing is not wired yet: desktop/12-film-davinci \
-                               owns the edit backend. There is no timeline or render job until \
-                               that branch lands.";
 /// The Director operation has no agent identity on the wire (`PipelineOperation`
 /// only carries the note), so every revision is attributed to the product's
 /// orchestrator until desktop/08-film-director persists a real actor.
@@ -78,6 +82,9 @@ pub struct FilmStudio {
     storage: Arc<Storage>,
     clock: Arc<dyn Clock>,
     counter: AtomicU64,
+    /// The Edit-stage lane runner (desktop/12-film-davinci). Production uses the
+    /// real Resolve probe/lanes; tests inject a deterministic fixture.
+    editor: Arc<dyn EditBackend>,
 }
 
 impl FilmStudio {
@@ -86,7 +93,17 @@ impl FilmStudio {
             storage,
             clock,
             counter: AtomicU64::new(0),
+            editor: Arc::new(ResolveBackend::default()),
         }
+    }
+
+    /// Compose with a different edit backend. This is the one part of the film
+    /// surface whose real implementation probes the machine (Resolve install,
+    /// edition gate), so tests inject a fixture instead of depending on what is
+    /// installed.
+    pub fn with_edit_backend(mut self, editor: Arc<dyn EditBackend>) -> Self {
+        self.editor = editor;
+        self
     }
 
     /* ------------------------------------------------------------ project -- */
@@ -471,17 +488,138 @@ impl FilmStudio {
         })
     }
 
+    /// The Edit surface: durable jobs/transitions/subtitles/color plus the
+    /// live tool probe. Nothing is fabricated: an empty timeline means no job
+    /// was submitted, and `tool_status`/`tool_message` come from the measured
+    /// lane probe (desktop/12-film-davinci owns the lane selection; the old
+    /// hardcoded "unavailable until 12 lands" message is gone).
     pub fn edit(&self, film_id: &str) -> Result<EditView, FilmError> {
         self.require_film(film_id)?;
+        let probe = self.editor.probe();
+        self.edit_view(film_id, &probe)
+    }
+
+    /// Submit the film's cut through the selected Resolve lane.
+    ///
+    /// The timeline is built from the film's own rows (every shot with a
+    /// rendered take, scene-then-shot order). The probed lane runs first; a
+    /// non-handoff lane that fails falls back to the EDL handoff, which needs
+    /// no API and always takes the work. The job — lane, state, submitted
+    /// timeline, output — is persisted before returning. A machine without
+    /// Resolve is refused with `Unavailable` and no job is written.
+    pub fn submit(&self, film_id: &str) -> Result<EditView, FilmError> {
+        let film = self.require_film(film_id)?;
+        let probe = self.editor.probe();
+        let Some(preferred) = probe.lane else {
+            return Err(FilmError::Unavailable(probe.message.clone().unwrap_or_else(
+                || "no usable DaVinci Resolve lane on this machine".to_string(),
+            )));
+        };
+
+        let id = film_id.to_string();
+        let (scenes, shots) = self.storage.read(move |conn| {
+            Ok((
+                FilmRepository.list_scenes(conn, &id)?,
+                FilmRepository.list_shots(conn, &id, None)?,
+            ))
+        })?;
+        let job_id = self.next_id("edit");
+        let submission =
+            build_edit_submission(film_id, &film.title, &job_id, &scenes, &shots)?;
+        let now = self.clock.now();
+        let timeline_json = json(&submission.timeline);
+
+        let mut attempts = vec![preferred];
+        if preferred != EditLane::Handoff {
+            attempts.push(EditLane::Handoff);
+        }
+        let mut last_error: Option<FilmError> = None;
+        for lane in attempts {
+            match self.editor.run(lane, &submission) {
+                Ok(outcome) => {
+                    let row = EditJobRow {
+                        job_id: job_id.clone(),
+                        film_id: film_id.to_string(),
+                        lane: lane.as_str().to_string(),
+                        state: "done".to_string(),
+                        timeline_json: timeline_json.clone(),
+                        output_location: outcome.output_location,
+                        message: outcome.message,
+                        created_at: now,
+                    };
+                    self.storage.commit(move |tx| EditRepository.insert_job(tx, &row))?;
+                    return self.edit_view(film_id, &probe);
+                }
+                Err(error) => last_error = Some(error),
+            }
+        }
+
+        let error = last_error.unwrap_or_else(|| {
+            FilmError::Unavailable("no edit lane could take the submission".to_string())
+        });
+        let row = EditJobRow {
+            job_id,
+            film_id: film_id.to_string(),
+            lane: preferred.as_str().to_string(),
+            state: "failed".to_string(),
+            timeline_json,
+            output_location: None,
+            message: Some(error.to_string()),
+            created_at: now,
+        };
+        self.storage.commit(move |tx| EditRepository.insert_job(tx, &row))?;
+        Err(error)
+    }
+
+    /// Read the durable edit rows and project them against a probe verdict.
+    fn edit_view(&self, film_id: &str, probe: &EditProbe) -> Result<EditView, FilmError> {
+        let id = film_id.to_string();
+        let (jobs, transitions, subtitles, color) = self.storage.read(move |conn| {
+            Ok((
+                EditRepository.list_jobs(conn, &id)?,
+                EditRepository.list_transitions(conn, &id)?,
+                EditRepository.list_subtitles(conn, &id)?,
+                EditRepository.get_color(conn, &id)?,
+            ))
+        })?;
+        let latest = jobs.last();
+        let timeline: Vec<TimelineTrackView> = match latest {
+            Some(job) => parse_json(&job.timeline_json, "film_edit_jobs.timeline_json")?,
+            None => Vec::new(),
+        };
         Ok(EditView {
             tool: "davinci".to_string(),
-            tool_status: "unavailable".to_string(),
-            tool_message: Some(DAVINCI_MESSAGE.to_string()),
-            timeline: Vec::new(),
-            transitions: Vec::new(),
-            color_status: "not_started".to_string(),
-            subtitles: Vec::new(),
-            render_job: None,
+            tool_status: probe.status.to_string(),
+            tool_message: probe.message.clone(),
+            timeline,
+            transitions: transitions
+                .iter()
+                .map(|row| TransitionView {
+                    id: row.transition_id.clone(),
+                    label: row.label.clone(),
+                    at_sec: row.at_sec,
+                })
+                .collect(),
+            color_status: color
+                .as_ref()
+                .map(|row| row.status.clone())
+                .unwrap_or_else(|| "not_started".to_string()),
+            subtitles: subtitles
+                .iter()
+                .map(|row| SubtitleTrackView {
+                    id: row.track_id.clone(),
+                    language: row.language.clone(),
+                    lines: row.lines,
+                    done: row.done,
+                })
+                .collect(),
+            render_job: latest.map(|job| RenderJobView {
+                state: job.state.clone(),
+                // A completed lane is the whole job V1 has; a failed one has no
+                // measured progress to report, and reporting 0 is honest there.
+                progress_pct: if job.state == "done" { 100 } else { 0 },
+                output_location: job.output_location.clone(),
+            }),
         })
     }
 

@@ -282,6 +282,10 @@ const POLICIES: &[Policy] = &[
             "wind-tooling",
             "wind-workspace",
             "wind-integration-meshy",
+            // desktop/12-film-davinci: the host-side Edit-stage adapter drives
+            // the measured Resolve lanes (discovery/edition gate, in-app
+            // bridge, EDL/OTIO handoff) behind the `EditBackend` seam.
+            "wind-integration-resolve",
             // P03: the durable integration gate store implements the
             // `wind-integration-host` GateStore port (SQL stays in adapters).
             "wind-integration-host",
@@ -500,12 +504,16 @@ const POLICIES: &[Policy] = &[
         allowed_internal: &["wind-integration-sdk"],
         allowed_external: &[],
     },
-    // `wind-integration-resolve` had a policy here until 2026-10-04, when the
-    // crate left `[workspace].members`. Nothing reads it now: the dependency
-    // gate walks workspace members and looks each one up in this table, so an
-    // entry for a non-member is unreachable config. The source stays on disk
-    // under `features/film/resolve/`; re-admitting the crate means restoring
-    // both this entry and the member line.
+    Policy {
+        name: "wind-integration-resolve",
+        // desktop/12-film-davinci: DaVinci Resolve's measured three lanes —
+        // external scripting (edition-gated), the in-app Fusion script bridge
+        // and the ungated EDL/OTIO handoff. Domain + process mechanics only:
+        // std::process for fuscript, std::net for the bridge loopback socket,
+        // std::fs for interchange documents. No HTTP client, no SQLite.
+        allowed_internal: &["wind-integration-sdk", "wind-kernel"],
+        allowed_external: &[],
+    },
 ];
 
 /// With `cargo metadata --no-deps`, every package is a workspace member.

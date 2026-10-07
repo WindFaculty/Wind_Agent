@@ -38,6 +38,7 @@ members = [
     "features/research/wind-integration-research",
     "features/film/meshy/wind-integration-meshy",
     "features/film/blender/wind-integration-blender",
+    "features/film/resolve/wind-integration-resolve",
 ]
 
 [workspace.package]

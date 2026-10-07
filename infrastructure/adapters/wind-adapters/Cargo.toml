@@ -22,6 +22,7 @@ wind-workspace.workspace = true
 wind-integration-meshy.workspace = true
 wind-integration-host.workspace = true
 wind-integration-sdk.workspace = true
+wind-integration-resolve.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 thiserror.workspace = true

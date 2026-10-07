@@ -107,8 +107,10 @@ pub enum ControlMethod {
     FilmShotsList,
     /// Shooting surface. Honest `unavailable` until desktop/11-film-unreal.
     FilmShootingGet,
-    /// Edit surface. Honest `unavailable` until desktop/12-film-davinci.
+    /// Edit surface: durable jobs plus the measured DaVinci lane probe.
     FilmEditGet,
+    /// Submit the film's cut through the selected Resolve lane (desktop/12).
+    FilmEditSubmit,
     /// Review state derived from persisted stage review columns.
     FilmReviewGet,
     /// Declared stage artifacts of one film, optionally one stage.
@@ -116,7 +118,7 @@ pub enum ControlMethod {
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 48] = [
+    pub const ALL: [ControlMethod; 49] = [
         ControlMethod::Health,
         ControlMethod::MissionSubmit,
         ControlMethod::TaskCreate,
@@ -163,6 +165,7 @@ impl ControlMethod {
         ControlMethod::FilmShotsList,
         ControlMethod::FilmShootingGet,
         ControlMethod::FilmEditGet,
+        ControlMethod::FilmEditSubmit,
         ControlMethod::FilmReviewGet,
         ControlMethod::FilmArtifactsList,
     ];
@@ -215,6 +218,7 @@ impl ControlMethod {
             ControlMethod::FilmShotsList => "film_shots_list",
             ControlMethod::FilmShootingGet => "film_shooting_get",
             ControlMethod::FilmEditGet => "film_edit_get",
+            ControlMethod::FilmEditSubmit => "film_edit_submit",
             ControlMethod::FilmReviewGet => "film_review_get",
             ControlMethod::FilmArtifactsList => "film_artifacts_list",
         }
@@ -257,13 +261,15 @@ impl ControlMethod {
                 // request to the same fixpoint.
                 | ControlMethod::DelegationSubmit
                 // Film Studio writes durable rows: a project create seeds the
-                // pipeline, a pipeline update rewrites stages/artifacts, and a
-                // document save replaces a whole story/script. All four replay
-                // under an idempotency key; the other 14 film methods read.
+                // pipeline, a pipeline update rewrites stages/artifacts, a
+                // document save replaces a whole story/script, and an edit
+                // submit persists a job. All five replay under an idempotency
+                // key; the other 14 film methods read.
                 | ControlMethod::FilmProjectCreate
                 | ControlMethod::FilmPipelineUpdate
                 | ControlMethod::FilmStorySave
                 | ControlMethod::FilmScriptSave
+                | ControlMethod::FilmEditSubmit
         )
     }
 
@@ -306,6 +312,7 @@ impl ControlMethod {
             ControlMethod::FilmPipelineUpdate => &["film_id", "operation"],
             ControlMethod::FilmStorySave | ControlMethod::FilmScriptSave => &["film_id", "doc"],
             ControlMethod::FilmStageGet => &["film_id", "stage_id"],
+            ControlMethod::FilmEditSubmit => &["film_id"],
             ControlMethod::FilmProjectGet
             | ControlMethod::FilmPipelineGet
             | ControlMethod::FilmStoryGet

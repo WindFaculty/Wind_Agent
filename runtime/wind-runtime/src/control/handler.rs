@@ -26,7 +26,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use wind_adapters::film::FilmStudio;
+use wind_adapters::film::{EditBackend, FilmStudio};
 use wind_kernel::{ErrorCode, RuntimeError, SessionId, SystemClock};
 use wind_protocol::control::{
     ControlEvent, ControlMethod, ControlRequest, ControlResponse, EventTail, SnapshotWatermark,
@@ -156,6 +156,18 @@ impl RuntimeControl {
         control
     }
 
+    /// Compose with a different film edit backend.
+    ///
+    /// The Edit stage is the one film surface whose real implementation probes
+    /// the machine (Resolve install, edition gate, armed bridge), so tests
+    /// inject a deterministic fixture here instead of depending on what is
+    /// installed. Production never calls this: `new` installs the real
+    /// Resolve backend.
+    pub fn with_film_edit_backend(mut self, backend: Arc<dyn EditBackend>) -> Self {
+        self.films = self.films.with_edit_backend(backend);
+        self
+    }
+
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -283,6 +295,7 @@ impl RuntimeControl {
             | ControlMethod::FilmShotsList
             | ControlMethod::FilmShootingGet
             | ControlMethod::FilmEditGet
+            | ControlMethod::FilmEditSubmit
             | ControlMethod::FilmReviewGet
             | ControlMethod::FilmArtifactsList => {
                 crate::control::film::dispatch(&self.films, request)

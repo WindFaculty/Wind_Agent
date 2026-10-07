@@ -7,15 +7,25 @@
 //! enum: a custom stage needs no migration.
 //!
 //! `FilmStudio` is the transaction boundary and the projection layer; it never
-//! talks to a render engine. `shooting`/`edit` are honest "unavailable" views
-//! owned by desktop/11-film-unreal and desktop/12-film-davinci.
+//! talks to a render engine. `shooting` stays an honest "unavailable" view
+//! owned by desktop/11-film-unreal. `edit` serves durable Edit-stage state and
+//! runs the DaVinci Resolve lanes through `edit::EditBackend`
+//! (desktop/12-film-davinci): scripting preferred, in-app bridge next, EDL
+//! handoff as the ungated fallback.
 
+pub mod edit;
+pub mod edit_store;
 pub mod error;
 pub mod pipeline;
 pub mod repository;
 pub mod studio;
 pub mod views;
 
+pub use edit::{
+    build_edit_submission, default_output_root, EditBackend, EditClip, EditLane, EditOutcome,
+    EditProbe, EditSubmission, ResolveBackend,
+};
+pub use edit_store::{EditColorRow, EditJobRow, EditRepository, SubtitleRow, TransitionRow};
 pub use error::FilmError;
 pub use pipeline::{NewStageRequest, PipelineOperation};
 pub use repository::{

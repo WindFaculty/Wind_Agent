@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use serde_json::json;
 use wind_adapters::film::{
-    CharacterRow, CreateFilmRequest, FilmError, FilmRepository, FilmStudio, PanelRow,
-    PipelineOperation, SceneRow, ShotRow, DEFAULT_STAGES,
+    CharacterRow, CreateFilmRequest, EditBackend, EditLane, EditOutcome, EditProbe, FilmError,
+    FilmRepository, FilmStudio, PanelRow, PipelineOperation, SceneRow, ShotRow, DEFAULT_STAGES,
 };
 use wind_fixtures::FakeClock;
 use wind_kernel::Timestamp;
@@ -31,11 +31,34 @@ fn open() -> (tempfile::TempDir, Arc<Storage>) {
     (dir, storage)
 }
 
+/// A deterministic edit backend: this suite is about the 03 film core, so the
+/// Resolve probe must not depend on what is installed on the machine running
+/// the tests. Lane behaviour is covered in `film_edit.rs`.
+struct NoResolveEdit;
+
+impl EditBackend for NoResolveEdit {
+    fn probe(&self) -> EditProbe {
+        EditProbe {
+            status: "unavailable",
+            message: Some("fixture: no DaVinci Resolve installation found".to_string()),
+            lane: None,
+        }
+    }
+
+    fn run(
+        &self,
+        _lane: EditLane,
+        _submission: &wind_adapters::film::EditSubmission,
+    ) -> Result<EditOutcome, FilmError> {
+        Err(FilmError::Unavailable("fixture: no lane".to_string()))
+    }
+}
+
 fn open_studio(storage: &Arc<Storage>) -> FilmStudio {
     let clock = Arc::new(FakeClock::new(
         Timestamp::parse("2026-01-01T00:00:00Z").unwrap(),
     ));
-    FilmStudio::new(Arc::clone(storage), clock)
+    FilmStudio::new(Arc::clone(storage), clock).with_edit_backend(Arc::new(NoResolveEdit))
 }
 
 fn create(studio: &FilmStudio, title: &str) -> wind_adapters::film::FilmProjectView {
@@ -588,7 +611,7 @@ fn review_view_reflects_persisted_stage_review_state() {
 }
 
 #[test]
-fn shooting_and_edit_are_honest_unavailable_views() {
+fn shooting_is_unavailable_and_edit_probes_its_backend() {
     let (dir, storage) = open();
     let studio = open_studio(&storage);
     let film = create(&studio, "Orbital Tide");
@@ -605,16 +628,16 @@ fn shooting_and_edit_are_honest_unavailable_views() {
         "the message names the owning branch: {message}"
     );
 
+    // The Edit surface serves durable state and the probe verdict; with no job
+    // submitted and no Resolve lane, it is empty and unavailable — never a
+    // fabricated timeline.
     let edit = studio.edit(&id).unwrap();
     assert_eq!(edit.tool, "davinci");
     assert_eq!(edit.tool_status, "unavailable");
     assert!(edit.timeline.is_empty() && edit.transitions.is_empty() && edit.subtitles.is_empty());
     assert!(edit.render_job.is_none());
     let message = edit.tool_message.unwrap_or_default();
-    assert!(
-        message.contains("desktop/12-film-davinci"),
-        "the message names the owning branch: {message}"
-    );
+    assert!(message.contains("no DaVinci Resolve installation"), "{message}");
     drop(storage);
     drop(dir);
 }

@@ -306,7 +306,7 @@ pub struct ShootingView {
     pub takes: Vec<TakeView>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TimelineClipView {
     pub id: String,
@@ -316,7 +316,7 @@ pub struct TimelineClipView {
     pub shot_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TimelineTrackView {
     pub id: String,

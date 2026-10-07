@@ -196,6 +196,7 @@
         "features/desktop-control/wind-integration-desktop",
         "features/film/blender/wind-integration-blender",
         "features/film/meshy/wind-integration-meshy",
+        "features/film/resolve/wind-integration-resolve",
         "features/film/unity/wind-integration-unity",
         "features/film/unreal/wind-integration-unreal",
         "features/recording/wind-capture",
@@ -215,6 +216,7 @@
         "interaction_lease",
         "recording_state",
         "research_provenance",
+        "resolve_edit_lane",
         "segment_ledger",
         "unity_bridge_recovery",
         "unreal_bridge_recovery"
@@ -227,6 +229,7 @@
         "wind-integration-desktop",
         "wind-integration-meshy",
         "wind-integration-research",
+        "wind-integration-resolve",
         "wind-integration-unity",
         "wind-integration-unreal",
         "wind-integration-vscode"

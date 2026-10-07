@@ -73,6 +73,7 @@
         "film_shots_list",
         "film_shooting_get",
         "film_edit_get",
+        "film_edit_submit",
         "film_review_get",
         "film_artifacts_list"
       ],
@@ -103,7 +104,8 @@
         "film_project_create",
         "film_pipeline_update",
         "film_story_save",
-        "film_script_save"
+        "film_script_save",
+        "film_edit_submit"
       ]
     },
     "request": {

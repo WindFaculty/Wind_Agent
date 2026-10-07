@@ -15,6 +15,7 @@ crates = [
   "features/film/unreal/wind-integration-unreal",
   "features/film/blender/wind-integration-blender",
   "features/film/meshy/wind-integration-meshy",
+  "features/film/resolve/wind-integration-resolve",
 ]
 public_entrypoints = [
   "wind-integration-vscode",
@@ -26,6 +27,7 @@ public_entrypoints = [
   "wind-integration-unreal",
   "wind-integration-blender",
   "wind-integration-meshy",
+  "wind-integration-resolve",
 ]
 owned_tables = []
 owned_state_machines = [
@@ -33,6 +35,7 @@ owned_state_machines = [
   "interaction_lease",
   "recording_state",
   "research_provenance",
+  "resolve_edit_lane",
   "segment_ledger",
   "unity_bridge_recovery",
   "unreal_bridge_recovery",

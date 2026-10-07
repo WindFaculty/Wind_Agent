@@ -135,6 +135,7 @@ fn main() {
             film_shots_list,
             film_shooting_get,
             film_edit_get,
+            film_edit_submit,
             film_review_get,
             film_artifacts_list,
             // projects (V1)

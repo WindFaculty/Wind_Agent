@@ -142,6 +142,14 @@ pub fn film_edit_get(
 }
 
 #[tauri::command]
+pub fn film_edit_submit(
+    state: State<AppState>,
+    query: FilmIdQuery,
+) -> Result<serde_json::Value, String> {
+    state.with(|core| core.film_edit_submit(query))
+}
+
+#[tauri::command]
 pub fn film_review_get(
     state: State<AppState>,
     query: FilmIdQuery,

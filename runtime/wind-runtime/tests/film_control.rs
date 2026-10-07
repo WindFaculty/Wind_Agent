@@ -11,6 +11,9 @@ use std::time::Duration;
 
 use serde_json::json;
 use tempfile::TempDir;
+use wind_adapters::film::{
+    EditBackend, EditLane, EditOutcome, EditProbe, EditSubmission, FilmError,
+};
 use wind_fixtures::{DeterministicIds, FakeClock};
 use wind_kernel::{Clock, IdSource, PrincipalId};
 use wind_runtime::control::{
@@ -19,6 +22,45 @@ use wind_runtime::control::{
 use wind_runtime::{LoggingMode, RuntimeOptions, WindRuntime};
 
 type TestClient = ControlClient<LoopbackTransport<RuntimeControl>>;
+
+/// A deterministic Edit backend for the wire tests: the real probe reads the
+/// machine (Resolve install, edition gate), which no CI machine guarantees.
+struct NoResolveEdit;
+
+impl EditBackend for NoResolveEdit {
+    fn probe(&self) -> EditProbe {
+        EditProbe {
+            status: "unavailable",
+            message: Some("fixture: no DaVinci Resolve installation found".to_string()),
+            lane: None,
+        }
+    }
+
+    fn run(&self, _lane: EditLane, _submission: &EditSubmission) -> Result<EditOutcome, FilmError> {
+        Err(FilmError::Unavailable("fixture: no lane".to_string()))
+    }
+}
+
+/// An available handoff lane, so the submit dispatch is exercised end to end
+/// (the timeline itself is empty on a fresh film, which is the honest refusal).
+struct HandoffEdit;
+
+impl EditBackend for HandoffEdit {
+    fn probe(&self) -> EditProbe {
+        EditProbe {
+            status: "available",
+            message: Some("fixture: handoff lane is live".to_string()),
+            lane: Some(EditLane::Handoff),
+        }
+    }
+
+    fn run(&self, lane: EditLane, submission: &EditSubmission) -> Result<EditOutcome, FilmError> {
+        Ok(EditOutcome {
+            output_location: Some(format!("fixture://{}/{}", lane.as_str(), submission.job_id)),
+            message: None,
+        })
+    }
+}
 
 struct Harness {
     workspace: TempDir,
@@ -32,6 +74,10 @@ impl Harness {
     }
 
     fn client(&self) -> TestClient {
+        self.client_with(Arc::new(NoResolveEdit))
+    }
+
+    fn client_with(&self, edit_backend: Arc<dyn EditBackend>) -> TestClient {
         let mut options = RuntimeOptions::new(self.workspace.path());
         options.env = Some(BTreeMap::new());
         options.principal_id = Some(PrincipalId::new("prn_film").unwrap());
@@ -39,7 +85,8 @@ impl Harness {
         options.id_source = Some(Arc::new(DeterministicIds::new()) as Arc<dyn IdSource>);
         options.logging_mode = LoggingMode::External;
         let runtime = Arc::new(WindRuntime::open(options).expect("runtime opens"));
-        let control = RuntimeControl::new(runtime, self.workspace.path().to_path_buf(), 12);
+        let control = RuntimeControl::new(runtime, self.workspace.path().to_path_buf(), 12)
+            .with_film_edit_backend(edit_backend);
         ControlClient::new(LoopbackTransport::new(Arc::new(ControlServer::new(control))))
             .with_backoff(Backoff {
                 base: Duration::ZERO,
@@ -186,10 +233,11 @@ fn create_list_get_and_pipeline_round_trip_over_the_control_plane() {
     assert_eq!(edit["tool"], "davinci");
     assert_eq!(edit["toolStatus"], "unavailable");
     assert!(edit["timeline"].as_array().unwrap().is_empty());
+    assert!(edit["renderJob"].is_null());
     assert!(edit["toolMessage"]
         .as_str()
         .unwrap_or_default()
-        .contains("desktop/12-film-davinci"));
+        .contains("no DaVinci Resolve installation"));
 
     let review = client.film_review_get(&id).unwrap();
     assert_eq!(review["status"], "changes_requested");
@@ -267,4 +315,38 @@ fn malformed_film_requests_fail_closed() {
         .film_project_create("   ", None, None, None, "FILM-BAD-4")
         .unwrap_err();
     assert!(format!("{blank_title}").contains("title"), "{blank_title}");
+}
+
+
+#[test]
+fn film_edit_submit_is_mutating_and_refuses_without_a_lane() {
+    let harness = Harness::new();
+    let mut client = harness.client();
+    let id = harness.create(&mut client);
+
+    // The fixture probe measured no lane: a typed unavailable failure, and no
+    // job is written.
+    let failure = client.film_edit_submit(&id, "FILM-EDIT-1").unwrap_err();
+    assert!(
+        format!("{failure}").contains("no DaVinci Resolve installation"),
+        "{failure}"
+    );
+
+    // An unknown film stays NotFound, not Unavailable.
+    let missing = client
+        .film_edit_submit("film-nope", "FILM-EDIT-2")
+        .unwrap_err();
+    assert!(format!("{missing}").contains("not found"), "{missing}");
+}
+
+#[test]
+fn an_available_lane_refuses_a_cut_with_no_rendered_takes() {
+    let harness = Harness::new();
+    let mut client = harness.client_with(Arc::new(HandoffEdit));
+    let id = harness.create(&mut client);
+
+    // The command is registered and dispatchable; the film has no shots with
+    // media, so the submission is refused before any lane runs.
+    let failure = client.film_edit_submit(&id, "FILM-EDIT-1").unwrap_err();
+    assert!(format!("{failure}").contains("rendered takes"), "{failure}");
 }

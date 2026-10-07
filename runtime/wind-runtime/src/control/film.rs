@@ -37,6 +37,7 @@ pub(crate) fn dispatch(
         ControlMethod::FilmShotsList => shots_list(studio, request),
         ControlMethod::FilmShootingGet => shooting_get(studio, request),
         ControlMethod::FilmEditGet => edit_get(studio, request),
+        ControlMethod::FilmEditSubmit => edit_submit(studio, request),
         ControlMethod::FilmReviewGet => review_get(studio, request),
         ControlMethod::FilmArtifactsList => artifacts_list(studio, request),
         _ => Err(malformed(
@@ -214,6 +215,16 @@ fn edit_get(studio: &FilmStudio, request: &ControlRequest) -> Result<Value, Runt
     to_value(request, &view)
 }
 
+/// Submit the cut through the Resolve lane runner; response is the resulting
+/// `EditView` (the persisted job plus the live probe verdict).
+fn edit_submit(studio: &FilmStudio, request: &ControlRequest) -> Result<Value, RuntimeError> {
+    let film_id = required_string(request, "film_id")?;
+    let view = studio
+        .submit(&film_id)
+        .map_err(|failure| map_film(request, failure))?;
+    to_value(request, &view)
+}
+
 fn review_get(studio: &FilmStudio, request: &ControlRequest) -> Result<Value, RuntimeError> {
     let film_id = required_string(request, "film_id")?;
     let view = studio
@@ -294,6 +305,12 @@ fn map_film(request: &ControlRequest, failure: FilmError) -> RuntimeError {
             error(request, ErrorCode::NotFound, failure.to_string())
         }
         FilmError::Invalid(_) => error(request, ErrorCode::InvalidCommand, failure.to_string()),
+        // No usable Resolve lane is a capability fact, not bad input: the
+        // renderer shows the unavailable panel from `film_edit_get`.
+        FilmError::Unavailable(_) => {
+            error(request, ErrorCode::CapabilityUnsupported, failure.to_string())
+        }
+        FilmError::Edit(_) => error(request, ErrorCode::Internal, failure.to_string()),
         FilmError::Storage(storage) => {
             RuntimeError::new(storage.code(), storage.to_string(), request.request_id.as_str())
         }
