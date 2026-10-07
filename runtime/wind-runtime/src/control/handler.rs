@@ -238,6 +238,7 @@ impl RuntimeControl {
             ControlMethod::TaskSnapshot => self.task_snapshot(request),
             ControlMethod::TaskSubscribe => self.task_subscribe(request),
             ControlMethod::SettingsGet => self.settings_get(request),
+            ControlMethod::SettingsSet => self.settings_set(request),
             ControlMethod::GrantsGet => self.grants_get(request),
             ControlMethod::UsageGet => crate::control::usage::totals(&self.runtime, request),
             ControlMethod::CredentialPut => self.credential_put(request),
@@ -275,6 +276,7 @@ impl RuntimeControl {
             host_generation: self.generation,
             protocol_version: wind_protocol::control::CURRENT_CONTROL_PROTOCOL_VERSION,
             schema_version: wind_protocol::SCHEMA_VERSION,
+            version: env!("CARGO_PKG_VERSION").to_string(),
             task_count: tasks.len() as u64,
             emergency_stopped: self.emergency_stopped(),
             degraded: degraded_reason.is_some(),
@@ -636,18 +638,6 @@ impl RuntimeControl {
         to_value(request, &tail)
     }
 
-    fn settings_get(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
-        let _ = request;
-        let value = json!({
-            "effective": self.runtime.config().to_safe_json(),
-            "selected_model": self.runtime.models.selected_model(),
-            "router_backed": self.runtime.models.router_backed(),
-            "providers": self.runtime.models.providers_config().to_safe_json(),
-            "tool_policy": self.runtime.tools.policy_summary(),
-        });
-        Ok(value)
-    }
-
     fn grants_get(&self, request: &ControlRequest) -> Result<Value, RuntimeError> {
         let pending = self
             .runtime
@@ -894,6 +884,7 @@ impl ControlService for RuntimeControl {
 // `pub(crate)` so `control::usage` can reuse `map_app`/`to_value` instead of
 // growing this file past the 1000-LOC gate in `tests/architecture/file_size.rs`.
 pub(crate) mod request_support;
+mod settings;
 use request_support::*;
 
 #[cfg(test)]

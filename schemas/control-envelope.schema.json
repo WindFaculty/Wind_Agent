@@ -44,6 +44,7 @@
         "task_snapshot",
         "task_subscribe",
         "settings_get",
+        "settings_set",
         "grants_get",
         "usage_get",
         "credential_put",

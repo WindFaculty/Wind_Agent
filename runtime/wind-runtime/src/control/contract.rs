@@ -41,6 +41,11 @@ pub struct HealthView {
     pub host_generation: u64,
     pub protocol_version: u32,
     pub schema_version: u32,
+    /// Build version of the running host binary. Defaulted so an older host's
+    /// response stays readable; an empty string means "unknown" and must never
+    /// be presented as the client's own version.
+    #[serde(default)]
+    pub version: String,
     pub task_count: u64,
     pub emergency_stopped: bool,
     /// P02: true when a recovery or terminal-commit failure was recorded.

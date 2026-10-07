@@ -81,6 +81,7 @@ fn host_status_reports_the_health_contract_and_no_data_when_offline() {
         host_generation: 7,
         protocol_version: 1,
         schema_version: 3,
+        version: "0.1.0".to_string(),
         task_count: 2,
         emergency_stopped: false,
         degraded: true,

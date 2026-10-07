@@ -7,6 +7,7 @@ import { resetUiState } from "../../shared/state/uiStore";
 import { renderWithProviders } from "../../test/render";
 import { setupMockBackend, teardownMockBackend } from "../../test/mocks";
 import type { SettingsCatalog } from "../../shared/types/settings";
+import { registerSettingsTestMocks } from "./mocks/test-only";
 import { SettingsLayout } from "./pages/SettingsLayout";
 import { SettingsSectionPage } from "./pages/SettingsSectionPage";
 
@@ -26,6 +27,9 @@ async function storedValue(key: string): Promise<unknown> {
 
 beforeEach(() => {
   setupMockBackend();
+  // Settings is a real backend branch: app/bootstrap/mocks.ts no longer
+  // registers its handlers, so tests register the realistic fixtures here.
+  registerSettingsTestMocks();
   resetUiState();
 });
 
@@ -54,40 +58,42 @@ describe("SettingsLayout", () => {
 });
 
 describe("SettingsSectionPage", () => {
-  it("renders general descriptors with the audit metadata line and badges", async () => {
+  it("renders the general projection with its real metadata and reason", async () => {
     renderSection("general");
 
     expect(await screen.findByText("Language")).toBeInTheDocument();
-    expect(screen.getAllByText(/scope: app · source: app-json · owner: desktop shell/).length).toBeGreaterThan(0);
-    expect(screen.getByText("restart required")).toBeInTheDocument();
-    expect(screen.getByText("hot reload")).toBeInTheDocument();
+    expect(screen.getByText(/scope: app · source: runtime-state · owner: desktop shell/)).toBeInTheDocument();
+    expect(screen.getByText("not consumed")).toBeInTheDocument();
+    expect(screen.getByText(/no i18n layer/)).toBeInTheDocument();
+    // `runtime-state` values are read-only: no control is offered.
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 
   it("writes a changed value through settings_value_set and reflects it", async () => {
     const user = userEvent.setup();
-    renderSection("general");
+    renderSection("recording");
 
-    const select = await screen.findByLabelText("Language");
-    await user.selectOptions(select, "vi");
+    const select = await screen.findByLabelText("Recording profile");
+    await user.selectOptions(select, "720p30");
 
-    await waitFor(() => expect((screen.getByLabelText("Language") as HTMLSelectElement).value).toBe("vi"));
-    await waitFor(async () => expect(await storedValue("general.language")).toBe("vi"));
+    await waitFor(() => expect((screen.getByLabelText("Recording profile") as HTMLSelectElement).value).toBe("720p30"));
+    await waitFor(async () => expect(await storedValue("recording.profile")).toBe("720p30"));
   });
 
   it("resets a section to defaults after confirmation", async () => {
     const user = userEvent.setup();
-    renderSection("general");
+    renderSection("recording");
 
-    const select = await screen.findByLabelText("Language");
-    await user.selectOptions(select, "vi");
-    await waitFor(() => expect((screen.getByLabelText("Language") as HTMLSelectElement).value).toBe("vi"));
+    const select = await screen.findByLabelText("Recording profile");
+    await user.selectOptions(select, "720p30");
+    await waitFor(() => expect((screen.getByLabelText("Recording profile") as HTMLSelectElement).value).toBe("720p30"));
 
     await user.click(screen.getByRole("button", { name: "Reset section" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Reset" }));
 
-    await waitFor(() => expect((screen.getByLabelText("Language") as HTMLSelectElement).value).toBe("en"));
-    await waitFor(async () => expect(await storedValue("general.language")).toBe("en"));
+    await waitFor(() => expect((screen.getByLabelText("Recording profile") as HTMLSelectElement).value).toBe("1080p60"));
+    await waitFor(async () => expect(await storedValue("recording.profile")).toBe("1080p60"));
   });
 
   it("shows measured disk usage and storage roots", async () => {
@@ -95,22 +101,23 @@ describe("SettingsSectionPage", () => {
 
     expect(await screen.findByText("75% used")).toBeInTheDocument();
     const table = screen.getByRole("table");
-    expect(within(table).getByText("Runtime data")).toBeInTheDocument();
-    expect(within(table).getByText(String.raw`C:\Users\operator\AppData\Local\WindAgent\stable`)).toBeInTheDocument();
+    expect(within(table).getByText("Runtime data (host)")).toBeInTheDocument();
+    expect(within(table).getByText(String.raw`D:\code_ca_nhan\some-project\.wind`)).toBeInTheDocument();
+    // Roots the backend could not measure render "unknown", never 0.
     expect(within(table).getAllByText("unknown").length).toBeGreaterThanOrEqual(2);
   });
 
-  it("renders about versions, build digest and links", async () => {
+  it("renders about versions with nulls for what this process cannot know", async () => {
     renderSection("about");
 
-    expect(await screen.findByText("mock-build")).toBeInTheDocument();
-    expect(screen.getByText("Build digest")).toBeInTheDocument();
-    expect(screen.getAllByText("0.1.0").length).toBeGreaterThanOrEqual(3);
-    expect(screen.getByText("not installed")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Documentation/ })).toHaveAttribute(
-      "href",
-      "https://windagent.example/docs",
-    );
+    // Wait for the About card itself (the catalog also lists these rows).
+    expect(await screen.findAllByText("not installed")).toHaveLength(3);
+    expect(screen.getByText("unknown")).toBeInTheDocument();
+    expect(screen.getAllByText("test-build-digest").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("Build digest").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("0.1.0").length).toBeGreaterThanOrEqual(1);
+    // No product website exists; no link is invented.
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("flags settings the runtime does not consume", async () => {
@@ -118,7 +125,7 @@ describe("SettingsSectionPage", () => {
 
     expect(await screen.findByText("Budget ceiling")).toBeInTheDocument();
     expect(screen.getByText("not consumed")).toBeInTheDocument();
-    expect(screen.getByText(/never reads budget_usd/)).toBeInTheDocument();
+    expect(screen.getByText(/no runtime path enforces a USD ceiling/)).toBeInTheDocument();
   });
 
   it("wires appearance switches to global UI state", async () => {

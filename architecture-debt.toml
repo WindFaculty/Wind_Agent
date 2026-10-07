@@ -189,8 +189,8 @@ remove_by_phase = "P15"
 
 [[wiring_debt]]
 crate_name = "wind-desktop-app"
-loc = 3952
-reason = "ENTRY POINT, not debt. Binary crate; reachable as a process, not as a dependency."
+loc = 5690
+reason = "ENTRY POINT, not debt. Binary crate; reachable as a process, not as a dependency. loc re-measured 2026-10-07 (desktop/07-settings): the settings catalog, storage measurement and settings command module added ~1.7k LOC."
 remove_by_phase = "P15"
 
 [[wiring_debt]]
