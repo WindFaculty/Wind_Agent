@@ -12,12 +12,19 @@
 
 pub mod error;
 pub mod pipeline;
+pub mod render;
+pub mod render_repository;
 pub mod repository;
 pub mod studio;
 pub mod views;
 
 pub use error::FilmError;
 pub use pipeline::{NewStageRequest, PipelineOperation};
+pub use render::{
+    frame_count, parse_resolution, spec_from_shot, RenderEngineProbe, RenderEngineStatus,
+    RenderOutcome, ShotRenderSpec, UnwiredRenderEngine,
+};
+pub use render_repository::{RenderJobRow, RenderTakeRow};
 pub use repository::{
     ArtifactRow, CharacterRow, DocumentRow, FilmRepository, FilmRow, PanelRow, SceneRow, ShotRow,
     StageRow,

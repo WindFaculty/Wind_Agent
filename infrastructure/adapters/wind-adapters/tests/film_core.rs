@@ -11,7 +11,8 @@ use std::sync::Arc;
 use serde_json::json;
 use wind_adapters::film::{
     CharacterRow, CreateFilmRequest, FilmError, FilmRepository, FilmStudio, PanelRow,
-    PipelineOperation, SceneRow, ShotRow, DEFAULT_STAGES,
+    PipelineOperation, RenderEngineProbe, RenderEngineStatus, RenderOutcome, SceneRow, ShotRow,
+    DEFAULT_STAGES,
 };
 use wind_fixtures::FakeClock;
 use wind_kernel::Timestamp;
@@ -36,6 +37,94 @@ fn open_studio(storage: &Arc<Storage>) -> FilmStudio {
         Timestamp::parse("2026-01-01T00:00:00Z").unwrap(),
     ));
     FilmStudio::new(Arc::clone(storage), clock)
+}
+
+/// A probe whose answer the test chooses, so the render path never depends on
+/// what is installed on the machine running the suite.
+struct FixedEngine(RenderEngineStatus);
+
+impl RenderEngineProbe for FixedEngine {
+    fn probe(&self) -> RenderEngineStatus {
+        self.0.clone()
+    }
+}
+
+fn available_engine() -> RenderEngineStatus {
+    RenderEngineStatus::available("unreal 5.8.2 (fixture)", "C:/pilot/Film.uproject")
+}
+
+fn open_studio_with_engine(storage: &Arc<Storage>, engine: RenderEngineStatus) -> FilmStudio {
+    let clock = Arc::new(FakeClock::new(
+        Timestamp::parse("2026-01-01T00:00:00Z").unwrap(),
+    ));
+    FilmStudio::with_render_engine(Arc::clone(storage), clock, Arc::new(FixedEngine(engine)))
+}
+
+/// One scene + shot under a film, enough for the render path.
+fn seed_shot(
+    storage: &Arc<Storage>,
+    film_id: &str,
+    shot_id: &str,
+    duration_sec: f64,
+    fps: u32,
+    resolution: &str,
+) {
+    let now = Timestamp::parse("2026-01-01T00:00:00Z").unwrap();
+    let scene_id = format!("scene-{shot_id}");
+    let film = film_id.to_string();
+    let shot = shot_id.to_string();
+    let scene = scene_id.clone();
+    let resolution = resolution.to_string();
+    storage
+        .commit(move |tx| {
+            FilmRepository.insert_scene(
+                tx,
+                &SceneRow {
+                    scene_id: scene.clone(),
+                    film_id: film.clone(),
+                    position: 1,
+                    slug: "set".to_string(),
+                    title: "Set".to_string(),
+                    description: String::new(),
+                    location: "INT. STAGE".to_string(),
+                    time_of_day: "NIGHT".to_string(),
+                    status: "ready".to_string(),
+                    asset_ids_json: "[]".to_string(),
+                    thumbnail_url: None,
+                    created_at: now,
+                    updated_at: now,
+                },
+            )?;
+            FilmRepository.insert_shot(
+                tx,
+                &ShotRow {
+                    shot_id: shot,
+                    film_id: film,
+                    scene_id: scene,
+                    position: 1,
+                    label: "Fixture shot".to_string(),
+                    description: String::new(),
+                    camera_move: "dolly".to_string(),
+                    lens_mm: 35,
+                    frame_rate: fps,
+                    resolution,
+                    angle: "eye level".to_string(),
+                    duration_sec,
+                    take_count: 0,
+                    selected_take: None,
+                    status: "planned".to_string(),
+                    render_url: None,
+                    preview_url: None,
+                    character_ids_json: "[]".to_string(),
+                    environment_asset_id: None,
+                    lighting_preset: None,
+                    created_at: now,
+                    updated_at: now,
+                },
+            )?;
+            Ok(())
+        })
+        .unwrap();
 }
 
 fn create(studio: &FilmStudio, title: &str) -> wind_adapters::film::FilmProjectView {
@@ -70,6 +159,10 @@ fn migration_creates_the_film_tables_and_a_fresh_studio_is_empty() {
         migration::migration(18).is_some(),
         "0018 must be embedded (0017 belongs to desktop/02-assets)"
     );
+    assert!(
+        migration::migration(19).is_some(),
+        "0019 must be embedded (render queue/takes, desktop/11-film-unreal)"
+    );
 
     let tables = storage
         .read(|conn| {
@@ -78,7 +171,8 @@ fn migration_creates_the_film_tables_and_a_fresh_studio_is_empty() {
                 .query_row(
                     "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN (
                        'film_projects', 'production_stages', 'stage_artifacts', 'scenes', 'shots',
-                       'characters', 'storyboard_panels', 'film_documents')",
+                       'characters', 'storyboard_panels', 'film_documents', 'render_jobs',
+                       'render_takes')",
                     [],
                     |row| row.get(0),
                 )
@@ -86,7 +180,7 @@ fn migration_creates_the_film_tables_and_a_fresh_studio_is_empty() {
             Ok(count)
         })
         .unwrap();
-    assert_eq!(tables, 8, "0018 must create the eight film tables");
+    assert_eq!(tables, 10, "0018 + 0019 must create the ten film tables");
 
     let studio = open_studio(&storage);
     assert!(studio.list_projects().unwrap().is_empty());
@@ -661,6 +755,129 @@ fn unknown_films_and_stages_fail_closed() {
         description: None,
     });
     assert!(matches!(blank_title, Err(FilmError::Invalid(_))));
+    drop(storage);
+    drop(dir);
+}
+
+#[test]
+fn a_render_is_a_durable_job_a_take_and_a_stage_artifact() {
+    let (dir, storage) = open();
+    let studio = open_studio_with_engine(&storage, available_engine());
+    let film = create(&studio, "Orbital Tide");
+    let id = film.summary.id.clone();
+    seed_shot(&storage, &id, "shot-001", 2.0, 24, "4096x2160");
+
+    // The spec is derived from the persisted shot row, not from the request.
+    let spec = studio.render_spec(&id, "shot-001").unwrap();
+    assert_eq!(spec.frame_start, 1);
+    assert_eq!(spec.frame_end, 48);
+    assert_eq!(spec.fps, 24);
+    assert_eq!((spec.width, spec.height), (4096, 2160));
+    assert_eq!(spec.revision, 1);
+
+    // Enqueue persists before any dispatch.
+    let job = studio.enqueue_render(&spec, Some("iop_k1")).unwrap();
+    let queued = studio.shooting(&id).unwrap();
+    assert_eq!(queued.engine_status, "available");
+    assert_eq!(queued.render_queue.len(), 1);
+    assert_eq!(queued.render_queue[0].state, "queued");
+    assert_eq!(queued.render_queue[0].label, "Fixture shot");
+    assert!(queued.takes.is_empty());
+
+    // Completion writes take + artifact + shot bookkeeping in one transaction.
+    let view = studio
+        .complete_render(
+            &job,
+            1,
+            RenderOutcome {
+                frames: 48,
+                location: "C:/renders/shot-001".to_string(),
+                size_bytes: Some(4096),
+                note: Some("rendered 48 frames".to_string()),
+            },
+        )
+        .unwrap();
+    assert_eq!(view.render_queue[0].state, "done");
+    assert_eq!(view.render_queue[0].progress_pct, 100);
+    assert_eq!(view.takes.len(), 1);
+    assert_eq!(view.takes[0].take, 1);
+    assert!(view.takes[0].ok);
+
+    let artifacts = studio.artifacts(&id, None).unwrap();
+    assert_eq!(artifacts.len(), 1);
+    assert_eq!(artifacts[0].kind, "render");
+    assert_eq!(artifacts[0].location, "C:/renders/shot-001");
+    assert_eq!(artifacts[0].version, 1);
+
+    let shots = studio.shots(&id, None).unwrap();
+    assert_eq!(shots[0].take_count, 1);
+    assert_eq!(shots[0].status, "rendered");
+    assert_eq!(shots[0].render_url.as_deref(), Some("C:/renders/shot-001"));
+
+    // Durable: a fresh studio on the same storage reads the same state, and the
+    // next render becomes take 2.
+    let reopened = open_studio_with_engine(&storage, available_engine());
+    let reread = reopened.shooting(&id).unwrap();
+    assert_eq!(reread.takes.len(), 1);
+    let second = reopened.render_spec(&id, "shot-001").unwrap();
+    assert_eq!(second.revision, 2);
+    let second_job = reopened.enqueue_render(&second, Some("iop_k2")).unwrap();
+    let view = reopened
+        .complete_render(
+            &second_job,
+            2,
+            RenderOutcome {
+                frames: 48,
+                location: "C:/renders/shot-001-rev2".to_string(),
+                size_bytes: None,
+                note: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(view.takes.len(), 2);
+    assert_eq!(view.takes[1].take, 2);
+    drop(storage);
+    drop(dir);
+}
+
+#[test]
+fn a_failed_render_leaves_a_failed_job_and_no_take() {
+    let (dir, storage) = open();
+    let studio = open_studio_with_engine(&storage, available_engine());
+    let film = create(&studio, "Orbital Tide");
+    let id = film.summary.id.clone();
+    seed_shot(&storage, &id, "shot-001", 1.0, 24, "1920x1080");
+
+    let spec = studio.render_spec(&id, "shot-001").unwrap();
+    let job = studio.enqueue_render(&spec, None).unwrap();
+    studio.fail_render(&job, "plugin refused: no editor").unwrap();
+
+    let view = studio.shooting(&id).unwrap();
+    assert_eq!(view.render_queue.len(), 1);
+    assert_eq!(view.render_queue[0].state, "failed");
+    assert!(view.takes.is_empty());
+    assert!(studio.artifacts(&id, None).unwrap().is_empty());
+    // The shot keeps its pre-render state: a failure produced no take.
+    assert_eq!(studio.shots(&id, None).unwrap()[0].status, "planned");
+    drop(storage);
+    drop(dir);
+}
+
+#[test]
+fn render_specs_fail_closed_for_unknown_shots_and_foreign_films() {
+    let (dir, storage) = open();
+    let studio = open_studio_with_engine(&storage, available_engine());
+    let film = create(&studio, "Orbital Tide");
+    let id = film.summary.id.clone();
+
+    assert!(matches!(
+        studio.render_spec(&id, "shot-nope"),
+        Err(FilmError::NotFound(_))
+    ));
+    assert!(matches!(
+        studio.render_spec("film-nope", "shot-001"),
+        Err(FilmError::NotFound(_))
+    ));
     drop(storage);
     drop(dir);
 }

@@ -1636,17 +1636,18 @@ fn the_attempt_reason_upgrades_an_existing_database_and_round_trips() {
         .unwrap();
 
     let applied = migration::migrate(&mut connection, None).unwrap();
-    // 0014 (turn cancel request), 0015 (router attempt facts) and 0016 (caller
-    // provenance on the attempt row) are additive and unrelated to this row, but
-    // a 0012 database now takes all four on upgrade. 0018 (Film Studio core) is
-    // carried by this branch; 0017 (asset library) belongs to desktop/02-assets
-    // and is not embedded here, so the allowlist has a deliberate gap at 17.
+    // 0014 (turn cancel request), 0015 (router attempt facts), 0016 (caller
+    // provenance on the attempt row) and 0019 (render queue, desktop/11) are
+    // additive and unrelated to this row, but a 0012 database now takes all of
+    // them on upgrade. 0018 (Film Studio core) is carried by this branch; 0017
+    // (asset library) belongs to desktop/02-assets and is not embedded here, so
+    // the allowlist has a deliberate gap at 17.
     assert_eq!(
         applied.iter().map(|m| m.version).collect::<Vec<_>>(),
-        vec![13, 14, 15, 16, 18],
+        vec![13, 14, 15, 16, 18, 19],
         "an existing 0012 database must take exactly the embedded 0013+ migrations, nothing else"
     );
-    assert_eq!(migration::current_version(&connection).unwrap(), 18);
+    assert_eq!(migration::current_version(&connection).unwrap(), 19);
 
     // The row survived, and its reason reads NULL. NULL means "no reason was
     // recorded" -- the state pair is the whole account, exactly as in 0011. It

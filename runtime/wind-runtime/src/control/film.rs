@@ -1,23 +1,36 @@
-//! Film Studio control handlers (`film_*`, desktop/03-film-core).
+//! Film Studio control handlers (`film_*`, desktop/03-film-core +
+//! desktop/11-film-unreal).
 //!
-//! The 18 methods map onto `FilmStudio`; this module owns only wire decoding
-//! and typed error mapping. Persistence and pipeline semantics live in
+//! The methods map onto `FilmStudio`; this module owns only wire decoding and
+//! typed error mapping. Persistence and pipeline semantics live in
 //! `wind_adapters::film`.
+//!
+//! `film_shooting_render` is the one method that leaves the studio: it checks
+//! the engine probe, persists the enqueue record, and then runs
+//! `unreal.render_shot` through the same `dispatch_tool` machinery
+//! `integration_dispatch` uses — never a second side channel.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use wind_kernel::{ErrorCode, RuntimeError};
 use wind_protocol::control::{ControlMethod, ControlRequest};
 
 use crate::control::contract::{error, malformed};
 use crate::control::handler::request_support::to_value;
+use crate::control::integration::dispatch_tool;
+use crate::WindRuntime;
 use wind_adapters::film::{
-    CreateFilmRequest, FilmError, FilmStudio, PipelineOperation, ScriptDocView, StoryDocView,
+    CreateFilmRequest, FilmError, FilmStudio, PipelineOperation, RenderOutcome, ScriptDocView,
+    StoryDocView,
 };
+use wind_integration_unreal::UNREAL_RENDER_TOOL_NAME;
 
 /// Route one `film_*` request. The caller guarantees the method belongs to this
 /// namespace.
 pub(crate) fn dispatch(
+    runtime: &WindRuntime,
     studio: &FilmStudio,
+    workspace_root: &std::path::Path,
+    generation: u64,
     request: &ControlRequest,
 ) -> Result<Value, RuntimeError> {
     match request.method {
@@ -35,7 +48,10 @@ pub(crate) fn dispatch(
         ControlMethod::FilmCharactersList => characters_list(studio, request),
         ControlMethod::FilmScenesList => scenes_list(studio, request),
         ControlMethod::FilmShotsList => shots_list(studio, request),
-        ControlMethod::FilmShootingGet => shooting_get(studio, request),
+        ControlMethod::FilmShootingGet => shooting_get(runtime, studio, request),
+        ControlMethod::FilmShootingRender => {
+            shooting_render(runtime, studio, workspace_root, generation, request)
+        }
         ControlMethod::FilmEditGet => edit_get(studio, request),
         ControlMethod::FilmReviewGet => review_get(studio, request),
         ControlMethod::FilmArtifactsList => artifacts_list(studio, request),
@@ -198,12 +214,215 @@ fn shots_list(studio: &FilmStudio, request: &ControlRequest) -> Result<Value, Ru
     to_value(request, &shots)
 }
 
-fn shooting_get(studio: &FilmStudio, request: &ControlRequest) -> Result<Value, RuntimeError> {
+/// `film_shooting_get`: the studio's durable queue/takes plus the engine probe.
+/// When the probe says `available` but no launchable `unreal` plugin is
+/// configured, the view must not advertise a renderer the host cannot dispatch
+/// to — the capability's own detail becomes the message.
+fn shooting_get(
+    runtime: &WindRuntime,
+    studio: &FilmStudio,
+    request: &ControlRequest,
+) -> Result<Value, RuntimeError> {
     let film_id = required_string(request, "film_id")?;
-    let view = studio
+    let mut view = studio
         .shooting(&film_id)
         .map_err(|failure| map_film(request, failure))?;
+    if view.engine_status == "available" {
+        match runtime
+            .integrations
+            .capabilities()
+            .iter()
+            .find(|capability| capability.capability == "unreal")
+        {
+            Some(capability) if capability.state != "UNAVAILABLE" => {}
+            Some(capability) => {
+                view.engine_status = "unavailable".to_string();
+                view.engine_message = Some(format!(
+                    "the Unreal engine was found, but its integration plugin is unavailable: {}",
+                    capability.detail
+                ));
+            }
+            None => {
+                view.engine_status = "unavailable".to_string();
+                view.engine_message = Some(
+                    "the Unreal engine was found, but no `unreal` plugin is configured: add an \
+                     entry to config/integrations.toml and build `wind-unreal-plugin`"
+                        .to_string(),
+                );
+            }
+        }
+    }
     to_value(request, &view)
+}
+
+/// `film_shooting_render`: engine check (typed refusal before anything
+/// durable), durable enqueue, dispatch through the production gate, then a
+/// take + `stage_artifacts` row from the receipt. A dispatch failure marks the
+/// job failed and leaves the take log untouched.
+fn shooting_render(
+    runtime: &WindRuntime,
+    studio: &FilmStudio,
+    workspace_root: &std::path::Path,
+    generation: u64,
+    request: &ControlRequest,
+) -> Result<Value, RuntimeError> {
+    let film_id = required_string(request, "film_id")?;
+    let shot_id = required_string(request, "shot_id")?;
+
+    // The engine is the first gate: an unavailable engine must refuse before a
+    // job row is written, so a request on a machine without Unreal leaves no
+    // durable trace of a render that could never run.
+    let engine = studio.render_engine();
+    if !engine.is_available() {
+        return Err(error(
+            request,
+            ErrorCode::CapabilityUnsupported,
+            engine.message.unwrap_or_else(|| {
+                "the Unreal render engine is unavailable on this machine".to_string()
+            }),
+        ));
+    }
+    let project_path = engine.project_path.ok_or_else(|| {
+        error(
+            request,
+            ErrorCode::CapabilityUnsupported,
+            "the Unreal engine is available but no .uproject was resolved for this workspace",
+        )
+    })?;
+
+    let spec = studio
+        .render_spec(&film_id, &shot_id)
+        .map_err(|failure| map_film(request, failure))?;
+    let output_dir = render_output_dir(workspace_root, &film_id, &shot_id);
+    let token = idempotency_token(request);
+    let operation_id = format!("iop_{token}");
+    let attempt_id = format!("att_{token}");
+    let job_id = studio
+        .enqueue_render(&spec, Some(&operation_id))
+        .map_err(|failure| map_film(request, failure))?;
+
+    let arguments = json!({
+        "film_id": film_id,
+        "shot_id": shot_id,
+        "project_path": project_path,
+        "output_dir": output_dir,
+        "frame_start": spec.frame_start,
+        "frame_end": spec.frame_end,
+        "width": spec.width,
+        "height": spec.height,
+        "fps": spec.fps,
+        "format": spec.format,
+        "revision": spec.revision,
+    });
+    let view = dispatch_tool(
+        runtime,
+        request,
+        UNREAL_RENDER_TOOL_NAME.to_string(),
+        1,
+        arguments,
+        generation,
+        Some(film_id.clone()),
+        Some(operation_id),
+        Some(attempt_id),
+    );
+    match view {
+        Ok(receipt) => {
+            let outcome = match render_outcome(&receipt, &shot_id) {
+                Ok(outcome) => outcome,
+                Err(reason) => {
+                    let _ = studio.fail_render(&job_id, &reason);
+                    return Err(error(request, ErrorCode::Internal, reason));
+                }
+            };
+            let updated = studio
+                .complete_render(&job_id, spec.revision, outcome)
+                .map_err(|failure| map_film(request, failure))?;
+            to_value(request, &updated)
+        }
+        Err(failure) => {
+            // The job row stays as the durable record of the refused/failed
+            // attempt; the typed dispatch error travels back unchanged.
+            let _ = studio.fail_render(&job_id, &failure.to_string());
+            Err(failure)
+        }
+    }
+}
+
+/// The receipt of a completed `unreal.render_shot`: artifact location, frame
+/// count and byte size. A receipt without an artifact is a broken observation
+/// and must not be recorded as a take.
+fn render_outcome(receipt: &Value, shot_id: &str) -> Result<RenderOutcome, String> {
+    let location = receipt
+        .get("artifacts")
+        .and_then(Value::as_array)
+        .and_then(|artifacts| artifacts.first())
+        .and_then(|artifact| artifact.get("artifact_id"))
+        .and_then(Value::as_str)
+        .or_else(|| {
+            receipt
+                .pointer("/output/output_dir")
+                .and_then(Value::as_str)
+        })
+        .map(str::to_string)
+        .ok_or_else(|| format!("the render receipt for {shot_id} reported no artifact location"))?;
+    let frames = receipt
+        .pointer("/output/frames")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let size_bytes = receipt
+        .pointer("/output/bytes")
+        .and_then(Value::as_u64)
+        .map(|bytes| bytes as i64);
+    Ok(RenderOutcome {
+        frames: frames as u32,
+        location,
+        size_bytes,
+        note: Some(format!(
+            "rendered {frames} frames through Movie Render Queue"
+        )),
+    })
+}
+
+/// Where a shot's frames are written: a real, workspace-owned directory. It is
+/// deliberately NOT under `.wind` — the security policy marks that root
+/// sensitive and never writable (`wind-security/src/broker/file.rs:73`), so a
+/// render there would be denied before the plugin ran. The id components are
+/// reduced to `[A-Za-z0-9._-]` so a hostile id can never escape the root.
+fn render_output_dir(workspace_root: &std::path::Path, film_id: &str, shot_id: &str) -> String {
+    workspace_root
+        .join("renders")
+        .join("film")
+        .join(path_token(film_id))
+        .join(path_token(shot_id))
+        .display()
+        .to_string()
+}
+
+fn path_token(raw: &str) -> String {
+    let mut token = String::with_capacity(raw.len().min(64));
+    for ch in raw.chars().take(64) {
+        token.push(if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.') {
+            ch
+        } else {
+            '_'
+        });
+    }
+    if token.is_empty() {
+        "unknown".to_string()
+    } else {
+        token
+    }
+}
+
+/// The idempotency key reduced to a readable token for the operation/attempt
+/// ids the durable receipt carries. The handler already refuses a mutating
+/// request without a key; the request id is a defensive fallback only.
+fn idempotency_token(request: &ControlRequest) -> String {
+    let raw = match request.idempotency_key.as_ref() {
+        Some(key) => key.as_str().to_string(),
+        None => request.request_id.as_str().to_string(),
+    };
+    path_token(&raw)
 }
 
 fn edit_get(studio: &FilmStudio, request: &ControlRequest) -> Result<Value, RuntimeError> {

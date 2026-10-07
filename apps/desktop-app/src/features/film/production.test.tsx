@@ -5,6 +5,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makeTestQueryClient } from "../../test/render";
 import { setMockScene, setupMockBackend, teardownMockBackend } from "../../test/mocks";
+import { setFilmShootingAvailable } from "./mocks/production";
 import { filmRoutes } from "./routes";
 
 function renderFilm(route: string) {
@@ -72,19 +73,39 @@ describe("shots", () => {
 });
 
 describe("shooting", () => {
-  it("states UNREAL UNAVAILABLE and keeps actions disabled", async () => {
+  it("states UNREAL UNAVAILABLE and keeps render actions disabled", async () => {
     renderFilm("/film/shooting");
 
     expect(await screen.findByText("UNREAL UNAVAILABLE")).toBeInTheDocument();
-    expect(screen.getByText("Film workflow can continue until Shooting.")).toBeInTheDocument();
+    expect(screen.getAllByText("Film workflow can continue until Shooting.").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Render all" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Capture take" })).toBeDisabled();
-    expect(
-      screen.getAllByText("wired by desktop/10-film-recording / desktop/11-film-unreal").length,
-    ).toBeGreaterThan(0);
+
+    const queuedRow = screen.getByText("Walkway in ice fog").closest("tr");
+    expect(queuedRow).not.toBeNull();
+    expect(within(queuedRow as HTMLElement).getByRole("button", { name: "Render" })).toBeDisabled();
 
     expect(screen.getByText("62%")).toBeInTheDocument();
     expect(screen.getByText("character solver dropped Mika's rig")).toBeInTheDocument();
+  });
+
+  it("enables the render action when the engine is available and records the take", async () => {
+    const user = userEvent.setup();
+    setFilmShootingAvailable(true);
+    renderFilm("/film/shooting");
+
+    expect(await screen.findByText("available")).toBeInTheDocument();
+    expect(screen.queryByText("UNREAL UNAVAILABLE")).not.toBeInTheDocument();
+
+    const queuedRow = screen.getByText("Walkway in ice fog").closest("tr");
+    expect(queuedRow).not.toBeNull();
+    const renderButton = within(queuedRow as HTMLElement).getByRole("button", { name: "Render" });
+    expect(renderButton).toBeEnabled();
+
+    await user.click(renderButton);
+
+    expect(
+      await screen.findByText("rendered 48 frames through Movie Render Queue"),
+    ).toBeInTheDocument();
   });
 });
 

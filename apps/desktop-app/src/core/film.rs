@@ -35,6 +35,15 @@ pub struct ShotsQuery {
     pub scene_id: Option<String>,
 }
 
+/// One shot render request (desktop/11-film-unreal). The project path is
+/// resolved by the host's engine probe, never by the renderer.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenderShotQuery {
+    pub film_id: String,
+    pub shot_id: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtifactsQuery {
@@ -171,6 +180,19 @@ impl AppCore {
 
     pub fn film_shooting_get(&mut self, query: FilmIdQuery) -> Result<serde_json::Value, AppError> {
         self.film_call(|client| client.film_shooting_get(&query.film_id))
+    }
+
+    /// Enqueue and dispatch one shot render through the host integration
+    /// runtime. The idempotency key makes a replayed click return the recorded
+    /// outcome instead of rendering a second take.
+    pub fn film_shooting_render(
+        &mut self,
+        query: RenderShotQuery,
+    ) -> Result<serde_json::Value, AppError> {
+        let key = self.next_key("film-shooting-render");
+        self.film_call(|client| {
+            client.film_shooting_render(&query.film_id, &query.shot_id, &key)
+        })
     }
 
     pub fn film_edit_get(&mut self, query: FilmIdQuery) -> Result<serde_json::Value, AppError> {

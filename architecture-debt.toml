@@ -82,7 +82,7 @@ remove_by_phase = "P15"
 [[file_size_debt]]
 path = "infrastructure/platform/wind-platform/src/database/migration.rs"
 baseline_loc = 1006
-reason = "Migration registry: one canonical include_str! entry per released migration plus the checksum/ordering machinery. Registering 0018 (Film Studio core, desktop/03-film-core) took it from 997 to 1006, over the hard 1000 ceiling; 0017 (global asset library, desktop/02-assets) is not in this branch's base, so the registry has a deliberate gap at 17. The registry is additive by design; this entry is a ceiling, and the next migration must split the array into a submodule instead of raising it."
+reason = "Migration registry machinery. The 0018 registration took this file to 1006, over the hard 1000 ceiling, and desktop/03 recorded that the next migration must split the array out instead of raising the baseline. desktop/11-film-unreal did exactly that: the released-migration array now lives in `database/migrations.rs` (116 LOC) and this file re-exports it, dropping to 915 LOC. The baseline is kept as a ceiling; the entry can be removed once this file leaves the warn band."
 remove_by_phase = "P15"
 
 # ---------------------------------------------------------------------------
@@ -147,8 +147,8 @@ remove_by_phase = "P15"
 
 [[wiring_debt]]
 crate_name = "wind-integration-unreal"
-loc = 4428
-reason = "REAL DEBT. Unreal adapter; no member depends on it for production, so nothing can reach it at runtime. Wire it into the composition root or delete it."
+loc = 5351
+reason = "ENTRY POINT, not debt. desktop/11-film-unreal ships `wind-unreal-plugin` (a binary root) and `wind-runtime` depends on the crate for the Shooting engine probe, so it is reachable both as a process and as a library. The entry is kept because the gate records binary roots structurally; loc refreshed when the plugin binary, tool contract and render args landed."
 remove_by_phase = "P15"
 
 [[wiring_debt]]

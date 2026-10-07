@@ -337,8 +337,8 @@ mod settings_diagnostics;
 mod views;
 
 pub use film::{
-    ArtifactsQuery, CreateFilmRequest, FilmIdQuery, PipelineUpdateQuery, ScriptSaveQuery,
-    ShotsQuery, StageQuery, StorySaveQuery,
+    ArtifactsQuery, CreateFilmRequest, FilmIdQuery, PipelineUpdateQuery, RenderShotQuery,
+    ScriptSaveQuery, ShotsQuery, StageQuery, StorySaveQuery,
 };
 pub use router::{
     ProviderSettings, RouterConfig, RouterModelView, RouterProbeView, RouterProviderView,

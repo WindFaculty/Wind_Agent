@@ -11,6 +11,7 @@ pub mod fault;
 pub mod hash;
 pub mod integrity;
 pub mod migration;
+pub mod migrations;
 pub mod ownership;
 pub mod paths;
 pub mod reader;

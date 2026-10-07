@@ -93,9 +93,12 @@ impl RuntimeControl {
         };
         let cancels = Arc::new(ExecutionCancels::default());
         let missions = MissionService::new(Arc::clone(&runtime), Arc::clone(&cancels));
-        let films = FilmStudio::new(
+        let films = FilmStudio::with_render_engine(
             Arc::clone(&runtime.core.storage),
             Arc::new(SystemClock),
+            Arc::new(crate::control::render_engine::UnrealEngineProbe::new(
+                workspace_root.clone(),
+            )),
         );
         let control = Self {
             runtime,
@@ -158,6 +161,21 @@ impl RuntimeControl {
 
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// Replace the Shooting surface's engine probe (tests and alternate
+    /// compositions). The probe is constructed lazily, so the default real
+    /// probe costs nothing until a Shooting view is read.
+    pub fn with_render_engine(
+        mut self,
+        render_engine: Arc<dyn wind_adapters::film::RenderEngineProbe>,
+    ) -> Self {
+        self.films = FilmStudio::with_render_engine(
+            Arc::clone(&self.runtime.core.storage),
+            Arc::new(SystemClock),
+            render_engine,
+        );
+        self
     }
 
     pub fn workspace_root(&self) -> &std::path::Path {
@@ -281,11 +299,18 @@ impl RuntimeControl {
             | ControlMethod::FilmCharactersList
             | ControlMethod::FilmScenesList
             | ControlMethod::FilmShotsList
-            | ControlMethod::FilmShootingGet
+            |             ControlMethod::FilmShootingGet
+            | ControlMethod::FilmShootingRender
             | ControlMethod::FilmEditGet
             | ControlMethod::FilmReviewGet
             | ControlMethod::FilmArtifactsList => {
-                crate::control::film::dispatch(&self.films, request)
+                crate::control::film::dispatch(
+                    &self.runtime,
+                    &self.films,
+                    &self.workspace_root,
+                    self.generation,
+                    request,
+                )
             }
         }
     }
