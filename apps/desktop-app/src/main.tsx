@@ -1,17 +1,14 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
-// Moved verbatim from `ui/styles.css`. The class names did not change, so the
-// stylesheet and the JSX are still one contract -- but now the bundler can see
-// it, and a class added to a component without a rule is visible in review.
+import App from "./app/App";
+import { registerAllMocks } from "./app/bootstrap/mocks";
 import "./styles.css";
 
-const host = document.getElementById("root");
-if (!host) {
-  throw new Error('index.html is missing <div id="root">');
-}
+// Foundation runs on the mock backend. A backend branch wires a feature by
+// removing its mock handlers; the command then falls through to Tauri IPC.
+registerAllMocks();
 
-createRoot(host).render(
+createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
   </StrictMode>,

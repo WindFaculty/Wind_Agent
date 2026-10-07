@@ -79,12 +79,6 @@ baseline_loc = 983
 reason = "Cost ledger, reservations and the reclaim policy. Close to the 1000 ceiling; recorded so the next change splits the reclaim policy out instead of crossing it."
 remove_by_phase = "P15"
 
-[[file_size_debt]]
-path = "services/router/wind-router/src/state.rs"
-baseline_loc = 994
-reason = "Durable request registry and the paged startup recovery sweep. Six lines of headroom; recorded so the next change splits the recovery sweep out rather than crossing the ceiling."
-remove_by_phase = "P15"
-
 # ---------------------------------------------------------------------------
 # Module boundary debt (forbidden module names + within-crate layering).
 # Target naming (report §5.18/§27): no service.rs / manager.rs / helper.rs /

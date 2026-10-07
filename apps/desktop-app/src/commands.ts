@@ -1,42 +1,124 @@
 import type { CommandName } from "./bindings";
 
 /**
- * Commands the renderer actually invokes, in the order `main.rs:362-393`
- * registers them.
+ * The V1 command surface the renderer calls — one entry per command a feature
+ * actually issues through `shared/ipc/client.ts`.
  *
- * This list is not decorative. It is reconciled against the
+ * This list is not decorative. `tests/ui_contract.rs` reconciles it against the
  * `generate_handler!` block in `apps/desktop-app/src/main.rs` in **both**
- * directions by `every_renderer_command_is_registered` and
- * `every_registered_command_is_used_or_declared_unused` in
- * `tests/ui_contract.rs`, so this file cannot drift from the Rust surface
- * without a red test.
- *
- * `satisfies readonly CommandName[]` closes the third relation at compile
- * time: a name here that `CommandMap` in `bindings.ts` does not describe is a
- * type error, not a runtime `undefined` property read.
+ * directions, and `satisfies readonly CommandName[]` closes the third relation
+ * at compile time: a name missing from `CommandMap` is a type error, not a
+ * runtime `undefined` property read.
  */
 export const RENDERER_COMMANDS = [
   "app_status",
+  "agent_sessions_list",
+  "agent_session_create",
+  "agent_session_get",
+  "agent_session_delete",
+  "agent_messages_list",
+  "agent_message_send",
+  "agent_turn_cancel",
+  "agent_subagents_list",
+  "agent_subagent_get",
+  "agent_todos_list",
+  "agent_tools_list",
+  "agent_logs_list",
+  "agent_usage_get",
+  "agent_events_poll",
+  "assets_list",
+  "assets_get",
+  "assets_import",
+  "assets_update",
+  "assets_delete",
+  "assets_usage_get",
+  "assets_versions_list",
+  "film_projects_list",
+  "film_project_create",
+  "film_project_get",
+  "film_pipeline_get",
+  "film_pipeline_update",
+  "film_stage_get",
+  "film_story_get",
+  "film_story_save",
+  "film_script_get",
+  "film_script_save",
+  "film_storyboard_list",
+  "film_characters_list",
+  "film_scenes_list",
+  "film_shots_list",
+  "film_shooting_get",
+  "film_edit_get",
+  "film_review_get",
+  "film_artifacts_list",
+  "projects_outputs_list",
+  "projects_output_get",
+  "projects_open_folder",
+  "projects_export",
+  "router_dashboard_get",
+  "router_providers_list",
+  "router_provider_get",
+  "router_models_list",
+  "router_credentials_list",
+  "router_requests_list",
+  "router_request_get",
+  "router_health_get",
+  "router_provider_save",
+  "router_provider_remove",
+  "router_provider_select",
+  "router_provider_probe",
+  "router_credential_save",
+  "router_credential_delete",
+  "decision_status_get",
+  "decision_records_list",
+  "decision_logs_list",
+  "decision_metrics_get",
+  "decision_runtime_get",
+  "decision_runtime_load",
+  "decision_runtime_unload",
+  "decision_benchmarks_list",
+  "settings_catalog_get",
+  "settings_value_set",
+  "settings_reset_section",
+  "settings_storage_get",
+  "settings_updates_get",
+  "settings_about_get",
+] as const satisfies readonly CommandName[];
+
+/**
+ * The pre-V1 renderer surface, kept registered in Rust while the backend
+ * branches migrate their functionality to the V1 command names above.
+ *
+ * The old Setup/Mission/Tasks/Run panels are gone (Desktop V1 replaced them),
+ * so nothing in the renderer calls these; they are declared here so the
+ * contract test treats the leftover surface as a decision rather than an
+ * accident. When a V1 command is wired, the matching legacy entry here should
+ * be deleted together with its Rust arm in the same branch.
+ */
+export const UNUSED_COMMANDS = [
   "onboarding",
   "set_workspace",
   "set_budget",
   "set_model",
   "set_recording_profile",
-  "start_host",
-  "stop_host",
   "save_credential",
   "delete_credential",
   "set_privacy_mode",
   "write_provider_profile",
   "probe_dependencies",
+  "start_host",
+  "stop_host",
   "list_tasks",
+  "get_task",
   "complete_task",
   "accept_mission",
   "poll_operation",
   "cancel_operation",
+  "cancel_execution",
   "operation_for_task",
   "open_run",
   "poll_run",
+  "run_snapshot",
   "apply_control",
   "emergency_stop",
   "integration_status",
@@ -51,28 +133,4 @@ export const RENDERER_COMMANDS = [
   "router_save_credential",
   "router_delete_credential",
   "router_usage",
-] as const satisfies readonly CommandName[];
-
-/**
- * Commands `main.rs` registers that no page calls.
- *
- * All three are byte-for-byte duplicates of a sibling command rather than
- * distinct behaviour, which is why none of them has ever been needed:
- *
- * - `cancel_execution` (main.rs:223-231) — identical body to `cancel_operation`
- * - `run_snapshot` (main.rs:255-260) — identical body to `open_run`
- * - `get_task` (main.rs:196-200) — the `get_task` request; `poll_run` answers the
- *   same question as part of `RunPoll.task`
- *
- * Kept declared rather than deleted: removing a command changes the IPC
- * surface, and that decision belongs to the control-plane owners, not to a
- * renderer migration. Every one of them must stay listed here, because
- * `every_registered_command_is_used_or_declared_unused` fails on an
- * unrecognised leftover -- which is the whole point. A command added to
- * `main.rs` and never wired up stops passing silently.
- */
-export const UNUSED_COMMANDS = [
-  "cancel_execution",
-  "get_task",
-  "run_snapshot",
 ] as const satisfies readonly CommandName[];

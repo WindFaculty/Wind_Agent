@@ -29,6 +29,108 @@
 // Enumerations
 // ---------------------------------------------------------------------------
 
+/*
+ * V1 command surface types. Feature domain contracts live in `shared/types/`;
+ * this file only binds them to command names, because `tests/ui_contract.rs`
+ * reconciles `CommandMap`/`CommandArgs` against the Rust registry in both
+ * directions.
+ */
+import type {
+  AgentEventsPollQuery,
+  AgentMessagePage,
+  AgentMessagesQuery,
+  AgentSessionDetail,
+  AgentSessionGetQuery,
+  AgentSessionSummary,
+  AgentUsage,
+  CancelTurnQuery,
+  CreateSessionRequest,
+  LogEntry,
+  LogsQuery,
+  SendMessageRequest,
+  SessionIdQuery,
+  SubAgentDetail,
+  SubAgentNode,
+  SubAgentQuery,
+  TodoItem,
+  ToolInvocation,
+} from "./shared/types/agent";
+import type {
+  AssetByIdQuery,
+  AssetDetail,
+  AssetImportRequest,
+  AssetSummary,
+  AssetUpdateRequest,
+  AssetUsage,
+  AssetVersion,
+  AssetsQuery,
+} from "./shared/types/assets";
+import type { DesktopEvent } from "./shared/types/events";
+import type {
+  ArtifactsQuery,
+  Character,
+  CreateFilmRequest,
+  EditView,
+  FilmIdQuery,
+  FilmProject,
+  FilmProjectSummary,
+  PipelineStage,
+  PipelineUpdateQuery,
+  ReviewView,
+  Scene,
+  ScriptDoc,
+  ScriptSaveQuery,
+  Shot,
+  ShootingView,
+  ShotsQuery,
+  StageArtifact,
+  StageDetail,
+  StageQuery,
+  StoryDoc,
+  StorySaveQuery,
+  StoryboardPanel,
+} from "./shared/types/film";
+import type {
+  BenchmarkRun,
+  DecisionLogEntry,
+  DecisionLogsQuery,
+  DecisionMetrics,
+  DecisionRecord,
+  DecisionRecordsQuery,
+  LocalModelStatus,
+  LocalRuntimeInfo,
+  RuntimeLoadQuery,
+} from "./shared/types/localDecision";
+import type { ExportJob, ExportRequest, OutputByIdQuery, ProjectOutput, ProjectOutputDetail } from "./shared/types/projects";
+import type {
+  CredentialByIdQuery,
+  CredentialSaveRequest,
+  CredentialSummary,
+  DashboardQuery,
+  ProviderByIdQuery,
+  ProviderDetail,
+  ProviderFilterQuery,
+  ProviderModel,
+  ProviderHealthEntry,
+  ProviderSaveRequest,
+  ProviderSummary,
+  RequestByIdQuery,
+  RequestQuery,
+  RouterDashboard,
+  RouterHealth,
+  RouterRequestDetail,
+  RouterRequestSummary,
+} from "./shared/types/router";
+import type {
+  AboutInfo,
+  ResetSectionRequest,
+  SetSettingRequest,
+  SettingsCatalog,
+  StorageReport,
+  UpdateStatus,
+} from "./shared/types/settings";
+
+
 /**
  * `apps/desktop/src/onboarding.rs:20-29` with `#[serde(rename_all = "snake_case")]`
  * at :19. The eight probed tools; the first three in REQUIRED_DEPENDENCIES
@@ -713,6 +815,83 @@ export interface CommandArgs {
   router_probe: { endpoint: string };
   router_save_credential: { provider: string; secret: string };
   router_delete_credential: { provider: string };
+
+  // -- V1 surface -----------------------------------------------------------
+  // Convention: every request payload rides in one `query` argument, and the
+  // Rust side declares `query: Option<Query>` with a
+  // `#[serde(rename_all = "camelCase")]` struct. Keeping one argument means a
+  // backend branch never changes the argument key, only the struct.
+  agent_sessions_list: undefined;
+  agent_session_create: { query: CreateSessionRequest };
+  agent_session_get: { query: AgentSessionGetQuery };
+  agent_session_delete: { query: SessionIdQuery };
+  agent_messages_list: { query: AgentMessagesQuery };
+  agent_message_send: { query: SendMessageRequest };
+  agent_turn_cancel: { query: CancelTurnQuery };
+  agent_subagents_list: { query: SessionIdQuery };
+  agent_subagent_get: { query: SubAgentQuery };
+  agent_todos_list: { query: SessionIdQuery };
+  agent_tools_list: { query: SessionIdQuery };
+  agent_logs_list: { query: LogsQuery };
+  agent_usage_get: { query: SessionIdQuery };
+  agent_events_poll: { query: AgentEventsPollQuery };
+  assets_list: { query?: AssetsQuery };
+  assets_get: { query: AssetByIdQuery };
+  assets_import: { query: AssetImportRequest };
+  assets_update: { query: AssetUpdateRequest };
+  assets_delete: { query: AssetByIdQuery };
+  assets_usage_get: { query: AssetByIdQuery };
+  assets_versions_list: { query: AssetByIdQuery };
+  film_projects_list: undefined;
+  film_project_create: { query: CreateFilmRequest };
+  film_project_get: { query: FilmIdQuery };
+  film_pipeline_get: { query: FilmIdQuery };
+  film_pipeline_update: { query: PipelineUpdateQuery };
+  film_stage_get: { query: StageQuery };
+  film_story_get: { query: FilmIdQuery };
+  film_story_save: { query: StorySaveQuery };
+  film_script_get: { query: FilmIdQuery };
+  film_script_save: { query: ScriptSaveQuery };
+  film_storyboard_list: { query: FilmIdQuery };
+  film_characters_list: { query: FilmIdQuery };
+  film_scenes_list: { query: FilmIdQuery };
+  film_shots_list: { query: ShotsQuery };
+  film_shooting_get: { query: FilmIdQuery };
+  film_edit_get: { query: FilmIdQuery };
+  film_review_get: { query: FilmIdQuery };
+  film_artifacts_list: { query: ArtifactsQuery };
+  projects_outputs_list: undefined;
+  projects_output_get: { query: OutputByIdQuery };
+  projects_open_folder: { query: OutputByIdQuery };
+  projects_export: { query: ExportRequest };
+  router_dashboard_get: { query?: DashboardQuery };
+  router_providers_list: undefined;
+  router_provider_get: { query: ProviderByIdQuery };
+  router_models_list: { query?: ProviderFilterQuery };
+  router_credentials_list: { query?: ProviderFilterQuery };
+  router_requests_list: { query?: RequestQuery };
+  router_request_get: { query: RequestByIdQuery };
+  router_health_get: undefined;
+  router_provider_save: { query: ProviderSaveRequest };
+  router_provider_remove: { query: ProviderByIdQuery };
+  router_provider_select: { query: ProviderByIdQuery };
+  router_provider_probe: { query: ProviderByIdQuery };
+  router_credential_save: { query: CredentialSaveRequest };
+  router_credential_delete: { query: CredentialByIdQuery };
+  decision_status_get: undefined;
+  decision_records_list: { query?: DecisionRecordsQuery };
+  decision_logs_list: { query?: DecisionLogsQuery };
+  decision_metrics_get: undefined;
+  decision_runtime_get: undefined;
+  decision_runtime_load: { query?: RuntimeLoadQuery };
+  decision_runtime_unload: undefined;
+  decision_benchmarks_list: undefined;
+  settings_catalog_get: undefined;
+  settings_value_set: { query: SetSettingRequest };
+  settings_reset_section: { query: ResetSectionRequest };
+  settings_storage_get: undefined;
+  settings_updates_get: undefined;
+  settings_about_get: undefined;
 }
 
 /**
@@ -761,6 +940,79 @@ export interface CommandMap {
   router_probe: RouterProbeView;
   router_save_credential: CredentialStatus;
   router_delete_credential: CredentialStatus;
+
+  // -- V1 surface -----------------------------------------------------------
+  agent_sessions_list: AgentSessionSummary[];
+  agent_session_create: AgentSessionDetail;
+  agent_session_get: AgentSessionDetail;
+  agent_session_delete: { deleted: boolean };
+  agent_messages_list: AgentMessagePage;
+  agent_message_send: { turnId: string };
+  agent_turn_cancel: { cancelled: boolean };
+  agent_subagents_list: SubAgentNode[];
+  agent_subagent_get: SubAgentDetail;
+  agent_todos_list: TodoItem[];
+  agent_tools_list: ToolInvocation[];
+  agent_logs_list: LogEntry[];
+  agent_usage_get: AgentUsage;
+  agent_events_poll: DesktopEvent[];
+  assets_list: AssetSummary[];
+  assets_get: AssetDetail;
+  assets_import: AssetDetail;
+  assets_update: AssetDetail;
+  assets_delete: { deleted: boolean };
+  assets_usage_get: AssetUsage[];
+  assets_versions_list: AssetVersion[];
+  film_projects_list: FilmProjectSummary[];
+  film_project_create: FilmProject;
+  film_project_get: FilmProject;
+  film_pipeline_get: PipelineStage[];
+  film_pipeline_update: PipelineStage[];
+  film_stage_get: StageDetail;
+  film_story_get: StoryDoc;
+  film_story_save: StoryDoc;
+  film_script_get: ScriptDoc;
+  film_script_save: ScriptDoc;
+  film_storyboard_list: StoryboardPanel[];
+  film_characters_list: Character[];
+  film_scenes_list: Scene[];
+  film_shots_list: Shot[];
+  film_shooting_get: ShootingView;
+  film_edit_get: EditView;
+  film_review_get: ReviewView;
+  film_artifacts_list: StageArtifact[];
+  projects_outputs_list: ProjectOutput[];
+  projects_output_get: ProjectOutputDetail;
+  projects_open_folder: { opened: boolean };
+  projects_export: ExportJob;
+  router_dashboard_get: RouterDashboard;
+  router_providers_list: ProviderSummary[];
+  router_provider_get: ProviderDetail;
+  router_models_list: ProviderModel[];
+  router_credentials_list: CredentialSummary[];
+  router_requests_list: RouterRequestSummary[];
+  router_request_get: RouterRequestDetail;
+  router_health_get: RouterHealth;
+  router_provider_save: ProviderDetail;
+  router_provider_remove: { removed: boolean };
+  router_provider_select: { selected: boolean };
+  router_provider_probe: ProviderHealthEntry;
+  router_credential_save: CredentialSummary;
+  router_credential_delete: { deleted: boolean };
+  decision_status_get: LocalModelStatus;
+  decision_records_list: DecisionRecord[];
+  decision_logs_list: DecisionLogEntry[];
+  decision_metrics_get: DecisionMetrics;
+  decision_runtime_get: LocalRuntimeInfo;
+  decision_runtime_load: LocalRuntimeInfo;
+  decision_runtime_unload: LocalRuntimeInfo;
+  decision_benchmarks_list: BenchmarkRun[];
+  settings_catalog_get: SettingsCatalog;
+  settings_value_set: SettingsCatalog;
+  settings_reset_section: SettingsCatalog;
+  settings_storage_get: StorageReport;
+  settings_updates_get: UpdateStatus;
+  settings_about_get: AboutInfo;
 }
 
 export type CommandName = keyof CommandMap;

@@ -1,4 +1,5 @@
 /// <reference types="vitest/config" />
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
@@ -12,7 +13,7 @@ import { defineConfig } from "vitest/config";
 // root -- the repo root's `dist/` holds the release bundle (`dist/wind.exe`,
 // `dist/install.ps1`) and emptying it would delete that.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   clearScreen: false,
   build: {
     outDir: "dist",
