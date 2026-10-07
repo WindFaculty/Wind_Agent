@@ -104,6 +104,24 @@ impl FilmStudio {
         self.save_script(film_id, doc)
     }
 
+    /// Persist a Director-instantiated worker on a stage (desktop/09). The
+    /// on-demand assignment path: the Director resolves the stage's role from
+    /// its registry and records the worker identity before advancing the stage,
+    /// so the pipeline the operator reads back names the owner. A stage the
+    /// plan (or the operator) already assigned is never passed here.
+    pub fn assign_worker(
+        &self,
+        film_id: &str,
+        stage_id: &str,
+        worker_id: &str,
+        label: &str,
+    ) -> Result<(), FilmError> {
+        self.mutate_stage(film_id, stage_id, |stage| {
+            stage.agent_id = Some(worker_id.to_string());
+            stage.agent_name = Some(label.to_string());
+        })
+    }
+
     /// Persist a failed Director run: the stage is `FAILED` and the error is
     /// booked as one more retry. The failure stays on the stage (never a wire
     /// error), so the operator sees exactly what the agent left behind.

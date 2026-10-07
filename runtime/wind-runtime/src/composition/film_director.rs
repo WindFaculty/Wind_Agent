@@ -1,5 +1,5 @@
 //! `FilmDirector`: the production orchestrator over the persisted pipeline
-//! (desktop/08-film-director).
+//! (desktop/08-film-director, desktop/09-film-subagents).
 //!
 //! The Director owns the *work*, not the rows: `desktop/03-film-core` already
 //! persists the mutable stage list and every one of the seven pipeline
@@ -9,23 +9,39 @@
 //! ```text
 //! film_pipeline_update ──▶ FilmDirector::apply ──▶ FilmStudio::update_pipeline
 //!                                        │
-//!                          story/script stage enters RUNNING
-//!                                        ▼
-//!                          AgentFacade::chat (one turn, real session)
+//!                          stage has no worker ──▶ registry role assign_worker
+//!                                        │
+//!                          role can produce ──▶ AgentFacade::chat (worker session)
 //!                                        │
 //!                    success ──▶ append draft to film_documents
 //!                    failure ──▶ stage FAILED + retry_count += 1
 //! ```
 //!
-//! Only story and script have a real producer today; every other stage stays a
-//! pure state-machine transition (no fabricated output). The Director never
-//! renders: `shooting`/`edit` keep saying "unavailable".
+//! Only text roles with a document sink produce today (Writer: story/script);
+//! every other stage stays a pure state-machine transition (no fabricated
+//! output). The Director never renders: `shooting`/`edit` keep saying
+//! "unavailable" and the registry names the branch that owns each engine.
+//!
+//! # Workers are real sessions, not bookkeeping
+//!
+//! Each role runs in its own runtime session (`film-worker:<film>:<role>`), so
+//! the agent runtime's own session/turn records are where a film worker is
+//! visible. There is no parallel worker table: `production_stages` persists who
+//! owns a stage, and the runtime persists what the worker did.
+//!
+//! The WA04 delegation scheduler is deliberately not engaged for a stage turn:
+//! its worker tree is fixed at `open` and it runs workers on background threads,
+//! while `film_pipeline_update` is a synchronous control operation whose
+//! response already carries the persisted result. A stage turn is one chat
+//! turn; the agent runtime is the production path, and no second scheduler is
+//! written.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use wind_adapters::film::{
-    roles, FilmError, FilmProjectView, FilmStudio, PipelineOperation, PipelineStageView, StageWork,
+    roles, FilmAgentRole, FilmError, FilmProjectView, FilmRoleRegistry, FilmStudio,
+    PipelineOperation, PipelineStageView, StageProduction, StageWork,
 };
 use wind_agent::{ConsumeOutcome, ModelStreamConsumer, TurnOutcome};
 use wind_kernel::SessionId;
@@ -40,6 +56,8 @@ pub struct FilmDirector {
     runtime: Arc<WindRuntime>,
     studio: Arc<FilmStudio>,
     workspace_root: PathBuf,
+    /// The production role registry the Director instantiates workers from.
+    roles: FilmRoleRegistry,
 }
 
 impl FilmDirector {
@@ -52,6 +70,7 @@ impl FilmDirector {
             runtime,
             studio,
             workspace_root,
+            roles: FilmRoleRegistry::canon(),
         }
     }
 
@@ -64,7 +83,7 @@ impl FilmDirector {
     }
 
     /// Apply one Director operation. Pipeline semantics (state machine,
-    /// ordering, artifacts) stay in `FilmStudio`; this method adds the agent
+    /// ordering, artifacts) stay in `FilmStudio`; this method adds the worker
     /// work and persists its outcome.
     pub fn apply(
         &self,
@@ -73,36 +92,55 @@ impl FilmDirector {
         key: Option<&str>,
     ) -> Result<Vec<PipelineStageView>, FilmError> {
         let before = self.studio.pipeline(film_id)?;
-        let (stage_id, revision_note) = match &operation {
+        let (stage_id, revision_note, runs) = match &operation {
             PipelineOperation::Advance { stage_id } => {
                 let previous = state_of(&before, film_id, stage_id)?;
-                if previous == "READY" || previous == "FAILED" {
-                    (Some(stage_id.clone()), None)
-                } else {
-                    (None, None)
+                (
+                    Some(stage_id.clone()),
+                    None,
+                    previous == "READY" || previous == "FAILED",
+                )
+            }
+            PipelineOperation::Retry { stage_id } => (Some(stage_id.clone()), None, true),
+            PipelineOperation::RequestRevision { stage_id, note } => {
+                (Some(stage_id.clone()), Some(note.clone()), true)
+            }
+            _ => (None, None, false),
+        };
+
+        // On-demand worker instantiation (desktop/09): the Director touches a
+        // stage only when an operation names it, so this is where an unassigned
+        // stage gains the registry role that owns its key. Persisted before the
+        // operation so the response already names the worker. Assigning a role
+        // that cannot produce here is deliberate: the pipeline shows its owner
+        // and its advance path stays honestly unavailable.
+        if let Some(stage_id) = &stage_id {
+            let stage = stage_of(&before, film_id, stage_id)?;
+            if stage.agent_id.is_none() {
+                if let Some(role) = self.roles.for_stage(&stage.key) {
+                    self.studio
+                        .assign_worker(film_id, stage_id, role.worker_id, role.label)?;
                 }
             }
-            PipelineOperation::Retry { stage_id } => (Some(stage_id.clone()), None),
-            PipelineOperation::RequestRevision { stage_id, note } => {
-                (Some(stage_id.clone()), Some(note.clone()))
-            }
-            _ => (None, None),
-        };
-        let stage = match &stage_id {
-            Some(stage_id) => Some(stage_of(&before, film_id, stage_id)?),
-            None => None,
-        };
-        let work = stage
-            .as_ref()
-            .filter(|stage| stage.agent_id.is_some())
-            .and_then(|stage| roles::stage_work(&stage.key));
+        }
 
         let after = self.studio.update_pipeline(film_id, operation)?;
 
-        let Some(work) = work else {
+        let Some(stage_id) = stage_id else {
             return Ok(after);
         };
-        let stage = stage_of(&after, film_id, &stage_id.expect("work requires a stage"))?;
+        let stage = stage_of(&after, film_id, &stage_id)?;
+        let production = self
+            .roles
+            .production_for(&stage.key, stage.agent_id.as_deref());
+        let work = match production {
+            StageProduction::Producible(work) if runs => work,
+            // `Unavailable`: the role is assigned, the stage still walks 03's
+            // state machine, and no agent turn runs (no fabricated output).
+            // `Unassigned`: no registered role owns this stage.
+            _ => return Ok(after),
+        };
+        let role = self.roles.role_for(&stage.key, stage.agent_id.as_deref());
 
         // `request_revision` re-opens the stage so the next run is a real
         // revision attempt, not a REVIEW -> DONE approval of stale work.
@@ -110,7 +148,7 @@ impl FilmDirector {
             self.studio.reopen_stage(film_id, &stage.id)?;
         }
 
-        let text = match self.run_agent_turn(film_id, &stage, revision_note.as_deref(), key) {
+        let text = match self.run_agent_turn(film_id, stage, role, revision_note.as_deref(), key) {
             Ok(text) => text,
             Err(_reason) => {
                 // The failure is persisted on the stage, never swallowed: the
@@ -137,48 +175,51 @@ impl FilmDirector {
 
     /// Run one agent turn for a stage and return its text.
     ///
-    /// The session is shared per film (`director-session:<film_id>`, an
-    /// idempotent create), so every stage turn belongs to the production
-    /// session the operator sees. A provider/agent failure is returned as a
-    /// short reason and never retried here.
+    /// The session is per (film, role): a worker is a real runtime session, so
+    /// the runtime's own session/turn records are its visibility surface and a
+    /// second stage of the same role reuses it. The session create is
+    /// idempotent on `film-worker:<film>:<role>`. A provider/agent failure is
+    /// returned as a short reason and never retried here.
     fn run_agent_turn(
         &self,
         film_id: &str,
         stage: &PipelineStageView,
+        role: Option<&FilmAgentRole>,
         revision_note: Option<&str>,
         key: Option<&str>,
     ) -> Result<String, String> {
-        let session_key = format!("director-session:{film_id}");
+        let role_key = role.map(|role| role.key).unwrap_or(stage.key.as_str());
+        let session_key = format!("film-worker:{film_id}:{role_key}");
         let receipt = self
             .runtime
             .sessions
             .create_for_workspace(&self.workspace_root, "new", Some(&session_key))
-            .map_err(|error| format!("director session could not be created: {error}"))?;
+            .map_err(|error| format!("worker session could not be created: {error}"))?;
         let raw = receipt
             .result
             .as_ref()
             .and_then(|value| value.get("session_id"))
             .and_then(|value| value.as_str())
-            .ok_or_else(|| "director session receipt has no session_id".to_string())?;
+            .ok_or_else(|| "worker session receipt has no session_id".to_string())?;
         let session_id = SessionId::new(raw).map_err(|error| error.to_string())?;
         let view = self
             .runtime
             .sessions
             .show(&session_id)
-            .map_err(|error| format!("director session could not be read: {error}"))?;
+            .map_err(|error| format!("worker session could not be read: {error}"))?;
         if view.state == SessionState::Created {
             let start_key = key.map(|key| format!("{key}#session-start"));
             self.runtime
                 .sessions
                 .start(&session_id, start_key.as_deref())
-                .map_err(|error| format!("director session could not start: {error}"))?;
+                .map_err(|error| format!("worker session could not start: {error}"))?;
         }
 
         let film = self
             .studio
             .project(film_id)
             .map_err(|error| format!("film could not be read for the prompt: {error}"))?;
-        let prompt = stage_prompt(&film, stage, revision_note);
+        let prompt = stage_prompt(&film, stage, role, revision_note);
         let turn_key = key.map(|key| format!("{key}#turn"));
         let mut consumer = AgentText::default();
         let outcome = self
@@ -213,11 +254,15 @@ impl FilmDirector {
 fn stage_prompt(
     film: &FilmProjectView,
     stage: &PipelineStageView,
+    role: Option<&FilmAgentRole>,
     revision_note: Option<&str>,
 ) -> String {
-    let role = stage.agent_name.as_deref().unwrap_or("production agent");
+    let role_label = role
+        .map(|role| role.label)
+        .or(stage.agent_name.as_deref())
+        .unwrap_or("production agent");
     let mut prompt = format!(
-        "You are the {role} on the film production \"{}\".",
+        "You are the {role_label} on the film production \"{}\".",
         film.summary.title
     );
     if let Some(episode) = &film.summary.episode {
@@ -227,14 +272,19 @@ fn stage_prompt(
         "\nProduction stage: {} ({}).\n",
         stage.label, stage.key
     ));
-    match roles::stage_work(&stage.key) {
-        Some(StageWork::Story) => prompt.push_str(
-            "Write the story draft: a logline, a synopsis and the key beats in production order.",
-        ),
-        Some(StageWork::Script) => prompt.push_str(
-            "Write the script draft: scenes with headings, action and dialogue in production order.",
-        ),
-        None => prompt.push_str("Produce the stage draft."),
+    match role {
+        Some(role) if !role.prompt.trim().is_empty() => prompt.push_str(role.prompt),
+        // An operator-supplied agent this core cannot name still gets the sink's
+        // shape instruction.
+        _ => prompt.push_str(match roles::stage_work(&stage.key) {
+            Some(StageWork::Story) => {
+                "Write the story draft: a logline, a synopsis and the key beats in production order."
+            }
+            Some(StageWork::Script) => {
+                "Write the script draft: scenes with headings, action and dialogue in production order."
+            }
+            None => "Produce the stage draft.",
+        }),
     }
     if let Some(note) = revision_note {
         prompt.push_str(&format!(

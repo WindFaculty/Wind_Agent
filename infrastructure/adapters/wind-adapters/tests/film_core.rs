@@ -10,8 +10,9 @@ use std::sync::Arc;
 
 use serde_json::json;
 use wind_adapters::film::{
-    CharacterRow, CreateFilmRequest, FilmError, FilmRepository, FilmStudio, PanelRow,
-    PipelineOperation, SceneRow, ShotRow, DEFAULT_STAGES,
+    CharacterRow, CreateFilmRequest, FilmAgentRole, FilmError, FilmRepository, FilmRoleRegistry,
+    FilmStudio, PanelRow, PipelineOperation, RoleCapability, SceneRow, ShotRow, StageProduction,
+    StageWork, DEFAULT_STAGES,
 };
 use wind_fixtures::FakeClock;
 use wind_kernel::Timestamp;
@@ -717,6 +718,147 @@ fn shooting_and_edit_are_honest_unavailable_views() {
         message.contains("desktop/12-film-davinci"),
         "the message names the owning branch: {message}"
     );
+    drop(storage);
+    drop(dir);
+}
+
+#[test]
+fn role_registry_shape_and_typed_availability() {
+    let registry = FilmRoleRegistry::canon();
+    assert_eq!(registry.roles().len(), 11, "eleven canon specialist roles");
+
+    let writer = registry.role("writer").expect("writer is canon");
+    assert_eq!((writer.worker_id, writer.label), ("sub-writer", "Writer"));
+    assert_eq!(writer.capability, RoleCapability::Text);
+
+    // The UI canon keeps its ids; the registry names the product roles.
+    assert_eq!(
+        wind_adapters::film::roles::agent_name("sub-writer"),
+        "Writer"
+    );
+    assert_eq!(
+        wind_adapters::film::roles::agent_name("sub-lighting"),
+        "Lighting Agent"
+    );
+    assert_eq!(
+        wind_adapters::film::roles::role_of_agent("sub-unreal"),
+        Some("Scene setup · Shooting"),
+        "the UI canon role text wins where it exists"
+    );
+
+    // Producer: text role + a real sink.
+    assert_eq!(
+        registry.production_for("story", Some("sub-writer")),
+        StageProduction::Producible(StageWork::Story)
+    );
+    assert_eq!(
+        registry.production_for("script", None),
+        StageProduction::Producible(StageWork::Script),
+        "the stage owner is the fallback when no worker is assigned"
+    );
+
+    // Non-producer: assignable, but the typed path names the owning branch.
+    match registry.production_for("shooting", Some("sub-unreal")) {
+        StageProduction::Unavailable { role, branch } => {
+            assert_eq!(role, "unreal");
+            assert_eq!(branch, "desktop/11-film-unreal");
+        }
+        other => panic!("expected an unavailable shooting path, got {other:?}"),
+    }
+    match registry.production_for("edit", None) {
+        StageProduction::Unavailable { role, branch } => {
+            assert_eq!(role, "editor");
+            assert_eq!(branch, "desktop/12-film-davinci");
+        }
+        other => panic!("expected an unavailable edit path, got {other:?}"),
+    }
+    // `character_acting` is owned by the Character Agent, not the Unreal Tech
+    // the UI canon assigns it to by default.
+    assert_eq!(
+        registry.for_stage("character_acting").map(|role| role.key),
+        Some("character")
+    );
+    // `final` belongs to the Director's approval, not to a role.
+    assert_eq!(
+        registry.production_for("final", None),
+        StageProduction::Unassigned
+    );
+}
+
+#[test]
+fn custom_role_addition_joins_the_registry() {
+    let mut registry = FilmRoleRegistry::canon();
+    let narrator = FilmAgentRole {
+        key: "narrator",
+        worker_id: "sub-narrator",
+        label: "Narrator",
+        display_role: "Narration",
+        description: "Writes the voice-over narration.",
+        prompt: "Write the narration for the stage.",
+        stages: &["story"],
+        capability: RoleCapability::Text,
+        owner_branch: "desktop/09-film-subagents",
+    };
+    registry.register(narrator);
+
+    assert_eq!(registry.roles().len(), 12, "a custom role is added");
+    assert_eq!(
+        registry.role("narrator").map(|role| role.label),
+        Some("Narrator")
+    );
+    assert_eq!(
+        registry.by_worker_id("sub-narrator").map(|role| role.key),
+        Some("narrator")
+    );
+    assert_eq!(
+        registry.production_for("story", Some("sub-narrator")),
+        StageProduction::Producible(StageWork::Story),
+        "a registered text role produces where the sink exists"
+    );
+
+    // Re-registering the same key replaces it instead of duplicating.
+    registry.register(FilmAgentRole {
+        label: "Series Narrator",
+        ..narrator
+    });
+    assert_eq!(registry.roles().len(), 12);
+    assert_eq!(
+        registry.role("narrator").map(|role| role.label),
+        Some("Series Narrator")
+    );
+
+    // A worker id nobody registered keeps the stage owner's production path.
+    assert_eq!(
+        registry.production_for("story", Some("operator-bot")),
+        StageProduction::Producible(StageWork::Story)
+    );
+}
+
+#[test]
+fn assign_worker_persists_the_on_demand_instantiation() {
+    let (dir, storage) = open();
+    let studio = open_studio(&storage);
+    let film = create(&studio, "Orbital Tide");
+    let id = film.summary.id.clone();
+    let lighting = stage_id(&studio.pipeline(&id).unwrap(), "lighting");
+
+    studio
+        .assign_worker(&id, &lighting, "sub-lighting", "Lighting Agent")
+        .unwrap();
+    let pipeline = studio.pipeline(&id).unwrap();
+    let stage = pipeline.iter().find(|stage| stage.id == lighting).unwrap();
+    assert_eq!(stage.agent_id.as_deref(), Some("sub-lighting"));
+    assert_eq!(stage.agent_name.as_deref(), Some("Lighting Agent"));
+
+    // A fresh service reads the persisted instantiation.
+    let reopened = open_studio(&storage);
+    let stage = reopened
+        .pipeline(&id)
+        .unwrap()
+        .into_iter()
+        .find(|stage| stage.id == lighting)
+        .unwrap();
+    assert_eq!(stage.agent_name.as_deref(), Some("Lighting Agent"));
     drop(storage);
     drop(dir);
 }
