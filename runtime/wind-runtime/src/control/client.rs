@@ -415,6 +415,57 @@ impl<T: ControlTransport> ControlClient<T> {
         self.request(ControlMethod::UsageGet, payload, None)
     }
 
+    /// Router telemetry dashboard over `window_hours` (host default 24h,
+    /// clamped 1..=168 by the host).
+    pub fn router_dashboard_get(
+        &mut self,
+        window_hours: Option<u32>,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        if let Some(hours) = window_hours {
+            payload.insert("window_hours".into(), Value::from(hours));
+        }
+        self.request(ControlMethod::RouterDashboardGet, payload, None)
+    }
+
+    /// Provider health entries from the shared provider-health store.
+    pub fn router_health_get(&mut self) -> Result<Value, ControlClientError> {
+        self.request(ControlMethod::RouterHealthGet, Map::new(), None)
+    }
+
+    /// Durable logical requests, newest first, optionally filtered.
+    pub fn router_requests_list(
+        &mut self,
+        provider_id: Option<&str>,
+        model: Option<&str>,
+        result: Option<&str>,
+        session_id: Option<&str>,
+        limit: Option<u32>,
+    ) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        for (key, value) in [
+            ("provider_id", provider_id),
+            ("model", model),
+            ("result", result),
+            ("session_id", session_id),
+        ] {
+            if let Some(value) = value {
+                payload.insert(key.into(), Value::String(value.to_string()));
+            }
+        }
+        if let Some(limit) = limit {
+            payload.insert("limit".into(), Value::from(limit));
+        }
+        self.request(ControlMethod::RouterRequestsList, payload, None)
+    }
+
+    /// One durable request with its attempt chain and previews.
+    pub fn router_request_get(&mut self, request_id: &str) -> Result<Value, ControlClientError> {
+        let mut payload = Map::new();
+        payload.insert("request_id".into(), Value::String(request_id.to_string()));
+        self.request(ControlMethod::RouterRequestGet, payload, None)
+    }
+
     /// Store a provider credential in the OS credential manager. The value is
     /// write-only: the response never contains it.
     pub fn credential_put(
