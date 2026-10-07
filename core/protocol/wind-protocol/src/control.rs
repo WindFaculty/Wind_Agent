@@ -76,10 +76,47 @@ pub enum ControlMethod {
     DelegationGet,
     /// Request cancellation of a whole worker tree. Signals, never transitions.
     DelegationCancel,
+    /// Film Studio core (desktop/03-film-core): list every film project.
+    FilmProjectsList,
+    /// Create a film project and seed the default 14-stage pipeline.
+    FilmProjectCreate,
+    /// One film project with its derived summary.
+    FilmProjectGet,
+    /// The ordered, mutable pipeline of one film.
+    FilmPipelineGet,
+    /// Apply one Director pipeline operation (add/remove/reorder/assign/retry/
+    /// request_revision/advance) and return the persisted list.
+    FilmPipelineUpdate,
+    /// One pipeline stage with its review state and artifact links.
+    FilmStageGet,
+    /// Story document (logline/synopsis/themes/beats).
+    FilmStoryGet,
+    /// Replace the story document.
+    FilmStorySave,
+    /// Script document (scenes and lines).
+    FilmScriptGet,
+    /// Replace the script document.
+    FilmScriptSave,
+    /// Storyboard panels, ordered.
+    FilmStoryboardList,
+    /// Characters of one film.
+    FilmCharactersList,
+    /// Scenes of one film (with derived shot counts).
+    FilmScenesList,
+    /// Shots of one film, optionally narrowed to one scene.
+    FilmShotsList,
+    /// Shooting surface. Honest `unavailable` until desktop/11-film-unreal.
+    FilmShootingGet,
+    /// Edit surface. Honest `unavailable` until desktop/12-film-davinci.
+    FilmEditGet,
+    /// Review state derived from persisted stage review columns.
+    FilmReviewGet,
+    /// Declared stage artifacts of one film, optionally one stage.
+    FilmArtifactsList,
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 30] = [
+    pub const ALL: [ControlMethod; 48] = [
         ControlMethod::Health,
         ControlMethod::MissionSubmit,
         ControlMethod::TaskCreate,
@@ -110,6 +147,24 @@ impl ControlMethod {
         ControlMethod::DelegationSubmit,
         ControlMethod::DelegationGet,
         ControlMethod::DelegationCancel,
+        ControlMethod::FilmProjectsList,
+        ControlMethod::FilmProjectCreate,
+        ControlMethod::FilmProjectGet,
+        ControlMethod::FilmPipelineGet,
+        ControlMethod::FilmPipelineUpdate,
+        ControlMethod::FilmStageGet,
+        ControlMethod::FilmStoryGet,
+        ControlMethod::FilmStorySave,
+        ControlMethod::FilmScriptGet,
+        ControlMethod::FilmScriptSave,
+        ControlMethod::FilmStoryboardList,
+        ControlMethod::FilmCharactersList,
+        ControlMethod::FilmScenesList,
+        ControlMethod::FilmShotsList,
+        ControlMethod::FilmShootingGet,
+        ControlMethod::FilmEditGet,
+        ControlMethod::FilmReviewGet,
+        ControlMethod::FilmArtifactsList,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -144,6 +199,24 @@ impl ControlMethod {
             ControlMethod::DelegationSubmit => "delegation_submit",
             ControlMethod::DelegationGet => "delegation_get",
             ControlMethod::DelegationCancel => "delegation_cancel",
+            ControlMethod::FilmProjectsList => "film_projects_list",
+            ControlMethod::FilmProjectCreate => "film_project_create",
+            ControlMethod::FilmProjectGet => "film_project_get",
+            ControlMethod::FilmPipelineGet => "film_pipeline_get",
+            ControlMethod::FilmPipelineUpdate => "film_pipeline_update",
+            ControlMethod::FilmStageGet => "film_stage_get",
+            ControlMethod::FilmStoryGet => "film_story_get",
+            ControlMethod::FilmStorySave => "film_story_save",
+            ControlMethod::FilmScriptGet => "film_script_get",
+            ControlMethod::FilmScriptSave => "film_script_save",
+            ControlMethod::FilmStoryboardList => "film_storyboard_list",
+            ControlMethod::FilmCharactersList => "film_characters_list",
+            ControlMethod::FilmScenesList => "film_scenes_list",
+            ControlMethod::FilmShotsList => "film_shots_list",
+            ControlMethod::FilmShootingGet => "film_shooting_get",
+            ControlMethod::FilmEditGet => "film_edit_get",
+            ControlMethod::FilmReviewGet => "film_review_get",
+            ControlMethod::FilmArtifactsList => "film_artifacts_list",
         }
     }
 
@@ -183,6 +256,14 @@ impl ControlMethod {
                 // replayed cancel is by construction a repeat of the same
                 // request to the same fixpoint.
                 | ControlMethod::DelegationSubmit
+                // Film Studio writes durable rows: a project create seeds the
+                // pipeline, a pipeline update rewrites stages/artifacts, and a
+                // document save replaces a whole story/script. All four replay
+                // under an idempotency key; the other 14 film methods read.
+                | ControlMethod::FilmProjectCreate
+                | ControlMethod::FilmPipelineUpdate
+                | ControlMethod::FilmStorySave
+                | ControlMethod::FilmScriptSave
         )
     }
 
@@ -195,7 +276,8 @@ impl ControlMethod {
             | ControlMethod::GrantsGet
             | ControlMethod::UsageGet
             | ControlMethod::EmergencyStop
-            | ControlMethod::IntegrationStatus => &[],
+            | ControlMethod::IntegrationStatus
+            | ControlMethod::FilmProjectsList => &[],
             ControlMethod::CredentialPut => &["provider", "secret"],
             ControlMethod::CredentialStatus | ControlMethod::CredentialDelete => &["provider"],
             ControlMethod::MissionSubmit => &["goal"],
@@ -220,6 +302,22 @@ impl ControlMethod {
             | ControlMethod::TaskCancel
             | ControlMethod::TaskSnapshot => &["task_id"],
             ControlMethod::TaskSubscribe => &["task_id", "after_sequence"],
+            ControlMethod::FilmProjectCreate => &["title"],
+            ControlMethod::FilmPipelineUpdate => &["film_id", "operation"],
+            ControlMethod::FilmStorySave | ControlMethod::FilmScriptSave => &["film_id", "doc"],
+            ControlMethod::FilmStageGet => &["film_id", "stage_id"],
+            ControlMethod::FilmProjectGet
+            | ControlMethod::FilmPipelineGet
+            | ControlMethod::FilmStoryGet
+            | ControlMethod::FilmScriptGet
+            | ControlMethod::FilmStoryboardList
+            | ControlMethod::FilmCharactersList
+            | ControlMethod::FilmScenesList
+            | ControlMethod::FilmShotsList
+            | ControlMethod::FilmShootingGet
+            | ControlMethod::FilmEditGet
+            | ControlMethod::FilmReviewGet
+            | ControlMethod::FilmArtifactsList => &["film_id"],
         }
     }
 
@@ -252,6 +350,13 @@ impl ControlMethod {
             // can compare what the scheduler believes with what survived.
             ControlMethod::DelegationGet => &["durable"],
             ControlMethod::DelegationCancel => &["root_task_id"],
+            // Film Studio: an optional target state is not accepted (the
+            // operation carries it); only filters are optional.
+            ControlMethod::FilmProjectCreate => {
+                &["episode", "duration_target_sec", "description"]
+            }
+            ControlMethod::FilmShotsList => &["scene_id"],
+            ControlMethod::FilmArtifactsList => &["stage_id"],
             _ => &[],
         }
     }

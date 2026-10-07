@@ -56,7 +56,25 @@
         "integration_reconcile",
         "delegation_submit",
         "delegation_get",
-        "delegation_cancel"
+        "delegation_cancel",
+        "film_projects_list",
+        "film_project_create",
+        "film_project_get",
+        "film_pipeline_get",
+        "film_pipeline_update",
+        "film_stage_get",
+        "film_story_get",
+        "film_story_save",
+        "film_script_get",
+        "film_script_save",
+        "film_storyboard_list",
+        "film_characters_list",
+        "film_scenes_list",
+        "film_shots_list",
+        "film_shooting_get",
+        "film_edit_get",
+        "film_review_get",
+        "film_artifacts_list"
       ],
       "type": "string"
     },
@@ -81,7 +99,11 @@
         "emergency_stop",
         "integration_dispatch",
         "integration_reconcile",
-        "delegation_submit"
+        "delegation_submit",
+        "film_project_create",
+        "film_pipeline_update",
+        "film_story_save",
+        "film_script_save"
       ]
     },
     "request": {

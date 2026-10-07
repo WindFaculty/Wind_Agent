@@ -71,8 +71,11 @@ fn upgrading_a_version_15_database_preserves_its_attempt_with_null_provenance() 
         )
         .unwrap();
     let applied = migrate(&mut connection, None).unwrap();
-    assert_eq!(applied.len(), 1);
-    assert_eq!(current_version(&connection).unwrap(), 16);
+    // 0016 adds the provenance column. 0018 (Film Studio core, desktop/
+    // 03-film-core) is additive and unrelated to this row; 0017 (asset library)
+    // belongs to desktop/02-assets and is not embedded in this branch's base.
+    assert_eq!(applied.len(), 2);
+    assert_eq!(current_version(&connection).unwrap(), 18);
     let stored: (i64, Option<String>) = connection
         .query_row(
             "SELECT latency_ms, caller_provenance_json FROM model_request_attempts

@@ -12,9 +12,10 @@
 pub mod core;
 
 pub use core::{
-    AppCore, AppError, CredentialStatus, DiagnosticBundle, GrantsView, HostStatus,
-    MissionAcceptance, OnboardingSnapshot, OperationView, PendingGrant, ProviderSettings,
-    ResyncCause, RouterConfig, RouterModelView, RouterProbeView, RouterProviderView,
-    RouterSessionView, RouterSnapshot, RouterStatus, RouterUsageView, RunPoll, SettingsSnapshot,
-    APP_VERSION, DEFAULT_LIVE_MODEL, SUPPORTED_PROTOCOLS,
+    AppCore, AppError, ArtifactsQuery, CreateFilmRequest, CredentialStatus, DiagnosticBundle,
+    FilmIdQuery, GrantsView, HostStatus, MissionAcceptance, OnboardingSnapshot, OperationView,
+    PendingGrant, PipelineUpdateQuery, ProviderSettings, ResyncCause, RouterConfig,
+    RouterModelView, RouterProbeView, RouterProviderView, RouterSessionView, RouterSnapshot,
+    RouterStatus, RouterUsageView, RunPoll, ScriptSaveQuery, SettingsSnapshot, ShotsQuery,
+    StageQuery, StorySaveQuery, APP_VERSION, DEFAULT_LIVE_MODEL, SUPPORTED_PROTOCOLS,
 };

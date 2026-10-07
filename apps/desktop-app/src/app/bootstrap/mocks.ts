@@ -1,7 +1,6 @@
 import type { AppStatus } from "../../bindings";
 import { registerAgentMocks } from "../../features/agent/mocks";
 import { registerAssetsMocks } from "../../features/assets/mocks";
-import { registerFilmMocks } from "../../features/film/mocks";
 import { registerDecisionMocks } from "../../features/local-decision/mocks";
 import { registerProjectsMocks } from "../../features/projects/mocks";
 import { registerRouterMocks } from "../../features/router/mocks";
@@ -19,7 +18,6 @@ export function registerAllMocks(): void {
   registerCoreMocks();
   registerAgentMocks();
   registerAssetsMocks();
-  registerFilmMocks();
   registerProjectsMocks();
   registerRouterMocks();
   registerDecisionMocks();

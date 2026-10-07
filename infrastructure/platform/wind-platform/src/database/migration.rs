@@ -102,6 +102,15 @@ pub const MIGRATIONS: &[Migration] = &[
             "../../../../../migrations/sqlite/0016_model_attempt_caller_provenance.sql"
         ),
     },
+    // 0017 (global asset library) is owned by a sibling worktree and is not in
+    // this branch's base. Versions are an allowlist, not a sequence, so the
+    // upgrade path 0012 -> head takes whatever is embedded (see migration.rs
+    // test `the_attempt_reason_upgrades_an_existing_database_and_round_trips`).
+    Migration {
+        version: 18,
+        name: "0018_film_core",
+        sql: include_str!("../../../../../migrations/sqlite/0018_film_core.sql"),
+    },
 ];
 
 pub fn latest_version() -> u32 {
