@@ -165,9 +165,9 @@ pub(crate) fn apply_operation(
         PipelineOperation::Assign { stage_id, agent_id } => {
             let stage = stage_mut(&mut ordered, film_id, &stage_id)?;
             stage.agent_id = agent_id.filter(|value| !value.trim().is_empty());
-            // Core has no agent registry (desktop/09 owns it); the id doubles as
-            // the display name until that branch persists identities.
-            stage.agent_name = stage.agent_id.clone();
+            // The canon name when the id belongs to the Director registry, the
+            // id itself for a caller-supplied agent this core cannot name.
+            stage.agent_name = stage.agent_id.as_deref().map(super::roles::agent_name);
             stage.updated_at = now;
         }
         PipelineOperation::Retry { stage_id } => {

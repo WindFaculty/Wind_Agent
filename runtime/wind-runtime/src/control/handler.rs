@@ -13,6 +13,7 @@
 
 use crate::application::mission::{MissionService, MissionSubmitError};
 use crate::bootstrap::error::AppError;
+use crate::composition::film_director::FilmDirector;
 use crate::control::contract::{
     error, failure, malformed, success, ControlService, HealthView, SnapshotView, TaskSummaryView,
     TaskView, DEFAULT_TAIL_BATCH, DEFAULT_TAIL_RETENTION, MAX_TAIL_BATCH,
@@ -61,7 +62,10 @@ pub struct RuntimeControl {
     router_progress: RouterProgressStore,
     /// Film Studio core: projects, the mutable pipeline, documents and content
     /// rows in this runtime's storage (desktop/03-film-core).
-    films: FilmStudio,
+    films: Arc<FilmStudio>,
+    /// Film Director: runs stage work through the agent runtime over the
+    /// persisted pipeline (desktop/08-film-director).
+    director: FilmDirector,
 }
 
 impl RuntimeControl {
@@ -93,9 +97,14 @@ impl RuntimeControl {
         };
         let cancels = Arc::new(ExecutionCancels::default());
         let missions = MissionService::new(Arc::clone(&runtime), Arc::clone(&cancels));
-        let films = FilmStudio::new(
+        let films = Arc::new(FilmStudio::new(
             Arc::clone(&runtime.core.storage),
             Arc::new(SystemClock),
+        ));
+        let director = FilmDirector::new(
+            Arc::clone(&runtime),
+            Arc::clone(&films),
+            workspace_root.clone(),
         );
         let control = Self {
             runtime,
@@ -109,6 +118,7 @@ impl RuntimeControl {
             cancels: Arc::clone(&cancels),
             router_progress,
             films,
+            director,
         };
         // WA04: the delegation driver loop, on the same evidence and for the
         // same reason as the control-execution drain below — a sub-agent worker
@@ -285,7 +295,7 @@ impl RuntimeControl {
             | ControlMethod::FilmEditGet
             | ControlMethod::FilmReviewGet
             | ControlMethod::FilmArtifactsList => {
-                crate::control::film::dispatch(&self.films, request)
+                crate::control::film::dispatch(&self.films, &self.director, request)
             }
         }
     }

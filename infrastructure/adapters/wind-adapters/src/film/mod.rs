@@ -10,9 +10,11 @@
 //! talks to a render engine. `shooting`/`edit` are honest "unavailable" views
 //! owned by desktop/11-film-unreal and desktop/12-film-davinci.
 
+pub mod director;
 pub mod error;
 pub mod pipeline;
 pub mod repository;
+pub mod roles;
 pub mod studio;
 pub mod views;
 
@@ -22,6 +24,7 @@ pub use repository::{
     ArtifactRow, CharacterRow, DocumentRow, FilmRepository, FilmRow, PanelRow, SceneRow, ShotRow,
     StageRow,
 };
+pub use roles::{DirectorAgent, StageWork, DIRECTOR_AGENTS};
 pub use studio::{CreateFilmRequest, FilmStudio, DEFAULT_STAGES, SCRIPT_DOC, STORY_DOC};
 pub use views::{
     project_summary, CharacterView, EditView, FilmProjectSummaryView, FilmProjectView,

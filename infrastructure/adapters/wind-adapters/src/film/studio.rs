@@ -75,8 +75,8 @@ pub struct CreateFilmRequest {
 }
 
 pub struct FilmStudio {
-    storage: Arc<Storage>,
-    clock: Arc<dyn Clock>,
+    pub(crate) storage: Arc<Storage>,
+    pub(crate) clock: Arc<dyn Clock>,
     counter: AtomicU64,
 }
 
@@ -261,9 +261,11 @@ impl FilmStudio {
                 .agent_name
                 .clone()
                 .unwrap_or_else(|| agent_id.clone()),
-            // Core has no agent registry (desktop/09 owns it); the stage key is
-            // the only honest role this row can name.
-            role: stage_view.key.clone(),
+            // The Director registry names the product role; a caller-supplied
+            // agent this core cannot name keeps its stage key.
+            role: super::roles::role_of_agent(agent_id)
+                .map(str::to_string)
+                .unwrap_or_else(|| stage_view.key.clone()),
             state: stage_view.state.clone(),
         });
         Ok(StageDetailView {
