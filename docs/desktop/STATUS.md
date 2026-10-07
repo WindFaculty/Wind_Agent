@@ -38,7 +38,7 @@ app thật chạy + screenshot). Chi tiết: `BASELINE.md`, `ARCHITECTURE.md`.
 | 09 | `desktop/09-film-subagents` | `cd2d55e` | FilmRoleRegistry 11 vai + custom; worker theo yêu cầu | `WindAgent-wt-09-subagents` |
 | 10 | `desktop/10-film-recording` | `0d5af3b` | Capture thành production path (7 lệnh mới + attach artifact) | `WindAgent-wt-10-recording` |
 | 11 | `desktop/11-film-unreal` | `f17b66d` | Unreal plugin + render dispatch thật (0019 → renumber 0020) | `WindAgent-wt-11-unreal` |
-| 12 | `desktop/12-film-davinci` | `6a0a85b` | **Mới tạo lại từ 03** (WIP lần trước dựa trên merge đã bỏ); chưa implement | `WindAgent-wt-12-davinci` |
+| 12 | `desktop/12-film-davinci` | `913eafd` | DaVinci edit production path: resolve crate vào workspace, lane scripting→bridge→OTIO, `film_edit_get` thật + `film_edit_submit` (0019 → renumber khi hợp nhất) | `WindAgent-wt-12-davinci` |
 | 13 | `desktop/13-local-model-runtime-contract` | `375413f` | Port `LocalModelRuntime` + trace bền + 8 lệnh `decision_*` (0018 → renumber 0021) | `WindAgent-wt-13-local-contract` |
 
 Mỗi branch: desktop-app tests (p01/p04/ui_contract), architecture gates 19/19, frontend vitest
@@ -46,14 +46,14 @@ Mỗi branch: desktop-app tests (p01/p04/ui_contract), architecture gates 19/19,
 
 ## 4. Chưa làm
 
-- `12-film-davinci`: implement từ base 03 (Edit adapter, `film_edit_get` thật, timeline → render).
-  Lưu ý dependency mềm: đăng ký output vào `projects_outputs` (04) là điểm hợp nhất sau, ghi rõ trong TASK.md.
 - `14-local-model-benchmark`: cần chạy model thật (`Deem-9B-v1 Q4_K_M`) trên phần cứng — không thực thi
   được trong phiên này; đây là branch đo đạc, plan cũng nói runtime chỉ chốt sau benchmark.
 - `15-local-model-runtime`: phụ thuộc kết quả 14 — không thể chọn runtime khi chưa có benchmark.
 - Integration/merge: **hoãn tới khi người dùng yêu cầu**. Khi đó cần xử lý (đã chuẩn bị sẵn):
-  renumber migration 04→0019, 11→0020, 13→0021; hợp nhất `architecture-debt.toml`, schema, catalog,
-  `app/bootstrap/mocks.ts` (chỉ còn core), `features/router/mocks/*`, ShootingPage (10+11).
+  renumber migration 04→0019, 11→0020, 12→0021, 13→0022 (thứ tự chốt khi hợp nhất); hợp nhất
+  `architecture-debt.toml`, schema, catalog, `app/bootstrap/mocks.ts` (chỉ còn core),
+  `features/router/mocks/*`, ShootingPage (10+11), các điểm cross-branch ghi trong TASK.md
+  của 12 (đăng ký `renderJob.outputLocation` vào Projects catalog).
 
 ## 5. Quy tắc vận hành
 
