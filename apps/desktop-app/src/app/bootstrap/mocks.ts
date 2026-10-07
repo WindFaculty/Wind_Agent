@@ -1,5 +1,4 @@
 import type { AppStatus } from "../../bindings";
-import { registerAgentMocks } from "../../features/agent/mocks";
 import { registerAssetsMocks } from "../../features/assets/mocks";
 import { registerFilmMocks } from "../../features/film/mocks";
 import { registerDecisionMocks } from "../../features/local-decision/mocks";
@@ -17,7 +16,9 @@ import { registerMockHandler } from "../../shared/ipc/mock";
  */
 export function registerAllMocks(): void {
   registerCoreMocks();
-  registerAgentMocks();
+  // `agent_*` is wired to the real host (`desktop/01-agent-runtime`); its
+  // fixtures now live in `features/agent/mocks/test-only.ts`, imported only by
+  // the test harness.
   registerAssetsMocks();
   registerFilmMocks();
   registerProjectsMocks();

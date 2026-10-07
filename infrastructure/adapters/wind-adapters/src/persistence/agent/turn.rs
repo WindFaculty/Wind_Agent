@@ -399,6 +399,45 @@ impl TurnMessageRepository {
         Ok(out)
     }
 
+    /// Messages of one session strictly older than the cursor message, newest
+    /// first internally and reversed before returning (same window contract as
+    /// [`Self::list_by_session`]). A cursor that does not exist yields no rows:
+    /// there is no message to anchor "older than" to.
+    pub fn list_by_session_before(
+        &self,
+        conn: &ReadConn<'_>,
+        session: &SessionId,
+        before_message_id: &str,
+        limit: u64,
+    ) -> Result<Vec<TurnMessageRow>> {
+        let mut statement = conn
+            .raw()
+            .prepare(
+                "SELECT message_id, session_id, turn_id, ordinal, role, blocks_json, partial,
+                        created_at
+                 FROM turn_messages
+                 WHERE session_id = ?1
+                   AND (created_at, turn_id, ordinal) < (
+                     SELECT created_at, turn_id, ordinal FROM turn_messages
+                     WHERE message_id = ?2
+                   )
+                 ORDER BY created_at DESC, turn_id DESC, ordinal DESC LIMIT ?3",
+            )
+            .map_err(StorageError::from)?;
+        let rows = statement
+            .query_map(
+                rusqlite::params![session.as_str(), before_message_id, limit as i64],
+                map_turn_message_row,
+            )
+            .map_err(StorageError::from)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(StorageError::from)??);
+        }
+        out.reverse();
+        Ok(out)
+    }
+
     pub fn max_ordinal(&self, conn: &ReadConn<'_>, turn: &TurnId) -> Result<Option<u64>> {
         let value: Option<i64> = conn
             .raw()

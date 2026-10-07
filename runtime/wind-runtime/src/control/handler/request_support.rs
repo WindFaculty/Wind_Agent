@@ -90,7 +90,7 @@ pub(crate) fn to_value<T: serde::Serialize>(
     })
 }
 
-pub(super) fn session_id_from_receipt(
+pub(crate) fn session_id_from_receipt(
     request: &ControlRequest,
     receipt: &CommandReceipt,
 ) -> Result<SessionId, RuntimeError> {
@@ -189,7 +189,7 @@ pub(super) fn persist_idempotency(
         .map_err(|error| format!("cannot replace {}: {error}", path.display()))
 }
 
-pub(super) fn map_mission_error(
+pub(crate) fn map_mission_error(
     runtime: &WindRuntime,
     request: &ControlRequest,
     failure: MissionSubmitError,

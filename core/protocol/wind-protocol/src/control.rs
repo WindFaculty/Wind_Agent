@@ -76,10 +76,38 @@ pub enum ControlMethod {
     DelegationGet,
     /// Request cancellation of a whole worker tree. Signals, never transitions.
     DelegationCancel,
+    /// Desktop V1 agent surface (`desktop/01-agent-runtime`): list sessions.
+    AgentSessionsList,
+    /// Create a durable session for the desktop agent workspace.
+    AgentSessionCreate,
+    /// One durable session plus its turn/usage roll-up.
+    AgentSessionGet,
+    /// Soft-delete (archive) one session.
+    AgentSessionDelete,
+    /// Newest durable messages of one session, oldest-first.
+    AgentMessagesList,
+    /// Submit a user message as a durable turn and start the execution worker.
+    AgentMessageSend,
+    /// Signal the active turn of a session; the runner persists the outcome.
+    AgentTurnCancel,
+    /// Durable sub-agent task rows of one session, as a flat list.
+    AgentSubagentsList,
+    /// One sub-agent task with its messages, tools and logs.
+    AgentSubagentGet,
+    /// Todos do not exist as a durable concept; this answers explicitly.
+    AgentTodosList,
+    /// Durable tool operations of one session.
+    AgentToolsList,
+    /// Durable event log of one session, projected as log entries.
+    AgentLogsList,
+    /// Durable token/cost usage of one session, broken down by model/tool.
+    AgentUsageGet,
+    /// Durable events after a cursor, projected onto the desktop event contract.
+    AgentEventsPoll,
 }
 
 impl ControlMethod {
-    pub const ALL: [ControlMethod; 30] = [
+    pub const ALL: [ControlMethod; 44] = [
         ControlMethod::Health,
         ControlMethod::MissionSubmit,
         ControlMethod::TaskCreate,
@@ -110,6 +138,20 @@ impl ControlMethod {
         ControlMethod::DelegationSubmit,
         ControlMethod::DelegationGet,
         ControlMethod::DelegationCancel,
+        ControlMethod::AgentSessionsList,
+        ControlMethod::AgentSessionCreate,
+        ControlMethod::AgentSessionGet,
+        ControlMethod::AgentSessionDelete,
+        ControlMethod::AgentMessagesList,
+        ControlMethod::AgentMessageSend,
+        ControlMethod::AgentTurnCancel,
+        ControlMethod::AgentSubagentsList,
+        ControlMethod::AgentSubagentGet,
+        ControlMethod::AgentTodosList,
+        ControlMethod::AgentToolsList,
+        ControlMethod::AgentLogsList,
+        ControlMethod::AgentUsageGet,
+        ControlMethod::AgentEventsPoll,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -144,6 +186,20 @@ impl ControlMethod {
             ControlMethod::DelegationSubmit => "delegation_submit",
             ControlMethod::DelegationGet => "delegation_get",
             ControlMethod::DelegationCancel => "delegation_cancel",
+            ControlMethod::AgentSessionsList => "agent_sessions_list",
+            ControlMethod::AgentSessionCreate => "agent_session_create",
+            ControlMethod::AgentSessionGet => "agent_session_get",
+            ControlMethod::AgentSessionDelete => "agent_session_delete",
+            ControlMethod::AgentMessagesList => "agent_messages_list",
+            ControlMethod::AgentMessageSend => "agent_message_send",
+            ControlMethod::AgentTurnCancel => "agent_turn_cancel",
+            ControlMethod::AgentSubagentsList => "agent_subagents_list",
+            ControlMethod::AgentSubagentGet => "agent_subagent_get",
+            ControlMethod::AgentTodosList => "agent_todos_list",
+            ControlMethod::AgentToolsList => "agent_tools_list",
+            ControlMethod::AgentLogsList => "agent_logs_list",
+            ControlMethod::AgentUsageGet => "agent_usage_get",
+            ControlMethod::AgentEventsPoll => "agent_events_poll",
         }
     }
 
@@ -183,6 +239,12 @@ impl ControlMethod {
                 // replayed cancel is by construction a repeat of the same
                 // request to the same fixpoint.
                 | ControlMethod::DelegationSubmit
+                // Desktop V1 agent writes: create/archive a durable session,
+                // submit a durable turn, or write a durable `turn.cancel`.
+                | ControlMethod::AgentSessionCreate
+                | ControlMethod::AgentMessageSend
+                | ControlMethod::AgentTurnCancel
+                | ControlMethod::AgentSessionDelete
         )
     }
 
@@ -195,7 +257,9 @@ impl ControlMethod {
             | ControlMethod::GrantsGet
             | ControlMethod::UsageGet
             | ControlMethod::EmergencyStop
-            | ControlMethod::IntegrationStatus => &[],
+            | ControlMethod::IntegrationStatus
+            | ControlMethod::AgentSessionsList
+            | ControlMethod::AgentSessionCreate => &[],
             ControlMethod::CredentialPut => &["provider", "secret"],
             ControlMethod::CredentialStatus | ControlMethod::CredentialDelete => &["provider"],
             ControlMethod::MissionSubmit => &["goal"],
@@ -218,7 +282,24 @@ impl ControlMethod {
             | ControlMethod::TaskResume
             | ControlMethod::TaskComplete
             | ControlMethod::TaskCancel
-            | ControlMethod::TaskSnapshot => &["task_id"],
+            | ControlMethod::TaskSnapshot
+            // Desktop V1 agent surface: `task_id` is the canonical session id,
+            // exactly as it is for the lifecycle and delegation methods.
+            | ControlMethod::AgentSessionGet
+            | ControlMethod::AgentSessionDelete
+            | ControlMethod::AgentMessagesList
+            | ControlMethod::AgentTurnCancel
+            | ControlMethod::AgentSubagentsList
+            | ControlMethod::AgentSubagentGet
+            | ControlMethod::AgentTodosList
+            | ControlMethod::AgentToolsList
+            | ControlMethod::AgentLogsList
+            | ControlMethod::AgentUsageGet
+            | ControlMethod::AgentEventsPoll => &["task_id"],
+            // A durable turn carries its text; blank text is refused by the
+            // handler, which also refuses the attachment path this runtime
+            // cannot persist.
+            ControlMethod::AgentMessageSend => &["task_id", "text"],
             ControlMethod::TaskSubscribe => &["task_id", "after_sequence"],
         }
     }
@@ -252,6 +333,13 @@ impl ControlMethod {
             // can compare what the scheduler believes with what survived.
             ControlMethod::DelegationGet => &["durable"],
             ControlMethod::DelegationCancel => &["root_task_id"],
+            ControlMethod::AgentSessionCreate => &["title", "model", "workspace_root"],
+            ControlMethod::AgentMessagesList => &["before", "limit"],
+            ControlMethod::AgentMessageSend => &["attachments"],
+            ControlMethod::AgentTurnCancel => &["turn_id", "reason"],
+            ControlMethod::AgentSubagentGet => &["subagent_id"],
+            ControlMethod::AgentLogsList => &["after_seq", "limit"],
+            ControlMethod::AgentEventsPoll => &["after_seq"],
             _ => &[],
         }
     }
@@ -635,6 +723,20 @@ mod tests {
             .payload
             .insert("verify".into(), serde_json::json!({"command": ""}));
         assert!(submit.validate().is_err());
+    }
+
+    #[test]
+    fn agent_message_send_requires_a_text_and_idempotency_key() {
+        let mut req = request(ControlMethod::AgentMessageSend, None);
+        req.payload
+            .insert("task_id".into(), serde_json::json!("ses_abc"));
+        req.payload.insert("text".into(), serde_json::json!("hello"));
+        assert!(req.validate().is_err(), "mutating without a key is refused");
+        req.idempotency_key = Some(IdempotencyKey::new("idem_agent_send").unwrap());
+        req.payload.remove("text");
+        assert!(req.validate().is_err(), "a turn without text is refused");
+        req.payload.insert("text".into(), serde_json::json!("hello"));
+        assert!(req.validate().is_ok());
     }
 
     #[test]

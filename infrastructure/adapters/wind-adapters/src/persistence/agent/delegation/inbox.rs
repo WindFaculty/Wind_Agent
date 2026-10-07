@@ -167,6 +167,42 @@ impl DelegationSnapshot {
         Ok(out)
     }
 
+    /// `task_specs.parent_task_id` for every child task of one session.
+    ///
+    /// `results_for_session` reads the goal from the same joined row but not the
+    /// parent edge: a task tree needs the edge, and re-reading the whole spec
+    /// row per task to obtain one id would be the wrong shape. A root task (no
+    /// parent, or a parent outside this session) is simply absent.
+    pub fn parents_for_session(
+        &self,
+        conn: &ReadConn<'_>,
+        session: &SessionId,
+    ) -> Result<std::collections::BTreeMap<TaskId, TaskId>> {
+        let mut statement = conn
+            .raw()
+            .prepare(
+                "SELECT s.task_id, s.parent_task_id
+                 FROM task_specs s
+                 JOIN tasks t ON t.task_id = s.task_id
+                 WHERE t.session_id = ?1 AND s.parent_task_id IS NOT NULL",
+            )
+            .map_err(StorageError::from)?;
+        let rows = statement
+            .query_map(rusqlite::params![session.as_str()], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(StorageError::from)?;
+        let mut out = std::collections::BTreeMap::new();
+        for row in rows {
+            let (task, parent) = row.map_err(StorageError::from)?;
+            out.insert(
+                TaskId::new(task).map_err(|e| corrupt("task_id", e.to_string()))?,
+                TaskId::new(parent).map_err(|e| corrupt("task_id", e.to_string()))?,
+            );
+        }
+        Ok(out)
+    }
+
     /// Attempts still in an open state. Zero means every dispatched turn landed
     /// a terminal record; non-zero after a hard stop is exactly what startup
     /// recovery classifies as `INTERRUPTED` rather than replaying.

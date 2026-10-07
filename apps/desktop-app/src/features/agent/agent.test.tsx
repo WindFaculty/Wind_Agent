@@ -4,10 +4,14 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { renderRouter } from "../../test/render";
 import { setupMockBackend, teardownMockBackend } from "../../test/mocks";
+import { registerAgentTestMocks } from "./mocks/test-only";
 import { AgentWorkspacePage } from "./pages/AgentWorkspacePage";
 
 beforeEach(() => {
   setupMockBackend();
+  // The agent commands are wired to the host; the canon fixtures this suite
+  // asserts on are test-only and must be registered explicitly.
+  registerAgentTestMocks();
 });
 
 afterEach(() => {
