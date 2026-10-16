@@ -1,9 +1,10 @@
 //! The decision service: selection, lifecycle, fallback, persistence.
 //!
-//! This is the piece `desktop/15` plugs a real engine into: register the
-//! engine implementation, select it, and every other path (telemetry,
-//! fallback, durable trace, metrics) already works. Nothing here performs
-//! inference.
+//! Engines plug in through [`LocalModelRuntime`]; the locked production engine
+//! is [`crate::safety::LlamaServerRuntime`] (Deem-9B-v1 Q4_K_M over
+//! `llama-server`). Every other path (telemetry, fallback, durable trace,
+//! metrics) already works once an engine is registered and selected. Nothing
+//! here performs inference.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -19,8 +20,7 @@ use crate::ports::{
 };
 
 /// Reason reported while no runtime is selected at all.
-pub const NO_RUNTIME_SELECTED: &str =
-    "no local model runtime has been selected; the engine is chosen by the Wave C benchmark";
+pub const NO_RUNTIME_SELECTED: &str = "no local model runtime has been selected";
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now()

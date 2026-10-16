@@ -28,7 +28,7 @@ export function BenchmarksPage() {
           <EmptyState
             icon="gauge"
             title="No benchmark runs"
-            description="Run the Wave C benchmark to compare llama.cpp against the custom Rust/CUDA prototype."
+            description="No benchmark runs are recorded in this build yet."
           />
         }
         skeleton={<Skeleton variant="table" />}

@@ -4,9 +4,10 @@
 phải main reasoning LLM: model local ra quyết định nhanh (tool, browser,
 desktop, UI, classification); cloud LLM giữ phần suy luận chính.
 
-Engine **chưa khóa**: `desktop/14` benchmark llama.cpp vs Rust/CUDA, `desktop/15`
-implement engine thắng. Vì vậy crate `wind-decision` chỉ định nghĩa contract,
-không chứa inference.
+Engine **đã khoá**: Deem-9B-v1 Q4_K_M qua `llama-server` (readout answer-slot,
+config và bảng chi tiết ở `ARCHITECTURE.md` mục "Engine đã khoá"; script khởi động
+`scripts/start-llama-server.ps1`). Crate `wind-decision` vẫn định nghĩa contract
+engine-agnostic; engine mới chỉ cần implement `LocalModelRuntime`.
 
 ## IF YOU NEED TO CHANGE
 
@@ -16,8 +17,8 @@ không chứa inference.
 | DTO đóng băng khớp `shared/types/localDecision.ts` | `wind-decision/src/domain.rs` |
 | Vòng đời runtime + fallback + selection + id/telemetry | `wind-decision/src/decision.rs` |
 | Double `UnavailableRuntime` / `ScriptedRuntime` | `wind-decision/src/runtimes.rs` |
-| **Tầng 1** — tham số sampling khoá, GBNF, chuẩn hóa phân phối | `wind-decision/src/safety/contract.rs` |
-| **Tầng 1** — client `llama-server` (loopback-only), parse `/completion` | `wind-decision/src/safety/llama.rs` |
+| **Tầng 1** — tham số sampling khoá, prompt chuẩn Deem + readout chữ cái, chuẩn hóa phân phối | `wind-decision/src/safety/contract.rs`, `wind-decision/src/safety/llama.rs` |
+| **Tầng 1** — client `llama-server` (loopback-only), prompt Deem, parse `/completion` | `wind-decision/src/safety/llama.rs` |
 | **Tầng 2** — approval gate, error-recovery state machine, bù 4 nhãn zero-recall | `wind-decision/src/safety/policy.rs` |
 | **Tầng 3** — `ShadowTraceRecord`, JSONL UTF-8, readiness aggregator | `wind-decision/src/safety/shadow.rs` |
 | Ngưỡng theo capability, danh sách 9 capability, `ActionLabel` | `wind-decision/src/safety/mod.rs` |
@@ -25,6 +26,8 @@ không chứa inference.
 | Nợ kiến trúc cho `reqwest` trong `wind-decision` | `architecture-debt.toml` (`dependency_debt`, `forbidden_import_debt`) |
 | Bảng SQLite + repository trace | `infrastructure/adapters/wind-adapters/src/persistence/decision.rs` |
 | Migration `0018` (trace) | `migrations/sqlite/0018_local_decision_trace.sql`, `wind-platform/src/database/migration.rs` |
+| Cấu hình engine (URL/model/context) | `runtime/wind-runtime/src/decision.rs` (`WIND_DECISION_*`) |
+| Khởi động `llama-server` với flags đã tune | `features/local-decision/scripts/start-llama-server.ps1` |
 | Composition root cấp service cho desktop | `runtime/wind-runtime/src/decision.rs` |
 | AppCore + persistence selection (`desktop-app.json`) | `apps/desktop-app/src/core/decision.rs` |
 | 8 lệnh `decision_*` | `apps/desktop-app/src/commands/local_decision.rs` |
@@ -61,7 +64,7 @@ Ba điều chỉnh đáng chú ý về mặt kỹ thuật:
    sampling. Đọc sau sampling sẽ cho `p_top1 = 1.0` mọi lần và `ConfidenceGate` trở
    thành hàm no-op.
 2. **`ask_approval` phải nằm trong candidate set của mọi bước sinh hành động.** Nếu
-   grammar loại nó, luật `p(ask_approval) >= 0.15` của tầng 2 là code chết. Vì vậy
+   option block loại nó, luật `p(ask_approval) >= 0.15` của tầng 2 là code chết. Vì vậy
    luật đó chỉ chạy được ở capability trong *high-confidence band*; ở *sensitive band*
    (`min_p_top1 = 0.90`) tầng 1 đã chặn trước. Có test khoá lại hành vi này.
 3. **Bù đắt zero-recall đặt ở runtime, không ở prompt.** Model không dự đoán được

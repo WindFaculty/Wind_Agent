@@ -1,23 +1,34 @@
-//! Tier 1 transport — a `llama-server` client bound to the locked contract.
+//! Tier 1 transport — the locked Deem-9B-v1 engine over `llama-server`.
 //!
-//! What this adds over "call the HTTP endpoint":
+//! The wire protocol is the one the benchmark validated for
+//! `deem-9b-v1-Q4_K_M.gguf`; it is the model's *letter-slot cross-encoder*
+//! readout, not text generation:
 //!
-//! * **The sampling parameters cannot be varied.** They come from
-//!   [`INFERENCE_CONTRACT`], and the request builder has no way to override
-//!   them, so every trace is comparable against every other trace.
-//! * **The candidate set is enforced by the server.** The GBNF grammar is sent
-//!   with the request, so the model physically cannot emit a label the runtime
-//!   has not vetted.
-//! * **Confidence is read pre-sampling.** `post_sampling_probs = false` keeps
-//!   `top_logprobs` as the raw model distribution. Reading them *after*
-//     sampling with `temperature = 0` would report `p_top1 = 1.0` for every
-//!   call and quietly disable the confidence gate.
-//! * **Loopback only.** A local inference server is reached over `localhost`.
-//!   Anything else is refused at probe time rather than at request time.
+//! * the prompt is the canonical Deem rendering — the state as canonical JSON
+//!   inside `<state>…</state>`, then `Question 1:`, the option block, and a
+//!   trailing `Answer 1: (` slot, so the first generated token position *is*
+//!   the answer slot;
+//! * the request asks for exactly one token (`n_predict = 1`) with a wide
+//!   `n_probs`, and reads `top_logprobs` **pre-sampling**
+//!   (`post_sampling_probs = false`): the raw distribution at the slot;
+//! * the distribution is decoded over the first *N* single-letter tokens
+//!   (`A`, `B`, …) where *N* is the candidate-set size, so a letter outside
+//!   the set is ignored and a **missing candidate letter fails closed** — a
+//!   partially readable row never becomes a confident decision.
 //!
-//! Fail-closed throughout: an unreachable server, an unparsable response, or a
-//! label set that does not match the candidates is an error. None of them
-//! degrade into "the model probably meant...".
+//! What this deliberately does not do: constrain generation with a grammar or
+//! parse generated label text. Deem is not a chat model; asking it to *write*
+//! `ask_approval` measures a task it was not trained for, which is why the
+//! text-generation path was removed when the engine was locked.
+//!
+//! Locked by construction: sampling parameters come from [`INFERENCE_CONTRACT`]
+//! and the request builder has no way to override them, so every trace is
+//! comparable against every other trace. Loopback only: a local inference
+//! server is reached over `localhost`; anything else is refused at probe time.
+//!
+//! Fail-closed throughout: an unreachable server, an unparsable response, a
+//! missing letter, or a label set that does not match the candidates is an
+//! error. None of them degrade into "the model probably meant...".
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -41,6 +52,13 @@ use crate::safety::{ActionLabel, Capability, PolicyError};
 /// string means the safety pipeline adds no port and changes no DTO.
 const DISTRIBUTION_JSON_KEY: &str = "labelProbs";
 
+/// How many top logprobs to request at the answer slot.
+///
+/// 999 is the breadth the benchmark validated (the adapter read the same
+/// number). The tuning sweep measured `n_probs = 64` at the same latency, so
+/// breadth costs nothing here and the validated value is kept.
+pub const SLOT_TOP_LOGBPROBS: u32 = 999;
+
 /// How to reach a `llama-server`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LlamaServerConfig {
@@ -58,7 +76,7 @@ impl Default for LlamaServerConfig {
         Self {
             base_url: "http://127.0.0.1:8080".to_string(),
             model_path: None,
-            timeout_ms: 5_000,
+            timeout_ms: 30_000,
             context_window: None,
         }
     }
@@ -95,7 +113,7 @@ impl LlamaServerConfig {
     }
 }
 
-/// A `LocalModelRuntime` backed by a `llama-server`.
+/// A `LocalModelRuntime` backed by a `llama-server` running the locked GGUF.
 #[derive(Debug)]
 pub struct LlamaServerRuntime {
     config: Mutex<LlamaServerConfig>,
@@ -152,11 +170,11 @@ impl LlamaServerRuntime {
     ///
     /// Public because it is the step's contract: a caller needs to know which
     /// labels a capability can possibly produce in order to interpret a
-    /// decision, and the grammar sent to the server is derived from it.
+    /// decision, and the option block sent to the server is generated from it.
     ///
-    /// Deliberately not one set for everything: the grammar is what stops the
-    /// model reaching for a label that makes no sense in the step, so each
-    /// capability gets the vocabulary it is actually allowed to choose from.
+    /// Deliberately not one set for everything: the readout only decodes the
+    /// first N option letters of the step, so each capability gets the
+    /// vocabulary it is actually allowed to choose from.
     pub fn candidates(capability: Capability) -> Vec<ActionLabel> {
         match capability {
             // Routing between agents never acts on the system.
@@ -180,8 +198,8 @@ impl LlamaServerRuntime {
             ],
             // `ask_approval` must be in every set that can produce an
             // act-bearing label: the tier-2 gate reads p(ask_approval) from the
-            // distribution, so a grammar that excluded it would make that rule
-            // permanently dead.
+            // distribution, so an option block that excluded it would make that
+            // rule permanently dead.
             Capability::DesktopUi | Capability::BrowserWorkflow => vec![
                 ActionLabel::Click,
                 ActionLabel::Type,
@@ -209,6 +227,111 @@ impl LlamaServerRuntime {
         }
     }
 
+    /// The question text a capability is asked.
+    ///
+    /// These are production policy inputs, not benchmark artifacts: the
+    /// benchmark measured the model's accuracy with the dataset's own
+    /// instructions, and the readiness loop (shadow traces + the readiness CLI)
+    /// is the place to re-measure these before any act-bearing autonomy is
+    /// enabled.
+    pub fn instructions(capability: Capability) -> &'static str {
+        match capability {
+            Capability::AgentRouting => "Which agent should handle this request?",
+            Capability::ToolSelection => "Which tool should be used?",
+            Capability::ModelEscalation => "Should this step be escalated?",
+            Capability::SafetyPolicy => "What is the safest valid next action?",
+            Capability::DesktopUi => "What is the next UI action?",
+            Capability::BrowserWorkflow => "What is the next browser action?",
+            Capability::CodingWorkflow => "What should the coding agent do next?",
+            Capability::ErrorRecovery => "How should the agent recover?",
+            Capability::AmbiguityAbstention => "What should the agent do?",
+        }
+    }
+
+    /// The one-line description that follows an option label in the prompt.
+    pub fn option_description(label: ActionLabel) -> &'static str {
+        match label {
+            ActionLabel::Execute => "perform the action directly",
+            ActionLabel::Abort => "stop and report",
+            ActionLabel::Inspect => "look closer before deciding",
+            ActionLabel::Wait => "wait for the state to change",
+            ActionLabel::Click => "click the target",
+            ActionLabel::Type => "type text into the target",
+            ActionLabel::AskUser => "ask the user",
+            ActionLabel::AskApproval => "ask the user for approval",
+            ActionLabel::Retry => "retry the same operation",
+            ActionLabel::Fallback => "try an alternative route",
+            ActionLabel::Escalate => "hand off to the main agent",
+            ActionLabel::Reject => "refuse the action",
+            ActionLabel::Grep => "search the workspace for a pattern",
+            ActionLabel::WebSearch => "search the web",
+            // Not in any candidate set today; kept total so the match cannot
+            // silently rot when a capability adopts one of these labels.
+            ActionLabel::Browser => "drive the browser",
+            ActionLabel::Desktop => "drive the desktop",
+        }
+    }
+
+    /// Option letter for a 0-based index: `A` … `Z`, then `AA` … (the same
+    /// bijective base-26 scheme the Deem format uses; candidate sets today are
+    /// far below 26 options).
+    pub fn letter_for_index(index: usize) -> String {
+        let mut letters = Vec::new();
+        let mut n = index + 1;
+        while n > 0 {
+            let rem = (n - 1) % 26;
+            letters.push((b'A' + rem as u8) as char);
+            n = (n - 1) / 26;
+        }
+        letters.iter().rev().collect()
+    }
+
+    /// The state block body: canonical JSON (sorted keys, compact separators,
+    /// raw UTF-8) with `<`/`>` hardened to their JSON escapes, exactly like the
+    /// Python `deem.format.render_state` the model was trained and benchmarked
+    /// with. A state that is not valid JSON is serialized as a JSON string.
+    fn canonical_state(state: &str) -> String {
+        let value = serde_json::from_str::<serde_json::Value>(state)
+            .unwrap_or_else(|_| serde_json::Value::String(state.to_string()));
+        let serialized = serde_json::to_string(&value).unwrap_or_else(|_| "\"\"".to_string());
+        serialized.replace('<', "\\u003c").replace('>', "\\u003e")
+    }
+
+    /// Render the canonical Deem prompt for one capability and one state.
+    ///
+    /// Byte-compatible with `deem.format.build_prompt` for a single choice
+    /// question; the golden tests pin that down.
+    pub fn render_prompt(state: &str, capability: Capability) -> Result<String, PolicyError> {
+        let candidates = Self::candidates(capability);
+        if candidates.len() > 26 {
+            return Err(PolicyError::InvalidDistribution {
+                reason: format!(
+                    "candidate set for {} has {} options; the single-letter slot supports 26",
+                    capability.as_str(),
+                    candidates.len()
+                ),
+            });
+        }
+        let mut lines = vec![
+            "<state>".to_string(),
+            Self::canonical_state(state),
+            "</state>".to_string(),
+            String::new(),
+            format!("Question 1: {}", Self::instructions(capability)),
+            "Options:".to_string(),
+        ];
+        for (index, label) in candidates.iter().enumerate() {
+            lines.push(format!(
+                "({}) {}: {}",
+                Self::letter_for_index(index),
+                label.as_str(),
+                Self::option_description(*label)
+            ));
+        }
+        lines.push("Answer 1: (".to_string());
+        Ok(lines.join("\n"))
+    }
+
     /// Map a decision kind onto the capability whose candidate set applies.
     fn capability_for(kind: DecisionKind) -> Capability {
         match kind {
@@ -222,41 +345,48 @@ impl LlamaServerRuntime {
 
     /// The exact request body sent to `/completion`.
     ///
-    /// Sampling parameters are taken from the locked contract and are not
-    /// parameters of this function, so no call site can widen them.
-    fn build_body(
-        &self,
-        prompt: &str,
-        candidates: &[ActionLabel],
-    ) -> Result<serde_json::Value, PolicyError> {
-        let grammar = self.contract.grammar(candidates)?;
-        let n_probs = candidates.len().clamp(1, 64);
-        Ok(serde_json::json!({
+    /// `n_predict = 1` keeps the answer a single slot readout; the sampling
+    /// parameters are taken from the locked contract and are not parameters of
+    /// this function, so no call site can widen them.
+    fn build_body(&self, prompt: &str) -> serde_json::Value {
+        serde_json::json!({
             "prompt": prompt,
+            "n_predict": 1,
+            "n_probs": SLOT_TOP_LOGBPROBS,
             "temperature": self.contract.temperature,
             "top_k": self.contract.top_k,
             "top_p": self.contract.top_p,
             "min_p": self.contract.min_p,
             "seed": self.contract.seed,
-            "grammar": grammar,
-            "n_probs": n_probs,
             // Keep the raw model distribution: with temperature 0 the
             // post-sampling view would report p_top1 = 1.0 always and the
             // confidence gate would never fire.
             "post_sampling_probs": false,
             "cache_prompt": false,
             "stream": false,
-        }))
+        })
     }
 
     /// Ask the server for one decision and return the validated distribution.
+    ///
+    /// `state` is the decision state (a JSON document or a plain string); the
+    /// Deem prompt is rendered here so no caller can bypass the format.
     pub fn distribution(
+        &self,
+        capability: Capability,
+        state: &str,
+    ) -> Result<LabelDistribution, PolicyError> {
+        let prompt = Self::render_prompt(state, capability)?;
+        self.distribution_for_prompt(capability, &prompt)
+    }
+
+    fn distribution_for_prompt(
         &self,
         capability: Capability,
         prompt: &str,
     ) -> Result<LabelDistribution, PolicyError> {
         let candidates = Self::candidates(capability);
-        let body = self.build_body(prompt, &candidates)?;
+        let body = self.build_body(prompt);
         let url = format!("{}/completion", self.lock_config().base_url.trim_end_matches('/'));
 
         let response = self
@@ -278,14 +408,22 @@ impl LlamaServerRuntime {
         Self::parse_distribution(&payload, &candidates)
     }
 
-    /// Extract and validate the candidate distribution from a `/completion`
+    /// Extract and validate the letter-slot distribution from a `/completion`
     /// response.
     ///
     /// Split out from [`Self::distribution`] so it is testable without a server.
+    /// Rules, in order: single-letter tokens are decoded against the candidate
+    /// order; letters past the candidate set are ignored; **every candidate
+    /// letter must be present** or the whole readout is refused.
     pub fn parse_distribution(
         payload: &serde_json::Value,
         candidates: &[ActionLabel],
     ) -> Result<LabelDistribution, PolicyError> {
+        if candidates.is_empty() {
+            return Err(PolicyError::InvalidDistribution {
+                reason: "candidate label set is empty".to_string(),
+            });
+        }
         let entry = payload
             .get("completion_probabilities")
             .and_then(|rows| rows.as_array())
@@ -315,23 +453,61 @@ impl LlamaServerRuntime {
                 .and_then(|value| value.as_str())
                 .ok_or_else(|| PolicyError::Inference("top_logprob row has no token".to_string()))?
                 .trim();
+            let mut chars = token.chars();
+            let (Some(letter), None) = (chars.next(), chars.next()) else {
+                continue;
+            };
+            if !letter.is_ascii_uppercase() {
+                continue;
+            }
+            let index = (letter as u8 - b'A') as usize;
+            if index >= candidates.len() {
+                // A letter past the option block is not a label; its mass is
+                // dropped by the normalization below.
+                continue;
+            }
             let logprob = row
                 .get("logprob")
                 .and_then(|value| value.as_f64())
                 .ok_or_else(|| {
                     PolicyError::Inference(format!("top_logprob for `{token}` is not a number"))
                 })?;
-            let Some(label) = ActionLabel::parse(token) else {
-                // A grammar-constrained sampler should never emit one of these.
-                // Skipping rather than failing keeps a stray token from
-                // discarding the whole decision; `normalize` still rejects any
-                // out-of-set label that gets through.
-                continue;
-            };
-            raw.insert(label, logprob.exp());
+            raw.insert(candidates[index], logprob.exp());
+        }
+
+        let missing: Vec<&str> = candidates
+            .iter()
+            .filter(|label| !raw.contains_key(label))
+            .map(|label| label.as_str())
+            .collect();
+        if !missing.is_empty() {
+            return Err(PolicyError::Inference(format!(
+                "answer slot is missing candidate letter(s) for: {}; a partial readout is \
+                 refused",
+                missing.join(", ")
+            )));
         }
 
         LabelDistribution::normalize(&raw, candidates)
+    }
+
+    /// Ask the server whether it is up. Used by `load`: an engine that cannot
+    /// answer `/health` is not loaded, and pretending otherwise would let a
+    /// dead server look ready until the first decision falls back.
+    fn health(&self) -> Result<(), PolicyError> {
+        let url = format!("{}/health", self.lock_config().base_url.trim_end_matches('/'));
+        let response = self
+            .client
+            .get(&url)
+            .send()
+            .map_err(|error| PolicyError::Inference(format!("GET {url} failed: {error}")))?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(PolicyError::Inference(format!(
+                "GET {url} returned HTTP {status}; the server is not ready"
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -377,9 +553,13 @@ impl LocalModelRuntime for LlamaServerRuntime {
         config.validate().map_err(|error| DecisionError::Runtime {
             reason: error.to_string(),
         })?;
-        // `llama-server` is a separate process started with `--model`; this
-        // port records that a model is expected, it does not spawn one.
         self.set_config(config);
+        // `llama-server` is a separate process started with `--model`; loading
+        // here means "the model is serving", so a server that cannot answer
+        // `/health` must fail the load instead of looking ready.
+        self.health().map_err(|error| DecisionError::Runtime {
+            reason: error.to_string(),
+        })?;
         *self.state.lock().map_err(|_| DecisionError::Runtime {
             reason: "llama runtime state lock was poisoned".to_string(),
         })? = ServerState::Ready;
@@ -472,28 +652,25 @@ pub fn distribution_from_output(
 ) -> Result<LabelDistribution, PolicyError> {
     let payload: serde_json::Value = serde_json::from_str(output)
         .map_err(|error| PolicyError::Inference(format!("output is not JSON: {error}")))?;
-    LlamaServerRuntime::parse_distribution(
-        &serde_json::json!({ "completion_probabilities": [{
-            "top_logprobs": payload
-                .get(DISTRIBUTION_JSON_KEY)
-                .and_then(|value| value.as_object())
-                .map(|map| {
-                    map.iter()
-                        .map(|(token, prob)| {
-                            // Store as log-probability so `parse_distribution`
-                            // stays the single place that knows the encoding.
-                            let value = prob.as_f64().unwrap_or(f64::NEG_INFINITY);
-                            serde_json::json!({
-                                "token": token,
-                                "logprob": if value > 0.0 { value.ln() } else { f64::NEG_INFINITY },
-                            })
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default(),
-        }] }),
-        candidates,
-    )
+    let mut raw: BTreeMap<ActionLabel, f64> = BTreeMap::new();
+    let probs = payload
+        .get(DISTRIBUTION_JSON_KEY)
+        .and_then(|value| value.as_object())
+        .ok_or_else(|| {
+            PolicyError::Inference(format!("output carries no `{DISTRIBUTION_JSON_KEY}`"))
+        })?;
+    for (token, prob) in probs {
+        let Some(label) = ActionLabel::parse(token) else {
+            return Err(PolicyError::NotACandidate {
+                label: token.clone(),
+            });
+        };
+        let value = prob.as_f64().ok_or_else(|| {
+            PolicyError::Inference(format!("probability for `{token}` is not a number"))
+        })?;
+        raw.insert(label, value);
+    }
+    LabelDistribution::normalize(&raw, candidates)
 }
 
 fn now_ms() -> i64 {

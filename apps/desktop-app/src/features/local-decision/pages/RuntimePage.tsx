@@ -45,7 +45,7 @@ export function RuntimePage() {
     <>
       <PageHeader
         title="Runtime"
-        description="The local inference runtime and the loaded model. The engine is a Wave C benchmark decision, not a UI choice."
+        description="The local inference runtime and the loaded model. The engine is locked to Deem-9B-v1 (Q4_K_M) over llama.cpp; the server process is started outside the app."
       />
 
       <AsyncBoundary query={query} skeleton={<Skeleton variant="card" count={2} />}>
@@ -148,7 +148,8 @@ export function RuntimePage() {
         <div className="flex flex-col gap-3">
           <p className="text-xs leading-relaxed text-muted">
             The mock runtime transitions through <span className="font-mono">loading</span> to{" "}
-            <span className="font-mono">ready</span>. The real runtime is selected in Wave C.
+            <span className="font-mono">ready</span>. The real runtime reports ready once the
+            llama-server process answers.
           </p>
           <Input
             id="runtime-model-path"
@@ -183,16 +184,15 @@ export function RuntimePage() {
 }
 
 /**
- * The engine is not chosen by this UI. Claims about llama.cpp vs a custom
- * Rust/CUDA runtime are benchmark questions (Wave C), so the page renders the
- * current candidate and says so.
+ * The engine is locked to Deem-9B-v1 (Q4_K_M) over llama.cpp; the page only
+ * reports the selected runtime and says which engine that is.
  */
 function RuntimeNote({ runtime }: { runtime: LocalRuntimeInfo }) {
   return (
     <div className="rounded-md border border-info/40 bg-info-soft px-3 py-2 text-[11px] leading-relaxed text-text">
-      <span className="font-semibold text-info">Runtime not locked.</span>{" "}
-      The engine (llama.cpp vs a custom Rust/CUDA runtime) is selected by the Wave C benchmark, not by this UI.
-      Current candidate: <span className="font-mono">{runtime.runtime ?? "none selected"}</span>.
+      <span className="font-semibold text-info">Runtime locked.</span>{" "}
+      The engine is Deem-9B-v1 (Q4_K_M) over llama.cpp; this UI does not pick it.
+      Selected runtime: <span className="font-mono">{runtime.runtime ?? "none selected"}</span>.
     </div>
   );
 }

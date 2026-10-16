@@ -177,13 +177,17 @@ impl AppCore {
             match wind_runtime::decision::open_local_decision(&app_data_dir) {
                 Ok(mut service) => {
                     let mut note = None;
-                    if let Some(name) = settings.decision_runtime.as_deref() {
-                        if let Err(error) = service.select(Some(name)) {
-                            note = Some(format!(
-                                "persisted local decision runtime `{name}` is not \
-                                 installed: {error}"
-                            ));
-                        }
+                    // The locked engine is the default; a persisted selection
+                    // (e.g. the explicit `unavailable` off switch) wins.
+                    let selection = settings
+                        .decision_runtime
+                        .as_deref()
+                        .unwrap_or(wind_runtime::decision::DEFAULT_DECISION_RUNTIME);
+                    if let Err(error) = service.select(Some(selection)) {
+                        note = Some(format!(
+                            "local decision runtime `{selection}` is not \
+                             installed: {error}"
+                        ));
                     }
                     (Some(service), None, note)
                 }

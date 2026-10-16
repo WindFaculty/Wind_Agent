@@ -3,12 +3,14 @@
 //!
 //! This is **not** a Router provider and **not** the main reasoning LLM: the
 //! local model makes fast tool/browser/desktop/UI decisions, the cloud LLM
-//! keeps main reasoning. The engine is deliberately **not locked** — llama.cpp
-//! vs a custom Rust/CUDA runtime is decided by the Wave C benchmark — so this
-//! crate defines the port ([`ports::LocalModelRuntime`]) and the decision
-//! service ([`decision::LocalDecisionService`]) with no inference engine at
-//! all. Engines implement the port; the durable trace is implemented by the
-//! persistence adapters over [`ports::DecisionTraceStore`].
+//! keeps main reasoning. The engine is **locked**: Deem-9B-v1 (Q4_K_M) served
+//! by `llama-server`, read out through the model's answer-slot letter protocol
+//! ([`safety::LlamaServerRuntime`]) — the configuration the desktop benchmark
+//! measured. The crate still defines the port
+//! ([`ports::LocalModelRuntime`]) and the decision service
+//! ([`decision::LocalDecisionService`]) engine-agnostically, so the engine is
+//! swappable without touching the safety tiers; the durable trace is
+//! implemented by the persistence adapters over [`ports::DecisionTraceStore`].
 //!
 //! Dependency direction: this crate imports no SQLite, no process control and
 //! no platform API. It does speak HTTP to a **loopback** `llama-server`

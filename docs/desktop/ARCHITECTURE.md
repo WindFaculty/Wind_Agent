@@ -95,7 +95,7 @@ và test mọi state. Nguyên tắc honesty: telemetry không đo được rende
 | `film_*` | 18 | `commands/film.rs` | `desktop/03-film-core` → Wave B |
 | `projects_*` | 4 | `commands/projects.rs` | `desktop/04-projects` |
 | `router_*` (V1) | 14 | `commands/router.rs` | `desktop/05/06` |
-| `decision_*` | 8 | `commands/local_decision.rs` | Wave C |
+| `decision_*` | 8 | `commands/local_decision.rs` | `desktop/13` |
 | `settings_*` | 6 | `commands/settings.rs` | `desktop/07-settings` |
 
 38 lệnh pre-V1 vẫn đăng ký (còn thật, dùng bởi p01/p04 tests) và được khai trong `UNUSED_COMMANDS`

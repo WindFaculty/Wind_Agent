@@ -3,9 +3,10 @@
 //! Two separate jobs live here, and they must not be confused:
 //!
 //! 1. [`InferenceContract`] makes the *sampling* deterministic (greedy, fixed
-//!    seed) and constrains the *output space* to a per-step candidate set via a
-//!    GBNF grammar. It also turns whatever the server returns into a
-//!    [`LabelDistribution`] that is finite, non-negative and sums to one.
+//!    seed) and pins the readout the engine decodes: the answer-slot letter
+//!    row over a per-step candidate set (see `safety::llama`). It also turns
+//!    whatever the server returns into a [`LabelDistribution`] that is finite,
+//!    non-negative and sums to one.
 //!
 //! 2. [`ConfidenceGate`] reads that distribution and decides whether the model
 //!    is confident enough to be believed at all.
@@ -35,7 +36,7 @@ pub const INFERENCE_CONTRACT: InferenceContract = InferenceContract {
     seed: 42,
 };
 
-/// Locked sampling parameters plus the grammar for one candidate set.
+/// Locked sampling parameters for the answer-slot readout.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InferenceContract {
     pub temperature: f64,
@@ -49,38 +50,6 @@ impl InferenceContract {
     /// The locked contract. There is no builder: a caller cannot widen it.
     pub fn locked() -> Self {
         INFERENCE_CONTRACT
-    }
-
-    /// A GBNF grammar whose only legal output is one of `candidates`.
-    ///
-    /// This is what makes the returned distribution *finite* rather than merely
-    /// well-formed: the sampler cannot leave the candidate set, so no
-    /// probability mass can be attributed to an unvetted label.
-    pub fn grammar(&self, candidates: &[ActionLabel]) -> Result<String, PolicyError> {
-        if candidates.is_empty() {
-            return Err(PolicyError::InvalidDistribution {
-                reason: "candidate label set is empty; a grammar with no alternative is invalid"
-                    .to_string(),
-            });
-        }
-        let mut alternatives = Vec::with_capacity(candidates.len());
-        for label in candidates {
-            let text = label.as_str();
-            // Our labels are lowercase ASCII identifiers. Anything else would
-            // need GBNF string escaping, and a grammar we cannot verify is a
-            // grammar we must not send.
-            let safe = !text.is_empty()
-                && text
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte == b'_');
-            if !safe {
-                return Err(PolicyError::InvalidDistribution {
-                    reason: format!("label `{text}` cannot be written as a GBNF literal"),
-                });
-            }
-            alternatives.push(format!("\"{text}\""));
-        }
-        Ok(format!("root ::= {}", alternatives.join(" | ")))
     }
 
     /// Change-detecting digest of the sampling parameters and the candidate set.

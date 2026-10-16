@@ -6,8 +6,9 @@
 //! of rendering empty data as success.
 //!
 //! The selected engine name is persisted in `desktop-app.json` (machine-local
-//! app preference). The production composition registers only the
-//! `UnavailableRuntime`; tests register `ScriptedRuntime` explicitly.
+//! app preference). The production composition registers the locked engine
+//! (Deem-9B-v1 Q4_K_M over `llama-server`) plus the honest `UnavailableRuntime`
+//! off switch; tests register `ScriptedRuntime` explicitly.
 
 use wind_runtime::decision::{
     BenchmarkRun, DecisionError, DecisionLogEntry, DecisionLogsQuery, DecisionMetrics,
@@ -132,33 +133,27 @@ mod tests {
     }
 
     #[test]
-    fn default_state_is_honest_not_configured_and_benchmarks_are_empty() {
+    fn default_state_selects_the_locked_engine_and_benchmarks_are_empty() {
         let dir = tempfile::tempdir().unwrap();
-        let mut core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
+        let core = AppCore::open("stable", Some(dir.path().to_path_buf())).unwrap();
 
         assert_eq!(
             core.decision_available_runtimes(),
-            vec!["unavailable".to_string()],
-            "production registers only the honest unavailable runtime"
+            vec!["llama.cpp".to_string(), "unavailable".to_string()],
+            "the locked engine and the honest off switch are both registered"
         );
 
         let status = core.decision_status().unwrap();
-        assert!(!status.configured);
-        assert!(!status.runtime_available);
-        assert_eq!(status.runtime, None);
-        assert!(status.reason.is_some(), "not-configured must carry a reason");
+        assert!(status.configured, "the locked engine is configured by default");
+        assert_eq!(status.runtime.as_deref(), Some("llama.cpp"));
+        assert_eq!(
+            status.state,
+            wind_runtime::decision::LocalRuntimeState::Unloaded
+        );
+        assert!(status.reason.is_none(), "an available engine carries no reason, got {status:?}");
 
         let info = core.decision_runtime().unwrap();
-        assert!(info.loaded_model.is_none());
-        assert!(info.message.is_some());
-
-        let error = core
-            .decision_runtime_load(RuntimeLoadQuery::default())
-            .unwrap_err();
-        assert!(
-            error.to_string().contains("not configured"),
-            "load without an engine must answer the typed not-configured error, got {error}"
-        );
+        assert!(info.loaded_model.is_none(), "nothing is loaded until load succeeds");
 
         assert!(core.decision_benchmarks().unwrap().is_empty());
     }
@@ -178,7 +173,7 @@ mod tests {
             .decision_runtime_load(RuntimeLoadQuery::default())
             .unwrap_err();
         assert!(
-            error.to_string().contains("Wave C benchmark"),
+            error.to_string().contains("no local model runtime has been selected"),
             "the refusal must carry the runtime reason, got {error}"
         );
         assert!(

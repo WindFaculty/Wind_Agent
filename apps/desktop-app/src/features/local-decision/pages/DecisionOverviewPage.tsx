@@ -52,7 +52,7 @@ function NotConfiguredPanel() {
       </div>
       <p className="text-[13px] font-medium text-heading">No runtime has been selected.</p>
       <p className="max-w-2xl text-xs leading-relaxed text-muted">
-        The local decision model is optional. Until a runtime is selected by the Wave C benchmark, tool, browser,
+        The local decision model is optional. Until the engine (Deem-9B-v1 over llama.cpp) is loaded, tool, browser,
         desktop and UI decisions fall back to the main model.
       </p>
       <div>

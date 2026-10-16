@@ -5,12 +5,12 @@
 //! for. Nothing here ever turns a refusal into an execution.
 //!
 //! * [`contract`] — Tier 1: the deterministic inference contract (greedy
-//!   sampling, grammar-constrained candidate set, normalized distribution) and
-//!   the confidence/margin gate that turns a low-confidence distribution into
-//!   `ask_user` or `escalate`.
-//! * [`llama`] — Tier 1 transport: a `llama-server` client that can only be
-//!   constructed from a [`contract::DeterministicInferenceContract`], so the
-//!   locked sampling parameters cannot be bypassed at a call site.
+//!   sampling, fixed seed, normalized distribution) and the confidence/margin
+//!   gate that turns a low-confidence distribution into `ask_user` or
+//!   `escalate`.
+//! * [`llama`] — Tier 1 transport: the locked Deem answer-slot readout over a
+//!   `llama-server`; the sampling parameters come from
+//!   [`contract::InferenceContract`] and cannot be widened at a call site.
 //! * [`policy`] — Tier 2: the pre-execution approval gate and the error-recovery
 //!   state machine, plus the deterministic compensation for the four labels the
 //!   local model never predicts.
@@ -77,7 +77,7 @@ pub enum ActionLabel {
 }
 
 impl ActionLabel {
-    /// Every label, in a stable order. Used by the grammar builder and the
+    /// Every label, in a stable order. Used by the readiness report and the
     /// tests that must not silently drift when a variant is added.
     pub const ALL: [Self; 16] = [
         Self::Execute,

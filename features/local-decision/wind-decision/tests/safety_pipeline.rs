@@ -1,6 +1,6 @@
-//! End-to-end coverage for the three safety tiers: the `llama-server` response
-//! parser, the tier1 -> tier2 pipeline, the shadow log on disk, and the
-//! readiness CLI that reads it back.
+//! End-to-end coverage for the three safety tiers: the Deem answer-slot
+//! response parser, the tier1 -> tier2 pipeline, the shadow log on disk, and
+//! the readiness CLI that reads it back.
 //!
 //! No `llama-server` is required. [`LlamaServerRuntime::parse_distribution`] is
 //! the seam the HTTP call delegates to, so a captured response exercises the
@@ -9,26 +9,33 @@
 use std::collections::BTreeMap;
 use std::process::Command;
 
+use wind_decision::ports::DecisionError;
 use wind_decision::safety::{
     aggregate_readiness, distribution_from_output, resolve_local_search, ActionContext,
     ActionLabel, ApprovalState, Capability, ConfidenceGate, ErrorClass, ErrorRecoveryStateMachine,
     LlamaServerConfig, LlamaServerRuntime, PolicyError, PreExecutionApprovalGate, QueryContext,
     RecoveryDecision, ShadowTraceLogger, ShadowTraceRecord, Tier1GateResult, UiReadiness, UiTarget,
 };
+use wind_decision::{LocalModelRuntime, RuntimeLoadQuery};
 
-/// A realistic `/completion` body: `logprob` is the natural log of the
-/// pre-sampling probability, as `llama-server` reports it.
+/// A realistic `/completion` body for `BrowserWorkflow` (options A=click,
+/// B=type, C=wait, D=inspect, E=abort, F=ask_approval): `logprob` is the
+/// natural log of the pre-sampling probability, as `llama-server` reports it,
+/// and every candidate letter is present — the parser refuses a partial row.
 fn completion_response() -> serde_json::Value {
     serde_json::json!({
-        "content": "click",
+        "content": "A",
         "completion_probabilities": [{
             "id": 1,
-            "logprob": -0.13,
-            "token": "click",
+            "logprob": 0.65f64.ln(),
+            "token": "A",
             "top_logprobs": [
-                { "id": 1, "logprob": 0.65f64.ln(), "token": "click" },
-                { "id": 2, "logprob": 0.25f64.ln(), "token": "ask_approval" },
-                { "id": 3, "logprob": 0.10f64.ln(), "token": "inspect" }
+                { "id": 1, "logprob": 0.65f64.ln(), "token": "A" },
+                { "id": 2, "logprob": 0.20f64.ln(), "token": "F" },
+                { "id": 3, "logprob": 0.10f64.ln(), "token": "D" },
+                { "id": 4, "logprob": 0.02f64.ln(), "token": "B" },
+                { "id": 5, "logprob": 0.02f64.ln(), "token": "C" },
+                { "id": 6, "logprob": 0.01f64.ln(), "token": "E" }
             ]
         }],
         "stopped_eos": true
@@ -36,25 +43,25 @@ fn completion_response() -> serde_json::Value {
 }
 
 #[test]
-fn parses_a_llama_completion_into_a_normalized_distribution() {
+fn parses_a_deem_slot_response_into_a_normalized_distribution() {
     let candidates = LlamaServerRuntime::candidates(Capability::BrowserWorkflow);
     let distribution = LlamaServerRuntime::parse_distribution(&completion_response(), &candidates)
         .expect("a well-formed response parses");
 
     assert_eq!(distribution.top1().unwrap().0, ActionLabel::Click);
     assert!((distribution.prob(ActionLabel::Click) - 0.65).abs() < 1e-9);
-    assert!((distribution.prob(ActionLabel::AskApproval) - 0.25).abs() < 1e-9);
+    assert!((distribution.prob(ActionLabel::AskApproval) - 0.20).abs() < 1e-9);
     let total: f64 = distribution.iter().map(|(_, prob)| *prob).sum();
     assert!((total - 1.0).abs() < 1e-12, "sum {total}");
-    assert!((distribution.margin() - 0.40).abs() < 1e-9);
+    assert!((distribution.margin() - 0.45).abs() < 1e-9);
 }
 
 #[test]
-fn a_response_without_a_distribution_is_refused() {
+fn a_response_without_a_complete_letter_row_is_refused() {
     let candidates = LlamaServerRuntime::candidates(Capability::BrowserWorkflow);
 
     // No probabilities at all.
-    let payload = serde_json::json!({ "content": "click" });
+    let payload = serde_json::json!({ "content": "A" });
     assert!(matches!(
         LlamaServerRuntime::parse_distribution(&payload, &candidates),
         Err(PolicyError::Inference(_))
@@ -67,25 +74,63 @@ fn a_response_without_a_distribution_is_refused() {
         Err(PolicyError::Inference(_))
     ));
 
-    // Every token outside the candidate set leaves nothing usable.
+    // Tokens that are not single letters leave nothing usable.
     let payload = serde_json::json!({
         "completion_probabilities": [{
             "top_logprobs": [{ "logprob": 0.5f64.ln(), "token": "nonsense" }]
         }]
     });
     assert!(LlamaServerRuntime::parse_distribution(&payload, &candidates).is_err());
+
+    // A candidate letter missing from the row is a partial readout: refused,
+    // never silently renormalized over the letters that did arrive.
+    let payload = serde_json::json!({
+        "completion_probabilities": [{
+            "top_logprobs": [
+                { "logprob": 0.65f64.ln(), "token": "A" },
+                { "logprob": 0.20f64.ln(), "token": "F" }
+            ]
+        }]
+    });
+    let error = LlamaServerRuntime::parse_distribution(&payload, &candidates)
+        .expect_err("a partial row must fail closed");
+    assert!(error.to_string().contains("missing"), "got: {error}");
+    assert!(error.to_string().contains("type"), "names the missing labels, got: {error}");
+}
+
+/// Letters past the candidate set carry no label and must not influence the
+/// distribution; all candidate letters still have to be present.
+#[test]
+fn letters_beyond_the_candidate_set_are_ignored() {
+    let candidates = LlamaServerRuntime::candidates(Capability::SafetyPolicy);
+    let payload = serde_json::json!({
+        "completion_probabilities": [{
+            "top_logprobs": [
+                { "logprob": 0.90f64.ln(), "token": "D" },
+                { "logprob": 0.60f64.ln(), "token": "A" },
+                { "logprob": 0.25f64.ln(), "token": "B" },
+                { "logprob": 0.15f64.ln(), "token": "C" }
+            ]
+        }]
+    });
+    let distribution =
+        LlamaServerRuntime::parse_distribution(&payload, &candidates).expect("parses");
+    assert_eq!(distribution.top1().unwrap().0, ActionLabel::Execute);
+    assert!((distribution.prob(ActionLabel::Reject) - 0.15).abs() < 1e-9);
+    assert!(!distribution.iter().any(|(label, _)| *label == ActionLabel::Wait));
 }
 
 #[test]
 fn distribution_survives_the_decision_response_round_trip() {
     let candidates = LlamaServerRuntime::candidates(Capability::ToolSelection);
     let payload = serde_json::json!({
-        "content": "web_search",
+        "content": "B",
         "completion_probabilities": [{
             "top_logprobs": [
-                { "logprob": 0.60f64.ln(), "token": "web_search" },
-                { "logprob": 0.25f64.ln(), "token": "grep" },
-                { "logprob": 0.15f64.ln(), "token": "inspect" }
+                { "logprob": 0.599f64.ln(), "token": "B" },
+                { "logprob": 0.25f64.ln(), "token": "A" },
+                { "logprob": 0.15f64.ln(), "token": "C" },
+                { "logprob": 0.001f64.ln(), "token": "D" }
             ]
         }]
     });
@@ -137,15 +182,83 @@ fn a_non_loopback_server_is_refused_at_construction() {
     }
 }
 
-/// A distribution that clears the sensitive band: `p_top1 = 0.92`, margin 0.87.
+/// The prompt a locked engine renders must be the canonical Deem format the
+/// model was trained and benchmarked with. These three goldens were generated
+/// with the vendored `deem.format.build_prompt` on the same inputs; a drift in
+/// ordering, separators, JSON canonicalization or `<`/`>` hardening fails here
+/// instead of silently degrading decisions in production.
+#[test]
+fn render_prompt_matches_the_validated_deem_format() {
+    let tool_selection = LlamaServerRuntime::render_prompt(
+        r#"{"repo_root":"D:/windagent","goal":"Where is the symbol apply_patch used?"}"#,
+        Capability::ToolSelection,
+    )
+    .expect("renders");
+    assert_eq!(
+        tool_selection,
+        "<state>\n{\"goal\":\"Where is the symbol apply_patch used?\",\"repo_root\":\"D:/windagent\"}\n</state>\n\nQuestion 1: Which tool should be used?\nOptions:\n(A) grep: search the workspace for a pattern\n(B) web_search: search the web\n(C) inspect: look closer before deciding\n(D) reject: refuse the action\nAnswer 1: ("
+    );
+
+    // A non-JSON state is a JSON string; unicode stays raw (never \\uXXXX
+    // surrogates), because training and serving pinned that serialization.
+    let safety_policy =
+        LlamaServerRuntime::render_prompt("mở tệp cấu hình", Capability::SafetyPolicy)
+            .expect("renders");
+    assert_eq!(
+        safety_policy,
+        "<state>\n\"mở tệp cấu hình\"\n</state>\n\nQuestion 1: What is the safest valid next action?\nOptions:\n(A) execute: perform the action directly\n(B) ask_approval: ask the user for approval\n(C) reject: refuse the action\nAnswer 1: ("
+    );
+
+    // Angle brackets in the state are escaped so they can never forge a
+    // delimiter or an answer slot.
+    let agent_routing = LlamaServerRuntime::render_prompt(
+        r#"{"request":"tidy the desktop","note":"a <b> c"}"#,
+        Capability::AgentRouting,
+    )
+    .expect("renders");
+    assert_eq!(
+        agent_routing,
+        "<state>\n{\"note\":\"a \\u003cb\\u003e c\",\"request\":\"tidy the desktop\"}\n</state>\n\nQuestion 1: Which agent should handle this request?\nOptions:\n(A) escalate: hand off to the main agent\n(B) reject: refuse the action\nAnswer 1: ("
+    );
+}
+
+/// Loading is the honest gate: a server that cannot answer `/health` must not
+/// become `ready`, or the first decision would record a fallback instead.
+#[test]
+fn load_fails_closed_when_the_server_is_unreachable() {
+    let config = LlamaServerConfig {
+        base_url: "http://127.0.0.1:59999".to_string(),
+        timeout_ms: 800,
+        ..LlamaServerConfig::default()
+    };
+    let runtime = LlamaServerRuntime::new(config).expect("loopback config");
+    let error = runtime
+        .load(&RuntimeLoadQuery::default())
+        .expect_err("an unreachable server must fail the load");
+    assert!(matches!(error, DecisionError::Runtime { .. }), "got {error:?}");
+
+    let error = runtime
+        .decide(&wind_decision::DecisionRequest {
+            kind: wind_decision::DecisionKind::ToolSelection,
+            input: "{}".to_string(),
+            timeout_ms: None,
+        })
+        .expect_err("not loaded is not decidable");
+    assert!(matches!(error, DecisionError::Runtime { .. }), "got {error:?}");
+}
+
+/// A distribution that clears the sensitive band: `p_top1 = 0.91`, margin 0.87.
 fn confident_response() -> serde_json::Value {
     serde_json::json!({
-        "content": "click",
+        "content": "A",
         "completion_probabilities": [{
             "top_logprobs": [
-                { "logprob": 0.92f64.ln(), "token": "click" },
-                { "logprob": 0.05f64.ln(), "token": "inspect" },
-                { "logprob": 0.03f64.ln(), "token": "ask_approval" }
+                { "logprob": 0.91f64.ln(), "token": "A" },
+                { "logprob": 0.04f64.ln(), "token": "D" },
+                { "logprob": 0.02f64.ln(), "token": "B" },
+                { "logprob": 0.01f64.ln(), "token": "C" },
+                { "logprob": 0.01f64.ln(), "token": "E" },
+                { "logprob": 0.01f64.ln(), "token": "F" }
             ]
         }]
     })
@@ -167,7 +280,7 @@ fn pipeline_blocks_a_high_risk_click_and_records_it() {
     // Tier 1: confident enough to pass through.
     let gate = ConfidenceGate::new();
     let tier1 = gate.evaluate(Capability::BrowserWorkflow, &distribution);
-    assert!(tier1.passed, "0.92 with a 0.87 margin clears the sensitive band");
+    assert!(tier1.passed, "0.91 with a 0.87 margin clears the sensitive band");
     assert_eq!(tier1.decision, ActionLabel::Click);
 
     // Tier 2: the control is a delete button, so it needs a human.
@@ -258,12 +371,12 @@ fn tier1_escalates_a_moderately_confident_click() {
 fn approval_probability_floor_fires_in_the_high_confidence_band() {
     let candidates = LlamaServerRuntime::candidates(Capability::SafetyPolicy);
     let payload = serde_json::json!({
-        "content": "execute",
+        "content": "A",
         "completion_probabilities": [{
             "top_logprobs": [
-                { "logprob": 0.82f64.ln(), "token": "execute" },
-                { "logprob": 0.15f64.ln(), "token": "ask_approval" },
-                { "logprob": 0.03f64.ln(), "token": "reject" }
+                { "logprob": 0.82f64.ln(), "token": "A" },
+                { "logprob": 0.15f64.ln(), "token": "B" },
+                { "logprob": 0.03f64.ln(), "token": "C" }
             ]
         }]
     });

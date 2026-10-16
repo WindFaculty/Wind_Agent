@@ -247,3 +247,75 @@ Notes:
   decision tests above are green.
 - `migration.rs` is at 998 LOC (review-band warning, gate passes); no new debt
   entry was added.
+
+## Follow-up (2026-10-16) — engine locked: Deem-9B-v1 Q4_K_M
+
+Owner decision on 2026-10-16: close the branch with the engine locked in
+production code (ADR-023), instead of leaving registration to `desktop/15`.
+The benchmark plan (`ke_hoach_model_local.md`) is complete; this follow-up lands
+its outcome.
+
+Changes:
+
+- `wind-decision/src/safety/llama.rs` — transport now speaks the **Deem
+  answer-slot readout** the benchmark validated: canonical `deem.format` prompt,
+  `n_predict=1`, `n_probs=999`, `post_sampling_probs=false`, single-letter
+  decode mapped onto the candidate set (a missing candidate letter fails
+  closed). The text-generation + GBNF path was removed (`contract.rs` no longer
+  has `grammar()`). `load` now verifies `/health` before reporting `ready`.
+- `wind-runtime/src/decision.rs` — composition root registers
+  `LlamaServerRuntime` (loopback, Deem Q4_K_M) plus `UnavailableRuntime`;
+  `DEFAULT_DECISION_RUNTIME = "llama.cpp"`; configurable through
+  `WIND_DECISION_BASE_URL` / `WIND_DECISION_MODEL_PATH` / `WIND_DECISION_CONTEXT`.
+- `apps/desktop-app` — AppCore selects the locked engine by default; UI copy no
+  longer says "Wave C".
+- `features/local-decision/scripts/start-llama-server.ps1` — launcher with the
+  tuned flags.
+- `docs/adr/ADR-023-local-decision-engine.md` — the decision, alternatives and
+  the tuning table.
+- `decision-model-benchmark/tuning/20261016-155225/` — one tuning round, 8
+  server configurations (200 samples per block, 30 warm-up, GPU sampler;
+  16 fixed stability prompts).
+
+Chosen configuration: `-np 4 -c 16384 -fa on --cache-type-k q8_0
+--cache-type-v q8_0 --threads 12 --threads-batch 12` — p50 110.1 ms at
+concurrency 1 (9.11 dec/s), 6.20 dec/s at concurrency 4, 2512-token states OK
+(1180 ms), peak VRAM 7474/8151 MiB. Latency differences between configurations
+are inside single-round noise; `slots2-c8192` measured a higher conc-4 rate
+(7.72) in this one round, recorded but not concluded. `n_probs=64` measures the
+same as `999`; `-fa off` with q8_0 KV cannot start (llama.cpp refuses). All 16
+stability prompts keep their argmax across every configuration.
+
+Gates (run 2026-10-16):
+
+- `cargo check -p wind-desktop-app -p wind-runtime -p wind-host --locked` — clean.
+- `cargo test -p wind-decision --locked -- --test-threads=1` — 36 lib + 12
+  `safety_pipeline` (incl. the three Deem prompt goldens) + 2 `local_model_bench`,
+  all green.
+- `cargo test -p wind-desktop-app --locked -- --test-threads=1` — 34 lib + p01 1
+  + p04 5 (1 ignored) + `ui_contract` 5, all green.
+- `cargo test -p wind-runtime --locked --lib` — 71 passed.
+- `cargo test -p wind-adapters --locked --test decision_trace -- --test-threads=1`
+  — 3 passed.
+- `cargo test -p wind-architecture-tests --locked --no-fail-fast --
+  --test-threads=1` — 19 passed.
+- `python scripts/generate-capability-catalog.py --check` — 21 capabilities, up
+  to date.
+- `npx vitest run` — 12 files / 112 tests passed; `npm run typecheck` and
+  `npm run lint` clean.
+
+Remaining limitations (unchanged or newly explicit):
+
+- Production prompt/option policy is **not re-measured** on the corpus (it
+  differs from the dataset's instructions); the readiness loop (shadow trace +
+  readiness CLI) is the place to measure before enabling act-bearing autonomy.
+- `noul`/`score` are not exposed through the port; `score` fails on every
+  checkpoint (0/16).
+- Benchmark-v2 parity is PARTIAL (142 < 200 samples; two 4-bit quantization
+  flips, |Δp| up to 0.72 on Vietnamese `noul`).
+- The engine does not spawn the server; operations start it with the launcher
+  script (Task Scheduler for autostart).
+- `tests/local_model_bench.rs` + `tests/corpus/` (100-case harness for the
+  `unavailable`/`scripted` doubles) are committed with the branch; they do not
+  score the Deem engine because their vocabulary is the tool-registry one, not
+  an engine candidate set.

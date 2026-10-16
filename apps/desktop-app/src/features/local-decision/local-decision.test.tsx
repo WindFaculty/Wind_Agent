@@ -194,7 +194,7 @@ describe("decision runtime", () => {
 
     expect(await screen.findByText("loading", {}, { timeout: 3000 })).toBeInTheDocument();
     expect(await screen.findByText("ready", {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.getByText(/Runtime not locked/)).toBeInTheDocument();
+    expect(screen.getByText(/Runtime locked/)).toBeInTheDocument();
   });
 });
 

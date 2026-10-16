@@ -31,9 +31,7 @@ pub struct UnavailableRuntime {
 impl UnavailableRuntime {
     pub fn new() -> Self {
         Self {
-            reason: "no local model runtime has been selected; the engine is chosen by the \
-                     Wave C benchmark"
-                .to_string(),
+            reason: "no local model runtime has been selected".to_string(),
         }
     }
 

@@ -1,7 +1,7 @@
 # CAPABILITY.toml — Local Decision Model (Desktop V1)
 # `wind_agent_v1.md` sections 15, 26. Nested under `features/` like `coding`.
-# The engine is deliberately not locked: `wind-decision` is the engine-agnostic
-# contract; `desktop/15` implements the benchmark winner.
+# Engine locked (ADR-023): Deem-9B-v1 Q4_K_M via loopback `llama-server`;
+# `wind-decision` keeps the port engine-agnostic and owns the 3-tier safety layer.
 schema_version = 1
 id = "local-decision"
 root = "features/local-decision"

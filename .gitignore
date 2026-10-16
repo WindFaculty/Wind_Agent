@@ -26,6 +26,9 @@ __pycache__/
 Thumbs.db
 desktop.ini
 
+# Frontend test cache (vitest regenerates it)
+apps/desktop-app/.vitest/
+
 # Historical benchmark outputs
 /artifacts/benchmarks/
 /benchmark_runs/

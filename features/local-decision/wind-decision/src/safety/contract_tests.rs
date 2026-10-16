@@ -2,7 +2,8 @@
 //!
 //! `tests.rs` holds the five regression tests pinned to the local model's
 //! confusion matrix. This file covers the surrounding contracts: normalization,
-//! grammar and digests, threshold validation, and the readiness aggregator's
+//! deterministic sampling parameters and digests, threshold validation, and the
+//! readiness aggregator's
 //! refusal to report a rate it cannot support.
 
 use std::collections::BTreeMap;
@@ -45,13 +46,8 @@ fn distribution_normalization_enforces_the_contract() {
 }
 
 #[test]
-fn grammar_constrains_the_output_to_the_candidate_set() {
+fn the_contract_digest_separates_sampling_parameters_and_candidate_sets() {
     let contract = InferenceContract::locked();
-    let grammar = contract
-        .grammar(&[ActionLabel::Click, ActionLabel::AskApproval])
-        .expect("grammar");
-    assert_eq!(grammar, "root ::= \"click\" | \"ask_approval\"");
-    assert!(contract.grammar(&[]).is_err(), "empty candidate set must fail");
 
     // Two different candidate sets must not collide in the digest, or traces
     // from different steps would look interchangeable.
